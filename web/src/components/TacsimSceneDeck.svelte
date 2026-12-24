@@ -92,7 +92,6 @@
     isSpaceDockingActive,
     isSpaceHullDisabled,
     nextSpaceEmconPosture,
-    orbitalTargetCommand,
     pickBestBallisticFlightMs,
     pickBestReadySpaceMountId,
     pickNearestDerelictOrbitalContact,
@@ -121,7 +120,8 @@
     type SpaceManeuver,
     type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
-  import { parseAccountStandingLines } from "$lib/tacsim/economy";
+  import { LICENSE_FEE } from "$lib/tacsim/reference";
+  import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     bulletinSaleValueMinor,
     classifyFlipBurnPhase,
@@ -134,10 +134,12 @@
     formatVoyageRealCountdown,
     getSpectralOreFamilyOptions,
     resolveSpectralOreMarket,
+    oreSaleMinor,
     resolveWashFamilyOreMarket,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
   import { TacsimStage3D, type WorldInteractable3D } from "$lib/tacsim/stage3d";
+  import { copyText } from "./copyText";
   import PictureView from "./PictureView.svelte";
   import TacsimMinimap from "./TacsimMinimap.svelte";
   import LazyPanel from "./LazyPanel.svelte";
@@ -274,7 +276,9 @@
         app.quests.hasOpenOverlay ||
         app.requests.current !== null ||
         app.screens.helpOpen ||
-        app.screens.paletteOpen,
+        app.screens.paletteOpen ||
+        app.minds.open ||
+        dialogIsOpen(),
     });
     stage = inst;
 
@@ -1539,15 +1543,11 @@
   const spaceCanMove = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "movement"));
   const spaceCanSensors = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "sensors"));
   const spaceCanFire = $derived(spaceSeatHasChannel(app.tacsim.spaceBridgeSeat, "fire"));
-  /** The next contact that this station may approach (a rock) or lock (a ship). */
+  /** The next ship that this station may lock. Null at a station without the sensors. */
   function nextOrbitalTargetAfter(currentId: string | null, direction: 1 | -1) {
-    return pickNextOrbitalTarget(
-      app.picture.spaceHolotankData,
-      currentId,
-      direction,
-      spaceBurnDry || !spaceCanMove,
-      !spaceCanSensors,
-    );
+    return spaceCanSensors
+      ? pickNextOrbitalTarget(app.picture.spaceHolotankData, currentId, direction)
+      : null;
   }
   // Review B-210: Persist minimap radar zoom across orbital cruise unmount/remount transitions.
   let minimapRadarZoomIdx = $state<number>(1);
@@ -1887,22 +1887,20 @@
   const spaceCombatTally = $derived(app.tacsim.spaceCombatTally);
   const twice = secondPress(() => app);
   const LICENSE_BUY = "+license/buy go";
-  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
+  const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
   $effect(() => {
     if (spaceHullWrecked || dockingActive) twice.disarm();
   });
   let copiedSpaceLog = $state(false);
   let copiedSpaceLogTimer: ReturnType<typeof setTimeout> | null = null;
 
-  function copySpaceEngagementLog(): void {
+  async function copySpaceEngagementLog(): Promise<void> {
     const report = formatSpaceEngagementReport(
       orbitalHolotankSummary.bubbleTitle,
       spaceCombatTally,
       recentSpaceCombatEvents,
     );
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(report).catch(() => {});
-    }
+    if (!(await copyText(report))) return;
     copiedSpaceLog = true;
     if (copiedSpaceLogTimer !== null) clearTimeout(copiedSpaceLogTimer);
     copiedSpaceLogTimer = setTimeout(() => {
@@ -2141,7 +2139,7 @@
     }
     return {
       tone: "bad" as const,
-      pillLabel: `${lic.badgeLabel || "No License"} (2,500cr)`,
+      pillLabel: `${lic.badgeLabel || "No License"} (${LICENSE_FEE})`,
       buttonLabel: "Buy License",
       command: "+license/buy go",
       disabled: false,
@@ -2300,9 +2298,7 @@
     ) {
       return null;
     }
-    return Math.round(
-      (orbitalHoldTelemetry.freeT * orbitalCollarSpectralMarket.bestBidMinor) / 100,
-    );
+    return Math.round(oreSaleMinor(orbitalCollarSpectralMarket, orbitalHoldTelemetry.freeT) / 100);
   });
   const orbitalOreReturn = $derived.by(() => {
     const inClusterOrFlight =
@@ -2428,14 +2424,12 @@
       if (interactiveFocused || !onVisorOrBody) return;
       const currentId =
         app.tacsim.spaceFire.lockId ??
-        app.tacsim.spaceFire.mining?.approachingRock ??
-        app.tacsim.spaceFire.mining?.matchedRock ??
         lastCycledOrbitalId;
       const next = nextOrbitalTargetAfter(currentId, ev.shiftKey ? -1 : 1);
       if (!next) return;
       ev.preventDefault();
       lastCycledOrbitalId = next.target.id;
-      sendTacCmd(orbitalTargetCommand(next.target));
+      sendTacCmd(`+tac/lock ${next.target.id}`);
       return;
     }
     if (showTacticalStrip && !ev.repeat) {
@@ -2948,6 +2942,7 @@
                     {@const isActiveFam = selectedMineFamily
                       ? selectedMineFamily === fOpt.familyToken
                       : fOpt.isPrimaryDefault}
+                    {@const bid = fOpt.bestBidMinor > 0 ? `${Math.floor(fOpt.bestBidMinor / 100)}cr/t` : "no bid now"}
                     <button
                       type="button"
                       class="oc-fam-chip"
@@ -2955,14 +2950,14 @@
                       class:top={fOpt.isTopValue}
                       aria-pressed={isActiveFam}
                       disabled={spaceHullWrecked || dockingActive}
-                      title={`Target ${fOpt.oreLabel} (${Math.floor(fOpt.bestBidMinor / 100)}cr/t @ ${fOpt.bestPortLabel})`}
+                      title={`Target ${fOpt.oreLabel} (${bid}${fOpt.bestPortLabel && ` @ ${fOpt.bestPortLabel}`})`}
                       onclick={() => {
                         if (!spaceHullWrecked && !dockingActive) {
                           selectedMineFamily = fOpt.familyToken;
                         }
                       }}
                     >
-                      {fOpt.oreLabel} ({Math.floor(fOpt.bestBidMinor / 100)}cr/t){#if fOpt.isTopValue}{" "}★{/if}
+                      {fOpt.oreLabel} ({bid}){#if fOpt.isTopValue}{" "}★{/if}
                     </button>
                   {/each}
                 </div>
@@ -3148,8 +3143,8 @@
                   disabled={orbitalLicenseReadiness.disabled}
                   title={isPaidLicense
                     ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                        ? "Confirm spending 2,500cr (+license/buy go)"
-                        : "Click twice to confirm spending 2,500cr (+license/buy go)")
+                        ? `Confirm spending ${LICENSE_FEE} (+license/buy go)`
+                        : `Click twice to confirm spending ${LICENSE_FEE} (+license/buy go)`)
                     : (orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry")}
                   onclick={() => {
                     if (orbitalLicenseReadiness.disabled || !orbitalLicenseReadiness.command) return;
@@ -3158,7 +3153,7 @@
                   }}
                 >
                   {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (2,500cr)`
+                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (${LICENSE_FEE})`
                     : orbitalLicenseReadiness.buttonLabel}
                 </button>
               {/if}
@@ -4463,8 +4458,6 @@
                   {@const curOrbitalId =
                     app.tacsim.spaceFire.lock?.id ??
                     app.tacsim.spaceFire.lockId ??
-                    app.tacsim.spaceFire.mining?.approachingRock ??
-                    app.tacsim.spaceFire.mining?.matchedRock ??
                     lastCycledOrbitalId}
                   {@const nextOrbitalTarget = nextOrbitalTargetAfter(curOrbitalId, 1)}
                   {@const canCycleNextOrbital = Boolean(
@@ -4483,8 +4476,8 @@
                       ? "Hull wrecked — sensors offline"
                       : dockingActive
                         ? "6-DOF docking approach active — abort dock first"
-                        : !spaceCanSensors && !spaceCanMove
-                          ? "Requires Command, Helm, Tactical, or EW bridge station"
+                        : !spaceCanSensors
+                          ? "Requires Command, Tactical, or EW bridge station"
                           : canCycleNextOrbital && nextOrbitalTarget
                             ? `Lock next: ${nextOrbitalTarget.target.label ?? nextOrbitalTarget.target.id} (Tab)`
                             : "No other orbital target to lock"}
@@ -4492,7 +4485,7 @@
                       const next = nextOrbitalTargetAfter(curOrbitalId, 1);
                       if (!next) return;
                       lastCycledOrbitalId = next.target.id;
-                      sendTacCmd(orbitalTargetCommand(next.target));
+                      sendTacCmd(`+tac/lock ${next.target.id}`);
                     }}>Next Target</button
                   >
                 {/if}

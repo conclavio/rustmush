@@ -80,23 +80,21 @@ namespace TacSim.Tests
             Assert.AreEqual(12, blocked.HoldDutiableUnits);
             Assert.AreEqual(320000L, blocked.HoldDutiableCatalogMinor);
             Assert.AreEqual(6400L, blocked.KirkwoodTransitDutyMinor);
-            Assert.AreEqual(32, blocked.IsidisDutiableUnits);
-            Assert.AreEqual(15000L, blocked.IsidisImportDutyMinor);
+            // The 20 t in the tank are not cargo.
+            Assert.AreEqual(12, blocked.IsidisDutiableUnits);
+            Assert.AreEqual(11000L, blocked.IsidisImportDutyMinor);
             Assert.AreEqual(2, blocked.StrategicOreQty);
             Assert.AreEqual("blocked", blocked.RestrictedStatus);
             Assert.AreEqual("restricted_risk", blocked.Status);
-            Assert.AreEqual("+territory", blocked.CheckTerritoryCommand);
-            Assert.AreEqual("+law", blocked.CheckLawCommand);
-            Assert.AreEqual("+license", blocked.CheckLicenseCommand);
             Assert.AreEqual("+claim", blocked.CheckClaimsCommand);
 
-            // Active license + registered claim clears restricted gate into duty_exposure
+            // An active license and a claim on the ground: the claim is not one on a strategic rock.
             var claims = new ParsedClaimsPortfolio();
             claims.Claims.Add(new ParsedMiningClaim { Site = "ahuna_mons", Block = "A" });
-            var cleared = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "active", claims);
-            Assert.AreEqual("papers_ready", cleared.RestrictedStatus);
-            Assert.AreEqual("duty_exposure", cleared.Status);
-            StringAssert.StartsWith("If the Republic Holds: Kirkwood ", cleared.StatusLabel);
+            var claimed = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade, "active", claims);
+            Assert.AreEqual("verify_papers", claimed.RestrictedStatus);
+            Assert.AreEqual("restricted_risk", claimed.Status);
+            Assert.AreEqual("Claim Not Checked", claimed.StatusLabel);
             StringAssert.Contains("Only under Republic hold: Kirkwood transit duty ", blocked.AdvisoryNote);
 
             // Small dutiable hold hits 50.00cr (5,000 minor) Kirkwood floor
@@ -107,6 +105,7 @@ namespace TacSim.Tests
             }"));
             var smallPlan = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(small);
             Assert.AreEqual(5000L, smallPlan.KirkwoodTransitDutyMinor);
+            StringAssert.StartsWith("If the Republic Holds: Kirkwood ", smallPlan.StatusLabel);
         }
 
         [Test]
@@ -136,7 +135,6 @@ namespace TacSim.Tests
 
             var calm = TacSimEconomyParsers.BuildEmergencyReachPremiumAdvisor(new TacSimTradeAndShipState());
             Assert.AreEqual("calm_sky", calm.Status);
-            Assert.AreEqual("+chart", calm.CheckChartCommand);
             Assert.AreEqual("+market", calm.RefreshBulletinCommand);
         }
 

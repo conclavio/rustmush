@@ -133,6 +133,14 @@ impl Objective {
     fn is_observation(&self) -> bool {
         *self == Self::Observation
     }
+    /// Whether the objective is met only while the player is there. It is recorded on the spot, and
+    /// not before the ones in front of it.
+    pub(crate) fn in_person(&self) -> bool {
+        matches!(
+            self,
+            Self::Observation | Self::Passenger { .. } | Self::Contact { .. }
+        )
+    }
     pub fn check(&self) -> Result<(), String> {
         let valid = match self {
             Self::Observation | Self::CoopEnrolment | Self::SurveyCommission => true,

@@ -2071,8 +2071,8 @@ fn counts_as_trade(c: &EconomicContract) -> bool {
 fn party_at_cap(store: &EconomyStore, party: &PrincipalId) -> bool {
     store
         .snapshot()
-        .live_contracts()
-        .filter(|c| c.state.is_live() && c.consent.parties.contains(party))
+        .contracts_of(party, false)
+        .filter(|c| c.state.is_live())
         .count()
         >= MAX_LIVE_CONTRACTS_PER_PARTY
 }
@@ -3115,8 +3115,12 @@ fn cancel_lease_obligations(ctx: &mut Ctx<'_>, id: ContractId) {
 }
 
 fn live_contract(ctx: &Ctx<'_>, id: ContractId) -> Option<EconomicContract> {
-    ctx.w
-        .module_state::<EconomyStore>()?
+    legacy_contract(ctx.w, id)
+}
+
+/// [`live_contract`] for one who only reads.
+fn legacy_contract(w: &World, id: ContractId) -> Option<EconomicContract> {
+    w.module_state::<EconomyStore>()?
         .snapshot()
         .contract(id)
         .filter(|contract| contract.consent.managed.is_none())
@@ -7873,10 +7877,8 @@ pub fn job_bond(fee: Amount) -> Option<Amount> {
 fn job_budget_spent(store: &EconomyStore, principal: &PrincipalId) -> bool {
     store
         .snapshot()
-        .contracts()
-        .filter(|c| {
-            c.state.is_live() && job_shape(c).is_some() && c.consent.parties.contains(principal)
-        })
+        .contracts_of(principal, false)
+        .filter(|c| c.state.is_live() && job_shape(c).is_some())
         .count()
         >= MAX_LIVE_JOBS_PER_PRINCIPAL
 }
@@ -7963,107 +7965,13 @@ pub fn accept_retrieval(
 /// that ends past the posted deadline; whatever the bond's escrow refuses (the acceptor's
 /// funds). Nothing is written when a check refuses.
 pub fn join_job(ctx: &mut Ctx<'_>, id: ContractId, terms: JoinTerms) -> Result<(), ContractError> {
-    if ctx
-        .w
-        .module_state::<EconomyStore>()
-        .is_none_or(EconomyStore::is_frozen)
-    {
-        return Err(ContractError::Infeasible("the economy is frozen"));
-    }
+    let (mut c, fee_account) = joinable(ctx.w, ctx.actor, id, &terms)?;
     let JoinTerms {
         acceptor,
         account,
         bond,
-        term_ic,
+        ..
     } = terms;
-    let standing = match &acceptor {
-        PrincipalId::Object(who) => *who == ctx.actor,
-        PrincipalId::Organization(_) => {
-            crate::module::party_cap(ctx.w, &acceptor, crate::contract::PartyCap::Accept)
-                || crate::notice::acts_for(ctx.w, ctx.actor, &acceptor)
-        }
-        PrincipalId::System(_) => false,
-    };
-    if !standing {
-        return Err(ContractError::NoStanding);
-    }
-    let acceptor_instrument = ctx
-        .w
-        .module_state::<EconomyStore>()
-        .and_then(|store| store.snapshot().account(account).cloned())
-        .filter(|row| {
-            principal_key(&row.owner) == principal_key(&acceptor)
-                && row.status == AccountStatus::Active
-        })
-        .map(|row| row.instrument)
-        .ok_or(ContractError::NoStanding)?;
-    let mut c = live_contract(ctx, id)
-        .filter(|c| job_shape(c).is_some())
-        .ok_or(ContractError::NoStanding)?;
-    if principal_key(&c.issuer) == principal_key(&acceptor) {
-        return Err(ContractError::NoStanding);
-    }
-    if job_acceptor(&c).is_some()
-        || c.state != ContractState::Active
-        || c.pending.is_some()
-        || !c.fully_accepted()
-        || c.escrow.is_empty()
-    {
-        return Err(ContractError::State(id));
-    }
-    if let Some(store) = ctx.w.module_state::<EconomyStore>() {
-        if party_at_cap(store, &acceptor) {
-            return Err(ContractError::TooLarge(PARTY_CAP_REFUSAL));
-        }
-        if job_budget_spent(store, &acceptor) {
-            return Err(ContractError::TooLarge(JOB_CAP_REFUSAL));
-        }
-    }
-    if bond.is_some_and(|b| b.minor() <= 0) {
-        return Err(ContractError::Infeasible("a bond is positive"));
-    }
-    if let Some(term) = term_ic {
-        if term <= 0 {
-            return Err(ContractError::Infeasible("a job's term is positive"));
-        }
-        let ends = ctx.w.world_ic_now().at.saturating_add(term);
-        let posted = c.consent.deadline.map(|d| d.at);
-        if posted.is_none_or(|at| ends > at) {
-            return Err(ContractError::Infeasible(
-                "the job's term ends past its posted deadline",
-            ));
-        }
-        c.consent.deadline = Some(EconomicDeadline {
-            clock: EconomicClock::WorldIc,
-            at: ends,
-        });
-    }
-    let fee_account = job_shape(&c)
-        .map(|j| j.fee_account)
-        .ok_or(ContractError::NoStanding)?;
-    // P2-MOD-45: verify `acceptor`'s account matches the posted job's fee instrument
-    // (and that the instrument is active) BEFORE mutating the contract or placing bond
-    // escrow, preventing permanently un-settleable / un-forfeitable mixed-instrument jobs.
-    {
-        let store = ctx
-            .w
-            .module_state::<EconomyStore>()
-            .ok_or(ContractError::Infeasible("the economy is frozen"))?;
-        let snap = store.snapshot();
-        let fee_row = snap
-            .account(fee_account)
-            .filter(|row| row.status == AccountStatus::Active)
-            .ok_or(ContractError::NoSuchAccount(fee_account))?;
-        if acceptor_instrument != fee_row.instrument {
-            return Err(ContractError::InstrumentMismatch);
-        }
-        let inst_active = snap
-            .instrument(&fee_row.instrument)
-            .is_some_and(|i| i.status == InstrumentStatus::Active);
-        if !inst_active {
-            return Err(ContractError::Infeasible("instrument is not active"));
-        }
-    }
     c.consent.parties.push(acceptor.clone());
     c.consent.terms.remainder_to = account;
     if let Some(bond) = bond {
@@ -8154,6 +8062,130 @@ pub fn join_job(ctx: &mut Ctx<'_>, id: ContractId, terms: JoinTerms) -> Result<(
     }
     ctx.gate_on_durable_ack();
     Ok(())
+}
+
+/// **Whether [`join_job`] would take these terms from `actor` now**: its own checks, and whether
+/// the acceptor's account covers the bond. A panel asks this before the player does.
+///
+/// # Errors
+///
+/// As [`join_job`].
+pub fn may_join_job(
+    w: &World,
+    actor: ObjId,
+    id: ContractId,
+    terms: &JoinTerms,
+) -> Result<(), ContractError> {
+    joinable(w, actor, id, terms)?;
+    let Some(bond) = terms.bond else {
+        return Ok(());
+    };
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(ContractError::NoStanding)?;
+    let account = store
+        .snapshot()
+        .account(terms.account)
+        .ok_or(ContractError::NoStanding)?;
+    let left = account
+        .available()
+        .and_then(|available| available.checked_sub(bond))
+        .ok_or(ContractError::Refused(EconomyError::Overflow))?;
+    crate::engine::leaves_enough(account, left, true).map_err(ContractError::Refused)
+}
+
+/// Every check that [`join_job`] makes before it writes. Answers the contract with its deadline
+/// moved to the term's end, and the account that the poster paid the fee from.
+fn joinable(
+    w: &World,
+    actor: ObjId,
+    id: ContractId,
+    terms: &JoinTerms,
+) -> Result<(EconomicContract, AccountId), ContractError> {
+    let store = w
+        .module_state::<EconomyStore>()
+        .filter(|store| !store.is_frozen())
+        .ok_or(ContractError::Infeasible("the economy is frozen"))?;
+    let snap = store.snapshot();
+    let acceptor = &terms.acceptor;
+    let standing = match acceptor {
+        PrincipalId::Object(who) => *who == actor,
+        PrincipalId::Organization(_) => {
+            crate::module::party_cap(w, acceptor, crate::contract::PartyCap::Accept)
+                || crate::notice::acts_for(w, actor, acceptor)
+        }
+        PrincipalId::System(_) => false,
+    };
+    if !standing {
+        return Err(ContractError::NoStanding);
+    }
+    let acceptor_instrument = snap
+        .account(terms.account)
+        .filter(|row| {
+            principal_key(&row.owner) == principal_key(acceptor)
+                && row.status == AccountStatus::Active
+        })
+        .map(|row| &row.instrument)
+        .ok_or(ContractError::NoStanding)?;
+    let mut c = legacy_contract(w, id)
+        .filter(|c| job_shape(c).is_some())
+        .ok_or(ContractError::NoStanding)?;
+    if principal_key(&c.issuer) == principal_key(acceptor) {
+        return Err(ContractError::NoStanding);
+    }
+    if job_acceptor(&c).is_some()
+        || c.state != ContractState::Active
+        || c.pending.is_some()
+        || !c.fully_accepted()
+        || c.escrow.is_empty()
+    {
+        return Err(ContractError::State(id));
+    }
+    if party_at_cap(store, acceptor) {
+        return Err(ContractError::TooLarge(PARTY_CAP_REFUSAL));
+    }
+    if job_budget_spent(store, acceptor) {
+        return Err(ContractError::TooLarge(JOB_CAP_REFUSAL));
+    }
+    if terms.bond.is_some_and(|b| b.minor() <= 0) {
+        return Err(ContractError::Infeasible("a bond is positive"));
+    }
+    if let Some(term) = terms.term_ic {
+        if term <= 0 {
+            return Err(ContractError::Infeasible("a job's term is positive"));
+        }
+        let ends = w.world_ic_now().at.saturating_add(term);
+        let posted = c.consent.deadline.map(|d| d.at);
+        if posted.is_none_or(|at| ends > at) {
+            return Err(ContractError::Infeasible(
+                "the job's term ends past its posted deadline",
+            ));
+        }
+        c.consent.deadline = Some(EconomicDeadline {
+            clock: EconomicClock::WorldIc,
+            at: ends,
+        });
+    }
+    let fee_account = job_shape(&c)
+        .map(|j| j.fee_account)
+        .ok_or(ContractError::NoStanding)?;
+    // P2-MOD-45: verify `acceptor`'s account matches the posted job's fee instrument
+    // (and that the instrument is active) BEFORE mutating the contract or placing bond
+    // escrow, preventing permanently un-settleable / un-forfeitable mixed-instrument jobs.
+    let fee_row = snap
+        .account(fee_account)
+        .filter(|row| row.status == AccountStatus::Active)
+        .ok_or(ContractError::NoSuchAccount(fee_account))?;
+    if *acceptor_instrument != fee_row.instrument {
+        return Err(ContractError::InstrumentMismatch);
+    }
+    let inst_active = snap
+        .instrument(&fee_row.instrument)
+        .is_some_and(|i| i.status == InstrumentStatus::Active);
+    if !inst_active {
+        return Err(ContractError::Infeasible("instrument is not active"));
+    }
+    Ok((c, fee_account))
 }
 
 /// **Cancel a retrieval** (doc 41 cut RS.5, Q-41-11): the host's clerk ends a lapsed

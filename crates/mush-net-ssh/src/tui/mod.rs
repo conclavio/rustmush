@@ -24,6 +24,7 @@ pub mod avatar_modal;
 mod backend;
 pub mod chat_offers;
 mod cockpit_text;
+pub mod desk;
 mod detachment;
 pub mod ground_tactics;
 pub mod helm;
@@ -34,8 +35,11 @@ mod market;
 mod mind_workshop;
 pub mod panels;
 pub mod pixel;
+pub mod port_feeds;
 pub mod port_walk;
 pub mod quests;
+#[cfg(test)]
+mod recorded_server;
 pub mod render;
 pub mod replay;
 pub mod screen;
@@ -125,6 +129,25 @@ impl TuiSession {
     pub fn heal_queries(&mut self) -> Vec<(String, serde_json::Value)> {
         let now = self.app.now();
         self.app.heal_queries(now)
+    }
+
+    /// The clock of the port feeds; see [`TuiApp::port_feeds_tick`].
+    #[must_use]
+    pub fn port_feeds_tick(
+        &mut self,
+        now: std::time::Instant,
+    ) -> (Vec<port_feeds::PortRequest>, bool) {
+        self.app.port_feeds_tick(now)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn port_feeds(&mut self) -> &mut port_feeds::PortFeedStore {
+        &mut self.app.port_feeds
+    }
+
+    /// A `panel.changed` frame that this connection got before the TUI opened.
+    pub fn panel_changed(&mut self, frame: &serde_json::Value) {
+        self.app.port_feeds.changed(frame);
     }
 
     /// Feed a burst of raw input bytes; see [`InputResult`].

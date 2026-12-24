@@ -354,8 +354,8 @@ describe("groundCombatTactics", () => {
     expect(buildSimAiClassCommand("III")).toBe("sim ai class III");
     expect(buildSimAiClassCommand("bogus")).toBe("sim ai class I");
 
-    expect(buildSimQuickPresetCommands(6, "hold", 3)).toEqual(["sim ai 3", "sim mode hold"]);
-    expect(buildSimQuickPresetCommands(1, "skirmish")).toEqual(["sim ai 1", "sim mode skirmish"]);
+    expect(buildSimQuickPresetCommands(6, "hold", 3)).toEqual(["sim mode hold", "sim ai 3"]);
+    expect(buildSimQuickPresetCommands(1, "skirmish")).toEqual(["sim mode skirmish", "sim ai 1"]);
     expect(buildSimMindProfileCommand("sniper", false)).toBe("sim mind Standard profile Sniper");
     expect(buildSimMindProfileCommand("hunter", true)).toBe("sim ai mind Standard profile Hunter");
     expect(buildSimMindProfileCommand("none", true)).toBe("sim ai mind none");

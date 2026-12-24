@@ -106,6 +106,7 @@ import { RequestStore } from "./stores/requests.svelte";
 import { NotificationStore } from "./stores/notifications.svelte";
 import { LlmDashboardStore } from "./stores/llm.svelte";
 import { MailStore } from "./stores/mail.svelte";
+import { PANEL_CHANGED_FEED, PortFeedStore } from "./stores/portFeeds.svelte";
 import { PresenceStore } from "./stores/presence.svelte";
 import { RollsStore } from "./stores/rolls.svelte";
 import {
@@ -223,6 +224,8 @@ type PendingReq =
   | { kind: "mind.market"; gen: number }
   | { kind: "mind.holdings"; gen: number }
   | { kind: "port.trade" }
+  // Doc 53 unit CL.20a: a request of `portFeeds`, by the store's own number.
+  | { kind: "port.feed"; ask: number }
   | { kind: "tacsim.content" }
   | { kind: "tacsim.quests" }
   | { kind: "tacsim.avatar" };
@@ -411,14 +414,16 @@ export class GameApp {
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
+    notice: (text) => this.#localNotice(text),
+  });
+  /** The sections of the port feeds that the open windows show (doc 53 unit CL.20a). */
+  portFeeds = new PortFeedStore((ask, feed, params) => {
+    this.#req({ kind: "port.feed", ask }, { t: "panel_subscribe", d: { feed, params: params as never } });
   });
   /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
   quests = new QuestsStore();
 
   screen = $state<Screen>("login");
-  /** The latest `scenes` keyframe (the scene screen's glance rides in
-   * `ambient.scene`; this is the full record for a future scene screen). */
-  sceneFrame = $state<unknown>(null);
   /** The latest `ground.draft.v1` frame answered on `arena.map` (`D-30-8`). */
   groundDraftFrame = $state<Record<string, unknown> | null>(null);
   /** The palette's current rows and highlight. */
@@ -464,13 +469,16 @@ export class GameApp {
       caps: () => this.#caps(),
       onStatus: (s) => {
         this.session.status = s;
+        // Ids from a previous socket never resolve. Not on `hello`: a request can go out on the
+        // new socket before it, and its answer still comes.
+        if (s === "connected") this.#pending.clear();
         if (s !== "connected") this.#clearMinds();
         // The picture is drawn here from the feeds (doc 21 cut G.8), so a
         // reconnect asks the gateway for nothing; the space feeds the old
         // connection carried go with it.
         if (s !== "connected") {
           this.picture.clear();
-          this.tacsim.batchDispatcher.clear();
+          this.tacsim.logStoppedBatch("The connection was lost.", this.tacsim.batchDispatcher.clear());
         }
         if (s === "closed") {
           // A clean close never reconnects on its own: nothing will answer
@@ -530,7 +538,7 @@ export class GameApp {
         // may be reminted for something else — drop it so a stale answer is
         // never sent.
         this.requests.clear();
-        this.tacsim.batchDispatcher.clear();
+        this.tacsim.logStoppedBatch("The session started again.", this.tacsim.batchDispatcher.clear());
         // Channel tabs have the same seam: their cached backlog may now be
         // missing the same messages, but `backlogFetched` would otherwise
         // block ever re-requesting it. Clear it (applyBacklog dedups by seq,
@@ -692,8 +700,8 @@ export class GameApp {
     // Review B-166: Clear session BEFORE tacsim so tacsim.clear() never reloads the prior character's avatar.
     this.session.clear();
     this.tacsim.clear();
+    this.portFeeds.clear();
     this.quests.reset();
-    this.sceneFrame = null;
     this.paletteEntries = [];
     this.paletteSelected = 0;
     this.roomView = null;
@@ -839,7 +847,10 @@ export class GameApp {
     });
     c.on("session_info", (env) => {
       const charChanged = this.session.character?.id !== env.d.character.id;
-      if (charChanged) this.#clearMinds();
+      if (charChanged) {
+        this.#clearMinds();
+        this.portFeeds.clear();
+      }
       this.session.character = env.d.character;
       this.session.account = env.d.account;
       this.session.connections = env.d.connections;
@@ -900,7 +911,7 @@ export class GameApp {
    * scenes feed — each gated on the hello's panel manifest — plus legal
    * actions through its own resync guard. */
   #hydrate(): void {
-    this.#pending.clear(); // ids from a previous socket never resolve
+    this.portFeeds.connected();
     // Likewise a backlog page requested on a previous socket never arrives
     // (I12): release the in-flight latch on every hello. Same rule for the
     // unit feed's coalesced resync (I8) — a request armed on a previous
@@ -1116,6 +1127,10 @@ export class GameApp {
     if ((pending?.kind === "mind.market" || pending?.kind === "mind.holdings") && pending.gen !== this.market.generation) {
       // 17g cut C3c: a market page asked before the store's last reset (a character switch
       // on this socket): the previous character's quotes and holdings, never painted here.
+      return;
+    }
+    if (pending?.kind === "port.feed") {
+      this.portFeeds.answer(pending.ask, event);
       return;
     }
     if (pending?.kind === "sheet") {
@@ -1430,9 +1445,11 @@ export class GameApp {
     } else if (d.feed.endsWith(".vitals")) {
       this.vitals.apply(d.feed, d.data, Date.now());
     } else if (d.feed === "scenes") {
-      this.sceneFrame = d.data;
+      this.portFeeds.pushed("scenes", d.data);
     } else if (d.feed === "npc.thinking") {
       this.presence.applyThinking(d.data, Date.now());
+    } else if (d.feed === PANEL_CHANGED_FEED) {
+      this.portFeeds.changed(d.data);
     } else if (d.feed === PORT_TRADE_FEED) {
       if (d.kind === "keyframe") {
         this.tacsim.observePortTrade(d.data);

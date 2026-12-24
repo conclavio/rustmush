@@ -80,7 +80,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void StationGeometryAudit_AllShippedStationsGradeAAndViewRepairsMultiDeck()
+        public void StationGeometryAudit_AllShippedStationsScore100AndViewRepairsMultiDeck()
         {
             var repoRoot = System.IO.Path.GetFullPath(System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "..", ".."));
             string atlasDir = System.IO.Path.Combine(repoRoot, "crates", "tacsim", "content", "atlas");
@@ -96,7 +96,6 @@ namespace TacSim.Tests
                 var doc = JsonNode.Parse(System.IO.File.ReadAllText(files[i]));
                 var rep = TacSimStationAutoLayoutModel.AuditFloorplanGeometry(doc);
                 Assert.IsTrue(rep.Ready, $"{files[i]}: {rep.Summary}");
-                Assert.AreEqual("A", rep.Grade, $"{files[i]}: {rep.Summary}");
                 Assert.AreEqual(100, rep.GeometryScore, $"{files[i]}: {rep.Summary}");
             }
 
@@ -122,7 +121,6 @@ namespace TacSim.Tests
 
                 var res1 = view.TriggerAutoPackStationGeometry();
                 Assert.IsTrue(res1.Changed);
-                Assert.AreEqual("A", res1.AfterReport.Grade);
                 Assert.AreEqual(100, res1.AfterReport.GeometryScore);
 
                 var res2 = view.TriggerAutoPackStationGeometry();

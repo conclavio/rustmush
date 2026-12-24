@@ -92,10 +92,16 @@ pub const JOBS_HEAD: &str = "Open retrieval jobs:";
 /// One job: `{job}`, `{name}`, `{lies}`, `{port}`, `{fee}`, `{days}`, `{who}`.
 pub const JOB_LINE: &str =
     "  {job}  {name} — lies {lies}; to {port}; fee {fee}; {days} IC days left{who}";
-/// The post's preview: `{name}`, `{port}`, `{fee}`, `{floor}`, `{days}`.
+/// The post's preview: `{name}`, `{port}`, `{fee}`, `{floor}`, `{days}`, and `{after}`
+/// ([`POST_THEN_HOUSE`] or [`POST_THEN_BOARD`]).
 pub const POST_PREVIEW: &str = "Post a retrieval of {name} to {port} for {fee} (Tycho Mutual's \
      quote, the floor, is {floor}). The fee is escrowed now and paid on delivery; anyone may \
-     accept within {days} IC days, then Tycho Mutual takes it. Add go to post.";
+     accept within {days} IC days. {after} Add go to post.";
+/// What becomes of an unaccepted job bound for Tycho Mutual's own port.
+pub const POST_THEN_HOUSE: &str = "If nobody does, Tycho Mutual takes it.";
+/// What becomes of one bound elsewhere: `{home}`.
+pub const POST_THEN_BOARD: &str = "Tycho Mutual takes only jobs bound for {home}, so this one \
+     stays on the board for others, and your fee comes back if nobody does it.";
 /// The post, done: `{name}`, `{job}`, `{fee}`.
 pub const POSTED: &str = "Retrieval job {job} posted for {name}: {fee} escrowed, paid on \
      delivery. +salvage/jobs lists it.";
@@ -180,6 +186,20 @@ pub enum RetrievalStage {
     Delivered,
     /// Paid, cancelled or expired: nothing more happens.
     Closed,
+}
+
+impl RetrievalStage {
+    /// The stage, for a list of one's own jobs.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Open => "posted, waiting for somebody to take it",
+            Self::Accepted => "taken",
+            Self::House => "Tycho Mutual's now",
+            Self::Delivered => "handed over, waiting for the fee",
+            Self::Closed => "closed",
+        }
+    }
 }
 
 /// **A handover** (the delivery fact's content): where, when, and by whose act.
@@ -309,6 +329,29 @@ pub(crate) fn orders(w: &World) -> Vec<RetrievalOrder> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The retrieval whose contract is `contract`, when it reads.
+pub(crate) fn order_of_contract(w: &World, contract: u64) -> Option<RetrievalOrder> {
+    orders(w)
+        .into_iter()
+        .find(|order| order.contract == contract)
+}
+
+/// Whether a retrieval's record does not read. Nobody knows whose it is.
+pub(crate) fn any_unreadable(w: &World) -> bool {
+    w.module_state::<TacsimStore>().is_some_and(|store| {
+        store
+            .retrievals
+            .values()
+            .any(|slot| matches!(slot, RetrievalSlot::Unreadable))
+    })
+}
+
+/// Whose job `order` is: those who act for its poster or for its acceptor.
+pub(crate) fn readers(w: &World, order: &RetrievalOrder) -> std::collections::BTreeSet<ObjId> {
+    let posters = mush_economy::principal_holders(w, &order.poster);
+    crate::services::readers(w, posters, order.acceptor.as_ref())
 }
 
 /// **Whether `who` acts for `principal`**: the character themself, or one the economy names
@@ -527,14 +570,32 @@ pub(crate) fn port_name(w: &World, entry: &CanonicalId) -> String {
         )
 }
 
-/// Where a hull lies, for the board.
-fn lies_line(w: &World, hull: ObjId) -> String {
+/// Where a hull lies, as the board tells it.
+pub(crate) enum Lies {
+    /// On the ground of a site, by its lane entry.
+    Site(CanonicalId),
+    /// In the bay of a ship.
+    Aboard(ObjId),
+    /// The board does not say.
+    Elsewhere,
+}
+
+/// Where `hull` lies, for the board.
+pub(crate) fn lies(w: &World, hull: ObjId) -> Lies {
     if let Some((site, _)) = crate::surface::tow::ground_pose(w, hull) {
-        return format!("on {}", port_name(w, &site));
+        return Lies::Site(site);
     }
     match crate::surface::act::where_is(w, hull) {
-        crate::surface::act::Where::Bay { hull: carrier } => format!("aboard {}", name(w, carrier)),
-        _ => "elsewhere".to_owned(),
+        crate::surface::act::Where::Bay { hull: carrier } => Lies::Aboard(carrier),
+        _ => Lies::Elsewhere,
+    }
+}
+
+fn lies_line(w: &World, hull: ObjId) -> String {
+    match lies(w, hull) {
+        Lies::Site(site) => format!("on {}", port_name(w, &site)),
+        Lies::Aboard(carrier) => format!("aboard {}", name(w, carrier)),
+        Lies::Elsewhere => "elsewhere".to_owned(),
     }
 }
 
@@ -620,6 +681,44 @@ pub(crate) fn retrieval_bond(fee_minor: i64) -> Option<Amount> {
     (minor > 0).then_some(Amount::from_minor(minor))
 }
 
+/// The terms on which `acceptor` joins `order`. Doc 48 cut EX.5 (Q-48-12, -13) & P2-TSW-14: a
+/// player or their org always escrows a minimum bond on retrieval acceptance (forfeit to the poster
+/// on lapse); the house's fallback posts none.
+fn join_terms(
+    order: &RetrievalOrder,
+    (acceptor, account): (PrincipalId, AccountId),
+    house_acceptance: bool,
+) -> mush_economy::JoinTerms {
+    let bond = (!house_acceptance)
+        .then(|| retrieval_bond(order.fee_minor))
+        .flatten();
+    mush_economy::JoinTerms {
+        acceptor,
+        account,
+        bond,
+        term_ic: None,
+    }
+}
+
+/// Whether `actor`, taking `order` for `acceptor`, posted it or acts for whoever did.
+fn is_own(w: &World, actor: ObjId, order: &RetrievalOrder, acceptor: &PrincipalId) -> bool {
+    acts_for(w, actor, &order.poster) || *acceptor == order.poster
+}
+
+/// **Whether `+salvage/accept` takes the open `order` from `actor` now**, for themselves.
+///
+/// # Errors
+///
+/// The line the verb would answer.
+pub(crate) fn may_take(w: &World, actor: ObjId, order: &RetrievalOrder) -> Result<(), String> {
+    if is_own(w, actor, order, &PrincipalId::Object(actor)) {
+        return Err(OWN_JOB.to_owned());
+    }
+    let terms = join_terms(order, crate::services::own_taker(w, actor)?, false);
+    mush_economy::may_join_job(w, actor, ContractId(order.contract), &terms)
+        .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))
+}
+
 /// **Accept `hull`'s open job** for `acceptor` (Q-41-8): the contract's second party, and the
 /// record's acceptor — with a performance window for a player, none for the house (Tycho's
 /// window is what remains of the contract).
@@ -639,22 +738,9 @@ pub fn accept(
     if order.poster == acceptor {
         return Err(OWN_JOB.to_owned());
     }
-    // Doc 48 cut EX.5 (Q-48-12, -13) & P2-TSW-14: a player or their org always escrows a minimum
-    // bond on retrieval acceptance (forfeit to the poster on lapse); the house's fallback posts none.
-    let bond = (!house_acceptance)
-        .then(|| retrieval_bond(order.fee_minor))
-        .flatten();
-    mush_economy::join_job(
-        ctx,
-        ContractId(order.contract),
-        mush_economy::JoinTerms {
-            acceptor: acceptor.clone(),
-            account,
-            bond,
-            term_ic: None,
-        },
-    )
-    .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
+    let terms = join_terms(&order, (acceptor.clone(), account), house_acceptance);
+    mush_economy::join_job(ctx, ContractId(order.contract), terms)
+        .map_err(|error| ACCEPT_FAILED.replace("{why}", &error.to_string()))?;
     let now = ctx.w.world_ic_now().at;
     order.acceptor = Some(acceptor);
     if house_acceptance {
@@ -1126,7 +1212,12 @@ pub(crate) fn retrieve_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError>
         return Err(CmdError::msg(ALREADY_POSTED.replace("{job}", &order.job())));
     }
     if !go {
+        let after = match house(ctx.w).filter(|house| house.port != destination) {
+            Some(house) => POST_THEN_BOARD.replace("{home}", &port_name(ctx.w, &house.port)),
+            None => POST_THEN_HOUSE.to_owned(),
+        };
         let line = POST_PREVIEW
+            .replace("{after}", &after)
             .replace("{name}", &name(ctx.w, hull))
             .replace("{port}", &port_name(ctx.w, &destination))
             .replace("{fee}", &crate::port::coop::money_minor(ctx, fee_minor))
@@ -1251,7 +1342,7 @@ pub(crate) fn accept_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
     let order = order_of(ctx.w, hull)
         .filter(|order| order.stage == RetrievalStage::Open)
         .ok_or_else(|| CmdError::msg(NO_SUCH_JOB.replace("{job}", word.trim())))?;
-    if acts_for(ctx.w, ctx.actor, &order.poster) || acceptor == order.poster {
+    if is_own(ctx.w, ctx.actor, &order, &acceptor) {
         return Err(CmdError::msg(OWN_JOB));
     }
     let bond = retrieval_bond(order.fee_minor)
@@ -1274,9 +1365,11 @@ pub(crate) fn accept_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         return Ok(());
     }
     let account = match &acceptor {
-        PrincipalId::Object(_) => crate::port::credit::own_account(ctx.w, ctx.actor)
-            .map(|a| a.id)
-            .ok_or_else(|| CmdError::msg("You have no account to be paid into."))?,
+        PrincipalId::Object(_) => {
+            crate::services::own_taker(ctx.w, ctx.actor)
+                .map_err(CmdError::msg)?
+                .1
+        }
         org => credit_account_of(ctx.w, org).ok_or_else(|| CmdError::msg(ORG_NO_ACCOUNT))?,
     };
     let order = accept(ctx, hull, (acceptor.clone(), account), false).map_err(CmdError::msg)?;
@@ -1359,6 +1452,13 @@ pub const DEBT_LINE: &str = "  #{id}  {amount} to {creditor} ({state}) — +debt
 pub const DEBT_PAID: &str = "Debt #{id} paid: {amount} to {creditor}.";
 /// Not one of yours.
 pub const NO_SUCH_DEBT: &str = "You owe no debt #{id}; +debts lists yours.";
+/// A charge of theirs that repeats, which nobody pays by hand.
+pub const CHARGE_REPEATS: &str = "#{id} is taken from your account when it falls due.";
+/// One that went unpaid past its grace, and comes back by itself.
+pub const CHARGE_WAITS: &str =
+    "#{id} was missed too often. It is taken again once your account covers it.";
+/// One that is out of the due pool until somebody puts it back.
+pub const CHARGE_STOPPED: &str = "#{id} is stopped, and nothing is taken for it now.";
 /// The account cannot cover it: `{amount}`.
 pub const DEBT_SHORT: &str = "Your account cannot cover {amount}; nothing was paid.";
 /// `+debts`' usage.
@@ -1413,10 +1513,32 @@ fn debt_cause(o: &mush_economy::Obligation) -> Option<mush_economy::DebtCause<'_
     }
 }
 
-/// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed` ([`owed`]), and
-/// that the account covers it. A debt and the cause it is paid under, or the command's refusal.
+/// What becomes of `id` when it is a live charge of `who`'s that repeats. A missed one of the class
+/// with arrears is put back by the economy when it can be paid (`mush_economy`'s sweep).
+fn charge_line(w: &World, who: &PrincipalId, id: u64) -> Option<&'static str> {
+    use mush_economy::ObligationStatus::{
+        Active, Cancelled, Delinquent, Grace, Satisfied, Suspended,
+    };
+    let store = w.module_state::<EconomyStore>()?;
+    let id = mush_economy::ObligationId(id);
+    let o = store.snapshot().obligation(id)?;
+    if &o.debtor != who || o.schedule.cadence.is_none() {
+        return None;
+    }
+    match o.status {
+        Active | Grace { .. } => Some(CHARGE_REPEATS),
+        Delinquent if o.arrears.is_some() && o.holders().is_empty() => Some(CHARGE_WAITS),
+        Delinquent | Suspended { .. } => Some(CHARGE_STOPPED),
+        Satisfied | Cancelled => None,
+    }
+}
+
+/// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed`, what `who` owes
+/// ([`owed`]), and that the account covers it. A debt and the cause it is paid under, or the
+/// command's refusal.
 pub(crate) fn payable<'a>(
     w: &World,
+    who: &PrincipalId,
     owed: &'a [mush_economy::Obligation],
     id: u64,
 ) -> Result<(&'a mush_economy::Obligation, mush_economy::DebtCause<'a>), String> {
@@ -1424,7 +1546,10 @@ pub(crate) fn payable<'a>(
         .iter()
         .find(|o| o.id.0 == id)
         .and_then(|o| Some((o, debt_cause(o)?)))
-        .ok_or_else(|| NO_SUCH_DEBT.replace("{id}", &id.to_string()))?;
+        .ok_or_else(|| {
+            let line = charge_line(w, who, id).unwrap_or(NO_SUCH_DEBT);
+            line.replace("{id}", &id.to_string())
+        })?;
     let covered = w
         .module_state::<EconomyStore>()
         .and_then(|store| store.snapshot().account(debt.debit_account))
@@ -1509,14 +1634,8 @@ pub fn refused_at_desk(ctx: &mut Ctx<'_>) -> bool {
 /// delinquent; else the sentence naming the amount — and every such debt is reinstated, so the
 /// next sweep tries it once more.
 pub fn desk_refusal(ctx: &mut Ctx<'_>) -> Option<String> {
-    let owed = delinquent_debts(ctx.w, ctx.actor);
-    if owed.is_empty() {
-        return None;
-    }
-    let total = owed
-        .iter()
-        .fold(0_i64, |sum, o| sum.saturating_add(o.amount.minor()));
-    for o in owed
+    let line = desk_line(ctx.w, ctx.actor)?;
+    for o in delinquent_debts(ctx.w, ctx.actor)
         .iter()
         .filter(|o| matches!(o.status, mush_economy::ObligationStatus::Delinquent))
     {
@@ -1533,10 +1652,22 @@ pub fn desk_refusal(ctx: &mut Ctx<'_>) -> Option<String> {
             tracing::warn!(obligation = o.id.0, %error, "tacsim: a delinquent debt could not be reinstated at the desk");
         }
     }
+    Some(line)
+}
+
+/// The sentence of [`desk_refusal`]. It only reads.
+pub(crate) fn desk_line(w: &World, actor: ObjId) -> Option<String> {
+    let owed = delinquent_debts(w, actor);
+    if owed.is_empty() {
+        return None;
+    }
+    let total = owed
+        .iter()
+        .fold(0_i64, |sum, o| sum.saturating_add(o.amount.minor()));
     Some(format!(
         "You owe {} in delinquent debts; the desk will not deal with you until they are paid \
          (+debts lists them; +debts/pay <id> pays one).",
-        crate::port::coop::money_minor(ctx, total)
+        crate::port::board::money(w, Amount::from_minor(total))
     ))
 }
 
@@ -1555,7 +1686,7 @@ pub(crate) fn debts_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .parse::<u64>()
             .map_err(|_| CmdError::msg(DEBTS_USAGE))?;
         let debts = owed(ctx.w, &me);
-        let (debt, cause) = payable(ctx.w, &debts, id).map_err(CmdError::msg)?;
+        let (debt, cause) = payable(ctx.w, &me, &debts, id).map_err(CmdError::msg)?;
         let paid = match cause {
             mush_economy::DebtCause::Ruleset(namespace) => {
                 mush_economy::pay_debt(ctx, debt.id, namespace)

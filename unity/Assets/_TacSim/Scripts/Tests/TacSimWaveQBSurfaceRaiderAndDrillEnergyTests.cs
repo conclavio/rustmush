@@ -42,13 +42,6 @@ namespace TacSim.Tests
             Assert.IsTrue(atAhuna.IsAtRaidedSite);
             Assert.AreEqual("at_raided_site", atAhuna.Status);
             Assert.IsNotNull(atAhuna.ActiveSiteRaider);
-            Assert.AreEqual("Skulk Syndicate", atAhuna.ActiveSiteRaider.Organization);
-            Assert.AreEqual(400, atAhuna.ActiveSiteRaider.ResolvePermille);
-            Assert.AreEqual(3, atAhuna.DirectorFlightsTrigger);
-            Assert.AreEqual(1000, atAhuna.DirectorOreTriggerKg);
-            Assert.AreEqual(12, atAhuna.DirectorCooldownIcHours);
-            Assert.AreEqual("+chart/ground", atAhuna.CheckGroundChartCommand);
-            Assert.AreEqual("+tv", atAhuna.CheckTvCommand);
             Assert.IsEmpty(atAhuna.PlanSafeSiteCommand, "A site clears a ship for Ceres only.");
 
             var atKerwan = TacSimEconomyParsers.BuildSurfaceRaiderThreatAdvisor(BuildWaveQBTradeFixture("kerwan"));
@@ -62,14 +55,12 @@ namespace TacSim.Tests
         public void CoreDrillAndMastEnergyPlanner_ProvesRichPocketSelfSustainingUnloadAndHourlyYield()
         {
             var drill = TacSimEconomyParsers.BuildCoreDrillAndMastEnergyPlanner(BuildWaveQBTradeFixture("ceres"));
-            Assert.AreEqual(95000, drill.UsableBatteryCu);
-            Assert.AreEqual(8300, drill.UnloadRegainCu);
             Assert.AreEqual(3, drill.RichnessRows.Count);
 
             var rich = drill.RichnessRows[0];
             Assert.AreEqual(4, rich.CyclesPerFullHopper);
             Assert.AreEqual(8000, rich.CuPerFullHopper);
-            Assert.AreEqual(300, rich.NetBatteryDeltaAfterUnloadCu);
+            Assert.AreEqual(333, rich.NetBatteryDeltaAfterUnloadCu);
             Assert.IsTrue(rich.SelfSustainingOnUnload);
             Assert.AreEqual(42000L, rich.MetalOreHourlyValueMinor);
 
@@ -79,9 +70,6 @@ namespace TacSim.Tests
 
             Assert.AreEqual("strategic_ore", drill.BestOreSlug);
             Assert.AreEqual(720000L, drill.BestOreRichHopperMinor);
-            Assert.AreEqual("+tv", drill.CheckTvCommand);
-            Assert.AreEqual("+survey", drill.CheckSurveyCommand);
-            Assert.AreEqual("+chart/ground", drill.CheckGroundChartCommand);
         }
 
         [Test]

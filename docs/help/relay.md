@@ -9,8 +9,8 @@ conventional route when positions are known; an unknown endpoint waits until it
 can be located or the message expires. All mail travels IC; OOC channels remain immediate.
 
 
-`+relay` shows public links, private links you may discover, and your class; `relay.board` is the matching
-web query. `+relay/receipts` shows timestamps for your retained, arrived traffic.
+`+relay` shows public links, private links you may discover, and your class; a client reads the same links
+from the `relays` section of the `port.network` feed. `+relay/receipts` shows timestamps for your retained, arrived traffic.
 Leaving a channel removes access to its receipts as well as its history. Private
 link stamps also require current discovery rights.
 

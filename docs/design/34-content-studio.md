@@ -28,7 +28,7 @@
 >     until the packs it requires are published. The wizard says so.
 >   - The corridor and raider wizards are hidden on both clients. The game reads one lane file and one
 >     raider file, so a new file of either kind would never be played. Edit the shipped file instead.
->   - A wizard's preview grade is the client's advice. Only the server's Check says that a pack is good.
+>   - A wizard's preview score is the client's advice. Only the server's Check says that a pack is good.
 >   - An arena stands on the Proving Ground, the only ground that every world has.
 > - **Heal All (`Show Heals` in the workspace) changes only what the server refuses, or a pin that is out of date** (Q-53-21 in
 >   [doc 53](53-clients-and-studio-retrospective.md)). The web shows each change first. The author accepts
@@ -50,13 +50,30 @@
 >   - The repair buttons of one panel keep the same rule. A unit's hit tables, a ship's interior, an arena's roads,
 >     the core prices, the mining tools and the resource codes keep every value that the server takes, and every name
 >     that it does not know. No heal adds a hatch or a road. The gap above is the exception.
->   - Other repair buttons of the panels stay. On the web most show the change first, those of units, ships, hulls
->     and sensors and the pin sync of the dependency graph among them. The buttons for guns, ship fits, space mounts,
->     resolution tables, rounds, cores, plants, stations and sprite sheets still apply at once. So does the pin sync
->     inside `Auto-Fix Ready Issues`. In Unity's component view the first press lists the
->     changes and the second applies them. `Sync Unit` in Unity's look view still applies at once.
-> - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. Some
->   show no letter. The panels of units, hulls, sensors, guns, fits, mounts, goods and hardware still do.
+>   - Other repair buttons of the panels stay. On the web each shows its changes first, and the author accepts
+>     them. That is so for units, ships, hulls, sensors, guns, ship fits, space mounts, resolution tables, rounds,
+>     cores, plants, stations, arenas, dolls and sprite sheets, and for the pin sync of the dependency graph. In
+>     Unity's component view and look view a repair button lists its changes before a press applies them.
+>   - The web shows the changes first for these buttons too, which act on the advice of an audit:
+>     `Auto-Balance Fairness` of an arena; `Auto-Tune Matchup` and `Normalize to Class Median` of a unit;
+>     `Balance RCS Damping` and `Flip Laser to Defense` of a ship fit; `Apply Optimal Preset` of a mining
+>     tool; `Assign N Uncovered Unit(s)` of the cab templates; `Prune Dead Functions` of a mind script; `Add
+>     Emergency Escape Hatch` and `Link Bypass Corridor` of a station; `Harden Redundancy Ring` of the relay
+>     network; `Qualify Bare Prereqs` and `Auto-Wire Rooms` of a quest; and `Sync Commands` of an NPC. In
+>     Unity no button reaches these.
+>   - **Gap:** five buttons of the web for the whole workspace still change the staged packs at once:
+>     `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs`, `Reconcile Staged Drift`, `Prepare PR` and `Prepare PR
+>     Workspace`. The last two raise the version of a changed pack, move the pins that name it, and drop the
+>     files that nobody changed. The tools of a panel that draw or size something at the author's word, such as
+>     `Auto-Tidy Deck`, `Auto-Size Tank & Provisions`, `Auto-Fit Doll` and `Boost Contrast`, apply at once too.
+>   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
+>     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
+>     (`Add Room`). A room that the port names and the station lacks has its own button, `Add room.<id>`,
+>     because the port finds a room by its id. The port's staff spine comes back as a staff room. No repair opens a
+>     way into it, so the author links it, behind a staff lock. **Gap:** the full heal still puts a stock value in place of a
+>     room's kind, access, floor or size that the server refuses, and it names an exit that has no name.
+> - **The scores of the audits are advice (Q-53-20).** They say nothing about what the server takes. They
+>   show a percentage and counts, with no letter, and no panel or report calls content ready.
 > - **A clone gets fresh entry ids.** The clone tool renames the entry ids, the references to them and the
 >   pack's own id, so the quests of a cloned chain follow each other. Goods, prose, organizations and the ids of other packs keep their names.
 > - **The service has five operations (D-34-7):** `Catalog`, `Read`, `Check`, `Publish` and `Assist`.

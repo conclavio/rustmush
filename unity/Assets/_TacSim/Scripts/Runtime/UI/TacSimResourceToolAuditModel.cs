@@ -774,7 +774,6 @@ namespace TacSim.UI
             public int RevenueDeltaVsBestPresetCr;
             public int CurrentRank = 1;
             public int BenchmarkScore = 100;
-            public string EfficiencyGrade = "A";
         }
 
         private static readonly (string id, string roleKind, string label)[] ToolPresetRegistry =
@@ -942,13 +941,6 @@ namespace TacSim.UI
                 rep.BenchmarkScore = Math.Max(0, Math.Min(100, (int)Math.Round(revPct * 0.7 + reachPct * 0.3, MidpointRounding.AwayFromZero)));
             }
 
-            rep.EfficiencyGrade = rep.BenchmarkScore >= 90
-                ? "A"
-                : rep.BenchmarkScore >= 75
-                    ? "B"
-                    : rep.BenchmarkScore >= 55
-                        ? "C"
-                        : "D";
             return rep;
         }
 
@@ -986,7 +978,6 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public string NextPriorityAction = string.Empty;
         }
@@ -1003,18 +994,8 @@ namespace TacSim.UI
             public int TotalWarnings;
             public int AutoFixableCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public string NextPriorityAction = string.Empty;
-        }
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         private static bool IsScaleValid(JsonNode row)
@@ -1098,7 +1079,6 @@ namespace TacSim.UI
             rep.ReadinessScore = rep.ResourceCount == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 15 - rep.TotalWarnings * 6));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = rep.ResourceCount > 0 && rep.TotalErrors == 0 && rep.AutoFixableCount == 0 && rep.ReadinessScore >= 90;
 
             if (rep.ResourceCount == 0 && rep.MissingGoodsFamilies.Count > 0)
@@ -1182,7 +1162,6 @@ namespace TacSim.UI
             rep.ReadinessScore = rep.UnknownRole
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - rep.TotalErrors * 18 - rep.TotalWarnings * 8));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = !rep.UnknownRole && rep.TotalErrors == 0 && rep.TotalWarnings == 0 && rep.ReadinessScore >= 90;
 
             if (rep.UnknownRole)
@@ -1194,7 +1173,7 @@ namespace TacSim.UI
             else if (rep.TotalWarnings > 0)
                 rep.NextPriorityAction = $"Resolve {rep.TotalWarnings} mining tool sortie warning(s) (yield order, reserve floor, recharge, or scan radius).";
             else
-                rep.NextPriorityAction = $"Mining tool '{sortie.Label}' passes all Doc 20 sortie compliance checks (9-cell benchmark {benchmark.BenchmarkScore}% Grade {benchmark.EfficiencyGrade}).";
+                rep.NextPriorityAction = $"Nothing found here in mining tool '{sortie.Label}' (9-cell benchmark {benchmark.BenchmarkScore}%).";
 
             return rep;
         }
@@ -1225,7 +1204,6 @@ namespace TacSim.UI
             public string SubKind = string.Empty;
             public int ItemCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public int ErrorCount;
             public int WarningCount;
@@ -1255,7 +1233,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int SuiteScore;
-            public string Grade = "F";
             public readonly List<StudioFieldOpsPackSummaryRow> Packs = new List<StudioFieldOpsPackSummaryRow>();
             public readonly List<StudioFieldOpsSuiteFinding> Findings = new List<StudioFieldOpsSuiteFinding>();
             public string Summary = string.Empty;
@@ -1351,7 +1328,7 @@ namespace TacSim.UI
                                 Severity = "error",
                                 Code = "MINING_TOOL_NOT_READY",
                                 TargetId = packId,
-                                Message = $"Mining tool pack '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
+                                Message = $"Mining tool pack '{packId}' needs work (advice score {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
                             });
                         }
 
@@ -1386,7 +1363,6 @@ namespace TacSim.UI
                             SubKind = rk,
                             ItemCount = 1,
                             ReadinessScore = ready.ReadinessScore,
-                            Grade = ready.Grade,
                             ReadyForRelease = ready.ReadyForRelease,
                             ErrorCount = ready.TotalErrors,
                             WarningCount = ready.TotalWarnings,
@@ -1404,7 +1380,7 @@ namespace TacSim.UI
                                 Severity = "error",
                                 Code = "RESOURCE_TABLE_NOT_READY",
                                 TargetId = packId,
-                                Message = $"Resource table '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
+                                Message = $"Resource table '{packId}' needs work (advice score {ready.ReadinessScore}%, {ready.TotalErrors}e/{ready.TotalWarnings}w).",
                             });
                         }
                         rep.Packs.Add(new StudioFieldOpsPackSummaryRow
@@ -1414,7 +1390,6 @@ namespace TacSim.UI
                             SubKind = "resources",
                             ItemCount = ready.ResourceCount,
                             ReadinessScore = ready.ReadinessScore,
-                            Grade = ready.Grade,
                             ReadyForRelease = ready.ReadyForRelease,
                             ErrorCount = ready.TotalErrors,
                             WarningCount = ready.TotalWarnings,
@@ -1434,7 +1409,7 @@ namespace TacSim.UI
                                 Severity = "error",
                                 Code = "WORKSHOP_TARIFF_NOT_READY",
                                 TargetId = packId,
-                                Message = $"Workshop tariff '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.Audit.ErrorCount}e/{ready.Audit.WarningCount}w).",
+                                Message = $"Workshop tariff '{packId}' needs work (advice score {ready.ReadinessScore}%, {ready.Audit.ErrorCount}e/{ready.Audit.WarningCount}w).",
                             });
                         }
                         rep.Packs.Add(new StudioFieldOpsPackSummaryRow
@@ -1444,7 +1419,6 @@ namespace TacSim.UI
                             SubKind = "tariff",
                             ItemCount = 1,
                             ReadinessScore = ready.ReadinessScore,
-                            Grade = ready.Grade,
                             ReadyForRelease = ready.ReadyForRelease,
                             ErrorCount = ready.Audit.ErrorCount,
                             WarningCount = ready.Audit.WarningCount,
@@ -1462,7 +1436,7 @@ namespace TacSim.UI
                                 Severity = "error",
                                 Code = "CAB_TEMPLATES_NOT_READY",
                                 TargetId = packId,
-                                Message = $"Cab templates pack '{packId}' is not release-ready (Grade {ready.Grade} {ready.ReadinessScore}%, {ready.Audit.ErrorCount}e/{ready.Audit.WarningCount}w).",
+                                Message = $"Cab templates pack '{packId}' needs work (advice score {ready.ReadinessScore}%, {ready.Audit.ErrorCount}e/{ready.Audit.WarningCount}w).",
                             });
                         }
                         rep.Packs.Add(new StudioFieldOpsPackSummaryRow
@@ -1472,7 +1446,6 @@ namespace TacSim.UI
                             SubKind = "cabs",
                             ItemCount = ready.Audit.TemplateCount,
                             ReadinessScore = ready.ReadinessScore,
-                            Grade = ready.Grade,
                             ReadyForRelease = ready.ReadyForRelease,
                             ErrorCount = ready.Audit.ErrorCount,
                             WarningCount = ready.Audit.WarningCount,
@@ -1650,7 +1623,6 @@ namespace TacSim.UI
             int suiteScore = totalFieldOpsPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 16 - warningCount * 5));
-            string grade = GradeFromScore(suiteScore);
 
             rep.TotalFieldOpsPacks = totalFieldOpsPacks;
             rep.ReadyPackCount = readyPackCount;
@@ -1672,10 +1644,9 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.SuiteScore = suiteScore;
-            rep.Grade = grade;
 
             string hoursStr = pairedSortieHours.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
-            rep.Summary = $"Field-Ops Suite Matrix Grade {grade} ({suiteScore}%) · {readyPackCount}/{totalFieldOpsPacks} packs · Tools {rep.CoveredToolRoles.Count}/3 · Paired {pairedDrillCycles} cycles / {pairedRichOrePerSortieT}t ({hoursStr}h) · {totalResourcesDefined} resources · {templatedGroundUnits} cabs · {errorCount}e/{warningCount}w";
+            rep.Summary = $"Field-Ops Suite Matrix: advice score {suiteScore}% · {readyPackCount}/{totalFieldOpsPacks} packs · Tools {rep.CoveredToolRoles.Count}/3 · Paired {pairedDrillCycles} cycles / {pairedRichOrePerSortieT}t ({hoursStr}h) · {totalResourcesDefined} resources · {templatedGroundUnits} cabs · {errorCount}e/{warningCount}w";
 
             string rolesStr = rep.CoveredToolRoles.Count > 0 ? string.Join(", ", rep.CoveredToolRoles) : "none";
             string workshopStatusStr = workshopTariffCount == 0
@@ -1684,20 +1655,20 @@ namespace TacSim.UI
 
             var md = new StringBuilder();
             md.Append("## Multi-Pack Surface Mining Triad, Resource Table & Field-Ops Suite Matrix\n\n");
-            md.Append($"- **Score:** Grade {grade} ({suiteScore}%) — {errorCount} error(s), {warningCount} warning(s)\n");
-            md.Append($"- **Packs:** {totalFieldOpsPacks} field-ops pack(s) ({readyPackCount}/{totalFieldOpsPacks} release-ready) · {toolPackCount} tool(s) ({rep.CoveredToolRoles.Count}/3 roles: {rolesStr}) / {resourceTableCount} resource table(s) / {workshopTariffCount} workshop tariff(s) / {cabTemplatesCount} cab template pack(s)\n");
+            md.Append($"- **Advice score:** {suiteScore}% — {errorCount} error(s), {warningCount} warning(s)\n");
+            md.Append($"- **Packs:** {totalFieldOpsPacks} field-ops pack(s) ({readyPackCount}/{totalFieldOpsPacks} clear) · {toolPackCount} tool(s) ({rep.CoveredToolRoles.Count}/3 roles: {rolesStr}) / {resourceTableCount} resource table(s) / {workshopTariffCount} workshop tariff(s) / {cabTemplatesCount} cab template pack(s)\n");
             md.Append($"- **Paired Rig Endurance:** Battery {bestBatteryUsableCu} cu usable · {pairedDrillCycles} drill cycles ({pairedRichOrePerSortieT} t rich ore, {hoursStr} h) · {pairedScansPerBattery} scans / {pairedSoundingsPerBattery} soundings\n");
             md.Append($"- **Extraction & Bay Support:** {totalResourcesDefined} resource definition(s) · {templatedGroundUnits} cab-templated unit(s) · Workshop max refit {workshopMaxRefitCr} cr ({workshopStatusStr})");
 
             if (rep.Packs.Count > 0)
             {
                 md.Append("\n\n### Field-Ops Packs (Weakest First)\n\n");
-                md.Append("| Pack | Role | Sub-Kind | Items | Readiness | Status |\n");
+                md.Append("| Pack | Role | Sub-Kind | Items | Advice score | Status |\n");
                 md.Append("| :--- | :--- | :---: | :---: | :---: | :---: |");
                 for (int i = 0; i < rep.Packs.Count; i++)
                 {
                     var pr = rep.Packs[i];
-                    md.Append($"\n| `{pr.PackId}` | {pr.Role} | {pr.SubKind} | {pr.ItemCount} | {pr.Grade} ({pr.ReadinessScore}%) | {(pr.ReadyForRelease ? "ready" : "blocked")} |");
+                    md.Append($"\n| `{pr.PackId}` | {pr.Role} | {pr.SubKind} | {pr.ItemCount} | {pr.ReadinessScore}% | {(pr.ReadyForRelease ? "clear" : "needs work")} |");
                 }
             }
 

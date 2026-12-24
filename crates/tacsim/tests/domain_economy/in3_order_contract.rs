@@ -849,7 +849,7 @@ fn industry_feed(rig: &mut Rig, who: ObjId) -> serde_json::Value {
         &mut rig.tw,
         who,
         tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-        serde_json::json!({}),
+        serde_json::json!({ "sections": ["facilities", "orders"] }),
     )
 }
 
@@ -870,9 +870,10 @@ fn row_of(
     rig: &mut Rig,
     who: ObjId,
     id: u64,
-    args: serde_json::Value,
+    mut args: serde_json::Value,
 ) -> Option<serde_json::Value> {
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    args["sections"] = serde_json::json!(["orders"]);
     let frame = crate::support::pull_feed(&mut rig.tw, who, feed, args);
     let rows = frame["orders"]["rows"].as_array().expect("the orders");
     rows.iter().find(|row| row["id"] == id).cloned()
@@ -1007,7 +1008,11 @@ async fn b484_a_colleague_is_told_what_they_may_do_with_an_order() {
 /// Put these industry and inventory families in place of the world's. Through another
 /// composition's the engine refuses every read, as it does of a damaged record, and with the
 /// world's own back it reads the records again.
-fn read_through(rig: &mut Rig, industry: &IndustryHandles, inventory: &InventoryFamilies) {
+pub(crate) fn read_through(
+    rig: &mut Rig,
+    industry: &IndustryHandles,
+    inventory: &InventoryFamilies,
+) {
     let w = rig.tw.world_mut();
     *w.module_state_mut::<IndustryHandles>().expect("industry") = industry.clone();
     w.module_state_mut::<PortHandles>()
@@ -1015,7 +1020,7 @@ fn read_through(rig: &mut Rig, industry: &IndustryHandles, inventory: &Inventory
         .inventory = Some(inventory.clone());
 }
 
-fn families(rig: &Rig) -> (IndustryHandles, InventoryFamilies) {
+pub(crate) fn families(rig: &Rig) -> (IndustryHandles, InventoryFamilies) {
     let w = rig.tw.world();
     let industry = w.module_state::<IndustryHandles>().expect("industry");
     let inventory = w
@@ -1056,7 +1061,7 @@ fn crowd_the_lots(rig: &mut Rig, hold: mush_economy::VaultId) {
 }
 
 /// A captain docked at Stickney with a plant's bill in the hold, at the works' counter.
-fn captain_with_a_bill() -> (Rig, ObjId, mush_economy::VaultId) {
+pub(crate) fn captain_with_a_bill() -> (Rig, ObjId, mush_economy::VaultId) {
     let mut rig = with_the_test_recipes();
     let (captain, row) = prospector(&mut rig, "DarkOrder", 1, "Pale Rook");
     let _account = mint(&mut rig, captain);

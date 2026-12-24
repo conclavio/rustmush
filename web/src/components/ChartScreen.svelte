@@ -30,6 +30,7 @@
     type ChartRoute,
   } from "$lib/chart";
   import { expandRows } from "$lib/stores/map.svelte";
+  import { LICENSE_FEE, LICENSE_TERM } from "$lib/tacsim/reference";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
@@ -40,7 +41,7 @@
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
-  import { parseAccountStandingLines } from "$lib/tacsim/economy";
+  import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     computeDockedTurnaroundPlan,
     estimateDestinationCargoNetPnl,
@@ -135,7 +136,7 @@
         tone: "warn" as const,
         badge: "Grace",
         text: lic.detailText || "Prospecting license in grace period — renew before lapse.",
-        buttonLabel: "Renew License (2,500cr)",
+        buttonLabel: `Renew License (${LICENSE_FEE})`,
         command: "+license/buy go",
         disabled: false,
         showButton: true,
@@ -146,7 +147,7 @@
         tone: "warn" as const,
         badge: lic.badgeLabel || "Quote",
         text: lic.detailText || "License quote ready — confirm purchase to activate.",
-        buttonLabel: "Buy License (2,500cr)",
+        buttonLabel: `Buy License (${LICENSE_FEE})`,
         command: "+license/buy go",
         disabled: false,
         showButton: true,
@@ -166,8 +167,8 @@
     return {
       tone: "bad" as const,
       badge: lic.badgeLabel || "Required",
-      text: "Extraction & claims require a 2,500cr / 168d Freeport Registry license.",
-      buttonLabel: "Buy License (2,500cr)",
+      text: `Extraction & claims require a ${LICENSE_FEE} / ${LICENSE_TERM} Freeport Registry license.`,
+      buttonLabel: `Buy License (${LICENSE_FEE})`,
       command: "+license/buy go",
       disabled: false,
       showButton: true,
@@ -456,7 +457,7 @@
 
   const twice = secondPress(() => app);
   const LICENSE_BUY = "+license/buy go";
-  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
+  const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
 
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
@@ -1004,8 +1005,8 @@
                   disabled={clusterLicenseReadiness.disabled}
                   title={isPaidLicense
                     ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                        ? "Confirm spending 2,500cr (+license/buy go)"
-                        : "Click twice to confirm spending 2,500cr (+license/buy go)")
+                        ? `Confirm spending ${LICENSE_FEE} (+license/buy go)`
+                        : `Click twice to confirm spending ${LICENSE_FEE} (+license/buy go)`)
                     : (clusterLicenseReadiness.command ?? "License suspended by Registry")}
                   onclick={() => {
                     if (clusterLicenseReadiness.disabled || !clusterLicenseReadiness.command) return;
@@ -1014,7 +1015,7 @@
                   }}
                 >
                   {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                    ? `Confirm ${clusterLicenseReadiness.buttonLabel} (2,500cr)`
+                    ? `Confirm ${clusterLicenseReadiness.buttonLabel} (${LICENSE_FEE})`
                     : clusterLicenseReadiness.buttonLabel}
                 </button>
               {/if}

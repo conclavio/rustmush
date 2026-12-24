@@ -169,8 +169,7 @@ namespace TacSim.Tests
 
             Assert.IsNotNull(view.LastSensorEwPackReadiness);
             Assert.AreEqual(70, view.LastSensorEwPackReadiness.ReadinessScore);
-            Assert.AreEqual("C", view.LastSensorEwPackReadiness.Grade);
-            StringAssert.Contains("EW Readiness: Grade C", view.TelemetryText);
+            StringAssert.Contains($"EW advice score {view.LastSensorEwPackReadiness.ReadinessScore}%", view.TelemetryText);
 
             var heal = view.TriggerHealSensorEwPack();
             Assert.IsNotNull(heal);
@@ -190,7 +189,7 @@ namespace TacSim.Tests
             Assert.IsNotNull(view.LastCatalogSensorEwSuite);
             Assert.AreEqual(1, view.LastCatalogSensorEwSuite.TotalPacks);
             Assert.AreEqual(1, view.LastCatalogSensorEwSuite.JammerCount);
-            StringAssert.Contains("Sensor EW Suite Grade", view.TelemetryText);
+            StringAssert.Contains("Sensor EW Suite: advice score", view.TelemetryText);
 
             var jamDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.ecm_mk1"", ""version"": 1 },
@@ -208,12 +207,11 @@ namespace TacSim.Tests
             view.Refresh(jamDoc, "tacsim.sensor.ecm_mk1", new ContentStudioCatalog());
             Assert.IsNotNull(view.LastCatalogSensorEwSuite);
             Assert.AreEqual(1, view.LastCatalogSensorEwSuite.JammerCount);
-            StringAssert.Contains("Sensor EW Suite Grade", view.TelemetryText);
+            StringAssert.Contains("Sensor EW Suite: advice score", view.TelemetryText);
 
             var emptySuite = TacSimSensorEwMatrixModel.AuditCatalogSensorEwSuite(
                 new System.Collections.Generic.List<TacSimSensorEwMatrixModel.StudioSensorEwCatalogPackInput>());
             Assert.AreEqual(0, emptySuite.SuiteScore);
-            Assert.AreEqual("F", emptySuite.Grade);
             Assert.AreEqual(1, emptySuite.Findings.Count);
             Assert.AreEqual("EMPTY_SENSOR_EW_SUITE", emptySuite.Findings[0].Code);
         }

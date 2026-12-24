@@ -66,6 +66,9 @@ pub(crate) struct Salvage {
     /// Its words: a crate seen now names its manifest (`a crate of 2 metal_ore`), anything
     /// remembered only what it was (`a crate`).
     pub words: String,
+    /// Its number on the site, which `+tv/<n> pickup` and `+tv/<n> scrap` take: an object's that is
+    /// seen now. A unit has none here, because no line tells whose wreck lies there.
+    pub number: Option<u32>,
 }
 
 impl Salvage {
@@ -85,6 +88,7 @@ impl Salvage {
             cell: unit.pose.cell(),
             now: true,
             words: format!("a {}", unit.condition.word()),
+            number: None,
         }
     }
 
@@ -98,6 +102,7 @@ impl Salvage {
                 GroundKind::Remains { .. } => "remains".to_owned(),
                 GroundKind::Cargo { .. } => object_words(&object.kind),
             },
+            number: Some(object.id),
         }
     }
 
@@ -111,6 +116,7 @@ impl Salvage {
                 KnownWhat::Remains => "remains".to_owned(),
                 what => format!("a {}", what.word()),
             },
+            number: None,
         }
     }
 }

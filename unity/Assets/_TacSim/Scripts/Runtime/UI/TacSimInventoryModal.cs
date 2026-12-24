@@ -1023,7 +1023,7 @@ namespace TacSim.UI
             if (_trade.PortLockerOpen && weeklyRentMinor > 0L)
                 LockerWeeklyRentSummarySnapshot = $"7d Rent: ~{weeklyRentMinor / 100.0:0.00}cr";
             if (_openLockerBtn != null)
-                _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen);
+                _openLockerBtn.gameObject.SetActive(!_trade.PortLockerOpen && !_trade.PortLockerUnread);
             if (_lockerDebtsBtn != null)
                 _lockerDebtsBtn.gameObject.SetActive(HasLockerArrearsWarning);
             if (_lockerSearchInput != null)
@@ -1052,9 +1052,13 @@ namespace TacSim.UI
                         $"{_trade.PortLockerMassKg / 1000f:0.0}/{_trade.PortLockerMassLimitKg / 1000f:0} t  ·  " +
                         $"Rent {_trade.PortLockerRateText}/d{rent7Tag}{arrearsTag}{valTag}{lockTag}";
                 }
+                else if (_trade.PortLockerUnread)
+                {
+                    _lockerStatusText.text = $"<color=#FFDD66>{TacSimTradeAndShipState.LockerUnreadText}</color>";
+                }
                 else
                 {
-                    _lockerStatusText.text = "<color=#FFDD66><b>PORT LOCKER NOT OPEN</b></color> — 20 t / 40 m³ port vault (1.00cr/t per IC day)";
+                    _lockerStatusText.text = $"<color=#FFDD66><b>PORT LOCKER NOT OPEN</b></color> — {TacSimReference.Constant("locker_kg") / 1000} t / {TacSimReference.Constant("locker_l") / 1000} m³ port vault ({(TacSimReference.Constant("locker_minor_per_t_day") / 100.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}cr/t per IC day)";
                 }
             }
 
@@ -1148,7 +1152,8 @@ namespace TacSim.UI
             {
                 var vaultHeaderRow = CreatePanel(_lockerVaultListRoot, "LockerTransferHeaderRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
                 vaultHeaderRow.AddComponent<LayoutElement>().preferredHeight = 24f;
-                var lTitle = CreateText(vaultHeaderRow.transform, $"PORT LOCKER ({_trade.PortLockerItems.Count} lots)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
+                string lotsText = _trade.PortLockerUnread ? "not known" : $"{_trade.PortLockerItems.Count} lots";
+                var lTitle = CreateText(vaultHeaderRow.transform, $"PORT LOCKER ({lotsText})", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.96f, 0.78f));
                 SetRect(lTitle.rectTransform, Vector2.zero, Vector2.one, new Vector2(2f, 0f), new Vector2(-170f, 0f));
 
                 long holdMaxKg = _trade.HoldMassLimitTonnes > 0 ? _trade.HoldMassLimitTonnes * 1000L : 0L;

@@ -316,7 +316,6 @@ namespace TacSim.UI
             public string ClosestBenchmarkLabel = string.Empty;
             public double ThroughputRatioVsPeerPct = 100.0;
             public int BalanceScore = 100;
-            public string BalanceGrade = "A";
         }
 
         private static StudioWeaponThermalEnvelopeReport SimulateCoreThermalEnvelope(
@@ -476,7 +475,6 @@ namespace TacSim.UI
                 penalty += Math.Min(20, (int)Math.Round(Math.Abs(rep.ThroughputRatioVsPeerPct - 100.0) * 0.2, MidpointRounding.AwayFromZero));
 
             rep.BalanceScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.BalanceGrade = rep.BalanceScore >= 90 ? "A" : rep.BalanceScore >= 75 ? "B" : rep.BalanceScore >= 60 ? "C" : rep.BalanceScore >= 40 ? "D" : "F";
             return rep;
         }
     }

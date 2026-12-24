@@ -35,6 +35,7 @@ use serde_json::json;
 use tacsim::port::HullRow;
 use tacsim::port::bay_work::{BayHullState, FacilityClass, OrderStatus};
 
+use crate::bay_gates::agree;
 use crate::driving_rig::{
     Rig, at_counter, board, cid, drain, file_and_launch, fire, hold_pool, hold_vault_of, land_all,
     land_quietly, load, port_map, prospector, rigs_of, run, seed_hold, staff_hand, station_room,
@@ -254,6 +255,19 @@ pub(crate) fn in_bay(rig: &Rig, tv: ObjId, room: ObjId) -> bool {
         crate::driving_rig::parent(&rig.tw, tv),
         mush_sim::data::SpatialParent::Interior { space, .. } if space == room
     )
+}
+
+/// Lets `most` into the bay's slot from now on. Answers how many it took.
+fn slot_takes(rig: &mut Rig, bay: ObjId, most: u32) -> u32 {
+    staff_hand(rig, |ctx| {
+        let state = ctx.w.module_state::<mush_sim::SpatialState>();
+        let slots = &state.expect("the simulation").spaces[&bay].compartments;
+        let (slot, cap) = slots.first_key_value().expect("the bay's slot");
+        let slot = slot.clone();
+        let took = cap.maximum_items.expect("a cap");
+        mush_sim::declare_compartment(ctx, bay, slot, Some(most)).expect("declared");
+        took
+    })
 }
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
@@ -482,8 +496,19 @@ async fn gc8_the_refit_run_at_stickney_and_an_armour_patch_in_the_bay() {
         "fifty points of armor take a tonne of parts from the hold"
     );
 
-    // (5) Stowed back in its slot, unheld; the fee is the operator's.
+    // (5) Stowed back in its slot, unheld; the fee is the operator's. A slot that is taken is said
+    // to be before the stow is asked for (doc 53 unit CL.22).
     put(&mut rig, pilot, workshop, false);
+    let most = slot_takes(&mut rig, bay, 0);
+    let (seen, _) = agree(&mut rig.tw, pilot, escort);
+    let home = &seen["stow_targets"][0];
+    assert_eq!(home["hull_id"], hull.to_string(), "{seen}");
+    let full = home["stow_blocked_text"].as_str();
+    assert!(
+        full.is_some_and(|line| line.contains("every slot is taken")),
+        "{home}"
+    );
+    let _ = slot_takes(&mut rig, bay, most);
     let stowed = run(&mut rig.tw, pilot, &format!("+bay/stow #{}", escort.0));
     assert!(stowed.contains("stowed back"), "{stowed}");
     assert!(in_bay(&rig, escort, bay), "back in the bay");
@@ -578,6 +603,15 @@ async fn gc8_who_may_have_a_hull_worked_on() {
     assert_eq!(seen["standing"], "grant", "{seen}");
     assert!(block(&mut rig, GOD).is_none());
     put(&mut rig, mechanic, bay, true);
+    // Doc 53 unit CL.22: each reads what their right lets them have done.
+    for (who, right) in [(pilot, "lessee"), (mechanic, "grant")] {
+        let (seen, _) = agree(&mut rig.tw, who, escort);
+        assert_eq!(seen["right"]["kind"], right, "{seen}");
+        assert_eq!(seen["can_order"], true, "{seen}");
+        for kept in ["under_sale", "bale", "orders_total"] {
+            assert!(seen[kept].is_null(), "{kept}: {seen}");
+        }
+    }
     let quote = run(&mut rig.tw, mechanic, &format!("+bay #{}", escort.0));
     assert!(
         quote.contains("Your right: a maintain/refit grant"),
@@ -591,17 +625,17 @@ async fn gc8_who_may_have_a_hull_worked_on() {
     assert!(taken.contains("taken in the carrier bay"), "{taken}");
     // The one who booked it reads it whole. The lessee reads what `+bay` tells them of it.
     let whole = block(&mut rig, mechanic).expect("the escort");
-    assert_eq!(whole["active_order"]["right"], "grant", "{whole}");
-    assert_eq!(whole["active_order"]["job_count"], 1);
+    assert_eq!(whole["last_order"]["right"], "grant", "{whole}");
+    assert_eq!(whole["last_order"]["job_count"], 1);
     let seen = block(&mut rig, pilot).expect("their rig");
     assert_eq!(seen["standing"], "lessee", "{seen}");
     for told in ["seq", "status", "fee_text", "due_ic"] {
-        let (seen, whole) = (&seen["active_order"][told], &whole["active_order"][told]);
+        let (seen, whole) = (&seen["last_order"][told], &whole["last_order"][told]);
         assert!(!seen.is_null(), "{told}");
         assert_eq!(seen, whole, "{told}");
     }
     for kept in ["jobs", "job_count", "right", "started_ic"] {
-        assert!(seen["active_order"][kept].is_null(), "{kept}: {seen}");
+        assert!(seen["last_order"][kept].is_null(), "{kept}: {seen}");
     }
     for row in [&whole, &seen] {
         for kept in ["under_sale", "bale", "orders_total", "unit"] {
@@ -739,6 +773,9 @@ async fn gc8b_a_stripped_part_carries_its_provenance_and_a_hot_part_is_refused()
     let berthed = run(&mut rig.tw, pilot, &format!("+bay/berth #{}", escort.0));
     assert!(berthed.contains("berthed in the workshop"), "{berthed}");
     // The lessee may not strip.
+    let (seen, _) = agree(&mut rig.tw, pilot, escort);
+    let strips = seen["components"].as_array().expect("her parts");
+    assert!(strips.iter().all(|part| part["can_strip"] == false));
     let refused = run(
         &mut rig.tw,
         pilot,
@@ -816,6 +853,15 @@ async fn gc8b_a_stripped_part_carries_its_provenance_and_a_hot_part_is_refused()
     }
     let part = provenance(&mut rig, gun_lot);
     assert!(part.is_hot(), "{part:?}");
+    // A client is shown both parts, and which of them the bay takes (doc 53 unit CL.22).
+    let (seen, _) = agree(&mut rig.tw, mechanic, escort);
+    let jobs = seen["quote"]["jobs"].as_array().expect("the jobs");
+    for (slot, can) in [(&gun, false), (&cannon, true)] {
+        let job = jobs.iter().find(|job| job["target"] == slot.as_str());
+        let fits = &job.expect("a part to replace")["fits"];
+        assert_eq!(fits["total"], 1, "{fits}");
+        assert_eq!(fits["rows"][0]["can_fit"], can, "{fits}");
+    }
     let refused = run(
         &mut rig.tw,
         mechanic,

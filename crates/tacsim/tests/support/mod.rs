@@ -1409,14 +1409,16 @@ pub fn pull_feed(
     query(tw, actor, name, args).unwrap_or_else(|| panic!("{name} answers with a panel"))
 }
 
-/// `hull`'s block in the bay section of `actor`'s `port.industry` (B-489).
+/// `hull`'s block in the bay section of `actor`'s `port.industry` (B-489), `args` naming the hull
+/// or whose business is asked for.
 pub fn bay_block(
     tw: &mut TestWorld,
     actor: mush_core::ObjId,
     hull: mush_core::ObjId,
-    args: serde_json::Value,
+    mut args: serde_json::Value,
 ) -> Option<serde_json::Value> {
     let feed = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
+    args["sections"] = serde_json::json!(["bay"]);
     let frame = pull_feed(tw, actor, feed, args);
     let rows = frame["bay"]["rows"].as_array().expect("the bay");
     rows.iter()

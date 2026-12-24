@@ -32,6 +32,7 @@ import {
   rankCorridorTradeOpportunities,
   type TradeAnalyzerSnapshotLike,
 } from "./economy";
+import { postedBid } from "./reference";
 import { evaluateOrbitalRockAssayValueMinor, type OrbitalRockAssay } from "./space-fire";
 import type { StowageSnapshot } from "./spatial";
 import {
@@ -43,6 +44,7 @@ import {
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   estimateDestinationCargoNetPnl,
+  estimateDestinationCargoPayout,
   evaluateGroundChartSites,
   evaluateHaulPostReadiness,
   evaluateHistoryLiveBookContext,
@@ -53,7 +55,8 @@ import {
   matchesExchangeSearchAndFilter,
   planPortLockerBulkMoves,
   type PortTradeSnapshot,
-} from "./trade";
+} from "./tradePlans";
+import { emptyStowageSnapshot } from "./trade";
 
 type Json = Record<string, unknown>;
 
@@ -180,6 +183,40 @@ describe("a best price covers only the units at it (B-041)", () => {
   it("prices one unit, not the port's stock", () => {
     const [row] = computeBulletinSpreadMatrix({ marketBulletins: trade.marketBulletins });
     expect(row).toMatchObject({ bookDepthQty: 1, estLoadProfitMinor: 51_900 });
+  });
+
+  it("gives a run that the chart does not show no net a day, and lists it after those that have one", () => {
+    const quote = (port: string, bid: number | null, ask: number | null) => ({
+      venue: port, portId: port, portName: port, bestBidMinor: bid, bestBidText: null, bidQty: bid ? 20 : 0,
+      bestAskMinor: ask, bestAskText: null, askQty: ask ? 20 : 0, isCurrentPort: port === "ceres",
+    });
+    const marketBulletins = {
+      ...trade.marketBulletins!,
+      byGood: {
+        metals: [quote("ceres", null, 20_000), quote("stickney", 30_000, null)],
+        instrument_boards: [quote("luna", null, 90_000), quote("titan", 150_000, null)],
+      },
+    };
+    const matrix = (sortBy: "spread" | "net_per_day", routes: boolean) =>
+      computeBulletinSpreadMatrix({
+        marketBulletins, currentVenue: "ceres", sortBy,
+        skyChartRoutes: routes ? [{ venue: "stickney", body: "phobos", to: "phobos", loaded: { burn_t: 18, crew_days: 12 } }] : null,
+      });
+    expect(matrix("net_per_day", false).map((row) => row.netProfitPerDayMinor)).toEqual([null, null]);
+    expect(matrix("net_per_day", false)[0]!.goodSlug).toBe("instrument_boards");
+    const [first, second] = matrix("net_per_day", true);
+    expect(first).toMatchObject({ goodSlug: "metals", routeDays: 12, estTripCostMinor: 18 * 4_000 + 12 * 1_000 });
+    expect(second).toMatchObject({ goodSlug: "instrument_boards", routeDays: null, estTripCostMinor: null });
+  });
+
+  it("prices a cargo as posted at every port until a bulletin comes, and never beside one", () => {
+    const ice = { ...emptyStowageSnapshot(), cargoLines: [{ good: "volatiles", label: "water ice", qty: 10 }] } as never;
+    const gross = (port: string, bulletins: never | null) => estimateDestinationCargoPayout(port, ice, bulletins)?.estGrossMinor ?? 0;
+    expect(["stickney", "luna", "deimos"].map((port) => gross(port, null))).toEqual(
+      (["stickney", "luna", "deimos"] as const).map((port) => 10 * postedBid(port, "volatiles")!.price_minor),
+    );
+    const read = { ...trade.marketBulletins!, byGood: { volatiles: [{ venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 21_000, bidQty: 50 }] } } as never;
+    expect([gross("stickney", read), gross("luna", read)]).toEqual([210_000, 0]);
   });
 
   it("sells no more of a plan's goods than it could buy at that price", () => {

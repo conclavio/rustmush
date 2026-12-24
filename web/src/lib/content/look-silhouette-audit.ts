@@ -591,12 +591,9 @@ export function syncLookSizeToModel(
   return { doc: clone as unknown as JsonValue, changed: true };
 }
 
-export type LookVisualReadinessGrade = "A" | "B" | "C" | "D" | "F";
-
 export interface LookVisualReadinessReport {
   audit: LookSilhouetteAuditReport;
   readinessScore: number;
-  grade: LookVisualReadinessGrade;
   readyForRelease: boolean;
   hasModel: boolean;
   modelValid: boolean;
@@ -622,14 +619,6 @@ const AUTO_FIXABLE_CODES = new Set<LookSilhouetteFindingCode>([
   "LOW_PALETTE_CONTRAST",
   "LOW_TEAM_LIVERY_SHARE",
 ]);
-
-function gradeFromScore(score: number): LookVisualReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 65) return "C";
-  if (score >= 50) return "D";
-  return "F";
-}
 
 function ordinalCompare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -708,7 +697,6 @@ export function analyzeLookVisualReadiness(
     (!audit.hasDoll ? 10 : 0) -
     missingRequiredFacings.length * 8;
   const readinessScore = Math.max(0, Math.min(100, rawScore));
-  const grade = gradeFromScore(readinessScore);
   const readyForRelease =
     audit.errorCount === 0 &&
     missingRequiredFacings.length === 0 &&
@@ -729,7 +717,6 @@ export function analyzeLookVisualReadiness(
   return {
     audit,
     readinessScore,
-    grade,
     readyForRelease,
     hasModel,
     modelValid,

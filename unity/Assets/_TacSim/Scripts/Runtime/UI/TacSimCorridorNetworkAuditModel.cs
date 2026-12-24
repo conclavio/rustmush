@@ -395,7 +395,6 @@ namespace TacSim.UI
             public double ProvisionsCoveragePct = 100.0;
             public double RouteSymmetryPct = 100.0;
             public int ReadinessScore = 100;
-            public string ReadinessGrade = "A";
         }
 
         public static StudioCorridorServiceReadinessReport AnalyzeServiceReadiness(JsonNode doc)
@@ -516,7 +515,6 @@ namespace TacSim.UI
                 Math.Min(20, rep.ThinCapitalHubs.Count * 10) +
                 Math.Min(15, rep.AsymmetricPairCount * 5);
             rep.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ReadinessGrade = rep.ReadinessScore >= 90 ? "A" : rep.ReadinessScore >= 75 ? "B" : rep.ReadinessScore >= 60 ? "C" : rep.ReadinessScore >= 40 ? "D" : "F";
             return rep;
         }
 

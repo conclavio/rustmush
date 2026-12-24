@@ -62,7 +62,7 @@ const QUEST_DOC = {
 describe("NpcStudio Dialogue Simulator & QuestStudio Pacing UI", () => {
   it("renders prompt simulator, probes guardrails, and syncs missing commands", async () => {
     const onChange = vi.fn();
-    const { getByLabelText, getByRole } = render(NpcStudio, {
+    const { getByLabelText, getByRole, getByTestId } = render(NpcStudio, {
       documentJson: NPC_DOC,
       catalog: emptyCatalog(),
       rpc: null,
@@ -79,6 +79,9 @@ describe("NpcStudio Dialogue Simulator & QuestStudio Pacing UI", () => {
     expect(sim.textContent).toContain("guardrail_refusal");
 
     await fireEvent.click(getByRole("button", { name: /Sync Commands/ }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 

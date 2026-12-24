@@ -2034,21 +2034,32 @@ namespace TacSim.UI
         private static bool SameNode(JsonNode a, JsonNode b) =>
             a == null || b == null ? a == b : string.Equals(a.ToPrettyJson(), b.ToPrettyJson(), StringComparison.Ordinal);
 
-        /// <summary>The `npc` entry that a model stands for.</summary>
+        /// <summary>
+        /// The `npc` entry that a model stands for. An empty field, and `enabled` when it is true, are what
+        /// the server reads anyway, so they are left out as the web leaves them out (B-417).
+        /// </summary>
         private static JsonNode RenderNpcEntry(StudioNpcModel model)
         {
             var profile = JsonNode.NewObject();
-            profile["persona"] = JsonNode.FromString(model.Persona ?? string.Empty);
-            profile["background"] = JsonNode.FromString(model.Background ?? string.Empty);
-            profile["speech_style"] = JsonNode.FromString(model.SpeechStyle ?? string.Empty);
-            profile["goals"] = ToStringArrayNode(model.Goals);
-            profile["knows"] = ToStringArrayNode(model.Knows);
-            profile["does_not_know"] = ToStringArrayNode(model.DoesNotKnow);
-            profile["fallback"] = ToStringArrayNode(model.Fallback);
-            profile["watch"] = ToStringArrayNode(model.Watch);
-            profile["interfaces"] = ToStringArrayNode(model.Interfaces);
-            profile["command_refs"] = ToStringArrayNode(model.CommandRefs);
-            profile["enabled"] = JsonNode.FromBool(model.Enabled);
+            void Text(string key, string value)
+            {
+                if (!string.IsNullOrWhiteSpace(value)) profile[key] = JsonNode.FromString(value);
+            }
+            void Items(JsonNode into, string key, List<string> values)
+            {
+                if (values != null && values.Count > 0) into[key] = ToStringArrayNode(values);
+            }
+            Text("persona", model.Persona);
+            Text("background", model.Background);
+            Text("speech_style", model.SpeechStyle);
+            Items(profile, "goals", model.Goals);
+            Items(profile, "knows", model.Knows);
+            Items(profile, "does_not_know", model.DoesNotKnow);
+            Items(profile, "fallback", model.Fallback);
+            Items(profile, "watch", model.Watch);
+            Items(profile, "interfaces", model.Interfaces);
+            Items(profile, "command_refs", model.CommandRefs);
+            if (!model.Enabled) profile["enabled"] = JsonNode.FromBool(false);
             if (model.CooldownSeconds.HasValue)
                 profile["cooldown_s"] = JsonNode.FromLong(model.CooldownSeconds.Value);
             if (model.DailyTokens.HasValue)
@@ -2073,8 +2084,8 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(model.RoomPack))
                 npcDef["room_pack"] = JsonNode.FromString(model.RoomPack);
             npcDef["tier"] = JsonNode.FromString(model.Tier ?? "minor");
-            npcDef["tags"] = ToStringArrayNode(model.Tags);
-            npcDef["lore"] = loreArr;
+            Items(npcDef, "tags", model.Tags);
+            if (loreArr.Count > 0) npcDef["lore"] = loreArr;
             npcDef["profile"] = profile;
 
             var npcEntry = JsonNode.NewObject();
@@ -2639,7 +2650,8 @@ namespace TacSim.UI
                             break;
                         }
                     }
-                    if (station == null || room == null)
+                    bool moved = station == null || room == null;
+                    if (moved)
                     {
                         station = station ?? stations[0];
                         room = station.Rooms[idx % station.Rooms.Count];
@@ -2653,15 +2665,13 @@ namespace TacSim.UI
                     }
                     if (string.Equals(cp.Objective.Kind, "observation", StringComparison.Ordinal))
                     {
-                        string det = (cp.Detail ?? string.Empty).Trim();
-                        if (room.Details.Count > 0 && (string.IsNullOrEmpty(det) || !room.Details.Contains(det)))
+                        // A filled-in detail is the author's own: only a step that moved to another room may need a new one.
+                        string det = TacSimQuestIntegrityModel.FoldDetailKeyword(cp.Detail);
+                        bool lost = moved && room.Details.Count > 0 &&
+                            !room.Details.Exists(d => TacSimQuestIntegrityModel.FoldDetailKeyword(d) == det);
+                        if (det.Length == 0 || lost)
                         {
-                            cp.Detail = room.Details[0];
-                            touched = true;
-                        }
-                        else if (string.IsNullOrEmpty(det))
-                        {
-                            cp.Detail = "registry board";
+                            cp.Detail = room.Details.Count > 0 ? room.Details[0] : "registry board";
                             touched = true;
                         }
                     }
@@ -2831,7 +2841,7 @@ namespace TacSim.UI
                 model.Checkpoints.Add(new StudioQuestCheckpoint
                 {
                     Id = "step_1", Title = "Inspect Registry Notice", RoomPack = "neighborhood.ceres_freeport", RoomEntry = "room.c05_registry",
-                    Detail = "registry board", Instructions = "Examine the posted registry board and run +quest/check.",
+                    Instructions = "Examine the posted registry board and run +quest/check.",
                     Objective = new StudioQuestObjective { Kind = "observation" },
                 });
                 model.Checkpoints.Add(new StudioQuestCheckpoint

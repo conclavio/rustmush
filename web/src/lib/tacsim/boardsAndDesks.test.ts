@@ -39,10 +39,13 @@ import {
   evaluateAndRankJobBoardCards,
   formatStationReleaseCommand,
   parseActiveContractsLines,
+  parseActiveRosterLines,
   parseJobBoardLines,
-  parseSortiePlanningAndStationLines,
+  parseJourneyAndMindWorkshopLines,
+  parseSailingPlanLines,
+  parseStationLines,
   parseTreasuryGovernanceLines,
-  parseFacilityWorkOrderLines,
+  parseFleetCustodyLines,
   parseWreckAndLedgerLines,
   planLabel,
   SequentialBatchDispatcher,
@@ -85,6 +88,7 @@ const bulletin = (venue: string, over: object) => ({
 
 function store() {
   const asked: string[] = [];
+  const notice = vi.fn();
   const port = new TacsimPortStore({
     hasPanel: () => true,
     subscribePanel: (feed: string) => {
@@ -93,8 +97,9 @@ function store() {
     },
     sendCommand: vi.fn(),
     selfCharacterId: () => "#7",
+    notice,
   } as unknown as ConstructorParameters<typeof TacsimPortStore>[0]);
-  return { port, asked };
+  return { port, asked, notice };
 }
 /** The store after the player sent `command` and the server answered with `lines`. */
 function answer(port: TacsimPortStore, command: string, ...lines: string[]) {
@@ -202,8 +207,8 @@ describe("a plan button", () => {
         ...shipped,
         chart: {
           ...shipped.chart,
-          vantage: { ...shipped.chart.vantage, port: at.name },
-          routes: at.clears.map((to) => ({ ...shipped.chart.routes[0], venue: to })),
+          vantage: { ...shipped.chart.vantage, port: at.name, occupants: 2 },
+          routes: at.clears.map((to) => ({ ...shipped.chart.routes[0], venue: to, loaded: { total_s: 356_451, burn_t: 50, crew_days: 10 } })),
         },
       });
       if (!frame) throw new Error("the chart did not read");
@@ -215,8 +220,11 @@ describe("a plan button", () => {
     expect(asked).toEqual(["sky.chart"]);
     chart("ceres");
     expect(port.trade.clearedVenues).toEqual(PORTS.find((p) => p.venue === "ceres")!.clears);
+    // The server counts the stores of both people aboard: 10 crew-days are 5 days each.
+    expect(port.trade.passages).toMatchObject({ port: "ceres", to: { stickney: { secs: 356_451, soloDays: 5 } } });
     docked("luna");
     expect(port.trade.clearedVenues).toBeNull();
+    expect(port.trade.passages).toBeNull();
     docked("luna");
     expect(asked).toEqual(["sky.chart", "sky.chart"]);
     // That question was lost. Another room asks again, once.
@@ -256,7 +264,7 @@ describe("the desks", () => {
     answer(port, "+stations", "Your billets:", row, seat);
     // The desk also shows what \`@station/show\` says.
     answer(port, "@station/show", driving);
-    const desk = parseSortiePlanningAndStationLines([...port.sortiePlanningLines, "Your billets:", row, seat, driving]);
+    const desk = parseStationLines([...port.stationLines, "Your billets:", row, seat, driving]);
     expect(desk.billets).toMatchObject([
       {
         unitLabel: "Slack Water (#77)",
@@ -271,7 +279,7 @@ describe("the desks", () => {
     expect(formatStationReleaseCommand(desk.drivingUnit!, desk.drivingStation!)).toBe("@station/release #77/helm");
     const directing = one(STATION, /"(You are directing \{\} at `\{station\}` on \{\}\.)"/)
       .replace("{}", "Anya").replace("{station}", "gun").replace("{}", "Tally Ho");
-    expect(parseSortiePlanningAndStationLines([directing]).drivingUnit).toBeNull();
+    expect(parseStationLines([directing]).drivingUnit).toBeNull();
   });
 
   it("drop a list's old rows and its old page mark when the new answer starts (B-081)", () => {
@@ -288,21 +296,20 @@ describe("the desks", () => {
     expect(approvals()).toEqual(["8"]);
     expect(parseTreasuryGovernanceLines(port.treasuryDeskLines).accounts).toHaveLength(1);
 
-    const order = (digit: string, state = "running") => `wo#${digit.repeat(16)}: ${state}`;
-    const orders = () => {
-      const desk = parseFacilityWorkOrderLines(port.facilityWorkOrderLines);
-      return [desk.workOrders.map((o) => o.id.slice(3, 4)), desk.workOrdersNextAfter];
+    const asset = (id: number) => `#${id} Hauler ${id} — Mara [Active]`;
+    const assets = () => {
+      const desk = parseFleetCustodyLines(port.fleetCustodyLines);
+      return [desk.assets.map((a) => a.id), desk.assetsNextAfter];
     };
-    const more = "(more: @wo/list =cursor1)";
-    answer(port, "@wo/list", order("a"), order("b"), more);
-    expect(orders()).toEqual([["a", "b"], "cursor1"]);
+    answer(port, "@asset/list", asset(1), asset(2), "(more — @asset/list after=#2)");
+    expect(assets()).toEqual([["1", "2"], "2"]);
     // The next page keeps the first, and the last page has no mark of its own.
-    answer(port, "@wo/list =cursor1", order("c"));
-    expect(orders()).toEqual([["a", "b", "c"], null]);
-    answer(port, "@wo/list", order("c"));
-    expect(orders()).toEqual([["c"], null]);
-    answer(port, "@wo/list", "(no work orders)");
-    expect(orders()).toEqual([[], null]);
+    answer(port, "@asset/list after=#2", asset(3));
+    expect(assets()).toEqual([["1", "2", "3"], null]);
+    answer(port, "@asset/list", asset(3));
+    expect(assets()).toEqual([["3"], null]);
+    answer(port, "@asset/list", "No assets.");
+    expect(assets()).toEqual([[], null]);
   });
 });
 
@@ -328,11 +335,186 @@ describe("a paced run of commands", () => {
   });
 
   it("says how many commands were not sent (B-089)", () => {
-    const { port } = store();
+    const { port, notice } = store();
     port.activeModal = "trade";
     port.logStoppedBatch("That is not yours to sell.", 2);
     port.logStoppedBatch("Nothing was left.", 0);
     expect(port.modalLog).toEqual(["That is not yours to sell. 2 more commands were not sent."]);
+    // The run ends with its dialog too, so the scrollback has the line as well (B-229).
+    expect(notice.mock.calls).toEqual([["That is not yours to sell. 2 more commands were not sent."]]);
+    const run = new SequentialBatchDispatcher(0);
+    run.enqueue(["+market/withdraw 1", "+market/withdraw 2", "+market/withdraw 3"], () => {});
+    expect([run.clear(), run.clear()]).toEqual([2, 0]);
+  });
+});
+
+describe("lists and buttons of the desks (unit T-2)", () => {
+  const ECONOMY = rust("mush-economy/src/commands.rs");
+
+  it("says that a treasury list was cut, and what came of an approval (B-246)", () => {
+    const cut = one(ECONOMY, /info\(ctx, format!\("(\(\{extra\} more\))"\)\)/);
+    const needed = one(ECONOMY, /"(Approval required: request #\{id\}\. Nothing has moved\.)"/);
+    const approved = one(ECONOMY, /"(Approved request #\{id\}\.)"/);
+    const denied = one(ECONOMY, /"(Denied request #\{id\}; it is canceled\.)"/);
+    const { port } = store();
+    const desk = () => parseTreasuryGovernanceLines(port.treasuryDeskLines);
+    const hold = (n: number) => `#${n} #1 5.00cr [held]`;
+    answer(port, "@hold/list", hold(1), say(cut, { extra: "3" }));
+    answer(port, "@account/list", "#1 Ops cr = 9.00cr [Active]", say(cut, { extra: "12" }));
+    expect(desk().notShown).toEqual({ holds: 3, accounts: 12 });
+    answer(port, "@account/list", "#1 Ops cr = 9.00cr [Active]");
+    expect(desk().notShown).toEqual({ holds: 3 });
+    // The next answers are whole, and the end of the old one does not pass to the list before it.
+    const next = store().port;
+    answer(next, "@hold/list", hold(1));
+    answer(next, "@account/list", "#1 Ops cr = 9.00cr [Active]", say(cut, { extra: "12" }));
+    answer(next, "@account/list", "#1 Ops cr = 9.00cr [Active]");
+    expect(parseTreasuryGovernanceLines(next.treasuryDeskLines).notShown).toEqual({});
+    for (const words of [needed, approved, denied]) {
+      answer(port, "@econ/approvals", say(words, { id: "9" }));
+      expect(desk().latestNotice).toBe(say(words, { id: "9" }));
+    }
+  });
+
+  it("offers no departure after a dry run of a lane route, and says why (B-242)", () => {
+    const end = one(rust("mush-sim/src/commands.rs"), /"(Nothing was written\. \{end\})"/);
+    const why = one(rust("tacsim/src/port/voyage.rs"), /LANE_UNPLANNED: &str =\s*"([^"]+)"/);
+    const refused = say(end, { end: say(why, { route: "ceres_stickney" }) });
+    const { port } = store();
+    answer(port, "@journey/plan #77=ceres_stickney", "Planned journey #0 for Lark on route `ceres_stickney` — Cruising, leg 0/2.", refused);
+    const desk = parseJourneyAndMindWorkshopLines(port.journeyWorkshopLines);
+    expect([desk.journeyDetail?.isPlanned, desk.journeyDetail?.commitDepartCommand, desk.latestNotice]).toEqual([true, null, refused]);
+  });
+
+  it("keeps the reports of the last mind check only, with the draft that was checked (B-248)", () => {
+    const queued = one(rust("tacsim/src/minds/workshop/commands.rs"), /format!\("(Authoring job \{\} queued\.)"/).replace("{}", "4");
+    const report = (fault: string) => `Duel armed: ops 420; fees 0; 2 intents; fault ${fault}.`;
+    const { port } = store();
+    const reports = () => parseJourneyAndMindWorkshopLines(port.journeyWorkshopLines).checkReports.map((r) => r.fault);
+    answer(port, "@mind/check scout", queued, report("line 3"));
+    expect([port.mindCheckedDraft, reports()]).toEqual(["scout", ["line 3"]]);
+    // A refused check is of no draft.
+    answer(port, "@mind/check nobody", "You own no such mind.");
+    expect(port.mindCheckedDraft).toBe("scout");
+    answer(port, "@mind/check hunter two", queued, report("none"));
+    expect([port.mindCheckedDraft, reports()]).toEqual(["hunter two", ["none"]]);
+  });
+
+  it("offers a cancel only for a run that can take one (B-249)", () => {
+    const model = rust("tacsim/src/minds/bulk/model.rs");
+    const words = (source: string) => [...source.matchAll(/\b([A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!);
+    const all = words(one(model, /enum Status \{([^}]+)\}/));
+    const over = words(one(model, /fn terminal[\s\S]*?matches!\(\s*self,([^)]+)\)/)).filter((w) => w !== "Self");
+    expect(all.length).toBeGreaterThan(over.length);
+    for (const status of all) {
+      const desk = parseJourneyAndMindWorkshopLines([`Run 4: ${status}; 32 games; 1.500 unit-minutes.`]);
+      const takesOne = !over.includes(status) && status !== "CancelRequested";
+      expect([status, desk.provingRuns[0]!.cancelCommand]).toEqual([status, takesOne ? "@mind/cancel 4" : null]);
+    }
+  });
+
+  it("keeps the order that is being carried out when the plan is cleared (B-250)", () => {
+    const ORDERS = rust("tacsim/src/port/orders.rs");
+    const cleared = one(ORDERS, /pub const CLEARED: &str = "([^"]+)"/);
+    const inflight = one(ORDERS, /pub const CLEARED_INFLIGHT: &str = "([^"]+)"/);
+    const { port } = store();
+    const ids = () => parseSailingPlanLines(port.sailingOrderLines).orders.map((o) => o.orderId);
+    const plan = ["Sailing plan for Starling (rev 3, active):", "1. depart stickney — under way", "2. sell metals all — next", "12. stop — next"];
+    answer(port, "+ship/orders", plan.join("\n"));
+    expect(ids()).toEqual([1, 2, 12]);
+    answer(port, "+ship/order clear", cleared + say(inflight, { n: "1" }));
+    expect(ids()).toEqual([1]);
+    answer(port, "+ship/order clear", cleared);
+    expect(ids()).toEqual([]);
+  });
+
+  it("drops only the haul or the escort that ended (B-252)", () => {
+    const HAUL = rust("tacsim/src/services/haul.rs");
+    const ESCORT = rust("tacsim/src/services/escort.rs");
+    const row = (words: string, job: string) => say(words, {
+      job, qty: "7", good: "metals", origin: "Ceres", port: "Stickney 7", name: "Lark", journey: "leg 7", stage: "open",
+    });
+    const haul = (job: string) => row(one(HAUL, /pub const ROW: &str = "([^"]+)"/), job);
+    const escort = (job: string) => row(one(ESCORT, /pub const ROW: &str = "([^"]+)"/), job);
+    const { port } = store();
+    const cards = () => parseActiveContractsLines(port.activeContractLines).contracts.map((c) => `${c.kind} ${c.contractId}`);
+    answer(port, "+haul", ["Your hauls, posted and taken:", haul("7"), haul("17")].join("\n"));
+    answer(port, "+escort", ["Your escorts:", escort("7"), escort("27")].join("\n"));
+    answer(port, "+haul/withdraw 7 go", say(one(HAUL, /pub const WITHDRAWN: &str =\s*"([^"]+)"/), { job: "7" }));
+    expect(cards()).toEqual(["Haul 17", "Escort 7", "Escort 27"]);
+    answer(port, "+escort/withdraw 7 go", say(one(ESCORT, /pub const WITHDRAWN: &str =\s*"([^"]+)"/), { job: "7" }));
+    expect(cards()).toEqual(["Haul 17", "Escort 27"]);
+  });
+
+  const SELLER = rust("mush-market/src/seller.rs");
+  it("keeps every listing of the longest reply (B-253)", () => {
+    const { port } = store();
+    const ask = (n: number) => `#${n} Metals — 5 × 100cr [ceres]`;
+    const own = Array.from({ length: Number(one(rust("mush-market/src/record.rs"), /MAX_LISTINGS_PER_SELLER: usize = (\d+)/)) }, (_, i) => ask(i + 1));
+    const theirs = Array.from({ length: 32 }, (_, i) => ask(i + 101));
+    const head = one(SELLER, /pub const MINE_HEAD: &str = "([^"]+)"/);
+    const org = one(SELLER, /pub const MINE_AS_ORG: &str = "([^"]+)"/);
+    answer(port, "+market/mine", head, ...own, ...["Acme", "Belt Co"].flatMap((o) => [say(org, { org: o }), ...theirs]));
+    const desk = parsePersonalMarketLines(port.personalMarketLines);
+    expect(desk.listings).toHaveLength(own.length + theirs.length);
+    expect(desk.listings[0]!.listingId).toBe("1");
+  });
+
+  it("drops a quote and a crew contract that are over (B-254)", () => {
+    const { port } = store();
+    const quote = (n: number) => `#${n} 5 × 1.00cr = 5.00cr — open until 900`;
+    const quotes = () => parsePersonalMarketLines(port.personalMarketLines).quotes.map((q) => q.quoteId);
+    answer(port, "+market/orders", quote(4), quote(5));
+    answer(port, "+market/orders", quote(5));
+    expect(quotes()).toEqual(["5"]);
+    answer(port, "+market/orders", "You have no orders.");
+    expect(quotes()).toEqual([]);
+
+    const DISCHARGE = rust("tacsim/src/detachment/crew/discharge.rs");
+    const debt = one(DISCHARGE, /pub const STANDING_DEBT: &str = "([^"]+)"/);
+    const returned = one(DISCHARGE, /pub const RETURNED: &str = "([^"]+)"/);
+    const hire = (n: number, pay: number) => {
+      answer(port, `+sortie/contract #${n}`, `Crew contract — NPC #${n}; employer #7; duties: pilot; hiring port: ceres.`, `Wage: ${pay}.00cr an IC day.`);
+    };
+    const crew = () => parseActiveRosterLines(port.activeRosterLines).crew.map((c) => [c.npcId, c.wageSummary]);
+    for (const n of [12, 13, 14]) hire(n, n);
+    answer(port, "+sortie/contract #13", say(debt, { npc: "13", owing: "5.00cr" }));
+    expect(crew()).toEqual([["#12", "Wage: 12.00cr an IC day."], ["#14", "Wage: 14.00cr an IC day."]]);
+    answer(port, "+sortie/discharge #12", say(returned, { name: "Sana", room: "the hall" }));
+    expect(crew()).toEqual([["#14", "Wage: 14.00cr an IC day."]]);
+  });
+
+  it("reads an active extraction license (B-275)", () => {
+    const words = one(rust("mush-industry/src/commands.rs"), /"(Extraction license in \{\}: \{status:\?\}\.)"/);
+    const read = (status: string) =>
+      buildPolityCustomsDutyAdvisor(null, words.replace("{}", "cr").replace("{status:?}", status)).licenseLabel;
+    expect([read("Active"), read("Suspended"), read("Unknown")]).toEqual(["Active", "Suspended", "Unverified"]);
+  });
+
+  it("drops what left the rig bay at the next list of the whole bay (B-348)", () => {
+    const TV = rust("tacsim/src/port/tv.rs");
+    const unlisted = (mark: string) => say(one(TV, /pub const RIG_UNLISTED: &str = "([^"]+)"/), { mark });
+    const empty = (n: string) => say(one(TV, /pub const RIG_EMPTY: &str = "([^"]+)"/), { n, counter: "Counter", port: "Ceres" });
+    const cargo = "Relay cargo #501: 5 tonnes, one bay slot; unload with +relaypair/unload #501 at the dock.";
+    expect(TV).toContain("Relay cargo #{}: 5 tonnes, one bay slot;");
+    const { port } = store();
+    const marks = () => port.fieldAndRigs.rigs.map((r) => r.mark);
+    answer(port, "+tv", unlisted("OW-3"), unlisted("OW-4"), cargo);
+    expect(marks()).toEqual(["OW-3", "OW-4", "Relay #501"]);
+    // A question about one slot leaves the others.
+    answer(port, "+tv/1", empty("1"));
+    expect(marks()).toEqual(["", "OW-3", "OW-4", "Relay #501"]);
+    answer(port, "+tv", empty("1"), unlisted("OW-4"));
+    expect(marks()).toEqual(["", "OW-4"]);
+  });
+
+  it("goes on collecting after an order whose escrow is empty (B-260)", () => {
+    const empty = one(rust("tacsim/src/port/works.rs"), /"(Order \{\} is closed; its escrow was empty\.)"/).replace("{}", "5");
+    const sent: string[] = [];
+    const run = new SequentialBatchDispatcher(0);
+    run.enqueue(["+works/collect 5", "+works/collect 6"], (c) => sent.push(c));
+    run.observeServerLine(empty);
+    expect(sent).toEqual(["+works/collect 5", "+works/collect 6"]);
   });
 });
 
@@ -442,7 +624,7 @@ describe("what a card says of a price", () => {
     for (const row of customs.rows) expect(row.catalogRefUnitMinor, row.goodSlug).toBe(price(row.goodSlug));
     expect(customs.advisoryNote).toContain("no catalog price here");
     expect(customs.advisoryNote).toContain("tacsim.hull_kit.dray");
-    expect(customs.rows.length).toBe([...goods.keys()].filter((id) => !id.startsWith("tacsim.")).length);
+    expect(customs.rows.length).toBe([...goods.keys()].filter((id) => !id.startsWith("tacsim.hull_kit.")).length);
   });
 
   it("counts the labor of a bay quote alone in the saving at another port (B-077)", () => {
@@ -511,7 +693,7 @@ describe("what a card says of a price", () => {
     expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
     expect(card()).toMatchObject({
       goodLabel: "metal concentrate at Stickney Yards", verdict: "other_port", liveAskVsAvgPct: null, buyDipQuoteCommand: null,
-      refreshHistoryCommand: "+market/history tacsim:metals market=stickney",
+      refreshHistoryCommand: "+market/history tacsim:metals",
     });
     // Two questions at once: each answer goes with its own, and the first can have none.
     port.recordOutboundCommand("+market/history tacsim:torpedo");
@@ -524,6 +706,13 @@ describe("what a card says of a price", () => {
     port.observeSys(say(one(HISTORY, /HISTORY_NONE: &str = "([^"]+)"/), { good: "metal concentrate" }));
     port.observeSys(head("metal concentrate"));
     expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "stickney" });
+    // A player gets another port's bulletin in place of its history, and the next answer is of the port here.
+    port.recordOutboundCommand("+market/history tacsim:metals market=stickney");
+    port.recordOutboundCommand("+market/history tacsim:metals");
+    const bulletin = one(rust("tacsim/src/port/bulletin.rs"), /"(\{\}, from the daily bulletin, [^"]+)"/);
+    port.observeSys(bulletin.replace("{}", "Stickney Yards").replace("{}", "5"));
+    port.observeSys(head("metal concentrate"));
+    expect(port.marketHistorySource).toEqual({ goodId: "metals", venueId: "ceres" });
     // An answer to no question names no venue.
     port.recordOutboundCommand("+market/history tacsim:metals");
     port.observeSys(head("water ice"));
@@ -531,7 +720,7 @@ describe("what a card says of a price", () => {
   });
 
   it("calls no hull ready before its bay report is read (B-098)", () => {
-    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null, null);
+    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null);
     expect(card(null)).toMatchObject({ readinessScorePct: null, verdict: "not_inspected", verdictLabel: "Bay Not Inspected" });
     const sound = parseBayLines(["Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."]);
     expect(card(sound)).toMatchObject({ readinessScorePct: 100, verdict: "fleet_ready" });
@@ -560,8 +749,10 @@ describe("the trade planners", () => {
   };
 
   it("give no days, fuel, stores or profit for a passage that the server has not priced (B-105)", () => {
-    const source = readFileSync(resolve(process.cwd(), "src/lib/tacsim/economy.ts"), "utf8");
-    expect(source).not.toMatch(/roundTripDays|propTonnes|roundTripIcDays|estPropellantTonnes/);
+    for (const name of ["economy.ts", "economyLines.ts"]) {
+      const source = readFileSync(resolve(process.cwd(), "src/lib/tacsim", name), "utf8");
+      expect(source, name).not.toMatch(/roundTripDays|propTonnes|roundTripIcDays|estPropellantTonnes/);
+    }
     const [circuit] = buildRoundTripCircuitPlan(boards);
     const figures = /days|fuel|propellant|provisions|operating|net|stores/i;
     expect(Object.keys(circuit!).filter((key) => figures.test(key))).toEqual([]);

@@ -597,7 +597,6 @@ namespace TacSim.UI
             public int HeavySlipwayUtilizationPct = 100;
             public int AutoFixableCount;
             public int ReadinessScore = 100;
-            public string Grade = "A";
             public bool ReadyForRelease;
             public string NextPriorityAction = "No fault found in the hull recipes";
         }
@@ -635,15 +634,6 @@ namespace TacSim.UI
                 if (low.Contains(ExemptShipyardPatterns[i])) return false;
             }
             return true;
-        }
-
-        private static string GradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 65) return "C";
-            if (score >= 50) return "D";
-            return "F";
         }
 
         public static StudioHullLayupReadinessReport AnalyzeReadiness(
@@ -704,7 +694,6 @@ namespace TacSim.UI
             MendHullRecipes(doc, unitsCatalog, out rep.AutoFixableCount);
 
             rep.ReadinessScore = Math.Max(0, Math.Min(100, audit.HealthScore - rep.UncoveredUnitIds.Count * 10));
-            rep.Grade = GradeFromScore(rep.ReadinessScore);
             rep.ReadyForRelease = audit.IsHullPack
                 && audit.ErrorCount == 0
                 && rep.UncoveredUnitIds.Count == 0

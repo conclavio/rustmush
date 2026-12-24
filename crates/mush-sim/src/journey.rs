@@ -639,8 +639,9 @@ impl<'de> Deserialize<'de> for CarrierJourney {
 pub trait CarrierHooks: Send + Sync {
     /// Called by `@journey/depart` AFTER the route is resolved (`build_route`),
     /// for every actor (staff included). `Some(why)` refuses the departure with
-    /// `why`. Never consulted by [`crate::depart`]: it guards only the manual arm,
-    /// and a game layer's own planned path calls `depart` directly.
+    /// `why`, and the dry run of `@journey/plan` ends with it. Never consulted by
+    /// [`crate::depart`]: it guards only the manual arm, and a game layer's own
+    /// planned path calls `depart` directly.
     fn refuse_manual_departure(
         &self,
         w: &World,

@@ -1000,6 +1000,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void B044_TheBundleMessageSetsTheCommandOffFromTheSentence()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("Third")));
+                modal.SelectTab(ContentStudioTab.Workspace);
+                var apply = typeof(TacSimContentStudioModal).GetMethod("ApplyActiveInspectorEdits", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                apply.Invoke(modal, null);
+                // The command ends in the checkout, `.`, and the author types it from this text.
+                Assert.That(modal.StatusMessage, Does.Contain($"`{TacSimContentPrCoordinator.OfflineApplyCommand}` Or"));
+            });
+        }
+
+        [Test]
         public void B050_TheStorefrontWizardReadsThePacksItChangesFirst()
         {
             const string station = "neighborhood.ceres_freeport";
@@ -1318,6 +1332,32 @@ namespace TacSim.Tests
                 Assert.AreEqual("Okafor", nameOf("npc.okafor"));
                 Assert.AreEqual("Other", modal.ActiveDocument["entries"]["npc.kessler"]["def"].Str("name"));
                 Assert.That(modal.ErrorMessage, Does.Contain("it was dropped"));
+            });
+        }
+
+        [Test]
+        public void B434_APreflightSaysThatTheBaseMayBeOldWhenTheServerCouldNotFetchIt()
+        {
+            WithOpenCrew((modal, ws) =>
+            {
+                const string stale = "The server could not fetch `main` from origin, so its commit may be old: no route";
+                StudioPrReadinessGate Take(string outcome, string baseStale)
+                {
+                    modal.TakePreflightResponse(ContentPrPreflightResponse.Parse(JsonNode.Parse(
+                        $@"{{{outcome},""base_branch"":""main"",""base_sha"":""abc"",""base_stale"":{baseStale},""files"":[],""studio_branches"":[]}}")));
+                    return modal.EvaluateWorkspacePrReadiness().Gates.Find(g => g.Id == "preflight");
+                }
+                Assert.IsTrue(modal.ApplyRawJsonText(CrewJson("First")));
+                Assert.AreEqual("pass", Take(@"""ok"":true", "null").Status);
+                Assert.That(modal.StatusMessage, Does.Not.Contain("may be old"));
+
+                var gate = Take(@"""ok"":true", $@"""{stale}""");
+                Assert.AreEqual("warn", gate.Status);
+                Assert.That(gate.Detail, Does.Contain(stale));
+                Assert.That(modal.StatusMessage, Does.StartWith("Preflight clean against main @ abc.").And.EndWith(stale));
+
+                Take(@"""ok"":false,""has_conflicts"":true", $@"""{stale}""");
+                Assert.That(modal.ErrorMessage, Does.StartWith("Upstream drift detected").And.EndWith(stale));
             });
         }
 

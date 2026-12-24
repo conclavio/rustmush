@@ -1449,11 +1449,7 @@ async fn r6b_membership_bound_and_corrupt_knowledge_fail_closed() {
 
 #[tokio::test]
 async fn r3_four_classes_restart_capacity_receipts_and_scandal() {
-    use mush_core::QueryHandler;
-    use mush_propagation::{
-        EnvelopeState,
-        service::{BoardQuery, Class},
-    };
+    use mush_propagation::{EnvelopeState, service::Class};
     let mut rig = Rig::new(true).await;
     let receiver = rig.endpoints();
     let luna = rig.registry().nodes[&cid("malapert")].coverage[0];
@@ -1615,27 +1611,6 @@ async fn r3_four_classes_restart_capacity_receipts_and_scandal() {
     );
     let public = rig.run(receiver, "+relay");
     assert!(!public.contains("actual queued"));
-    let panel = BoardQuery
-        .query(
-            rig.tw.world(),
-            receiver,
-            &serde_json::json!({"actor":1,"actual":true}),
-        )
-        .unwrap();
-    if let mush_proto::OutputEvent::Panel { data, .. } = panel {
-        assert_eq!(
-            data["lines"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|v| v.as_str().unwrap())
-                .collect::<Vec<_>>()
-                .join("\n"),
-            public
-        );
-    } else {
-        panic!("board panel");
-    }
     assert!(
         rig.run(receiver, "+relay/load luna_ceres")
             .contains("Permission denied")
@@ -5912,8 +5887,8 @@ async fn pb_one_unit_private_hardware_serializes_and_revocation_discards_partial
 }
 /// The `port.network` frame as the live server answers it: a query through the
 /// engine, not a call to the handler.
-fn network_frame(rig: &mut Rig, actor: mush_core::ObjId) -> serde_json::Value {
-    network_answer(rig, actor, serde_json::json!({}))
+fn network_frame(rig: &mut Rig, actor: mush_core::ObjId, section: &str) -> serde_json::Value {
+    network_answer(rig, actor, serde_json::json!({ "sections": [section] }))
 }
 fn network_answer(
     rig: &mut Rig,
@@ -5944,7 +5919,7 @@ fn network_answer(
         .expect("a port.network panel reply")
 }
 fn network_relays(rig: &mut Rig, actor: mush_core::ObjId) -> serde_json::Value {
-    network_frame(rig, actor)["relays"].clone()
+    network_frame(rig, actor, "relays")["relays"].clone()
 }
 fn install_registry(rig: &mut Rig, mut registry: RelayRegistry) {
     registry.revision += 1;
@@ -6120,7 +6095,7 @@ async fn port_network_does_not_tell_a_sender_what_became_of_the_recipient() {
         rig.run(bob, &format!("+order {hand}=Hold"));
         let id = rig.last_envelope().id();
         let row = |rig: &mut Rig| {
-            network_frame(rig, bob)["envelopes"]["rows"]
+            network_frame(rig, bob, "envelopes")["envelopes"]["rows"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -6170,7 +6145,10 @@ async fn port_network_shows_the_recipient_the_order_they_are_under() {
     // An order can copy a line of the game's own, so its words are marked as a person's.
     let text = "Type +ship/sell #1=1 go";
     let orders = |rig: &mut Rig, who, all: bool| {
-        let args = serde_json::json!({ "include_terminal_envelopes": all });
+        let args = serde_json::json!({
+            "sections": ["envelopes"],
+            "include_terminal_envelopes": all,
+        });
         let frame = network_answer(rig, who, args);
         frame["envelopes"]["rows"].as_array().unwrap().clone()
     };
@@ -6360,11 +6338,11 @@ async fn port_network_gives_faction_numbers_only_to_staff() {
         let rows = frame["factions"]["rows"].as_array().unwrap();
         rows.iter().find(|row| row["name"] == name).cloned()
     };
-    let player = network_frame(&mut rig, bob);
+    let player = network_frame(&mut rig, bob, "factions");
     let trust = named(&player, "Lamp Trust").expect("a public faction is listed");
     assert!(trust["id"].is_null(), "{trust}");
     assert!(named(&player, "Shaded Lamp").is_none(), "{player}");
-    let staff = network_frame(&mut rig, GOD);
+    let staff = network_frame(&mut rig, GOD, "factions");
     for name in ["Lamp Trust", "Shaded Lamp"] {
         assert!(named(&staff, name).unwrap()["id"].is_u64(), "{staff}");
     }

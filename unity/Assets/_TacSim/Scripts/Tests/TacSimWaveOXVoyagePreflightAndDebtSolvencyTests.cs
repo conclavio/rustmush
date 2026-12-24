@@ -79,7 +79,6 @@ namespace TacSim.Tests
             Assert.AreEqual(20, preflight.HaveProvisionsDays);
             Assert.IsTrue(preflight.HullDamaged);
             Assert.IsTrue(preflight.OrdnanceShort);
-            Assert.AreEqual("+bay #77", preflight.InspectBayCommand);
             Assert.AreEqual("+bay/order #77=rearm", preflight.RearmBayCommand);
             Assert.AreEqual("+ship/plan stickney", preflight.PlotRouteCommand);
             StringAssert.Contains("Run +ship/plan stickney", preflight.AdvisoryNote);
@@ -127,6 +126,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_bay", string.Empty));
                 Assert.AreEqual("+bay #77", emitted[emitted.Count - 1]);
 
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_rearm", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_rearm", string.Empty));
                 Assert.AreEqual("+bay/order #77=rearm", emitted[emitted.Count - 1]);
 

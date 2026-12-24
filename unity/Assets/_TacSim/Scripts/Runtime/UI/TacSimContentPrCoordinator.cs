@@ -66,7 +66,7 @@ namespace TacSim.UI
         public string NextCommand = string.Empty;
         public string Error = string.Empty;
         public readonly List<string> FilesChanged = new List<string>();
-        /// <summary>Where a file differs from what was sent, or is written whole.</summary>
+        /// <summary>Where a file differs from what was sent, or is written whole, and why <see cref="BaseSha"/> may be old.</summary>
         public readonly List<string> Notes = new List<string>();
         /// <summary>With a refusal: the files whose base branch text is not the one the edit started from.</summary>
         public readonly List<ContentPrPreflightFileReport> DriftedFiles = new List<ContentPrPreflightFileReport>();
@@ -160,6 +160,8 @@ namespace TacSim.UI
         public bool Ok;
         public string BaseBranch = "main";
         public string BaseSha = string.Empty;
+        /// <summary>Why <see cref="BaseSha"/> may be old: the server could not fetch the base branch.</summary>
+        public string BaseStale = string.Empty;
         public bool HasConflicts;
         public bool HasErrors;
         public string Error = string.Empty;
@@ -183,6 +185,7 @@ namespace TacSim.UI
             r.Ok = node.Bool("ok", false);
             r.BaseBranch = node.Str("base_branch", "main");
             r.BaseSha = node.Str("base_sha", string.Empty);
+            r.BaseStale = node.Str("base_stale", string.Empty);
             r.HasConflicts = node.Bool("has_conflicts", false);
             r.HasErrors = node.Bool("has_errors", false);
             ContentPrPreflightFileReport.ReadList(node["files"], r.Files);
@@ -230,7 +233,6 @@ namespace TacSim.UI
         public int WarnCount;
         public int AutoFixableCount;
         public int Score = 100;
-        public string Grade = "A";
         public bool ReadyToSubmit;
         public string BundleFingerprintHex = "00000000";
         public readonly List<PrPayloadFinding> Findings = new List<PrPayloadFinding>();
@@ -582,6 +584,17 @@ namespace TacSim.UI
             return req;
         }
 
+        /// <summary>What applies the bundle named after it to the checkout named after that. It changes only
+        /// the edited lines, and it stops before it writes when a file there is not the one that the edit
+        /// started from. The same text as web `APPLY_BUNDLE_PROGRAM`.</summary>
+        public const string ApplyBundleProgram =
+            "cargo run -q -p mush-net-web --bin apply-content-bundle --";
+
+        /// <summary>What applies the copied bundle at the root of a checkout.</summary>
+        public const string OfflineApplyCommand = ApplyBundleProgram + " content-studio-pr-bundle.json .";
+
+        /// <summary>A pull request for the time that the service is off. Its files are those of
+        /// <see cref="BuildPrRequestPayload"/>, each with its baseline.</summary>
         public static string BuildOfflineBundleJson(
             ContentWorkspaceChangeSet workspace,
             string branchSlug,
@@ -596,10 +609,6 @@ namespace TacSim.UI
             payload["branch"] = JsonNode.FromString("content-studio/" + (slug.Length > 0 ? slug : "content-studio-edit"));
             payload.RemoveKey("branch_slug");
             payload.RemoveKey("dry_run");
-            // The bundle is applied by hand, with no server to compare a base.
-            var files = payload["files"].AsArray();
-            for (int i = 0; i < files.Count; i++)
-                files[i].RemoveKey("baseline_sha256");
             return payload.ToPrettyJson() + "\n";
         }
 
@@ -762,37 +771,40 @@ namespace TacSim.UI
         {
             var req = JsonNode.NewObject();
             req["base_branch"] = JsonNode.FromString(string.IsNullOrWhiteSpace(baseBranch) ? "main" : baseBranch.Trim());
+            req["files"] = workspace != null ? BuildPreflightFiles(workspace.GetAllFiles()) : JsonNode.NewArray();
+            return req;
+        }
+
+        /// <summary>The files as the server and the offline program take them: each with the hash of the text
+        /// that its edit started from.</summary>
+        public static JsonNode BuildPreflightFiles(IReadOnlyList<StagedContentFile> staged)
+        {
             var filesArr = JsonNode.NewArray();
-            if (workspace != null)
+            for (int i = 0; i < staged.Count; i++)
             {
-                var staged = workspace.GetAllFiles();
-                for (int i = 0; i < staged.Count; i++)
+                var f = staged[i];
+                var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
+                if (effectiveDoc == null) continue;
+                var item = JsonNode.NewObject();
+                item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
+                if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
                 {
-                    var f = staged[i];
-                    var effectiveDoc = f.SignedDoc ?? f.CurrentDoc;
-                    if (effectiveDoc == null) continue;
-                    var item = JsonNode.NewObject();
-                    item["path"] = JsonNode.FromString(FullRepoPath(f.RepoPath));
-                    if (!string.IsNullOrEmpty(f.BaselinePrettyJson))
-                    {
-                        // B-113: send SHA-256 baseline hash instead of duplicating full baseline contents.
-                        string hashInput = FormatBaselineForHash(f.RepoPath, f.BaselinePrettyJson);
-                        item["baseline_sha256"] = JsonNode.FromString(ComputeSha256Hex(hashInput));
-                    }
-                    item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
-                    filesArr.Add(item);
-                    string copyPath = KeptCopyPath(f);
-                    if (copyPath != null)
-                    {
-                        var snap = JsonNode.NewObject();
-                        snap["path"] = JsonNode.FromString(copyPath);
-                        snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
-                        filesArr.Add(snap);
-                    }
+                    // B-113: send SHA-256 baseline hash instead of duplicating full baseline contents.
+                    string hashInput = FormatBaselineForHash(f.RepoPath, f.BaselinePrettyJson);
+                    item["baseline_sha256"] = JsonNode.FromString(ComputeSha256Hex(hashInput));
+                }
+                item["content"] = JsonNode.FromString(FormatStagedFileContent(f.RepoPath, effectiveDoc));
+                filesArr.Add(item);
+                string copyPath = KeptCopyPath(f);
+                if (copyPath != null)
+                {
+                    var snap = JsonNode.NewObject();
+                    snap["path"] = JsonNode.FromString(copyPath);
+                    snap["content"] = JsonNode.FromString(FormatBaselineContent(f.RepoPath, f.BaselinePrettyJson));
+                    filesArr.Add(snap);
                 }
             }
-            req["files"] = filesArr;
-            return req;
+            return filesArr;
         }
 
         public static async Task<ContentPrPreflightResponse> RunPreflightAsync(
@@ -927,15 +939,6 @@ namespace TacSim.UI
             return hash.ToString("x8");
         }
 
-        private static string GradeFromPrScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
-
         private static bool HasUnsafePathTraversal(string rawPath)
         {
             if (string.IsNullOrWhiteSpace(rawPath)) return true;
@@ -1001,9 +1004,8 @@ namespace TacSim.UI
 
             int fileCount = files != null ? files.Count : 0;
             int score = Math.Max(0, Math.Min(100, 100 - errCount * 20 - warnCount * 6));
-            string grade = GradeFromPrScore(score);
             bool ready = errCount == 0 && fileCount > 0;
-            string summary = $"PR Payload {grade} ({score}%) \u00b7 {fileCount} {(fileCount == 1 ? "file" : "files")} \u00b7 {totalBytes} B \u00b7 {errCount}e/{warnCount}w \u00b7 fp {bundleFp}";
+            string summary = $"PR Payload: advice score {score}% \u00b7 {fileCount} {(fileCount == 1 ? "file" : "files")} \u00b7 {totalBytes} B \u00b7 {errCount}e/{warnCount}w \u00b7 fp {bundleFp}";
 
             var rep = new PrPayloadVerificationReport
             {
@@ -1014,7 +1016,6 @@ namespace TacSim.UI
                 WarnCount = warnCount,
                 AutoFixableCount = fixCount,
                 Score = score,
-                Grade = grade,
                 ReadyToSubmit = ready,
                 BundleFingerprintHex = bundleFp,
                 Summary = summary,

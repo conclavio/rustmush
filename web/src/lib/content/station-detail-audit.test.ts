@@ -6,7 +6,6 @@ import {
   auditCatalogStationAtmosphere,
   auditStationDetails,
   healStationDetails,
-  seedMissingStationDetails,
 } from "./station-detail-audit";
 import type { CatalogData } from "./store";
 
@@ -62,7 +61,7 @@ const SAMPLE_STATION: JsonValue = {
 };
 
 describe("station-detail-audit", () => {
-  it("flags empty rooms, storefront detail gaps, and short detail stubs, then seeds starter details", () => {
+  it("flags empty rooms, storefront detail gaps, and short detail stubs", () => {
     const bp = extractStationBlueprint(SAMPLE_STATION);
     expect(bp).not.toBeNull();
     const rep = auditStationDetails(bp);
@@ -72,18 +71,6 @@ describe("station-detail-audit", () => {
     expect(rep.findings.some((f) => f.code === "EMPTY_ROOM_DETAILS")).toBe(true);
     expect(rep.findings.some((f) => f.code === "STOREFRONT_MISSING_DETAIL")).toBe(true);
     expect(rep.findings.some((f) => f.code === "SHORT_DETAIL_PROSE")).toBe(true);
-
-    const { updated, seededRoomCount, addedDetailCount } = seedMissingStationDetails(
-      SAMPLE_STATION,
-      bp!,
-    );
-    expect(seededRoomCount).toBe(1);
-    expect(addedDetailCount).toBe(2);
-
-    const after = auditStationDetails(extractStationBlueprint(updated));
-    expect(after.emptyRoomCount).toBe(0);
-    expect(after.coveragePct).toBe(100);
-    expect(after.totalDetails).toBe(3);
 
     // Canonical mush-atlas markers, byte limits, self-loop/empty exit checks, and blank detail keys
     const invalidAtlas: JsonValue = {
@@ -118,7 +105,7 @@ describe("station-detail-audit", () => {
     expect(auditStationDetails(badBp).findings.some((f) => f.code === "EMPTY_DETAIL_KEYWORD")).toBe(true);
   });
 
-  it("drops blank keywords, seeds emptied rooms, clamps multi-byte UTF-8, and heals idempotently", () => {
+  it("drops blank keywords, clamps multi-byte UTF-8, writes no words, and heals idempotently (B-055)", () => {
     const doc: JsonValue = {
       manifest: { id: "neighborhood.utf8_detail", version: 1, kind: "neighborhood" },
       entries: {
@@ -148,7 +135,10 @@ describe("station-detail-audit", () => {
             surface: { floor: ["structure.hub", 0] },
             footprint: { rect: [[20, 0], [35, 15]] },
             details: {
-              ledger: "é".repeat(4200),
+              // The server counts the bytes of the text as written, up to 2048 for one detail.
+              ledger: "é".repeat(1025),
+              padded: `${"p".repeat(2040)}         `,
+              longest: "l".repeat(2048),
             },
           },
         },
@@ -156,37 +146,27 @@ describe("station-detail-audit", () => {
     };
     const bp = extractStationBlueprint(doc)!;
     const before = analyzeStationDetailReadiness(bp);
-    expect(before.needsHealing).toBe(true);
-    expect(before.overflowDetailCount).toBe(1);
+    expect(before.overflowDetailCount).toBe(2);
     expect(before.emptyKeywordCount).toBe(1);
 
-    const res = healStationDetails(doc, bp);
-    expect(res.healed).toBe(true);
-    expect(res.blankKeywordsDropped).toBe(1);
-    expect(res.emptyRoomsSeeded).toBe(1);
-    expect(res.longDetailsClamped).toBe(1);
+    const res = healStationDetails(doc);
+    expect(res).toMatchObject({ roomsTouched: 2, blankKeywordsDropped: 1, longDetailsClamped: 2, totalFixes: 3 });
 
-    const afterBp = extractStationBlueprint(res.doc)!;
-    const after = analyzeStationDetailReadiness(afterBp);
-    expect(after.needsHealing).toBe(false);
-    expect(after.readinessScore).toBe(100);
-    expect(after.readinessGrade).toBe("A");
-    const ledger = (
-      res.doc as { entries: { "room.utf8_long": { def: { details: { ledger: string } } } } }
-    ).entries["room.utf8_long"].def.details.ledger;
-    expect(new TextEncoder().encode(ledger).length).toBeLessThanOrEqual(8192);
-    expect(ledger.endsWith("...")).toBe(true);
+    // The missing short description and the room without details stay, for the author to write.
+    const after = analyzeStationDetailReadiness(extractStationBlueprint(res.doc));
+    expect(after.audit.findings.map((f) => f.code)).toEqual(["MISSING_ROOM_PROSE", "EMPTY_ROOM_DETAILS"]);
+    const { details } = (
+      res.doc as { entries: { "room.utf8_long": { def: { details: Record<string, string> } } } }
+    ).entries["room.utf8_long"].def;
+    expect(details).toEqual({ ledger: `${"é".repeat(1022)}...`, padded: "p".repeat(2040), longest: "l".repeat(2048) });
 
-    const second = healStationDetails(res.doc, afterBp);
-    expect(second.healed).toBe(false);
-    expect(second.doc).toBe(res.doc);
+    expect(healStationDetails(res.doc).doc).toBe(res.doc);
   });
 
   it("benchmarks multi-station catalog atmosphere tiers, cast presence, and weakest-first ordering", () => {
     const empty = auditCatalogStationAtmosphere(null);
     expect(empty.totalStations).toBe(0);
     expect(empty.meanAtmosphereScore).toBe(100);
-    expect(empty.overallGrade).toBe("A");
 
     const cat = {
       stations: [
@@ -253,6 +233,6 @@ describe("station-detail-audit", () => {
     expect(rep.stations[1]!.priorityAction).toBe("Assign station cast NPCs");
     expect(rep.stations[2]!.priorityAction).toBe("Atmosphere benchmark met");
     expect(rep.markdown).toContain("### Catalog Station Atmosphere Benchmark");
-    expect(rep.markdown).toContain("| neighborhood.flagship_hub | station | 100% (A) | flagship |");
+    expect(rep.markdown).toContain("| neighborhood.flagship_hub | station | 100% | flagship |");
   });
 });

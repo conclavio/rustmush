@@ -220,8 +220,6 @@ export function exportFleetBalanceMarkdown(report: FleetBalanceReport): string {
   }
   return lines.join("\n");
 }
-
-export type FleetClassBalanceGrade = "A" | "B" | "C" | "D";
 export type ActiveDraftTierVerdict = "within_band" | "overtuned" | "undertuned" | "unique_in_class";
 
 export interface FleetClassTierSummary {
@@ -235,7 +233,6 @@ export interface FleetClassTierSummary {
   spreadRatio: number;
   overtunedIds: string[];
   undertunedIds: string[];
-  balanceGrade: FleetClassBalanceGrade;
 }
 
 export interface FleetClassTierAuditReport {
@@ -303,18 +300,6 @@ export function auditFleetClassTiers(report: FleetBalanceReport): FleetClassTier
     totalOvertuned += overtunedIds.length;
     totalUndertuned += undertunedIds.length;
 
-    const outliers = overtunedIds.length + undertunedIds.length;
-    const balanceGrade: FleetClassBalanceGrade =
-      members.length <= 1
-        ? "A"
-        : outliers === 0 && spreadRatio <= 1.8
-          ? "A"
-          : outliers <= 1 && spreadRatio <= 2.4
-            ? "B"
-            : spreadRatio <= 3.2
-              ? "C"
-              : "D";
-
     classes.push({
       unitClass: cls,
       unitCount: members.length,
@@ -326,7 +311,6 @@ export function auditFleetClassTiers(report: FleetBalanceReport): FleetClassTier
       spreadRatio,
       overtunedIds,
       undertunedIds,
-      balanceGrade,
     });
   }
 
@@ -589,7 +573,6 @@ export interface FleetRosterCoverageReport {
   errorCount: number;
   warnCount: number;
   score: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   readyForCampaign: boolean;
   summary: string;
 }
@@ -600,14 +583,6 @@ function cmpOrdinalFleet(a: string, b: string): number {
 
 function round1AwayFleet(v: number): number {
   return v >= 0 ? Math.floor(v * 10 + 0.5) / 10 : -Math.floor(-v * 10 + 0.5) / 10;
-}
-
-function gradeFromFleetScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 interface FleetRoleDef {
@@ -793,11 +768,10 @@ export function auditFleetRosterCoverage(
   const errorCount = findings.filter((f) => f.severity === "error").length;
   const warnCount = findings.filter((f) => f.severity === "warn").length;
   const score = Math.max(0, Math.min(100, 100 - errorCount * 15 - warnCount * 8));
-  const grade = gradeFromFleetScore(score);
   const readyForCampaign = errorCount === 0 && coveredRoleCount === totalRoleCount;
   const avgShipDryMassT = shipCount > 0 ? round1AwayFleet(shipMassSum / shipCount) : 0;
   const avgGroundEhp = groundUnitCount > 0 ? roundIntAwayFleet(groundEhpSum / groundUnitCount) : 0;
-  const summary = `Fleet Coverage ${grade} (${score}%) · ${coveredRoleCount}/${totalRoleCount} roles (${roleCoveragePct}%) · ${shipCount} ships / ${groundUnitCount} ground · ${errorCount}e/${warnCount}w`;
+  const summary = `Fleet Coverage: advice score ${score}% · ${coveredRoleCount}/${totalRoleCount} roles (${roleCoveragePct}%) · ${shipCount} ships / ${groundUnitCount} ground · ${errorCount}e/${warnCount}w`;
 
   return {
     totalUnitCount: rows.length,
@@ -815,7 +789,6 @@ export function auditFleetRosterCoverage(
     errorCount,
     warnCount,
     score,
-    grade,
     readyForCampaign,
     summary,
   };

@@ -74,7 +74,7 @@ describe("ShipUnitStudio Hardpoint Thermal & Manifest Audit", () => {
 
     await fireEvent.click(getByRole("button", { name: /Hardpoints/i }));
     const bar = getByTestId("unit-loadout-readiness-bar");
-    expect(bar.textContent).toContain("Loadout D · 50%");
+    expect(bar.textContent).toContain("(Loadout 50%)");
     expect(bar.textContent).toContain("EW: unprotected");
 
     await fireEvent.click(getByTestId("unit-heal-loadout-btn"));

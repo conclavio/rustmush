@@ -19,6 +19,7 @@ raises.
   B-024: one staff check can stop the world.
 - **81 more came the same day,** from the five new panel feeds: 3 P1, 40 P2 and 38 P3. They are in §10,
   with their own fix order, and are not in the counts above.
+- **14 more came from players** (§11): 5 P2 and 9 P3, from twelve reports sent inside the game.
 - **Nothing here is fixed.** The review changed no code.
 
 ## 1. How the list was made
@@ -34,7 +35,7 @@ raises.
   **No server, browser, Unity editor or Rust test was run.** Where a P1 depends on something only
   read, its entry says so.
 
-The numbers run to B-480, and §10 adds B-481 to B-561. B-206 and B-445 are not used: the last check found that they repeated B-195 and
+The numbers run to B-480, §10 adds B-481 to B-562, and §11 adds B-563 to B-576. B-206 and B-445 are not used: the last check found that they repeated B-195 and
 B-149.
 
 **Priorities.**
@@ -4988,7 +4989,7 @@ the site map has that rule for the log. `projection_run` checks the operator but
 and both refuse crew, so the run, the plan and crew rigs need the test added. Otherwise send null.
 
 **Where.**
-[port_operations_feed.rs:304](../../crates/tacsim/src/port_operations_feed.rs#L304),
+[port_operations_feed.rs:304](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L304),
 [tick.rs:1593](../../crates/tacsim/src/surface/tick.rs#L1593),
 [site_map.rs:2909](../../crates/tacsim/src/port/site_map.rs#L2909),
 [tv.rs:3183](../../crates/tacsim/src/port/tv.rs#L3183),
@@ -5025,8 +5026,8 @@ sender only for queued, acknowledged and timed-out rows, and work out `is_termin
 state. Add a test that compares the whole row before and after delivery.
 
 **Where.**
-[port_network_feed.rs:329](../../crates/tacsim/src/port_network_feed.rs#L329),
-[port_network_feed.rs:311](../../crates/tacsim/src/port_network_feed.rs#L311),
+[port_network_feed.rs:329](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L329),
+[port_network_feed.rs:311](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L311),
 [commands.rs:210](../../crates/mush-propagation/src/commands.rs#L210),
 [record.rs:859](../../crates/mush-propagation/src/record.rs#L859),
 [pass.rs:628](../../crates/mush-propagation/src/pass.rs#L628)
@@ -5059,8 +5060,8 @@ hidden and gagged cases were read only.
 wanted later, send one row per line that names no recipient.
 
 **Where.**
-[port_network_feed.rs:287](../../crates/tacsim/src/port_network_feed.rs#L287),
-[port_network_feed.rs:326](../../crates/tacsim/src/port_network_feed.rs#L326),
+[port_network_feed.rs:287](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L287),
+[port_network_feed.rs:326](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L326),
 [commands.rs:657](../../crates/mush-propagation/src/commands.rs#L657),
 [commands.rs:819](../../crates/mush-comsys/src/commands.rs#L819),
 [transit.rs:278](../../crates/mush-comsys/src/transit.rs#L278)
@@ -5081,9 +5082,9 @@ wanted later, send one row per line that names no recipient.
   `works.rs`, and call it from `deliver`, `collect` and the feed. Keep the requester test for
   `can_cancel`. Send the requester's and beneficiary's names, and a short reason beside each false
   flag.
-  [port_industry_feed.rs:366](../../crates/tacsim/src/port_industry_feed.rs#L366),
-  [port_industry_feed.rs:368](../../crates/tacsim/src/port_industry_feed.rs#L368),
-  [port_industry_feed.rs:236](../../crates/tacsim/src/port_industry_feed.rs#L236),
+  [port_industry_feed.rs:366](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L366),
+  [port_industry_feed.rs:368](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L368),
+  [port_industry_feed.rs:236](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L236),
   [works.rs:1701](../../crates/tacsim/src/port/works.rs#L1701),
   [works.rs:1872](../../crates/tacsim/src/port/works.rs#L1872)
 
@@ -5099,8 +5100,8 @@ wanted later, send one row per line that names no recipient.
   refusal as the reason. Skip it for a house order's delivery and for a finished hull, which use no
   hold. Report a finished order as settling while its output is still a bulk lot or an untraced
   part.
-  [port_industry_feed.rs:365](../../crates/tacsim/src/port_industry_feed.rs#L365),
-  [port_industry_feed.rs:367](../../crates/tacsim/src/port_industry_feed.rs#L367),
+  [port_industry_feed.rs:365](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L365),
+  [port_industry_feed.rs:367](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L367),
   [works.rs:765](../../crates/tacsim/src/port/works.rs#L765),
   [works.rs:1717](../../crates/tacsim/src/port/works.rs#L1717),
   [works.rs:1895](../../crates/tacsim/src/port/works.rs#L1895)
@@ -5117,7 +5118,7 @@ wanted later, send one row per line that names no recipient.
   house order, 16-order cap and booking fee tests from `book`, the account test from `order`, and
   the quarantine test from `mush_industry::commands::draft`. Send its refusal as a short reason
   beside `may_order`.
-  [port_industry_feed.rs:156](../../crates/tacsim/src/port_industry_feed.rs#L156),
+  [port_industry_feed.rs:156](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L156),
   [works.rs:1376](../../crates/tacsim/src/port/works.rs#L1376),
   [works.rs:1386](../../crates/tacsim/src/port/works.rs#L1386),
   [works.rs:1372](../../crates/tacsim/src/port/works.rs#L1372),
@@ -5134,9 +5135,9 @@ wanted later, send one row per line that names no recipient.
   holds only the first 64 open orders. Checked by reading. **Fix:** Count only orders whose
   requester is the player for `open_contract_count`, with one helper shared with `book`. If the
   visible total is useful, send it as a separate field.
-  [port_industry_feed.rs:603](../../crates/tacsim/src/port_industry_feed.rs#L603),
-  [port_industry_feed.rs:650](../../crates/tacsim/src/port_industry_feed.rs#L650),
-  [port_industry_feed.rs:236](../../crates/tacsim/src/port_industry_feed.rs#L236),
+  [port_industry_feed.rs:603](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L603),
+  [port_industry_feed.rs:650](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L650),
+  [port_industry_feed.rs:236](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L236),
   [works.rs:1384](../../crates/tacsim/src/port/works.rs#L1384)
 
 - **B-488. The feed offers up to 100 runs of every works recipe, but part recipes are refused past
@@ -5150,8 +5151,8 @@ wanted later, send one row per line that names no recipient.
   read in the code and the recipe file. **Fix:** Add a function beside `parts_laid` that gives a
   recipe's largest order: 100, or 32 divided by its largest part output. Use it in `quote`, `order`
   and the feed.
-  [port_industry_feed.rs:164](../../crates/tacsim/src/port_industry_feed.rs#L164),
-  [port_industry_feed.rs:201](../../crates/tacsim/src/port_industry_feed.rs#L201),
+  [port_industry_feed.rs:164](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L164),
+  [port_industry_feed.rs:201](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L201),
   [works.rs:975](../../crates/tacsim/src/port/works.rs#L975),
   [works.rs:1263](../../crates/tacsim/src/port/works.rs#L1263),
   [act.rs:64](../../crates/tacsim/src/port/bay_work/act.rs#L64)
@@ -5166,9 +5167,9 @@ wanted later, send one row per line that names no recipient.
   it. Checked by reading. **Fix:** Add an optional hull to the query, allowed by the same rule as
   `may_inspect`, and list the rigs in the room or under the player's bay right. Make `may_inspect`
   and `right_of` callable from a read-only query so the command and the feed share them.
-  [port_industry_feed.rs:429](../../crates/tacsim/src/port_industry_feed.rs#L429),
-  [port_industry_feed.rs:435](../../crates/tacsim/src/port_industry_feed.rs#L435),
-  [port_industry_feed.rs:53](../../crates/tacsim/src/port_industry_feed.rs#L53),
+  [port_industry_feed.rs:429](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L429),
+  [port_industry_feed.rs:435](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L435),
+  [port_industry_feed.rs:53](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L53),
   [ship.rs:332](../../crates/tacsim/src/port/ship.rs#L332),
   [command.rs:237](../../crates/tacsim/src/port/bay_work/command.rs#L237)
 
@@ -5185,8 +5186,8 @@ wanted later, send one row per line that names no recipient.
   delivered, or null for both. Keep the live reading for a canceled or failed order that is still
   open, and send null on closed orders. The test needs a real read context, because without one
   `delivered` is always 0.
-  [port_industry_feed.rs:278](../../crates/tacsim/src/port_industry_feed.rs#L278),
-  [port_industry_feed.rs:281](../../crates/tacsim/src/port_industry_feed.rs#L281),
+  [port_industry_feed.rs:278](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L278),
+  [port_industry_feed.rs:281](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L281),
   [provider.rs:4964](../../crates/mush-industry/src/provider.rs#L4964),
   [pool.rs:1336](../../crates/mush-inventory/src/pool.rs#L1336),
   [works.rs:1167](../../crates/tacsim/src/port/works.rs#L1167)
@@ -5205,10 +5206,10 @@ wanted later, send one row per line that names no recipient.
   Ceres: both lists held 24 goods and no water ice. The Stickney count comes from the shipped lane
   pack. **Fix:** Raise both caps above the largest shipped port, or page by good as `port.trade`
   does with `next_after`. Send a total or a truncated flag beside every capped list.
-  [port_finance_feed.rs:395](../../crates/tacsim/src/port_finance_feed.rs#L395),
-  [port_finance_feed.rs:497](../../crates/tacsim/src/port_finance_feed.rs#L497),
-  [port_finance_feed.rs:58](../../crates/tacsim/src/port_finance_feed.rs#L58),
-  [port_finance_feed.rs:60](../../crates/tacsim/src/port_finance_feed.rs#L60),
+  [port_finance_feed.rs:395](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L395),
+  [port_finance_feed.rs:497](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L497),
+  [port_finance_feed.rs:58](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L58),
+  [port_finance_feed.rs:60](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L60),
   [client_sync.rs:2267](../../crates/tacsim/src/client_sync.rs#L2267)
 
 - **B-492. The best bid and the spread can come from a buyer who has no money.**
@@ -5220,8 +5221,8 @@ wanted later, send one row per line that names no recipient.
   buying". The only sign in the feed is `funded_qty: 0` on that price row, so a careful client can
   skip it. Checked by reading. **Fix:** Take the best bid, the spread and the running total from
   funded quantity only, and send the unfunded quantity as a separate field.
-  [port_finance_feed.rs:535](../../crates/tacsim/src/port_finance_feed.rs#L535),
-  [port_finance_feed.rs:522](../../crates/tacsim/src/port_finance_feed.rs#L522),
+  [port_finance_feed.rs:535](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L535),
+  [port_finance_feed.rs:522](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L522),
   [commands.rs:516](../../crates/mush-market/src/commands.rs#L516),
   [trade.rs:2787](../../crates/mush-market/src/trade.rs#L2787)
 
@@ -5236,7 +5237,7 @@ wanted later, send one row per line that names no recipient.
   as `bid_take` does, from available money or escrow divided by price and capped at the quantity.
   Share one account's money across all of its bids. **Left:** Each bid still counts the whole account,
   which is true for any one sale.
-  [port_finance_feed.rs:488](../../crates/tacsim/src/port_finance_feed.rs#L488),
+  [port_finance_feed.rs:488](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L488),
   [commands.rs:460](../../crates/mush-market/src/commands.rs#L460),
   [trade.rs:2635](../../crates/mush-market/src/trade.rs#L2635)
 
@@ -5251,8 +5252,8 @@ wanted later, send one row per line that names no recipient.
   everyone. Checked by reading. **Fix:** Count only listings that are public, have no `private_to`
   and pass `is_public_seller`, whoever asks. `MarketStore::projection` cannot be reused, because it
   leaves out bids. Keep whole lots out of the price rows, or mark them and their grade.
-  [port_finance_feed.rs:464](../../crates/tacsim/src/port_finance_feed.rs#L464),
-  [port_finance_feed.rs:485](../../crates/tacsim/src/port_finance_feed.rs#L485),
+  [port_finance_feed.rs:464](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L464),
+  [port_finance_feed.rs:485](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L485),
   [api.rs:1814](../../crates/mush-market/src/api.rs#L1814),
   [projection.rs:234](../../crates/mush-market/src/projection.rs#L234),
   [trade.rs:383](../../crates/mush-market/src/trade.rs#L383)
@@ -5268,7 +5269,7 @@ wanted later, send one row per line that names no recipient.
   `@obligation/list` does show the placeholder. Run live: a newly enrolled pilot had the row, and
   `+debts` said that they owed nothing. **Fix:** Leave out debts that never fall due. Mark the rest
   as payable or not with the same rule as `+debts` (`owed` in `retrieval.rs`).
-  [port_finance_feed.rs:288](../../crates/tacsim/src/port_finance_feed.rs#L288),
+  [port_finance_feed.rs:288](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L288),
   [coop.rs:1820](../../crates/tacsim/src/port/coop.rs#L1820),
   [retrieval.rs:1347](../../crates/tacsim/src/surface/retrieval.rs#L1347),
   [buyout.rs:742](../../crates/tacsim/src/port/buyout.rs#L742)
@@ -5283,9 +5284,9 @@ wanted later, send one row per line that names no recipient.
   the `accounts` list, which has `is_personal`. Contract rows offer no such clue. Checked by
   reading. **Fix:** Add `is_personal` and the organization's id and name to each debt and contract
   row. Put the player's own rows first, before the cap.
-  [port_finance_feed.rs:276](../../crates/tacsim/src/port_finance_feed.rs#L276),
-  [port_finance_feed.rs:300](../../crates/tacsim/src/port_finance_feed.rs#L300),
-  [port_finance_feed.rs:339](../../crates/tacsim/src/port_finance_feed.rs#L339),
+  [port_finance_feed.rs:276](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L276),
+  [port_finance_feed.rs:300](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L300),
+  [port_finance_feed.rs:339](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L339),
   [retrieval.rs:1481](../../crates/tacsim/src/surface/retrieval.rs#L1481)
 
 - **B-497. The debt list gives each side the other side's account number, which the text commands
@@ -5301,11 +5302,11 @@ wanted later, send one row per line that names no recipient.
   to anyone, so this half is untidy, not a leak. Checked by reading. **Fix:** Send an account id
   only when `mush_economy::may_view_account` allows it, and null otherwise. Send `fee_contract_id`
   only on the player's own claims.
-  [port_finance_feed.rs:312](../../crates/tacsim/src/port_finance_feed.rs#L312),
-  [port_finance_feed.rs:313](../../crates/tacsim/src/port_finance_feed.rs#L313),
+  [port_finance_feed.rs:312](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L312),
+  [port_finance_feed.rs:313](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L313),
   [commands.rs:5365](../../crates/mush-economy/src/commands.rs#L5365),
   [commands.rs:576](../../crates/mush-economy/src/commands.rs#L576),
-  [port_operations_feed.rs:408](../../crates/tacsim/src/port_operations_feed.rs#L408)
+  [port_operations_feed.rs:408](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L408)
 
 - **B-498. Contract and debt deadlines do not say which clock they use, so game dates and real dates
   look the same.** ([#2366](https://github.com/conclavio/rustmush/pull/2366)) A captain has a
@@ -5318,8 +5319,8 @@ wanted later, send one row per line that names no recipient.
   `@contract/show` and `@obligation/show` print it. Checked by reading. **Fix:** Send the clock
   beside each deadline, for example `{clock: "ic" | "utc" | "cadence" | "manual", at}`.
   `deadline_lapsed` in `client_sync.rs` shows how the server reads each one.
-  [port_finance_feed.rs:359](../../crates/tacsim/src/port_finance_feed.rs#L359),
-  [port_finance_feed.rs:166](../../crates/tacsim/src/port_finance_feed.rs#L166),
+  [port_finance_feed.rs:359](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L359),
+  [port_finance_feed.rs:166](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L166),
   [clock.rs:76](../../crates/mush-economy/src/clock.rs#L76),
   [economy.rs:267](../../crates/tacsim/src/port/passenger/economy.rs#L267),
   [trade.rs:1587](../../crates/mush-market/src/trade.rs#L1587)
@@ -5335,8 +5336,8 @@ wanted later, send one row per line that names no recipient.
   is rare. A client can hide the gap by reading `status` in the same block. Checked by reading.
   **Fix:** Send the gap only while the enrollment is active and its lease is in force
   (`live_charter`). Send null otherwise, and null when no account can be read.
-  [port_finance_feed.rs:239](../../crates/tacsim/src/port_finance_feed.rs#L239),
-  [port_finance_feed.rs:214](../../crates/tacsim/src/port_finance_feed.rs#L214),
+  [port_finance_feed.rs:239](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L239),
+  [port_finance_feed.rs:214](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L214),
   [buyout.rs:355](../../crates/tacsim/src/port/buyout.rs#L355),
   [coop.rs:1364](../../crates/tacsim/src/port/coop.rs#L1364)
 
@@ -5355,9 +5356,9 @@ wanted later, send one row per line that names no recipient.
   leaves staff out. Put the player's own rows first, before any cap. Add a separate staff view if
   one is wanted.
   [api.rs:914](../../crates/mush-economy/src/api.rs#L914),
-  [port_finance_feed.rs:230](../../crates/tacsim/src/port_finance_feed.rs#L230),
-  [port_finance_feed.rs:276](../../crates/tacsim/src/port_finance_feed.rs#L276),
-  [port_industry_feed.rs:236](../../crates/tacsim/src/port_industry_feed.rs#L236),
+  [port_finance_feed.rs:230](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L230),
+  [port_finance_feed.rs:276](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L276),
+  [port_industry_feed.rs:236](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L236),
   [notice.rs:366](../../crates/mush-economy/src/notice.rs#L366)
 
 - **B-502. The debt list does not say who is owed, what for, when payment falls due or whether it
@@ -5371,7 +5372,7 @@ wanted later, send one row per line that names no recipient.
   client must still read the text. Checked by reading. **Fix:** Add the debtor's and creditor's
   names (`principal_name`), a short cause word, the repeat period or null, the next due time with
   its clock, and the missed total. Add a payable flag from the `owed` rule behind `+debts/pay`.
-  [port_finance_feed.rs:306](../../crates/tacsim/src/port_finance_feed.rs#L306),
+  [port_finance_feed.rs:306](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L306),
   [obligation.rs:436](../../crates/mush-economy/src/obligation.rs#L436),
   [api.rs:3088](../../crates/mush-economy/src/api.rs#L3088),
   [retrieval.rs:1404](../../crates/tacsim/src/surface/retrieval.rs#L1404),
@@ -5393,8 +5394,8 @@ wanted later, send one row per line that names no recipient.
   the actor, as `orders_cmd` does. For anyone else send null, or a flag that another person's plan
   is filed, with the refusal `order_cmd` would give. If staff or officers should read it, make that
   a stated rule.
-  [port_fleet_feed.rs:580](../../crates/tacsim/src/port_fleet_feed.rs#L580),
-  [port_fleet_feed.rs:230](../../crates/tacsim/src/port_fleet_feed.rs#L230),
+  [port_fleet_feed.rs:580](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L580),
+  [port_fleet_feed.rs:230](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L230),
   [orders.rs:1113](../../crates/tacsim/src/port/orders.rs#L1113),
   [recall.rs:441](../../crates/tacsim/src/port/recall.rs#L441),
   [ship.rs:1742](../../crates/tacsim/src/port/ship.rs#L1742)
@@ -5410,8 +5411,8 @@ wanted later, send one row per line that names no recipient.
   Checked by reading. **Fix:** Give the feed its own gate. A captive keeps every hull that `helm_of`
   or `trade_hulls` gives them, and only the path through a bridge station is refused while
   `crew::held` is set. Leave `may_view_stowage` as it is for cargo.
-  [port_fleet_feed.rs:500](../../crates/tacsim/src/port_fleet_feed.rs#L500),
-  [port_fleet_feed.rs:485](../../crates/tacsim/src/port_fleet_feed.rs#L485),
+  [port_fleet_feed.rs:500](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L500),
+  [port_fleet_feed.rs:485](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L485),
   [ship.rs:1730](../../crates/tacsim/src/port/ship.rs#L1730),
   [ship.rs:789](../../crates/tacsim/src/port/ship.rs#L789)
 
@@ -5426,7 +5427,7 @@ wanted later, send one row per line that names no recipient.
   Checked by reading. **Fix:** Send `helm_hull_id` and a `commanded` flag on each row, both from
   `helm_of`, and treat `is_active` as a display hint. Better, say on each row whether orders and
   undock apply, with a short reason (Q-53-1).
-  [port_fleet_feed.rs:571](../../crates/tacsim/src/port_fleet_feed.rs#L571),
+  [port_fleet_feed.rs:571](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L571),
   [ship.rs:1678](../../crates/tacsim/src/port/ship.rs#L1678),
   [coop.rs:661](../../crates/tacsim/src/port/coop.rs#L661),
   [orders.rs:1583](../../crates/tacsim/src/port/orders.rs#L1583),
@@ -5444,8 +5445,8 @@ wanted later, send one row per line that names no recipient.
   or else the title holder. Add up every berth debt of theirs that names this hull, as
   `collect_lien` does, and send a row for each port and a total. Send null when the reader may not
   see the debtor's debts.
-  [port_fleet_feed.rs:554](../../crates/tacsim/src/port_fleet_feed.rs#L554),
-  [port_fleet_feed.rs:562](../../crates/tacsim/src/port_fleet_feed.rs#L562),
+  [port_fleet_feed.rs:554](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L554),
+  [port_fleet_feed.rs:562](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L562),
   [berth.rs:238](../../crates/tacsim/src/port/berth.rs#L238),
   [berth.rs:381](../../crates/tacsim/src/port/berth.rs#L381),
   [retrieval.rs:1340](../../crates/tacsim/src/surface/retrieval.rs#L1340)
@@ -5462,7 +5463,7 @@ wanted later, send one row per line that names no recipient.
   only bookings whose captain is the actor. If crew should know who is aboard, send them the name,
   destination and phase of live bookings, with no fare, contract or finished trips. The PR states
   the wider rule on purpose, so it needs a ruling.
-  [port_fleet_feed.rs:587](../../crates/tacsim/src/port_fleet_feed.rs#L587),
+  [port_fleet_feed.rs:587](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L587),
   [commands.rs:425](../../crates/tacsim/src/port/passenger/commands.rs#L425),
   [commands.rs:353](../../crates/tacsim/src/port/passenger/commands.rs#L353),
   [economy.rs:271](../../crates/tacsim/src/port/passenger/economy.rs#L271)
@@ -5477,7 +5478,7 @@ wanted later, send one row per line that names no recipient.
   carrier does not change it. Its place changes only at a later event, such as a check-in, a capture
   or an extraction. Way round: type `+sortie/condition`. Checked by reading. **Fix:** Take the place
   from `crew::crew_location(w, actor)`, and fall back to `rec.location` as `status_line` does.
-  [port_fleet_feed.rs:379](../../crates/tacsim/src/port_fleet_feed.rs#L379),
+  [port_fleet_feed.rs:379](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L379),
   [crew.rs:520](../../crates/tacsim/src/field/crew.rs#L520),
   [crew.rs:2299](../../crates/tacsim/src/field/crew.rs#L2299)
 
@@ -5493,7 +5494,7 @@ wanted later, send one row per line that names no recipient.
   by reading. **Fix:** Send `may_extract`, a short reason and the IC time of the captivity bound.
   Work them out in one helper beside `may_extract` in `field/crew.rs` that covers the gate, a
   pending extraction and the place, and have `extract_cmd` call it too.
-  [port_fleet_feed.rs:468](../../crates/tacsim/src/port_fleet_feed.rs#L468),
+  [port_fleet_feed.rs:468](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L468),
   [crew.rs:299](../../crates/tacsim/src/field/crew.rs#L299),
   [crew.rs:421](../../crates/tacsim/src/field/crew.rs#L421),
   [crew.rs:399](../../crates/tacsim/src/field/crew.rs#L399),
@@ -5511,7 +5512,7 @@ wanted later, send one row per line that names no recipient.
   list. Way round: ask for her by `hull_id`. Checked by reading. **Fix:** Add the hull from
   `helm_of` to the collected list. In `standing_for_hull`, read the `Standing` from `helm_of` before
   falling back to `crew`, which also mends `port.trade`. Send `may_trade_hold` as its own flag.
-  [port_fleet_feed.rs:496](../../crates/tacsim/src/port_fleet_feed.rs#L496),
+  [port_fleet_feed.rs:496](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L496),
   [ship.rs:1653](../../crates/tacsim/src/port/ship.rs#L1653),
   [coop.rs:729](../../crates/tacsim/src/port/coop.rs#L729),
   [owned.rs:444](../../crates/tacsim/src/port/owned.rs#L444),
@@ -5527,8 +5528,8 @@ wanted later, send one row per line that names no recipient.
   `#` and send a number. Run live: the id from a fresh frame was refused. **Fix:** Accept a number
   or a `#901` string with a small deserializer. `ObjId::from_str` reads the string form but requires
   the `#`, so handle the bare number separately. Test that an id from the frame works as a query.
-  [port_fleet_feed.rs:66](../../crates/tacsim/src/port_fleet_feed.rs#L66),
-  [port_fleet_feed.rs:565](../../crates/tacsim/src/port_fleet_feed.rs#L565),
+  [port_fleet_feed.rs:66](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L66),
+  [port_fleet_feed.rs:565](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L565),
   [client_sync.rs:1791](../../crates/tacsim/src/client_sync.rs#L1791),
   [obj.rs:44](../../crates/mush-core/src/obj.rs#L44)
 
@@ -5544,7 +5545,7 @@ wanted later, send one row per line that names no recipient.
   `owned::title_views_for(w, actor)` to the stored leases, as `leased_rigs` does. Mark each row
   leased or owned, so that clients do not draw the owned row's zero fee and endless term. Decide
   whether other lessees' rigs on the player's own ship belong in the list.
-  [port_operations_feed.rs:343](../../crates/tacsim/src/port_operations_feed.rs#L343),
+  [port_operations_feed.rs:343](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L343),
   [owned.rs:633](../../crates/tacsim/src/port/owned.rs#L633),
   [act.rs:448](../../crates/tacsim/src/surface/act.rs#L448),
   [tv.rs:1578](../../crates/tacsim/src/port/tv.rs#L1578)
@@ -5559,7 +5560,7 @@ wanted later, send one row per line that names no recipient.
   `custody_rows`, the source `+salvage` uses, made to work from the feed's read context, then filter
   on the holder. Mark a space row as in space. Do not copy the command's fallback, which files it
   under the Freeport.
-  [port_operations_feed.rs:546](../../crates/tacsim/src/port_operations_feed.rs#L546),
+  [port_operations_feed.rs:546](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L546),
   [claim.rs:1898](../../crates/tacsim/src/surface/claim.rs#L1898),
   [commands.rs:7241](../../crates/tacsim/src/space/commands.rs#L7241),
   [commands.rs:7261](../../crates/tacsim/src/space/commands.rs#L7261)
@@ -5576,8 +5577,8 @@ wanted later, send one row per line that names no recipient.
   **Fix:** Add the claims the actor stands in, with their roles, by sharing the test in `list_cmd`.
   Give each filed row the window's end from `effective_window`, a paused flag and the contest count,
   and say that the clock is real seconds.
-  [port_operations_feed.rs:546](../../crates/tacsim/src/port_operations_feed.rs#L546),
-  [port_operations_feed.rs:449](../../crates/tacsim/src/port_operations_feed.rs#L449),
+  [port_operations_feed.rs:546](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L546),
+  [port_operations_feed.rs:449](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L449),
   [claim.rs:2626](../../crates/tacsim/src/surface/claim.rs#L2626),
   [claim.rs:2646](../../crates/tacsim/src/surface/claim.rs#L2646),
   [claim.rs:2689](../../crates/tacsim/src/surface/claim.rs#L2689)
@@ -5596,8 +5597,8 @@ wanted later, send one row per line that names no recipient.
   The extra rows last only while the traffic is in transit. Checked by reading. **Fix:** Filter out
   envelopes with a `dispatch_ref()` before the cap, as `+orders` does. Add a `kind` field and a
   count of the rows left out.
-  [port_network_feed.rs:346](../../crates/tacsim/src/port_network_feed.rs#L346),
-  [port_network_feed.rs:319](../../crates/tacsim/src/port_network_feed.rs#L319),
+  [port_network_feed.rs:346](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L346),
+  [port_network_feed.rs:319](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L319),
   [commands.rs:657](../../crates/mush-propagation/src/commands.rs#L657),
   [commands.rs:743](../../crates/mush-propagation/src/commands.rs#L743),
   [transit.rs:151](../../crates/mush-mail/src/transit.rs#L151)
@@ -5612,8 +5613,8 @@ wanted later, send one row per line that names no recipient.
   all, while `+orders` shows them. Checked by reading. **Fix:** For the recipient, keep Acknowledged
   rows as live while the order stands, and add a `standing` flag from `pass::standing_orders`.
   Include Superseded rows when finished rows are asked for.
-  [port_network_feed.rs:294](../../crates/tacsim/src/port_network_feed.rs#L294),
-  [port_network_feed.rs:300](../../crates/tacsim/src/port_network_feed.rs#L300),
+  [port_network_feed.rs:294](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L294),
+  [port_network_feed.rs:300](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L300),
   [pass.rs:666](../../crates/mush-propagation/src/pass.rs#L666),
   [commands.rs:673](../../crates/mush-propagation/src/commands.rs#L673)
 
@@ -5627,8 +5628,8 @@ wanted later, send one row per line that names no recipient.
   runs when the list is read, so an ordinary move by either person is enough. Checked by reading.
   **Fix:** Export the `may_address` and `attribution` rule from `mush-propagation` in a form that
   takes `&World`, and use it here. When it refuses, send null for both the name and the id.
-  [port_network_feed.rs:324](../../crates/tacsim/src/port_network_feed.rs#L324),
-  [port_network_feed.rs:323](../../crates/tacsim/src/port_network_feed.rs#L323),
+  [port_network_feed.rs:324](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L324),
+  [port_network_feed.rs:323](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L323),
   [commands.rs:443](../../crates/mush-propagation/src/commands.rs#L443),
   [commands.rs:399](../../crates/mush-propagation/src/commands.rs#L399),
   [commands.rs:235](../../crates/mush-propagation/src/commands.rs#L235)
@@ -5643,7 +5644,7 @@ wanted later, send one row per line that names no recipient.
   `+orders`. Checked by reading. **Fix:** Send the order text to the sender always, and to the
   recipient on the rows they may already see. Add the contact id for reports and a standing flag
   from `pass::standing_orders`.
-  [port_network_feed.rs:319](../../crates/tacsim/src/port_network_feed.rs#L319),
+  [port_network_feed.rs:319](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L319),
   [commands.rs:230](../../crates/mush-propagation/src/commands.rs#L230),
   [commands.rs:182](../../crates/mush-propagation/src/commands.rs#L182),
   [commands.rs:700](../../crates/mush-propagation/src/commands.rs#L700)
@@ -5659,8 +5660,8 @@ wanted later, send one row per line that names no recipient.
   `+territory`. Checked by reading. **Fix:** Add `|| state.is_officer(actor, rec.faction)` to the
   test in `build_control_json`, and correct the unit test so that an officer sees the covert hold
   and an ordinary member does not.
-  [port_network_feed.rs:428](../../crates/tacsim/src/port_network_feed.rs#L428),
-  [port_network_feed.rs:790](../../crates/tacsim/src/port_network_feed.rs#L790),
+  [port_network_feed.rs:428](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L428),
+  [port_network_feed.rs:790](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L790),
   [commands.rs:1642](../../crates/mush-faction/src/commands.rs#L1642),
   [commands.rs:1572](../../crates/mush-faction/src/commands.rs#L1572),
   [data.rs:644](../../crates/mush-faction/src/data.rs#L644)
@@ -5677,7 +5678,7 @@ wanted later, send one row per line that names no recipient.
   Set `can_use` to false when `service::status_as` returns Suspended. Send the service status, the
   player's class and a short reason for each link, from the same calls that `board` makes. Add the
   schedule's aging figure, which `+relay` also prints.
-  [port_network_feed.rs:185](../../crates/tacsim/src/port_network_feed.rs#L185),
+  [port_network_feed.rs:185](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L185),
   [access.rs:148](../../crates/mush-propagation/src/access.rs#L148),
   [service.rs:568](../../crates/mush-propagation/src/service.rs#L568),
   [service.rs:689](../../crates/mush-propagation/src/service.rs#L689)
@@ -5694,7 +5695,7 @@ wanted later, send one row per line that names no recipient.
   relay routing is on, as it is in the shipped setup. Checked by reading. **Fix:** Match on the
   result of `access::selected`. On an error, send the stored organization id with `valid: false` and
   the refusal text, and set `can_use` to false on every link.
-  [port_network_feed.rs:204](../../crates/tacsim/src/port_network_feed.rs#L204),
+  [port_network_feed.rs:204](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L204),
   [access.rs:72](../../crates/mush-propagation/src/access.rs#L72),
   [commands.rs:517](../../crates/mush-propagation/src/commands.rs#L517),
   [communication.rs:31](../../crates/mush-core/src/communication.rs#L31)
@@ -5710,8 +5711,8 @@ wanted later, send one row per line that names no recipient.
   grant for a link that is no longer installed is listed as well. Checked by reading. **Fix:** Skip
   a grant when its link is not in the registry or when `access::discoverable` refuses it to the
   player. Both checks are needed, because a leftover discover grant still passes the second.
-  [port_network_feed.rs:236](../../crates/tacsim/src/port_network_feed.rs#L236),
-  [port_network_feed.rs:245](../../crates/tacsim/src/port_network_feed.rs#L245),
+  [port_network_feed.rs:236](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L236),
+  [port_network_feed.rs:245](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L245),
   [access.rs:136](../../crates/mush-propagation/src/access.rs#L136),
   [relay_registry.rs:5876](../../crates/mush-server/tests/split_boundary/relay_registry.rs#L5876)
 
@@ -5728,9 +5729,9 @@ wanted later, send one row per line that names no recipient.
   **Fix:** Send players the link state and, if wanted, a label for each end. Send the condition
   flags, node ids, room and registry revision only to staff or to holders of `relay.inspect` on that
   link.
-  [port_network_feed.rs:168](../../crates/tacsim/src/port_network_feed.rs#L168),
-  [port_network_feed.rs:171](../../crates/tacsim/src/port_network_feed.rs#L171),
-  [port_network_feed.rs:261](../../crates/tacsim/src/port_network_feed.rs#L261),
+  [port_network_feed.rs:168](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L168),
+  [port_network_feed.rs:171](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L171),
+  [port_network_feed.rs:261](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L261),
   [relay.rs:388](../../crates/mush-sim/src/relay.rs#L388),
   [service.rs:696](../../crates/mush-propagation/src/service.rs#L696)
 
@@ -5747,9 +5748,9 @@ wanted later, send one row per line that names no recipient.
   only to staff, unless the owner rules that strength is public. For relay operators, use the rule
   in `render_principal` in `mush-economy`: a hidden organization shows only to staff, members and
   grantees.
-  [port_network_feed.rs:394](../../crates/tacsim/src/port_network_feed.rs#L394),
-  [port_network_feed.rs:448](../../crates/tacsim/src/port_network_feed.rs#L448),
-  [port_network_feed.rs:170](../../crates/tacsim/src/port_network_feed.rs#L170),
+  [port_network_feed.rs:394](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L394),
+  [port_network_feed.rs:448](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L448),
+  [port_network_feed.rs:170](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L170),
   [commands.rs:1102](../../crates/mush-faction/src/commands.rs#L1102),
   [commands.rs:1148](../../crates/mush-faction/src/commands.rs#L1148)
 
@@ -5767,7 +5768,7 @@ wanted later, send one row per line that names no recipient.
   `fee_risen` only while the order is open and its work order is a draft, and false or null
   otherwise. In that phase also send the live fee, because a fee that has fallen is charged at the
   lower figure.
-  [port_industry_feed.rs:270](../../crates/tacsim/src/port_industry_feed.rs#L270),
+  [port_industry_feed.rs:270](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L270),
   [works.rs:2610](../../crates/tacsim/src/port/works.rs#L2610),
   [works.rs:423](../../crates/tacsim/src/port/works.rs#L423)
 
@@ -5781,9 +5782,9 @@ wanted later, send one row per line that names no recipient.
   asked for. Checked by reading. **Fix:** Report full progress only for collected and seized orders.
   For canceled and failed ones, use the work order's schedule if it can be read, or null. Send the
   storage countdown only while the order is open and is not a house order.
-  [port_industry_feed.rs:296](../../crates/tacsim/src/port_industry_feed.rs#L296),
-  [port_industry_feed.rs:342](../../crates/tacsim/src/port_industry_feed.rs#L342),
-  [port_industry_feed.rs:356](../../crates/tacsim/src/port_industry_feed.rs#L356)
+  [port_industry_feed.rs:296](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L296),
+  [port_industry_feed.rs:342](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L342),
+  [port_industry_feed.rs:356](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L356)
 
 - **B-527. The feed offers Cancel while an order is still being drafted, and withholds it while a
   delivery settles, though the server does the opposite.**
@@ -5795,9 +5796,9 @@ wanted later, send one row per line that names no recipient.
   a short time, and trying again works. Checked by reading. **Fix:** Give the feed a drafting phase
   and an unknown phase, both with `can_cancel` false. Then share one read-only cancel gate between
   `cancel` and the feed, and decide there whether a settling delivery blocks a cancel.
-  [port_industry_feed.rs:353](../../crates/tacsim/src/port_industry_feed.rs#L353),
-  [port_industry_feed.rs:373](../../crates/tacsim/src/port_industry_feed.rs#L373),
-  [port_industry_feed.rs:376](../../crates/tacsim/src/port_industry_feed.rs#L376),
+  [port_industry_feed.rs:353](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L353),
+  [port_industry_feed.rs:373](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L373),
+  [port_industry_feed.rs:376](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L376),
   [works.rs:2348](../../crates/tacsim/src/port/works.rs#L2348),
   [works.rs:2351](../../crates/tacsim/src/port/works.rs#L2351)
 
@@ -5812,9 +5813,9 @@ wanted later, send one row per line that names no recipient.
   **Fix:** Send each line's time through `BayQuote::secs` with the order's class, as `+bay` does.
   Send null money, or a fee-charged flag, when the order has no contract. Rename the block
   `last_order`, or send it only while the order is open.
-  [port_industry_feed.rs:480](../../crates/tacsim/src/port_industry_feed.rs#L480),
-  [port_industry_feed.rs:478](../../crates/tacsim/src/port_industry_feed.rs#L478),
-  [port_industry_feed.rs:461](../../crates/tacsim/src/port_industry_feed.rs#L461),
+  [port_industry_feed.rs:480](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L480),
+  [port_industry_feed.rs:478](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L478),
+  [port_industry_feed.rs:461](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L461),
   [jobs.rs:244](../../crates/tacsim/src/port/bay_work/jobs.rs#L244),
   [command.rs:476](../../crates/tacsim/src/port/bay_work/command.rs#L476)
 
@@ -5827,7 +5828,7 @@ wanted later, send one row per line that names no recipient.
   it. Way round: `+bay`. Checked by reading. **Fix:** Send a needs-repair flag from
   `needs_repair_here`, and the jobs from `quote_here`. Both already take only `&World`. If the
   summary stays as it is, rename it `structure_damage`.
-  [port_industry_feed.rs:441](../../crates/tacsim/src/port_industry_feed.rs#L441),
+  [port_industry_feed.rs:441](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L441),
   [ship.rs:840](../../crates/tacsim/src/port/ship.rs#L840),
   [mod.rs:894](../../crates/tacsim/src/port/bay_work/mod.rs#L894),
   [mod.rs:919](../../crates/tacsim/src/port/bay_work/mod.rs#L919)
@@ -5841,8 +5842,8 @@ wanted later, send one row per line that names no recipient.
   file. **Fix:** Take `port_id` from the port whose rooms hold the player, the same lookup that
   gives `venue`. Then send `shop_bale` only where the port has a workshop, because
   `TacsimStore::shop_bale` returns an empty bale for any port id.
-  [port_industry_feed.rs:582](../../crates/tacsim/src/port_industry_feed.rs#L582),
-  [port_industry_feed.rs:644](../../crates/tacsim/src/port_industry_feed.rs#L644),
+  [port_industry_feed.rs:582](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L582),
+  [port_industry_feed.rs:644](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L644),
   [market.rs:534](../../crates/tacsim/src/port/market.rs#L534),
   [store.rs:886](../../crates/tacsim/src/store.rs#L886)
 
@@ -5856,9 +5857,9 @@ wanted later, send one row per line that names no recipient.
   recomputed from the shipped terms; the rest was read. **Fix:** Take an optional recipe and
   quantity in the query and answer with the figures `quote` works out, through one shared function.
   Label `daily_cost` as the operator's running cost, or drop it.
-  [port_industry_feed.rs:169](../../crates/tacsim/src/port_industry_feed.rs#L169),
-  [port_industry_feed.rs:200](../../crates/tacsim/src/port_industry_feed.rs#L200),
-  [port_industry_feed.rs:224](../../crates/tacsim/src/port_industry_feed.rs#L224),
+  [port_industry_feed.rs:169](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L169),
+  [port_industry_feed.rs:200](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L200),
+  [port_industry_feed.rs:224](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L224),
   [works.rs:1231](../../crates/tacsim/src/port/works.rs#L1231),
   [cost.rs:142](../../crates/mush-industry/src/cost.rs#L142)
 
@@ -5875,8 +5876,8 @@ wanted later, send one row per line that names no recipient.
   Checked by reading. **Fix:** Send null when the newest row has no price on that side, or send the
   week of each latest price. Also send the current period and its length from `period_of` and
   `PERIOD_IC_SECS`.
-  [port_finance_feed.rs:420](../../crates/tacsim/src/port_finance_feed.rs#L420),
-  [port_finance_feed.rs:365](../../crates/tacsim/src/port_finance_feed.rs#L365),
+  [port_finance_feed.rs:420](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L420),
+  [port_finance_feed.rs:365](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L365),
   [history.rs:135](../../crates/mush-market/src/history.rs#L135),
   [price.rs:793](../../crates/tacsim/src/port/price.rs#L793)
 
@@ -5890,8 +5891,8 @@ wanted later, send one row per line that names no recipient.
   the contract list, which does show a disputed lease. Checked by reading. **Fix:** Add `in_force`,
   true when `live_charter` returns a contract that matches the enrollment's lease, as
   `statement_lines` does. Send a separate state for books that cannot be read.
-  [port_finance_feed.rs:244](../../crates/tacsim/src/port_finance_feed.rs#L244),
-  [port_finance_feed.rs:584](../../crates/tacsim/src/port_finance_feed.rs#L584),
+  [port_finance_feed.rs:244](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L244),
+  [port_finance_feed.rs:584](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L584),
   [coop.rs:1363](../../crates/tacsim/src/port/coop.rs#L1363),
   [buyout.rs:363](../../crates/tacsim/src/port/buyout.rs#L363)
 
@@ -5905,7 +5906,7 @@ wanted later, send one row per line that names no recipient.
   exclusion as intended, so it is a deliberate choice that conflicts with that rule. It should be
   rare. Checked by reading. **Fix:** Drop the extra staff test and keep the party test. A party
   always passes `may_view_contract`, so nothing new is shown to anyone else.
-  [port_finance_feed.rs:333](../../crates/tacsim/src/port_finance_feed.rs#L333),
+  [port_finance_feed.rs:333](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L333),
   [contract_live.rs:151](../../crates/mush-economy/src/contract_live.rs#L151),
   [contract_live.rs:5048](../../crates/mush-economy/src/contract_live.rs#L5048),
   [contract_live.rs:1689](../../crates/mush-economy/src/contract_live.rs#L1689)
@@ -5919,9 +5920,9 @@ wanted later, send one row per line that names no recipient.
   the player is not at a market, although `venue` is null then. A client that reuses the bare codes
   from the feed's own rows is not affected. Checked by reading. **Fix:** Accept the `ruleset:code`
   form as well, and refuse a good that the catalog does not know.
-  [port_finance_feed.rs:93](../../crates/tacsim/src/port_finance_feed.rs#L93),
-  [port_finance_feed.rs:391](../../crates/tacsim/src/port_finance_feed.rs#L391),
-  [port_finance_feed.rs:469](../../crates/tacsim/src/port_finance_feed.rs#L469),
+  [port_finance_feed.rs:93](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L93),
+  [port_finance_feed.rs:391](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L391),
+  [port_finance_feed.rs:469](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L469),
   [history.rs:288](../../crates/mush-market/src/history.rs#L288)
 
 - **B-535. Aboard ship the finance panel has no prices for any port, although the text commands
@@ -5936,8 +5937,8 @@ wanted later, send one row per line that names no recipient.
   player's own venue. Q-53-10 rules that the daily bulletin is the only remote view of another
   port's prices, and `port.trade` already sends it as `market_bulletins`. Point the client there.
   Ask the owner before adding a `venue` parameter for the weekly history.
-  [port_finance_feed.rs:68](../../crates/tacsim/src/port_finance_feed.rs#L68),
-  [port_finance_feed.rs:381](../../crates/tacsim/src/port_finance_feed.rs#L381),
+  [port_finance_feed.rs:68](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L68),
+  [port_finance_feed.rs:381](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L381),
   [client_sync.rs:2050](../../crates/tacsim/src/client_sync.rs#L2050),
   [history.rs:285](../../crates/mush-market/src/history.rs#L285),
   [commands.rs:590](../../crates/mush-market/src/commands.rs#L590)
@@ -5952,7 +5953,7 @@ wanted later, send one row per line that names no recipient.
   acceptance, but the feed still does until the contract is offered again. Checked by reading.
   **Fix:** Add the party names, `accepted_by_you`, and what the player pays and receives. Count only
   acceptances whose `consent_hash` matches the current terms, as `@contract/show` does.
-  [port_finance_feed.rs:354](../../crates/tacsim/src/port_finance_feed.rs#L354),
+  [port_finance_feed.rs:354](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L354),
   [contract_live.rs:5129](../../crates/mush-economy/src/contract_live.rs#L5129),
   [contract_live.rs:5159](../../crates/mush-economy/src/contract_live.rs#L5159),
   [contract_live.rs:4252](../../crates/mush-economy/src/contract_live.rs#L4252)
@@ -5967,7 +5968,7 @@ wanted later, send one row per line that names no recipient.
   at the freeze are affected, such as player contracts and salvage claims. Ordinary market purchases
   get the extra time too. Managed contracts, such as mind purchases, do not. Checked by reading.
   **Fix:** Send `effective_deadline()` in place of `consent.deadline`, with its clock beside it.
-  [port_finance_feed.rs:359](../../crates/tacsim/src/port_finance_feed.rs#L359),
+  [port_finance_feed.rs:359](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L359),
   [contract.rs:1396](../../crates/mush-economy/src/contract.rs#L1396),
   [contract_live.rs:6915](../../crates/mush-economy/src/contract_live.rs#L6915),
   [contract_live.rs:5222](../../crates/mush-economy/src/contract_live.rs#L5222)
@@ -5984,7 +5985,7 @@ wanted later, send one row per line that names no recipient.
   by reading. **Fix:** Add `fare_reserved` from `economy::active` and `paid` from
   `economy::settled`. Add whether the captain may board or cancel now, with a reason, taken from the
   checks in `movement::board` and `movement::cancel`.
-  [port_fleet_feed.rs:367](../../crates/tacsim/src/port_fleet_feed.rs#L367),
+  [port_fleet_feed.rs:367](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L367),
   [commands.rs:355](../../crates/tacsim/src/port/passenger/commands.rs#L355),
   [commands.rs:358](../../crates/tacsim/src/port/passenger/commands.rs#L358),
   [movement.rs:224](../../crates/tacsim/src/port/passenger/movement.rs#L224)
@@ -5998,7 +5999,7 @@ wanted later, send one row per line that names no recipient.
   whether the player is aboard. Only the wording is wrong. Run live: a pilot standing in the port
   gallery got this line. **Fix:** Use `ship_line`, the line `+ship` prints, which is private to
   `port/ship.rs` today. Add an `aboard` flag from `voyage::aboard`.
-  [port_fleet_feed.rs:577](../../crates/tacsim/src/port_fleet_feed.rs#L577),
+  [port_fleet_feed.rs:577](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L577),
   [ship.rs:107](../../crates/tacsim/src/port/ship.rs#L107),
   [ship.rs:660](../../crates/tacsim/src/port/ship.rs#L660),
   [ship.rs:698](../../crates/tacsim/src/port/ship.rs#L698)
@@ -6014,8 +6015,8 @@ wanted later, send one row per line that names no recipient.
   branch. Checked by reading. **Fix:** Send one `berth` word for each hull: docked, settled, under
   way, free flight or elsewhere. Read the free-flight book first, then `berth_of`. While she is in
   free flight, send `voyage.passage` as null or mark it paused.
-  [port_fleet_feed.rs:169](../../crates/tacsim/src/port_fleet_feed.rs#L169),
-  [port_fleet_feed.rs:562](../../crates/tacsim/src/port_fleet_feed.rs#L562),
+  [port_fleet_feed.rs:169](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L169),
+  [port_fleet_feed.rs:562](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L562),
   [ship.rs:422](../../crates/tacsim/src/port/ship.rs#L422),
   [voyage.rs:747](../../crates/tacsim/src/port/voyage.rs#L747),
   [journey.rs:142](../../crates/mush-sim/src/journey.rs#L142)
@@ -6031,7 +6032,7 @@ wanted later, send one row per line that names no recipient.
   **Fix:** Add the due time from `depart_due` to the next step, and the port for each step from
   `ports_of_orders`. Send the "Next due" answer as fields, with its state, from the logic in
   `next_due`.
-  [port_fleet_feed.rs:314](../../crates/tacsim/src/port_fleet_feed.rs#L314),
+  [port_fleet_feed.rs:314](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L314),
   [orders.rs:1067](../../crates/tacsim/src/port/orders.rs#L1067),
   [orders.rs:1046](../../crates/tacsim/src/port/orders.rs#L1046),
   [orders.rs:995](../../crates/tacsim/src/port/orders.rs#L995),
@@ -6047,11 +6048,11 @@ wanted later, send one row per line that names no recipient.
   send its total. A ship whose record cannot be found is skipped in silence. Checked by reading.
   **Fix:** Send the requested hull's id with a short refusal reason. Add a total and a truncated
   flag for ships and passengers. When `hull_id` is given, limit passengers to that ship.
-  [port_fleet_feed.rs:485](../../crates/tacsim/src/port_fleet_feed.rs#L485),
-  [port_fleet_feed.rs:497](../../crates/tacsim/src/port_fleet_feed.rs#L497),
-  [port_fleet_feed.rs:548](../../crates/tacsim/src/port_fleet_feed.rs#L548),
-  [port_fleet_feed.rs:587](../../crates/tacsim/src/port_fleet_feed.rs#L587),
-  [port_fleet_feed.rs:592](../../crates/tacsim/src/port_fleet_feed.rs#L592)
+  [port_fleet_feed.rs:485](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L485),
+  [port_fleet_feed.rs:497](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L497),
+  [port_fleet_feed.rs:548](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L548),
+  [port_fleet_feed.rs:587](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L587),
+  [port_fleet_feed.rs:592](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L592)
 
 - **B-543. A docked ship is still shown as having departed for the port where she already lies.**
   ([#2367](https://github.com/conclavio/rustmush/pull/2367)) A ship flies from Ceres to Stickney and
@@ -6063,7 +6064,7 @@ wanted later, send one row per line that names no recipient.
   has no such test. Way round: `voyage.passage` is null once she docks. Checked by reading. **Fix:**
   Send `departed` only while the ship is not docked, as `org_flyer` does. Otherwise send null, or
   rename it `last_passage` and send the pilot's id only to that pilot.
-  [port_fleet_feed.rs:207](../../crates/tacsim/src/port_fleet_feed.rs#L207),
+  [port_fleet_feed.rs:207](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L207),
   [voyage.rs:138](../../crates/tacsim/src/port/voyage.rs#L138),
   [owned.rs:484](../../crates/tacsim/src/port/owned.rs#L484),
   [voyage.rs:4028](../../crates/tacsim/src/port/voyage.rs#L4028)
@@ -6082,7 +6083,7 @@ wanted later, send one row per line that names no recipient.
   open field is public. If it is not, send the row only to a player with a hull or rig on the site
   or a place in the field, and put the same check in `block_named` and in `named`, which gives the
   same line for a hull in custody.
-  [port_operations_feed.rs:554](../../crates/tacsim/src/port_operations_feed.rs#L554),
+  [port_operations_feed.rs:554](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L554),
   [claim.rs:3175](../../crates/tacsim/src/surface/claim.rs#L3175),
   [claim.rs:3292](../../crates/tacsim/src/surface/claim.rs#L3292),
   [mod.rs:372](../../crates/tacsim/src/field/mod.rs#L372)
@@ -6099,8 +6100,8 @@ wanted later, send one row per line that names no recipient.
   cases are rare. Checked by reading. **Fix:** Find the party as `+field` does, with
   `parties::led_now`, made to work from the feed's read context, and then the pilot. Keep the aboard
   case for crew, but refuse anyone `crew::held` names.
-  [port_operations_feed.rs:621](../../crates/tacsim/src/port_operations_feed.rs#L621),
-  [port_operations_feed.rs:628](../../crates/tacsim/src/port_operations_feed.rs#L628),
+  [port_operations_feed.rs:621](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L621),
+  [port_operations_feed.rs:628](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L628),
   [commands.rs:225](../../crates/tacsim/src/field/commands.rs#L225),
   [parties.rs:443](../../crates/tacsim/src/field/parties.rs#L443),
   [crew.rs:379](../../crates/tacsim/src/field/crew.rs#L379)
@@ -6115,8 +6116,8 @@ wanted later, send one row per line that names no recipient.
   succeeds. The rows carry the port id, so a client that reuses an id from the feed is safe. Checked
   by reading. **Fix:** Resolve the parameter with `chart::site_named`, and return an error when it
   finds nothing. Make the test call `query_with_context` and check for a row.
-  [port_operations_feed.rs:479](../../crates/tacsim/src/port_operations_feed.rs#L479),
-  [port_operations_feed.rs:831](../../crates/tacsim/src/port_operations_feed.rs#L831),
+  [port_operations_feed.rs:479](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L479),
+  [port_operations_feed.rs:831](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L831),
   [chart.rs:1094](../../crates/tacsim/src/surface/chart.rs#L1094),
   [claims.rs:2347](../../crates/tacsim/src/port/claims.rs#L2347),
   [ceres_phobos.json:3327](../../crates/tacsim/content/lane/ceres_phobos.json#L3327)
@@ -6131,8 +6132,8 @@ wanted later, send one row per line that names no recipient.
   needs a staff act. Way round: `+tv`. Checked by reading. **Fix:** Add a lease-live flag from
   `tv::rig_lease_live`. For a rig past its term, add the terms due and the amount owed from
   `owed_of`.
-  [port_operations_feed.rs:298](../../crates/tacsim/src/port_operations_feed.rs#L298),
-  [port_operations_feed.rs:317](../../crates/tacsim/src/port_operations_feed.rs#L317),
+  [port_operations_feed.rs:298](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L298),
+  [port_operations_feed.rs:317](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L317),
   [tv.rs:3014](../../crates/tacsim/src/port/tv.rs#L3014),
   [tv.rs:1629](../../crates/tacsim/src/port/tv.rs#L1629),
   [tv.rs:3355](../../crates/tacsim/src/port/tv.rs#L3355)
@@ -6149,9 +6150,9 @@ wanted later, send one row per line that names no recipient.
   and contest end to claims, reusing `worked_and_floor`. Add charge, hopper load and capacity,
   posture and queued unload to rigs. Add fee, term and may-buy with a reason to the license.
   Otherwise correct the PR's claim and list what is missing.
-  [port_operations_feed.rs:394](../../crates/tacsim/src/port_operations_feed.rs#L394),
-  [port_operations_feed.rs:284](../../crates/tacsim/src/port_operations_feed.rs#L284),
-  [port_operations_feed.rs:215](../../crates/tacsim/src/port_operations_feed.rs#L215),
+  [port_operations_feed.rs:394](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L394),
+  [port_operations_feed.rs:284](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L284),
+  [port_operations_feed.rs:215](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L215),
   [claims.rs:180](../../crates/tacsim/src/port/claims.rs#L180),
   [licence.rs:794](../../crates/tacsim/src/port/licence.rs#L794)
 
@@ -6165,8 +6166,8 @@ wanted later, send one row per line that names no recipient.
   with no claim or paper are left out, so open ground and commons look the same. Checked by reading.
   **Fix:** Send a null claim when `lapsed_ic` is set, as `+registry` does, and leave such blocks out
   of `own_claims_only`. Give every block a state: open, commons, held or claimed.
-  [port_operations_feed.rs:386](../../crates/tacsim/src/port_operations_feed.rs#L386),
-  [port_operations_feed.rs:600](../../crates/tacsim/src/port_operations_feed.rs#L600),
+  [port_operations_feed.rs:386](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L386),
+  [port_operations_feed.rs:600](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L600),
   [claims.rs:2383](../../crates/tacsim/src/port/claims.rs#L2383),
   [claims.rs:2300](../../crates/tacsim/src/port/claims.rs#L2300),
   [claims.rs:2801](../../crates/tacsim/src/port/claims.rs#L2801)
@@ -6183,7 +6184,7 @@ wanted later, send one row per line that names no recipient.
   fixed. The harm is small, because the person already knew the organization and its name. Checked
   by reading. **Fix:** Make `side_listed` in `mush-faction` public and call it here, instead of
   keeping a second copy of the rule.
-  [port_network_feed.rs:490](../../crates/tacsim/src/port_network_feed.rs#L490),
+  [port_network_feed.rs:490](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L490),
   [stance_commands.rs:69](../../crates/mush-faction/src/stance_commands.rs#L69),
   [faction.rs:1099](../../crates/mush-faction/tests/faction.rs#L1099)
 
@@ -6196,8 +6197,8 @@ wanted later, send one row per line that names no recipient.
   mistake. `+factions` adds "[HIDDEN]" for staff. The first fault shows too little and not too much,
   and both touch staff only. Checked by reading. **Fix:** Make the faction crate's `is_admin` public
   and use it for `is_staff` here. Send a `hidden` field on faction rows to staff.
-  [port_network_feed.rs:537](../../crates/tacsim/src/port_network_feed.rs#L537),
-  [port_network_feed.rs:389](../../crates/tacsim/src/port_network_feed.rs#L389),
+  [port_network_feed.rs:537](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L537),
+  [port_network_feed.rs:389](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L389),
   [commands.rs:46](../../crates/mush-faction/src/commands.rs#L46),
   [commands.rs:1435](../../crates/mush-faction/src/commands.rs#L1435)
 
@@ -6219,11 +6220,11 @@ wanted later, send one row per line that names no recipient.
   `can_*` flags off with a reason. Mark passengers, claims, sites and rigs `record_unreadable`, as
   the feeds already do for voyages and rig telemetry; `tv_lease_unreadable_for` answers it for rigs,
   and `passenger::store::list` has the checks for the manifest.
-  [port_industry_feed.rs:279](../../crates/tacsim/src/port_industry_feed.rs#L279),
+  [port_industry_feed.rs:279](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L279),
   [works.rs:636](../../crates/tacsim/src/port/works.rs#L636),
-  [port_fleet_feed.rs:331](../../crates/tacsim/src/port_fleet_feed.rs#L331),
-  [port_operations_feed.rs:590](../../crates/tacsim/src/port_operations_feed.rs#L590),
-  [port_operations_feed.rs:344](../../crates/tacsim/src/port_operations_feed.rs#L344)
+  [port_fleet_feed.rs:331](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L331),
+  [port_operations_feed.rs:590](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L590),
+  [port_operations_feed.rs:344](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L344)
 
 - **B-553. Long lists in all five feeds are cut at a limit without saying so, and the rows dropped
   can be the ones that matter most.** ([#2365](https://github.com/conclavio/rustmush/pull/2365),
@@ -6241,11 +6242,11 @@ wanted later, send one row per line that names no recipient.
   **Fix:** Send one shared shape for each capped list: the rows, a total and a truncated flag. Put
   live rows and the actor's own first, and leave lapsed claims out by default. Give tickets their
   opener and assignee names, as `+jobs` does.
-  [port_operations_feed.rs:690](../../crates/tacsim/src/port_operations_feed.rs#L690),
-  [port_industry_feed.rs:607](../../crates/tacsim/src/port_industry_feed.rs#L607),
-  [port_finance_feed.rs:225](../../crates/tacsim/src/port_finance_feed.rs#L225),
-  [port_operations_feed.rs:350](../../crates/tacsim/src/port_operations_feed.rs#L350),
-  [port_operations_feed.rs:583](../../crates/tacsim/src/port_operations_feed.rs#L583)
+  [port_operations_feed.rs:690](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L690),
+  [port_industry_feed.rs:607](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L607),
+  [port_finance_feed.rs:225](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_finance_feed.rs#L225),
+  [port_operations_feed.rs:350](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L350),
+  [port_operations_feed.rs:583](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L583)
 
 - **B-554. When a frame passes 128 KiB the player gets one line of refusal and no data, and 8 to 16
   long tickets are enough to do it.** ([#2365](https://github.com/conclavio/rustmush/pull/2365),
@@ -6263,9 +6264,9 @@ wanted later, send one row per line that names no recipient.
   rows. **Fix:** Send a short preview of the last comment and of each charter, cut at a character
   boundary, with a flag. When a frame is still over the limit, drop its largest list, mark it
   truncated and send the rest. Let a client ask for one section.
-  [port_operations_feed.rs:668](../../crates/tacsim/src/port_operations_feed.rs#L668),
-  [port_operations_feed.rs:131](../../crates/tacsim/src/port_operations_feed.rs#L131),
-  [port_network_feed.rs:393](../../crates/tacsim/src/port_network_feed.rs#L393),
+  [port_operations_feed.rs:668](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L668),
+  [port_operations_feed.rs:131](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L131),
+  [port_network_feed.rs:393](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L393),
   [client_sync.rs:1800](../../crates/tacsim/src/client_sync.rs#L1800),
   [data.rs:31](../../crates/mush-jobs/src/data.rs#L31)
 
@@ -6286,9 +6287,9 @@ wanted later, send one row per line that names no recipient.
   down. Read works orders by reference through an index by requester and by beneficiary, use
   `accounts_of` for the actor's own accounts, and give panel pulls their own smaller allowance.
   [coop.rs:610](../../crates/tacsim/src/port/coop.rs#L610),
-  [port_fleet_feed.rs:500](../../crates/tacsim/src/port_fleet_feed.rs#L500),
-  [port_fleet_feed.rs:550](../../crates/tacsim/src/port_fleet_feed.rs#L550),
-  [port_industry_feed.rs:597](../../crates/tacsim/src/port_industry_feed.rs#L597),
+  [port_fleet_feed.rs:500](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L500),
+  [port_fleet_feed.rs:550](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L550),
+  [port_industry_feed.rs:597](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L597),
   [store.rs:869](../../crates/tacsim/src/store.rs#L869)
 
 - **B-556. The five feeds spell ids, times and money in several ways, and some fields do not say
@@ -6308,11 +6309,11 @@ wanted later, send one row per line that names no recipient.
   follow it: one id form, `_ic` or `_utc` on every time, `_minor` on money, and one name for a port.
   Rename the storage field to end in `_ic_secs`, and send when the first charge falls, which is one
   game day after it reaches 0.
-  [port_operations_feed.rs:374](../../crates/tacsim/src/port_operations_feed.rs#L374),
-  [port_network_feed.rs:328](../../crates/tacsim/src/port_network_feed.rs#L328),
-  [port_network_feed.rs:484](../../crates/tacsim/src/port_network_feed.rs#L484),
-  [port_fleet_feed.rs:261](../../crates/tacsim/src/port_fleet_feed.rs#L261),
-  [port_industry_feed.rs:411](../../crates/tacsim/src/port_industry_feed.rs#L411)
+  [port_operations_feed.rs:374](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L374),
+  [port_network_feed.rs:328](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L328),
+  [port_network_feed.rs:484](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L484),
+  [port_fleet_feed.rs:261](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L261),
+  [port_industry_feed.rs:411](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L411)
 
 - **B-557. No test runs the industry, fleet or operations feed the way the live server does, and
   most of the who-may-see-what rules in all five are untested.**
@@ -6334,9 +6335,9 @@ wanted later, send one row per line that names no recipient.
   listings in place. Start with what another player must not see: staff contracts, private listings,
   another captain's hull by `hull_id`, and bay details for a passenger.
   [engine.rs:4994](../../crates/mush-core/src/engine.rs#L4994),
-  [port_industry_feed.rs:917](../../crates/tacsim/src/port_industry_feed.rs#L917),
-  [port_fleet_feed.rs:720](../../crates/tacsim/src/port_fleet_feed.rs#L720),
-  [port_operations_feed.rs:931](../../crates/tacsim/src/port_operations_feed.rs#L931),
+  [port_industry_feed.rs:917](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L917),
+  [port_fleet_feed.rs:720](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L720),
+  [port_operations_feed.rs:931](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L931),
   [coop.rs:2974](../../crates/tacsim/tests/domain_economy/coop.rs#L2974)
 
 - **B-558. Four of the new feed tests check less than they claim, and two of them would pass with
@@ -6353,11 +6354,11 @@ wanted later, send one row per line that names no recipient.
   Alice's crew record or ticket do work. Checked by reading. **Fix:** Install the registry with a
   stub relay service, and assert on the pairs in the whole frame. Remove the null guard and check
   `remaining_ic_secs`. Close a ticket and query both ways. Assert on the bay, or delete that setup.
-  [port_network_feed.rs:908](../../crates/tacsim/src/port_network_feed.rs#L908),
-  [port_network_feed.rs:215](../../crates/tacsim/src/port_network_feed.rs#L215),
-  [port_fleet_feed.rs:722](../../crates/tacsim/src/port_fleet_feed.rs#L722),
-  [port_operations_feed.rs:1077](../../crates/tacsim/src/port_operations_feed.rs#L1077),
-  [port_industry_feed.rs:913](../../crates/tacsim/src/port_industry_feed.rs#L913)
+  [port_network_feed.rs:908](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L908),
+  [port_network_feed.rs:215](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_network_feed.rs#L215),
+  [port_fleet_feed.rs:722](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_fleet_feed.rs#L722),
+  [port_operations_feed.rs:1077](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_operations_feed.rs#L1077),
+  [port_industry_feed.rs:913](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L913)
 
 - **B-559. A client author has no sample frame, type or help page for any of the five feeds.**
   ([#2365](https://github.com/conclavio/rustmush/pull/2365),
@@ -6376,7 +6377,7 @@ wanted later, send one row per line that names no recipient.
   typed structs with a TypeScript export over `json!` values.
   [coop.rs:2974](../../crates/tacsim/tests/domain_economy/coop.rs#L2974),
   [boot_parity.rs:327](../../crates/mush-server/tests/split_boundary/boot_parity.rs#L327),
-  [port_industry_feed.rs:640](../../crates/tacsim/src/port_industry_feed.rs#L640),
+  [port_industry_feed.rs:640](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L640),
   [48d-gemini-final-review.md:198](../../docs/design/48d-gemini-final-review.md#L198)
 
 - **B-560. The helper that reads a character's own notes was added with the operations feed, but
@@ -6406,4 +6407,143 @@ wanted later, send one row per line that names no recipient.
   [works.rs:641](../../crates/tacsim/src/port/works.rs#L641),
   [works.rs:675](../../crates/tacsim/src/port/works.rs#L675),
   [works.rs:710](../../crates/tacsim/src/port/works.rs#L710),
-  [port_industry_feed.rs:310](../../crates/tacsim/src/port_industry_feed.rs#L310)
+  [port_industry_feed.rs:310](https://github.com/conclavio/rustmush/blob/42fa47325e50b6ed7fc4f02119f9dccbc4dc0f05/crates/tacsim/src/port_industry_feed.rs#L310)
+
+- **B-562. Aboard a ship at any port but Ceres, the star chart shows the sky and the routes of
+  Ceres.** (server; found 2026-12-22 while B-338 was mended) A captain stands aboard their ship,
+  docked at Stickney, and opens the chart. The `sky.chart` frame has Ceres Freeport as its vantage. Its
+  routes lead to Stickney and leave out Ceres, so the clients offer a departure to the port where the
+  ship lies. `vantage_for_world` asks only for the room: in a port's own room it gives that port, and in
+  any other room, a ship's compartment too, the lane's first station. The head of `chart_panel.rs` and
+  doc 19 §5 promise the docked ship's port first. At Ceres the answer is right by chance. `+chart` from
+  the helm is not affected. Checked by reading. **Fix:** Ask for the port of the ship that the player
+  is aboard and that is docked, by the function that `+ship` uses, before the fallback. Test the frame
+  aboard at Stickney, and once more under way.
+  [chart.rs:416](../../crates/tacsim/src/port/chart.rs#L416),
+  [chart_panel.rs:449](../../crates/tacsim/src/port/chart_panel.rs#L449)
+
+## 11. Reported by players, 2026-12-21
+
+Players sent twelve reports from inside the Unity client, on the build of `2f8cec7a2`, the revision of this review.
+The gateway keeps them under `bug-reports` in its data folder. Each was checked against `origin/main` at `76051dced`,
+with its picture, and a second reader tried to refute each finding. Nothing was run in Unity or on a server. What was
+only judged from the picture is said so.
+
+- **One was fixed already:** the bridge's tank drew a route from Ceres for a ship at Stickney (B-562).
+- **One was half fixed:** a promise of 1 t of fuel to Ceres came from the same wrong chart. What is left of it is B-574.
+- **The rest are new:** 14 entries, 5 of them P2. Four of the reports are wishes more than faults, and their entries
+  say so.
+
+| Where they are mended | Bugs |
+|---|---|
+| The Unity scene | B-563, B-567, B-571, B-572, B-573; then B-570 |
+| Quests and people | B-564, B-565, B-566, B-568 |
+| The terminal | B-576 |
+| After the units that hold the same files | B-569 after CL.14 and CL.24; B-575 after CL.21 and CL.7; B-574 with CL.7 and CL.34 |
+
+### P2
+
+- **B-568. A quest's "Next" line tells a player who has just done a step to do it, and a side quest wears the count of
+  the tour.** (all clients) A captain carries a passenger to Stickney and is paid. The tracker still says "Next: Bring
+  Nadia to Stickney and settle the fare". The server had counted the trip. It must be recorded with `+quest/check`,
+  back in the giver's room at Ceres, and nothing says so. `next_step` is the title of the first unrecorded objective,
+  met or not, and the refusal of `+quest/check` has the same slip: "Go to {title} first." In Unity the header of any
+  tracked quest also carries the tour's count, so a side quest reads "TOUR 3/7". **Fix:** Take the next step from the
+  first objective that is neither recorded nor met. When all are met, name the place where the next `+quest/check`
+  works: the person who takes in a tour step, or the room of the first unrecorded objective. Name the room and the port
+  in the refusal. Show the tour's count only on a step of the tour. The web and the terminal search `next_step` for the
+  name of a port, so run their quest tests with a met objective.
+  [panel.rs:607](../../crates/tacsim/src/quest/panel.rs#L607),
+  [commands.rs:616](../../crates/tacsim/src/quest/commands.rs#L616), `TacSimQuestJournal.cs` (`PinnedCategory`)
+
+- **B-569. A traveler with a green `$` over their head says that they have nothing for a captain, and their card calls
+  them a quest.** (all clients) A captain asks Leila for work. She answers twice "No optional quest is available for you
+  here right now." Asked about Ceres, she wants passage there. The mark is right. She also speaks for the quest service,
+  which refuses with that sentence and never asks whether the same person wants passage. Unity's card treats every mark
+  that is not a hand-in or an offer as a quest under way: "[?] Active: Seeking paid passage", with a QUEST button. The
+  web's `npcHasQuest` and the terminal's label do the same. **Fix:** When no quest is open, let the service say what
+  else this person has: "I have no errand for you, but I am looking for passage to Ceres Freeport", with
+  `+passage/offer`. The mark and the sentence ask one check. A passenger and a person for hire get `[$]` on their card
+  and no QUEST button.
+  [commands.rs:21](../../crates/tacsim/src/quest/commands.rs#L21), `TacSimGameCoordinator.cs:1833`,
+  `TacsimPortModals.svelte` (`npcHasQuest`), `port_walk.rs` (`format_npc_interact_label`)
+
+- **B-574. Every fuel figure on a card is for an empty ship, so a captain who tops up by it is short.** (web, Unity) A
+  freighter with 45 t of cargo at Stickney has 42 t of fuel. The cards ask for about 50 t to Ceres, and `+ship/plan`
+  for 59 t. The cards take the burn from the sky chart, and the chart plans an empty hull. The player who reported it saw
+  worse, 1 t for the same trip. That came from the chart of the wrong port (B-562) and is fixed. **Fix:** CL.7 answers
+  for the ship at its own load, for a captain ashore too, because fuel is bought there. CL.34 moves every reader of the
+  chart's burn to it, and not only the two that its table named. Until then the cards that do not say "empty hull" say
+  it, and point at `+ship/plan`.
+  [chart.rs](../../crates/tacsim/src/port/chart.rs), `TacSimQuestJournal.cs:1170`, `:2715`,
+  `TacSimHudController.cs:2398`, `QuestTrackerPanel.svelte:174`, `QuestDialogModal.svelte:130`
+
+- **B-575. At a port, nobody tells a captain who is short of fuel that a lower throttle would do.** (server) The plan
+  needs 59 t and the tank has 42 t. At about half throttle 42 t is enough, for two more days under way. `+ship/plan` has
+  a line for this, but at a port it reckons with a full tank and says nothing when a full tank would do. `+ship/undock`
+  refuses and names no way out. The player believed that they were stuck until the planets moved, with no money left for
+  fuel. **Fix:** When the tank or the locker is short and the line for a full tank has nothing to say, print the one for
+  the stock aboard, which exists for mining sites. Print it with the refusal of `+ship/undock` too. `throttle_that_fits`
+  of `port.passage` counts what is aboard. Q-19-13 asks for this line, and the code left it out at a port.
+  [voyage.rs](../../crates/tacsim/src/port/voyage.rs) (`plan_block`, `throttle_hint`, `prepare_departure`),
+  [ships.md:90](../help/ships.md#L90)
+
+- **B-576. The terminal promises a green "PRE-FLIGHT OK" for any fuel above zero.** (terminal; found beside the reports)
+  "[PRE-FLIGHT OK] Fuel 3t | Provisions 10d -> Ceres Freeport" is green when both figures are above zero. The web and
+  Unity stopped saying it with B-027. **Fix:** One function for the badge: `[RUN +SHIP/PLAN]` when nothing is known to be
+  missing, `[CHECK BEFORE UNDOCK]` as today. CL.34 then puts the server's verdict in its place.
+  [quests.rs:1956](../../crates/mush-net-ssh/src/tui/quests.rs#L1956),
+  [quests.rs:2346](../../crates/mush-net-ssh/src/tui/quests.rs#L2346), `port_walk.rs`, `app.rs`
+
+### P3
+
+- **B-563. The ceiling beams of a lower room flicker through the floor above.** (Unity; the web in part) A blue-gray bar
+  lies along the wall of the Arrivals hall at Ceres and breaks up as the camera moves. The beams and walls of a room end
+  at exactly the height of the floor above, so the two surfaces fight for each pixel. It happens over 15 rooms in five
+  ports. **Fix:** Where a floor lies above, end the beams and walls 5 cm lower, inside the slab. The same on the web for
+  its walls. `StationWorldController.cs:700`, `stage3d.ts:2770`
+
+- **B-564. No desk shows that a quest needs it.** (Unity; a wish) The first step of the tour sends the player to the
+  enrollment desk. Only the person who takes the step in has a mark. The yellow ring at the desk is the one that every
+  desk gets when a player walks up. **Fix:** Hang a gold `◆` over the desk of the room while the bar shows its `[Q]`
+  button, from the same answer. Not `!` or `?`, which stand for offers and hand-ins. `TacSimHudController.cs:6473`,
+  `StationWorldController.cs:1814`
+
+- **B-565. The quest's button in a talk window has the color of every other button, and stays after the purchase.**
+  (Unity) `[QUEST BUY]` is teal like `[SHOP]`, though the bar below has a color for quest acts. The buttons are made once,
+  so the window offers the same 30 provisions again after they are bought, and one press buys them. **Fix:** Give
+  actions with a quest tag the quest color, and take a quest buy or sell button away once it is pressed.
+  `TacSimHudController.cs` (`ShowDetailModal`), `TacSimGameCoordinator.cs:4204`
+
+- **B-566. A passenger tells the player to type `+passage/offer`, and no client has a button for it.** (all clients; a
+  wish) **Fix:** A person with a passage mark gets "[$] Ask for a fare" in the talk window, which sends the command with
+  the id from the mark. A quote books and spends nothing, so one press may send it. In Unity the quote that comes back
+  must count as this person's, so that its Accept button shows in the window. `TacSimHudController.cs:11241`,
+  `RoomBand.svelte:245`, `port_walk.rs:824`
+
+- **B-567. The drive flame of a ship is a plain blue cylinder.** (Unity; milder on the web) It is a stand-in, and its
+  transparency has no effect. The flame of the bought pack that should lie over it uses a shader that this renderer does
+  not draw. **Fix:** A small generated cone, wide at the nozzles, with a texture that fades to black, which is invisible
+  in an additive blend. The bought flame can come later. `SpaceFlightController.cs:1097`
+
+- **B-570. The Yard Observation Gallery has no windows, and Mars is a lectern with a paragraph.** (Unity, web) The room's
+  text promises ports from floor to ceiling over the crater, with Mars above. Glass is built only for rooms whose id
+  contains `berth_gallery`. The first three details of any room become a console, be it a poster or a planet. **Fix:**
+  The atlas has a feature `window` that no pack uses and no client reads. Give the gallery two, build the glass where
+  they lie, and put stars, cradles and Mars behind it. Details at the glass become labels. The packs that name the
+  version of this one get new versions with it. `StationWorldController.cs:704`, `:797`, `stage3d.ts:2624`, `:2733`,
+  [neighborhood.stickney_yards.json](../../crates/tacsim/content/atlas/neighborhood.stickney_yards.json)
+
+- **B-571. The text of a thing that a player inspects stands there twice.** (Unity, web) The window opens with the
+  pack's text, and the server's answer to `look`, the same words, is added below. **Fix:** Leave out an answer that
+  equals the text already shown. `TacSimHudController.cs` (`AppendModalResponseLine`), `TacsimSceneDeck.svelte:240`
+
+- **B-572. The desks at the two seats of the bridge stand sideways.** (Unity) The front of the console model is its side,
+  and the bridge turns it as if it were its face. The station code corrects for this, the bridge does not. The control
+  consoles of the reactor and the power units in open rooms use the same model. **Fix:** Place all of them with the
+  station's function. `ShipInteriorController.cs:752`, `:1324`, `StationWorldController.cs:1022`, `:3524`
+
+- **B-573. The bridge's tank draws no route that ends on a moon.** (Unity) A captain at Stickney plans a passage to
+  Ceres and sees no line, because the tank knows only bodies without a parent, and Stickney lies on Phobos. **Fix:** Take
+  the place of the parent when a body has none of its own. Then exactly one line shows, from Mars to Ceres.
+  `ShipInteriorController.cs:3114`

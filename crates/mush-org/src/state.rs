@@ -102,6 +102,20 @@ impl OrgState {
     pub fn grant_orgs(&self, grantee: ObjId) -> impl Iterator<Item = OrgId> + '_ {
         self.grants_to(grantee).map(|grant| grant.org)
     }
+    /// **Every org that [`authorize`](crate::authorize()) could let `actor` act in**, once each:
+    /// where they are a member, or hold a grant or a delegation, and every org with a policy of its
+    /// own, whose rules may name anybody. It says no of any other.
+    ///
+    /// For a list of an actor's business, which looks up what each of these has and then asks
+    /// `authorize` about it, instead of asking about everything there is.
+    #[must_use]
+    pub fn orgs_in_reach(&self, actor: ObjId) -> BTreeSet<OrgId> {
+        self.member_orgs(actor)
+            .chain(self.grant_orgs(actor))
+            .chain(self.delegations_to(actor).map(|delegation| delegation.org))
+            .chain(self.policies_by_org.keys().copied())
+            .collect()
+    }
     /// A role template.
     pub fn role(&self, id: RoleId) -> Option<&OrgRole> {
         self.roles.get(&id)

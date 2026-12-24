@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(packs.len(), 1);
         let pack = &packs[0];
         assert_eq!(pack.manifest().id().as_str(), GUIDED_ONBOARDING_PACK);
-        assert_eq!(pack.manifest().version(), 3);
+        assert_eq!(pack.manifest().version(), 4);
         assert_eq!(pack.entries().len(), 8);
         let maren = pack
             .entry(&CanonicalId::new("npc.maren_halvorsen").unwrap())

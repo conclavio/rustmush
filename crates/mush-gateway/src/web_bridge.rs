@@ -932,9 +932,10 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
         Box::pin(async move {
             let conn_id = ConnId(conn);
             // Every structured query — local (`NarrativeBacklog`) or
-            // world-routed — charges the strict query flood bucket so
+            // world-routed — charges the query flood bucket, so that
             // `flood_exempt` (mail compose, chargen) can never be abused to
-            // bypass flood control (HIGH-2). Queries do NOT stamp idle time.
+            // bypass flood control (HIGH-2). It is not the bucket of typed
+            // lines. Queries do NOT stamp idle time.
             if self.core.sessions.check_query_flood(conn_id) == FloodVerdict::Throttled {
                 self.direct_error_reply(conn_id, id, "You're doing that too fast.");
                 return;
@@ -1037,6 +1038,10 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                     // DOES need one (look-back LB-10 found `intel` missing:
                     // the subscribe forwarded `intel`, which no handler
                     // answers), until `Registrar::panel_feed` declares it.
+                    let query = match feed.as_str() {
+                        "mail" => SmolStr::new_static("mail.list"),
+                        _ => feed.clone(),
+                    };
                     match feed.as_str() {
                         "comsys" => (SmolStr::new_static("comsys.state"), serde_json::json!({})),
                         "who" => (SmolStr::new_static("who"), serde_json::json!({})),
@@ -1045,22 +1050,18 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                             self.core.legal_actions_panel(conn_id, id, actor).await;
                             return;
                         }
-                        "mail" => (
-                            SmolStr::new_static("mail.list"),
-                            serde_json::json!({ "folder": null }),
-                        ),
                         // Doc 20 cut SM.9 (the brief's 3.8): a pulled feed's parameters ride as
                         // its query's arguments — an object, at most `MAX_PANEL_PARAMS_BYTES`
                         // serialised, else refused before anything is sent.
                         _ => match params {
-                            None => (feed.clone(), serde_json::json!({})),
+                            None => (query, serde_json::json!({})),
                             Some(params)
                                 if params.is_object()
                                     && serde_json::to_vec(&params).is_ok_and(|bytes| {
                                         bytes.len() <= MAX_PANEL_PARAMS_BYTES
                                     }) =>
                             {
-                                (feed.clone(), params)
+                                (query, params)
                             }
                             Some(_) => {
                                 self.direct_error_reply(
@@ -1786,6 +1787,14 @@ mod tests {
             .filter(|m| matches!(m, ToServer::Inbound(WireInbound::Composing { .. })))
             .count();
         assert_eq!(composing_sent, 1);
+
+        // The queries have used up their own allowance and none of the player's.
+        sessions.set_flood_exempt(char_key(actor), false);
+        bridge.line(conn.0, "look".to_owned()).await;
+        assert!(link.input_msgs.lock().unwrap().iter().any(|m| matches!(
+            m,
+            ToServer::Inbound(WireInbound::Cmd { line, .. }) if line == "look"
+        )));
     }
 
     /// A link that pauses on the first `ConnUp` so tests can deterministically

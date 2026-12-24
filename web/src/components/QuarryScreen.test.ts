@@ -1640,7 +1640,7 @@ describe("QuarryScreen's side pane", () => {
               cadence: "daily",
               byGood: {
                 strategic_ore: [
-                  { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 80_000, bestBidText: "800.00cr", bidQty: 200, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
+                  { venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 80_000, bestBidText: "800.00cr", bidQty: 5, bestAskMinor: null, bestAskText: null, askQty: 0, isCurrentPort: false },
                 ],
               },
             },
@@ -1655,15 +1655,15 @@ describe("QuarryScreen's side pane", () => {
       return { app, focusComposer };
     };
 
-    // 1. Healthy Rig 1 selected: Fleet Hoppers 8/12t (~6400cr) · ~12 loads to fill 80t hold; Mine & Core/Drill enabled; Claims Summary shows 25t (~20000cr)
+    // 1. Healthy Rig 1 selected: the bid takes 5 t: Fleet Hoppers 8/12t (~4000cr) · ~12 loads to fill 80t hold; Mine & Core/Drill enabled; Claims Summary shows 25t (~4000cr)
     const healthy = makeSiteApp(1);
     const r1 = render(QuarryScreen, { props: { app: healthy.app } });
     const fleetEst = screen.getByRole("status", { name: "fleet extraction estimator" });
-    expect(fleetEst.textContent).toContain("Fleet Hoppers: 8/12t (~6400cr) · ~12 loads to fill 80t hold");
+    expect(fleetEst.textContent).toContain("Fleet Hoppers: 8/12t (~4000cr) · ~12 loads to fill 80t hold");
     const mineBtn1 = screen.getByRole("button", { name: "Mine" }) as HTMLButtonElement;
     expect(mineBtn1.disabled).toBe(false);
     const claimsSummary = screen.getByRole("status", { name: "mining claims work summary" });
-    expect(claimsSummary.textContent).toContain("2 claims · 1 renew ready · 25t work floor left (~20000cr)");
+    expect(claimsSummary.textContent).toContain("2 claims · 1 renew ready · 25t work floor left (~4000cr)");
     r1.unmount();
 
     // 2. Full-hopper / low-battery Rig 2 selected: disables per-reading Mine & Core / Drill action slot
@@ -1917,6 +1917,13 @@ describe("QuarryScreen's side pane", () => {
     expect(screen.queryByRole("button", { name: /Best Wash:/i })).toBeNull();
     expect(screen.getByRole("status", { name: "wash family ore market" }).textContent).toContain("Top Paying Wash");
     r2.unmount();
+
+    // 4. A family whose ore no port bids for keeps its button, without a price
+    (app.tacsim.trade.marketBulletins!.byGood as Record<string, unknown>).metal_ore = [];
+    const r3 = render(QuarryScreen, { props: { app } });
+    await fireEvent.click(screen.getByRole("button", { name: "Metals no bid now" }));
+    expect(quarry.family).toBe("metals");
+    r3.unmount();
   });
 
   it("Wave NC: Multi-rig Site Map surfaces Fleet Triage posture and priority 1-click Recover > Unload > Launch CTA", async () => {

@@ -128,9 +128,8 @@ describe("StudioWizardModal.svelte", () => {
     await fireEvent.input(screen.getByLabelText(/Decks/), { target: { value: "1" } });
 
     const preview = screen.getByTestId("wizard-quality-preview");
-    expect(preview.textContent).toContain("Grade A");
-    expect(preview.textContent).toContain("3/3 audited");
-    expect(preview.textContent).toContain("Refs A");
+    // B-202: a score and counts, with no letter.
+    expect(preview.textContent).toMatch(/server: \d+% \(3\/3 audited · \d+e\/\d+w · Refs \d+%\)/);
 
     await fireEvent.click(screen.getByLabelText(/Region Biome pack/i));
     expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("2/2 audited");
@@ -254,7 +253,7 @@ describe("StudioWizardModal.svelte", () => {
 
     await fireEvent.click(screen.getByTestId("storefront-autotune-btn"));
     expect((screen.getByLabelText("Room Entry ID") as HTMLInputElement).value).toBe("room.phobos_exchange");
-    expect(screen.getByTestId("storefront-bundle-economics-preview").textContent).toContain("Grade A 100%");
+    expect(screen.getByTestId("storefront-bundle-economics-preview").textContent).toContain("server: Storefront 100% ·");
   });
 
   it("B-019, B-021: offers no corridor and no raider wizard, and says why when one is asked for", async () => {
@@ -309,7 +308,7 @@ describe("StudioWizardModal.svelte", () => {
     expect(submit.disabled).toBe(false);
   });
 
-  it("switches to New Quest Pack domain, displays Grade A 100% pre-stage preview, and stages quests pack (PR 238)", async () => {
+  it("switches to New Quest Pack domain, displays the 100% pre-stage preview, and stages quests pack (PR 238)", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, {
       onGenerate,
@@ -319,7 +318,7 @@ describe("StudioWizardModal.svelte", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "New Quest Pack" }));
     expect(screen.getByLabelText("Quest Arc Archetype")).toBeTruthy();
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     // The catalog does not know this station, so the author names the detail.
     await fireEvent.input(screen.getByLabelText("Station Pack ID"), {
@@ -337,7 +336,7 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.summary).toContain("3 quests");
   });
 
-  it("switches to New Tactical Arena domain, displays Grade A 100% pre-stage preview, and stages arena pack (PR 243)", async () => {
+  it("switches to New Tactical Arena domain, displays the 100% pre-stage preview, and stages arena pack (PR 243)", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, {
       onGenerate,
@@ -347,7 +346,7 @@ describe("StudioWizardModal.svelte", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "New Tactical Arena" }));
     expect(screen.getByLabelText("Arena Archetype")).toBeTruthy();
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     await fireEvent.change(screen.getByLabelText("Arena Archetype"), {
       target: { value: "twin_ridge_assault" },
@@ -361,7 +360,7 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.summary).toContain("6v6");
   });
 
-  it("switches to New Cast Pack domain, pre-fills live catalog station/rooms for Grade A 100% preview, and stages cast pack (PR 254)", async () => {
+  it("switches to New Cast Pack domain, pre-fills live catalog station/rooms for a 100% preview, and stages cast pack (PR 254)", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, {
       onGenerate,
@@ -371,12 +370,12 @@ describe("StudioWizardModal.svelte", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "New Cast Pack" }));
     expect(screen.getByLabelText("Cast Pack Archetype")).toBeTruthy();
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     await fireEvent.change(screen.getByLabelText("Cast Pack Archetype"), {
       target: { value: "trade_consortium" },
     });
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
     expect(onGenerate).toHaveBeenCalledTimes(1);
@@ -386,7 +385,7 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.summary).toContain("3 cast members, 1 lore pool");
   });
 
-  it("switches to New Region Biome domain, previews Grade A 100%, and stages atlas region pack (PR 257)", async () => {
+  it("switches to New Region Biome domain, previews 100%, and stages atlas region pack (PR 257)", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, {
       onGenerate,
@@ -396,12 +395,12 @@ describe("StudioWizardModal.svelte", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "New Region Biome" }));
     expect(screen.getByLabelText("Region Biome Archetype")).toBeTruthy();
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     await fireEvent.change(screen.getByLabelText("Region Biome Archetype"), {
       target: { value: "canyon_ice_shelf" },
     });
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
     expect(onGenerate).toHaveBeenCalledTimes(1);
@@ -411,7 +410,7 @@ describe("StudioWizardModal.svelte", () => {
     expect(res.summary).toContain("2 localities");
   });
 
-  it("switches to New Mind Doctrine domain, previews Grade A 100%, and stages 3-file triad (PR 261)", async () => {
+  it("switches to New Mind Doctrine domain, previews 100%, and stages 3-file triad (PR 261)", async () => {
     const onGenerate = vi.fn();
     render(StudioWizardModal, {
       onGenerate,
@@ -421,12 +420,12 @@ describe("StudioWizardModal.svelte", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "New Mind Doctrine" }));
     expect(screen.getByLabelText("Mind Doctrine Archetype")).toBeTruthy();
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     await fireEvent.change(screen.getByLabelText("Mind Doctrine Archetype"), {
       target: { value: "command_overwatch" },
     });
-    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("Grade A (100%");
+    expect(screen.getByTestId("wizard-quality-preview").textContent).toContain("server: 100% (");
 
     await fireEvent.click(screen.getByRole("button", { name: /Generate & Stage/i }));
     expect(onGenerate).toHaveBeenCalledTimes(1);

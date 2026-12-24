@@ -302,12 +302,12 @@ fn flood_bucket_over_manager_with_fake_clock() {
     assert_eq!(mgr.check_input_at(ConnId(99), t1), FloodVerdict::Ok);
 }
 
-/// The strict query check (interface plan I12, look-back I12-C6): a
-/// flood-exempt character is still charged — the exempt protects composed
-/// input *lines*, not background ring scans — and it draws on the one bucket
-/// `check_input` uses, so a page of history costs what a line costs.
+/// The two strict checks (interface plan I12, look-back I12-C6): a flood-exempt
+/// character is still charged, because the exempt protects composed input
+/// *lines*, not background ring scans. An act that is no line draws on the
+/// bucket of the lines.
 #[test]
-fn query_flood_check_ignores_the_exempt_and_shares_the_bucket() {
+fn the_strict_checks_ignore_the_exempt_and_an_act_costs_a_line() {
     let mgr = SessionManager::with_config(SessionConfig {
         flood_rate: 2.0,
         flood_burst: 3.0,
@@ -325,23 +325,81 @@ fn query_flood_check_ignores_the_exempt_and_shares_the_bucket() {
             "exempt line {i}"
         );
     }
-    // The strict check ignores the exempt: a burst of 3, then throttled.
-    for i in 0..3 {
-        assert_eq!(
-            mgr.check_query_flood_at(ConnId(1), t0),
-            FloodVerdict::Ok,
-            "query {i}"
-        );
+    // The strict checks ignore the exempt: a burst of 3, then throttled.
+    type Check = fn(&SessionManager, ConnId, Instant) -> FloodVerdict;
+    let strict: [Check; 2] = [
+        SessionManager::check_query_flood_at,
+        SessionManager::check_act_flood_at,
+    ];
+    for check in strict {
+        for i in 0..3 {
+            assert_eq!(check(&mgr, ConnId(1), t0), FloodVerdict::Ok, "check {i}");
+        }
+        assert_eq!(check(&mgr, ConnId(1), t0), FloodVerdict::Throttled);
+        // Unknown connections are never throttled.
+        assert_eq!(check(&mgr, ConnId(99), t0), FloodVerdict::Ok);
     }
-    assert_eq!(
-        mgr.check_query_flood_at(ConnId(1), t0),
-        FloodVerdict::Throttled
-    );
-    // It is the same bucket: a non-exempt line now finds it empty.
+    // The acts used the bucket of the lines: a non-exempt line finds it empty.
     mgr.set_flood_exempt(CharKey(1), false);
     assert_eq!(mgr.check_input_at(ConnId(1), t0), FloodVerdict::Throttled);
-    // Unknown connections are never throttled.
-    assert_eq!(mgr.check_query_flood_at(ConnId(99), t0), FloodVerdict::Ok);
+}
+
+/// How many times `check` passes at one instant, before it is throttled.
+fn passes(mut check: impl FnMut() -> FloodVerdict) -> usize {
+    (0..1_000)
+        .take_while(|_| check() == FloodVerdict::Ok)
+        .count()
+}
+
+/// **An open panel does not use up the player's commands** (doc 53c §3.1), nor
+/// the player the panel's: each has the whole burst when the other is spent,
+/// on an attached connection and on a bare one.
+#[test]
+fn queries_and_typed_lines_do_not_use_up_each_others_allowance() {
+    let mgr = SessionManager::new();
+    let burst = SessionConfig::default().flood_burst as usize;
+    let t0 = Instant::now();
+    let mut held = Vec::new();
+    for n in [1_u8, 2] {
+        let (conn, rx) = conn_at(u64::from(n), n, 8, t0);
+        mgr.attach(conn, CharKey(u64::from(n)), "f".into());
+        held.push(rx);
+    }
+    let (bare, _rx) = conn_at(3, 3, 8, t0);
+    assert!(mgr.attach_bare(bare, CharKey(3)));
+
+    for id in [ConnId(1), ConnId(3)] {
+        assert_eq!(passes(|| mgr.check_query_flood_at(id, t0)), burst);
+        assert_eq!(passes(|| mgr.check_input_at(id, t0)), burst, "{id:?}");
+    }
+    assert_eq!(passes(|| mgr.check_input_at(ConnId(2), t0)), burst);
+    assert_eq!(passes(|| mgr.check_query_flood_at(ConnId(2), t0)), burst);
+}
+
+/// **No request of a login is refused** (doc 53c §3.1): the web asks for a dozen
+/// feeds at once, and then for each content pack, three every 260 ms
+/// (`#pumpPackQueue` in `web/src/lib/stores/tacsim.svelte.ts`). One that is
+/// refused waits five seconds before it is asked for again.
+#[test]
+fn the_requests_of_a_login_all_pass() {
+    const FEEDS: u32 = 12;
+    const PACKS: u32 = 50;
+    let mgr = SessionManager::new();
+    let t0 = Instant::now();
+    let (c1, _rx1) = conn_at(1, 1, 8, t0);
+    mgr.attach(c1, CharKey(1), "f".into());
+    // The player types as fast as they may the whole time.
+    let asked = |what: &str, n: u32, at: Instant| {
+        let _ = passes(|| mgr.check_input_at(ConnId(1), at));
+        let verdict = mgr.check_query_flood_at(ConnId(1), at);
+        assert_eq!(verdict, FloodVerdict::Ok, "{what} {n}");
+    };
+    for n in 0..FEEDS {
+        asked("feed", n, t0);
+    }
+    for n in 0..PACKS {
+        asked("pack", n, t0 + Duration::from_millis(260) * (n / 3));
+    }
 }
 
 /// A flood-exempt character (the world task marks actors inside an input

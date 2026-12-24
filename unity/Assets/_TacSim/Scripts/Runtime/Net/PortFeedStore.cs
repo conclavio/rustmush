@@ -1,0 +1,501 @@
+using System;
+using System.Collections.Generic;
+using TacSim.Core;
+
+namespace TacSim.Net
+{
+    public enum PortSectionState
+    {
+        Loading,
+        /// <summary>The request was sent twice, and nobody answered.</summary>
+        NoAnswer,
+        /// <summary>The server refused, and <see cref="PortSectionView.Trouble"/> is its line.</summary>
+        Refused,
+        /// <summary>The server sent `null`: it does not apply to this player, or the game is switched off.</summary>
+        NotHere,
+        Data
+    }
+
+    /// <summary>What a window knows about one section of a port feed.</summary>
+    public sealed class PortSectionView
+    {
+        internal static readonly PortSectionView Loading = new PortSectionView(PortSectionState.Loading);
+        internal static readonly PortSectionView NotHere = new PortSectionView(PortSectionState.NotHere);
+
+        public readonly PortSectionState State;
+        /// <summary>The section. Null in every state but Data, so that it never reads as an empty list.</summary>
+        public readonly JsonNode Data;
+        /// <summary>The whole answer, for its header: `now_utc`, `port` and what else the feed adds.</summary>
+        public readonly JsonNode Frame;
+        /// <summary>It may have changed since.</summary>
+        public readonly bool Old;
+        /// <summary>
+        /// Why the last try failed, or null. A window offers to ask again when there is a line here. It is
+        /// plain text, so escape it for a rich text label.
+        /// </summary>
+        public readonly string Trouble;
+
+        internal PortSectionView(PortSectionState state, JsonNode data = null, JsonNode frame = null, bool old = false, string trouble = null)
+        {
+            State = state;
+            Data = data;
+            Frame = frame;
+            Old = old;
+            Trouble = trouble;
+        }
+
+        internal PortSectionView AsOld(string trouble) => new PortSectionView(State, Data, Frame, true, trouble);
+
+        /// <summary>
+        /// The line that a window shows in place of the section, or above it, and null when there is nothing
+        /// to say. So a lost or refused answer never looks like an empty list. Plain text.
+        /// </summary>
+        public string Notice
+        {
+            get
+            {
+                switch (State)
+                {
+                    case PortSectionState.Loading: return "Loading...";
+                    case PortSectionState.NotHere: return "There is nothing here for you.";
+                    case PortSectionState.Data: return Trouble == null ? null : $"This may be out of date. {Trouble}";
+                    default: return Trouble;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// How a button that acts is drawn. **A button is drawn from its gate** (Q-53-1): `can_cancel` of a row,
+    /// with its reason in `cancel_blocked_text`.
+    /// </summary>
+    public readonly struct PortGateButton
+    {
+        /// <summary>Whether to draw it. The act is not for this player when the server sent `null`.</summary>
+        public readonly bool Offered;
+        public readonly bool Interactable;
+        /// <summary>The server's reason, in the words of the command, or null. Plain text.</summary>
+        public readonly string Reason;
+
+        private PortGateButton(bool offered, bool interactable, string reason)
+        {
+            Offered = offered;
+            Interactable = interactable;
+            Reason = reason;
+        }
+
+        /// <summary>
+        /// <paramref name="gate"/> starts with `can_` or `may_`. A gate that is not there is unknown, and that
+        /// is neither yes nor no.
+        /// </summary>
+        public static PortGateButton From(JsonNode row, string gate)
+        {
+            if (!row.ContainsKey(gate))
+                return new PortGateButton(true, false, "The server did not say whether you can.");
+            var allowed = row[gate];
+            if (allowed.IsNull) return new PortGateButton(false, false, null);
+            return allowed.AsBool()
+                ? new PortGateButton(true, true, null)
+                : new PortGateButton(true, false, row.Str(gate.Substring(4) + "_blocked_text"));
+        }
+
+        /// <summary>The same, but off. The server's reason stands before <paramref name="reason"/>.</summary>
+        public PortGateButton Off(string reason) => new PortGateButton(Offered, false, Reason ?? reason);
+    }
+
+    /// <summary>
+    /// One part of a window, and the sections of one feed that it shows. It asks when it opens, and what it no longer
+    /// shows is not asked for again.
+    /// </summary>
+    public sealed class PortFeedPane
+    {
+        private readonly string _feed;
+        private readonly string[] _sections;
+        private PortFeedStore _store;
+        private JsonNode _params;
+        private Action _close;
+
+        public PortFeedPane(string feed, params string[] sections)
+        {
+            _feed = feed;
+            _sections = sections;
+        }
+
+        public bool IsShown => _close != null;
+
+        /// <summary>
+        /// Opens it, or turns it to other parameters. Without a <paramref name="store"/> it stays closed: a window can be
+        /// built before there is a connection.
+        /// </summary>
+        public void Show(PortFeedStore store, JsonNode queryParams = null)
+        {
+            Close();
+            _store = store;
+            _params = queryParams;
+            _close = store?.Show(_feed, _sections, queryParams);
+        }
+
+        public void Close()
+        {
+            _close?.Invoke();
+            _close = null;
+        }
+
+        public PortSectionView View(string section) => _store?.View(_feed, section, _params) ?? PortSectionView.Loading;
+
+        /// <summary>Asks again: after the player's own act, and for a Refresh button.</summary>
+        public void Refresh() => _store?.Refresh(_feed, _sections);
+    }
+
+    /// <summary>
+    /// The request layer of the port feeds (doc 53 unit CL.20b): it asks for the sections that a window shows
+    /// and keeps the answers. The server's rules are in `docs/interface/08-panel-feeds.md`. The twin is
+    /// `web/src/lib/stores/portFeeds.svelte.ts`.
+    ///
+    /// A window says what it shows, reads it with <see cref="View"/>, draws again on
+    /// <see cref="OnViewsChanged"/>, and never sends the request itself. The store asks when a window opens,
+    /// when `panel.changed` says that a section on the screen has changed, after a new login, and when
+    /// <see cref="Refresh"/> is called. No timer asks.
+    /// </summary>
+    public sealed class PortFeedStore
+    {
+        public const string PanelChangedFeed = "panel.changed";
+        /// <summary>
+        /// In place of a section, for a feed that is older than the port feeds and has none: the whole answer. The
+        /// feeds are `scenes`, `intel` and `tactics.contacts`.
+        /// </summary>
+        public const string WholeFrame = "";
+        /// <summary>How long the store collects sections before it asks (provisional).</summary>
+        public const int GatherMs = 250;
+        /// <summary>How long it waits for an answer.</summary>
+        public const int AnswerMs = 5000;
+        private const string NoAnswerLine = "No answer from the game.";
+
+        /// <summary>One section with one set of parameters, and who shows it.</summary>
+        private sealed class Slot
+        {
+            public string Feed;
+            public string Section;
+            public JsonNode Params;
+            public string ParamsKey;
+            public PortSectionView View = PortSectionView.Loading;
+            /// <summary>How many windows show it.</summary>
+            public int Shown;
+            /// <summary>It goes into the next request.</summary>
+            public bool Due;
+            /// <summary>The newest request for it that is still open.</summary>
+            public Ask Ask;
+            /// <summary>The section's number in `panel.changed` when the answer was made.</summary>
+            public long Revision;
+        }
+
+        /// <summary>One request. It keeps its number when it is sent a second time.</summary>
+        private sealed class Ask
+        {
+            public int Id;
+            public string Feed;
+            public JsonNode Params;
+            public List<Slot> Slots;
+            /// <summary>The numbers of `panel.changed` when it was sent: the answer is at least as new.</summary>
+            public JsonNode Revisions;
+            public bool SentTwice;
+            public double GivesUpAt;
+        }
+
+        private readonly Action<int, string, JsonNode> _send;
+        private readonly Func<double> _nowMs;
+        private readonly List<Slot> _slots = new List<Slot>();
+        private readonly List<Ask> _asks = new List<Ask>();
+        private int _nextAsk = 1;
+        private double? _asksAt;
+        /// <summary>The last `panel.changed`, and null before the first one of a connection.</summary>
+        private long? _startedUtc;
+        private JsonNode _revisions = JsonNode.Null;
+        private bool _viewsChanged;
+
+        /// <summary>A view has changed. It comes from <see cref="Tick"/>, so once a frame at most.</summary>
+        public event Action OnViewsChanged;
+
+        /// <summary>
+        /// <paramref name="send"/> puts one request on the wire: its number, the feed and the parameters. The
+        /// answer comes back to <see cref="Answer"/> with the same number.
+        /// </summary>
+        public PortFeedStore(Action<int, string, JsonNode> send, Func<double> nowMs)
+        {
+            _send = send;
+            _nowMs = nowMs;
+        }
+
+        /// <summary>
+        /// A window shows these sections until it calls what this returns, once.
+        /// <paramref name="queryParams"/> are the feed's parameters besides `sections`.
+        /// </summary>
+        public Action Show(string feed, IReadOnlyList<string> sections, JsonNode queryParams = null)
+        {
+            var slots = new List<Slot>();
+            foreach (string section in sections)
+            {
+                var slot = Find(feed, section, queryParams);
+                if (slot == null)
+                {
+                    slot = new Slot
+                    {
+                        Feed = feed,
+                        Section = section,
+                        Params = queryParams != null ? queryParams.Clone() : JsonNode.NewObject(),
+                        ParamsKey = KeyOf(queryParams)
+                    };
+                    _slots.Add(slot);
+                }
+                slot.Shown++;
+                Want(slot);
+                slots.Add(slot);
+            }
+            return () =>
+            {
+                foreach (var slot in slots) slot.Shown--;
+            };
+        }
+
+        public PortSectionView View(string feed, string section, JsonNode queryParams = null) =>
+            Find(feed, section, queryParams)?.View ?? PortSectionView.Loading;
+
+        /// <summary>
+        /// Ask again, whatever the parameters: after the player's own act, once when a time on the screen has
+        /// passed, and for a Refresh button.
+        /// </summary>
+        public void Refresh(string feed, params string[] sections)
+        {
+            foreach (var slot in _slots)
+            {
+                if (slot.Feed == feed && Array.IndexOf(sections, slot.Section) >= 0) Outdated(slot);
+            }
+        }
+
+        /// <summary>A frame of a feed without sections that the server sent by itself, as it does with `scenes`.</summary>
+        public void Pushed(string feed, JsonNode frame)
+        {
+            var slot = Find(feed, WholeFrame, null);
+            if (slot != null) SetView(slot, ViewOf(frame, false, slot));
+        }
+
+        /// <summary>The answer to request <paramref name="id"/>: a frame, or the server's line of refusal.</summary>
+        public void Answer(int id, string type, JsonNode d)
+        {
+            var ask = _asks.Find(a => a.Id == id);
+            if (ask == null) return;
+            if (type == "sys")
+            {
+                Fail(ask, PortSectionState.Refused, MushProtocol.FlattenRichText(d));
+                return;
+            }
+            var frame = type == "panel" ? d["data"] : JsonNode.Null;
+            var schema = frame["schema"];
+            bool whole = ask.Slots[0].Section == WholeFrame;
+            if ((whole ? d : schema).Str(whole ? "feed" : "id") != ask.Feed) return;
+            // Of the feeds without sections only `tactics.contacts` has a version.
+            if (!(whole && schema.IsNull) && schema.StrictInt("version", -1) != VersionOf(ask.Feed))
+            {
+                Fail(ask, PortSectionState.Refused, "This client is older than the game. Update it to read this.");
+                return;
+            }
+            bool off = !frame.Bool("enabled", true);
+            if (!off && !whole && KeyOf(frame["params"]) != KeyOf(ask.Params)) return;
+            _asks.Remove(ask);
+            var revisions = frame["revisions"].IsObject ? frame["revisions"] : ask.Revisions;
+            foreach (var slot in ask.Slots)
+            {
+                if (slot.Ask == ask) slot.Ask = null;
+                slot.Revision = NumberOf(revisions, slot);
+                SetView(slot, ViewOf(frame, off, slot));
+            }
+        }
+
+        /// <summary>A `panel.changed` frame: ask again for what is on the screen, and mark the rest old.</summary>
+        public void Changed(JsonNode frame)
+        {
+            var schema = frame["schema"];
+            var revisions = frame["revisions"];
+            if (schema.Str("id") != PanelChangedFeed || schema.StrictInt("version", -1) != VersionOf(PanelChangedFeed)) return;
+            if (!frame["started_utc"].IsNumber || !revisions.IsObject) return;
+            long started = frame.Long("started_utc");
+            if (_startedUtc != null && _startedUtc != started) Clear();
+            _startedUtc = started;
+            _revisions = revisions;
+            foreach (var slot in _slots)
+            {
+                long held = slot.Ask != null ? NumberOf(slot.Ask.Revisions, slot) : slot.Revision;
+                if (NumberOf(revisions, slot) != held) Outdated(slot);
+            }
+        }
+
+        /// <summary>A new login. The requests of the last one are never answered, and what is held may be old.</summary>
+        public void Connected()
+        {
+            _asks.Clear();
+            _startedUtc = null;
+            _revisions = JsonNode.Null;
+            foreach (var slot in _slots)
+            {
+                slot.Ask = null;
+                Outdated(slot);
+            }
+        }
+
+        /// <summary>Another character, or a server that counts anew: nothing that is held is good.</summary>
+        public void Clear()
+        {
+            foreach (var slot in _slots) SetView(slot, PortSectionView.Loading);
+            Connected();
+        }
+
+        /// <summary>
+        /// Once a frame, after the client has read what the server sent: ask for what is due, give up on what
+        /// nobody answered, and tell the windows.
+        /// </summary>
+        public void Tick()
+        {
+            double now = _nowMs();
+            if (_asksAt <= now) AskForAllDue();
+            for (int i = _asks.Count - 1; i >= 0; i--)
+            {
+                var ask = _asks[i];
+                if (ask.GivesUpAt > now) continue;
+                bool wanted = ask.Slots.Exists(slot => slot.Ask == ask && slot.Shown > 0);
+                if (wanted && !ask.SentTwice)
+                {
+                    ask.SentTwice = true;
+                    Transmit(ask);
+                }
+                else
+                {
+                    Fail(ask, PortSectionState.NoAnswer, NoAnswerLine);
+                }
+            }
+            if (!_viewsChanged) return;
+            _viewsChanged = false;
+            OnViewsChanged?.Invoke();
+        }
+
+        /// <summary>The version of each feed that this client reads.</summary>
+        private static int VersionOf(string feed) => feed == "port.trade" ? 2 : 1;
+
+        private Slot Find(string feed, string section, JsonNode queryParams)
+        {
+            string key = KeyOf(queryParams);
+            return _slots.Find(slot => slot.Feed == feed && slot.Section == section && slot.ParamsKey == key);
+        }
+
+        private void SetView(Slot slot, PortSectionView view)
+        {
+            slot.View = view;
+            _viewsChanged = true;
+        }
+
+        private void Outdated(Slot slot)
+        {
+            if (slot.View.State == PortSectionState.Data && !slot.View.Old)
+                SetView(slot, slot.View.AsOld(slot.View.Trouble));
+            Want(slot);
+        }
+
+        /// <summary>
+        /// Put it into the next request, if a window shows it then. What is held stays on the screen until the
+        /// answer comes.
+        /// </summary>
+        private void Want(Slot slot)
+        {
+            slot.Due = true;
+            if (slot.View.State != PortSectionState.Data && slot.View.State != PortSectionState.NotHere)
+                SetView(slot, PortSectionView.Loading);
+            _asksAt ??= _nowMs() + GatherMs;
+        }
+
+        /// <summary>
+        /// One request for each feed. Sections with other parameters go in one of their own, because a
+        /// parameter can change what another window reads.
+        /// </summary>
+        private void AskForAllDue()
+        {
+            _asksAt = null;
+            var requests = new List<List<Slot>>();
+            foreach (var slot in _slots)
+            {
+                if (!slot.Due) continue;
+                slot.Due = false;
+                if (slot.Shown == 0) continue;
+                var request = requests.Find(r => r[0].Feed == slot.Feed && r[0].ParamsKey == slot.ParamsKey);
+                if (request == null) requests.Add(request = new List<Slot>());
+                request.Add(slot);
+            }
+            foreach (var slots in requests)
+            {
+                var queryParams = slots[0].Params.Clone();
+                if (slots[0].Section != WholeFrame)
+                {
+                    var sections = JsonNode.NewArray();
+                    foreach (var slot in slots) sections.Add(JsonNode.FromString(slot.Section));
+                    queryParams["sections"] = sections;
+                }
+                var ask = new Ask
+                {
+                    Id = _nextAsk++,
+                    Feed = slots[0].Feed,
+                    Params = queryParams,
+                    Slots = slots,
+                    Revisions = _revisions
+                };
+                foreach (var slot in slots) slot.Ask = ask;
+                _asks.Add(ask);
+                Transmit(ask);
+            }
+        }
+
+        private void Transmit(Ask ask)
+        {
+            _send(ask.Id, ask.Feed, ask.Params);
+            ask.GivesUpAt = _nowMs() + AnswerMs;
+        }
+
+        /// <summary>There is no answer. A section with a newer request waits for that one.</summary>
+        private void Fail(Ask ask, PortSectionState state, string trouble)
+        {
+            _asks.Remove(ask);
+            foreach (var slot in ask.Slots)
+            {
+                if (slot.Ask != ask) continue;
+                slot.Ask = null;
+                // A refusal is the answer until the section changes. A lost answer is none.
+                if (state == PortSectionState.Refused) slot.Revision = NumberOf(ask.Revisions, slot);
+                SetView(slot, slot.View.State == PortSectionState.Data
+                    ? slot.View.AsOld(trouble)
+                    : new PortSectionView(state, trouble: trouble));
+            }
+        }
+
+        private static PortSectionView ViewOf(JsonNode frame, bool off, Slot slot)
+        {
+            bool whole = slot.Section == WholeFrame;
+            // An answer without a section that was asked for does not say that it is empty.
+            if (!off && !whole && !frame.ContainsKey(slot.Section))
+                return new PortSectionView(PortSectionState.NoAnswer, trouble: NoAnswerLine);
+            var data = whole ? frame : frame[slot.Section];
+            if (off || data.IsNull) return PortSectionView.NotHere;
+            // With a newer request out, this answer may already be old.
+            return new PortSectionView(PortSectionState.Data, data, frame, old: slot.Due || slot.Ask != null);
+        }
+
+        /// <summary>
+        /// The section's number. One that is not there has not changed, and its number is 0. The header of an
+        /// answer may leave out the feed's name.
+        /// </summary>
+        private static long NumberOf(JsonNode revisions, Slot slot)
+        {
+            var told = revisions[$"{slot.Feed}/{slot.Section}"];
+            return (told.IsNull ? revisions[slot.Section] : told).AsStrictLong();
+        }
+
+        private static string KeyOf(JsonNode queryParams) =>
+            (queryParams != null && queryParams.IsObject ? queryParams : JsonNode.NewObject()).ToPrettyJson(0);
+    }
+}

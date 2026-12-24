@@ -2773,8 +2773,8 @@ namespace TacSim.UI
             else
             {
                 string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "No License";
-                OrbitalLicenseStatusSnapshot = $"License: {badge} (2,500cr)";
-                collarLicenseTag = $" · [{badge.ToUpperInvariant()} — 2,500cr]";
+                OrbitalLicenseStatusSnapshot = $"License: {badge} ({TacSim.World.TacSimReference.LicenseFee})";
+                collarLicenseTag = $" · [{badge.ToUpperInvariant()} — {TacSim.World.TacSimReference.LicenseFee}]";
                 _spaceLicenseCmd = "space:license_buy";
                 btnLabel = "BUY LICENSE";
                 btnCol = new Color(0.56f, 0.24f, 0.14f);
@@ -2785,7 +2785,7 @@ namespace TacSim.UI
             _spaceLicenseCurrentSig = $"{standing.HasLicense}:{standing.LicenseState}:{_spaceLicenseCmd}";
             if (isPaidBuy && IsSpaceLicenseArmed)
             {
-                btnLabel = _spaceLicenseIsGrace ? "CONFIRM RENEW (2500cr)" : "CONFIRM BUY (2500cr)";
+                btnLabel = _spaceLicenseIsGrace ? $"CONFIRM RENEW ({TacSim.World.TacSimReference.LicenseFee})" : $"CONFIRM BUY ({TacSim.World.TacSimReference.LicenseFee})";
                 btnCol = new Color(0.74f, 0.24f, 0.14f);
             }
 
@@ -3281,7 +3281,7 @@ namespace TacSim.UI
                 if (laserYield > 0 && !string.IsNullOrEmpty(laserFam) && _tradeState != null &&
                     _tradeState.TryResolveWashFamilyOreMarket(laserFam, out var lq) && lq.BestBidMinor > 0)
                 {
-                    long estCr = (long)Math.Round((lq.BestBidMinor * laserYield) / 100.0);
+                    long estCr = (long)Math.Round((lq.BestBidMinor * Math.Min(laserYield, lq.BestBidQty)) / 100.0);
                     string portPart = !string.IsNullOrEmpty(lq.BestPortLabel) ? $" @ {lq.BestPortLabel}" : string.Empty;
                     valPart = $" (~{estCr:0}cr{portPart})";
                 }
@@ -3466,7 +3466,7 @@ namespace TacSim.UI
                     spectralTxt = $" [{specVal.SpectralCode}: {specVal.CompositionSummary} · {specVal.TopOreLabel} {specVal.BestBidMinor / 100}cr/t @ {specVal.BestPortLabel}]";
                     if (!holdFull && freeT > 0 && specVal.BestBidMinor > 0)
                     {
-                        long estUpsideCr = (long)Math.Round((freeT * (double)specVal.BestBidMinor) / 100.0);
+                        long estUpsideCr = (long)Math.Round((Math.Min(freeT, specVal.WantedQty) * (double)specVal.BestBidMinor) / 100.0);
                         upsideOrAlertTxt = $" · Free Hold Upside: ~{estUpsideCr:0}cr";
                     }
                 }
@@ -3484,7 +3484,7 @@ namespace TacSim.UI
                         {
                             var fo = famOpts[fi];
                             if (fi > 0) fSb.Append(" | ");
-                            fSb.Append($"{fo.OreLabel} ({fo.BestBidMinor / 100}cr/t)");
+                            fSb.Append($"{fo.OreLabel} ({fo.BidLabel})");
                             if (fo.IsTopValue)
                             {
                                 fSb.Append(" [BEST]");
@@ -3522,7 +3522,7 @@ namespace TacSim.UI
                     int selDroneQty = ResolveClampedCollectorDroneCount();
                     _orbitalCollarPrimaryCmd = $"space:mine_drones:{selDroneQty}:{selectedFamOpt.FamilyToken}";
                 }
-                targetFamilyTxt = $" · Target: {selectedFamOpt.OreLabel} ({selectedFamOpt.BestBidMinor / 100}cr/t)";
+                targetFamilyTxt = $" · Target: {selectedFamOpt.OreLabel} ({selectedFamOpt.BidLabel})";
             }
 
             bool showCollarTargetBest = isMatched && hasMultiFamilyRock && !string.IsNullOrEmpty(_orbitalCollarBestFamilyToken);
@@ -6564,19 +6564,21 @@ namespace TacSim.UI
             SurfaceOreMarketSnapshot = string.Empty;
             SurfaceFleetExtractionSnapshot = string.Empty;
             long siteBestBidMinor = 0;
+            int siteWantedT = 0;
             if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(_surface.ActiveOreFamily, out var siteOreQ))
             {
                 siteBestBidMinor = siteOreQ.BestBidMinor;
+                siteWantedT = siteOreQ.BestBidQty;
                 long crPerT = (long)Math.Round(siteOreQ.BestBidMinor / 100.0);
                 string hopperClause = string.Empty;
                 if (_surface.HopperLoadedTonnes > 0)
                 {
-                    long hopCr = (long)Math.Round(siteOreQ.BestBidMinor * _surface.HopperLoadedTonnes / 100.0);
+                    long hopCr = (long)Math.Round(siteOreQ.BestBidMinor * Math.Min(_surface.HopperLoadedTonnes, siteWantedT) / 100.0);
                     hopperClause = $" · Hopper ({_surface.HopperLoadedTonnes}t): ~{hopCr:0}cr";
                 }
                 else if (_surface.HopperCapacityTonnes > 0)
                 {
-                    long capCr = (long)Math.Round(siteOreQ.BestBidMinor * _surface.HopperCapacityTonnes / 100.0);
+                    long capCr = (long)Math.Round(siteOreQ.BestBidMinor * Math.Min(_surface.HopperCapacityTonnes, siteWantedT) / 100.0);
                     hopperClause = $" · Full {_surface.HopperCapacityTonnes}t Hopper: ~{capCr:0}cr";
                 }
                 string holdClause = siteOreQ.EstFullHoldMinor > 0
@@ -6614,7 +6616,7 @@ namespace TacSim.UI
                     ? (int)Math.Ceiling(remToFillT / (double)unitCapT)
                     : 0;
                 string fleetValPart = (fleetLoadedT > 0 && siteBestBidMinor > 0)
-                    ? $" (~{Math.Round(siteBestBidMinor * fleetLoadedT / 100.0):0}cr)"
+                    ? $" (~{Math.Round(siteBestBidMinor * Math.Min(fleetLoadedT, siteWantedT) / 100.0):0}cr)"
                     : string.Empty;
                 string loadsPart = freeHoldEstT > 0
                     ? (estLoads > 0
@@ -7319,6 +7321,7 @@ namespace TacSim.UI
         private void LaunchTournamentDrill(string drillSlug)
         {
             if (string.IsNullOrWhiteSpace(drillSlug)) return;
+            if (_arena == null || !_arena.IsShipSimBay) return;
             if (IsLobbyLaunchBlocked()) return;
             if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
             OnCommandRequested?.Invoke($"sim drill {drillSlug}");
@@ -7624,7 +7627,7 @@ namespace TacSim.UI
 
             if (_arenaLobbyRecommendedBtn != null)
             {
-                bool hasRec = !string.IsNullOrEmpty(_recommendedDrillId);
+                bool hasRec = _arena.IsShipSimBay && !string.IsNullOrEmpty(_recommendedDrillId);
                 _arenaLobbyRecommendedBtn.gameObject.SetActive(hasRec);
                 _arenaLobbyRecommendedBtn.interactable = hasRec && !IsLobbyLaunchBlocked();
                 if (hasRec && _arenaLobbyRecommendedBtnLabel != null)
@@ -7804,7 +7807,7 @@ namespace TacSim.UI
             if (_arenaLobbyTournamentText == null) return;
             if (_arena == null || _arena.TournamentDrills == null || _arena.TournamentDrills.Count == 0)
             {
-                _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> Click any drill button above to launch a deterministic solo run — verified ledger digests rank across all ships.";
+                _arenaLobbyTournamentText.text = "<color=#FFCC55><b>ASYNC TOURNAMENTS:</b></color> A drill is a deterministic solo run — verified ledger digests rank across all ships.";
                 return;
             }
 
@@ -7882,8 +7885,8 @@ namespace TacSim.UI
                     if (filtered.Count == 0)
                     {
                         string emptyMsg = _selectedTournamentScope == TournamentBoardScope.All
-                            ? "No verified runs recorded yet. Launch this drill above to post the first cryptographic digest!"
-                            : $"No verified runs matching {scopeLabel} yet. Switch scope or launch this drill above!";
+                            ? "No verified runs recorded yet." + (_arena.IsShipSimBay ? " Launch this drill above to post the first cryptographic digest!" : string.Empty)
+                            : $"No verified runs matching {scopeLabel} yet. Switch scope{(_arena.IsShipSimBay ? " or launch this drill above" : string.Empty)}!";
                         sb.Append($"\n<color=#88AABB>{emptyMsg}</color>");
                     }
                     else
@@ -7934,7 +7937,7 @@ namespace TacSim.UI
         public bool IsLobbyStartInteractable => _arenaLobbyStartBtn != null && _arenaLobbyStartBtn.interactable;
         public string LobbyStartButtonLabelForTests => _arenaLobbyStartBtnLabel != null ? _arenaLobbyStartBtnLabel.text : string.Empty;
         public bool IsLobbyRangeInteractable => _arenaLobbyRangeButton != null && _arenaLobbyRangeButton.interactable;
-        public bool IsLobbyDrillsInteractable => _arenaLobbyDrillButtons.Count > 0 && _arenaLobbyDrillButtons[0] != null && _arenaLobbyDrillButtons[0].interactable;
+        public bool IsLobbyDrillsInteractable => _arenaLobbyDrillButtons.Count > 0 && _arenaLobbyDrillButtons[0] != null && _arenaLobbyDrillButtons[0].gameObject.activeSelf && _arenaLobbyDrillButtons[0].interactable;
         public bool IsLobbyRecommendedDrillInteractable => _arenaLobbyRecommendedBtn != null && _arenaLobbyRecommendedBtn.gameObject.activeSelf && _arenaLobbyRecommendedBtn.interactable;
         public bool IsLobbyDebriefReflyInteractable => _arenaLobbyReflyBtn != null && _arenaLobbyReflyBtn.interactable;
         public bool IsLobbyDebriefNextDrillInteractable => _arenaLobbyNextDrillBtn != null && _arenaLobbyNextDrillBtn.gameObject.activeSelf && _arenaLobbyNextDrillBtn.interactable;
@@ -7970,8 +7973,9 @@ namespace TacSim.UI
                 _arena.SelectedLobbyMode = safeMode;
             }
             RefreshLobbySelectionHighlights();
-            OnCommandRequested?.Invoke($"sim ai {safeCount}");
+            // B-318: the mode goes first, because the server refuses an AI fill while the center is a range.
             OnCommandRequested?.Invoke($"sim mode {safeMode}");
+            OnCommandRequested?.Invoke($"sim ai {safeCount}");
         }
 
         public bool ClickRecentReplayPillForTests(int index) => HandleRecentReplayPillClick(index);
@@ -8132,7 +8136,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & Co-op Async Tournament Leaderboard.";
+                    _arenaLobbyRelayText.text = "OOC Simulator Center terminal — full 6v6 arenas & tournament board. Drills launch from the simulator bay in your ship's Engineering.";
                 }
             }
             bool matchRunning = string.Equals(_arena.LiveLobbyMatchState, "running", StringComparison.OrdinalIgnoreCase);
@@ -8150,8 +8154,10 @@ namespace TacSim.UI
             if (_arenaLobbyRangeButton != null) _arenaLobbyRangeButton.interactable = !launchBlocked;
             for (int di = 0; di < _arenaLobbyDrillButtons.Count; di++)
             {
-                if (_arenaLobbyDrillButtons[di] != null)
-                    _arenaLobbyDrillButtons[di].interactable = !launchBlocked;
+                if (_arenaLobbyDrillButtons[di] == null) continue;
+                // B-471: the server flies a drill only in a ship's own simulator bay.
+                _arenaLobbyDrillButtons[di].gameObject.SetActive(shipBay);
+                _arenaLobbyDrillButtons[di].interactable = !launchBlocked;
             }
             for (int mi = 0; mi < _modeButtons.Count; mi++)
             {

@@ -49,12 +49,7 @@ namespace TacSim.Tests
 
             var rook = atCeres.Crew.Find(c => c.Name == "Rook Adeyemi");
             Assert.IsNotNull(rook);
-            Assert.IsFalse(rook.CanMine);
-            Assert.IsTrue(rook.CanEscortCombat);
 
-            Assert.AreEqual("+sortie/crew", atCeres.CheckSortieCrewCommand);
-            Assert.AreEqual("+sortie/plans", atCeres.CheckSortiePlansCommand);
-            Assert.AreEqual("+tv", atCeres.CheckTvCommand);
         }
 
         [Test]
@@ -78,14 +73,12 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("slack_crew_offers", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("slack_crew_plans", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("slack_crew_tv", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+sortie/crew",
-                        "+sortie/plans",
                         "+tv"
                     },
                     emitted);

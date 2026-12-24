@@ -525,47 +525,25 @@ namespace TacSim.Space
         private readonly List<OrbitalRadarBlip> _radarBlips = new List<OrbitalRadarBlip>();
         private int _cycleBlipIndex = -1;
 
-        public bool TryCycleNextRadarContact(out string id, out bool isRock)
-        {
-            return TryCycleNextRadarContact(out id, out isRock, direction: 1);
-        }
-
         /// <summary>
         /// Wave 209: Cycles orbital radar contacts forward (`+1`, `[Tab]`) or reverse (`-1`, `[Shift+Tab]`),
-        /// skipping torpedoes and wrapping seamlessly across the contact ring.
+        /// skipping torpedoes and wrapping seamlessly across the contact ring. A rock takes a burn and not a
+        /// lock, so the ring skips it too (B-314).
         /// </summary>
-        public bool TryCycleNextRadarContact(out string id, out bool isRock, int direction)
+        public bool TryCycleNextRadarContact(out string id, int direction = 1)
         {
             id = null;
-            isRock = false;
             int count = _radarBlips.Count;
             if (count == 0) return false;
             int dir = direction < 0 ? -1 : 1;
             if (_cycleBlipIndex < 0 || _cycleBlipIndex >= count)
                 _cycleBlipIndex = dir < 0 ? 0 : -1;
-            bool skipDryRocks = HasDeltaV && DeltaVMps <= 0;
-            if (skipDryRocks)
-            {
-                bool hasShipOrDerelict = false;
-                for (int i = 0; i < count; i++)
-                {
-                    var cand = _radarBlips[i];
-                    if (!cand.IsTorpedo && !cand.IsRock && !string.IsNullOrEmpty(cand.Id))
-                    {
-                        hasShipOrDerelict = true;
-                        break;
-                    }
-                }
-                if (!hasShipOrDerelict) skipDryRocks = false;
-            }
             for (int step = 0; step < count; step++)
             {
                 _cycleBlipIndex = (_cycleBlipIndex + dir + count) % count;
                 var b = _radarBlips[_cycleBlipIndex];
-                if (b.IsTorpedo || string.IsNullOrEmpty(b.Id)) continue;
-                if (skipDryRocks && b.IsRock) continue;
+                if (b.IsTorpedo || b.IsRock || string.IsNullOrEmpty(b.Id)) continue;
                 id = b.Id;
-                isRock = b.IsRock;
                 return true;
             }
             return false;
@@ -1120,15 +1098,13 @@ namespace TacSim.Space
                 StationWorldController.BuildSculptedDrayExterior(PlayerShipTransform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalHullMesh");
             }
 
-            var plumeGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            plumeGo.name = "FusionDrivePlume";
+            var plumeGo = new GameObject("FusionDrivePlume");
             plumeGo.transform.SetParent(PlayerShipTransform, false);
-            plumeGo.transform.localPosition = new Vector3(0f, 0f, -13.5f);
+            plumeGo.transform.localPosition = new Vector3(0f, 0f, -12.5f); // just inside the stern of the 26 m hull
             plumeGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             plumeGo.transform.localScale = new Vector3(1.6f, 3.6f, 1.6f);
-            var pCol = plumeGo.GetComponent<Collider>();
-            if (pCol != null) { if (Application.isPlaying) Destroy(pCol); else DestroyImmediate(pCol); }
-            plumeGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("DrivePlume", new Color(0.35f, 0.78f, 1.0f, 0.62f));
+            plumeGo.AddComponent<MeshFilter>().sharedMesh = GetDrivePlumeMesh();
+            plumeGo.AddComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetDrivePlume(new Color(0.35f, 0.78f, 1.0f, 0.62f));
             _mainDrivePlume = plumeGo.transform;
             _mainDrivePlume.gameObject.SetActive(false);
 
@@ -4512,6 +4488,37 @@ namespace TacSim.Space
             if (PlayerShipTransform != null)
                 PlayerShipTransform.rotation = ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
             UpdateDrivePlume();
+        }
+
+        private static Mesh _drivePlumeMesh;
+
+        /// <summary>
+        /// The drive flame: an open cone, wide at the nozzles (y = 0, v = 0), with its tip at y = -2 (v = 1). It is as
+        /// long as the engine's own cylinder, and it grows away from the hull when the throttle scales it.
+        /// </summary>
+        private static Mesh GetDrivePlumeMesh()
+        {
+            if (_drivePlumeMesh != null) return _drivePlumeMesh;
+            const int Sides = 20;
+            const float NozzleRadius = 0.8f;
+            var verts = new List<Vector3>(Sides + 2);
+            var uvs = new List<Vector2>(Sides + 2);
+            var tris = new List<int>(Sides * 3);
+            verts.Add(new Vector3(0f, -2f, 0f));
+            uvs.Add(new Vector2(0.5f, 1f));
+            for (int i = 0; i <= Sides; i++)
+            {
+                float ang = i / (float)Sides * Mathf.PI * 2f;
+                verts.Add(new Vector3(Mathf.Cos(ang) * NozzleRadius, 0f, Mathf.Sin(ang) * NozzleRadius));
+                uvs.Add(new Vector2(i / (float)Sides, 0f));
+                if (i < Sides) tris.AddRange(new[] { i + 1, i + 2, 0 });
+            }
+            _drivePlumeMesh = new Mesh { name = "DrivePlumeCone" };
+            _drivePlumeMesh.SetVertices(verts);
+            _drivePlumeMesh.SetUVs(0, uvs);
+            _drivePlumeMesh.SetTriangles(tris, 0);
+            _drivePlumeMesh.RecalculateBounds();
+            return _drivePlumeMesh;
         }
 
         private void UpdateDrivePlume()

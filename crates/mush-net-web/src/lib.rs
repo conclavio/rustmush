@@ -91,6 +91,7 @@ pub use app::{
     router, serve, serve_with_shutdown, serve_with_shutdown_bound, serve_with_shutdown_bound_on,
 };
 pub use config::{TlsConfig, WebConfig};
+pub use content_pr::bundle::{AppliedBundle, apply_content_bundle};
 pub use hooks::{
     AttachErr, CharSummary, LoginErr, LoginOk, LogoutErr, NewWebConn, RegisterErr, ResumeErr,
     ResumeOk, SessionStart, TokenIdentity, TokenVerdict, WEB_CONN_ID_BASE, WebHooks,

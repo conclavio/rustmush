@@ -1061,7 +1061,11 @@ namespace TacSim.UI
                         def["heat_dissipation_per_s"] = JsonNode.FromLong(10);
                 }
             }
-            else if (kind == "sensor" || kind == "ecm" || kind == "eccm" || role.ContainsKey("sensor"))
+            else if (kind == "sensor")
+            {
+                if (role.Str("sensor", string.Empty) != clean) comps[index]["role"] = SensorRole(clean);
+            }
+            else if (kind == "ecm" || kind == "eccm" || role.ContainsKey("sensor"))
             {
                 role["sensor"] = JsonNode.FromString(clean);
             }

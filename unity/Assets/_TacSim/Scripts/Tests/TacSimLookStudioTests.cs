@@ -217,7 +217,16 @@ namespace TacSim.Tests
                 Assert.GreaterOrEqual(view.LastUnitBindingAudit.MissingSections.Count, 2);
                 Assert.AreEqual(1, view.LastUnitBindingAudit.MissingWeaponSlots.Count);
 
-                view.TriggerSyncLookToBoundUnits();
+                // The first press lists the changes, a redraw takes the list away, and the next pair applies.
+                var sync = System.Array.Find(rootGo.GetComponentsInChildren<UnityEngine.UI.Button>(true),
+                    b => b.GetComponentInChildren<UnityEngine.UI.Text>(true).text == "Sync Unit");
+                sync.onClick.Invoke();
+                Assert.IsNull(lastMutated);
+                Assert.That(view.SummaryText, Does.Contain("pd_laser").And.Contain("Press again to apply."));
+                view.Refresh(mismatched, cat);
+                sync.onClick.Invoke();
+                Assert.IsNull(lastMutated);
+                sync.onClick.Invoke();
                 Assert.IsNotNull(lastMutated);
                 Assert.AreEqual(100, view.LastUnitBindingAudit.BindingScore);
                 Assert.AreEqual(0, view.LastUnitBindingAudit.Findings.Count);

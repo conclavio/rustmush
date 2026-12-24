@@ -322,6 +322,9 @@ describe("CorridorStudio.svelte visuals", () => {
     expect(screen.getByTestId("relay-failover-detail").textContent).toContain("24/32 u/s retained (75%)");
 
     await fireEvent.click(screen.getByRole("button", { name: "Harden Redundancy Ring" }));
+    // It shows its changes first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const updated = onChange.mock.calls[0]![0] as {
       entries: { network: { def: { pairs: Record<string, unknown> } } };

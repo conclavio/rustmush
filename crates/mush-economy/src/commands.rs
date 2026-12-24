@@ -213,7 +213,12 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    @vault/withdraw <obj>=<vault> [to=here]       take one out\n\
                    @vault/show <vault>   @vault/list\n\
                    @vault/freeze|unfreeze <vault>                staff recovery (not journaled)\n\
-                   @vault/close <vault>                          close an empty vault\n\
+                   @vault/close <vault>                          close an empty vault of yours; only\n\
+                   \x20                                             staff can open it again. Goods in\n\
+                   \x20                                             it or on their way keep it open. A\n\
+                   \x20                                             hold, a locker, an order's escrow\n\
+                   \x20                                             and a facility's stores are staff's\n\
+                   \x20                                             to close\n\
                    Custody is not title: a deposit moves no ownership, and a deposited container\n\
                    still shows its contents."
                     .into(),
@@ -605,9 +610,8 @@ pub fn may_view_account_by_right(w: &World, actor: ObjId, id: AccountId) -> bool
         return false;
     }
     let now = w.now();
-    snap.approvals().any(|r| {
-        r.status == ApprovalStatus::Pending && now < r.expires_at && r.accounts.contains(&id)
-    })
+    snap.pending_approvals()
+        .any(|r| now < r.expires_at && r.accounts.contains(&id))
 }
 
 /// Render an account id **through the view gate** — the one masking rule the whole
@@ -4458,31 +4462,63 @@ fn vault_set_status(ctx: &mut Ctx<'_>, status: VaultStatus, verb: &str) -> Resul
     Ok(())
 }
 
+/// `@vault/close` while an object still lies in the vault.
+const CLOSE_OBJECTS: &str =
+    "That vault is not empty. Take out what it holds first: @vault/withdraw.";
+/// `@vault/close` while a commit is on its way to the store: what the vault holds is not known.
+const CLOSE_MOVING: &str = "Goods are being moved right now. Try again in a moment.";
+/// `@vault/close` while a contract in force names the vault: `{contract}`.
+const CLOSE_CONTRACT: &str =
+    "Contract #{contract} still has a delivery into that vault. Close it once that has ended.";
+
+/// **Why `vault` may not be closed yet**, `None` when it may (doc 53c §3.19). A closed vault
+/// gives nothing out, and only staff can open it again, so everything that lies in it, is on its
+/// way to it or cannot do without it stands in the way: the economy's own part here, the rest
+/// from the modules that know it ([`crate::VaultUse`]).
+fn vault_in_use(ctx: &Ctx<'_>, vault: &Vault, staff: bool) -> Option<String> {
+    let store = ctx.w.module_state::<EconomyStore>()?;
+    if ctx.authoritative_commit_pending() {
+        return Some(CLOSE_MOVING.to_owned());
+    }
+    if let Some(line) = store
+        .vault_uses
+        .iter()
+        .find_map(|other| other.in_use(&ctx.hook_read_context(other.module()), vault, staff))
+    {
+        return Some(line);
+    }
+    let empty = crate::custody::resolve(&store.providers, ctx.w, &vault.backing, None)
+        .ok()
+        .and_then(|p| p.contents(ctx.w, &vault.backing))
+        .is_some_and(|c| c.is_empty());
+    if !empty {
+        return Some(CLOSE_OBJECTS.to_owned());
+    }
+    let snapshot = store.snapshot();
+    let (object, _) = snapshot
+        .contract_locks()
+        .into_iter()
+        .find(|(_, into)| *into == vault.id)?;
+    let contract = snapshot.custody_lock(object, vault.id)?;
+    Some(CLOSE_CONTRACT.replace("{contract}", &contract.to_string()))
+}
+
 fn vault_close(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let id = parse_vault_id(ctx.args.lhs()).ok_or_else(|| CmdError::msg("No such vault."))?;
     if !may_view_vault(ctx.w, ctx.actor, id) {
         return Err(CmdError::msg("No such vault."));
     }
-    let (owner, backing, providers) = {
-        let store = ctx
-            .w
-            .module_state::<EconomyStore>()
-            .ok_or_else(|| CmdError::msg("No such vault."))?;
-        let v = store
-            .snapshot()
-            .vault(id)
-            .ok_or_else(|| CmdError::msg("No such vault."))?;
-        (v.owner.clone(), v.backing.clone(), store.providers())
-    };
-    if !is_admin(ctx.w, ctx.actor) && owner != PrincipalId::Object(ctx.actor) {
+    let vault = ctx
+        .w
+        .module_state::<EconomyStore>()
+        .and_then(|store| store.snapshot().vault(id).cloned())
+        .ok_or_else(|| CmdError::msg("No such vault."))?;
+    let staff = is_admin(ctx.w, ctx.actor);
+    if !staff && vault.owner != PrincipalId::Object(ctx.actor) {
         return Err(vault_refusal(ctx, id, "You may not close that vault."));
     }
-    let empty = crate::custody::resolve(&providers, ctx.w, &backing, None)
-        .ok()
-        .and_then(|p| p.contents(ctx.w, &backing))
-        .is_some_and(|c| c.is_empty());
-    if !empty {
-        return Err(vault_refusal(ctx, id, "That vault is not empty."));
+    if let Some(line) = vault_in_use(ctx, &vault, staff) {
+        return Err(vault_refusal(ctx, id, line));
     }
     api::set_vault_status(ctx, id, VaultStatus::Closed);
     info(ctx, format!("Vault #{id} closed."));

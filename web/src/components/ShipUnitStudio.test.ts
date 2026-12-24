@@ -352,8 +352,11 @@ describe("ShipUnitStudio component", () => {
     expect(table.textContent).toContain("Total Armor");
     expect(table.textContent).toContain("Head-to-Head TTK");
 
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
     await fireEvent.click(getByRole("button", { name: "Copy Comparison Markdown" }));
-    expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Copied side-by-side comparison Markdown"));
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Copied side-by-side comparison Markdown")),
+    );
 
     // Switch to Hardpoints & Mobility and apply EW Recon Scout tactical loadout preset
     await fireEvent.click(getByRole("button", { name: /Hardpoints & Mobility/i }));
@@ -441,7 +444,7 @@ describe("ShipUnitStudio component", () => {
     expect(cpBox.textContent).toContain("Corvette-class customs patrol cutter @");
   });
 
-  it("audits fleet class tier budget and normalizes overtuned draft to class median in one click", async () => {
+  it("audits fleet class tier budget and normalizes an overtuned draft to the class median once the author accepts", async () => {
     const superTankDoc: JsonValue = {
       manifest: { id: "tacsim.pack.super_tank", version: 1, kind: "rules_definition" },
       entries: {
@@ -499,6 +502,9 @@ describe("ShipUnitStudio component", () => {
     expect(tierBar.textContent).toContain("+167%");
 
     await fireEvent.click(getByRole("button", { name: "Normalize to Class Median" }));
+    // It shows the new figures first (Q-53-21).
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     const normalizedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: normalizedDoc, catalog: catalog as never, onChange });
@@ -541,7 +547,7 @@ describe("ShipUnitStudio component", () => {
 
     await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
     const envBox = getByTestId("ship-mission-envelope");
-    expect(envBox.textContent).toContain("Grade D (46%)");
+    expect(envBox.textContent).toContain("advice score 46%");
     expect(envBox.textContent).toContain("1268.4 km/s");
 
     await fireEvent.click(getByTestId("ship-autosize-mission-btn"));
@@ -549,7 +555,7 @@ describe("ShipUnitStudio component", () => {
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Auto-sized ship"));
     const resizedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: resizedDoc, onChange, onStatus });
-    expect(getByTestId("ship-mission-envelope").textContent).toContain("Grade A (100%)");
+    expect(getByTestId("ship-mission-envelope").textContent).toContain("advice score 100%");
     expect(queryByTestId("ship-autosize-mission-btn")).toBeNull();
   });
 
@@ -587,7 +593,7 @@ describe("ShipUnitStudio component", () => {
     });
 
     await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
-    expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight Readiness Grade F (14%)");
+    expect(getByTestId("ship-flight-readiness-bar").textContent).toContain("Flight advice score 14%");
 
     await fireEvent.click(getByTestId("ship-heal-flight-btn"));
     expect(getByTestId("heal-preview").textContent).toContain("dry_mass_t");
@@ -680,7 +686,7 @@ describe("ShipUnitStudio component", () => {
     expect(getByTestId("unit-release-gate-drawer").textContent).toContain("no error found here");
   });
 
-  it("renders matchup parity gate & 3-range envelope in Compare tab and auto-tunes unit in 1 click", async () => {
+  it("renders matchup parity gate & 3-range envelope in Compare tab and auto-tunes the unit once the author accepts", async () => {
     const protoDoc: JsonValue = {
       manifest: { id: "tacsim.pack.proto_ui", version: 1, kind: "rules_definition" },
       entries: {
@@ -733,12 +739,14 @@ describe("ShipUnitStudio component", () => {
     expect(parityCard.textContent).toContain("SEVERE_TTK_DEFICIT");
 
     await fireEvent.click(getByTestId("unit-matchup-autotune-btn"));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Auto-tuned unit"));
 
     const tunedDoc = onChange.mock.calls[0]![0] as JsonValue;
     await rerender({ documentJson: tunedDoc, onChange, onStatus });
-    expect(getByTestId("unit-matchup-parity").textContent).toContain("Matchup Grade A (100%)");
+    expect(getByTestId("unit-matchup-parity").textContent).toContain("Matchup advice score 100%");
     expect(queryByTestId("unit-matchup-autotune-btn")).toBeNull();
   });
 
@@ -836,7 +844,7 @@ describe("ShipUnitStudio component", () => {
     await fireEvent.click(getByRole("button", { name: /Drive & Stowage/i }));
     const planner = getByTestId("ship-multileg-planner");
     expect(planner.textContent).toContain("Inner Belt Milk Run (3 legs)");
-    expect(planner.textContent).toContain("Grade A (100%)");
+    expect(planner.textContent).toContain("advice score 100%");
 
     await fireEvent.change(getByLabelText("Convoy voyage route"), {
       target: { value: "mars_corridor_express" },

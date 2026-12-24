@@ -164,7 +164,6 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
       expect(rep.totalErrors).toBe(0);
       expect(rep.totalWarnings).toBe(0);
       expect(rep.readinessScore).toBe(100);
-      expect(rep.grade).toBe("A");
       expect(rep.readyForRelease).toBe(true);
       expect(rep.autoFixableCount).toBe(0);
       expect(healSensorEwPack(doc).changed).toBe(false);
@@ -192,7 +191,7 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
     expect(healSensorEwPack(filterConflict)).toMatchObject({ doc: filterConflict, changed: false });
   });
 
-  it("audits all 4 real shipped sensor/EW packs as a Grade A 100% full-triad suite and guards empty/non-sensor inputs", () => {
+  it("audits all 4 real shipped sensor/EW packs as a 100% full-triad suite and guards empty/non-sensor inputs", () => {
     const shippedFiles = ["visual_mk1.json", "thermal_mk1.json", "ecm_mk1.json", "eccm_mk1.json"];
     const packs: SensorEwCatalogPackInput[] = shippedFiles.map((file) => {
       const p = path.resolve(__dirname, "../../../../crates/tacsim/content/sensors", file);
@@ -223,14 +222,12 @@ describe("analyzeSensorEwMatrix & normalizeSensorCounterBounds", () => {
     expect(report.filterNetRecoveryPct).toBe(7);
     expect(report.countermeasureBalanced).toBe(true);
     expect(report.suiteScore).toBe(100);
-    expect(report.grade).toBe("A");
     expect(report.findings).toHaveLength(0);
     expect(report.markdownReport).toContain("## Sensor & Electronic Warfare Suite Coverage & Countermeasure Matrix");
 
     const empty = auditCatalogSensorEwSuite([]);
     expect(empty.totalPacks).toBe(0);
     expect(empty.suiteScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_SENSOR_EW_SUITE"]);
   });
 });

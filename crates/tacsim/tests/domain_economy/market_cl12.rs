@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 
 use crate::driving_rig::{
     HullRow, Rig, cid, drain, file_and_launch, fire, hold_pool, hold_vault_of, land_all,
-    land_quietly, port_map, run, seed_hold, seed_pool, station_room, stocked, sweep, teleport,
+    land_quietly, port_map, reboot_editing, run, seed_hold, seed_pool, station_room, stocked,
+    sweep, teleport,
 };
 use crate::hull_resale_ex2::{captain, exchange, mint, owner_of_her};
 
@@ -337,6 +338,54 @@ fn b041_a_bulletin_row_says_how_much_its_best_price_buys() {
     );
 }
 
+/// **B-429: a day has one bulletin.** A day opens with a house good sold out. The house is restocked
+/// within the day, and the bulletin says so on the next one. So also in a world whose saved bulletin
+/// says that the first stocking still runs, as an older server saved it at such a sell-out.
+#[test]
+fn b429_a_restock_within_the_day_leaves_the_bulletin_alone() {
+    const MISSILE: &str = "ammo_missile";
+    let mut rig = stocked();
+    settle(&mut rig);
+    let board = |rig: &Rig| crate::driving_rig::store(&rig.tw).market_bulletin().clone();
+    let priced = |rig: &Rig| {
+        let board = board(rig);
+        let mut rows = board.entries.iter();
+        rows.any(|row| row.venue == "ceres" && row.good == MISSILE && row.best_ask_minor.is_some())
+    };
+    assert!(board(&rig).bootstrap_complete && priced(&rig));
+
+    let (buyer, _) = captain(&mut rig, "Broker", 98, "Last Round");
+    mint(&mut rig, buyer, 20_000_000);
+    exchange(&mut rig, buyer);
+    let shelves = port_map(&rig.tw, "ceres_port").vendors.into_values();
+    let shelf = shelves
+        .map(|vendor| VaultId(vendor.vault))
+        .find(|vault| hold_pool(&mut rig.tw, *vault, MISSILE) > 0)
+        .expect("the house's shelf");
+    let all = hold_pool(&mut rig.tw, shelf, MISSILE);
+    buy(&mut rig, buyer, MISSILE, all);
+    let saved = tacsim::port::bulletin::BULLETIN_KEY;
+    let mut rig = reboot_editing(rig, saved, &[buyer], |board| {
+        board["bootstrap_complete"] = false.into();
+    });
+    sweep(&mut rig.tw, 86_400);
+    let opened = board(&rig);
+    assert_eq!(opened.published_ic_day, 1);
+    assert!(!priced(&rig), "sold out: {opened:?}");
+
+    seed_pool(&mut rig, shelf, MISSILE, 20, LotId(0xb429));
+    settle(&mut rig);
+    let frame = trade(&mut rig, buyer);
+    let mut listings = frame["listings"].as_array().expect("the board").iter();
+    assert!(
+        listings.any(|row| row["side"] == "ask" && row["good"] == MISSILE),
+        "the house offers them again: {frame}"
+    );
+    assert_eq!(board(&rig), opened);
+    sweep(&mut rig.tw, 86_400);
+    assert!(priced(&rig), "the next day's bulletin has them");
+}
+
 /// **B-041: the bulletin is the only remote view of a board** (Q-53-10). From another port
 /// `+market/list` and `+market/depth` give its row and its age, and no live listing; at Ceres
 /// they read the live board.
@@ -382,6 +431,51 @@ fn b041_another_ports_board_is_read_through_the_bulletin() {
         list.contains("Read another port's daily bulletin") && !list.contains('#'),
         "{list}"
     );
+}
+
+/// **B-041: past prices are read at their own port** (Q-53-10, doc 53c §1.3). From another port and
+/// from none, `+market/history` gives the bulletin's row of the good, as `+market/depth` does, and no
+/// week's price; at Ceres, and to staff, it gives the weeks.
+#[test]
+fn b041_another_ports_past_prices_are_not_told() {
+    let mut rig = stocked();
+    let (seller, away, _) = undercut(&mut rig);
+    let week = mush_market::period_of(rig.tw.world().world_ic_now().at);
+    let metals = mush_economy::CatalogRef {
+        ruleset: "tacsim".into(),
+        code: METALS.into(),
+    };
+    let ceres = mush_market::MarketId::new("ceres").expect("a market");
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        let point = mush_market::SidePoint {
+            price: mush_economy::Amount::from_minor(12_345),
+            factor_permille: 1_000,
+        };
+        let ask = mush_market::PriceSide::Ask;
+        mush_market::record_price(ctx, (&ceres, &metals), None, week, ask, point)
+            .expect("a week's price");
+    });
+    let ask = "+market/history tacsim:metals market=ceres";
+    let is_told = |said: &str| said.contains("House prices of") && said.contains("123.45");
+    for who in [seller, mush_core::GOD] {
+        if who == seller {
+            exchange(&mut rig, who);
+        }
+        let said = run(&mut rig.tw, who, ask);
+        assert!(is_told(&said), "#{}: {said}", who.0);
+    }
+    let bulletin = "+market/depth tacsim:metals market=ceres";
+    for _ in 0..2 {
+        let said = run(&mut rig.tw, away, ask);
+        assert!(
+            !said.contains("123.45") && !said.contains("IC week"),
+            "{said}"
+        );
+        let depth = run(&mut rig.tw, away, bulletin);
+        assert!(said.contains("for sale at 7.00cr"), "{said}");
+        assert!(depth.ends_with(&said), "{said} is not in {depth}");
+        teleport(&mut rig.tw, away, mush_core::LIMBO);
+    }
 }
 
 /// **B-041: `+market/buy` tells no live price from outside the port** (Q-53-10). Aboard a docked

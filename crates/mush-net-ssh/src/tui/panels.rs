@@ -11,7 +11,8 @@
 //! a keyframe could clear would freeze a pane for the rest of the session.
 //! At most [`MAX_TUI_FEEDS`] feeds are kept, each at most
 //! `MAX_VIEW_DATA_BYTES` serialized; an unknown feed is stored, bounded and
-//! never painted.
+//! never painted. A port feed is kept whatever else is held. The windows that
+//! read one by section use [`super::port_feeds`] and not this store.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -583,6 +584,11 @@ impl PanelStore {
                     }
                 }
                 self.resync_pending.remove(feed);
+                // A scene that is over is pushed again with each late vote, but no answer has it. The last
+                // push stays to be read until another scene begins.
+                if data.is_null() && self.holds_ended_scene(feed) {
+                    return PanelOutcome::Stored;
+                }
                 self.store(feed, data.clone(), now)
             }
             PanelFrameKind::Delta if feed.ends_with(".sheet") => {
@@ -746,6 +752,20 @@ impl PanelStore {
         self.resync_pending.contains_key(feed)
     }
 
+    fn holds_ended_scene(&self, feed: &str) -> bool {
+        feed == "scenes"
+            && self
+                .get(feed)
+                .is_some_and(|held| held["status"] == "closed")
+    }
+
+    /// Another character may have come: the scene that the last one saw end is not theirs.
+    pub fn forget_ended_scene(&mut self) {
+        if self.holds_ended_scene("scenes") {
+            self.feeds.remove("scenes");
+        }
+    }
+
     fn store(&mut self, feed: &SmolStr, data: Value, now: i64) -> PanelOutcome {
         if let Some(st) = self.feeds.get_mut(feed) {
             st.data = data;
@@ -753,7 +773,7 @@ impl PanelStore {
             st.updated_at = now;
             return PanelOutcome::Stored;
         }
-        if self.feeds.len() >= MAX_TUI_FEEDS {
+        if self.feeds.len() >= MAX_TUI_FEEDS && !feed.starts_with("port.") {
             return PanelOutcome::Ignored;
         }
         self.feeds.insert(
@@ -930,6 +950,10 @@ mod tests {
             );
         }
         assert_eq!(st.feeds().len(), MAX_TUI_FEEDS);
+        let trade = SmolStr::new("port.trade");
+        let ship = serde_json::json!({"ship": null});
+        st.apply_panel(&trade, PanelFrameKind::Keyframe, &ship, 0);
+        assert_eq!(st.get("port.trade"), Some(&ship), "past the limit too");
         let huge = Value::String("x".repeat(MAX_VIEW_DATA_BYTES + 1));
         assert_eq!(
             st.apply_panel(&f, PanelFrameKind::Keyframe, &huge, 0),

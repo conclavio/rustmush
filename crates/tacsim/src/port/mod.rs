@@ -184,6 +184,8 @@ pub mod jobs;
 pub mod law;
 // Doc 50 unit LW.3: the receipt of a private sale, and the party who reports it.
 pub mod law_report;
+/// Doc 53c §3.2: the table of the rig leases, by the rig each is on.
+pub(crate) mod lease_table;
 pub mod licence;
 pub mod locker;
 pub mod map;
@@ -210,6 +212,8 @@ pub mod recall;
 // Doc 50 unit LW.4: the standing loss, the trading restriction and `+record`.
 pub mod record;
 pub mod refit;
+/// Doc 53c §3.2: the table of the yard-built craft, by room.
+pub(crate) mod register;
 pub(crate) mod relationships;
 // Doc 50 unit LW.5 (Q-50-44): seized goods go to the enforcing authority, which offers them.
 pub mod seized;
@@ -228,12 +232,16 @@ pub mod survey;
 mod traffic;
 pub mod tv;
 pub mod upkeep;
+/// Doc 53c §3.19: what keeps a vault from being closed, beside the goods in it.
+pub mod vault_use;
 pub mod vehicle;
 pub mod vendor;
 pub mod voyage;
 pub mod when;
 /// Doc 39 cut IN.3: the order contract: `+works` and `+yard` over `@wo`, the escrow, the arm.
 pub mod works;
+/// Doc 53c §3.2: the table of the order contracts, by whom each is for.
+pub(crate) mod works_table;
 /// Doc 36 cut GC.7: a port's workshop room, opened as a `bay_refit` facility, and its quote.
 pub mod workshop;
 /// Doc 20 cut SM.12b: a house's yard at a site — its lay-up, its dispatcher, its seeds and its

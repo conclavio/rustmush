@@ -87,7 +87,6 @@ namespace TacSim.Tests
             Assert.AreEqual("wrecks_available", plan.Status);
             Assert.AreEqual("@inv/show 501", plan.InspectDestPoolCommand);
             Assert.AreEqual("@inv/lots 810", plan.TopWreckListLotsCommand);
-            Assert.AreEqual("@salvage/status", plan.RefreshWrecksCommand);
         }
 
         [Test]

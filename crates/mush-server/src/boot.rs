@@ -709,6 +709,8 @@ async fn build_engine_inner(
     let mut registry = world_task::base_registry();
     register_server_commands_with_cap(&mut registry, &staff, config.game.max_characters as usize)
         .map_err(|e| format!("server command registration: {e}"))?;
+    mush_core::panel_changes::register(&mut registry)
+        .map_err(|e| format!("panel.changed registration: {e}"))?;
     match crate::help::load_help_topics(&mut registry, &config.server.help_dir) {
         Ok(n) => tracing::info!(topics = n, "help topics loaded"),
         Err(e) => tracing::warn!(error = %e, dir = %config.server.help_dir.display(),

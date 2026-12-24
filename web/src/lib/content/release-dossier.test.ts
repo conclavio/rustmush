@@ -15,7 +15,7 @@ describe("release-dossier", () => {
     expect(computeFnv1a32Hex("TacSim 2350 Content Studio — UTF-8 ok")).toBe("135d3bcb");
   });
 
-  it("exports unified Audit Manifest JSON, Release Notes Markdown, and checksum-verified offline apply script with historical snapshots", () => {
+  it("exports unified Audit Manifest JSON and Release Notes Markdown with checksums and historical snapshots", () => {
     const baseRegion = {
       manifest: { id: "region.vesta_ridge", kind: "atlas_region", version: 2, requires: [] },
       entries: {
@@ -64,7 +64,7 @@ describe("release-dossier", () => {
     });
 
     expect(dossier.schema).toBe(RELEASE_DOSSIER_SCHEMA);
-    expect(dossier.releaseGrade).toBe("A");
+    expect(dossier.releaseScore).toBeGreaterThanOrEqual(90);
     expect(dossier.payloadFilesCount).toBe(2);
     expect(dossier.historicalSnapshotsCount).toBe(1);
     expect(dossier.blockerReasons).toHaveLength(0);
@@ -78,8 +78,6 @@ describe("release-dossier", () => {
     expect(manifest.files).toHaveLength(2);
     expect(dossier.releaseNotesMarkdown).toContain("Payload Checksums (FNV-1a 32-bit)");
     expect(dossier.releaseNotesMarkdown).toContain(dossier.files[0]!.fnv1a32);
-    expect(dossier.offlineApplyScript).toContain("apply-content-dossier.mjs");
-    expect(dossier.offlineApplyScript).toContain(dossier.files[1]!.fnv1a32);
   });
 
   it("blocks release dossier when 31-domain errors or empty workspace exist", () => {
@@ -168,6 +166,9 @@ describe("release-dossier", () => {
         },
       ],
       null,
+      {
+        preflight: { ok: true, base_branch: "main", base_sha: "abc", has_conflicts: false, has_errors: false, files: [], studio_branches: [] },
+      },
     );
 
     const parsedBase = parseReleaseDossierManifest(brokenDossier.auditManifestJson);
@@ -179,6 +180,15 @@ describe("release-dossier", () => {
     expect(diff.resolvedBlockers.length).toBeGreaterThan(0);
     expect(diff.modifiedFilesCount).toBe(1);
     expect(diff.markdownChangelog).toContain("### Release Dossier Revision Diff (Improved)");
+
+    // The copied manifest does not call content ready (Q-53-20). A baseline saved before that is still read.
+    expect(cleanDossier.overallVerdict).toBe("ready");
+    expect(JSON.parse(cleanDossier.auditManifestJson).verdict).toBe("clear");
+    expect(cleanDossier.auditManifestJson).not.toMatch(/"ready"/i);
+    const saved = cleanDossier.auditManifestJson.replace('"clear"', '"ready"');
+    for (const text of [cleanDossier.auditManifestJson, saved]) {
+      expect(compareReleaseDossiers(parseReleaseDossierManifest(text)!, cleanDossier).verdictTransition).toBe("unchanged");
+    }
 
     const selfDiff = compareReleaseDossiers(cleanDossier, cleanDossier);
     expect(selfDiff.hasChanges).toBe(false);

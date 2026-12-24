@@ -34,10 +34,20 @@ namespace TacSim.Tests
             return ports;
         }
 
+        /// <summary>Two people are aboard, and each passage takes 4.1 days, but for one hour to the sites of Ceres.</summary>
         internal static TacSimSolarChartFrame Chart(string venue)
         {
-            var chart = new TacSimSolarChartFrame { Vantage = new SolarChartVantage { Port = Ports[venue].Name } };
-            foreach (string to in Ports[venue].Clears) chart.Routes.Add(new SolarChartRoute { To = Ports[to].Name, Venue = to });
+            var chart = new TacSimSolarChartFrame { Vantage = new SolarChartVantage { Port = Ports[venue].Name, Occupants = 2 } };
+            foreach (string to in Ports[venue].Clears)
+            {
+                bool near = venue == "ceres" && to != "stickney" && to != "luna" && to != "rheasilvia";
+                chart.Routes.Add(new SolarChartRoute
+                {
+                    To = Ports[to].Name,
+                    Venue = to,
+                    Loaded = new SolarChartPassage { TotalSeconds = near ? 3601 : 356451, BurnTonnes = near ? 1 : 50, CrewDays = near ? 2 : 10 }
+                });
+            }
             return chart;
         }
 
@@ -60,6 +70,7 @@ namespace TacSim.Tests
         private static readonly string Services = ShippedLane.Rust("mush-market/src/services.rs");
         private static readonly string Wages = ShippedLane.Rust("tacsim/src/detachment/crew/wages.rs");
         private static readonly string History = ShippedLane.Rust("mush-market/src/history.rs");
+        private static readonly string Bulletin = ShippedLane.Rust("tacsim/src/port/bulletin.rs");
         private static readonly string Take = One(Services, @"JOB_TAKE: &str = ""([^""]+)""");
         private static readonly string Hire =
             One(Wages, @"BOARD_SUBJECT: &str = ""([^""]+)""").Replace("{rank}", "rating").Replace("{duties}", "mining, technician");
@@ -245,7 +256,7 @@ namespace TacSim.Tests
                 .Replace("{} (#{})", "Slack Water (#77)").Replace("{station}", "helm").Replace("{role}", "operator").Replace("{mark}", string.Empty);
             string driving = One(station, @"""(You are driving `\{station\}` on \{\} \(#\{\}\)\.)""")
                 .Replace("{station}", "helm").Replace("{} (#{})", "Slack Water (#77)");
-            var desk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(new[] { "Your billets:", "  " + row, driving });
+            var desk = TacSimEconomyParsers.ParseStationLines(new[] { "Your billets:", "  " + row, driving });
             Assert.AreEqual(("+focus #77/helm", "@station/release #77/helm", "@station/cancel #77/helm"),
                 (desk.Billets[0].FocusCommand, desk.Billets[0].ReleaseCommand, desk.Billets[0].CancelCommand), "B-080");
             Assert.AreEqual("@station/release #77/helm", TacSimEconomyParsers.FormatStationReleaseCommand(desk.DrivingUnit, desk.DrivingStation), "B-080");
@@ -382,7 +393,7 @@ namespace TacSim.Tests
             foreach (var good in goods) trade.CargoLots.Add(new HoldCargoLot { GoodId = good.Id, Label = good.Label, Quantity = 1 });
             var customs = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade);
             foreach (var row in customs.Rows) Assert.AreEqual(Price(row.GoodSlug), row.CatalogRefUnitMinor, $"B-076: {row.GoodSlug}");
-            Assert.AreEqual(goods.Count(g => !g.Id.StartsWith("tacsim.")), customs.Rows.Count);
+            Assert.AreEqual(goods.Count(g => !g.Id.StartsWith("tacsim.hull_kit.")), customs.Rows.Count);
             StringAssert.Contains("tacsim.hull_kit.dray", customs.AdvisoryNote);
         }
 
@@ -462,7 +473,7 @@ namespace TacSim.Tests
             StringAssert.DoesNotContain("vs 24w", panels.HistoryLiveSummarySnapshot, "B-097");
             StringAssert.Contains("metal concentrate at Stickney Yards", panels.HistorySparkSummarySnapshot, "B-097");
             signal = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(panels.LatestHistory, trade);
-            Assert.AreEqual(("other_port", "", "+market/history tacsim:metals market=stickney"),
+            Assert.AreEqual(("other_port", "", "+market/history tacsim:metals"),
                 (signal.Verdict, signal.BuyDipQuoteCommand, signal.RefreshHistoryCommand), "B-097");
 
             // Another good's average is not this one's.
@@ -479,6 +490,14 @@ namespace TacSim.Tests
             Assert.AreEqual("stickney", panels.HistoryReply.VenueId, "B-097");
             panels.HistoryReply.Ingest(Heading("water ice"));
             Assert.IsNull(panels.HistoryReply.VenueId, "B-097: an answer to no question names no venue");
+
+            // A player gets another port's bulletin in place of its history, and the next answer is of the port here.
+            panels.HistoryReply.Ask("+market/history tacsim:metals market=stickney", "ceres");
+            panels.HistoryReply.Ask("+market/history tacsim:metals", "ceres");
+            string bulletin = One(Bulletin, @"""(\{\}, from the daily bulletin, [^""]+)""");
+            panels.HistoryReply.Ingest(bulletin.Replace("{}, from", "Stickney Yards, from").Replace("{}", "5"));
+            panels.HistoryReply.Ingest(Heading("metal concentrate"));
+            Assert.AreEqual("ceres", panels.HistoryReply.VenueId, "Q-53-10");
         }
 
         [Test]

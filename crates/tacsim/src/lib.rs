@@ -80,6 +80,8 @@
 mod test_checks;
 
 #[cfg(test)]
+mod client_reference;
+#[cfg(test)]
 mod help_figures;
 
 /// 16b cut A: **the combat arena's core library** (doc 16 §3.1–§3.4, §4, §8).
@@ -119,8 +121,10 @@ mod port_feed_wire;
 pub mod port_finance_feed;
 pub mod port_fleet_feed;
 pub mod port_industry_feed;
+pub mod port_jobs_feed;
 pub mod port_network_feed;
 pub mod port_operations_feed;
+mod port_trade_feed;
 // Doc 50 cut OP.2: the Isidis fronts, the Assembly's monthly vote and a hull's flag.
 pub mod composition;
 pub mod concession;

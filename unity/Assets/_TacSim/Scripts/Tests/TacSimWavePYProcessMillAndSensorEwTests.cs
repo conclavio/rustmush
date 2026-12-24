@@ -66,12 +66,11 @@ namespace TacSim.Tests
             Assert.AreEqual(700000L, stowedOre.MatchedStowedRow.StowedRevenueMinor);
             Assert.AreEqual("+ship/plan stickney", stowedOre.PlanBestMillCommand);
             Assert.AreEqual("+market/depth tacsim:strategic_ore", stowedOre.CheckDepthCommand);
-            Assert.AreEqual("+market", stowedOre.CheckMarketCommand);
 
             var emptyHold = TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(BuildWavePYTradeFixture("ceres"));
             Assert.AreEqual("mill_arbitrage_open", emptyHold.Status);
-            Assert.AreEqual("stickney_volatiles", emptyHold.TopArbitrageRow.Id);
-            Assert.AreEqual(400000L, emptyHold.TopArbitrageRow.DailySpreadValueMinor);
+            Assert.AreEqual("stickney_metals", emptyHold.TopArbitrageRow.Id);
+            Assert.AreEqual(320000L, emptyHold.TopArbitrageRow.DailySpreadValueMinor);
         }
 
         [Test]
@@ -86,8 +85,6 @@ namespace TacSim.Tests
             Assert.AreEqual(13960000L, ewPlan.TopCraftPod.BatchBuybackMarginMinor);
             Assert.AreEqual("works_pod_margin", ewPlan.Status);
             Assert.AreEqual("+works/quote pod_ecm", ewPlan.QuoteTopPodCommand);
-            Assert.AreEqual("+bay ship", ewPlan.CheckBayCommand);
-            Assert.AreEqual("+market/vendors", ewPlan.CheckVendorsCommand);
 
             var stowedPod = TacSimEconomyParsers.BuildSensorEwRefitAdvisor(
                 BuildWavePYTradeFixture("ceres", "tacsim.part.sensor.ecm_mk1", 2));

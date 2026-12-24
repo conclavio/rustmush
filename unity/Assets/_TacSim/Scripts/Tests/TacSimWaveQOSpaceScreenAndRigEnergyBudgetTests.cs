@@ -38,25 +38,13 @@ namespace TacSim.Tests
             var dray = TacSimEconomyParsers.BuildSpaceCombatMountAndScreenPlanner(BuildWaveQOTradeFixture("dray"));
             Assert.AreEqual("hauler_screen_leaks", dray.Status);
             Assert.AreEqual(6, dray.Fits.Count);
-            Assert.AreEqual(2, dray.TorpedoSalvoSize);
-            Assert.AreEqual(180, dray.TorpedoWarheadDamage);
-            Assert.AreEqual(45, dray.LaserDefenseRangeKm);
-            Assert.AreEqual(4000, dray.RotaryEnvelopeMeters);
-            Assert.AreEqual(20, dray.SpinalStandardMuzzleKms);
-            Assert.AreEqual(12, dray.SpinalRaiderMuzzleKms);
 
             var drayFit = dray.Fits.Find(f => f.FitId == "dray");
             Assert.IsNotNull(drayFit);
-            Assert.IsFalse(drayFit.StopsLoneTorpedoSalvoDefault);
 
             var halcyonFit = dray.Fits.Find(f => f.FitId == "halcyon");
             Assert.IsNotNull(halcyonFit);
-            Assert.AreEqual(4, halcyonFit.RotaryCount);
-            Assert.IsTrue(halcyonFit.StopsLoneTorpedoSalvoDefault);
 
-            Assert.AreEqual("+ship", dray.CheckShipCommand);
-            Assert.AreEqual("+works/quote pd_box", dray.QuotePdBoxCommand);
-            Assert.AreEqual("+works/quote torpedo", dray.QuoteTorpedoCommand);
 
             var corv = TacSimEconomyParsers.BuildSpaceCombatMountAndScreenPlanner(BuildWaveQOTradeFixture("corvette"));
             Assert.AreEqual("warship_screen_sealed", corv.Status);

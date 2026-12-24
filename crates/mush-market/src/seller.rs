@@ -234,20 +234,27 @@ pub(crate) fn check_private(
     }
 }
 
-/// The two listing caps, asked before any write: the seller's and the store's.
+/// **How many open listings a personal seller has**, of the [`MAX_LISTINGS_PER_SELLER`] they may
+/// (Q-48-44). Doc 48e (exchange G2): a lapsed one (a sold lot's, kept until its Consume lands; an
+/// expired one, kept until its hold is released) is open to nobody, so it does not count.
+#[must_use]
+pub fn open_listings_of(w: &World, seller: &PrincipalId) -> usize {
+    let now = w.now();
+    w.module_state::<MarketStore>().map_or(0, |store| {
+        store
+            .personal_listings_of(seller)
+            .filter(|l| !crate::api::listing_lapsed(l, now))
+            .count()
+    })
+}
+
+/// The two listing caps, asked before any write: the seller's, and the store's
+/// `MAX_LISTINGS`, which bounds the lapsed ones too.
 fn check_caps(w: &World, seller: &PrincipalId) -> Result<(), MarketError> {
     let Some(store) = w.module_state::<MarketStore>() else {
         return Err(MarketError::bad("The market is full; try later."));
     };
-    // Doc 48e (exchange G2): a seller holds at most 32 *open* listings (Q-48-44). A lapsed one
-    // (a sold lot's, kept until its Consume lands; an expired one, kept until its hold is
-    // released) is open to nobody, so it does not count; `MAX_LISTINGS` still bounds them all.
-    let now = w.now();
-    let open = store
-        .personal_listings_of(seller)
-        .filter(|l| !crate::api::listing_lapsed(l, now))
-        .count();
-    if open >= MAX_LISTINGS_PER_SELLER {
+    if open_listings_of(w, seller) >= MAX_LISTINGS_PER_SELLER {
         return Err(MarketError::bad(
             SELLER_FULL.replace("{cap}", &MAX_LISTINGS_PER_SELLER.to_string()),
         ));
@@ -997,6 +1004,30 @@ pub fn bidder_holds_vault(w: &World, bidder: &PrincipalId, vault: mush_economy::
 
 // ---- withdrawal --------------------------------------------------------------------
 
+/// The personal listing `id` of `actor`'s, or of an organization they act for, whose goods they
+/// may still take (P2-MOD-29: a hold-backed ask requires live custody).
+fn own_listing(w: &World, actor: ObjId, id: ListingId) -> Result<&Listing, MarketError> {
+    w.module_state::<MarketStore>()
+        .and_then(|store| store.listing(id))
+        .filter(|l| l.is_personal() && mush_economy::acts_for(w, actor, &l.seller))
+        .filter(|l| {
+            let lies = l.source.lot().map(|(endpoint, _, _)| endpoint);
+            lies.is_none_or(|endpoint| mush_inventory::may_take(w, actor, endpoint))
+        })
+        .ok_or(MarketError::NoStanding(NO_SUCH_LISTING))
+}
+
+/// **Whether `actor` may withdraw listing `id` as the world stands**: what [`withdraw_own`] asks
+/// before it takes the listing down. It asks two things more, of the moment and not of the listing:
+/// that nothing of theirs is still being entered, and that there is room for one more entry.
+///
+/// # Errors
+///
+/// The refusal of `+market/withdraw`.
+pub fn may_withdraw(w: &World, actor: ObjId, id: ListingId) -> Result<(), MarketError> {
+    crate::api::may_release_lot(w, actor, own_listing(w, actor, id)?)
+}
+
 /// **Withdraw one's own personal listing** (doc 48 cut EX.1a): an ask gives its lot back
 /// (the release leg `withdraw_listing` stages), a bid releases what its escrow still
 /// holds. Only the seller, or someone who acts for the selling organization; anyone else,
@@ -1006,23 +1037,10 @@ pub fn bidder_holds_vault(w: &World, bidder: &PrincipalId, vault: mush_economy::
 ///
 /// [`MarketError::NoStanding`] when there is no such listing of the actor's.
 pub fn withdraw_own(ctx: &mut Ctx<'_>, id: ListingId) -> Result<Listing, MarketError> {
-    let Some(listing) = ctx
-        .w
-        .module_state::<MarketStore>()
-        .and_then(|s| s.listing(id).cloned())
-        .filter(|l| l.is_personal())
-    else {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    };
-    if !mush_economy::acts_for(ctx.w, ctx.actor, &listing.seller) {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    }
-    // P2-MOD-29: a hold-backed ask requires live custody (`may_take`) and room in the
-    // authoritative submission queue before `withdraw_listing` deletes the document.
-    if let Some((endpoint, _, _)) = listing.source.lot() {
-        if !mush_inventory::may_take(ctx.w, ctx.actor, endpoint) {
-            return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-        }
+    let listing = own_listing(ctx.w, ctx.actor, id)?.clone();
+    // P2-MOD-29: a hold-backed ask requires room in the authoritative submission queue before
+    // `withdraw_listing` deletes the document.
+    if listing.source.lot().is_some() {
         if ctx.authoritative_pending(ctx.actor) {
             return Err(MarketError::bad(POST_BUSY));
         }

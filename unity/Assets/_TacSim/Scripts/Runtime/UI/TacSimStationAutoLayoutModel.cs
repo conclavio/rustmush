@@ -546,7 +546,6 @@ namespace TacSim.UI
             public int WarnCount;
             public int AutoFixableCount;
             public int GeometryScore = 100;
-            public string Grade = "A";
             public bool Ready = true;
             public readonly List<StudioStationGeometryFinding> Findings = new List<StudioStationGeometryFinding>();
             public string Summary = string.Empty;
@@ -571,15 +570,6 @@ namespace TacSim.UI
             int minDim = options != null ? Math.Max(2, Math.Min(20, options.MinRoomDimM)) : 6;
             int grid = options != null ? Math.Max(1, Math.Min(10, options.GridSnapM)) : 1;
             return (minDim, grid);
-        }
-
-        private static string GeoGradeFromScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
         }
 
         private static bool RectsOverlap2D(float ax0, float ay0, float ax1, float ay1, float bx0, float by0, float bx1, float by1, out int area)
@@ -637,7 +627,7 @@ namespace TacSim.UI
             {
                 return new StudioStationGeometryAuditReport
                 {
-                    Summary = "Grade A (100%): 0 rooms / 0 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)",
+                    Summary = "Advice score 100%: 0 rooms / 0 decks | 0 overlaps, 0 isolated decks, 0 shaft drift (0e/0w)",
                 };
             }
 
@@ -884,9 +874,8 @@ namespace TacSim.UI
             }
 
             report.GeometryScore = Math.Max(0, 100 - Math.Min(100, penalty));
-            report.Grade = GeoGradeFromScore(report.GeometryScore);
             report.Ready = report.ErrorCount == 0;
-            report.Summary = $"Grade {report.Grade} ({report.GeometryScore}%): {report.RoomCount} rooms / {report.DeckCount} decks | {report.OverlapPairCount} overlaps, {report.DisconnectedDeckCount} isolated decks, {report.MisalignedShaftCount} shaft drift ({report.ErrorCount}e/{report.WarnCount}w)";
+            report.Summary = $"Advice score {report.GeometryScore}%: {report.RoomCount} rooms / {report.DeckCount} decks | {report.OverlapPairCount} overlaps, {report.DisconnectedDeckCount} isolated decks, {report.MisalignedShaftCount} shaft drift ({report.ErrorCount}e/{report.WarnCount}w)";
             return report;
         }
 

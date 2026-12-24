@@ -4402,6 +4402,10 @@ impl Engine {
             return false;
         }
         self.world.bind_connection(conn, actor);
+        // Not only for the first one: a new client has to learn where the counts of
+        // `panel.changed` stand, and a frame sent while a gateway was away is lost.
+        let now = self.world.now();
+        self.world.panel_changes.arrive(actor, now);
         let prev = self.conns.insert(
             conn,
             ConnInfo {

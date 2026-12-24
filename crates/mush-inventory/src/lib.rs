@@ -70,11 +70,13 @@ pub mod facts;
 pub mod guard;
 pub mod lot_hold;
 pub mod module;
+pub mod places;
 pub mod pool;
 pub mod provider;
 pub mod record;
 pub mod salvage;
 pub mod store;
+pub mod vault_use;
 
 pub use facts::InventoryFactProvider;
 pub use guard::ReservationGuardValidator;
@@ -82,6 +84,7 @@ pub use lot_hold::{IndivisibleGoods, LotHold, MAX_HOLDER_BYTES};
 pub use module::{
     InventoryHandleCell, InventoryHandles, InventoryModule, SWEEP_PERIOD_SECS, SWEEP_TAG,
 };
+pub use places::{indexed_lots_at, lots_at};
 pub use pool::carriage::Carriage;
 pub use pool::seizure::Seized;
 pub use pool::{
@@ -110,3 +113,4 @@ pub use salvage::{
     sites,
 };
 pub use store::{InventoryStore, Quarantine};
+pub use vault_use::{GoodsInVault, VAULT_GOODS_UNREAD, VAULT_HOLDS_GOODS};

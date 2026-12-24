@@ -1693,7 +1693,7 @@ describe("space-fire combat tactics", () => {
     });
   });
 
-  it("Wave GO: pickNextOrbitalTarget skips asteroid rocks when excludeRocks is true (0 dV)", () => {
+  it("cycles ships and never a rock, because a rock takes a burn (B-314)", () => {
     const holo = {
       range_km: 100,
       contacts: [
@@ -1702,16 +1702,11 @@ describe("space-fire combat tactics", () => {
       ],
       rocks: [{ id: "R1", label: "Silicate", x_km: 5, y_km: 0, z_km: 0 }],
     };
-    const withRocks = pickNextOrbitalTarget(holo, null, 1, false);
-    expect(withRocks?.total).toBe(2);
-
-    const shipsOnly1 = pickNextOrbitalTarget(holo, null, 1, true);
-    expect(shipsOnly1?.target.id).toBe("raider_1");
-    expect(shipsOnly1?.target.isRock).toBe(false);
-    expect(shipsOnly1?.total).toBe(1);
-
-    const shipsOnly2 = pickNextOrbitalTarget(holo, "raider_1", 1, true);
-    expect(shipsOnly2?.target.id).toBe("raider_1");
+    const first = pickNextOrbitalTarget(holo, null);
+    expect(first?.target.id).toBe("raider_1");
+    expect(first?.total).toBe(1);
+    expect(pickNextOrbitalTarget(holo, "raider_1")?.target.id).toBe("raider_1");
+    expect(pickNextOrbitalTarget({ contacts: [{ id: "B", kind: "rock" }] }, null)).toBeNull();
   });
 
   it("Wave GR: zero-round ready mounts are treated as dry across best-mount, readiness, alerts, labels, and ballistic lead", () => {
@@ -3051,13 +3046,13 @@ describe("space-fire combat tactics", () => {
       } as never,
       null,
     );
-    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ 220cr = 1,760cr (+360cr before the fee).
+    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ the 280cr that Kasei posts = 2,240cr (+840cr before the fee).
     expect(ret?.estGrossMinor).toBe(140_000);
-    expect(ret?.refinedEstGrossMinor).toBe(176_000);
-    expect(ret?.refinedUpliftMinor).toBe(36_000);
+    expect(ret?.refinedEstGrossMinor).toBe(224_000);
+    expect(ret?.refinedUpliftMinor).toBe(84_000);
     expect(ret?.recommendedWorksRecipeId).toBe("metals");
     expect(ret?.recommendedWorksBatches).toBe(2);
-    expect(ret?.recommendedWorksSummary).toBe("Mill +360cr before works fee @ Works (2x metals)");
+    expect(ret?.recommendedWorksSummary).toBe("Mill +840cr before works fee @ Works (2x metals)");
     expect(ret?.recommendedWorksCommand).toBe("+works/quote metals 2");
   });
 });

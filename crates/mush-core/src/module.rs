@@ -2439,6 +2439,7 @@ pub struct ModuleTables {
     moved_observer_factories: BTreeSet<SmolStr>,
     ticks: Vec<TickReg>,
     panel_feeds: Vec<(SmolStr, SmolStr)>,
+    panel_sections: Vec<(SmolStr, SmolStr)>,
     query_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn QueryHandler>)>,
     invoke_handlers: HashMap<SmolStr, (SmolStr, Arc<dyn InvokeHandler>)>,
     /// Canonical module owner -> its read-only recovery diagnostics.
@@ -2951,6 +2952,12 @@ impl Registry {
     #[must_use]
     pub fn panel_feeds(&self) -> &[(SmolStr, SmolStr)] {
         &self.mods.panel_feeds
+    }
+
+    /// Every panel section whose changes are counted, with its owning module.
+    #[must_use]
+    pub fn panel_sections(&self) -> &[(SmolStr, SmolStr)] {
+        &self.mods.panel_sections
     }
 
     /// Resolve the module owner of a closed request family.
@@ -5115,6 +5122,34 @@ impl<'a> Registrar<'a> {
             .panel_feeds
             .push((feed.clone(), self.module.clone()));
         Ok(PanelFeedHandle { feed })
+    }
+
+    /// Register one section of a panel feed, by the feed's name, a slash and its own, as
+    /// `port.fleet/hulls`, and get the handle that counts its changes for `panel.changed`
+    /// ([`panel_changes`](crate::panel_changes)).
+    pub fn panel_section(
+        &mut self,
+        name: &str,
+    ) -> Result<crate::panel_changes::PanelSectionHandle, ModError> {
+        if let Some((n, owner)) = self
+            .reg
+            .panel_sections()
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+        {
+            return Err(ModError::Conflict {
+                module: self.module.clone(),
+                what: "panel section",
+                name: n.clone(),
+                owner: owner.clone(),
+            });
+        }
+        let section = SmolStr::new(name);
+        self.reg
+            .tables_mut()
+            .panel_sections
+            .push((section.clone(), self.module.clone()));
+        Ok(crate::panel_changes::PanelSectionHandle::new(section))
     }
 
     /// Register a handler for the finite typed request family: one of the

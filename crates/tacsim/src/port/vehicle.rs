@@ -1086,44 +1086,46 @@ pub(crate) fn bay_rooms(w: &World, view: &HullView<'_>) -> Vec<ObjId> {
     rooms
 }
 
-/// **The rigs placed in `view`'s bay** (doc 20 cut SM.3a): every non-actor placement
-/// `Interior` in one of `bay_rooms`, by slot number — the numbered first, an
-/// unlisted rig (slot `0`) after them.
+/// **What stands in the bay `room`**: every non-actor placement `Interior` in it. Crew may stand
+/// there after leaving a console. They count as people aboard, never as unlisted vehicles with
+/// hoppers.
+pub(crate) fn stowed_in(w: &World, room: ObjId) -> impl Iterator<Item = ObjId> + '_ {
+    w.module_state::<SpatialState>()
+        .into_iter()
+        .flat_map(move |st| {
+            let inside = st.children_of(room).iter().copied();
+            inside.filter(move |obj| match st.parent_of(*obj) {
+                SpatialParent::Interior { space, .. } => {
+                    space == room && w.get(*obj).is_none_or(|o| !o.kind.is_actor())
+                }
+                _ => false,
+            })
+        })
+}
+
+/// **The rigs placed in `view`'s bay** (doc 20 cut SM.3a): what is `stowed_in` one of
+/// `bay_rooms`, by slot number — the numbered first, an unlisted rig (slot `0`) after them.
 #[must_use]
 pub fn rigs_in_bay(w: &World, view: &HullView<'_>) -> Vec<RigInBay> {
-    let Some(st) = w.module_state::<SpatialState>() else {
-        return Vec::new();
-    };
     let mut out: Vec<RigInBay> = Vec::new();
     for room in bay_rooms(w, view) {
-        for obj in st.children_of(room) {
-            // Crew may stand in the bay after leaving a console. They count
-            // as people aboard, never as unlisted vehicles with hoppers.
-            if w.get(*obj).is_some_and(|o| o.kind.is_actor()) {
-                continue;
-            }
-            let SpatialParent::Interior { space, .. } = st.parent_of(*obj) else {
-                continue;
-            };
-            if space != room {
-                continue;
-            }
+        for obj in stowed_in(w, room) {
             // Doc 20 cut SM.12b: the one lessee reader — a yard rig reads its own slot and the
             // house's lease word (`HOUSE_LEASE`), never "unlisted".
-            let record = crate::port::yard::rig_lease(w, *obj);
+            let record = crate::port::yard::rig_lease(w, obj);
             let record = record.as_ref();
-            let mark = rig_row(w, *obj)
+            let mark = rig_row(w, obj)
                 .map(|(_, rig)| rig)
-                .or_else(|| crate::port::owned::rig_row(w, *obj))
+                .or_else(|| crate::port::owned::rig_row(w, obj))
                 .map_or_else(
-                    || crate::port::coop::name_of(w, *obj),
+                    || crate::port::coop::name_of(w, obj),
                     |rig| rig.mark.clone(),
                 );
             out.push(RigInBay {
                 slot: record.map_or(0, |record| record.slot),
-                tv: *obj,
+                tv: obj,
                 mark,
-                hopper: hopper_of(w, *obj),
+                hopper: hopper_of(w, obj),
                 lease: record.map(|record| record.lease),
             });
         }
@@ -1179,7 +1181,7 @@ pub fn occator_lease_on<'a>(
 ) -> Option<&'a EconomicContract> {
     w.module_state::<EconomyStore>()?
         .snapshot()
-        .contracts()
+        .live_contracts()
         .find(|c| {
             !c.state.is_terminal()
                 && c.issuer == *lessor
