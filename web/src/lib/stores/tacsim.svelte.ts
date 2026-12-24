@@ -133,11 +133,6 @@ import {
   type ComplianceAndTicketsState,
 } from "../tacsim/complianceAndTickets";
 import {
-  emptyRelayFoundryAndMusterState,
-  foldRelayFoundryAndMusterOutput,
-  type RelayFoundryAndMusterState,
-} from "../tacsim/relayFoundryAndMuster";
-import {
   buildProposalShowCommand,
   emptyWorldgenBuilderState,
   foldWorldgenBuilderOutput,
@@ -205,7 +200,6 @@ export type PendingSysParserFamily =
   | "orbitalAssay"
   | "worldAffairs"
   | "complianceAndTickets"
-  | "relayFoundryAndMuster"
   | "worldgenBuilder";
 
 export interface ObserveSysResult {
@@ -400,7 +394,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
   else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
-  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
   return out;
@@ -522,8 +515,6 @@ export class TacsimPortStore {
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
-  /** Wave U: Structured Lunar Relay Foundry (+relaypair) and Mobile Relay Fleet (+relayfleet). */
-  relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
   worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
@@ -807,7 +798,6 @@ export class TacsimPortStore {
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
-    this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.worldgenBuilder = emptyWorldgenBuilderState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
@@ -1486,12 +1476,6 @@ export class TacsimPortStore {
       this.complianceAndTickets = nextComp.next;
       if (nextComp.changed) markConsumed(pComp);
     }
-    const pRfm = pending("relayFoundryAndMuster");
-    if (pRfm) {
-      const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
-      this.relayFoundryAndMuster = nextRfm.next;
-      if (nextRfm.changed) markConsumed(pRfm);
-    }
     const pBuild = pending("worldgenBuilder");
     if (pBuild) {
       const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
@@ -1964,11 +1948,6 @@ export class TacsimPortStore {
     } else if (kind === "sailing") {
       this.#dispatchUiQuery("+ship/orders");
     }
-  }
-
-  refreshRelayFoundry(force = false): void {
-    this.#dispatchUiQuery("+relaypair", force);
-    this.#dispatchUiQuery("+relayfleet", force);
   }
 
   refreshOperation(force = false): void {

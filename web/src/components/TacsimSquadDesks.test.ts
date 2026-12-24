@@ -167,8 +167,8 @@ it("keeps a void offer open through the tabs, and opens on it", async () => {
   expect(server.commands).toEqual(["+field/void"]);
   expect(screen.queryByRole("button", { name: "Void Friendly Fire" })).toBeNull();
   // Nothing waits any more, so the desks that still read text ask again.
-  await press(/^Relay/);
-  expect(server.commands).toEqual(["+field/void", "+relaypair", "+relayfleet"]);
+  server.app.tacsim.refreshOperation(true);
+  expect(server.commands).toEqual(["+field/void", "+operation"]);
 });
 
 it("marks the parties of the field from their gates, and opens none from inside one", async () => {

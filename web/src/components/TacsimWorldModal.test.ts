@@ -299,31 +299,33 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     vi.useFakeTimers();
     try {
       const { app, socket } = makeConnectedApp();
-      const foundry = ["Lunar relay foundry #410 at #88; org:12; vault v9."];
+      const proposal = ["Proposal 14 — needs answers — by Kira — $0.10 over 1 call(s)", "  questions:", "    1. Who works here? — (unanswered)"];
       let seq = 90;
       const say = async (lines: string[]) => {
         for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
         await tick();
       };
       const strip = () => screen.getByLabelText("terminal output").textContent;
-      app.tacsim.openModal("squad");
+      app.tacsim.openModal("world");
       render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
-      await fireEvent.click(screen.getByRole("button", { name: /^Relay Net/ }));
-      await say(foundry);
+      await fireEvent.click(screen.getByRole("button", { name: /Site Builder/ }));
+      app.tacsim.inspectBuildProposal("14");
+      await say(proposal);
 
       socket.sent.length = 0;
-      await fireEvent.click(screen.getByRole("button", { name: "Postmaster Consent" }));
-      await say(["You are not the Postmaster."]);
+      await fireEvent.input(screen.getByLabelText("Answer for proposal question 1"), { target: { value: "Two cooks" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
+      await say(["That proposal is not yours."]);
       await vi.advanceTimersByTimeAsync(350);
-      expect(sentLineCommands(socket)).toEqual(["+relayfleet/consent yes", "+relaypair", "+relayfleet"]);
-      await say(foundry);
-      expect(strip()).toBe("You are not the Postmaster.");
+      expect(sentLineCommands(socket)).toEqual(["+build/answer 14/1=Two cooks", "+build/show 14"]);
+      await say(proposal);
+      expect(strip()).toBe("That proposal is not yours.");
 
       app.submit("+order Kira=Hold here");
       await say(["Kira is out of reach."]);
-      app.tacsim.refreshRelayFoundry(true);
-      await say(foundry);
-      expect(strip()).toBe("You are not the Postmaster.Kira is out of reach.");
+      app.tacsim.inspectBuildProposal("14");
+      await say(proposal);
+      expect(strip()).toBe("That proposal is not yours.Kira is out of reach.");
       // An answer that the player asked for still shows.
       app.submit("+orders");
       await say(["No traffic."]);
