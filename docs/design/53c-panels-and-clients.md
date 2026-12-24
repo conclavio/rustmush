@@ -7,7 +7,7 @@ any client reads printed text (CL.42 to CL.62).
 
 Read at `e93adf7f1`. `port.operations` and `port.network` were read at `70769acb8` (branch
 `claude/w2-feeds-fleet`), where they are still being mended, so line numbers for those two feeds are from there.
-Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3), CL.54 (§5.16) and CL.55b (§5.17) are built.**
+Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3), CL.54 (§5.16) and CL.55 (§5.17) are built.**
 **The small desks were read later, at `8341ef88d`,** so the line numbers in the units CL.42 to CL.62 and in rows 71 to 92
 of the map are from there.
 
@@ -123,8 +123,8 @@ touches the third and B-535 the seventh.
 |---|---|---|
 | **`@vault/close` does not see goods.** A full locker or a ship's hold counts as empty. Two presses close it, then nothing in it can be moved or sold, and only staff can open it again | `vault_close:4461` in `crates/mush-economy/src/commands.rs` | CL.48, as its first pull request, before CL.28c |
 | **`@op/join` refuses every player's ship.** It asks who controls the object, and a ship belongs to the owner of the content | `may_commit_unit:139` in `crates/mush-campaign/src/commands.rs`; `T/port/hull.rs:12` | Q-53-36, the pull request after CL.45b (§3.16) |
-| **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55a |
-| Unity writes DECLARED on every operation in the list, also on one that is running or over | `TacSimEconomyPanels.cs:10971` | CL.55a |
+| **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55a, built |
+| Unity writes DECLARED on every operation in the list, also on one that is running or over | the reader, which is gone | CL.55a, built |
 | A taken seat shows Activate to everybody to whom it was offered. After a restart of the server even the one who took it is refused, and each press pages staff | `seat_list:373`, `seat_activate:551` in `crates/mush-campaign/src/seatcmd.rs` | CL.45b, CL.58 |
 | Decline writes nothing, so the seat is back on the list with the next answer | `seat_decline:528`, the same file | CL.58 |
 | By a bare name, a guest can be let in or sent away only when they stand in the same room. Else the answer is "No such player." By `#123` or `*name` it works from anywhere | `cmd_guest:2195` in `crates/mush-housing/src/commands.rs`; `match_object:35` in `crates/mush-core/src/matchit.rs` | CL.43 |
@@ -236,7 +236,7 @@ client reads its text any more.
 | 74 | Stakeout and interception | — | — | — | `atlas.travel` `watch` | feed | CL.57a, built |
 | 75 | Seats of an operation, offered and driven | — | — | — | `campaign` `seats` | feed | CL.58, built |
 | 76 | Muster and roster lock | — | — | — | `campaign` `muster`, with `operations` to choose from | feed | CL.58, built |
-| 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
+| 77 | Declared operations | — | — | — | `campaign` `operations` | feed | CL.55a, built |
 | 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete (Q-53-35) | CL.55b |
 | 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete (Q-53-35) | CL.55b |
 | 80 | The Isidis operation | — | — | — | `port.network` `isidis_operation` | section | CL.60, built |
@@ -2130,6 +2130,34 @@ Two parts: a is the move, and b only deletes, so it can land at any time. The te
 | Tests | `TacSimWaveOPOperationsTests`, and the operations' cases in `economy.test.ts` | the formations of the same file; the sale in `TacSimWaveOKCorridorAtlasAndClockTests`; their cases in `economy.test.ts` |
 | Done when | a running operation is not called declared; a declarer reads back every term that they set, and drops an operation that they never activated | no window shows a formation or sells to a vendor, and the typed commands still answer |
 
+**a is built, with these differences.** The words are the same on the web and in Unity, and both have the same tests
+against `campaign.json`. They stand in `operationsDesk.ts` and `TacSimOperationsDesk.cs`. What the Squad window reads of
+`campaign` they take from the readers of CL.58.
+- **The whole plan is in the row,** so Inspect Full and Full Plan are gone. A reader of the plan who did not declare it gets no
+  terms and no button for its state. A notice says that its declarer is not disclosed, and that it does not tell whether the
+  operation has begun, was called off or is over.
+- **What the second press names:** for Activate the operation, the amount of the bond, its account, and who gets it if the
+  operation fails, with their account. When the server left one of these out, the button is off. Concede names the same, Drop
+  the operation, and to take a unit out the unit. Commit takes one press.
+- **A name that the feed does not send** leaves the number that the declarer typed, as `#5` or `org:5`.
+- **The window of an operation that is only declared has no time yet:** the row says how long after the activation it opens.
+- **A bond is not called reserved when the money has gone,** though `bond_state` stays "reserved": `hold_id`, or an operation
+  that is over, decides.
+- **The operation and the term are chosen from lists.** Below them stands how the term is set now and what it takes. Those that
+  only clear something need no words. The words of the box go when another term is chosen, and the default "public" is gone.
+- **Commit Ship is on the row,** by the same function as in the Squad window. Any other unit goes in and out by its number,
+  because the feed does not name those of others. The player's own have a button to take them out. In Unity each has a row of its
+  own.
+- **The operations are asked for again** when `hulls` or `accounts` changes, because no hint tells what `can_activate` and
+  `can_join` ask of them, and once when a time of a window has passed. That an account's own rule asks for an approval the
+  window learns from the answer, which is in the log.
+- **To declare takes one press on both clients.** It costs nothing, and one that was not activated can be dropped. The box is
+  emptied when the list has the new operation. It takes 240 letters now, as many as the server does, and not 160.
+- **`@op/list`, `@op/show`, `@op/brief` and `@op/full` are hidden no more.** Who types one reads the answer in the log. The
+  special care for a typed `@force` on the web is gone with the family. The list of the Unity coordinator keeps `@op`, beside
+  `@formation` and `@force`, for the reason below.
+- **`startDeskList` stays for the captives,** until CL.38b.
+
 **b is built, 2026-12-23.** Three things that the table does not say:
 
 - **Join takes a unit, and no formation any more.** The box of an operation offered `fm1` too. The typed
@@ -2647,7 +2675,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.52** | Simulator history (§5.14) | the trade files; the ground and simulator files of each client | CL.20, CL.49 |
 | **CL.53** | Carrier journeys (§5.15) | the trade files | CL.32, CL.36, CL.50 |
 | **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
-| **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: nothing |
+| **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17): **built** | the trade files | a: CL.20, CL.45a. b: nothing |
 | **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
 | **CL.57** | Travel and stakeout; the roads, in two parts (§5.19): **built** | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |

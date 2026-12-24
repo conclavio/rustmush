@@ -9,7 +9,7 @@
 # family of replies, a member of `PendingSysParserFamily`. The others look at every line, read words
 # inside a frame of data, or read a value out of the words that a parser kept. `units` names more than
 # one unit when each deletes a part; the last one deletes the function. A unit in parts is named by the
-# part (CL.55a), because a part can land while the other waits for an answer. `tests` is how many text
+# part (CL.38b), because a part can land while the other waits for an answer. `tests` is how many text
 # tests of a shared function belong to the line.
 #
 # `[hidden."<file>"]` holds the commands that a window sends by itself and whose reply is kept out of
@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.39", "CL.40a", "CL.40b", "CL.52", "CL.54a", "CL.54b", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.60", "CL.61"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.39", "CL.40a", "CL.40b", "CL.52", "CL.54a", "CL.54b", "CL.55a", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.60", "CL.61"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -28,7 +28,6 @@ activeContracts = { functions = ["parseActiveContractsLines"], units = ["CL.37"]
 activeRoster = { functions = ["parseActiveRosterLines", "parseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = ["CL.38b"] }
 bayReport = { functions = ["parseBayLines", "parseBayQuoteCreditsMinor", "parseBayQuoteMinutes"], units = ["CL.35"] }
-campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coreDesk = { functions = ["parseCoreLines"], units = ["CL.36"] }
 industry = { functions = ["parseIndustryOrderLines", "parseIndustryOrderShortfalls", "parseIndustryQuoteLine"], units = ["CL.36"] }
 jobBoard = { functions = ["parseJobBoardLines"], units = ["CL.37"] }
@@ -48,7 +47,6 @@ activeContracts = { functions = ["foldActiveContractsLines"], units = ["CL.37"] 
 activeRoster = { functions = ["foldActiveRosterLines"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["CL.38b"] }
 bayReport = { functions = ["foldBayLines"], units = ["CL.35"] }
-campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coreDesk = { functions = ["foldCoreLines"], units = ["CL.36"] }
 industry = { functions = ["foldIndustryOrderLines"], units = ["CL.36"] }
 jobBoard = { functions = ["foldJobBoardLines"], units = ["CL.37"] }
@@ -61,7 +59,7 @@ salvageDesk = { functions = ["foldSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["foldStationLines"], units = ["CL.38a"] }
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
-"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.55a", "CL.41"] }
+"where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.41"] }
 
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
 complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.36"] }
@@ -111,7 +109,6 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
   "+tv/4/permissions", "+tv/permissions",
 ]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
-"CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
 "CL.59" = ["+relayfleet", "+relaypair"]
 
 # ---- Unity --------------------------------------------------------------------------------------
@@ -121,7 +118,6 @@ activeContracts = { functions = ["ParseActiveContractsLines"], units = ["CL.37"]
 activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
 bayReport = { functions = ["ParseBayLines", "ParseBayQuoteCreditsMinor", "ParseBayQuoteMinutes"], units = ["CL.35"] }
-campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coreDesk = { functions = ["ParseCoreLines"], units = ["CL.36"] }
 industry = { functions = ["ParseIndustryOrderLines", "ParseIndustryOrderShortfalls", "ParseIndustryQuoteLine", "ParseLatestIndustryQuote", "ParseLatestCommissionedHull", "ParseLatestPrivateAskNotice"], units = ["CL.36"] }
 jobBoard = { functions = ["ParseJobBoardLines"], units = ["CL.37"] }
@@ -214,7 +210,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "+tv/3/permissions", "+tv/4", "+tv/4/permissions", "+tv/permissions",
 ]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
-"CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
 "CL.59" = ["+relayfleet", "+relaypair"]
 
 # ---- The terminal -------------------------------------------------------------------------------
