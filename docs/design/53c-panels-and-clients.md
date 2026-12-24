@@ -1736,12 +1736,20 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **`can_depart` is always no for a player ashore,** since a ship is undocked from aboard. The card says so in the server's
   words, and still shows what is short.
 - **When it is asked again.** Nothing counts a passage. So a client asks again when the hint names `port.fleet/hulls`,
-  `port.trade/ship` or `port.trade/balance`, and for the Check Again button of the web and Unity. The passage of a ship that
+  `port.trade/ship` or `port.trade/balance`, and for the Check Again button of the web and Unity. It also asks when the player
+  comes into another room, because no hint tells that they came aboard. In the terminal a press of `u` that is refused asks
+  once more. The passage of a ship that
   has left is asked for by nobody. When the server says to wait (`ask_again_utc`), what is held stays, marked old. The web's
   slider asks when it is let go, and a throttle button of Unity asks once.
-- **No list of ports to choose from is left in a client.** They come from `destinations`. The names of ports in the quest
+- **No list of ports to undock for is left in a client.** They come from `destinations`. The names of ports in the quest
   texts still come from `reference.json`, or on the terminal from a list that a test holds to it. A route through a place on
   the way comes from `via_options`.
+- **A later leg can go anywhere.** Once a departure is on the plan, or she is under way, the leg builders of the web and Unity
+  and the Sailing tab offer every port of `reference.json`. The server checks the route when the leg is filed. Before that
+  they offer `destinations` alone.
+- **When the answer to a plan that was filed is lost,** the client keeps the revision that it was filed for. If the next check
+  finds another one, it says that the orders may be filed already, and files nothing until the player presses. An answer
+  that comes late is still taken.
 - **A plan is filed with the two verbs of §3.4,** `+ship/order check` and then `+ship/order file`. The typed answer is the
   pushed frame `port.plan`. A plan that spends waits for a second press, with a box for each price limit. One that buys
   nothing is filed as soon as the check is good. That is the client's own process, as Q-53-7 leaves it.
@@ -1749,7 +1757,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   them (B-002) is gone. A loop shows only when she can clear for its first port. What the ports after it clear for, the
   check of the whole plan says.
 - **The terminal files no runs** (Q-53-26). Its Sailing tab lists the ports, with the verdict and the reason of the one that it
-  is on, and `u` does nothing until the server lets her go. Its bars have room for the tag and the supplies only.
+  is on, and `u` does not undock her until the server lets her go. Its bars have room for the tag and the supplies only.
 - **What still reads the sky chart:** the chart screens, which say "empty hull", the ranking of the clusters of rocks on them,
   and the times in the advisor of payroll, which counts no fuel. The rows of the ground chart keep the words of their own
   frame until CL.38b.

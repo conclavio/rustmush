@@ -321,7 +321,8 @@ and staff can give them a seat or take it away. `used_hulls` is a public list.
 [`port.passage`](#a-voyage-before-it-is-filed) has no sections, so its `revisions` is always empty. The ports
 move, so a voyage is another one from minute to minute, and it goes by the hold, the tank and the money too.
 Ask again when the player changes the voyage, when the voyage of the ship or what is in her hold changes
-(`port.fleet/hulls` and `port.trade/ship`), and before they press the button.
+(`port.fleet/hulls` and `port.trade/ship`), and before they press the button. Ask again too when the player comes
+into another room: from ashore `can_depart` is always false, and no number tells that they came aboard.
 
 ### The rules for a client
 
