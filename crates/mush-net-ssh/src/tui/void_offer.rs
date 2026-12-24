@@ -114,7 +114,10 @@ mod tests {
     #[test]
     fn a_player_goes_through_every_tab_and_the_offer_stays_open() {
         let mut server = offered();
-        for keys in [&b"\x02"[..], b"2", b"3", b"4", b"5", b"6", b"r"] {
+        server.press(b"\x02");
+        server.pass(ANSWERED);
+        assert!(server.screen().contains("Void the friendly fire"));
+        for keys in [b"1", b"2", b"3", b"4", b"5", b"6", b"r"] {
             server.press(keys);
             server.pass(ANSWERED);
         }

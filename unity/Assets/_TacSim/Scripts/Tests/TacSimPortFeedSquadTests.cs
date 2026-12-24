@@ -182,7 +182,8 @@ namespace TacSim.Tests
             Assert.IsTrue(World.HoldsVoidOffer);
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) Squad.SetOpen(true, tab);
             Squad.SetOpen(false);
-            World.SetOpen(true);
+            World.ToggleOpen();
+            Assert.AreEqual(SceneIntelTab.FieldRigs, World.ActiveTab, "the window opens on the offer");
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) World.SelectTab(tab);
             World.SelectTab(SceneIntelTab.FieldRigs);
             _server.Pass(AnsweredMs);

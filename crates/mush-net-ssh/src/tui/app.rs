@@ -4822,7 +4822,13 @@ impl TuiApp {
         if self.squad_desk.open {
             self.squad_desk.close();
         } else {
-            let out = self.squad_desk.open_on(SquadDeskTab::default());
+            // A void on offer is open for seconds, so the desk opens on the tab that takes it.
+            let offered = self.void_offer.open(&self.port_feeds, self.now()).is_some();
+            let out = self.squad_desk.open_on(if offered {
+                SquadDeskTab::FieldRigs
+            } else {
+                SquadDeskTab::default()
+            });
             self.desk_outcome(out, r);
         }
     }

@@ -1588,7 +1588,12 @@ namespace TacSim.UI
             }
         }
 
-        public void ToggleOpen() => SetOpen(!IsOpen);
+        public void ToggleOpen()
+        {
+            // A void on offer is open for seconds, so the window opens on the tab that takes it.
+            if (!IsOpen && HoldsVoidOffer) ActiveTab = SceneIntelTab.FieldRigs;
+            SetOpen(!IsOpen);
+        }
 
         public void SetBannerSuppressed(bool suppressed)
         {
