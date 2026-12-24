@@ -16,15 +16,18 @@ use std::sync::Arc;
 use mush_core::{
     Ctx, ModError, ObjId, PanelSectionHandle, Registrar, World, WorldEvent, WorldEventKind,
 };
-use mush_economy::{EconomicEvent, EconomyObserver, VaultId, Written};
+use mush_economy::{EconomicEvent, EconomyObserver, EconomyStore, ObligationId, VaultId, Written};
 use mush_inventory::{EndpointRef, InventoryHandles};
 use mush_market::MarketStore;
 use mush_org::PrincipalId;
 
+use crate::port::berth::{berth_billed, berth_debtor_for};
 use crate::port::credit::own_account_of;
+use crate::port::epoch::EpochKey;
+use crate::port::families::PortHandles;
 use crate::port::locker::{Locker, locker_of};
 use crate::port::market::governed_hold;
-use crate::port::ship::{Berth, Sails, berth_of, gallery_names, gallery_port};
+use crate::port::ship::{Berth, Sails, berth_of, command_refusal, gallery_names, gallery_port};
 use crate::port::voyage::Voyage;
 use crate::port_trade_feed::resolve_actor_venue;
 use crate::store::TacsimStore;
@@ -117,7 +120,7 @@ fn tell_voyage(w: &mut World, readers: &VoyageReaders) {
     }
 }
 
-/// **`hull`'s voyage changed, or where she is**: for whoever reads it now.
+/// **`hull`'s voyage changed, or where she is, or her launch is held**: for whoever reads it now.
 pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
     let readers = voyage_readers(w, hull);
     tell_voyage(w, &readers);
@@ -131,19 +134,11 @@ pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
 /// gallery shows, except to those whose ship she was or now is.
 pub(crate) fn voyage_written(
     w: &mut World,
-    mut readers: VoyageReaders,
+    readers: VoyageReaders,
     before: Option<&Voyage>,
     now: &Voyage,
 ) {
-    let mut after = voyage_readers(w, now.hull);
-    let gained_or_lost: Vec<ObjId> = readers
-        .ship
-        .symmetric_difference(&after.ship)
-        .copied()
-        .collect();
-    readers.hulls.append(&mut after.hulls);
-    readers.ship.append(&mut after.ship);
-    tell_voyage(w, &readers);
+    let gained_or_lost = tell_both(w, now.hull, readers);
     own_ship_changed(w, gained_or_lost, None);
     let last = before.and_then(|voyage| voyage.departed.as_ref());
     let Some(left) = &now.departed else { return };
@@ -153,6 +148,52 @@ pub(crate) fn voyage_written(
         let gallery = port.and_then(|map| map.presentation);
         gallery_changed(w, now.hull, gallery);
     }
+}
+
+/// Tell those who read `hull`'s voyage before, `readers`, and those who read it now. Gives back those
+/// for whom she became their ship in `port.trade`, or is it no longer.
+fn tell_both(w: &mut World, hull: ObjId, mut readers: VoyageReaders) -> Vec<ObjId> {
+    let mut after = voyage_readers(w, hull);
+    let gained_or_lost = readers.ship.symmetric_difference(&after.ship);
+    let gained_or_lost = gained_or_lost.copied().collect();
+    readers.hulls.append(&mut after.hulls);
+    readers.ship.append(&mut after.ship);
+    tell_voyage(w, &readers);
+    gained_or_lost
+}
+
+/// Who reads a ship's voyage, and the gallery of the berth where she is.
+pub(crate) struct Whereabouts {
+    readers: VoyageReaders,
+    gallery: Option<u32>,
+}
+
+/// The [`Whereabouts`] of `hull` now, for [`moved`].
+pub(crate) fn whereabouts(w: &World, hull: ObjId) -> Whereabouts {
+    Whereabouts {
+        readers: voyage_readers(w, hull),
+        gallery: berth_gallery(w, hull),
+    }
+}
+
+fn berth_gallery(w: &World, hull: ObjId) -> Option<u32> {
+    match berth_of(w, hull) {
+        Berth::Docked { map, .. } => map.presentation,
+        Berth::UnderWay | Berth::Elsewhere => None,
+    }
+}
+
+/// **`hull`'s voyage stopped or goes on, or staff put her somewhere else**, and `before` was so until
+/// then. Those who read her then are told, and those who do now. When she left a berth or came to
+/// one, so are those in its gallery.
+pub(crate) fn moved(w: &mut World, hull: ObjId, before: Whereabouts) {
+    let gained_or_lost = tell_both(w, hull, before.readers);
+    let gallery = berth_gallery(w, hull);
+    if gallery != before.gallery {
+        gallery_changed(w, hull, before.gallery);
+        gallery_changed(w, hull, gallery);
+    }
+    own_ship_changed(w, gained_or_lost, gallery);
 }
 
 /// **`hull` came to a berth**: [`voyage_changed`], and for those in its gallery. An organization's
@@ -213,10 +254,72 @@ pub(crate) fn plan_written(w: &mut World, hull: ObjId, authors: BTreeSet<ObjId>,
     });
 }
 
+/// **`hull`'s posture was set.** `port.fleet` tells it of the ship that the reader commands alone, so
+/// nobody else is told.
+pub(crate) fn posture_changed(w: &mut World, hull: ObjId) {
+    tell(w, everybody(w), |marks, w, sails| {
+        if sails.helm.is_some_and(|helm| helm.hull == hull) {
+            marks.hulls.mark(w, sails.actor);
+        }
+    });
+}
+
+/// The ships of which `ev` says that a record of their mind was written: the epoch record, which has
+/// the claim that was asked for, or the claim itself, as the Registry opened or closed it.
+fn minds_written(w: &World, ev: &WorldEvent) -> Vec<ObjId> {
+    let WorldEvent::ActionStateChanged {
+        owner,
+        family,
+        keys,
+    } = ev
+    else {
+        return Vec::new();
+    };
+    let epochs = w
+        .module_state::<PortHandles>()
+        .map(|handles| &handles.families.epochs);
+    if epochs.is_some_and(|epochs| owner == epochs.owner() && family == epochs.descriptor().id()) {
+        let ships = keys.iter().filter_map(|key| EpochKey::parse(key));
+        return ships.map(|key| key.0).collect();
+    }
+    crate::surface::mind_claim::host_of(w)
+        .map_or_else(Vec::new, |host| host.units_written(w, owner, family, keys))
+}
+
+/// **What is written of a mind aboard `hull` changed.** `port.fleet` tells it as `+ship/mind` does,
+/// to the one whose `+ship` commands go to her, so nobody else is told.
+fn mind_changed(w: &mut World, hull: ObjId) {
+    tell(w, everybody(w), |marks, w, sails| {
+        if command_refusal(w, sails, hull).is_none() {
+            marks.hulls.mark(w, sails.actor);
+        }
+    });
+}
+
+/// **The debt `id` was made, paid or ended.** When it is for the berth of a ship, those who may see her
+/// and read what is owed for her are told. The charge itself, which repeats, is in no row of hers.
+fn berth_debt_changed(w: &mut World, id: ObligationId) {
+    let economy = w.module_state::<EconomyStore>();
+    let debt = economy.and_then(|economy| economy.snapshot().obligation(id));
+    let debt = debt.filter(|debt| debt.schedule.cadence.is_none());
+    let billed = debt.and_then(|debt| Some((debt.debtor.clone(), berth_billed(debt)?.1)));
+    let Some((debtor, hull)) = billed else { return };
+    tell(w, everybody(w), |marks, w, sails| {
+        if sails.may_see(w, hull)
+            && berth_debtor_for(w, sails.actor, hull).as_ref() == Some(&debtor)
+        {
+            marks.hulls.mark(w, sails.actor);
+        }
+    });
+}
+
 // ---- goods and money --------------------------------------------------------
 
-/// A commit is live: what it did to goods.
+/// A commit is live: what it did to goods, and to the mind aboard a ship.
 fn commit_landed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
+    for ship in minds_written(ctx.w, ev) {
+        mind_changed(ctx.w, ship);
+    }
     let places = match ctx.w.module_state::<InventoryHandles>() {
         Some(handles) => mush_inventory::changed_places(ctx, &handles.0, ev),
         None => return,
@@ -268,8 +371,8 @@ fn goods_changed(w: &mut World, places: &BTreeSet<EndpointRef>) {
     });
 }
 
-/// **The economy's word on a player's money and their purchases.** The composition wires it before
-/// the market's own observer, which forgets a purchase that fell through.
+/// **The economy's word on a player's money, their purchases and their berths.** The composition wires
+/// it before the market's own observer, which forgets a purchase that fell through.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PanelMoney;
 
@@ -286,9 +389,9 @@ impl EconomyObserver for PanelMoney {
                     quotes.mark(ctx.w, buyer);
                 }
             }
+            EconomicEvent::ObligationChanged { id, .. } => berth_debt_changed(ctx.w, *id),
             EconomicEvent::TransactionPosted { .. }
             | EconomicEvent::HoldChanged { .. }
-            | EconomicEvent::ObligationChanged { .. }
             | EconomicEvent::AssetTitleChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
         }
@@ -318,7 +421,6 @@ mod tests {
     use super::*;
     use crate::port::orders::{ORDERS_SCHEMA, Orders, PlanState};
     use crate::port_feed_wire::test_rig;
-    use mush_economy::EconomyStore;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 

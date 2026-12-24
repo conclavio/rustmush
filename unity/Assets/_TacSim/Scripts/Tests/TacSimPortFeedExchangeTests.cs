@@ -778,8 +778,9 @@ namespace TacSim.Tests
             OpenTrade(TradeTerminalTab.History);
             Assert.AreEqual(3, Desk.ParsedDebtCount);
             // The berth's rent is taken by itself, and the server says so.
-            StringAssert.Contains("[DUE] Debt #51 · 5.00cr to Stickney Yards — #51 is taken from your account when it falls due.", Words("DebtCard_51"));
-            Assert.IsFalse(Button("DebtCard_51", "PAY NOW").interactable);
+            string rent = Section("port.finance", "obligations")["rows"].AsArray()[0].Str("id");
+            StringAssert.Contains($"[DUE] Debt #{rent} · 5.00cr to Stickney Yards — #{rent} is taken from your account when it falls due.", Words($"DebtCard_{rent}"));
+            Assert.IsFalse(Button($"DebtCard_{rent}", "PAY NOW").interactable);
             StringAssert.Contains("unknown to Ceres Freeport — The server did not say how much it is.", Words("DebtCard_63"));
             Assert.IsFalse(Button("DebtCard_63", "PAY NOW").interactable);
             StringAssert.Contains("[DELINQUENT] Debt #14 · 250.00cr", Words("DebtCard_14"));

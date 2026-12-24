@@ -93,12 +93,22 @@ When the plan does not fit at the throttle you asked even with the tank and the
 locker filled to their limits, `+ship/plan` prints one more line after the
 stores, beginning Throttle:. It names the highest throttle that fits this load
 with both full, and that plan's burn, crew-days and passage — or it says that no
-throttle from 250 fits. A plan short only because you have not bunkered yet gets
-no such line: top the tank and the locker up. The line is advice and changes
-nothing: it appears only in `+ship/plan`, and `+ship/undock` and a sailing
-plan's departure refuse a tank short of the burn or a locker short of the stores
-in the same words as ever. Pass the throttle yourself (`throttle=` on either).
-Titan's lanes fit the tank only throttled (`help trade`).
+throttle from 250 fits. Titan's lanes fit the tank only throttled (`help trade`).
+
+When full ones would do and what is aboard does not, the same line is about what
+is aboard: the highest throttle that needs no more, or, when there is none, how
+many tonnes and crew-days are missing at the throttle that comes nearest. So a
+captain with no money for fuel can still leave, only slower. When `+ship/undock`
+refuses for a short tank or locker, it ends with this line too. It is advice and
+changes nothing: pass the throttle yourself (`throttle=` on either). A sailing
+plan's departure waits and says only what it is short of; `+ship/plan` has the
+line under that order. To send her slower, put a new departure in its place, in
+this order, so that no later order runs at this port (`help orders`):
+
+  +ship/order depart <port> throttle=<permille>   filed last on the plan
+  +ship/order move <new>=<place>                  to the place, counted from 1, of
+                                                  the departure that waits
+  +ship/order del <old>                           strikes the one that waits
 
   +chart                  the sky now from the port where your ship is docked, or
                           else from the port you stand at: every body's

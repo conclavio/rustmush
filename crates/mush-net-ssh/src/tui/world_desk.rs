@@ -1353,6 +1353,7 @@ mod tests {
         server.press(b"\r\r");
         assert_eq!(server.commands, [""; 0], "the gate is shut");
 
+        let id = server.frames["port.finance"]["obligations"]["rows"][0]["id"].clone();
         let debt = |server: &mut RecordedServer, key: &str, value: Value| {
             let finance = server.frames.get_mut("port.finance").unwrap();
             finance["obligations"]["rows"][0][key] = value;
@@ -1367,7 +1368,7 @@ mod tests {
         assert_eq!(server.commands, [""; 0]);
         shows(
             &mut server,
-            &["Press Enter again to pay 5.00cr (+debts/pay 51)"],
+            &[format!("Press Enter again to pay 5.00cr (+debts/pay {id})").as_str()],
         );
 
         // Another amount is another question.
@@ -1380,7 +1381,7 @@ mod tests {
         shows(&mut server, &["Press Enter again to pay 9.00cr"]);
 
         server.press(b"\r");
-        assert_eq!(server.commands, ["+debts/pay 51"]);
+        assert_eq!(server.commands, [format!("+debts/pay {id}")]);
         says(
             &mut server,
             "Your account cannot cover 9.00cr; nothing was paid.",
@@ -1418,9 +1419,10 @@ mod tests {
         let mut server = RecordedServer::new();
         let finance = server.frames.get_mut("port.finance").unwrap();
         finance["obligations"]["rows"][0]["role"] = json!("creditor");
+        let id = format!("#{}", finance["obligations"]["rows"][0]["id"]);
         desk(&mut server, b"3");
         shows(&mut server, &["You owe nothing."]);
-        hides(&mut server, &["#51"]);
+        hides(&mut server, &[id.as_str()]);
     }
 
     /// The gate of a row that the server sent without its flag says neither yes nor no, and Enter does

@@ -102,6 +102,15 @@ impl CarrierHooks for TacsimCarrierHooks {
         }
     }
 
+    /// Staff can take a ship from a berth and place her at one.
+    fn passage_changes(&self, w: &World, host: ObjId) -> mush_sim::AfterChange {
+        if crate::port::ship::hull_view(w, host).is_none() {
+            return Box::new(|_| {});
+        }
+        let before = crate::panel_marks::whereabouts(w, host);
+        Box::new(move |ctx| crate::panel_marks::moved(ctx.w, host, before))
+    }
+
     fn boundary(&self, ctx: &mut Ctx<'_>, journey: &CarrierJourney, reached: u32) -> bool {
         let hull = journey.root();
         if crate::port::ship::hull_view(ctx.w, hull).is_none() {

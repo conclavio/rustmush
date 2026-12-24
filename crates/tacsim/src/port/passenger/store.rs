@@ -8,10 +8,9 @@ use mush_core::mechanics::OwnerId;
 use mush_core::{
     ActionError, ActionErrorCode, ActionInvocation, ActionProvider, ActionTxn,
     AuthoritativeActionOutput, CanonicalHash, CanonicalId, Ctx, DefinitionRef, Engine,
-    HookReadContext, IdempotencyKeyText, ModError, ModuleActionStateReadError, ObjId,
-    ProjectedParameterKind, ProviderOfferDraft, Registrar, RevisionKey, RevisionKind, RevisionSet,
-    RevisionStamp, RevisionValidator, RevisionValidatorContext, RulesValue, StateFamilyHandle,
-    SubjectKey, World,
+    IdempotencyKeyText, ModError, ModuleActionStateReadError, ObjId, ProjectedParameterKind,
+    ProviderOfferDraft, Registrar, RevisionKey, RevisionKind, RevisionSet, RevisionStamp,
+    RevisionValidator, RevisionValidatorContext, RulesValue, StateFamilyHandle, SubjectKey, World,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -237,12 +236,9 @@ fn index(ctx: &impl Reads) -> Result<Option<BookingIndex>, String> {
         .ok_or("passenger service unavailable")?;
     checked_index(ctx.record(&h.families.passenger_index, &0_u8))
 }
+/// Every booking of the book. `+passage` and `port.fleet` refuse the same books.
 pub fn list(ctx: &impl Reads) -> Result<Vec<Booking>, String> {
     listed(index(ctx)?, |id| get(ctx, id))
-}
-/// [`list`] from a read-only hook, for `port.fleet`: `+passage` and the feed refuse the same books.
-pub(crate) fn list_in(hook: &HookReadContext<'_>) -> Result<Vec<Booking>, String> {
-    list(hook)
 }
 /// A display-only projection. Authoritative callers must read the typed family.
 pub fn refresh(ctx: &mut Ctx<'_>) -> Result<Vec<Booking>, String> {

@@ -436,7 +436,7 @@ describe("TacsimWorldModal on the feeds", () => {
     expect(body()).toContain("You owe no fine and no charge.");
     changeRow("port.finance", "obligations", { cause: "charge", repeats: false, can_pay: true, amount_text: undefined });
     await press("Refresh");
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Pay Charge #51 (unknown)" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /^Pay Charge #\d+ \(unknown\)$/ }).disabled).toBe(true);
   });
 
   it("shows a player their own request after staff have replied, and sends a reply", async () => {
