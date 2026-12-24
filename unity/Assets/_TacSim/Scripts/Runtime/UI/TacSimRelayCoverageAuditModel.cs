@@ -265,10 +265,10 @@ namespace TacSim.UI
                         }
                         globalOwned.Add(key);
                         localSeen.Add(key);
-                        var item = JsonNode.NewObject();
-                        item.AsObject()["pack"] = JsonNode.FromString(pack);
-                        item.AsObject()["entry"] = JsonNode.FromString(entry);
-                        nextCov.AsArray().Add(item);
+                        // The row itself stays, with any field that this editor does not know.
+                        r["pack"] = JsonNode.FromString(pack);
+                        r["entry"] = JsonNode.FromString(entry);
+                        nextCov.Add(r);
 
                         if (stationRoomSetByPack.ContainsKey(pack))
                         {

@@ -1536,6 +1536,7 @@ describe("interactive cockpit controls", () => {
     await fireEvent.click(copyBtn);
     expect(writeText).toHaveBeenCalledTimes(2);
     expect(writeText.mock.calls[0]?.[0]).toContain("Match 88 Debrief (skirmish)");
+    expect(writeText.mock.calls[0]?.[0]).toContain(" · 2/3 shots hit (66%), 0 kills · ");
     expect(writeText.mock.calls[0]?.[0]).toContain("Time 01:35");
     expect(writeText.mock.calls[0]?.[0]).toContain("Heat 74/100");
     await vi.waitFor(() => expect(copyBtn.textContent).toBe("Copied Debrief"));
@@ -1738,7 +1739,7 @@ describe("interactive cockpit controls", () => {
     expect(screen.getByLabelText(`stale plot for ${desig}`).textContent).toBe("Stale 14s");
   });
 
-  it("Wave DJ: Gunner Visor renders live match combat tally (kills and hits/shots)", async () => {
+  it("Wave DJ: Gunner Visor renders the server's score, and counts no notice (CL.16)", async () => {
     const { cockpit } = await seated();
     const raw = json("cockpit_frame.json");
     raw["notices"] = [
@@ -1746,9 +1747,12 @@ describe("interactive cockpit controls", () => {
       { kind: "miss", designator: "BA" },
       { kind: "kill", designator: "BA" },
     ];
+    raw["score"] = { shots: 9, hits: 5, kills: 2, text: "5/9 shots hit (55%), 2 kills" };
     cockpit.applyFrame(raw);
     await tick();
-    expect(screen.getByLabelText("visor combat tally").textContent).toBe("1K · 1/2H");
+    for (const label of ["visor combat tally", "match combat tally"]) {
+      expect(screen.getByLabelText(label).textContent).toBe("5/9 shots hit (55%), 2 kills");
+    }
   });
 
   it("Wave DL: Gunner Visor rangefinder surfaces Vital! damage callout on scanned critical locked target", async () => {

@@ -1,4 +1,4 @@
-//! **What the World Affairs desk and the Squad desk share** (doc 53 unit CL.40a): a window with tabs.
+//! **What the World Affairs desk and the Squad desk share** (doc 53 unit CL.40): a window with tabs.
 //! A tab lists rows from the game's feeds first, then rows that send or prepare a typed command. Below
 //! the list stand the details of the row under the cursor and the game's answers.
 //!
@@ -62,6 +62,12 @@ pub enum RowAct {
     Read,
     /// Asks for all of this row. `id` is what [`DeskTab::shows`] gets then.
     Open { id: String, what: &'static str },
+    /// Puts `line` in the input box, for the player to change and send. The desk closes.
+    Fill {
+        gate: Gate,
+        act: &'static str,
+        line: String,
+    },
     /// The first press names what `command` does, and the second one sends it. A gate that is shut shows its
     /// reason instead.
     Send {
@@ -352,13 +358,14 @@ impl<T: DeskTab> DeskState<T> {
                     act,
                     command,
                 } => (command.clone(), act.clone()),
-                RowAct::Read | RowAct::Send { .. } => return out,
+                RowAct::Fill {
+                    gate: Gate::Open,
+                    line,
+                    ..
+                } => return self.fill(line),
+                RowAct::Read | RowAct::Fill { .. } | RowAct::Send { .. } => return out,
             },
-            DeskLine::Action(action) if action.prefill_only => {
-                out.prefill_input = Some(action.command.to_string());
-                self.close();
-                return out;
-            }
+            DeskLine::Action(action) if action.prefill_only => return self.fill(action.command),
             DeskLine::Action(action) if !action.confirm_required => {
                 out.commands.push(action.command.to_string());
                 self.log_scroll = 0;
@@ -387,12 +394,21 @@ impl<T: DeskTab> DeskState<T> {
         out
     }
 
+    fn fill(&mut self, line: &str) -> DeskOutcome {
+        self.close();
+        DeskOutcome {
+            prefill_input: Some(line.to_owned()),
+            ..DeskOutcome::default()
+        }
+    }
+
     /// The details of a row, with what Enter does on it first.
     fn detail(&self, row: &FeedRow<'_>) -> Vec<Line<'static>> {
         let enter = match &row.act {
             RowAct::Open { id, what } if self.opened.as_ref() != Some(id) => {
                 Gate::Open.line("Enter", what)
             }
+            RowAct::Fill { gate, act, .. } => gate.line("Enter", act),
             RowAct::Send { gate, act, .. } => gate.line("Enter", act),
             RowAct::Open { .. } | RowAct::Read => None,
         };
@@ -502,7 +518,11 @@ impl<T: DeskTab> DeskState<T> {
                 let run = if does.is_empty() {
                     format!("run {command}")
                 } else {
-                    format!("{} ({command})", does.to_lowercase())
+                    // The rest can hold a name.
+                    let mut does = does.chars();
+                    let first = does.next().into_iter().flat_map(char::to_lowercase);
+                    let does: String = first.chain(does).collect();
+                    format!("{does} ({command})")
                 };
                 let text = format!("Press Enter again to {run} — any other key cancels");
                 (text, Color::Yellow)

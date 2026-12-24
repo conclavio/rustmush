@@ -10,9 +10,13 @@
 >   [the Unity client's page](../interface/07-unity-client.md#content-studio).
 > - **The web workbench has eight pills (D-34-1):** Stations & Storefronts, NPCs & Cast, Quests,
 >   Ships & Units, Looks & Dolls, Components & Goods, Corridor & Relays, and Workspace & PR.
-> - **The split between studios in the §1 table no longer holds.** The older studios still edit their
->   own files. The Content Studio now edits these as well: arenas, unit files and looks, the
->   stock minds, and the industry packs. A house or acceptance mind can be read there but not changed:
+> - **The split between studios in the §1 table no longer holds.** On the web each kind of file has one
+>   editor (Q-53-24; the table is in [doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units)).
+>   The Content Studio also edits unit files and looks, the stock minds and the industry packs. The Unit
+>   Designer is gone. Its designs start in Ships & Units, with `New Design from This Unit`, and Publish keeps
+>   them in the world's registry. An arena's file is listed under Components & Goods and opens there in the
+>   Terrain & Arena Studio.
+>   A house or acceptance mind can be read there but not changed:
 >   its script, controls and manifest pin each other, so they are edited together as files (Q-53-24).
 >   Both clients also have a station layout
 >   editor for the neighborhood and region files, so spatial layout is no longer only for Room Drafts
@@ -60,12 +64,13 @@
 >     tool; `Assign N Uncovered Unit(s)` of the cab templates; `Prune Dead Functions` of a mind script; `Add
 >     Emergency Escape Hatch` and `Link Bypass Corridor` of a station; `Harden Redundancy Ring` of the relay
 >     network; `Qualify Bare Prereqs` and `Auto-Wire Rooms` of a quest; and `Sync Commands` of an NPC. In
->     Unity no button reaches these.
+>     Unity these are in the `Tools` panel, which lists the changes first too.
 >   - **Gap:** five buttons of the web for the whole workspace still change the staged packs at once:
 >     `Auto-Fix Ready Issues`, `Sync Cross-Pack Refs`, `Reconcile Staged Drift`, `Prepare PR` and `Prepare PR
 >     Workspace`. The last two raise the version of a changed pack, move the pins that name it, and drop the
 >     files that nobody changed. The tools of a panel that draw or size something at the author's word, such as
 >     `Auto-Tidy Deck`, `Auto-Size Tank & Provisions`, `Auto-Fit Doll` and `Boost Contrast`, apply at once too.
+>     In Unity the tools for the whole workspace list their changes first, and one Undo takes them back.
 >   - **No repair of a station writes a room, or the text of one.** It cuts a text that is over the server's
 >     limit. The author writes an empty description, replaces a banned word, and adds the first room of a station
 >     (`Add Room`). A room that the port names and the station lacks has its own button, `Add room.<id>`,
@@ -96,6 +101,8 @@
 >   - **Stored for the next build.** A rules pack or any other table is kept in memory, where only the
 >     studio reads it. The running game keeps the definitions that it booted with. Commit the file.
 >   - **Refused.** The game cannot load the document, and nothing was published.
+>   - A unit design (`tacsim.unit.design.*`) is no pack of the studio until it is merged. Publish sends it with its
+>     look to the world's registry (D-31-9), and the game fields it **after the next restart**, without a new build.
 > - **Check refuses what Publish cannot apply (Q-53-20).** It runs the same loaders and the station
 >   checks of `@atlas/pack` before anything is written.
 >   - A fault that the world's own copy already has does not count against the new text.

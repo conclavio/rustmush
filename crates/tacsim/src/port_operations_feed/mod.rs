@@ -88,13 +88,13 @@ pub(crate) use self::site_changes::{loaded, space_saved};
 use self::stations::build_stations_json;
 use self::tickets::build_tickets_json;
 use self::used_hulls::build_used_hulls_json;
-use crate::client_sync::decode_closed_params;
 use crate::port::board::money;
 use crate::port::families::PortHandles;
 use crate::port::readiness::report_ports;
 use crate::port::tv::TvLease;
 use crate::port_feed_wire::{
-    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, marked, panel_reply,
+    NO_CAP, Sections, capped, decode_closed_params, disabled_frame, enabled_store, marked,
+    open_port_frame, panel_reply,
 };
 use crate::store::TacsimStore;
 use crate::surface::claims::BlockKey;
@@ -401,7 +401,7 @@ fn build_port_operations_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_OPERATIONS_FEED, PORT_OPERATIONS_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, _) = open_port_frame(
         w,
         actor,
         PORT_OPERATIONS_FEED,

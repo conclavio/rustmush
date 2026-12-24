@@ -1971,21 +1971,16 @@ namespace TacSim.UI
                         MushProtocol.EscapeUnityRichText(st.Party),
                         MushProtocol.EscapeUnityRichText((st.UnitType ?? string.Empty).Replace("tacsim.unit.", string.Empty)));
 
-                    int shots = st.MatchHits + st.MatchMisses;
-                    int accPct = shots > 0 ? Mathf.RoundToInt((st.MatchHits * 100f) / shots) : 0;
                     sb.AppendFormat("Mode: <b>{0}</b> (RED {1} vs BLUE {2})  |  Posture: <b>{3}</b>\n",
                         MushProtocol.EscapeUnityRichText((st.Mode ?? "skirmish").ToUpperInvariant()),
                         st.RedAliveCount,
                         st.BlueAliveCount,
                         MushProtocol.EscapeUnityRichText((st.Posture ?? "return").ToUpperInvariant()));
-                    sb.AppendFormat("Power: <b>{0}</b>  |  Heat: <b>{1}/{2}</b>  |  Score: <b>{3}K</b> {4}/{5}H ({6}%)\n",
+                    sb.AppendFormat("Power: <b>{0}</b>  |  Heat: <b>{1}/{2}</b>  |  Score: <b>{3}</b>\n",
                         MushProtocol.EscapeUnityRichText((st.Power ?? "online").ToUpperInvariant()),
                         st.Heat,
                         st.HeatMax,
-                        st.MatchKills,
-                        st.MatchHits,
-                        shots,
-                        accPct);
+                        string.IsNullOrEmpty(st.ScoreText) ? "no shots" : st.ScoreText);
 
                     string ecmTxt = !st.HasEcm
                         ? "NO ECM"

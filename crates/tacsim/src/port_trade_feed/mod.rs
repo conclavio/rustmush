@@ -42,14 +42,16 @@ use self::open_quotes::build_open_quotes_json;
 use self::ship::build_ship_json;
 use self::simulator::build_simulator_section;
 use self::simulator_history::build_simulator_history_section;
-use crate::client_sync::{SCHEMA_VERSION, check_keyframe_size, decode_closed_params};
+use crate::client_sync::{SCHEMA_VERSION, check_keyframe_size};
 use crate::economy::CREDIT;
 use crate::port::board::money;
 use crate::port::coop::port_name;
 use crate::port::credit::own_account;
 use crate::port::market::{PortVenueGate, port_of_venue};
 use crate::port::ship::{Berth, berth_of, hull_of_room};
-use crate::port_feed_wire::{FeedFrame, Sections, disabled_frame, enabled_store};
+use crate::port_feed_wire::{
+    FeedFrame, Sections, decode_closed_params, disabled_frame, enabled_store,
+};
 
 /// Pulled panel feed returning structured port market listings, actor credits,
 /// open buyer quotes, stowage gauges, and contextual berth/simulator rosters.
@@ -160,7 +162,7 @@ fn build_port_trade_frame(
         .as_ref()
         .and_then(|v| port_of_venue(w, v))
         .map(|(def, _)| port_name(def));
-    let mut frame = FeedFrame::empty(&sections, venue.clone());
+    let mut frame = FeedFrame::empty(&sections);
     let venue = venue.as_ref();
     let venue_word = venue.map(mush_market::MarketId::as_str);
     frame.put(

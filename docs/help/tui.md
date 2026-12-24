@@ -201,14 +201,22 @@ On the World Affairs desk:
   Staff see the scene of the room they stand in. If they come after its end,
   they read it with `+scene`.
 
-On the Squad desk, **Quarters & Relay** has the relays you know of and what a
-message costs (`help relay`), and **Travel & Cmd** the orders and reports you
-sent or got. Enter on one that waits for you acknowledges it.
+On the Squad desk:
 
-Paying and acknowledging take a second Enter: the first one says what the
-second will do. Where you cannot do it, the reason stands in its place. What
-other people wrote in an order or a ticket is only shown, whatever it looks
-like. "unknown" means that the game did not say, not that there is none.
+- **Log & Law**: the receipts of your private sales of restricted goods, and
+  your character notes. Enter on a receipt reports the other side (`help law`).
+  The first Enter shows what that costs you. Enter on a note puts it in the
+  box, where you change and send it. The row below it deletes the note.
+- **Quarters & Relay**: the relays you know of and what a message costs
+  (`help relay`).
+- **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
+  waits for you acknowledges it.
+
+Paying, acknowledging, reporting and deleting take a second Enter: the first
+one says what the second will do. Where you cannot do it, the reason stands in
+its place. What other people wrote in an order, a ticket or a note is only
+shown, whatever it looks like. "unknown" means that the game did not say, not
+that there is none.
 
 ## The palette
 
@@ -224,8 +232,10 @@ slash: `/clear` hides what is on screen, `/help` opens the key help,
 `/history` loads older scene history, `/notui` detaches, `/quests` opens your
 quests and `/minds` the mind workshop. `/mouse` (or `/mouse on`, `/mouse off`)
 lets you click and scroll with the mouse; over a picture that can zoom, the
-wheel zooms it, and over any other it scrolls the text beside it. While the mouse
-is on, your terminal's own way of selecting text may need Shift.
+wheel zooms it, and over any other it scrolls the text beside it. In a fight, a
+click on a contact in the picture locks it, and a click on empty ground or empty
+space does nothing. While the mouse is on, your terminal's own way of selecting
+text may need Shift.
 
 ## Scene history
 
@@ -307,8 +317,9 @@ reads the scene back, and is not taken as the line you were composing.
              contacts on it — `x` hostile, `+` friendly, `?` not told apart
              yet — and the line under it says which glyph is which. On the
              left: your callsign, your power, speed and heading, your heat,
-             your scope, your lock, and what is left of your tank section by
-             section. On the right: your weapons with their cycle, rounds
+             your scope, your lock, how many of your shots have hit and what
+             they destroyed (`5/9 shots hit (55%), 2 kills`), and what is left
+             of your tank section by section. On the right: your weapons with their cycle, rounds
              and chance, your contacts — bearing, band, range, how old the
              plot is, and the sections of any you have had a close look
              at — and the notices: what the arena tells you, and the answer
@@ -334,9 +345,10 @@ reads the scene back, and is not taken as the line you were composing.
              screen, and the tab with it: the ground with both sides drawn
              on it (`o` red, `*` blue, `%` a wreck), one keyframe at a time.
              The left says which match and how it ended, which keyframe,
-             whose tank the map is centered on and that both sides are shown;
-             the damage pane lists the tanks wrecked so far, the weapons
-             pane the shots fired since the keyframe before, and the
+             whose tank the map is centered on and that tank's score, and that
+             both sides are shown; the damage pane lists the tanks wrecked so
+             far, the weapons pane the score of each side and the best tank's,
+             then the shots fired since the keyframe before, and the
              contacts pane every tank of both sides where it stood. `,` and
              `.` step back and on, `u` moves the map to the next tank (Enter
              on a row of the contacts pane moves it to that one), `x`
@@ -360,10 +372,12 @@ reads the scene back, and is not taken as the line you were composing.
              best score, three for a wreck and one for a hit; a wreck counts
              for the one tank that made it, and neither counts against your
              own side. `v` changes the view, `+` and `-` zoom on the tank in
-             focus, `C` copies a report of the match,
+             focus, `C` copies a report of the match with its score,
              and Esc or `q` goes back to the panes. Between keyframes the picture moves each
              tank in a straight line and says under the timeline that it
-             drew them; the panes under it stay on the keyframe before.
+             drew them; the panes under it stay on the keyframe before. There
+             the shots come first and the scores under them, as far as there
+             is room.
              Staff who `@arena/watch` a running match see it live on the
              same screen (`Watching 12 - 1:30 (live)`), every tank with its
              object number, at most once an arena second; only `u` and `p`

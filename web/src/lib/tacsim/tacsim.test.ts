@@ -104,6 +104,7 @@ import {
   pickNextOrbitalRock,
   rankOrbitalClusterAssays,
 } from "./space-fire";
+import { combatRow, OWN_SHIP, rowShip } from "./combatRow.fixture";
 import { computeProceduralWaveformSamples } from "./audio";
 import ContextActionBar from "../../components/ContextActionBar.svelte";
 import {
@@ -10340,6 +10341,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       pdc_mode: "OFF",
       thrust_permille: 0,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+      combat: [
+        combatRow(1),
+        combatRow(2, {
+          kind: "intercept",
+          arm: "torpedo",
+          shooter: rowShip("raider_1", "Raider"),
+          target: OWN_SHIP,
+          stopped_by: "point_defense",
+          text: "Your ship's point defense stopped a torpedo from Raider.",
+        }),
+      ],
     });
     await tick();
     expect(battleBtn.classList.contains("active")).toBe(false);
@@ -10347,22 +10359,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(silentBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave ER: Space Engagement Log category filter tabs (All / Weapons / PDC / Alerts)
-    app.tacsim.observeSys("Laser battery fired at `raider_1`");
-    app.tacsim.observeSys("PDC auto-intercepted incoming torpedo");
     app.tacsim.observeSys("Target lock acquired on `raider_1`");
     await tick();
     const logGroup = screen.getByRole("group", { name: "filter space combat log" });
     const feedEl = screen.getByLabelText("naval combat engagement feed");
-    expect(feedEl.textContent).toContain("Laser fired on raider_1");
-    expect(feedEl.textContent).toContain("PDC auto-intercepted");
+    expect(feedEl.textContent).toContain("A laser shot from your ship hit Raider.");
+    expect(feedEl.textContent).toContain("point defense stopped a torpedo");
     const pdcFilterBtn = Array.from(logGroup.querySelectorAll("button")).find((b) =>
       b.textContent?.startsWith("PDC"),
     )!;
     await fireEvent.click(pdcFilterBtn);
     await tick();
     expect(pdcFilterBtn.classList.contains("active")).toBe(true);
-    expect(feedEl.textContent).toContain("PDC auto-intercepted");
-    expect(feedEl.textContent).not.toContain("Laser fired on raider_1");
+    expect(feedEl.textContent).toContain("point defense stopped a torpedo");
+    expect(feedEl.textContent).not.toContain("A laser shot from your ship hit Raider.");
 
     // Wave ES: Decoupled free-flight state highlights from the cockpit frame
     const lock = { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" };
@@ -11297,7 +11307,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    const flying = {
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -11309,7 +11319,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    };
+    app.tacsim.observeSpaceCockpit(flying);
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
@@ -11325,14 +11336,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.lastSpaceCombatPulse).toBeNull();
     expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
 
-    // An impact pulse displays the hitmarker
-    app.tacsim.lastSpaceCombatPulse = { seq: 101, kind: "impact", isKill: false };
+    // Q-53-16: the row of a hit shows the hitmarker. A hit on the player's own ship shows none.
+    const taken = combatRow(1, { shooter: rowShip("raider_1", "Raider"), target: OWN_SHIP, section: "drive" });
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken] });
+    await tick();
+    expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2)] });
     await tick();
     const hitEl = screen.getByLabelText("space naval impact hitmarker");
     expect(hitEl.getAttribute("data-hitmarker")).toBe("hit");
 
-    // Kill/disabled naval impact upgrades hitmarker to kill
-    app.tacsim.lastSpaceCombatPulse = { seq: 102, kind: "impact", isKill: true };
+    // A ship put out of the fight upgrades the hitmarker
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2), combatRow(3), combatRow(4, { kind: "disabled" })] });
     await tick();
     expect(screen.getByLabelText("space naval impact hitmarker").getAttribute("data-hitmarker")).toBe("kill");
 
@@ -11789,9 +11804,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_gz", label: "Corsair", range_m: 12000, facet: "front" },
         mounts: [{ id: "laser_gz", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 }],
       },
+      combat: [
+        combatRow(1, { target: rowShip("raider_gz") }),
+        combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_2") }),
+      ],
     });
-    app.tacsim.observeSys("Laser battery fired on `raider_gz` for 22 damage.");
-    app.tacsim.observeSys("Railgun salvo fired at `corsair_2`.");
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11805,7 +11822,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(lockEvBtn);
     expect(onCmd).toHaveBeenCalledWith("+tac/lock corsair_2");
 
-    const lockedEvBtn = screen.getByRole("button", { name: "Lock raider_gz from Beam event" }) as HTMLButtonElement;
+    const lockedEvBtn = screen.getByRole("button", { name: "Lock raider_gz from Laser Hit event" }) as HTMLButtonElement;
     expect(lockedEvBtn.getAttribute("aria-pressed")).toBe("true");
 
     deck.unmount();
@@ -12460,10 +12477,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         },
         tow,
         clamp,
+        combat: [
+          combatRow(1, { target: rowShip("raider_hq") }),
+          combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_hq2") }),
+        ],
       });
     feed(hulk, hulk);
-    app.tacsim.observeSys("Laser battery fired on `raider_hq`.");
-    app.tacsim.observeSys("Railgun salvo fired at `corsair_hq2`.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12489,7 +12508,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(false);
 
     // 2. Already-locked combat log pill is disabled while other contact pill remains clickable
-    const lockedLogBtn = screen.getByRole("button", { name: "Lock raider_hq from Beam event" }) as HTMLButtonElement;
+    const lockedLogBtn = screen.getByRole("button", { name: "Lock raider_hq from Laser Hit event" }) as HTMLButtonElement;
     const otherLogBtn = screen.getByRole("button", { name: "Lock corsair_hq2 from Railgun event" }) as HTMLButtonElement;
     expect(lockedLogBtn.disabled).toBe(true);
     expect(otherLogBtn.disabled).toBe(false);
@@ -13459,8 +13478,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_jd", label: "Corsair", range_m: 12000, facet: "front" },
         mounts: [],
       },
+      combat: [combatRow(1, { target: rowShip("raider_jd") })],
     });
-    app.tacsim.observeSys("Laser battery fired at `raider_jd`");
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -17517,8 +17536,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.selfAvatar.primaryHex).not.toBe("e03030");
 
     // 4. B-52: 30 space combat events exceed the 24-item ring while spaceCombatTally tracks full cumulative count
-    for (let i = 1; i <= 30; i++) {
-      app.tacsim.observeSys(`Laser battery fired at \`raider_${i}\``);
+    // Each frame carries the last rows again, so a client counts by their numbers.
+    for (let i = 1; i < 30; i++) {
+      app.tacsim.observeSpaceCockpit({ callsign: "Kestrel", combat: [combatRow(i), combatRow(i + 1)] });
     }
     expect(app.tacsim.spaceCombatEvents.length).toBe(24);
     expect(app.tacsim.spaceCombatTally?.fired).toBe(30);

@@ -550,6 +550,8 @@ describe("a desk that has moved", () => {
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
     ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
     ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
+    ["squad", [/^Customs/], [network("law_receipts")], []],
+    ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
     ["trade", ["Works & Yard", "Contacts"], [{ feed: "tactics.contacts", params: {} }, envelopes], []],
   ])("opens %s %s with one request and no command of its own", async (kind, way, asked, commands) => {
     server.app.tacsim.openModal(kind);

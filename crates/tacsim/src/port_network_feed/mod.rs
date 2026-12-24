@@ -83,8 +83,9 @@ use self::relay_fleet::build_relay_fleet_json;
 use self::relay_foundry::build_relay_foundry_json;
 use self::relays::build_relays_section;
 use self::stances::build_stances_json;
-use crate::client_sync::decode_closed_params;
-use crate::port_feed_wire::{FeedFrame, Sections, disabled_frame, enabled_store, panel_reply};
+use crate::port_feed_wire::{
+    Sections, decode_closed_params, disabled_frame, enabled_store, open_port_frame, panel_reply,
+};
 
 /// Pulled panel feed returning live relay network topology/schedules, factions,
 /// standings, territory control, stances, and light-speed-safe envelopes.
@@ -186,7 +187,7 @@ fn build_port_network_frame(
     if enabled_store(w).is_none() {
         return disabled_frame(PORT_NETWORK_FEED, PORT_NETWORK_SCHEMA_VERSION);
     }
-    let mut frame = FeedFrame::open(
+    let (mut frame, _) = open_port_frame(
         w,
         actor,
         PORT_NETWORK_FEED,

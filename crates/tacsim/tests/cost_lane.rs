@@ -8013,8 +8013,9 @@ fn block_distance(a: char, b: char) -> i64 {
 
 /// How much finished business the old world has, of each kind.
 const FINISHED: u64 = 5_000;
-/// The most records that one more craft of the reader's may cost a pull of the fleet feed.
-const MAX_READS_A_CRAFT: u64 = 10;
+/// The most records that one more craft of the reader's may cost a pull of the fleet feed: for her row,
+/// and for whether she can be lent.
+const MAX_READS_A_CRAFT: u64 = 15;
 
 /// The sections that this world has for nobody, so the test says nothing of their cost: it has no
 /// launch, and no reader stands in a berth gallery or at a simulator.
@@ -8056,7 +8057,13 @@ fn feed_reads(
         ),
         (
             tacsim::port_fleet_feed::PORT_FLEET_FEED,
-            &["hulls", "passengers", "captives", "crew_status"],
+            &[
+                "hulls",
+                "passengers",
+                "captives",
+                "crew_status",
+                "unit_grants",
+            ],
             &["include_completed_orders", "include_completed_passengers"],
         ),
         (

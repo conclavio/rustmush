@@ -15,7 +15,7 @@ web/dist/
 web/src/lib/pixel/mush_pixel.wasm
 # Doc 31 cut UD.1: copied by the same script from crates/mush-pixel/models/
 web/src/lib/pixel/models/
-# Doc 31 cut UD.2: copied by the same script (the designer's catalogue)
+# Copied by the same script: the unit and gun packs that the studio reads
 web/src/lib/designer/content/
 # Doc 43 cut TS.9: the browser smoke's traces, screenshots and HTML report
 web/test-results/

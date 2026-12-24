@@ -1,17 +1,22 @@
 //! **The wire rules the port feeds share** (doc 53a, batch F3): `port.industry`,
 //! `port.finance`, `port.fleet`, `port.operations`, `port.network` and `port.jobs`.
 //!
-//! `docs/interface/08-panel-feeds.md` states the rules for a client author. A shape that more than
-//! one feed sends is made here, so that the page stays true of them all.
+//! `docs/interface/08-panel-feeds.md` states the rules for a client author. The request, the header, a
+//! list and the size of a frame are `mush_core::panel_wire`'s, as for every panel feed (doc 53, unit
+//! CL.42). A shape that names a port, a site, a person or an organization, and that more than one feed
+//! sends, is made here, so that the page stays true of them all.
 
-use mush_core::{CanonicalId, ObjId, World, panel_changes};
+pub(crate) use mush_core::panel_wire::{
+    FeedFrame, NO_CAP, Sections, capped, decode_closed_params, disabled_frame, marked, merged,
+    panel_reply, preview,
+};
+use mush_core::{CanonicalId, ObjId, World};
 use mush_economy::{EconomicClock, EconomicDeadline};
 use mush_market::MarketId;
 use mush_org::{MembershipStatus, OrgId, OrgStore, PrincipalId};
-use mush_proto::{OutputEvent, PanelFrameKind, RichText};
+use mush_proto::RichText;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value, json};
-use smol_str::SmolStr;
+use serde_json::{Value, json};
 
 use crate::port::coop::port_name;
 use crate::port::def::PortDef;
@@ -19,51 +24,6 @@ use crate::port::market::ports;
 use crate::port_trade_feed::resolve_actor_venue;
 use crate::store::TacsimStore;
 use crate::surface::retrieval::principal_name;
-
-/// The most bytes one frame may take, as `port.trade` has it.
-pub(crate) const MAX_FEED_FRAME_BYTES: usize = 128 * 1024;
-/// The most bytes sent of a text that has no short limit of its own.
-pub(crate) const MAX_PREVIEW_BYTES: usize = 512;
-/// The cap of a list that is cut only when its frame is too large.
-pub(crate) const NO_CAP: usize = usize::MAX;
-
-/// **The sections a client asked for.** A request that names none gets the header alone, so that a
-/// new section makes no older request dearer.
-#[derive(Debug, Default, Deserialize)]
-#[serde(transparent)]
-pub(crate) struct Sections(Option<Vec<String>>);
-
-impl Sections {
-    pub(crate) fn asks(&self, name: &str) -> bool {
-        self.0.iter().flatten().any(|asked| asked == name)
-    }
-
-    /// Whether the request has no list of sections, not even an empty one.
-    pub(crate) const fn left_out(&self) -> bool {
-        self.0.is_none()
-    }
-
-    /// The same, or all of `known` when the list is left out. The clients of `port.trade` are
-    /// older than its sections, and read them all.
-    pub(crate) fn or_all(self, known: &[&str]) -> Self {
-        let all = || known.iter().map(|name| (*name).to_owned()).collect();
-        Self(Some(self.0.unwrap_or_else(all)))
-    }
-
-    /// Refuse a name the feed does not have, as an unknown parameter is refused: a client that
-    /// misspells a section would otherwise read its absence as an answer.
-    pub(crate) fn check(&self, known: &[&str], err_msg: &str) -> Result<(), RichText> {
-        let unknown = self
-            .0
-            .iter()
-            .flatten()
-            .any(|name| !known.contains(&name.as_str()));
-        if unknown {
-            return Err(RichText::plain(err_msg));
-        }
-        Ok(())
-    }
-}
 
 /// Read an object id in either form: `"#901"`, as every frame writes it, or the bare number.
 pub(crate) fn object_id<'de, D: Deserializer<'de>>(
@@ -166,228 +126,30 @@ pub(crate) fn enabled_store(w: &World) -> Option<&TacsimStore> {
         .filter(|store| store.enabled())
 }
 
-/// All a client reads where the game is switched off.
-pub(crate) fn disabled_frame(feed: &str, version: u32) -> Value {
-    json!({ "schema": { "id": feed, "version": version }, "enabled": false })
-}
-
-/// **One frame being built**: the header every feed sends, then the sections asked for.
-pub(crate) struct FeedFrame<'a> {
-    data: Map<String, Value>,
+/// **The header of a port feed**: that of every feed, and the port the reader stands in. The market
+/// they stand in comes back beside it.
+pub(crate) fn open_port_frame<'a>(
+    w: &World,
+    actor: ObjId,
+    feed: &str,
+    version: u32,
     sections: &'a Sections,
-    /// The market the reader stands in.
-    pub(crate) venue: Option<MarketId>,
+) -> (FeedFrame<'a>, Option<MarketId>) {
+    let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
+    let mut frame = FeedFrame::open(w, actor, feed, version, sections);
+    let here = port_of_venue_word(w, venue.as_ref().map(MarketId::as_str));
+    stand_at(&mut frame, here);
+    frame.put("aboard_docked_port_name", json!(aboard_docked_port));
+    (frame, venue)
 }
 
-impl<'a> FeedFrame<'a> {
-    /// A frame with nothing in it yet, for a feed that has a header of its own.
-    pub(crate) fn empty(sections: &'a Sections, venue: Option<MarketId>) -> Self {
-        Self {
-            data: Map::new(),
-            sections,
-            venue,
+/// Name the port the reader stands in, by [`port_fields`].
+pub(crate) fn stand_at(frame: &mut FeedFrame<'_>, port: Value) {
+    if let Value::Object(fields) = port {
+        for (name, value) in fields {
+            frame.put(&name, value);
         }
     }
-
-    pub(crate) fn open(
-        w: &World,
-        actor: ObjId,
-        feed: &str,
-        version: u32,
-        sections: &'a Sections,
-    ) -> Self {
-        let (venue, aboard_docked_port) = resolve_actor_venue(w, actor);
-        let mut frame = Self::empty(sections, venue);
-        frame.put("schema", json!({ "id": feed, "version": version }));
-        frame.put("enabled", json!(true));
-        frame.put("now_ic", json!(w.world_ic_now().at));
-        frame.put("now_utc", json!(w.now()));
-        let here = port_of_venue_word(w, frame.venue.as_ref().map(MarketId::as_str));
-        frame.stand_at(here);
-        frame.put("aboard_docked_port_name", json!(aboard_docked_port));
-        frame.put_revisions(w, actor, feed, None);
-        frame
-    }
-
-    /// Say how often each section asked for has changed for the reader, by the count that
-    /// `panel.changed` sends, and when that count began. `in_header` is a section that the header
-    /// itself holds, so it is in every answer.
-    pub(crate) fn put_revisions(
-        &mut self,
-        w: &World,
-        actor: ObjId,
-        feed: &str,
-        in_header: Option<&str>,
-    ) {
-        let asked = self.sections.0.iter().flatten().map(String::as_str);
-        let revisions: Map<String, Value> = asked
-            .chain(in_header)
-            .map(|name| {
-                let section = format!("{feed}/{name}");
-                let changed = panel_changes::revision(w, actor, &section);
-                (section, json!(changed))
-            })
-            .collect();
-        self.put("revisions", Value::Object(revisions));
-        self.put("started_utc", json!(panel_changes::started_utc(w, actor)));
-    }
-
-    /// Put a header value, sent whatever sections are asked for.
-    pub(crate) fn put(&mut self, name: &str, value: Value) {
-        self.data.insert(name.to_owned(), value);
-    }
-
-    /// Name the port the reader stands in.
-    pub(crate) fn stand_at(&mut self, port: Value) {
-        if let Value::Object(fields) = port {
-            self.data.extend(fields);
-        }
-    }
-
-    /// Add a section when the client asked for it. One nobody asked for is not built.
-    pub(crate) fn section(&mut self, name: &str, build: impl FnOnce() -> Value) {
-        if self.sections.asks(name) {
-            self.put(name, build());
-        }
-    }
-
-    pub(crate) fn finish(self) -> Value {
-        Value::Object(self.data)
-    }
-}
-
-/// Send `data`, the answer to `params`, with its longest lists cut if it is too large. `err_msg` is
-/// for a frame that is too large with every list empty.
-///
-/// The request goes back in the header, because not every client keeps the id that ties an answer to
-/// it, and the same feed can be asked for in two ways at once.
-pub(crate) fn panel_reply(
-    feed: &'static str,
-    params: &Value,
-    mut data: Value,
-    err_msg: &str,
-) -> Result<OutputEvent, RichText> {
-    if data["enabled"] == json!(true) {
-        data["params"] = match params {
-            Value::Null => json!({}),
-            asked => asked.clone(),
-        };
-    }
-    if !fit_frame(&mut data, MAX_FEED_FRAME_BYTES) {
-        return Err(RichText::plain(err_msg));
-    }
-    Ok(OutputEvent::Panel {
-        feed: SmolStr::new_static(feed),
-        kind: PanelFrameKind::Keyframe,
-        data,
-    })
-}
-
-/// **The one shape of a list that can be cut**: at most `cap` rows, how many there are, and whether
-/// rows are missing. `items` are only what the reader may see, or the total would tell of the rest,
-/// and stand in order of need, because a cut takes the last.
-pub(crate) fn capped<T>(items: Vec<T>, cap: usize, row: impl FnMut(T) -> Value) -> Value {
-    let total = items.len();
-    let rows: Vec<Value> = items.into_iter().take(cap).map(row).collect();
-    json!({ "total": total, "truncated": rows.len() < total, "rows": rows })
-}
-
-/// **A [`capped`] list that says whether its record read.** Every list a record can fail to give
-/// goes through here, so that no rows never reads as nothing there: of one that did not read,
-/// nobody knows how many there are.
-pub(crate) fn marked(list: Value, unreadable: bool) -> Value {
-    let list = merged(list, json!({ "record_unreadable": unreadable }));
-    if unreadable {
-        return merged(list, json!({ "total": Value::Null }));
-    }
-    list
-}
-
-/// The start of `text`, cut at a character boundary, and whether it was cut.
-pub(crate) fn preview(text: &str) -> (&str, bool) {
-    let end = text.floor_char_boundary(MAX_PREVIEW_BYTES);
-    (text.get(..end).unwrap_or_default(), end < text.len())
-}
-
-fn encoded_len(v: &Value) -> usize {
-    serde_json::to_vec(v).map_or(usize::MAX, |bytes| bytes.len())
-}
-
-/// Cut the longest list, then the next longest, until `data` fits `max` bytes. False when nothing
-/// is left to cut.
-fn fit_frame(data: &mut Value, max: usize) -> bool {
-    loop {
-        let over = encoded_len(data).saturating_sub(max);
-        if over == 0 {
-            return true;
-        }
-        let mut longest = None;
-        measure(data, &mut String::new(), &mut longest);
-        let Some(list) = longest.and_then(|(_, at)| data.pointer_mut(&at)) else {
-            return false;
-        };
-        let mut freed = 0_usize;
-        if let Some(rows) = list.get_mut("rows").and_then(Value::as_array_mut) {
-            while freed < over
-                && let Some(row) = rows.pop()
-            {
-                freed = freed.saturating_add(encoded_len(&row)).saturating_add(1);
-            }
-        }
-        if let Some(truncated) = list.get_mut("truncated") {
-            *truncated = Value::Bool(true);
-        }
-    }
-}
-
-/// The bytes of `v`, and in `longest` the [`capped`] list with the most of its own. A list inside a
-/// row counts for itself and not for the list around it, so that a long log is cut before the ship
-/// it belongs to.
-fn measure(v: &Value, at: &mut String, longest: &mut Option<(usize, String)>) -> usize {
-    let mut child = |key: &str, v: &Value, at: &mut String| {
-        let end = at.len();
-        at.push('/');
-        at.push_str(key);
-        let bytes = measure(v, at, longest);
-        at.truncate(end);
-        bytes.saturating_add(1)
-    };
-    match v {
-        Value::Array(items) => {
-            let mut bytes = 0_usize;
-            for (n, item) in items.iter().enumerate() {
-                bytes = bytes.saturating_add(child(&n.to_string(), item, at));
-            }
-            bytes
-        }
-        Value::Object(fields) => {
-            if let (Some(rows @ Value::Array(items)), Some(Value::Bool(_))) =
-                (fields.get("rows"), fields.get("truncated"))
-            {
-                let bytes = child("rows", rows, at);
-                if !items.is_empty() && longest.as_ref().is_none_or(|(most, _)| bytes >= *most) {
-                    *longest = Some((bytes, at.clone()));
-                }
-                return 0;
-            }
-            let mut bytes = 0_usize;
-            for (key, field) in fields {
-                bytes = bytes
-                    .saturating_add(key.len().saturating_add(3))
-                    .saturating_add(child(key, field, at));
-            }
-            bytes
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => encoded_len(v),
-    }
-}
-
-/// `base` with the fields of `more`.
-pub(crate) fn merged(mut base: Value, more: Value) -> Value {
-    if let (Value::Object(base), Value::Object(more)) = (&mut base, more) {
-        base.extend(more);
-    }
-    base
 }
 
 /// **The three keys that name a port**: `port`, its entry in the lane pack, as `port.trade` sends
@@ -479,6 +241,7 @@ pub(crate) mod port_sample;
 pub(crate) mod test_rig {
     use super::*;
     use crate::port::families::PortHandles;
+    use mush_proto::OutputEvent;
     use mush_testkit::TestWorld;
 
     /// The composed game, so the typed families a pulled feed reads are registered.
@@ -694,7 +457,7 @@ pub(crate) mod test_rig {
                 conn: 1,
                 actor,
                 id: 1,
-                name: SmolStr::new_static(feed),
+                name: feed.into(),
                 args,
             },
             &mut out,
@@ -833,75 +596,6 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-    /// A frame of two lists, the first with a list of its own inside its one row.
-    fn sample() -> Value {
-        let text = |n: usize| json!({ "text": "x".repeat(n) });
-        json!({
-            "enabled": true,
-            "ships": capped(vec![1], NO_CAP, |_| json!({
-                "name": "Salt Moth",
-                "log": capped(vec![100; 40], NO_CAP, text),
-            })),
-            "jobs": capped(vec![100; 5], NO_CAP, text),
-        })
-    }
-
-    /// **B-554**: a frame that is too large loses the last rows of its longest list, says so, and
-    /// keeps the rest. A log inside a ship's row is cut before the ship.
-    #[test]
-    fn an_oversized_frame_loses_the_end_of_its_longest_list() -> TestResult {
-        let whole = sample();
-        let mut cut = whole.clone();
-        check!(fit_frame(&mut cut, encoded_len(&whole)));
-        check_eq!(cut, whole);
-
-        let max = encoded_len(&whole) - 1_000;
-        check!(fit_frame(&mut cut, max));
-        check!(encoded_len(&cut) <= max);
-        let log = &cut["ships"]["rows"][0]["log"];
-        let kept = log["rows"].as_array().map_or(0, Vec::len);
-        check!((25..40).contains(&kept), "{kept} log rows kept");
-        check_eq!(log["total"], json!(40));
-        check_eq!(log["truncated"], json!(true));
-        check_eq!(cut["ships"]["truncated"], json!(false));
-        check_eq!(cut["jobs"], whole["jobs"]);
-
-        // Then the next longest, and at last nothing is left to cut.
-        check!(fit_frame(&mut cut, 700));
-        check_eq!(cut["ships"]["rows"][0]["log"]["rows"], json!([]));
-        check_eq!(cut["jobs"]["truncated"], json!(true));
-        check!(!fit_frame(&mut cut, 50));
-        Ok(())
-    }
-
-    /// **B-552**: of a list whose record does not read nobody knows the total, and no rows is not
-    /// none.
-    #[test]
-    fn a_list_whose_record_does_not_read_has_no_total() -> TestResult {
-        let list = || capped(vec![1, 2], NO_CAP, |n| json!(n));
-        check_eq!(
-            marked(list(), false),
-            json!({ "rows": [1, 2], "total": 2, "truncated": false, "record_unreadable": false })
-        );
-        check_eq!(
-            marked(list(), true),
-            json!({ "rows": [1, 2], "total": null, "truncated": false, "record_unreadable": true })
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_long_text_is_cut_between_characters_and_says_so() -> TestResult {
-        let short = "a".repeat(MAX_PREVIEW_BYTES);
-        check_eq!(preview(&short), (short.as_str(), false));
-        // Three bytes each, and the limit falls inside one.
-        let long = "\u{2014}".repeat(MAX_PREVIEW_BYTES);
-        let (text, cut) = preview(&long);
-        check!(cut);
-        check_eq!(text.len(), MAX_PREVIEW_BYTES / 3 * 3);
-        Ok(())
-    }
-
     /// **B-498**: the clock goes with the number, whichever clock it is.
     #[test]
     fn a_deadline_says_its_clock() -> TestResult {
@@ -934,7 +628,10 @@ mod tests {
                 "port.finance",
                 "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
             ),
-            ("port.fleet", "hulls passengers captives crew_status"),
+            (
+                "port.fleet",
+                "hulls passengers captives crew_status unit_grants",
+            ),
             (
                 "port.operations",
                 "license end_user rigs stations claims salvage used_hulls open_fields active_fields tickets notes",

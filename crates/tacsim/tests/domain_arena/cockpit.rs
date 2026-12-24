@@ -2573,6 +2573,11 @@ mod fixture {
             objective: None,
             motor: None,
             own_last_hit_ms: None,
+            score: tacsim::arena::score::Score {
+                shots: 3,
+                hits: 2,
+                kills: 0,
+            },
             party: PartyId::RED,
             pose: Pose {
                 x_cm: i64::from(YOU.0) * 1_000 + 500,

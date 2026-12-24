@@ -3633,7 +3633,8 @@ impl LocalSpaceBubble {
     /// `mush_pixel::space_cockpit::SpaceCockpitPicture`. `None` for a ship that is not here.
     ///
     /// The bubble holds no world, so `space_panel_pair_for_hull` adds what only the world knows:
-    /// the picket, the tow line and the collar, and each reader's bridge.
+    /// the picket, the tow line and the collar, and each reader's bridge. It adds her rows of the
+    /// fight too, which the encounter keeps.
     #[must_use]
     pub fn cockpit_feed(&self, observer_ship_id: &str) -> Option<CockpitFrame> {
         let obs = self.ships.get(observer_ship_id)?;
@@ -3749,6 +3750,7 @@ impl LocalSpaceBubble {
             active_decoy_ms: obs.active_decoy_ms,
             bodies,
             contacts,
+            combat: Vec::new(),
             fire: super::view::fire_picture(self, observer_ship_id)
                 .map(|picture| super::view::fire_feed(&picture)),
             cluster: None,

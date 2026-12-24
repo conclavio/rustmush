@@ -1133,7 +1133,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 23] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 25] = [
     (
         "port.trade/simulator_history/matches/can_replay",
         "tacsim/tests/domain_arena/cockpit.rs",
@@ -1157,6 +1157,16 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 23] = [
         "port.fleet/hulls/may_trade_hold",
         "tacsim/src/port_fleet_feed/hulls.rs",
         "a_pilot_without_office_is_told_that_the_ship_does_not_read",
+    ),
+    (
+        "port.fleet/unit_grants/can_revoke",
+        "tacsim/tests/domain_economy/port_feed_gates_grants.rs",
+        "port_feed_gates_match_the_commands",
+    ),
+    (
+        "port.fleet/unit_grants/can_lend",
+        "tacsim/tests/domain_economy/port_feed_gates_grants.rs",
+        "port_feed_gates_match_the_commands",
     ),
     (
         "port.network/relays/pairs/can_use",

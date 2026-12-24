@@ -605,7 +605,7 @@ fn port_feed_samples_match_the_live_frames() {
         &mut rig.tw,
         captain,
         tacsim::port_fleet_feed::PORT_FLEET_FEED,
-        json!({ "sections": ["hulls", "passengers", "captives", "crew_status"] }),
+        json!({ "sections": ["hulls", "passengers", "captives", "crew_status", "unit_grants"] }),
     );
     let hull = first(&fleet, "/hulls");
     assert!(hull["orders_plan"]["inflight"].is_object(), "{hull}");
