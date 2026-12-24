@@ -5001,6 +5001,50 @@ fn an_order_filed_after_the_clearance_runs_at_the_next_port() {
     assert_eq!(frame["filed"], false, "{frame}");
     let (frame, _) = draft(&mut rig, pilot, "file from=stickney sell metals 5");
     assert_eq!(frame["filed"], true, "{frame}");
+
+    // No order fires while she lies there cleared: the next of them waits for the other port.
+    let waits = |id: u32| serde_json::json!(["waiting", id, null, "docking"]);
+    assert_eq!(feed_next_due(&mut rig, pilot), waits(1));
+    let out = run(&mut rig.tw, pilot, "+ship/orders");
+    let due = "Next due: order 1 when the Salt Moth docks at Stickney Yards.";
+    assert!(out.contains(due), "{out}");
+    let _ = order(&mut rig, pilot, "clear");
+    for (id, line) in [(3, "sell metals 5"), (4, "file depart ceres")] {
+        let out = order(&mut rig, pilot, line);
+        assert!(!out.contains("fires on the next tick"), "{out}");
+        assert_eq!(feed_next_due(&mut rig, pilot), waits(id));
+        let _ = order(&mut rig, pilot, "clear");
+    }
+}
+
+/// A ship that is cleared for a place in open space may dock at any port after it. So nobody can say where
+/// her next order runs, and a plan that is filed as the feed page says names no port.
+#[test]
+fn an_order_filed_after_a_clearance_for_open_space_names_no_port() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let vault = hold_vault(&rig.tw, &row);
+    seed_pool(&mut rig, vault, "propellant", 55, LotId(901));
+    seed_pool(&mut rig, vault, "provisions", 60, LotId(902));
+    board(&mut rig, pilot, "Salt Moth");
+    let undock = "+ship/undock pallas_inclined_belt throttle=500";
+    let out = run(&mut rig.tw, pilot, undock);
+    assert!(out.contains("Clearance filed for Pallas"), "{out}");
+
+    let (frame, _) = draft(&mut rig, pilot, "check sell metals 5");
+    assert_eq!(frame["from"]["venue"], serde_json::Value::Null, "{frame}");
+    let (frame, _) = draft(&mut rig, pilot, "file rev=0 sell metals 5");
+    assert_eq!(frame["filed"], true, "{frame}");
+    let step = feed_plan(&mut rig, pilot)["steps"]["rows"][0].clone();
+    assert_eq!(step["port_name"], serde_json::Value::Null, "{step}");
+    let next = serde_json::json!(["waiting", 1, null, "docking"]);
+    assert_eq!(feed_next_due(&mut rig, pilot), next);
+    let out = run(&mut rig.tw, pilot, "+ship/orders");
+    let due = "Next due: order 1 when the Salt Moth docks.";
+    assert!(out.lines().any(|line| line == due), "{out}");
+    let out = run(&mut rig.tw, pilot, "+ship/plan");
+    let planned = "Order 1 runs at the next port; it is planned there.";
+    assert!(out.contains(planned), "{out}");
 }
 
 /// Every departure of a plan is checked from the port where it will run: the route, and the place that

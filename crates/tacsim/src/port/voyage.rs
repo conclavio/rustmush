@@ -692,7 +692,10 @@ pub(crate) fn lane_ports(w: &World) -> Vec<(&PortDef, Option<&PortMap>)> {
 }
 
 /// The port whose venue is `venue`: its name and its map.
-fn port_of_venue<'a>(w: &'a World, venue: &CanonicalId) -> Option<(String, Option<&'a PortMap>)> {
+pub(crate) fn port_of_venue<'a>(
+    w: &'a World,
+    venue: &CanonicalId,
+) -> Option<(String, Option<&'a PortMap>)> {
     lane_ports(w)
         .into_iter()
         .find(|(def, _)| def.venue == *venue)

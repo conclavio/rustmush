@@ -44,8 +44,8 @@ use crate::port::families::{TicketId, strict_decimal_u32};
 use crate::port::ship::{Berth, berth_of, hull_view, off_the_lanes};
 use crate::port::voyage::{
     Passage, VoyageState, aboard, cleared_for, journey_venue, lane_ports, match_waypoint,
-    parse_throttle, passage_of, souls_aboard, ticket_at, utc_day_word, utc_hhmm, venue_name,
-    waypoint_label,
+    parse_throttle, passage_of, port_of_venue, souls_aboard, ticket_at, utc_day_word, utc_hhmm,
+    venue_name, waypoint_label,
 };
 use crate::port::when::{
     MAX_WINDOW_SECS, NotBefore, hhmm_minutes, parse_at, parse_until, render_due, resolve_due,
@@ -1011,8 +1011,8 @@ pub(crate) struct RunsAt {
 /// The port each order of `orders` will run at, from the cursor on —
 /// `None` for finished orders and where it is not known (lead note 2j(i)): the walk
 /// starts at the hull's berth (or, under way or cleared to leave, the passage's destination) and switches
-/// to each open depart's destination after it. Off the lanes she may dock at any port, so it
-/// starts nowhere.
+/// to each open depart's destination after it. Off the lanes, or cleared for a place in open space, she
+/// may dock at any port, so it starts nowhere.
 pub(crate) fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<RunsAt>> {
     let hull = orders.hull;
     let mut here: Option<RunsAt> = match (passage_of(w, hull), berth_of(w, hull)) {
@@ -1022,9 +1022,9 @@ pub(crate) fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<RunsAt>>
         }),
         (_, Berth::Docked { def, .. }) => {
             let venue = cleared_for(w, hull).unwrap_or(&def.venue);
-            Some(RunsAt {
+            port_of_venue(w, venue).map(|(name, _)| RunsAt {
                 venue: Some(venue.clone()),
-                name: venue_name(w, venue),
+                name,
             })
         }
         (_, Berth::UnderWay | Berth::Elsewhere) => None,
@@ -1053,20 +1053,21 @@ pub(crate) fn ports_of_orders(w: &World, orders: &Orders) -> Vec<Option<RunsAt>>
         .collect()
 }
 
-/// The venue the hull is docked at, if it is.
-fn docked_venue(w: &World, hull: ObjId) -> Option<CanonicalId> {
+/// **The venue where the port runs the trades and the departures of the hull's plan now**: her berth's,
+/// and none while she is away from every port or cleared to leave.
+fn plan_venue(w: &World, hull: ObjId) -> Option<CanonicalId> {
     match berth_of(w, hull) {
-        Berth::Docked { def, .. } => Some(def.venue.clone()),
-        Berth::UnderWay | Berth::Elsewhere => None,
+        Berth::Docked { def, .. } if cleared_for(w, hull).is_none() => Some(def.venue.clone()),
+        Berth::Docked { .. } | Berth::UnderWay | Berth::Elsewhere => None,
     }
 }
 
 /// **When a depart at the cursor is due, as the renders read it**: its stored reach
-/// when it names the venue the hull is docked at, else what it would resolve to if
+/// when it names the [`plan_venue`], else what it would resolve to if
 /// reached now (the `+ship/orders` rule).
 #[must_use]
 pub(crate) fn render_reach(w: &World, hull: ObjId, order: &Order) -> i64 {
-    let venue = docked_venue(w, hull);
+    let venue = plan_venue(w, hull);
     order
         .reached
         .as_ref()
@@ -1173,7 +1174,7 @@ fn render_orders(w: &World, goods: &GoodsTable, orders: &Orders) -> Vec<String> 
         "The {name}'s sailing plan ({mark}), revision {}: {state}.",
         orders.rev
     )];
-    let present = docked_venue(w, hull).map(|venue| venue_name(w, &venue));
+    let present = plan_venue(w, hull).map(|venue| venue_name(w, &venue));
     let under_way = matches!(berth_of(w, hull), Berth::UnderWay);
     let ports = ports_of_orders(w, orders);
     for (index, order) in orders.orders.iter().enumerate() {
@@ -1308,20 +1309,15 @@ pub(crate) fn next_due<'a>(
         return NextDue::Inflight(id);
     }
     let hull = orders.hull;
-    match (&order.what, berth_of(w, hull)) {
-        (What::Depart { to, .. }, Berth::Docked { .. }) => NextDue::Departs {
+    match (&order.what, plan_venue(w, hull)) {
+        (What::Depart { to, .. }, Some(_)) => NextDue::Departs {
             id,
             to,
             due: depart_due(w, hull, order).unwrap_or_else(|| w.now()),
         },
-        (What::Stop, _) | (What::Buy { .. } | What::Sell { .. }, Berth::Docked { .. }) => {
-            NextDue::NextTick(id)
-        }
+        (What::Stop, _) | (What::Buy { .. } | What::Sell { .. }, Some(_)) => NextDue::NextTick(id),
         (What::AwaitTv { slot, .. }, _) => NextDue::Parking { id, slot: *slot },
-        (
-            What::Buy { .. } | What::Sell { .. } | What::Depart { .. },
-            Berth::UnderWay | Berth::Elsewhere,
-        ) => NextDue::Docking {
+        (What::Buy { .. } | What::Sell { .. } | What::Depart { .. }, None) => NextDue::Docking {
             id,
             port: orders
                 .position(id)
@@ -1875,7 +1871,7 @@ pub(crate) fn fires_next(w: &World, orders: &Orders, id: u32) -> bool {
     due_now
         && orders.cursor == Some(id)
         && orders.state == PlanState::Running
-        && matches!(berth_of(w, orders.hull), Berth::Docked { .. })
+        && plan_venue(w, orders.hull).is_some()
 }
 
 /// **The one write of an edit**: the cursor, the next revision, and the whole document, checked.

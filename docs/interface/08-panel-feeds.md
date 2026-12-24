@@ -197,7 +197,7 @@ there. It edits, launches or leaves that other ship, so send none for this row.
 | `inflight` | The step is being carried out |
 | `next_tick` | The step runs on the next tick, some seconds from now |
 | `scheduled` | The step is a departure from where she lies, due at `due_utc`. One that is not after `now_utc` is due now |
-| `waiting` | The step waits for what `waits_for` says: `"docking"`, until she docks, or `"parking"`, until her rigs are parked |
+| `waiting` | The step waits for what `waits_for` says: `"docking"`, until she docks at the next port (also while she still lies at her berth, cleared to leave), or `"parking"`, until her rigs are parked |
 
 `due_utc` is there for `scheduled`, and for a departure that waits for docking while its hour is ahead:
 she leaves no sooner than both. `departs_utc` of the plan is another thing: the hour that
@@ -291,7 +291,7 @@ Nothing else sends it, and a query for it gets no frame.
 | `most_minor` | The most that the buys with a price limit can pay, all together, or null when none has a limit. A `fill` counts as a full tank or locker. Each row has its own |
 | `unlimited_buy_count` | How many buys have no `max=`. They pay what the board asks, and are not in `most_minor` |
 | `rev` | The revision of the sailing plan |
-| `from` | The port where the first of these orders runs |
+| `from` | The port where the first of these orders runs. Its keys are null for a ship in open space, or cleared for a place there |
 
 **A plan that spends takes a second press.** Send the check, show `most_text`, how many buys have no limit and
 the forecasts, and file on the second press. A plan that is `"plain"` can be filed at once. The fuel of a
@@ -300,7 +300,8 @@ departure is bought by a buy, and a duty is in `port.passage`, so neither is in 
 **Send `rev=` and `from=` with every plan that a button files**, before the first order, with the `rev` and the
 `venue` of `from` that the check gave: `+ship/order file rev=4 from=ceres buy …; depart …`. The first refuses a
 plan that was filed already, or one made before somebody changed the plan. The second refuses one that was
-made for a port that the ship has left.
+made for a port that the ship has left. Leave `from=` out when `venue` of `from` is null: she may dock at any
+port, so nobody can say where the first order runs.
 
 ## Rigs and salvage
 

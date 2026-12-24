@@ -374,7 +374,8 @@ destination, with a full, an empty and a short-fueled ship, `can_depart` is what
   `from=` from being filed for a ship that has left.
 - A whole plan is refused also for a `fill` with no departure behind it, and for a good that she has no place for.
 - An order that was filed after `+ship/undock` was shown at the port she was leaving, with a forecast from its board.
-  The port runs it at the next one. `+ship/orders`, `+ship/plan` and `port.fleet` say so now.
+  The port runs it at the next one. `+ship/orders`, `+ship/plan` and `port.fleet` say so now, and that it waits until
+  she docks. After a clearance for a place in open space nobody can name that port.
 - The story of the query is in `domain_world/voyage.rs`, beside the departures that it repeats.
 
 **No mark for `panel.changed`:** a passage is as old as the frame, as the sky and the hold move under it. What a filed
