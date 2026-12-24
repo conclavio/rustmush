@@ -1464,6 +1464,10 @@ pub const CHARGE_WAITS: &str =
 pub const CHARGE_STOPPED: &str = "#{id} is stopped, and nothing is taken for it now.";
 /// The account cannot cover it: `{amount}`.
 pub const DEBT_SHORT: &str = "Your account cannot cover {amount}; nothing was paid.";
+/// Nothing is paid by anybody.
+pub const DEBTS_FROZEN: &str = "The economy is frozen until staff clear it; nothing was paid.";
+/// The account it is paid from is frozen or closed.
+pub const DEBT_ACCOUNT_OFF: &str = "Your account is not active; nothing was paid.";
 /// `+debts`' usage.
 pub const DEBTS_USAGE: &str = "Usage: +debts  |  +debts/pay <id>";
 
@@ -1537,7 +1541,7 @@ fn charge_line(w: &World, who: &PrincipalId, id: u64) -> Option<&'static str> {
 }
 
 /// **What `+debts/pay <id>` checks before it pays**: that `id` is one of `owed`, what `who` owes
-/// ([`owed`]), and that the account covers it. A debt and the cause it is paid under, or the
+/// ([`owed`]), that the economy and the account are open, and that the account covers it. A debt and the cause it is paid under, or the
 /// command's refusal.
 pub(crate) fn payable<'a>(
     w: &World,
@@ -1553,13 +1557,18 @@ pub(crate) fn payable<'a>(
             let line = charge_line(w, who, id).unwrap_or(NO_SUCH_DEBT);
             line.replace("{id}", &id.to_string())
         })?;
-    let covered = w
-        .module_state::<EconomyStore>()
-        .and_then(|store| store.snapshot().account(debt.debit_account))
-        .and_then(|a| {
-            let left = a.available()?.checked_sub(debt.amount)?;
-            Some(a.credit.permits(left))
-        });
+    let store = w.module_state::<EconomyStore>();
+    if store.is_some_and(EconomyStore::is_frozen) {
+        return Err(DEBTS_FROZEN.to_owned());
+    }
+    let account = store.and_then(|store| store.snapshot().account(debt.debit_account));
+    if account.is_some_and(|a| a.status != mush_economy::AccountStatus::Active) {
+        return Err(DEBT_ACCOUNT_OFF.to_owned());
+    }
+    let covered = account.and_then(|a| {
+        let left = a.available()?.checked_sub(debt.amount)?;
+        Some(a.credit.permits(left))
+    });
     if covered == Some(true) {
         Ok((debt, cause))
     } else {

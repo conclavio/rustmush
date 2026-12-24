@@ -490,6 +490,13 @@ owner = "economy"
 reason = "World-task `#[cfg(test)]` rig: seeds economy state a durability case then drives."
 
 [[site]]
+module = "mush-market/tests::ex1a"
+accessor = "World::module_state_mut"
+slot = "EconomyStore"
+owner = "economy"
+reason = "Test rig: makes the filter of the economy's keys wrong about the next one (doc 13 §2.4), which no verb can, so that the market is seen to ask the store for it."
+
+[[site]]
 path = "crates/mush-server/src/world_task/tests.rs"
 accessor = "World::module_state_mut"
 slot = "NpcHostState"

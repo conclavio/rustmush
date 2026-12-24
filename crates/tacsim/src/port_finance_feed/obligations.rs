@@ -4,14 +4,13 @@ use std::cmp::Reverse;
 
 use mush_core::{ObjId, World};
 use mush_economy::{
-    AccountId, EconomicClock, EconomicDeadline, EconomySnapshot, EconomyStore, InstrumentId,
-    Obligation, ObligationAct, ObligationCause, ObligationStatus,
+    AccountId, EconomicClock, EconomicDeadline, EconomySnapshot, EconomyStore, Obligation,
+    ObligationAct, ObligationCause, ObligationStatus,
 };
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
 use super::whose_json;
-use crate::economy::CREDIT;
 use crate::port_feed_wire::{
     Reader, Share, capped, deadline_json, gate_json, merged, principal_json,
 };
@@ -157,12 +156,8 @@ fn cause_word(cause: &ObligationCause) -> &'static str {
 
 pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
     let actor = reader.actor;
-    let credit_inst = InstrumentId::new(CREDIT);
-    let seen = w
-        .module_state::<EconomyStore>()
-        .map_or_else(Vec::new, |economy| {
-            obligations_in_view(w, economy.snapshot(), reader)
-        });
+    let economy = w.module_state::<EconomyStore>().map(EconomyStore::snapshot);
+    let seen = economy.map_or_else(Vec::new, |economy| obligations_in_view(w, economy, reader));
     let me = PrincipalId::Object(actor);
     let owed = owed(w, &me);
     capped(seen, MAX_OBLIGATIONS, |row| {
@@ -177,6 +172,9 @@ pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
         });
         let every = |clock| schedule.cadence.filter(|_| schedule.clock == clock);
         let blocked = payable(w, &me, &owed, o.id.0).err();
+        // In the currency of the account it is taken from, as `@obligation/list` writes it.
+        let payer = economy.and_then(|economy| economy.account(o.debit_account));
+        let instrument = payer.map(|account| &account.instrument);
         let debt = json!({
             "id": o.id.0,
             "role": row.role,
@@ -184,7 +182,7 @@ pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
             "cause": cause_word(&o.cause),
             "status": status,
             "amount_minor": o.amount.minor(),
-            "amount_text": format_price(w, credit_inst.as_ref(), o.amount),
+            "amount_text": format_price(w, instrument, o.amount),
             "debit_account_id": shown_account(w, actor, o.debit_account),
             "credit_account_id": shown_account(w, actor, o.credit_account),
             "due": due,

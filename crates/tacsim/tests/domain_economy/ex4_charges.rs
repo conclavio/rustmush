@@ -184,6 +184,37 @@ fn ex4_a_week_offline_costs_a_hull_840_cr_as_arrears_and_she_still_undocks() {
     );
     let owed = &frame["hulls"]["rows"][0]["berth_arrears"];
     assert_eq!(owed["debts"][0]["can_pay"], true, "{owed}");
+    // Nor while her account is frozen, or the whole economy.
+    let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+    let account = account.expect("her account").id;
+    let refused = |rig: &mut Rig, line: &str| {
+        let frame = crate::support::pull_feed(
+            &mut rig.tw,
+            who,
+            tacsim::port_fleet_feed::PORT_FLEET_FEED,
+            serde_json::json!({ "sections": ["hulls"] }),
+        );
+        let debt = &frame["hulls"]["rows"][0]["berth_arrears"]["debts"][0];
+        assert_eq!(debt["pay_blocked_text"], line, "{debt}");
+        let said = run(&mut rig.tw, who, &pay);
+        assert_eq!(said.trim(), line);
+    };
+    let freeze = |rig: &mut Rig, status| {
+        crate::driving_rig::staff_hand(rig, |ctx| {
+            mush_economy::set_account_status(ctx, account, status)
+        });
+    };
+    freeze(&mut rig, mush_economy::AccountStatus::Frozen);
+    refused(&mut rig, tacsim::surface::retrieval::DEBT_ACCOUNT_OFF);
+    freeze(&mut rig, mush_economy::AccountStatus::Active);
+    for frozen in [true, false] {
+        crate::driving_rig::staff_hand(&mut rig, |ctx| {
+            mush_economy::set_economy_frozen(ctx, frozen)
+        });
+        if frozen {
+            refused(&mut rig, tacsim::surface::retrieval::DEBTS_FROZEN);
+        }
+    }
     let said = run(&mut rig.tw, who, &pay);
     assert!(said.contains("paid: "), "{said}");
 }
