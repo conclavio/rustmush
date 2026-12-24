@@ -2854,6 +2854,9 @@ impl TuiApp {
                     }
                     return queries;
                 }
+                if feed.as_str() == mush_pixel::space_cockpit::SPACE_COCKPIT_FEED {
+                    self.space_log.observe_frame(data);
+                }
                 if feed.as_str() == mush_pixel::docking::SPACE_DOCKING_FEED
                     && *kind == PanelFrameKind::Keyframe
                 {
@@ -22534,7 +22537,7 @@ mod tests {
 
         // B-145 #11: non-space Sys lines do not pollute space_log when space cockpit is inactive
         app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "Railgun direct hit on Corsair-2.",
+            "[PICKET] Heave to for inspection.",
         )));
         assert!(
             app.space_log.entries().is_empty(),
@@ -22565,7 +22568,7 @@ mod tests {
         };
         let mut app = app();
         app.pixel.switch_kind_live(PictureKind::SpaceCockpit);
-        let hit = OutputEvent::Sys(RichText::plain("Railgun direct hit on Corsair-2."));
+        let hit = OutputEvent::Sys(RichText::plain("[PICKET] Heave to for inspection."));
         let mut logged = |event: OutputEvent| {
             app.apply_event(&event);
             app.apply_event(&hit);
