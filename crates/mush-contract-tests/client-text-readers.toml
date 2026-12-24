@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.35", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -28,7 +28,6 @@ accountStanding = { functions = ["parseWavePpLicenseState"], units = ["CL.39"] }
 activeContracts = { functions = ["parseActiveContractsLines"], units = ["CL.37"] }
 activeRoster = { functions = ["parseActiveRosterLines", "parseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = ["CL.38b"] }
-bayReport = { functions = ["parseBayLines", "parseBayQuoteCreditsMinor", "parseBayQuoteMinutes"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["parseCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["parseCoreLines"], units = ["CL.36"] }
@@ -43,8 +42,8 @@ salvageDesk = { functions = ["parseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["parseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
-"the bay's planner cards" = { functions = ["evaluateCoopDrydockReadiness", "partForSlot", "buildBayStripVsRepairPlan", "buildWorkshopTariffAuditor", "buildWorkshopLaborScheduleAdvisor"], units = ["CL.35"] }
-"whether a ship is ready, and whether she can be sold" = { functions = ["buildFleetBayReadinessAdvisor", "buildHullResaleReadinessAdvisor"], units = ["CL.35"] }
+"an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.36", "CL.37", "CL.39"] }
+"whether a Dray can be refitted, until `hulls` says so" = { functions = ["evaluateCoopDrydockReadiness"], units = ["CL.35b"] }
 "whether an order can still be canceled" = { functions = ["isIndustryOrderCancelPastHalf"], units = ["CL.36"] }
 "a job's rank, its load, and the hull in its command" = { functions = ["evaluateAndRankJobBoardCards", "buildJobAndTradeStackPlan", "resolveJobCommandWithHull"], units = ["CL.37"] }
 
@@ -53,7 +52,6 @@ accountStanding = { functions = ["foldAccountStandingLines", "parseAccountStandi
 activeContracts = { functions = ["foldActiveContractsLines"], units = ["CL.37"] }
 activeRoster = { functions = ["foldActiveRosterLines"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["CL.38b"] }
-bayReport = { functions = ["foldBayLines"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["foldCoreLines"], units = ["CL.36"] }
@@ -122,7 +120,6 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.35" = ["+bay"]
 "CL.36" = [
   "@mind/check", "@mind/info", "@mind/list",
   "+core", "+enduser", "+enduser/show", "+minds", "+minds/holdings", "+minds/next", "+ship/mind", "+works", "+yard",
@@ -159,7 +156,6 @@ accountStanding = { functions = ["ParseAccountStandingLines", "ParseWavePpLicens
 activeContracts = { functions = ["ParseActiveContractsLines"], units = ["CL.37"] }
 activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
-bayReport = { functions = ["ParseBayLines", "ParseBayQuoteCreditsMinor", "ParseBayQuoteMinutes"], units = ["CL.35"] }
 campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
 coreDesk = { functions = ["ParseCoreLines"], units = ["CL.36"] }
@@ -178,8 +174,8 @@ treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"]
 wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
-"the bay's planner cards" = { functions = ["EvaluateCoopDrydockReadiness", "PartForSlot", "BuildBayStripVsRepairPlan", "BuildWorkshopTariffAuditor", "BuildWorkshopLaborScheduleAdvisor"], units = ["CL.35"] }
-"whether a ship is ready, and whether she can be sold" = { functions = ["BuildFleetBayReadinessAdvisor", "BuildHullResaleReadinessAdvisor"], units = ["CL.35"] }
+"an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.36", "CL.37", "CL.39"] }
+"whether a Dray can be refitted, until `hulls` says so" = { functions = ["EvaluateCoopDrydockReadiness"], units = ["CL.35b"] }
 "whether an order can still be canceled" = { functions = ["IsIndustryOrderCancelPastHalf"], units = ["CL.36"] }
 "a job's rank, its load, and the hull in its command" = { functions = ["EvaluateAndRankJobCards", "BuildJobAndTradeStackPlan", "ResolveJobCommandWithHull"], units = ["CL.37"] }
 "the words of the quarry's frames" = { functions = ["ClassifySoundingYieldGrade"], units = ["CL.38b"] }
@@ -258,7 +254,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 
 [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.35" = ["+bay"]
 "CL.36" = [
   "@mind/check", "@mind/info", "@mind/list",
   "+core", "+enduser", "+enduser/show", "+minds", "+minds/holdings", "+minds/next", "+ship/mind", "+works", "+yard",
@@ -307,7 +302,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.35" = ["+bay"]
 "CL.36" = ["+core", "+core/offers", "+enduser", "+enduser/show", "+works", "+yard"]
 "CL.37" = [
   "+escort", "+haul", "+market/jobs", "+passage", "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
