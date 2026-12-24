@@ -699,9 +699,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+coop/statement",
     "+enduser",
     "+enduser/show",
-    "+travel/status",
-    "+seat/list",
-    "+crewcall/list",
     "+claim/list",
     "+registry",
 ];
@@ -712,10 +709,6 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+escort",
     "+survey",
     "+passage",
-    "+home",
-    "+guest",
-    "+travel",
-    "+stakeout",
     "+relayfleet",
     "+avatar",
 ];
@@ -888,10 +881,13 @@ mod tests {
         assert!(is_background_ui_query("+works"));
         assert!(is_background_ui_query("+market/jobs haul"));
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
-        assert!(is_background_ui_query("+home"));
-        assert!(!is_background_ui_query("+home/leave #14"));
         // Their desks read feeds, so who types one reads the answer in the log.
         for typed in [
+            "+travel",
+            "+travel/status",
+            "+stakeout",
+            "+home",
+            "+guest",
             "+party",
             "+field",
             "+tv",

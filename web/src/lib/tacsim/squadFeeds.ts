@@ -1,5 +1,6 @@
 // What the Squad window shows of the parties, the fields, the rigs and the billets (doc 53 unit CL.38a), from `party`
-// and `port.operations`, as `docs/interface/08-panel-feeds.md` describes them. The server decides what a player may do.
+// and `port.operations`, and of the homes (CL.56), from `home`, as `docs/interface/08-panel-feeds.md` describes them.
+// The server decides what a player may do.
 // The name of a party and the role of a member are words that somebody wrote: they are shown, and nothing is read from
 // them. The twins are `TacSimSquadFeeds.cs` and the terminal's `squad_desk/`.
 
@@ -15,7 +16,11 @@ import {
   buildTvQuietCommand,
   buildTvReturnCommand,
 } from "./fieldAndRigs";
-import { buildStationCommand } from "./quartersAndRelay";
+import {
+  buildGuestRemoveCommand,
+  buildHomeLeaveCommand,
+  buildStationCommand,
+} from "./quartersAndRelay";
 import {
   buildPartyAcceptCommand,
   buildPartyDeclineCommand,
@@ -25,10 +30,12 @@ import {
   buildPartyUninviteCommand,
 } from "./squadAndLog";
 import { formatMinorCredits } from "./trade";
+import { buildSeatLeaveCommand } from "./travelSeatsOrders";
 import { asRow, listOf, numberIn, OPERATIONS_FEED, said, UNKNOWN, type Row } from "./worldFeeds";
 
 export { OPERATIONS_FEED };
 export const PARTY_FEED = "party";
+export const HOME_FEED = "home";
 
 /** A button with the command that it sends. */
 export interface Act extends GateButton {
@@ -37,13 +44,13 @@ export interface Act extends GateButton {
   readonly command: string | null;
 }
 
-function actOf(label: string, gate: GateButton, command: string | null): Act {
+export function actOf(label: string, gate: GateButton, command: string | null): Act {
   if (gate.disabled) return { ...gate, label, command: null };
   if (command === null) return offAct(label, "The server did not say which one it is.");
   return { ...gate, label, command };
 }
 
-const offAct = (label: string, reason: string): Act => ({
+export const offAct = (label: string, reason: string): Act => ({
   offered: true,
   disabled: true,
   reason,
@@ -52,7 +59,7 @@ const offAct = (label: string, reason: string): Act => ({
 });
 
 /** One that has no gate: the server answers it. */
-const freeAct = (label: string, command: string | null): Act =>
+export const freeAct = (label: string, command: string | null): Act =>
   actOf(label, { offered: true, disabled: false, reason: null }, command);
 
 /** Why buttons are off, each reason once, after the names of its buttons. */
@@ -76,7 +83,7 @@ export function noRowsLine(list: unknown, empty: string): string {
 
 // ---- Parties ------------------------------------------------------------------------------------
 
-/** A person's name. The game no longer has everybody whom a party names. */
+/** A person's name. The game no longer has everybody whom a party or a home names. */
 const nameOf = (person: unknown): string => said(asRow(person)["name"], "somebody who has left the game");
 const idOf = (person: unknown): string => said(asRow(person)["id"]);
 
@@ -197,12 +204,15 @@ export const createdParties = (name: string, parties: unknown): string[] =>
 const sameSomebody = (person: Row, typed: string): boolean =>
   idOf(person) === typed || nameOf(person).toLowerCase() === typed.toLowerCase();
 
-/** `words` is what `+party/invite` got: the party's number and whom. */
-export function invitedPeople(words: string, parties: unknown): string[] {
+/** `words` is the number of a party or of a home, and whom somebody typed. */
+function namedIn(words: string, list: unknown, id: string, people: string): string[] {
   const at = words.indexOf(" ");
-  const party = (listOf(parties) ?? []).find((row) => said(row["id"]) === words.slice(0, at));
-  return (listOf(party?.["invited"]) ?? []).filter((who) => sameSomebody(who, words.slice(at + 1))).map(idOf);
+  const found = (listOf(list) ?? []).find((row) => said(row[id]) === words.slice(0, at));
+  return (listOf(found?.[people]) ?? []).filter((who) => sameSomebody(who, words.slice(at + 1))).map(idOf);
 }
+
+/** `words` is what `+party/invite` got: the party's number and whom. */
+export const invitedPeople = (words: string, parties: unknown): string[] => namedIn(words, parties, "id", "invited");
 
 /** `words` is what `+party/role` got: the party's number, whom, `=` and the role. */
 export function givenRoles(words: string, parties: unknown): string[] {
@@ -212,6 +222,102 @@ export function givenRoles(words: string, parties: unknown): string[] {
     .filter((who) => sameSomebody(who, words.slice(at + 1, is)) && said(who["role"]) === words.slice(is + 1))
     .map(idOf);
 }
+
+// ---- Homes --------------------------------------------------------------------------------------
+
+export interface HomeCard {
+  id: string;
+  property: string;
+  status: string;
+  lines: string[];
+  /** Empty while the home is under review: the server tells nothing of it then. */
+  guestsLine: string;
+  guests: { name: string; sendAway: Act }[];
+  /** Null while the home is under review, as `leave` is. The box beside it names whom. */
+  admit: Act | null;
+  leave: Act | null;
+  /** What moving out does, for its second press. */
+  leaveNames: string;
+  /** Why buttons of this home are off. */
+  reasons: string[];
+}
+
+/** Who carries the home, as `+home` says it. The amount and the date of a rent are in `port.finance`. */
+function fundingLine(value: unknown): string {
+  const funding = asRow(value);
+  const number = (key: string): string => (funding[key] === null ? "none yet" : `#${said(funding[key])}`);
+  switch (funding["kind"]) {
+    case "exact":
+      return `Funding: exact, contract ${number("contract_id")}, rent obligation ${number("obligation_id")}`;
+    case "abstract":
+      return `Funding: abstract, ${said(funding["standing"])}`;
+    default:
+      return `Funding: ${UNKNOWN}`;
+  }
+}
+
+function inspectionLine(value: unknown): string {
+  if (value === null) return "";
+  const term = asRow(value);
+  if (Object.keys(term).length === 0) return `Inspection: ${UNKNOWN}`;
+  return `Inspection: ${said(asRow(term["who"])["name"], "somebody who is gone")} (${said(term["when"]).replaceAll("_", " ")})`;
+}
+
+export function homeCards(homes: unknown): HomeCard[] {
+  return (listOf(homes) ?? []).map((row) => {
+    const [id, property] = [said(row["tenancy_id"]), said(row["property"])];
+    if (row["is_under_review"] === true) {
+      const review = "Staff have to repair the records of this home. Until then only they get in, and no rent is taken.";
+      return {
+        id, property, status: "under review", lines: [review],
+        guestsLine: "", guests: [], admit: null, leave: null, leaveNames: "", reasons: [],
+      };
+    }
+    const guests = listOf(row["guests"])?.map((who) => ({
+      name: nameOf(who),
+      sendAway: freeAct("Send Away", buildGuestRemoveCommand(idOf(who), id)),
+    }));
+    const known = buildHomeLeaveCommand(id);
+    const admit = actOf("Admit", gateButton(row, "can_admit_guest"), known);
+    const endsIt = row["leaving_ends_it_for_all"];
+    // Nobody gives up what they were not told of (Q-53-7).
+    const leave =
+      typeof endsIt === "boolean"
+        ? freeAct("Move Out", known)
+        : offAct("Move Out", "The server did not say whether it ends the home for everybody.");
+    const tenants = listOf(row["tenants"])?.map(nameOf).join(", ") ?? UNKNOWN;
+    const asked = row["is_with_staff"];
+    const lines = [
+      `Tenants: ${tenants}`,
+      fundingLine(row["funding"]),
+      inspectionLine(row["inspection"]),
+      asked === true
+        ? "Staff were asked to decide. Nothing else will happen on its own."
+        : asked === false
+          ? ""
+          : `Whether staff were asked to decide: ${UNKNOWN}`,
+    ];
+    return {
+      id,
+      property,
+      status: said(row["status"]).replaceAll("_", " "),
+      lines: lines.filter((line) => line !== ""),
+      guestsLine: guests ? `Guests: ${guests.length} of ${said(row["max_guests"])}` : `Guests: ${UNKNOWN}`,
+      guests: guests ?? [],
+      admit,
+      leave,
+      leaveNames: `moves you out of ${property} (#${id}) for good${endsIt === true ? " and ends the home for everybody" : ""}`,
+      reasons: whyOff([admit, leave, ...(guests ?? []).map((guest) => guest.sendAway)]),
+    };
+  });
+}
+
+/** The places that let the player in. The server says nothing more of them. */
+export const guestPlaces = (places: unknown): string[] => (listOf(places) ?? []).map((row) => said(row["property"]));
+
+/** `words` is the home's number and whom the player let in. */
+export const admittedGuests = (words: string, homes: unknown): string[] =>
+  namedIn(words, homes, "tenancy_id", "guests");
 
 // ---- Fields -------------------------------------------------------------------------------------
 
@@ -545,10 +651,13 @@ export interface BilletCard {
   acts: Act[];
   /** Ends the player's control, so it asks twice. */
   giveUp: Act | null;
+  /** What it gives up, for its second press. */
+  giveUpNames: string;
   reasons: string[];
 }
 
-export const GIVE_UP_CONTROL = "gives up your control of the station";
+/** What somebody gives up who leaves a seat: nobody can accept that one again. `at` is its unit and its station. */
+export const givesUpSeat = (at: string): string => `gives up your seat at ${at} for good`;
 
 export function billetCards(stations: unknown): BilletCard[] {
   return (listOf(stations) ?? []).map((row) => {
@@ -558,8 +667,9 @@ export function billetCards(stations: unknown): BilletCard[] {
     // The seat of a crew member whom the player directs. Its three gates are false.
     const directs = row["directs_id"];
     const seat = directs !== null && directs !== undefined;
+    const title = `${said(row["unit_name"])} · ${station}`;
     const acts = seat
-      ? [freeAct("Leave Seat", "+seat/leave")]
+      ? []
       : [
           focused === true
             ? freeAct("Release Focus", "+focus/release")
@@ -567,14 +677,16 @@ export function billetCards(stations: unknown): BilletCard[] {
           // The server knows both only for the station that the player drives.
           ...(focused === false ? [] : [actOf("Request Handoff", gateButton(row, "can_handoff"), at("@station/handoff"))]),
         ];
-    const giveUp =
-      seat || focused === false ? null : actOf("Give Up Control", gateButton(row, "can_release"), at("@station/release"));
+    let giveUp: Act | null = null;
+    if (seat) giveUp = freeAct("Leave Seat", buildSeatLeaveCommand());
+    else if (focused !== false) giveUp = actOf("Give Up Control", gateButton(row, "can_release"), at("@station/release"));
     return {
-      title: `${said(row["unit_name"])} · ${station}`,
+      title,
       detail: seat ? `You direct ${said(row["directs_name"])}` : `Role: ${said(row["role"], "the unit has no such station")}`,
       isFocused: focused === true,
       acts: acts.filter((act) => act.offered),
       giveUp: giveUp?.offered ? giveUp : null,
+      giveUpNames: seat ? givesUpSeat(title) : "gives up your control of the station",
       reasons: whyOff(giveUp ? [...acts, giveUp] : acts),
     };
   });

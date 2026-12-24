@@ -27,6 +27,7 @@
         "hull_id": "#412",
         "hull_name": "Salt Moth",
         "is_active": true,
+        "is_captain": true,
         "is_commanded": true,
         "leave_blocked_text": "The Salt Moth is not at a berth; the lock stays sealed.",
         "mark": "FPC-D-0401",

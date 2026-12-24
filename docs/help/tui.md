@@ -232,10 +232,26 @@ On the Squad desk:
   The first Enter shows what that costs you. Enter on a note puts it in the
   box, where you change and send it. The row below it deletes the note.
 - **Quarters & Relay**: the relays you know of and what a message costs
-  (`help relay`), and the stations you have a seat at. From there you take
-  control of one, ask for a handoff, or give your control up.
-- **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
-  waits for you acknowledges it.
+  (`help relay`), your homes with who lives there and who may come in, the
+  places that let you in as a guest, and the stations you have a seat at.
+  **Admit a guest** puts the command in the box. Enter on a guest sends them
+  away, wherever they are. **Move out** says when it ends the home for everybody.
+  From a station's rows you take control of it, ask for a handoff, or give your
+  control up.
+- **Travel & Cmd**: your journey, with the time to the next checkpoint and to
+  the end, and what turning back does. Below it the checkpoint you watch and
+  those you could watch from here, the vehicle that stands where you are, whom
+  you wait for and what you hold (`help travel`). Enter ends or begins each. A
+  hold by `+intercept` shows when it ends. Then the seats of operations that are
+  offered to you, each with its unit, the NPC you would direct and the task.
+  Enter accepts one, activates one you took, or gives up the one you drive. A
+  seat you give up does not come back. Last the orders and reports you sent or
+  got. Enter on one that waits for you acknowledges it.
+- **Foundry & Muster**: the operations whose plan you may read. Enter on one
+  shows who is at each station of your units there, and which stations are
+  vacant. If you declared it, you commit your ship to it here and lock its
+  roster. Nothing says when somebody sits down, so press `r` to look again. Below
+  are the commands of the relay foundry and the relief cruiser.
 - **Field & Rigs**: the fields that hold a party of yours. Its leader sees the
   others and what each is marked, and Enter on one puts `+field/mark` in the box
   (`help field`). Below are all open fields, your rigs with their leases, and
