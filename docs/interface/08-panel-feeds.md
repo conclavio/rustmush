@@ -901,7 +901,7 @@ work them out. Send `hull_id` to get them for another hull.
 | `right` | What the player may have done to her: `kind` is `"title"`, `"grant"`, `"lessee"`, `"salvor"` or `"retrieval"`. Null when they hold no right. `standing` is the same word, but for a ship that the player acts from it is the word of `+ship` |
 | `facility` | Where she would be worked on. Its `class` is `"workshop"` or `"carrier bay"`. When `away` is true no port's workshop has a part in it, nobody is paid, and every price is null. Without a `facility`, `facility_blocked_text` says why |
 | `sections`, `components` | Her sections with their points, and the part in each slot with the rounds of its magazine. A section is `"intact"` while its inner structure is, so judge its armor by `points` and `points_max`. `part` is what the workshop stocks for the slot, with its price |
-| `magazines` | The magazines of a ship, which are no parts of hers. Empty for a rig |
+| `magazines` | The magazines of a ship, which are no parts of hers. Empty for a rig. The last row is her decoy canisters: its `mount` is `"decoys"`, and its `good` is null, because the workshop loads its own |
 | `held_for` | Whom she is held for, after a claim on her was vacated |
 | `last_order` | The open order, or the last one. It stays when the work has ended, so read its `status`: `"open"`, `"done"` or `"canceled"` |
 
