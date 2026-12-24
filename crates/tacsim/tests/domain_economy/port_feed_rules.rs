@@ -1105,8 +1105,15 @@ fn a_purchase_is_told_to_its_buyer() {
     };
     let accept = |rig: &mut Rig, who: ObjId, expected: Told| {
         let line = format!("+market/quote {}=2", listing(rig));
-        let quoted = run(&mut rig.tw, who, &line);
-        assert!(quoted.contains("Quote #"), "{quoted}");
+        let asked = told(rig, &people, &PURCHASE, |rig| {
+            let quoted = run(&mut rig.tw, who, &line);
+            assert!(quoted.contains("Quote #"), "{quoted}");
+        });
+        assert_eq!(
+            asked,
+            expected[..1],
+            "a price that was asked for is an order"
+        );
         let quote = {
             let market = rig.tw.world().module_state::<MarketStore>().expect("one");
             let who = PrincipalId::Object(who);
@@ -1185,13 +1192,6 @@ fn a_purchase_that_falls_through_is_told_to_its_buyer() {
     assert_eq!(heard, sections.map(|section| (section, vec!["buyer"])));
 }
 
-/// **A sailing plan is told to its author**, who alone reads it. The hour at which she leaves is in
-/// the ship's status line, so the mate is told of that, and a guest aboard of nothing. An order that is
-/// refused tells nobody.
-#[test]
-fn a_sailing_plan_is_told_to_its_author() {
-    let mut rig = stocked();
-    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
 /// **A purchase that its buyer cannot pay is told to nobody**, and the seller reads no contract of it:
 /// they must not learn that somebody tried.
 #[test]
@@ -1222,6 +1222,13 @@ fn a_purchase_that_its_buyer_cannot_pay_is_told_to_nobody() {
     assert_eq!(after["contracts"], before["contracts"]);
 }
 
+/// **A sailing plan is told to its author**, who alone reads it. The hour at which she leaves is in
+/// the ship's status line, so the mate is told of that, and a guest aboard of nothing. An order that is
+/// refused tells nobody.
+#[test]
+fn a_sailing_plan_is_told_to_its_author() {
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
     board(&mut rig, captain);
     let (mate, guest) = (
         beside(&mut rig, "Mate", captain),

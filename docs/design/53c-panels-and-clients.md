@@ -798,7 +798,7 @@ this:
   a quote, through a new ear that the composition installs (`MarketWatch` in `crates/mush-market/src/module.rs`), and
   not by `ContractChanged` as §4 has it. A post, a withdrawal and a listing that runs out change no contract, and a
   purchase that is called off leaves the buyer's orders some seconds after its contract ended. `open_quotes` of
-  `port.trade` can use the same ear. A sale into a person's bid is told to them when it is in force, and never when it
+  `port.trade` uses the same ear. A sale into a person's bid is told to them when it is in force, and never when it
   is refused.
 - **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
   charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
