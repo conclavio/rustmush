@@ -1355,7 +1355,7 @@
                         {operation.title}
                         <span class="sq-badge">{operation.state}</span>
                       </div>
-                      <div class="sq-sub">{operation.detail}</div>
+                      {#each operation.lines as line, li (li)}<div class="sq-sub">{line}</div>{/each}
                     </div>
                     <div class="sq-actions">
                       {#if operation.commit?.offered}

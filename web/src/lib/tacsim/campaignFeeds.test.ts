@@ -59,7 +59,7 @@ describe("the seats of an operation", () => {
 describe("the muster of an operation", () => {
   it("lists the operations whose plan the player reads and that are not over", () => {
     const cards = operationCards(frame["operations"], null);
-    expect(cards.map(({ id, title, state, detail }) => [id, title, state, detail])).toEqual([
+    expect(cards.map(({ id, title, state, lines }) => [id, title, state, ...lines])).toEqual([
       [3, "Operation #3: hold the refinery", "resolving", "0 units in it, 0 of them yours."],
       [2, "Operation #2: hold the refinery", "activated", "0 units in it, 0 of them yours."],
       [1, "Operation #1: hold the refinery", "declared", "2 units in it, 2 of them yours."],
@@ -67,7 +67,7 @@ describe("the muster of an operation", () => {
     ]);
     const over = ["resolved", "aborted"].map((state) => ({ id: 9, lens: "plan", state }));
     expect(operationCards({ rows: [...over, { lens: "plan" }] }, null)).toMatchObject([
-      { id: null, state: "unknown", detail: "unknown units in it, unknown of them yours.", own: null, commit: null },
+      { id: null, state: "unknown", lines: ["unknown units in it, unknown of them yours."], own: null, commit: null },
     ]);
   });
 
@@ -75,11 +75,12 @@ describe("the muster of an operation", () => {
     const closed = "That operation is no longer taking units.";
     // Nobody is offered it in an operation that somebody else declared.
     expect(operationCards(frame["operations"], hulls).map(({ commit }) => sends(commit))).toEqual([
-      ["Commit the Phoenix", null, closed],
-      ["Commit the Phoenix", "@op/join op2=#91", null],
-      ["Commit the Phoenix", "@op/join op1=#91", null],
+      ["Commit Ship", null, closed],
+      ["Commit Ship", "@op/join op2=#91", null],
+      ["Commit Ship", "@op/join op1=#91", null],
       null,
     ]);
+    expect(operationCards(frame["operations"], hulls)[2]!.lines[1]).toBe("The Phoenix, which you command, is not in it.");
     const own = { ...rows(frame["operations"])[2]!, units: [{ id: "#91", name: "Phoenix" }] };
     expect(operationCards({ rows: [own] }, hulls)[0]!.commit).toBeNull();
   });

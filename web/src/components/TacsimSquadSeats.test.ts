@@ -132,8 +132,9 @@ it("commits the ship that the player commands, and reads the muster again", asyn
   await press("Show Muster", 2);
   server.asked.length = 0;
   // In the first operation it is off, and the reason stands there.
-  expect(squad()).toContain("Commit the Passenger Moth: That operation is no longer taking units.");
-  await press("Commit the Passenger Moth", 2);
+  expect(squad()).toContain("Commit Ship: That operation is no longer taking units.");
+  expect(squad()).toContain("The Passenger Moth, which you command, is not in it.");
+  await press("Commit Ship", 2);
   expect(server.commands).toEqual(["@op/join op1=#430"]);
   expect(server.asked).toEqual([asks("operations"), asksMuster]);
 });

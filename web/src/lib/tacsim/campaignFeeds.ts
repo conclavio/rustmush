@@ -100,7 +100,7 @@ export interface OperationCard {
   id: number | null;
   title: string;
   state: string;
-  detail: string;
+  lines: string[];
   /** How many of its units are the player's, or null when the server did not say. */
   own: number | null;
   /** Puts the ship that the player commands into it. Null when that is not theirs to do, or she is in it. */
@@ -128,11 +128,14 @@ export function operationCards(operations: unknown, hulls: unknown): OperationCa
         id: numberIn(row["id"]),
         title: `Operation #${said(row["id"])}: ${said(row["objective"])}`,
         state: said(row["state"]),
-        detail: `${count(row["unit_count"], "unit", "units")} in it, ${own ?? UNKNOWN} of them yours.`,
+        lines: [
+          `${count(row["unit_count"], "unit", "units")} in it, ${own ?? UNKNOWN} of them yours.`,
+          ...(commits ? [`The ${said(ship["hull_name"])}, which you command, is not in it.`] : []),
+        ],
         own,
         commit: commits
           ? actOf(
-              `Commit the ${said(ship["hull_name"])}`,
+              "Commit Ship",
               gateButton(row, "can_join"),
               formatOpJoinCommand(said(row["id"]), said(ship["hull_id"])),
             )
