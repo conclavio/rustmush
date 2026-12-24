@@ -38,6 +38,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import { featureSwitches } from "$lib/tacsim/featureSwitches";
+  import { CONSTANTS, UNITS } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
     auditIndustryOrder,
@@ -387,6 +388,8 @@
     computeSellableCargoOffers,
     computeVendorQuickBuyPlan,
     CORRIDOR_DESTINATIONS,
+    PERSONAL_SALE_CUT_PERMILLE,
+    PERSONAL_SALE_LEVY_PERMILLE,
     estimateBestDestinationCargoPayout,
     estimateDestinationCargoNetPnl,
     evaluateCargoRefiningOpportunity,
@@ -11778,7 +11781,7 @@
                     <strong>Corridor Endurance</strong>
                     <span
                       class="badge"
-                      data-tone={liveInterplanetaryCorridors.status === "stores_deep_ready" ? "ok" : liveInterplanetaryCorridors.status === "stores_core_ready" ? "warn" : "danger"}
+                      data-tone={liveInterplanetaryCorridors.status === "stores_deep_ready" ? "ok" : liveInterplanetaryCorridors.status === "stores_low" ? "danger" : "warn"}
                     >
                       {liveInterplanetaryCorridors.statusLabel}
                     </span>
@@ -12928,7 +12931,7 @@
                   </div>
                   {#if coreOfferDraftCommand && Number.isFinite(coreOfferDraftPriceNum) && coreOfferDraftPriceNum > 0}
                     <span class="muted">
-                      28d standing offer · est. net ~{(coreOfferDraftPriceNum * 0.96).toFixed(2)}cr after 3% venue + 1% Registry
+                      28d standing offer · est. net ~{((coreOfferDraftPriceNum * (1000 - PERSONAL_SALE_CUT_PERMILLE - PERSONAL_SALE_LEVY_PERMILLE)) / 1000).toFixed(2)}cr after {PERSONAL_SALE_CUT_PERMILLE / 10}% venue + {PERSONAL_SALE_LEVY_PERMILLE / 10}% Registry
                     </span>
                   {/if}
                 </div>
@@ -14768,7 +14771,7 @@
               <span class="cc-badge">Starter Dray</span>
               <strong>Dray Bulk Hauler</strong>
               <span class="cc-vitals">
-                · 100t cargo hold · 80t propellant tank · 1.0g torch drive (~4h Ceres ↔ Stickney)
+                · {UNITS.dray.cargo_kg / 1000}t cargo hold · {UNITS.dray.propellant_kg / 1000}t propellant tank
               </span>
             </div>
             <div class="cc-sub">
@@ -17143,7 +17146,7 @@
                 {:else if lockerUnread}
                   <span class="muted" role="status">{LOCKER_UNREAD}</span>
                 {:else}
-                  <span class="muted">20 t · 40 m³ port storage vault · 1.00cr/t per IC day</span>
+                  <span class="muted">{CONSTANTS.locker_kg / 1000} t · {CONSTANTS.locker_l / 1000} m³ port storage vault · {(CONSTANTS.locker_minor_per_t_day / 100).toFixed(2)}cr/t per IC day</span>
                 {/if}
               </div>
               <div class="act-row">

@@ -1,0 +1,4191 @@
+{
+  "bodies": {
+    "callisto": {
+      "ascent_mps": 1712,
+      "orbit_au": 0.012537,
+      "ore_goods": null,
+      "outer_kind": "moon",
+      "parent": "jupiter",
+      "period_days": 16.698,
+      "radius_km": 2410,
+      "surface_mg": 124,
+      "zone": null
+    },
+    "ceres": {
+      "ascent_mps": 360,
+      "orbit_au": 2.866568,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 1681.861,
+      "radius_km": 470,
+      "surface_mg": 28,
+      "zone": null
+    },
+    "ceres_halo": {
+      "ascent_mps": 71,
+      "orbit_au": 2.86563,
+      "ore_goods": [
+        "ice_ore",
+        "carbon_ore",
+        "metal_ore"
+      ],
+      "outer_kind": "asteroid_cluster",
+      "parent": null,
+      "period_days": 1681.861,
+      "radius_km": 500,
+      "surface_mg": 1,
+      "zone": "core"
+    },
+    "deimos": {
+      "ascent_mps": 8,
+      "orbit_au": 0.000156773,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": "mars",
+      "period_days": 1.263,
+      "radius_km": 6,
+      "surface_mg": 1,
+      "zone": null
+    },
+    "earth": {
+      "ascent_mps": null,
+      "orbit_au": 1.008744,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 364.783,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "europa": {
+      "ascent_mps": 1417,
+      "orbit_au": 0.00449,
+      "ore_goods": null,
+      "outer_kind": "moon",
+      "parent": "jupiter",
+      "period_days": 3.554,
+      "radius_km": 1561,
+      "surface_mg": 131,
+      "zone": null
+    },
+    "ganymede": {
+      "ascent_mps": 1921,
+      "orbit_au": 0.007153,
+      "ore_goods": null,
+      "outer_kind": "moon",
+      "parent": "jupiter",
+      "period_days": 7.155,
+      "radius_km": 2631,
+      "surface_mg": 143,
+      "zone": null
+    },
+    "hygiea": {
+      "ascent_mps": null,
+      "orbit_au": 2.773779,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 2029.916,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "io": {
+      "ascent_mps": 1794,
+      "orbit_au": 0.002831,
+      "ore_goods": null,
+      "outer_kind": "moon",
+      "parent": "jupiter",
+      "period_days": 1.771,
+      "radius_km": 1822,
+      "surface_mg": 180,
+      "zone": null
+    },
+    "juno": {
+      "ascent_mps": null,
+      "orbit_au": 2.671087,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 1591.755,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "jupiter": {
+      "ascent_mps": null,
+      "orbit_au": 5.328458,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 4332.406,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "kirkwood": {
+      "ascent_mps": null,
+      "orbit_au": 2.860263,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 1681.861,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "kirkwood_gap_3_1": {
+      "ascent_mps": 89,
+      "orbit_au": 2.593732,
+      "ore_goods": [
+        "metal_ore",
+        "strategic_ore"
+      ],
+      "outer_kind": "asteroid_cluster",
+      "parent": null,
+      "period_days": 1443.805,
+      "radius_km": 800,
+      "surface_mg": 1,
+      "zone": "frontier"
+    },
+    "luna": {
+      "ascent_mps": 1677,
+      "orbit_au": 0.002583498,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": "earth",
+      "period_days": 27.534,
+      "radius_km": 1737,
+      "surface_mg": 165,
+      "zone": null
+    },
+    "mars": {
+      "ascent_mps": 3550,
+      "orbit_au": 1.445443,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 687.034,
+      "radius_km": 3390,
+      "surface_mg": 379,
+      "zone": null
+    },
+    "mercury": {
+      "ascent_mps": null,
+      "orbit_au": 0.427374,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 87.97,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "neptune": {
+      "ascent_mps": 16409,
+      "orbit_au": 29.911617,
+      "ore_goods": null,
+      "outer_kind": "planet",
+      "parent": null,
+      "period_days": 60418.865,
+      "radius_km": 24622,
+      "surface_mg": 1115,
+      "zone": null
+    },
+    "pallas": {
+      "ascent_mps": 230,
+      "orbit_au": 2.482328,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 1686.144,
+      "radius_km": 256,
+      "surface_mg": 21,
+      "zone": null
+    },
+    "pallas_inclined_belt": {
+      "ascent_mps": 77,
+      "orbit_au": 2.476333,
+      "ore_goods": [
+        "strategic_ore",
+        "metal_ore"
+      ],
+      "outer_kind": "asteroid_cluster",
+      "parent": null,
+      "period_days": 1686.144,
+      "radius_km": 600,
+      "surface_mg": 1,
+      "zone": "frontier"
+    },
+    "phobos": {
+      "ascent_mps": 11,
+      "orbit_au": 0.000063129,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": "mars",
+      "period_days": 0.319,
+      "radius_km": 11,
+      "surface_mg": 1,
+      "zone": null
+    },
+    "saturn": {
+      "ascent_mps": null,
+      "orbit_au": 9.374879,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 10751.362,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "saturn_b_ring_edge": {
+      "ascent_mps": 63,
+      "orbit_au": 0.000786,
+      "ore_goods": [
+        "ice_ore",
+        "carbon_ore"
+      ],
+      "outer_kind": "asteroid_cluster",
+      "parent": "saturn",
+      "period_days": 0.485,
+      "radius_km": 400,
+      "surface_mg": 1,
+      "zone": "frontier"
+    },
+    "titan": {
+      "ascent_mps": 1867,
+      "orbit_au": 0.007932527,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": "saturn",
+      "period_days": 15.947,
+      "radius_km": 2575,
+      "surface_mg": 138,
+      "zone": null
+    },
+    "triton": {
+      "ascent_mps": 1018,
+      "orbit_au": 0.002371,
+      "ore_goods": null,
+      "outer_kind": "moon",
+      "parent": "neptune",
+      "period_days": 5.877,
+      "radius_km": 1353,
+      "surface_mg": 78,
+      "zone": null
+    },
+    "uranus": {
+      "ascent_mps": 14853,
+      "orbit_au": 20.025099,
+      "ore_goods": null,
+      "outer_kind": "planet",
+      "parent": null,
+      "period_days": 30705.915,
+      "radius_km": 25362,
+      "surface_mg": 887,
+      "zone": null
+    },
+    "venus": {
+      "ascent_mps": null,
+      "orbit_au": 0.723717,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 224.707,
+      "radius_km": null,
+      "surface_mg": null,
+      "zone": null
+    },
+    "vesta": {
+      "ascent_mps": 254,
+      "orbit_au": 2.394235,
+      "ore_goods": null,
+      "outer_kind": null,
+      "parent": null,
+      "period_days": 1325.119,
+      "radius_km": 263,
+      "surface_mg": 25,
+      "zone": null
+    }
+  },
+  "clusters": [
+    {
+      "anchor_body": "ceres",
+      "id": "ceres_halo",
+      "label": "Ceres Halo",
+      "rocks": [
+        {
+          "letter": "A",
+          "spectral": "C-TYPE",
+          "tenure": "commons"
+        },
+        {
+          "letter": "B",
+          "spectral": "S-TYPE",
+          "tenure": "commons"
+        },
+        {
+          "letter": "C",
+          "spectral": "C-TYPE",
+          "tenure": "commons"
+        }
+      ],
+      "zone": "Core"
+    },
+    {
+      "anchor_body": "ceres",
+      "id": "kirkwood_gap_3_1",
+      "label": "Kirkwood 3:1 Gap",
+      "rocks": [
+        {
+          "letter": "A",
+          "spectral": "S-TYPE",
+          "tenure": "open"
+        },
+        {
+          "letter": "B",
+          "spectral": "M-TYPE",
+          "tenure": "open"
+        },
+        {
+          "letter": "C",
+          "spectral": "C-TYPE",
+          "tenure": "open"
+        }
+      ],
+      "zone": "Frontier"
+    },
+    {
+      "anchor_body": "pallas",
+      "id": "pallas_inclined_belt",
+      "label": "Pallas Inclined Belt",
+      "rocks": [
+        {
+          "letter": "A",
+          "spectral": "S-TYPE",
+          "tenure": "held"
+        },
+        {
+          "letter": "B",
+          "spectral": "M-TYPE",
+          "tenure": "held"
+        },
+        {
+          "letter": "C",
+          "spectral": "S-TYPE",
+          "tenure": "open"
+        }
+      ],
+      "zone": "Frontier"
+    },
+    {
+      "anchor_body": "titan",
+      "id": "saturn_b_ring_edge",
+      "label": "Saturn B-Ring Edge",
+      "rocks": [
+        {
+          "letter": "A",
+          "spectral": "C-TYPE",
+          "tenure": "open"
+        },
+        {
+          "letter": "B",
+          "spectral": "C-TYPE",
+          "tenure": "open"
+        },
+        {
+          "letter": "C",
+          "spectral": "S-TYPE",
+          "tenure": "open"
+        }
+      ],
+      "zone": "Frontier"
+    }
+  ],
+  "comment": "Written by crates/tacsim/src/client_reference.rs from the packs and constants of the server. Do not edit. To write it again: TACSIM_BLESS=1 cargo test -p tacsim --lib client_reference",
+  "constants": {
+    "bay_max_fee_minor": 100000,
+    "beam_armor_permille": 200,
+    "claim_floor_t": 50,
+    "claim_paper_floor_t": 100,
+    "claim_stake_minor": 200000,
+    "claim_term_minor": 200000,
+    "days_per_year": 365,
+    "facility_idle_permille": 100,
+    "facility_reopen_days": 7,
+    "haul_bond_permille": 250,
+    "landing_twr_permille": 1200,
+    "license_fee_minor": 250000,
+    "license_term_ic_days": 168,
+    "listing_fee_floor_minor": 1000,
+    "listing_fee_permille": 10,
+    "locker_kg": 20000,
+    "locker_l": 40000,
+    "locker_minor_per_t_day": 100,
+    "max_await_rig_ic_hours": 288,
+    "max_collector_drones": 4,
+    "max_rig_slots": 4,
+    "max_sailing_orders": 16,
+    "max_throttle_permille": 1000,
+    "min_throttle_permille": 250,
+    "mining_laser_frontier_heat": 18,
+    "mining_laser_heat": 6,
+    "mining_laser_ic_secs": 60,
+    "mining_laser_t": 4,
+    "sale_cut_permille": 30,
+    "sale_levy_permille": 10,
+    "unload_ic_secs": 600,
+    "work_units_per_day": 24
+  },
+  "coop": {
+    "buyout_minor": 9000000,
+    "dormancy_real_days": 7,
+    "fixed_reference_minor": {
+      "ice_ore": 1750,
+      "metal_ore": 3500
+    },
+    "hull_names": [
+      "Slack Water",
+      "Cold Comfort",
+      "Ninth Ledger",
+      "Patience Wen",
+      "Kirkwood Lamp",
+      "Long Division",
+      "Dry Season",
+      "Tally Ho"
+    ],
+    "reference_minor": {
+      "carbon_feedstock": 25000,
+      "carbon_ore": 6000,
+      "ice_ore": 1750,
+      "industrial_parts": 52000,
+      "instrument_boards": 90000,
+      "metal_ore": 3500,
+      "metals": 20000,
+      "strategic_ore": 80000,
+      "structural_alloys": 45000,
+      "volatiles": 10000
+    },
+    "registry_prefix": "FPC-D-04",
+    "share_permille": 250,
+    "stake_minor": 2500000,
+    "unit": "dray"
+  },
+  "core_fitting_minor": 10000,
+  "core_integration_permille": 100,
+  "cores": {
+    "I": {
+      "condition_slots": 2,
+      "contact_rows": 12,
+      "integrate_work_units": 24,
+      "memory_keys": 32,
+      "monthly_dies": 64,
+      "odds_rows": 2,
+      "ops_per_think": 1500,
+      "price_minor": 300000,
+      "refit_work_units": 1,
+      "think_ms": 1000
+    },
+    "II": {
+      "condition_slots": 4,
+      "contact_rows": 16,
+      "integrate_work_units": 48,
+      "memory_keys": 64,
+      "monthly_dies": 16,
+      "odds_rows": 4,
+      "ops_per_think": 3000,
+      "price_minor": 800000,
+      "refit_work_units": 2,
+      "think_ms": 500
+    },
+    "III": {
+      "condition_slots": 6,
+      "contact_rows": 24,
+      "integrate_work_units": 96,
+      "memory_keys": 128,
+      "monthly_dies": 4,
+      "odds_rows": 8,
+      "ops_per_think": 4500,
+      "price_minor": 2500000,
+      "refit_work_units": 4,
+      "think_ms": 250
+    }
+  },
+  "crew": [
+    {
+      "duties": [
+        "mining",
+        "recovery"
+      ],
+      "id": "ilya_mendes",
+      "name": "Ilya Mendes",
+      "port": "ceres",
+      "room": "room.c10_slack_line",
+      "scope": "subordinate_operator"
+    },
+    {
+      "duties": [
+        "combat"
+      ],
+      "id": "rook_adeyemi",
+      "name": "Rook Adeyemi",
+      "port": "ceres",
+      "room": "room.c10_slack_line",
+      "scope": "subordinate_operator"
+    },
+    {
+      "duties": [
+        "mining",
+        "recovery"
+      ],
+      "id": "sana_okonkwo",
+      "name": "Sana Okonkwo",
+      "port": "ceres",
+      "room": "room.c10_slack_line",
+      "scope": "detachment_commander"
+    }
+  ],
+  "goods": {
+    "ammo_ap_30": {
+      "class": "trade",
+      "consumable": false,
+      "label": "30 mm AP rounds",
+      "mass_kg": 1,
+      "reference_minor": 1200,
+      "rounds_per_unit": 1,
+      "stowage": "stow.bulk",
+      "unit": "round",
+      "volume_l": 1
+    },
+    "ammo_ball_762": {
+      "class": "trade",
+      "consumable": false,
+      "label": "7.62 mm ball, boxed",
+      "mass_kg": 3,
+      "reference_minor": 2500,
+      "rounds_per_unit": 100,
+      "stowage": "stow.bulk",
+      "unit": "box",
+      "volume_l": 3
+    },
+    "ammo_he_105": {
+      "class": "trade",
+      "consumable": false,
+      "label": "105 mm HE rounds",
+      "mass_kg": 21,
+      "reference_minor": 15000,
+      "rounds_per_unit": 1,
+      "stowage": "stow.bulk",
+      "unit": "round",
+      "volume_l": 30
+    },
+    "ammo_missile": {
+      "class": "trade",
+      "consumable": false,
+      "label": "anti-armor missiles, canistered",
+      "mass_kg": 50,
+      "reference_minor": 150000,
+      "rounds_per_unit": 1,
+      "stowage": "stow.bulk",
+      "unit": "round",
+      "volume_l": 100
+    },
+    "carbon_feedstock": {
+      "class": "trade",
+      "consumable": false,
+      "label": "carbon billet, pressed",
+      "mass_kg": 1000,
+      "reference_minor": 25000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "t",
+      "volume_l": 600
+    },
+    "carbon_ore": {
+      "class": "trade",
+      "consumable": false,
+      "label": "carbon ore, run-of-mine",
+      "mass_kg": 1000,
+      "reference_minor": 5000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "t",
+      "volume_l": 1200
+    },
+    "ice_ore": {
+      "class": "trade",
+      "consumable": false,
+      "label": "ice ore, run-of-mine",
+      "mass_kg": 1000,
+      "reference_minor": 3500,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "t",
+      "volume_l": 1000
+    },
+    "industrial_parts": {
+      "class": "trade",
+      "consumable": false,
+      "label": "yard fittings, crated",
+      "mass_kg": 1000,
+      "reference_minor": 40000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "t",
+      "volume_l": 2300
+    },
+    "instrument_boards": {
+      "class": "trade",
+      "consumable": false,
+      "label": "instrument boards, crated",
+      "mass_kg": 1000,
+      "reference_minor": 90000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "t",
+      "volume_l": 2550
+    },
+    "metal_ore": {
+      "class": "trade",
+      "consumable": false,
+      "label": "metal ore, run-of-mine",
+      "mass_kg": 1000,
+      "reference_minor": 7000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "t",
+      "volume_l": 500
+    },
+    "metals": {
+      "class": "trade",
+      "consumable": false,
+      "label": "metal concentrate",
+      "mass_kg": 1000,
+      "reference_minor": 20000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "t",
+      "volume_l": 400
+    },
+    "pd_box": {
+      "class": "trade",
+      "consumable": false,
+      "label": "point-defense rounds, boxed",
+      "mass_kg": 80,
+      "reference_minor": 25000,
+      "rounds_per_unit": 500,
+      "stowage": "stow.bulk",
+      "unit": "box",
+      "volume_l": 120
+    },
+    "propellant": {
+      "class": "trade",
+      "consumable": true,
+      "label": "reaction mass",
+      "mass_kg": 1000,
+      "reference_minor": 4000,
+      "rounds_per_unit": null,
+      "stowage": "stow.propellant",
+      "unit": "t",
+      "volume_l": 1000
+    },
+    "provisions": {
+      "class": "ship_supply",
+      "consumable": true,
+      "label": "voyage provisions",
+      "mass_kg": 4,
+      "reference_minor": 1000,
+      "rounds_per_unit": null,
+      "stowage": "stow.provisions",
+      "unit": "crew_day",
+      "volume_l": 10
+    },
+    "relay_blank": {
+      "class": "trade",
+      "consumable": false,
+      "label": "relay blanks, crated",
+      "mass_kg": 1200,
+      "reference_minor": 200000,
+      "rounds_per_unit": null,
+      "stowage": "stow.kit",
+      "unit": "each",
+      "volume_l": 1500
+    },
+    "spinal_round": {
+      "class": "trade",
+      "consumable": false,
+      "label": "spinal gun rounds",
+      "mass_kg": 120,
+      "reference_minor": 60000,
+      "rounds_per_unit": 1,
+      "stowage": "stow.bulk",
+      "unit": "round",
+      "volume_l": 150
+    },
+    "strategic_ore": {
+      "class": "trade",
+      "consumable": false,
+      "label": "strategic ore, run-of-mine",
+      "mass_kg": 1000,
+      "reference_minor": 60000,
+      "rounds_per_unit": null,
+      "stowage": "stow.ore",
+      "unit": "t",
+      "volume_l": 600
+    },
+    "structural_alloys": {
+      "class": "trade",
+      "consumable": false,
+      "label": "structural alloy stock",
+      "mass_kg": 1000,
+      "reference_minor": 40000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "t",
+      "volume_l": 300
+    },
+    "tacsim.part.core.command": {
+      "class": "part",
+      "consumable": false,
+      "label": "command core module",
+      "mass_kg": 500,
+      "reference_minor": 2500000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 1000
+    },
+    "tacsim.part.core.doctrine": {
+      "class": "part",
+      "consumable": false,
+      "label": "doctrine core module",
+      "mass_kg": 150,
+      "reference_minor": 300000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 300
+    },
+    "tacsim.part.core.line": {
+      "class": "part",
+      "consumable": false,
+      "label": "line core module",
+      "mass_kg": 250,
+      "reference_minor": 800000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 500
+    },
+    "tacsim.part.plant.hauler_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "hauler power plant",
+      "mass_kg": 30000,
+      "reference_minor": 3000000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 30000
+    },
+    "tacsim.part.plant.light_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "light power plant",
+      "mass_kg": 300,
+      "reference_minor": 500000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 300
+    },
+    "tacsim.part.plant.vehicle_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "vehicle power plant",
+      "mass_kg": 1800,
+      "reference_minor": 2200000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 1800
+    },
+    "tacsim.part.plant.walker_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "walker power plant",
+      "mass_kg": 2500,
+      "reference_minor": 2600000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 2500
+    },
+    "tacsim.part.sensor.eccm_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "counter-jamming pod, mark 1",
+      "mass_kg": 120,
+      "reference_minor": 2000000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 240
+    },
+    "tacsim.part.sensor.ecm_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "jamming pod, mark 1",
+      "mass_kg": 160,
+      "reference_minor": 2400000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 320
+    },
+    "tacsim.part.sensor.thermal_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "thermal sight, mark 1",
+      "mass_kg": 130,
+      "reference_minor": 1800000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 260
+    },
+    "tacsim.part.sensor.visual_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "visual sight, mark 1",
+      "mass_kg": 90,
+      "reference_minor": 900000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 180
+    },
+    "tacsim.part.weapon.autocannon_30": {
+      "class": "part",
+      "consumable": false,
+      "label": "30 mm autocannon mount",
+      "mass_kg": 500,
+      "reference_minor": 1200000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 500
+    },
+    "tacsim.part.weapon.cannon_105": {
+      "class": "part",
+      "consumable": false,
+      "label": "105 mm cannon mount",
+      "mass_kg": 2400,
+      "reference_minor": 2800000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 2400
+    },
+    "tacsim.part.weapon.laser_mk1": {
+      "class": "part",
+      "consumable": false,
+      "label": "laser mount, mark 1",
+      "mass_kg": 1200,
+      "reference_minor": 3600000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 1200
+    },
+    "tacsim.part.weapon.mg_coax": {
+      "class": "part",
+      "consumable": false,
+      "label": "coaxial machine gun",
+      "mass_kg": 40,
+      "reference_minor": 250000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 40
+    },
+    "tacsim.part.weapon.missile_lr": {
+      "class": "part",
+      "consumable": false,
+      "label": "long-range missile rack",
+      "mass_kg": 800,
+      "reference_minor": 1800000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "each",
+      "volume_l": 800
+    },
+    "torpedo": {
+      "class": "trade",
+      "consumable": false,
+      "label": "space torpedoes, canistered",
+      "mass_kg": 400,
+      "reference_minor": 400000,
+      "rounds_per_unit": 1,
+      "stowage": "stow.bulk",
+      "unit": "round",
+      "volume_l": 600
+    },
+    "volatiles": {
+      "class": "trade",
+      "consumable": false,
+      "label": "water ice",
+      "mass_kg": 1000,
+      "reference_minor": 10000,
+      "rounds_per_unit": null,
+      "stowage": "stow.bulk",
+      "unit": "t",
+      "volume_l": 1400
+    }
+  },
+  "hauler": {
+    "goods": [
+      "volatiles",
+      "carbon_feedstock",
+      "structural_alloys",
+      "instrument_boards"
+    ],
+    "hulls": 3,
+    "lot_t": 40,
+    "margin_permille": 100
+  },
+  "import_duty": {
+    "import_duty_permille": 50,
+    "import_goods": [
+      "metal_ore",
+      "ice_ore",
+      "carbon_ore",
+      "strategic_ore",
+      "volatiles",
+      "propellant"
+    ],
+    "note": "Doc 50 cut OP.5 (Q-50-29, Q-50-59): the import duty under the Republic. 50 permille of catalog value is a provisional economy default; the goods are the Belt's exports.",
+    "payee": "republic_customs"
+  },
+  "leases": [
+    {
+      "deposit_minor": 500000,
+      "fee_minor": 140000,
+      "needs_escort_job": false,
+      "pool": 8,
+      "term_ic_days": 168,
+      "unit": "tv_prospector",
+      "word": "prospector"
+    },
+    {
+      "deposit_minor": 1500000,
+      "fee_minor": 250000,
+      "needs_escort_job": true,
+      "pool": 2,
+      "term_ic_days": 168,
+      "unit": "tv_escort",
+      "word": "escort"
+    },
+    {
+      "deposit_minor": 700000,
+      "fee_minor": 180000,
+      "needs_escort_job": false,
+      "pool": 2,
+      "term_ic_days": 168,
+      "unit": "tv_tender",
+      "word": "tender"
+    },
+    {
+      "deposit_minor": 900000,
+      "fee_minor": 220000,
+      "needs_escort_job": false,
+      "pool": 2,
+      "term_ic_days": 168,
+      "unit": "tv_wrecker",
+      "word": "wrecker"
+    }
+  ],
+  "pickets": {
+    "corvette": {
+      "commander": "Customs Picket Commander",
+      "fit": "corvette",
+      "hull_name": "Republic Customs Corvette",
+      "organization": "Republic Customs",
+      "range_m": 6000
+    },
+    "interdictor": {
+      "commander": "Interdictor Picket Commander",
+      "fit": "corvette_interdictor",
+      "hull_name": "Interdictor Picket",
+      "organization": null,
+      "range_m": 18000
+    },
+    "raider": {
+      "commander": "Kaelen Vane",
+      "fit": "raider_heavy",
+      "hull_name": "Belt Raider",
+      "organization": "Kirkwood Corsairs",
+      "range_m": 120000
+    }
+  },
+  "ports": {
+    "ahuna": {
+      "asks": {},
+      "authority": null,
+      "bids": [],
+      "body": "ceres",
+      "emergency": null,
+      "exports": [],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Ahuna Flank",
+      "orgs": [],
+      "premium": null,
+      "release_fee_minor": null,
+      "role": "extraction",
+      "site": {
+        "paper": null,
+        "paper_bond_minor": 0,
+        "tenure": "open",
+        "worked_permille": 0,
+        "zone": "core"
+      }
+    },
+    "ceres": {
+      "asks": {
+        "ammo_ap_30": 1200,
+        "ammo_ball_762": 2500,
+        "ammo_he_105": 15000,
+        "ammo_missile": 150000,
+        "carbon_ore": 6000,
+        "metals": 20000,
+        "propellant": 4000,
+        "provisions": 1000,
+        "strategic_ore": 80000,
+        "volatiles": 10000
+      },
+      "authority": "Freeport Registry",
+      "bids": [
+        {
+          "buyer": "Freeport Works",
+          "cap": 7000,
+          "good": "structural_alloys",
+          "org": "freeport_exchange",
+          "per_ic_day": 0,
+          "price_minor": 52000
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 240,
+          "good": "metal_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 40,
+          "price_minor": 7000
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 120,
+          "good": "carbon_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 20,
+          "price_minor": 5000
+        },
+        {
+          "buyer": "Freeport Exchange",
+          "cap": 12,
+          "good": "strategic_ore",
+          "org": "freeport_exchange",
+          "per_ic_day": 2,
+          "price_minor": 60000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 240,
+          "good": "ice_ore",
+          "org": "occator",
+          "per_ic_day": 40,
+          "price_minor": 3500
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.weapon.cannon_105",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1680000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.weapon.autocannon_30",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 720000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.weapon.laser_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 2160000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.weapon.missile_lr",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1080000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.weapon.mg_coax",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 150000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.sensor.visual_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 540000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.sensor.thermal_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1080000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.sensor.ecm_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1440000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.sensor.eccm_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1200000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.plant.light_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 300000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.plant.vehicle_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1320000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.plant.walker_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1560000
+        },
+        {
+          "buyer": "Occator Water & Propellant",
+          "cap": 4,
+          "good": "tacsim.part.plant.hauler_mk1",
+          "org": "occator",
+          "per_ic_day": 1,
+          "price_minor": 1800000
+        },
+        {
+          "buyer": "Belt Carriers' Cooperative",
+          "cap": 5400,
+          "good": "industrial_parts",
+          "org": "coop",
+          "per_ic_day": 0,
+          "price_minor": 60000
+        }
+      ],
+      "body": "ceres",
+      "emergency": {
+        "goods": [
+          "provisions",
+          "volatiles",
+          "propellant"
+        ],
+        "intake": 100,
+        "org": "freeport_exchange",
+        "ratio_permille": 1500
+      },
+      "exports": [],
+      "facilities": {
+        "recovery": {
+          "capital_major": 4000000,
+          "lifetime_years": 15,
+          "margin_permille": 250,
+          "multiplier_permille": null,
+          "operator": "Tycho Mutual Assurance & Salvage",
+          "slots": 1,
+          "staff": 6,
+          "upkeep_permille": 40,
+          "wage_major": 150
+        },
+        "refinery": {
+          "capital_major": 3000000,
+          "lifetime_years": 30,
+          "margin_permille": 0,
+          "multiplier_permille": null,
+          "operator": "Occator Water & Propellant",
+          "slots": 1,
+          "staff": 6,
+          "upkeep_permille": 20,
+          "wage_major": 150
+        },
+        "works": {
+          "capital_major": 3000000,
+          "lifetime_years": 25,
+          "margin_permille": 250,
+          "multiplier_permille": null,
+          "operator": "Freeport Works",
+          "slots": 2,
+          "staff": 8,
+          "upkeep_permille": 20,
+          "wage_major": 150
+        },
+        "workshop": {
+          "capital_major": 1500000,
+          "lifetime_years": 20,
+          "margin_permille": 250,
+          "multiplier_permille": 1200,
+          "operator": "Occator Water & Propellant",
+          "slots": 2,
+          "staff": 6,
+          "upkeep_permille": 30,
+          "wage_major": 150
+        },
+        "yard": {
+          "capital_major": 5000000,
+          "lifetime_years": 30,
+          "margin_permille": 250,
+          "multiplier_permille": null,
+          "operator": "Freeport Works",
+          "slots": 2,
+          "staff": 8,
+          "upkeep_permille": 20,
+          "wage_major": 150
+        }
+      },
+      "fixed_relay": true,
+      "medical_beds": 2,
+      "mills": [
+        {
+          "batch_t": 20,
+          "in_qty": 5,
+          "makes": "metals",
+          "org": "freeport_exchange",
+          "out_qty": 2,
+          "per_ic_day": 40,
+          "takes": "metal_ore",
+          "with": null,
+          "with_qty": 0
+        },
+        {
+          "batch_t": 20,
+          "in_qty": 5,
+          "makes": "volatiles",
+          "org": "occator",
+          "out_qty": 2,
+          "per_ic_day": 40,
+          "takes": "ice_ore",
+          "with": null,
+          "with_qty": 0
+        },
+        {
+          "batch_t": 20,
+          "in_qty": 5,
+          "makes": "propellant",
+          "org": "occator",
+          "out_qty": 4,
+          "per_ic_day": 20,
+          "takes": "volatiles",
+          "with": null,
+          "with_qty": 0
+        }
+      ],
+      "name": "Ceres Freeport",
+      "orgs": [
+        {
+          "capital_major": 50000,
+          "id": "ceres_clearing",
+          "name": "Ceres Clearing"
+        },
+        {
+          "capital_major": 3100000,
+          "id": "coop",
+          "name": "Belt Carriers' Cooperative"
+        },
+        {
+          "capital_major": 250000,
+          "id": "coop_trust",
+          "name": "Co-op First Captain Trust"
+        },
+        {
+          "capital_major": 4000000,
+          "id": "freeport_exchange",
+          "name": "Freeport Exchange"
+        },
+        {
+          "capital_major": 50000,
+          "id": "occator",
+          "name": "Occator Water & Propellant"
+        },
+        {
+          "capital_major": 50000,
+          "id": "tycho_mutual",
+          "name": "Tycho Mutual Assurance & Salvage"
+        },
+        {
+          "capital_major": 50000,
+          "id": "freeport_registry",
+          "name": "Freeport Registry"
+        },
+        {
+          "capital_major": 50000,
+          "id": "pallas_syndicate",
+          "name": "Pallas Syndicate"
+        },
+        {
+          "capital_major": 1000000,
+          "id": "freeport_works",
+          "name": "Freeport Works"
+        },
+        {
+          "capital_major": 400000,
+          "id": "vesta_carriers",
+          "name": "Vesta Carrying Company"
+        }
+      ],
+      "premium": {
+        "cap_permille": 500,
+        "k_permille": 300
+      },
+      "release_fee_minor": 150000,
+      "role": "port",
+      "site": null
+    },
+    "commons": {
+      "asks": {},
+      "authority": null,
+      "bids": [],
+      "body": "ceres",
+      "emergency": null,
+      "exports": [],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Freeport Commons",
+      "orgs": [],
+      "premium": null,
+      "release_fee_minor": null,
+      "role": "extraction",
+      "site": {
+        "paper": null,
+        "paper_bond_minor": 0,
+        "tenure": "commons",
+        "worked_permille": 400,
+        "zone": "core"
+      }
+    },
+    "deimos": {
+      "asks": {
+        "propellant": 6000,
+        "provisions": 1000
+      },
+      "authority": "Voltaire Bond Authority",
+      "bids": [
+        {
+          "buyer": "Republic Strategic Reserve",
+          "cap": 900,
+          "good": "volatiles",
+          "org": "strategic_reserve",
+          "per_ic_day": 15,
+          "price_minor": 19000
+        },
+        {
+          "buyer": "Republic Strategic Reserve",
+          "cap": 300,
+          "good": "carbon_feedstock",
+          "org": "strategic_reserve",
+          "per_ic_day": 5,
+          "price_minor": 38000
+        },
+        {
+          "buyer": "Syrtis Bonded Imports",
+          "cap": 2400,
+          "good": "structural_alloys",
+          "org": "syrtis_bonded",
+          "per_ic_day": 40,
+          "price_minor": 46000
+        },
+        {
+          "buyer": "Syrtis Bonded Imports",
+          "cap": 1600,
+          "good": "instrument_boards",
+          "org": "syrtis_bonded",
+          "per_ic_day": 26,
+          "price_minor": 110000
+        }
+      ],
+      "body": "deimos",
+      "emergency": {
+        "goods": [
+          "provisions",
+          "volatiles",
+          "propellant"
+        ],
+        "intake": 100,
+        "org": "syrtis_bonded",
+        "ratio_permille": 1500
+      },
+      "exports": [
+        {
+          "export_minor_per_ic_day": 285000,
+          "good": "volatiles",
+          "org": "strategic_reserve",
+          "per_ic_day": 15
+        },
+        {
+          "export_minor_per_ic_day": 190000,
+          "good": "carbon_feedstock",
+          "org": "strategic_reserve",
+          "per_ic_day": 5
+        },
+        {
+          "export_minor_per_ic_day": 1840000,
+          "good": "structural_alloys",
+          "org": "syrtis_bonded",
+          "per_ic_day": 40
+        },
+        {
+          "export_minor_per_ic_day": 2860000,
+          "good": "instrument_boards",
+          "org": "syrtis_bonded",
+          "per_ic_day": 26
+        }
+      ],
+      "facilities": {},
+      "fixed_relay": true,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Voltaire Anchorage",
+      "orgs": [
+        {
+          "capital_major": 50000,
+          "id": "voltaire_bond",
+          "name": "Voltaire Bond Authority"
+        },
+        {
+          "capital_major": 300000,
+          "id": "strategic_reserve",
+          "name": "Republic Strategic Reserve"
+        },
+        {
+          "capital_major": 3100000,
+          "id": "syrtis_bonded",
+          "name": "Syrtis Bonded Imports"
+        }
+      ],
+      "premium": {
+        "cap_permille": 500,
+        "k_permille": 300
+      },
+      "release_fee_minor": 150000,
+      "role": "port",
+      "site": null
+    },
+    "isidis": {
+      "asks": {},
+      "authority": "Isidis Concession Factor",
+      "bids": [
+        {
+          "buyer": "Occator Isidis Tank Farm",
+          "cap": 2000,
+          "good": "propellant",
+          "org": "isidis_tank_farm",
+          "per_ic_day": 40,
+          "price_minor": 5000
+        }
+      ],
+      "body": "mars",
+      "emergency": null,
+      "exports": [
+        {
+          "export_minor_per_ic_day": 10000,
+          "good": "propellant",
+          "org": "isidis_tank_farm",
+          "per_ic_day": 2
+        }
+      ],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Isidis Concession",
+      "orgs": [
+        {
+          "capital_major": 50000,
+          "id": "isidis_factor",
+          "name": "Isidis Concession Factor"
+        },
+        {
+          "capital_major": 300000,
+          "id": "isidis_tank_farm",
+          "name": "Occator Isidis Tank Farm"
+        },
+        {
+          "capital_major": 100000,
+          "id": "meridiani",
+          "name": "Meridiani Security Group"
+        }
+      ],
+      "premium": null,
+      "release_fee_minor": 150000,
+      "role": "port",
+      "site": null
+    },
+    "juling": {
+      "asks": {},
+      "authority": null,
+      "bids": [],
+      "body": "ceres",
+      "emergency": null,
+      "exports": [],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Juling Shadow",
+      "orgs": [],
+      "premium": null,
+      "release_fee_minor": null,
+      "role": "extraction",
+      "site": {
+        "paper": null,
+        "paper_bond_minor": 0,
+        "tenure": "open",
+        "worked_permille": 0,
+        "zone": "core"
+      }
+    },
+    "kerwan": {
+      "asks": {},
+      "authority": null,
+      "bids": [],
+      "body": "ceres",
+      "emergency": null,
+      "exports": [],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Kerwan Floor",
+      "orgs": [],
+      "premium": null,
+      "release_fee_minor": null,
+      "role": "extraction",
+      "site": {
+        "paper": null,
+        "paper_bond_minor": 0,
+        "tenure": "open",
+        "worked_permille": 0,
+        "zone": "core"
+      }
+    },
+    "luna": {
+      "asks": {
+        "instrument_boards": 90000,
+        "propellant": 6000,
+        "provisions": 1000,
+        "structural_alloys": 40000
+      },
+      "authority": "Concord Orbital Access",
+      "bids": [
+        {
+          "buyer": "Cabeus Works",
+          "cap": 800,
+          "good": "metals",
+          "org": "cabeus_works",
+          "per_ic_day": 0,
+          "price_minor": 27000
+        },
+        {
+          "buyer": "Lunar Habitat Board",
+          "cap": 4100,
+          "good": "volatiles",
+          "org": "habitat_board",
+          "per_ic_day": 5,
+          "price_minor": 19500
+        },
+        {
+          "buyer": "Lunar Habitat Board",
+          "cap": 300,
+          "good": "carbon_feedstock",
+          "org": "habitat_board",
+          "per_ic_day": 1,
+          "price_minor": 38000
+        },
+        {
+          "buyer": "Crisium Instruments",
+          "cap": 12,
+          "good": "strategic_ore",
+          "org": "crisium_instruments",
+          "per_ic_day": 2,
+          "price_minor": 65000
+        },
+        {
+          "buyer": "Crisium Instruments",
+          "cap": 40,
+          "good": "metals",
+          "org": "crisium_instruments",
+          "per_ic_day": 8,
+          "price_minor": 26000
+        }
+      ],
+      "body": "luna",
+      "emergency": {
+        "goods": [
+          "provisions",
+          "volatiles",
+          "propellant"
+        ],
+        "intake": 100,
+        "org": "crisium_instruments",
+        "ratio_permille": 1500
+      },
+      "exports": [
+        {
+          "export_minor_per_ic_day": 16000,
+          "good": "provisions",
+          "org": "habitat_board",
+          "per_ic_day": 16
+        }
+      ],
+      "facilities": {},
+      "fixed_relay": true,
+      "medical_beds": 0,
+      "mills": [
+        {
+          "batch_t": 5,
+          "in_qty": 5,
+          "makes": "provisions",
+          "org": "habitat_board",
+          "out_qty": 1000,
+          "per_ic_day": 5,
+          "takes": "volatiles",
+          "with": "carbon_feedstock",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 2,
+          "in_qty": 1,
+          "makes": "instrument_boards",
+          "org": "crisium_instruments",
+          "out_qty": 2,
+          "per_ic_day": 2,
+          "takes": "strategic_ore",
+          "with": "metals",
+          "with_qty": 2
+        }
+      ],
+      "name": "Aitken Highport",
+      "orgs": [
+        {
+          "capital_major": 100000,
+          "id": "concord_fleet",
+          "name": "Concord Fleet Relief Command"
+        },
+        {
+          "capital_major": 50000,
+          "id": "orbital_access",
+          "name": "Concord Orbital Access"
+        },
+        {
+          "capital_major": 250000,
+          "id": "cabeus_works",
+          "name": "Cabeus Works"
+        },
+        {
+          "capital_major": 1000000,
+          "id": "habitat_board",
+          "name": "Lunar Habitat Board"
+        },
+        {
+          "capital_major": 50000,
+          "id": "crisium_instruments",
+          "name": "Crisium Instruments"
+        },
+        {
+          "capital_major": 50000,
+          "id": "highport_victualling",
+          "name": "Highport Victualling Office"
+        }
+      ],
+      "premium": {
+        "cap_permille": 500,
+        "k_permille": 300
+      },
+      "release_fee_minor": 150000,
+      "role": "port",
+      "site": null
+    },
+    "occator": {
+      "asks": {},
+      "authority": null,
+      "bids": [],
+      "body": "ceres",
+      "emergency": null,
+      "exports": [],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Occator Rim",
+      "orgs": [],
+      "premium": null,
+      "release_fee_minor": null,
+      "role": "extraction",
+      "site": {
+        "paper": "occator_outer",
+        "paper_bond_minor": 500000,
+        "tenure": "open",
+        "worked_permille": 0,
+        "zone": "core"
+      }
+    },
+    "rheasilvia": {
+      "asks": {},
+      "authority": null,
+      "bids": [],
+      "body": "vesta",
+      "emergency": null,
+      "exports": [],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Rheasilvia Commons",
+      "orgs": [],
+      "premium": null,
+      "release_fee_minor": null,
+      "role": "extraction",
+      "site": {
+        "paper": null,
+        "paper_bond_minor": 0,
+        "tenure": "commons",
+        "worked_permille": 0,
+        "zone": "core"
+      }
+    },
+    "stickney": {
+      "asks": {
+        "ammo_ap_30": 1200,
+        "ammo_ball_762": 2500,
+        "ammo_he_105": 15000,
+        "ammo_missile": 150000,
+        "industrial_parts": 52000,
+        "instrument_boards": 100000,
+        "pd_box": 25000,
+        "propellant": 6000,
+        "provisions": 1000,
+        "spinal_round": 60000,
+        "strategic_ore": 85000,
+        "structural_alloys": 45000,
+        "torpedo": 400000
+      },
+      "authority": "Stickney Yards",
+      "bids": [
+        {
+          "buyer": "Kasei Metals",
+          "cap": 4000,
+          "good": "metals",
+          "org": "kasei",
+          "per_ic_day": 40,
+          "price_minor": 28000
+        },
+        {
+          "buyer": "Kasei Metals",
+          "cap": 9600,
+          "good": "volatiles",
+          "org": "kasei",
+          "per_ic_day": 0,
+          "price_minor": 20000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 12,
+          "good": "strategic_ore",
+          "org": "stickney_yards",
+          "per_ic_day": 2,
+          "price_minor": 70000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 20,
+          "good": "carbon_ore",
+          "org": "stickney_yards",
+          "per_ic_day": 2,
+          "price_minor": 6000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 10,
+          "good": "structural_alloys",
+          "org": "stickney_yards",
+          "per_ic_day": 2,
+          "price_minor": 46000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.weapon.cannon_105",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1680000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.weapon.autocannon_30",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 720000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.weapon.laser_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 2160000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.weapon.missile_lr",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1080000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.weapon.mg_coax",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 150000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.sensor.visual_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 540000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.sensor.thermal_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1080000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.sensor.ecm_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1440000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.sensor.eccm_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1200000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.plant.light_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 300000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.plant.vehicle_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1320000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.plant.walker_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1560000
+        },
+        {
+          "buyer": "Stickney Yards",
+          "cap": 4,
+          "good": "tacsim.part.plant.hauler_mk1",
+          "org": "stickney_yards",
+          "per_ic_day": 1,
+          "price_minor": 1800000
+        }
+      ],
+      "body": "phobos",
+      "emergency": {
+        "goods": [
+          "provisions",
+          "volatiles",
+          "propellant"
+        ],
+        "intake": 100,
+        "org": "stickney_yards",
+        "ratio_permille": 1500
+      },
+      "exports": [],
+      "facilities": {
+        "refinery": {
+          "capital_major": 6000000,
+          "lifetime_years": 30,
+          "margin_permille": 0,
+          "multiplier_permille": null,
+          "operator": "Kasei Metals",
+          "slots": 1,
+          "staff": 10,
+          "upkeep_permille": 20,
+          "wage_major": 150
+        },
+        "works": {
+          "capital_major": 3000000,
+          "lifetime_years": 25,
+          "margin_permille": 250,
+          "multiplier_permille": null,
+          "operator": "Stickney Yards",
+          "slots": 2,
+          "staff": 8,
+          "upkeep_permille": 20,
+          "wage_major": 150
+        },
+        "workshop": {
+          "capital_major": 1500000,
+          "lifetime_years": 20,
+          "margin_permille": 250,
+          "multiplier_permille": 1000,
+          "operator": "Stickney Yards",
+          "slots": 4,
+          "staff": 6,
+          "upkeep_permille": 30,
+          "wage_major": 150
+        },
+        "yard": {
+          "capital_major": 10000000,
+          "lifetime_years": 30,
+          "margin_permille": 250,
+          "multiplier_permille": null,
+          "operator": "Stickney Yards",
+          "slots": 2,
+          "staff": 12,
+          "upkeep_permille": 20,
+          "wage_major": 150
+        }
+      },
+      "fixed_relay": true,
+      "medical_beds": 4,
+      "mills": [
+        {
+          "batch_t": 20,
+          "in_qty": 5,
+          "makes": "structural_alloys",
+          "org": "kasei",
+          "out_qty": 4,
+          "per_ic_day": 40,
+          "takes": "metals",
+          "with": null,
+          "with_qty": 0
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "ammo_ap_30",
+          "org": "stickney_yards",
+          "out_qty": 500,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "ammo_ball_762",
+          "org": "stickney_yards",
+          "out_qty": 240,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "ammo_he_105",
+          "org": "stickney_yards",
+          "out_qty": 40,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "ammo_missile",
+          "org": "stickney_yards",
+          "out_qty": 4,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "torpedo",
+          "org": "stickney_yards",
+          "out_qty": 2,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "spinal_round",
+          "org": "stickney_yards",
+          "out_qty": 10,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 1,
+          "in_qty": 1,
+          "makes": "pd_box",
+          "org": "stickney_yards",
+          "out_qty": 24,
+          "per_ic_day": 1,
+          "takes": "structural_alloys",
+          "with": "carbon_ore",
+          "with_qty": 1
+        }
+      ],
+      "name": "Stickney Yards",
+      "orgs": [
+        {
+          "capital_major": 600000,
+          "id": "kasei",
+          "name": "Kasei Metals"
+        },
+        {
+          "capital_major": 50000,
+          "id": "stickney_yards",
+          "name": "Stickney Yards"
+        },
+        {
+          "capital_major": 50000,
+          "id": "yard_commissary",
+          "name": "Yard Commissary"
+        },
+        {
+          "capital_major": 20000,
+          "id": "republic_customs",
+          "name": "Republic Customs Office"
+        }
+      ],
+      "premium": {
+        "cap_permille": 500,
+        "k_permille": 300
+      },
+      "release_fee_minor": 150000,
+      "role": "port",
+      "site": null
+    },
+    "titan": {
+      "asks": {
+        "carbon_feedstock": 25000,
+        "propellant": 3000,
+        "provisions": 2000,
+        "volatiles": 4000
+      },
+      "authority": "Titan Concession Company",
+      "bids": [
+        {
+          "buyer": "Titan Concession Company",
+          "cap": 120,
+          "good": "carbon_ore",
+          "org": "titan_concession",
+          "per_ic_day": 20,
+          "price_minor": 5500
+        },
+        {
+          "buyer": "Titan Concession Company",
+          "cap": 240,
+          "good": "ice_ore",
+          "org": "titan_concession",
+          "per_ic_day": 40,
+          "price_minor": 1200
+        },
+        {
+          "buyer": "Selk Townships Board",
+          "cap": 720,
+          "good": "structural_alloys",
+          "org": "selk_townships",
+          "per_ic_day": 12,
+          "price_minor": 76000
+        },
+        {
+          "buyer": "Selk Townships Board",
+          "cap": 480,
+          "good": "instrument_boards",
+          "org": "selk_townships",
+          "per_ic_day": 8,
+          "price_minor": 150000
+        }
+      ],
+      "body": "titan",
+      "emergency": {
+        "goods": [
+          "provisions"
+        ],
+        "intake": 100,
+        "org": "selk_townships",
+        "ratio_permille": 1500
+      },
+      "exports": [
+        {
+          "export_minor_per_ic_day": 912000,
+          "good": "structural_alloys",
+          "org": "selk_townships",
+          "per_ic_day": 12
+        },
+        {
+          "export_minor_per_ic_day": 1200000,
+          "good": "instrument_boards",
+          "org": "selk_townships",
+          "per_ic_day": 8
+        }
+      ],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [
+        {
+          "batch_t": 20,
+          "in_qty": 5,
+          "makes": "carbon_feedstock",
+          "org": "titan_concession",
+          "out_qty": 4,
+          "per_ic_day": 20,
+          "takes": "carbon_ore",
+          "with": null,
+          "with_qty": 0
+        },
+        {
+          "batch_t": 5,
+          "in_qty": 5,
+          "makes": "provisions",
+          "org": "titan_concession",
+          "out_qty": 1000,
+          "per_ic_day": 5,
+          "takes": "volatiles",
+          "with": "carbon_feedstock",
+          "with_qty": 1
+        },
+        {
+          "batch_t": 20,
+          "in_qty": 5,
+          "makes": "volatiles",
+          "org": "titan_concession",
+          "out_qty": 2,
+          "per_ic_day": 40,
+          "takes": "ice_ore",
+          "with": null,
+          "with_qty": 0
+        }
+      ],
+      "name": "Ligeia Terminal",
+      "orgs": [
+        {
+          "capital_major": 50000,
+          "id": "titan_concession",
+          "name": "Titan Concession Company"
+        },
+        {
+          "capital_major": 50000,
+          "id": "concession_stores",
+          "name": "Concession Stores"
+        },
+        {
+          "capital_major": 1350000,
+          "id": "selk_townships",
+          "name": "Selk Townships Board"
+        }
+      ],
+      "premium": {
+        "cap_permille": 500,
+        "k_permille": 300
+      },
+      "release_fee_minor": 150000,
+      "role": "port",
+      "site": null
+    },
+    "urvara": {
+      "asks": {},
+      "authority": null,
+      "bids": [],
+      "body": "ceres",
+      "emergency": null,
+      "exports": [],
+      "facilities": {},
+      "fixed_relay": false,
+      "medical_beds": 0,
+      "mills": [],
+      "name": "Urvara Reach",
+      "orgs": [],
+      "premium": null,
+      "release_fee_minor": null,
+      "role": "extraction",
+      "site": {
+        "paper": null,
+        "paper_bond_minor": 0,
+        "tenure": "open",
+        "worked_permille": 0,
+        "zone": "core"
+      }
+    }
+  },
+  "raiders": [
+    {
+      "carrier": "Skulk Barge",
+      "cooldown_ic_secs": 43200,
+      "hull_unit": "line_tank",
+      "hulls": 2,
+      "id": "tacsim.raider.ahuna_skulks",
+      "leader": "Varga Teodor",
+      "ore_kg": 1000,
+      "organization": "Skulk Syndicate",
+      "presence_flights": 3,
+      "resolve_permille": 400,
+      "site": "ahuna"
+    },
+    {
+      "carrier": "Reach Barge",
+      "cooldown_ic_secs": 43200,
+      "hull_unit": "line_tank",
+      "hulls": 2,
+      "id": "tacsim.raider.urvara_reavers",
+      "leader": "Oda Marrin",
+      "ore_kg": 1000,
+      "organization": "Reach Reavers",
+      "presence_flights": 3,
+      "resolve_permille": 750,
+      "site": "urvara"
+    }
+  ],
+  "recipes": {
+    "ap_30": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "30 mm AP rounds",
+      "output": "ammo_ap_30",
+      "output_qty": 500,
+      "shop": "works",
+      "work_units": 122
+    },
+    "ball_762": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "7.62 mm ball, boxed",
+      "output": "ammo_ball_762",
+      "output_qty": 240,
+      "shop": "works",
+      "work_units": 122
+    },
+    "biped_mk1": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 34
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 15
+        }
+      ],
+      "label": "Mk1 biped hull",
+      "output": "biped_mk1",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 72
+    },
+    "biped_mk2": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 37
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 16
+        }
+      ],
+      "label": "Mk2 biped hull",
+      "output": "biped_mk2",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 72
+    },
+    "carbon_feedstock": {
+      "inputs": [
+        {
+          "good": "carbon_ore",
+          "qty": 5
+        }
+      ],
+      "label": "Carbon feedstock pressing",
+      "output": "carbon_feedstock",
+      "output_qty": 4,
+      "shop": "works",
+      "work_units": 4
+    },
+    "dray": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 163
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 55
+        }
+      ],
+      "label": "Dray hull",
+      "output": "dray",
+      "output_qty": 1,
+      "shop": "yard",
+      "work_units": 288
+    },
+    "dray_p": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 163
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 55
+        }
+      ],
+      "label": "Dray-P hull",
+      "output": "dray_p",
+      "output_qty": 1,
+      "shop": "yard",
+      "work_units": 288
+    },
+    "fittings": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 5
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        }
+      ],
+      "label": "Fittings batch",
+      "output": "industrial_parts",
+      "output_qty": 5,
+      "shop": "works",
+      "work_units": 6
+    },
+    "he_105": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "105 mm HE rounds",
+      "output": "ammo_he_105",
+      "output_qty": 40,
+      "shop": "works",
+      "work_units": 122
+    },
+    "heavy_mk1": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 34
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 12
+        }
+      ],
+      "label": "Mk1 heavy tank hull",
+      "output": "heavy_mk1",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 72
+    },
+    "line_tank": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 20
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 7
+        }
+      ],
+      "label": "Line tank hull",
+      "output": "line_tank",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 48
+    },
+    "line_tank_eccm": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 20
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 7
+        }
+      ],
+      "label": "Line tank (ECCM) hull",
+      "output": "line_tank_eccm",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 48
+    },
+    "line_tank_ecm": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 20
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 7
+        }
+      ],
+      "label": "Line tank (ECM) hull",
+      "output": "line_tank_ecm",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 48
+    },
+    "line_tank_laser": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 19
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 7
+        }
+      ],
+      "label": "Line tank (laser) hull",
+      "output": "line_tank_laser",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 48
+    },
+    "line_tank_thermal": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 20
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 7
+        }
+      ],
+      "label": "Line tank (thermal) hull",
+      "output": "line_tank_thermal",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 48
+    },
+    "metals": {
+      "inputs": [
+        {
+          "good": "metal_ore",
+          "qty": 10
+        }
+      ],
+      "label": "Metal ore milling",
+      "output": "metals",
+      "output_qty": 4,
+      "shop": "works",
+      "work_units": 2
+    },
+    "missile": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "Anti-armor missiles",
+      "output": "ammo_missile",
+      "output_qty": 4,
+      "shop": "works",
+      "work_units": 122
+    },
+    "module_command": {
+      "inputs": [
+        {
+          "good": "instrument_boards",
+          "qty": 4
+        },
+        {
+          "good": "strategic_ore",
+          "qty": 2
+        }
+      ],
+      "label": "Command core module",
+      "output": "tacsim.part.core.command",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 96
+    },
+    "module_doctrine": {
+      "inputs": [
+        {
+          "good": "instrument_boards",
+          "qty": 1
+        },
+        {
+          "good": "strategic_ore",
+          "qty": 1
+        }
+      ],
+      "label": "Doctrine core module",
+      "output": "tacsim.part.core.doctrine",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 24
+    },
+    "module_line": {
+      "inputs": [
+        {
+          "good": "instrument_boards",
+          "qty": 2
+        },
+        {
+          "good": "strategic_ore",
+          "qty": 1
+        }
+      ],
+      "label": "Line core module",
+      "output": "tacsim.part.core.line",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 48
+    },
+    "mount_105": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 3
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        }
+      ],
+      "label": "Main-gun mount",
+      "output": "tacsim.part.weapon.cannon_105",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 120
+    },
+    "mount_30": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        }
+      ],
+      "label": "Autocannon mount",
+      "output": "tacsim.part.weapon.autocannon_30",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 60
+    },
+    "mount_laser": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 2
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 2
+        },
+        {
+          "good": "instrument_boards",
+          "qty": 1
+        }
+      ],
+      "label": "Laser mount",
+      "output": "tacsim.part.weapon.laser_mk1",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 160
+    },
+    "mount_mg": {
+      "inputs": [
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        }
+      ],
+      "label": "Coaxial mounts",
+      "output": "tacsim.part.weapon.mg_coax",
+      "output_qty": 10,
+      "shop": "works",
+      "work_units": 24
+    },
+    "pd_box": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "Point-defense rounds, boxed",
+      "output": "pd_box",
+      "output_qty": 24,
+      "shop": "works",
+      "work_units": 122
+    },
+    "plant_hauler": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 25
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 8
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 2
+        }
+      ],
+      "label": "Hauler plant",
+      "output": "tacsim.part.plant.hauler_mk1",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 480
+    },
+    "plant_light": {
+      "inputs": [
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        }
+      ],
+      "label": "Light plants",
+      "output": "tacsim.part.plant.light_mk1",
+      "output_qty": 5,
+      "shop": "works",
+      "work_units": 60
+    },
+    "plant_vehicle": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 2
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        }
+      ],
+      "label": "Vehicle plant",
+      "output": "tacsim.part.plant.vehicle_mk1",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 96
+    },
+    "plant_walker": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 3
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        }
+      ],
+      "label": "Walker plant",
+      "output": "tacsim.part.plant.walker_mk1",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 120
+    },
+    "pod_eccm": {
+      "inputs": [
+        {
+          "good": "strategic_ore",
+          "qty": 3
+        },
+        {
+          "good": "instrument_boards",
+          "qty": 2
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 2
+        }
+      ],
+      "label": "ECCM pods",
+      "output": "tacsim.part.sensor.eccm_mk1",
+      "output_qty": 10,
+      "shop": "works",
+      "work_units": 120
+    },
+    "pod_ecm": {
+      "inputs": [
+        {
+          "good": "strategic_ore",
+          "qty": 3
+        },
+        {
+          "good": "instrument_boards",
+          "qty": 2
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 2
+        }
+      ],
+      "label": "ECM pods",
+      "output": "tacsim.part.sensor.ecm_mk1",
+      "output_qty": 10,
+      "shop": "works",
+      "work_units": 120
+    },
+    "private_pair": {
+      "inputs": [
+        {
+          "good": "relay_blank",
+          "qty": 1
+        },
+        {
+          "good": "instrument_boards",
+          "qty": 2
+        }
+      ],
+      "label": "Low-bandwidth entangled relay pair",
+      "output": "relay_pair",
+      "output_qty": 1,
+      "shop": "entanglement",
+      "work_units": 120
+    },
+    "rack_lr": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        }
+      ],
+      "label": "Long-range rack",
+      "output": "tacsim.part.weapon.missile_lr",
+      "output_qty": 1,
+      "shop": "works",
+      "work_units": 72
+    },
+    "relay_blank": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 2
+        },
+        {
+          "good": "instrument_boards",
+          "qty": 1
+        }
+      ],
+      "label": "Entanglement relay blank",
+      "output": "relay_blank",
+      "output_qty": 1,
+      "shop": "entanglement",
+      "work_units": 48
+    },
+    "scout_mk1": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 12
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 4
+        }
+      ],
+      "label": "Mk1 scout car hull",
+      "output": "scout_mk1",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 48
+    },
+    "sight_thermal": {
+      "inputs": [
+        {
+          "good": "strategic_ore",
+          "qty": 3
+        },
+        {
+          "good": "instrument_boards",
+          "qty": 2
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 3
+        }
+      ],
+      "label": "Thermal sights",
+      "output": "tacsim.part.sensor.thermal_mk1",
+      "output_qty": 10,
+      "shop": "works",
+      "work_units": 120
+    },
+    "sight_visual": {
+      "inputs": [
+        {
+          "good": "strategic_ore",
+          "qty": 2
+        },
+        {
+          "good": "instrument_boards",
+          "qty": 1
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 3
+        }
+      ],
+      "label": "Visual sights",
+      "output": "tacsim.part.sensor.visual_mk1",
+      "output_qty": 10,
+      "shop": "works",
+      "work_units": 60
+    },
+    "spinal_round": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "Spinal gun rounds",
+      "output": "spinal_round",
+      "output_qty": 10,
+      "shop": "works",
+      "work_units": 122
+    },
+    "structural_alloys": {
+      "inputs": [
+        {
+          "good": "metals",
+          "qty": 5
+        }
+      ],
+      "label": "Alloy refining",
+      "output": "structural_alloys",
+      "output_qty": 4,
+      "shop": "works",
+      "work_units": 9
+    },
+    "torpedo": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 1
+        },
+        {
+          "good": "carbon_ore",
+          "qty": 1
+        },
+        {
+          "good": "volatiles",
+          "qty": 1
+        }
+      ],
+      "label": "Space torpedoes",
+      "output": "torpedo",
+      "output_qty": 2,
+      "shop": "works",
+      "work_units": 168
+    },
+    "tv_escort": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 3
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 1
+        }
+      ],
+      "label": "Escort hull",
+      "output": "tv_escort",
+      "output_qty": 1,
+      "shop": "yard",
+      "work_units": 48
+    },
+    "tv_prospector": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 5
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 2
+        }
+      ],
+      "label": "Prospector hull",
+      "output": "tv_prospector",
+      "output_qty": 1,
+      "shop": "yard",
+      "work_units": 48
+    },
+    "tv_tender": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 6
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 2
+        }
+      ],
+      "label": "Tender hull",
+      "output": "tv_tender",
+      "output_qty": 1,
+      "shop": "yard",
+      "work_units": 48
+    },
+    "tv_wrecker": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 9
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 3
+        }
+      ],
+      "label": "Wrecker hull",
+      "output": "tv_wrecker",
+      "output_qty": 1,
+      "shop": "yard",
+      "work_units": 48
+    },
+    "tycho_crawler": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 100
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 34
+        }
+      ],
+      "label": "Tycho crawler hull",
+      "output": "tycho_crawler",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 168
+    },
+    "tycho_lifter": {
+      "inputs": [
+        {
+          "good": "structural_alloys",
+          "qty": 441
+        },
+        {
+          "good": "industrial_parts",
+          "qty": 147
+        }
+      ],
+      "label": "Tycho lifter hull",
+      "output": "tycho_lifter",
+      "output_qty": 1,
+      "shop": "heavy_yard",
+      "work_units": 720
+    },
+    "volatiles": {
+      "inputs": [
+        {
+          "good": "ice_ore",
+          "qty": 20
+        }
+      ],
+      "label": "Ice ore milling",
+      "output": "volatiles",
+      "output_qty": 8,
+      "shop": "works",
+      "work_units": 2
+    }
+  },
+  "relays": {
+    "bytes_per_unit": 128,
+    "governments": 4,
+    "nodes": {
+      "ceres": {
+        "label": "Ceres relay endpoint",
+        "rooms": {
+          "ceres_freeport": 13
+        }
+      },
+      "kirkwood": {
+        "label": "Kirkwood relay endpoint",
+        "rooms": {
+          "kirkwood_depot": 2
+        }
+      },
+      "malapert": {
+        "label": "Malapert relay endpoint",
+        "rooms": {
+          "aitken_highport": 12,
+          "malapert_exchange": 3
+        }
+      },
+      "mercury": {
+        "label": "Mercury relay endpoint",
+        "rooms": {
+          "mercury_relay": 2
+        }
+      },
+      "phobos": {
+        "label": "Phobos relay endpoint",
+        "rooms": {
+          "phobos_exchange": 2,
+          "stickney_yards": 12,
+          "voltaire_anchorage": 11
+        }
+      }
+    },
+    "priority_daily_minor": 10000,
+    "priority_minor": 500,
+    "sovereign_daily_minor": 50000,
+    "standard_daily_minor": 2500,
+    "standard_minor": 100,
+    "trunks": {
+      "luna_ceres": {
+        "ends": [
+          "malapert",
+          "ceres"
+        ],
+        "units_per_ic_sec": 8
+      },
+      "luna_kirkwood": {
+        "ends": [
+          "malapert",
+          "kirkwood"
+        ],
+        "units_per_ic_sec": 8
+      },
+      "luna_mercury": {
+        "ends": [
+          "malapert",
+          "mercury"
+        ],
+        "units_per_ic_sec": 8
+      },
+      "luna_phobos": {
+        "ends": [
+          "malapert",
+          "phobos"
+        ],
+        "units_per_ic_sec": 8
+      }
+    }
+  },
+  "relief": {
+    "buyout_minor": 100,
+    "dormancy_real_days": 7,
+    "fixed_reference_minor": {},
+    "hull_names": [
+      "Long Vigil"
+    ],
+    "reference_minor": {},
+    "registry_prefix": "CF-H-",
+    "share_permille": 0,
+    "stake_minor": 100,
+    "unit": "halcyon"
+  },
+  "routes": {
+    "ahuna_ceres": {
+      "from": "ahuna",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "aitken_ligeia": {
+      "from": "luna",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "titan"
+    },
+    "aitken_voltaire": {
+      "from": "luna",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "deimos"
+    },
+    "ceres_ahuna": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ahuna"
+    },
+    "ceres_aitken": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "luna"
+    },
+    "ceres_commons": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "commons"
+    },
+    "ceres_juling": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "juling"
+    },
+    "ceres_kerwan": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "kerwan"
+    },
+    "ceres_occator": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "occator"
+    },
+    "ceres_rheasilvia": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "rheasilvia"
+    },
+    "ceres_stickney": {
+      "from": "ceres",
+      "hazard": 4,
+      "interdiction": 3,
+      "legs": 2,
+      "to": "stickney"
+    },
+    "ceres_stickney_direct": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "stickney"
+    },
+    "ceres_urvara": {
+      "from": "ceres",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "urvara"
+    },
+    "commons_ceres": {
+      "from": "commons",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "isidis_stickney": {
+      "from": "isidis",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "stickney"
+    },
+    "juling_ceres": {
+      "from": "juling",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "kerwan_ceres": {
+      "from": "kerwan",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "ligeia_aitken": {
+      "from": "titan",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "luna"
+    },
+    "ligeia_voltaire": {
+      "from": "titan",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "deimos"
+    },
+    "occator_ceres": {
+      "from": "occator",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "rheasilvia_ceres": {
+      "from": "rheasilvia",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "stickney_ceres": {
+      "from": "stickney",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 2,
+      "to": "ceres"
+    },
+    "stickney_ceres_direct": {
+      "from": "stickney",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "stickney_isidis": {
+      "from": "stickney",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "isidis"
+    },
+    "urvara_ceres": {
+      "from": "urvara",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "ceres"
+    },
+    "voltaire_stickney": {
+      "from": "deimos",
+      "hazard": 0,
+      "interdiction": 0,
+      "legs": 1,
+      "to": "stickney"
+    }
+  },
+  "sensors": {
+    "eccm_mk1": {
+      "attenuation": 0,
+      "classify_ms": 0,
+      "heavy_woods_permille": null,
+      "jamming": null,
+      "range_cells": 1,
+      "recovery": {
+        "attenuation_recovery": 25,
+        "signature_recovery_permille": 75
+      }
+    },
+    "ecm_mk1": {
+      "attenuation": 0,
+      "classify_ms": 0,
+      "heavy_woods_permille": null,
+      "jamming": {
+        "attenuation_cost": 25,
+        "radius_cells": 6,
+        "signature_permille": 150
+      },
+      "range_cells": 1,
+      "recovery": null
+    },
+    "thermal_mk1": {
+      "attenuation": 30,
+      "classify_ms": 5000,
+      "heavy_woods_permille": 880,
+      "jamming": null,
+      "range_cells": 45,
+      "recovery": null
+    },
+    "visual_mk1": {
+      "attenuation": 40,
+      "classify_ms": 3000,
+      "heavy_woods_permille": 500,
+      "jamming": null,
+      "range_cells": 60,
+      "recovery": null
+    }
+  },
+  "space_fits": {
+    "corvette": {
+      "attitude_mdeg": 240,
+      "closure_mmps": 35,
+      "decoys": 6,
+      "defending_lasers": 1,
+      "kg_per_pulse": 1,
+      "label": "Republic Customs corvette",
+      "lasers": 2,
+      "pd_mounts": 2,
+      "pd_rounds": 6000,
+      "roll_mdeg": 320,
+      "spinal_mps": 20000,
+      "spinal_rounds": 24,
+      "torpedoes": 8,
+      "trans_mmps": 40
+    },
+    "corvette_interdictor": {
+      "attitude_mdeg": 240,
+      "closure_mmps": 35,
+      "decoys": 6,
+      "defending_lasers": 1,
+      "kg_per_pulse": 1,
+      "label": "Interdictor picket",
+      "lasers": 2,
+      "pd_mounts": 2,
+      "pd_rounds": 6000,
+      "roll_mdeg": 320,
+      "spinal_mps": 20000,
+      "spinal_rounds": 24,
+      "torpedoes": 8,
+      "trans_mmps": 40
+    },
+    "dray": {
+      "attitude_mdeg": 180,
+      "closure_mmps": 25,
+      "decoys": 4,
+      "defending_lasers": 0,
+      "kg_per_pulse": 1,
+      "label": "Dray bulk hauler",
+      "lasers": 2,
+      "pd_mounts": 2,
+      "pd_rounds": 4000,
+      "roll_mdeg": 240,
+      "spinal_mps": 0,
+      "spinal_rounds": 0,
+      "torpedoes": 0,
+      "trans_mmps": 30
+    },
+    "dray_p": {
+      "attitude_mdeg": 195,
+      "closure_mmps": 28,
+      "decoys": 4,
+      "defending_lasers": 0,
+      "kg_per_pulse": 1,
+      "label": "Dray-P prospector",
+      "lasers": 2,
+      "pd_mounts": 2,
+      "pd_rounds": 4000,
+      "roll_mdeg": 260,
+      "spinal_mps": 0,
+      "spinal_rounds": 0,
+      "torpedoes": 0,
+      "trans_mmps": 32
+    },
+    "halcyon": {
+      "attitude_mdeg": 100,
+      "closure_mmps": 15,
+      "decoys": 8,
+      "defending_lasers": 0,
+      "kg_per_pulse": 2,
+      "label": "Halcyon cruiser",
+      "lasers": 2,
+      "pd_mounts": 4,
+      "pd_rounds": 16000,
+      "roll_mdeg": 140,
+      "spinal_mps": 20000,
+      "spinal_rounds": 32,
+      "torpedoes": 16,
+      "trans_mmps": 18
+    },
+    "raider_heavy": {
+      "attitude_mdeg": 210,
+      "closure_mmps": 30,
+      "decoys": 6,
+      "defending_lasers": 1,
+      "kg_per_pulse": 1,
+      "label": "Belt raider",
+      "lasers": 2,
+      "pd_mounts": 2,
+      "pd_rounds": 6000,
+      "roll_mdeg": 280,
+      "spinal_mps": 12000,
+      "spinal_rounds": 24,
+      "torpedoes": 8,
+      "trans_mmps": 35
+    }
+  },
+  "space_mounts": {
+    "laser": {
+      "base_damage": 30,
+      "defence_range_m": 45000,
+      "falloff_half_m": 25000,
+      "heat_per_shot_permille": 140,
+      "max_range_m": 150000,
+      "modes": {
+        "defence": {
+          "cycle_ms": 4000
+        },
+        "offence": {
+          "cycle_ms": 5000
+        }
+      }
+    },
+    "laser_short": {
+      "base_damage": 45,
+      "defence_range_m": 45000,
+      "falloff_half_m": 25000,
+      "heat_per_shot_permille": 140,
+      "max_range_m": 100000,
+      "modes": {
+        "defence": {
+          "cycle_ms": 4000
+        },
+        "offence": {
+          "cycle_ms": 5000
+        }
+      }
+    },
+    "rotary": {
+      "burst_rounds": 50,
+      "cycle_ms": 500,
+      "damage_per_burst": 50,
+      "envelope_m": 4000
+    },
+    "spinal": {
+      "cycle_ms": 6000,
+      "heat_per_shot_permille": 220,
+      "max_range_m": 250000,
+      "muzzle_mps": 20000,
+      "round_damage": 145
+    },
+    "spinal_slow": {
+      "cycle_ms": 6000,
+      "heat_per_shot_permille": 220,
+      "max_range_m": 250000,
+      "muzzle_mps": 12000,
+      "round_damage": 145
+    },
+    "tubes": {
+      "accel_mps2": 250,
+      "dv_mps": 12000,
+      "reload_ms": 8000,
+      "salvo": 2,
+      "warhead_damage": 180
+    }
+  },
+  "surveys": [
+    {
+      "block": 0,
+      "id": "ahuna-a",
+      "site_name": "Ahuna Flank"
+    },
+    {
+      "block": 5,
+      "id": "kerwan-f",
+      "site_name": "Kerwan Floor"
+    },
+    {
+      "block": 10,
+      "id": "juling-k",
+      "site_name": "Juling Shadow"
+    },
+    {
+      "block": 15,
+      "id": "occator-p",
+      "site_name": "Occator Rim"
+    }
+  ],
+  "tariff": {
+    "base_cost_reconstruct_section": 80000,
+    "base_duration_ic_reconstruct_section": 28800,
+    "cost_per_ammo_round": 25,
+    "cost_per_structural_point_repair": 100,
+    "cost_repair_component": 20000,
+    "duration_ic_per_structural_point_repair": 36,
+    "duration_ic_rearm_component": 1800,
+    "duration_ic_repair_component": 7200,
+    "duration_ic_replace_component": 14400,
+    "labor_cost_replace_component": 40000,
+    "max_multiplier_permille": 2000,
+    "min_multiplier_permille": 500
+  },
+  "tools": {
+    "battery": {
+      "bay_recharge_cu_per_ic_hour": 50000,
+      "capacity_cu": 100000,
+      "drive_cu_per_nominal_cell": 15,
+      "reserve_permille": 50
+    },
+    "drill": {
+      "cycle_s": 1800,
+      "energy_cu": 2000,
+      "rock_factor": 2,
+      "yield_t": {
+        "fair": 2,
+        "lean": 1,
+        "rich": 3
+      }
+    },
+    "mast": {
+      "mast_cm": 250,
+      "quiet_radius_cells": 8,
+      "scan_cu": 1000,
+      "scan_radius_cells": 48,
+      "scan_s": 600,
+      "sound_cu": 2000,
+      "sound_radius_cells": 16,
+      "sound_s": 1200
+    }
+  },
+  "transit_duty": {
+    "coop_share_permille": 300,
+    "payee": "republic_customs",
+    "transit_duty_permille": 20,
+    "transit_floor_major": 50
+  },
+  "travelers": [
+    {
+      "from": "ceres",
+      "id": "passenger.nadia",
+      "max_fare_minor": 50000,
+      "name": "Nadia Okafor-Sato",
+      "opening_fare_minor": 30000,
+      "room": "room.c10_slack_line",
+      "to": "stickney"
+    },
+    {
+      "from": "stickney",
+      "id": "passenger.leila",
+      "max_fare_minor": 50000,
+      "name": "Leila Mensah-Kovács",
+      "opening_fare_minor": 30000,
+      "room": "room.p10_shift_board",
+      "to": "ceres"
+    }
+  ],
+  "units": {
+    "biped_mk1": {
+      "bay": null,
+      "bay_volume_l": 203600,
+      "berths": 0,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 50900,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Mk1 biped",
+      "landing_accel_mg": 0,
+      "occupant_kg": 0,
+      "payload_ceiling_kg": 0,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {
+        "ammo_ball_762": 6,
+        "ammo_he_105": 24
+      },
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 101800,
+      "walkable_rooms": 0
+    },
+    "biped_mk2": {
+      "bay": null,
+      "bay_volume_l": 230000,
+      "berths": 0,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 57500,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Mk2 biped",
+      "landing_accel_mg": 0,
+      "occupant_kg": 0,
+      "payload_ceiling_kg": 0,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {
+        "ammo_ball_762": 6,
+        "ammo_he_105": 24
+      },
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 115000,
+      "walkable_rooms": 0
+    },
+    "corvette": {
+      "bay": null,
+      "bay_volume_l": 960000,
+      "berths": 2,
+      "cargo_kg": 100000,
+      "cargo_l": 120000,
+      "dry_mass_kg": 240000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Corvette-class customs patrol cutter",
+      "landing_accel_mg": 500,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 181000,
+      "propellant_kg": 80000,
+      "provisions_kg": 480,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 480000,
+      "walkable_rooms": 6
+    },
+    "dray": {
+      "bay": null,
+      "bay_volume_l": 960000,
+      "berths": 2,
+      "cargo_kg": 100000,
+      "cargo_l": 120000,
+      "dry_mass_kg": 240000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Dray-class bulk hauler",
+      "landing_accel_mg": 50,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 181000,
+      "propellant_kg": 80000,
+      "provisions_kg": 480,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 480000,
+      "walkable_rooms": 6
+    },
+    "dray_p": {
+      "bay": {
+        "mass_kg": 20000,
+        "slots": 2,
+        "volume_l": 70000
+      },
+      "bay_volume_l": 960000,
+      "berths": 2,
+      "cargo_kg": 86000,
+      "cargo_l": 103200,
+      "dry_mass_kg": 240000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Dray-P prospecting hauler",
+      "landing_accel_mg": 50,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 181000,
+      "propellant_kg": 80000,
+      "provisions_kg": 480,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 480000,
+      "walkable_rooms": 6
+    },
+    "halcyon": {
+      "bay": {
+        "mass_kg": 40000,
+        "slots": 2,
+        "volume_l": 140000
+      },
+      "bay_volume_l": 16000000,
+      "berths": 8,
+      "cargo_kg": 100000,
+      "cargo_l": 120000,
+      "dry_mass_kg": 4000000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Halcyon-class relief cruiser",
+      "landing_accel_mg": 50,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 1920000,
+      "propellant_kg": 1800000,
+      "provisions_kg": 4800,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 8000000,
+      "walkable_rooms": 7
+    },
+    "heavy_mk1": {
+      "bay": null,
+      "bay_volume_l": 195200,
+      "berths": 0,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 48800,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Mk1 heavy tank",
+      "landing_accel_mg": 0,
+      "occupant_kg": 0,
+      "payload_ceiling_kg": 0,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {
+        "ammo_ball_762": 6,
+        "ammo_he_105": 24,
+        "ammo_missile": 4
+      },
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 97600,
+      "walkable_rooms": 0
+    },
+    "line_tank": {
+      "bay": null,
+      "bay_volume_l": 119600,
+      "berths": 0,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 29900,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "line tank",
+      "landing_accel_mg": 0,
+      "occupant_kg": 0,
+      "payload_ceiling_kg": 0,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {
+        "ammo_ball_762": 6,
+        "ammo_he_105": 24
+      },
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 59800,
+      "walkable_rooms": 0
+    },
+    "line_tank_laser": {
+      "bay": null,
+      "bay_volume_l": 119600,
+      "berths": 0,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 29900,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "line tank (laser)",
+      "landing_accel_mg": 0,
+      "occupant_kg": 0,
+      "payload_ceiling_kg": 0,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {
+        "ammo_ball_762": 6,
+        "ammo_he_105": 24
+      },
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 59800,
+      "walkable_rooms": 0
+    },
+    "raider_heavy": {
+      "bay": null,
+      "bay_volume_l": 960000,
+      "berths": 2,
+      "cargo_kg": 100000,
+      "cargo_l": 120000,
+      "dry_mass_kg": 240000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Belt raider, a corvette hull",
+      "landing_accel_mg": 500,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 181000,
+      "propellant_kg": 80000,
+      "provisions_kg": 480,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 480000,
+      "walkable_rooms": 6
+    },
+    "scout_mk1": {
+      "bay": null,
+      "bay_volume_l": 63600,
+      "berths": 0,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 15900,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Mk1 scout car",
+      "landing_accel_mg": 0,
+      "occupant_kg": 0,
+      "payload_ceiling_kg": 0,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {
+        "ammo_ap_30": 120,
+        "ammo_ball_762": 6
+      },
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 31800,
+      "walkable_rooms": 0
+    },
+    "tv_escort": {
+      "bay": null,
+      "bay_volume_l": 32000,
+      "berths": 1,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 8000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Escort line tank",
+      "landing_accel_mg": 0,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 220,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {
+        "ammo_ball_762": 6,
+        "ammo_he_105": 24
+      },
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 16000,
+      "walkable_rooms": 1
+    },
+    "tv_prospector": {
+      "bay": null,
+      "bay_volume_l": 24000,
+      "berths": 1,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 6000,
+      "hopper_kg": 12000,
+      "hopper_l": 13200,
+      "label": "Prospector terrain vehicle",
+      "landing_accel_mg": 0,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 12100,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 12000,
+      "walkable_rooms": 1
+    },
+    "tv_tender": {
+      "bay": null,
+      "bay_volume_l": 28000,
+      "berths": 1,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 7000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Tender terrain vehicle",
+      "landing_accel_mg": 0,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 2800,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {},
+      "service_reach_cm": 1500,
+      "stores_kg": 2700,
+      "stores_l": 4800,
+      "tow_kg": 21000,
+      "walkable_rooms": 1
+    },
+    "tv_wrecker": {
+      "bay": null,
+      "bay_volume_l": 36000,
+      "berths": 1,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 12000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Wrecker terrain vehicle",
+      "landing_accel_mg": 0,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 1100,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 1000,
+      "stores_l": 2000,
+      "tow_kg": 36000,
+      "walkable_rooms": 1
+    },
+    "tycho_crawler": {
+      "bay": null,
+      "bay_volume_l": 380000,
+      "berths": 2,
+      "cargo_kg": 0,
+      "cargo_l": 0,
+      "dry_mass_kg": 130000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Tycho recovery crawler",
+      "landing_accel_mg": 0,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 3200,
+      "propellant_kg": 0,
+      "provisions_kg": 0,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 3000,
+      "stores_l": 6000,
+      "tow_kg": 400000,
+      "walkable_rooms": 1
+    },
+    "tycho_lifter": {
+      "bay": {
+        "mass_kg": 430000,
+        "slots": 2,
+        "volume_l": 1600000
+      },
+      "bay_volume_l": 2400000,
+      "berths": 2,
+      "cargo_kg": 10000,
+      "cargo_l": 12000,
+      "dry_mass_kg": 600000,
+      "hopper_kg": 0,
+      "hopper_l": 0,
+      "label": "Tycho heavy lifter",
+      "landing_accel_mg": 50,
+      "occupant_kg": 100,
+      "payload_ceiling_kg": 641000,
+      "propellant_kg": 200000,
+      "provisions_kg": 480,
+      "rounds": {},
+      "service_reach_cm": 0,
+      "stores_kg": 0,
+      "stores_l": 0,
+      "tow_kg": 1200000,
+      "walkable_rooms": 6
+    }
+  },
+  "weapons": {
+    "autocannon_30": {
+      "burst_rounds": 3,
+      "cycle_ms": 10000,
+      "heat_per_shot": 0,
+      "magazine_rounds": 120,
+      "muzzle_mps": 1050,
+      "range_m": 2000,
+      "round_damage": 20
+    },
+    "cannon_105": {
+      "burst_rounds": 1,
+      "cycle_ms": 15000,
+      "heat_per_shot": 0,
+      "magazine_rounds": 24,
+      "muzzle_mps": 1000,
+      "range_m": 3000,
+      "round_damage": 120
+    },
+    "laser_mk1": {
+      "burst_rounds": 1,
+      "cycle_ms": 5000,
+      "heat_per_shot": 20,
+      "magazine_rounds": 500,
+      "muzzle_mps": 0,
+      "range_m": 2400,
+      "round_damage": 120
+    },
+    "mg_coax": {
+      "burst_rounds": 10,
+      "cycle_ms": 5000,
+      "heat_per_shot": 0,
+      "magazine_rounds": 600,
+      "muzzle_mps": 850,
+      "range_m": 1200,
+      "round_damage": 3
+    },
+    "missile_lr": {
+      "burst_rounds": 1,
+      "cycle_ms": 30000,
+      "heat_per_shot": 0,
+      "magazine_rounds": 4,
+      "muzzle_mps": 250,
+      "range_m": 3000,
+      "round_damage": 350
+    }
+  }
+}
