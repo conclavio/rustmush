@@ -1302,10 +1302,14 @@ and the number, with what they cost, when the line is sent. So a line can be ref
 - `+tac/beam`, `+tac/torp` and `+tac/railgun` are about the lock. They say no while no mount can fire at it, and
   the reason counts the seconds.
 - In a bubble `+helm/thrust` is about a burn without `force`.
-- `+helm/approach derelict` and `+helm/dock derelict` are about the first derelict in `contacts`.
-- `+mine/laser` and `+mine/drones` are about the rock that she is matched to, and one drone. Whether the hold has
-  room is read only in a frame that the server sends by itself. In an answer to a `PanelSubscribe`, `can_give` is
-  null when all but that is right. The next frame, a second later, says it.
+- `+helm/approach derelict` and `+helm/dock derelict` are about the first derelict in `contacts`. They judge only
+  the ships and shots that her sensors hold. The command can still answer that the bubble is not secure, or that
+  ordnance is in flight, although the row says yes.
+- `+mine/laser` and `+mine/drones` are about the rock that she is matched to, and one drone. They say no when
+  nothing is left in it, and yes when one family of its ore is. A line without a family asks for the main one, so it
+  can still be refused. Whether the hold has room and the rock has ore is read only in a frame that the server sends
+  by itself. In an answer to a `PanelSubscribe`, `can_give` is null when all but that is right. The next frame, a
+  second later, says it.
 - `+helm/match` says no while drones are out. The command would still take the rock that she is matched to.
 
 **These orders have their answer elsewhere,** and so no row:
