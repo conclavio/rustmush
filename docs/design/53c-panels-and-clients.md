@@ -1925,15 +1925,20 @@ Two parts, as in CL.55, and for the same reason.
   listed, and neither is one of which they read only the notice. Nothing is chosen when the tab opens, so the muster is asked
   for on the press.
 - **The declarer commits their ship from the same list** (Q-53-36). The button is there while `port.fleet` says that they
-  command a ship which is not in the operation. It is drawn from `can_join`, and off with the reason. Whether she is in another
-  operation the server says when it refuses. For any other unit, and to take one out, there is the desk of the declared
-  operations.
+  command a ship which is not in the operation. It is drawn from `can_join`, and off with the reason. **An organization's
+  ship in port with nothing filed has no captain** (§3.16), so `@op/join` refuses her, and the operation does not name her
+  when she is in it. A hull says it with a new flag, `is_captain`, from the `helm_holder` that the campaign asks. The window has
+  no button for her then, and says that she can be committed only from the filing of a passage until she docks. Whether she
+  is in another operation the server says when it refuses. For any other unit, and to take one out, there is the desk of the
+  declared operations.
 - **An operation without a station says which of two it is:** none of the player's units is in it, or none of them has a
   station yet, and then it names `+helm/station`.
 - A line under the muster says that nothing tells when somebody sits down or leaves. Refresh asks for it again, and so does
   each act on a seat.
-- A roster that is locked has no Lock button. The command would take a second lock, which nobody needs from here.
-- In the terminal the seats stand on Travel & Cmd and the muster on Foundry & Muster. Enter on an operation shows its muster.
+- A roster that is locked has no Lock button. The command would take a second lock, which nobody needs from here. Whoever
+  reads the plan of somebody else's operation has none either.
+- In the terminal the seats stand on Travel & Cmd and the muster on Foundry & Muster. Enter on an operation shows its muster
+  below it. Each station is a row for the cursor, because the list scrolls with that alone.
 - **The family `travelSeatsOrders` is gone.** Its files keep the commands of a seat, a journey, a watch and an order, and the
   command of the lock is in `relayFoundryAndMuster.ts` and its twin. The family `relayFoundryAndMuster` has the foundry and
   the cruiser alone in it, for CL.59.
