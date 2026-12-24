@@ -4002,3 +4002,89 @@ fn a_seat_is_told_to_whoever_reads_it() {
         }
     }
 }
+
+// ===========================================================================
+// A captain's own ship (doc 53 Q-53-36)
+// ===========================================================================
+
+/// The rule for these tests: the captain of a unit is the player aboard.
+fn player_aboard(w: &mush_core::World, unit: ObjId) -> Option<ObjId> {
+    let is_player = |id: &ObjId| w.get(*id).is_some_and(|o| o.kind == ObjKind::Player);
+    w.contents_of(unit).iter().copied().find(is_player)
+}
+
+/// **A captain commits the ship that they command and do not own**, reads her in the muster, and
+/// offers a seat on her. Whoever is her captain next reads the plan and can take her out, and the
+/// one before them cannot any more.
+#[test]
+fn a_captain_commits_their_ship_and_the_next_one_withdraws_her() {
+    let (mut tw, fx) = scene_with(
+        mush_campaign::CampaignModule::new()
+            .with_seat_audit(Arc::new(TestAudit::default()))
+            .with_captain(player_aboard),
+    );
+    let ship = tw
+        .world_mut()
+        .create(ObjKind::Thing, "Salt Moth", GOD, Some(fx.field))
+        .unwrap();
+    bind(&mut tw, ship, "sim.participant");
+    for line in [
+        format!("@spatial/place/domain #{}=0", ship.0),
+        format!("@spatial/station #{}=helm,helm,channels:movement", ship.0),
+    ] {
+        ok(&mut tw, GOD, &line);
+    }
+    ok(&mut tw, fx.bystander, "@op/declare hold the refinery");
+    let op = OperationId(1);
+    let join = format!("@op/join 1=#{}", ship.0);
+    let withdraw = format!("@op/withdraw 1=#{}", ship.0);
+    // She is not theirs yet.
+    err(&mut tw, fx.bystander, &join);
+    tw.world_mut().move_to(fx.bystander, ship).unwrap();
+    ok(&mut tw, fx.bystander, &join);
+    assert!(
+        camp(&tw)
+            .operation(op)
+            .unwrap()
+            .runtime
+            .holds(mush_campaign::UnitRef(ship))
+    );
+    let read = muster(&mut tw, fx.bystander, 1);
+    assert_eq!(read["slots"]["rows"][0]["unit"]["name"], "Salt Moth");
+    assert_eq!(
+        (&read["slots"]["total"], &read["can_lock"]),
+        (&json!(1), &json!(true))
+    );
+    // The NPC of a seat must be one that the captain controls.
+    let mate = tw
+        .world_mut()
+        .create(ObjKind::Npc, "Mate", fx.bystander, Some(fx.field))
+        .unwrap();
+    let seat = |npc: ObjId| format!("+seat/offer 1/#{}/helm=#{},movement", ship.0, npc.0);
+    err(&mut tw, fx.bystander, &seat(fx.ace));
+    ok(&mut tw, fx.bystander, &seat(mate));
+
+    // To anybody else the operation does not exist.
+    let operations = |tw: &mut TestWorld, who: ObjId| {
+        let frame = ask(tw, who, json!({ "sections": ["operations"] })).expect("it");
+        frame["operations"]["rows"]
+            .as_array()
+            .expect("a list")
+            .clone()
+    };
+    assert_eq!(operations(&mut tw, fx.driver), Vec::<Value>::new());
+    err(&mut tw, fx.driver, &withdraw);
+    tw.world_mut().move_to(fx.bystander, fx.field).unwrap();
+    tw.world_mut().move_to(fx.driver, ship).unwrap();
+    let rows = operations(&mut tw, fx.driver);
+    assert_eq!(
+        (&rows[0]["lens"], &rows[0]["units"][0]["name"]),
+        (&json!("plan"), &json!("Salt Moth"))
+    );
+    assert_eq!(muster(&mut tw, fx.driver, 1)["slots"]["total"], 1);
+    // The declarer still reads their plan, and nothing more of a ship that is not theirs.
+    assert_eq!(operations(&mut tw, fx.bystander)[0]["units"], json!([]));
+    assert_eq!(muster(&mut tw, fx.bystander, 1)["slots"]["total"], 0);
+    ok(&mut tw, fx.driver, &withdraw);
+    assert_eq!(operations(&mut tw, fx.driver), Vec::<Value>::new());
+}

@@ -132,12 +132,13 @@ pub fn lens_for(w: &World, doc: &OperationDoc, who: ObjId) -> Lens {
     {
         return Lens::Plan;
     }
-    // A committed unit's controller is inside the operation and sees the plan.
+    // A committed unit's controller is inside the operation and sees the plan. So is whoever
+    // becomes a committed ship's captain, who can then take her out (Q-53-36).
     if doc
         .runtime
         .participants
         .iter()
-        .any(|p| p.unit.0 == who || mush_core::perm::controls(w, who, p.unit.0))
+        .any(|p| p.unit.0 == who || crate::captain::commands(w, who, p.unit))
     {
         return Lens::Plan;
     }

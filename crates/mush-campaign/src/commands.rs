@@ -123,7 +123,7 @@ pub(crate) fn may_roster(w: &World, actor: ObjId, doc: &OperationDoc) -> bool {
 }
 
 /// **Who may commit or release one unit** (E7 cut 9 fold, C6): staff, the unit's own
-/// controller, or whoever holds `force.command` over a formation that unit belongs
+/// controller, the captain of a ship (Q-53-36), or whoever holds `force.command` over a formation that unit belongs
 /// to.
 ///
 /// Cut 9's bare-unit arm of `@op/join` was `parse_obj(&rhs)` and nothing else — no
@@ -139,7 +139,7 @@ pub(crate) fn may_commit_unit(w: &World, actor: ObjId, unit: UnitRef) -> bool {
 /// Whether `actor` may do with `unit` what `capability` is the word for: staff, whoever commands it
 /// themselves, and whoever holds that word on a formation it belongs to.
 pub(crate) fn may_direct(w: &World, actor: ObjId, unit: UnitRef, capability: &str) -> bool {
-    if is_staff(w, actor) || mush_core::perm::controls(w, actor, unit.0) {
+    if is_staff(w, actor) || crate::captain::commands(w, actor, unit) {
         return true;
     }
     // The unit's own compartment, when it has one: a unit that is a member of a

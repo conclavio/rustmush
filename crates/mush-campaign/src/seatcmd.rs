@@ -84,7 +84,7 @@ fn info(ctx: &mut Ctx<'_>, msg: impl Into<String>) {
 // ---- authority ------------------------------------------------------------
 
 /// **Who may offer or assign a seat** (OPEN 5, as decided): staff, the unit's own
-/// controller, or `force.assign` on the formation node that owns the unit —
+/// controller, a ship's captain, or `force.assign` on the formation node that owns the unit —
 /// cut 9's vocabulary, resolved through `mush_org::authorize_in_world` against
 /// the node's own `OrgScopeId`. A crew is **not** an org scope (R2) and the org
 /// tree never mirrors the order of battle; the compartment is the formation's.
@@ -1168,8 +1168,10 @@ pub(crate) fn cmd_muster(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Muster for operation {operation}{}:\n{}\n{vacancies} vacancy(ies) — the operation \
              stands.",
             if locked { " (roster locked)" } else { "" },
-            if lines.is_empty() {
+            if units.is_empty() {
                 "  (no committed units)".to_owned()
+            } else if lines.is_empty() {
+                "  (your units have no station yet)".to_owned()
             } else {
                 lines.join("\n")
             }

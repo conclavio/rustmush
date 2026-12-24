@@ -53,6 +53,7 @@
 )]
 
 pub mod bond;
+mod captain;
 pub mod commands;
 pub mod declare;
 pub mod facts;
@@ -80,6 +81,7 @@ use std::sync::Arc;
 
 use mush_core::module::{GameModule, ModError, ModuleBootData, ModuleCtx, Registrar, TickCadence};
 
+pub use captain::CaptainFn;
 pub use commands::{CAPABILITIES, OUTCOME_VOCABULARY};
 pub use declare::{BondTerms, Declaration, DeclareError, declare_and_activate};
 pub use facts::CampaignFactProvider;
@@ -160,6 +162,9 @@ pub struct CampaignModule {
     /// **Doc 50 cut OP.0** — the owner's answer to a close-only objective ([`probe`]). `None`
     /// leaves every such objective unanswered, so it waits and pages at its close.
     close_probe: Option<Arc<dyn CloseProbe>>,
+    /// **Doc 53 Q-53-36** — whose ship a unit is ([`captain`]). `None` leaves every ship without a
+    /// captain, so only staff commit her.
+    captain: Option<CaptainFn>,
 }
 
 impl CampaignModule {
@@ -214,6 +219,14 @@ impl CampaignModule {
     #[must_use]
     pub fn with_close_probe(mut self, probe: Arc<dyn CloseProbe>) -> CampaignModule {
         self.close_probe = Some(probe);
+        self
+    }
+
+    /// **The composition seam that says who commands a ship** (doc 53 Q-53-36), so that her captain
+    /// can commit her to an operation of their own.
+    #[must_use]
+    pub fn with_captain(mut self, captain: CaptainFn) -> CampaignModule {
+        self.captain = Some(captain);
         self
     }
 
@@ -273,6 +286,8 @@ impl GameModule for CampaignModule {
             Some(probe) => CloseProbes::new(probe),
             None => CloseProbes::default(),
         });
+        // Doc 53 Q-53-36: who commands a ship.
+        reg.state(captain::Captains(self.captain));
         // E7r1 R3: `@recovery`, in its own classified group (K8.5), and the module
         // default restored after it.
         recoverycmd::register(reg)?;

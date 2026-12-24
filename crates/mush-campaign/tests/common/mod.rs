@@ -98,7 +98,7 @@ pub fn vocabulary() -> BTreeSet<CapabilityId> {
         .collect()
 }
 
-pub fn boot_with(audit: Arc<dyn SeatAudit>) -> TestWorld {
+pub fn boot_with(campaign: mush_campaign::CampaignModule) -> TestWorld {
     TestWorld::with_modules(vec![
         Box::new(
             mush_org::OrgModule::new()
@@ -109,7 +109,7 @@ pub fn boot_with(audit: Arc<dyn SeatAudit>) -> TestWorld {
         Box::new(mush_canon::CanonModule::new()),
         Box::new(mush_sim::SimulationModule::new()),
         Box::new(mush_economy::EconomyModule::with_custody(vec![])),
-        Box::new(mush_campaign::CampaignModule::new().with_seat_audit(audit)),
+        Box::new(campaign),
     ])
 }
 
@@ -219,7 +219,12 @@ pub struct Fx {
 /// billeted on each, a commander who owns them, a would-be proxy driver and a
 /// bystander with no authority at all.
 pub fn scene(audit: Arc<dyn SeatAudit>) -> (TestWorld, Fx) {
-    let mut tw = boot_with(audit);
+    scene_with(mush_campaign::CampaignModule::new().with_seat_audit(audit))
+}
+
+/// [`scene`] over this campaign.
+pub fn scene_with(campaign: mush_campaign::CampaignModule) -> (TestWorld, Fx) {
+    let mut tw = boot_with(campaign);
     let commander = tw.spawn_player("Commander");
     let driver = tw.spawn_player("Driver");
     let bystander = tw.spawn_player("Bystander");
