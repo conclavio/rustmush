@@ -100,7 +100,7 @@ Vacuum detection resolves through light-lagged infrared propagation, comparing t
 +tac/lock <contact|off>
 ```
 
-- `+tac/status` (or bare `+tac`) shows your lock, point-defense mode and heat, then one row a mount and a row for the lock (see "Reading your mounts" below).
+- `+tac/status` (or bare `+tac`) shows your lock, point-defense mode and heat, then one row a mount and a row for the lock (see "Reading your mounts" below), and last the decoys left.
 - `+tac/scan` runs a passive/active infrared sensor pass with light-lag across the active space bubble.
 - `+tac/lock <contact|off>` acquires or clears a fire-control lock on a detected contact.
 - `+tac/hail <contact|port>[=<message>]` sends a radio hail from any bridge station. In a bubble it goes to a contact on your scope; from free flight or a cluster it goes to an open port. The range is measured, and a hail to a distant port arrives after the light has crossed (minutes between Ceres and Mars). At most four of your hails are in flight at once.
@@ -152,7 +152,7 @@ A ship mind reads the same figures: `space_mount(v, id)` gives one of her mounts
 
 ### Magazines
 
-Your ship's magazines are hers to keep. The torpedoes, spinal rounds and point-defense rounds she fires stay fired: when the fight ends her magazines hold what she left in them, and they still hold it at the next fight and after a server restart. Her decoy canisters are kept in the same way. A bay repair mends her and does not rearm her. `+tac/status` shows what each magazine holds.
+Your ship's magazines are hers to keep. The torpedoes, spinal rounds and point-defense rounds she fires stay fired: when the fight ends her magazines hold what she left in them, and they still hold it at the next fight and after a server restart. Her decoy canisters are kept in the same way. A bay repair mends her and does not rearm her. In a fight, `+tac/status` shows what each magazine holds, and its last line says how many decoy canisters are left.
 
 Rearm her docked at a port with a workshop. `+bay <ship>` quotes the rounds each magazine is short and where they come from, and `+bay/order <ship>=rearm` loads them. The torpedoes, spinal rounds and point-defense boxes come from her hold where it carries them, and what her hold lacks is bought from the workshop's stores at the goods' price. You pay the workshop's labor on top, and the work takes its time on the IC clock. Rounds load in whole units: a point-defense box holds 500 rounds, so a rotary short by fewer than 500 waits until it is short by a whole box. The same order fills her rack of decoys (`rearm decoys`) with the workshop's own canisters, for the labor alone.
 

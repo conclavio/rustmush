@@ -4787,6 +4787,8 @@ fn tac_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if let Some(picture) = super::view::fire_picture(&active.bubble, &ship.id) {
         lines.extend(fire_status_lines(&picture));
     }
+    // CL.13: her canisters are stock as her rounds are, and no mount row holds them.
+    lines.push(format!("  Decoys: {} left.", ship.decoys_remaining));
     for line in lines {
         ctx.out.sys_to_actor(ctx.actor, "tacsim.space", line);
     }
@@ -9074,8 +9076,12 @@ mod space_engineering_tests {
 
         // EW station grants `sensors` -> allowed; deploys 2 canisters, third fails with empty stock.
         let (mut tw, hull, ew) = setup_active_bubble_world("ew")?;
+        let before = tw.exec_ok(ew, "+tac/status");
+        check!(sys_contains(&before, "Decoys: 2 left."));
         let out1 = tw.exec_ok(ew, "+tac/decoy");
         check!(sys_contains(&out1, "1 remaining"));
+        let after = tw.exec_ok(ew, "+tac/status");
+        check!(sys_contains(&after, "Decoys: 1 left."));
         {
             let ship = &tw
                 .world()
