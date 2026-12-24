@@ -6436,9 +6436,9 @@ only judged from the picture is said so.
 | Where they are mended | Bugs |
 |---|---|
 | The Unity scene | B-563, B-567, B-571, B-572, B-573; then B-570 |
-| Quests and people | B-564, B-565, B-566, B-568 |
+| Quests and people | B-564, B-565, B-566, B-568; then B-569 with CL.14 |
 | The terminal | B-576 |
-| After the units that hold the same files | B-569 after CL.14 and CL.24; B-575 after CL.21 and CL.7; B-574 with CL.7 and CL.34 |
+| After the units that hold the same files | B-575 after CL.21 and CL.7; B-574 with CL.7 and CL.34 |
 
 ### P2
 

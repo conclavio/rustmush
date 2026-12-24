@@ -37,7 +37,10 @@ has something for you now. When more than one fits, you see the first of these:
   #   They are crew for hire. `+sortie/crew` prints their terms.
 
 A mark goes when somebody else takes the passenger or the hand. A quest that is
-under way, with nothing to do here, has no mark: read `+quest`.
+under way, with nothing to do here, has no mark: read `+quest`. A person marked
+`$` or `#` who has no quest for you says so when you ask, and says what they have
+instead. Their talk window has a button for it; in the full-screen TUI it is `p`
+on the Talk page of the port drawer.
 
 In the 3D client a gold diamond hangs over the desk of a room while your quest
 needs that desk.
