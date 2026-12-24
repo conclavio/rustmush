@@ -91,6 +91,12 @@ pub(super) const WORKS_ROWS: [(&str, RowDoes); 9] = [
     ("Core Fitting Counter", RowDoes::Run("+core")),
 ];
 
+/// Whether goods are bought and sold in the room with this key.
+pub(super) fn is_market_room(key: &str) -> bool {
+    let words = ["exchange", "chandlery", "commissary", "market"];
+    words.iter().any(|word| key.contains(word))
+}
+
 fn trade(sections: &'static [&'static str]) -> PortSections {
     PortSections::new(PORT_TRADE_FEED, sections)
 }
@@ -171,6 +177,24 @@ impl PortWalkState {
             }
             view => section_lines(view, "r", |_| Vec::new()).pop(),
         });
+    }
+
+    /// The Trade tab opens on the bid that a quest needs, when all that is left to do is to sell. Before
+    /// the board is there this waits for the first answer, as long as the player presses no key.
+    pub(super) fn show_quest_bid(&mut self) {
+        let Some(need) = self.effective_quest_trade_need() else {
+            return;
+        };
+        self.quest_bid_due = self.bids.is_empty();
+        if need.wants_buy || !need.wants_sell {
+            return;
+        }
+        // The board comes only while it is shown, and the tab may have been left on the hold.
+        self.trade_subtab = usize::from(!self.quest_bid_due);
+        let on_bid = |bid: &BidRow| need.matches_listing(&bid.good_id, &bid.good_name, true);
+        if let Some(at) = self.bids.iter().position(on_bid) {
+            self.cursor_row = at;
+        }
     }
 
     /// The next answer brings the board from its first page.

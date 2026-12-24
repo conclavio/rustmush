@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 mod feeds;
 
 pub use self::feeds::TRADE_SECTIONS;
-use self::feeds::{JOB_ROWS, RowDoes, WORKS_ROWS};
+use self::feeds::{JOB_ROWS, RowDoes, WORKS_ROWS, is_market_room};
 use super::backend::sanitize_control_sequences as sanitize;
 use super::desk::DeskTab;
 use super::exchange_desk::ExchangeTab;
@@ -1104,6 +1104,8 @@ pub struct PortWalkState {
     focus_idx: usize,
 
     // Trade & Goods
+    /// The Trade tab has opened before its board: see [`Self::show_quest_bid`].
+    quest_bid_due: bool,
     goods_meta: HashMap<String, (String, i64, i64)>, // id -> (label, mass_kg, vol_l)
     /// What the player can spend, `None` before the first answer.
     credits_minor: Option<i64>,
@@ -1250,6 +1252,7 @@ impl PortWalkState {
             deck_transition_cue: None,
             interactables: Vec::new(),
             focus_idx: 0,
+            quest_bid_due: false,
             goods_meta: default_goods_meta(),
             credits_minor: None,
             balance_text: String::new(),
@@ -1526,6 +1529,7 @@ impl PortWalkState {
         queries: &mut Vec<(String, Value)>,
     ) {
         self.open_drawer(PortDrawerKind::Trade, manifest_panels, queries);
+        self.quest_bid_due = false;
         self.trade_subtab = subtab.min(3);
         self.cursor_row = 0;
     }
@@ -1630,7 +1634,9 @@ impl PortWalkState {
             || key.contains("customs")
         {
             PortDrawerKind::Jobs
-        } else if !self.actors.is_empty() && self.asks.is_empty() {
+        } else if is_market_room(key) {
+            PortDrawerKind::Trade
+        } else if !self.actors.is_empty() && self.current_venue.is_none() {
             if let Some(first_npc) = self
                 .actors
                 .iter()
@@ -1658,22 +1664,11 @@ impl PortWalkState {
         self.cursor_row = 0;
         self.drawer_log_scroll = 0;
         self.editing_hull_name = false;
+        self.quest_bid_due = false;
         if kind == PortDrawerKind::Sailing {
             self.apply_quest_destination_jump();
-        } else if kind == PortDrawerKind::Trade
-            && let Some(need) = self.effective_quest_trade_need()
-            && !need.wants_buy
-            && need.wants_sell
-            && !self.bids.is_empty()
-        {
-            self.trade_subtab = 1;
-            if let Some(idx) = self
-                .bids
-                .iter()
-                .position(|b| need.matches_listing(&b.good_id, &b.good_name, true))
-            {
-                self.cursor_row = idx;
-            }
+        } else if kind == PortDrawerKind::Trade {
+            self.show_quest_bid();
         }
         self.ensure_queries(manifest_panels, queries);
     }
@@ -4261,6 +4256,10 @@ impl PortWalkState {
         }
 
         self.sort_trade_listings_for_quest();
+        if self.quest_bid_due && obj.contains_key("listings") {
+            self.show_quest_bid();
+            self.quest_bid_due = false;
+        }
         // A shorter list keeps the cursor on its last row, where it is drawn.
         if self.drawer == Some(PortDrawerKind::Trade) {
             let last = self.trade_row_count().saturating_sub(1);
@@ -6128,6 +6127,7 @@ impl PortWalkState {
             out.redraw = false;
             return out;
         }
+        self.quest_bid_due = false;
 
         // Free-text hull name editing inside Co-op drawer
         if kind == PortDrawerKind::Coop && self.editing_hull_name {
@@ -6617,10 +6617,8 @@ impl PortWalkState {
                         self.drawer = Some(PortDrawerKind::Trade);
                         self.trade_subtab = 1;
                         self.cursor_row = 0;
-                        out.commands.push("+market/list".to_string());
                         self.push_drawer_log(
-                            "[Refit] Hold not empty — opening Exchange SELL (+market/list)"
-                                .to_string(),
+                            "[Refit] Hold not empty — opening Exchange SELL".to_string(),
                         );
                     } else {
                         out.commands.push("+coop/refit prospector".to_string());
@@ -8016,10 +8014,7 @@ impl PortWalkState {
                         action: InteractAction::OpenDrawer(PortDrawerKind::Coop),
                     },
                 );
-            } else if key.contains("exchange")
-                || key.contains("chandlery")
-                || key.contains("commissary")
-            {
+            } else if is_market_room(key) {
                 self.interactables.insert(
                     0,
                     InteractableTarget {
@@ -13771,22 +13766,14 @@ mod tests {
             "expected blocked refit hold line: {blocked_txt}"
         );
 
-        // Pressing 'p' in Co-op drawer while hold is blocked switches to Exchange SELL (+market/list) instead of refit
+        // Pressing 'p' in Co-op drawer while hold is blocked switches to Exchange SELL instead of refit
         let p_coop_blocked = st.handle_key(Key::Char('p'), false, false, &[], now);
         assert!(p_coop_blocked.consumed);
         assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
         assert_eq!(st.trade_subtab, 1);
         assert!(
-            p_coop_blocked.commands.iter().any(|c| c == "+market/list"),
-            "expected +market/list, got {:?}",
-            p_coop_blocked.commands
-        );
-        assert!(
-            !p_coop_blocked
-                .commands
-                .iter()
-                .any(|c| c.starts_with("+coop/refit")),
-            "must not emit refit while hold has cargo/stores: {:?}",
+            p_coop_blocked.commands.is_empty(),
+            "no refit while the hold has cargo, and no printed board: {:?}",
             p_coop_blocked.commands
         );
 

@@ -199,6 +199,121 @@ fn the_quarry_asks_for_the_hold_and_the_bulletins() {
     assert_eq!(asked(&mut server), [hold]);
 }
 
+// ---- where the drawer opens ----
+
+/// A room of this port with somebody in it.
+fn hall(port: &str, key: &str) -> mush_proto::OutputEvent {
+    let somebody = mush_proto::ObjRef::new("#12", "Rosalind Qureshi-Mbeki");
+    let ambient = [
+        (
+            "atlas",
+            json!({ "pack": format!("neighborhood.{port}"), "entry": key }),
+        ),
+        ("occupants", json!({ "npcs": ["#12"] })),
+    ];
+    mush_proto::OutputEvent::Room(RoomView {
+        id: "#1".into(),
+        name: "Hall".to_owned(),
+        zone: None,
+        desc: "A hall.".into(),
+        contents: vec![somebody],
+        exits: Vec::new(),
+        ambient: ambient.map(|(key, value)| (key.into(), value)).into(),
+    })
+}
+
+/// The board is asked for only when it is shown, so where the drawer opens cannot depend on it.
+#[test]
+fn in_a_market_the_drawer_opens_on_the_market_also_with_somebody_there() {
+    let (trade, talk) = (PortDrawerKind::Trade, PortDrawerKind::Npc);
+    for (port, key, tab) in [
+        ("ceres_freeport", "room.c07_exchange", trade),
+        ("ceres_freeport", "room.c08_chandlery", trade),
+        ("stickney_yards", "room.p09_commissary", trade),
+        ("isidis_concession", "room.i03_market", trade),
+        ("aitken_highport", "room.l10_cold_trap", talk),
+    ] {
+        let mut server = RecordedServer::new();
+        server.deliver(&hall(port, key));
+        server.press(CTRL_T);
+        assert_eq!(server.app.port_walk.drawer, Some(tab), "{key}");
+    }
+    // The header of any answer says that there is a market at the port.
+    let mut walk = PortWalkState::new();
+    if let mush_proto::OutputEvent::Room(room) = hall("aitken_highport", "room.l10_cold_trap") {
+        walk.observe_room(&room, None);
+    }
+    walk.observe_port_trade(&json!({ "venue": "luna" }), Instant::now());
+    walk.toggle_contextual_drawer(&[], &mut Vec::new());
+    assert_eq!(walk.drawer, Some(PortDrawerKind::Trade));
+}
+
+/// In the exchange hall of a port whose board has two bids, the second one for metals.
+fn seller() -> RecordedServer {
+    let mut server = RecordedServer::new();
+    server.deliver(&hall("ceres_freeport", "room.c07_exchange"));
+    let trade = frame(&mut server);
+    let mut bid = trade["listings"][0].clone();
+    for (key, value) in [
+        ("side", json!("bid")),
+        ("good", json!("volatiles")),
+        ("good_label", json!("volatiles")),
+        ("id", json!(500)),
+    ] {
+        bid[key] = value;
+    }
+    let mut metals = bid.clone();
+    metals["id"] = json!(501);
+    metals["good"] = json!("metals");
+    metals["good_label"] = json!("metal concentrate");
+    let rows = trade["listings"].as_array_mut().unwrap();
+    rows.extend([bid, metals]);
+    server
+}
+
+fn sells_metals(server: &mut RecordedServer) {
+    let need = QuestTradeNeed {
+        commodity_slug: "metals".into(),
+        target_quantity: 5,
+        wants_sell: true,
+        ..QuestTradeNeed::default()
+    };
+    server.app.port_walk.observe_quest_trade_needs(vec![need]);
+}
+
+#[test]
+fn a_quest_that_wants_a_sale_gets_the_bid_for_it_when_the_board_comes() {
+    // The tab was left on the board, or on the hold.
+    for left_on in [0, 2] {
+        let mut server = seller();
+        server.app.port_walk.trade_subtab = left_on;
+        sells_metals(&mut server);
+        server.press(CTRL_T);
+        sells_metals(&mut server);
+        server.pass(ANSWERED);
+        let walk = &server.app.port_walk;
+        assert_eq!(walk.trade_subtab, 1, "left on {left_on}");
+        assert_eq!(walk.bids[walk.cursor_row].listing_id, 501);
+        // Once: the next answer leaves the player where they are.
+        server.press(b"h");
+        sells_metals(&mut server);
+        server.press(b"r");
+        server.pass(ANSWERED);
+        assert_eq!(server.app.port_walk.trade_subtab, 0);
+    }
+}
+
+#[test]
+fn a_player_who_has_pressed_a_key_stays_where_they_are_when_the_board_comes() {
+    let mut server = seller();
+    sells_metals(&mut server);
+    server.press(CTRL_T);
+    server.press(b"j");
+    sells_metals(&mut server);
+    server.pass(ANSWERED);
+    assert_eq!(server.app.port_walk.trade_subtab, 0);
+}
+
 // ---- what is not known ----
 
 #[test]
