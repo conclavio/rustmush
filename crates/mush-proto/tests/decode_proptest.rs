@@ -73,6 +73,7 @@ fn client_command_strategy() -> impl Strategy<Value = ClientCommand> {
                     mush_proto::ListingCode::try_from(format!("{n:08x}"))
                         .expect("canonical generated code")
                 }),
+                organization: after.map(u64::from),
             })
         }),
         (any::<bool>(), any::<Option<u64>>()).prop_map(|(paid, after)| {
@@ -83,6 +84,7 @@ fn client_command_strategy() -> impl Strategy<Value = ClientCommand> {
                     mush_proto::MindHoldingsSection::Owner
                 },
                 after,
+                organization: None,
             })
         }),
         any::<Option<String>>().prop_map(|folder| Query::MailList { folder }),

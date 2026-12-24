@@ -8028,6 +8028,7 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
                 "berth",
                 "market_bulletins",
                 "simulator",
+                "simulator_history",
                 "open_quotes",
                 "listings",
             ],
@@ -8042,13 +8043,16 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
             tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
             &[
                 "license",
+                "end_user",
                 "rigs",
                 "stations",
                 "claims",
                 "salvage",
+                "used_hulls",
                 "open_fields",
                 "active_fields",
                 "tickets",
+                "notes",
             ],
             &[
                 "include_lapsed_claims",
@@ -8065,6 +8069,7 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
                 "my_memberships",
                 "regions",
                 "stances",
+                "law_receipts",
             ],
             &["include_terminal_envelopes"],
         ),
@@ -8075,7 +8080,7 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
         ),
         (
             tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-            &["facilities", "recipes", "orders", "bay"],
+            &["facilities", "recipes", "orders", "bay", "core_shop"],
             &["include_closed"],
         ),
         (

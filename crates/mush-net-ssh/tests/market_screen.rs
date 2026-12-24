@@ -528,7 +528,8 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     assert_eq!(
         action,
         MarketAction::Pay {
-            code: "0a1b2c3d".try_into().expect("a code")
+            code: "0a1b2c3d".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -539,7 +540,8 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     assert_eq!(
         action,
         MarketAction::Complete {
-            code: "99aa77bb".try_into().expect("a code")
+            code: "99aa77bb".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -549,7 +551,8 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     assert_eq!(
         action,
         MarketAction::Refund {
-            code: "99aa77bb".try_into().expect("a code")
+            code: "99aa77bb".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -635,7 +638,13 @@ fn bare_keys_send_nothing_and_enter_sends_one_valid_market_action() {
     // `k` over licence 41, whose renewal offer waits: `pay`.
     let _ = app.feed_input(b"k");
     let (id, action) = one_market(&app.feed_input(b"\r"));
-    assert_eq!(action, MarketAction::RenewPay { licence: 41 });
+    assert_eq!(
+        action,
+        MarketAction::RenewPay {
+            licence: 41,
+            organization: None
+        }
+    );
     refused(&mut app, id);
     // `t` over licence 41: a resale offer.
     let _ = app.feed_input(b"t");
@@ -843,7 +852,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Complete {
-            code: "12345678".try_into().expect("a code")
+            code: "12345678".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -853,7 +863,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Refund {
-            code: "12345678".try_into().expect("a code")
+            code: "12345678".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -870,7 +881,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Quote {
-            code: "c0ffee00".try_into().expect("a code")
+            code: "c0ffee00".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -884,7 +896,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Quote {
-            code: "deadbeef".try_into().expect("a code")
+            code: "deadbeef".try_into().expect("a code"),
+            organization: None
         }
     );
     refused(&mut app, id);
@@ -900,7 +913,8 @@ fn the_buy_step_follows_every_own_state_and_a_purchase_off_the_page_stays_reacha
     assert_eq!(
         action,
         MarketAction::Complete {
-            code: "12345678".try_into().expect("a code")
+            code: "12345678".try_into().expect("a code"),
+            organization: None
         }
     );
 }

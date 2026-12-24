@@ -120,6 +120,14 @@ impl Reader {
         })
     }
 
+    /// `actor`, who asked for no more than their own business.
+    pub(crate) const fn plain(actor: ObjId) -> Self {
+        Self {
+            actor,
+            every_organization: false,
+        }
+    }
+
     /// Whose business `who`'s is to the reader, `None` when it is not shown to them.
     pub(crate) fn share(&self, w: &World, who: &PrincipalId) -> Option<Share> {
         match who {

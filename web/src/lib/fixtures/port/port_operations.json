@@ -207,6 +207,7 @@
     "truncated": false
   },
   "enabled": true,
+  "end_user": null,
   "license": {
     "authorized": true,
     "buy_blocked_text": null,
@@ -258,6 +259,7 @@
   "params": {
     "sections": [
       "license",
+      "end_user",
       "rigs",
       "stations",
       "claims",

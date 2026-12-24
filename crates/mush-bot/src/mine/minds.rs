@@ -491,6 +491,10 @@ pub mod market {
     pub const FINED: &str = "The fine is levied when the Registry next settles.";
     /// `tacsim::minds::words::RENEW_HANDED`.
     pub const RENEW_HANDED: &str = "to the renewal service.";
+    /// `tacsim::minds::words::RATING_HANDED`.
+    pub const RATING_HANDED: &str = "to the Registry for its rating.";
+    /// `tacsim::minds::words::CLAIM_HANDED`.
+    pub const CLAIM_HANDED: &str = "Handing your claim to the Registry.";
 
     /// The named buyer's offers and accepts: `tacsim::minds::words::named`.
     pub mod named {
@@ -1828,6 +1832,8 @@ mod tests {
                 FORFEITED,
                 FINED,
                 RENEW_HANDED,
+                RATING_HANDED,
+                CLAIM_HANDED,
             )
         };
         rows.extend({

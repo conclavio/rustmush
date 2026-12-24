@@ -23,12 +23,16 @@ mod claim_rig;
 mod custody_rig;
 #[path = "support/field/driving_rig.rs"]
 mod driving_rig;
+#[path = "support/error_log.rs"]
+mod error_log;
 #[path = "support/field/field_host_rig.rs"]
 mod field_host_rig;
 #[path = "support/field/field_raiders_rig.rs"]
 mod field_raiders_rig;
 #[path = "support/gate_names.rs"]
 mod gate_names;
+#[path = "support/gate_table.rs"]
+mod gate_table;
 #[path = "support/geology_keyed.rs"]
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
@@ -171,6 +175,8 @@ mod mw21_completion;
 mod one_picture;
 #[path = "domain_field/pl7_cores.rs"]
 mod pl7_cores;
+#[path = "domain_field/port_feed_gates_core.rs"]
+mod port_feed_gates_core;
 #[path = "domain_field/review_36a.rs"]
 mod review_36a;
 #[path = "domain_field/salvage_close.rs"]

@@ -295,10 +295,10 @@ The number after a function's name is its line.
 2. **A query holds a read context and no `Ctx`.** A function that takes `Ctx` only to read must first take
    `&impl Reads`. `read_held_in:2875` and `read_pool_in:2973` in `T/port_tick.rs` are the models.
 3. **Every gate has a row in one table.** A test of the unit runs the command behind each gate in the same world and
-   compares its refusal with the blocked text. The tables are `bay_gates.rs`, `operations_gates.rs` and
-   `people_gates.rs` in `crates/tacsim/tests/support/`, those of `port_feed_gates_jobs.rs` and
-   `port_feed_gates_finance.rs`, and `HELD_BY_A_TEST` in
-   `port_feed_rules.rs`, both in `crates/tacsim/tests/domain_economy/`. The last one names the test of a gate that has
+   compares its refusal with the blocked text. The tables are those of `gate_table.rs`, `bay_gates.rs`,
+   `operations_gates.rs` and `people_gates.rs` in `crates/tacsim/tests/support/`, those of `port_feed_gates_jobs.rs`
+   and `port_feed_gates_finance.rs`, and `HELD_BY_A_TEST` in `port_feed_rules.rs`, the last three in
+   `crates/tacsim/tests/domain_economy/`. The last one names the test of a gate that has
    one of its own, in any crate. `every_gate_of_a_sample_is_in_the_table` in `port_feed_rules.rs` reads them all: a
    `can_` or `may_` key in a sample file must be in exactly one of them.
 
@@ -475,6 +475,34 @@ use it (`import:240` in `T/launch/registration.rs`). It stays a typed command.
 **Test:** `domain_economy/in3_order_contract.rs` for a quote of 3 against three quotes of 1, `in10_pools.rs` for the
 next purchase, `domain_field/ex2b_core_resale.rs` for the offers, `domain_field/m8_end_user.rs` for the register. The
 tests of `T/minds/market_commands/` for each new act, once as a person and once for an organization.
+
+**As built.** The rules for a client are in the feed page, under
+[the works and the yard](../interface/08-panel-feeds.md#the-works-and-the-yard) and
+[the fitting shop](../interface/08-panel-feeds.md#the-fitting-shop). It differs from the table above in this:
+
+- `fund` stands in the row of the recipe that the client names, beside its `quote`, and not in `facilities`: its
+  price is the price of one recipe. `recipe` cuts the list to that one, so a quote does not send the menu again.
+- The daily cost of a facility left `facilities`. It is the operator's own cost, and no command tells it.
+- `bill[].private_offer` is the word `offer` in `next_purchase`, because a good can also be one that no ask offers
+  yet: then the first press lists it for the player, and the second buys it. Each line of a bill has a gate of its own.
+- A buyer who was short of credit was told that nobody sells the good. Now they are told that they are short.
+- `commission` has `is_done` and not the yard's inner `step`. The hull is named only while she is titled to the one
+  she was built for.
+- The offers of cores are found through a book of whom they name, kept in RAM. `object_id` of an offer is what the
+  commands take: the hull when she is sold with her core.
+- The number of `orders` also goes up when the works finds an order in another state than at its last look, so bought
+  goods and the start of the work are told, with some seconds' delay. No write of the contract tells either. The
+  record of a hull (`put` in `T/port/commission.rs`) counts too: the order is closed before the yard lays her up.
+- `mind.holdings` answers for an `organization` with the acts that the command takes `org=` for, and no others. Its
+  `offers` are those of licenses. The offers of a filed mind's charter (`+minds/charter/accept`) are not in it: the Roll
+  finds them by the filed number alone, so a list of them needs an index there. The seller is in none of them, as in
+  the command.
+- `mind.market` takes `organization` too, and its `own` is then the quotes that the reader made for that one, and all
+  of its purchases that wait. Another member's quote is not there, because only its maker can pay it.
+- The list of `offers` in `mind.holdings` passes over licenses whose offers have all expired. `more_offers` is also
+  true when the read had to end before the last license.
+- **The server and the gateway speak IPC 16**, because an older server cannot read the new requests.
+- **Still to do:** the terminal's market screen sends no `organization` yet.
 
 ### 3.7 CL.24 — `port.jobs`
 
@@ -1136,7 +1164,7 @@ changed for this reader.
 | `port.fleet/hulls`, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
-| `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the counter's own writes | as each row's reader |
+| `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the works' own look at an order's state and escrow (`step` in `T/port/works.rs`); the counter's own writes; `ActionStateChanged` for the offers of cores | as each row's reader |
 | `port.jobs/work` | `put` and `delete` in `T/services/haul.rs` and `escort.rs`, `put_retrieval` in `T/store.rs`; `ActionStateChanged` for the surveys, and `ContractChanged` for their pay; a docking with goods aboard | who posted it and who took it; of a docking the pilot |
 | `port.jobs/crew` | `ActionStateChanged` for the crew contracts; `ObligationChanged` for a wage and its debt | the employer |
 | `port.operations/rigs`, `/claims`, `/salvage` | `put_tv_lease:3065`, `put_tv_rec:3097` in `T/store.rs`; `ActionStateChanged` for tenure and sites | the lessee; the holder; the roles in `custody` |

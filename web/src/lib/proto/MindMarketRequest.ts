@@ -10,7 +10,12 @@ export type MindMarketRequest = { "kind": "listings",
 /**
  * The last code of the previous page; absent is the first page.
  */
-after: string | null, } | { "kind": "holdings",
+after: string | null,
+/**
+ * The organization whose quotes and waiting purchases they are, by number, for one who
+ * acts for it; absent is the actor's own (doc 53 unit CL.23).
+ */
+organization?: number, } | { "kind": "holdings",
 /**
  * Which section.
  */
@@ -18,4 +23,9 @@ section: MindHoldingsSection,
 /**
  * The previous page's cursor; absent is the first page.
  */
-after: number | null, };
+after: number | null,
+/**
+ * The organization whose holdings they are, by number, for one who acts for it; absent is
+ * the actor's own (doc 53 unit CL.23).
+ */
+organization?: number, };

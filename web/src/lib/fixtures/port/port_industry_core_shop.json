@@ -1,0 +1,114 @@
+{
+  "aboard_docked_port_name": null,
+  "core_shop": {
+    "classes": [
+      {
+        "buy_blocked_text": null,
+        "can_buy": true,
+        "class": "I",
+        "ic_hours": 24,
+        "price_minor": 300000,
+        "price_text": "3000.00cr"
+      },
+      {
+        "buy_blocked_text": null,
+        "can_buy": true,
+        "class": "II",
+        "ic_hours": 48,
+        "price_minor": 800000,
+        "price_text": "8000.00cr"
+      },
+      {
+        "buy_blocked_text": "A Class III core is built only for a registered end user; +enduser/apply registers you.",
+        "can_buy": false,
+        "class": "III",
+        "ic_hours": 96,
+        "price_minor": 2500000,
+        "price_text": "25000.00cr"
+      }
+    ],
+    "cores": [
+      {
+        "can_offer": true,
+        "can_sell": false,
+        "class": "II",
+        "core_id": "#902",
+        "core_name": "Reserved Mind core",
+        "fit_ic_hours": 2,
+        "offer_blocked_text": null,
+        "sale_credit_minor": null,
+        "sale_credit_text": null,
+        "sell_blocked_text": "The fitting shop cannot pay for that core just now."
+      }
+    ],
+    "fit": {
+      "can_fit": true,
+      "fee_minor": 10000,
+      "fee_text": "100.00cr",
+      "fit_blocked_text": null,
+      "hulls": [
+        {
+          "can_fit": true,
+          "fit_blocked_text": null,
+          "hull_id": "#411",
+          "hull_name": "Salt Moth"
+        }
+      ]
+    },
+    "offers": {
+      "record_unreadable": false,
+      "rows": [
+        {
+          "accept_blocked_text": null,
+          "can_accept": null,
+          "can_withdraw": true,
+          "core_id": "#902",
+          "counterparty": {
+            "id": "#903",
+            "kind": "object",
+            "name": "Core Buyer"
+          },
+          "hull_id": null,
+          "hull_name": null,
+          "lapses_ic": 2592426,
+          "levy_minor": 90,
+          "levy_text": "0.90cr",
+          "made_ic": 173226,
+          "object_id": "#902",
+          "price_minor": 9000,
+          "price_text": "90.00cr",
+          "role": "seller",
+          "seller_net_minor": 8640,
+          "seller_net_text": "86.40cr",
+          "venue_cut_minor": 270,
+          "venue_cut_text": "2.70cr",
+          "withdraw_blocked_text": null
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "place_name": "Visiting Berth Gallery",
+    "record_unreadable": false,
+    "shop_name": "Basin fitting shop",
+    "work_under_way": null
+  },
+  "enabled": true,
+  "max_open_contracts": 16,
+  "now_ic": 173226,
+  "now_utc": 173226,
+  "open_contract_count": 0,
+  "params": {
+    "sections": [
+      "core_shop"
+    ]
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "schema": {
+    "id": "port.industry",
+    "version": 1
+  },
+  "storage_grace_ic_days": 28,
+  "venue": "ceres"
+}
