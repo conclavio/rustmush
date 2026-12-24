@@ -1,0 +1,87 @@
+{
+  "aboard_docked_port": null,
+  "balance_minor": 0,
+  "balance_text": "0.00cr",
+  "enabled": true,
+  "params": {
+    "sections": [
+      "simulator_history"
+    ]
+  },
+  "port_name": null,
+  "schema": {
+    "id": "port.trade",
+    "version": 2
+  },
+  "simulator_history": {
+    "matches": [
+      {
+        "arena_ms": 0,
+        "blue_count": 0,
+        "can_replay": false,
+        "ended_utc": 1,
+        "match_id": 41,
+        "mode": null,
+        "outcome": "abort",
+        "outcome_text": "aborted (the server restarted)",
+        "red_count": 0,
+        "replay_blocked_text": "The server restarted during match 41; there is no replay of it.",
+        "you_flew": false
+      },
+      {
+        "arena_ms": 1000,
+        "blue_count": 1,
+        "can_replay": false,
+        "ended_utc": 1,
+        "match_id": 31,
+        "mode": "skirmish",
+        "outcome": "abort",
+        "outcome_text": "aborted",
+        "red_count": 1,
+        "replay_blocked_text": "The ground of match 31 is not the ground loaded on this server.",
+        "you_flew": true
+      },
+      {
+        "arena_ms": 1000,
+        "blue_count": 1,
+        "can_replay": true,
+        "ended_utc": 1,
+        "match_id": 21,
+        "mode": "hold",
+        "outcome": "blue",
+        "outcome_text": "blue won (blue held the key spot)",
+        "red_count": 1,
+        "replay_blocked_text": null,
+        "you_flew": true
+      },
+      {
+        "arena_ms": 1000,
+        "blue_count": 1,
+        "can_replay": false,
+        "ended_utc": 1,
+        "match_id": 11,
+        "mode": "skirmish",
+        "outcome": "abort",
+        "outcome_text": "aborted",
+        "red_count": 1,
+        "replay_blocked_text": "Match 11 was recorded before replays existed; there is nothing to watch of it.",
+        "you_flew": true
+      },
+      {
+        "arena_ms": 1000,
+        "blue_count": 1,
+        "can_replay": true,
+        "ended_utc": 1,
+        "match_id": 1,
+        "mode": "skirmish",
+        "outcome": "abort",
+        "outcome_text": "aborted",
+        "red_count": 1,
+        "replay_blocked_text": null,
+        "you_flew": true
+      }
+    ],
+    "runs": null
+  },
+  "venue": null
+}

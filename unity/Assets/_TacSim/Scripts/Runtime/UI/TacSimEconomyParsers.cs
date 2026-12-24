@@ -2178,20 +2178,18 @@ namespace TacSim.UI
                 : $"@inv/crystallize {vaultId}/{cleanGood}={quantity}";
         }
 
-        // Wave NY: Multi-venue History, Multi-venue Jobs (`+market/jobs [kind] [market=<venue>]`), & Remote Quote
+        // Wave NY: History, Multi-venue Jobs (`+market/jobs [kind] [market=<venue>]`), & Remote Quote
         /// <summary>The order book of a good, at the port here or at the venue that is named.</summary>
         private static string FormatMarketDepthCommand(string goodSlug, string venueId) =>
             string.IsNullOrEmpty(venueId) ? $"+market/depth tacsim:{goodSlug}" : $"+market/depth tacsim:{goodSlug} market={venueId}";
 
-        public static string FormatMarketHistoryCommand(string goodSlug, string venueId = null)
+        /// <summary>Past prices are read at the port here alone: of another the server tells only its daily bulletin (Q-53-10).</summary>
+        public static string FormatMarketHistoryCommand(string goodSlug)
         {
             string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
             if (string.IsNullOrEmpty(cleanGood)) cleanGood = "volatiles";
-            string ven = Regex.Replace((venueId ?? string.Empty).Trim().ToLowerInvariant(), @"[^a-z0-9_-]", string.Empty);
-            return string.IsNullOrEmpty(ven)
-                ? $"+market/history tacsim:{cleanGood}"
-                : $"+market/history tacsim:{cleanGood} market={ven}";
+            return $"+market/history tacsim:{cleanGood}";
         }
 
         public static string FormatMarketJobsCommand(string kind = null, string venueId = null)
@@ -12718,7 +12716,7 @@ namespace TacSim.UI
                 if (goodId != null)
                 {
                     plan.DepthCommand = FormatMarketDepthCommand(goodId, at);
-                    plan.RefreshHistoryCommand = FormatMarketHistoryCommand(goodId, at);
+                    plan.RefreshHistoryCommand = FormatMarketHistoryCommand(goodId);
                 }
                 return plan;
             }

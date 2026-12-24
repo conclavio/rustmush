@@ -2865,6 +2865,9 @@ export function startDeskList(
 /** The answer when the server keeps no history of a good at that port (`HISTORY_NONE`). */
 export const MARKET_HISTORY_NONE_RE = /^No price history is kept here for (.+) yet\.$/;
 
+/** The first line of another port's daily bulletin, which a player gets there in place of its history (Q-53-10). */
+export const BULLETIN_HEAD_RE = /, from the daily bulletin, \d+ IC hours old\. /;
+
 /** What a loaded history is of: the good's code, and the venue that it was asked of. */
 export interface MarketHistorySource {
   goodId: string;

@@ -27,6 +27,7 @@ import {
   type PlayerText,
 } from "../tacsim/chatOffers";
 import {
+  BULLETIN_HEAD_RE,
   foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
@@ -1395,6 +1396,10 @@ export class TacsimPortStore {
       const history = foldMarketHistoryLine(this.marketHistoryLines, line);
       const none = MARKET_HISTORY_NONE_RE.exec(line);
       if (none) this.#historyAnswered(none[1]!);
+      // Who reads a bulletin reads no other port's history, so none of those questions gets one.
+      if (BULLETIN_HEAD_RE.test(line)) {
+        this.#marketHistoryAsked = this.#marketHistoryAsked.filter((asked) => asked.venueId === this.trade.venueId);
+      }
       if (history !== null) {
         if (history.length === 1) this.marketHistorySource = this.#historyAnswered(parseMarketHistoryLines(history).goodLabel);
         this.marketHistoryLines = history;

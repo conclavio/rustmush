@@ -2,6 +2,9 @@
 //! `Tactics`, `Industry`, `Housing`) must be registered BEFORE `Atlas` (`TravelHook`),
 //! so an intercepting timed-portal departure cannot short-circuit and bypass deny-only
 //! movement vetoes.
+//!
+//! And the ears that this composition, which is the one a server boots, gives the game on the market
+//! and on the economy.
 
 use mush_atlas::AtlasState;
 use mush_content::{Appliers, ContentModule, parse_pack};
@@ -273,4 +276,139 @@ fn crit17_housing_denies_timed_portal_before_travel_hook_intercepts() {
         Some(room_a),
         "Alice must not be moved into transit or the private flat"
     );
+}
+
+/// Doc 53 unit CL.28a: the server that runs has the ear of `port.finance` on its market and on its
+/// economy, so a player is told when a bid or a debt of theirs changes. TacSim's own composition,
+/// which its tests boot, installs the same ear by itself.
+#[test]
+fn a_players_bid_and_debt_are_told_to_their_panel() {
+    use mush_economy::{AccountId, Amount, EconomicClock, EconomicDeadline, InstrumentId};
+    use mush_market::{Listing, ListingId, MarketId, Supply};
+    use mush_org::PrincipalId;
+
+    let (mut modules, inventory) = mush_composition::server_modules_with_tacsim(
+        mush_weather::WeatherConfig::default(),
+        mush_economy::EconomyConfig::default(),
+        mush_atlas::AtlasConfig::default(),
+        &mush_core::OnboardingConfig::default(),
+        &tacsim::economy::GameEconomyConfig::default(),
+        mush_campaign::RecoveryConfig::default(),
+    );
+    let config = tacsim::config::TacsimConfig {
+        enabled: true,
+        ..Default::default()
+    };
+    modules.push(mush_composition::tacsim_module_wired(
+        config, false, inventory,
+    ));
+    let mut tw = mush_testkit::TestWorld::with_modules(modules);
+    let [bidder, creditor, stranger] =
+        ["Bidder", "Creditor", "Stranger"].map(|name| tw.spawn_player(name));
+
+    let bid = Listing {
+        id: ListingId(7),
+        seller: PrincipalId::Object(bidder),
+        vendor: mush_market::NO_VENDOR,
+        market: MarketId::new("ceres").expect("a market"),
+        catalog: mush_economy::CatalogRef {
+            ruleset: "tacsim".into(),
+            code: "metals".into(),
+        },
+        definition_version: 1,
+        source: Supply::Wanted {
+            vault: mush_economy::VaultId(1),
+            commodity: mush_market::LotCommodity(
+                mush_core::CanonicalId::new("metals").expect("a good"),
+            ),
+            min_grade: 0,
+        },
+        object: None,
+        price: Amount::from_minor(100),
+        quantity: 5,
+        visibility: mush_market::MarketVisibility::Public,
+        expires: EconomicDeadline {
+            clock: EconomicClock::RealUtc,
+            at: i64::MAX,
+        },
+        revision: 1,
+        draw: Some(false),
+        account: Some(AccountId(1)),
+        private_to: None,
+        escrow: Some(mush_economy::HoldId(9)),
+    };
+    let record = serde_json::to_value(&bid).expect("a record");
+    let boot = mush_core::ModuleBootData {
+        kv: vec![(mush_market::listing_key(bid.id), record)],
+        ..Default::default()
+    };
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    let engine = tw.engine_mut();
+    engine
+        .module_loaded(mush_market::NS, boot, &mut out, &mut fx)
+        .expect("the market loads");
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: mush_core::SwitchSet::default(),
+        args: mush_core::ParsedArgs::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some(tacsim::NS.into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    mush_market::withdraw_listing(&mut ctx, bid.id).expect("the bid is taken down");
+    for (id, owner) in [(901, bidder), (902, creditor)] {
+        let account = mush_economy::Account {
+            id: AccountId(id),
+            owner: PrincipalId::Object(owner),
+            instrument: InstrumentId::new(tacsim::CREDIT).expect("the credit"),
+            scope: None,
+            name: "purse".into(),
+            status: mush_economy::AccountStatus::Active,
+            posted_balance: Amount::ZERO,
+            held_amount: Amount::ZERO,
+            last_hold_seq: 0,
+            credit: mush_economy::CreditPolicy::forbid(),
+            last_journal_seq: 0,
+            revision: 1,
+            approval: None,
+        };
+        assert!(mush_economy::open_account(&mut ctx, account));
+    }
+    let due = ctx.w.world_ic_now().at + 86_400;
+    let (from, to) = (AccountId(901), AccountId(902));
+    mush_economy::create_debt_due(
+        &mut ctx,
+        (from, to),
+        Amount::from_minor(50),
+        "tacsim.debt",
+        due,
+    )
+    .expect("the debt");
+
+    let now = engine.world.now() + 2;
+    engine.world.set_now(now);
+    let mut out = Outbox::new();
+    mush_core::panel_changes::send_due(&mut engine.world, &engine.registry, &mut out);
+    let told = |who: ObjId| -> Vec<String> {
+        let frame = out
+            .events()
+            .iter()
+            .find_map(|(audience, event)| match event {
+                mush_proto::OutputEvent::Panel { data, .. }
+                    if *audience == mush_core::Audience::Actor(who) =>
+                {
+                    Some(data["revisions"].clone())
+                }
+                _ => None,
+            });
+        let counted = frame.expect("a frame for each who is on");
+        let counted = counted.as_object().expect("the counts");
+        counted.keys().cloned().collect()
+    };
+    let (listings, debts) = ("port.finance/my_listings", "port.finance/obligations");
+    assert_eq!(told(bidder), [listings, debts]);
+    assert_eq!(told(creditor), [debts]);
+    assert_eq!(told(stranger), [""; 0]);
 }
