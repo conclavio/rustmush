@@ -308,9 +308,23 @@ pub fn jobs_for_actor(w: &World, actor: ObjId, include_closed: bool) -> Vec<&Job
     };
     st.jobs
         .values()
-        .filter(|job| job.opener == actor || job.assignee == Some(actor))
+        .inspect(|_| mush_core::read_count::note())
+        .filter(|job| is_ticket_of(job, actor))
         .filter(|job| include_closed || !job.status.is_terminal())
         .collect()
+}
+
+/// The ticket `id`, when `actor` opened it or it is assigned to them, closed or not. No other ticket
+/// is read for it.
+#[must_use]
+pub fn job_for_actor(w: &World, actor: ObjId, id: u64) -> Option<&Job> {
+    get_job(w, id)
+        .inspect(|_| mush_core::read_count::note())
+        .filter(|job| is_ticket_of(job, actor))
+}
+
+fn is_ticket_of(job: &Job, actor: ObjId) -> bool {
+    job.opener == actor || job.assignee == Some(actor)
 }
 
 /// The registered queue spec for `name` (case-insensitive), if any.

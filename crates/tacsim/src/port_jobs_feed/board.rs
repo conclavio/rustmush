@@ -161,8 +161,8 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
             let order = retrieval::order_of_contract(w, contract()?)?;
             Job {
                 word: order.job(),
-                taken: Some(retrieval::may_take(w, actor, &order)),
-                about: retrieval_json(w, &order),
+                taken: Some(retrieval::may_take(w, actor, order)),
+                about: retrieval_json(w, order),
             }
         }
         ServiceKind::Survey => {

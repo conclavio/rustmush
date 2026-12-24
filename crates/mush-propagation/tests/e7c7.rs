@@ -2285,7 +2285,11 @@ fn vf_k8_a_stranger_cannot_displace_a_commanders_standing_order() {
     );
     pass(&mut tw);
     let store = book(&tw);
+    // One pass over the envelopes, however many issuers there are (R1-10-03).
+    let _ = mush_core::read_count::take();
     let standing = standing_orders(&store, fx.bob);
+    let read = mush_core::read_count::take();
+    assert_eq!(usize::try_from(read), Ok(store.envelopes().count()));
     assert_eq!(
         standing.len(),
         2,
