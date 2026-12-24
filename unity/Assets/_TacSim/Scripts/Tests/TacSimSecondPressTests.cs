@@ -394,33 +394,6 @@ namespace TacSim.Tests
             }
         }
 
-        [Test]
-        public void AnotherShipsNews_MovesNothingHere()
-        {
-            var trade = new TacSimTradeAndShipState();
-            trade.ApplyPortTradeFeed(PortFeed("Kestrel"));
-            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.");
-            Assert.IsTrue(trade.HasActiveVoyage);
-            foreach (string line in new[]
-            {
-                "Lark docks at Ceres.",
-                "07:55 UTC Lark docked at Ceres, Berth Gallery.",
-                "Lark (Dray): docked Ceres, Berth Gallery.",
-                "Aboard the Lark (FPC-D-0402), docked at Ceres.",
-                "Lark (Dray): under way for Stickney, leg 1 of 1; arrives in 9.0 IC days.",
-                "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Lark is under way for Stickney, arrival in 9.0 IC days.",
-                "Lark (Dray): cleared for Stickney; the lock is sealing."
-            })
-            {
-                trade.IngestServerLine(line);
-                Assert.AreEqual("Ceres", trade.VoyageDestination, line);
-                Assert.AreEqual("3.0", trade.VoyageEtaIcDays, line);
-                Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line, trade.ShipHullName), line);
-            }
-            trade.IngestServerLine("Kestrel docks at Ceres.");
-            Assert.IsFalse(trade.HasActiveVoyage);
-        }
-
         private const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
 
         private static bool Shows(GameObject root, string label)

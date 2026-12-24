@@ -1372,6 +1372,12 @@ namespace TacSim.UI
             return k != "beam" && k != "railgun" && k != "torpedo" && k != "impact" && k != "pdc";
         }
         public string SpaceCombatTallySnapshot => TacSimSpaceCombatTactics.FormatSpaceCombatTallyRich(_spaceTally);
+        /// <summary>The fight is over when she comes to a berth.</summary>
+        public void ClearSpaceCombatTally()
+        {
+            _spaceTally = default;
+            RefreshSpaceCombatLogDisplay();
+        }
         public string LastCopiedSpaceEngagementLog { get; private set; } = string.Empty;
         public bool ClickCopySpaceLogForTests() => HandleCopySpaceLogClick();
         public void ClearSpaceCombatLogForTests()

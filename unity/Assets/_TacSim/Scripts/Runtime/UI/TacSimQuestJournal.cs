@@ -1117,7 +1117,7 @@ namespace TacSim.UI
 
             int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
             int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            if (_boundTradeState.HasActiveVoyage)
+            if (_boundTradeState.HasPassage)
             {
                 string activeDest = _boundTradeState.VoyageDestination ?? string.Empty;
                 bool headingToQuestDest =
@@ -1128,9 +1128,7 @@ namespace TacSim.UI
                 if (headingToQuestDest)
                 {
                     stocked = true;
-                    string liveEta = _boundTradeState.FormatCompactVoyageEta(Time.unscaledTime);
-                    int pct = Mathf.Clamp(Mathf.RoundToInt(_boundTradeState.GetVoyageProgress01() * 100f), 0, 100);
-                    summary = $"[IN TRANSIT] → {destLabel} ({pct}%) · {liveEta} | Fuel {fuelT}t | Provisions {provD}d";
+                    summary = $"[IN TRANSIT] {_boundTradeState.VoyageLine} | Fuel {fuelT}t | Provisions {provD}d";
                     return true;
                 }
             }

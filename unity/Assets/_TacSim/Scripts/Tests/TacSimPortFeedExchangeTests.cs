@@ -156,7 +156,7 @@ namespace TacSim.Tests
                 Follow();
                 CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""ship""]}" }, _server.Asked);
             }
-            Aboard(null, @"{""docked"":false,""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
+            Aboard(null, @"{""docked"":false, ""berth_state"": ""under_way"",""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
             ShipAlone();
             Assert.AreEqual((string.Empty, true), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
             StringAssert.DoesNotContain("Ceres Freeport", Words("EmptyNotice"));

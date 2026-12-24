@@ -1405,18 +1405,12 @@ namespace TacSim.UI
             sb.AppendLine("<color=#FFCC66><b>SAILING PLAN &amp; CORRIDOR ORDERS</b></color>");
             if (_trade != null && !string.IsNullOrEmpty(_trade.ShipHullId))
             {
-                if (_trade.HasActiveVoyage)
+                if (_trade.IsAwayOrCleared)
                 {
-                    string destName = !string.IsNullOrWhiteSpace(_trade.VoyageDestination) ? _trade.VoyageDestination : "Destination";
-                    string etaTxt = _trade.FormatCompactVoyageEta();
-                    string etaPart = !string.IsNullOrEmpty(etaTxt) ? $" · {MushProtocol.EscapeUnityRichText(etaTxt)}" : string.Empty;
-                    string haulPart = _trade.TryEstimateDestinationCargoPayout(destName, out var haulPayout)
+                    string haulPart = _trade.HasPassage && _trade.TryEstimateDestinationCargoPayout(_trade.VoyageDestination, out var haulPayout)
                         ? $" · <color=#FFEE88>Hauling {MushProtocol.EscapeUnityRichText(haulPayout.ItemSummary)} (~{haulPayout.EstimatedGrossMinor / 100}cr)</color>"
                         : string.Empty;
-                    sb.AppendFormat("• <color=#66EEFF><b>Voyage Under Way → {0}</b></color>{1}{2}\n",
-                        MushProtocol.EscapeUnityRichText(destName),
-                        etaPart,
-                        haulPart);
+                    sb.AppendFormat("• <color=#66EEFF><b>{0}</b></color>{1}\n", MushProtocol.EscapeUnityRichText(_trade.VoyageLine), haulPart);
                 }
                 else
                 {

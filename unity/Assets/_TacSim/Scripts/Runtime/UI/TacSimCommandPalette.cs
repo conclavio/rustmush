@@ -1458,20 +1458,17 @@ namespace TacSim.UI
                     return false;
                 }
 
-                if (_trade.HasActiveVoyage)
+                if (_trade.IsAwayOrCleared)
                 {
-                    string destName = !string.IsNullOrWhiteSpace(_trade.VoyageDestination) ? _trade.VoyageDestination : "Corridor";
-                    string etaTxt = _trade.FormatCompactVoyageEta();
-                    string etaPart = !string.IsNullOrEmpty(etaTxt) ? $" ({etaTxt})" : string.Empty;
-                    string haulPart = _trade.TryEstimateDestinationCargoPayout(destName, out var haulPay)
+                    string haulPart = _trade.HasPassage && _trade.TryEstimateDestinationCargoPayout(_trade.VoyageDestination, out var haulPay)
                         ? $" · Hauling {haulPay.ItemSummary} (~{haulPay.EstimatedGrossMinor / 100}cr)"
                         : string.Empty;
                     _allEntries.Add(new PaletteEntry(
                         "VOYAGE",
-                        $"Voyage -> {destName}{etaPart}",
+                        _trade.VoyageLine,
                         $"+ship/orders{haulPart}",
                         () => OnCommandRequested?.Invoke("+ship/orders"),
-                        $"voyage transit eta orders cargo {destName}"));
+                        $"voyage transit eta orders cargo {_trade.VoyageDestination}"));
                 }
                 else
                 {

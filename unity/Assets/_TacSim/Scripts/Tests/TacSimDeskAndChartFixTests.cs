@@ -113,7 +113,7 @@ namespace TacSim.Tests
         private static void ShipFeed(TacSimTradeAndShipState trade, string port) =>
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#411"", " + (port != null
                 ? @"""docked"": true, ""voyage"": null, ""port"": """ + port + @""" } }"
-                : @"""docked"": false, ""voyage"": { ""status"": ""under_way"" } } }")));
+                : @"""docked"": false, ""berth_state"": ""under_way"", ""voyage"": { ""status"": ""under_way"" } } }")));
 
         private static void Sail(TacSimTradeAndShipState trade, string to)
         {

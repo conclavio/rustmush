@@ -2211,7 +2211,7 @@ namespace TacSim.UI
             if (_bridgeHoloReadoutText != null)
             {
                 string mag = $"{Mathf.Clamp(zoomFactor, 1f, 6.5f):F1}x";
-                if (trade != null && trade.HasActiveVoyage)
+                if (trade != null && trade.IsOnPassage)
                 {
                     float prog = trade.GetVoyageProgress01();
                     int pct = Mathf.RoundToInt(prog * 100f);
@@ -2277,23 +2277,20 @@ namespace TacSim.UI
                     ? ((hasTorpThreat && !spaceWrecked) ? "BATTLE STATIONS" : "BRIDGE VIEW")
                     : "ORBITAL VIEW";
 
-            bool underWay = trade != null && trade.HasActiveVoyage;
+            bool underWay = trade != null && trade.IsAwayOrCleared;
+            bool onPassage = trade != null && trade.IsOnPassage;
             if (_helmTransitProgressRoot != null)
-                _helmTransitProgressRoot.SetActive(underWay);
+                _helmTransitProgressRoot.SetActive(onPassage);
 
             if (underWay)
             {
                 IsHelmPreflightLowFuelWarning = false;
                 string dest = string.IsNullOrEmpty(trade.VoyageDestination) ? "Corridor" : trade.VoyageDestination;
-                string eta = trade.FormatCompactVoyageEta(unscaledTimeS);
-                float prog01 = trade.GetVoyageProgress01();
+                float prog01 = trade.GetVoyageProgress01(unscaledTimeS);
                 int pct = Mathf.RoundToInt(prog01 * 100f);
-                string legTag = trade.VoyageTotalLegs > 0 ? $"Leg {trade.VoyageLeg}/{trade.VoyageTotalLegs} · " : string.Empty;
-                SpaceFlightController.ComputeFlipBurnTelemetry(trade.IsVoyageDeparting, prog01, out var burnPhase, out _, out _);
+                SpaceFlightController.ComputeFlipBurnTelemetry(false, prog01, out var burnPhase, out _, out _);
                 string phaseTag = SpaceFlightController.FormatOrbitalBurnPhaseTag(burnPhase);
-                string phaseHex = burnPhase == OrbitalBurnPhase.Departing
-                    ? "#66EEAA"
-                    : burnPhase == OrbitalBurnPhase.FlipTurnover
+                string phaseHex = burnPhase == OrbitalBurnPhase.FlipTurnover
                         ? "#FFCC44"
                         : burnPhase == OrbitalBurnPhase.BrakingBurn
                             ? "#FF9955"
@@ -2302,13 +2299,13 @@ namespace TacSim.UI
                                 : "#66DDFF";
                 if (_helmPrimarySummaryText != null)
                 {
-                    string cargoNote = trade.TryEstimateDestinationCargoPayout(dest, out var transitPayout)
+                    string cargoNote = trade.HasPassage && trade.TryEstimateDestinationCargoPayout(dest, out var transitPayout)
                         ? $"  ·  <color=#88FFBB>Hauling {MushProtocol.EscapeUnityRichText(transitPayout.ItemSummary)} (~{transitPayout.EstimatedGrossMinor / 100}cr)</color>"
                         : string.Empty;
                     string fuelNote = trade.TankTonnes > 0
                         ? $"  ·  <color=#99CBE8>Fuel {trade.TankTonnes}t</color>"
                         : string.Empty;
-                    string flipCountdown = burnPhase == OrbitalBurnPhase.AccelBurn
+                    string flipCountdown = onPassage && burnPhase == OrbitalBurnPhase.AccelBurn
                         ? trade.FormatFlipBurnCountdown(unscaledTimeS)
                         : string.Empty;
                     string flipNote = !string.IsNullOrEmpty(flipCountdown)
@@ -2316,7 +2313,7 @@ namespace TacSim.UI
                         : string.Empty;
                     string lagText = TacSimTradeAndShipState.FormatLightLagText(
                         TacSimTradeAndShipState.ComputeCorridorLightLagSeconds(trade.VoyageOrigin, dest, prog01));
-                    string lagNote = $"  ·  <color=#C4B5FD>Relay {lagText}</color>";
+                    string lagNote = onPassage ? $"  ·  <color=#C4B5FD>Relay {lagText}</color>" : string.Empty;
                     string combatAlertNote = spaceWrecked
                         ? "  ·  <color=#FF5544><b>HULL WRECKED</b></color>"
                         : (hasTorpThreat
@@ -2328,12 +2325,9 @@ namespace TacSim.UI
                                         ? $"  ·  <color=#66CCFF><b>ALLY: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"
                                         : $"  ·  <color=#FFAA44><b>LOCK: {MushProtocol.EscapeUnityRichText(lockThreatLabel)}</b></color>"))
                                 : string.Empty));
-                    string originPrefix = !string.IsNullOrEmpty(trade.VoyageOrigin)
-                        ? $"{MushProtocol.EscapeUnityRichText(trade.VoyageOrigin)} "
-                        : string.Empty;
-                    _helmPrimarySummaryText.text = burnPhase == OrbitalBurnPhase.Departing
-                        ? $"<color={phaseHex}>{phaseTag}</color> {originPrefix}→ <b>{MushProtocol.EscapeUnityRichText(dest)}</b>{combatAlertNote}{cargoNote}{fuelNote}"
-                        : $"<color={phaseHex}>{phaseTag}</color> {originPrefix}→ <b>{MushProtocol.EscapeUnityRichText(dest)}</b>  <color=#A8C8DE>({legTag}{pct}%)</color>  ·  <color=#FFEE88>{MushProtocol.EscapeUnityRichText(eta)}</color>{combatAlertNote}{flipNote}{lagNote}{cargoNote}{fuelNote}";
+                    string phaseNote = onPassage ? $"<color={phaseHex}>{phaseTag}</color> <color=#A8C8DE>({pct}%)</color>  ·  " : string.Empty;
+                    string where = MushProtocol.EscapeUnityRichText(TacSimVoyageStrip.Line(trade, unscaledTimeS));
+                    _helmPrimarySummaryText.text = $"{phaseNote}<b>{where}</b>{combatAlertNote}{flipNote}{lagNote}{cargoNote}{fuelNote}";
                 }
                 if (_helmTransitProgressFillRt != null)
                 {
@@ -2442,7 +2436,8 @@ namespace TacSim.UI
                         string holdTxt = trade != null
                             ? $"HOLD {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t · FUEL {trade.TankTonnes}/{trade.TankLimitTonnes}t · STORES {trade.StoresCrewDays}d"
                             : "DOCKED AT BERTH";
-                        _helmPrimarySummaryText.text = $"<color=#66EEAA>DOCKED</color>  ·  {holdTxt}";
+                        string where = trade != null ? MushProtocol.EscapeUnityRichText(trade.VoyageLine) + "  ·  " : string.Empty;
+                        _helmPrimarySummaryText.text = $"<color=#66EEAA>{where}{holdTxt}</color>";
                     }
                 }
                 if (_helmStepAshoreArrivalBtn != null) _helmStepAshoreArrivalBtn.gameObject.SetActive(hasRecentArrival);
@@ -5804,31 +5799,16 @@ namespace TacSim.UI
             RefreshTopBarShipVitals();
         }
 
-        public static string NormalizeHullBadgeForVoyage(string badge, bool hasActiveVoyage)
-        {
-            if (string.IsNullOrEmpty(badge) || !hasActiveVoyage)
-                return badge ?? string.Empty;
-            string result = badge.Replace("— DOCKED", "— UNDER WAY").Replace("— SETTLED PAD", "— UNDER WAY");
-            if (result.IndexOf("— DOCKED", StringComparison.OrdinalIgnoreCase) >= 0)
-                result = result.Replace("— docked", "— UNDER WAY");
-            return result;
-        }
-
         private void RefreshTopBarShipVitals()
         {
             if (_shipAndClockText == null) return;
-            bool hasVoyage = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-            string prefix = NormalizeHullBadgeForVoyage(_lastTopBarClockAndHullLabel, hasVoyage);
-            string suffix = string.Empty;
-            if (hasVoyage)
+            var trade = _boundTradeState;
+            string suffix = trade != null && trade.IsAboard ? $" | {trade.VoyageLine}" : string.Empty;
+            if (trade != null && !string.IsNullOrEmpty(trade.ShipHullId) && !trade.IsAwayOrCleared)
             {
-                suffix = $" | {_boundTradeState.FormatCompactVoyageEta(Time.unscaledTime)}";
+                suffix += $" | Fuel {trade.TankTonnes}/{trade.TankLimitTonnes}t · Stores {trade.StoresCrewDays}d · Hold {trade.HoldMassTonnes}/{trade.HoldMassLimitTonnes}t";
             }
-            else if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
-            {
-                suffix = $" | Fuel {_boundTradeState.TankTonnes}/{_boundTradeState.TankLimitTonnes}t · Stores {_boundTradeState.StoresCrewDays}d · Hold {_boundTradeState.HoldMassTonnes}/{_boundTradeState.HoldMassLimitTonnes}t";
-            }
-            _shipAndClockText.text = prefix + suffix;
+            _shipAndClockText.text = _lastTopBarClockAndHullLabel + suffix;
         }
 
         public string InteractBannerTitleText => _interactTitleText != null ? (_interactTitleText.text ?? string.Empty) : string.Empty;
@@ -6864,8 +6844,8 @@ namespace TacSim.UI
             int pct = isWrecked ? 0 : Mathf.RoundToInt(Mathf.Clamp(throttlePermille, 0f, 1000f) * 0.1f);
             string emNorm = string.IsNullOrEmpty(emconPosture) ? "standard" : emconPosture.Trim().ToLowerInvariant();
             string em = string.IsNullOrEmpty(emconPosture) ? "STD" : emconPosture.ToUpperInvariant();
-            string etaPrefix = (_boundTradeState != null && _boundTradeState.HasActiveVoyage)
-                ? $"{_boundTradeState.FormatCompactVoyageEta()} | "
+            string etaPrefix = (_boundTradeState != null && _boundTradeState.IsAwayOrCleared)
+                ? $"{_boundTradeState.VoyageLine} | "
                 : string.Empty;
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;

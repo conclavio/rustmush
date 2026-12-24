@@ -22729,7 +22729,7 @@ namespace TacSim.Tests
                     string label = id == 1 ? "reaction mass" : (id == 2 ? "voyage provisions" : (isBid ? $"Equipment #{id}" : $"Commodity #{id}"));
                     tradeJson.Append($@"{{""id"":{id},""side"":""{(isBid ? "bid" : "ask")}"",""good"":""{good}"",""good_label"":""{label}"",""available_qty"":10,""unit_price_minor"":4000,""price_text"":""40.00cr"",""vendor_name"":""Occator Water & Propellant"",""funded"":true}}");
                 }
-                tradeJson.Append(@"],""ship"":{""hull_id"":""#77"",""hull_name"":""phoenix"",""docked"":false,""voyage"":{""status"":""under_way"",""destination"":""Stickney Yards"",""leg"":1,""legs"":2,""eta_ic_days"":""13.8"",""eta_utc"":""17:04 UTC today"",""summary"":""→ Stickney Yards (leg 1/2) · ETA 13.8d (~17:04 UTC today)""}}}");
+                tradeJson.Append(@"],""ship"":{""hull_id"":""#77"",""hull_name"":""phoenix"",""docked"":false, ""berth_state"": ""under_way"",""voyage"":{""status"":""under_way"",""destination"":""Stickney Yards"",""leg"":1,""legs"":2,""eta_ic_days"":""13.8"",""eta_utc"":""17:04 UTC today"",""summary"":""→ Stickney Yards (leg 1/2) · ETA 13.8d (~17:04 UTC today)""}}}");
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(tradeJson.ToString()));
                 coord.Hud.OpenTradeAndSailingModal("OCCATOR CHANDLERY", openSailingTab: false);
 
@@ -22768,20 +22768,9 @@ namespace TacSim.Tests
                 coord.Hud.ChatInputForTests.DeactivateInputField();
                 coord.Hud.TryCloseTopmostModal(); // closes Trade panel
 
-                // 3. Voyage ETA hydration (both structured port.trade and `+ship` text fallback)
+                // 3. The voyage comes from port.trade
                 Assert.IsTrue(coord.TradeState.HasActiveVoyage);
-                Assert.AreEqual("Stickney Yards", coord.TradeState.VoyageDestination);
-                StringAssert.Contains("Stickney Yards", coord.TradeState.FormatCompactVoyageSubtitle());
-                StringAssert.Contains("13.8d", coord.TradeState.FormatCompactVoyageEta());
-                StringAssert.Contains("17:04 UTC today", coord.TradeState.FormatCompactVoyageEta());
-
-                // Also verify text-line fallback clears on dock and parses `+ship` under way line
-                coord.TradeState.IngestServerLine("phoenix (Dray): docked Ceres Freeport, Berth Gallery.");
-                Assert.IsFalse(coord.TradeState.HasActiveVoyage, "Docking line must clear active voyage ETA");
-                coord.TradeState.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
-                Assert.IsTrue(coord.TradeState.IsVoyageUnderWay);
-                Assert.AreEqual("11.4", coord.TradeState.VoyageEtaIcDays);
-                Assert.AreEqual("19:20 UTC today", coord.TradeState.VoyageEtaUtc);
+                Assert.AreEqual("Under way for Stickney Yards · leg 1 of 2 · arrives in 13.8 IC days", coord.TradeState.VoyageLine);
 
                 // 4. Minimap doorway threshold indicators on station deck
                 coord.StationWorld.BuildStation(null, "neighborhood.ceres_freeport");
@@ -22956,7 +22945,7 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#77"",
                         ""hull_name"": ""Drift Kestrel"",
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""origin"": ""Ceres Freeport"",
@@ -22975,8 +22964,8 @@ namespace TacSim.Tests
                 Assert.AreEqual("Ceres Freeport", coord.TradeState.VoyageOrigin);
                 Assert.AreEqual(3725L, coord.TradeState.VoyageEtaRealSeconds);
                 Assert.AreEqual(420, coord.TradeState.VoyageProgressPermille);
-                StringAssert.Contains("01:02:05", coord.TradeState.FormatCompactVoyageEta(t0));
-                StringAssert.Contains("01:01:55", coord.TradeState.FormatCompactVoyageEta(t0 + 10f));
+                StringAssert.EndsWith("arrives in 01:02:05", TacSimVoyageStrip.Line(coord.TradeState, t0));
+                StringAssert.EndsWith("arrives in 01:01:55", TacSimVoyageStrip.Line(coord.TradeState, t0 + 10f));
 
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: t0);
                 Assert.IsTrue(coord.Hud.IsHelmTransitProgressVisible, "Transit progress bar must show when under way");
@@ -23559,10 +23548,11 @@ namespace TacSim.Tests
                 coord.Hud.QuestJournal.CloseQuestDialog();
 
                 // 2. Post-transit under_way -> docked transition activates RecentArrivalPort & STEP ASHORE handoff strip
+                coord.TradeState.StandAboard("#77", docked: false, settledPad: false, port: string.Empty);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""ship"": {
-                        ""hull_id"": ""#77"", ""docked"": false,
+                        ""hull_id"": ""#77"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""6.0"", ""progress_permille"": 500 }
                     }
                 }"));
@@ -23745,7 +23735,7 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""ship"": {
-                        ""hull_id"": ""#77"", ""docked"": false,
+                        ""hull_id"": ""#77"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""destination"": ""Stickney Yards"",
@@ -23763,7 +23753,7 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""ship"": {
-                        ""hull_id"": ""#77"", ""docked"": false,
+                        ""hull_id"": ""#77"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""destination"": ""Stickney Yards"",
@@ -24606,10 +24596,11 @@ namespace TacSim.Tests
                 StringAssert.Contains("Hold empty", coord.Hud.HelmPrimarySummarySnapshot);
 
                 // 3. Arriving at Stickney carrying 30t Metals + 10t Water Ice -> Arrival handoff shows Sell payout summary
+                coord.TradeState.StandAboard("#96", docked: false, settledPad: false, port: string.Empty);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""ship"": {
-                        ""hull_id"": ""#96"", ""docked"": false,
+                        ""hull_id"": ""#96"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""progress_permille"": 650 }
                     }
                 }"));
@@ -24794,7 +24785,7 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""ship"": {
-                        ""hull_id"": ""#99"", ""docked"": false,
+                        ""hull_id"": ""#99"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""destination"": ""Stickney Yards"",
@@ -25550,7 +25541,7 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
                     ""ship"": {
-                        ""hull_id"": ""#107"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""hull_id"": ""#107"", ""hull_name"": ""Drift Kestrel"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
                             ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""eta_real_s"": 14852, ""progress_permille"": 350, ""summary"": ""Under way""
@@ -25567,8 +25558,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.CharacterSheet.RefreshContents();
-                StringAssert.Contains("Voyage Under Way:", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
-                StringAssert.Contains("Stickney Yards", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Under way for Stickney Yards · leg 1 of 1", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
             }
             finally
@@ -25649,7 +25639,7 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
                     ""ship"": {
-                        ""hull_id"": ""#108"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""hull_id"": ""#108"", ""hull_name"": ""Drift Kestrel"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
                             ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""eta_real_s"": 14852, ""progress_permille"": 350, ""summary"": ""Under way""
@@ -25665,7 +25655,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
-                StringAssert.Contains("Voyage Under Way → Stickney Yards", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Under way for Stickney Yards · leg 1 of 1", coord.Hud.OpsDirectory.OpsSummarySnapshot);
                 StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
             }
             finally
@@ -25855,7 +25845,7 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
                     ""ship"": {
-                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""hull_id"": ""#110"", ""hull_name"": ""Drift Kestrel"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
                             ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""4.1"", ""eta_real_s"": 14852, ""progress_permille"": 350, ""summary"": ""Under way""
@@ -25875,7 +25865,7 @@ namespace TacSim.Tests
                 coord.Hud.CommandPalette.SetQuery("voyage");
                 var titles4 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
                 var subs4 = coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot();
-                Assert.IsTrue(titles4.Exists(t => t.Contains("Voyage -> Stickney Yards")), "Expected active voyage palette entry");
+                Assert.IsTrue(titles4.Exists(t => t.Contains("Under way for Stickney Yards · leg 1 of 1")), "Expected active voyage palette entry");
                 Assert.IsTrue(subs4.Exists(s => s.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)")), "Expected active voyage cargo payout");
             }
             finally
@@ -26394,7 +26384,7 @@ namespace TacSim.Tests
                         ""my_best_score"": 10400,
                         ""my_best_rank"": 1,
                         ""relay_delay_s"": 222,
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage_dest"": ""Stickney Yards"",
                         ""voyage_eta_s"": 750,
                         ""voyage_pct"": 64
@@ -26736,7 +26726,7 @@ namespace TacSim.Tests
                     ""enabled"": true,
                     ""ship"": {
                         ""hull_name"": ""Phoenix"",
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""origin"": ""Ceres"",
@@ -26919,7 +26909,7 @@ namespace TacSim.Tests
                         ""pace_target_score"": 11100,
                         ""pace_target_s"": 58,
                         ""relay_delay_s"": 222,
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage_dest"": ""Stickney Yards"",
                         ""voyage_pct"": 42
                     }
@@ -27263,7 +27253,7 @@ namespace TacSim.Tests
                     ""enabled"": true,
                     ""ship"": {
                         ""hull_name"": ""Phoenix"",
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""origin"": ""Ceres"",
@@ -27697,30 +27687,7 @@ namespace TacSim.Tests
         [Test]
         public void DockedArrivalAndStairsNavigation_NeverFiresFalseDepartureAndAutoWalksToAirlockOnLeave()
         {
-            // 1. Arrival text parsing covers ARRIVAL_NOTICE, STATUS_DOCKED, SHIP_DOCKED, and ignores refusal lines.
-            var ts = new TacSimTradeAndShipState();
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days, about 07:55 UTC today.");
-            Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.");
-            Assert.IsFalse(ts.HasActiveVoyage, "ARRIVAL_NOTICE must clear stale under-way voyage");
-            Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
-
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.");
-            Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.");
-            Assert.IsFalse(ts.HasActiveVoyage, "STATUS_DOCKED must clear stale under-way voyage");
-            Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
-
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.");
-            Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("Phoenix (Dray): docked Stickney Yards, Berth Gallery.");
-            Assert.IsFalse(ts.HasActiveVoyage, "SHIP_DOCKED must clear stale under-way voyage");
-            Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
-
-            ts.IngestServerLine("The Phoenix cannot be cleared for Stickney Yards right now. Nothing was burned.");
-            Assert.IsFalse(ts.HasActiveVoyage, "Departure refusal must never set IsVoyageDeparting");
-
-            // 2. Full coordinator verification: docked room sync, stairs walk, StandFromHelm, +ship/leave auto-walk,
+            // Full coordinator verification: docked room sync, stairs walk, StandFromHelm, +ship/leave auto-walk,
             //    already-under-way login hydration, and floating callout fit.
             var rootGo = new UnityEngine.GameObject("DockedStairsFalseDepartureTest");
             try
@@ -27760,7 +27727,7 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#77"",
                         ""hull_name"": ""Phoenix"",
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""origin"": ""Ceres Freeport"",
@@ -27773,6 +27740,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 Assert.IsTrue(coord.TradeState.IsVoyageUnderWay);
+                coord.TradeState.StandAboard("#77", docked: false, settledPad: false, port: string.Empty);
 
                 var bridgeDockedRv = MushProtocol.ParseRoomView(JsonNode.Parse(@"{
                     ""room"": { ""id"": ""#201"", ""name"": ""Phoenix — Bridge"" },
@@ -27834,7 +27802,7 @@ namespace TacSim.Tests
 
                 // Even if a fresh departing clearance is active while docked, walking bridge -> passage must NEVER re-fire
                 // BERTH CLAMPS RELEASED or yank the player back into the helm seat / orbital camera.
-                coord.TradeState.IngestServerLine("Phoenix (Dray): cleared for Ceres Freeport; the lock is sealing.");
+                coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""ship"":{""hull_id"":""#77"",""hull_name"":""Phoenix"",""docked"":true,""berth_state"":""docked"",""port"":""stickney"",""voyage"":{""status"":""departing"",""destination"":""Ceres Freeport"",""is_held"":false}}}"));
                 Assert.IsTrue(coord.TradeState.IsVoyageDeparting);
                 coord.Hud.FloatingCallouts.ResetSessionState();
 #if !UNITY_5_3_OR_NEWER
@@ -27920,7 +27888,7 @@ namespace TacSim.Tests
                         ""ship"": {
                             ""hull_id"": ""#77"",
                             ""hull_name"": ""Phoenix"",
-                            ""docked"": false,
+                            ""docked"": false, ""berth_state"": ""under_way"",
                             ""voyage"": {
                                 ""status"": ""under_way"",
                                 ""origin"": ""Ceres Freeport"",
@@ -31888,7 +31856,7 @@ namespace TacSim.Tests
                 fqCoord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""ship"": {
-                        ""hull_id"": ""#88"", ""hull_name"": ""Drift Kestrel"", ""docked"": false,
+                        ""hull_id"": ""#88"", ""hull_name"": ""Drift Kestrel"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"", ""origin"": ""Ceres Freeport"", ""destination"": ""Stickney Yards"",
                             ""leg"": 1, ""legs"": 1, ""eta_real_seconds"": 600, ""progress_permille"": 350
@@ -40555,7 +40523,8 @@ namespace TacSim.Tests
 
                 // 1. Intact underway transit bar with locked derelict labels HULK (not LOCK) & keeps BRIDGE VIEW
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""hull_name"": ""phoenix"", ""docked"": false, ""berth_state"": ""under_way"",
+                    ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_jv"",
                     ""contacts"": [
@@ -40719,7 +40688,8 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // 3. Under way disables SolarMap QUEUE DEPART and Sailing Plan Clear & Undock
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""hull_name"": ""phoenix"", ""docked"": false, ""berth_state"": ""under_way"",
+                    ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
                 Assert.AreEqual("UNDER WAY", hud.SolarMap.DepartButtonLabelSnapshot);
@@ -40976,7 +40946,8 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // 3. Under way disables Undock & Queue Depart
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#77"", ""hull_name"": ""phoenix"", ""docked"": false, ""berth_state"": ""under_way"",
+                    ""voyage"": { ""status"": ""under_way"", ""destination"": ""Stickney Yards"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""11.4"" } } }"));
                 gc.SelectSite("ahuna", "A");
                 Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
                 Assert.AreEqual("Under Way", gc.UndockSiteLabelSnapshot);
@@ -41881,7 +41852,7 @@ namespace TacSim.Tests
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
-                        ""hull_id"": ""#120"", ""hull_name"": ""Drift Kestrel"", ""docked"": false, ""port"": ""ceres"",
+                        ""hull_id"": ""#120"", ""hull_name"": ""Drift Kestrel"", ""docked"": false, ""berth_state"": ""under_way"", ""port"": ""ceres"",
                         ""voyage"": { ""status"": ""under_way"", ""origin"": ""ceres"", ""destination"": ""stickney"", ""leg"": 1, ""legs"": 2, ""eta_ic_days"": ""4.0"", ""progress_permille"": 300 }
                     }
                 }"));
@@ -46226,55 +46197,15 @@ namespace TacSim.Tests
             }
         }
 
-        /// <summary>
-        /// CL.0: a party's name is short, so it can hold a whole line of the game's. These lines carry no mark, as
-        /// from a server that does not set it: the pattern alone must refuse them.
-        /// </summary>
+        /// <summary>CL.0: a party's name is short, so it can hold a whole line of the game's.</summary>
         [Test]
-        public void CL0_PartyNamedLikeAServerLine_MovesNoHull()
+        public void CL0_PartyNamedLikeAServerLine_LetsNoTowGo()
         {
             string[] Lines(string name) => new[]
             {
                 $"Griefer invited you to {name} (party 3). +party/accept 3 or +party/decline 3.",
                 $"You joined {name} (party 3)."
             };
-            const string underWay = "Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
-            var ts = new TacSimTradeAndShipState();
-            foreach (string name in new[]
-            {
-                underWay,
-                "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres, arrival in 3.0 IC days.",
-                "Kestrel (Dray): cleared for Ceres; the lock is sealing.",
-                "Kestrel (Dray): cleared for Ceres Halo (ceres_halo)"
-            })
-            {
-                foreach (string line in Lines(name)) ts.IngestServerLine(line);
-                Assert.IsFalse(ts.HasActiveVoyage, name);
-            }
-            ts.IngestServerLine(underWay);
-            Assert.IsTrue(ts.HasActiveVoyage);
-            string[] arrivals =
-            {
-                "Kestrel docks at Ceres.",
-                "07:55 UTC Kestrel docked at Ceres, Berth Gallery.",
-                "Kestrel (Dray): docked Ceres, Berth Gallery.",
-                "Aboard the Kestrel (FPC-D-0401), docked at Ceres; departs 10:00 UTC (in 3 h).",
-                "07:55 UTC Kestrel settled on the pad at Ahuna Flank. The locker holds 9 days."
-            };
-            foreach (string name in arrivals)
-            {
-                foreach (string line in Lines(name))
-                {
-                    ts.IngestServerLine(line);
-                    Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line), line);
-                }
-            }
-            Assert.IsTrue(ts.HasActiveVoyage);
-            foreach (string line in arrivals) Assert.IsTrue(TacSimTradeAndShipState.IsHullAtPortLine(line), line);
-            ts.IngestServerLine(arrivals[3]);
-            Assert.IsFalse(ts.HasActiveVoyage);
-            StringAssert.StartsWith("Ceres", ts.RecentArrivalPort);
-
             var rootGo = new UnityEngine.GameObject("CL0_Tow");
             try
             {
@@ -46289,25 +46220,6 @@ namespace TacSim.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
-            }
-        }
-
-        /// <summary>CL.0: the server names an orbital cluster with its id, and the whole-line patterns read it.</summary>
-        [Test]
-        public void CL0_DepartureForAnOrbitalCluster_StartsTheVoyage()
-        {
-            foreach (string line in new[]
-            {
-                "Clearance granted. 4 t reaction mass and 9 crew-days committed; the Kestrel is under way for Ceres Halo (ceres_halo), arrival in 3.0 IC days.",
-                "Kestrel (Dray): under way for Ceres Halo (ceres_halo), leg 1 of 1; arrives in 3.0 IC days.",
-                "Kestrel (Dray): cleared for Ceres Halo (ceres_halo); the lock is sealing.",
-                "Aboard the Kestrel (FPC-D-0401), cleared for Ceres Halo (ceres_halo)."
-            })
-            {
-                var ts = new TacSimTradeAndShipState();
-                ts.IngestServerLine(line);
-                Assert.IsTrue(ts.HasActiveVoyage, line);
-                Assert.AreEqual("Ceres Halo (ceres_halo)", ts.VoyageDestination, line);
             }
         }
 
@@ -46691,14 +46603,6 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("PlaytestBugfixesRoot");
             try
             {
-                // 1. Bug #2/#4: Hull badge normalizes DOCKED -> UNDER WAY while a voyage is active
-                Assert.AreEqual(
-                    "Cinder Moth 86 (FPC-D-0401) — UNDER WAY",
-                    TacSim.UI.TacSimHudController.NormalizeHullBadgeForVoyage("Cinder Moth 86 (FPC-D-0401) — DOCKED", hasActiveVoyage: true));
-                Assert.AreEqual(
-                    "Cinder Moth 86 (FPC-D-0401) — DOCKED",
-                    TacSim.UI.TacSimHudController.NormalizeHullBadgeForVoyage("Cinder Moth 86 (FPC-D-0401) — DOCKED", hasActiveVoyage: false));
-
                 // 2. Bug #5/#6/#7: Space stage uses unit-scale ship pivot, procedural starfield, sun, moving bodies & dust streaks
                 var spaceGo = new UnityEngine.GameObject("SpaceStage");
                 spaceGo.transform.SetParent(rootGo.transform, false);

@@ -1695,7 +1695,7 @@ namespace TacSim.Tests
                     ""ship"": {
                         ""hull_id"": ""#99"",
                         ""hull_name"": ""Salt Moth"",
-                        ""docked"": false,
+                        ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": {
                             ""status"": ""under_way"",
                             ""origin"": ""Ceres Freeport"",
@@ -1721,7 +1721,6 @@ namespace TacSim.Tests
                 hud.UpdateVoyageTransitBar(trade, isOrbitalCamera: false, unscaledTimeS: 10f);
 
                 Assert.IsTrue(hud.IsHelmTransitActivityVisible);
-                StringAssert.Contains("Ceres Freeport", hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Stickney Yards", hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Relay +", hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("~3500cr", hud.HelmPrimarySummarySnapshot);
@@ -1731,6 +1730,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "ui:open_ship_sim");
                 CollectionAssert.Contains(emitted, "ui:open_exchange");
 
+                trade.StandAboard("#99", docked: false, settledPad: false, port: string.Empty);
                 // 3. Arrival transition shows Cargo / Bids quick-button alongside Step Ashore
                 emitted.Clear();
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -5902,7 +5902,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": false,
+                        ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": { ""status"": ""under_way"", ""destination"": ""stickney"", ""leg"": 1, ""legs"": 1, ""eta_ic_days"": ""1.5"" }
                     }
                 }"));
@@ -7155,7 +7155,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""credits_minor"": 500000,
                     ""ship"": {
-                        ""hull_id"": ""#42"", ""hull_name"": ""Dray"", ""docked"": false,
+                        ""hull_id"": ""#42"", ""hull_name"": ""Dray"", ""docked"": false, ""berth_state"": ""under_way"",
                         ""voyage"": { ""status"": ""under_way"", ""destination"": ""stickney"", ""eta_text"": ""3h 15m"" },
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 40000, ""tank_limit_kg"": 80000, ""stores_days"": 20, ""stores_limit_days"": 120, ""items"": [] }
                     }

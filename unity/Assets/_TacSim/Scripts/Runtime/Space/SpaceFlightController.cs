@@ -3836,6 +3836,17 @@ namespace TacSim.Space
             ApplyBridgeState(null);
         }
 
+        /// <summary>At a berth nothing flies her. `space.cockpit` says the same, but a frame can be lost with the connection.</summary>
+        public void EndFlight()
+        {
+            FlightMode = "docked";
+            GuidanceMode = string.Empty;
+            CanIntercept = CanMatch = false;
+            InterceptBlockedText = string.Empty;
+            AutopilotDestination = string.Empty;
+            ClampedContactId = string.Empty;
+        }
+
         /// <summary>Every frame is whole, so what it does not say has ended.</summary>
         public void ApplyBridgeState(JsonNode cockpit)
         {
