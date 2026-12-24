@@ -270,6 +270,9 @@ namespace TacSim.Tests
             Assert.AreEqual("passengers/stickney_v1.json", TacSimContentStudioModel.HistoricalSnapshotPath("passengers/stickney.json", 1));
             Assert.AreEqual("relays/luna_ceres-v2.json", TacSimContentStudioModel.HistoricalSnapshotPath("relays/luna_ceres.json", 2));
             Assert.That(TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.crew.stickney", "crew/stickney.json"), Does.Contain("crew/stickney.json").And.Contain("content/shipped.json"));
+            // The encounter wizard gives its table an id like a pack's, and the table is none.
+            foreach (string path in new[] { "field/ambush.json", "minds/picket.manifest.json" })
+                Assert.That(TacSimContentStudioModel.NewPackRegistrationSnippet("tacsim.field.ambush", path), Does.Contain(path).And.Contain("a developer names it in the code").And.Not.Contain("shipped.json"));
             // B-409: a look is one row of a list in the picture crate.
             const string look = "crates/mush-pixel/looks/abc.json";
             string lookRow = TacSimContentStudioModel.NewPackRegistrationSnippet(look, look);

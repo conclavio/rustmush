@@ -614,9 +614,7 @@ export class ContentWorkspace {
           }
         }
         if (!drifted) continue;
-        // Another text may be out under the baseline's version, and under the running world's.
-        const baseline = manifestOf(f.baselineDoc)?.version;
-        const taken = Math.max(typeof baseline === "number" ? baseline : 0, f.latchedVersion ?? 0);
+        const taken = takenVersion(f);
         if (taken > 0 && typeof manifest.version === "number" && manifest.version <= taken) {
           manifest.version = taken + 1;
         }
@@ -908,6 +906,31 @@ function manifestOf(doc: JsonValue | null): Record<string, unknown> | null {
   return manifest && typeof manifest === "object" && !Array.isArray(manifest)
     ? (manifest as Record<string, unknown>)
     : null;
+}
+
+/**
+ * The part of a staged document that holds the version which `content-pr` pins: the manifest of a pack, or
+ * the top of the goods table and of a mining tool. Null for a document that it does not pin.
+ */
+export function versionHolder(repoPath: string, doc: JsonValue | null): Record<string, unknown> | null {
+  if (/^crates\/tacsim\/content\/(market\/goods|tools\/[^/]+)\.json$/.test(fullRepoPath(repoPath))) {
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? (doc as Record<string, unknown>) : null;
+  }
+  return manifestOf(doc);
+}
+
+/** The version of a document that `content-pr` pins, or null. */
+export function versionIn(repoPath: string, doc: JsonValue | null): number | null {
+  const version = versionHolder(repoPath, doc)?.version;
+  return typeof version === "number" && Number.isInteger(version) && version >= 1 ? version : null;
+}
+
+/**
+ * The highest version of `f` that another text may be out under: that of its baseline, and that of the
+ * running world. A changed text needs a higher one. 0 for a new document.
+ */
+export function takenVersion(f: StagedWorkspaceFile): number {
+  return Math.max(versionIn(f.repoPath, f.baselineDoc) ?? 0, f.latchedVersion ?? 0);
 }
 
 function manifestId(manifest: Record<string, unknown>, fallback: string): string {

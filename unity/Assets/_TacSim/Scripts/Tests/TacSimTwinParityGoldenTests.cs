@@ -599,7 +599,7 @@ namespace TacSim.Tests
                     Id = "tacsim.pack.line_tank",
                     RepoPath = "units/line_tank.json",
                     BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""Old"" } } } }",
-                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""New prose"" } } } }"),
+                    CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 5, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""New prose"" } } } }"),
                     IsChecked = true,
                     Digest = "abcdef123456",
                 },

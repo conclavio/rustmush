@@ -48,7 +48,7 @@ describe("pr-readiness", () => {
         entries: { "tacsim.unit.line_tank": { def: { note: "Old note" } } },
       },
       currentDoc: {
-        manifest: { id: "tacsim.pack.line_tank", version: 4, requires: [] },
+        manifest: { id: "tacsim.pack.line_tank", version: 5, requires: [] },
         entries: { "tacsim.unit.line_tank": { def: { note: "Updated prose note" } } },
       },
     });
@@ -413,12 +413,55 @@ describe("pr-readiness", () => {
     expect(noopRep.gates.find((g) => g.id === "diffs")?.status).toBe("warn");
   });
 
+  it("blocks a changed text under the version that ships, and Prepare raises that version", () => {
+    const pack = makeStaged({
+      id: "tacsim.pack.unlatched",
+      repoPath: "units/unlatched.json",
+      baselineDoc: { manifest: { id: "tacsim.pack.unlatched", version: 3, requires: [] }, entries: { a: { note: "old" } } },
+      currentDoc: { manifest: { id: "tacsim.pack.unlatched", version: 3, requires: [] }, entries: { a: { note: "new" } } },
+    });
+    // The goods table and the mining tools are pinned as well, and hold their version at the top.
+    const goods = makeStaged({
+      id: "market/goods.json",
+      repoPath: "market/goods.json",
+      baselineDoc: { version: 10, goods: [{ id: "ice", price: 4 }] },
+      currentDoc: { version: 10, goods: [{ id: "ice", price: 5 }] },
+    });
+    // No pin holds this one, so its version may stay.
+    const tariff = makeStaged({
+      id: "market/workshop_tariff.json",
+      repoPath: "market/workshop_tariff.json",
+      baselineDoc: { version: 1, rate: 4 },
+      currentDoc: { version: 1, rate: 5 },
+    });
+    const files = [pack, goods, tariff];
+    const gateOf = (staged: StagedWorkspaceFile[]) =>
+      evaluatePrReadiness(staged).gates.find((g) => g.id === "version");
+    expect(gateOf(files)?.status).toBe("block");
+    expect(gateOf(files)?.detail).toContain(
+      "tacsim.pack.unlatched ships at version 3; market/goods.json ships at version 10.",
+    );
+    expect(gateOf([tariff])?.status).toBe("pass");
+    // A text that did not change, and a new one, keep their version.
+    expect(gateOf([{ ...goods, currentDoc: goods.baselineDoc! }, { ...pack, baselineDoc: null }])?.status).toBe("pass");
+
+    const res = prepareWorkspaceForPr(files);
+    expect(res.bumpedVersions).toEqual([
+      { id: "market/goods.json", fromVersion: 10, toVersion: 11 },
+      { id: "tacsim.pack.unlatched", fromVersion: 3, toVersion: 4 },
+    ]);
+    expect(res.updatedDocs[0]?.nextDoc).toEqual({ version: 11, goods: [{ id: "ice", price: 5 }] });
+    expect(res.snapshotsEnabledIds).toEqual([]);
+    expect(gateOf(res.files)?.status).toBe("pass");
+    expect(prepareWorkspaceForPr(res.files).prepared).toBe(false);
+  });
+
   it("prepares PR workspace by bumping latched versions, enabling snapshots, cascading requires pins, and staying idempotent", () => {
     const cleanFile = makeStaged({
       id: "tacsim.pack.unlatched",
       repoPath: "units/unlatched.json",
       baselineDoc: { manifest: { id: "tacsim.pack.unlatched", version: 1, requires: [] }, entries: { a: { note: "old" } } },
-      currentDoc: { manifest: { id: "tacsim.pack.unlatched", version: 1, requires: [] }, entries: { a: { note: "new" } } },
+      currentDoc: { manifest: { id: "tacsim.pack.unlatched", version: 2, requires: [] }, entries: { a: { note: "new" } } },
     });
     const cleanPrep = analyzeWorkspaceReleasePrep([cleanFile], []);
     expect(cleanPrep.needsAutoPrep).toBe(false);
@@ -437,13 +480,13 @@ describe("pr-readiness", () => {
       id: "tacsim.cast.alpha",
       repoPath: "cast/alpha.json",
       baselineDoc: { manifest: { id: "tacsim.cast.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "1" } } },
-      currentDoc: { manifest: { id: "tacsim.cast.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "2" } } },
+      currentDoc: { manifest: { id: "tacsim.cast.alpha", version: 2, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "2" } } },
     });
     const childB = makeStaged({
       id: "tacsim.quests.alpha",
       repoPath: "quests/alpha.json",
       baselineDoc: { manifest: { id: "tacsim.quests.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "1" } } },
-      currentDoc: { manifest: { id: "tacsim.quests.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "2" } } },
+      currentDoc: { manifest: { id: "tacsim.quests.alpha", version: 2, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "2" } } },
     });
 
     const res = prepareWorkspaceForPr([basePack, childA, childB], []);

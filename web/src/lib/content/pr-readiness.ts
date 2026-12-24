@@ -16,6 +16,9 @@ import {
   buildStagedPrFiles,
   formatStagedFileContent,
   fullRepoPath,
+  takenVersion,
+  versionHolder,
+  versionIn,
   writtenBy,
   type PreflightContentPrResponse,
   type StagedWorkspaceFile,
@@ -229,6 +232,7 @@ export function evaluatePrReadiness(
   const fileRisks: FileRiskSummary[] = [];
   const unchangedFileIds: string[] = [];
   const allCodeBoundTouched = new Set<string>();
+  const heldVersions: string[] = [];
   let emptyDiffCount = 0;
 
   // Inspect actual wire payload (including historical snapshots) for byte budget, duplicate paths, & format validity.
@@ -302,8 +306,6 @@ export function evaluatePrReadiness(
     for (const ch of sem.changes) {
       if (ch.path.startsWith("manifest.requires") || ch.path === "manifest.id") {
         elevate("high", "Manifest dependency or pack identity changed");
-      } else if (ch.path === "manifest.version") {
-        elevate("medium", "Manifest version bumped");
       }
 
       if (ch.kind === "removed") {
@@ -313,8 +315,10 @@ export function evaluatePrReadiness(
       }
 
       const leaf = lastPathSegment(ch.path);
+      // Every changed pack has a new digest and a higher version.
       if (
         ch.path !== "manifest.digest" &&
+        ch.path !== "manifest.version" &&
         !PROSE_ONLY_KEYS.has(leaf)
       ) {
         nonProseMutation = true;
@@ -345,8 +349,12 @@ export function evaluatePrReadiness(
       emptyDiffCount += 1;
       unchangedFileIds.push(file.id);
       if (reasons.length === 0) reasons.push("No semantic delta from baseline");
-    } else if (reasons.length === 0) {
-      reasons.push("Prose, label, or documentation update");
+    } else {
+      if (reasons.length === 0) reasons.push("Prose, label, or documentation update");
+      const shipped = versionIn(file.repoPath, file.baselineDoc);
+      if (shipped !== null && (versionIn(file.repoPath, file.currentDoc) ?? 0) <= shipped) {
+        heldVersions.push(`${file.id} ships at version ${shipped}`);
+      }
     }
 
     fileRisks.push({
@@ -475,6 +483,17 @@ export function evaluatePrReadiness(
       staleManifestPins.length > 0
         ? `${staleManifestPins.join("; ")}. Correct the digest, publish the changed file, and check the manifest again.`
         : "Every staged manifest holds the digests of the files staged with it.",
+  });
+
+  // `content-pr` refuses content that moves without its version (Q-53-25).
+  gates.push({
+    id: "version",
+    label: "Versions",
+    status: heldVersions.length > 0 ? "block" : "pass",
+    detail:
+      heldVersions.length > 0
+        ? `A changed text needs a higher version: ${heldVersions.join("; ")}. Prepare PR raises it.`
+        : "Every changed file has a version above the one that ships.",
   });
 
   // Gate 3: Source-Tree Preflight Drift
@@ -804,14 +823,6 @@ export interface PrReleaseImpactReport {
   latchedMissingSnapshotIds: string[];
 }
 
-function readManifestVersionInt(doc: unknown): number | null {
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
-  const m = (doc as Record<string, unknown>).manifest;
-  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
-  const v = (m as Record<string, unknown>).version;
-  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
-}
-
 /**
  * Analyze multi-pack PR domain blast-radius, cross-pack companion completeness,
  * recommended verification commands, and prioritized auto-remediation steps.
@@ -874,7 +885,7 @@ export function analyzePrReleaseImpact(
     if (isNew && lowerPath.endsWith(".rhai")) newRhaiIds.push(file.id);
 
     if (file.latchedVersion !== null && !file.preserveHistorical) {
-      const curVer = readManifestVersionInt(file.currentDoc);
+      const curVer = versionIn(file.repoPath, file.currentDoc);
       if (curVer !== null && curVer > file.latchedVersion) {
         latchedMissingSnapshotIds.push(file.id);
       }
@@ -1137,6 +1148,7 @@ export function composePrVerificationMarkdown(impact: PrReleaseImpactReport): st
 }
 
 export interface WorkspaceReleasePrepReport {
+  /** The changed files whose version is not above that of the baseline or of the running world. */
   latchedNeedsBumpIds: string[];
   latchedNeedsSnapshotIds: string[];
   projectedDriftedPinCount: number;
@@ -1231,7 +1243,7 @@ function readManifestRequiresList(
 }
 
 /**
- * Audit staged workspace files for latched pack version-bump compliance,
+ * Audit staged workspace files for version-bump compliance,
  * historical `-vN` snapshot preservation, projected `manifest.requires` version pin drift,
  * unchanged noise files, and breaking top-level `entries.*` removals.
  */
@@ -1252,13 +1264,14 @@ export function analyzeWorkspaceReleasePrep(
 
   for (const f of sortedFiles) {
     const isUnchanged = unchangedSet.has(f.id);
-    const curVer = readManifestVersionInt(f.currentDoc);
+    const curVer = versionIn(f.repoPath, f.currentDoc);
+    const taken = takenVersion(f);
     let willBump = false;
 
     if (!isUnchanged) {
-      if (f.latchedVersion !== null && curVer !== null && curVer <= f.latchedVersion) {
+      if (curVer !== null && curVer <= taken) {
         latchedNeedsBumpIds.push(f.id);
-        plannedVersions.set(f.id, f.latchedVersion + 1);
+        plannedVersions.set(f.id, taken + 1);
         willBump = true;
       } else if (curVer !== null) {
         plannedVersions.set(f.id, curVer);
@@ -1337,7 +1350,7 @@ export function analyzeWorkspaceReleasePrep(
 
 /**
  * 1-click idempotent Source-Tree PR Workspace Release Prep:
- * prunes unchanged files, auto-bumps edited latched packs (+1) clearing stale digests,
+ * prunes unchanged files, raises the version of each edited file that needs it, clearing stale digests,
  * enables historical `-vN` snapshots on bumped latched packs, and cascades updated
  * `manifest.requires` version pins across all remaining staged packs.
  */
@@ -1377,21 +1390,20 @@ export function prepareWorkspaceForPr(
     nextFiles.push({ ...f });
   }
 
-  // Step 2: auto-bump edited latched packs whose manifest.version <= latchedVersion.
+  // Step 2: raise the version of each edited file that another text may be out under.
   const nextById = new Map(nextFiles.map((f) => [f.id, f]));
   const remainingSortedIds = [...nextById.keys()].sort(cmpOrdinalPrep);
 
   for (const id of remainingSortedIds) {
     const f = nextById.get(id)!;
-    if (!bumpSet.has(id) || f.latchedVersion === null) continue;
-    const curVer = readManifestVersionInt(f.currentDoc);
-    if (curVer === null || curVer > f.latchedVersion) continue;
-    const targetVer = f.latchedVersion + 1;
-    const clonedDoc = JSON.parse(JSON.stringify(f.currentDoc)) as Record<string, unknown>;
-    const manifest = clonedDoc.manifest as Record<string, unknown>;
-    manifest.version = targetVer;
-    if ("digest" in manifest) delete manifest.digest;
-    f.currentDoc = clonedDoc as import("../proto").JsonValue;
+    const curVer = versionIn(f.repoPath, f.currentDoc);
+    if (!bumpSet.has(id) || curVer === null) continue;
+    const targetVer = takenVersion(f) + 1;
+    const clonedDoc = JSON.parse(JSON.stringify(f.currentDoc)) as import("../proto").JsonValue;
+    const holder = versionHolder(f.repoPath, clonedDoc)!;
+    holder.version = targetVer;
+    delete holder.digest;
+    f.currentDoc = clonedDoc;
     f.checked = false;
     f.digest = null;
     mutatedDocIds.add(id);
@@ -1402,7 +1414,7 @@ export function prepareWorkspaceForPr(
   for (const id of remainingSortedIds) {
     const f = nextById.get(id)!;
     if (f.latchedVersion === null || f.preserveHistorical) continue;
-    const curVer = readManifestVersionInt(f.currentDoc);
+    const curVer = versionIn(f.repoPath, f.currentDoc);
     if (curVer !== null && curVer > f.latchedVersion) {
       f.preserveHistorical = true;
       snapshotsEnabledIds.push(id);
@@ -1417,7 +1429,8 @@ export function prepareWorkspaceForPr(
     }
   }
   for (const id of remainingSortedIds) {
-    const ver = readManifestVersionInt(nextById.get(id)!.currentDoc);
+    const { repoPath, currentDoc } = nextById.get(id)!;
+    const ver = versionIn(repoPath, currentDoc);
     if (ver !== null) liveVersionByPack.set(id, { version: ver, staged: true });
   }
 
@@ -1475,7 +1488,7 @@ export function prepareWorkspaceForPr(
 
   const parts: string[] = [];
   if (prunedIds.length > 0) parts.push(`${prunedIds.length} unchanged file(s) pruned`);
-  if (bumpedVersions.length > 0) parts.push(`${bumpedVersions.length} latched pack(s) version-bumped`);
+  if (bumpedVersions.length > 0) parts.push(`${bumpedVersions.length} version(s) raised`);
   if (snapshotsEnabledIds.length > 0) parts.push(`${snapshotsEnabledIds.length} historical snapshot(s) enabled`);
   if (pinsSyncedCount > 0) parts.push(`${pinsSyncedCount} requires pin(s) cascaded`);
 

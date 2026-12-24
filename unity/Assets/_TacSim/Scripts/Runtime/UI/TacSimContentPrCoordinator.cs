@@ -223,6 +223,29 @@ namespace TacSim.UI
         }
 
         /// <summary>
+        /// The part of a staged document that holds the version which content-pr pins: the manifest of a pack,
+        /// or the top of the goods table and of a mining tool. Null for a document that it does not pin.
+        /// </summary>
+        public static JsonNode VersionHolder(string repoPath, JsonNode doc)
+        {
+            if (doc == null || !doc.IsObject) return null;
+            string path = FullRepoPath(repoPath);
+            if (path == "crates/tacsim/content/market/goods.json" ||
+                (path.StartsWith("crates/tacsim/content/tools/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal)))
+            {
+                return doc;
+            }
+            return doc["manifest"].IsObject ? doc["manifest"] : null;
+        }
+
+        /// <summary>The version of a document that content-pr pins, or 0.</summary>
+        public static int VersionIn(string repoPath, JsonNode doc)
+        {
+            var holder = VersionHolder(repoPath, doc);
+            return holder != null && holder["version"].Kind == JsonKind.Int ? Math.Max(0, holder.Int("version", 0)) : 0;
+        }
+
+        /// <summary>
         /// Serialize a staged Content Studio document to its exact source-tree file content:
         /// extracts raw Rhai text (`doc.source`) for `.rhai` mind-script wrappers and canonical
         /// pretty JSON for all `.json` packs/looks.

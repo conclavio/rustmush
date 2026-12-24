@@ -73,6 +73,13 @@ describe("Content Studio store & export helpers (CS.0a)", () => {
     expect(snippet).toContain("crates/tacsim/content/quests/ceres_arc.json");
     expect(snippet).toContain("crates/tacsim/content/shipped.json");
     expect(snippet).not.toContain("include_str!");
+    // The encounter wizard gives its table an id like a pack's, and the table is none.
+    for (const path of ["field/ambush.json", "minds/picket.manifest.json"]) {
+      const said = newPackRegistrationSnippet("tacsim.field.ambush", path);
+      expect(said).toContain(path);
+      expect(said).toContain("a developer names it in the code");
+      expect(said).not.toContain("shipped.json");
+    }
   });
 
   it("parses units, enriched station floors/items/rects, and filters packs by tab", () => {

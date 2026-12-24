@@ -94,11 +94,14 @@
   },
   "workspaceReleasePipelineAndQualityDelta": {
     "pipeline": {
-      "totalActions": 4,
+      "totalActions": 6,
       "updatedDocIds": [
         "tacsim.cast.ceres_latched",
-        "tacsim.quests.dependent"
+        "tacsim.quests.dependent",
+        "tacsim.tool.regressed_drill"
       ],
+      "bumpedVersionCount": 3,
+      "prepScoreBefore": 38,
       "qualityScoreAfter": 64,
       "regressionsAfter": 2
     },

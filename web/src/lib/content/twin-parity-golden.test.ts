@@ -1111,7 +1111,7 @@ describe("T-11: Shared Cross-Client Twin Parity Golden Fixture (Web)", () => {
           entries: { "tacsim.unit.line_tank": { def: { note: "Old" } } },
         } as JsonValue,
         currentDoc: {
-          manifest: { id: "tacsim.pack.line_tank", version: 4, requires: [] },
+          manifest: { id: "tacsim.pack.line_tank", version: 5, requires: [] },
           entries: { "tacsim.unit.line_tank": { def: { note: "New prose" } } },
         } as JsonValue,
         checked: true,

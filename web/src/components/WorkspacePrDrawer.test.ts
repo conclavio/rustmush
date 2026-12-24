@@ -651,7 +651,11 @@ describe("WorkspacePrDrawer component", () => {
 
     await fireEvent.click(getByTestId("workspace-release-pipeline-btn"));
     expect(onRevertFile).toHaveBeenCalledWith("tacsim.tool.unchanged");
-    expect(onApplyBatchEdits).not.toHaveBeenCalled();
+    // The fault stays, and only the version is raised.
+    expect(onApplyBatchEdits).toHaveBeenCalledTimes(1);
+    expect(onApplyBatchEdits.mock.calls[0]![0]).toEqual([
+      { id: "tacsim.tool.drill_core_mk1", nextDoc: { ...(stagedFiles[0]!.currentDoc as object), version: 2 } },
+    ]);
   });
 
   it("surfaces staged room-rename cross-pack breakage and rewires NPCs via 1-click Sync Cross-Pack Refs", async () => {

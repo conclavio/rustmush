@@ -468,9 +468,13 @@ export function historicalSnapshotPath(repoPath: string, oldVersion: number): st
 /** The prefix of the pack that a unit design ships in (doc 31 D-31-9). Its file is `units/design_<name>.json`. */
 export const DESIGN_PACK_PREFIX = "tacsim.pack.design.";
 
+/** The content folders that hold no signed pack. */
+const NO_PACK_FOLDERS = /^(field|ground|market|minds|proving|tools)\//;
+
 /**
  * What the repository needs for a brand-new file (D-34-5, Q-53-25). `content-pr` lists and pins a pack, so
- * nothing is left to write by hand. A look is one row of a list in the picture crate.
+ * nothing is left to write by hand. A look is one row of a list in the picture crate. The other documents
+ * that are no packs are read by name.
  */
 export function newPackRegistrationSnippet(packId: string, repoPath: string): string {
   const look = /^crates\/mush-pixel\/looks\/(.+\.json)$/.exec(repoPath)?.[1];
@@ -479,6 +483,9 @@ export function newPackRegistrationSnippet(packId: string, repoPath: string): st
       "// Add this row to the list of looks in `crates/mush-pixel/src/look.rs`:",
       `("${look}", include_str!("../looks/${look}")),`,
     ].join("\n");
+  }
+  if (NO_PACK_FOLDERS.test(repoPath)) {
+    return `crates/tacsim/content/${repoPath} is no pack, so content-pr does not list it. The game loads it only once a developer names it in the code.`;
   }
   return `content-pr puts ${packId} (crates/tacsim/content/${repoPath}) into crates/tacsim/content/shipped.json. Its notes say whether the next build loads it.`;
 }

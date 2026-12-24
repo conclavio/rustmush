@@ -867,7 +867,7 @@ namespace TacSim.UI
                 if (string.IsNullOrWhiteSpace(BaselinePrettyJson)) return 0;
                 try
                 {
-                    return JsonNode.Parse(BaselinePrettyJson)["manifest"].Int("version", 0);
+                    return TacSimContentPrCoordinator.VersionIn(RepoPath, JsonNode.Parse(BaselinePrettyJson));
                 }
                 catch (FormatException)
                 {
@@ -875,6 +875,15 @@ namespace TacSim.UI
                 }
             }
         }
+
+        /// <summary>The version of the author's text, or 0.</summary>
+        public int CurrentVersion => TacSimContentPrCoordinator.VersionIn(RepoPath, SignedDoc ?? CurrentDoc);
+
+        /// <summary>
+        /// The highest version that another text may be out under: that of the repository, and that of the
+        /// running world. A changed text needs a higher one. 0 for a new document.
+        /// </summary>
+        public int TakenVersion => Math.Max(BaselineVersion, LatchedVersion ?? 0);
 
         /// <summary>
         /// The version that names the kept copy of the repository's text. A live publish that was
@@ -1190,9 +1199,9 @@ namespace TacSim.UI
                         drifted = true;
                     }
                     if (!drifted) continue;
-                    long shipped = Math.Max(f.BaselineVersion, f.LatchedVersion ?? 0);
-                    if (shipped > 0 && manifest.Long("version") <= shipped)
-                        manifest["version"] = JsonNode.FromLong(shipped + 1);
+                    int taken = f.TakenVersion;
+                    if (taken > 0 && manifest.Long("version") <= taken)
+                        manifest["version"] = JsonNode.FromLong(taken + 1);
                     manifest["digest"] = JsonNode.FromString(new string('0', 64));
                     if (RewriteDependent(f, nextDoc)) changed = true;
                 }
@@ -1719,6 +1728,9 @@ namespace TacSim.UI
             return $"{basePath}{sep}{Math.Max(1, oldVersion)}.json";
         }
 
+        // The content folders that hold no signed pack.
+        private static readonly string[] NoPackFolders = { "field/", "ground/", "market/", "minds/", "proving/", "tools/" };
+
         public static string NewPackRegistrationSnippet(string packId, string repoPath)
         {
             string id = packId ?? "tacsim.pack.custom";
@@ -1730,6 +1742,8 @@ namespace TacSim.UI
                 return "// Add this row to the list of looks in `crates/mush-pixel/src/look.rs`:\n" +
                     $"(\"{look}\", include_str!(\"../looks/{look}\")),";
             }
+            if (Array.Exists(NoPackFolders, folder => path.StartsWith(folder, StringComparison.Ordinal)))
+                return $"crates/tacsim/content/{path} is no pack, so content-pr does not list it. The game loads it only once a developer names it in the code.";
             return $"content-pr puts {id} (crates/tacsim/content/{path}) into crates/tacsim/content/shipped.json. Its notes say whether the next build loads it.";
         }
 

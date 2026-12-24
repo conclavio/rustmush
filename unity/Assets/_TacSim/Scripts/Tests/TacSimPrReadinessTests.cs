@@ -25,7 +25,7 @@ namespace TacSim.Tests
                 Id = "tacsim.pack.line_tank",
                 RepoPath = "units/line_tank.json",
                 BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""Old"" } } } }",
-                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""New prose"" } } } }"),
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 5, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""New prose"" } } } }"),
                 IsChecked = true,
                 Digest = "abcdef1234",
             };
@@ -307,7 +307,7 @@ namespace TacSim.Tests
 
                 var before = modal.AnalyzeWorkspaceReleasePrep();
                 Assert.IsTrue(before.NeedsAutoPrep);
-                CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport" }, before.LatchedNeedsBumpIds);
+                CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport", "tacsim.cast.ceres_freeport" }, before.LatchedNeedsBumpIds);
                 CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport" }, before.LatchedNeedsSnapshotIds);
                 Assert.AreEqual(1, before.ProjectedDriftedPinCount);
                 CollectionAssert.AreEqual(new[] { "tacsim.pack.noop" }, before.UnchangedPrunableIds);
@@ -315,8 +315,9 @@ namespace TacSim.Tests
                 var res = modal.TriggerPrepareWorkspaceForPr();
                 Assert.IsTrue(res.Prepared);
                 Assert.AreEqual(1, res.PrunedIds.Count);
-                Assert.AreEqual(1, res.BumpedVersions.Count);
+                Assert.AreEqual(2, res.BumpedVersions.Count);
                 Assert.AreEqual(5, res.BumpedVersions[0].ToVersion);
+                Assert.AreEqual(2, res.BumpedVersions[1].ToVersion);
                 Assert.AreEqual(1, res.SnapshotsEnabledIds.Count);
                 Assert.AreEqual(1, res.PinsSyncedCount);
                 Assert.AreEqual(2, modal.Workspace.Count);
@@ -392,6 +393,35 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
+        }
+
+        // The web test of the same name holds the same rows (`pr-readiness.test.ts`).
+        [Test]
+        public void AChangedTextUnderTheVersionThatShipsBlocks_AndPrepareRaisesIt()
+        {
+            StagedContentFile Staged(string id, string path, string before, string after) =>
+                new StagedContentFile { Id = id, RepoPath = path, BaselinePrettyJson = before, CurrentDoc = JsonNode.Parse(after), IsChecked = true };
+            const string pack = @"{ ""manifest"": { ""id"": ""tacsim.pack.unlatched"", ""version"": 3, ""requires"": [] }, ""entries"": { ""a"": { ""note"": ""old"" } } }";
+            var files = new List<StagedContentFile>
+            {
+                Staged("tacsim.pack.unlatched", "units/unlatched.json", pack, pack.Replace("old", "new")),
+                Staged("market/goods.json", "market/goods.json", @"{ ""version"": 10, ""price"": 4 }", @"{ ""version"": 10, ""price"": 5 }"),
+                // No pin holds this one, so its version may stay.
+                Staged("market/workshop_tariff.json", "market/workshop_tariff.json", @"{ ""version"": 1, ""rate"": 4 }", @"{ ""version"": 1, ""rate"": 5 }"),
+            };
+            StudioPrReadinessGate GateOf(List<StagedContentFile> staged) =>
+                TacSimPrReadinessModel.Evaluate(staged).Gates.Find(g => g.Id == "version");
+            Assert.AreEqual("block", GateOf(files).Status);
+            StringAssert.Contains("tacsim.pack.unlatched ships at version 3; market/goods.json ships at version 10.", GateOf(files).Detail);
+            // A new text keeps its version.
+            Assert.AreEqual("pass", GateOf(new List<StagedContentFile> { files[2], Staged("tacsim.pack.unlatched", "units/unlatched.json", string.Empty, pack) }).Status);
+
+            var res = TacSimPrReadinessModel.PrepareWorkspaceForPr(files);
+            Assert.AreEqual(2, res.BumpedVersions.Count);
+            Assert.AreEqual(11, res.Files.Find(f => f.Id == "market/goods.json").CurrentDoc.Int("version", 0));
+            Assert.AreEqual(4, res.Files.Find(f => f.Id == "tacsim.pack.unlatched").CurrentVersion);
+            Assert.AreEqual("pass", GateOf(res.Files).Status);
+            Assert.IsFalse(TacSimPrReadinessModel.PrepareWorkspaceForPr(res.Files).Prepared);
         }
 
         [Test]
