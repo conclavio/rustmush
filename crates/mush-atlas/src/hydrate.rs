@@ -849,13 +849,14 @@ fn unit_gate(
     ))
 }
 
-/// Whether the book has room, once the requests that a prune may drop are gone.
-fn book_gate(st: &AtlasState) -> Result<(), String> {
+/// Whether the book has room, once the requests that a prune may drop and those in `released` are gone.
+fn book_gate(st: &AtlasState, released: &BTreeSet<String>) -> Result<(), String> {
     let kept = st.hydration.requests.values().filter(|r| {
-        !matches!(
-            r.status,
-            RequestStatus::Withdrawn { .. } | RequestStatus::Struck { .. }
-        )
+        !released.contains(&r.id)
+            && !matches!(
+                r.status,
+                RequestStatus::Withdrawn { .. } | RequestStatus::Struck { .. }
+            )
     });
     if kept.count() >= MAX_REQUESTS {
         return Err("The request book is full; ask staff.".to_string());
@@ -881,7 +882,7 @@ pub fn request_gate(
     rate_gate(st, w, who)?;
     slot_gate(st, who, released)?;
     unit_gate(st, nb, released)?;
-    book_gate(st)
+    book_gate(st, released)
 }
 
 /// Ask for a site. Reserves the character's slot, the neighborhood's unit and the
@@ -1008,10 +1009,13 @@ pub fn request(
         Err(err) => {
             if !staff {
                 record_request_timestamp(ctx, who, now);
+                // The probe counts after a restart too, though the command is refused.
+                ctx.out.pin_deferred();
             }
             return Err(err);
         }
     };
+    book_gate(state(ctx)?, &released)?;
     // STRAG-M9: prune terminal requests before enforcing the global MAX_REQUESTS
     // cap so withdrawn/struck entries cannot permanently brick new requests.
     let need_prune = state(ctx).is_ok_and(|st| st.hydration.requests.len() >= MAX_REQUESTS);
@@ -1020,7 +1024,6 @@ pub fn request(
         if state(ctx).is_ok_and(|st| st.hydration.requests.len() >= MAX_REQUESTS) {
             prune_requests(ctx, 0);
         }
-        book_gate(state(ctx)?)?;
     }
     if let Ok(st) = state_mut(ctx) {
         st.hydration.requests.insert(rec.id.clone(), rec.clone());
@@ -1999,12 +2002,4 @@ pub fn requests(st: &AtlasState) -> Vec<&RequestRec> {
     let mut all: Vec<&RequestRec> = st.hydration.requests.values().collect();
     all.sort_by_key(|r| std::cmp::Reverse(r.updated));
     all
-}
-
-/// Forget a request's document (tests and staff cleanup).
-pub fn forget(ctx: &mut Ctx<'_>, id: &str) {
-    if let Ok(st) = state_mut(ctx) {
-        st.hydration.requests.remove(id);
-    }
-    del_doc(ctx, request_key(id));
 }

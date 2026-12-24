@@ -11,7 +11,7 @@
 //! muster answers "who is actually in this seat", which is the question a muster
 //! *is*.
 
-use mush_core::{AccountId, ObjId, SeatAudit, World};
+use mush_core::{AccountId, ClockStamp, ObjId, SeatAudit, World};
 use smol_str::SmolStr;
 
 use crate::ids::OperationId;
@@ -142,16 +142,44 @@ pub(crate) fn account_of(w: &World, who: ObjId) -> Option<AccountId> {
         .and_then(|oracle| oracle.account_of(who))
 }
 
-/// The `(unit, station)` an account is currently driving **through a proxy
-/// seat**, if any. An ordinary `+focus` is not one.
-pub(crate) fn proxy_focus_of(w: &World, who: ObjId) -> Option<(ObjId, String)> {
+/// What an account is currently driving **through a proxy
+/// seat**, if anything. An ordinary `+focus` is not one.
+pub(crate) fn proxy_focus_of(w: &World, who: ObjId) -> Option<&mush_sim::ActiveFocus> {
     let account = account_of(w, who)?;
-    let focus = w
-        .module_state::<mush_sim::FocusState>()?
-        .focus_of_account(account)?;
-    focus
-        .proxy
-        .then(|| (focus.unit, focus.station.as_str().to_owned()))
+    w.module_state::<mush_sim::FocusState>()?
+        .focus_of_account(account)
+        .filter(|focus| focus.proxy)
+}
+
+/// Whether `focus` is the drive of the seat of `grant` and `offer`. **The NPC is a part of the
+/// question**: two seats may be offered at one station, each for an NPC of its own.
+pub(crate) fn is_drive_of(
+    focus: &mush_sim::ActiveFocus,
+    grant: &SeatGrant,
+    offer: &SeatOffer,
+) -> bool {
+    focus.actor == grant.actor.0
+        && focus.unit == offer.scope.unit.0
+        && focus.station.as_str() == offer.scope.station
+}
+
+/// The seats that the lock of `operation`'s roster kept and that nobody gave up since: those that
+/// were driven when it was locked. Nothing when the roster is not locked.
+pub(crate) fn kept_seats(store: &CampaignStore, operation: OperationId) -> Option<Vec<&SeatGrant>> {
+    let report = store.latest_muster(operation).filter(|r| r.locked)?;
+    let seats = report.slots.iter().filter_map(|slot| slot.seat);
+    let grants = seats.filter_map(|seat| store.seat_grant(operation, seat));
+    Some(grants.filter(|grant| !grant.state.is_terminal()).collect())
+}
+
+/// Whether the time of `offer` is up. **A seat that a lock kept has no such time**: nobody can take
+/// another one on that roster, so whoever drove it may take it up again as long as the operation runs.
+pub(crate) fn has_lapsed(store: &CampaignStore, offer: &SeatOffer, now: &ClockStamp) -> bool {
+    let is_kept = || {
+        kept_seats(store, offer.operation)
+            .is_some_and(|kept| kept.iter().any(|grant| grant.offer == offer.id))
+    };
+    offer.is_expired(now) && !is_kept()
 }
 
 /// The focus by which somebody directs the NPC of `grant`, if somebody does.
@@ -261,11 +289,13 @@ pub(crate) fn take_muster(
                     .and_then(|state| state.focus_of_actor(actor))
                     .filter(|focus| focus.proxy)
                     .map(|focus| focus.account);
-                // Several seats may be taken at one station. This is the one that is driven.
+                // Several seats may be taken at one station, by one account too. This is the one
+                // that is driven.
                 seat = account
                     .and_then(|id| {
-                        here.iter()
-                            .find(|grant| audit_is(w, grant.driver.0.as_str(), id))
+                        here.iter().find(|grant| {
+                            grant.actor.0 == actor && audit_is(w, grant.driver.0.as_str(), id)
+                        })
                     })
                     .map(|grant| grant.offer);
                 accounts.push(account);
@@ -345,20 +375,24 @@ pub(crate) fn observe_activations(ctx: &mut mush_core::Ctx<'_>, budget: usize) -
     observe_activations_with(ctx, budget, holds_the_controls)
 }
 
+/// Whether the seat of `grant` is driven by whoever took it. Somebody else may direct the same NPC,
+/// by another seat that was offered for it.
+fn is_driven(w: &World, grant: &SeatGrant, offer: &SeatOffer) -> bool {
+    focus_on(w, grant).is_some_and(|focus| {
+        is_drive_of(focus, grant, offer) && audit_is(w, grant.driver.0.as_str(), focus.account)
+    })
+}
+
 /// Whether the seat of `grant` is driven by whoever took it, and its NPC has the lease. **The lease
 /// alone says neither**: it outlives a restart and every driver, and an NPC has it under AI control.
 fn holds_the_controls(w: &World, grant: &SeatGrant, offer: &SeatOffer) -> bool {
     let scope = &offer.scope;
-    let is_driven = focus_on(w, grant).is_some_and(|focus| {
-        focus.unit == scope.unit.0
-            && focus.station.as_str() == scope.station
-            && audit_is(w, grant.driver.0.as_str(), focus.account)
-    });
     let channel = scope.channels.iter().next();
     let holder = channel
         .and_then(|name| mush_core::ChannelId::new(name.as_str()))
         .and_then(|channel| mush_sim::channel_lease_holder(w, scope.unit.0, &channel));
-    is_driven && holder == Some(mush_core::PrincipalId::Object { id: grant.actor.0 })
+    is_driven(w, grant, offer)
+        && holder == Some(mush_core::PrincipalId::Object { id: grant.actor.0 })
 }
 
 fn observe_activations_with(
@@ -418,9 +452,10 @@ fn observe_activations_with(
     promoted
 }
 
-/// Expire every dormant grant whose offer has lapsed while nobody drives its NPC, and every grant
+/// Expire every grant whose offer has lapsed while nobody drives its seat, and every grant
 /// on a terminal operation. **A `Dormant` grant on an aborted operation expires
-/// rather than surviving to a later one.** Bounded on grants **worked** with a
+/// rather than surviving to a later one, and an `Active` one whose driver is gone stands in the way
+/// of a lock.** Bounded on grants **worked** with a
 /// rotating `(operation, offer)` cursor (P2-MOD-58).
 ///
 /// ## What the fold changed
@@ -465,15 +500,13 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
                 let operation_over = store
                     .operation(grant.operation)
                     .is_none_or(|doc| doc.runtime.state.is_terminal());
-                let offer_lapsed = store
-                    .seat_offer(grant.operation, grant.offer)
-                    .is_none_or(|offer| offer.is_expired(&now));
-                // A driven seat stays `Dormant` at a station of several channels, which has no
-                // lease to see.
-                operation_over
-                    || (matches!(grant.state, GrantState::Dormant)
-                        && offer_lapsed
-                        && focus_on(ctx.w, grant).is_none())
+                let offer_lapsed = match store.seat_offer(grant.operation, grant.offer) {
+                    Some(offer) => {
+                        has_lapsed(store, offer, &now) && !is_driven(ctx.w, grant, offer)
+                    }
+                    None => !seat_is_live(ctx.w, grant),
+                };
+                operation_over || offer_lapsed
             })
             .map(|grant| {
                 let target = store
@@ -498,7 +531,7 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
             if chosen.len() >= budget {
                 break;
             }
-            if seat_is_live(ctx, grant) {
+            if seat_is_live(ctx.w, grant) {
                 let resolved_unit = target
                     .as_ref()
                     .map(|(u, _)| *u)
@@ -529,7 +562,7 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
     let mut stood_down: std::collections::BTreeSet<ObjId> = std::collections::BTreeSet::new();
     for (grant, target) in stale {
         let seats = crate::panel::seats_read(ctx.w, grant.operation);
-        if seat_is_live(ctx, &grant) {
+        if seat_is_live(ctx.w, &grant) {
             // One staged submit per actor per drain: a second live seat on the
             // same NPC waits for the next fire rather than voiding this one.
             if !stood_down.insert(grant.actor.0) {
@@ -550,11 +583,24 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
     expired
 }
 
-/// Whether a grant is somebody's live seat right now: `Active`, or its NPC
-/// carries a proxy focus (an `Active` grant across a restart has the billet and
-/// the narrowing but no focus, and must still be stood down).
-fn seat_is_live(ctx: &mush_core::Ctx<'_>, grant: &crate::seat::SeatGrant) -> bool {
-    matches!(grant.state, GrantState::Active { .. }) || focus_on(ctx.w, grant).is_some()
+/// Whether `mush-sim` has something of this grant to stand down: the grant is driven, or nobody
+/// drives its NPC and it is `Active` with the NPC still at the station (an `Active` grant across a
+/// restart has the billet and the narrowing but no focus). **Not when somebody directs the NPC by
+/// another seat**: to stand this one down would end theirs.
+pub(crate) fn seat_is_live(w: &World, grant: &SeatGrant) -> bool {
+    let is_active = matches!(grant.state, GrantState::Active { .. });
+    let offer = w
+        .module_state::<CampaignStore>()
+        .and_then(|store| store.seat_offer(grant.operation, grant.offer));
+    match (offer, focus_on(w, grant)) {
+        // Nobody can say which seat it is.
+        (None, focus) => is_active || focus.is_some(),
+        (Some(offer), Some(_)) => is_driven(w, grant, offer),
+        (Some(offer), None) => {
+            let scope = &offer.scope;
+            is_active && seat_holder(w, scope.unit.0, &scope.station) == Some(grant.actor.0)
+        }
+    }
 }
 
 /// Stand one expiring seat down through the ONE seam. `false` = the revoke
@@ -591,12 +637,11 @@ fn release_expiring_seat(
         crate::settle::page(
             ctx,
             SmolStr::new(format!("seat:{}:{}", grant.operation.0, grant.offer.0)),
-            "an operation ended while a seat was still being driven and the seat could not be \
-             stood down",
+            "a seat could not be stood down after its operation ended or its offer lapsed",
             &format!(
-                "seat {} on operation {} is still live after its operation ended, and the \
-                 automatic stand-down refused. The grant is deliberately left NON-TERMINAL so it \
-                 still has an exit: end it with `@seat/revoke {}/{}`",
+                "seat {} on operation {} is still live after its operation ended or its offer \
+                 lapsed, and the automatic stand-down refused. The grant is deliberately left \
+                 NON-TERMINAL so it still has an exit: end it with `@seat/revoke {}/{}`",
                 grant.offer, grant.operation, grant.operation.0, grant.offer.0
             ),
         );
@@ -615,7 +660,7 @@ pub fn unit_of(unit: UnitRef) -> ObjId {
 mod tests {
     use std::collections::BTreeSet;
 
-    use mush_core::{ClockRef, ClockStamp, Ctx, GOD, ObjId, Outbox};
+    use mush_core::{ClockRef, Ctx, GOD, Outbox};
     use mush_testkit::TestWorld;
     use smol_str::SmolStr;
 

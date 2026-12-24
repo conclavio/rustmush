@@ -299,12 +299,12 @@ fn travel_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let line = {
         let st = state(ctx)?;
         if let Some(j) = st.travel.journey_of(actor) {
-            Some(position_line(st, ctx.w, j))
+            Some(position_line(st, ctx.w, ctx.actor, j))
         } else if let Some(j) = st.travel.journey_of(here) {
             Some(format!(
                 "You are aboard the {}: {}",
                 display_name(ctx.w, here),
-                position_line(st, ctx.w, j)
+                position_line(st, ctx.w, ctx.actor, j)
             ))
         } else if let Some((way, cursor, _)) = st.travel.stranded.get(&actor).cloned()
             && st.travel.is_transit(here)
@@ -630,8 +630,7 @@ fn waits_or_holds(st: &AtlasState, w: &World, who: ObjId, target: ObjId) -> bool
     let journey = st.travel.journey_of(target);
     let mut services = st.travel.services.iter();
     st.travel.intercepts.contains_key(&(target, who))
-        || journey
-            .is_some_and(|j| matches!(&j.state, JourneyState::Held { by, .. } if by.by() == who))
+        || journey.is_some_and(|j| travel::is_held_by(st, w, j, who))
         || services.any(|(conn, service)| {
             let conn = st.records.connections.get(conn);
             service.held_by == Some(who)
@@ -831,8 +830,7 @@ fn intercept_release(ctx: &mut Ctx<'_>, traveler: ObjId, here: ObjId) -> Result<
     let actor = ctx.actor;
     let staff = is_staff(ctx.w, actor);
     let name = display_name(ctx.w, traveler);
-    // One's own order first, whoever holds them. A hold of one's own beside it is one that was left
-    // to somebody else at a checkpoint: where one stands, a hold spends the order.
+    // One's own order first, whoever holds them.
     let order = (traveler, actor);
     if state(ctx)?.travel.intercepts.contains_key(&order) {
         travel::write_watch(ctx, |travel| {
@@ -887,15 +885,12 @@ fn intercept_release(ctx: &mut Ctx<'_>, traveler: ObjId, here: ObjId) -> Result<
                 .next()
                 .is_some();
         let (release_id, other_here) = match st.travel.journey_of(traveler) {
-            Some(j) => match &j.state {
-                JourneyState::Held { by, .. } if by.by() == actor || staff => (Some(j.id), false),
-                JourneyState::Held { .. } => (
-                    None,
-                    ctx.w.get(traveler).and_then(|o| o.location) == Some(here),
-                ),
-                _ => (None, false),
-            },
-            None => (None, false),
+            Some(j) if matches!(j.state, JourneyState::Held { .. }) => {
+                let is_theirs = staff || travel::is_held_by(st, ctx.w, j, actor);
+                let is_here = travel::is_stopped_at(st, j, Some(here));
+                (is_theirs.then_some(j.id), !is_theirs && is_here)
+            }
+            _ => (None, false),
         };
         (release_id, pending_any, other_here)
     };
@@ -1016,7 +1011,7 @@ pub(crate) fn journey_admin(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                         "  {:<5} {:<24} {}",
                         j.id.to_string(),
                         display_name(ctx.w, j.traveler.obj()),
-                        position_line(st, ctx.w, j)
+                        position_line(st, ctx.w, ctx.actor, j)
                     ));
                 }
                 for (conn, s) in &st.travel.services {

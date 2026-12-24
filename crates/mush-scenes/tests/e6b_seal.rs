@@ -1132,6 +1132,26 @@ fn d6_a_dark_asker_is_someone_in_the_prompt() {
     );
 }
 
+/// Whoever was hidden after they were asked is "Someone" to the facilitator, in the line about their
+/// answer as in `+timestop/who`. Staff read the name.
+#[test]
+fn d6_a_dark_participant_is_someone_in_the_answer() {
+    for (by_staff, name) in [(false, "Someone on end"), (true, "Ann on end")] {
+        let mut r = rig();
+        let world = &mut r.engine.world;
+        world.set_flag(r.nick, Flags::WIZARD, by_staff).unwrap();
+        run(&mut r.engine, r.nick, "+timestop");
+        let out = run(&mut r.engine, r.nick, "+timestop/end");
+        let asked = requests(&out);
+        let (_, id, _) = asked.iter().find(|(who, ..)| *who == r.ann).expect("asked");
+        r.engine.world.set_flag(r.ann, Flags::DARK, true).unwrap();
+        let out = respond(&mut r.engine, r.ann, *id, RespondChoice::Confirm(false));
+        let to_nick = sys_to(&out, r.nick);
+        assert!(to_nick.contains(name), "{to_nick}");
+        assert_eq!(to_nick.contains("Ann"), by_staff, "{to_nick}");
+    }
+}
+
 /// Silence for `CONSENT_DEADLINE_S` is recorded as an abstention, in the record
 /// and in the scene's log.
 #[test]

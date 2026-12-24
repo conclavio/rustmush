@@ -342,6 +342,11 @@ fn with_state<T>(
     if let Some(slot) = ctx.w.module_state_mut::<ContentState>() {
         slot.latches = latches;
     }
+    if result.is_ok() {
+        // The objects are in the world now, or gone from it, also when it stopped part way and the
+        // command that asked for it refuses. Without the latch the next try would make them again.
+        ctx.out.pin_deferred();
+    }
     result
 }
 

@@ -160,7 +160,7 @@ fn scenes(engine: &Engine) -> &ScenesState {
 
 /// Destroy an object the way a command would: mutate the world, then emit the
 /// `ObjDestroyed` world event so module observers (the scenes cleanup) run.
-fn destroy(engine: &mut Engine, obj: ObjId) {
+fn destroy(engine: &mut Engine, obj: ObjId) -> Outbox {
     engine.world.destroy(obj).unwrap();
     let mut out = Outbox::new();
     emit_world_event(
@@ -170,6 +170,7 @@ fn destroy(engine: &mut Engine, obj: ObjId) {
         &WorldEvent::ObjDestroyed { obj },
         DETACHED,
     );
+    out
 }
 
 fn texts(out: &Outbox) -> String {
@@ -423,6 +424,50 @@ fn destroying_the_facilitator_hands_off_to_a_surviving_player() {
         "new facilitator drives: {}",
         texts(&out)
     );
+}
+
+/// A hidden heir is "Someone" to the room, as in each other line to it.
+#[test]
+fn a_dark_heir_to_the_scene_is_not_named_to_the_room() {
+    let mut r = rig();
+    run(&mut r.engine, r.nick, "+timestop");
+    let world = &mut r.engine.world;
+    world.set_flag(r.ann, mush_core::Flags::DARK, true).unwrap();
+    let out = destroy(&mut r.engine, r.nick);
+    let t = texts(&out);
+    assert!(t.contains("Someone now facilitates scene #"), "{t}");
+    assert!(!t.contains("Ann"), "{t}");
+}
+
+/// `+recap` names nobody who was hidden since, as `+timestop/log` does not.
+#[test]
+fn the_recap_does_not_name_a_member_who_was_hidden_since() {
+    let mut r = rig();
+    run(&mut r.engine, r.nick, "+timestop");
+    let world = &mut r.engine.world;
+    let alley = world.create(ObjKind::Room, "Alley", GOD, None).unwrap();
+    // Staff take a member out of the room.
+    let moved = WorldEvent::Moved {
+        who: r.npc,
+        from: Some(r.bar),
+        to: alley,
+    };
+    let mut out = Outbox::new();
+    emit_world_event(
+        &r.engine.registry,
+        &mut r.engine.world,
+        &mut out,
+        &moved,
+        DETACHED,
+    );
+    let recap = |r: &mut Rig| texts(&run(&mut r.engine, r.nick, "+recap"));
+    let before = recap(&mut r);
+    assert!(before.contains("Barkeep departs."), "{before}");
+    let world = &mut r.engine.world;
+    world.set_flag(r.npc, mush_core::Flags::DARK, true).unwrap();
+    let after = recap(&mut r);
+    assert!(after.contains("Someone departs."), "{after}");
+    assert!(!after.contains("Barkeep"), "{after}");
 }
 
 #[test]

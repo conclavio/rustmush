@@ -554,14 +554,6 @@ fn op_declare(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let issuer_key = crate::store::principal_tag(&mine);
     let now_real = ctx.w.now();
     let staff = is_staff(ctx.w, ctx.actor);
-    let (id, evicted) = ctx.w.module_state_mut::<CampaignStore>().map_or(
-        (None, Vec::new()),
-        CampaignStore::mint_operation_with_pruning,
-    );
-    del_keys(ctx, evicted);
-    let Some(id) = id else {
-        return Err(no_room());
-    };
     const DEFAULT_WINDOW_SECS: i64 = 24 * 3_600;
     let now = ctx.w.world_timeline().stamp_at(ctx.w.now());
     let mut open = now.clone();
@@ -571,7 +563,8 @@ fn op_declare(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // 24 h, and stays a day now the notice is 28 IC days (owner rule, 2026-11-04).
     close.at = open.at.saturating_add(DEFAULT_WINDOW_SECS);
     let mut terms = OperationTerms {
-        operation: id,
+        // The number that is minted below.
+        operation: OperationId(1),
         attacker: mine,
         objective: ObjectiveSpec {
             kind: ObjectiveKind::WindowElapsed,
@@ -590,10 +583,20 @@ fn op_declare(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         },
         consent_hash: [0; 32],
     };
-    terms.consent_hash = operation_consent_hash(&terms);
+    // Before the mint, which drops an old operation from a full world.
     terms
         .check()
         .map_err(|error| CmdError::msg(format!("That operation cannot be declared: {error}")))?;
+    let (id, evicted) = ctx.w.module_state_mut::<CampaignStore>().map_or(
+        (None, Vec::new()),
+        CampaignStore::mint_operation_with_pruning,
+    );
+    del_keys(ctx, evicted);
+    let Some(id) = id else {
+        return Err(no_room());
+    };
+    terms.operation = id;
+    terms.consent_hash = operation_consent_hash(&terms);
     put_operation(
         ctx,
         OperationDoc {
@@ -1449,6 +1452,8 @@ fn op_resolve(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         );
         Ok(())
     } else {
+        // It may be paused now, and stays so although the command is refused.
+        ctx.out.pin_deferred();
         Err(cannot_resolve())
     }
 }

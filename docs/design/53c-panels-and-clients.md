@@ -1083,8 +1083,10 @@ And B waits for A, and A arrives somewhere else: the `watch` of B and its revisi
 - **`+intercept/release` ends one's own order first, whoever holds the other by then,** so that `waiting_for` can
   always be ended. It takes whatever one waits for or holds, the vehicle of a hidden road too, so that every row can
   be ended.
-- **A hold is a row only while its maker stands there.** When they leave a checkpoint where somebody else stays, the
-  hold goes on in their name. A row, or a hint at its end, would tell them from afar when the other goes on.
+- **A hold is of somebody who stands there.** When its maker leaves a checkpoint where somebody else stays, the hold is that
+  one's from then on, with the row, and they can end it (2026-12-24). It went on in the name of the first, who could let the
+  traveler go from anywhere and learned by the answer whether they still stood there. A hidden person gets it only when
+  nobody else stays, and is `Someone` to whoever may not see them.
 - **`vehicle_here` names the vehicles of public roads alone,** and to staff every one, as `+intercept` does. `+travel`
   takes the same function now, so it no longer names the vehicle of a hidden road.
 - **`can_watch` does not say that too many watch already.** That is 256 for the whole world, and the frame of a stranger
@@ -1130,6 +1132,11 @@ unless named.
 - **A declarer can drop an operation that was never activated,** with `@op/resolve <id>=abort`, and `can_drop` says so.
   Today `may_resolve:175` keeps that word for staff, and a player with 32 operations is told to abandon one first
   (`op_declare:341`). Before the activation no money is reserved and no defender was told.
+- **A defender whom the terms name, and anybody of a public operation, reads the notice from `@op/activate` on,** and not
+  while the operation is only declared (2026-12-24). They could not tell a draft from a real one, its hours still moved, and a
+  dropped draft stayed in their list. The feed, `@op/show`, `@op/list` and the hints ask one lens, so they agree. The
+  chronicle keeps a dropped draft for staff. Seats are as they were: whoever is offered one learns of the operation by
+  the offer, because a crew is found before the activation.
 - **`can_accept` is true again for a seat whose taker the server has forgotten.** That list is in memory and is lost
   with a restart.
 - **`seat_list` leaves out** an offer that has lapsed and an operation that is over, **but never the seat that the
@@ -1204,8 +1211,10 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
 - **A locked roster keeps the seats that were driven when it was locked.** A restart would else end each of them for
   good, because a lock is never opened. Whoever takes one up again must have no other station on the roster by their
   account, which is what the lock made sure of, and no other of those seats, or the first to come back could take them
-  all. The lock notes which seat was driven at each station, because two may be taken at one. A lock that is set again
-  counts the seats that are taken then.
+  all. **Such a seat may be taken up again as long as the operation runs, also when its offer has lapsed meanwhile**
+  (2026-12-24), because nobody can offer it again. The lock notes which seat was driven at each station, because two may be taken at one.
+- **A second `+muster/lock` on a locked roster is refused** (2026-12-24), and `can_lock` is false then. It took a new count,
+  and after a restart that shut out every driver who had not come back yet.
 - **Whoever lost their connection and comes back can activate their seat again.** The epoch of a grant that the tick had
   seen driven refused them until somebody revoked it, so no gate compares it any more: the focus says who drives.
 - The tick notes a seat as driven only when somebody drives it. The lease of its NPC, by which it went, outlives a
@@ -2383,7 +2392,7 @@ Two parts, as in CL.55, and for the same reason.
   station yet, and then it names `+helm/station`.
 - A line under the muster says that nothing tells when somebody sits down or leaves. Refresh asks for it again, and so does
   each act on a seat.
-- A roster that is locked has no Lock button. The command would take a second lock, which nobody needs from here. Whoever
+- A roster that is locked has no Lock button. The command refuses a second lock (§3.16). Whoever
   reads the plan of somebody else's operation has none either.
 - In the terminal the seats stand on Travel & Cmd and the muster on Foundry & Muster. Enter on an operation shows its muster
   below it. Each station is a row for the cursor, because the list scrolls with that alone.
