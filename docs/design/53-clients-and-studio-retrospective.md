@@ -1871,7 +1871,10 @@ winner of the same name.
 - **Faults found on the way, and mended:**
   - The trade lane opened as a region, so its map of ports and routes was never seen.
   - Reconcile Drift, Sync Pins and Prepare changed the workspace and not the open file, so the next edit lost the change.
-  - A new file came back into a cleared workspace with its next edit.
+  - A new file came back into a cleared workspace with its next edit. So it did after `Restore Snapshot`.
+  - The view of a station planned moves from the server's cast, over the author's own staged moves. It now starts
+    from the staged cast, and lists who would move first (B-156).
+  - A change to one part of a person or a shop wrote stock text into the parts that were left out.
   - The relay service opened on the Corridor tab, which cannot edit it.
 
 ### 7.2 Waves and chains

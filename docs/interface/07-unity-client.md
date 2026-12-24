@@ -134,7 +134,10 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
   - `Search`, `Who Uses It`, `Open Unit`, `Open This Port` and the like are on every tab. `Clone Pack` is on
     every tab but the Workspace.
   - The first tool for the people or the shops of a station reads the cast and the trade lane. Press `Run` again
-    when they are read.
+    when they are read. Undo takes these changes back too. To change a person or a shop, fill only the boxes that
+    you want to change. `Spread the Cast` first lists who would move.
+  - `New Shop with Clerk` adds to three files at once. It refuses a slug that is taken, as `New Wizard` does.
+    Undo does not take it back.
 - **A design of the world's registry** starts on the Units tab with `New Design from This Unit`. `Publish Live`
   sends it with its look, and the game fields it after the next restart. This client has no picture module, so it
   does not check the look against its units, as the web does. The server checks the look by itself first.
