@@ -351,29 +351,21 @@ pub(crate) fn recall_block_clearing(
     }
 }
 
-/// The consumables left in the hold: (reaction mass, crew-days). A read error
-/// counts as zero (the reply and the log only).
-fn consumables(ctx: &Ctx<'_>, e: &Enrolment) -> (u64, u64) {
-    let Some(goods) = ctx
-        .w
+/// **What a ship that goes back takes with her**: the reaction mass in tonnes and the crew-days in
+/// her hold, each `None` when it does not read.
+pub(crate) fn consumables(ctx: &impl Reads, e: &Enrolment) -> (Option<u64>, Option<u64>) {
+    let goods = ctx
+        .world()
         .module_state::<TacsimStore>()
-        .and_then(TacsimStore::goods)
-    else {
-        return (0, 0);
+        .and_then(TacsimStore::goods);
+    let held = |kind: Consumable| {
+        let mut goods = goods?.goods.iter().filter(|g| g.consumable == Some(kind));
+        goods.try_fold(0_u64, |sum, good| {
+            let units = crate::port_tick::read_held(ctx, hold_of(e), &good.id).ok()?;
+            Some(sum.saturating_add(units))
+        })
     };
-    let mut tank = 0_u64;
-    let mut locker = 0_u64;
-    for good in &goods.goods {
-        let Some(kind) = good.consumable else {
-            continue;
-        };
-        let units = crate::port_tick::read_held(ctx, hold_of(e), &good.id).unwrap_or(0);
-        match kind {
-            Consumable::Propellant => tank = tank.saturating_add(units),
-            Consumable::Provisions => locker = locker.saturating_add(units),
-        }
-    }
-    (tank, locker)
+    (held(Consumable::Propellant), held(Consumable::Provisions))
 }
 
 /// **Hold the pilot's sailing plan** (lead 2i): when the hull's plan reads, its
@@ -478,7 +470,9 @@ fn return_unchecked(
     }
     // 3. The vault (L5): re-homed to the Trust with the consumables forfeit inside it;
     // never closed.
+    // One that does not read counts as zero in the reply and the log.
     let (tank, locker) = consumables(ctx, e);
+    let (tank, locker) = (tank.unwrap_or(0), locker.unwrap_or(0));
     let hold_name = SmolStr::new(format!("{} hold", e.mark));
     // The Trust is `Organization(programme org)` by construction (`ProgrammePort::trust`).
     if mush_economy::rehome_vault(ctx, VaultId(e.vault), trust, Some(scope), hold_name) {
@@ -701,7 +695,7 @@ pub(crate) fn mining_hull_of(w: &World, actor: ObjId) -> Result<ObjId, String> {
 }
 
 /// **The checks of `+coop/release`, in order**, which write nothing. `Err` carries the refusal.
-fn plan_release(ctx: &impl Reads, actor: ObjId) -> Result<Enrolment, String> {
+pub(crate) fn plan_release(ctx: &impl Reads, actor: ObjId) -> Result<Enrolment, String> {
     let w = ctx.world();
     let e = chartered_of(w, actor)?;
     if let Some((_, line)) = recall_block(ctx, &e) {

@@ -449,6 +449,15 @@ fn plan_buyout(w: &World, actor: ObjId) -> Result<BuyoutPlan, String> {
     })
 }
 
+/// **What `+coop/buyout` would answer `actor`.**
+///
+/// # Errors
+///
+/// The refusal.
+pub(crate) fn buyout_answer(w: &World, actor: ObjId) -> Result<(), String> {
+    plan_buyout(w, actor).map(drop)
+}
+
 /// **`+coop/buyout`** (doc 18 §4.1 "The buyout"; lead rulings L1, L14): every check
 /// first, then offer → the pilot's escrow → `BuyoutPending` → `end_lease` → the
 /// Trust's acceptance. The title passes at the next economy sweep (the observer

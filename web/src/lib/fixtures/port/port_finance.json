@@ -287,11 +287,14 @@
     "truncated": false
   },
   "coop": {
+    "buy_out_blocked_text": "The buyout is signed with the Passenger Moth docked at Ceres Freeport.",
     "buyout_contract_id": null,
     "buyout_gap_minor": 6650700,
     "buyout_gap_text": "66507.00cr",
     "buyout_minor": 9000000,
     "buyout_text": "90000.00cr",
+    "can_buy_out": false,
+    "can_release": false,
     "credit_account_id": 41,
     "ended_utc": null,
     "enrolled_utc": 5122,
@@ -306,6 +309,11 @@
     "port": "ceres_port",
     "port_name": "Ceres Freeport",
     "record_unreadable": false,
+    "release_blocked_text": "The Passenger Moth goes back to the Co-op docked at Ceres Freeport.",
+    "release_forfeits": {
+      "crew_days": 146,
+      "reaction_mass_t": 108
+    },
     "sales": 0,
     "share_permille": 250,
     "share_words": "a quarter",
@@ -314,7 +322,27 @@
     "stake_minor": 2500000,
     "stake_text": "25000.00cr",
     "status": "active",
+    "title_is_own": false,
     "vault_id": 168,
+    "venue": "ceres"
+  },
+  "coop_offer": {
+    "buyout_minor": 9000000,
+    "buyout_text": "90000.00cr",
+    "can_enroll": false,
+    "cargo_limit_kg": 100000,
+    "enroll_blocked_text": "Enrollment is signed at the Registry & Co-op Desk in Ceres Freeport.",
+    "free_ship_count": 6,
+    "office_name": "Registry & Co-op Desk",
+    "pays_stake": false,
+    "port": "ceres_port",
+    "port_name": "Ceres Freeport",
+    "share_permille": 250,
+    "share_words": "a quarter",
+    "ship_class": "Dray",
+    "ship_count": 8,
+    "stake_minor": 2500000,
+    "stake_text": "25000.00cr",
     "venue": "ceres"
   },
   "credit": {
@@ -2194,6 +2222,7 @@
       "approvals",
       "holds",
       "coop",
+      "coop_offer",
       "obligations",
       "contracts",
       "my_listings",

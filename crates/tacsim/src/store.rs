@@ -2722,7 +2722,12 @@ pub(crate) fn put_enrolment(ctx: &mut Ctx<'_>, e: &crate::port::coop::Enrolment)
     let key = crate::port::coop::enrolment_key(e.account);
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store.enrolment_keys.insert(key.clone());
-        store.enrolments.insert(e.account, e.clone());
+        let before = store.enrolments.insert(e.account, e.clone());
+        // Another character of the account may have had the charter before.
+        let before = before.map(|e| e.pilot).filter(|pilot| *pilot != e.pilot);
+        for captain in std::iter::once(e.pilot).chain(before) {
+            crate::port_finance_feed::coop_changed(ctx.w, captain);
+        }
     }
     let value = match serde_json::to_value(e) {
         Ok(value) => value,

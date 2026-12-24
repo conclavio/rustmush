@@ -14,6 +14,7 @@ struct Counted {
     approvals: PanelSectionHandle,
     holds: PanelSectionHandle,
     contracts: PanelSectionHandle,
+    coop: PanelSectionHandle,
     my_listings: PanelSectionHandle,
     my_orders: PanelSectionHandle,
     obligations: PanelSectionHandle,
@@ -29,6 +30,7 @@ pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         approvals: reg.panel_section("port.finance/approvals")?,
         holds: reg.panel_section("port.finance/holds")?,
         contracts: reg.panel_section("port.finance/contracts")?,
+        coop: reg.panel_section("port.finance/coop")?,
         my_listings: reg.panel_section("port.finance/my_listings")?,
         my_orders: reg.panel_section("port.finance/my_orders")?,
         obligations: reg.panel_section("port.finance/obligations")?,
@@ -47,6 +49,11 @@ fn mark(w: &mut World, sections: &[Section], readers: impl FnOnce(&World) -> Vec
             section(&counted).mark(w, reader);
         }
     }
+}
+
+/// What the Co-op's books say of `pilot` was written, or what their charter goes by.
+pub(crate) fn coop_changed(w: &mut World, pilot: ObjId) {
+    mark(w, &[|c| &c.coop], |_| vec![pilot]);
 }
 
 /// Those whose business `party`'s is by right, as the lists here have it: the person, or everybody on

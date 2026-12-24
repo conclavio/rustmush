@@ -1,13 +1,20 @@
-//! The `coop` section of `port.finance`: the reader's First Captain statement.
+//! The `coop` and `coop_offer` sections of `port.finance`: the reader's First Captain statement, and
+//! what the Co-op offers to one who signs now.
 
-use mush_core::{ObjId, World};
+use mush_core::{HookReadContext, ObjId, World};
 use mush_economy::{Account, Amount};
+use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
+use crate::definitions::logistics::MASS_KG;
 use crate::port::board::money;
-use crate::port::coop::{Books, Enrolment, EnrolmentStatus, account_books, share_words};
+use crate::port::coop::{
+    Books, Enrolment, EnrolmentStatus, account_books, enrol_answer, free_hulls, offer_of,
+    office_of, programme_port, share_words, titled_to,
+};
 use crate::port::credit::own_account;
-use crate::port_feed_wire::{merged, port_of_entry};
+use crate::port::recall;
+use crate::port_feed_wire::{gate_json, merged, port_of_entry};
 use crate::store::TacsimStore;
 
 fn enrolment_status_label(status: EnrolmentStatus) -> &'static str {
@@ -22,11 +29,11 @@ fn enrolment_status_label(status: EnrolmentStatus) -> &'static str {
 /// What the pilot still has to save for the buyout (B-499). `None` when there is nothing to save
 /// for, because it is filed or done or the charter is not in force, and when the account that would
 /// pay does not read.
-fn buyout_gap_minor(w: &World, actor: ObjId, enrolment: &Enrolment) -> Option<i64> {
+fn buyout_gap_minor(w: &World, actor: ObjId, enrolment: &Enrolment, in_force: bool) -> Option<i64> {
     let available = own_account(w, actor)
         .filter(|account| account.id.0 == enrolment.credit_account)
         .and_then(Account::available)?;
-    crate::port::recall::live(w, enrolment).then(|| {
+    in_force.then(|| {
         enrolment
             .buyout_minor
             .saturating_sub(available.minor())
@@ -34,12 +41,29 @@ fn buyout_gap_minor(w: &World, actor: ObjId, enrolment: &Enrolment) -> Option<i6
     })
 }
 
-fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
-    let buyout_gap_minor = buyout_gap_minor(w, actor, enrolment);
+/// What the pilot leaves aboard when they hand her back. Her hold is somebody else's once the charter
+/// is over, so there is nothing to tell then.
+fn release_forfeits_json(ctx: &HookReadContext<'_>, enrolment: &Enrolment) -> Value {
+    let (reaction_mass, crew_days) = recall::consumables(ctx, enrolment);
+    json!({ "reaction_mass_t": reaction_mass, "crew_days": crew_days })
+}
+
+fn build_coop_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    enrolment: &Enrolment,
+) -> Value {
+    let in_force = recall::live(w, enrolment);
+    let buyout_gap_minor = buyout_gap_minor(w, actor, enrolment, in_force);
+    let forfeits = ctx.filter(|_| in_force);
+    let buy_out = crate::port::buyout::buyout_answer(w, actor);
+    let release = ctx.map(|ctx| recall::plan_release(ctx, actor).map(drop));
     let coop = json!({
         "record_unreadable": false,
         "status": enrolment_status_label(enrolment.status),
-        "in_force": crate::port::recall::live(w, enrolment),
+        "in_force": in_force,
+        "title_is_own": titled_to(w, enrolment.hull, &PrincipalId::Object(actor)),
         "hull_id": enrolment.hull.to_string(),
         "hull_name": enrolment.name.as_str(),
         "mark": enrolment.mark.as_str(),
@@ -63,20 +87,78 @@ fn build_coop_json(w: &World, actor: ObjId, enrolment: &Enrolment) -> Value {
         "leased_utc": enrolment.leased_at,
         "buyout_contract_id": enrolment.buyout,
         "ended_utc": enrolment.ended_at,
+        "release_forfeits": forfeits.map(|ctx| release_forfeits_json(ctx, enrolment)),
     });
+    let coop = merged(coop, gate_json("buy_out", Some(buy_out)));
+    let coop = merged(coop, gate_json("release", release));
     merged(coop, port_of_entry(w, Some(&enrolment.entry)))
 }
 
 /// The `coop` section.
-pub(super) fn build_coop_section(w: &World, store: &TacsimStore, actor: ObjId) -> Value {
+pub(super) fn build_coop_section(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+) -> Value {
     // The reader's own enrolment, or that the account's books do not read, which `+coop` says
     // too. Never another character's enrolment on the account.
     let own = store.enrolment_of(actor);
     match (own, account_books(w, actor, own)) {
-        (Some(enrolment), _) => build_coop_json(w, actor, enrolment),
+        (Some(enrolment), _) => build_coop_json(ctx, w, actor, enrolment),
         (None, Books::Unreadable) => json!({ "record_unreadable": true }),
         (None, Books::Absent | Books::Present(_)) => Value::Null,
     }
+}
+
+/// The `coop_offer` section: what `+coop` tells anybody of its terms, and whether the reader may sign.
+/// Null where the program is not open.
+pub(super) fn build_coop_offer_section(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    store: &TacsimStore,
+    actor: ObjId,
+) -> Value {
+    let Some(port) = programme_port(w) else {
+        return Value::Null;
+    };
+    let Some(offer) = offer_of(w, port.programme) else {
+        return Value::Null;
+    };
+    let free = free_hulls(w, &port);
+    let next = free.first();
+    let next = next.and_then(|row| crate::port::ship::hull_view(w, ObjId(row.hull)));
+    let cargo_limit_kg = next.as_ref().and_then(|view| {
+        let mut holds = view.logistics.stowage.iter();
+        let (_, hold) = holds.find(|(id, _)| id.as_str() == "cargo")?;
+        let mut limits = hold.limits.iter();
+        let (_, limit) = limits.find(|(measure, _)| measure.as_str() == MASS_KG)?;
+        Some(*limit)
+    });
+    // The Co-op stakes an account once, whichever of its characters signed.
+    let pays_stake = match account_books(w, actor, store.enrolment_of(actor)) {
+        Books::Absent => Some(true),
+        Books::Present(_) => Some(false),
+        Books::Unreadable => None,
+    };
+    let (_, office_name, _) = office_of(w, &port);
+    let terms = json!({
+        "office_name": office_name,
+        "stake_minor": offer.stake_minor,
+        "stake_text": money(w, Amount::from_minor(offer.stake_minor)),
+        "pays_stake": pays_stake,
+        "share_permille": offer.share_permille,
+        "share_words": share_words(offer.share_permille),
+        "buyout_minor": offer.buyout_minor,
+        "buyout_text": money(w, Amount::from_minor(offer.buyout_minor)),
+        "free_ship_count": free.len(),
+        "ship_count": port.programme.pool,
+        "ship_class": next.as_ref().map(|view| view.class_word()),
+        "cargo_limit_kg": cargo_limit_kg,
+    });
+    let answer = ctx.map(|ctx| enrol_answer(ctx, actor));
+    let terms = merged(terms, gate_json("enroll", answer));
+    merged(terms, port_of_entry(w, Some(&port.entry)))
 }
 
 #[cfg(test)]
@@ -136,7 +218,7 @@ mod tests {
             sections: Sections::default().or_all(&["coop"]),
             ..Default::default()
         };
-        let alice_frame = build_port_finance_frame(w, own_reader(w, alice)?, &coop, None);
+        let alice_frame = build_port_finance_frame(None, w, own_reader(w, alice)?, &coop, None);
         check_eq!(alice_frame["enabled"], json!(true));
         check_eq!(alice_frame["history_window_periods"], json!(24));
         check_eq!(alice_frame["coop"]["status"], json!("active"));
@@ -156,7 +238,7 @@ mod tests {
         check_eq!(name_faults(&alice_frame), Vec::<String>::new());
 
         // Bob must never see Alice's enrollment.
-        let bob_frame = build_port_finance_frame(w, own_reader(w, bob)?, &coop, None);
+        let bob_frame = build_port_finance_frame(None, w, own_reader(w, bob)?, &coop, None);
         check_eq!(bob_frame.get("coop"), Some(&Value::Null));
         Ok(())
     }

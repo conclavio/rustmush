@@ -40,8 +40,9 @@ use serde_json::{Value, json};
 use self::accounts::build_accounts_json;
 use self::approvals::build_approvals_json;
 pub use self::changes::FinanceWatch;
+pub(crate) use self::changes::coop_changed;
 use self::contracts::build_contracts_json;
-use self::coop::build_coop_section;
+use self::coop::{build_coop_offer_section, build_coop_section};
 use self::credit::build_credit_section;
 use self::holds::build_holds_json;
 use self::market_history::build_market_history_json;
@@ -64,12 +65,13 @@ pub const PORT_FINANCE_FEED: &str = "port.finance";
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 11] = [
+pub(crate) const SECTIONS: [&str; 12] = [
     "credit",
     "accounts",
     "approvals",
     "holds",
     "coop",
+    "coop_offer",
     "obligations",
     "contracts",
     "my_listings",
@@ -135,24 +137,33 @@ fn good_named(w: &World, word: &str) -> Option<CatalogRef> {
         .map(|entry| entry.catalog.clone())
 }
 
+fn answer(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port finance query.";
+    let mut parsed: PortFinanceParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    let word = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
+    let good = match word.filter(|_| enabled_store(w).is_some()) {
+        Some(word) => Some(good_named(w, &word).ok_or_else(|| RichText::plain(BAD_QUERY))?),
+        None => None,
+    };
+    let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
+    let data = build_port_finance_frame(ctx, w, reader, &parsed, good.as_ref());
+    panel_reply(
+        PORT_FINANCE_FEED,
+        params,
+        data,
+        "Port finance payload too large.",
+    )
+}
+
 impl QueryHandler for PortFinanceQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port finance query.";
-        let mut parsed: PortFinanceParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        parsed.sections.check(&SECTIONS, BAD_QUERY)?;
-        let word = validate_good_filter(parsed.good.take(), BAD_QUERY)?;
-        let good = match word.filter(|_| enabled_store(w).is_some()) {
-            Some(word) => Some(good_named(w, &word).ok_or_else(|| RichText::plain(BAD_QUERY))?),
-            None => None,
-        };
-        let reader = Reader::of(w, actor, parsed.include_every_organization, BAD_QUERY)?;
-        let data = build_port_finance_frame(w, reader, &parsed, good.as_ref());
-        panel_reply(
-            PORT_FINANCE_FEED,
-            params,
-            data,
-            "Port finance payload too large.",
-        )
+        answer(None, w, actor, params)
     }
 
     fn query_with_context(
@@ -161,7 +172,7 @@ impl QueryHandler for PortFinanceQuery {
         actor: ObjId,
         params: &Value,
     ) -> Result<OutputEvent, RichText> {
-        self.query(context.world(), actor, params)
+        answer(Some(context), context.world(), actor, params)
     }
 }
 
@@ -202,6 +213,7 @@ fn known_whose_json(w: &World, reader: ObjId, party: &PrincipalId) -> Value {
 /// Build the structured `port.finance` keyframe JSON for `actor`.
 #[must_use]
 fn build_port_finance_frame(
+    ctx: Option<&HookReadContext<'_>>,
     w: &World,
     reader: Reader,
     params: &PortFinanceParams,
@@ -228,7 +240,10 @@ fn build_port_finance_frame(
     });
     frame.section("approvals", || build_approvals_json(w, reader));
     frame.section("holds", || build_holds_json(w, reader));
-    frame.section("coop", || build_coop_section(w, store, actor));
+    frame.section("coop", || build_coop_section(ctx, w, store, actor));
+    frame.section("coop_offer", || {
+        build_coop_offer_section(ctx, w, store, actor)
+    });
     frame.section("obligations", || build_obligations_json(w, reader));
     frame.section("contracts", || {
         build_contracts_json(

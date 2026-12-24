@@ -492,8 +492,8 @@ fn port_feed_samples_match_the_live_frames() {
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
-            "credit", "accounts", "approvals", "holds", "coop", "obligations", "contracts", "my_listings", "my_orders",
-            "market_history", "order_depth",
+            "credit", "accounts", "approvals", "holds", "coop", "coop_offer", "obligations", "contracts",
+            "my_listings", "my_orders", "market_history", "order_depth",
         ] }),
     );
     let _ = say(&mut rig, captain, &withdraw);
