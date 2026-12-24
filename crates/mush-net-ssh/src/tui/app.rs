@@ -9405,7 +9405,7 @@ impl TuiApp {
             };
             let (status, shots, wrecks) = (
                 pane(super::replay::status_rows),
-                pane(super::replay::weapons_rows),
+                pane(super::replay::picture_shots_rows),
                 pane(super::replay::damage_rows),
             );
             cockpit_text::draw_replay_panel(
@@ -15207,6 +15207,39 @@ mod tests {
         bare.apply_event(&replay_ground());
         bare.apply_event(&cockpit_cleared());
         assert!(bare.panels().get(ARENA_MAP_FEED).is_none());
+    }
+
+    /// Doc 53 unit CL.16: under the picture on a small terminal the score takes the place of
+    /// neither the shots nor the line that says that the match was cut.
+    #[test]
+    fn cl16_the_score_leaves_the_cut_and_the_shots_under_a_small_picture() {
+        let mut data = arena_json(include_str!(
+            "../../../../web/src/lib/fixtures/replay/replay_score.json"
+        ));
+        data["schema"] = serde_json::json!({ "id": REPLAY_FEED, "version": 1, "shape": "replay" });
+        data["shots"] = (6..=9)
+            .flat_map(|s| [[s * 1_000, 0], [s * 1_000 + 500, 1]])
+            .map(|[t, shooter]| serde_json::json!([t, shooter, 2, "miss"]))
+            .collect();
+        let mut app = picture_app();
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.apply_event(&arena_keyframe(REPLAY_FEED, data));
+        app.handle_key(Key::Ctrl('g'), &mut InputResult::default());
+        assert_eq!(app.pixel_kind(), PictureKind::Replay);
+        app.handle_key(Key::Char('.'), &mut InputResult::default());
+        let small = super::super::frame_text(&mut app, 120, 34);
+        assert!(small.contains("Cut: shots to 0:09 kept."), "{small}");
+        assert!(small.contains("5/9 shots hit (55%), 1 kill"), "{small}");
+        let shots = small.matches(" at BA: miss").count();
+        assert_eq!(shots, 8, "every row of the pane is a shot:\n{small}");
+        // With room for both, the score stands under the shots.
+        let tall = super::super::frame_text(&mut app, 160, 60);
+        assert_eq!(tall.matches(" at BA: miss").count(), 8, "{tall}");
+        assert!(
+            tall.contains("Red: 6/11 shots hit (54%), 2 kills"),
+            "{tall}"
+        );
     }
 
     /// **`available: false` closes the picture** (16b cut I.2): the viewer left

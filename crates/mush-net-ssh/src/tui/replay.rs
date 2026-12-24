@@ -1010,14 +1010,15 @@ fn compose_map(
 /// Match 12  red won (blue elim.)
 /// Keyframe 19/55  1:30 of 4:32
 /// Focus RA  (u next)
+/// Cut: first 61:20 kept.
 /// 5/9 shots hit (55%), 1 kill
 /// Arena positions, every 5 s.
 /// Both sides shown: match over.
-/// Cut: first 61:20 kept.
 /// ```
 ///
-/// The fourth is the focus unit's score for the whole match, in the server's words (doc 53 unit
-/// CL.16). The last is one line per `cut` word, only when the replay was cut: `Cut:
+/// The fifth is the focus unit's score for the whole match, in the server's words (doc 53 unit
+/// CL.16). The fourth is one line per `cut` word, only when the replay was cut, and it stands
+/// above what the short pane under a picture may lose: `Cut:
 /// first 61:20 kept.` (the keyframes, or a `truncated` document naming no
 /// cause), `Cut: shots to 12:34 kept.`, `Cut: a page of tape lost.` and `Cut:
 /// first 24 units kept.`. `None` when no picture is open or its document is not
@@ -1049,13 +1050,7 @@ pub fn status_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
             "Focus {}  (u next)",
             callsign_of(&roster, usize::from(picture.focus))
         ),
-        doc.unit_score(usize::from(picture.focus))
-            .unwrap_or_default(),
-        format!("Arena positions, every {}.", every_words(doc.summary_ms())),
-        "Both sides shown: match over.".to_string(),
     ];
-    // A server from before CL.16 sends no score.
-    lines.retain(|line| !line.is_empty());
     let cuts = doc.cuts();
     if doc.truncated() && cuts.is_empty() {
         lines.push(first_kept(&doc));
@@ -1072,6 +1067,13 @@ pub fn status_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
             _ => continue,
         });
     }
+    // A server from before CL.16 sends no score.
+    lines.extend(doc.unit_score(usize::from(picture.focus)));
+    lines.push(format!(
+        "Arena positions, every {}.",
+        every_words(doc.summary_ms())
+    ));
+    lines.push("Both sides shown: match over.".to_string());
     let mut rows: Vec<PaneRow> = lines
         .into_iter()
         .map(|line| PaneRow::plain(Line::from(Span::raw(line))))
@@ -1160,11 +1162,8 @@ pub fn damage_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
 }
 
 /// **The weapons pane of a replay** (16b cut I.2): the score of the whole match in the server's
-/// words ([`Document::score_lines`], doc 53 unit CL.16), then the shots fired after the
-/// previous keyframe's time and at or before this keyframe's horizon, NEWEST
-/// first, as `1:27  RA at BA: hit` (`in flight` for one still flying when the
-/// tape ended); `Nothing yet.` when none. `None` when no picture's document is
-/// held.
+/// words ([`Document::score_lines`], doc 53 unit CL.16), then the keyframe's shots
+/// (`shot_lines`). `None` when no picture's document is held.
 #[must_use]
 pub fn weapons_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
     // 16b cut I.4: nor any shot but the count in flight.
@@ -1172,7 +1171,41 @@ pub fn weapons_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
         return held_live(ctx).map(|_| PaneRows::one(NOTHING_YET));
     }
     let (picture, doc) = held(ctx)?;
-    let at = at_of(picture, &doc);
+    Some(plain_rows(
+        doc.score_lines()
+            .into_iter()
+            .chain(shot_lines(picture, &doc)),
+    ))
+}
+
+/// **The shots pane under a replay's picture** (doc 21 cut G.8): the rows of [`weapons_rows`] with
+/// the shots first, since that pane is short and narrow and the score would push them out.
+#[must_use]
+pub fn picture_shots_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
+    if is_live(ctx) {
+        return weapons_rows(ctx);
+    }
+    let (picture, doc) = held(ctx)?;
+    Some(plain_rows(
+        shot_lines(picture, &doc)
+            .into_iter()
+            .chain(doc.score_lines()),
+    ))
+}
+
+fn plain_rows(lines: impl Iterator<Item = String>) -> PaneRows {
+    PaneRows {
+        rows: lines
+            .map(|line| PaneRow::plain(Line::from(Span::raw(line))))
+            .collect(),
+    }
+}
+
+/// The shots fired after the previous keyframe's time and at or before this keyframe's horizon,
+/// NEWEST first, as `1:27  RA at BA: hit` (`in flight` for one still flying when the tape
+/// ended); `Nothing yet.` when none.
+fn shot_lines(picture: &Picture, doc: &Document<'_>) -> Vec<String> {
+    let at = at_of(picture, doc);
     let horizon = doc.horizon(at);
     let since = at.checked_sub(1).map(|before| doc.keyframe_t(before));
     let roster = doc.roster();
@@ -1181,26 +1214,22 @@ pub fn weapons_rows(ctx: &RenderCtx<'_>) -> Option<PaneRows> {
         .into_iter()
         .filter(|(t, ..)| since.is_none_or(|since| *t > since) && *t <= horizon)
         .collect();
-    let mut lines = doc.score_lines();
     if shots.is_empty() {
-        lines.push(NOTHING_YET.to_string());
+        return vec![NOTHING_YET.to_string()];
     }
     shots.reverse();
-    lines.extend(shots.iter().map(|(t, shooter, target, word)| {
-        format!(
-            "{}  {} at {}: {}",
-            clock_text(*t),
-            callsign_of(&roster, *shooter),
-            callsign_of(&roster, *target),
-            shot_words(word)
-        )
-    }));
-    Some(PaneRows {
-        rows: lines
-            .into_iter()
-            .map(|line| PaneRow::plain(Line::from(Span::raw(line))))
-            .collect(),
-    })
+    shots
+        .iter()
+        .map(|(t, shooter, target, word)| {
+            format!(
+                "{}  {} at {}: {}",
+                clock_text(*t),
+                callsign_of(&roster, *shooter),
+                callsign_of(&roster, *target),
+                shot_words(word)
+            )
+        })
+        .collect()
 }
 
 /// **The contacts pane of a replay** (16b cut I.2): every roster unit at the

@@ -321,7 +321,9 @@ reads the scene back, and is not taken as the line you were composing.
              focus, `C` copies a report of the match with its score,
              and Esc or `q` goes back to the panes. Between keyframes the picture moves each
              tank in a straight line and says under the timeline that it
-             drew them; the panes under it stay on the keyframe before.
+             drew them; the panes under it stay on the keyframe before. There
+             the shots come first and the scores under them, as far as there
+             is room.
              Staff who `@arena/watch` a running match see it live on the
              same screen (`Watching 12 - 1:30 (live)`), every tank with its
              object number, at most once an arena second; only `u` and `p`

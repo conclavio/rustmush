@@ -1696,8 +1696,10 @@ fn i2_the_status_pane_words_every_cut_inside_the_left_pane() {
         "Both sides shown: match over.",
     ];
     let cut = status(doc.clone());
+    // What was cut stands above the score and the two fixed sentences.
     let mut want: Vec<String> = head.iter().map(ToString::to_string).collect();
-    want.extend(
+    want.splice(
+        3..3,
         [
             "Cut: first 4 units kept.",
             "Cut: first 61:20 kept.",
@@ -1718,7 +1720,7 @@ fn i2_the_status_pane_words_every_cut_inside_the_left_pane() {
     let unnamed = status(doc.clone());
     assert_eq!(unnamed.len(), head.len() + 1, "{unnamed:?}");
     assert_eq!(
-        unnamed.last().map(String::as_str),
+        unnamed.get(3).map(String::as_str),
         Some("Cut: first 61:20 kept.")
     );
     // Whole: no `Cut:` line at all.
