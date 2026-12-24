@@ -70,11 +70,13 @@ use support::ground::{UNSIGNED, sign};
 /// Stickney was 2 from cut IC8 (the P11 fittings card's text, lead 2c). Doc 18
 /// cut IC14 (row 50, lead ruling L26) re-published Stickney at 4 with three verb
 /// meta-text clauses struck — P04 `shift boards`, P07 `intake board`, P08 `price
-/// board` — and nothing else ([`stickney_v3_json`] rebuilds v3 to its old pin).
+/// board` — and nothing else ([`stickney_v3_json`] rebuilds v3 to its old pin). B-570
+/// re-published Stickney at 5 with the two windows of the observation gallery
+/// ([`before_the_windows`] rebuilds v4, and what stood on it, to the old pins).
 fn station_version(pack: &str) -> u32 {
     match pack {
         CERES_PACK => 4,
-        STICKNEY_PACK => 4,
+        STICKNEY_PACK => 5,
         _ => 1,
     }
 }
@@ -97,7 +99,7 @@ const PINNED: [(&str, &str); 12] = [
     ),
     (
         STICKNEY_PACK,
-        "43fc3279b531a93eb1479371549bfdc1270216dc6a6ebdaba56043c5009daafd",
+        "5720c2bda7b20183640d1061dc16dd885e7ecd12c4ddab4fb2390c66135f1a3b",
     ),
     // Doc 19 cut A.8: the three moon stations.
     (
@@ -587,7 +589,7 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
             ISIDIS_PACK => assert_eq!(requires, vec![(ISIDIS_REGION_PACK.to_string(), 1)]),
             // Doc 34 cut CS.0b: the five station cast packs.
             CAST_CERES_PACK => assert_eq!(requires, vec![(CERES_PACK.to_string(), 4)]),
-            CAST_STICKNEY_PACK => assert_eq!(requires, vec![(STICKNEY_PACK.to_string(), 4)]),
+            CAST_STICKNEY_PACK => assert_eq!(requires, vec![(STICKNEY_PACK.to_string(), 5)]),
             CAST_AITKEN_PACK => assert_eq!(requires, vec![(AITKEN_PACK.to_string(), 1)]),
             CAST_VOLTAIRE_PACK => assert_eq!(requires, vec![(VOLTAIRE_PACK.to_string(), 1)]),
             CAST_LIGEIA_PACK => assert_eq!(requires, vec![(LIGEIA_PACK.to_string(), 1)]),
@@ -600,10 +602,10 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
                     (AITKEN_PACK.to_string(), 1),
                     (CERES_PACK.to_string(), 4),
                     ("neighborhood.malapert_exchange".into(), 1),
-                    ("neighborhood.phobos_exchange".into(), 1),
+                    ("neighborhood.phobos_exchange".into(), 2),
                     ("neighborhood.kirkwood_depot".into(), 1),
                     ("neighborhood.mercury_relay".into(), 1),
-                    (STICKNEY_PACK.into(), 4),
+                    (STICKNEY_PACK.into(), 5),
                     (VOLTAIRE_PACK.into(), 1),
                     // Doc 20 cut SM.12a: relay v3 requires lane v14 (v2 required v13).
                     // Doc 20 cut SM.12b: relay v4 requires lane v15.
@@ -622,7 +624,7 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
                     // Doc 48 unit EX.9: relay v33, v42; doc 48 unit EX.10: relay v34, v43.
                     // Doc 48e lane L4: relay v35, v44; doc 50 cut KC.0: relay v36, v45.
                     // Doc 50 cut OP.1: relay v37, v46.
-                    // Wave 168: relay v46, lane v55.
+                    // Wave 168: relay v46, lane v55. B-570: relay v47, Stickney v5.
                     (LANE_PACK.into(), 55)
                 ]
             ),
@@ -632,7 +634,7 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
             }
             "neighborhood.phobos_exchange" => assert_eq!(
                 requires,
-                vec![(STICKNEY_REGION_PACK.into(), 1), (STICKNEY_PACK.into(), 4)]
+                vec![(STICKNEY_REGION_PACK.into(), 1), (STICKNEY_PACK.into(), 5)]
             ),
             "neighborhood.kirkwood_depot" => {
                 assert_eq!(requires, vec![("region.kirkwood_depot".into(), 1)])
@@ -642,22 +644,22 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
             }
             "tacsim.passengers.stickney" | "tacsim.passengers.ceres" => assert_eq!(
                 requires,
-                vec![(CERES_PACK.into(), 4), (STICKNEY_PACK.into(), 4)]
+                vec![(CERES_PACK.into(), 4), (STICKNEY_PACK.into(), 5)]
             ),
             "tacsim.quests.first_steps" => assert_eq!(
                 requires,
                 vec![
                     (CERES_PACK.into(), 4),
-                    (STICKNEY_PACK.into(), 4),
-                    ("tacsim.passengers.ceres".into(), 1),
+                    (STICKNEY_PACK.into(), 5),
+                    ("tacsim.passengers.ceres".into(), 2),
                 ]
             ),
             "tacsim.quests.leila_followup" => assert_eq!(
                 requires,
                 vec![
-                    ("tacsim.passengers.stickney".into(), 2),
+                    ("tacsim.passengers.stickney".into(), 3),
                     (CERES_PACK.into(), 4),
-                    (STICKNEY_PACK.into(), 4),
+                    (STICKNEY_PACK.into(), 5),
                 ]
             ),
             "tacsim.crew.ceres" => assert_eq!(requires, vec![(CERES_PACK.into(), 4)]),
@@ -666,19 +668,19 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
                 requires,
                 vec![
                     (CERES_PACK.into(), 4),
-                    ("tacsim.passengers.ceres".into(), 1)
+                    ("tacsim.passengers.ceres".into(), 2)
                 ]
             ),
             "tacsim.quests.survey_work" => assert_eq!(
                 requires,
                 vec![
                     (CERES_PACK.into(), 4),
-                    ("tacsim.quests.first_steps".into(), 2)
+                    ("tacsim.quests.first_steps".into(), 3)
                 ]
             ),
             "tacsim.quests.guided_onboarding" => assert_eq!(
                 requires,
-                vec![(CERES_PACK.into(), 4), (STICKNEY_PACK.into(), 4)]
+                vec![(CERES_PACK.into(), 4), (STICKNEY_PACK.into(), 5)]
             ),
             // Doc 20 cut SM.2: the site regions require nothing; each site
             // neighborhood requires its region at 1.
@@ -730,15 +732,15 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
     for (name, _) in SITE_SOURCES.iter().chain(WIDE_SITE_SOURCES.iter()) {
         assert!(out.contains(&format!(" {name}@1 (")), "{name}:\n{out}");
     }
-    assert!(out.contains(" tacsim.passengers.stickney@2 ("), "{out}");
-    assert!(out.contains(" tacsim.passengers.ceres@1 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.first_steps@2 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.leila_followup@2 ("), "{out}");
+    assert!(out.contains(" tacsim.passengers.stickney@3 ("), "{out}");
+    assert!(out.contains(" tacsim.passengers.ceres@2 ("), "{out}");
+    assert!(out.contains(" tacsim.quests.first_steps@3 ("), "{out}");
+    assert!(out.contains(" tacsim.quests.leila_followup@3 ("), "{out}");
     assert!(out.contains(" tacsim.quests.port_connections@1 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.safe_passage@1 ("), "{out}");
-    assert!(out.contains(" tacsim.quests.survey_work@2 ("), "{out}");
+    assert!(out.contains(" tacsim.quests.safe_passage@2 ("), "{out}");
+    assert!(out.contains(" tacsim.quests.survey_work@3 ("), "{out}");
     assert!(
-        out.contains(" tacsim.quests.guided_onboarding@4 ("),
+        out.contains(" tacsim.quests.guided_onboarding@5 ("),
         "{out}"
     );
     // Doc 18 cut IC2: and the lane after them (at version 3 since cut IC8).
@@ -1504,28 +1506,29 @@ fn ic1_a_kept_world_takes_the_stations_at_its_next_boot() {
     // Doc 20 cut SM.12a: the relay seed ships at 3 (v2 re-signed for lane v14).
     // Doc 20 cut SM.12b: relay v4 requires lane v15.
     // Qureshi's trust service: relay v6 requires Ceres v4.
-    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(46));
+    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(47));
     assert_eq!(
         after.get("tacsim.passengers.stickney").map(|l| l.0),
-        Some(2)
+        Some(3)
     );
     // Doc 32 cut CF.6: the crew pack's version 2 adds the combat-duty escort offer. Version 3
     // tells its people that a hire is paid a wage (B-462).
     assert_eq!(after.get("tacsim.crew.ceres").map(|l| l.0), Some(3));
-    for name in [
-        "tacsim.passengers.ceres",
-        "tacsim.quests.port_connections",
-        "tacsim.quests.safe_passage",
+    // B-570 moved every one of them that needs Stickney one version on.
+    for (name, version) in [
+        ("tacsim.passengers.ceres", 2),
+        ("tacsim.quests.port_connections", 1),
+        ("tacsim.quests.safe_passage", 2),
     ] {
-        assert_eq!(after.get(name).map(|l| l.0), Some(1), "{name}");
+        assert_eq!(after.get(name).map(|l| l.0), Some(version), "{name}");
     }
-    // The 2026-11-24 playtest's "To <verb> it, type:" wording moved these three to 2.
+    // The 2026-11-24 playtest's "To <verb> it, type:" wording had moved these three to 2.
     for name in [
         "tacsim.quests.first_steps",
         "tacsim.quests.leila_followup",
         "tacsim.quests.survey_work",
     ] {
-        assert_eq!(after.get(name).map(|l| l.0), Some(2), "{name}");
+        assert_eq!(after.get(name).map(|l| l.0), Some(3), "{name}");
     }
     assert_eq!(
         location(&tw, walker),
@@ -2170,6 +2173,14 @@ const STICKNEY_V3_CLAUSES: [(&str, &str, &str, &str); 3] = [
     ),
 ];
 
+/// Take the two windows of the observation gallery out of `doc`: v5 is v4 with them.
+fn remove_stickney_windows(doc: &mut Value) {
+    let entries = doc["entries"].as_object_mut().expect("entries");
+    for window in STICKNEY_WINDOWS {
+        assert!(entries.remove(window).is_some(), "{window}");
+    }
+}
+
 /// Put Stickney's three struck clauses back into `doc` (the v4 document).
 fn restore_stickney_clauses(doc: &mut Value) {
     for (room, key, v4, v3) in STICKNEY_V3_CLAUSES {
@@ -2182,21 +2193,22 @@ fn restore_stickney_clauses(doc: &mut Value) {
     }
 }
 
-/// The bytes of Stickney v3 (doc 18 cut IC12), rebuilt from the shipped v4: the
-/// three clauses restored and the version put back, re-signed. Checked against
-/// v3's pinned digest, so v4 differs from v3 by exactly the three clauses.
+/// The bytes of Stickney v3 (doc 18 cut IC12), rebuilt from the shipped pack: the
+/// windows removed, the three clauses restored and the version put back, re-signed.
+/// Checked against v3's pinned digest, so v4 differs from v3 by exactly the three clauses.
 fn stickney_v3_json() -> String {
     let mut doc = pack_json(STICKNEY_PACK);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
+    remove_stickney_windows(&mut doc);
     restore_stickney_clauses(&mut doc);
     doc["manifest"]["version"] = serde_json::json!(3);
     sign(&serde_json::to_string_pretty(&doc).expect("serializes"))
 }
 
 /// **Doc 18 cut IC14 row 50 (lead ruling L26): Stickney v4 strikes three clauses
-/// and nothing else.** The v4 document with the three clauses restored and the
-/// version put back is v3's content exactly (its digest is v3's pin), and a world
-/// latched at v3 takes v4 through `@atlas/pack plan` then `apply`, making no
+/// and nothing else.** The document with the windows of v5 removed, the three clauses restored
+/// and the version put back is v3's content exactly (its digest is v3's pin), and a world
+/// latched at v3 takes the shipped version through `@atlas/pack plan` then `apply`, making no
 /// object, after which the three boards read without a verb.
 #[test]
 fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
@@ -2239,11 +2251,14 @@ fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, STICKNEY_PACK);
     assert!(
-        apply.contains(&format!("Applied {STICKNEY_PACK}@4: ")),
+        apply.contains(&format!(
+            "Applied {STICKNEY_PACK}@{}: ",
+            station_version(STICKNEY_PACK)
+        )),
         "{plan}\n{apply}"
     );
     assert!(!apply.contains("STOPPED"), "{apply}");
-    assert_eq!(version(&tw), Some(4));
+    assert_eq!(version(&tw), Some(station_version(STICKNEY_PACK)));
     assert_eq!(live_objects(&tw), objects, "an update makes no object");
     let reader = tw.spawn_player("Reader");
     for (room, key, v4, _) in STICKNEY_V3_CLAUSES {
@@ -2253,6 +2268,180 @@ fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
         let out = said(&tw, &events, reader);
         assert!(out.contains(v4.trim()), "`look {key}` in {room}: {out}");
         assert!(!names_a_verb(&out), "`look {key}` in {room}: {out}");
+    }
+}
+
+/// The windows of the Yard Observation Gallery, which Stickney has since version 5.
+const STICKNEY_WINDOWS: [&str; 2] = ["feature.window_p12_east", "feature.window_p12_west"];
+
+/// The packs that B-570 raised, each with the version and the digest that it had before.
+const BEFORE_THE_WINDOWS: [(&str, u32, &str); 11] = [
+    (
+        STICKNEY_PACK,
+        4,
+        "43fc3279b531a93eb1479371549bfdc1270216dc6a6ebdaba56043c5009daafd",
+    ),
+    (
+        CAST_STICKNEY_PACK,
+        1,
+        "6ec16c00e8ae9d8e38c27b869880501b7e3ef2426a21392423eb1eed0137b1ce",
+    ),
+    (
+        "neighborhood.phobos_exchange",
+        1,
+        "c186a5bc336ed6572d54e6caf47d471b0bb7081c745152fb270b55137d220b70",
+    ),
+    (
+        "tacsim.relay.luna_ceres",
+        46,
+        "add29cbf2d4eb2f5023ac339d96f99a8e262486faf7829ea834492838df93984",
+    ),
+    (
+        "tacsim.passengers.stickney",
+        2,
+        "417b0d61dd460e746cb9b0b75be1f7460610f81e6c0c152cb665cbc569095561",
+    ),
+    (
+        "tacsim.passengers.ceres",
+        1,
+        "301e09f0fa594021b296a2ec356d54a64dc117345084e3b1c4d15dc99804aa48",
+    ),
+    (
+        "tacsim.quests.first_steps",
+        2,
+        "28df05748cea045a81c2d98b712f2bd58d6f1010abe5ff52d61d6a3fe06ace26",
+    ),
+    (
+        "tacsim.quests.leila_followup",
+        2,
+        "11ebc86cf02e4276474755824fd2acb62dbf62948152263226dc3c6e5baba4ac",
+    ),
+    (
+        "tacsim.quests.safe_passage",
+        1,
+        "ca683a10cc932f89affa4ad5ff731d89c2d66759ae865bda8c2bee29ddeeb059",
+    ),
+    (
+        "tacsim.quests.survey_work",
+        2,
+        "a1a48dc6fecc292d89ecaf177f19a82106234c6afb04783ab5b957236d2710ed",
+    ),
+    (
+        "tacsim.quests.guided_onboarding",
+        4,
+        "c60d5a6fbaace49dee1d186bdf070255a005228408eec5ac17ebaa579975b0e6",
+    ),
+];
+
+/// The boot list as it was before B-570. Stickney loses its windows, and every other raised pack
+/// gets back its version and its pins and nothing else: the digests are the old ones.
+fn before_the_windows() -> Vec<Pack> {
+    let before = |pack: &str| BEFORE_THE_WINDOWS.iter().find(|(id, ..)| *id == pack);
+    tacsim::composition::boot_pack_list(true, true)
+        .expect("the boot list")
+        .into_iter()
+        .map(|pack| {
+            let id = pack.manifest().id().to_string();
+            let Some((_, version, digest)) = before(&id) else {
+                return pack;
+            };
+            let pack = if id == STICKNEY_PACK {
+                // Not [`pack_json`]: that one puts the cast back into its station.
+                let (_, text) = STATION_SOURCES
+                    .iter()
+                    .find(|(name, _)| *name == STICKNEY_PACK)
+                    .expect("Stickney");
+                let mut doc: Value = serde_json::from_str(text).expect("the pack is JSON");
+                doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
+                remove_stickney_windows(&mut doc);
+                let text = serde_json::to_string_pretty(&doc).expect("serializes");
+                mush_content::load_pack(&sign(&text)).expect("the pack without its windows")
+            } else {
+                pack
+            };
+            let old = pack
+                .raised(*version, |pin| before(pin.id.as_str()).map(|(_, v, _)| *v))
+                .expect("signs");
+            assert_eq!(old.manifest().digest().to_hex(), *digest, "{id}");
+            old
+        })
+        .collect()
+}
+
+/// **A world that runs takes the windows of the observation gallery and loses nothing** (B-570).
+/// It holds eleven packs at their versions of before. A restart upgrades none of them and refuses
+/// none. Staff then apply Stickney, which adds two windows and touches nothing else. The other ten
+/// have no changed entry, so there is nothing to apply. Every person, room and quest is the object
+/// that it was, and the four things in the view can be looked at.
+#[test]
+fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
+    let mut tw = TestWorld::with_modules(support::roster_booting(config(), before_the_windows()));
+    let gallery = obj(&tw, STICKNEY_PACK, "room.p12_observation");
+    let visitor = tw.spawn_player("Visitor");
+    tw.world_mut().move_to(visitor, gallery).expect("placed");
+    let made = |tw: &TestWorld| -> Vec<(String, Vec<(String, Option<ObjId>)>)> {
+        BEFORE_THE_WINDOWS
+            .iter()
+            .map(|(pack, ..)| {
+                let latch = content(tw).latches.applied(&id(pack)).expect("latched");
+                let entries = latch.entries().iter();
+                (
+                    (*pack).to_string(),
+                    entries
+                        .filter(|(entry, _)| !STICKNEY_WINDOWS.contains(&entry.as_str()))
+                        .map(|(entry, applied)| (entry.to_string(), applied.object()))
+                        .collect(),
+                )
+            })
+            .collect()
+    };
+    let version = |tw: &TestWorld, pack: &str| {
+        content(tw)
+            .latches
+            .applied(&id(pack))
+            .map(mush_content::Applied::version)
+    };
+    let (before, objects) = (made(&tw), live_objects(&tw));
+
+    let mut store = fold_module_ops(tw.take_module_ops());
+    let mut tw = tw
+        .reboot_into(production_roster_with_starter(config()), store.clone())
+        .expect("a kept world boots the new binary");
+    for (pack, old, _) in BEFORE_THE_WINDOWS {
+        assert_eq!(version(&tw, pack), Some(old), "{pack}");
+    }
+    let (plan, apply) = plan_and_apply(&mut tw, STICKNEY_PACK);
+    assert!(
+        apply.contains("neighborhood.stickney_yards@5: 2 created, 0 updated, 0 retired"),
+        "{plan}\n{apply}"
+    );
+    for (pack, ..) in &BEFORE_THE_WINDOWS[1..] {
+        let events = tw.run(GOD, &format!("@atlas/pack plan {pack}"));
+        let plan = said(&tw, &events, GOD);
+        assert!(plan.contains("Nothing to do."), "{pack}: {plan}");
+    }
+
+    fold_module_ops_into(&mut store, tw.take_module_ops());
+    let mut tw = tw
+        .reboot_into(production_roster_with_starter(config()), store)
+        .expect("the world boots with the new gallery");
+    assert_eq!(version(&tw, STICKNEY_PACK), Some(5));
+    assert_eq!(made(&tw), before);
+    assert_eq!(live_objects(&tw), objects);
+    assert_eq!(location(&tw, visitor), Some(gallery));
+    let windows = atlas(&tw).records.features.values().filter(|f| {
+        f.kind == mush_atlas::record::FeatureKind::Window && !f.blocks.sight && f.blocks.movement
+    });
+    assert_eq!(windows.count(), STICKNEY_WINDOWS.len());
+    for (thing, seen) in [
+        ("Mars", "A quarter of the sky"),
+        ("drydocks", "Six cradles in two rows"),
+        ("Guard pad", "Two Vigil-class cutters"),
+        ("refinery", "Kasei's stacks beyond the pad"),
+    ] {
+        let events = tw.run(visitor, &format!("look {thing}"));
+        let out = said(&tw, &events, visitor);
+        assert!(out.contains(seen), "look {thing}: {out}");
     }
 }
 
@@ -2313,6 +2502,7 @@ fn old_station_json(pack: &str) -> String {
         doc["entries"]["room.c08_chandlery"]["def"]["details"]["chit board"] =
             serde_json::json!(chit);
     } else {
+        remove_stickney_windows(&mut doc);
         restore_stickney_clauses(&mut doc);
         doc["manifest"]["version"] = serde_json::json!(2);
     }
@@ -2448,7 +2638,7 @@ fn ic12_a_world_latched_at_the_old_station_versions_takes_the_new_through_plan_a
     // Doc 20 cut SM.12a: the shipped relay seed is v3 (v2 re-signed for lane v14).
     // Doc 20 cut SM.12b: relay v4 requires lane v15.
     // Qureshi's trust service: relay v6 requires Ceres v4.
-    assert_eq!(version(&tw, "tacsim.relay.luna_ceres"), Some(46));
+    assert_eq!(version(&tw, "tacsim.relay.luna_ceres"), Some(47));
     let registry = tw
         .world()
         .module_state::<mush_sim::relay::RelayStore>()

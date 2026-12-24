@@ -4570,13 +4570,13 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
         mush_content::load_pack(tacsim::relay_content::JSON).unwrap(),
     ])
     .await;
-    assert_eq!(rig.latched(relay), Some(46));
+    assert_eq!(rig.latched(relay), Some(47));
     assert_eq!(rig.registry(), original);
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!(
         (rig.latched(lane), rig.latched(relay)),
-        (Some(55), Some(46))
+        (Some(55), Some(47))
     );
     assert_eq!(rig.registry(), original);
     assert_eq!(rig.operator_org(), org);
@@ -4782,7 +4782,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     .await;
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
-        (Some(4), Some(46))
+        (Some(4), Some(47))
     );
     assert_eq!(rig.registry(), original);
     rig.flush().await;
@@ -4812,7 +4812,7 @@ fn r10_public_star_content_digests_are_pinned() {
         ),
         (
             "neighborhood.phobos_exchange",
-            "c186a5bc336ed6572d54e6caf47d471b0bb7081c745152fb270b55137d220b70",
+            "49c6f4a6a0c7fabc26ac864b5f971b03ec24f0d253fa4eba8b11c51f18a57f6b",
         ),
         (
             "neighborhood.kirkwood_depot",
@@ -4865,8 +4865,9 @@ fn r10_public_star_content_digests_are_pinned() {
             // require lane v52 (was `2db96555…` at v42). Doc 50 cut OP.8's retune: v44,
             // re-signed to require lane v53 (was `29884476…` at v43). Doc 50 cut OP.8's second
             // Ceres hull: v45, re-signed to require lane v54 (was `71609706…` at v44). Wave 168:
-            // v46, re-signed to require lane v55 (was `41bd63a5…` at v45).
-            "add29cbf2d4eb2f5023ac339d96f99a8e262486faf7829ea834492838df93984",
+            // v46, re-signed to require lane v55 (was `41bd63a5…` at v45). B-570: v47, re-signed
+            // to require Stickney v5 and the Phobos compound v2 (was `add29cbf…` at v46).
+            "fa5ca12332575991837b4164320fa3c2403859dd7a68ba71369aa7bf8c655702",
         ),
     ];
     let packs = tacsim::relay_content::packs().unwrap();

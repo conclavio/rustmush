@@ -1847,6 +1847,13 @@ then `@atlas/pack apply <fingerprint>`. Doc 18 cut IC12 shipped
 `neighborhood.stickney_yards` at version 4 (three meta-text clauses struck from
 its boards); a world latched at an older version of either takes it that way.
 
+Stickney Yards is at version 5 since B-570: the observation gallery has two
+windows. Plan and apply that one pack. The ten packs that stand on it moved
+with it: the Stickney cast, the Phobos compound, the relays, both passenger packs
+and five quest packs. None of their entries changed, so their plans read "Nothing
+to do." and a world keeps them at the versions that it has. No person, booking or
+quest is touched.
+
 ### Applied-marker retention (doc 18 cut IC14)
 
 A sale settles on the inventory module's applied-marker mirror, and the marker is
