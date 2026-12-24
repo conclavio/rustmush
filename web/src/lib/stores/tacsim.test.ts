@@ -168,12 +168,8 @@ describe("tacsim.content pack sync (48e L8, clients:G1)", () => {
 describe("the desk that a reply feeds", () => {
   // Every parser family with the verbs that print its lines. A new family does not compile without a row.
   const VERBS: Record<PendingSysParserFamily, string[]> = {
-    jobBoard: ["+market/jobs", "+sortie/crew"],
     sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
     coopStatement: ["+coop", "+coop/statement"],
-    activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
-    activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],
-    salvageDesk: ["+salvage", "+salvage/forsale"],
     treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
     wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1", "+ship/mind", "+bay"],
@@ -210,6 +206,8 @@ describe("the desk that a reply feeds", () => {
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
+      "+market/jobs", "+haul", "+haul/deliver 1 go", "+escort", "+survey", "+sortie/crew", "+sortie/contract #1", "+sortie/hire #1", "+passage",
+      "+salvage", "+salvage/jobs", "+salvage/forsale",
       "+works", "+works/order metals", "+yard", "+yard/fund dray=org:3", "+core", "+core/offers", "+enduser", "+enduser/apply go",
       "+minds", "+minds/holdings", "@mind", "@mind/list", "@mind/publish 7 form=open", "@mind/attest 7", "@mind/rate scout@4",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",

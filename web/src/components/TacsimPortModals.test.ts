@@ -55,8 +55,6 @@ function makeApp(
       goodsById: new Map(),
       sailingOrderLines: [],
       coopStatementLines: [],
-      activeRosterLines: [],
-      activeContractLines: [],
       accountStandingLines: [],
       pilotConditionLines: [],
       modalLog: [],
@@ -253,36 +251,11 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(app.portFeeds.refresh).toHaveBeenCalledWith("port.finance", ["market_history"]);
     expect(onCmd).not.toHaveBeenCalled();
     await press("Jobs & Crew");
-    await fireEvent.change(screen.getByLabelText("job board venue"), { target: { value: "luna" } });
-    onCmd.mockClear();
     await press("Haulage Contracts");
+    expect(screen.getByRole("button", { name: "Haulage" }).getAttribute("aria-pressed")).toBe("true");
     await press("Survey Commissions");
-    expect(onCmd.mock.calls).toEqual([["+market/jobs haul market=luna"], ["+market/jobs survey market=luna"]]);
-  });
-
-  it("takes a stacked escort in the player's own hull, on the second press (B-261)", async () => {
-    const { app, onCmd } = await trade("Works & Yard", (t) => {
-      t.jobBoardLines = [
-                "Escort: escort Slack Water to Stickney Yards. Pays 900.00cr.",
-        "  3 IC days; posted by Capt. Take it: +escort/accept 402 with=<hull>",
-      ];
-    });
-    await press("Smelt & Route Advisor");
-    await press("Accept Escort");
+    expect(screen.getByRole("button", { name: "Survey" }).getAttribute("aria-pressed")).toBe("true");
     expect(onCmd).not.toHaveBeenCalled();
-    await press("Confirm Accept Escort");
-    expect(onCmd.mock.calls).toEqual([["+escort/accept 402 with=#99 go"]]);
-    expect(app.tacsim.activeHullRef).toBe("#99");
-  });
-
-  it("previews a salvage claim, and files it on the second press (B-262)", async () => {
-    const { onCmd } = await trade("Works & Yard", (t) => {
-      t.salvageDeskLines = ["#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor."];
-    });
-    await press("Smelt & Route Advisor");
-    await press("File Claim");
-    await press("Confirm File Claim");
-    expect(onCmd.mock.calls).toEqual([["+salvage/claim #901"], ["+salvage/claim #901 go"]]);
   });
 
   it("releases each claim on an asset, and attests the condition that the player names (B-270)", async () => {
@@ -798,7 +771,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(banner3.textContent).toContain("CORRIDOR HAULAGE -> STICKNEY YARDS");
     expect(screen.getByRole("button", { name: /\[Q\] Haulage/i })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: /Filter Haulage/i }));
-    expect(onCmd3).toHaveBeenCalledWith("+market/jobs haul");
+    expect(screen.getByRole("button", { name: "[Q] Haulage" }).getAttribute("aria-pressed")).toBe("true");
+    expect(onCmd3).not.toHaveBeenCalled();
     first.unmount();
 
     // Step 6 surface prospecting highlights Survey Commissions instead
@@ -835,7 +809,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(banner6.textContent).toContain("SURFACE SURVEY COMMISSIONS");
     expect(screen.getByRole("button", { name: /\[Q\] Survey/i })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: /Filter Surveys/i }));
-    expect(onCmd6).toHaveBeenCalledWith("+market/jobs survey");
+    expect(screen.getByRole("button", { name: "[Q] Survey" }).getAttribute("aria-pressed")).toBe("true");
+    expect(onCmd6).not.toHaveBeenCalled();
   });
 
   it("prioritizes ready turn-in over available offers and shows extra quest count inside NPC Talk modal", async () => {
@@ -1869,9 +1844,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(capBanner.textContent).toContain("[★ CORRIDOR CAPTAIN 7/7]");
     expect(capBanner.textContent).toContain("GUIDED TOUR COMPLETE");
     await fireEvent.click(screen.getByRole("button", { name: /Haulage Contracts/i }));
-    expect(onCmd2).toHaveBeenCalledWith("+market/jobs haul");
+    expect(screen.getByRole("button", { name: "Haulage" }).getAttribute("aria-pressed")).toBe("true");
     await fireEvent.click(screen.getByRole("button", { name: /Survey Commissions/i }));
-    expect(onCmd2).toHaveBeenCalledWith("+market/jobs survey");
+    expect(screen.getByRole("button", { name: "Survey" }).getAttribute("aria-pressed")).toBe("true");
+    expect(onCmd2).not.toHaveBeenCalled();
   });
 
   it("guards Step 6 post-mine Sailing Plan with [RECOVER RIG FIRST] until ore is stowed, then shows [ORE HOLD READY]", async () => {
@@ -4105,19 +4081,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r.unmount();
   });
 
-  it("Wave B: renders interactive Jobs, Debt pay cards, and graphical 24-week SVG chart", async () => {
+  it("Wave B: renders Debt pay cards, and graphical 24-week SVG chart", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    Object.assign(app.tacsim, {
-      jobBoardLines: [
-        "Jobs on this board (1):",
-        "Haul: 10 t metals to Stickney Yards. Pays 600.00cr, bond 150.00cr.",
-        "  5 IC days from acceptance; posted by Freeport Exchange. Take it: +haul/accept 42",
-        "Tomas Lindholm (#802): unit operator; duties: scout",
-        "Accept: +sortie/hire #802",
-      ],
-    });
     hold(app, {
       "port.finance/market_history": series("volatiles", [[110, 92], [105, 88], [100, 84]]),
       "port.finance/obligations": list(
@@ -4148,17 +4115,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay (350.00cr)" }));
     expect(onCmd).toHaveBeenCalledWith("+debts/pay 14");
     expect(app.portFeeds.refresh).toHaveBeenCalledWith("port.finance", ["obligations"]);
-
-    // 2. Jobs & Crew tab -> interactive Haul & Crew cards with 1-click Accept / Hire
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    const jobsBox = screen.getByLabelText("open job board cards");
-    expect(jobsBox.textContent).toContain("10 t metals to Stickney Yards");
-    expect(jobsBox.textContent).toContain("Tomas Lindholm");
-    const acceptHaulCardBtn = jobsBox.querySelector("button.buybtn") as HTMLButtonElement;
-    await fireEvent.click(acceptHaulCardBtn);
-    expect(onCmd).toHaveBeenCalledWith("+haul/accept 42 go");
-    await fireEvent.click(screen.getByRole("button", { name: "Hire Crew" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/hire #802");
 
     r.unmount();
   });
@@ -4449,33 +4405,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("+coop/release");
     r2.unmount();
 
-    // 3. Active Crew & Passengers Roster cards in Jobs & Crew tab
-    onCmd.mockClear();
-    const rosterApp = makeApp(quests, "trade");
-    rosterApp.tacsim.activeRosterLines = [
-      "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
-      "Wage: 120.00cr an IC day to Ceres Port Watch, from the employer's account; 0.00cr in arrears.",
-      "Leila Mensah-Kovács: fare reserved; ready to board. Passage to stickney aboard Salt Moth; agreed fare 300.00cr.",
-    ];
-    const r3 = render(TacsimPortModals, { props: { app: rosterApp, onCmd, onSilentCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    const rosterBox = screen.getByLabelText("active crew and passenger roster");
-    expect(rosterBox.textContent).toContain("CREW #802");
-    expect(rosterBox.textContent).toContain("unit operator; duties: scout");
-    expect(rosterBox.textContent).toContain("Leila Mensah-Kovács → stickney");
-    expect(rosterBox.textContent).toContain("300.00cr");
-
-    await fireEvent.click(screen.getByRole("button", { name: "Board Crew" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/board #802");
-    await fireEvent.click(screen.getByRole("button", { name: "Unseat" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/unseat #802");
-    await fireEvent.click(screen.getByRole("button", { name: "Discharge" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/discharge #802");
-    await fireEvent.click(screen.getByRole("button", { name: "Invite Aboard" }));
-    expect(onCmd).toHaveBeenCalledWith("+passage/board Leila Mensah-Kovács");
-    await fireEvent.click(screen.getByRole("button", { name: "Cancel Passage" }));
-    expect(onCmd).toHaveBeenCalledWith("+passage/cancel Leila Mensah-Kovács");
-    r3.unmount();
   });
 
   it("Wave G: renders My Active Contracts Portfolio and Personal Market Desk with 1-click Deliver, Withdraw, Accept, and Post", async () => {
@@ -4487,17 +4416,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "port.finance/my_listings": { ...list(ownListing({ id: 301, price_text: "240.00cr" })), open_listing_count: 1, max_listings: 12 },
       "port.finance/my_orders": list(ownOrder({ id: 88 }), ownOrder({ id: 89, state: "paid", contract_id: 7, expires_utc: null })),
     });
-    app.tacsim.activeContractLines = [
-      "Your hauls, posted and taken:",
-      "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
-      "Your escorts:",
-      "  E-11  Salt Moth, escorted on Ceres to Stickney: posted, waiting for an escort",
-      "Occator survey commissions — one payment per entry; one active commission per account.",
-      "ahuna-a: Ahuna Flank, block A — 500.00cr, 28 IC days; yours: 64/256 pockets; reward escrowed; due IC 142.",
-      "Open retrieval jobs:",
-      "  R-7  Stray Rig — lies Occator Rim; to Ceres Freeport; fee 800.00cr; 14 IC days left",
-    ];
-
     const r = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
 
     // 1. Personal Market Desk inside Exchange Book tab
@@ -4526,22 +4444,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // No hint renews the board, so it is asked for again with the listings.
     expect(app.tacsim.requestPortTrade).toHaveBeenCalledTimes(1);
 
-    // 2. Active Contracts Portfolio inside Jobs & Crew tab
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    const contractsBox = screen.getByLabelText("active player contracts");
-    expect(contractsBox.textContent).toContain("My Active Contracts (4)");
-    expect(contractsBox.textContent).toContain("10 metals");
-    expect(contractsBox.textContent).toContain("64/256 pockets");
-
-    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Deliver Haul" }));
-    expect(onCmd).toHaveBeenCalledWith("+haul/deliver H-42 go");
-    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Withdraw Escort" }));
-    expect(onCmd).toHaveBeenCalledWith("+escort/withdraw E-11 go");
-    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Cancel Survey" }));
-    expect(onCmd).toHaveBeenCalledWith("+survey/cancel ahuna-a go");
-    await fireEvent.click(within(contractsBox).getByRole("button", { name: "Accept Retrieval" }));
-    expect(onCmd).toHaveBeenCalledWith("+salvage/accept R-7 go");
     r.unmount();
   });
 
@@ -6002,62 +5904,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave MG: Jobs board ranks route-synergy contracts first, displays cr/t yield and hold-fit alerts, and summarizes stackable payout", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const app = makeApp(quests, "trade", {
-      cargoKg: 80_000,
-      cargoMaxKg: 100_000,
-      cargoL: 32_000,
-      cargoMaxL: 120_000,
-      propellantKg: 50_000,
-      propellantMaxKg: 80_000,
-      provisionsCrewDays: 30,
-      provisionsMaxCrewDays: 120,
-      cargoLines: [
-        { good: "metals", label: "Metals", qty: 80, unit: "t", massKg: 80_000 },
-      ],
-    });
-    app.tacsim.selectedDestination = "stickney";
-    app.tacsim.jobBoardLines = [
-      "Jobs on this board (3):",
-      "Haul: carry 10 water ice to Aitken Highport. Pays 300.00cr, bond 50.00cr.",
-      "  4 IC days from acceptance; posted by Aitken Trade. Take it: +haul/accept 101",
-      "Haul: carry 30 metal concentrate to Stickney Yards. Pays 1200.00cr, bond 200.00cr.",
-      "  5 IC days from acceptance; posted by Phobos Dock. Take it: +haul/accept 102",
-      "Haul: carry 15 structural alloy stock to Stickney Yards. Pays 900.00cr, bond 150.00cr.",
-      "  5 IC days from acceptance; posted by Stickney Yard. Take it: +haul/accept 103",
-    ];
-
-    const r = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-
-    const synBar = screen.getByRole("status", { name: "route synergy jobs summary" });
-    expect(synBar.textContent).toContain("Route Synergy · 2 contracts → Stickney Yards (+2100cr stackable)");
-
-    const cardsSection = screen.getByLabelText("open job board cards");
-    const cards = [...cardsSection.querySelectorAll(".action-card")];
-    expect(cards.length).toBe(3);
-
-    // Card 0: 15t to Stickney (synergy + fits hold + 60cr/t) sorts FIRST
-    expect(cards[0]?.textContent).toContain("Route Synergy");
-    expect(cards[0]?.textContent).toContain("60cr/t");
-    expect(cards[0]?.textContent).toContain("Fits hold (15/20t free)");
-    expect(cards[0]?.textContent).toContain("carry 15 structural alloy stock to Stickney Yards");
-
-    // Card 1: 30t to Stickney (synergy + over hold +10t short) sorts SECOND
-    expect(cards[1]?.textContent).toContain("Route Synergy");
-    expect(cards[1]?.textContent).toContain("40cr/t");
-    expect(cards[1]?.textContent).toContain("Over hold (+10t short)");
-
-    // Card 2: 10t to Aitken Highport (non-synergy + 30cr/t) sorts LAST
-    expect(cards[2]?.textContent).toContain("30cr/t");
-    expect(cards[2]?.textContent).toContain("Fits hold (10/20t free)");
-    expect(cards[2]?.textContent).not.toContain("Route Synergy");
-
-    r.unmount();
-  });
-
   it("Wave MH: Port Locker displays market valuation, per-lot resale hints, arrears alert with Check Debts CTA, and dual-pane commodity filter", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
@@ -7453,60 +7299,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r3.unmount();
   });
 
-  it("Wave NS: Job Board audits hauler bond affordability & ROI, disables Over Hold / Short Bond accept buttons, and adds Takeable Only filter", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const app = makeApp(quests, "trade", {
-      cargoKg: 80_000,
-      cargoMaxKg: 100_000,
-      cargoL: 96_000,
-      cargoMaxL: 120_000,
-      propellantKg: 50_000,
-      propellantMaxKg: 80_000,
-      provisionsCrewDays: 60,
-      provisionsMaxCrewDays: 120,
-      cargoLines: [],
-    });
-    app.tacsim.trade.venueId = "ceres";
-    app.tacsim.trade.creditsMinor = 30_000;
-    app.tacsim.selectedDestination = "stickney";
-    app.tacsim.jobBoardLines = [
-      "Haul: 15 t alloys to Stickney Yards. Pays 600.00cr, bond 200.00cr.",
-      "  5 IC days from acceptance; posted by Yard A. Take it: +haul/accept 201",
-      "Haul: 10 t metals to Stickney Yards. Pays 900.00cr, bond 500.00cr.",
-      "  5 IC days from acceptance; posted by Yard B. Take it: +haul/accept 202",
-      "Haul: 30 t volatiles to Stickney Yards. Pays 1200.00cr, bond 150.00cr.",
-      "  5 IC days from acceptance; posted by Yard C. Take it: +haul/accept 203",
-    ];
-
-    const r = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-
-    const sec = screen.getByLabelText("open job board cards");
-    const cards = [...sec.querySelectorAll(".action-card")];
-    expect(cards.length).toBe(3);
-
-    // 1. Card 0 (#201): fits hold (15/20t) + Bond OK (300% ROI) -> Takeable & enabled
-    expect(cards[0]?.textContent).toContain("Bond OK (300% ROI)");
-    const accept0 = within(cards[0] as HTMLElement).getByRole("button", { name: "Accept Haul" }) as HTMLButtonElement;
-    expect(accept0.disabled).toBe(false);
-
-    // 2. Short Bond (#202) and Over Hold (#203) disable Accept buttons cleanly while keeping Terms enabled
-    const shortBondBtn = within(sec).getByRole("button", { name: "Short Bond" }) as HTMLButtonElement;
-    expect(shortBondBtn.disabled).toBe(true);
-    expect(sec.textContent).toContain("Short Bond (-200.00cr)");
-    const overHoldBtn = within(sec).getByRole("button", { name: "Over Hold" }) as HTMLButtonElement;
-    expect(overHoldBtn.disabled).toBe(true);
-
-    // 3. Clicking Takeable Only (1/3) filters down to ONLY the 1 takeable contract (#201)
-    const filterBtn = within(sec).getByRole("button", { name: "Takeable Only (1/3)" });
-    await fireEvent.click(filterBtn);
-    const filteredCards = [...sec.querySelectorAll(".action-card")];
-    expect(filteredCards.length).toBe(1);
-    expect(filteredCards[0]?.textContent).toContain("15 t alloys to Stickney Yards");
-    r.unmount();
-  });
-
   it("Wave NT: Sailing Plan preserves queue order, guards inflight reorder (+ship/order move), builds Await Rigs legs, enforces 16/16 cap & 2-click Clear Plan", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
@@ -7616,36 +7408,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(remoteRtBtn.textContent).toContain("Starts at");
     r2.unmount();
 
-    // 3. B-66 / B-176: Real server haul subject with unit-counted bulk ammo (2000 * 1kg = 2t) to Voltaire Anchorage (deimos),
-    //    while 500 voyage provisions accurately trips the 120d provisions locker cap (90d free -> Over locker).
-    const app3 = makeApp(quests, "trade", {
-      cargoKg: 95_000,
-      cargoMaxKg: 100_000,
-      cargoL: 20_000,
-      cargoMaxL: 120_000,
-      propellantKg: 50_000,
-      propellantMaxKg: 80_000,
-      provisionsCrewDays: 30,
-      provisionsMaxCrewDays: 120,
-      cargoLines: [],
-    });
-    app3.tacsim.selectedDestination = "deimos";
-    app3.tacsim.jobBoardLines = [
-      "Jobs on this board (2):",
-      "Haul: carry 2000 30 mm AP rounds to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-      "  3 IC days from acceptance; posted by Station. Take it: +haul/accept 88",
-      "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-      "  3 IC days from acceptance; posted by Station. Take it: +haul/accept 89",
-    ];
-    const r3 = render(TacsimPortModals, { props: { app: app3, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    const synBar3 = screen.getByRole("status", { name: "route synergy jobs summary" });
-    expect(synBar3.textContent).toContain("Voltaire Anchorage");
-    const cards3 = [...screen.getByLabelText("open job board cards").querySelectorAll(".action-card")];
-    expect(cards3[0]?.textContent).toContain("600cr/t");
-    expect(cards3[0]?.textContent).toContain("Fits hold (2/5t free)");
-    expect(cards3[1]?.textContent).toContain("Over locker (+410d short)");
-    r3.unmount();
   });
 
   it("Review B-84 & B-140: depth selector lists only shipped commercial venues, 0 credits flags open quotes short, and empty haul draft disables Post Haul", async () => {
@@ -7692,26 +7454,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("Review PR 3 / T-22: UI enforces 0cr bond block, Need Hull exclusion, mixed 16-order sailing queue, Clear Plan disarm, and AwaitingDelivery 100% cancel lock", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
-
-    // 1. B-157 + B-175: 0cr known balance blocks bonded haul & missing hull excludes Escort from Takeable Only
-    const app1 = makeApp(quests, "trade");
-    (app1.tacsim as unknown as { activeHullRef: string }).activeHullRef = "";
-    app1.tacsim.trade.creditsMinor = 0;
-    app1.tacsim.trade.creditsText = "0.00cr";
-    app1.tacsim.trade.hasCreditBalance = true;
-    app1.tacsim.jobBoardLines = [
-      "Haul: carry 5 metal concentrate to Stickney Yards. Pays 500.00cr, bond 100.00cr.",
-      "  3 IC days; posted by Yard. Take it: +haul/accept 401",
-      "Escort: escort Slack Water to Stickney Yards. Pays 900.00cr.",
-      "  3 IC days; posted by Capt. Take it: +escort/accept 402 with=<hull>",
-    ];
-    const r1 = render(TacsimPortModals, { props: { app: app1, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    const sec1 = screen.getByLabelText("open job board cards");
-    expect(within(sec1).getByRole("button", { name: "Takeable Only (0/2)" })).toBeTruthy();
-    expect((within(sec1).getByRole("button", { name: "Short Bond" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(sec1).getByRole("button", { name: "Need Hull" }) as HTMLButtonElement).disabled).toBe(true);
-    r1.unmount();
 
     // 2. B-159 + B-181: 16 sailing rows with 12 done + 4 pending leaves 12 free slots, and mutating disarms Clear Plan
     const app2 = makeApp(quests, "sailing");
@@ -8046,7 +7788,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     rInv.unmount();
   });
 
-  it("Wave NY: multi-venue History/Jobs with raw ores & munitions, Remote Quote, and route+refining-adjusted Spread Matrix with Load Plan", async () => {
+  it("Wave NY: multi-venue History with raw ores & munitions, Remote Quote, and route+refining-adjusted Spread Matrix with Load Plan", async () => {
     featureSwitches.tradeLoops = true;
     const quests = new QuestsStore();
     const onCmd = vi.fn();
@@ -8133,16 +7875,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       await fireEvent.click(screen.getByRole("button", { name }));
       expect(app.portFeeds.show).toHaveBeenLastCalledWith("port.finance", ["market_history"], { good });
     }
-
-    // 4. Jobs Board supports Crew Hiring filter and multi-venue board scanning
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    onCmd.mockClear();
-    await fireEvent.change(screen.getByLabelText("job board venue"), { target: { value: "luna" } });
-    expect(onCmd).toHaveBeenCalledWith("+market/jobs market=luna");
-
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Crew Hiring" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/jobs crew market=luna");
 
     r.unmount();
   });

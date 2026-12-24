@@ -25,7 +25,6 @@ import {
   buildRelayManufacturingAdvisor,
   buildRelayServiceTariffAdvisor,
   buildRigLeaseVsBuildAdvisor,
-  buildSalvagePortfolioAdvisor,
   buildSensorEwRefitAdvisor,
   buildShipInteriorAndStowageAtlas,
   buildShipyardHullCommissionScheduler,
@@ -36,9 +35,7 @@ import {
   buildTwoStageRelayChainPlanner,
   buildVendorOreIntakeSaturationAdvisor,
   buildWorkshopThroughputOptimizer,
-  parseSalvageDeskLines,
   shipUnitKey,
-  SHIPPED_REFIT_PARTS,
   YARD_RECIPES,
 } from "./economy";
 import { bayJob, bayOf } from "../fixtures/heldFeeds";
@@ -178,16 +175,5 @@ describe("a price that only the server has", () => {
     expect(entries("tacsim/content/units/tv_escort.json")["tacsim.unit.tv_escort"]!.def.components.length).toBeGreaterThan(3);
     for (const recipe of YARD_RECIPES) expect(recipe.inputsSummary, recipe.id).toMatch(/^\d+ structural_alloys \+ \d+ industrial_parts$/);
     expect(buildRecipeProcurementPlan(rich, "metals")?.leavesOut).toBe(BEFORE_WORKS_FEE);
-
-    const deals = buildSalvagePortfolioAdvisor(
-      parseSalvageDeskLines([
-        "Hulls for sale by the recovery houses:",
-        "#950 Dray Freighter, restored by Ceres Recovery at Ceres: 150,000.00cr.",
-        "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr.",
-      ]),
-      rich,
-    ).forSaleDeals;
-    expect(deals.map((deal) => [deal.hullRef, deal.estNewBuildMaterialMinor])).toEqual([["#951", 160_000], ["#950", 8_720_000]]);
-    expect(JSON.stringify(deals)).not.toMatch(/verdict|bargain|premium|savings/i);
   });
 });

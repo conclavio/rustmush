@@ -1,0 +1,1824 @@
+{
+  "cases": [
+    {
+      "name": "every kind of job on a board, those of the planned route first",
+      "desk": "board",
+      "sample": "port_jobs.json",
+      "frame": null,
+      "route": "stickney",
+      "words": [
+        "== Haul 19: 3 of metal concentrate to Stickney Yards",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is 150.00cr. It must be done within 28 IC days of taking it. Posted by Shipper.",
+        "  Take haul 19 for 200.00cr, and leave a bond of 150.00cr -> +haul/accept 19 go",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "It ends at the port that is set on the Sailing tab.",
+        "== Escort 20: whoever takes the haul from Ceres Freeport to Stickney Yards",
+        "Pays 300.00cr. It must be done within 28 IC days of taking it. Posted by Shipper.",
+        "It ends at the port that is set on the Sailing tab.",
+        "Guard with Sentry (#468)",
+        "  Take escort 20 with Sentry (#468) for 300.00cr -> +escort/accept 20 with=#468 go",
+        "Guard with OWP-TV-02 (#567)",
+        "  off: Take escort 20 with OWP-TV-02 (#567) -> +escort/accept 20 with=#567 go: The escort could not be taken: a passage escort takes a ship hull.",
+        "== Passage #805: Nadia Okafor-Sato to Stickney Yards",
+        "Pays 300.00cr, to be agreed. It is paid when it is done. Posted by Nadia Okafor-Sato.",
+        "  off: Ask Nadia Okafor-Sato what they pay -> +passage/offer #805 (one press): No passenger service is available here.",
+        "It ends at the port that is set on the Sailing tab.",
+        "== Retrieval #585: OWP-TV-08 to Ceres Freeport",
+        "Pays 20000.00cr. The bond is 4000.00cr. It must be done within 28 IC days of taking it. Posted by Second.",
+        "  Take retrieval #585 for 20000.00cr, and leave a bond of 4000.00cr -> +salvage/accept #585 go",
+        "She lies elsewhere.",
+        "== Escort 17: Poster Moth in the field at Ahuna Flank",
+        "Pays 100.00cr. It must be done within 28 IC days of taking it. Posted by Poster.",
+        "Guard with Sentry (#468)",
+        "  Take escort 17 with Sentry (#468) for 100.00cr -> +escort/accept 17 with=#468 go",
+        "Guard with OWP-TV-02 (#567)",
+        "  Take escort 17 with OWP-TV-02 (#567) for 100.00cr -> +escort/accept 17 with=#567 go",
+        "== Crew #836: Hand, a rating for mining, technician",
+        "Asks 10.00cr an IC day, to be agreed. Posted by Hand.",
+        "  Write a page to Hand -> page Hand= (one press)",
+        "== Survey kerwan-f: block F of Kerwan Floor",
+        "Pays 500.00cr. It must be done within 28 IC days of taking it. Posted by Occator Water & Propellant.",
+        "  off: Take survey kerwan-f -> +survey/accept kerwan-f go: Your account already has an unfinished survey commission.",
+        "256 pockets to sound.",
+        "== Survey juling-k: block K of Juling Shadow",
+        "Pays 500.00cr. It must be done within 28 IC days of taking it. Posted by Occator Water & Propellant.",
+        "  off: Take survey juling-k -> +survey/accept juling-k go: Your account already has an unfinished survey commission.",
+        "256 pockets to sound.",
+        "== Survey occator-p: block P of Occator Rim",
+        "Pays 500.00cr. It must be done within 28 IC days of taking it. Posted by Occator Water & Propellant.",
+        "  off: Take survey occator-p -> +survey/accept occator-p go: Your account already has an unfinished survey commission.",
+        "256 pockets to sound."
+      ]
+    },
+    {
+      "name": "a job that nobody said enough of",
+      "desk": "board",
+      "sample": null,
+      "frame": {
+        "now_ic": 416,
+        "board": {
+          "rows": [
+            {
+              "bond_text": "150.00cr",
+              "can_take": true,
+              "for_operation": null,
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": 3000,
+                "pay_per_tonne_minor": 6666,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "is_negotiable": false,
+              "job": "19",
+              "kind": "haul",
+              "pay_minor": 20000,
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "side": "wanted",
+              "subject": "carry 3 metal concentrate to Stickney Yards",
+              "take_blocked_text": null
+            },
+            {
+              "bond_minor": 15000,
+              "bond_text": "150.00cr",
+              "can_take": true,
+              "for_operation": null,
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": 3000,
+                "pay_per_tonne_minor": 6666,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "is_negotiable": false,
+              "job": "19",
+              "kind": "haul",
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "side": "wanted",
+              "subject": "carry 3 metal concentrate to Stickney Yards",
+              "take_blocked_text": null,
+              "term": {
+                "kind": "from_acceptance",
+                "term_ic_secs": 2419200
+              }
+            },
+            {
+              "bond_minor": 15000,
+              "bond_text": "150.00cr",
+              "for_operation": null,
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": 3000,
+                "pay_per_tonne_minor": 6666,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "is_negotiable": false,
+              "job": "19",
+              "kind": "haul",
+              "pay_minor": 20000,
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "side": "wanted",
+              "subject": "carry 3 metal concentrate to Stickney Yards",
+              "take_blocked_text": null,
+              "term": {
+                "kind": "from_acceptance",
+                "term_ic_secs": 2419200
+              }
+            },
+            {
+              "bond_minor": 15000,
+              "bond_text": "150.00cr",
+              "can_take": true,
+              "for_operation": 3,
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": null,
+                "pay_per_tonne_minor": null,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "is_negotiable": false,
+              "job": "19",
+              "kind": "haul",
+              "pay_minor": 20000,
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "side": "wanted",
+              "subject": "carry 3 metal concentrate to Stickney Yards",
+              "take_blocked_text": null,
+              "term": {
+                "kind": "by",
+                "deadline_ic": 7616
+              }
+            },
+            {
+              "bond_minor": null,
+              "bond_text": null,
+              "can_take": false,
+              "escort": {
+                "hull_name": null,
+                "journey": {
+                  "from": {
+                    "port": "ceres_port",
+                    "port_name": "Ceres Freeport",
+                    "venue": "ceres"
+                  },
+                  "kind": "passage",
+                  "to": {
+                    "port": "stickney_port",
+                    "port_name": "Stickney Yards",
+                    "venue": "stickney"
+                  }
+                },
+                "with": []
+              },
+              "for_operation": null,
+              "is_negotiable": false,
+              "job": "20",
+              "kind": "escort",
+              "pay_minor": 30000,
+              "pay_text": "300.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "side": "wanted",
+              "subject": "escort Limbo on the passage from Ceres Freeport to Stickney Yards",
+              "take_blocked_text": "You need a ship of your own.",
+              "term": {
+                "kind": "from_acceptance",
+                "term_ic_secs": 2419200
+              }
+            },
+            {
+              "bond_minor": null,
+              "bond_text": null,
+              "can_take": true,
+              "escort": {
+                "hull_name": null
+              },
+              "for_operation": null,
+              "is_negotiable": false,
+              "job": "20",
+              "kind": "escort",
+              "pay_minor": 30000,
+              "pay_text": "300.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "side": "wanted",
+              "subject": "escort Limbo on the passage from Ceres Freeport to Stickney Yards",
+              "take_blocked_text": null,
+              "term": {
+                "kind": "from_acceptance",
+                "term_ic_secs": 2419200
+              }
+            },
+            {
+              "bond_minor": 400000,
+              "bond_text": "4000.00cr",
+              "can_take": true,
+              "for_operation": null,
+              "is_negotiable": false,
+              "job": "#585",
+              "kind": "retrieval",
+              "pay_minor": 2000000,
+              "pay_text": "20000.00cr",
+              "poster": {
+                "id": "#841",
+                "kind": "object",
+                "name": "Second"
+              },
+              "retrieval": {
+                "hull_id": "#585",
+                "hull_name": "OWP-TV-08",
+                "lies": {
+                  "kind": "site",
+                  "site": "ahuna_port",
+                  "port_name": "Ahuna Flank"
+                },
+                "to": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                }
+              },
+              "side": "wanted",
+              "subject": "bring OWP-TV-08 (lying elsewhere) to Ceres Freeport",
+              "take_blocked_text": null,
+              "term": {
+                "kind": "from_acceptance",
+                "term_ic_secs": 2419200
+              }
+            },
+            {
+              "bond_minor": 400000,
+              "bond_text": "4000.00cr",
+              "can_take": true,
+              "for_operation": null,
+              "is_negotiable": false,
+              "job": "#585",
+              "kind": "retrieval",
+              "pay_minor": 2000000,
+              "pay_text": "20000.00cr",
+              "poster": {
+                "id": "#841",
+                "kind": "object",
+                "name": "Second"
+              },
+              "retrieval": {
+                "hull_id": "#585",
+                "hull_name": "OWP-TV-08",
+                "lies": {
+                  "kind": "aboard",
+                  "carrier_name": "Wren"
+                },
+                "to": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                }
+              },
+              "side": "wanted",
+              "subject": "bring OWP-TV-08 (lying elsewhere) to Ceres Freeport",
+              "take_blocked_text": null,
+              "term": {
+                "kind": "from_acceptance",
+                "term_ic_secs": 2419200
+              }
+            },
+            {
+              "bond_minor": null,
+              "bond_text": null,
+              "can_take": false,
+              "for_operation": null,
+              "is_negotiable": false,
+              "job": "kerwan-f",
+              "kind": "tow",
+              "pay_minor": 50000,
+              "pay_text": "500.00cr",
+              "poster": {
+                "id": 4,
+                "kind": "organization",
+                "name": "Occator Water & Propellant"
+              },
+              "side": "wanted",
+              "subject": "tow a barge",
+              "survey": {
+                "block": "F",
+                "pocket_count": 256,
+                "port_name": "Kerwan Floor",
+                "site": "kerwan_port"
+              },
+              "take_blocked_text": "Your account already has an unfinished survey commission.",
+              "term": {
+                "kind": "from_acceptance",
+                "term_ic_secs": 2419200
+              }
+            }
+          ],
+          "total": 40,
+          "truncated": false,
+          "record_unreadable": false,
+          "more_posted": true,
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      },
+      "words": [
+        "== Jobs at Ceres Freeport",
+        "These are the best 9, and more are posted.",
+        "== Haul 19: 3 of metal concentrate to Stickney Yards",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is unknown. When it must be done is unknown. Posted by Shipper.",
+        "  off: Take haul 19 -> +haul/accept 19 go: The server did not say how much it is.",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "== Haul 19: 3 of metal concentrate to Stickney Yards",
+        "Pays unknown, 66.66cr a tonne. The bond is 150.00cr. It must be done within 28 IC days of taking it. Posted by Shipper.",
+        "  off: Take haul 19 -> +haul/accept 19 go: The server did not say how much it is.",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "== Haul 19: 3 of metal concentrate to Stickney Yards",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is 150.00cr. It must be done within 28 IC days of taking it. Posted by Shipper.",
+        "  off: Take haul 19 -> +haul/accept 19 go: The server did not say whether you can.",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "== Haul 19: 3 of metal concentrate to Stickney Yards",
+        "Pays 200.00cr. The bond is 150.00cr. It must be done within 2 IC hours. Posted by Shipper.",
+        "  Take haul 19 for 200.00cr, and leave a bond of 150.00cr -> +haul/accept 19 go",
+        "They load at Ceres Freeport: unknown kg and 1200 L.",
+        "It is work for the Isidis operation.",
+        "== Escort 20: whoever takes the haul from Ceres Freeport to Stickney Yards",
+        "Pays 300.00cr. It must be done within 28 IC days of taking it. Posted by Shipper.",
+        "You need a ship of your own.",
+        "== Escort 20: whoever takes the haul on an unknown journey",
+        "Pays 300.00cr. It must be done within 28 IC days of taking it. Posted by Shipper.",
+        "Which of your ships and rigs can guard her is unknown.",
+        "== Retrieval #585: OWP-TV-08 to Ceres Freeport",
+        "Pays 20000.00cr. The bond is 4000.00cr. It must be done within 28 IC days of taking it. Posted by Second.",
+        "  Take retrieval #585 for 20000.00cr, and leave a bond of 4000.00cr -> +salvage/accept #585 go",
+        "She lies at Ahuna Flank.",
+        "== Retrieval #585: OWP-TV-08 to Ceres Freeport",
+        "Pays 20000.00cr. The bond is 4000.00cr. It must be done within 28 IC days of taking it. Posted by Second.",
+        "  Take retrieval #585 for 20000.00cr, and leave a bond of 4000.00cr -> +salvage/accept #585 go",
+        "She lies aboard Wren.",
+        "== Job kerwan-f: tow a barge",
+        "Pays 500.00cr. It must be done within 28 IC days of taking it. Posted by Occator Water & Propellant."
+      ]
+    },
+    {
+      "name": "a board with a record that cannot be read",
+      "desk": "board",
+      "sample": null,
+      "frame": {
+        "now_ic": 416,
+        "board": {
+          "rows": [],
+          "total": null,
+          "truncated": false,
+          "record_unreadable": true,
+          "more_posted": false,
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      },
+      "words": [
+        "== Jobs at Ceres Freeport",
+        "A record cannot be read, so there can be more."
+      ]
+    },
+    {
+      "name": "an empty board",
+      "desk": "board",
+      "sample": null,
+      "frame": {
+        "now_ic": 416,
+        "board": {
+          "rows": [],
+          "total": 0,
+          "truncated": false,
+          "record_unreadable": false,
+          "more_posted": false,
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "venue": "ceres"
+        }
+      },
+      "words": [
+        "== Jobs at Ceres Freeport",
+        "No job is posted here."
+      ]
+    },
+    {
+      "name": "no market",
+      "desk": "board",
+      "sample": null,
+      "frame": {
+        "now_ic": 416,
+        "board": {
+          "rows": [],
+          "total": 0,
+          "truncated": false,
+          "record_unreadable": false,
+          "more_posted": false,
+          "port": null,
+          "port_name": null,
+          "venue": null
+        }
+      },
+      "words": [
+        "== Jobs",
+        "You are not at a market. Choose whose board to read."
+      ]
+    },
+    {
+      "name": "a board that was not sent whole",
+      "desk": "board",
+      "sample": null,
+      "frame": {
+        "now_ic": 416,
+        "board": {
+          "venue": "ceres",
+          "port_name": "Ceres Freeport"
+        }
+      },
+      "words": [
+        "== Jobs at Ceres Freeport",
+        "What is in this list is unknown."
+      ]
+    },
+    {
+      "name": "the jobs that a player took",
+      "desk": "work",
+      "sample": "port_jobs.json",
+      "frame": null,
+      "words": [
+        "== Haul 18: 3 of metal concentrate to Stickney Yards",
+        "Shipper posted it, and you took it. Stage: aboard, held for the job. 27 IC days left.",
+        "  off: Deliver haul 18 at Stickney Yards -> +haul/deliver 18 go (one press): Your hull is not docked at Stickney Yards, the haul's destination.",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is 150.00cr.",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "== Escort 2: Wren from Ceres Freeport to Stickney Yards",
+        "Shipper posted it, and you took it. Stage: taken, waiting for her journey. 27 IC days left.",
+        "Pays 300.00cr.",
+        "== Survey ahuna-a: block A of Ahuna Flank",
+        "Occator Water & Propellant posted it, and you took it. Stage: reward escrowed. 27 IC days left.",
+        "Pays 500.00cr.",
+        "  Give up survey ahuna-a, and its pay goes back to Occator Water & Propellant -> +survey/cancel ahuna-a go",
+        "0 of 256 pockets to sound are done.",
+        "== Retrieval #564: OWP-TV-01 to Ceres Freeport",
+        "Poster posted it, and you took it. Stage: taken. 27 IC days left.",
+        "Pays 20000.00cr. The bond is 4000.00cr.",
+        "She lies elsewhere."
+      ]
+    },
+    {
+      "name": "the jobs that a player posted, and one that an organization took",
+      "desk": "work",
+      "sample": null,
+      "frame": {
+        "now_ic": 416,
+        "work": {
+          "rows": [
+            {
+              "bond_minor": 15000,
+              "bond_text": "150.00cr",
+              "can_deliver": false,
+              "can_withdraw": false,
+              "deadline_ic": 2419610,
+              "deliver_blocked_text": "Haul 18 is not aboard a ship of yours.",
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": 3000,
+                "pay_per_tonne_minor": 6666,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "job": "18",
+              "kind": "haul",
+              "pay_minor": 20000,
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "roles": [
+                "poster"
+              ],
+              "stage": "aboard",
+              "stage_text": "aboard, held for the job",
+              "taker": {
+                "id": "#840",
+                "kind": "object",
+                "name": "Guard"
+              },
+              "withdraw_blocked_text": "Only the shipper withdraws a haul, and only before it is taken."
+            },
+            {
+              "bond_minor": 15000,
+              "bond_text": "150.00cr",
+              "can_deliver": false,
+              "can_withdraw": true,
+              "deadline_ic": 2419610,
+              "deliver_blocked_text": "Your hull is not docked at Stickney Yards, the haul's destination.",
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": 3000,
+                "pay_per_tonne_minor": 6666,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "job": "18",
+              "kind": "haul",
+              "pay_minor": 20000,
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "roles": [
+                "poster"
+              ],
+              "stage": "posted",
+              "stage_text": "posted",
+              "taker": null,
+              "withdraw_blocked_text": null
+            },
+            {
+              "bond_minor": 15000,
+              "bond_text": "150.00cr",
+              "can_deliver": true,
+              "can_withdraw": false,
+              "deadline_ic": 4016,
+              "deliver_blocked_text": null,
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": 3000,
+                "pay_per_tonne_minor": 6666,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "job": "18",
+              "kind": "haul",
+              "pay_minor": 20000,
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "roles": [
+                "taker"
+              ],
+              "stage": "aboard",
+              "stage_text": "aboard, held for the job",
+              "taker": {
+                "id": 4,
+                "kind": "organization",
+                "name": "Belt Hauling"
+              },
+              "withdraw_blocked_text": "Only the shipper withdraws a haul, and only before it is taken."
+            },
+            {
+              "bond_minor": null,
+              "bond_text": null,
+              "can_deliver": null,
+              "can_withdraw": true,
+              "deadline_ic": 2419584,
+              "deliver_blocked_text": null,
+              "escort": {
+                "hull_name": "Wren",
+                "journey": {
+                  "from": {
+                    "port": "ceres_port",
+                    "port_name": "Ceres Freeport",
+                    "venue": "ceres"
+                  },
+                  "kind": "passage",
+                  "to": {
+                    "port": "stickney_port",
+                    "port_name": "Stickney Yards",
+                    "venue": "stickney"
+                  }
+                }
+              },
+              "job": "2",
+              "kind": "escort",
+              "pay_minor": 30000,
+              "pay_text": "300.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "roles": [
+                "poster"
+              ],
+              "stage": "posted",
+              "stage_text": "posted",
+              "taker": null,
+              "withdraw_blocked_text": null
+            },
+            {
+              "bond_minor": null,
+              "bond_text": null,
+              "can_deliver": null,
+              "can_withdraw": true,
+              "deadline_ic": 400,
+              "deliver_blocked_text": null,
+              "job": "ahuna-a",
+              "kind": "survey",
+              "pay_minor": 50000,
+              "pay_text": "500.00cr",
+              "poster": {
+                "id": 4,
+                "kind": "organization",
+                "name": "Occator Water & Propellant"
+              },
+              "roles": [
+                "taker"
+              ],
+              "stage": "funded",
+              "stage_text": "reward escrowed",
+              "survey": {
+                "block": "A",
+                "pocket_count": 256,
+                "pockets_done": 0,
+                "port_name": "Ahuna Flank",
+                "site": "ahuna_port"
+              },
+              "taker": {
+                "id": "#840",
+                "kind": "object",
+                "name": "Guard"
+              },
+              "withdraw_blocked_text": null
+            },
+            {
+              "bond_minor": 400000,
+              "bond_text": "4000.00cr",
+              "can_deliver": null,
+              "can_withdraw": null,
+              "deadline_ic": null,
+              "deliver_blocked_text": null,
+              "job": "#564",
+              "kind": "retrieval",
+              "pay_minor": 2000000,
+              "pay_text": "20000.00cr",
+              "poster": {
+                "id": "#835",
+                "kind": "object",
+                "name": "Poster"
+              },
+              "retrieval": {
+                "hull_id": "#564",
+                "hull_name": "OWP-TV-01",
+                "lies": null,
+                "to": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                }
+              },
+              "roles": [
+                "poster",
+                "taker"
+              ],
+              "stage": "accepted",
+              "stage_text": "taken",
+              "taker": {
+                "id": "#840",
+                "kind": "object",
+                "name": "Guard"
+              },
+              "withdraw_blocked_text": null
+            },
+            {
+              "bond_minor": 15000,
+              "bond_text": "150.00cr",
+              "can_deliver": false,
+              "can_withdraw": false,
+              "deliver_blocked_text": "Your hull is not docked at Stickney Yards, the haul's destination.",
+              "haul": {
+                "from": {
+                  "port": "ceres_port",
+                  "port_name": "Ceres Freeport",
+                  "venue": "ceres"
+                },
+                "good": "metals",
+                "good_label": "metal concentrate",
+                "mass_kg": 3000,
+                "pay_per_tonne_minor": 6666,
+                "qty": 3,
+                "to": {
+                  "port": "stickney_port",
+                  "port_name": "Stickney Yards",
+                  "venue": "stickney"
+                },
+                "volume_l": 1200
+              },
+              "job": "18",
+              "kind": "haul",
+              "pay_minor": 20000,
+              "pay_text": "200.00cr",
+              "poster": {
+                "id": "#832",
+                "kind": "object",
+                "name": "Shipper"
+              },
+              "stage": "aboard",
+              "taker": {
+                "id": "#840",
+                "kind": "object",
+                "name": "Guard"
+              },
+              "withdraw_blocked_text": "Only the shipper withdraws a haul, and only before it is taken."
+            }
+          ],
+          "total": 7,
+          "truncated": false,
+          "record_unreadable": false
+        }
+      },
+      "words": [
+        "== Haul 18: 3 of metal concentrate to Stickney Yards",
+        "You posted it, and Guard took it. Stage: aboard, held for the job. 27 IC days left.",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is 150.00cr.",
+        "  off: Withdraw haul 18, and its pay comes back -> +haul/withdraw 18 go: Only the shipper withdraws a haul, and only before it is taken.",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "== Haul 18: 3 of metal concentrate to Stickney Yards",
+        "You posted it, and nobody has taken it yet. Stage: posted. It waits 27 IC days more for a taker.",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is 150.00cr.",
+        "  Withdraw haul 18, and its pay comes back -> +haul/withdraw 18 go",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "== Haul 18: 3 of metal concentrate to Stickney Yards",
+        "Shipper posted it, and Belt Hauling took it. Stage: aboard, held for the job. 1 IC hour left.",
+        "  Deliver haul 18 at Stickney Yards -> +haul/deliver 18 go (one press)",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is 150.00cr.",
+        "They load at Ceres Freeport: 3000 kg and 1200 L.",
+        "== Escort 2: Wren from Ceres Freeport to Stickney Yards",
+        "You posted it, and nobody has taken it yet. Stage: posted. It waits 27 IC days more for a taker.",
+        "Pays 300.00cr.",
+        "  Withdraw escort 2, and its pay comes back -> +escort/withdraw 2 go",
+        "== Survey ahuna-a: block A of Ahuna Flank",
+        "Occator Water & Propellant posted it, and you took it. Stage: reward escrowed. Its time is over.",
+        "Pays 500.00cr.",
+        "  Give up survey ahuna-a, and its pay goes back to Occator Water & Propellant -> +survey/cancel ahuna-a go",
+        "0 of 256 pockets to sound are done.",
+        "== Retrieval #564: OWP-TV-01 to Ceres Freeport",
+        "You posted it, and you took it. Stage: taken.",
+        "Pays 20000.00cr. The bond is 4000.00cr.",
+        "Where she lies is not told any more.",
+        "== Haul 18: 3 of metal concentrate to Stickney Yards",
+        "Shipper posted it, and Guard took it. Stage: unknown. unknown IC days left.",
+        "  off: Deliver haul 18 at Stickney Yards -> +haul/deliver 18 go (one press): Your hull is not docked at Stickney Yards, the haul's destination.",
+        "Pays 200.00cr, 66.66cr a tonne. The bond is 150.00cr.",
+        "  off: Withdraw haul 18, and its pay comes back -> +haul/withdraw 18 go: Only the shipper withdraws a haul, and only before it is taken.",
+        "They load at Ceres Freeport: 3000 kg and 1200 L."
+      ]
+    },
+    {
+      "name": "no job",
+      "desk": "work",
+      "sample": "port_jobs_crew.json",
+      "frame": null,
+      "words": [
+        "== Your work",
+        "You have no job under way."
+      ]
+    },
+    {
+      "name": "a list of jobs with a record that cannot be read",
+      "desk": "work",
+      "sample": null,
+      "frame": {
+        "now_ic": 416,
+        "work": {
+          "rows": [],
+          "total": null,
+          "truncated": false,
+          "record_unreadable": true
+        }
+      },
+      "words": [
+        "== Your work",
+        "A record cannot be read, so there can be more."
+      ]
+    },
+    {
+      "name": "a list of jobs that was not sent",
+      "desk": "work",
+      "sample": null,
+      "frame": {
+        "now_ic": 416
+      },
+      "words": [
+        "== Your work",
+        "What is in this list is unknown."
+      ]
+    },
+    {
+      "name": "people for hire",
+      "desk": "for_hire",
+      "sample": "port_jobs_crew.json",
+      "frame": null,
+      "words": [
+        "== For hire in this room",
+        "Rook Adeyemi, a rating for combat: 10.00cr an IC day, paid to Freeport Registry",
+        "  Hire Rook Adeyemi for 10.00cr an IC day -> +sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23",
+        "Sana Okonkwo, an officer for mining, recovery: 20.00cr an IC day, paid to Freeport Registry",
+        "  Hire Sana Okonkwo for 20.00cr an IC day -> +sortie/hire #804=3c1823228fbac16e371528bd098d47ba8218f63cf42cd8f4aca5cbbb6e42ec44"
+      ]
+    },
+    {
+      "name": "people for hire without a wage, a price or terms",
+      "desk": "for_hire",
+      "sample": null,
+      "frame": {
+        "crew_for_hire": {
+          "rows": [
+            {
+              "can_hire": true,
+              "daily_wage_minor": 1000,
+              "daily_wage_text": "10.00cr",
+              "duties": [
+                "combat"
+              ],
+              "hire_blocked_text": null,
+              "payee": null,
+              "person": {
+                "id": "#803",
+                "name": "Rook Adeyemi"
+              },
+              "rank": "rating",
+              "terms_hash": "ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23"
+            },
+            {
+              "can_hire": true,
+              "daily_wage_text": "10.00cr",
+              "duties": [
+                "combat"
+              ],
+              "hire_blocked_text": null,
+              "payee": {
+                "id": 6,
+                "kind": "organization",
+                "name": "Freeport Registry"
+              },
+              "person": {
+                "id": "#803",
+                "name": "Rook Adeyemi"
+              },
+              "rank": "rating",
+              "terms_hash": "ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23"
+            },
+            {
+              "can_hire": true,
+              "daily_wage_minor": 2000,
+              "daily_wage_text": "20.00cr",
+              "hire_blocked_text": null,
+              "payee": {
+                "id": 6,
+                "kind": "organization",
+                "name": "Freeport Registry"
+              },
+              "person": {
+                "id": "#804",
+                "name": "Sana Okonkwo"
+              },
+              "rank": "officer"
+            },
+            {
+              "can_hire": false,
+              "daily_wage_minor": 2000,
+              "daily_wage_text": "20.00cr",
+              "duties": [],
+              "hire_blocked_text": "Settle your unpaid crew wages before hiring again.",
+              "payee": {
+                "id": 6,
+                "kind": "organization",
+                "name": "Freeport Registry"
+              },
+              "person": {
+                "id": "#804",
+                "name": "Sana Okonkwo"
+              },
+              "rank": "officer",
+              "terms_hash": "3c1823228fbac16e371528bd098d47ba8218f63cf42cd8f4aca5cbbb6e42ec44"
+            }
+          ],
+          "total": 4,
+          "truncated": false,
+          "record_unreadable": false
+        }
+      },
+      "words": [
+        "== For hire in this room",
+        "Rook Adeyemi, a rating for combat: no wage",
+        "  Hire Rook Adeyemi for no wage -> +sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23",
+        "Rook Adeyemi, a rating for combat: unknown an IC day, paid to Freeport Registry",
+        "  off: Hire Rook Adeyemi -> +sortie/hire #803=ca1d3a514ffcbf9b60b954405a84b87e504f20dda472d976a2689440acee7f23: The server did not say how much it is.",
+        "Sana Okonkwo, an officer for unknown duties: 20.00cr an IC day, paid to Freeport Registry",
+        "  off: Hire Sana Okonkwo -> +sortie/hire #804=unknown: The server did not send the terms.",
+        "Sana Okonkwo, an officer for no duty: 20.00cr an IC day, paid to Freeport Registry",
+        "  off: Hire Sana Okonkwo -> +sortie/hire #804=3c1823228fbac16e371528bd098d47ba8218f63cf42cd8f4aca5cbbb6e42ec44: Settle your unpaid crew wages before hiring again."
+      ]
+    },
+    {
+      "name": "nobody for hire",
+      "desk": "for_hire",
+      "sample": "port_jobs.json",
+      "frame": null,
+      "words": [
+        "== For hire in this room",
+        "Nobody here is for hire."
+      ]
+    },
+    {
+      "name": "a hire in port",
+      "desk": "crew",
+      "sample": "port_jobs_crew.json",
+      "frame": null,
+      "words": [
+        "== Ilya Mendes (#802)",
+        "A rating for mining, recovery, hired at Ceres Freeport.",
+        "The wage is 10.00cr an IC day, paid to Freeport Registry.",
+        "  End the hire of Ilya Mendes and settle the last wage -> +sortie/discharge #802",
+        "Now in port at Ceres Freeport.",
+        "A place aboard your ship",
+        "  Call Ilya Mendes aboard your ship -> +sortie/board #802 (one press)",
+        "The way out of a unit",
+        "  off: Ask Ilya Mendes to leave the unit -> +sortie/unseat #802 (one press): Crew is not inside a unit."
+      ]
+    },
+    {
+      "name": "hires elsewhere, with wages owed",
+      "desk": "crew",
+      "sample": null,
+      "frame": {
+        "crew": {
+          "rows": [
+            {
+              "arrears_minor": 2000,
+              "arrears_text": "20.00cr",
+              "board_blocked_text": null,
+              "can_board": true,
+              "can_discharge": true,
+              "can_unseat": false,
+              "daily_wage_minor": 1000,
+              "daily_wage_text": "10.00cr",
+              "discharge_blocked_text": null,
+              "duties": [
+                "mining",
+                "recovery"
+              ],
+              "hired_ic": 372,
+              "hired_in": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              },
+              "location": {
+                "kind": "ship",
+                "hull_id": "#430",
+                "hull_name": "Wren"
+              },
+              "payee": {
+                "id": 6,
+                "kind": "organization",
+                "name": "Freeport Registry"
+              },
+              "person": {
+                "id": "#802",
+                "name": "Ilya Mendes"
+              },
+              "rank": "rating",
+              "unseat_blocked_text": "Crew is not inside a unit."
+            },
+            {
+              "arrears_minor": 0,
+              "arrears_text": "0.00cr",
+              "board_blocked_text": null,
+              "can_board": true,
+              "can_discharge": true,
+              "can_unseat": true,
+              "daily_wage_minor": 1000,
+              "daily_wage_text": "10.00cr",
+              "discharge_blocked_text": null,
+              "duties": [
+                "mining",
+                "recovery"
+              ],
+              "hired_ic": 372,
+              "hired_in": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              },
+              "location": {
+                "kind": "unit",
+                "unit_id": "#567",
+                "unit_name": "OWP-TV-02"
+              },
+              "payee": {
+                "id": 6,
+                "kind": "organization",
+                "name": "Freeport Registry"
+              },
+              "person": {
+                "id": "#802",
+                "name": "Ilya Mendes"
+              },
+              "rank": "rating",
+              "unseat_blocked_text": null
+            },
+            {
+              "arrears_minor": 0,
+              "arrears_text": "0.00cr",
+              "board_blocked_text": null,
+              "can_board": true,
+              "can_discharge": false,
+              "can_unseat": false,
+              "daily_wage_minor": null,
+              "daily_wage_text": null,
+              "discharge_blocked_text": "They are held.",
+              "duties": [
+                "mining",
+                "recovery"
+              ],
+              "hired_ic": 372,
+              "hired_in": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              },
+              "location": {
+                "kind": "captured"
+              },
+              "payee": null,
+              "person": {
+                "id": "#802",
+                "name": "Ilya Mendes"
+              },
+              "rank": "rating",
+              "unseat_blocked_text": "Crew is not inside a unit."
+            },
+            {
+              "arrears_minor": 0,
+              "arrears_text": "0.00cr",
+              "board_blocked_text": null,
+              "can_board": true,
+              "can_discharge": true,
+              "can_unseat": false,
+              "daily_wage_minor": 1000,
+              "daily_wage_text": "10.00cr",
+              "discharge_blocked_text": null,
+              "duties": [
+                "mining",
+                "recovery"
+              ],
+              "hired_ic": 372,
+              "hired_in": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              },
+              "location": {
+                "kind": "elsewhere"
+              },
+              "payee": {
+                "id": 6,
+                "kind": "organization",
+                "name": "Freeport Registry"
+              },
+              "person": {
+                "id": "#802",
+                "name": "Ilya Mendes"
+              },
+              "rank": "officer",
+              "unseat_blocked_text": "Crew is not inside a unit."
+            },
+            {
+              "arrears_text": "0.00cr",
+              "board_blocked_text": null,
+              "can_discharge": true,
+              "can_unseat": false,
+              "daily_wage_minor": 1000,
+              "daily_wage_text": "10.00cr",
+              "discharge_blocked_text": null,
+              "duties": [
+                "mining",
+                "recovery"
+              ],
+              "hired_ic": 372,
+              "hired_in": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              },
+              "payee": {
+                "id": 6,
+                "kind": "organization",
+                "name": "Freeport Registry"
+              },
+              "person": {
+                "id": "#802",
+                "name": "Ilya Mendes"
+              },
+              "rank": "rating",
+              "unseat_blocked_text": "Crew is not inside a unit."
+            }
+          ],
+          "total": 5,
+          "truncated": false,
+          "record_unreadable": false
+        }
+      },
+      "words": [
+        "== Ilya Mendes (#802)",
+        "A rating for mining, recovery, hired at Ceres Freeport.",
+        "The wage is 10.00cr an IC day, paid to Freeport Registry. You owe 20.00cr of wages.",
+        "  End the hire of Ilya Mendes and settle the last wage -> +sortie/discharge #802",
+        "Now aboard Wren (#430).",
+        "A place aboard your ship",
+        "  Call Ilya Mendes aboard your ship -> +sortie/board #802 (one press)",
+        "The way out of a unit",
+        "  off: Ask Ilya Mendes to leave the unit -> +sortie/unseat #802 (one press): Crew is not inside a unit.",
+        "== Ilya Mendes (#802)",
+        "A rating for mining, recovery, hired at Ceres Freeport.",
+        "The wage is 10.00cr an IC day, paid to Freeport Registry.",
+        "  End the hire of Ilya Mendes and settle the last wage -> +sortie/discharge #802",
+        "Now in OWP-TV-02 (#567).",
+        "A place aboard your ship",
+        "  Call Ilya Mendes aboard your ship -> +sortie/board #802 (one press)",
+        "The way out of a unit",
+        "  Ask Ilya Mendes to leave the unit -> +sortie/unseat #802 (one press)",
+        "== Ilya Mendes (#802)",
+        "A rating for mining, recovery, hired at Ceres Freeport.",
+        "No wage is charged.",
+        "  off: End the hire of Ilya Mendes and settle the last wage -> +sortie/discharge #802: They are held.",
+        "Now captured.",
+        "A place aboard your ship",
+        "  Call Ilya Mendes aboard your ship -> +sortie/board #802 (one press)",
+        "The way out of a unit",
+        "  off: Ask Ilya Mendes to leave the unit -> +sortie/unseat #802 (one press): Crew is not inside a unit.",
+        "== Ilya Mendes (#802)",
+        "An officer for mining, recovery, hired at Ceres Freeport.",
+        "The wage is 10.00cr an IC day, paid to Freeport Registry.",
+        "  End the hire of Ilya Mendes and settle the last wage -> +sortie/discharge #802",
+        "Now elsewhere.",
+        "A place aboard your ship",
+        "  Call Ilya Mendes aboard your ship -> +sortie/board #802 (one press)",
+        "The way out of a unit",
+        "  off: Ask Ilya Mendes to leave the unit -> +sortie/unseat #802 (one press): Crew is not inside a unit.",
+        "== Ilya Mendes (#802)",
+        "A rating for mining, recovery, hired at Ceres Freeport.",
+        "The wage is 10.00cr an IC day, paid to Freeport Registry. Whether you owe any is unknown.",
+        "  End the hire of Ilya Mendes and settle the last wage -> +sortie/discharge #802",
+        "Now in a place that is unknown.",
+        "A place aboard your ship",
+        "  off: Call Ilya Mendes aboard your ship -> +sortie/board #802 (one press): The server did not say whether you can.",
+        "The way out of a unit",
+        "  off: Ask Ilya Mendes to leave the unit -> +sortie/unseat #802 (one press): Crew is not inside a unit."
+      ]
+    },
+    {
+      "name": "nobody hired",
+      "desk": "crew",
+      "sample": "port_jobs.json",
+      "frame": null,
+      "words": [
+        "== Your crew",
+        "You have hired nobody."
+      ]
+    },
+    {
+      "name": "a passenger aboard",
+      "desk": "passengers",
+      "sample": "port_fleet.json",
+      "frame": null,
+      "words": [
+        "== Leila Mensah-Kovács to Ceres Freeport",
+        "Aboard Passenger Moth (#430), from Stickney Yards. 364 IC days left.",
+        "The fare is 350.00cr, held until they arrive.",
+        "  off: Cancel the passage of Leila Mensah-Kovács, and the fare goes back to them -> +passage/cancel #801: Cancel before departure, alongside the original port."
+      ]
+    },
+    {
+      "name": "passengers in every state",
+      "desk": "passengers",
+      "sample": null,
+      "frame": {
+        "passengers": {
+          "rows": [
+            {
+              "accepted_ic": 292433,
+              "board_blocked_text": null,
+              "can_board": true,
+              "can_cancel": true,
+              "cancel_blocked_text": null,
+              "canceled_at_ic": null,
+              "captain_id": "#893",
+              "contract_id": 12,
+              "deadline_ic": 31828433,
+              "delivered_at_ic": null,
+              "fare_minor": 35000,
+              "fare_reserved": true,
+              "fare_text": "350.00cr",
+              "from": {
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "venue": "stickney"
+              },
+              "hull_id": "#430",
+              "hull_name": "Passenger Moth",
+              "id": 12,
+              "journey": null,
+              "npc_id": "#801",
+              "npc_name": "Leila Mensah-Kovács",
+              "paid": false,
+              "phase": "booked",
+              "remaining_deadline_ic_secs": 31535694,
+              "to": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              }
+            },
+            {
+              "accepted_ic": 292433,
+              "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+              "can_board": false,
+              "can_cancel": false,
+              "cancel_blocked_text": "Cancel before departure, alongside the original port.",
+              "canceled_at_ic": null,
+              "captain_id": "#893",
+              "contract_id": 12,
+              "deadline_ic": 31828433,
+              "delivered_at_ic": null,
+              "fare_minor": 35000,
+              "fare_reserved": false,
+              "fare_text": "350.00cr",
+              "from": {
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "venue": "stickney"
+              },
+              "hull_id": "#430",
+              "hull_name": "Passenger Moth",
+              "id": 12,
+              "journey": null,
+              "npc_id": "#801",
+              "npc_name": "Leila Mensah-Kovács",
+              "paid": false,
+              "phase": "booked",
+              "remaining_deadline_ic_secs": 31535694,
+              "to": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              }
+            },
+            {
+              "accepted_ic": 292433,
+              "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+              "can_board": false,
+              "can_cancel": false,
+              "cancel_blocked_text": "Cancel before departure, alongside the original port.",
+              "canceled_at_ic": null,
+              "captain_id": "#893",
+              "contract_id": 12,
+              "deadline_ic": 31828433,
+              "delivered_at_ic": null,
+              "fare_minor": 35000,
+              "fare_reserved": false,
+              "fare_text": "350.00cr",
+              "from": {
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "venue": "stickney"
+              },
+              "hull_id": "#430",
+              "hull_name": "Passenger Moth",
+              "id": 12,
+              "journey": null,
+              "npc_id": "#801",
+              "npc_name": "Leila Mensah-Kovács",
+              "paid": true,
+              "phase": "delivered",
+              "remaining_deadline_ic_secs": 31535694,
+              "to": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              }
+            },
+            {
+              "accepted_ic": 292433,
+              "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+              "can_board": false,
+              "can_cancel": false,
+              "cancel_blocked_text": "Cancel before departure, alongside the original port.",
+              "canceled_at_ic": null,
+              "captain_id": "#893",
+              "contract_id": 12,
+              "deadline_ic": 31828433,
+              "delivered_at_ic": null,
+              "fare_minor": 35000,
+              "fare_reserved": false,
+              "fare_text": "350.00cr",
+              "from": {
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "venue": "stickney"
+              },
+              "hull_id": "#430",
+              "hull_name": "Passenger Moth",
+              "id": 12,
+              "journey": null,
+              "npc_id": "#801",
+              "npc_name": "Leila Mensah-Kovács",
+              "paid": false,
+              "phase": "canceled",
+              "remaining_deadline_ic_secs": 31535694,
+              "to": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              }
+            },
+            {
+              "accepted_ic": 292433,
+              "board_blocked_text": "The passage must be booked and its fare reserved before boarding.",
+              "can_board": false,
+              "can_cancel": false,
+              "cancel_blocked_text": "Cancel before departure, alongside the original port.",
+              "canceled_at_ic": null,
+              "captain_id": "#893",
+              "contract_id": 12,
+              "deadline_ic": 31828433,
+              "delivered_at_ic": null,
+              "fare_minor": 35000,
+              "fare_text": "350.00cr",
+              "from": {
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "venue": "stickney"
+              },
+              "hull_id": "#430",
+              "hull_name": "Passenger Moth",
+              "id": 12,
+              "journey": null,
+              "npc_id": "#801",
+              "npc_name": "Leila Mensah-Kovács",
+              "paid": false,
+              "to": {
+                "port": "ceres_port",
+                "port_name": "Ceres Freeport",
+                "venue": "ceres"
+              }
+            }
+          ],
+          "total": 7,
+          "truncated": true,
+          "record_unreadable": false
+        }
+      },
+      "words": [
+        "== Your passengers",
+        "2 more not shown.",
+        "== Leila Mensah-Kovács to Ceres Freeport",
+        "Booked on Passenger Moth (#430), from Stickney Yards. 364 IC days left.",
+        "  Invite Leila Mensah-Kovács aboard -> +passage/board #801 (one press)",
+        "The fare is 350.00cr, held until they arrive.",
+        "  Cancel the passage of Leila Mensah-Kovács, and the fare goes back to them -> +passage/cancel #801",
+        "== Leila Mensah-Kovács to Ceres Freeport",
+        "Booked on Passenger Moth (#430), from Stickney Yards. 364 IC days left.",
+        "  off: Invite Leila Mensah-Kovács aboard -> +passage/board #801 (one press): The passage must be booked and its fare reserved before boarding.",
+        "The fare is 350.00cr, and it is not held yet.",
+        "  off: Cancel the passage of Leila Mensah-Kovács, and the fare goes back to them -> +passage/cancel #801: Cancel before departure, alongside the original port.",
+        "== Leila Mensah-Kovács to Ceres Freeport",
+        "Arrived on Passenger Moth (#430), from Stickney Yards.",
+        "The fare is 350.00cr, and it is paid.",
+        "== Leila Mensah-Kovács to Ceres Freeport",
+        "Canceled on Passenger Moth (#430), from Stickney Yards.",
+        "The fare is 350.00cr, and it goes back.",
+        "== Leila Mensah-Kovács to Ceres Freeport",
+        "Unknown: Passenger Moth (#430), from Stickney Yards.",
+        "The fare is 350.00cr, and whether it is held is unknown."
+      ]
+    },
+    {
+      "name": "bookings that cannot be read",
+      "desk": "passengers",
+      "sample": null,
+      "frame": {
+        "passengers": {
+          "rows": [],
+          "total": null,
+          "truncated": false,
+          "record_unreadable": true
+        }
+      },
+      "words": [
+        "== Your passengers",
+        "A record cannot be read, so there can be more."
+      ]
+    },
+    {
+      "name": "a claim that its custodian filed",
+      "desk": "salvage",
+      "sample": "port_operations_salvage.json",
+      "frame": null,
+      "words": [
+        "== Belt Raider (#896)",
+        "Your part: you hold her.",
+        "She is in space with Salt Moth.",
+        "The claim is filed, contract #12. It can be contested for 20 minutes more. Contests: 0.",
+        "  off: File your claim on Belt Raider -> +salvage/claim #896 go: The claim on the Belt Raider is filed already (contract #12)."
+      ]
+    },
+    {
+      "name": "claims of others and one that is owed",
+      "desk": "salvage",
+      "sample": null,
+      "frame": {
+        "now_utc": 455,
+        "salvage": {
+          "custody": {
+            "rows": [
+              {
+                "can_contest": null,
+                "can_file": true,
+                "carrier_id": "#411",
+                "carrier_name": "Salt Moth",
+                "claim_contest_count": null,
+                "claim_contract_id": null,
+                "claim_status": "owed",
+                "claim_window_ends_utc": null,
+                "claim_window_paused": null,
+                "contest_blocked_text": null,
+                "file_blocked_text": null,
+                "hull_id": "#896",
+                "hull_name": "Belt Raider",
+                "in_space": false,
+                "left_ic": 291972,
+                "port_name": "Kerwan Floor",
+                "recovered_by_id": "#411",
+                "recovered_ic": 291972,
+                "roles": [
+                  "custodian"
+                ],
+                "site": null
+              },
+              {
+                "can_contest": true,
+                "can_file": null,
+                "carrier_id": "#411",
+                "carrier_name": "Salt Moth",
+                "claim_contest_count": 2,
+                "claim_contract_id": 12,
+                "claim_status": "filed",
+                "claim_window_ends_utc": 90455,
+                "claim_window_paused": false,
+                "contest_blocked_text": null,
+                "file_blocked_text": null,
+                "hull_id": "#896",
+                "hull_name": "Belt Raider",
+                "in_space": true,
+                "left_ic": 291972,
+                "port_name": null,
+                "recovered_by_id": "#411",
+                "recovered_ic": 291972,
+                "roles": [
+                  "title",
+                  "landholder"
+                ],
+                "site": null
+              },
+              {
+                "can_contest": false,
+                "can_file": null,
+                "carrier_id": "#411",
+                "carrier_name": "Salt Moth",
+                "claim_contest_count": 0,
+                "claim_contract_id": 12,
+                "claim_status": "filed",
+                "claim_window_ends_utc": null,
+                "claim_window_paused": true,
+                "contest_blocked_text": "You have contested it.",
+                "file_blocked_text": "The claim on the Belt Raider is filed already (contract #12).",
+                "hull_id": "#896",
+                "hull_name": "Belt Raider",
+                "in_space": true,
+                "left_ic": 291972,
+                "port_name": null,
+                "recovered_by_id": "#411",
+                "recovered_ic": 291972,
+                "roles": [
+                  "evidence"
+                ],
+                "site": null
+              },
+              {
+                "can_contest": false,
+                "can_file": null,
+                "carrier_id": "#411",
+                "carrier_name": "Salt Moth",
+                "claim_contest_count": 0,
+                "claim_contract_id": 12,
+                "claim_status": "filed",
+                "claim_window_ends_utc": 400,
+                "claim_window_paused": false,
+                "contest_blocked_text": "You have no ground to contest it.",
+                "file_blocked_text": "The claim on the Belt Raider is filed already (contract #12).",
+                "hull_id": "#896",
+                "hull_name": "Belt Raider",
+                "in_space": true,
+                "left_ic": 291972,
+                "port_name": null,
+                "recovered_by_id": "#411",
+                "recovered_ic": 291972,
+                "roles": [],
+                "site": null
+              },
+              {
+                "can_contest": true,
+                "can_file": null,
+                "carrier_id": "#411",
+                "carrier_name": "Salt Moth",
+                "claim_contract_id": 12,
+                "claim_status": "filed",
+                "claim_window_paused": false,
+                "contest_blocked_text": null,
+                "file_blocked_text": "The claim on the Belt Raider is filed already (contract #12).",
+                "hull_id": "#896",
+                "hull_name": "Belt Raider",
+                "in_space": true,
+                "left_ic": 291972,
+                "port_name": null,
+                "recovered_by_id": "#411",
+                "recovered_ic": 291972,
+                "site": null
+              },
+              {
+                "can_file": null,
+                "carrier_id": "#411",
+                "carrier_name": "Salt Moth",
+                "claim_contest_count": 0,
+                "claim_contract_id": 12,
+                "claim_window_ends_utc": 1605,
+                "claim_window_paused": false,
+                "contest_blocked_text": null,
+                "file_blocked_text": "The claim on the Belt Raider is filed already (contract #12).",
+                "hull_id": "#896",
+                "hull_name": "Belt Raider",
+                "in_space": true,
+                "left_ic": 291972,
+                "port_name": null,
+                "recovered_by_id": "#411",
+                "recovered_ic": 291972,
+                "roles": [
+                  "custodian"
+                ],
+                "site": null
+              }
+            ],
+            "total": 6,
+            "truncated": false,
+            "record_unreadable": false
+          }
+        }
+      },
+      "words": [
+        "== Belt Raider (#896)",
+        "Your part: you hold her.",
+        "Salt Moth brought her to Kerwan Floor.",
+        "No claim on her is filed yet.",
+        "  File your claim on Belt Raider -> +salvage/claim #896 go",
+        "== Belt Raider (#896)",
+        "Your part: you answer for the title that she had, she lay on your block.",
+        "She is in space with Salt Moth.",
+        "The claim is filed, contract #12. It can be contested for 1 day more. Contests: 2.",
+        "  Contest the claim on Belt Raider -> +salvage/contest #896 go",
+        "== Belt Raider (#896)",
+        "Your part: you hold evidence of the recovery.",
+        "She is in space with Salt Moth.",
+        "The claim is filed, contract #12. The time to contest it is paused. Contests: 0.",
+        "  off: Contest the claim on Belt Raider -> +salvage/contest #896 go: You have contested it.",
+        "== Belt Raider (#896)",
+        "Your part: you were told of the claim.",
+        "She is in space with Salt Moth.",
+        "The claim is filed, contract #12. The time to contest it is over. Contests: 0.",
+        "  off: Contest the claim on Belt Raider -> +salvage/contest #896 go: You have no ground to contest it.",
+        "== Belt Raider (#896)",
+        "Your part: unknown.",
+        "She is in space with Salt Moth.",
+        "The claim is filed, contract #12. It can be contested for an unknown time more. Contests: unknown.",
+        "  Contest the claim on Belt Raider -> +salvage/contest #896 go",
+        "== Belt Raider (#896)",
+        "Your part: you hold her.",
+        "She is in space with Salt Moth.",
+        "Whether a claim on her is filed is unknown.",
+        "  off: Contest the claim on Belt Raider -> +salvage/contest #896 go: The server did not say whether you can."
+      ]
+    },
+    {
+      "name": "no part in a claim",
+      "desk": "salvage",
+      "sample": null,
+      "frame": {
+        "now_utc": 455,
+        "salvage": {
+          "custody": {
+            "rows": [],
+            "total": 0,
+            "truncated": false,
+            "record_unreadable": false
+          }
+        }
+      },
+      "words": [
+        "== Salvage claims",
+        "You have a part in no salvage claim."
+      ]
+    },
+    {
+      "name": "a hull for sale",
+      "desk": "used_hulls",
+      "sample": "port_operations_used_hulls.json",
+      "frame": null,
+      "words": [
+        "== Restored hulls for sale",
+        "OWP-TV-02 (#567), rig, at Ceres Freeport: 21415.00cr from Tycho Mutual Assurance & Salvage",
+        "  Buy OWP-TV-02 (#567) from Tycho Mutual Assurance & Salvage for 21415.00cr -> +salvage/buy #567 go"
+      ]
+    },
+    {
+      "name": "a hull whose price was not sent, and one that the player cannot buy",
+      "desk": "used_hulls",
+      "sample": null,
+      "frame": {
+        "used_hulls": {
+          "rows": [
+            {
+              "buy_blocked_text": null,
+              "can_buy": true,
+              "class": "rig",
+              "house_name": "Tycho Mutual Assurance & Salvage",
+              "hull_id": "#567",
+              "hull_name": "OWP-TV-02",
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "price_text": "21415.00cr",
+              "unit": "tacsim.unit.tv_prospector",
+              "venue": "ceres"
+            },
+            {
+              "buy_blocked_text": "You are not at a port.",
+              "can_buy": false,
+              "class": "rig",
+              "house_name": "Tycho Mutual Assurance & Salvage",
+              "hull_id": "#567",
+              "hull_name": "OWP-TV-02",
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "price_minor": 2141500,
+              "price_text": "21415.00cr",
+              "unit": "tacsim.unit.tv_prospector",
+              "venue": "ceres"
+            }
+          ],
+          "total": 2,
+          "truncated": false,
+          "record_unreadable": false
+        }
+      },
+      "words": [
+        "== Restored hulls for sale",
+        "OWP-TV-02 (#567), rig, at Ceres Freeport: unknown from Tycho Mutual Assurance & Salvage",
+        "  off: Buy OWP-TV-02 (#567) -> +salvage/buy #567 go: The server did not say how much it is.",
+        "OWP-TV-02 (#567), rig, at Ceres Freeport: 21415.00cr from Tycho Mutual Assurance & Salvage",
+        "  off: Buy OWP-TV-02 (#567) -> +salvage/buy #567 go: You are not at a port."
+      ]
+    },
+    {
+      "name": "no hull for sale",
+      "desk": "used_hulls",
+      "sample": null,
+      "frame": {
+        "used_hulls": {
+          "rows": [],
+          "total": 0,
+          "truncated": false,
+          "record_unreadable": false
+        }
+      },
+      "words": [
+        "== Restored hulls for sale",
+        "No recovery house has a hull for sale."
+      ]
+    }
+  ]
+}

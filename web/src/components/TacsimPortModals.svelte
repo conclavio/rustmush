@@ -40,6 +40,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import { featureSwitches } from "$lib/tacsim/featureSwitches";
+  import { FLEET_FEED, jobFacts, JOBS_FEED, rosterFacts } from "$lib/tacsim/jobsDesk";
   import { CONSTANTS, UNITS } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
@@ -54,7 +55,6 @@
     DEPART_THROTTLE_PRESETS,
     DEPART_UNTIL_PRESETS,
     ESCORT_FIELD_SITES,
-    evaluateAndRankJobBoardCards,
     evaluateCoopDrydockReadiness,
     formatAccountListCommand,
     formatContractActionCommand,
@@ -74,8 +74,6 @@
     formatInvLotsCommand,
     formatInvMergeCommand,
     formatInvSplitCommand,
-    formatJobCommand,
-    formatMarketJobsCommand,
     formatMarketQuoteCommand,
     formatPersonalBidCommand,
     optionWordProblem,
@@ -88,20 +86,13 @@
     formatSalvageAskConsentCommand,
     formatSalvageAuthorizeCommand,
     salvageAuthorityEnd,
-    formatSalvageBuyCommand,
-    formatSalvageClaimCommand,
-    formatSalvageContestCommand,
-    formatSalvageInspectCommand,
     formatSalvageRefuseConsentCommand,
     formatSalvageRegistryLogCommand,
-    formatSalvageReportCommand,
     formatSalvageRetrieveCommand,
-    formatSurveyAcceptCommand,
     type EscortPostMode,
     type SailingOrderLegAction,
     type SailingOrderQtyMode,
     type SailingOrderShortPolicy,
-    type SalvageContestGround,
     HISTORY_GOODS,
     JOB_BOARD_FILTERS,
     MAX_AWAIT_RIG_IC_HOURS,
@@ -184,7 +175,6 @@
     parseCampaignForcesAndOpsLines,
     type OperationTermField,
     analyzeRefiningMargins,
-    buildActiveContractPortfolioAdvisor,
     bayPartsNeeded,
     buildBayRefitPartsPlan,
     buildBidVsAskNetProceedsAdvisor,
@@ -252,7 +242,6 @@
     buildRigBatteryEndurancePlanner,
     buildRigLeaseVsBuildAdvisor,
     buildRoundTripCircuitPlan,
-    buildSalvagePortfolioAdvisor,
     buildSensorEwRefitAdvisor,
     buildShipyardHullCommissionScheduler,
     buildSortieCrewAndSupportAdvisor,
@@ -273,21 +262,13 @@
     parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
     rankProcurementReadyRecipes,
-    parseActiveContractsLines,
-    parseActiveRosterLines,
     parseCoopStatementLines,
     parseInventoryLotsLines,
-    parseJobBoardLines,
     parsePilotConditionLines,
     parseSailingPlanLines,
-    parseSalvageDeskLines,
-    bindsPlayer,
-    isPageTo,
     PASSAGE_NOT_KNOWN,
     planLabel,
-    resolveJobCommandWithHull,
     SIM_UNIT_CHASSIS,
-    SURVEY_OFFERS,
     WORKS_RECIPES,
     YARD_RECIPES,
   } from "$lib/tacsim/economy";
@@ -332,7 +313,6 @@
     evaluateSailingPlanPnl,
     evaluateSailingTripEconomics,
     BEFORE_WORKS_FEE,
-    BULK_MATERIALS_ONLY,
     evaluateWorksRecipeMargin,
     filterAndSortInventoryItems,
     findBestOutboundArbitrageForPort,
@@ -432,6 +412,8 @@
   } from "$lib/tacsim/bayDesk";
   import { EVERY_ORDER, ofRecipe, orderFacts, quotedIn, quoteFacts } from "$lib/tacsim/worksDesk";
   import CoreDesk from "./CoreDesk.svelte";
+  import JobsDesk from "./JobsDesk.svelte";
+  import SalvageDesk from "./SalvageDesk.svelte";
   import WorksDesk from "./WorksDesk.svelte";
 
   let {
@@ -553,10 +535,7 @@
   /** The player asked for their listings and orders, so the desk shows also when there are none. */
   let deskOpen = $state(false);
   let wantsLocker = false;
-  let jobsVenueFilter = $state<string>("");
   let activeJobFilter = $state<string>("all");
-  let jobIdDraft = $state<string>("");
-  let surveyIdDraft = $state<string>(SURVEY_OFFERS[0]!.id);
   let haulQtyDraft = $state<number>(10);
   let haulFeeDraft = $state<number>(250);
   let haulDeclaredValueDraft = $state<string>("");
@@ -734,10 +713,7 @@
   let lockerTransferQty = $state<number | "all">(1);
   let lockerSearchQuery = $state("");
   let selectedInvGood = $state<string | null>(null);
-  // Wave OA: Salvage Claims Desk, Legal Recovery & Restored Hull Dealership state.
-  let salvageDeskOpen = $state<boolean>(false);
-  let salvageContestGround = $state<SalvageContestGround>("");
-  let salvageReportWhoDraft = $state<string>("");
+  // Retrieval jobs and the authority to recover a hull.
   let salvageRetrieveHullDraft = $state<string>("");
   let salvageRetrievePortDraft = $state<string>("");
   let salvageRetrieveFeeDraft = $state<string>("");
@@ -902,6 +878,8 @@
   $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
   $effect(() => (app.tacsim.activeModal === "sim" ? app.portFeeds.show(PORT_TRADE_FEED, ["simulator", "simulator_history"]) : undefined));
   $effect(() => (app.tacsim.activeModal === "coop" ? app.portFeeds.show(FINANCE_FEED, ["credit"]) : undefined));
+  $effect(() => (onAdvisor ? app.portFeeds.show(JOBS_FEED, ["board", "crew"]) : undefined));
+  $effect(() => (onAdvisor ? app.portFeeds.show(FLEET_FEED, ["passengers"]) : undefined));
   $effect(() => (showsMine ? app.portFeeds.show(FINANCE_FEED, ["my_listings", "my_orders"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["obligations"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["market_history"], ofGood(historyGood)) : undefined));
@@ -994,7 +972,6 @@
     exchangeQuickFilter = preferInHold ? "in_hold" : "all";
     exchangeSearchQuery = goodSlug;
   }
-  let jobsTakeableOnly = $state(false);
   const hasKnownTradeBalance = $derived(
     Boolean(
       app.tacsim.trade.hasCreditBalance ||
@@ -1004,51 +981,6 @@
           app.tacsim.trade.creditsText !== "— cr" &&
           app.tacsim.trade.creditsText !== "-- cr"),
     ),
-  );
-  const parsedJobCards = $derived(parseJobBoardLines(app.tacsim.jobBoardLines ?? []));
-  const rankedJobBoard = $derived.by(() => {
-    const tr = app.tacsim.trade;
-    const st = tr.stowage;
-    // Review B-174: Never invent a phantom 100t free hold when `ship: null` or stowage is unhydrated.
-    const hasHoldCap =
-      tr.hasAuthoritativeStowage !== false &&
-      Boolean(st && typeof st.cargoMaxKg === "number" && st.cargoMaxKg > 0);
-    const freeHoldKg = hasHoldCap ? Math.max(0, (st?.cargoMaxKg ?? 0) - (st?.cargoKg ?? 0)) : 0;
-    const freeHoldL =
-      hasHoldCap && typeof st?.cargoMaxL === "number" && st.cargoMaxL > 0
-        ? Math.max(0, st.cargoMaxL - (st.cargoL ?? 0))
-        : null;
-    const freeTankKg =
-      hasHoldCap && typeof st?.propellantMaxKg === "number" && st.propellantMaxKg > 0
-        ? Math.max(0, st.propellantMaxKg - (st.propellantKg ?? 0))
-        : null;
-    const freeStoresDays =
-      hasHoldCap && typeof st?.provisionsMaxCrewDays === "number" && st.provisionsMaxCrewDays > 0
-        ? Math.max(0, st.provisionsMaxCrewDays - (st.provisionsCrewDays ?? 0))
-        : null;
-    const freeHoldT = hasHoldCap ? Math.floor(freeHoldKg / 1000) : 0;
-    const bestCargo =
-      hasHoldCap && st ? estimateBestDestinationCargoPayout(st, tr.marketBulletins) : null;
-    return evaluateAndRankJobBoardCards({
-      cards: parsedJobCards,
-      selectedDestPort: app.tacsim.selectedDestination,
-      bestCargoDestPort: bestCargo?.portId ?? null,
-      freeHoldTonnes: freeHoldT,
-      freeHoldKg,
-      freeHoldL,
-      freeTankKg,
-      freeStoresDays,
-      hasHoldCapacity: hasHoldCap,
-      hullClass: tr.hullClass ?? null,
-      hullUnit: tr.hullUnit ?? null,
-      activeHullRef: app.tacsim.activeHullRef ?? tr.hullId ?? "",
-      availCreditsMinor: tr.creditsMinor,
-      hasKnownBalance: hasKnownTradeBalance,
-      goodsById: app.tacsim.goodsById,
-    });
-  });
-  const visibleJobBoardCards = $derived(
-    jobsTakeableOnly ? rankedJobBoard.cards.filter((c) => c.economics.isTakeable) : rankedJobBoard.cards,
   );
   const creditView = $derived(app.portFeeds.view(FINANCE_FEED, "credit"));
   const debtsView = $derived(app.portFeeds.view(FINANCE_FEED, "obligations"));
@@ -1066,8 +998,6 @@
   /** The debt whose number is in the box, or null when it is none of the reader's. */
   const debtInBox = $derived(debts?.find((debt) => debt.id === debtIdDraft.trim()) ?? null);
   const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
-  const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
-  const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
   const listingsView = $derived(app.portFeeds.view(FINANCE_FEED, "my_listings"));
   const ordersView = $derived(app.portFeeds.view(FINANCE_FEED, "my_orders"));
   const ownListings = $derived(readSection(listingsView, myListings));
@@ -1186,7 +1116,6 @@
     accepting.send(order.acceptCommand, () => {});
   }
   const orderNames = (order: MyOrder): string => `pays ${formatMinorCredits(order.totalMinor ?? 0)} for ${order.summary}`;
-  const parsedSalvageDesk = $derived(parseSalvageDeskLines(app.tacsim.salvageDeskLines ?? []));
   // ---- The bay desk (doc 53 unit CL.35) ----
   const bayListView = $derived(app.portFeeds.view(INDUSTRY_FEED, "bay"));
   const bayRows = $derived(readSection(bayListView, listOf) ?? []);
@@ -1464,10 +1393,9 @@
   );
   const liveJobAndTradeStack = $derived(
     buildJobAndTradeStackPlan(
-      parsedJobCards,
+      readSection(app.portFeeds.view(JOBS_FEED, "board"), jobFacts) ?? [],
       app.tacsim.trade,
       preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
-      app.tacsim.goodsById,
     ),
   );
   const liveOptimalCargoMix = $derived(
@@ -1475,9 +1403,6 @@
       app.tacsim.trade,
       preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
     ),
-  );
-  const liveSalvageAdvisor = $derived(
-    buildSalvagePortfolioAdvisor(parsedSalvageDesk, app.tacsim.trade),
   );
   const liveTriangleTradeLoops = $derived(
     featureSwitches.tradeLoops
@@ -1494,8 +1419,12 @@
       app.tacsim.trade,
     ),
   );
+  const dataOf = (view: SectionView): unknown => (view.state === "data" ? view.data : null);
   const liveCrewPayrollBurn = $derived(
-    buildCrewPayrollBurnAdvisor(parsedActiveRoster, app.tacsim.trade),
+    buildCrewPayrollBurnAdvisor(
+      rosterFacts(dataOf(app.portFeeds.view(JOBS_FEED, "crew")), dataOf(app.portFeeds.view(FLEET_FEED, "passengers"))),
+      app.tacsim.trade,
+    ),
   );
   const liveMiningRigCycles = $derived(
     buildMiningRigCyclePlanner(app.tacsim.trade, parsedAutonomyDesk),
@@ -1505,9 +1434,6 @@
   );
   const liveFieldRepairBale = $derived(
     buildFieldRepairBalePlanner(deskBay, app.tacsim.trade),
-  );
-  const liveContractPortfolioAdvisor = $derived(
-    buildActiveContractPortfolioAdvisor(parsedActiveContracts),
   );
   const liveTreasuryLiquidity = $derived(
     buildTreasuryLiquidityAdvisor(parsedTreasuryDesk),
@@ -1823,7 +1749,7 @@
         filterId: "survey" as const,
         portLabel: "",
         detail: "Check open survey commissions alongside your guided surface prospecting.",
-        btnLabel: "Filter Surveys (+market/jobs survey)",
+        btnLabel: "Filter Surveys",
       };
     }
     if (questDestPort) {
@@ -1831,7 +1757,7 @@
         filterId: "haul" as const,
         portLabel: questDestPort.portLabel,
         detail: `Check open haulage jobs bound for ${questDestPort.portLabel} to stack bonus freight along your route.`,
-        btnLabel: "Filter Haulage (+market/jobs haul)",
+        btnLabel: "Filter Haulage",
       };
     }
     return null;
@@ -3133,7 +3059,6 @@
               class:active={modal === "trade" && tradeSubView === "jobs"}
               onclick={() => {
                 openTrade("jobs");
-                fillTab("+market/jobs");
               }}
             >
               Jobs & Crew
@@ -5646,7 +5571,6 @@
                   class="qbtn-gold"
                   onclick={() => {
                     activeJobFilter = questJobGuidance.filterId;
-                    onCmd(formatMarketJobsCommand(questJobGuidance.filterId, jobsVenueFilter));
                   }}
                 >
                   {questJobGuidance.btnLabel}
@@ -5687,7 +5611,6 @@
                     class="qbtn-gold"
                     onclick={() => {
                       activeJobFilter = "haul";
-                      runQuery(formatMarketJobsCommand("haul", jobsVenueFilter));
                     }}
                   >
                     Haulage Contracts
@@ -5697,7 +5620,6 @@
                     class="ghost sm"
                     onclick={() => {
                       activeJobFilter = "survey";
-                      runQuery(formatMarketJobsCommand("survey", jobsVenueFilter));
                     }}
                   >
                     Survey Commissions
@@ -5705,513 +5627,23 @@
                 </div>
               </div>
             {/if}
-            <div class="qty-row">
-              <span class="muted">Board Filter:</span>
-              {#each JOB_BOARD_FILTERS as jf (jf.id)}
-                {@const isQuestFilter = questJobGuidance?.filterId === jf.id}
-                <button
-                  type="button"
-                  class="qchip"
-                  class:on={activeJobFilter === jf.id}
-                  class:quest-match={isQuestFilter}
-                  onclick={() => {
-                    activeJobFilter = jf.id;
-                    runQuery(formatMarketJobsCommand(jf.id, jobsVenueFilter));
-                  }}
-                >
-                  {isQuestFilter ? `[Q] ${jf.label}` : jf.label}
-                </button>
-              {/each}
-              <select
-                class="mini-input"
-                aria-label="job board venue"
-                bind:value={jobsVenueFilter}
-                onchange={() => runQuery(formatMarketJobsCommand(activeJobFilter, jobsVenueFilter))}
-              >
-                {#each DEPTH_VENUES as dv (`jv-${dv.id}`)}
-                  <option value={dv.id}>Board: {dv.label}</option>
-                {/each}
-              </select>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/crew")}>
-                Crew Terms
-              </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/contract")}>
-                My Crew
-              </button>
-            </div>
-
-            <div class="card-section" aria-label="open job board cards">
-              <div class="card-section-head">
-                <h3>Open Contracts &amp; Crew Roster</h3>
-                <div class="act-row">
-                  {#if rankedJobBoard.cards.length > 0}
-                    <button
-                      type="button"
-                      class="qchip"
-                      class:on={jobsTakeableOnly}
-                      aria-pressed={jobsTakeableOnly}
-                      onclick={() => (jobsTakeableOnly = !jobsTakeableOnly)}
-                    >
-                      Takeable Only ({rankedJobBoard.takeableCount}/{rankedJobBoard.cards.length})
-                    </button>
-                  {/if}
-                  <span class="muted">
-                    {parsedJobCards.length > 0
-                      ? `${parsedJobCards.length} active ${parsedJobCards.length === 1 ? "listing" : "listings"}`
-                      : "Choose a filter above to load live port contracts"}
-                  </span>
-                </div>
-              </div>
-              {#if rankedJobBoard.synergySummary}
-                <div class="jobs-synergy-bar" role="status" aria-label="route synergy jobs summary">
-                  <span>{rankedJobBoard.synergySummary}</span>
-                </div>
-              {/if}
-              {#if visibleJobBoardCards.length > 0}
-                <div class="action-cards">
-                  {#each visibleJobBoardCards as item (item.card.id)}
-                    {@const job = item.card}
-                    {@const econ = item.economics}
-                    {@const overHold = econ.hasHoldCheck && !econ.fitsHold}
-                    {@const resolvedPrimaryCmd = resolveJobCommandWithHull(job.primaryCommand, app.tacsim.activeHullRef)}
-                    {@const resolvedPreviewCmd = resolveJobCommandWithHull(job.previewCommand, app.tacsim.activeHullRef)}
-                    {@const missingHullForJob = resolvedPrimaryCmd === null && /<hull>/i.test(job.primaryCommand)}
-                    {@const canSubmitJob = econ.isTakeable && resolvedPrimaryCmd !== null}
-                    <div
-                      class="action-card"
-                      class:synergy={econ.isRouteSynergy && econ.isTakeable}
-                      class:over-hold={!canSubmitJob}
-                    >
-                      <div class="ac-main">
-                        <div class="ac-top">
-                          <span class="kind-pill">{job.kind.toUpperCase()}</span>
-                          {#if econ.isRouteSynergy}
-                            <span class="job-pill synergy" title={econ.synergyReason ?? "Route synergy"}>
-                              Route Synergy
-                            </span>
-                          {/if}
-                          {#if econ.payPerTonneCr > 0}
-                            <span class="job-pill yield">{econ.payPerTonneCr}cr/t</span>
-                          {/if}
-                          {#if econ.holdFitText}
-                            <span class="job-pill {econ.hasHoldCheck && econ.fitsHold ? 'fit' : 'warn'}">{econ.holdFitText}</span>
-                          {/if}
-                          {#if econ.hasBondCheck && econ.bondFitText}
-                            <span class="job-pill {econ.affordsBond ? 'fit' : 'warn'}">{econ.bondFitText}</span>
-                          {/if}
-                          <strong>{job.subject}</strong>
-                        </div>
-                        <span class="muted">
-                          Pays <strong class="cr">{job.payText}</strong>{#if job.bondText}{" "}· Bond {job.bondText}{/if} · {job.termText} · {job.poster}
-                        </span>
-                      </div>
-                      <div class="ac-btns">
-                        {#if job.previewCommand && resolvedPreviewCmd !== null}
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(resolvedPreviewCmd)}
-                          >
-                            Terms
-                          </button>
-                        {/if}
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          disabled={!canSubmitJob}
-                          title={missingHullForJob
-                            ? "Board or charter a hull before accepting an escort contract"
-                            : !econ.isTakeable
-                              ? overHold
-                                ? econ.holdFitText ?? "Insufficient hold space"
-                                : econ.bondFitText ?? "Insufficient credits for hauler bond"
-                              : isPageTo(job.primaryCommand)
-                                ? `Writes a page to ${job.poster} in the input line, for you to finish`
-                                : resolvedPrimaryCmd ?? undefined}
-                          onclick={() => {
-                            if (!canSubmitJob || !resolvedPrimaryCmd) return;
-                            if (isPageTo(resolvedPrimaryCmd)) writePage(resolvedPrimaryCmd);
-                            else onCmd(resolvedPrimaryCmd);
-                          }}
-                        >
-                          {missingHullForJob
-                            ? "Need Hull"
-                            : !econ.isTakeable
-                              ? overHold
-                                ? "Over Hold"
-                                : "Short Bond"
-                              : job.primaryLabel}
-                        </button>
-                      </div>
-                    </div>
-                  {/each}
-                </div>
-              {:else if rankedJobBoard.cards.length > 0 && jobsTakeableOnly}
-                <p class="muted sailing-empty-hint">
-                  No contracts fit your current free hold and credit balance.
-                </p>
-              {/if}
-            </div>
-
-            {#if parsedActiveRoster.crew.length > 0 || parsedActiveRoster.passengers.length > 0 || parsedActiveRoster.noPassages}
-              <div class="card-section roster-section" aria-label="active crew and passenger roster">
-                <div class="card-section-head">
-                  <h3>Active Crew &amp; Passengers Roster</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>
-                      Refresh Passengers
-                    </button>
-                  </div>
-                </div>
-                {#if parsedActiveRoster.crew.length > 0 || parsedActiveRoster.passengers.length > 0}
-                  <div class="action-cards">
-                    {#each parsedActiveRoster.crew as c (c.npcId)}
-                      <div class="action-card roster-crew">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">CREW {c.npcId}</span>
-                            <strong>{c.roleSummary}</strong>
-                          </div>
-                          {#if c.wageSummary}
-                            <span class="muted">{c.wageSummary}</span>
-                          {/if}
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() => onCmd(c.boardCommand)}
-                          >
-                            Board Crew
-                          </button>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => onCmd(c.unseatCommand)}
-                          >
-                            Unseat
-                          </button>
-                          <button
-                            type="button"
-                            class="sellbtn sm"
-                            onclick={() => onCmd(c.dischargeCommand)}
-                          >
-                            Discharge
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                    {#each parsedActiveRoster.passengers as p (p.travelerName)}
-                      <div class="action-card roster-passenger" class:aboard={p.phase === "aboard"}>
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">PASSENGER</span>
-                            <strong>{p.travelerName} → {p.destination}</strong>
-                            <span class="order-status-pill" data-status={p.phase === "aboard" ? "next" : p.phase === "canceled" ? "held" : "pending"}>
-                              {p.statusText}
-                            </span>
-                          </div>
-                          <span class="muted">
-                            Agreed fare <strong class="cr">{p.fareText}</strong> · Hull: {p.hullName}
-                          </span>
-                        </div>
-                        <div class="ac-btns">
-                          {#if p.canBoard}
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              onclick={() => onCmd(p.boardCommand)}
-                            >
-                              Invite Aboard
-                            </button>
-                          {/if}
-                          {#if p.canCancel}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() => onCmd(p.cancelCommand)}
-                            >
-                              Cancel Passage
-                            </button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else}
-                  <p class="muted sailing-empty-hint">
-                    No active passage bookings yet. Negotiate with travelers in port rooms to book passage.
-                  </p>
-                {/if}
-              </div>
-            {/if}
-
-            {#if parsedActiveContracts.contracts.length > 0 || parsedActiveContracts.emptyNotice}
-              <div class="card-section contracts-section" aria-label="active player contracts">
-                <div class="card-section-head">
-                  <h3>My Active Contracts ({parsedActiveContracts.contracts.length})</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+haul")}>Hauls</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>Escorts</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrievals</button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        salvageDeskOpen = true;
-                        runQuery("+salvage");
-                      }}>Salvage Claims</button
-                    >
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        salvageDeskOpen = true;
-                        runQuery("+salvage/forsale");
-                      }}>Used Hulls</button
-                    >
-                  </div>
-                </div>
-                {#if parsedActiveContracts.contracts.length > 0}
-                  <div class="action-cards">
-                    {#each parsedActiveContracts.contracts as c (c.kind + ":" + c.contractId)}
-                      <div class="action-card" class:contract-active={c.isUrgentOrActive}>
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill">{c.kind} {c.contractId}</span>
-                            <strong>{c.title}</strong>
-                          </div>
-                          <span class="muted">Status: {c.stage}</span>
-                        </div>
-                        <div class="ac-btns">
-                          {#if c.destinationPortId}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => {
-                                app.tacsim.selectedDestination = c.destinationPortId!;
-                                app.tacsim.activeModal = "sailing";
-                                runQuery("+ship/orders");
-                              }}
-                            >
-                              Plot → {c.destinationPort}
-                            </button>
-                          {/if}
-                          {#if c.primaryCommand && c.primaryLabel}
-                            <button
-                              type="button"
-                              class={c.primaryLabel.includes("Withdraw") || c.primaryLabel.includes("Cancel")
-                                ? "sellbtn sm"
-                                : "buybtn sm"}
-                              onclick={() => onCmd(c.primaryCommand!)}
-                            >
-                              {c.primaryLabel}
-                            </button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedActiveContracts.emptyNotice}
-                  <p class="muted sailing-empty-hint">{parsedActiveContracts.emptyNotice}</p>
-                {/if}
-              </div>
-            {/if}
-
-            {#if salvageDeskOpen || parsedSalvageDesk.hasData}
-              <section class="card-section salvage-desk-panel" aria-label="salvage claims and restored hull dealership">
-                <div class="card-section-head">
-                  <h3>Salvage Claims &amp; Restored Hull Dealership</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage")}>
-                      Refresh Claims
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/forsale")}>
-                      Used Hulls
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>
-                      Retrieval Jobs
-                    </button>
-                  </div>
-                </div>
-
-                {#if parsedSalvageDesk.blackBoxReadout}
-                  <div class="bay-order-strip ready" aria-label="salvage black box readout">
-                    <span>
-                      <strong>Black Box — {parsedSalvageDesk.blackBoxReadout.hullName}:</strong>{" "}
-                      {parsedSalvageDesk.blackBoxReadout.lines}
-                    </span>
-                  </div>
-                {/if}
-
-                {#if parsedSalvageDesk.buyPreview}
-                  {@const bp = parsedSalvageDesk.buyPreview}
-                  <div class="bay-order-strip ready" aria-label="restored hull buy preview">
-                    <span>
-                      <strong>{bp.house}</strong> sells <strong>{bp.hullName}</strong> ({bp.port}) for{" "}
-                      <strong>{bp.priceText}</strong> · Title passes at next settlement.
-                    </span>
-                  </div>
-                {/if}
-
-                {#if parsedSalvageDesk.latestNotice}
-                  <div class="bay-order-strip">
-                    <span>{parsedSalvageDesk.latestNotice}</span>
-                  </div>
-                {/if}
-
-                {#if parsedSalvageDesk.forSaleHulls.length > 0}
-                  <div class="action-cards" aria-label="restored hulls for sale">
-                    {#each parsedSalvageDesk.forSaleHulls as hull (hull.hullId)}
-                      <div class="action-card ready-card">
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill ready">Used Hull {hull.hullRef}</span>
-                            <strong>{hull.hullName}</strong>
-                            <span class="pill-info">{hull.priceText}</span>
-                          </div>
-                          <span class="muted">Restored by {hull.house} · Berthed at {hull.port}</span>
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(formatSalvageBuyCommand(hull.hullRef, false))}
-                          >
-                            Quote Sale
-                          </button>
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            onclick={() => sendTwice(formatSalvageBuyCommand(hull.hullRef, true), `pays ${hull.priceText}`)}
-                          >
-                            {twice.armed(formatSalvageBuyCommand(hull.hullRef, true), `pays ${hull.priceText}`)
-                              ? `Confirm Buy ${hull.hullRef}`
-                              : "Buy Restored Hull"}
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedSalvageDesk.noForSale}
-                  <p class="muted">No recovery house currently has a restored hull for sale.</p>
-                {/if}
-
-                {#if parsedSalvageDesk.claims.length > 0}
-                  <div class="bay-order-strip" aria-label="salvage contest and evidence controls">
-                    <div class="act-row">
-                      <span class="muted">Contest ground:</span>
-                      <select
-                        class="mini-input"
-                        aria-label="salvage contest ground"
-                        bind:value={salvageContestGround}
-                      >
-                        <option value="">Best Ground (Auto)</option>
-                        <option value="recovery">Unlawful Recovery</option>
-                        <option value="procedure">Defective Procedure</option>
-                        <option value="right">Prior Authorization Right</option>
-                      </select>
-                      <input
-                        type="text"
-                        class="mini-input"
-                        aria-label="evidence recipient"
-                        placeholder="Report evidence to player"
-                        bind:value={salvageReportWhoDraft}
-                      />
-                    </div>
-                  </div>
-                  <div class="action-cards" aria-label="active salvage claims">
-                    {#each parsedSalvageDesk.claims as claim (claim.hullId)}
-                      {@const claimPreviewCmd = formatSalvageClaimCommand(claim.hullRef, false)}
-                      {@const claimGoCmd = formatSalvageClaimCommand(claim.hullRef, true)}
-                      {@const contestPreviewCmd = formatSalvageContestCommand(claim.hullRef, salvageContestGround, false)}
-                      {@const contestGoCmd = formatSalvageContestCommand(claim.hullRef, salvageContestGround, true)}
-                      {@const reportGoCmd = formatSalvageReportCommand(claim.hullRef, salvageReportWhoDraft, true)}
-                      <div class="action-card" class:contract-active={claim.claimStage === "filed"}>
-                        <div class="ac-main">
-                          <div class="ac-top">
-                            <span class="kind-pill" class:ready={claim.claimStage === "owed"}>
-                              {claim.claimStage === "filed"
-                                ? `Claim #${claim.contractId ?? "?"}`
-                                : "Claim Owed"}
-                            </span>
-                            <strong>{claim.hullRef} {claim.hullName}</strong>
-                            {#each claim.roles as role (role)}
-                              <span class="pill-info">{role}</span>
-                            {/each}
-                          </div>
-                          <span class="muted">
-                            Recovered at {claim.site} · Bay: {claim.carrier} · {claim.windowText}{claim.claimStage === "filed"
-                              ? ` · ${claim.contestCount} contest(s)`
-                              : ""}
-                          </span>
-                        </div>
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => runQuery(formatSalvageInspectCommand(claim.hullRef))}
-                          >
-                            Inspect Box
-                          </button>
-                          {#if claim.isCustodian && claim.claimStage === "owed"}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => runQuery(claimPreviewCmd)}
-                            >
-                              Preview Claim
-                            </button>
-                            <button
-                              type="button"
-                              class="buybtn sm"
-                              onclick={() => sendTwice(claimGoCmd)}
-                            >
-                              {twice.armed(claimGoCmd)
-                                ? "Confirm File Claim"
-                                : "File Claim"}
-                            </button>
-                          {/if}
-                          {#if claim.claimStage === "filed"}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => runQuery(contestPreviewCmd)}
-                            >
-                              Preview Contest
-                            </button>
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() => sendTwice(contestGoCmd)}
-                            >
-                              {twice.armed(contestGoCmd)
-                                ? "Confirm Contest"
-                                : "Contest Claim"}
-                            </button>
-                          {/if}
-                          {#if claim.holdsEvidence}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              disabled={!reportGoCmd}
-                              title={reportGoCmd || "Enter a recipient character name above to hand off recovery evidence"}
-                              onclick={() => sendTwice(reportGoCmd)}
-                            >
-                              {twice.armed(reportGoCmd) && reportGoCmd
-                                ? "Confirm Hand Off"
-                                : "Hand Off Evidence"}
-                            </button>
-                          {/if}
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedSalvageDesk.noClaims}
-                  <p class="muted">You currently stand in no active salvage claims.</p>
-                {/if}
-
+            <JobsDesk
+              {app}
+              {onCmd}
+              onPage={writePage}
+              onPlan={(venue) => {
+                app.tacsim.selectedDestination = venue;
+                app.tacsim.activeModal = "sailing";
+                runQuery("+ship/orders");
+              }}
+              {twice}
+              kinds={JOB_BOARD_FILTERS}
+              venues={DEPTH_VENUES}
+              wanted={questJobGuidance?.filterId ?? null}
+              bind:kind={activeJobFilter}
+            />
+            <SalvageDesk {app} {onCmd} {twice} />
+            <section class="card-section salvage-desk-panel" aria-label="salvage jobs and authority">
                 <div class="bay-order-strip" aria-label="post retrieval job composer">
                   <div class="act-row">
                     <strong>Post Retrieval</strong>
@@ -6352,94 +5784,15 @@
                   </div>
                 </div>
               </section>
-            {/if}
 
             <div class="tables">
               <section class="tcol">
-                <h3>Surveys &amp; Active Contracts</h3>
+                <h3>Post Shipper Haul or Convoy Escort</h3>
                 <div class="act-row">
-                  <select
-                    class="mini-select"
-                    aria-label="survey commission id"
-                    bind:value={surveyIdDraft}
-                  >
-                    {#each SURVEY_OFFERS as s (s.id)}
-                      <option value={s.id}>{s.label}</option>
-                    {/each}
-                  </select>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => runQuery(formatSurveyAcceptCommand(surveyIdDraft, false))}
-                  >
-                    Preview Survey
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn"
-                    onclick={() => onCmd(formatSurveyAcceptCommand(surveyIdDraft, true))}
-                  >
-                    Accept Survey
-                  </button>
-                </div>
-                <div class="act-row">
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+haul")}>My Hauls</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+escort")}>My Escorts</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+survey")}>Surveys</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+salvage/jobs")}>Retrieval</button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      salvageDeskOpen = true;
-                      runQuery("+salvage");
-                    }}>Salvage Claims</button
-                  >
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    onclick={() => {
-                      salvageDeskOpen = true;
-                      runQuery("+salvage/forsale");
-                    }}>Used Hulls</button
-                  >
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+passage")}>Passage</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery("+sortie/condition")}>
                     Medical Status
                   </button>
                 </div>
-                <details class="manual-fallback">
-                  <summary class="muted">Manual haul contract ID</summary>
-                  <div class="act-row">
-                    <input
-                      type="text"
-                      class="mini-input"
-                      aria-label="job contract id"
-                      bind:value={jobIdDraft}
-                      placeholder="Job #"
-                    />
-                    {#each [
-                      { label: "Accept Haul", cls: "buybtn", verb: "+haul/accept", go: true },
-                      { label: "Deliver Haul", cls: "sellbtn", verb: "+haul/deliver", go: true },
-                    ] as job (job.label)}
-                      {@const line = formatJobCommand(job.verb, jobIdDraft, job.go)}
-                      <button
-                        type="button"
-                        class={job.cls}
-                        disabled={line === null}
-                        onclick={() => {
-                          if (line !== null) onCmd(line);
-                        }}
-                      >
-                        {job.label}
-                      </button>
-                    {/each}
-                  </div>
-                </details>
-              </section>
-
-              <section class="tcol">
-                <h3>Post Shipper Haul or Convoy Escort</h3>
                 <div class="act-row">
                   <select
                     class="mini-select"
@@ -8788,7 +8141,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Optimal Dense/Bulky Cargo Mix &amp; Contract Stacker ({liveOptimalCargoMix.destPortName})</h4>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(liveJobAndTradeStack.refreshJobsCommand)}>
+                  <button type="button" class="ghost sm" onclick={() => app.portFeeds.refresh(JOBS_FEED, ["board"])}>
                     Refresh Jobs
                   </button>
                 </div>
@@ -8834,85 +8187,20 @@
                   {/if}
                   {#if liveJobAndTradeStack.stackedJobs.length > 0}
                     <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveJobAndTradeStack.stackedJobs as sj (`stackjob-${sj.key}`)}
+                      {#each liveJobAndTradeStack.stackedJobs as job (job.take.command)}
                         <div class="act-row muted">
-                          <strong>[{sj.kind}]</strong> {sj.subject} · Pays <strong>{sj.payText}</strong>
-                          {#if sj.primaryCommand}
-                            {@const takeCmd = resolveJobCommandWithHull(sj.primaryCommand, app.tacsim.activeHullRef)}
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              disabled={takeCmd === null}
-                              title={takeCmd ?? "Board or charter a hull before accepting an escort contract"}
-                              onclick={() => {
-                                if (takeCmd && isPageTo(takeCmd)) writePage(takeCmd);
-                                else if (takeCmd && !bindsPlayer(takeCmd)) onCmd(takeCmd);
-                                else sendTwice(takeCmd);
-                              }}
-                            >
-                              {twice.armed(takeCmd) ? `Confirm ${sj.primaryLabel}` : sj.primaryLabel}
-                            </button>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Salvage Claims &amp; Restored Hull Deal Advisor</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageAdvisor.refreshClaimsCommand)}>
-                      Refresh Claims
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSalvageAdvisor.refreshForSaleCommand)}>
-                      Hulls for Sale
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="salvage portfolio and restored hull deal advisor">
-                  <div class="order-card-head">
-                    <strong>Salvage Desk</strong>
-                    <span class="muted">
-                      Claims: {liveSalvageAdvisor.claimCount} ({liveSalvageAdvisor.unfiledClaimCount} unfiled, {liveSalvageAdvisor.contestedClaimCount} contested) ·
-                      Restored Hulls: {liveSalvageAdvisor.forSaleCount} ({liveSalvageAdvisor.affordableDealCount} affordable)
-                    </span>
-                  </div>
-                  {#if liveSalvageAdvisor.claims.length > 0}
-                    <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveSalvageAdvisor.claims as sc (`sclaim-${sc.hullRef}`)}
-                        <div class="act-row muted">
-                          <strong>{sc.hullName} ({sc.hullRef})</strong> [{sc.urgencyLabel}] · {sc.site}
-                          <button type="button" class="ghost sm" onclick={() => runQuery(sc.inspectCommand)}>Inspect</button>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(sc.blackBoxCommand)}>Black Box</button>
-                          {#if sc.claimCommand}
-                            {@const fileCmd = formatSalvageClaimCommand(sc.hullRef, true)}
-                            <button type="button" class="buybtn sm" onclick={() => sendTwice(fileCmd, "", sc.claimCommand!)}>
-                              {twice.armed(fileCmd) ? "Confirm File Claim" : "File Claim"}
-                            </button>
-                          {/if}
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
-                  {#if liveSalvageAdvisor.forSaleDeals.length > 0}
-                    <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveSalvageAdvisor.forSaleDeals as hd (`hdeal-${hd.hullRef}`)}
-                        <div class="act-row muted">
-                          <strong>{hd.hullName} ({hd.hullRef})</strong>
-                          <span class="badge" data-tone="neutral">{hd.priceText}</span>
-                          {#if hd.estNewBuildMaterialMinor !== null}
-                            <span>
-                              A new build takes {formatMinorCreditsCompact(hd.estNewBuildMaterialMinor)} of {BULK_MATERIALS_ONLY}
-                            </span>
-                          {/if}
-                          <button type="button" class="ghost sm" onclick={() => runQuery(hd.previewCommand)}>Preview</button>
+                          {job.title} · Pays <strong>{job.payText}</strong>
                           <button
                             type="button"
-                            class={twice.armed(hd.buyCommand, `pays ${hd.priceText}`) ? "sellbtn sm" : "buybtn sm"}
-                            onclick={() => sendTwice(hd.buyCommand, `pays ${hd.priceText}`)}
+                            class="ghost sm"
+                            title={`${job.take.names} (${job.take.command})`}
+                            onclick={() => {
+                              if (!twice.press(job.take.command, job.take.names)) return;
+                              onCmd(job.take.command);
+                              app.portFeeds.refresh(JOBS_FEED, ["board", "work"]);
+                            }}
                           >
-                            {twice.armed(hd.buyCommand, `pays ${hd.priceText}`) ? `Confirm Buy ${hd.hullRef}` : `Buy ${hd.hullRef}`}
+                            {twice.armed(job.take.command, job.take.names) ? `Confirm: ${job.take.names}` : job.take.label}
                           </button>
                         </div>
                       {/each}
@@ -9070,15 +8358,22 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Crew Payroll &amp; Passage Burn Advisor</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewPayrollBurn.refreshCrewCommand)}>
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick={() => {
+                        app.portFeeds.refresh(JOBS_FEED, ["crew"]);
+                        app.portFeeds.refresh(FLEET_FEED, ["passengers"]);
+                      }}
+                    >
                       Refresh Crew
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCrewPayrollBurn.refreshPassagesCommand)}>
-                      Refresh Passages
                     </button>
                   </div>
                 </div>
                 <div class="order-card" aria-label="crew payroll and passage burn economics">
+                  {#if liveCrewPayrollBurn === null}
+                    <p class="muted">What your crew and your passengers cost was not read.</p>
+                  {:else}
                   <div class="order-card-head">
                     <strong>{liveCrewPayrollBurn.totalSoulsAboard} Aboard ({liveCrewPayrollBurn.crewCount} crew · {liveCrewPayrollBurn.activePassengerCount} pax)</strong>
                     <span
@@ -9096,9 +8391,10 @@
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveCrewPayrollBurn.advisoryNote}</p>
                   <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveCrewPayrollBurn.boardNextPassengerCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveCrewPayrollBurn.boardNextPassengerCommand!)}>
-                        Board Passenger ({liveCrewPayrollBurn.readyToBoardPassengerCount})
+                    {#if liveCrewPayrollBurn.inviteNextPassenger}
+                      {@const invite = liveCrewPayrollBurn.inviteNextPassenger}
+                      <button type="button" class="buybtn sm" title={`${invite.names} (${invite.command})`} onclick={() => onCmd(invite.command)}>
+                        {invite.label} ({liveCrewPayrollBurn.readyToBoardPassengerCount})
                       </button>
                     {/if}
                     {#if liveCrewPayrollBurn.topUpProvisionsCommand}
@@ -9107,6 +8403,7 @@
                       </button>
                     {/if}
                   </div>
+                  {/if}
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -9258,43 +8555,6 @@
                     {#if liveFieldRepairBale.quotePartsCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.quotePartsCommand!)}>
                         Quote Parts (+{liveFieldRepairBale.missingPartsTonnes}t)
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Active Contract Portfolio &amp; Escort Risk</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.refreshHaulsCommand)}>
-                      Hauls
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.refreshEscortsCommand)}>
-                      Escorts
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveContractPortfolioAdvisor.findEscortsCommand)}>
-                      Hire Escort
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="active contract portfolio">
-                  <div class="order-card-head">
-                    <strong>Active Commitments ({liveContractPortfolioAdvisor.totalActiveCount})</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveContractPortfolioAdvisor.totalActiveCount > 0 ? "ok" : "neutral"}
-                    >
-                      {liveContractPortfolioAdvisor.statusLabel}
-                    </span>
-                    <span class="muted">
-                      Haul {liveContractPortfolioAdvisor.haulCount} · Escort {liveContractPortfolioAdvisor.escortCount} · Survey {liveContractPortfolioAdvisor.surveyCount} · Retrieval {liveContractPortfolioAdvisor.retrievalCount}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveContractPortfolioAdvisor.advisoryNote}</p>
-                  <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveContractPortfolioAdvisor.priorityContractCommand && liveContractPortfolioAdvisor.priorityContractLabel}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveContractPortfolioAdvisor.priorityContractCommand!)}>
-                        {liveContractPortfolioAdvisor.priorityContractLabel}
                       </button>
                     {/if}
                   </div>
@@ -15037,7 +14297,6 @@
               class="sys-jump-btn"
               onclick={() => {
                 openTrade("jobs");
-                fillTab("+market/jobs");
               }}
             >
               Crew Roster

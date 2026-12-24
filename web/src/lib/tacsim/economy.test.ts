@@ -23,7 +23,6 @@ import {
   computeDeclaredHaulBondMinor,
   creditsToMinorInt,
   ESCORT_FIELD_SITES,
-  evaluateAndRankJobBoardCards,
   evaluateCoopDrydockReadiness,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
@@ -104,7 +103,6 @@ import {
   formatOpWithdrawCommand,
   parseCampaignForcesAndOpsLines,
   analyzeRefiningMargins,
-  buildActiveContractPortfolioAdvisor,
   buildBidVsAskNetProceedsAdvisor,
   buildEmergencyReachPremiumAdvisor,
   buildExportFaucetDemandSinkAdvisor,
@@ -182,10 +180,7 @@ import {
   formatEconApprovalsCommand,
   formatEconHistoryCommand,
   formatEconPayCommand,
-  formatEscortAcceptCommand,
   formatEscortPostByModeCommand,
-  formatEscortPostCommand,
-  formatHaulAcceptCommand,
   formatHaulPostCommand,
   formatHoldCaptureCommand,
   formatHoldListCommand,
@@ -201,8 +196,6 @@ import {
   formatInvLotsCommand,
   formatInvMergeCommand,
   formatInvSplitCommand,
-  formatJobCommand,
-  formatMarketJobsCommand,
   formatMarketQuoteCommand,
   formatPersonalBidCommand,
   formatPersonalPostCommand,
@@ -211,8 +204,6 @@ import {
   normalizeDepartUntilToken,
   formatSalvageAskConsentCommand,
   formatSalvageAuthorizeCommand,
-  formatSalvageBuyCommand,
-  formatSalvageClaimCommand,
   formatSalvageContestCommand,
   formatSalvageInspectCommand,
   formatSalvageRefuseConsentCommand,
@@ -230,36 +221,24 @@ import {
   formatSurfaceQuietSoundCommand,
   formatSurfaceRoutePlanCommand,
   formatSurfaceTargetedMineCommand,
-  formatSurveyAcceptCommand,
   foldAccountStandingLines,
-  foldActiveContractsLines,
-  foldActiveRosterLines,
   foldCoopStatementLines,
   foldInventoryLotsLines,
   foldMiningClaimsLines,
   foldPilotConditionLines,
   SequentialBatchDispatcher,
   foldSailingOrderLines,
-  foldSalvageDeskLines,
   HISTORY_GOODS,
   isStandingOrderEligibleGood,
   isValidHullDbref,
   isValidPersonalPostTarget,
-  normalizeJobPortToken,
   parseAccountStandingLines,
-  parseActiveContractsLines,
-  parseActiveRosterLines,
   parseCoopStatementLines,
   parseInventoryLotsLines,
-  parseJobBoardLines,
   parseMiningClaimsLines,
   parsePilotConditionLines,
   parseSailingPlanLines,
-  parseSalvageDeskLines,
-  bindsPlayer,
-  resolveJobCommandWithHull,
   SIM_UNIT_CHASSIS,
-  SURVEY_OFFERS,
   WORKS_RECIPES,
   YARD_RECIPES,
   buildBayRefitPartsPlan,
@@ -275,7 +254,6 @@ import {
   buildOreHaulPipelinePlan,
   buildRecipeProcurementPlan,
   buildRoundTripCircuitPlan,
-  buildSalvagePortfolioAdvisor,
   buildVoyagePreflightChecklist,
   SHIPPED_MINING_ORES,
   SHIPPED_MUNITIONS,
@@ -283,6 +261,10 @@ import {
   parseRecipeInputsSummary,
   rankProcurementReadyRecipes,
 } from "./economy";
+import { haulRow } from "../fixtures/jobRows";
+import { act } from "./bayDesk";
+import { jobFacts } from "./jobsDesk";
+import { emptyStowageSnapshot } from "./trade";
 import {
   computeBestRoundTripBulletinLoops,
   computeBulletinArbitrageOpportunities,
@@ -291,7 +273,6 @@ import {
   computeSmartVendorQuickBuy,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
-  emptyStowageSnapshot,
   evaluateSailingPlanPnl,
   findBestOutboundArbitrageForPort,
   PORT_TRADE_FEED,
@@ -356,27 +337,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(isValidHullDbref("#99")).toBe(true);
     expect(isValidHullDbref("Salt Moth")).toBe(false);
     expect(isValidHullDbref("ship")).toBe(false);
-    expect(formatEscortPostCommand("Salt Moth", "stickney", 500, true)).toBeNull();
-    expect(formatEscortPostCommand("ship", "stickney", 500, true)).toBeNull();
-    expect(formatEscortPostCommand(null, "stickney", 500, true)).toBeNull();
-    expect(formatEscortPostCommand("#99", "stickney", 500, true)).toBe(
-      "+escort/post #99 to=stickney fee=500 go",
-    );
-    expect(formatEscortPostCommand("#812", "stickney", 500, true)).toBe(
-      "+escort/post #812 to=stickney fee=500 go",
-    );
-    // H-42: Survey acceptance emits real survey offer ID + `go`
-    expect(SURVEY_OFFERS.map((s) => s.id)).toEqual(["ahuna-a", "kerwan-f", "juling-k", "occator-p"]);
-    expect(formatSurveyAcceptCommand("ahuna-a", true)).toBe("+survey/accept ahuna-a go");
-    expect(formatSurveyAcceptCommand("kerwan-f", false)).toBe("+survey/accept kerwan-f");
-  });
-
-  it("builds job lines only on a typed id, with a separate survey confirm (48e L8, clients:G6)", () => {
-    expect(formatJobCommand("+survey/accept", "", false)).toBeNull();
-    expect(formatJobCommand("+survey/accept", "  ", true)).toBeNull();
-    expect(formatJobCommand("+survey/accept", "12", false)).toBe("+survey/accept 12");
-    expect(formatJobCommand("+survey/accept", " 12 ", true)).toBe("+survey/accept 12 go");
-    expect(formatJobCommand("+haul/accept", "7", true)).toBe("+haul/accept 7 go");
   });
 
   it("offers every works recipe and only real goods (48e L8, clients:G11)", () => {
@@ -478,21 +438,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     await vi.waitFor(() => expect(socket.sent.some((raw) => raw.includes('"good":"volatiles"'))).toBe(true));
     expect(socket.sent.some((raw) => raw.includes("+market/history"))).toBe(false);
 
-    // 2. C-21, H-42 & G6: Switch to Jobs & Crew tab & verify Crew Terms, disabled empty haul, Survey preview+confirm, and Escort `#99`
+    // 2. C-21, H-42 & G6: Switch to Jobs & Crew tab & verify that it reads its feed (CL.37), and Escort `#99`
     await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/jobs"))).toBe(true);
-
-    expect((screen.getByRole("button", { name: "Accept Haul" }) as HTMLButtonElement).disabled).toBe(
-      true,
-    );
-    await fireEvent.click(screen.getByRole("button", { name: "Crew Terms" }));
-    expect(socket.sent.some((raw) => raw.includes("+sortie/crew"))).toBe(true);
-
-    await fireEvent.click(screen.getByRole("button", { name: "Preview Survey" }));
-    expect(socket.sent.some((raw) => raw.includes("+survey/accept ahuna-a\""))).toBe(true);
-    await fireEvent.click(screen.getByRole("button", { name: "Accept Survey" }));
-    expect(socket.sent.some((raw) => raw.includes("+survey/accept ahuna-a go"))).toBe(true);
+    await vi.waitFor(() => expect(socket.sent.some((raw) => raw.includes('"feed":"port.jobs"'))).toBe(true));
+    expect(socket.sent.some((raw) => raw.includes("+market/jobs"))).toBe(false);
 
     await fireEvent.click(screen.getByRole("button", { name: /Post Escort \(Salt Moth/ }));
     expect(socket.sent.some((raw) => raw.includes("+escort/post #99 to=stickney fee=250 go"))).toBe(true);
@@ -637,7 +587,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(parsed.planState).toBe("empty");
   });
 
-  it("Wave F: folds and parses +coop/statement buyout progress and +sortie/contract + +passage roster", () => {
+  it("Wave F: folds and parses +coop/statement buyout progress", () => {
     let stmtLines: string[] = [];
     for (const raw of [
       "Statement: the Salt Moth (DR-01), First Captain program.",
@@ -658,39 +608,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stmt.canBuyout).toBe(true);
     expect(stmt.shortfallMinor).toBe(0);
 
-    let rosterLines: string[] = [];
-    for (const raw of [
-      "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
-      "Wage: 120.00cr an IC day to Ceres Port Watch, from the employer's account; 0.00cr in arrears.",
-      "Leila Mensah-Kovács: aboard. Passage to ceres aboard Phoenix; agreed fare 300.00cr.",
-    ]) {
-      rosterLines = foldActiveRosterLines(rosterLines, raw) ?? rosterLines;
-    }
-    const roster = parseActiveRosterLines(rosterLines);
-    expect(roster.crew).toHaveLength(1);
-    expect(roster.crew[0]!.boardCommand).toBe("+sortie/board #802");
-    expect(roster.crew[0]!.dischargeCommand).toBe("+sortie/discharge #802");
-    expect(roster.passengers).toHaveLength(1);
-    expect(roster.passengers[0]!.phase).toBe("aboard");
-    expect(roster.passengers[0]!.canBoard).toBe(false);
-    expect(roster.passengers[0]!.canCancel).toBe(false);
   });
 
-  it("Wave G: folds and parses active contracts (+haul/+escort/+survey/+salvage)", () => {
-    let cLines: string[] = [];
-    for (const raw of [
-      "Your hauls, posted and taken:",
-      "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
-      "Your escorts:",
-      "  E-11  Salt Moth, escorted on Ceres to Stickney: posted, waiting for an escort",
-    ]) {
-      cLines = foldActiveContractsLines(cLines, raw) ?? cLines;
-    }
-    expect(parseActiveContractsLines(cLines).contracts).toHaveLength(2);
-    // Withdrawal prunes E-11 immediately
-    cLines = foldActiveContractsLines(cLines, "Escort E-11 is withdrawn; your fee is back in your account.") ?? cLines;
-    expect(parseActiveContractsLines(cLines).contracts).toHaveLength(1);
-
+  it("Wave G: formats a listing for one player", () => {
     expect(formatPersonalPostCommand("#99", 250.5, 5, "Maren")).toBe("+market/post #99 price=25050 days=5 to=Maren");
   });
 
@@ -806,17 +726,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portfolio.registryOpenSummary).toBe("12 open · 2 commons");
   });
 
-  it("Review PR 2: real server formats for escort <hull> and sailing plan", () => {
-    // B-14: Escort take command substitutes active hull and never emits unresolved `<hull>`
-    expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99")).toBe(
-      "+escort/accept 42 with=#99",
-    );
-    expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", null)).toBeNull();
-    // What binds the player asks again (Q-53-7).
-    expect(["+haul/accept 42 go", "+sortie/hire #802"].map(bindsPlayer)).toEqual([true, true]);
-    expect(["+passage/offer Leila", "+sortie/board #802", "page Mara="].map(bindsPlayer)).toEqual([false, false, false]);
-    expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>")).toBeNull();
-
+  it("Review PR 2: real server formats for the sailing plan", () => {
     // B-19: Real sailing plan clear, no-plan, and resume replies (`tacsim/src/port/orders.rs`)
     let sLines: string[] = [];
     for (const raw of [
@@ -1104,35 +1014,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(planPnl!.estSellRevenueMinor).toBe(1_000_000);
     expect(planPnl!.estNetMarginMinor).toBe(340_000);
     expect(resolveSailingPlanTerminalPortId(realOrders, "ceres")).toBe("ceres");
-
-    // B-66: Real venue table (all 6 ports + 7 sites, no bogus non-venues) + unit-count-to-mass conversion
-    expect(normalizeJobPortToken("Aitken Highport")?.id).toBe("luna");
-    expect(normalizeJobPortToken("Voltaire Anchorage")?.id).toBe("deimos");
-    expect(normalizeJobPortToken("Isidis Concession")?.id).toBe("isidis");
-    expect(normalizeJobPortToken("Ligeia Terminal")?.id).toBe("titan");
-    expect(normalizeJobPortToken("Vesta")).toBeNull();
-    expect(normalizeJobPortToken("Kirkwood")).toBeNull();
-    const parsedHauls = parseJobBoardLines([
-      "Haul: carry 500 voyage provisions to Voltaire Anchorage (duty 5%). Pays 1,200.00cr, bond 400.00cr.",
-      "  3d left; posted by Station. Take it: +haul/take 11 go",
-      "Haul: carry 10 yard fittings, crated to Aitken Highport [OP]. Pays 3,000.00cr, bond 900.00cr.",
-      "  5d left; posted by Guild. Take it: +haul/take 12 go",
-    ]);
-    const rankedHauls = evaluateAndRankJobBoardCards({
-      cards: parsedHauls,
-      selectedDestPort: "deimos",
-      bestCargoDestPort: null,
-      freeHoldTonnes: 8,
-      hasHoldCapacity: true,
-      availCreditsMinor: 100_000,
-    });
-    expect(rankedHauls.cards[0]!.economics.destinationPortId).toBe("deimos");
-    expect(rankedHauls.cards[0]!.economics.haulTonnes).toBe(2);
-    expect(rankedHauls.cards[0]!.economics.payPerTonneCr).toBe(600);
-    expect(rankedHauls.cards[0]!.economics.fitsHold).toBe(true);
-    expect(rankedHauls.cards[1]!.economics.destinationPortId).toBe("luna");
-    expect(rankedHauls.cards[1]!.economics.haulTonnes).toBe(10);
-    expect(rankedHauls.cards[1]!.economics.fitsHold).toBe(false);
   });
 
   it("Review T-14 / B-150 / B-172: SequentialBatchDispatcher ignores pre-Queued lines & Queued., advances on Done., aborts on refusal, chains onComplete, and recovers on watchdog timeout", () => {
@@ -1216,51 +1097,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Review PR 3 / T-22: Waves NS-NU alignment (B-156..B-159, B-173..B-180)", () => {
-
-    // 2. B-157 + B-158 + B-175 + B-176: 0cr known balance fails bond; Escort rejects hull name & missing hull excluded;
-    //    Haul checks volume, ore stowage, provisions locker, and sub-tonne mass
-    expect(resolveJobCommandWithHull("+escort/accept 4 with=<hull> go", "Slack Water")).toBeNull();
-    expect(resolveJobCommandWithHull("+escort/accept 4 with=<hull> go", "#402")).toBe("+escort/accept 4 with=#402 go");
-
-    const jobCards = parseJobBoardLines([
-      "Haul: carry 40 30 mm AP rounds to Stickney Yards. Pays 200.00cr, bond 50.00cr.",
-      "  3 IC days; posted by Armorer. Take it: +haul/accept 301",
-      "Haul: carry 40 yard fittings, crated to Stickney Yards. Pays 4,000.00cr.",
-      "  5 IC days; posted by Yard. Take it: +haul/accept 302",
-      "Haul: carry 10 metal ore, run-of-mine to Ceres Freeport. Pays 900.00cr.",
-      "  5 IC days; posted by Miner. Take it: +haul/accept 303",
-      "Haul: carry 80 voyage provisions to Voltaire Anchorage. Pays 600.00cr.",
-      "  3 IC days; posted by Station. Take it: +haul/accept 304",
-      "Escort: escort Slack Water to Stickney Yards. Pays 1,500.00cr, bond 300.00cr.",
-      "  4 IC days; posted by Captain. Take it: +escort/accept 305 with=<hull>",
-    ]);
-    const rankedZeroCr = evaluateAndRankJobBoardCards({
-      cards: jobCards,
-      freeHoldTonnes: 50,
-      freeHoldKg: 50_000,
-      freeHoldL: 60_000, // 40 industrial_parts = 92,000 L -> Over volume!
-      freeStoresDays: 90, // 80 provisions -> Fits locker!
-      hasHoldCapacity: true,
-      hullClass: "Dray", // rejects stow.ore!
-      activeHullRef: "", // missing hull -> Escort NOT takeable!
-      availCreditsMinor: 0,
-      hasKnownBalance: true,
-    });
-    const bySubject = (needle: string) => rankedZeroCr.cards.find((c) => c.card.subject.includes(needle))!;
-    expect(bySubject("40 30 mm AP rounds").economics.fitsHold).toBe(true);
-    expect(bySubject("40 30 mm AP rounds").economics.holdFitText).toContain("0.04/50t free"); // sub-tonne precision
-    expect(bySubject("40 30 mm AP rounds").economics.affordsBond).toBe(false); // B-157 0cr known balance
-    expect(bySubject("40 30 mm AP rounds").economics.isTakeable).toBe(false);
-    expect(bySubject("40 yard fittings").economics.fitsHold).toBe(false); // B-176 packed volume
-    expect(bySubject("40 yard fittings").economics.holdFitText).toContain("Over volume");
-    expect(bySubject("10 metal ore").economics.fitsHold).toBe(false); // B-176 stow.ore on Dray
-    expect(bySubject("10 metal ore").economics.holdFitText).toContain("Ore hold required");
-    expect(bySubject("80 voyage provisions").economics.fitsHold).toBe(true); // B-176 provisions locker
-    expect(bySubject("80 voyage provisions").economics.holdFitText).toBe("Fits locker (80/90d free)");
-    expect(bySubject("escort Slack Water").economics.missingHull).toBe(true); // B-175
-    expect(bySubject("escort Slack Water").economics.isTakeable).toBe(false);
-    expect(rankedZeroCr.takeableCount).toBe(1); // ONLY the unbonded 80 voyage provisions haul!
-
     // 3. B-174: decodePortTradeFeed with ship: null yields hasAuthoritativeStowage=false & 0 cargoMaxKg
     const noShipTrade = decodePortTradeFeed(
       { enabled: true, venue: "ceres", credits_minor: 0, balance_text: "0.00cr", ship: null },
@@ -1348,17 +1184,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       expect(codes.has(expected), `HISTORY_GOODS missing ${expected}`).toBe(true);
     }
 
-    // 2. History, multi-venue jobs (incl. crew), & remote quote formatters
-    expect(formatMarketJobsCommand("crew", "ceres")).toBe("+market/jobs crew market=ceres");
-    expect(formatMarketJobsCommand("all", "stickney")).toBe("+market/jobs market=stickney");
-    expect(formatMarketJobsCommand("haul", "")).toBe("+market/jobs haul");
+    // 2. Remote quote formatters
     expect(formatMarketQuoteCommand(42, 5, true)).toBe("+market/quote 42=5 remote");
     expect(formatMarketQuoteCommand(42, null, true)).toBe("+market/quote 42 remote");
   });
 
   it("Wave OA: formats all 10 +salvage/* legal recovery & dealership verbs and parses claims, black-box inspect, and restored hulls", () => {
-    expect(formatSalvageClaimCommand("801", false)).toBe("+salvage/claim #801");
-    expect(formatSalvageClaimCommand("#801", true)).toBe("+salvage/claim #801 go");
     expect(formatSalvageContestCommand("801", "", false)).toBe("+salvage/contest #801");
     expect(formatSalvageContestCommand("#801", "procedure", true)).toBe("+salvage/contest #801=procedure go");
     expect(formatSalvageContestCommand("801", "right", false)).toBe("+salvage/contest #801=right");
@@ -1381,61 +1212,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "+salvage/retrieve #801=ceres fee=450 go",
     );
     expect(formatSalvageRetrieveCommand("#801", "", null, false)).toBe("+salvage/retrieve #801");
-    expect(formatSalvageBuyCommand("904", false)).toBe("+salvage/buy #904");
-    expect(formatSalvageBuyCommand("#904", true)).toBe("+salvage/buy #904 go");
-
-    let lines: string[] = [];
-    for (const raw of [
-      "#801 the Dust Devil — recovered at Occator Crater, in the Slack Water's bay; a claim owed; custodian, you hold evidence.",
-      "#802 the Iron Moth — recovered at Ceres Halo, in the Red Kite's bay; filed as contract #44, its window closing in 12 days, 1 contest(s); answers for the title.",
-      "Hulls for sale by the recovery houses:\n  #904  Dray-P, restored by Tycho Mutual at Ceres Freeport: 18500.00cr.",
-      "You read the Dust Devil's black box: 04-12 08:15 disabled by overload. What you read is your evidence of its recovery.",
-      "Tycho Mutual sells the Dray-P, berthed in its workshop at Ceres Freeport, for 18500.00cr. Her title passes to you at the next settlement; she stays berthed until you stow her. Add go to buy her.",
-    ]) {
-      lines = foldSalvageDeskLines(lines, raw) ?? lines;
-    }
-
-    const desk = parseSalvageDeskLines(lines);
-    expect(desk.hasData).toBe(true);
-    expect(desk.claims).toHaveLength(2);
-    expect(desk.claims[0]).toMatchObject({
-      hullId: "801",
-      hullRef: "#801",
-      hullName: "Dust Devil",
-      site: "Occator Crater",
-      carrier: "Slack Water",
-      claimStage: "owed",
-      isCustodian: true,
-      holdsEvidence: true,
-    });
-    // A custodian with no other role may file too: the row's full stop is not part of the role.
-    const only = parseSalvageDeskLines(["#31 the Wren — recovered at Occator Rim, in the Starling's bay; a claim owed; custodian."]);
-    expect(only.claims[0]?.isCustodian).toBe(true);
-    expect(desk.claims[1]).toMatchObject({
-      hullId: "802",
-      claimStage: "filed",
-      contractId: "44",
-      contestCount: 1,
-      answersForTitle: true,
-    });
-    expect(desk.forSaleHulls).toHaveLength(1);
-    expect(desk.forSaleHulls[0]).toMatchObject({
-      hullId: "904",
-      hullName: "Dray-P",
-      house: "Tycho Mutual",
-      port: "Ceres Freeport",
-      priceText: "18500.00cr",
-      buyCommand: "+salvage/buy #904 go",
-    });
-    expect(desk.blackBoxReadout?.hullName).toBe("Dust Devil");
-    expect(desk.buyPreview?.priceText).toBe("18500.00cr");
-
-    // Empty stock notice clears previous listings cleanly.
-    lines = foldSalvageDeskLines(lines, "No recovery house has a hull for sale.") ?? lines;
-    const afterEmpty = parseSalvageDeskLines(lines);
-    expect(afterEmpty.noForSale).toBe(true);
-    expect(afterEmpty.forSaleHulls).toHaveLength(0);
-    expect(afterEmpty.claims).toHaveLength(2);
   });
 
   it("Wave OB: formats stealth sounding, targeted mining, custom route plans, mind-sealed launch, field recovery & claim contestation", () => {
@@ -1520,9 +1296,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         intoOrg: "freeport_guild",
       }),
     ).toBe("+haul/post 10 volatiles to=ceres fee=200 go");
-    expect(formatHaulAcceptCommand("42", true, "house_kestrel")).toBe(
-      "+haul/accept #42 as=house_kestrel go",
-    );
 
     // 3-mode escort composer (`passage`, `field`, `haul`) + org accept
     expect(ESCORT_FIELD_SITES.map((s) => s.id)).toContain("occator");
@@ -1561,9 +1334,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         feeCredits: 600,
       }),
     ).toBeNull();
-    expect(formatEscortAcceptCommand("77", "#108", true, "house_kestrel")).toBe(
-      "+escort/accept #77 with=#108 as=house_kestrel go",
-    );
 
     // Scheduled sailing departures (`at=`, `until=`, `via=`, `throttle=250..1000`)
     expect(normalizeDepartAtToken("now")).toBe("");
@@ -2608,53 +2378,18 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(alloysAlloc?.marketQuoteCommand).toBe("+market/quote 1402=60");
 
     // Stack a 20t Stickney haulage job (pays 4,000cr, bond 500cr) + ignore a Luna job
-    const jobs = [
-      { id: "h1", kind: "haul", subject: "carry 20 structural alloy stock to Stickney Yards", payText: "4,000.00cr", bondText: "500.00cr", termText: "10d", poster: "Exchange", takeCommand: "+haul/accept #501", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #501", previewCommand: null },
-      { id: "h2", kind: "haul", subject: "carry 30 water ice to Aitken Highport", payText: "5,000.00cr", bondText: "500.00cr", termText: "14d", poster: "Exchange", takeCommand: "+haul/accept #502", primaryLabel: "Take Haul", primaryCommand: "+haul/accept #502", previewCommand: null },
-    ];
+    const jobs = jobFacts({
+      rows: [
+        haulRow({ good: "structural_alloys", massKg: 20_000, volumeL: 6_000, payMinor: 400_000, bondMinor: 50_000 }),
+        haulRow({ good: "volatiles", massKg: 30_000, volumeL: 30_000, to: "luna", payMinor: 500_000, bondMinor: 50_000 }),
+      ],
+    });
     const stacked = buildJobAndTradeStackPlan(jobs, trade, "stickney");
     expect(stacked.matchedJobCount).toBe(1);
     expect(stacked.guaranteedJobPayMinor).toBe(400_000);
     expect(stacked.reservedJobMassKg).toBe(20_000);
     expect(stacked.speculativeCargoProfitMinor).toBeGreaterThan(1_000_000);
     expect(stacked.combinedVoyageGrossMinor).toBe(stacked.guaranteedJobPayMinor + stacked.speculativeCargoProfitMinor);
-  });
-
-  it("Wave OZ: compares restored salvage hulls against new-build BOM", () => {
-    const salvageDesk = parseSalvageDeskLines([
-      "#901 the Prospector Alpha — recovered at Kerwan, in the Phoenix's bay; unfiled; salvor.",
-      "#902 the Line Tank Bravo — recovered at Stickney, in the Phoenix's bay; filed as contract #88, open 12h, 1 contest(s); salvor.",
-      "Hulls for sale by the recovery houses:",
-      "#950 Dray Freighter, restored by Ceres Recovery at Ceres: 50,000.00cr.",
-      "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr.",
-    ]);
-    const trade = {
-      venueId: "ceres", clearedVenues: CLEARED.ceres,
-      portName: "Ceres Freeport",
-      creditsMinor: 6_000_000, // 60,000cr
-      asks: [
-        { goodId: "structural_alloys", quantity: 200, unitPriceMinor: 40_000, funded: true },
-        { goodId: "industrial_parts", quantity: 100, unitPriceMinor: 45_000, funded: true },
-      ],
-    };
-
-    const salvage = buildSalvagePortfolioAdvisor(salvageDesk, trade);
-    expect(salvage.claimCount).toBe(2);
-    expect(salvage.unfiledClaimCount).toBe(1);
-    expect(salvage.contestedClaimCount).toBe(1);
-    // Unfiled wreck sorts first with +salvage/claim #901
-    expect(salvage.claims[0]?.hullRef).toBe("#901");
-    expect(salvage.claims[0]?.claimCommand).toBe("+salvage/claim #901");
-    expect(salvage.claims[0]?.blackBoxCommand).toBe("+hull/box #901");
-
-    // Dray BOM: 163*400cr + 55*450cr = 65,200 + 24,750 = 89,950cr of bulk materials vs restored 50,000cr. The parts and the yard fee are not known here.
-    expect(salvage.forSaleCount).toBe(2);
-    expect(salvage.affordableDealCount).toBe(2);
-    const drayDeal = salvage.forSaleDeals.find((d) => d.hullRef === "#950");
-    expect(drayDeal?.matchedYardRecipeId).toBe("dray");
-    expect(drayDeal?.estNewBuildMaterialMinor).toBe(8_995_000);
-    expect(drayDeal?.affordableNow).toBe(true);
-    expect(salvage.refreshClaimsCommand).toBe("+salvage");
   });
 
   it("Wave PA: discovers 3-port triangle trade loops net of fuel/provisions/share and scores 24-week mean-reversion signals", () => {
@@ -2740,11 +2475,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave PB: computes crew payroll burn vs circuit income", () => {
-    const roster = parseActiveRosterLines([
-      "Crew contract — NPC #301; employer #10; gunner on Phoenix.",
-      "Wage: 200.00cr per IC day.",
-      "Leila Mensah: fare reserved; ready to board. Passage to stickney aboard Phoenix; agreed fare 300.00cr.",
-    ]);
+    const invite = act("Invite Aboard", "Invite Leila aboard", "+passage/board #801", { offered: true, disabled: false, reason: null }, false);
+    const roster = { crewCount: 1, dailyWageMinor: 20_000, passengers: [{ fareMinor: 30_000, invite }] };
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       portName: "Ceres Freeport",
@@ -2756,7 +2488,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         provisionsCrewDays: 18, // 18 / 3 souls = 6d runway (< 14d -> needs 42 - 18 = 24d top-up)
       },
     };
-    const payroll = buildCrewPayrollBurnAdvisor(roster, trade);
+    const payroll = buildCrewPayrollBurnAdvisor(roster, trade)!;
     expect(payroll.crewCount).toBe(1);
     expect(payroll.activePassengerCount).toBe(1);
     expect(payroll.readyToBoardPassengerCount).toBe(1);
@@ -2768,7 +2500,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(payroll.provisionsRunwayDays).toBe(6);
     expect(payroll.missingProvisionsDays).toBe(24);
     expect(payroll.topUpProvisionsCommand).toBe("+market/quote 1701=24");
-    expect(payroll.boardNextPassengerCommand).toBeTruthy();
+    expect(payroll.inviteNextPassenger).toBe(invite);
+    expect(buildCrewPayrollBurnAdvisor(null, trade)).toBeNull();
     expect(payroll.status).toBe("active");
 
   });
@@ -2873,24 +2606,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const unread = { status: "unknown", statusLabel: "Bale Unknown", quoteAlloysCommand: null, quotePartsCommand: null };
     expect(buildFieldRepairBalePlanner(null, trade)).toMatchObject(unread);
     expect(buildFieldRepairBalePlanner(bayOf({ bale: undefined }), trade)).toMatchObject(unread);
-  });
-
-  it("Wave PE: counts active contracts", () => {
-    const trade = {
-      venueId: "ceres", clearedVenues: CLEARED.ceres,
-      portName: "Ceres Freeport",
-      creditsMinor: 600_000, // 6,000cr >= 4,000cr renewal
-    };
-
-    const contracts = parseActiveContractsLines([
-      "Your hauls:",
-      "#501 20 structural_alloys on hire from Ceres to Stickney: loaded, ready to sail",
-    ]);
-    const portPlan = buildActiveContractPortfolioAdvisor(contracts);
-    expect(portPlan.totalActiveCount).toBe(1);
-    expect(portPlan.haulCount).toBe(1);
-    expect(portPlan.escortCount).toBe(0);
-    expect(portPlan.status).toBe("active_commitments");
   });
 
   it("Wave PF: computes treasury free liquidity with governance priority and plans wreck recovery destination endpoints", () => {

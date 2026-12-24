@@ -40,7 +40,6 @@ import {
   SENSORS,
   SPACE_FITS,
   SPACE_MOUNTS,
-  SURVEYS,
   TARIFF,
   TOOLS,
   TRANSIT_DUTY,
@@ -62,7 +61,6 @@ import {
   formatVaultMoveCommand,
   isLockerUnread,
   LOCKER_UNREAD,
-  lastVenueIn,
   personalListingFeeMinor,
   priceFromBook,
   quotedBid,
@@ -75,7 +73,8 @@ import {
 import type { PassageHere, PassagesInView } from "./trade";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
-import type { BayFacts } from "./bayDesk";
+import type { BayAct, BayFacts } from "./bayDesk";
+import type { JobFacts, RosterFacts } from "./jobsDesk";
 import type { OrderFacts } from "./worksDesk";
 import { asRow, listOf, numberIn, said, UNKNOWN } from "./worldFeeds";
 import {
@@ -100,20 +99,14 @@ import {
   COOP_SALES_RE,
   COOP_STMT_HEAD_RE,
   COOP_TERMS_RE,
-  CREW_BOARD_CMD_RE,
-  CREW_CONTRACT_HEAD_RE,
   CREW_EXTRACT_TAKEN_RE,
   CREW_EXTRACTED_RE,
   CREW_FIT_AGAIN_RE,
   CREW_FIT_CLEAR_RE,
-  CREW_HEADER_RE,
-  CREW_HIRE_CMD_RE,
   CREW_INCAP_RE,
   CREW_STATUS_RE,
   CREW_STRANDED_RE,
   CREW_TREAT_BEGUN_RE,
-  CREW_WAGE_LINE_RE,
-  ESCORT_ROW_RE,
   FLEET_ASSET_ASSIGNED_RE,
   FLEET_ASSET_ENC_RE,
   FLEET_ASSET_MORE_RE,
@@ -126,7 +119,6 @@ import {
   FLEET_VAULT_HOLDS_RE,
   FLEET_VAULT_ROW_RE,
   FLEET_VAULT_SHOW_HEAD_RE,
-  HAUL_ROW_RE,
   INV_CONT_RES_RE,
   INV_CONT_SHOW_RE,
   INV_LOT_DETAIL_RE,
@@ -140,12 +132,8 @@ import {
   INV_RES_HEAD_RE,
   INV_RES_ROW_RE,
   INV_SHOW_HEAD_RE,
-  isPageTo,
   isUnitGrantJsonLine,
   isValidHullDbref,
-  JOB_LINE_RE,
-  JOB_TAKE_RE,
-  NO_PASSAGE_RE,
   normalizeTvSlot,
   OP_BOND_ROW_RE,
   OP_DECLARED_RECEIPT_RE,
@@ -161,21 +149,10 @@ import {
   type ParsedClaimsPortfolio,
   type ParsedJourneyDesk,
   type ParsedMiningClaim,
-  PASSAGE_ROW_RE,
   resolveGroundSiteVenueKey,
-  RETRIEVAL_ROW_RE,
   SAILING_HEADER_RE,
   SAILING_ORDER_ROW_RE,
   SAILING_RESUMED_RE,
-  SALVAGE_BUY_FILED_RE,
-  SALVAGE_BUY_PREVIEW_RE,
-  SALVAGE_CLAIM_ROW_RE,
-  SALVAGE_FORSALE_HEAD_RE,
-  SALVAGE_FORSALE_ROW_RE,
-  SALVAGE_INSPECTED_RE,
-  SALVAGE_NO_CLAIMS_RE,
-  SALVAGE_NONE_FORSALE_RE,
-  SALVAGE_NOTICE_RE,
   SHIP_MIND_ABOARD_RE,
   SHIP_MIND_ADMITTING_RE,
   SHIP_MIND_CLOSING_RE,
@@ -189,7 +166,6 @@ import {
   STATION_BILLET_ROW_RE,
   STATION_DRIVING_RE,
   STATION_NOTICE_RE,
-  SURVEY_ROW_RE,
   TREASURY_ACCOUNT_ROW_RE,
   TREASURY_APPROVAL_ROW_RE,
   TREASURY_CONTRACT_ROW_RE,
@@ -278,14 +254,14 @@ export const HISTORY_GOODS: readonly EconomyGoodOption[] = [
   { code: "torpedo", label: "Space Torpedoes" },
 ];
 
-export const JOB_BOARD_FILTERS: readonly { id: string; label: string; cmd: string }[] = [
-  { id: "all", label: "All Port Jobs", cmd: "+market/jobs" },
-  { id: "haul", label: "Haulage", cmd: "+market/jobs haul" },
-  { id: "escort", label: "Armed Escort", cmd: "+market/jobs escort" },
-  { id: "survey", label: "Survey", cmd: "+market/jobs survey" },
-  { id: "retrieval", label: "Salvage Retrieval", cmd: "+market/jobs retrieval" },
-  { id: "passage", label: "Passenger", cmd: "+market/jobs passage" },
-  { id: "crew", label: "Crew Hiring", cmd: "+market/jobs crew" },
+export const JOB_BOARD_FILTERS: readonly { id: string; label: string }[] = [
+  { id: "all", label: "All Port Jobs" },
+  { id: "haul", label: "Haulage" },
+  { id: "escort", label: "Armed Escort" },
+  { id: "survey", label: "Survey" },
+  { id: "retrieval", label: "Salvage Retrieval" },
+  { id: "passage", label: "Passenger" },
+  { id: "crew", label: "Crew Hiring" },
 ];
 
 /** One recipe as the desks show it. A works recipe says what it makes, and a hull recipe says where it is built. */
@@ -340,33 +316,6 @@ export const SIM_UNIT_CHASSIS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "biped_mk2", label: "Biped Mk2" },
   { id: "scout_mk1", label: "Scout Mk1" },
 ];
-
-/**
- * A job line on the id the player typed (48e L8, clients:G6): `verb id` or
- * `verb id go`. With no id there is no line: the old placeholder `1` named no
- * job, so the server only answered with its usage line.
- */
-export function formatJobCommand(verb: string, jobId: string, go: boolean): string | null {
-  const id = jobId.trim();
-  if (!/^\S+$/.test(id)) return null;
-  return go ? `${verb} ${id} go` : `${verb} ${id}`;
-}
-
-/**
- * Wave NY: Formats `+market/jobs [kind] [market=<venue>]` matching `crates/mush-market/src/services.rs:119-136`.
- */
-export function formatMarketJobsCommand(kind?: string | null, venueId?: string | null): string {
-  const k = (kind ?? "").trim().toLowerCase();
-  const validKind =
-    k === "haul" || k === "escort" || k === "survey" || k === "retrieval" || k === "passage" || k === "crew"
-      ? k
-      : "";
-  const ven = (venueId ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
-  const parts = ["+market/jobs"];
-  if (validKind) parts.push(validKind);
-  if (ven) parts.push(`market=${ven}`);
-  return parts.join(" ");
-}
 
 /**
  * Wave NY: Formats `+market/quote <listing>[=<qty>] [remote]` matching `crates/mush-market/src/commands.rs:709-742`.
@@ -453,30 +402,6 @@ export function formatHaulPostCommand(
   return commit ? `${cmd} go` : cmd;
 }
 
-/** Wave OD: Formats `+haul/accept #<job> [as=<org>] [go]`. */
-export function formatHaulAcceptCommand(
-  jobId: string | number | null | undefined,
-  commit = true,
-  asOrg?: string | null,
-): string | null {
-  const digits = String(jobId ?? "").trim().replace(/^#/, "");
-  if (!/^\d+$/.test(digits) || Number(digits) <= 0) return null;
-  const org = optionWord(asOrg);
-  if (org === null) return null;
-  const tail = org ? ` as=${org}` : "";
-  return commit ? `+haul/accept #${digits}${tail} go` : `+haul/accept #${digits}${tail}`;
-}
-
-export const SURVEY_OFFERS: readonly { id: string; label: string }[] = SURVEYS.map((survey) => ({
-  id: survey.id,
-  label: `${survey.site_name} · Block ${String.fromCharCode(65 + survey.block)} (${survey.id})`,
-}));
-
-export function formatSurveyAcceptCommand(surveyId: string, commit = true): string {
-  const clean = surveyId.trim() || SURVEY_OFFERS[0]!.id;
-  return commit ? `+survey/accept ${clean} go` : `+survey/accept ${clean}`;
-}
-
 /** Wave OD: The mining sites, each with a field pad, which `+escort/post <hull> field=<site>` accepts. */
 export const ESCORT_FIELD_SITES: readonly { id: string; label: string }[] = PORT_IDS.filter((id) => PORTS[id].site).map(
   (id) => ({ id, label: `${PORTS[id].name} (${id})` }),
@@ -493,29 +418,6 @@ export interface EscortPostDraft {
   feeCredits: number;
   asOrg?: string | null;
   commit?: boolean;
-}
-
-/**
- * `+escort/post` takes the hull as one word, its dbref (`#123`): never a name
- * or `ship` (48e L8, clients:G4; `tacsim::services::escort::hull_word`).
- * Returns `null` when `hullDbref` is not a dbref, so the caller disables the
- * button rather than send a line the server can only refuse.
- */
-export function formatEscortPostCommand(
-  hullDbref: string | null | undefined,
-  destPort: string,
-  feeCredits: number,
-  commit = true,
-  asOrg?: string | null,
-): string | null {
-  return formatEscortPostByModeCommand({
-    mode: "passage",
-    hullDbref,
-    destPort,
-    feeCredits,
-    asOrg,
-    commit,
-  });
 }
 
 /**
@@ -551,40 +453,7 @@ export function formatEscortPostByModeCommand(draft: EscortPostDraft): string | 
   return `+escort/post ${h} to=${p} fee=${f}${orgTok}${goTok}`;
 }
 
-/** Wave OD: Formats `+escort/accept #<job> with=#<hull> [as=<org>] [go]`. */
-export function formatEscortAcceptCommand(
-  jobId: string | number | null | undefined,
-  hullDbref: string | null | undefined,
-  commit = true,
-  asOrg?: string | null,
-): string | null {
-  const digits = String(jobId ?? "").trim().replace(/^#/, "");
-  if (!/^\d+$/.test(digits) || Number(digits) <= 0) return null;
-  const h = (hullDbref ?? "").trim();
-  if (!isValidHullDbref(h)) return null;
-  const org = optionWord(asOrg);
-  if (org === null) return null;
-  const orgTok = org ? ` as=${org}` : "";
-  return commit
-    ? `+escort/accept #${digits} with=${h}${orgTok} go`
-    : `+escort/accept #${digits} with=${h}${orgTok}`;
-}
-
 // ---- Wave B (P0): Interactive Jobs, Industry, Debts & Graphical Chart Parsers ----
-
-export interface ParsedJobBoardCard {
-  id: string;
-  kind: string;
-  subject: string;
-  payText: string;
-  bondText: string | null;
-  termText: string;
-  poster: string;
-  takeCommand: string;
-  primaryLabel: string;
-  primaryCommand: string;
-  previewCommand: string | null;
-}
 
 export interface PriceChartSeriesPoint {
   x: number;
@@ -606,234 +475,7 @@ export interface PriceChartGeometry {
   oldestLabel: string;
   newestLabel: string;
 }
-/** Whether a job's command binds the player: it commits, or it hires. The others only ask or board. */
-export const bindsPlayer = (command: string): boolean => /\sgo$|^\+sortie\/hire\s/i.test(command);
-
-/**
- * Review B-14: Substitutes the server's `<hull>` placeholder (`+escort/accept N with=<hull>`,
- * `crates/tacsim/src/services/escort.rs:1619`) with the player's actual hull ref and refuses
- * any command that still contains literal `<` or `>` placeholders.
- */
-const VALID_HULL_DBREF_RE = /^#\d+$/;
-
-export function resolveJobCommandWithHull(
-  rawCmd: string | null | undefined,
-  activeHullRef: string | null | undefined,
-): string | null {
-  const cmd = (rawCmd ?? "").trim();
-  if (!cmd) return null;
-  let resolved = cmd;
-  if (/<hull>/i.test(resolved)) {
-    const hull = (activeHullRef ?? "").trim();
-    // Review B-158: Server escort accept (`crates/tacsim/src/services/escort.rs:1221-1227`)
-    // strictly parses `#<u32>` dbrefs; never substitute a hull name or placeholder.
-    if (!VALID_HULL_DBREF_RE.test(hull)) return null;
-    resolved = resolved.replace(/<hull>/gi, hull);
-  }
-  if (/[<>]/.test(resolved)) return null;
-  return resolved;
-}
-
-function resolveJobActionButtons(
-  kind: string,
-  takeCmd: string,
-): { primaryLabel: string; primaryCommand: string; previewCommand: string | null } {
-  const trimmed = takeCmd.trim();
-  const low = trimmed.toLowerCase();
-  const needsGo =
-    (low.startsWith("+haul/accept ") ||
-      low.startsWith("+escort/accept ") ||
-      low.startsWith("+survey/accept ") ||
-      low.startsWith("+salvage/accept ")) &&
-    !/\s+go$/i.test(trimmed);
-
-  if (isPageTo(trimmed)) {
-    return { primaryLabel: "Page", primaryCommand: `${trimmed}=`, previewCommand: null };
-  }
-  const primaryCommand = needsGo ? `${trimmed} go` : trimmed;
-  const previewCommand = needsGo ? trimmed : null;
-  if (low.startsWith("+haul/accept")) {
-    return { primaryLabel: "Accept Haul", primaryCommand, previewCommand };
-  }
-  if (low.startsWith("+escort/accept")) {
-    return { primaryLabel: "Accept Escort", primaryCommand, previewCommand };
-  }
-  if (low.startsWith("+survey/accept")) {
-    return { primaryLabel: "Accept Survey", primaryCommand, previewCommand };
-  }
-  if (low.startsWith("+salvage/accept")) {
-    return { primaryLabel: "Accept Retrieval", primaryCommand, previewCommand };
-  }
-  if (low.startsWith("+passage/offer")) {
-    return { primaryLabel: "Ask for Quote", primaryCommand, previewCommand: null };
-  }
-  if (low.startsWith("+sortie/hire")) {
-    return { primaryLabel: "Hire Crew", primaryCommand, previewCommand: null };
-  }
-  if (low.startsWith("+sortie/board")) {
-    return { primaryLabel: "Board Crew", primaryCommand, previewCommand: null };
-  }
-  return {
-    primaryLabel: `Accept ${kind}`,
-    primaryCommand,
-    previewCommand,
-  };
-}
-
-/**
- * Parses live `+market/jobs` and `+sortie/crew` output into interactive Job Board cards
- * with 1-click Accept / Hire / Offer actions (Wave B, P0).
- */
-export function parseJobBoardLines(lines: readonly string[]): ParsedJobBoardCard[] {
-  const out: ParsedJobBoardCard[] = [];
-  const seenCommands = new Set<string>();
-  let pendingJob: { kind: string; subject: string; payText: string; bondText: string | null } | null =
-    null;
-  let pendingCrew: { name: string; npcId: string; desc: string } | null = null;
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      const jobMatch = JOB_LINE_RE.exec(line);
-      if (jobMatch && jobMatch[1] && jobMatch[2] && jobMatch[3]) {
-        pendingJob = {
-          kind: jobMatch[1].trim(),
-          subject: jobMatch[2].trim(),
-          payText: jobMatch[3].trim(),
-          bondText: jobMatch[4]?.trim() || null,
-        };
-        pendingCrew = null;
-        continue;
-      }
-
-      const takeMatch = JOB_TAKE_RE.exec(line);
-      if (takeMatch && takeMatch[1] && takeMatch[2] && takeMatch[3] && pendingJob) {
-        const takeCommand = takeMatch[3].trim();
-        if (!seenCommands.has(takeCommand)) {
-          seenCommands.add(takeCommand);
-          const { primaryLabel, primaryCommand, previewCommand } = resolveJobActionButtons(
-            pendingJob.kind,
-            takeCommand,
-          );
-          const idTok = isPageTo(takeCommand) ? takeCommand : takeCommand.split(/\s+/)[1] ?? String(out.length + 1);
-          out.push({
-            id: `${pendingJob.kind.toLowerCase()}-${idTok}`,
-            kind: pendingJob.kind,
-            subject: pendingJob.subject,
-            payText: pendingJob.payText,
-            bondText: pendingJob.bondText,
-            termText: takeMatch[1].trim(),
-            poster: takeMatch[2].trim(),
-            takeCommand,
-            primaryLabel,
-            primaryCommand,
-            previewCommand,
-          });
-        }
-        pendingJob = null;
-        continue;
-      }
-
-      const crewHdr = CREW_HEADER_RE.exec(line);
-      if (crewHdr && crewHdr[1] && crewHdr[2] && crewHdr[3]) {
-        pendingCrew = {
-          name: crewHdr[1].trim(),
-          npcId: `#${crewHdr[2]}`,
-          desc: crewHdr[3].trim(),
-        };
-        pendingJob = null;
-        continue;
-      }
-
-      const crewHire = CREW_HIRE_CMD_RE.exec(line) ?? CREW_BOARD_CMD_RE.exec(line);
-      if (crewHire && crewHire[1]) {
-        const takeCommand = crewHire[1].trim();
-        if (!seenCommands.has(takeCommand)) {
-          seenCommands.add(takeCommand);
-          const isBoard = takeCommand.toLowerCase().startsWith("+sortie/board");
-          out.push({
-            id: `crew-${pendingCrew?.npcId ?? out.length + 1}`,
-            kind: "Crew",
-            subject: pendingCrew ? `${pendingCrew.name} — ${pendingCrew.desc}` : takeCommand,
-            payText: isBoard ? "Contract active" : "Daily wage",
-            bondText: null,
-            termText: isBoard ? "Ready to board" : "Port hiring terms",
-            poster: pendingCrew?.name ?? "Port Roster",
-            takeCommand,
-            primaryLabel: isBoard ? "Board Crew" : "Hire Crew",
-            primaryCommand: takeCommand,
-            previewCommand: null,
-          });
-        }
-        pendingCrew = null;
-      }
-    }
-  }
-  return out;
-}
-
 // ── Wave MG: Jobs Route Synergy, Profit-per-Tonne Yield & Hold Fit ───────────
-
-export interface JobCardEconomics {
-  payMajor: number;
-  bondMinor: number;
-  bondRoiPct: number;
-  haulTonnes: number;
-  payPerTonneCr: number;
-  destinationPortId: string | null;
-  destinationPortLabel: string | null;
-  isRouteSynergy: boolean;
-  synergyReason: string | null;
-  hasHoldCheck: boolean;
-  fitsHold: boolean;
-  holdDeficitTonnes: number;
-  holdFitText: string | null;
-  hasBondCheck: boolean;
-  affordsBond: boolean;
-  bondDeficitMinor: number;
-  bondFitText: string | null;
-  missingHull: boolean;
-  isTakeable: boolean;
-}
-
-export interface RankedJobBoardCard {
-  card: ParsedJobBoardCard;
-  economics: JobCardEconomics;
-  originalIndex: number;
-}
-
-export interface JobBoardRankingResult {
-  cards: RankedJobBoardCard[];
-  takeableCount: number;
-  synergyCount: number;
-  synergyPayTotalCr: number;
-  synergyPortLabel: string | null;
-  synergySummary: string | null;
-}
-
-const JOB_PAY_NUMBER_RE = /([\d,]+(?:\.\d+)?)/;
-// Review B-66: Real server haul subject (`crates/tacsim/src/services/haul.rs:1611-1615`):
-// `carry {qty} {label} to {venue_name}[ (duty ...)][ [OP]]`
-const HAUL_CARRY_SUBJECT_RE = /\bcarry\s+(\d+)\s+(.+?)\s+to\s+([^([]+)/i;
-const HAUL_TONNES_EXPLICIT_RE = /\b(\d+)\s*(?:t\b|tonnes?\b)/i;
-const HAUL_TONNES_LEADING_RE = /^\s*(\d+)\s+[a-z]/i;
-
-/**
- * Review B-66, B-176: the goods by id, by label, and by the label without its packing ("yard fittings" of "yard fittings,
- * crated"). It sizes a haul (`carry {qty} {label} to {port}`) while the server's own table is not there.
- */
-const GOOD_BY_NAME: ReadonlyMap<string, (typeof GOODS)[GoodId]> = new Map(
-  Object.entries(GOODS).flatMap(([id, good]) => {
-    const label = good.label.toLowerCase();
-    return [
-      [label.replace(/,.*$/, ""), good],
-      [label, good],
-      [id, good],
-    ] as const;
-  }),
-);
 
 type JobBoardGoodMassRef = {
   id?: string;
@@ -845,392 +487,16 @@ type JobBoardGoodMassRef = {
   stowage?: string;
 };
 
-function extractGoodMassKg(def: JobBoardGoodMassRef | undefined): number {
-  if (!def) return 0;
-  const val =
-    typeof def.massKgPerUnit === "number" && Number.isFinite(def.massKgPerUnit) && def.massKgPerUnit > 0
-      ? def.massKgPerUnit
-      : typeof def.massKg === "number" && Number.isFinite(def.massKg) && def.massKg > 0
-        ? def.massKg
-        : 0;
-  return val;
-}
-
-function extractGoodVolumeL(def: JobBoardGoodMassRef | undefined): number {
-  if (!def) return 0;
-  return typeof def.volumeLPerUnit === "number" && Number.isFinite(def.volumeLPerUnit) && def.volumeLPerUnit > 0
-    ? def.volumeLPerUnit
-    : typeof def.volumeL === "number" && Number.isFinite(def.volumeL) && def.volumeL > 0
-      ? def.volumeL
-      : 0;
-}
-
-/** A good's size and stowage. The mass and the volume are 0 when neither the goods feed nor the table has the good. */
-function resolveHaulGoodSpec(
-  rawGoodText: string,
-  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
-): { massKg: number; volumeL: number; stowage: string } {
-  const clean = rawGoodText.trim().toLowerCase().replace(/^tacsim:/, "");
-  if (!clean) return { massKg: 0, volumeL: 0, stowage: "stow.bulk" };
-  const slugGuess = clean.replace(/,.*$/, "").replace(/[\s-]+/g, "_");
-  let matchedDef: JobBoardGoodMassRef | undefined;
-  if (goodsById) {
-    matchedDef = goodsById.get(clean) ?? goodsById.get(slugGuess);
-    if (!matchedDef) {
-      for (const def of goodsById.values()) {
-        const lbl = (def.label ?? "").trim().toLowerCase();
-        const id = (def.id ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
-        if (lbl === clean || id === clean || id === slugGuess) {
-          matchedDef = def;
-          break;
-        }
-      }
-    }
-  }
-  const shipped = GOOD_BY_NAME.get(clean) ?? GOOD_BY_NAME.get(slugGuess);
-  const massKg = extractGoodMassKg(matchedDef) || (shipped?.mass_kg ?? 0);
-  const volumeL = extractGoodVolumeL(matchedDef) || (shipped?.volume_l ?? 0);
-  const stowage = matchedDef?.stowage?.trim().toLowerCase() || shipped?.stowage || "stow.bulk";
-  return { massKg, volumeL, stowage };
-}
-
-function formatTonnesCompact(tonnes: number): string {
-  if (!Number.isFinite(tonnes) || tonnes <= 0) return "0";
-  if (tonnes < 1) {
-    const fixed = tonnes.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
-    return fixed || "0.01";
-  }
-  const rounded = Math.round(tonnes * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
-}
-
-function hullClassRejectsOreStowage(hullClass?: string | null, hullUnit?: string | null): boolean {
-  const cls = (hullClass ?? "").trim().toLowerCase();
-  const unit = (hullUnit ?? "").trim().toLowerCase();
-  if (!cls && !unit) return false;
-  if (cls.includes("dray-p") || cls.includes("prospector") || cls.includes("lifter") || unit.includes("dray_p") || unit.includes("lifter")) {
-    return false;
-  }
-  // Standard Dray, Corvette, Halcyon, and Raider holds accept only `stow.bulk` (`units/*.json`).
-  return true;
-}
-
-/**
- * Review B-66: Canonical venue table built directly from shipped server ports and sites
- * (`crates/tacsim/content/lane/ceres_phobos.json`).
- */
-export function normalizeJobPortToken(raw: string | null | undefined): { id: string; label: string } | null {
-  const venue = venueNamed(raw);
-  return venue ? { id: venue.id, label: venue.label } : null;
-}
-
-/**
- * Wave MG: Evaluates job contract unit yield (`cr/t`), route synergy against the captain's
- * planned route or stowed cargo destination, and ship hold capacity fit, ranking route-synergy
- * contracts first and summarizing stackable payout.
- */
-export function evaluateAndRankJobBoardCards(params: {
-  cards: readonly ParsedJobBoardCard[];
-  selectedDestPort?: string | null;
-  bestCargoDestPort?: string | null;
-  freeHoldTonnes?: number | null;
-  freeHoldKg?: number | null;
-  freeHoldL?: number | null;
-  freeTankKg?: number | null;
-  freeStoresDays?: number | null;
-  hasHoldCapacity?: boolean;
-  hullClass?: string | null;
-  hullUnit?: string | null;
-  activeHullRef?: string | null;
-  availCreditsMinor?: number | null;
-  hasKnownBalance?: boolean;
-  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>;
-}): JobBoardRankingResult {
-  const {
-    cards,
-    selectedDestPort,
-    bestCargoDestPort,
-    freeHoldTonnes,
-    freeHoldKg,
-    freeHoldL,
-    freeTankKg,
-    freeStoresDays,
-    hasHoldCapacity,
-    hullClass,
-    hullUnit,
-    activeHullRef,
-    availCreditsMinor,
-    hasKnownBalance,
-    goodsById,
-  } = params;
-  // Review B-157: Distinguish known 0.00cr balance (cannot afford any bond) from unhydrated/unknown balance.
-  const balanceIsKnown =
-    typeof hasKnownBalance === "boolean"
-      ? hasKnownBalance
-      : typeof availCreditsMinor === "number" && Number.isFinite(availCreditsMinor) && availCreditsMinor >= 0;
-  const safeAvailCredits =
-    typeof availCreditsMinor === "number" && Number.isFinite(availCreditsMinor) && availCreditsMinor > 0
-      ? Math.trunc(availCreditsMinor)
-      : 0;
-  if (!cards || cards.length === 0) {
-    return {
-      cards: [],
-      takeableCount: 0,
-      synergyCount: 0,
-      synergyPayTotalCr: 0,
-      synergyPortLabel: null,
-      synergySummary: null,
-    };
-  }
-
-  const selPort = normalizeJobPortToken(selectedDestPort);
-  const cargoPort = normalizeJobPortToken(bestCargoDestPort);
-  const safeFreeHold = Math.max(0, Math.floor(freeHoldTonnes ?? 0));
-  const safeFreeHoldKg =
-    typeof freeHoldKg === "number" && Number.isFinite(freeHoldKg) && freeHoldKg >= 0
-      ? Math.trunc(freeHoldKg)
-      : safeFreeHold * 1000;
-  const hasVolumeCheck = typeof freeHoldL === "number" && Number.isFinite(freeHoldL) && freeHoldL >= 0;
-  const safeFreeHoldL = hasVolumeCheck ? Math.trunc(freeHoldL!) : 0;
-  const hasTankCheck = typeof freeTankKg === "number" && Number.isFinite(freeTankKg) && freeTankKg >= 0;
-  const safeFreeTankKg = hasTankCheck ? Math.trunc(freeTankKg!) : 0;
-  const hasStoresCheck = typeof freeStoresDays === "number" && Number.isFinite(freeStoresDays) && freeStoresDays >= 0;
-  const safeFreeStoresDays = hasStoresCheck ? Math.trunc(freeStoresDays!) : 0;
-  const rejectsOre = hullClassRejectsOreStowage(hullClass, hullUnit);
-
-  let synergyCount = 0;
-  let synergyPayTotal = 0;
-  let synergyPortLabel: string | null = cargoPort?.label ?? selPort?.label ?? null;
-
-  const ranked: RankedJobBoardCard[] = cards.map((card, originalIndex) => {
-    const pm = JOB_PAY_NUMBER_RE.exec(card.payText || "");
-    const parsedPay = pm ? Number(pm[1]!.replaceAll(",", "")) : 0;
-    const payMajor = Number.isFinite(parsedPay) && parsedPay > 0 ? parsedPay : 0;
-
-    const isHaul = (card.kind || "").toLowerCase().includes("haul");
-    let haulTonnes = 0;
-    let haulMassKgExact = 0;
-    let haulMassTonnesExact = 0;
-    let haulVolumeLExact = 0;
-    let haulQtyUnits = 0;
-    let haulStowage = "stow.bulk";
-    if (isHaul && card.subject) {
-      const cm = HAUL_CARRY_SUBJECT_RE.exec(card.subject);
-      if (cm && cm[1] && cm[2]) {
-        const qtyUnits = Number(cm[1]);
-        const spec = resolveHaulGoodSpec(cm[2], goodsById);
-        if (Number.isFinite(qtyUnits) && qtyUnits > 0 && spec.massKg > 0) {
-          haulQtyUnits = Math.trunc(qtyUnits);
-          haulMassKgExact = qtyUnits * spec.massKg;
-          haulMassTonnesExact = haulMassKgExact / 1000;
-          haulVolumeLExact = qtyUnits * spec.volumeL;
-          haulStowage = spec.stowage;
-          haulTonnes = haulMassTonnesExact >= 1 ? Math.ceil(haulMassTonnesExact) : 1;
-        }
-      } else {
-        const tm = HAUL_TONNES_EXPLICIT_RE.exec(card.subject) ?? HAUL_TONNES_LEADING_RE.exec(card.subject);
-        const parsedT = tm ? Number(tm[1]) : 0;
-        if (Number.isFinite(parsedT) && parsedT > 0) {
-          haulTonnes = Math.trunc(parsedT);
-          haulMassTonnesExact = haulTonnes;
-          haulMassKgExact = haulTonnes * 1000;
-          haulQtyUnits = haulTonnes;
-          // Try inferring stowage & volume from explicit subject text (e.g. `30 t volatiles` or `15 t alloys`)
-          const goodHint = card.subject
-            .replace(/^\s*\d+\s*(?:t\b|tonnes?\b)?\s*/i, "")
-            .replace(/\s+to\s+.*$/i, "")
-            .trim();
-          const spec = resolveHaulGoodSpec(goodHint, goodsById);
-          haulVolumeLExact = haulTonnes * spec.volumeL;
-          haulStowage = spec.stowage;
-        }
-      }
-    }
-
-    const payPerTonneCr =
-      payMajor > 0 && haulMassTonnesExact > 0
-        ? Math.max(1, Math.round(payMajor / haulMassTonnesExact))
-        : 0;
-
-    const dest = lastVenueIn(card.subject);
-
-    let isRouteSynergy = false;
-    let synergyReason: string | null = null;
-    if (dest) {
-      const matchesCargo = Boolean(cargoPort && dest.id === cargoPort.id);
-      const matchesSelected = Boolean(selPort && dest.id === selPort.id);
-      if (matchesCargo || matchesSelected) {
-        isRouteSynergy = true;
-        synergyReason = matchesCargo
-          ? `Stacks with hold cargo → ${dest.label}`
-          : `Matches planned route → ${dest.label}`;
-        synergyCount++;
-        synergyPayTotal += payMajor;
-        if (!synergyPortLabel) synergyPortLabel = dest.label;
-      }
-    }
-
-    let hasHoldCheck = false;
-    let fitsHold = true;
-    let holdDeficitTonnes = 0;
-    let holdFitText: string | null = null;
-    // Review B-176: Mirror server `PortCapacity::plan_check` (`market.rs:1030-1060`):
-    // check compartment stowage tag, exact mass (kg), and exact packed volume (L).
-    if (isHaul && haulVolumeLExact <= 0 && hasHoldCapacity) {
-      holdFitText = "Fit not known";
-    } else if (isHaul && haulMassKgExact > 0 && hasHoldCapacity) {
-      hasHoldCheck = true;
-      if (haulStowage === "stow.provisions") {
-        if (hasStoresCheck) {
-          if (haulQtyUnits <= safeFreeStoresDays) {
-            fitsHold = true;
-            holdFitText = `Fits locker (${haulQtyUnits}/${safeFreeStoresDays}d free)`;
-          } else {
-            fitsHold = false;
-            holdDeficitTonnes = Math.max(1, Math.ceil(((haulQtyUnits - safeFreeStoresDays) * 4) / 1000));
-            holdFitText = `Over locker (+${haulQtyUnits - safeFreeStoresDays}d short)`;
-          }
-        } else if (haulMassKgExact <= safeFreeHoldKg) {
-          fitsHold = true;
-          holdFitText = `Fits hold (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(safeFreeHoldKg / 1000)}t free)`;
-        } else {
-          fitsHold = false;
-          holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeHoldKg) / 1000));
-          holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
-        }
-      } else if (haulStowage === "stow.propellant") {
-        if (hasTankCheck) {
-          const tankFreeT = safeFreeTankKg / 1000;
-          if (haulMassKgExact <= safeFreeTankKg) {
-            fitsHold = true;
-            holdFitText = `Fits tank (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(tankFreeT)}t free)`;
-          } else {
-            fitsHold = false;
-            holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeTankKg) / 1000));
-            holdFitText = `Over tank (+${holdDeficitTonnes}t short)`;
-          }
-        } else if (haulMassKgExact <= safeFreeHoldKg) {
-          fitsHold = true;
-          holdFitText = `Fits hold (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(safeFreeHoldKg / 1000)}t free)`;
-        } else {
-          fitsHold = false;
-          holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeHoldKg) / 1000));
-          holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
-        }
-      } else if (haulStowage === "stow.ore" && rejectsOre) {
-        fitsHold = false;
-        holdDeficitTonnes = Math.max(1, Math.ceil(haulMassTonnesExact));
-        holdFitText = "Ore hold required (Dray-P)";
-      } else {
-        const massFits = haulMassKgExact <= safeFreeHoldKg;
-        const volumeFits = !hasVolumeCheck || haulVolumeLExact <= safeFreeHoldL;
-        if (massFits && volumeFits) {
-          fitsHold = true;
-          holdFitText = `Fits hold (${formatTonnesCompact(haulMassTonnesExact)}/${formatTonnesCompact(safeFreeHoldKg / 1000)}t free)`;
-        } else if (!massFits) {
-          fitsHold = false;
-          holdDeficitTonnes = Math.max(1, Math.ceil((haulMassKgExact - safeFreeHoldKg) / 1000));
-          holdFitText = `Over hold (+${holdDeficitTonnes}t short)`;
-        } else {
-          fitsHold = false;
-          const volShortM3 = Math.max(0.1, (haulVolumeLExact - safeFreeHoldL) / 1000);
-          holdDeficitTonnes = Math.max(1, Math.ceil(volShortM3));
-          holdFitText = `Over volume (+${volShortM3.toFixed(1)} m³ short)`;
-        }
-      }
-    }
-
-    let bondMinor = 0;
-    let bondRoiPct = 0;
-    let hasBondCheck = false;
-    let affordsBond = true;
-    let bondDeficitMinor = 0;
-    let bondFitText: string | null = null;
-    if (card.bondText) {
-      const bm = JOB_PAY_NUMBER_RE.exec(card.bondText);
-      const parsedBond = bm && bm[1] ? Number(bm[1].replaceAll(",", "")) : 0;
-      if (Number.isFinite(parsedBond) && parsedBond > 0) {
-        bondMinor = Math.round(parsedBond * 100);
-        if (payMajor > 0) bondRoiPct = Math.round((payMajor * 100) / parsedBond);
-        if (balanceIsKnown) {
-          hasBondCheck = true;
-          if (bondMinor <= safeAvailCredits) {
-            affordsBond = true;
-            bondFitText = bondRoiPct > 0 ? `Bond OK (${bondRoiPct}% ROI)` : "Bond OK";
-          } else {
-            affordsBond = false;
-            bondDeficitMinor = bondMinor - safeAvailCredits;
-            bondFitText = `Short Bond (-${(bondDeficitMinor / 100).toFixed(2)}cr)`;
-          }
-        }
-      }
-    }
-    // Review B-175: Escort jobs missing a valid `#<u32>` hull are NOT takeable and must be excluded by Takeable Only.
-    const requiresHull = /<hull>/i.test(card.primaryCommand || "");
-    const missingHull =
-      requiresHull && activeHullRef !== undefined && resolveJobCommandWithHull(card.primaryCommand, activeHullRef) === null;
-    const isTakeable = (!hasHoldCheck || fitsHold) && (!hasBondCheck || affordsBond) && !missingHull;
-
-    return {
-      card,
-      economics: {
-        payMajor,
-        bondMinor,
-        bondRoiPct,
-        haulTonnes,
-        payPerTonneCr,
-        destinationPortId: dest?.id ?? null,
-        destinationPortLabel: dest?.label ?? null,
-        isRouteSynergy,
-        synergyReason,
-        hasHoldCheck,
-        fitsHold,
-        holdDeficitTonnes,
-        holdFitText,
-        hasBondCheck,
-        affordsBond,
-        bondDeficitMinor,
-        bondFitText,
-        missingHull,
-        isTakeable,
-      },
-      originalIndex,
-    };
-  });
-
-  ranked.sort((a, b) => {
-    const aTier = a.economics.isRouteSynergy
-      ? (a.economics.isTakeable ? 3 : 2)
-      : (a.economics.isTakeable ? 1 : 0);
-    const bTier = b.economics.isRouteSynergy
-      ? (b.economics.isTakeable ? 3 : 2)
-      : (b.economics.isTakeable ? 1 : 0);
-    if (bTier !== aTier) return bTier - aTier;
-    if (b.economics.payPerTonneCr !== a.economics.payPerTonneCr) {
-      return b.economics.payPerTonneCr - a.economics.payPerTonneCr;
-    }
-    if (b.economics.payMajor !== a.economics.payMajor) {
-      return b.economics.payMajor - a.economics.payMajor;
-    }
-    return a.originalIndex - b.originalIndex;
-  });
-
-  const takeableCount = ranked.filter((r) => r.economics.isTakeable).length;
-  const roundedSynergyCr = Math.round(synergyPayTotal);
-  const synergySummary =
-    synergyCount > 0
-      ? `Route Synergy · ${synergyCount} ${synergyCount === 1 ? "contract" : "contracts"}${synergyPortLabel ? ` → ${synergyPortLabel}` : ""}${roundedSynergyCr > 0 ? ` (+${roundedSynergyCr}cr stackable)` : ""}`
-      : null;
-
+/** A good's size in the server's catalog, or in the figures of the build. Both are 0 when neither has the good. */
+function goodSize(goodSlug: string, goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>): { massKg: number; volumeL: number } {
+  const id = goodSlug.trim().toLowerCase().replace(/^tacsim:/, "");
+  const [served, built] = [goodsById?.get(id), GOODS[id as GoodId]];
   return {
-    cards: ranked,
-    takeableCount,
-    synergyCount,
-    synergyPayTotalCr: roundedSynergyCr,
-    synergyPortLabel,
-    synergySummary,
+    massKg: served?.massKgPerUnit || served?.massKg || (built?.mass_kg ?? 0),
+    volumeL: served?.volumeLPerUnit || served?.volumeL || (built?.volume_l ?? 0),
   };
 }
+
 /**
  * Computes SVG polyline and marker coordinates for the graphical 24-week Ask & Bid chart.
  */
@@ -1601,256 +867,6 @@ export function parseCoopStatementLines(lines: readonly string[]): ParsedCoopSta
     }
   }
   return st;
-}
-
-export interface ParsedActiveCrewCard {
-  npcId: string;
-  employerId: string;
-  roleSummary: string;
-  wageSummary: string | null;
-  boardCommand: string;
-  unseatCommand: string;
-  dischargeCommand: string;
-}
-
-export interface ParsedPassageCard {
-  travelerName: string;
-  targetRef: string;
-  destination: string;
-  hullName: string;
-  fareText: string;
-  phase: "ready_to_board" | "awaiting_funds" | "aboard" | "delivered" | "canceled";
-  statusText: string;
-  canBoard: boolean;
-  canCancel: boolean;
-  boardCommand: string;
-  cancelCommand: string;
-}
-
-export interface ParsedActiveRoster {
-  crew: ParsedActiveCrewCard[];
-  passengers: ParsedPassageCard[];
-  noPassages: boolean;
-}
-
-/**
- * Wave F: Parses `+sortie/contract` & `+passage` lines into interactive Active Crew & Passenger Roster cards.
- */
-export function parseActiveRosterLines(lines: readonly string[]): ParsedActiveRoster {
-  const crewById = new Map<string, ParsedActiveCrewCard>();
-  const passByName = new Map<string, ParsedPassageCard>();
-  let noPassages = false;
-  let lastCrew: ParsedActiveCrewCard | null = null;
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      if (NO_PASSAGE_RE.test(line)) {
-        noPassages = true;
-        continue;
-      }
-
-      const cm = CREW_CONTRACT_HEAD_RE.exec(line);
-      if (cm && cm[1] && cm[2] && cm[3]) {
-        const npcId = `#${cm[1]}`;
-        const card: ParsedActiveCrewCard = {
-          npcId,
-          employerId: `#${cm[2]}`,
-          roleSummary: cm[3].trim(),
-          wageSummary: null,
-          boardCommand: `+sortie/board ${npcId}`,
-          unseatCommand: `+sortie/unseat ${npcId}`,
-          dischargeCommand: `+sortie/discharge ${npcId}`,
-        };
-        crewById.set(npcId, card);
-        lastCrew = card;
-        continue;
-      }
-
-      if (lastCrew && CREW_WAGE_LINE_RE.test(line)) {
-        lastCrew.wageSummary = line;
-        continue;
-      }
-
-      const pm = PASSAGE_ROW_RE.exec(line);
-      if (pm && pm[1] && pm[2] && pm[3] && pm[4] && pm[5]) {
-        const travelerName = pm[1].trim();
-        const statusText = pm[2].trim();
-        const low = statusText.toLowerCase();
-        let phase: ParsedPassageCard["phase"] = "awaiting_funds";
-        if (low.includes("ready to board")) phase = "ready_to_board";
-        else if (low === "aboard") phase = "aboard";
-        else if (low.startsWith("arrived")) phase = "delivered";
-        else if (low.startsWith("canceled")) phase = "canceled";
-
-        noPassages = false;
-        passByName.set(travelerName.toLowerCase(), {
-          travelerName,
-          targetRef: travelerName,
-          destination: pm[3].trim(),
-          hullName: pm[4].trim(),
-          fareText: pm[5].trim(),
-          phase,
-          statusText,
-          canBoard: phase === "ready_to_board",
-          canCancel: phase === "ready_to_board" || phase === "awaiting_funds",
-          boardCommand: `+passage/board ${travelerName}`,
-          cancelCommand: `+passage/cancel ${travelerName}`,
-        });
-        lastCrew = null;
-      }
-    }
-  }
-
-  return {
-    crew: [...crewById.values()],
-    passengers: [...passByName.values()],
-    noPassages: noPassages && passByName.size === 0,
-  };
-}
-
-export interface ParsedActiveContractCard {
-  kind: "Haul" | "Escort" | "Survey" | "Retrieval";
-  contractId: string;
-  title: string;
-  stage: string;
-  destinationPort: string | null;
-  destinationPortId: string | null;
-  primaryLabel: string | null;
-  primaryCommand: string | null;
-  isUrgentOrActive: boolean;
-}
-
-export interface ParsedActiveContractsPortfolio {
-  contracts: ParsedActiveContractCard[];
-  emptyNotice: string | null;
-}
-
-/**
- * Wave G: Parses `+haul`, `+escort`, `+survey`, and `+salvage/jobs` into interactive contract cards.
- */
-export function parseActiveContractsLines(
-  lines: readonly string[],
-): ParsedActiveContractsPortfolio {
-  const byKey = new Map<string, ParsedActiveContractCard>();
-  let emptyNotice: string | null = null;
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      if (
-        /^You have no hauls\.?$/i.test(line) ||
-        /^You have no escorts\.?$/i.test(line) ||
-        /^No retrieval jobs are open\.?$/i.test(line)
-      ) {
-        emptyNotice = line;
-        continue;
-      }
-
-      const hm = HAUL_ROW_RE.exec(line);
-      if (hm && hm[1] && hm[2] && hm[3] && hm[4] && hm[5] && hm[6]) {
-        const id = hm[1].trim();
-        const dest = hm[5].trim();
-        const stage = hm[6].trim();
-        const low = stage.toLowerCase();
-        byKey.set(`haul:${id}`, {
-          kind: "Haul",
-          contractId: id,
-          title: `${hm[2].trim()} ${hm[3].trim()} (${hm[4].trim()} → ${dest})`,
-          stage,
-          destinationPort: dest,
-          destinationPortId: venueNamed(dest)?.id ?? null,
-          primaryLabel: low.includes("aboard")
-            ? "Deliver Haul"
-            : low.startsWith("posted")
-              ? "Withdraw Haul"
-              : null,
-          primaryCommand: low.includes("aboard")
-            ? `+haul/deliver ${id} go`
-            : low.startsWith("posted")
-              ? `+haul/withdraw ${id} go`
-              : null,
-          isUrgentOrActive: low.includes("aboard") || low.includes("taken"),
-        });
-        continue;
-      }
-
-      const em = ESCORT_ROW_RE.exec(line);
-      if (em && em[1] && em[2] && em[3] && em[4]) {
-        const id = em[1].trim();
-        const stage = em[4].trim();
-        const low = stage.toLowerCase();
-        byKey.set(`escort:${id}`, {
-          kind: "Escort",
-          contractId: id,
-          title: `Escort ${em[2].trim()} (${em[3].trim()})`,
-          stage,
-          destinationPort: null,
-          destinationPortId: null,
-          primaryLabel: low.startsWith("posted") ? "Withdraw Escort" : null,
-          primaryCommand: low.startsWith("posted") ? `+escort/withdraw ${id} go` : null,
-          isUrgentOrActive: low.includes("under way") || low.includes("taken"),
-        });
-        continue;
-      }
-
-      const sm = SURVEY_ROW_RE.exec(line);
-      if (sm && sm[1] && sm[2] && sm[3] && sm[4] && sm[5] && sm[6]) {
-        const id = sm[1].trim();
-        const state = sm[6].trim();
-        const low = state.toLowerCase();
-        byKey.set(`survey:${id}`, {
-          kind: "Survey",
-          contractId: id,
-          title: `${sm[2].trim()} Block ${sm[3].trim()} (${sm[4].trim()} · ${sm[5].trim()}d)`,
-          stage: state,
-          destinationPort: null,
-          destinationPortId: null,
-          primaryLabel: low.startsWith("yours:")
-            ? "Cancel Survey"
-            : low === "open"
-              ? "Accept Survey"
-              : null,
-          primaryCommand: low.startsWith("yours:")
-            ? `+survey/cancel ${id} go`
-            : low === "open"
-              ? `+survey/accept ${id} go`
-              : null,
-          isUrgentOrActive: low.startsWith("yours:"),
-        });
-        continue;
-      }
-
-      const rm = RETRIEVAL_ROW_RE.exec(line);
-      if (rm && rm[1] && rm[2] && rm[3] && rm[4] && rm[5] && rm[6]) {
-        const id = rm[1].trim();
-        const port = rm[4].trim();
-        const tail = (rm[7] ?? "").trim();
-        const taken = tail.toLowerCase().includes("taken");
-        byKey.set(`retrieval:${id}`, {
-          kind: "Retrieval",
-          contractId: id,
-          title: `Retrieve ${rm[2].trim()} (${rm[3].trim()} → ${port}) · ${rm[5].trim()}`,
-          stage: `${rm[6].trim()} IC days left${tail ? ` ${tail}` : ""}`,
-          destinationPort: port,
-          destinationPortId: venueNamed(port)?.id ?? null,
-          primaryLabel: taken ? null : "Accept Retrieval",
-          primaryCommand: taken ? null : `+salvage/accept ${id} go`,
-          isUrgentOrActive: !taken,
-        });
-      }
-    }
-  }
-
-  const contracts = [...byKey.values()];
-  return {
-    contracts,
-    emptyNotice: contracts.length === 0 ? emptyNotice : null,
-  };
 }
 
 // Review B-58: Server `+market/post` (`crates/mush-market/src/commands.rs:1258-1266`,
@@ -2674,68 +1690,10 @@ export function parsePilotConditionLines(lines: readonly string[]): ParsedPilotC
 
 export type SalvageContestGround = "" | "recovery" | "procedure" | "right";
 
-export interface ParsedSalvageClaimRow {
-  hullId: string;
-  hullRef: string;
-  hullName: string;
-  site: string;
-  carrier: string;
-  claimStage: "owed" | "filed";
-  contractId: string | null;
-  windowText: string;
-  contestCount: number;
-  roles: string[];
-  isCustodian: boolean;
-  answersForTitle: boolean;
-  isLandholder: boolean;
-  holdsEvidence: boolean;
-}
-
-export interface ParsedRestoredHullListing {
-  hullId: string;
-  hullRef: string;
-  hullName: string;
-  house: string;
-  port: string;
-  priceText: string;
-  previewCommand: string;
-  buyCommand: string;
-}
-
-export interface ParsedSalvageBlackBox {
-  hullName: string;
-  lines: string;
-}
-
-export interface ParsedSalvageBuyPreview {
-  house: string;
-  hullName: string;
-  port: string;
-  priceText: string;
-}
-
-export interface ParsedSalvageDesk {
-  hasData: boolean;
-  noClaims: boolean;
-  noForSale: boolean;
-  claims: ParsedSalvageClaimRow[];
-  forSaleHulls: ParsedRestoredHullListing[];
-  blackBoxReadout: ParsedSalvageBlackBox | null;
-  buyPreview: ParsedSalvageBuyPreview | null;
-  latestNotice: string | null;
-}
-
 function normalizeSalvageHullRef(raw: string): string {
   const clean = raw.trim();
   if (!clean) return "";
   return /^\d+$/.test(clean) ? `#${clean}` : clean;
-}
-
-/** Wave OA: `+salvage/claim <hull> [go]` */
-export function formatSalvageClaimCommand(hullRef: string, confirm: boolean): string {
-  const ref = normalizeSalvageHullRef(hullRef);
-  if (!ref) return "";
-  return confirm ? `+salvage/claim ${ref} go` : `+salvage/claim ${ref}`;
 }
 
 /** Wave OA: `+salvage/contest <hull>[=recovery|procedure|right] [go]` */
@@ -2848,148 +1806,6 @@ export function formatSalvageRetrieveCommand(
       ? ` fee=${Math.trunc(feeCredits)}`
       : "";
   return confirm ? `+salvage/retrieve ${head}${feePart} go` : `+salvage/retrieve ${head}${feePart}`;
-}
-
-/** Wave OA: `+salvage/buy <hull> [go]` */
-export function formatSalvageBuyCommand(hullRef: string, confirm: boolean): string {
-  const ref = normalizeSalvageHullRef(hullRef);
-  if (!ref) return "";
-  return confirm ? `+salvage/buy ${ref} go` : `+salvage/buy ${ref}`;
-}
-const SALVAGE_FILED_STAGE_RE =
-  /^filed\s+as\s+contract\s+#(\d+),\s*(.+?),\s*(\d+)\s+contest\(s\)$/i;
-
-/** Wave OA: Parses `+salvage`, `+salvage/forsale`, `+salvage/inspect`, and recovery house sale/legal prose. */
-export function parseSalvageDeskLines(lines: readonly string[]): ParsedSalvageDesk {
-  const desk: ParsedSalvageDesk = {
-    hasData: false,
-    noClaims: false,
-    noForSale: false,
-    claims: [],
-    forSaleHulls: [],
-    blackBoxReadout: null,
-    buyPreview: null,
-    latestNotice: null,
-  };
-  const claimMap = new Map<string, ParsedSalvageClaimRow>();
-  const hullMap = new Map<string, ParsedRestoredHullListing>();
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      if (SALVAGE_NO_CLAIMS_RE.test(line)) {
-        desk.hasData = true;
-        desk.noClaims = true;
-        claimMap.clear();
-        continue;
-      }
-
-      if (SALVAGE_FORSALE_HEAD_RE.test(line)) {
-        desk.hasData = true;
-        desk.noForSale = false;
-        hullMap.clear();
-        continue;
-      }
-
-      if (SALVAGE_NONE_FORSALE_RE.test(line)) {
-        desk.hasData = true;
-        desk.noForSale = true;
-        hullMap.clear();
-        continue;
-      }
-
-      const cm = SALVAGE_CLAIM_ROW_RE.exec(line);
-      if (cm && cm[1] && cm[2] && cm[3] && cm[4] && cm[5] && cm[6]) {
-        desk.hasData = true;
-        desk.noClaims = false;
-        const hullId = cm[1].trim();
-        const rawStage = cm[5].trim();
-        const fm = SALVAGE_FILED_STAGE_RE.exec(rawStage);
-        const roles = cm[6]
-          .split(",")
-          .map((r) => r.trim())
-          .filter(Boolean);
-        const lowRoles = roles.map((r) => r.toLowerCase());
-        claimMap.set(hullId, {
-          hullId,
-          hullRef: `#${hullId}`,
-          hullName: cm[2].trim(),
-          site: cm[3].trim(),
-          carrier: cm[4].trim(),
-          claimStage: fm ? "filed" : "owed",
-          contractId: fm && fm[1] ? fm[1].trim() : null,
-          windowText: fm && fm[2] ? fm[2].trim() : rawStage,
-          contestCount: fm && fm[3] ? Number.parseInt(fm[3], 10) || 0 : 0,
-          roles,
-          isCustodian: lowRoles.includes("custodian"),
-          answersForTitle: lowRoles.some((r) => r.includes("answers for the title")),
-          isLandholder: lowRoles.includes("landholder"),
-          holdsEvidence: lowRoles.some((r) => r.includes("evidence")),
-        });
-        continue;
-      }
-
-      const fsm = SALVAGE_FORSALE_ROW_RE.exec(line);
-      if (fsm && fsm[1] && fsm[2] && fsm[3] && fsm[4] && fsm[5]) {
-        desk.hasData = true;
-        desk.noForSale = false;
-        const hullId = fsm[1].trim();
-        hullMap.set(hullId, {
-          hullId,
-          hullRef: `#${hullId}`,
-          hullName: fsm[2].trim(),
-          house: fsm[3].trim(),
-          port: fsm[4].trim(),
-          priceText: fsm[5].trim(),
-          previewCommand: `+salvage/buy #${hullId}`,
-          buyCommand: `+salvage/buy #${hullId} go`,
-        });
-        continue;
-      }
-
-      const bpm = SALVAGE_BUY_PREVIEW_RE.exec(line);
-      if (bpm && bpm[1] && bpm[2] && bpm[3] && bpm[4]) {
-        desk.hasData = true;
-        desk.buyPreview = {
-          house: bpm[1].trim(),
-          hullName: bpm[2].trim(),
-          port: bpm[3].trim(),
-          priceText: bpm[4].trim(),
-        };
-        desk.latestNotice = line;
-        continue;
-      }
-
-      if (SALVAGE_BUY_FILED_RE.test(line)) {
-        desk.hasData = true;
-        desk.buyPreview = null;
-        desk.latestNotice = line;
-        continue;
-      }
-
-      const im = SALVAGE_INSPECTED_RE.exec(line);
-      if (im && im[1] && im[2]) {
-        desk.hasData = true;
-        desk.blackBoxReadout = {
-          hullName: im[1].trim(),
-          lines: im[2].trim(),
-        };
-        desk.latestNotice = line;
-        continue;
-      }
-
-      if (SALVAGE_NOTICE_RE.test(line)) {
-        desk.hasData = true;
-        desk.latestNotice = line;
-      }
-    }
-  }
-
-  desk.claims = [...claimMap.values()];
-  desk.forSaleHulls = [...hullMap.values()];
-  return desk;
 }
 
 // ---- Wave OE: Org Treasury, Escrow Holds, Obligations & Bilateral Contracts Governance ----
@@ -6382,7 +5198,7 @@ function clampLegQuantity(
   creditsMinor: number | null,
   goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
 ): { qty: number; reason: LoadLimitReason; volL: number } {
-  const { massKg, volumeL: volL } = resolveHaulGoodSpec(goodSlug, goodsById);
+  const { massKg, volumeL: volL } = goodSize(goodSlug, goodsById);
   if (massKg <= 0 || volL <= 0) return { qty: 0, reason: "volume", volL };
   const byMass = Math.floor(Math.max(0, freeKg) / massKg);
   const byVol = Math.floor(Math.max(0, freeVolumeLiters) / volL);
@@ -7837,19 +6653,6 @@ export interface OptimalCargoMixPlan {
   plotRouteCommand: string | null;
 }
 
-export interface StackedDestinationJob {
-  key: string;
-  kind: string;
-  subject: string;
-  payText: string;
-  payMinor: number;
-  bondMinor: number;
-  reservedMassKg: number;
-  reservedVolumeL: number;
-  primaryLabel: string;
-  primaryCommand: string;
-}
-
 export interface JobAndTradeStackPlan {
   destPortId: string;
   destPortName: string;
@@ -7859,9 +6662,8 @@ export interface JobAndTradeStackPlan {
   reservedJobBondMinor: number;
   speculativeCargoProfitMinor: number;
   combinedVoyageGrossMinor: number;
-  stackedJobs: StackedDestinationJob[];
+  stackedJobs: JobFacts[];
   remainingCargoMix: OptimalCargoMixPlan;
-  refreshJobsCommand: string;
 }
 
 interface MixCandidate {
@@ -8073,28 +6875,16 @@ export function buildOptimalCargoMixPlan(
   };
 }
 
-/** What a haul takes of the hold, or null when the size of its good is not known (53a B-258). */
-function haulHoldLoad(
-  subject: string,
-  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
-): { massKg: number; volumeL: number } | null {
-  const carried = HAUL_CARRY_SUBJECT_RE.exec(subject);
-  const { massKg, volumeL, stowage } = resolveHaulGoodSpec(carried?.[2] ?? "", goodsById);
-  if (!carried || massKg <= 0 || volumeL <= 0) return null;
-  // Fuel goes to the tank and provisions to the stores.
-  if (stowage === "stow.propellant" || stowage === "stow.provisions") return { massKg: 0, volumeL: 0 };
-  return { massKg: Number(carried[1]) * massKg, volumeL: Number(carried[1]) * volumeL };
-}
-
-function jobMatchesDestinationHub(subject: string, destHub: string): boolean {
-  return lastVenueIn(subject)?.id === destHub;
+/** What the hold keeps for a job. Fuel goes to the tank and provisions to the stores. */
+function holdLoad({ good, massKg, volumeL }: JobFacts): { massKg: number; volumeL: number } {
+  const stowage = GOODS[good as GoodId]?.stowage;
+  return stowage === "stow.propellant" || stowage === "stow.provisions" ? { massKg: 0, volumeL: 0 } : { massKg, volumeL };
 }
 
 export function buildJobAndTradeStackPlan(
-  jobs: readonly ParsedJobBoardCard[] | null | undefined,
+  jobs: readonly JobFacts[],
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   destPortId?: string | null,
-  goodsById?: ReadonlyMap<string, JobBoardGoodMassRef>,
 ): JobAndTradeStackPlan {
   const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
   const rawDest = normalizeCorridorHubId(destPortId);
@@ -8103,31 +6893,8 @@ export function buildJobAndTradeStackPlan(
 
   const creditsMinor = knownCreditsMinor(trade);
 
-  const matching: StackedDestinationJob[] = [];
-  for (let i = 0; i < (jobs ?? []).length; i++) {
-    const j = jobs![i]!;
-    if (!jobMatchesDestinationHub(j.subject, destHub)) continue;
-    const payMinor = creditsTextMinor(j.payText);
-    const bondMinor = j.bondText ? creditsTextMinor(j.bondText) : 0;
-    const load = j.kind.toLowerCase() === "haul" ? haulHoldLoad(j.subject, goodsById) : { massKg: 0, volumeL: 0 };
-    if (!load) continue;
-    matching.push({
-      key: j.id || `${j.kind}_${i}`,
-      kind: j.kind,
-      subject: j.subject,
-      payText: j.payText,
-      payMinor,
-      bondMinor,
-      reservedMassKg: load.massKg,
-      reservedVolumeL: load.volumeL,
-      primaryLabel: j.primaryLabel,
-      primaryCommand: j.primaryCommand || j.takeCommand,
-    });
-  }
-
-  matching.sort((a, b) => b.payMinor - a.payMinor);
-
-  const stackedJobs: StackedDestinationJob[] = [];
+  const matching = jobs.filter((job) => job.endsAt === destHub).sort((a, b) => b.payMinor - a.payMinor);
+  const stackedJobs: JobFacts[] = [];
   let { freeKg: remMassKg, freeVolumeLiters: remVolumeL } = freeHold(trade ?? {});
   let remCredits = creditsMinor ?? Number.POSITIVE_INFINITY;
   let guaranteedJobPayMinor = 0;
@@ -8136,15 +6903,15 @@ export function buildJobAndTradeStackPlan(
   let reservedJobBondMinor = 0;
 
   for (const job of matching) {
-    if (job.reservedMassKg > remMassKg || job.reservedVolumeL > remVolumeL) continue;
-    if (job.bondMinor > remCredits) continue;
+    const load = holdLoad(job);
+    if (load.massKg > remMassKg || load.volumeL > remVolumeL || job.bondMinor > remCredits) continue;
     stackedJobs.push(job);
-    remMassKg -= job.reservedMassKg;
-    remVolumeL -= job.reservedVolumeL;
+    remMassKg -= load.massKg;
+    remVolumeL -= load.volumeL;
     remCredits -= job.bondMinor;
     guaranteedJobPayMinor += job.payMinor;
-    reservedJobMassKg += job.reservedMassKg;
-    reservedJobVolumeL += job.reservedVolumeL;
+    reservedJobMassKg += load.massKg;
+    reservedJobVolumeL += load.volumeL;
     reservedJobBondMinor += job.bondMinor;
   }
 
@@ -8160,177 +6927,10 @@ export function buildJobAndTradeStackPlan(
     combinedVoyageGrossMinor: guaranteedJobPayMinor + remainingCargoMix.totalExpectedProfitMinor,
     stackedJobs,
     remainingCargoMix,
-    refreshJobsCommand: "+market/jobs",
   };
 }
 
 // ── Wave OZ: Facility Capacity & Work-Order Margin Router + Salvage & Restored Hull Deal Advisor ──
-
-export interface RestoredHullDealRow {
-  hullId: string;
-  hullRef: string;
-  hullName: string;
-  house: string;
-  port: string;
-  priceText: string;
-  priceMinor: number;
-  matchedYardRecipeId: string | null;
-  matchedYardWorkUnits: number;
-  /** The bulk materials of a new hull, without its parts and the yard fee. */
-  estNewBuildMaterialMinor: number | null;
-  affordableNow: boolean;
-  previewCommand: string;
-  buyCommand: string;
-}
-
-export interface SalvageClaimActionRow {
-  hullId: string;
-  hullRef: string;
-  hullName: string;
-  site: string;
-  isFiled: boolean;
-  contestCount: number;
-  urgencyLabel: string;
-  inspectCommand: string;
-  claimCommand: string | null;
-  blackBoxCommand: string;
-}
-
-export interface SalvagePortfolioAdvisorPlan {
-  claimCount: number;
-  contestedClaimCount: number;
-  unfiledClaimCount: number;
-  uncontestedFiledCount: number;
-  forSaleCount: number;
-  affordableDealCount: number;
-  claims: SalvageClaimActionRow[];
-  forSaleDeals: RestoredHullDealRow[];
-  refreshClaimsCommand: string;
-  refreshForSaleCommand: string;
-}
-
-const HULL_NAME_TO_YARD_RECIPE: ReadonlyArray<{ keywords: readonly string[]; recipeId: RecipeId }> = [
-  { keywords: ["dray-p", "dray_p", "prospector dray"], recipeId: "dray_p" },
-  { keywords: ["dray"], recipeId: "dray" },
-  { keywords: ["prospector"], recipeId: "tv_prospector" },
-  { keywords: ["escort"], recipeId: "tv_escort" },
-  { keywords: ["tender"], recipeId: "tv_tender" },
-  { keywords: ["wrecker"], recipeId: "tv_wrecker" },
-  { keywords: ["scout"], recipeId: "scout_mk1" },
-  { keywords: ["laser"], recipeId: "line_tank_laser" },
-  { keywords: ["thermal"], recipeId: "line_tank_thermal" },
-  { keywords: ["eccm"], recipeId: "line_tank_eccm" },
-  { keywords: ["ecm"], recipeId: "line_tank_ecm" },
-  { keywords: ["line tank", "line_tank"], recipeId: "line_tank" },
-  { keywords: ["heavy"], recipeId: "heavy_mk1" },
-  { keywords: ["biped mk2", "biped_mk2", "mk2 biped"], recipeId: "biped_mk2" },
-  { keywords: ["biped"], recipeId: "biped_mk1" },
-  { keywords: ["crawler"], recipeId: "tycho_crawler" },
-  { keywords: ["lifter"], recipeId: "tycho_lifter" },
-];
-
-function matchYardRecipeForHullName(hullName: string | null | undefined): IndustryRecipeOption | null {
-  const s = (hullName ?? "").trim().toLowerCase();
-  if (!s) return null;
-  for (const row of HULL_NAME_TO_YARD_RECIPE) {
-    if (row.keywords.some((kw) => s.includes(kw))) {
-      return YARD_RECIPES.find((y) => y.id === row.recipeId) ?? null;
-    }
-  }
-  return null;
-}
-
-export function buildSalvagePortfolioAdvisor(
-  salvageDesk: ParsedSalvageDesk | null | undefined,
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-): SalvagePortfolioAdvisorPlan {
-  const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-  const rawClaims = salvageDesk?.claims ?? [];
-  const rawSales = salvageDesk?.forSaleHulls ?? [];
-
-  let contestedClaimCount = 0;
-  let unfiledClaimCount = 0;
-  let uncontestedFiledCount = 0;
-  const claims: SalvageClaimActionRow[] = [];
-
-  for (const cl of rawClaims) {
-    const filed = cl.claimStage === "filed";
-    if (!filed) unfiledClaimCount += 1;
-    else if (cl.contestCount > 0) contestedClaimCount += 1;
-    else uncontestedFiledCount += 1;
-
-    const urgencyLabel = !filed
-      ? "Unfiled Wreck"
-      : cl.contestCount > 0
-        ? `Contested (${cl.contestCount})`
-        : "Uncontested Filed";
-
-    claims.push({
-      hullId: cl.hullId,
-      hullRef: cl.hullRef,
-      hullName: cl.hullName,
-      site: cl.site,
-      isFiled: filed,
-      contestCount: cl.contestCount,
-      urgencyLabel,
-      inspectCommand: `+salvage/inspect ${cl.hullRef}`,
-      claimCommand: !filed ? `+salvage/claim ${cl.hullRef}` : null,
-      blackBoxCommand: `+hull/box ${cl.hullRef}`,
-    });
-  }
-
-  claims.sort((a, b) => {
-    if (a.isFiled !== b.isFiled) return a.isFiled ? 1 : -1; // unfiled first so salvor files immediately
-    return b.contestCount - a.contestCount;
-  });
-
-  let affordableDealCount = 0;
-  const forSaleDeals: RestoredHullDealRow[] = [];
-
-  for (const h of rawSales) {
-    const priceMinor = creditsTextMinor(h.priceText);
-    const affordableNow = priceMinor > 0 && creditsMinor >= priceMinor;
-    if (affordableNow) affordableDealCount += 1;
-
-    const matchedYard = matchYardRecipeForHullName(h.hullName);
-    let estNewBuildMaterialMinor: number | null = null;
-    if (matchedYard) {
-      const costs = parseRecipeInputsSummary(matchedYard.inputsSummary).map((ing) => costOfNeed(trade, ing.goodId, ing.qtyPerBatch));
-      estNewBuildMaterialMinor = costs.reduce((sum, cost) => (sum === null || cost === null ? null : sum + cost), 0);
-    }
-
-    forSaleDeals.push({
-      hullId: h.hullId,
-      hullRef: h.hullRef,
-      hullName: h.hullName,
-      house: h.house,
-      port: h.port,
-      priceText: h.priceText,
-      priceMinor,
-      matchedYardRecipeId: matchedYard?.id ?? null,
-      matchedYardWorkUnits: matchedYard?.workUnits ?? 0,
-      estNewBuildMaterialMinor,
-      affordableNow,
-      previewCommand: h.previewCommand,
-      buyCommand: h.buyCommand,
-    });
-  }
-
-  forSaleDeals.sort((a, b) => a.priceMinor - b.priceMinor);
-
-  return {
-    claimCount: claims.length,
-    contestedClaimCount,
-    unfiledClaimCount,
-    uncontestedFiledCount,
-    forSaleCount: forSaleDeals.length,
-    affordableDealCount,
-    claims,
-    forSaleDeals,
-    refreshClaimsCommand: "+salvage",
-    refreshForSaleCommand: "+salvage/forsale",
-  };
-}
 
 // ── Wave PA: Multi-Port 3-Leg Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Advisor ──
 
@@ -8881,51 +7481,24 @@ export interface CrewPayrollBurnPlan {
   status: PayrollSustainabilityStatus;
   statusLabel: string;
   advisoryNote: string;
-  refreshCrewCommand: string;
-  refreshPassagesCommand: string;
-  boardNextPassengerCommand: string | null;
+  inviteNextPassenger: BayAct | null;
   topUpProvisionsCommand: string | null;
   missingProvisionsDays: number;
 }
 
-function parseDailyCrewWageMinor(wageSummary: string | null | undefined): number {
-  const s = (wageSummary ?? "").trim();
-  if (!s || /no\s+wage/i.test(s)) return 0;
-  const raw = creditsTextMinor(s);
-  if (raw <= 0) return 0;
-  if (/(?:\/\s*w(?:ee)?k|per\s+(?:ic\s+)?week)/i.test(s)) return Math.round(raw / 7);
-  if (/(?:\/\s*h(?:ou)?r|per\s+(?:ic\s+)?hour)/i.test(s)) return raw * 24;
-  return raw;
-}
-
+/** What the crew and the passengers cost and bring. Null while what they cost was not read. */
 export function buildCrewPayrollBurnAdvisor(
-  roster: ParsedActiveRoster | null | undefined,
+  roster: RosterFacts | null,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-): CrewPayrollBurnPlan {
-  const crew = roster?.crew ?? [];
-  const passengers = roster?.passengers ?? [];
+): CrewPayrollBurnPlan | null {
+  if (roster === null) return null;
+  const { crewCount, dailyWageMinor: dailyCrewWageMinor, passengers } = roster;
   const creditsMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
+  const activePassengerCount = passengers.length;
+  const waiting = passengers.flatMap(({ invite }) => invite ?? []);
+  const pendingPassengerFareMinor = passengers.reduce((sum, { fareMinor }) => sum + (fareMinor ?? 0), 0);
 
-  let dailyCrewWageMinor = 0;
-  for (const c of crew) {
-    dailyCrewWageMinor += parseDailyCrewWageMinor(c.wageSummary);
-  }
-
-  let activePassengerCount = 0;
-  let readyToBoardPassengerCount = 0;
-  let pendingPassengerFareMinor = 0;
-  let boardNextPassengerCommand: string | null = null;
-  for (const p of passengers) {
-    if (p.phase === "delivered" || p.phase === "canceled") continue;
-    activePassengerCount += 1;
-    pendingPassengerFareMinor += creditsTextMinor(p.fareText);
-    if (p.canBoard && p.boardCommand) {
-      readyToBoardPassengerCount += 1;
-      if (!boardNextPassengerCommand) boardNextPassengerCommand = p.boardCommand;
-    }
-  }
-
-  const totalSoulsAboard = 1 + crew.length + activePassengerCount;
+  const totalSoulsAboard = 1 + crewCount + activePassengerCount;
   const dailyProvisionsCostMinor = costOfNeed(trade, "provisions", totalSoulsAboard);
   const dailyOperatingBurnMinor = dailyCrewWageMinor + dailyProvisionsCostMinor;
 
@@ -8961,16 +7534,16 @@ export function buildCrewPayrollBurnAdvisor(
   let statusLabel = "Solo Ops";
   let advisoryNote = `Solo command burning ${formatMinorCreditsCompact(dailyProvisionsCostMinor)}/d in provisions (${provisionsRunwayDays}d galley runway).`;
 
-  if (crew.length > 0 || activePassengerCount > 0) {
+  if (crewCount > 0 || activePassengerCount > 0) {
     status = "active";
     statusLabel = "Roster Active";
     advisoryNote = `${totalSoulsAboard} aboard burning ${formatMinorCreditsCompact(dailyOperatingBurnMinor)}/d total (${cashRunwayDays ?? 0}d cash runway).`;
   }
 
   return {
-    crewCount: crew.length,
+    crewCount,
     activePassengerCount,
-    readyToBoardPassengerCount,
+    readyToBoardPassengerCount: waiting.length,
     totalSoulsAboard,
     dailyCrewWageMinor,
     dailyProvisionsCostMinor,
@@ -8982,9 +7555,7 @@ export function buildCrewPayrollBurnAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    refreshCrewCommand: "+sortie/contract",
-    refreshPassagesCommand: "+passage",
-    boardNextPassengerCommand,
+    inviteNextPassenger: waiting[0] ?? null,
     topUpProvisionsCommand,
     missingProvisionsDays,
   };
@@ -9344,76 +7915,6 @@ export function buildFieldRepairBalePlanner(
 }
 
 // ── Wave PE: Mind License & AI Fleet Operating Economics + Active Contract & Escort Risk Advisor ──
-
-export type ContractPortfolioRiskStatus = "active_commitments" | "clear";
-
-export interface ActiveContractPortfolioPlan {
-  totalActiveCount: number;
-  haulCount: number;
-  escortCount: number;
-  surveyCount: number;
-  retrievalCount: number;
-  urgentCount: number;
-  status: ContractPortfolioRiskStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  priorityContractLabel: string | null;
-  priorityContractCommand: string | null;
-  refreshHaulsCommand: string;
-  refreshEscortsCommand: string;
-  findEscortsCommand: string;
-}
-
-export function buildActiveContractPortfolioAdvisor(
-  portfolio: ParsedActiveContractsPortfolio | null | undefined,
-): ActiveContractPortfolioPlan {
-  const contracts = portfolio?.contracts ?? [];
-  let haulCount = 0;
-  let escortCount = 0;
-  let surveyCount = 0;
-  let retrievalCount = 0;
-  let urgentCount = 0;
-  let topContract: ParsedActiveContractCard | null = null;
-
-  for (const c of contracts) {
-    if (c.kind === "Haul") haulCount += 1;
-    else if (c.kind === "Escort") escortCount += 1;
-    else if (c.kind === "Survey") surveyCount += 1;
-    else if (c.kind === "Retrieval") retrievalCount += 1;
-    if (c.isUrgentOrActive) urgentCount += 1;
-    if (!topContract && c.primaryCommand) topContract = c;
-    else if (c.isUrgentOrActive && c.primaryCommand && topContract && !topContract.isUrgentOrActive) {
-      topContract = c;
-    }
-  }
-
-  let status: ContractPortfolioRiskStatus = "clear";
-  let statusLabel = "No Active Contracts";
-  let advisoryNote = "No open haul, escort, survey, or retrieval obligations loaded.";
-
-  if (contracts.length > 0) {
-    status = "active_commitments";
-    statusLabel = `${contracts.length} Active Contract(s)`;
-    advisoryNote = `Tracking ${haulCount} haul · ${escortCount} escort · ${surveyCount} survey · ${retrievalCount} retrieval commitment(s).`;
-  }
-
-  return {
-    totalActiveCount: contracts.length,
-    haulCount,
-    escortCount,
-    surveyCount,
-    retrievalCount,
-    urgentCount,
-    status,
-    statusLabel,
-    advisoryNote,
-    priorityContractLabel: topContract?.primaryLabel ?? null,
-    priorityContractCommand: topContract?.primaryCommand ?? null,
-    refreshHaulsCommand: "+haul",
-    refreshEscortsCommand: "+escort",
-    findEscortsCommand: "+market/jobs escort",
-  };
-}
 
 // ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
 

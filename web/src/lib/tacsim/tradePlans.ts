@@ -117,13 +117,6 @@ export function isLockerUnread(
   return Boolean(trade?.venueId) && trade?.locker === null;
 }
 
-/** The port or site whose whole name stands last in `text`: where a job from the board goes, or where its work is. */
-export function lastVenueIn(text: string | null | undefined): (typeof CORRIDOR_DESTINATIONS)[number] | null {
-  const low = (text ?? "").toLowerCase();
-  const at = (venue: (typeof CORRIDOR_DESTINATIONS)[number]): number => low.lastIndexOf(venue.label.toLowerCase());
-  return CORRIDOR_DESTINATIONS.filter((venue) => at(venue) >= 0).sort((a, b) => at(b) - at(a))[0] ?? null;
-}
-
 export function computeMaxFitQuantity(
   row: PortListingRow,
   goodsById: ReadonlyMap<string, GoodItemDef>,

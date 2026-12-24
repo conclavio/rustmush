@@ -31,7 +31,6 @@ import {
   buildRecipeProcurementPlan,
   buildRelayTrunkCoverageAtlas,
   buildRigLeaseVsBuildAdvisor,
-  buildSalvagePortfolioAdvisor,
   buildSensorEwRefitAdvisor,
   buildShipyardHullCommissionScheduler,
   buildSpaceOrdnanceReadinessAdvisor,
@@ -39,12 +38,11 @@ import {
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildTwoStageRelayChainPlanner,
   buildWorkshopLaborTariffSchedule,
-  evaluateAndRankJobBoardCards,
   parseCoopStatementLines,
-  parseJobBoardLines,
-  parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
+import { haulRow } from "../fixtures/jobRows";
+import { jobFacts } from "./jobsDesk";
 import { bayJob, bayOf } from "../fixtures/heldFeeds";
 import { portRef, postedBid } from "./reference";
 import type { OrderFacts } from "./worksDesk";
@@ -101,33 +99,8 @@ const TO_STICKNEY = { port: "ceres", to: { stickney: { secs: 356_451, soloDays: 
 
 const FRAME = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/port/port_trade.json"), "utf8")) as Record<string, unknown>;
 
-/** One haul on the job board, in the server's own words, against a hold with `kg` and `liters` free. */
-const haul = (label: string, qty: number, kg: number, liters: number) =>
-  evaluateAndRankJobBoardCards({
-    cards: parseJobBoardLines([
-      `Haul: carry ${qty} ${label} to Stickney Yards. Pays 100.00cr, bond 10.00cr.`,
-      "  due today; posted by Station. Take it: +haul/accept 7",
-    ]),
-    hasHoldCapacity: true,
-    freeHoldKg: kg,
-    freeHoldL: liters,
-    freeTankKg: kg,
-    availCreditsMinor: 1_000_000,
-  }).cards[0]!.economics;
-
 describe("the size of a good", () => {
-  it("is the shipped one while the goods feed is not read (B-230)", () => {
-    const sized = GOODS.filter((good) => good.measures["si.mass_kg"] && good.id !== "provisions" && !good.id.endsWith("_ore"));
-    expect(sized.length).toBeGreaterThan(25);
-    for (const { label, measures } of sized) {
-      const kg = measures["si.mass_kg"]!;
-      const liters = measures["si.volume_l"]!;
-      expect(haul(label, 1, kg, liters).fitsHold, label).toBe(true);
-      expect(haul(label, 1, kg - 1, liters).fitsHold, `${label}, a kilogram short`).toBe(false);
-      if (label !== "reaction mass") {
-        expect(haul(label, 1, kg, liters - 1).fitsHold, `${label}, a liter short`).toBe(false);
-      }
-    }
+  it("of a munition is the shipped one (B-230)", () => {
     for (const munition of SHIPPED_MUNITIONS) {
       const good = GOODS.find((g) => g.id === munition.goodId)!;
       expect([munition.massKg, munition.volumeL, munition.referenceMinor], munition.goodId).toEqual([
@@ -138,11 +111,6 @@ describe("the size of a good", () => {
     }
   });
 
-  it("is not made up for a good that no table has (B-230)", () => {
-    const kit = GOODS.find((good) => good.id === "tacsim.hull_kit.dray")!;
-    expect(kit.measures).toEqual({});
-    expect(haul(kit.label, 1, 5_000, 5_000)).toMatchObject({ hasHoldCheck: false, haulTonnes: 0, holdFitText: "Fit not known" });
-  });
 });
 
 describe("the workshop cards", () => {
@@ -419,11 +387,9 @@ describe("the supply card", () => {
 describe("the cargo mix beside a haul", () => {
   const stack = (goodId: string, cargoMaxL: number, qty = 20) => {
     const good = GOODS.find((g) => g.id === goodId)!;
+    const all = (measure: keyof typeof good.measures): number | null => (good.measures[measure] === undefined ? null : qty * good.measures[measure]);
     return buildJobAndTradeStackPlan(
-      parseJobBoardLines([
-        `Haul: carry ${qty} ${good.label} to Stickney Yards (duty 40.00cr at Kirkwood). Pays 900.00cr, bond 10.00cr.`,
-        "  due today; posted by Station. Take it: +haul/accept 7",
-      ]),
+      jobFacts({ rows: [haulRow({ good: goodId, massKg: all("si.mass_kg"), volumeL: all("si.volume_l") })] }),
       { venueId: "ceres", creditsMinor: 10_000_000, stowage: { cargoKg: 0, cargoMaxKg: 100_000, cargoL: 0, cargoMaxL } },
       "stickney",
     );
@@ -565,8 +531,6 @@ describe("one cheap listing (B-041)", () => {
     expect(buildTwoStageRelayChainPlanner(trade)).toMatchObject({
       stage1BlankBomMinor: alloys(2) + boards, stage2AdditionalBomMinor: 2 * boards, totalChainBomMinor: alloys(2) + 3 * boards,
     });
-    const sale = parseSalvageDeskLines(["Hulls for sale by the recovery houses:", "#951 Escort Mk1, restored by Ceres Recovery at Ceres: 2,500.00cr."]);
-    expect(buildSalvagePortfolioAdvisor(sale, trade).forSaleDeals[0]!.estNewBuildMaterialMinor).toBe(alloys(3) + parts);
     const pods = buildSensorEwRefitAdvisor({ venueId: "ceres", asks: [ask("strategic_ore", 1, 100)] }).rows.find((row) => row.shortId === "ecm_mk1")!;
     expect(pods.batchBomMinor).toBe(100 + 2 * ref("strategic_ore") + 2 * boards + 2 * parts);
   });
@@ -610,8 +574,8 @@ describe("one cheap listing (B-041)", () => {
     expect(buildCorridorPassengerDirectoryAdvisor(stores).localTraveler!.provisionsCostMinor).toBe(100 + 4 * 1_000);
     const fare = buildPassengerBerthEconomicsAdvisor(stores).localTraveler!;
     expect(fare.extraProvisionsCostMinor).toBe(100 + (fare.estTripDays! - 1) * 1_000);
-    const crew = [{}, {}] as unknown as NonNullable<Parameters<typeof buildCrewPayrollBurnAdvisor>[0]>["crew"];
-    expect(buildCrewPayrollBurnAdvisor({ crew } as Parameters<typeof buildCrewPayrollBurnAdvisor>[0], stores).dailyProvisionsCostMinor).toBe(100 + 2 * 1_000);
+    const roster = { crewCount: 2, dailyWageMinor: 0, passengers: [] };
+    expect(buildCrewPayrollBurnAdvisor(roster, stores)!.dailyProvisionsCostMinor).toBe(100 + 2 * 1_000);
 
     // 25 t of metals make 20 t of alloys, and those take 4 t of carbon ore.
     const run = (...asks: ReturnType<typeof ask>[]) =>

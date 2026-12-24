@@ -28,15 +28,11 @@ import {
 } from "../tacsim/chatOffers";
 import {
   foldAccountStandingLines,
-  foldActiveContractsLines,
-  foldActiveRosterLines,
   foldCoopStatementLines,
-  foldJobBoardLines,
   foldMiningClaimsLines,
   foldInventoryLotsLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
-  foldSalvageDeskLines,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
   foldWreckAndLedgerLines,
@@ -78,7 +74,6 @@ import {
 import {
   buildFallbackGoodsTable,
   computeTradeStateDeltas,
-  CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   formatOneClickAtomicBuyCommand,
@@ -180,12 +175,8 @@ export interface TacsimTransportHooks {
 }
 
 export type PendingSysParserFamily =
-  | "jobBoard"
   | "sailingOrders"
   | "coopStatement"
-  | "activeRoster"
-  | "activeContracts"
-  | "salvageDesk"
   | "treasuryDesk"
   | "fleetCustody"
   | "wreckAndLedger"
@@ -264,8 +255,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   if (!trimmed) return [];
   const head = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
   const out: PendingSysParserFamily[] = [];
-  if (head === "+market/jobs") out.push("jobBoard");
-  else if (
+  if (
     head === "@inv/lots" ||
     head === "@inv/lot" ||
     head === "@inv/split" ||
@@ -287,22 +277,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     if (head === "+ship") out.push("autonomyAndCaptives");
   }
   else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
-  else if (head === "+sortie/crew") out.push("jobBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
-  else if (head === "+sortie" || head.startsWith("+sortie/") || head === "+passage" || head.startsWith("+passage/")) out.push("activeRoster");
-  else if (
-    head === "+haul" ||
-    head.startsWith("+haul/") ||
-    head === "+escort" ||
-    head.startsWith("+escort/") ||
-    head === "+survey" ||
-    head.startsWith("+survey/")
-  )
-    out.push("activeContracts");
-  else if (head === "+salvage" || head.startsWith("+salvage/")) {
-    out.push("activeContracts");
-    out.push("salvageDesk");
-  }
   else if (
     head === "@account" ||
     head.startsWith("@account/") ||
@@ -425,19 +400,10 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
-  /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
-  jobBoardLines = $state<string[]>([]);
   /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
   sailingOrderLines = $state<string[]>([]);
   /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
   coopStatementLines = $state<string[]>([]);
-  /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
-  activeRosterLines = $state<string[]>([]);
-  #crewDischarged = "";
-  /** Latest `+haul`, `+escort`, `+survey`, & `+salvage/jobs` lines for Active Contracts Portfolio cards. */
-  activeContractLines = $state<string[]>([]);
-  /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
-  salvageDeskLines = $state<string[]>([]);
   /** Wave OE: Latest `@account`, `@econ`, `@hold`, `@obligation`, & `@contract` governance lines. */
   treasuryDeskLines = $state<string[]>([]);
   /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
@@ -744,12 +710,8 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.helpPage = null;
-    this.jobBoardLines = [];
     this.sailingOrderLines = [];
     this.coopStatementLines = [];
-    this.activeRosterLines = [];
-    this.activeContractLines = [];
-    this.salvageDeskLines = [];
     this.treasuryDeskLines = [];
     this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
@@ -855,7 +817,6 @@ export class TacsimPortStore {
     if (families.length === 0) return;
     const list = deskListOf(rawCmd);
     if (list) this.#deskListsAsked.set(list, rawCmd.trim());
-    this.#crewDischarged = /^\+sortie\/discharge\s+#?(\d+)$/i.exec(rawCmd.trim())?.[1] ?? this.#crewDischarged;
     const trimmed = rawCmd.trim().toLowerCase();
     for (const fam of families) {
       const existing = this.#pendingSysQueries.get(fam);
@@ -1236,14 +1197,6 @@ export class TacsimPortStore {
       if (entry.deskAsked) answersDesk = true;
     };
 
-    const pJobs = pending("jobBoard");
-    if (pJobs) {
-      const jobs = foldJobBoardLines(this.jobBoardLines, line, serverOffers);
-      if (jobs !== null) {
-        this.jobBoardLines = jobs;
-        markConsumed(pJobs);
-      }
-    }
     const pSail = pending("sailingOrders");
     if (pSail) {
       const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
@@ -1258,30 +1211,6 @@ export class TacsimPortStore {
       if (coopStmt !== null) {
         this.coopStatementLines = coopStmt;
         markConsumed(pCoop);
-      }
-    }
-    const pRoster = pending("activeRoster");
-    if (pRoster) {
-      const roster = foldActiveRosterLines(this.activeRosterLines, line, this.#crewDischarged);
-      if (roster !== null) {
-        this.activeRosterLines = roster;
-        markConsumed(pRoster);
-      }
-    }
-    const pContracts = pending("activeContracts");
-    if (pContracts) {
-      const contracts = foldActiveContractsLines(this.activeContractLines, line);
-      if (contracts !== null) {
-        this.activeContractLines = contracts;
-        markConsumed(pContracts);
-      }
-    }
-    const pSalvage = pending("salvageDesk");
-    if (pSalvage) {
-      const salvage = foldSalvageDeskLines(this.salvageDeskLines, line);
-      if (salvage !== null) {
-        this.salvageDeskLines = salvage;
-        markConsumed(pSalvage);
       }
     }
     const pTreasury = pending("treasuryDesk");

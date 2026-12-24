@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { GameApp } from "$lib/game.svelte";
-import { MindRpcClient } from "$lib/mind-rpc";
 import type { TacsimModalKind } from "$lib/stores/tacsim.svelte";
 
 afterEach(cleanup);
@@ -117,30 +116,10 @@ it("logs the answer of each read that a card asks for, also one that the scrollb
   }
 });
 
-describe("the job board", () => {
-  it("puts the start of a page in the input line for a person who lists themselves for hire (B-060)", async () => {
-    const { app, onCmd } = open("trade", (it) => {
-      it.tacsim.jobBoardLines = [
-        "Crew: rating for hire (mining). Pays 10.00cr to open.",
-        "paid by the IC day; posted by Mara Vale. Take it: page Mara Vale",
-      ];
-    });
-    const fill = vi.spyOn(app, "fillComposer").mockImplementation(() => undefined);
-    await fireEvent.click(button("Jobs & Crew"));
-    onCmd.mockClear();
-    await fireEvent.click(button("Page"));
-    // The dialog covers the input line, so it closes. The player finishes the page and sends it.
-    expect(fill.mock.calls).toEqual([["page Mara Vale="]]);
-    expect(app.tacsim.activeModal).toBeNull();
-    expect(onCmd).not.toHaveBeenCalled();
-  });
-});
-
 describe("a salvage authorization", () => {
   const form = async (target: string, days: string) => {
     const { app, onCmd } = open("trade");
     await fireEvent.click(button("Jobs & Crew"));
-    await fireEvent.click(button("Salvage Claims"));
     await fireEvent.input(screen.getByLabelText("salvage authority target"), { target: { value: target } });
     await fireEvent.input(screen.getByLabelText("salvage authority player"), { target: { value: "Maren" } });
     await fireEvent.input(screen.getByLabelText("salvage authority days"), { target: { value: days } });

@@ -18,9 +18,7 @@ import {
   buildOptimalCargoMixPlan,
   buildOrbitalClusterMiningPlanner,
   buildRoundTripCircuitPlan,
-  formatEscortAcceptCommand,
   formatEscortPostByModeCommand,
-  formatHaulAcceptCommand,
   formatHaulPostCommand,
   formatPersonalBidCommand,
   formatPersonalPostCommand,
@@ -29,6 +27,9 @@ import {
   rankCorridorTradeOpportunities,
   type TradeAnalyzerSnapshotLike,
 } from "./economy";
+import { haulRow } from "../fixtures/jobRows";
+import { jobFacts } from "./jobsDesk";
+import { emptyStowageSnapshot } from "./trade";
 import { postedBid } from "./reference";
 import { evaluateOrbitalRockAssayValueMinor, type OrbitalRockAssay } from "./space-fire";
 import type { StowageSnapshot } from "./spatial";
@@ -53,7 +54,6 @@ import {
   planPortLockerBulkMoves,
   type PortTradeSnapshot,
 } from "./tradePlans";
-import { emptyStowageSnapshot } from "./trade";
 import { debtsOf, historyOf } from "../fixtures/heldFeeds";
 
 type Json = Record<string, unknown>;
@@ -476,12 +476,9 @@ describe("a zero balance is a balance (B-043)", () => {
   });
 
   it("stacks no job whose bond the player cannot pay", () => {
-    const job = {
-      id: "1", kind: "Haul", subject: "carry 10 metal concentrate to Stickney Yards", payText: "100.00cr", bondText: "50.00cr",
-      termText: "", poster: "", takeCommand: "", primaryLabel: "", primaryCommand: "", previewCommand: null,
-    };
-    expect(buildJobAndTradeStackPlan([job], trade(0), "stickney").matchedJobCount).toBe(0);
-    expect(buildJobAndTradeStackPlan([job], trade(5_000), "stickney").matchedJobCount).toBe(1);
+    const jobs = jobFacts({ rows: [haulRow({ good: "metals", massKg: 10_000, volumeL: 4_000, bondMinor: 5_000 })] });
+    expect(buildJobAndTradeStackPlan(jobs, trade(0), "stickney").matchedJobCount).toBe(0);
+    expect(buildJobAndTradeStackPlan(jobs, trade(5_000), "stickney").matchedJobCount).toBe(1);
   });
 });
 
@@ -492,9 +489,7 @@ describe("an option that is not one word (B-061)", () => {
   it("builds no command, and says why", () => {
     expect(formatHaulPostCommand(5, "metals", "luna", 100, true, { asOrg: "Vesta Carrying" })).toBeNull();
     expect(formatHaulPostCommand(5, "metals", "luna", 100, true, { asOrg: "vcc", intoOrg: "Vesta Carrying" })).toBeNull();
-    expect(formatHaulAcceptCommand("7", true, "Vesta Carrying")).toBeNull();
     expect(formatEscortPostByModeCommand({ ...escort, asOrg: "Vesta Carrying" })).toBeNull();
-    expect(formatEscortAcceptCommand("7", "#12", true, "Vesta Carrying")).toBeNull();
     expect(formatPersonalPostCommand(lot, 5, 0, null, "Vesta Carrying")).toBeNull();
     expect(formatPersonalPostCommand(lot, 5, 0, "Two Words")).toBeNull();
     expect(formatPersonalBidCommand("metals", 1, 5, 77, 0, "Two Words")).toBeNull();

@@ -346,7 +346,6 @@ const INLINE_PASSAGE_TOKEN_RE = /\+passage\/accept\s+#\d+=\d+\.\d+\.[0-9a-fA-F]{
 const INLINE_QUEST_TOKEN_RE = /\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}/gi;
 
 const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
-  "+market/jobs",
   "+ship/orders",
   "+ship/hold",
   "@account/list",
@@ -368,12 +367,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@salvage/status",
   "@inv/show",
   "@inv/reservations",
-  "+salvage",
-  "+salvage/forsale",
-  "+salvage/inspect",
-  "+salvage/jobs",
-  "+sortie/crew",
-  "+sortie/contract",
   "+coop/statement",
   "+operation",
   "+stations",
@@ -395,10 +388,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
-  "+haul",
-  "+escort",
-  "+survey",
-  "+passage",
   "+home",
   "+guest",
   "+travel",
