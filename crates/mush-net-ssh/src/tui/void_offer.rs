@@ -128,8 +128,8 @@ mod tests {
         assert_eq!(server.commands, ["+field/void"]);
         assert!(!server.screen().contains("Void the friendly fire"));
         // Nothing waits any more, so the desks that still read text ask again.
-        server.press(b"3");
-        assert_eq!(server.commands, ["+field/void", "+home", "+guest"]);
+        server.press(b"5");
+        assert_eq!(server.commands, ["+field/void", "+relayfleet"]);
     }
 
     #[test]

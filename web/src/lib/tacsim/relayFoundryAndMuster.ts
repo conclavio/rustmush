@@ -2,7 +2,7 @@
  * Wave U: Pure state folders, parsers, and safe command builders for:
  * - Lunar Relay Foundry (`+relaypair`, `/stock`, `/collect`, `/load`, `/unload`, `/discover`)
  * - Mobile Relay Fleet (`+relayfleet`, `/fund`, `/consent yes`, `/refit`, `/remove`)
- * - Operation Muster & Roster Lock (`+muster <op>`, `+muster/lock <op>`)
+ * And the command that locks the roster of an operation, whose muster `campaign` shows (`campaignFeeds.ts`).
  */
 
 import { normalizeOperationId } from "./travelSeatsOrders";
@@ -11,13 +11,6 @@ export interface RelayFabricationReceipt {
   workOrderHex: string;
   consumedLot: string;
   collected: boolean;
-}
-
-export interface MusterSlotEntry {
-  unitName: string;
-  station: string;
-  fillLabel: string;
-  isVacant: boolean;
 }
 
 export interface RelayFoundryAndMusterState {
@@ -46,15 +39,6 @@ export interface RelayFoundryAndMusterState {
   launched: boolean;
   mounted: boolean;
   fleetNotice: string;
-
-  hasMusterData: boolean;
-  musterOperationId: string;
-  rosterLocked: boolean;
-  vacancies: number;
-  musterNotice: string;
-  musterSlots: MusterSlotEntry[];
-
-  stream: "none" | "muster_list";
 }
 
 export function emptyRelayFoundryAndMusterState(): RelayFoundryAndMusterState {
@@ -84,15 +68,6 @@ export function emptyRelayFoundryAndMusterState(): RelayFoundryAndMusterState {
     launched: false,
     mounted: false,
     fleetNotice: "",
-
-    hasMusterData: false,
-    musterOperationId: "",
-    rosterLocked: false,
-    vacancies: 0,
-    musterNotice: "",
-    musterSlots: [],
-
-    stream: "none",
   };
 }
 
@@ -147,10 +122,9 @@ export function buildRelayFleetRefitCommand(workOrderHex: string): string | null
   return hex ? `+relayfleet/refit wo#${hex}` : null;
 }
 
-export function buildMusterCommand(opId: string, lockRoster = false): string | null {
+export function buildMusterLockCommand(opId: string): string | null {
   const op = normalizeOperationId(opId);
-  if (!op) return null;
-  return lockRoster ? `+muster/lock ${op}` : `+muster ${op}`;
+  return op ? `+muster/lock ${op}` : null;
 }
 
 const FOUNDRY_HEADER_RE =
@@ -162,16 +136,12 @@ const FOUNDRY_RECEIPT_RE =
 const RELAY_CARGO_RE = /^Relay cargo\s+#(\d+)\s+(loaded|unloaded)\b/i;
 const FLEET_STATUS_RE =
   /^A Half Afloat:\s*(\d+)\/(\d+);\s*hull\s+#(\d+);\s*(\d+)\s+of\s+(\d+)\s+treasury payments;\s*Postmaster\s+#(\d+)\s+consent\s+(true|false);\s*refit\s+(true|false);\s*launched\s+(true|false);\s*mounted\s+(true|false)\./i;
-const MUSTER_HEADER_RE = /^Muster for operation\s+([A-Za-z0-9#_-]+)(\s+\(roster locked\))?:$/i;
-const MUSTER_SLOT_RE = /^(.+?)\s+`([^`]+)`\s+[—-]+\s+(.+)$/;
-const MUSTER_VACANCIES_RE = /^(\d+)\s+vacancy\(ies\)\s+[—-]+\s+the operation stands\.$/i;
 
 function foldLine(
   state: RelayFoundryAndMusterState,
   rawLine: string,
 ): { next: RelayFoundryAndMusterState; changed: boolean } {
   if (!rawLine || !rawLine.trim()) return { next: state, changed: false };
-  const indented = rawLine.startsWith("  ");
   const trimmed = rawLine.trim();
 
   // ---- Lunar Relay Foundry (+relaypair) ----
@@ -187,7 +157,6 @@ function foldLine(
         vaultId: grp(fh, 4),
         receipts: [],
         foundryNotice: "",
-        stream: "none",
       },
       changed: true,
     };
@@ -252,7 +221,6 @@ function foldLine(
         launched: grp(fl, 9).toLowerCase() === "true",
         mounted: grp(fl, 10).toLowerCase() === "true",
         fleetNotice: "",
-        stream: "none",
       },
       changed: true,
     };
@@ -268,67 +236,6 @@ function foldLine(
     return { next: { ...state, fleetNotice: trimmed }, changed: true };
   }
 
-  // ---- Operation Muster (+muster) ----
-  const mh = trimmed.match(MUSTER_HEADER_RE);
-  if (mh) {
-    return {
-      next: {
-        ...state,
-        hasMusterData: true,
-        musterOperationId: grp(mh, 1),
-        rosterLocked: Boolean(mh[2]),
-        musterSlots: [],
-        vacancies: 0,
-        musterNotice: "",
-        stream: "muster_list",
-      },
-      changed: true,
-    };
-  }
-
-  if (indented && state.stream === "muster_list") {
-    if (trimmed === "(no committed units)") {
-      return {
-        next: { ...state, musterNotice: "No committed units on this operation." },
-        changed: true,
-      };
-    }
-    const ms = trimmed.match(MUSTER_SLOT_RE);
-    if (ms) {
-      const fillLabel = grp(ms, 3);
-      return {
-        next: {
-          ...state,
-          musterSlots: [
-            ...state.musterSlots,
-            {
-              unitName: grp(ms, 1),
-              station: grp(ms, 2),
-              fillLabel,
-              isVacant: fillLabel.toLowerCase() === "vacant",
-            },
-          ],
-        },
-        changed: true,
-      };
-    }
-  }
-
-  const mv = trimmed.match(MUSTER_VACANCIES_RE);
-  if (mv) {
-    return {
-      next: {
-        ...state,
-        vacancies: Number.parseInt(grp(mv, 1), 10) || 0,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-
-  if (!indented && state.stream !== "none") {
-    return { next: { ...state, stream: "none" }, changed: false };
-  }
   return { next: state, changed: false };
 }
 
