@@ -138,19 +138,11 @@ pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
 /// gallery shows, except to those whose ship she was or now is.
 pub(crate) fn voyage_written(
     w: &mut World,
-    mut readers: VoyageReaders,
+    readers: VoyageReaders,
     before: Option<&Voyage>,
     now: &Voyage,
 ) {
-    let mut after = voyage_readers(w, now.hull);
-    let gained_or_lost: Vec<ObjId> = readers
-        .ship
-        .symmetric_difference(&after.ship)
-        .copied()
-        .collect();
-    readers.hulls.append(&mut after.hulls);
-    readers.ship.append(&mut after.ship);
-    tell_voyage(w, &readers);
+    let gained_or_lost = tell_both(w, now.hull, readers);
     own_ship_changed(w, gained_or_lost, None);
     let last = before.and_then(|voyage| voyage.departed.as_ref());
     let Some(left) = &now.departed else { return };
@@ -160,6 +152,52 @@ pub(crate) fn voyage_written(
         let gallery = port.and_then(|map| map.presentation);
         gallery_changed(w, now.hull, gallery);
     }
+}
+
+/// Tell those who read `hull`'s voyage before, `readers`, and those who read it now. Gives back those
+/// for whom she became their ship in `port.trade`, or is it no longer.
+fn tell_both(w: &mut World, hull: ObjId, mut readers: VoyageReaders) -> Vec<ObjId> {
+    let mut after = voyage_readers(w, hull);
+    let gained_or_lost = readers.ship.symmetric_difference(&after.ship);
+    let gained_or_lost = gained_or_lost.copied().collect();
+    readers.hulls.append(&mut after.hulls);
+    readers.ship.append(&mut after.ship);
+    tell_voyage(w, &readers);
+    gained_or_lost
+}
+
+/// Who reads a ship's voyage, and the gallery of the berth where she is.
+pub(crate) struct Whereabouts {
+    readers: VoyageReaders,
+    gallery: Option<u32>,
+}
+
+/// The [`Whereabouts`] of `hull` now, for [`moved`].
+pub(crate) fn whereabouts(w: &World, hull: ObjId) -> Whereabouts {
+    Whereabouts {
+        readers: voyage_readers(w, hull),
+        gallery: berth_gallery(w, hull),
+    }
+}
+
+fn berth_gallery(w: &World, hull: ObjId) -> Option<u32> {
+    match berth_of(w, hull) {
+        Berth::Docked { map, .. } => map.presentation,
+        Berth::UnderWay | Berth::Elsewhere => None,
+    }
+}
+
+/// **`hull`'s voyage stopped or goes on, or staff put her somewhere else**, and `before` was so until
+/// then. Those who read her then are told, and those who do now. When she left a berth or came to
+/// one, so are those in its gallery.
+pub(crate) fn moved(w: &mut World, hull: ObjId, before: Whereabouts) {
+    let gained_or_lost = tell_both(w, hull, before.readers);
+    let gallery = berth_gallery(w, hull);
+    if gallery != before.gallery {
+        gallery_changed(w, hull, before.gallery);
+        gallery_changed(w, hull, gallery);
+    }
+    own_ship_changed(w, gained_or_lost, gallery);
 }
 
 /// **`hull` came to a berth**: [`voyage_changed`], and for those in its gallery. An organization's

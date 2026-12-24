@@ -850,11 +850,12 @@ fn spatial_place(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let desc = describe_parent(ctx, &parent);
     let bumps =
         prepare_subtree_control_bumps_for_staff_place(ctx, st(ctx), obj).map_err(counter_err)?;
+    let changed = journey::passage_changes(ctx.w, obj);
     run(ctx, &Transition::Place { obj, parent }).map_err(sim_err)?;
     // Bump control generation FIRST, then republish crew links (P2-MOD-63).
     commit_control_bumps_and_refresh(ctx, obj, &bumps);
     invalidate_stale_foci_after_move(ctx, obj);
-    journey::passage_changed(ctx, obj);
+    changed(ctx);
     info(ctx, format!("Placed {} {desc}.", display_name(ctx.w, obj)));
     Ok(())
 }
@@ -872,6 +873,7 @@ fn spatial_unplace(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let keep = ctx.switches.has("keep");
     let bumps =
         prepare_subtree_control_bumps_for_staff_place(ctx, st(ctx), obj).map_err(counter_err)?;
+    let changed = journey::passage_changes(ctx.w, obj);
     run(
         ctx,
         &Transition::Unplace {
@@ -885,7 +887,7 @@ fn spatial_unplace(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // Bump control generation FIRST, then retract crew links (P2-MOD-63).
     commit_control_bumps_and_refresh(ctx, obj, &bumps);
     invalidate_stale_foci_after_move(ctx, obj);
-    journey::passage_changed(ctx, obj);
+    changed(ctx);
     info(ctx, format!("Unplaced {}.", display_name(ctx.w, obj)));
     Ok(())
 }
@@ -3365,6 +3367,7 @@ fn journey_divert(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         None,
     )
     .map_err(|e| CmdError::msg(e.to_string()))?;
+    let changed = journey::passage_changes(ctx.w, carrier);
     journey::persist_journey(ctx.out, &record);
     let legs = record.route().legs().len();
     if let Some(book) = ctx.w.module_state_mut::<JourneyBook>() {
@@ -3384,7 +3387,7 @@ fn journey_divert(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Err(sim_err(error));
     }
     journey::refresh_carrier_links(ctx, carrier);
-    journey::passage_changed(ctx, carrier);
+    changed(ctx);
     info(
         ctx,
         format!(

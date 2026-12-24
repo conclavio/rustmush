@@ -699,12 +699,15 @@ pub trait CarrierHooks: Send + Sync {
         let _ = (ctx, host);
     }
 
-    /// The passage of `host` stopped or goes on again outside a boundary and an arrival: the clock
-    /// stopped it, staff diverted it, or staff placed her or took her away. Called after the change,
-    /// and never at boot (R9). [`crate::fail_carrier_journey`] and
-    /// [`crate::resume_carrier_journey`] leave it to their caller, who has more to write.
-    fn passage_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
-        let _ = (ctx, host);
+    /// The passage of `host` is about to stop or to go on again outside a boundary and an arrival:
+    /// the clock stops it, staff divert it, or staff place her or take her away. Asked before the
+    /// change, because where she lay and who read of her cannot be told after it. What it gives back
+    /// runs after the change, or never when the change is refused. Never at boot (R9).
+    /// [`crate::fail_carrier_journey`] and [`crate::resume_carrier_journey`] leave it to their
+    /// caller, who has more to write.
+    fn passage_changes(&self, w: &World, host: ObjId) -> AfterChange {
+        let _ = (w, host);
+        Box::new(|_| {})
     }
 
     /// Asked by player-facing `egress` / `disembark` before leaving an interior
@@ -729,13 +732,20 @@ pub(crate) fn helm_changed(ctx: &mut Ctx<'_>, host: ObjId) {
     }
 }
 
-/// Tell the installed carrier hooks that the passage of `host` stopped or goes on
-/// ([`CarrierHooks::passage_changed`]), and that what steers her changed with it.
-pub(crate) fn passage_changed(ctx: &mut Ctx<'_>, host: ObjId) {
-    helm_changed(ctx, host);
-    if let Some(hooks) = carrier_hooks(ctx.w) {
-        hooks.passage_changed(ctx, host);
-    }
+/// What runs once a change is made ([`CarrierHooks::passage_changes`]).
+pub type AfterChange = Box<dyn FnOnce(&mut Ctx<'_>)>;
+
+/// Ask the installed carrier hooks before the passage of `host` stops or goes on
+/// ([`CarrierHooks::passage_changes`]). What it gives back tells them after the change, and that
+/// what steers her changed with it.
+pub(crate) fn passage_changes(w: &World, host: ObjId) -> AfterChange {
+    let after = carrier_hooks(w).map(|hooks| hooks.passage_changes(w, host));
+    Box::new(move |ctx| {
+        helm_changed(ctx, host);
+        if let Some(after) = after {
+            after(ctx);
+        }
+    })
 }
 
 /// A newtype over `Option<Arc<dyn CarrierHooks>>` carrying the
@@ -1835,10 +1845,10 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
 
 /// [`fail`] as the clock finds it, so nobody else tells her crew.
 fn fail_and_tell(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str, source: Source) -> Step {
-    let root = journey.root;
+    let changed = (source == Source::Tick).then(|| passage_changes(ctx.w, journey.root));
     let step = fail(ctx, journey, why);
-    if source == Source::Tick {
-        passage_changed(ctx, root);
+    if let Some(changed) = changed {
+        changed(ctx);
     }
     step
 }

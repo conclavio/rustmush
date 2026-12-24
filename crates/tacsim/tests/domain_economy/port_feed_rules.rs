@@ -857,8 +857,8 @@ fn a_voyage_is_told_to_those_who_read_it() {
 
 /// **A voyage that stops, and one that goes on again, is told to those who read it**, as each of its
 /// stages is: when the clock stops it because nobody can place her at her port, when staff divert her,
-/// and when staff place a stopped ship at a berth, which her gallery sees too. A captain elsewhere is
-/// told nothing.
+/// and when staff place a stopped ship at a berth, move her to another and take her away. Each gallery
+/// that she comes to or leaves sees that too. A captain elsewhere is told nothing.
 #[test]
 fn a_voyage_that_stops_or_goes_on_is_told_to_those_who_read_it() {
     let mut rig = stocked();
@@ -875,12 +875,16 @@ fn a_voyage_that_stops_or_goes_on_is_told_to_those_who_read_it() {
         beside(&mut rig, "Guest", captain),
     );
     seat(&mut rig, hull, mate);
+    let far = rig.tw.spawn_player("Far bystander");
+    let gallery = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
+    teleport(&mut rig.tw, far, gallery);
     let _ = open_site(&mut rig, "ahuna_port");
     let people = [
         ("captain", captain),
         ("mate", mate),
         ("guest", guest),
         ("bystander", bystander),
+        ("far", far),
         ("stranger", stranger),
     ];
     let place = |rig: &Rig, entry: &str| {
@@ -891,6 +895,7 @@ fn a_voyage_that_stops_or_goes_on_is_told_to_those_who_read_it() {
     };
     let (ahuna, there) = place(&rig, "ahuna_port");
     let (_, ceres) = place(&rig, "ceres_port");
+    let (_, stickney) = place(&rig, "stickney_port");
     let stopped = |rig: &mut Rig| {
         let asked = json!({ "sections": ["hulls"], "hull_id": hull.to_string() });
         let frame = pull(
@@ -934,21 +939,43 @@ fn a_voyage_that_stops_or_goes_on_is_told_to_those_who_read_it() {
     shut(&mut rig, "pause");
     let heard = told(&mut rig, &people, &VOYAGE, arrive);
     assert_eq!(heard, readers, "and the clock stops her again");
-    let berthed = told(&mut rig, &people, &VOYAGE, |rig| {
-        let line = format!("@spatial/place/domain #{}={ceres}", hull.0);
-        let said = run(&mut rig.tw, GOD, &line);
-        assert!(said.contains("Placed"), "{said}");
-    });
     let [hulls, ship] = readers;
-    let seen = ("port.trade/berth", vec!["bystander"]);
-    assert_eq!(berthed, [hulls, ship, seen], "staff berth her");
+    let seen = |galleries| {
+        let berth = ("port.trade/berth", galleries);
+        [hulls.clone(), ship.clone(), berth]
+    };
+    let berthed = told(&mut rig, &people, &VOYAGE, |rig| {
+        staff_place(rig, hull, ceres)
+    });
+    assert_eq!(berthed, seen(vec!["bystander"]), "staff berth her");
     assert!(!stopped(&mut rig));
+    let moved = told(&mut rig, &people, &VOYAGE, |rig| {
+        staff_place(rig, hull, stickney);
+    });
+    assert_eq!(moved, seen(vec!["bystander", "far"]), "at another port");
+    let taken = told(&mut rig, &people, &VOYAGE, |rig| staff_take(rig, hull));
+    assert_eq!(taken, seen(vec!["far"]), "and take her away");
+}
+
+/// Staff place `hull` in `domain`.
+fn staff_place(rig: &mut Rig, hull: ObjId, domain: u64) {
+    let line = format!("@spatial/place/domain #{}={domain}", hull.0);
+    let said = run(&mut rig.tw, GOD, &line);
+    assert!(said.contains("Placed"), "{said}");
+}
+
+/// Staff take `hull` away from where she is.
+fn staff_take(rig: &mut Rig, hull: ObjId) {
+    let said = run(&mut rig.tw, GOD, &format!("@spatial/unplace #{}", hull.0));
+    assert!(said.contains("Unplaced"), "{said}");
 }
 
 /// **When one officer of an organization takes its ship, the others are told that she is gone from
 /// their list**: once each, for the sections where they had her. The roster of every port's gallery
 /// shows whoever stands there which ship is theirs, so it changes for them too, wherever she is. When
-/// she docks she is everybody's again. Whoever does not act for the organization is told nothing at any stage.
+/// she docks she is everybody's again. When staff then take her from the berth she is once more only
+/// the officer's who flew her there, and the others are told of that too. Whoever does not act for
+/// the organization is told nothing at any stage.
 #[test]
 fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
     let mut rig = stocked();
@@ -1031,8 +1058,12 @@ fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
     });
     let [hulls, ship, _] = hers;
     let berth = ("port.trade/berth", vec!["second", "yard", "far stranger"]);
-    assert_eq!(docked, [hulls, ship, berth]);
+    assert_eq!(docked, [hulls.clone(), ship.clone(), berth.clone()]);
     assert_eq!(readers(&mut rig, &people, hull), all);
+
+    let taken = told(&mut rig, &people, &VOYAGE, |rig| staff_take(rig, hull));
+    assert_eq!(taken, [hulls, ship, berth]);
+    assert_eq!(readers(&mut rig, &people, hull), ["flyer"]);
 }
 
 /// **A purchase is told to its buyer**, when it is agreed, when the goods land and when it is paid:

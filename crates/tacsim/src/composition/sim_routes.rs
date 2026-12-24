@@ -102,11 +102,13 @@ impl CarrierHooks for TacsimCarrierHooks {
         }
     }
 
-    /// Staff can place a stopped ship at a berth, so this is the word of a docking too.
-    fn passage_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
-        if crate::port::ship::hull_view(ctx.w, host).is_some() {
-            crate::panel_marks::docked(ctx.w, host);
+    /// Staff can take a ship from a berth and place her at one.
+    fn passage_changes(&self, w: &World, host: ObjId) -> mush_sim::AfterChange {
+        if crate::port::ship::hull_view(w, host).is_none() {
+            return Box::new(|_| {});
         }
+        let before = crate::panel_marks::whereabouts(w, host);
+        Box::new(move |ctx| crate::panel_marks::moved(ctx.w, host, before))
     }
 
     fn boundary(&self, ctx: &mut Ctx<'_>, journey: &CarrierJourney, reached: u32) -> bool {

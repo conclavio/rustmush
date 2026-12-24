@@ -110,8 +110,11 @@ impl CarrierHooks for Hooks {
         self.0.helms.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn passage_changed(&self, _ctx: &mut Ctx<'_>, _host: ObjId) {
-        self.0.passages.fetch_add(1, Ordering::SeqCst);
+    fn passage_changes(&self, _w: &World, _host: ObjId) -> mush_sim::AfterChange {
+        let probe = self.0.clone();
+        Box::new(move |_| {
+            probe.passages.fetch_add(1, Ordering::SeqCst);
+        })
     }
 }
 
