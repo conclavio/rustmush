@@ -4884,6 +4884,42 @@ fn nobody_reads_the_notice_of_an_operation_that_is_only_declared() {
     assert!(staff.contains(&line), "{staff}");
 }
 
+/// **What a refused command did stays done after a restart, or it did nothing.** To resolve an
+/// operation whose terms no longer hash pauses it, and that is written. A declaration that is refused
+/// drops no old operation from a full world.
+#[test]
+fn a_refused_command_leaves_memory_and_documents_alike() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    ok(&mut tw, c.ann, &format!("@op/activate {}", c.id));
+    let mut kv = Kv::new();
+    fold_into(&mut tw, &mut kv);
+    edit_op(&mut kv, c.id, |doc| {
+        doc["terms"]["objective"]["summary"] = json!("something else entirely");
+    });
+    reboot(&mut tw, &kv);
+    let refused = err(&mut tw, GOD, &format!("@op/resolve {}=success", c.id));
+    assert!(refused.contains("cannot resolve right now"), "{refused}");
+    let paused = |tw: &TestWorld| camp(tw).operation(c.id).expect("it").runtime.paused.clone();
+    assert_eq!(paused(&tw), Some(mush_campaign::PauseReason::TermsBroken));
+    fold_into(&mut tw, &mut kv);
+    reboot(&mut tw, &kv);
+    assert_eq!(paused(&tw), Some(mush_campaign::PauseReason::TermsBroken));
+
+    let mut tw = boot();
+    for _ in 0..mush_campaign::MAX_OPERATIONS {
+        ok(&mut tw, GOD, "@op/declare hold the refinery");
+    }
+    ok(&mut tw, GOD, "@op/resolve op1=abort");
+    settle_all(&mut tw);
+    let long = "x".repeat(mush_campaign::MAX_OBJECTIVE_BYTES + 1);
+    let refused = err(&mut tw, GOD, &format!("@op/declare {long}"));
+    assert!(refused.contains("cannot be declared"), "{refused}");
+    assert!(camp(&tw).operation(OperationId(1)).is_some());
+    ok(&mut tw, GOD, "@op/declare hold the refinery");
+    assert!(camp(&tw).operation(OperationId(1)).is_none());
+}
+
 /// The rows are those of `@op/list`, for each reader.
 #[test]
 fn the_rows_are_those_that_the_list_shows() {

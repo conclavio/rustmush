@@ -3706,6 +3706,26 @@ fn to_revoke_an_idle_seat_ends_nobodys_drive() {
     assert_eq!(drives(&tw), None);
 }
 
+/// **Whoever goes over to a seat that they cannot have has left the first one**, and the document
+/// says so too. A refused command writes nothing by itself, so a restart gave the grant back.
+#[test]
+fn a_seat_that_was_left_for_another_is_written_as_left() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    // Duce holds the Locust, so nobody else is put there.
+    offer(&mut tw, &fx, op, fx.locust, fx.ace, "movement");
+    ok(&mut tw, fx.driver, &format!("+seat/accept {}/2", op.0));
+    let mut kv = Kv::new();
+    fold_kv(&mut tw, &mut kv);
+    let refused = err(&mut tw, fx.driver, &format!("+seat/activate {}/2", op.0));
+    assert!(refused.contains("held by another controller"), "{refused}");
+    let first = camp(&tw).seat_grant(op, SeatOfferId(1)).cloned();
+    assert_eq!(first.as_ref().map(|g| &g.state), Some(&GrantState::Revoked));
+    fold_kv(&mut tw, &mut kv);
+    reboot(&mut tw, &kv);
+    assert_eq!(camp(&tw).seat_grant(op, SeatOfferId(1)), first.as_ref());
+}
+
 /// **After a restart nobody takes two seats of a locked roster**: the other one is left for whoever
 /// drove it.
 #[test]

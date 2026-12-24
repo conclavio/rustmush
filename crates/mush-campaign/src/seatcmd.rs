@@ -845,6 +845,8 @@ fn seat_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 previous.operation.0, previous.offer.0
             ))
         })?;
+        // That seat is gone, whatever becomes of the next one.
+        ctx.out.pin_deferred();
     }
     let ticket = mush_sim::request_seat_activation(
         ctx,
