@@ -367,7 +367,7 @@ not refuse there. They edit or launch that other ship, so send none for this row
   now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
   destination with its stores, load and bay. `can_undock` also says no for a ship on sale, or one with
   goods still promised into or out of her hold.
-- **`is_captain`** is whether the reader is her captain, by whom a ship is committed to an
+- **`is_captain`** is whether the reader is her captain, who may commit her to an
   [operation](#declared-operations). It is not `is_commanded`: an organization's ship that is docked with nothing filed takes
   `+ship/undock` from any member who may take her out, and has no captain.
 - **`berth`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
@@ -992,7 +992,7 @@ and `forfeit_to`. To drop one costs nothing, but it cannot be taken back. To con
 | The header | `can_declare` | `@op/declare <objective>` |
 | A row | `can_amend` | `@op/terms <id>/<field>=<value>` |
 | | `can_activate` | `@op/activate <id>` |
-| | `can_join` | `@op/join <id>=#<unit>`, for a unit of the player's own that is in no operation. A ship is theirs while they command her, by charter or by title. An organization's ship is theirs from the filing of a passage until she docks. The flag does not cover the unit: for a ship, `is_captain` of [her row](#a-ship-and-her-crew) does |
+| | `can_join` | `@op/join <id>=#<unit>`, for a unit of the player's own that is in no operation. A ship is theirs while they command her, by charter or by title. An organization's ship is theirs from the filing of a passage until she docks. Staff may commit any unit, and whoever holds `force.command` on a formation may commit the units in it. The flag does not cover the unit. For a ship, look at `is_captain` of [her row](#a-ship-and-her-crew), and for staff at `max_live`, which is null |
 | | `can_withdraw` | `@op/withdraw <id>=#<unit>`, for any of `units`. A declarer may take out any unit that is in it |
 | | `can_concede` | `@op/resolve <id>=failure` |
 | | `can_drop` | `@op/resolve <id>=abort`. For the declarer only before the activation, for staff until it is over |

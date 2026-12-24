@@ -1047,8 +1047,8 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
   which the bay and the field ask already, so nothing changes in tacsim. `CampaignLink` hands it to the
   campaign. The three places ask one function, `commands` in `crates/mush-campaign/src/captain.rs`.
 - **An organization's ship has a captain only from the filing of a passage until she docks,** by that same rule. So
-  nobody but staff can commit one that lies in port with nothing filed, and a pilot who has docked her reads the plan no
-  more. The declarer can always take her out.
+  nobody but staff, and whoever holds `force.command` on a formation that she is in, can commit one that lies in port with
+  nothing filed, and a pilot who has docked her reads the plan no more. The declarer can always take her out.
 - **A seat that was driven at a restart is open again too.** `+seat/accept` took only one that was not activated yet.
 - `+seat/activate` on a seat whose taker is forgotten says to accept it again, and pages nobody.
 - To activate the seat that one drives already is refused. Before the tick had seen it driven, the command said the
@@ -1926,11 +1926,12 @@ Two parts, as in CL.55, and for the same reason.
   for on the press.
 - **The declarer commits their ship from the same list** (Q-53-36). The button is there while `port.fleet` says that they
   command a ship which is not in the operation. It is drawn from `can_join`, and off with the reason. **An organization's
-  ship in port with nothing filed has no captain** (§3.16), so `@op/join` refuses her, and the operation does not name her
-  when she is in it. A hull says it with a new flag, `is_captain`, from the `helm_holder` that the campaign asks. The window has
-  no button for her then, and says that she can be committed only from the filing of a passage until she docks. Whether she
-  is in another operation the server says when it refuses. For any other unit, and to take one out, there is the desk of the
-  declared operations.
+  ship in port with nothing filed has no captain** (§3.16), and the operation does not name her when she is in it. A hull says
+  it with a new flag, `is_captain`, from the `helm_holder` that the campaign asks. The window has no button for her then, and
+  says that the player can commit her from the filing of a passage until she docks. Staff have the button always, because `@op/join`
+  takes any unit from them: `max_live` is null in their header. Whether she is in another operation the server says when it
+  refuses. For any other unit, for a ship that the player commits by `force.command` on her formation, and to take one out,
+  there is the desk of the declared operations.
 - **An operation without a station says which of two it is:** none of the player's units is in it, or none of them has a
   station yet, and then it names `+helm/station`.
 - A line under the muster says that nothing tells when somebody sits down or leaves. Refresh asks for it again, and so does
