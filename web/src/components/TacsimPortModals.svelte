@@ -4816,7 +4816,7 @@
                         <div class="depth-bar-track">
                           <div class="depth-bar-fill" style={`width: ${lv.sharePct}%`}></div>
                         </div>
-                        <span class="depth-qty">×{lv.quantity}</span>
+                        <span class="depth-qty">×{lv.quantity ?? "unknown"}</span>
                         <span class="depth-cum muted">{lv.cumulativeQty === null ? "sold whole" : `cum ${lv.cumulativeQty}`}</span>
                       </div>
                     {/each}
