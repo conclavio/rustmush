@@ -24,7 +24,7 @@ each kind on the board and four that the player took, `port_jobs_passage.json` w
 port than the one where the player stands, and `port_jobs_crew.json` with people for hire and a person
 hired.
 
-What that captain has none of, or did not ask for, is in eighteen more files, each with only the sections
+What that captain has none of, or did not ask for, is in nineteen more files, each with only the sections
 it is about:
 
 | File | Shows |
@@ -47,6 +47,7 @@ it is about:
 | `port_network_faction.json` | One faction by its name, to an officer of it: `members`, `voices`, `resources`, and the `receipts` of their standing |
 | `port_network_law.json` | `law_receipts` to a buyer: private sales that they can report, and some that they cannot |
 | `port_network_foundry.json` | `relay_foundry` and `relay_fleet` to an official of the foundry who stands there, owns three pairs and commands the relief cruiser |
+| `port_network_isidis.json` | `isidis_operation` in its notice, to a captain at Stickney: the open work, a bid that they can sell into, and two operations of the past |
 
 `party.json` beside them is the sample of `party`, by somebody who leads one party, is in a locked
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
@@ -123,7 +124,7 @@ here.
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
 | `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status`, `unit_grants` |
 | `port.operations` | `license`, `end_user`, `rigs`, `stations`, `claims`, `salvage`, `used_hulls`, `open_fields`, `active_fields`, `tickets`, `notes` |
-| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts`, `relay_foundry`, `relay_fleet` |
+| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts`, `relay_foundry`, `relay_fleet`, `isidis_operation` |
 | `port.jobs` | `board`, `work`, `crew_for_hire`, `crew` |
 | `party` | `parties`, `invitations` |
 
@@ -241,12 +242,15 @@ for them when a window opens, and give the player a Refresh button.
 | `port.finance` | `accounts`, `coop`, `contracts`, `market_history`, `order_depth` |
 | `port.fleet` | `unit_grants` |
 | `port.operations` | `end_user`, `stations`, `used_hulls`, `tickets`, `notes` |
-| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `relay_fleet` |
+| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `relay_fleet`, `isidis_operation` |
 | `port.jobs` | `board`, `crew_for_hire` |
 
 **A grant lands a moment after its command, and nothing tells of it.** After `@unitgrant/issue` or
 `@unitgrant/revoke` ask for `unit_grants` again after a second or two. Somebody else can give the player a
 grant or take one back at any time.
+
+**`isidis_operation` changes for everybody at once,** and a hint to every player on the server would not be worth it.
+Ask again when a time in it has passed, `opens_ic` or `closes_ic`, and after the player took a job or sold into the bid.
 
 **The player is not the only one who changes `stations`:** the captain, whoever has the command station,
 and staff can give them a seat or take it away. `used_hulls` is a public list.
@@ -617,6 +621,32 @@ a pair for the Concord Fleet.
   `can_refit` does not say that the relays have no room for one more pair. The command does.
 - **Ask the player twice** before the consent and before a removal. The consent cannot be taken back.
 
+## The Isidis operation
+
+These rules are for `isidis_operation` in `port.network`, which has what `+operation` prints. The Republic declares an
+operation to take over the Isidis Concession, and the Freeport defends it. Everybody reads the same, but for the
+flags of `work` and `bid`.
+
+- **`operation`** is null while none was ever declared. `phase` is `"notice"` until `opens_ic`, `"open"` until `closes_ic`,
+  then `"settling"` and `"decided"`. **Only `"notice"` and `"open"` are active.** A decided operation stays here until the next
+  one is declared, which can take months.
+- **`outcome`** is `"republic"`, `"freeport"` or `"none"`, for one that ended with no change. It is null until the operation is
+  decided. That holds while it settles too, because staff can still abort it then.
+- **`stake_text`** is what the win of each side changes, and null without an `operation`.
+- **`holder`** is who administers the Concession now, by `side`, and `terms_text` is what that puts on a sale there. It is
+  null when neither side does.
+- **`tank_farm`** decides the operation: the Freeport holds when `level_t` is at least `target_t`, both in tonnes, as the
+  window closes. `level_t` is the last reading, and `read_ic_day` the IC day on which that level was first read, counted
+  like `at_ic / 86400`. Both are null before the first reading.
+- **`clocks`** are the fronts of the two sides. The Republic declares when its own is full.
+- **`work`** is what the Freeport has open for it, while the operation is active. A row is one of
+  [`board`](#jobs-and-crew) in `port.jobs`, with `port`, `venue` and `port_name` of its own, the port whose board has it.
+  On that board the same row has the number of the operation as `for_operation`, which is null for every other job.
+- **`bid`** is what the Republic buys so that it does not reach Isidis, at the port that the row names. It is null when the
+  operation is not active or the bid is gone. `remaining` is what the bid still wants.
+- **`past`** are the operations before this one, 16 at most. The one in `operation` is not among them.
+- **Why the Republic could not declare** is not here. It is for staff.
+
 ## Factions and territory
 
 These rules are for `port.network` too.
@@ -699,6 +729,8 @@ job. What it is about is in the field that has the name of its `kind`:
   `bond_minor` is what the taker leaves as a bond, and null when there is none.
 - **`term`** is when it must be done by: `from_acceptance` with `term_ic_secs`, `by` with `deadline_ic`,
   `on_performance`, or `daily` for a wage.
+- **`for_operation`** of a row of `board` is the number of [the Isidis operation](#the-isidis-operation) when the job is
+  work for it, and null otherwise.
 - **`deadline_ic`** in `work` is the end of the wait for a taker, and once the job is taken the end of its
   term. It is null for a retrieval that Tycho Mutual has.
 - **`stage`** is where a job of the player's stands, and `stage_text` the same for people.
@@ -804,7 +836,7 @@ Three places need a rule of their own:
 
 - **A list can carry the flag**: `orders` and the `offers` of `core_shop` in `port.industry`, `hulls`, `passengers`,
   `captives`, `unit_grants`, `rigs`, `claims`, `known_salvage`, `custody`, `open_fields`, `active_fields`, the `pairs` of
-  `relay_foundry` and the four of `port.jobs`. When it is true, `total` is null
+  `relay_foundry`, the `work` of `isidis_operation` and the four of `port.jobs`. When it is true, `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
@@ -881,6 +913,7 @@ as a second act while the first is being recorded. Where the table names no feed
 | | `can_consent` | `consent_blocked_text` | `+relayfleet/consent yes` |
 | | `can_remove` | `remove_blocked_text` | `+relayfleet/remove` |
 | A row of its `refits` | `can_refit` | `refit_blocked_text` | `+relayfleet/refit <work_order>` |
+| `bid` of `isidis_operation` in `port.network` | `can_sell` | `sell_blocked_text` | `+market/sell <listing_id>=all`. The flags of its `work` are those of [`board`](#jobs-and-crew) |
 
 ## The works and the yard
 
@@ -1290,6 +1323,8 @@ cap is cut only when the frame is too large.
 | `pairs` of `relay_foundry` | none | To collect first, then no order to rely on |
 | `mounts_here` | none | Lowest number |
 | `refits` | none | No order to rely on |
+| `work` of `isidis_operation` | 32 | As `board` in `port.jobs` |
+| `past` of `isidis_operation` | 16 | Newest |
 | `port.jobs` `board` | 32 | What the player can take, best pay for a tonne, best pay |
 | `work` | none | Hauls, escorts, surveys, retrievals; then the oldest |
 | `crew_for_hire`, `crew` | none | By the number of the person |

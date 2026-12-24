@@ -1224,7 +1224,7 @@ const PARTY_GATES: &str = "every_gate_answers_as_its_command_does";
 #[test]
 fn every_gate_of_a_sample_is_in_the_table() {
     use crate::gate_names::{name_of, names_in};
-    use crate::gate_table::{CORE_SHOP, END_USER, ORDER, RECIPE, RELAY};
+    use crate::gate_table::{CORE_SHOP, END_USER, ISIDIS, ORDER, RECIPE, RELAY};
     use std::collections::BTreeSet;
 
     let works = [
@@ -1233,6 +1233,7 @@ fn every_gate_of_a_sample_is_in_the_table() {
         ("port.industry/core_shop", &CORE_SHOP),
         ("port.operations/end_user", &END_USER),
         ("port.network", &RELAY),
+        ("port.network/isidis_operation", &ISIDIS),
     ];
     let works = works.into_iter().flat_map(|(section, gates)| {
         let gates = gates.iter();

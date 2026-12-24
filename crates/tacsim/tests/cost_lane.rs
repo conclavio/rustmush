@@ -8099,6 +8099,7 @@ fn feed_reads(
                 "law_receipts",
                 "relay_foundry",
                 "relay_fleet",
+                "isidis_operation",
             ],
             &["include_terminal_envelopes"],
         ),
