@@ -160,7 +160,7 @@ client reads its text any more.
 | # | Desk | Web | Unity | Terminal | Served by | Verdict | Moves in |
 |---|---|---|---|---|---|---|---|
 | | **Sailing** | | | | | | |
-| 1 | Filed sailing plan | `E:2788`, `:2731`; `trade.ts:5926` | `U:1729`; `TacSimTradeAndShipState.cs:5626` | `trade_desk.rs:1105` | `port.fleet` `hulls` | fields | CL.33 |
+| 1 | Filed sailing plan | — | — | — | `port.fleet` `hulls` | fields | CL.33, built |
 | 2 | Choosing a passage | no text: a port table (`trade.ts:449`) and sums | `TacSimCharacterSheet.cs:1747`, sums | `port_walk.rs:2319`, a rule | `port.passage` | feed | CL.34 |
 | 3 | Voyage strip: cleared, held, under way, docked, stopped | — | — | — | `port.trade` `ship`, with the hint | fields | CL.32, built |
 | 4 | Ship status and her posture | `E:9896` | `U:8585` | — | `port.fleet` `hulls` | fields | where she is: CL.32, built. Her posture: CL.38b |
@@ -1536,7 +1536,6 @@ name first:
 | Parser | Also read in | Goes with |
 |---|---|---|
 | `parseDebtLines` and its twin | `TacsimWorldModal.svelte:184`; `TacSimSceneAndIntelModal.cs:2351`. Both take the amount of a fine | CL.31 |
-| `ParseSailingPlanLines` | `TacSimHudController.cs:8322` | CL.33 |
 | `parseMiningClaimsLines` | `QuarryScreen.svelte` | CL.38b |
 | `parseAccountStandingLines` and its twin | for the license: `ChartScreen.svelte:108`, `TacsimSceneDeck.svelte:2094`, `TacSimMissionOverlays.cs:2865`, `TacSimSolarSystemMap.cs:1221`. For the credit line and the license: `TacSimCharacterSheet.cs:1265` | CL.31 the credit, CL.39 the rest |
 | `ParseCoopStatementLines` | `TacSimCharacterSheet.cs` | CL.39 |
@@ -1684,6 +1683,34 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Tests | the plan cases in `economy.test.ts`, which call the two parsers 23 times; those in `TacSimDoc48EconomyTests`, `TacSimSecondPressTests` and `TacSimTradeMoneyTests`; the two calls of the parser in `TacSimWavePIClaimReserveAndLoopAutopilotTests`, whose other half goes with CL.34 |
 | Done when | a plan with a step of each kind, a held one and an empty one draw from the sample files, and each step shows the port where it runs |
 
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **The words are the same on all three,** and `web/src/lib/fixtures/sailing_plan.json` holds them: a sample file of
+  `port.fleet` with some of its values changed, and what a client says of it. The three tests read that file.
+- **It is the plan of the row with `is_commanded`,** as `+ship/orders` has it, and not of the ship that a player is aboard.
+  Somebody else's plan reads as none of the player's own (B-503).
+- **A step says where it runs and why it waits.** The next step has the reason from `next_due` or `hold`, and each of the
+  others waits for the one before it. Where the port cannot be known yet the step says so, and does not leave it out.
+- **Finished steps are not listed, only counted.** The clients do not ask for `include_completed_orders`. So Up and Down take a
+  step to the place of the one beside it on the list, and not to its own place less or more one.
+- **A reason stands once,** after the names of the buttons that it turns off, and not beside each step.
+- **`can_order` gates Clear, which has no gate of its own, and each new step.** No step can be filed before the plan was read
+  either: an empty plan and one that nobody has read yet looked the same on the web. A run that has too few places left says
+  how many there are. The shortcuts of the terminal's Trade tab, which does not show the plan, leave it to the server.
+- **The profit line takes the server's forecast where a step has one,** on the web and in Unity. Behind the next departure it is of the daily
+  bulletin as before, but keeps to the price limits of a step, which nobody read. It says "before fuel, stores and
+  duty", since it counts none of them.
+- **The forecasts are asked for once more** at `forecasts_from_utc`.
+- **The terminal has the steps on the Exchange desk,** as a tab that `o` opens. Enter on a step shows the rows that act on it.
+  The Sailing tab of the drawer keeps the first two lines and the keys.
+- Unity's character sheet and its directory showed the lines of the reply. They show the plan of the feed. The two buttons
+  "Clear Queue" and "Pause Plan" are rows of the plan now.
+- `+ship/hold` was hidden though no window sent it by itself. Its reply shows in the log now, and so does that of
+  `+ship/orders`, which stays on a button of the web and of Unity: it prints the plan with its log.
+- **Two P3s of doc 53a.** B-256 needs nothing more: the planners that it names have weighed a unit by its good since the web's
+  advisor cards were mended on 2026-12-22, and Unity's do the same. B-336 ends in CL.34 and not here. It is in the preview
+  of a sale into a bid, and its cure is on the wire already: `net_unit_minor` of a bid in `port.trade` has the duty taken
+  off (CL.28a), and neither the web nor Unity reads it.
+
 ### 5.7 CL.34 — choosing a passage (part three)
 
 | | |
@@ -1692,6 +1719,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Web | the verdict, burn, stores and reason come from `port.passage`. The button files the whole plan. Deletes `CORRIDOR_DESTINATIONS`, `supportsKirkwoodViaOption` and the readiness sums. The loop autopilot returns, with the player's own price limits. **Every other reader of `burn_t` from the chart moves too** (B-574): the quest tracker and its dialog, the sheet, the scene deck, the port window and the fuel that `tradePlans.ts` holds back. The chart screen alone keeps the figure for an empty ship, and says so |
 | Unity | the same for Corridor Readiness on the character sheet, and for every other reader (B-574): the quest journal, the helm strip and top-up of the HUD, the palette, the directory, the map, and the fuel that the quick buy holds back |
 | Terminal | shows the verdict and the reason. Deletes `quest_sailing_preflight_readiness` and the badge of B-576 with its sums in `quests.rs` and `app.rs` |
+| A P3 of doc 53a | B-336: the preview of a sale reads `net_unit_minor` of the bid, on the web and in Unity |
 | Tests | the route-table cases in `tacsim.test.ts` and `economy.test.ts`; the autopilot half of `TacSimWavePIClaimReserveAndLoopAutopilotTests` |
 | Done when | no client file holds a list of ports, and a run whose tenth order is refused leaves no order behind. With 45 t of cargo, 42 t of fuel and an answer of 59 t, the tracker, the helm strip and the top-up of each client all say 59 t |
 
@@ -2298,7 +2326,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.30** | Subtraction (§5.3): **built** | the trade files, the World and Squad windows, the quest journal; the terminal's desk files | nothing |
 | **CL.31** | Exchange and history (§5.4) | the trade files; one lookup in each World window | the first half: CL.18, CL.19b, CL.20 and the first lines of CL.28a. The second: the rest of CL.28a, and CL.21 |
 | **CL.32** | Voyage strip (§5.5): **built** | the trade files; the scene deck; the bridge with `TacSimMissionOverlays.cs` | CL.19b, CL.20, CL.21 |
-| **CL.33** | The filed plan (§5.6) | the trade files; `TacSimHudController.cs` | CL.32 |
+| **CL.33** | The filed plan (§5.6): **built** | the trade files; `TacSimHudController.cs` | CL.32 |
 | **CL.34** | Choosing a passage (§5.7) | the trade files; the character sheet | CL.7, CL.33 |
 | **CL.35** | The bay (§5.8) | the trade files | CL.22, CL.34 |
 | **CL.36** | Works, core shop, minds, the end-user register (§5.9) | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.25, CL.35 |
