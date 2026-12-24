@@ -42,6 +42,12 @@ describe("the recover command", () => {
     tell(store, 3, "parked");
     tell(store, 2, "out");
     expect(store.active[0]?.rigOut).toBe(2);
+    // A parked rig cannot drive home.
+    tell(store, 1, "parked");
+    expect(store.recoverRigCommand).toBe("+tv/2 recover go");
+    tell(store, 1, "out");
+    expect(store.recoverRigCommand).toBe("+tv/1 recover go");
+    tell(store, 1, "bay");
     tell(store, 2, "bay");
     expect(store.recoverRigCommand).toBe("+tv/3 recover go");
     // A new quest frame keeps it.

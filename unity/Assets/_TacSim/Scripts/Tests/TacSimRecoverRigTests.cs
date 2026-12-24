@@ -45,6 +45,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.GroundChart.TriggerQuestBannerAction());
                 Assert.AreEqual("+tv/2 recover go", sent);
 
+                journal.ObserveRigStatus(Rig(1, "parked"));
+                Assert.AreEqual("+tv/2 recover go", TacSimRecoverRig.Command, "a parked rig cannot drive home");
+                journal.ObserveRigStatus(Rig(1, "out"));
+                Assert.AreEqual("+tv/1 recover go", TacSimRecoverRig.Command);
+                journal.ObserveRigStatus(Rig(1, "bay"));
+
                 journal.ObserveRigStatus(Rig(2, "bay"));
                 Assert.AreEqual("+tv/3 recover go", TacSimRecoverRig.Command, "the other one is out still");
                 Assert.IsTrue(journal.LatestPanel.Active[0].RigOut);
@@ -53,7 +59,7 @@ namespace TacSim.Tests
             }
             finally
             {
-                foreach (int slot in new[] { 2, 3 }) journal?.ObserveRigStatus(Rig(slot, "bay"));
+                foreach (int slot in new[] { 1, 2, 3 }) journal?.ObserveRigStatus(Rig(slot, "bay"));
                 Object.DestroyImmediate(root);
             }
         }

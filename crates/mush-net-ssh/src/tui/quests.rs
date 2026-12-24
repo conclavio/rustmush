@@ -106,8 +106,9 @@ pub struct QuestsSnapshot {
     /// From [`MARKS_FEED`], and never from the quest frame.
     pub room_markers: Vec<QuestMarker>,
     pub active: Vec<ActiveQuest>,
-    /// Every rig that is outside the bay. See [`ActiveQuest::rig_out`].
-    pub rigs_out: BTreeSet<u8>,
+    /// Every rig that is outside the bay, as whether it is stuck there and its slot. A parked rig
+    /// cannot drive home, so it comes after each that is out. See [`Self::rig_to_recover`].
+    pub rigs_out: BTreeSet<(bool, u8)>,
     pub available: Vec<AvailableQuest>,
     pub completed: Vec<CompletedQuest>,
 }
@@ -1082,33 +1083,39 @@ impl QuestsSnapshot {
         };
         let state = data.pointer("/rig/state").and_then(Value::as_str);
         let mut rigs_out = std::mem::take(&mut self.rigs_out);
-        if state.is_some_and(|state| state != "bay") {
-            rigs_out.insert(slot);
-        } else {
-            rigs_out.remove(&slot);
+        rigs_out.retain(|(_, rig)| *rig != slot);
+        if let Some(state) = state.filter(|state| *state != "bay") {
+            rigs_out.insert((state != "out", slot));
         }
         self.set_rigs_out(rigs_out);
     }
 
     /// Carries the rigs' places onto a new quest frame, which does not hold them.
-    pub fn set_rigs_out(&mut self, rigs_out: BTreeSet<u8>) {
-        for q in &mut self.active {
-            q.rig_out = rigs_out.first().copied();
-        }
+    pub fn set_rigs_out(&mut self, rigs_out: BTreeSet<(bool, u8)>) {
         self.rigs_out = rigs_out;
+        let rig_out = self.rig_to_recover();
+        for q in &mut self.active {
+            q.rig_out = rig_out;
+        }
+    }
+
+    /// The slot of the rig to bring home.
+    #[must_use]
+    pub fn rig_to_recover(&self) -> Option<u8> {
+        self.rigs_out.first().map(|(_, slot)| *slot)
     }
 
     /// The command that brings home the rig that is out.
     #[must_use]
     pub fn recover_command(&self) -> &'static str {
-        recover_rig_command(self.rigs_out.first().copied())
+        recover_rig_command(self.rig_to_recover())
     }
 
     /// Puts rig 1 outside the bay, or every rig in it.
     #[cfg(test)]
     pub(super) fn set_rig_out(&mut self, out: bool) {
         self.set_rigs_out(if out {
-            BTreeSet::from([1])
+            BTreeSet::from([(false, 1)])
         } else {
             BTreeSet::new()
         });

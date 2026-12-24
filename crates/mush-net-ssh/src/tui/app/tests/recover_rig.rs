@@ -30,6 +30,12 @@ fn it_follows_the_rigs_as_they_go_out_and_come_home() {
     let mining = snap.surface_mining_status(None).expect("the mining step");
     assert!(mining.recover_rig);
     assert!(mining.prep_hint_line().contains("+tv/2 recover go"));
+    tell(&mut snap, 1, "parked");
+    let parked = "a parked rig cannot drive home";
+    assert_eq!(snap.recover_command(), "+tv/2 recover go", "{parked}");
+    tell(&mut snap, 1, "out");
+    assert_eq!(snap.recover_command(), "+tv/1 recover go");
+    tell(&mut snap, 1, "bay");
     tell(&mut snap, 2, "bay");
     assert_eq!(snap.active[0].rig_out, Some(3));
     tell(&mut snap, 3, "bay");

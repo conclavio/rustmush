@@ -407,7 +407,8 @@ namespace TacSim.UI
             }
         }
 
-        private readonly SortedSet<int> _rigsOut = new SortedSet<int>();
+        /// <summary>The rigs outside the bay. One that is parked cannot drive home, so it comes after each that is out.</summary>
+        private readonly SortedSet<(bool Stuck, int Slot)> _rigsOut = new SortedSet<(bool Stuck, int Slot)>();
 
         /// <summary>
         /// Reads where a rig is from a `tv.status` frame. The server sends one only when a rig changes, so until then no rig
@@ -418,9 +419,9 @@ namespace TacSim.UI
             if (frame == null || !frame.IsObject || !frame["rig"]["slot"].IsNumber) return;
             string state = frame["rig"].Str("state", string.Empty);
             int slot = frame["rig"].Int("slot", 0);
-            if (state.Length > 0 && state != "bay") _rigsOut.Add(slot);
-            else _rigsOut.Remove(slot);
-            TacSimRecoverRig.Slot = _rigsOut.Count > 0 ? _rigsOut.Min : (int?)null;
+            _rigsOut.RemoveWhere(rig => rig.Slot == slot);
+            if (state.Length > 0 && state != "bay") _rigsOut.Add((state != "out", slot));
+            TacSimRecoverRig.Slot = _rigsOut.Count > 0 ? _rigsOut.Min.Slot : (int?)null;
             MarkRigOut(LatestPanel);
             SyncStructuredTrackerCard();
         }

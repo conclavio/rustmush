@@ -5264,9 +5264,7 @@ impl TuiApp {
             // On the ground the player picks a rig. Elsewhere it is the one to bring home.
             rig_slot: self
                 .quests_snap
-                .rigs_out
-                .first()
-                .copied()
+                .rig_to_recover()
                 .filter(|_| needs_rig_recovery && context != ActionBarContext::SurfaceRig)
                 .or_else(|| self.quarry_rig())
                 .unwrap_or(1),
@@ -6491,7 +6489,7 @@ impl TuiApp {
                 .and_then(|s| s.active_coop_action(tracked)),
         );
         self.port_walk
-            .observe_rig_out(self.quests_snap.rigs_out.first().copied());
+            .observe_rig_out(self.quests_snap.rig_to_recover());
         self.port_walk.observe_quest_mining_status(
             tracked_snap
                 .as_ref()

@@ -6,7 +6,7 @@ namespace TacSim.UI
     /// </summary>
     public static class TacSimRecoverRig
     {
-        /// <summary>The rig that is out, the lowest number of several, or null while none is known to be.</summary>
+        /// <summary>The rig to bring home, or null while none is known to be out. Of several it is the lowest that can drive.</summary>
         public static int? Slot { get; internal set; }
 
         public static string Command => $"+tv/{Slot ?? 1} recover go";

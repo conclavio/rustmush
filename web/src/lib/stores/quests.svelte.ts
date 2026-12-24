@@ -2188,10 +2188,12 @@ export class QuestsStore {
     return extractQuestSuggestedAction(this.trackedQuest);
   }
 
-  #rigsOut = new Set<number>();
+  /** Each rig outside the bay, with its state. */
+  #rigsOut = new Map<number, string>();
   #rigOut = $state<number | null>(null);
 
-  /** The command that brings home the rig that is out. */
+  /** The command that brings home a rig that is out. One that is parked cannot drive home, so it comes
+   * after each that is out. */
   get recoverRigCommand(): string {
     return recoverRigCommand(this.#rigOut);
   }
@@ -2202,9 +2204,11 @@ export class QuestsStore {
     const rig = asObj(asObj(data)?.["rig"]);
     const slot = rig?.["slot"];
     if (typeof slot !== "number") return;
-    if (typeof rig?.["state"] === "string" && rig["state"] !== "bay") this.#rigsOut.add(slot);
+    const state = rig?.["state"];
+    if (typeof state === "string" && state !== "bay") this.#rigsOut.set(slot, state);
     else this.#rigsOut.delete(slot);
-    this.#rigOut = this.#rigsOut.size > 0 ? Math.min(...this.#rigsOut) : null;
+    const all = [...this.#rigsOut.keys()].sort((a, b) => a - b);
+    this.#rigOut = all.find((n) => this.#rigsOut.get(n) === "out") ?? all[0] ?? null;
     for (const a of this.active) a.rigOut = this.#rigOut;
   }
 
