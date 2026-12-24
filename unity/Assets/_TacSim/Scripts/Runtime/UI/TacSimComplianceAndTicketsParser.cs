@@ -23,7 +23,7 @@ namespace TacSim.UI
 
     /// <summary>
     /// Wave R: Pure, headless-testable state collector for the Class III End-User Registry (`+enduser`,
-    /// `+enduser/apply [go]`), until it is a section of a feed (doc 53c unit CL.40b), and the commands of the desk beside it:
+    /// `+enduser/apply [go]`), until it is a section of a feed (doc 53c unit CL.36), and the commands of the desk beside it:
     /// a fine is paid (`+debts/pay`), and a request is filed and answered (`+request`, `+job/comment`).
     /// </summary>
     public sealed class TacSimComplianceAndTicketsState
