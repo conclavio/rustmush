@@ -1,7 +1,7 @@
 //! **World Affairs desk** (`F12`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 unit CL.40a): the factions with the reader's standing and the
-//!   dossier of one, the territory, the debts and fines, the support tickets with the thread of one, the
+//! - **From the game's feeds** (doc 53 units CL.40a and CL.60): the factions with the reader's standing and
+//!   the dossier of one, the Isidis operation, the territory, the debts and fines, the support tickets with the thread of one, the
 //!   scene, and the informants' briefings.
 //! - **As the words of a command**, when the player asks: the clocks, the chronicle, the legal record, the
 //!   recap, what a contact thinks and knows, the end-user register and the site proposals.
@@ -15,6 +15,10 @@ use super::desk::{
     age, column, cut_note, list_rows, note, prose, rows_of, section_rows, span_words, word,
 };
 use super::port_feeds::{Gate, Params, PortSections, SectionView, section_lines};
+
+mod isidis;
+#[cfg(test)]
+mod isidis_tests;
 
 /// The World Affairs desk.
 pub type WorldDeskState = DeskState<WorldDeskTab>;
@@ -91,7 +95,7 @@ impl DeskTab for WorldDeskTab {
                 shown.extend(opened.map(|name| with(NETWORK, factions, one_faction(name))));
                 shown
             }
-            Self::Territory => vec![PortSections::new(NETWORK, &["regions"])],
+            Self::Territory => vec![PortSections::new(NETWORK, &[isidis::SECTION, "regions"])],
             Self::Compliance => {
                 let mut shown = vec![
                     PortSections::new(FINANCE, &["obligations"]),
@@ -114,7 +118,11 @@ impl DeskTab for WorldDeskTab {
     fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
         match self {
             Self::Factions => factions(feeds, opened),
-            Self::Territory => regions(feeds),
+            Self::Territory => {
+                let mut lines = isidis::lines(feeds);
+                lines.extend(regions(feeds));
+                lines
+            }
             Self::Compliance => {
                 let mut lines = debts(feeds);
                 lines.extend(tickets(feeds, opened));
@@ -127,6 +135,12 @@ impl DeskTab for WorldDeskTab {
             }
             Self::SiteStudio => Vec::new(),
         }
+    }
+
+    fn ran_out(self, feeds: DeskFeeds<'_>) -> Option<i64> {
+        (self == Self::Territory)
+            .then(|| isidis::ran_out(feeds))
+            .flatten()
     }
 }
 
@@ -146,16 +160,10 @@ const FACTION_ACTIONS: [DeskAction; 2] = [
     },
 ];
 
-const TERRITORY_ACTIONS: [DeskAction; 3] = [
+const TERRITORY_ACTIONS: [DeskAction; 2] = [
     DeskAction {
         label: "Refresh Progress Clocks",
         command: "+clocks",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Isidis Status",
-        command: "+operation",
         prefill_only: false,
         confirm_required: false,
     },
@@ -1113,7 +1121,7 @@ mod tests {
         server.pass(ANSWERED);
         assert_eq!(
             asked(&mut server),
-            [],
+            [network(json!(["isidis_operation"]))],
             "the regions are on the first tab too"
         );
         server.press(b"4");
@@ -1309,6 +1317,8 @@ mod tests {
     fn a_region_shows_who_holds_it_and_its_place_on_the_map() {
         let mut server = RecordedServer::new();
         desk(&mut server, b"2");
+        // The operation and the Concession stand above the regions.
+        server.press(b"jj");
         shows(
             &mut server,
             &[
@@ -1776,7 +1786,6 @@ mod tests {
     fn what_is_only_read_waits_for_its_row() {
         for read in [
             "+clocks",
-            "+operation",
             "+chronicle",
             "+record",
             "+recap",
@@ -1860,7 +1869,6 @@ mod tests {
         const READ_ONLY_ALLOWLIST: &[&str] = &[
             "+chronicle",
             "+clocks",
-            "+operation",
             "+record",
             "+enduser",
             "+jobs",
@@ -1925,16 +1933,12 @@ mod tests {
     /// The sample's own numbers, so that a renamed field fails here and not on a player's screen.
     #[test]
     fn every_row_of_the_samples_is_drawn_with_no_unknown_field() {
-        for (number, rows) in [
-            (
-                b"1",
-                sample("port_network.json")["factions"]["rows"].clone(),
-            ),
-            (b"2", sample("port_network.json")["regions"]["rows"].clone()),
-        ] {
+        let rows = |section: &str| sample("port_network.json")[section]["rows"].clone();
+        // The operation and the Concession stand above the regions.
+        for (number, rows, more) in [(b"1", rows("factions"), 0), (b"2", rows("regions"), 2)] {
             let mut server = RecordedServer::new();
             desk(&mut server, number);
-            for _ in rows.as_array().unwrap() {
+            for _ in 0..rows.as_array().unwrap().len() + more {
                 server.press(b"\r");
                 server.pass(ANSWERED);
                 hides(&mut server, &["unknown"]);

@@ -728,7 +728,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+sortie/contract",
     "+sortie/condition",
     "+coop/statement",
-    "+operation",
     "+enduser",
     "+enduser/show",
     "+travel/status",
@@ -926,7 +925,14 @@ mod tests {
         assert!(is_background_ui_query("+home"));
         assert!(!is_background_ui_query("+home/leave #14"));
         // Their desks read feeds, so who types one reads the answer in the log.
-        for typed in ["+party", "+field", "+tv", "+stations", "+focus"] {
+        for typed in [
+            "+party",
+            "+field",
+            "+tv",
+            "+stations",
+            "+focus",
+            "+operation",
+        ] {
             assert!(!is_background_ui_query(typed), "{typed}");
         }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
