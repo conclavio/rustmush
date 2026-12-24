@@ -284,6 +284,8 @@ fn expected_panels() -> Vec<&'static str> {
         "tactics.unit",
         "tactics.vitals",
         "tactics.contacts",
+        // Doc 53 unit CL.45a: the declared operations that the reader may know, a pulled feed.
+        "campaign",
         "mail",
         // Doc 53 unit CL.43: the reader's homes and invitations, a pulled feed.
         "home",
@@ -298,6 +300,8 @@ fn expected_panels() -> Vec<&'static str> {
         "party",
         "worldgen.draft",
         "llm.dashboard",
+        // Doc 53 unit CL.46: the reader's own proposals and standing, a pulled feed.
+        "build",
         "npc.thinking",
         "intel",
     ];

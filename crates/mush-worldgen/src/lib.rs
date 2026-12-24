@@ -86,6 +86,7 @@ mod commands;
 mod data;
 mod generate;
 pub mod interface;
+mod panel;
 pub mod plan;
 pub mod proposal;
 
@@ -111,6 +112,7 @@ pub use generate::{
     system_prompt, user_prompt, user_prompt_inner,
 };
 pub use mush_atlas::theme::{DescLength, Theme, resolve_theme};
+pub use panel::BUILD_FEED;
 pub use plan::{PlanLimits, run_plan};
 pub use proposal::{
     MAX_OPEN_PROPOSALS_PER_PLAYER, MAX_PROPOSALS, MAX_PROPOSALS_PER_PLAYER_WINDOW,
@@ -236,7 +238,9 @@ impl GameModule for WorldgenModule {
              mush_jobs::open_job under the caller's identity, and `+build` is this \
              module's command",
         )?;
-        commands::register(reg, Arc::clone(&self.llm))
+        commands::register(reg, Arc::clone(&self.llm))?;
+        // Doc 53 unit CL.46: the feed that a client of `+build` asks for.
+        panel::register(reg)
     }
 
     /// Rebuild the draft + batch caches from persisted `draft:*` /
@@ -345,6 +349,11 @@ impl GameModule for WorldgenModule {
             mush_atlas::hydrate::register_proposer(ctx.w, Arc::new(proposal::propose_hook))
         {
             tracing::debug!(%error, "worldgen: no @atlas/propose planner registered");
+        }
+        if let Err(error) =
+            mush_atlas::hydrate::register_standing_observer(ctx.w, Arc::new(panel::mark_standing))
+        {
+            tracing::debug!(%error, "worldgen: nobody hears of a changed standing");
         }
         Ok(())
     }

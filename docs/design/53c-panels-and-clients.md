@@ -122,7 +122,7 @@ touches the third and B-535 the seventh.
 | Fault | Where | Goes with |
 |---|---|---|
 | **`@vault/close` does not see goods.** A full locker or a ship's hold counts as empty. Two presses close it, then nothing in it can be moved or sold, and only staff can open it again | `vault_close:4461` in `crates/mush-economy/src/commands.rs` | CL.48, as its first pull request, before CL.28c |
-| **`@op/join` refuses every player's ship.** It asks who controls the object, and a ship belongs to the owner of the content | `may_commit_unit:139` in `crates/mush-campaign/src/commands.rs`; `T/port/hull.rs:12` | Q-53-36, CL.45a |
+| **`@op/join` refuses every player's ship.** It asks who controls the object, and a ship belongs to the owner of the content | `may_commit_unit:139` in `crates/mush-campaign/src/commands.rs`; `T/port/hull.rs:12` | Q-53-36, the pull request after CL.45b (§3.16) |
 | **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55a |
 | Unity writes DECLARED on every operation in the list, also on one that is running or over | `TacSimEconomyPanels.cs:10971` | CL.55a |
 | A taken seat shows Activate to everybody to whom it was offered. After a restart of the server even the one who took it is refused, and each press pages staff | `seat_list:373`, `seat_activate:551` in `crates/mush-campaign/src/seatcmd.rs` | CL.45b, CL.58 |
@@ -955,6 +955,65 @@ their row names nobody. `e7c10.rs` for b: the driver, somebody else to whom the 
 that is not at its place yet, and an offer that lapses while its seat is driven: the row stays, with `can_leave`. For
 the captain's ship: she is committed, she stands in the muster, and her next captain withdraws her.
 
+**Part a is built, 2026-12-23, with these differences:**
+- **The captain's ship is not in it.** The table in §1.3 names CL.45a for it. The list in §7.1 and the text above make it
+  a pull request of its own after part b, because it needs `crates/mush-composition/` and writes in the files of b.
+- `terms` has `other_readers` too. A visibility keeps the defenders of the time when it was set, so somebody who was
+  taken off the list still reads the notice, and no command said so.
+- `@op/terms` takes any number for a side or a defender. So a name in `terms` is null when the reader could not learn it
+  otherwise, or a declarer would read the names of hidden things by counting.
+- `can_activate` of an operation covers the money too: `may_place_hold` in `crates/mush-economy/src/api.rs` asks what the
+  placement of the hold asks. It leaves out the approval that an account's own rule can ask for, because the act itself
+  files that request.
+- `@op/activate` did not keep that request: it answered that the account could not fund the bond, and a refused command
+  writes nothing. It now says the number of the request, that nothing is reserved, and to use the command again once the
+  request is approved. When the economy keeps no more open requests of that player or for that account, it says that.
+- `can_declare` covers a full world too. The mint could not make room when one finished operation still had a driven seat
+  and another could go. It can now.
+- An operation that is being settled refuses to be conceded with a sentence of its own. The old one said that staff had been
+  told why, which was not so.
+- `@op/full` prints the terms on one line for whoever may set them, and the amount of the bond and who gets it on the
+  line of the bond, where both clients already show it. The answer of `@op/activate` names them too.
+- Of a notice the feed does not say that the operation is over, and neither does its place in the list: there the end of
+  the window decides, and not the state.
+- An operation that leaves the list because 64 newer ones are over is not hinted.
+- The hidden organization that declared a public operation keeps its number and loses its name. `@op/show` prints that
+  number to everybody already.
+
+**Part b and the captain's ship are built, 2026-12-23, with these differences:**
+- **They are commits of one branch, and the ship is one of its own.** The rule is `helm_holder` in `T/port/coop.rs`,
+  which the bay and the field ask already, so nothing changes in tacsim. `CampaignLink` hands it to the
+  campaign. The three places ask one function, `commands` in `crates/mush-campaign/src/captain.rs`.
+- **An organization's ship has a captain only from the filing of a passage until she docks,** by that same rule. So
+  nobody but staff can commit one that lies in port with nothing filed, and a pilot who has docked her reads the plan no
+  more. The declarer can always take her out.
+- **A seat that was driven at a restart is open again too.** `+seat/accept` took only one that was not activated yet.
+- `+seat/activate` on a seat whose taker is forgotten says to accept it again, and pages nobody.
+- To activate the seat that one drives already is refused. Before the tick had seen it driven, the command said the
+  same words and counted as done.
+- `+seat/activate` asks first whose the seat is. Somebody else read "You are already driving that seat." of a driven one.
+- **A seat that somebody gave up, or that was revoked, leaves the list.** It read as free, and nobody could accept it.
+  The commander offers another.
+- An offer whose operation is over cannot be accepted. The tick ended such a grant within a quarter of a minute.
+- `+seat/list` keeps its line for each seat, because both clients read it until CL.58, and has the rest in a second one.
+- The muster is asked for by the number of the operation, and is null when there is none that the reader may see. It
+  counts at most 64 stations, and those of the reader's units alone, so that others do not push theirs out.
+- `can_lock` leaves out one thing more: that somebody took a seat and does not drive it yet. The lock is refused then,
+  because nobody can say whose seat it will be.
+- A seat of an operation that a player may not read stays hidden from them, as before, also when `to:` names them. An
+  operation that was just declared is one of those: only its declarer reads it.
+- **A locked roster keeps the seats that were driven when it was locked.** A restart would else end each of them for
+  good, because a lock is never opened. Whoever takes one up again must have no other station on the roster by their
+  account, which is what the lock made sure of, and no other of those seats, or the first to come back could take them
+  all. The lock notes which seat was driven at each station, because two may be taken at one. A lock that is set again
+  counts the seats that are taken then.
+- **Whoever lost their connection and comes back can activate their seat again.** The epoch of a grant that the tick had
+  seen driven refused them until somebody revoked it, so no gate compares it any more: the focus says who drives.
+- The tick notes a seat as driven only when somebody drives it. The lease of its NPC, by which it went, outlives a
+  restart and every driver.
+- A driven seat whose offer lapsed was ended by the tick at a station of several channels. It stays now, as this section
+  wants.
+
 ### 3.17 CL.46 — `build`
 
 New file `crates/mush-worldgen/src/panel.rs`. The feed `worldgen.draft` is something else: it is pushed to staff who
@@ -975,6 +1034,28 @@ use `@gen`. Functions are in `proposal.rs` of that crate, or in `hydrate.rs` of 
 
 **Test:** `crates/mush-worldgen/tests/plan.rs`: a proposal that failed, one with a question that holds a dash, and one
 of another player.
+
+**Built 2026-12-24, with these differences:**
+- **`can_answer` is in the row of each question,** and not in that of the proposal. To answer again is a round of
+  feedback, and the first answer is none, so two questions of one proposal can have two answers.
+- **The list has no `pack`, `changes`, `findings`, `questions` or `feedback`,** which are null there. The rows of
+  `changes` say what each entry becomes, and leave out what stays.
+- **A place has an `id` too,** the word that `+build/place` takes for it. The command looks for a region, a locality and
+  then a neighborhood of the name, so a name alone can miss.
+- A request has `ticket_id` too, because the words of a reviewer who wants changes are in that ticket and nowhere else.
+  A proposal has `from_pack`, or what staff propose from a pack would have neither a kind nor a brief. `+build/status`
+  and `+build/show` print both.
+- **A proposal that nobody touched for a week does not count in `places`.** `+build/place` drops those of everybody
+  before it looks, and only a new proposal does that. With one site for the whole world, one forgotten proposal would
+  have kept the button off for all players for good.
+- The header has `max_brief_bytes` 4,096 and not the 8,192 of `MAX_BRIEF_BYTES`: each request of `+build/place` goes
+  through `mush-atlas`, which takes no more.
+- Staff read only their own here too. `+build/show` reads them everybody's.
+- The check that an old staff proposal is built by somebody who is still staff comes before the look at the ground now.
+  Somebody who may not build it could turn it from ready to "needs work" by trying.
+- An answer or a feedback that the proposal cannot take is refused for that before its length is looked at.
+- A request that leaves the list because 64 newer ones are over is told as well.
+- `gated`, which writes a flag and its reason, moved from the `campaign` feed to `panel_wire.rs`.
 
 ### 3.18 CL.47 — `port.network`: the relay foundry, the relief cruiser, the Isidis operation
 

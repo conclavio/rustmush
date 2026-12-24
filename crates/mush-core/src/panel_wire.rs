@@ -50,7 +50,9 @@
 //! - Give each list to [`capped`], or a frame that is too large cannot be cut. A list whose record can
 //!   fail to read goes through [`marked`] too.
 //! - A row, a total and a flag are given by the function that decides them for the command. A flag
-//!   `can_x` has its reason beside it, `x_blocked_text`.
+//!   `can_x` has its reason beside it, `x_blocked_text`: [`gated`] writes both.
+
+use std::fmt::Display;
 
 use mush_proto::{OutputEvent, PanelFrameKind, RichText, SmolStr};
 use serde::Deserialize;
@@ -336,6 +338,17 @@ fn measure(v: &Value, at: &mut String, longest: &mut Option<(usize, String)>) ->
         }
         Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => encoded_len(v),
     }
+}
+
+/// `row` with a flag `can_x` for each act, and beside it the line with which the command would refuse,
+/// or null.
+pub fn gated<E: Display, const N: usize>(row: Value, gates: [(&str, Result<(), E>); N]) -> Value {
+    gates.into_iter().fold(row, |mut row, (act, gate)| {
+        let text = gate.err().map(|refusal| refusal.to_string());
+        row[format!("can_{act}")] = json!(text.is_none());
+        row[format!("{act}_blocked_text")] = json!(text);
+        row
+    })
 }
 
 /// `base` with the fields of `more`.
