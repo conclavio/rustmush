@@ -1233,14 +1233,15 @@ mod tests {
         );
     }
 
-    /// The relief cruiser still reads text. When it has moved, the server notes no command here.
+    /// The site builder still reads text. When it has moved, the server notes no command here.
     #[test]
     fn the_recorded_server_notes_the_commands_that_a_window_sends_by_itself() {
         let mut server = RecordedServer::new();
-        server.press(b"\x02");
+        // World Affairs.
+        server.press(b"\x1b[24~");
         assert_eq!(server.commands, [""; 0]);
         server.press(b"5");
-        assert!(server.commands.contains(&"+relayfleet".to_owned()));
+        assert!(server.commands.contains(&"+build/status".to_owned()));
     }
 
     // ---- a key from its gate ----

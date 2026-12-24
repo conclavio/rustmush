@@ -2768,8 +2768,9 @@ impl TuiApp {
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
                     // A private sale is reported at its own port, and no hint says that the player came
-                    // to it.
-                    self.port_feeds.refresh("port.network", &["law_receipts"]);
+                    // to it. Nor to the foundry, or to a room with a relay half in it.
+                    let here = ["law_receipts", "relay_foundry", "relay_fleet"];
+                    self.port_feeds.refresh("port.network", &here);
                     // Nor that they came to another cab, counter or console.
                     self.port_feeds
                         .refresh("port.operations", &["rigs", "stations"]);

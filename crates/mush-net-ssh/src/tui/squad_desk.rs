@@ -1,10 +1,10 @@
 //! **Squad & Operations desk** (`Ctrl+B`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 units CL.40, CL.38a, CL.56, CL.57a and CL.58): the corridor relays with
-//!   what they cost, the orders and reports that the player sent or got, the receipts of their private sales,
-//!   their character notes, their parties, homes, billets, fields and rigs, their journey, their watch and what
-//!   they hold, the seats that are offered to them, and the muster of an operation.
-//! - **As the words of a command**, until its own unit moves it: the relay foundry and the relief cruiser.
+//! It is filled from the game's feeds (doc 53 units CL.40, CL.38a, CL.56, CL.57a, CL.58 and CL.59): the corridor
+//! relays with what they cost, the orders and reports that the player sent or got, the receipts of their private
+//! sales, their character notes, their parties, homes, billets, fields and rigs, their journey, their watch and
+//! what they hold, the seats that are offered to them, the muster of an operation, the relay foundry with their
+//! own pairs, and the relief cruiser.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -20,6 +20,9 @@ use crate::line::{MAX_LINE_BYTES, MAX_LINE_CHARS};
 
 mod billets;
 mod fields;
+mod foundry;
+#[cfg(test)]
+mod foundry_tests;
 mod homes;
 mod parties;
 mod rigs;
@@ -79,21 +82,16 @@ impl DeskTab for SquadDeskTab {
         }
     }
 
-    /// This goes with the unit of its desk: 53c CL.59.
     fn refresh_queries(self) -> &'static [&'static str] {
-        match self {
-            Self::FoundryMuster => &["+relayfleet"],
-            _ => &[],
-        }
+        &[]
     }
 
     fn actions(self) -> &'static [DeskAction] {
         match self {
-            Self::Party | Self::FieldRigs => &[],
+            Self::Party | Self::FoundryMuster | Self::FieldRigs => &[],
             Self::LogLaw => &LOG_LAW_ACTIONS,
             Self::QuartersRelay => &QUARTERS_RELAY_ACTIONS,
             Self::TravelCommand => &TRAVEL_COMMAND_ACTIONS,
-            Self::FoundryMuster => &FOUNDRY_MUSTER_ACTIONS,
         }
     }
 
@@ -125,6 +123,7 @@ impl DeskTab for SquadDeskTab {
                 let mut shown = vec![
                     PortSections::new(CAMPAIGN, &["operations"]),
                     PortSections::new(FLEET, &["hulls"]),
+                    PortSections::new(NETWORK, foundry::SECTIONS),
                 ];
                 shown.extend(opened.map(|operation| PortSections {
                     params: seats::of_operation(operation),
@@ -160,7 +159,11 @@ impl DeskTab for SquadDeskTab {
                 lines.extend(notes(feeds));
                 lines
             }
-            Self::FoundryMuster => seats::muster_lines(feeds, opened),
+            Self::FoundryMuster => {
+                let mut lines = seats::muster_lines(feeds, opened);
+                lines.extend(foundry::lines(feeds));
+                lines
+            }
         }
     }
 
@@ -234,45 +237,6 @@ const TRAVEL_COMMAND_ACTIONS: [DeskAction; 1] = [DeskAction {
     prefill_only: true,
     confirm_required: false,
 }];
-
-const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 6] = [
-    DeskAction {
-        label: "Open Relay Pair Foundry",
-        command: "+relaypair",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Fabricate Relay Stock",
-        command: "+relaypair/stock",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Discover Relay Pair...",
-        command: "+relaypair/discover ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Mobile Relay Fleet",
-        command: "+relayfleet",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Fund Relay Fleet (60,000 cr)",
-        command: "+relayfleet/fund",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Consent Fleet Charter...",
-        command: "+relayfleet/consent ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-];
 
 /// The relays that the player can know of, with the prices above them.
 fn relays(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
@@ -676,11 +640,9 @@ mod tests {
         &mut network["envelopes"]["rows"][at]
     }
 
-    /// The done test of CL.40, CL.56, CL.57a and CL.58: the notes, the receipts, the relays, the homes, the journey, the
-    /// watch, the seats, the orders and the muster send no command. What still goes out belongs to the relief cruiser
-    /// beside the muster, a unit of its own (53c CL.59).
+    /// The done test of CL.40, CL.56, CL.57a, CL.58 and CL.59.
     #[test]
-    fn the_tabs_that_read_feeds_send_no_command_for_them() {
+    fn no_tab_sends_a_command_when_it_opens() {
         let mut server = RecordedServer::new();
         server.press(CTRL_B);
         server.pass(ANSWERED);
@@ -714,12 +676,16 @@ mod tests {
         );
         server.press(b"5");
         server.pass(ANSWERED);
-        assert_eq!(server.commands, ["+relayfleet"]);
+        assert_eq!(server.commands, [""; 0]);
         assert_eq!(
             asked(&mut server),
             [
                 ("campaign", json!({ "sections": ["operations"] })),
                 ("port.fleet", json!({ "sections": ["hulls"] })),
+                (
+                    "port.network",
+                    json!({ "sections": ["relay_foundry", "relay_fleet"] })
+                ),
             ]
         );
     }
@@ -1088,7 +1054,7 @@ mod tests {
 
     #[test]
     fn t10_no_refresh_or_single_enter_mutates() {
-        const READ_ONLY_ALLOWLIST: &[&str] = &["+relay/outbox", "+relay/receipts", "+relayfleet"];
+        const READ_ONLY_ALLOWLIST: &[&str] = &["+relay/outbox", "+relay/receipts"];
         // B-140: verbs the server refuses without an argument (`tacsim::surface::hull::USAGE`,
         // `mush_atlas::travel_cmd::cmd_intercept`). None may be sent bare.
         const NEVER_BARE: &[&str] = &["+hull/box", "+intercept"];
@@ -1102,10 +1068,6 @@ mod tests {
                     "`{}` sends a bare `{}`",
                     act.label,
                     act.command
-                );
-                assert!(
-                    !act.command.contains("consent yes"),
-                    "must never bake `yes` into consent action"
                 );
                 let mut desk = SquadDeskState::default();
                 let _ = desk.open_on(tab);
