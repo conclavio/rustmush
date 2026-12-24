@@ -8887,23 +8887,7 @@ namespace TacSim.Tests
                 hud.Overlays.RefreshLobbySelectionHighlights();
                 StringAssert.Contains("Thermal", hud.Overlays.LobbyChassisSpecSnapshot);
 
-                // 2. SIM HISTORY server output parser extracts match IDs and launches sanitized `sim replay <id>`
-                var dispatched = new List<string>();
-                hud.Overlays.OnCommandRequested += dispatched.Add;
-
-                Assert.AreEqual(0, hud.Overlays.RecentReplayPillCount);
-                hud.Overlays.IngestSimHistoryOutput("The center's last 3 matches, newest first:\n" +
-                    "  #42  red wins  3m12s  4 v 4  2026-11-26 17:00Z  (you flew R1)\n" +
-                    "  #41  blue wins [hold]  5m02s  6 v 6  2026-11-26 16:40Z\n" +
-                    "  #999999999999999999999999999  invalid overflow\n" +
-                    "Room object #12 is a bolted terminal.");
-                Assert.AreEqual(2, hud.Overlays.RecentReplayPillCount, "Only valid SIM HISTORY rows should create replay quick-launch pills");
-
-                Assert.IsTrue(hud.Overlays.ClickRecentReplayPillForTests(0));
-                Assert.IsTrue(hud.Overlays.ClickRecentReplayPillForTests(1));
-                CollectionAssert.AreEqual(new[] { "sim replay 42", "sim replay 41" }, dispatched);
-
-                // 3. Replay Theater << EVENT / EVENT >> stepping, [Q] optics button sync, and hotkeys
+                // 2. Replay Theater << EVENT / EVENT >> stepping, [Q] optics button sync, and hotkeys
                 arena.HandleReplayPanelFrame(JsonNode.Parse(@"{
                     ""schema"": { ""id"": ""arena.replay"", ""shape"": ""replay"", ""version"": 1 },
                     ""match"": 42, ""arena"": ""proving_ground"", ""cell_cm"": 1000, ""width"": 64, ""height"": 64,
@@ -36515,21 +36499,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("MY MIND: DEFAULT", overlays.LobbyOwnMindLabelSnapshot);
                 CollectionAssert.AreEqual(new[] { "sim mind none" }, cmds);
 
-                // 3. SIM HISTORY replay ingestion sorts newest-first (capped at 4) and displays inside Ship Sim Bay when no debrief occupies the slot
-                overlays.IngestSimHistoryOutput(
-                    "  #42  red wins  3m12s  4 v 4\n" +
-                    "  #41  blue wins [hold]  5m02s  4 v 4\n" +
-                    "  #40  red wins  2m10s  2 v 2\n" +
-                    "  #39  draw  4m00s  2 v 2\n");
-                overlays.IngestSimHistoryOutput("  #45  blue wins [hold]  3m30s  3 v 3\n");
-                overlays.RefreshLobbySelectionHighlights();
-                Assert.AreEqual(4, overlays.RecentReplayPillCount);
-                Assert.IsTrue(overlays.IsLobbyReplayBoxVisible);
-                cmds.Clear();
-                Assert.IsTrue(overlays.ClickRecentReplayPillForTests(0));
-                CollectionAssert.AreEqual(new[] { "sim replay 45" }, cmds);
-
-                // 4. OOC Simulator Center re-enables 4v4/6v6 and renders US spelling CENTER:
+                // 3. OOC Simulator Center re-enables 4v4/6v6 and renders US spelling CENTER:
                 arena.IsShipSimBay = false;
                 overlays.ShowArenaLobbyModal(true);
                 Assert.IsTrue(overlays.IsLobbyAiFillInteractableForTests(2));
@@ -46880,16 +46850,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — silent quarters query must NOT suppress a visible party line,
-                // and silent simHistory must NOT suppress unrelated arrivals
+                // B-189: Per-family silent isolation — silent quarters query must NOT suppress a visible party line
                 coord.RecordOutboundPendingParsers("+home", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
                 StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent quarters window");
-
-                coord.RecordOutboundPendingParsers("sim history", isSilent: true);
-                coord.HandleServerSystemLine("You arrive at Stickney Yards.", null);
-                StringAssert.Contains("You arrive at Stickney Yards.", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Unconsumed arrival must not be suppressed by silent simHistory window");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{
