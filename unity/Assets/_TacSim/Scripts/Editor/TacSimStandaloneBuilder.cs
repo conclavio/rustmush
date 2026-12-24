@@ -531,6 +531,15 @@ namespace TacSim.Editor
                     goodsWritten++;
                 }
 
+                // 6. The server's figures that the planners compute with. The Rust test that writes the file chose what is in it.
+                string reference = TacSimReference.RepoPath();
+                if (File.Exists(reference))
+                {
+                    File.Copy(reference, Path.Combine(stagingDir, TacSimReference.FileName));
+                    stagedFiles.Add(TacSimReference.FileName);
+                    written++;
+                }
+
                 // Phase 2: Validate complete replacement set BEFORE mutating `diskOutDir`.
                 var missing = new List<string>();
                 if (written == 0) missing.Add("any fallback pack");
@@ -541,6 +550,7 @@ namespace TacSim.Editor
                 if (unitsWritten == 0 || !stagedFiles.Contains("dray.json")) missing.Add("units/dray.json");
                 if (arenasWritten == 0) missing.Add("arenas");
                 if (goodsWritten == 0 || !stagedFiles.Contains("goods.json")) missing.Add("market/goods.json");
+                if (!stagedFiles.Contains(TacSimReference.FileName)) missing.Add(TacSimReference.FileName);
 
                 if (missing.Count > 0)
                 {

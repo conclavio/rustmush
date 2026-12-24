@@ -126,60 +126,6 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static JsonNode RepairInvalidMeasures(JsonNode doc, out int fixedCount)
-        {
-            fixedCount = 0;
-            if (doc == null || !doc.IsObject) return doc;
-            var next = doc.Clone();
-            var goods = next["goods"].AsArray();
-            if (goods == null) return doc;
-            var seenIds = new HashSet<string>(StringComparer.Ordinal);
-            for (int i = 0; i < goods.Count; i++)
-            {
-                var g = goods[i];
-                if (!g.IsObject) continue;
-                string rawId = g.Str("id", string.Empty);
-                string baseId = string.IsNullOrWhiteSpace(rawId) ? $"good_{i + 1}" : rawId.Trim();
-                string uniqueId = baseId;
-                int suffix = 2;
-                while (!seenIds.Add(uniqueId)) uniqueId = $"{baseId}_{suffix++}";
-                if (!string.Equals(uniqueId, rawId, StringComparison.Ordinal))
-                {
-                    g["id"] = JsonNode.FromString(uniqueId);
-                    fixedCount++;
-                }
-                string rawStow = g.Str("stowage", string.Empty).Trim();
-                if (!string.IsNullOrEmpty(rawStow) && !rawStow.StartsWith("stow.", StringComparison.Ordinal))
-                {
-                    g["stowage"] = JsonNode.FromString("stow.bulk");
-                    fixedCount++;
-                }
-                if (g.StrictDouble("reference_major", 0.0) <= 0.0)
-                {
-                    g["reference_major"] = JsonNode.FromLong(10L);
-                    fixedCount++;
-                }
-                bool isHullKit = string.Equals(g.Str("class", string.Empty), "kit", StringComparison.Ordinal) ||
-                    string.Equals(g.Str("stowage", string.Empty).Trim(), "stow.kit", StringComparison.Ordinal);
-                if (!isHullKit)
-                {
-                    if (!g["measures"].IsObject) g["measures"] = JsonNode.NewObject();
-                    var m = g["measures"];
-                    if (m.StrictDouble("si.mass_kg", 0.0) <= 0.0)
-                    {
-                        m["si.mass_kg"] = JsonNode.FromLong(1000L);
-                        fixedCount++;
-                    }
-                    if (m.StrictDouble("si.volume_l", 0.0) <= 0.0)
-                    {
-                        m["si.volume_l"] = JsonNode.FromLong(1000L);
-                        fixedCount++;
-                    }
-                }
-            }
-            return fixedCount > 0 ? next : doc;
-        }
-
         private static void AddFinding(StudioGoodsAuditReport rep, string sev, string code, string gid, string msg)
         {
             rep.Findings.Add(new StudioGoodsFinding { Severity = sev, Code = code, GoodId = gid, Message = msg });

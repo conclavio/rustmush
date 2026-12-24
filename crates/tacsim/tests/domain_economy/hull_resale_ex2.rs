@@ -242,6 +242,11 @@ fn ex2_a_captain_sells_her_hull_while_away_and_her_hold_goes_with_her() {
         &format!("+bay/fit #{}=visual_sensor {part}", hull.0),
     );
     assert!(fit.contains(tacsim::port::bay_work::UNDER_SALE), "{fit}");
+    // Doc 53 unit CL.22: a client is told the same of each.
+    let (seen, _) = crate::bay_gates::agree(&mut rig.tw, seller, hull);
+    let on_sale = tacsim::port::bay_work::UNDER_SALE;
+    assert_eq!(seen["order_blocked_text"], on_sale, "{seen}");
+    assert_eq!(seen["scrap"]["scrap_blocked_text"], on_sale, "{seen}");
     // Doc 48e (exchange G24; 48d M-04): no other bay order either.
     let order = run(&mut rig.tw, seller, &format!("+bay/order #{}=all", hull.0));
     assert!(

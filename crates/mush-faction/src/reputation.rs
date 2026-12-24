@@ -22,7 +22,8 @@ pub const MAX_GRANTS_PER_SUBJECT: usize = 512;
 /// Global headroom inside [`MAX_RECORDS`] reserved for staff-published incident
 /// grants so ordinary grant churn cannot starve adjudicated penalties.
 const RESERVED_INCIDENT_GRANTS: usize = 1_024;
-const HISTORY: usize = 10;
+/// The most changes of one standing that `+standing <faction>` lists.
+pub const MAX_STANDING_HISTORY: usize = 10;
 /// The authored penalty for a publicly adjudicated attack, once per incident.
 pub const PUBLIC_ATTACK_PENALTY: i16 = -20;
 
@@ -810,7 +811,24 @@ pub(crate) fn incident(ctx: &Ctx<'_>, cause: &str) -> Option<(AttackIncident, bo
     ))
 }
 
-pub(crate) fn history(w: &World, faction: FactionId, subject: ObjId) -> Vec<String> {
+/// One change of a character's standing with a faction.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StandingChange<'a> {
+    /// By how much.
+    pub delta: i16,
+    /// What they did, for people.
+    pub reason: &'a str,
+    /// The permanent key of what they did.
+    pub cause: &'a str,
+    /// Whether it was voided, and so counts no longer.
+    pub is_voided: bool,
+}
+
+/// **Why `subject` stands with `faction` as they do**, the newest change first. It is for `subject`
+/// alone: `+standing <faction>` prints the first [`MAX_STANDING_HISTORY`] of their own, and the
+/// `port.network` feed sends the same. Empty where [`public_standing`] is none.
+#[must_use]
+pub fn standing_history(w: &World, faction: FactionId, subject: ObjId) -> Vec<StandingChange<'_>> {
     if public_standing(w, faction, subject).is_none() {
         return Vec::new();
     }
@@ -831,14 +849,11 @@ pub(crate) fn history(w: &World, faction: FactionId, subject: ObjId) -> Vec<Stri
     grants.sort_by(|(a, _), (b, _)| b.at.cmp(&a.at).then_with(|| b.cause.cmp(&a.cause)));
     grants
         .into_iter()
-        .take(HISTORY)
-        .map(|(g, delta)| {
-            let void = if store.voids.contains_key(&g.cause) {
-                " (voided)"
-            } else {
-                ""
-            };
-            format!("  {delta:+}: {} [{}]{void}", g.reason, g.cause)
+        .map(|(g, delta)| StandingChange {
+            delta,
+            reason: &g.reason,
+            cause: &g.cause,
+            is_voided: store.voids.contains_key(&g.cause),
         })
         .collect()
 }
@@ -872,7 +887,11 @@ pub(crate) fn command_standing(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdEr
         if let Some(view) = public_standing(ctx.w, faction, ctx.actor) {
             lines.push(format!("{}: {} ({:+}).", view.name, view.band, view.score));
             if show_history {
-                lines.extend(history(ctx.w, faction, ctx.actor));
+                let changes = standing_history(ctx.w, faction, ctx.actor);
+                lines.extend(changes.iter().take(MAX_STANDING_HISTORY).map(|c| {
+                    let void = if c.is_voided { " (voided)" } else { "" };
+                    format!("  {:+}: {} [{}]{void}", c.delta, c.reason, c.cause)
+                }));
             }
         }
     }

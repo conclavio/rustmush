@@ -1,9 +1,7 @@
 /**
- * Wave P: Pure state folders, parsers, and safe command builders for:
- * - Party & Squadron Desk (`+party` & switches)
- * - Customs & Law Receipts (`+law` / `+law/report`)
- * - Hull Black Box Flight Recorder (`+hull/box #<hull> [n]`)
- * - Captain's Character Notes (`+notes` / `+note <char>/<cat>=<text>`)
+ * What `+party` prints, until the parties move onto their feed (doc 53c unit CL.38a), and the safe builders of the
+ * commands for a party, the report of a private sale, a character note and a hull's black box (`+hull/box #<hull> [n]`),
+ * which is only read. The receipts and the notes themselves come from feeds (`worldFeeds.ts`).
  */
 
 export interface PartyMemberEntry {
@@ -27,48 +25,12 @@ export interface PartyInviteEntry {
   fromLeader: string;
 }
 
-export interface LawReceiptEntry {
-  quoteId: string;
-  side: "bought" | "sold";
-  units: string;
-  good: string;
-  venue: string;
-  reported: boolean;
-}
-
-export interface BlackBoxTripEntry {
-  timestamp: string;
-  direction: "out" | "in";
-  headline: string;
-  sealDetail: string;
-  hasNoSeal: boolean;
-  ungoverned: boolean;
-}
-
-export interface CharacterNoteEntry {
-  category: string;
-  text: string;
-  approved: boolean;
-  staffOnly: boolean;
-}
-
-export type SquadStreamMode = "none" | "parties_mine" | "parties_invites" | "law" | "notes";
+export type SquadStreamMode = "none" | "parties_mine" | "parties_invites";
 
 export interface SquadAndLogState {
   parties: PartyRecordEntry[];
   invitations: PartyInviteEntry[];
   partyNotice: string;
-  lawReceipts: LawReceiptEntry[];
-  lawNotice: string;
-  pendingReportDraftQuote?: string;
-  pendingReportPreviewQuote: string;
-  pendingReportPreviewText: string;
-  blackBoxTrips: BlackBoxTripEntry[];
-  blackBoxFooter: string;
-  blackBoxNotice: string;
-  expectingFreshBox: boolean;
-  notes: CharacterNoteEntry[];
-  notesNotice: string;
   stream: SquadStreamMode;
 }
 
@@ -77,17 +39,6 @@ export function emptySquadAndLogState(): SquadAndLogState {
     parties: [],
     invitations: [],
     partyNotice: "",
-    lawReceipts: [],
-    lawNotice: "",
-    pendingReportDraftQuote: "",
-    pendingReportPreviewQuote: "",
-    pendingReportPreviewText: "",
-    blackBoxTrips: [],
-    blackBoxFooter: "",
-    blackBoxNotice: "",
-    expectingFreshBox: false,
-    notes: [],
-    notesNotice: "",
     stream: "none",
   };
 }
@@ -96,20 +47,11 @@ const PARTY_HEADER_RE =
   /^(#?\d+)\s+(.+?)\s+[—-]\s+(forming|locked to a job(?:\s*\([^)]+\))?|disbanded(?:\s*\([^)]+\))?),\s+led\s+by\s+(.+)$/i;
 const PARTY_INVITE_RE = /^(#?\d+)\s+(.+?)\s+[—-]\s+from\s+(.+?)\s+\(\+party\/accept\b/i;
 const MEMBER_ROLE_RE = /^(.+?)\s+\[([^\]]+)\]$/;
-const LAW_RECEIPT_RE =
-  /^sale\s+(\d+):\s+(bought|sold)\s+(\d+)\s+(.+?)\s+at\s+(.+?)(\s+\(reported\))?$/i;
-// Review B-17: server emits literal `+law/report <quote> go` (`crates/tacsim/src/port/law_report.rs:103`).
-const LAW_PREVIEW_RE = /^Report\s+.+?\s+for\s+that\s+sale\..*?\+law\/report\s+(\d+|<quote>)\s+go/i;
-// Review B-15: server `ic_stamp` emits `"MM-DD HH:MM"` (`crates/tacsim/src/port/licence.rs:466-476`).
-const BOX_OUT_RE = /^((?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^·]*?)\s+out\s+·\s+(.+)$/;
-const BOX_IN_RE = /^((?:\d{4}-)?\d{2}-\d{2}\s+\d{2}:\d{2}[^·]*?)\s+in\s+·\s+(.+)$/;
-const NOTE_ROW_RE =
-  /^([A-Za-z0-9_.-]{1,32})\s+((?:\[(?:staff-only|approved|unapproved)\]\s*)+)\s+(.+)$/i;
-
 const SAFE_LABEL_RE = /^[A-Za-z0-9][A-Za-z0-9 .,'&_-]{0,47}$/;
 const SAFE_ACTOR_RE = /^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$/;
 const ACTOR_DBREF_RE = /\((#\d+)\)\s*$/;
-const SAFE_NOTE_CAT_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
+/** The server's own rule for a category. */
+const NOTE_CATEGORY_RE = /^[a-z0-9_.-]{1,64}$/;
 
 export function stripNumericId(raw: string | null | undefined): string {
   const s = (raw ?? "").trim().replace(/^#/, "");
@@ -126,17 +68,6 @@ export function extractPartyActorTarget(rawPlayer: string | null | undefined): s
   const idMatch = ACTOR_DBREF_RE.exec(trimmed);
   if (idMatch && idMatch[1]) return idMatch[1];
   return SAFE_ACTOR_RE.test(trimmed) ? trimmed : "";
-}
-
-export function prepareLawReportPreview(
-  state: SquadAndLogState,
-  quoteId: string,
-): SquadAndLogState {
-  const q = stripNumericId(quoteId);
-  return {
-    ...state,
-    pendingReportDraftQuote: q,
-  };
 }
 
 export function buildPartyCreateCommand(rawName: string): string | null {
@@ -201,10 +132,9 @@ export function buildPartyRoleCommand(
   return pid ? `+party/role ${pid} ${who}=${role}` : `+party/role ${who}=${role}`;
 }
 
-export function buildLawReportCommand(quoteId: string, confirm: boolean): string | null {
+export function buildLawReportCommand(quoteId: string): string | null {
   const q = stripNumericId(quoteId);
-  if (!q) return null;
-  return confirm ? `+law/report ${q} go` : `+law/report ${q}`;
+  return q ? `+law/report ${q} go` : null;
 }
 
 export function buildBlackBoxCommand(
@@ -217,45 +147,23 @@ export function buildBlackBoxCommand(
   return `+hull/box #${id} ${clamped}`;
 }
 
-export function buildNoteWriteCommand(
-  actorTarget: string | null | undefined,
-  rawCategory: string,
-  rawText: string,
-): string | null {
-  const who = (actorTarget ?? "").trim() || "me";
-  if (!SAFE_ACTOR_RE.test(who)) return null;
-  const cat = (rawCategory ?? "").trim();
-  if (!SAFE_NOTE_CAT_RE.test(cat)) return null;
+/** The whole new text of the player's own note. The server says when it is too long. A command is one line. */
+export function buildNoteWriteCommand(rawCategory: string, rawText: string): string | null {
+  const erase = buildNoteDeleteCommand(rawCategory);
   const body = (rawText ?? "").replace(/[\r\n]+/g, " ").trim();
-  if (!body || body.length > 400) return null;
-  return `+note ${who}/${cat}=${body}`;
+  return erase && body ? `${erase}${body}` : null;
 }
 
-export function buildNoteDeleteCommand(
-  actorTarget: string | null | undefined,
-  rawCategory: string,
-): string | null {
-  const who = (actorTarget ?? "").trim() || "me";
-  if (!SAFE_ACTOR_RE.test(who)) return null;
-  const cat = (rawCategory ?? "").trim();
-  if (!SAFE_NOTE_CAT_RE.test(cat)) return null;
-  return `+note ${who}/${cat}=`;
+/** Without a text the note goes. */
+export function buildNoteDeleteCommand(rawCategory: string): string | null {
+  const category = (rawCategory ?? "").trim().toLowerCase();
+  return NOTE_CATEGORY_RE.test(category) ? `+note me/${category}=` : null;
 }
 
 export function prepareFreshPartyQuery(state: SquadAndLogState): SquadAndLogState {
   return {
     ...state,
     stream: "none",
-  };
-}
-
-export function prepareFreshBlackBox(state: SquadAndLogState): SquadAndLogState {
-  return {
-    ...state,
-    blackBoxTrips: [],
-    blackBoxFooter: "",
-    blackBoxNotice: "",
-    expectingFreshBox: true,
   };
 }
 
@@ -293,153 +201,6 @@ function foldSingleLine(
         partyNotice: "",
         stream: "parties_invites",
       },
-      changed: true,
-    };
-  }
-
-  if (trimmed === "You hold no receipts of private sales of restricted goods.") {
-    return {
-      next: { ...state, lawReceipts: [], lawNotice: trimmed, stream: "none" },
-      changed: true,
-    };
-  }
-  if (trimmed === "Your receipts of private sales of restricted goods:") {
-    return {
-      next: { ...state, lawReceipts: [], lawNotice: "", stream: "law" },
-      changed: true,
-    };
-  }
-  const lp = LAW_PREVIEW_RE.exec(trimmed);
-  if (lp) {
-    const idx = trimmed.toLowerCase().indexOf("to file the report");
-    const cleanText = idx > 0 ? trimmed.slice(0, idx).trim() : trimmed;
-    const rawTok = (lp[1] ?? "").trim();
-    const numericTok = stripNumericId(rawTok);
-    const resolvedQuote =
-      numericTok ||
-      stripNumericId(state.pendingReportDraftQuote) ||
-      state.lawReceipts.find((r) => !r.reported)?.quoteId ||
-      "";
-    return {
-      next: {
-        ...state,
-        pendingReportPreviewQuote: resolvedQuote,
-        pendingReportPreviewText: cleanText,
-      },
-      changed: true,
-    };
-  }
-  if (trimmed === "Your report is filed with the port's authority.") {
-    return {
-      next: {
-        ...state,
-        pendingReportPreviewQuote: "",
-        pendingReportPreviewText: "",
-        lawNotice: trimmed,
-      },
-      changed: true,
-    };
-  }
-
-  if (trimmed === "That hull has no box you can read." || trimmed.startsWith("The box is dark;")) {
-    return {
-      next: {
-        ...state,
-        blackBoxTrips: [],
-        blackBoxFooter: "",
-        blackBoxNotice: trimmed,
-        expectingFreshBox: false,
-      },
-      changed: true,
-    };
-  }
-  const bo = !indented2 ? BOX_OUT_RE.exec(trimmed) : null;
-  if (bo) {
-    const baseTrips = state.expectingFreshBox ? [] : state.blackBoxTrips;
-    const headline = (bo[2] ?? "").trim();
-    const trip: BlackBoxTripEntry = {
-      timestamp: (bo[1] ?? "").trim(),
-      direction: "out",
-      headline,
-      sealDetail: "",
-      hasNoSeal: headline.toLowerCase().includes("no seal"),
-      ungoverned: false,
-    };
-    return {
-      next: {
-        ...state,
-        blackBoxTrips: [...baseTrips, trip],
-        blackBoxFooter: state.expectingFreshBox ? "" : state.blackBoxFooter,
-        blackBoxNotice: "",
-        expectingFreshBox: false,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-  const bi = !indented2 ? BOX_IN_RE.exec(trimmed) : null;
-  if (bi) {
-    const baseTrips = state.expectingFreshBox ? [] : state.blackBoxTrips;
-    const trip: BlackBoxTripEntry = {
-      timestamp: (bi[1] ?? "").trim(),
-      direction: "in",
-      headline: (bi[2] ?? "").trim(),
-      sealDetail: "",
-      hasNoSeal: false,
-      ungoverned: false,
-    };
-    return {
-      next: {
-        ...state,
-        blackBoxTrips: [...baseTrips, trip],
-        blackBoxFooter: state.expectingFreshBox ? "" : state.blackBoxFooter,
-        blackBoxNotice: "",
-        expectingFreshBox: false,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-  if (
-    indented2 &&
-    state.stream === "none" &&
-    state.blackBoxTrips.length > 0 &&
-    trimmed.toLowerCase().includes(" · seal ")
-  ) {
-    const lastIdx = state.blackBoxTrips.length - 1;
-    const last = state.blackBoxTrips[lastIdx]!;
-    if (last.direction === "out" && !last.sealDetail) {
-      const copy = state.blackBoxTrips.slice();
-      copy[lastIdx] = {
-        ...last,
-        sealDetail: trimmed,
-        ungoverned: trimmed.toLowerCase().includes("ungoverned"),
-      };
-      return { next: { ...state, blackBoxTrips: copy }, changed: true };
-    }
-  }
-  if (trimmed.startsWith("… and ") && trimmed.toLowerCase().includes("sealed in the box")) {
-    return { next: { ...state, blackBoxFooter: trimmed }, changed: true };
-  }
-  if (trimmed.toLowerCase().includes("in the box could not be read.")) {
-    return {
-      next: {
-        ...state,
-        blackBoxFooter: state.blackBoxFooter ? `${state.blackBoxFooter} ${trimmed}` : trimmed,
-      },
-      changed: true,
-    };
-  }
-
-  if (trimmed === "You have no notes.") {
-    return {
-      next: { ...state, notes: [], notesNotice: trimmed, stream: "none" },
-      changed: true,
-    };
-  }
-  if (trimmed === "Your notes:") {
-    return {
-      next: { ...state, notes: [], notesNotice: "", stream: "notes" },
       changed: true,
     };
   }
@@ -505,35 +266,6 @@ function foldSingleLine(
       return { next: { ...state, invitations: [...state.invitations, inv] }, changed: true };
     }
 
-    case "law": {
-      if (!indented2) return { next: { ...state, stream: "none" }, changed: false };
-      const lr = LAW_RECEIPT_RE.exec(trimmed);
-      if (!lr) return { next: state, changed: false };
-      const rec: LawReceiptEntry = {
-        quoteId: lr[1] ?? "",
-        side: (lr[2] ?? "bought").toLowerCase() === "sold" ? "sold" : "bought",
-        units: lr[3] ?? "0",
-        good: (lr[4] ?? "").trim(),
-        venue: (lr[5] ?? "").trim(),
-        reported: Boolean(lr[6]),
-      };
-      return { next: { ...state, lawReceipts: [...state.lawReceipts, rec] }, changed: true };
-    }
-
-    case "notes": {
-      if (!indented2) return { next: { ...state, stream: "none" }, changed: false };
-      const nr = NOTE_ROW_RE.exec(trimmed);
-      if (!nr) return { next: state, changed: false };
-      const tags = (nr[2] ?? "").toLowerCase();
-      const note: CharacterNoteEntry = {
-        category: (nr[1] ?? "").trim(),
-        approved: tags.includes("[approved]"),
-        staffOnly: tags.includes("[staff-only]"),
-        text: (nr[3] ?? "").trim(),
-      };
-      return { next: { ...state, notes: [...state.notes, note] }, changed: true };
-    }
-
     default:
       return { next: state, changed: false };
   }
@@ -542,8 +274,8 @@ function foldSingleLine(
 export function foldSquadAndLogOutput(
   current: SquadAndLogState,
   rawBlock: string,
-): SquadAndLogState | null {
-  if (!rawBlock || !rawBlock.trim()) return null;
+): { next: SquadAndLogState; changed: boolean } {
+  if (!rawBlock || !rawBlock.trim()) return { next: current, changed: false };
   const lines = rawBlock.replace(/\r\n/g, "\n").split("\n");
   const nonEmpty = lines.map((l) => l.trim()).filter(Boolean);
   let state =
@@ -556,5 +288,5 @@ export function foldSquadAndLogOutput(
     state = res.next;
     if (res.changed) anyChanged = true;
   }
-  return anyChanged ? state : null;
+  return { next: state, changed: anyChanged };
 }

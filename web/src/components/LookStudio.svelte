@@ -1,9 +1,10 @@
 <script lang="ts">
-  // Visual Unit Look, Interactive 24x16 Damage Paper-Doll Painter, Baked Model
-  // Catalog Picker, and Unit Coverage Inspector (Content Studio PR 13).
+  // The one editor of look files (doc 53, Q-53-24): Interactive 24x16 Damage Paper-Doll Painter, Baked
+  // Model Catalog Picker with its picture, and Unit Coverage Inspector.
   import type { JsonValue } from "$lib/proto";
   import type { CatalogData, ModelCatalogEntry } from "$lib/content/store";
   import SpriteSheetEditor from "./SpriteSheetEditor.svelte";
+  import LookPicture from "./LookPicture.svelte";
   import {
     analyzeDollCoverage,
     applyUnitLookToDoc,
@@ -790,6 +791,7 @@
               {/if}
             </svg>
           </div>
+          <LookPicture look={documentJson} units={catalog.units} />
           <input
             type="text"
             class="filter-in"

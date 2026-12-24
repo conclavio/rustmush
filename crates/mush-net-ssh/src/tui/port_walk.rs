@@ -873,7 +873,7 @@ const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
     ("Arrears & Obligations", "+debts"),
 ];
 
-const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
+const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 9] = [
     ("Port Works & Orders", "+works"),
     ("Shipyard Queue & Orders", "+yard"),
     (
@@ -889,7 +889,6 @@ const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
     ("Quote 30mm AP Munitions", "+works/quote ap_30"),
     ("Quote Dray Hull Build", "+yard/quote dray"),
     ("Core Fitting Counter", "+core"),
-    ("Titled Facilities List", "@facility/list"),
 ];
 
 /// Per-connection spatial walk + port services state.
@@ -12573,23 +12572,37 @@ mod tests {
         assert!(say(&mut st, &["The center has no finished match on record."]).is_empty());
     }
 
+    /// The ports, their names and a locker's room are in the file that the server's own test writes for
+    /// the clients (doc 53 unit CL.6). The terminal types them, so they are compared with it here.
     #[test]
-    fn corridor_destinations_are_exactly_the_lanes_venue_words() {
-        let lane: Value = serde_json::from_str(include_str!(
-            "../../../tacsim/content/lane/ceres_phobos.json"
+    fn the_ports_and_the_lockers_room_are_the_servers() {
+        let reference: Value = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/tacsim/reference.json"
         ))
-        .expect("the lane pack parses");
-        let mut venues: Vec<&str> = lane["entries"]
+        .expect("the clients' reference data parses");
+        let served: Vec<(&str, &str)> = reference["ports"]
             .as_object()
-            .expect("entries")
-            .values()
-            .filter(|e| e["kind"] == "port")
-            .filter_map(|e| e["def"]["venue"].as_str())
+            .expect("ports")
+            .iter()
+            .map(|(id, port)| (id.as_str(), port["name"].as_str().expect("a name")))
             .collect();
-        venues.sort_unstable();
-        let mut ours: Vec<&str> = CORRIDORS.iter().map(|(id, _, _)| *id).collect();
-        ours.sort_unstable();
-        assert_eq!(ours, venues);
+        let mut corridors: Vec<(&str, &str)> =
+            CORRIDORS.iter().map(|(id, name, _)| (*id, *name)).collect();
+        corridors.sort_unstable();
+        assert_eq!(corridors, served);
+        let mut destinations: Vec<(&str, &str)> = super::super::quests::KNOWN_DESTINATIONS
+            .iter()
+            .map(|(id, name, _)| (*id, *name))
+            .collect();
+        destinations.sort_unstable();
+        assert_eq!(destinations, served);
+
+        let locker = super::super::trade_desk::LockerState::decode(&json!({ "open": true }))
+            .expect("a locker");
+        assert_eq!(
+            [locker.mass_limit_kg, locker.volume_limit_l].map(Some),
+            ["locker_kg", "locker_l"].map(|key| reference["constants"][key].as_i64())
+        );
     }
 
     #[test]

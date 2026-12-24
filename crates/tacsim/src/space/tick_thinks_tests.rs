@@ -38,6 +38,7 @@ fn carrier_entry(hull: ObjId, party: PartyId) -> BubbleCarrierEntry {
         op_foes: Vec::new(),
         apart_since_wall_s: None,
         broken_off: false,
+        guidance: FreeFlightGuidanceMode::Manual,
     }
 }
 

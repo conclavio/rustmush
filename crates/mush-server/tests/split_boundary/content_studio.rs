@@ -750,6 +750,39 @@ async fn an_edited_or_moved_person_or_quest_passes_check_unchanged() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The web opens an arena's file on the ground that the server sends, and exports the ground's draft with
+/// that arena on it. A boot applies the ground of the Proving Ground only, so the shipped drafts answer for
+/// the other two. The draft must name the version of the ground's pack, also when the arena on it was
+/// edited in this world.
+#[tokio::test]
+async fn an_arenas_file_gets_its_ground_at_the_version_of_its_pack() {
+    let mut studio = Studio::boot("arena-ground").await;
+    let ground = |studio: &Studio, id: &str| {
+        let draft = tacsim::ground::draft_from_world(studio.tw.world(), id);
+        draft.unwrap_or_else(|why| panic!("{id}: {why}"))
+    };
+    for id in ["proving_ground", "winter_valley", "mars_canyon"] {
+        assert_eq!(ground(&studio, id).id, id);
+    }
+
+    let arena = "tacsim.pack.proving_ground";
+    let mut file = studio.read(arena);
+    let spot = file
+        .pointer_mut("/entries/tacsim.arena.proving_ground/def/key_spots/0/x")
+        .expect("a key spot");
+    let moved = spot.as_u64().unwrap() + 1;
+    *spot = moved.into();
+    let (_, refusals, _) = studio.publish(arena, file);
+    assert!(refusals.is_empty(), "{refusals:?}");
+    let draft = ground(&studio, "proving_ground");
+    assert_eq!(u64::from(draft.key_spots[0].x), moved);
+    assert_eq!(
+        Some(draft.atlas_version),
+        studio.latched("tacsim.proving_ground")
+    );
+    assert_eq!(draft.atlas_version, 3);
+}
+
 /// Q-53-22: a publish is a trial. After a restart only the build's text is loaded, and the world is
 /// still at the raised version. The game reads the build's text, and the studio works on.
 #[tokio::test]

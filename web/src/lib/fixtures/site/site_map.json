@@ -2511,6 +2511,9 @@
           144
         ],
         "dir": "NW",
+        "family": "carbon",
+        "grade": "fair",
+        "grade_low": "fair",
         "line": "F-SE fair carbon feedstock (5–8 pockets) 160 m NW",
         "m": 160,
         "target": "F-SE",
@@ -2522,6 +2525,9 @@
           174
         ],
         "dir": "NE",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "G71 lean carbon feedstock 460 m NE",
         "m": 460,
         "target": "G71",
@@ -2533,6 +2539,9 @@
           176
         ],
         "dir": "N",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "F-NE lean carbon feedstock (1–4 pockets) 480 m N",
         "m": 480,
         "target": "F-NE",
@@ -2544,6 +2553,9 @@
           176
         ],
         "dir": "NE",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "G-NE lean carbon feedstock (1–4 pockets) 480 m NE",
         "m": 480,
         "target": "G-NE",
@@ -2555,6 +2567,9 @@
           176
         ],
         "dir": "N",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "G-NW lean carbon feedstock (1–4 pockets) 480 m N",
         "m": 480,
         "target": "G-NW",
@@ -2566,6 +2581,9 @@
           144
         ],
         "dir": "E",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "G-SE lean carbon feedstock (1–4 pockets) 480 m E",
         "m": 480,
         "target": "G-SE",
@@ -2577,6 +2595,9 @@
           182
         ],
         "dir": "NE",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "G38 lean carbon feedstock 540 m NE",
         "m": 540,
         "target": "G38",
@@ -2588,6 +2609,9 @@
           208
         ],
         "dir": "N",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "B-SE lean carbon feedstock (1–4 pockets) 800 m N",
         "m": 800,
         "target": "B-SE",
@@ -2599,6 +2623,9 @@
           208
         ],
         "dir": "NE",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "C-SE lean carbon feedstock (1–4 pockets) 800 m NE",
         "m": 800,
         "target": "C-SE",
@@ -2610,6 +2637,9 @@
           208
         ],
         "dir": "N",
+        "family": "carbon",
+        "grade": "lean",
+        "grade_low": "lean",
         "line": "C-SW lean carbon feedstock (1–4 pockets) 800 m N",
         "m": 800,
         "target": "C-SW",
@@ -2625,6 +2655,8 @@
         ],
         "charge_pct": 95,
         "hopper": "empty",
+        "hopper_capacity_kg": 12000,
+        "hopper_kg": 0,
         "leg": null,
         "line": "Rig 1: (146, 178), charge 95 %, hopper empty.",
         "mark": "OWP-TV-01",

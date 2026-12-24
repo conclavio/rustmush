@@ -3545,6 +3545,23 @@ fn validate_document(
     let pack = mush_content::load_pack(&signed_bytes).map_err(|e| vec![e.to_string()])?;
 
     let mut refusals = Vec::new();
+    // One version has one text (doc 31 D-31-8): once the file ships, a boot loads the file and leaves
+    // out a registry copy that differs.
+    let published = ctx.w.module_state::<TacsimStore>().and_then(|store| {
+        store.designs().find(|design| {
+            design.version == pack.manifest().version()
+                && pack.entries().keys().any(|id| id.as_str() == design.id)
+        })
+    });
+    if let Some(design) = published
+        && design.pack["manifest"]["digest"].as_str() != Some(&digest_hex)
+    {
+        refusals.push(format!(
+            "{}@{} is published in this world and this text differs from it; a published version never \
+             changes, so raise the design's version",
+            design.id, design.version
+        ));
+    }
     let venues = port_venues(ctx);
 
     // Entry-level offline checks
@@ -3691,6 +3708,9 @@ fn validate_document(
 /// Automatically ensure `manifest.requires` includes any `room_pack` or `npc_pack`
 /// referenced by `entries`, and that no pin is older than what the repository holds. A newer pin is
 /// the author's own: it may name a pack that is staged and not published yet.
+///
+/// A design has the list that the registry's own check gives it (`crate::design::requires_of`), in that
+/// order, because the pack's digest covers it and both copies must have one digest (doc 31 D-31-8).
 fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
     let mut needed: BTreeSet<String> = BTreeSet::new();
     let self_id = content
@@ -3758,6 +3778,13 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
         }
     }
 
+    let design = content["entries"].as_object().and_then(|entries| {
+        let (_, unit) = entries
+            .iter()
+            .find(|(id, _)| id.starts_with(crate::design::DESIGN_UNIT_PREFIX))?;
+        Some(crate::design::requires_of(&unit["def"]))
+    });
+
     let content_state = ctx.w.module_state::<mush_content::ContentState>();
     let Some(manifest) = content.get_mut("manifest").and_then(Value::as_object_mut) else {
         return;
@@ -3792,6 +3819,11 @@ fn reconcile_requires(ctx: &Ctx<'_>, content: &mut Value) {
             "id": dep_id,
             "version": version,
         }));
+    }
+    if let Some(order) = design {
+        let place = |pin: &Value| order.iter().position(|(id, _)| pin["id"] == id.as_str());
+        reqs.retain(|pin| place(pin).is_some());
+        reqs.sort_by_key(place);
     }
 }
 

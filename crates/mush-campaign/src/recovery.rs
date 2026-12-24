@@ -1100,7 +1100,7 @@ pub fn live_lease_on(
     let economy = world.module_state::<EconomyStore>()?;
     economy
         .snapshot()
-        .contracts()
+        .live_contracts()
         .find(|contract| {
             !contract.state.is_terminal()
                 && contract.issuer == *lessor
@@ -1140,12 +1140,8 @@ pub fn live_recovery_lease(
     let economy = world.module_state::<EconomyStore>()?;
     economy
         .snapshot()
-        .contracts()
-        .filter(|contract| {
-            !contract.state.is_terminal()
-                && contract.issuer == lessor
-                && contract.consent.parties.contains(&tenant)
-        })
+        .contracts_of(&tenant, false)
+        .filter(|contract| contract.issuer == lessor)
         .find_map(|contract| {
             contract
                 .consent

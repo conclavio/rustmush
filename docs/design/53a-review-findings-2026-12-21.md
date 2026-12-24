@@ -50,7 +50,8 @@ B-149.
 §10 at `42fa47325`. They will drift. "Studio" is the web Content Studio.
 
 **What "Unity" means on a studio entry.** It means that the C# copy holds the same fault. It does not
-always mean that a Unity user can reach it.
+always mean that a Unity user can reach it. The list is that of 2026-12-21. Since CS.10b (2026-12-23) a Unity user
+reaches every method that is left ([doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units)).
 - **No Unity control reaches these.** The faults are latent there: the heals and rebalance tools in
   B-009, B-010, B-011, B-012, B-056, B-150, B-157, B-164, B-165, B-175, B-181, B-186, B-190, B-191, B-193
   and B-393, the cloner in B-182, and the wizards in B-019, B-020, B-021, B-022 and B-023.
@@ -253,6 +254,11 @@ Checked: the web builder was run in node. The Unity and server code was read onl
 **Fix.** Turn the direction by the ship's yaw and pitch before sending, and build Brake from the
 opposite of the current velocity. Change both clients together.
 
+**Since CL.8b** the server turns the direction: `+helm/thrust` and `+helm/burn` take the words ahead,
+astern, port, starboard, up and down, and both clients send the words. This mended free flight too, where
+the buttons still pushed along the axes of the map. Brake there sends `+helm/burn 5,brake 10`, which the
+server turns against her course in every guidance mode.
+
 **Where.**
 [TacSimSpaceCombatTactics.cs:118](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs#L118),
 [space-fire.ts:2216](../../web/src/lib/tacsim/space-fire.ts#L2216),
@@ -281,8 +287,8 @@ Checked by running the web advice function in node. The server and Unity code we
 **Fix.** In a fight, offer a heading order toward the target plus thrust. Enable the guidance
 buttons by free-flight state, not by target lock, in both clients.
 
-**Left.** Q-53-15 rules that `intercept` and `match` work against the lock in a fight. Unit CL.8 brings
-them, and the advice gets its button back then. Until then it is a label with no button.
+**Since CL.8b** `intercept` and `match` work against the lock in a fight (Q-53-15), and the advice has its
+button again. Every button follows `can_intercept` and `can_match` of the cockpit frame.
 
 **Where.** [space-fire.ts:3553](../../web/src/lib/tacsim/space-fire.ts#L3553),
 [TacsimSceneDeck.svelte:4546](../../web/src/components/TacsimSceneDeck.svelte#L4546),

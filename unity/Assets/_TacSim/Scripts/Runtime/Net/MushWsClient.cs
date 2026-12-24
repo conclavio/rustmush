@@ -777,8 +777,7 @@ namespace TacSim.Net
             foreach (string feed in _advertisedPanels)
             {
                 if (feed == "space.cockpit" || feed == "space.holotank" || feed == "space.docking" || feed == "sky.chart" ||
-                    feed == "tv.status" || feed == "arena.cockpit" || feed == "arena.observer" || feed == "arena.replay" ||
-                    feed == "scenes" || feed == "tactics.contacts")
+                    feed == "tv.status" || feed == "arena.cockpit" || feed == "arena.observer" || feed == "arena.replay")
                 {
                     SendPanelSubscribe(feed);
                 }
@@ -1034,6 +1033,7 @@ namespace TacSim.Net
 
             var copy = payload != null ? payload.Clone() : JsonNode.NewObject();
             _panelFeeds[feed] = copy;
+            PortFeeds.Pushed(feed, copy);
             OnPanelUpdated?.Invoke(feed, copy);
         }
 

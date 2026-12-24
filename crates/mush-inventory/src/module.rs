@@ -559,6 +559,14 @@ impl GameModule for InventoryModule {
             ),
         )?;
 
+        // Doc 53c §3.2: which lots lie where, kept with each commit that touches one.
+        reg.subscribe(
+            mush_core::WorldEventKind::ActionStateChanged,
+            Arc::new(crate::places::LotIndex {
+                lots: families.lots.clone(),
+            }),
+        );
+
         // ---- E7c2: B7 — commands ----
         crate::commands::register(reg, &families, self.move_policy.clone())?;
         if let Some(cell) = &self.cell {
@@ -581,6 +589,10 @@ impl GameModule for InventoryModule {
             return Err(ModError::msg("inventory: register did not run"));
         };
         crate::store::reconcile(ctx, &families);
+        let places = crate::places::LotPlaces::build(ctx, &families);
+        if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
+            store.places = places;
+        }
         Ok(())
     }
 }

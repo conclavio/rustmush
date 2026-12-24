@@ -630,7 +630,8 @@ mod tests {
     #[test]
     fn it_reads_every_section_of_every_sample() {
         let mut server = RecordedServer::new();
-        for (feed, frame) in server.frames.clone() {
+        let of_ports = |(feed, _): &(String, Value)| feed.starts_with("port.");
+        for (feed, frame) in server.frames.clone().into_iter().filter(of_ports) {
             let names: Vec<String> =
                 serde_json::from_value(frame["params"]["sections"].clone()).unwrap();
             let names: Vec<&'static str> = names.into_iter().map(|name| &*name.leak()).collect();
@@ -975,10 +976,11 @@ mod tests {
     #[test]
     fn what_is_not_for_the_player_is_not_here() {
         let mut server = RecordedServer::new();
-        // This captain is on nobody's crew: the server sends null.
-        show(&mut server, "desk", "port.fleet", &["crew_status"]);
+        // Somebody who is held reads no list of captives: the server sends null.
+        server.frames.get_mut("port.fleet").unwrap()["captives"] = Value::Null;
+        show(&mut server, "desk", "port.fleet", &["captives"]);
         server.pass(ANSWERED);
-        let nobody = view(&server, "port.fleet", "crew_status");
+        let nobody = view(&server, "port.fleet", "captives");
         assert_eq!(*nobody, SectionView::NotHere);
         assert_eq!(drawn(nobody), ["There is nothing here for you."]);
 
@@ -1188,12 +1190,12 @@ mod tests {
         );
     }
 
-    /// The desks still read text. When one of them has moved, the server notes no command here.
+    /// The party still reads text. When it has moved, the server notes no command here.
     #[test]
     fn the_recorded_server_notes_the_commands_that_a_window_sends_by_itself() {
         let mut server = RecordedServer::new();
-        server.press(b"\x1b[24~");
-        assert_eq!(server.commands, ["+factions", "+standing"]);
+        server.press(b"\x02");
+        assert_eq!(server.commands, ["+party"]);
         server.pass(ANSWERED);
         assert_eq!(asked(&mut server), []);
     }

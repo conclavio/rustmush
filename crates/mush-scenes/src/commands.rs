@@ -53,7 +53,7 @@ fn state_ref<'a>(ctx: &'a Ctx<'_>) -> &'a ScenesState {
         .expect("scenes state slot installed at registration")
 }
 
-fn is_staff(w: &World, who: ObjId) -> bool {
+pub(crate) fn is_staff(w: &World, who: ObjId) -> bool {
     perm::has_role(w, who, Role::Royalty)
 }
 
@@ -336,26 +336,25 @@ fn timestop_start(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// The scene that goes on for `who`: the one they are in, or, for **staff** who
+/// are in none, the one anchored to the room they are standing in — the recovery
+/// path when, say, the facilitator was destroyed and an admin walks in to end
+/// it. The `scenes` feed asks this too, so its reader sees what they can drive.
+pub(crate) fn current_scene(w: &World, who: ObjId) -> Option<&SceneRecord> {
+    let scenes = w.module_state::<ScenesState>()?;
+    scenes.active_scene_of(who).or_else(|| {
+        let room = w.get(who).filter(|_| is_staff(w, who))?.location?;
+        scenes.active_scene_at(room)
+    })
+}
+
 /// Resolve the scene the actor may drive, checking the facilitator/staff gate.
-/// A participant drives their own scene; **staff** may additionally drive the
-/// scene anchored to the room they are standing in even if they were never a
-/// participant — the recovery path when, say, the facilitator was destroyed and
-/// an admin walks in to end it.
 fn driver_scene(ctx: &Ctx<'_>) -> Result<SceneRecord, CmdError> {
     let actor = ctx.actor;
-    let staff = is_staff(ctx.w, actor);
-    let s = state_ref(ctx)
-        .active_scene_of(actor)
+    let s = current_scene(ctx.w, actor)
         .cloned()
-        .or_else(|| {
-            if !staff {
-                return None;
-            }
-            let room = ctx.w.get(actor).and_then(|o| o.location)?;
-            state_ref(ctx).active_scene_at(room).cloned()
-        })
         .ok_or_else(|| CmdError::msg("You are not in a scene."))?;
-    if s.facilitator != actor && !staff {
+    if s.facilitator != actor && !is_staff(ctx.w, actor) {
         return Err(CmdError::msg(
             "Only the scene's facilitator (or staff) can do that.",
         ));
@@ -1037,7 +1036,7 @@ fn release_member(
         );
     }
     crate::panel::publish(ctx, &updated);
-    crate::panel::publish_none(ctx, who);
+    crate::panel::publish_released(ctx, who);
     Ok(())
 }
 
@@ -1802,6 +1801,12 @@ fn show_scene(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Whether `viewer` may read who answered what in the consent requests of `s`: the facilitator and
+/// staff. Everybody else reads the counts. The `scenes` feed asks this too.
+pub(crate) fn reads_votes(w: &World, viewer: ObjId, s: &SceneRecord) -> bool {
+    viewer == s.facilitator || is_staff(w, viewer)
+}
+
 /// The consent tally for `+timestop/who` (D6): everyone sees counts; the
 /// facilitator and staff also see who answered what.
 fn consent_lines(ctx: &Ctx<'_>, s: &SceneRecord) -> Vec<String> {
@@ -1811,7 +1816,7 @@ fn consent_lines(ctx: &Ctx<'_>, s: &SceneRecord) -> Vec<String> {
     if subjects.is_empty() {
         return Vec::new();
     }
-    let privileged = ctx.actor == s.facilitator || is_staff(ctx.w, ctx.actor);
+    let privileged = reads_votes(ctx.w, ctx.actor, s);
     let mut lines = vec!["Consent:".to_string()];
     for about in subjects {
         let tally = s.consent_tally(about);

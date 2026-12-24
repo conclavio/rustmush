@@ -230,6 +230,153 @@ fn the_order_book_is_the_public_board_and_the_same_for_everybody() {
     }
 }
 
+/// The row for `good` in `list`.
+fn row_of(frame: &Value, list: &str, good: &str) -> Value {
+    let rows = frame[list]["rows"].as_array().expect("a list");
+    let row = rows.iter().find(|row| row["good"] == good);
+    row.cloned().unwrap_or_default()
+}
+
+/// **B-500, B-534**: a good is asked for by its code or as the commands take it, and a word that is no
+/// good's is refused. A good that no house has on the board has no latest price and no trend, though
+/// its weeks are still in the history, this one too. What the houses' own weeks give is in
+/// `ex8_prices`.
+#[test]
+fn a_good_is_asked_for_by_name_and_has_no_price_while_nobody_posts_it() {
+    let mut rig = stocked();
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let who = rig.tw.spawn_player("Reader");
+    rig.tw.world_mut().move_to(who, exchange).expect("a room");
+    let ceres = MarketId::new("ceres").expect("a market");
+    let week = mush_market::period_of(rig.tw.world().world_ic_now().at);
+    // A good whose price no house at Ceres keeps.
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let kept: Vec<_> = market
+        .history_for_venue(&ceres)
+        .map(|series| &series.catalog)
+        .collect();
+    let good = market
+        .entries()
+        .map(|entry| &entry.catalog)
+        .find(|good| !kept.contains(good));
+    let good = good.expect("a good without a price at Ceres").clone();
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        use mush_market::PriceSide::{Ask, Bid};
+        for (weeks_ago, side, minor) in [(3, Ask, 900), (3, Bid, 700), (2, Bid, 750), (0, Ask, 950)]
+        {
+            let point = SidePoint {
+                price: Amount::from_minor(minor),
+                factor_permille: 1_000,
+            };
+            let at = (&ceres, &good);
+            mush_market::record_price(ctx, at, None, week - weeks_ago, side, point).expect("kept");
+        }
+    });
+    let feed = tacsim::port_finance_feed::PORT_FINANCE_FEED;
+    let asked =
+        |word: String| json!({ "sections": ["market_history", "order_depth"], "good": word });
+    let shown = pull(&mut rig, who, feed, asked(good.code.to_string()));
+    assert_eq!(shown["market_history"]["total"], 1, "{shown}");
+    let row = row_of(&shown, "market_history", good.code.as_str());
+    for (key, value) in [
+        ("latest_ask_minor", Value::Null),
+        ("latest_ask_factor_permille", Value::Null),
+        ("ask_delta_minor", Value::Null),
+        ("latest_bid_minor", Value::Null),
+        ("latest_bid_factor_permille", Value::Null),
+        ("bid_delta_minor", Value::Null),
+        ("period_count", json!(3)),
+    ] {
+        assert_eq!(row[key], value, "{key}: {row}");
+    }
+    assert_eq!(row["periods"][1]["bid_minor"], 750, "{row}");
+    assert_eq!(row["periods"][2]["ask_minor"], 950, "{row}");
+
+    let long = asked(format!("{}:{}", good.ruleset, good.code));
+    let long = pull(&mut rig, who, feed, long);
+    assert_eq!(long["market_history"], shown["market_history"]);
+    for word in ["metalz", "tacsim:metalz", "other:metals", "tacsim:"] {
+        let answer = crate::support::query(&mut rig.tw, who, feed, asked(word.to_owned()));
+        assert_eq!(answer, None, "{word}");
+    }
+}
+
+/// **The order book has the public record of each good** (doc 53c §3.11): the last price it was sold
+/// at and how much was, and the lowest and highest that it is offered at, as `+market/depth` prints
+/// them. A good that nobody offers any more keeps its last price; a hidden seller's sale is not told.
+#[test]
+fn the_order_book_has_what_the_depth_command_prints() {
+    let mut rig = stocked();
+    let captain = captain_at_the_exchange(&mut rig);
+    crate::in5_production::mint(&mut rig, captain);
+    let before = book(&finance(&mut rig, captain), "metals");
+    assert_eq!(before["last_trade_minor"], Value::Null, "{before}");
+    assert_eq!(before["traded_minor"], 0);
+    assert!(before["band_low_minor"].as_i64() > Some(0), "{before}");
+    crate::in5_production::buy(
+        &mut rig,
+        captain,
+        "ceres_port",
+        "freeport_exchange",
+        "metals",
+        20,
+    );
+
+    let shown = finance(&mut rig, captain);
+    let metals = book(&shown, "metals");
+    let price = metals["last_trade_minor"].as_i64().expect("the last price");
+    assert_eq!(metals["traded_minor"], price * 20, "{metals}");
+    assert_eq!(shown["order_depth"]["window_utc_secs"], 7 * 86_400);
+    let printed = run(&mut rig.tw, captain, "+market/depth tacsim:metals");
+    let money = |key: &str| {
+        let minor = metals[key]
+            .as_i64()
+            .unwrap_or_else(|| panic!("{key}: {metals}"));
+        format!("{}.{:02}cr", minor / 100, minor % 100)
+    };
+    let [last, low, high, traded] = [
+        "last_trade_minor",
+        "band_low_minor",
+        "band_high_minor",
+        "traded_minor",
+    ]
+    .map(money);
+    let line = format!("  last trade: {last}   band: {low}..{high}   volume (7 d): {traded}");
+    assert!(
+        printed.replace(',', "").contains(&line),
+        "{line}: {printed}"
+    );
+
+    // With every offer of the good gone, its record stays.
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let offers = market
+        .live_listings()
+        .filter(|l| l.market.as_str() == "ceres" && l.catalog.code == "metals");
+    let offers: Vec<ListingId> = offers.map(|l| l.id).collect();
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        for id in offers {
+            mush_market::withdraw_listing(ctx, id).expect("taken down");
+        }
+    });
+    let sold = book(&finance(&mut rig, captain), "metals");
+    assert_eq!(sold["last_trade_minor"], price, "{sold}");
+    assert_eq!(sold["asks"]["total"], 0, "{sold}");
+    for edge in ["band_low_minor", "band_high_minor", "best_ask_minor"] {
+        assert_eq!(sold[edge], Value::Null, "{edge}: {sold}");
+    }
+    // Of a house that is hidden nobody is told a sale.
+    let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+    let sale = market.quotes_of_buyer(&PrincipalId::Object(captain)).next();
+    let sale = sale.expect("the sale");
+    let PrincipalId::Organization(house) = sale.seller else {
+        panic!("a house sold it: {sale:?}");
+    };
+    let hide = format!("@org/status {}=active hidden=yes", house.0);
+    let out = run(&mut rig.tw, GOD, &hide);
+    let told = book(&finance(&mut rig, captain), "metals");
+    assert_eq!(told, Value::Null, "{out}: {told}");
+}
+
 /// **B-492, B-493**: a bid counts for what its house can pay. One that cannot pay for a unit makes
 /// no best price and stands last, and one that can pay for one of its many units buys one.
 #[test]
@@ -395,7 +542,7 @@ fn captain_at_the_exchange(rig: &mut Rig) -> ObjId {
     captain
 }
 
-/// **A request that names no section gets the header alone** (doc 53c §3.1), from each of the five
+/// **A request that names no section gets the header alone** (doc 53c §3.1), from each of the
 /// feeds, for somebody who has a ship and a market to read of.
 #[test]
 fn an_empty_request_gets_the_header_alone() {
@@ -431,6 +578,7 @@ fn an_empty_request_gets_the_header_alone() {
         ),
         (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, &[]),
         (tacsim::port_network_feed::PORT_NETWORK_FEED, &[]),
+        (tacsim::port_jobs_feed::PORT_JOBS_FEED, &[]),
     ] {
         let mut all = [&header[..], more].concat();
         all.sort_unstable();
@@ -442,10 +590,10 @@ fn an_empty_request_gets_the_header_alone() {
 }
 
 /// **`port.trade` takes `sections` too** (doc 53c §3.1). Its clients are older than that, so a
-/// request without the list gets every section and no other key than before. One that has it gets the
+/// request without the list gets every section of then and no other key. One that has it gets the
 /// header and what it names, each just as the whole frame has it.
 #[test]
-fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
+fn port_trade_sends_the_named_sections_and_without_a_list_all_the_old_ones() {
     let mut rig = stocked();
     let captain = captain_at_the_exchange(&mut rig);
     let feed = tacsim::client_sync::PORT_TRADE_FEED;
@@ -494,6 +642,8 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
         ("locker", &["locker"]),
         ("berth", &["berth"]),
         ("simulator", &["simulator"]),
+        // Younger than the list, so only who names it gets it.
+        ("simulator_history", &["simulator_history"]),
     ] {
         let named: Vec<&str> = section.split_whitespace().collect();
         let asked = json!({ "sections": named });
@@ -511,4 +661,139 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
         crate::support::query(&mut rig.tw, captain, feed, unknown),
         None
     );
+}
+
+/// The gates of no table: what they are, and the test that holds each to its command, or to who may do
+/// it where no command answers.
+const HELD_BY_A_TEST: [(&str, &str, &str); 26] = [
+    (
+        "port.trade/simulator_history/matches/can_replay",
+        "tacsim/tests/domain_arena/cockpit.rs",
+        "cl49_the_last_matches_say_which_of_them_sim_replay_shows",
+    ),
+    ("port.industry/facilities/works/may_order", WORKS, PRECHECKS),
+    ("port.industry/facilities/yard/may_order", WORKS, PRECHECKS),
+    (
+        "port.industry/facilities/works/may_order_for_operator",
+        BALANCE,
+        MOTHBALLS,
+    ),
+    (
+        "port.industry/facilities/yard/may_order_for_operator",
+        BALANCE,
+        MOTHBALLS,
+    ),
+    ("port.industry/orders/can_deliver", ORDERS, COLLEAGUE),
+    ("port.industry/orders/can_collect", ORDERS, COLLEAGUE),
+    ("port.industry/orders/can_cancel", ORDERS, COLLEAGUE),
+    ("port.fleet/hulls/can_order", PASSENGERS, SHIP),
+    ("port.fleet/hulls/can_undock", PASSENGERS, SHIP),
+    (
+        "port.fleet/hulls/may_trade_hold",
+        "tacsim/src/port_fleet_feed/hulls.rs",
+        "a_pilot_without_office_is_told_that_the_ship_does_not_read",
+    ),
+    (
+        "port.network/relays/pairs/can_use",
+        "mush-server/tests/split_boundary/relay_registry.rs",
+        "port_network_says_when_a_link_does_not_serve_the_reader",
+    ),
+    (
+        "port.network/envelopes/can_acknowledge",
+        "tacsim/src/port_network_feed/envelopes.rs",
+        "what_a_reader_can_acknowledge_is_what_the_command_takes",
+    ),
+    (
+        "port.network/law_receipts/can_report",
+        "tacsim/tests/domain_economy/port_feed_gates_law.rs",
+        "port_feed_gates_match_the_commands",
+    ),
+    (
+        "port.operations/notes/can_edit",
+        "mush-jobs/tests/jobs.rs",
+        "own_notes_are_those_of_the_character_and_say_what_the_note_command_would",
+    ),
+    (
+        "port.operations/notes/can_delete",
+        "mush-jobs/tests/jobs.rs",
+        "own_notes_are_those_of_the_character_and_say_what_the_note_command_would",
+    ),
+    (
+        "port.network/my_memberships/can_read_intel",
+        "tacsim/src/port_network_feed/mod.rs",
+        "faction_lists_are_cut_at_their_caps_and_count_only_what_is_listed",
+    ),
+    ("party/can_create", PARTY, PARTY_GATES),
+    ("party/parties/can_invite", PARTY, PARTY_GATES),
+    ("party/parties/can_uninvite", PARTY, PARTY_GATES),
+    ("party/parties/can_set_role", PARTY, PARTY_GATES),
+    ("party/parties/can_leave", PARTY, PARTY_GATES),
+    ("party/parties/can_disband", PARTY, PARTY_GATES),
+    ("party/parties/members/can_kick", PARTY, PARTY_GATES),
+    ("party/invitations/can_accept", PARTY, PARTY_GATES),
+    ("party/invitations/can_decline", PARTY, PARTY_GATES),
+];
+const WORKS: &str = "tacsim/tests/domain_economy/security_t1b_port.rs";
+const PRECHECKS: &str =
+    "high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders";
+const BALANCE: &str = "tacsim/tests/domain_economy/ex9_balance.rs";
+const MOTHBALLS: &str = "ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs";
+const ORDERS: &str = "tacsim/tests/domain_economy/in3_order_contract.rs";
+const COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_order";
+const PASSENGERS: &str = "tacsim/tests/domain_world/passengers.rs";
+const SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
+const PARTY: &str = "mush-party/tests/e6a_party.rs";
+const PARTY_GATES: &str = "every_gate_answers_as_its_command_does";
+
+/// **Every `can_` and `may_` in the clients' samples is held to its command** (doc 53c §3, rule 3): it
+/// has a row in exactly one of the tables, and no row is of a gate that no sample shows. A gate that
+/// is asked by a test of its own names it, and that test is there.
+#[test]
+fn every_gate_of_a_sample_is_in_the_table() {
+    use crate::gate_names::{name_of, names_in};
+    use std::collections::BTreeSet;
+
+    let bay = crate::bay_gates::GATES.map(|(path, act, _)| name_of("port.industry/bay", path, act));
+    let operations =
+        crate::operations_gates::GATES.map(|(path, act, ..)| name_of("port.operations", path, act));
+    let jobs = crate::port_feed_gates_jobs::GATES
+        .map(|(section, _, path, act, _)| name_of("port.jobs", &format!("{section}/{path}"), act));
+    let finance = crate::port_feed_gates_finance::GATES
+        .map(|(section, act, _)| name_of("port.finance", section, act));
+    let people =
+        crate::people_gates::GATES.map(|(section, act, ..)| name_of("port.fleet", section, act));
+    let own = HELD_BY_A_TEST.map(|(gate, ..)| gate.to_owned());
+    let tables: [(&str, BTreeSet<String>); 6] = [
+        ("bay_gates.rs", bay.into()),
+        ("operations_gates.rs", operations.into()),
+        ("port_feed_gates_jobs.rs", jobs.into()),
+        ("port_feed_gates_finance.rs", finance.into()),
+        ("people_gates.rs", people.into()),
+        ("HELD_BY_A_TEST", own.into()),
+    ];
+
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let samples = crates.join("../web/src/lib/fixtures/port");
+    let mut shown = Vec::new();
+    for file in std::fs::read_dir(samples).expect("the samples") {
+        let path = file.expect("a sample").path();
+        let text = std::fs::read_to_string(&path).expect("the sample");
+        let sample: Value = serde_json::from_str(&text).expect("json");
+        // `port_industry_bay.json` is of `port.industry`. One of them has no header to say so.
+        let name = path.file_stem().and_then(|name| name.to_str());
+        let words = name.expect("a name").split('_').take(2);
+        names_in(&sample, &words.collect::<Vec<_>>().join("."), &mut shown);
+    }
+    let shown: BTreeSet<String> = shown.into_iter().collect();
+    for gate in &shown {
+        let of = tables.iter().filter(|(_, gates)| gates.contains(gate));
+        let of: Vec<&str> = of.map(|(table, _)| *table).collect();
+        assert_eq!(of.len(), 1, "{gate} is in {of:?}");
+    }
+    let rows: BTreeSet<String> = tables.into_iter().flat_map(|(_, gates)| gates).collect();
+    assert_eq!(rows, shown, "a row is of a gate that no sample shows");
+    for (gate, file, test) in HELD_BY_A_TEST {
+        let text = std::fs::read_to_string(crates.join(file)).expect("the test's file");
+        assert!(text.contains(&format!("fn {test}(")), "{gate}: {test}");
+    }
 }

@@ -1,8 +1,8 @@
-//! **The wire rules the five port feeds share** (doc 53a, batch F3): `port.industry`,
-//! `port.finance`, `port.fleet`, `port.operations` and `port.network`.
+//! **The wire rules the port feeds share** (doc 53a, batch F3): `port.industry`,
+//! `port.finance`, `port.fleet`, `port.operations`, `port.network` and `port.jobs`.
 //!
 //! `docs/interface/08-panel-feeds.md` states the rules for a client author. A shape that more than
-//! one feed sends is made here, so that the page stays true of all five.
+//! one feed sends is made here, so that the page stays true of them all.
 
 use mush_core::{CanonicalId, ObjId, World};
 use mush_economy::{EconomicClock, EconomicDeadline};
@@ -129,6 +129,17 @@ impl Reader {
             }
             PrincipalId::System(_) => None,
         }
+    }
+
+    /// **Everybody whose business may be the reader's**: themselves, and each organization that
+    /// could let them act for it. A list looks up what each of these has, and [`Self::share`] then
+    /// says of every row whether it is the reader's. `None` when they asked for every
+    /// organization's, which only a walk of all there is can give.
+    pub(crate) fn parties(&self, w: &World) -> Option<Vec<PrincipalId>> {
+        if self.every_organization {
+            return None;
+        }
+        Some(crate::port::owned::parties_in_reach(w, self.actor))
     }
 
     /// The share in a thing of an organization's, where `holds` is whether the reader has the power
@@ -431,7 +442,7 @@ pub(crate) fn is_active_member(w: &World, actor: ObjId, org: OrgId) -> bool {
 #[path = "../tests/support/port_sample.rs"]
 pub(crate) mod port_sample;
 
-/// What the five feeds' own tests share.
+/// What the feeds' own tests share.
 #[cfg(test)]
 pub(crate) mod test_rig {
     use super::*;
@@ -577,6 +588,26 @@ pub(crate) mod test_rig {
         Ok(hull)
     }
 
+    /// Give the yard-built `ship` a room.
+    pub(crate) fn lay_room(
+        w: &mut World,
+        ship: ObjId,
+        name: &str,
+        room: ObjId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let store = w.module_state_mut::<TacsimStore>().ok_or("the store")?;
+        let mut held = store.yard.owned.get(ship).ok_or("her row")?.clone();
+        let crate::port::owned::Held::Present(owned) = &mut held else {
+            return Err("her row does not read".into());
+        };
+        let crate::port::owned::OwnedBody::Ship(row) = &mut owned.body else {
+            return Err("a ship".into());
+        };
+        row.rooms.insert(CanonicalId::new(name)?, room.0);
+        store.yard.owned.insert(ship, held);
+        Ok(())
+    }
+
     /// `act`, run in a staff context.
     pub(crate) fn with_ctx<T>(
         tw: &mut TestWorld,
@@ -609,6 +640,7 @@ pub(crate) mod test_rig {
             "port.fleet" => &crate::port_fleet_feed::SECTIONS,
             "port.operations" => &crate::port_operations_feed::SECTIONS,
             "port.network" => &crate::port_network_feed::SECTIONS,
+            "port.jobs" => &crate::port_jobs_feed::SECTIONS,
             _ => return ask(tw, actor, feed, args),
         };
         if let Some(asked) = args.as_object_mut() {
@@ -744,7 +776,8 @@ pub(crate) mod test_rig {
                         fields.contains_key("port") || fields.contains_key("site")
                     } else if key == "venue" {
                         // A price series names only its market.
-                        fields.contains_key("port") == fields.contains_key("port_name")
+                        let place = fields.contains_key("port") || fields.contains_key("site");
+                        place == fields.contains_key("port_name")
                     } else {
                         !ends(&["_at", "_s", "_major", "_port", "_entry", "_venue"])
                             && !matches!(key.as_str(), "since" | "ts" | "utc" | "ic" | "secs")
@@ -857,7 +890,7 @@ mod tests {
         Ok(())
     }
 
-    /// The five feeds by the live path. Each sends its header alone until sections are named, then
+    /// The feeds by the live path. Each sends its header alone until sections are named, then
     /// those and no other, and refuses a name it does not have. The answer repeats the request.
     #[test]
     fn a_client_can_ask_for_named_sections_only() -> TestResult {
@@ -867,17 +900,18 @@ mod tests {
             ("port.industry", "facilities recipes orders bay"),
             (
                 "port.finance",
-                "credit accounts coop obligations contracts market_history order_depth",
+                "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
             ),
-            ("port.fleet", "hulls passengers crew_status"),
+            ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
-                "license rigs claims salvage open_fields active_fields tickets",
+                "license rigs stations claims salvage open_fields active_fields tickets notes",
             ),
             (
                 "port.network",
-                "relays envelopes factions my_memberships regions stances",
+                "relays envelopes factions my_memberships regions stances law_receipts",
             ),
+            ("port.jobs", "board work crew_for_hire crew"),
         ] {
             let mut keys = |args: Value| -> Result<BTreeSet<String>, String> {
                 let frame =

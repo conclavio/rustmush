@@ -1797,6 +1797,7 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     crate::port_fleet_feed::register(reg)?;
     crate::port_operations_feed::register(reg)?;
     crate::port_network_feed::register(reg)?;
+    crate::port_jobs_feed::register(reg)?;
     Ok(())
 }
 

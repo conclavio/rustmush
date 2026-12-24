@@ -237,7 +237,7 @@ namespace TacSim.Tests
             space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
                 { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.2, ""vy_kms"": 0, ""vz_kms"": 0 },
                 { ""id"": ""raider"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.7, ""vy_kms"": 0, ""vz_kms"": 0 } ] }"));
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""thrust_permille"": 100,
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""thrust_permille"": 100,
                 ""yaw_deg"": 90, ""pitch_deg"": 0, ""emcon"": """ + emcon + @""",
                 ""fire"": { ""lock_id"": ""raider"", ""lock"": { ""id"": ""raider"", ""label"": ""Raider"", ""range_m"": 20000, ""facet"": ""front"" },
                     ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
@@ -268,9 +268,7 @@ namespace TacSim.Tests
                     @", { ""id"": ""raider"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }") + "] }"));
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""],
                     ""yaw_deg"": " + row.Int("yaw_deg", 0) + @", ""pitch_deg"": " + row.Int("pitch_deg", 0)
-                    + (free ? " }" : @", ""fire"": { ""mounts"": [] } }")));
-                if (free)
-                    hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
+                    + ", " + Bridge(row.Str("guidance", "manual"), null) + (free ? @", ""mode"": ""free_flight"" }" : @", ""mode"": ""bubble"", ""fire"": { ""mounts"": [] } }")));
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual(!free, space.IsInActiveSpaceBubble(), row.ToString());
 
@@ -299,7 +297,7 @@ namespace TacSim.Tests
             Assert.IsTrue(hud.Overlays.ClickSpaceEvadeStbdForTests());
             Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
             Assert.IsTrue(hud.Overlays.ClickSpaceBrakeBurnForTests());
-            CollectionAssert.AreEqual(new[] { "+helm/thrust 500,-1000,0,0", "+helm/thrust 500,0,0,1000", "+helm/thrust 500,-1000,0,0" }, sent);
+            CollectionAssert.AreEqual(new[] { "+helm/thrust 500,starboard", "+helm/thrust 500,up", "+helm/thrust 500,-1000,0,0" }, sent);
             Assert.AreEqual("+helm/thrust 0", TacSimSpaceCombatTactics.BuildBubbleBrakeCommand(Vector3.zero), "A ship at rest has nothing to brake");
         }
 
@@ -319,9 +317,8 @@ namespace TacSim.Tests
             // Out of the fight the card stays up for a damaged system.
             space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
             space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""] }"));
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""free_flight"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""] }"));
             Assert.IsFalse(space.IsInActiveSpaceBubble());
-            hud.Overlays.ObserveSpaceSysLine("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight.");
             CollectionAssert.IsSubsetOf(new[] { "BURN +5", "BRK -5" }, Labels());
         }
 
@@ -619,105 +616,66 @@ namespace TacSim.Tests
             StringAssert.StartsWith("Naval Engagement · 1 Fired | ", coord.Hud.Overlays.LastCopiedSpaceEngagementLog);
         }
 
-        private static void AssertGuidance(TacSimHudController hud, bool live, string reason)
+        private static void AssertGuidance(TacSimHudController hud, bool live, string reason, bool? againstTheLock = null)
         {
             foreach (string key in new[] { "prograde", "retro", "intercept", "match" })
-                Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests(key), key);
+            {
+                bool want = key == "intercept" || key == "match" ? againstTheLock ?? live : live;
+                Assert.AreEqual(want, hud.GetHelmOpsButtonInteractableForTests(key), key);
+            }
             if (live)
                 StringAssert.DoesNotContain("GUIDANCE", hud.HelmStatusSnapshot);
             else
                 StringAssert.Contains(reason, hud.HelmStatusSnapshot);
         }
 
-        [Test]
-        public void B007_TheGuidanceButtonsFollowFreeFlight()
+        /// <summary>The bridge of a helmsman, with the server's answer for `intercept` and `match` (Q-53-15).</summary>
+        private static string Bridge(string guidance, string blocked)
         {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var space = coord.SpaceStage;
-            void Cockpit(string more)
-            {
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500" + more + " }"));
-                coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
-            }
-
-            Cockpit("");
-            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
-            coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
-            AssertGuidance(coord.Hud, true, null);
-            coord.SimulateServerSystemLineForTests("Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
-            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
-            coord.SimulateServerSystemLineForTests("Autopilot engaged for orbital cluster Kirkwood (`kirkwood`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
-            AssertGuidance(coord.Hud, true, null);
-            Cockpit(@", ""mining"": { ""cluster"": ""kirkwood"" }");
-            AssertGuidance(coord.Hud, false, "NO GUIDANCE AT CLUSTER");
-            // A client that came back after a reconnect asks to decouple and is told that the ship already flies free.
-            coord.Hud.Overlays.ResetSessionState();
-            Cockpit("");
-            AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
-            coord.SimulateServerSystemLineForTests("Ship is already decoupled in free flight.");
-            AssertGuidance(coord.Hud, true, null);
+            string can = blocked == null ? "true" : "false";
+            string why = blocked == null ? "null" : @"""" + blocked + @"""";
+            return @"""bridge"": { ""seat"": ""helm"", ""assigned"": true, ""guidance"": """ + guidance + @""", ""autopilot"": null,
+                ""can_intercept"": " + can + @", ""intercept_blocked_text"": " + why + @", ""can_match"": " + can + @", ""match_blocked_text"": " + why + " }";
         }
 
+        /// <summary>The frame says what the ship does, to all the crew and after a reconnect. No line of text does.</summary>
         [Test]
-        public void B007_TheCockpitFrameSaysWhetherTheShipFliesFree()
+        public void B007_TheGuidanceButtonsFollowTheModeOfTheCockpitFrame()
         {
             var coord = _root.AddComponent<TacSimGameCoordinator>();
             coord.EnsureSubsystems();
             var onPanel = typeof(TacSimGameCoordinator).GetMethod("HandleServerPanelUpdated", BindingFlags.Instance | BindingFlags.NonPublic);
-            void Cockpit(bool free) => onPanel.Invoke(coord, new object[]
+            void Cockpit(string mode, string blocked = "No.") => onPanel.Invoke(coord, new object[]
             {
                 "space.cockpit",
-                JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""free_flight"": " + (free ? "true" : "false") + " }")
+                JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""mode"": """ + mode + @""", " + Bridge("manual", blocked) + " }")
             });
+            string Decouple() => coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot;
 
-            // No line was read: the client came back after a reconnect, or somebody else gave the order.
-            Cockpit(true);
-            AssertGuidance(coord.Hud, true, null);
-            Assert.AreEqual("DECOUPLED", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
-            Cockpit(false);
+            Cockpit("passage");
             AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
-            Assert.AreEqual("DECOUPLE", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
-        }
-
-        [TestCase(true)]
-        [TestCase(false)]
-        public void B007_ADockByHandEndsFreeFlight(bool ownDock)
-        {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var space = coord.SpaceStage;
-            void Cockpit()
-            {
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500 }"));
-                coord.Hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
-            }
-            void Room(bool docked) => coord.SimulateServerRoomViewForTests(new MushRoomView
-            {
-                Id = "#10",
-                Name = "Bridge",
-                TacSim = new TacSimRoomAmbient { Mode = "interior", HullName = "Phoenix", RoomTemplateId = "bridge", Docked = docked, Port = docked ? "ceres" : null }
-            });
-
-            Room(false);
-            coord.SimulateServerSystemLineForTests("Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.");
-            Room(false);
-            Cockpit();
-            AssertGuidance(coord.Hud, true, null);
-            // The pilot who docks reads the line. The rest of the crew learn it from the room.
-            if (ownDock)
-                coord.SimulateServerSystemLineForTests("[DOCKING] Hard dock and magnetic collar seal confirmed at Ceres Freeport on frame 900 (dz=0 mm, vz=0 mm/s, spent 12 kg RCS propellant; berth transitioned to `Berth::Docked`).");
-            else
-                Room(true);
-            Assert.AreEqual("DECOUPLE", coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot);
-            coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""docked"": false, ""voyage"": { ""status"": ""under_way"" } } }"));
-            Room(false);
-            Cockpit();
+            coord.SimulateServerSystemLineForTests("Ship is already decoupled in free flight.");
             AssertGuidance(coord.Hud, false, "DECOUPLE FOR GUIDANCE");
+            Cockpit("free_flight", null);
+            AssertGuidance(coord.Hud, true, null);
+            Assert.AreEqual("DECOUPLED", Decouple());
+            coord.SimulateServerSystemLineForTests("Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).");
+            AssertGuidance(coord.Hud, true, null);
+            Cockpit("cluster");
+            AssertGuidance(coord.Hud, false, "NO GUIDANCE AT CLUSTER");
+            Cockpit("bubble", "Guidance needs a locked contact.");
+            AssertGuidance(coord.Hud, false, " | Guidance needs a locked contact.");
+            Cockpit("bubble", null);
+            AssertGuidance(coord.Hud, false, string.Empty, againstTheLock: true);
+            StringAssert.DoesNotContain("Guidance", coord.Hud.HelmStatusSnapshot);
+            Cockpit("free_flight", null);
+            Cockpit("docked");
+            AssertGuidance(coord.Hud, false, string.Empty);
+            Assert.AreEqual("DECOUPLE", Decouple());
         }
 
         [Test]
-        public void B007_NoGuidanceOrderIsOfferedInABubble()
+        public void B007_TheAdviceBesideTheLockSendsItsOrderWhenTheFrameOpensIt()
         {
             var space = SpaceFight("combat");
             var hud = BuildHud(null, space);
@@ -727,12 +685,37 @@ namespace TacSim.Tests
             hud.Overlays.RefreshSpaceFireCard();
             StringAssert.Contains("PAST REACH", hud.Overlays.SpaceLockSummaryText);
             StringAssert.Contains("OPENING", hud.Overlays.SpaceLockSummaryText);
-            Assert.AreEqual(string.Empty, hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
-            Assert.IsFalse(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            Assert.AreEqual("INTERCEPT", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+            Assert.IsFalse(hud.Overlays.ClickSpaceAdvisoryActionForTests(), "The frame has not opened it");
             CollectionAssert.IsEmpty(sent);
 
+            string Frame(string guidance) => @"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""emcon"": ""combat"", "
+                + Bridge(guidance, null) + @", ""fire"": { ""lock_id"": ""raider"", ""lock"": { ""id"": ""raider"", ""label"": ""Raider"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] } }";
+            space.ApplyCockpitFeed(JsonNode.Parse(Frame("intercept")));
+            hud.Overlays.RefreshSpaceFireCard();
+            Assert.AreEqual("intercept", space.GuidanceMode);
+            Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            // The raider now flies at the ship.
+            space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
+                { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0, ""vy_kms"": 0, ""vz_kms"": 0 },
+                { ""id"": ""raider"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 12, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": -0.3, ""vy_kms"": 0, ""vz_kms"": 0 } ] }"));
+            hud.Overlays.RefreshSpaceFireCard();
+            Assert.AreEqual("MATCH VEL", hud.Overlays.SpaceAdvisoryButtonLabelSnapshot);
+            Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
+            CollectionAssert.AreEqual(new[] { "+helm/guidance intercept", "+helm/guidance match" }, sent);
+
             hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
-            AssertGuidance(hud, false, "NO GUIDANCE IN BUBBLE");
+            AssertGuidance(hud, false, string.Empty, againstTheLock: true);
+
+            // She coasts, and the order against her lock can still be ended with the thrust.
+            foreach (var (guidance, live) in new[] { ("intercept", true), ("match", true), ("manual", false) })
+            {
+                space.ApplyCockpitFeed(JsonNode.Parse(Frame(guidance).Replace(@"""hull_pct""", @"""thrust_permille"": 0, ""hull_pct""")));
+                hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
+                hud.Overlays.RefreshSpaceFireCard();
+                Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests("0%"), guidance);
+                Assert.AreEqual(live, OverlayButton(hud.Overlays, "_spaceManeuverCutThrustBtn").interactable, guidance);
+            }
         }
 
         [Test]
@@ -968,7 +951,7 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(free.Intersect(pdc));
             CollectionAssert.Contains(free, "+helm/decouple");
 
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""bubble_active"": true, ""fire"": { ""mounts"": [] } }"));
+            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""bubble_active"": true, ""fire"": { ""mounts"": [] } }"));
             var fight = HelmPalette(hud, "");
             CollectionAssert.IsSubsetOf(pdc, fight);
             CollectionAssert.DoesNotContain(fight, "+helm/decouple");

@@ -466,11 +466,11 @@ namespace TacSim.Tests
             mark.onClick.Invoke();
             Assert.AreEqual("+field/mark n=hostile", sent[0]);
 
-            modal.IngestServerOutput("Field 7 is open on Ceres Basin: the ground there is tactical until it settles.", null);
+            modal.IngestServerOutput("Field 7 is open on Ceres Basin: the ground there is tactical until it settles.");
             Assert.IsFalse(mark.interactable);
             Assert.IsFalse(modal.FieldOpenFireButtonForTests.interactable);
             CollectionAssert.AreEqual(new[] { true, true, true }, PartyMarks());
-            modal.IngestServerOutput("No field holds a party of yours.", null);
+            modal.IngestServerOutput("No field holds a party of yours.");
             Assert.IsTrue(mark.interactable);
             Assert.IsTrue(modal.FieldOpenFireButtonForTests.interactable);
         }
@@ -480,7 +480,7 @@ namespace TacSim.Tests
         {
             var modal = BuildSceneDesk(SceneIntelTab.SiteBuilder, new List<string>());
             void Show(int id) => modal.IngestServerOutput(
-                $"Proposal {id} — needs answers — by Kira — $0.10 over 1 call(s)\n  questions:\n    1. Who works here? — (unanswered)", null);
+                $"Proposal {id} — needs answers — by Kira — $0.10 over 1 call(s)\n  questions:\n    1. Who works here? — (unanswered)");
             Show(14);
             modal.SetBuildAnswerInputForTests("Two cooks");
             Show(14);
@@ -510,7 +510,7 @@ namespace TacSim.Tests
             var modal = BuildSceneDesk(SceneIntelTab.TerritoryChronicle, sent);
             void Read() => modal.IngestServerOutput(
                 "The Isidis operation (operation 7): Marshal Vane, for the Republic, against Ceres Freeport, for the Freeport, defending.\nWork for it:\n" +
-                "  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>", null);
+                "  The Republic's bid: Republic Customs Office buys up to 40 t of metals at 240.00cr a tonne at Stickney Yards. Sell into it there: +market/sell 91=<qty>");
             Read();
             Named("SELL BID #91 (240.00cr)").onClick.Invoke();
             CollectionAssert.IsEmpty(sent);

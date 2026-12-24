@@ -66,7 +66,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Analyzers_ComputeRefiningMarginsCorridorRisksAndBayTriagePresets()
+        public void Analyzers_ComputeRefiningMarginsCorridorRisksAndBayTriage()
         {
             var trade = BuildTradeFixture();
 
@@ -102,15 +102,13 @@ namespace TacSim.Tests
                 "all  10,900.00cr  9h00"
             });
             var triage = TacSimEconomyParsers.BuildBayTriagePlan(bayReport, 100000L, new[] { "hull", "reactor" });
-            Assert.AreEqual(2, triage.FlightReady.JobCount);
-            Assert.AreEqual(105000L, triage.FlightReady.EstimatedCostMinor);
-            Assert.IsFalse(triage.FlightReady.Affordable);
-            Assert.AreEqual(5000L, triage.FlightReady.ShortfallMinor);
-            Assert.AreEqual("5h30", triage.FlightReady.EstimatedTimeText);
-            Assert.AreEqual(2, triage.CombatReady.JobCount);
-            Assert.AreEqual(35000L, triage.CombatReady.EstimatedCostMinor);
-            Assert.AreEqual("1 without a part in the stores", triage.CombatReady.LeftOut);
-            Assert.AreEqual(1, triage.CombatReady.MissingStorePartsCount);
+            Assert.AreEqual(2, triage.Selected.JobCount);
+            Assert.AreEqual(105000L, triage.Selected.EstimatedCostMinor);
+            Assert.IsFalse(triage.Selected.Affordable);
+            Assert.AreEqual(5000L, triage.Selected.ShortfallMinor);
+            Assert.AreEqual("5h30", triage.Selected.EstimatedTimeText);
+            Assert.AreEqual("1 without a part in the stores", triage.FullOverhaul.LeftOut);
+            Assert.AreEqual(1, triage.FullOverhaul.MissingStorePartsCount);
             Assert.AreEqual(4, triage.FullOverhaul.JobCount);
             // The server's own total, with the sight at its list price.
             Assert.AreEqual(1090000L, TacSimEconomyParsers.BuildBayStripVsRepairPlan(bayReport, null).TotalRepairCostMinor);
@@ -118,7 +116,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_AppliesBayTriagePresetsAndDispatchesRefiningAndCorridorActions()
+        public void EconomyPanels_PicksAllTheBayJobsAndDispatchesRefiningAndCorridorActions()
         {
             var root = new GameObject("WaveOQRoot");
             try
@@ -140,11 +138,13 @@ namespace TacSim.Tests
                     "unjam autocannon  150.00cr  0h30"
                 });
 
-                Assert.IsTrue(panels.TriggerBayTriagePresetForTests("flight_ready"));
-                Assert.IsTrue(panels.BayTriageBudgetSnapshot.Contains("2 job(s)"));
-                Assert.IsTrue(panels.TriggerBayTriagePresetForTests("order_selected"));
-                Assert.IsTrue(panels.TriggerBayTriagePresetForTests("order_selected"));
-                Assert.AreEqual("+bay/order #77=hull,reactor", emitted[emitted.Count - 1]);
+                foreach (var label in root.GetComponentsInChildren<UnityEngine.UI.Text>(true))
+                    StringAssert.DoesNotMatch("^(?:FLIGHT|COMBAT) ", label.text, "Q-53-1: the client chooses no repair by the words of its name");
+                Assert.IsTrue(panels.TriggerBayTriageForTests("all"));
+                Assert.IsTrue(panels.BayTriageBudgetSnapshot.Contains("3 job(s)"));
+                Assert.IsTrue(panels.TriggerBayTriageForTests("order_selected"));
+                Assert.IsTrue(panels.TriggerBayTriageForTests("order_selected"));
+                Assert.AreEqual("+bay/order #77=hull,reactor,autocannon", emitted[emitted.Count - 1]);
 
                 panels.SetProfitAdvisorOpen(true);
                 Assert.IsTrue(panels.IsProfitAdvisorOpen);

@@ -1055,7 +1055,7 @@ namespace TacSim.UI
             string destPort,
             string departAt = "",
             string departUntil = "",
-            int throttlePermille = TacSimEconomyParsers.MaxDepartThrottlePermille,
+            int? throttlePermille = null,
             bool viaKirkwood = false)
         {
             _sailingLegAction = "depart";
@@ -2111,9 +2111,9 @@ namespace TacSim.UI
             _helmEmconCombatBtn = AddOpsCtrlBtn(controlsRowTop.transform, "COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.94f);
             _helmProgradeBtn = AddOpsCtrlBtn(controlsRowTop.transform, "PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 1.04f);
             _helmRetroBtn = AddOpsCtrlBtn(controlsRowTop.transform, "RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.82f);
-            _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 1.04f);
+            _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.InterceptCommand), 1.04f);
 
-            _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.82f);
+            _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.MatchCommand), 0.82f);
             AddOpsCtrlBtn(controlsRowBot.transform, "BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"))
@@ -4559,7 +4559,7 @@ namespace TacSim.UI
                 QuestJournal.OpenQuestDialogByKey(_roomQuestBannerKey);
             else if (QuestJournal.ActiveQuestCount == 0 && QuestJournal.TryGetNextGuidedOffer(out _))
             {
-                QuestJournal.SetOpen(true, QuestJournalTab.Quests);
+                QuestJournal.SetOpen(true);
                 QuestJournal.SelectQuestSubTab("completed");
             }
             else
@@ -6863,12 +6863,13 @@ namespace TacSim.UI
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
-            bool isInBubble = sp != null && sp.IsInActiveSpaceBubble();
-            // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
-            string noGuidance = isInBubble ? "NO GUIDANCE IN BUBBLE"
-                : sp != null && sp.HasClusterMiningTelemetry ? "NO GUIDANCE AT CLUSTER"
-                : isDocked || (Overlays != null && Overlays.IsSpaceDecoupledSnapshot) ? string.Empty
-                : "DECOUPLE FOR GUIDANCE";
+            // PROGRADE and RETRO work in free flight only. INTERCEPT and MATCH follow the frame's own gates, and in
+            // a bubble the label gives the server's reason against INTERCEPT.
+            string flightMode = sp != null ? sp.FlightMode : string.Empty;
+            string noGuidance = flightMode == "bubble" ? MushProtocol.EscapeUnityRichText(sp.InterceptBlockedText)
+                : flightMode == "cluster" ? "NO GUIDANCE AT CLUSTER"
+                : flightMode == "passage" ? "DECOUPLE FOR GUIDANCE"
+                : string.Empty;
             string guidanceSuffix = noGuidance.Length > 0 ? $" | {noGuidance}" : string.Empty;
             _helmStatusLabel.text = isWrecked
                 ? $"{etaPrefix}HULL WRECKED | SYSTEMS OFFLINE"
@@ -6880,17 +6881,17 @@ namespace TacSim.UI
             bool seatCanMove = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "movement");
             bool seatCanSensors = TacSimSpaceCombatTactics.BridgeSeatHasChannel(seat, "sensors");
             bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
-            bool canGuide = !helmMotionBlocked && !isDryDv && noGuidance.Length == 0;
+            bool canGuide = !helmMotionBlocked && !isDryDv && flightMode == "free_flight";
 
-            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
+            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && (pct > 0 || (sp != null && sp.CanCutThrust));
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust70Btn != null) _helmThrust70Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = canGuide;
             if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
-            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = canGuide;
-            if (_helmMatchBtn != null) _helmMatchBtn.interactable = canGuide;
-            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && !isInBubble;
+            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = sp != null && sp.CanIntercept;
+            if (_helmMatchBtn != null) _helmMatchBtn.interactable = sp != null && sp.CanMatch;
+            if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && flightMode != "bubble";
             if (_helmRunPicketBtn != null)
             {
                 _helmRunPicketBtn.interactable = !helmMotionBlocked && !isDryDv && (sp == null || sp.PicketOrdersOpen);
@@ -9941,7 +9942,7 @@ namespace TacSim.UI
                     slot.TitleText.text = titleLine;
                     slot.SubText.text = subLine;
                     if (i == 0)
-                        FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d";
+                        FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr{(sp.NetProfitPerDayMinor.HasValue ? $" | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d" : string.Empty)}";
 
                     var capturedSp = sp;
                     bool showLoadPlan = TacSimFeatureSwitches.TradeLoops && sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;
@@ -11513,21 +11514,27 @@ namespace TacSim.UI
         /// Adds a line to the open modal's reply log. `playerText` marks words another player may have written
         /// (speech, a mail, a recap, a note): they are shown, but never reach the trade terminal's tab logs,
         /// because the panels build cards with buttons from those. `serverOffers` are the commands the server
-        /// marked as its own offers in this line. `tabLine` is what the tab logs keep in place of `richLine`: the
-        /// server's own words from a line that also quotes a player.
+        /// marked as its own offers in this line. `unasked` marks what is no answer to the player's last
+        /// command (speech, a mail, a notice, the answer to a query that a window sent by itself): the panes that show
+        /// what a player asked to read leave it out.
         /// </summary>
         public void AppendModalResponseLine(
             string richLine,
             bool resetPreviousResponses = false,
             bool playerText = false,
             IReadOnlyList<string> serverOffers = null,
-            string tabLine = null)
+            bool unasked = false)
         {
+            if (!unasked)
+            {
+                SceneIntelModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+                SocialModal?.ShowInReadingPanes(richLine, resetPreviousResponses);
+            }
             // The echo of the help button clears nothing: the tab's cards are drawn from its lines.
             bool helpEcho = resetPreviousResponses && _askingForTradeHelp;
             if (_tradePanel != null && _tradePanel.activeSelf && !helpEcho)
             {
-                if (!playerText || tabLine != null)
+                if (!playerText)
                 {
                     var tabLines = _tabEchoLines[ActiveTradeTab];
                     if (resetPreviousResponses && !(EconomyPanels != null && EconomyPanels.IsAskingForPreview))
@@ -11536,10 +11543,9 @@ namespace TacSim.UI
                         if (ActiveTradeTab == TradeTerminalTab.History)
                             EconomyPanels?.HistoryReply.Clear();
                     }
-                    string kept = tabLine ?? richLine;
-                    if (!string.IsNullOrWhiteSpace(kept))
+                    if (!string.IsNullOrWhiteSpace(richLine))
                     {
-                        foreach (string sub in kept.Split('\n'))
+                        foreach (string sub in richLine.Split('\n'))
                         {
                             if (string.IsNullOrWhiteSpace(sub)) continue;
                             string clean = sub.TrimEnd('\r');

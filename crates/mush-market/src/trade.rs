@@ -170,11 +170,33 @@ pub fn sells_quantity(listing: &crate::Listing, quantity: u64) -> bool {
 /// it, which is E6b's D1 fix carried forward.
 #[must_use]
 pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
-    let now = ctx.w.now();
+    // **The hold's own deadline** (doc 18 cut IC0). A `Supply::Lot` listing is backed
+    // by a `mush-inventory` reservation with a deadline of its own, on the world's IC
+    // clock, and nothing here read it: a quote taken against a lapsed hold passed every
+    // declared-stamp check of `terms_stand`, the money leg came into force, and the matter leg
+    // then refused inside the settling bundle — the buyer paid and held nothing. The
+    // hold is read through the typed-state seam the composition delegated to this
+    // crate (the sweep's own reconcile read), and **anything but a live hold refuses**:
+    // lapsed, consumed, released, never placed, on another clock generation (K4a
+    // refuses the comparison rather than expiring early, and so does the settle), or
+    // unreadable from this context. Fail closed, because this is the point money moves.
+    let held = |listing| {
+        crate::lot::hold_standing(ctx, listing)
+            .is_none_or(|standing| standing == crate::lot::HoldStanding::Live)
+    };
+    let store = ctx.w.module_state::<MarketStore>();
+    terms_stand(ctx.w, q) && store.and_then(|s| s.listing(q.listing)).is_some_and(held)
+}
+
+/// **Whether the terms of a quote still stand**: [`is_current`] but for the hold behind a lot,
+/// which only the market's own contexts read.
+#[must_use]
+pub fn terms_stand(w: &World, q: &Quote) -> bool {
+    let now = w.now();
     if now >= q.expires.at {
         return false;
     }
-    let Some(store) = ctx.w.module_state::<MarketStore>() else {
+    let Some(store) = w.module_state::<MarketStore>() else {
         return false;
     };
     let Some(listing) = store.listing(q.listing) else {
@@ -192,21 +214,6 @@ pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
     if crate::projection::lapsed(listing.expires.at, listing.expires.clock, now) {
         return false;
     }
-    // **The hold's own deadline** (doc 18 cut IC0). A `Supply::Lot` listing is backed
-    // by a `mush-inventory` reservation with a deadline of its own, on the world's IC
-    // clock, and nothing here read it: a quote taken against a lapsed hold passed every
-    // declared-stamp check above, the money leg came into force, and the matter leg
-    // then refused inside the settling bundle — the buyer paid and held nothing. The
-    // hold is read through the typed-state seam the composition delegated to this
-    // crate (the sweep's own reconcile read), and **anything but a live hold refuses**:
-    // lapsed, consumed, released, never placed, on another clock generation (K4a
-    // refuses the comparison rather than expiring early, and so does the settle), or
-    // unreadable from this context. Fail closed, because this is the point money moves.
-    if crate::lot::hold_standing(ctx, listing)
-        .is_some_and(|standing| standing != crate::lot::HoldStanding::Live)
-    {
-        return false;
-    }
     let Some(entry) = store.entry_of(&q.catalog) else {
         return false;
     };
@@ -219,7 +226,7 @@ pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
         return false;
     }
     // Doc 48 cut EX.2 (Q-48-52): the titled object is still in the state the quote priced.
-    if asset_state(ctx.w, listing) != q.observed.state {
+    if asset_state(w, listing) != q.observed.state {
         return false;
     }
     // A retired vendor and a halted maker both stop honouring quotes; both are
@@ -227,7 +234,7 @@ pub fn is_current(ctx: &Ctx<'_>, q: &Quote) -> bool {
     // personal seller has no vendor row, and stops honouring them when it may no longer
     // trade (a person gone, an organization DL-06 has stopped).
     if listing.is_personal() {
-        if !crate::seller::personal_trading(ctx.w, listing) {
+        if !crate::seller::personal_trading(w, listing) {
             return false;
         }
     } else if store.vendor(listing.vendor).is_none_or(|v| !v.is_trading()) {
@@ -1783,15 +1790,14 @@ pub fn asset_on_sale(w: &mush_core::World, object: ObjId) -> bool {
         || live_title_sale(w, object).is_some()
 }
 
-/// **The live sale of `object`'s title by its holder, if any** ([`sells_title_of`]): a walk over
-/// the economy's contracts, which its own per-issuer and per-party caps already bound. An object
-/// with no live title has no sale.
+/// **The live sale of `object`'s title by its holder, if any** ([`sells_title_of`]), among the
+/// holder's own live contracts. An object with no live title has no sale.
 #[must_use]
 pub fn live_title_sale(w: &mush_core::World, object: ObjId) -> Option<ContractId> {
     let snapshot = w.module_state::<EconomyStore>()?.snapshot();
     let owner = snapshot.asset(object)?.title_owner.clone();
     snapshot
-        .contracts()
+        .contracts_of(&owner, false)
         .find(|c| sells_title_of(c, object, &owner))
         .map(|c| c.id)
 }
@@ -2001,7 +2007,7 @@ fn standing_sells(ctx: &Ctx<'_>, seller: ObjId, object: ObjId, vendor: &Vendor) 
     };
     for c in store
         .snapshot()
-        .contracts()
+        .live_contracts()
         .filter(|c| !c.state.is_terminal() && c.issuer == issuer)
     {
         for condition in &c.consent.conditions {
@@ -2547,10 +2553,6 @@ fn house_rule<'g>(
 /// **A sale of an indivisible good names one lot** (doc 39 cut IN.11).
 pub const ONE_LOT_A_SALE: &str = "A part sells one at a time: sell 1.";
 
-/// The page a lot scan reads at a time, and the pages it reads at most.
-const LOT_PAGE: usize = 256;
-const MAX_LOT_PAGES: usize = 64;
-
 /// **The lots of an indivisible `commodity` at `source` free to sell** (doc 39 cut IN.11): held
 /// by no lot hold (a listing, an order) and named by none of the seller's sales still in
 /// flight, in lot order. Doc 48 unit PL.8: of a grade the buyer `takes`.
@@ -2575,17 +2577,13 @@ fn sale_lots(
                 .collect()
         })
         .unwrap_or_default();
-    let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..MAX_LOT_PAGES {
-        // A lot family the market cannot read is refused, never read as no lots.
-        let page = ctx
-            .scan_action_state(&families.lots, cursor.as_deref(), LOT_PAGE)
-            .map_err(|error| MarketError::bad(format!("{SOURCE_UNREADABLE} ({error})")))?;
-        for entry in page.entries() {
-            let lot = entry.value();
-            if lot.endpoint() == source
-                && lot.commodity() == commodity
+    // A lot family the market cannot read is refused, never read as no lots.
+    let lots = mush_inventory::lots_at(ctx, &families, source)
+        .map_err(|error| MarketError::bad(format!("{SOURCE_UNREADABLE} ({error})")))?;
+    Ok(lots
+        .into_iter()
+        .filter(|lot| {
+            lot.commodity() == commodity
                 && takes(lot.grade().get())
                 && !flying.contains(&lot.id())
                 // A hold the market's context cannot read is not read as one (the stock
@@ -2595,17 +2593,9 @@ fn sale_lots(
                     .ok()
                     .flatten()
                     .is_none()
-            {
-                out.push(lot.id());
-            }
-        }
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
-    }
-    out.sort();
-    Ok(out)
+        })
+        .map(mush_inventory::Lot::id)
+        .collect())
 }
 
 /// What a sale into a standing bid could take now (doc 20 cut SM.5, §7.2): read-only.

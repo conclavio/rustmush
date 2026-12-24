@@ -1682,50 +1682,16 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveK_SortieRosterLaunchBoard_AndPilotMedicalConditionStrip()
+        public void WaveK_PilotMedicalConditionStrip()
         {
-            var rootGo = new UnityEngine.GameObject("WaveKSortieMedicalTest");
+            var rootGo = new UnityEngine.GameObject("WaveKMedicalTest");
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
                 hud.BuildHud();
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
-                var emitted = new List<string>();
-                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
 
-                // 1. Sortie Draft + Active Roster + Preflight Lights + 1-click Activate / Seat / Preflight / Launch All
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4",
-                    "Discard: +sortie/discard 4:2",
-                    "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).",
-                    "Accepted unit/person reservations intact: yes.",
-                    "Carrier surface berth: Freeport Commons; Pad Ramp A.",
-                    "Slot 1: unit #201 — player #12.",
-                    "  Unit currently aboard selected carrier: yes.",
-                    "  Your Deploy authority: allowed now.",
-                    "  Operator OperateCrew authority: allowed now.",
-                    "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.",
-                    "Slot 2: unit #202 — NPC #802.",
-                    "Arrange NPC station: +sortie/seat 4:3=2",
-                    "Release: +sortie/deactivate 4:3"
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.HasData);
-                Assert.AreEqual(4, hud.EconomyPanels.LatestSortieBoard.ActiveDraftId);
-                Assert.AreEqual(3, hud.EconomyPanels.LatestSortieBoard.ActivationRev);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.ReservationsOk == true);
-                Assert.IsTrue(hud.EconomyPanels.LatestSortieBoard.BerthReady == true);
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieActivateForTests(4, "mining"));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortiePreflightForTests());
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieSeatForTests(2));
-                Assert.IsTrue(hud.EconomyPanels.TriggerSortieLaunchAllForTests());
-                CollectionAssert.Contains(emitted, "+sortie/activate 4:2=mining");
-                CollectionAssert.Contains(emitted, "+sortie/preflight 4:3");
-                CollectionAssert.Contains(emitted, "+sortie/seat 4:3=2");
-                CollectionAssert.Contains(emitted, "+sortie/launch 4:3=all");
-
-                // 2. Pilot Medical & Condition strip in Character Sheet Pilot tab
                 var sheet = rootGo.AddComponent<TacSimCharacterSheet>();
                 sheet.BuildModal(rootGo.transform, null);
                 sheet.BindTradeState(trade);
@@ -1764,7 +1730,9 @@ namespace TacSim.Tests
 
                 // 1. Light-delay relay lag calculation scales cleanly across corridor midpoint
                 int midLag = TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("ceres", "stickney", 0.5f);
-                Assert.Greater(midLag, 250);
+                // The orbits are the server's (reference.json), and the web's test has the same two lags.
+                Assert.AreEqual(355, midLag);
+                Assert.AreEqual(118, TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("Rheasilvia Commons", "Ceres Freeport", 0.5f));
                 StringAssert.Contains("m", TacSimTradeAndShipState.FormatLightLagText(midLag));
                 Assert.AreEqual("+42s lag", TacSimTradeAndShipState.FormatLightLagText(42));
 
@@ -3963,6 +3931,16 @@ namespace TacSim.Tests
                     "+mine/drones A 4 strategic_elements",
                     TacSim.Core.TacSimGameCoordinator.ResolveOrbitalMiningCommand("space:mine_drones:4:strategic_elements", "A", true, "A", out _));
 
+                // When a new bulletin has no bid for the chosen ore, it stays chosen, without a price
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": { ""published_ic_day"": 41, ""published_ic_secs"": 3542400, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
+                Assert.AreEqual("Metal Ore (no bid now) | Strategic Ore (no bid now)", hud.Overlays.OrbitalMineFamilyOptionsSnapshot);
+                Assert.AreEqual("strategic_elements", hud.Overlays.SelectedOrbitalMineFamily);
+                StringAssert.Contains("Target: Strategic Ore (no bid now)", hud.Overlays.OrbitalCollarSnapshot);
+
                 // 3. Full hold disables 4x DRONES
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
@@ -4805,6 +4783,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("strategic", requestedFamilies[requestedFamilies.Count - 1]);
                 Assert.IsFalse(hud.GroundChart.IsBestWashButtonVisible);
                 StringAssert.Contains("Top Wash", hud.GroundChart.WashMarketSummaryForTests);
+
+                // 4. When a new bulletin has no bid for the chosen ore, the banner says so
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""market_bulletins"": { ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                Assert.AreEqual("STRATEGIC ORE: No port bids for it now", hud.GroundChart.WashMarketSummaryForTests);
             }
             finally
             {
@@ -4888,11 +4873,11 @@ namespace TacSim.Tests
                 trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.", 1f, out _);
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
-                Assert.AreEqual("BUY LICENSE (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.AreEqual("BUY LICENSE (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 int mapCountBefore = mapCmds.Count;
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Assert.AreEqual(mapCountBefore, mapCmds.Count);
                 Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.AreEqual("+license/buy go", mapCmds[mapCmds.Count - 1]);
@@ -4902,7 +4887,7 @@ namespace TacSim.Tests
                 int ovCountBefore = overlayCmds.Count;
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.IsTrue(hud.Overlays.IsSpaceLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
                 Assert.AreEqual(ovCountBefore, overlayCmds.Count);
                 Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);
@@ -6595,55 +6580,6 @@ namespace TacSim.Tests
             }));
             Assert.AreEqual(0, squad.Snapshot.Parties.Count);
             Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
-
-            // B-15: Real +hull/box ic_stamp format `MM-DD HH:MM` (no year)
-            squad.PrepareFreshBlackBoxQuery();
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "06-01 08:00 out · surface from the bay of Phoenix",
-                "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
-                "06-01 11:30 in · returned",
-                "06-02 04:15 out · port from Ceres Freeport · no seal"
-            }));
-            Assert.AreEqual(3, squad.Snapshot.BlackBoxTrips.Count);
-            Assert.AreEqual("06-01 08:00", squad.Snapshot.BlackBoxTrips[0].Timestamp);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[0].Ungoverned);
-            Assert.IsTrue(squad.Snapshot.BlackBoxTrips[2].HasNoSeal);
-
-            // B-17: Real +law/report preview emits literal `<quote>`; client resolves it from PrepareLawReportPreview
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Your receipts of private sales of restricted goods:",
-                "  sale 104: bought 5 munitions at stickney"
-            }));
-            squad.PrepareLawReportPreview("104");
-            squad.IngestOutput("Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report <quote> go");
-            Assert.AreEqual("104", squad.Snapshot.PendingReportPreviewQuote);
-            Assert.AreEqual("+law/report 104 go", TacSimSquadAndLogState.BuildLawReportCommand(squad.Snapshot.PendingReportPreviewQuote, confirm: true));
-
-            // B-16: Real +territory holding with comma-formatted IC date (`March 1, 2350`)
-            var affairs = new TacSimWorldAffairsState();
-            affairs.IngestOutput(string.Join("\n", new[]
-            {
-                "Territory:",
-                "  Isidis Concession — Ceres Freeport (de facto since March 1, 2350, contested by Martian Republic); Martian Republic (de jure since January 1, 2348)"
-            }));
-            Assert.AreEqual(1, affairs.Snapshot.Territories.Count);
-            Assert.AreEqual(2, affairs.Snapshot.Territories[0].Holdings.Count);
-            Assert.AreEqual("de facto", affairs.Snapshot.Territories[0].Holdings[0].Kind);
-            Assert.AreEqual("March 1, 2350", affairs.Snapshot.Territories[0].Holdings[0].SinceDate);
-            Assert.IsTrue(affairs.Snapshot.Territories[0].IsContested);
-            Assert.AreEqual("January 1, 2348", affairs.Snapshot.Territories[0].Holdings[1].SinceDate);
-
-            // B-43: Real +recap/archive header (`Recap of ... (scene #N), archive page P — as you witnessed it:`)
-            var scene = new TacSimSceneAndNpcIntelState();
-            scene.IngestOutput(string.Join("\n", new[]
-            {
-                "Recap of Docking Bay Confrontation (scene #42), archive page 2 — as you witnessed it:",
-                "  Elena Vance said, \"Hold the clamps.\""
-            }));
-            Assert.AreEqual(2, scene.Snapshot.RecapArchivePage);
-            Assert.AreEqual(1, scene.Snapshot.RecapLines.Count);
 
             // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
             Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));

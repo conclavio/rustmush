@@ -29,7 +29,7 @@ use crate::driving_rig::{
 
 const CERES: &str = "ceres_port";
 
-fn account(rig: &Rig, who: ObjId) -> AccountId {
+pub(crate) fn account(rig: &Rig, who: ObjId) -> AccountId {
     rig.tw
         .world()
         .module_state::<EconomyStore>()
@@ -54,7 +54,7 @@ fn balance(rig: &Rig, account: AccountId) -> i64 {
         .expect("the account")
 }
 
-fn mint(rig: &mut Rig, to: AccountId, minor: i64) {
+pub(crate) fn mint(rig: &mut Rig, to: AccountId, minor: i64) {
     let treasury = port_map(&rig.tw, CERES).treasury.expect("a treasury");
     let out = run(
         &mut rig.tw,
@@ -100,7 +100,7 @@ fn state(rig: &Rig, contract: u64) -> ContractState {
 }
 
 /// The newest haul the shipper posted.
-fn newest(rig: &Rig, shipper: ObjId) -> haul::HaulJob {
+pub(crate) fn newest(rig: &Rig, shipper: ObjId) -> haul::HaulJob {
     haul::hauls(rig.tw.world())
         .into_iter()
         .filter(|j| j.shipper == shipper)
@@ -109,7 +109,7 @@ fn newest(rig: &Rig, shipper: ObjId) -> haul::HaulJob {
 }
 
 /// The shipper with a credit account and six tonnes of metals in a Ceres locker.
-fn shipper(rig: &mut Rig) -> ObjId {
+pub(crate) fn shipper(rig: &mut Rig) -> ObjId {
     let who = pilot(rig, "Shipper", 61);
     let _ = run(
         &mut rig.tw,
@@ -128,7 +128,7 @@ fn shipper(rig: &mut Rig) -> ObjId {
 }
 
 /// Post one haul of six tonnes to Stickney for 500 cr; the job.
-fn post(rig: &mut Rig, who: ObjId) -> haul::HaulJob {
+pub(crate) fn post(rig: &mut Rig, who: ObjId) -> haul::HaulJob {
     let out = run(
         &mut rig.tw,
         who,

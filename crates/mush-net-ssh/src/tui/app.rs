@@ -50,6 +50,7 @@ use super::chat_offers::{
     should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
+use super::desk::{DeskFeeds, DeskOutcome, DeskTab};
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
 use super::mind_workshop::MindWorkshop;
@@ -82,6 +83,8 @@ use super::screen::{
     KeyBinding, LocalAction, MARKET_SCREEN, PaneContent, PaneId, PaneSlot, PaneSpec, QUARRY_SCREEN,
     Screen, ScreenId, builtin_screens, validate_screens,
 };
+use super::squad_desk::{SquadDeskState, SquadDeskTab};
+use super::world_desk::{WorldDeskState, WorldDeskTab};
 use crate::line::LineBuffer;
 
 /// Scrollback ring depth (entries, pre-wrap; matches the web client).
@@ -794,9 +797,9 @@ pub struct TuiApp {
     /// Wave N: Server-synced 3D Character Avatar Customizer modal + room avatar tint cache.
     avatar_modal: super::avatar_modal::AvatarModalState,
     /// Waves O, R, T, W: Tabbed World Affairs Desk modal.
-    world_desk: super::world_desk::WorldDeskState,
+    world_desk: WorldDeskState,
     /// Waves P, Q, S, U, V: Tabbed Squad & Operations Desk modal.
-    squad_desk: super::squad_desk::SquadDeskState,
+    squad_desk: SquadDeskState,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
     last_action_bar_hits: Option<ActionBarHits>,
     last_offer_bar_hits: Option<OfferBarHits>,
@@ -1196,8 +1199,8 @@ impl TuiApp {
             osc52_bytes: Vec::new(),
             space_log: super::space_tactics::SpaceEngagementLog::default(),
             avatar_modal: super::avatar_modal::AvatarModalState::default(),
-            world_desk: super::world_desk::WorldDeskState::default(),
-            squad_desk: super::squad_desk::SquadDeskState::default(),
+            world_desk: WorldDeskState::default(),
+            squad_desk: SquadDeskState::default(),
             last_action_bar_hits: None,
             last_offer_bar_hits: None,
             last_tab_hits: None,
@@ -2583,9 +2586,13 @@ impl TuiApp {
 
     /// **The clock of the port feeds** (doc 53 unit CL.20c), on each tick of the pump's frame clock:
     /// the requests to send now, and whether to repaint. A desk that reads a feed says here what it
-    /// shows, with [`PortFeedStore::show`], and an empty list while it is closed. None does yet.
+    /// shows, with [`PortFeedStore::show`], and an empty list while it is closed.
     #[must_use]
     pub fn port_feeds_tick(&mut self, now: Instant) -> (Vec<PortRequest>, bool) {
+        self.port_feeds
+            .show(WorldDeskTab::DESK, self.world_desk.shown());
+        self.port_feeds
+            .show(SquadDeskTab::DESK, self.squad_desk.shown());
         self.port_feeds.tick(now)
     }
 
@@ -2667,6 +2674,15 @@ impl TuiApp {
             }
             OutputEvent::Room(view) => {
                 let prev_room_id = self.room.as_ref().map(|r| r.id.clone());
+                // Members of a scene and staff in its room are told when it changes. Nobody tells staff
+                // who walk in or out, so ask when the room shows another one, or none.
+                let scene_of = |room: &RoomView| room.ambient.get("scene").map(|s| s["id"].clone());
+                let was = self.room.as_ref().map(&scene_of);
+                if was.is_some_and(|was| was != scene_of(view))
+                    && (self.manifest.panels.is_empty() || manifest_has(&self.manifest, "scenes"))
+                {
+                    queries.push(("scenes".to_owned(), Value::Object(serde_json::Map::new())));
+                }
                 self.room = Some(view.clone());
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
@@ -2677,6 +2693,9 @@ impl TuiApp {
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
                 {
+                    // A private sale is reported at its own port, and no hint says that the player came
+                    // to it.
+                    self.port_feeds.refresh("port.network", &["law_receipts"]);
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();
@@ -3186,8 +3205,9 @@ impl TuiApp {
                     if in_space && !looks_like_untrusted_sys_block(&safe_plain) {
                         self.space_log.observe_sys(&safe_plain);
                     }
-                    self.world_desk.observe_sys_line(&safe_plain);
-                    self.squad_desk.observe_sys_line(&safe_plain);
+                    // As it came: `sanitize` would join its lines, and the desk cleans each by itself.
+                    self.world_desk.observe_sys_line(&plain);
+                    self.squad_desk.observe_sys_line(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.
@@ -3349,6 +3369,7 @@ impl TuiApp {
                 self.workshop.reset();
                 self.market.reset();
                 self.port_feeds.clear();
+                self.panels.forget_ended_scene();
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();
@@ -4229,25 +4250,42 @@ impl TuiApp {
             );
             return;
         }
-        let (queries, commands, prefill) = if self.world_desk.open {
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            now: self.now(),
+        };
+        let out = if self.world_desk.open {
             if key == Key::F(12) {
                 self.world_desk.close();
                 return;
             }
-            let out = self.world_desk.handle_key(key);
-            (out.silent_queries, out.commands, out.prefill_input)
+            self.world_desk.handle_key(key, feeds)
         } else {
             if key == Key::Ctrl('b') {
                 self.squad_desk.close();
                 return;
             }
-            let out = self.squad_desk.handle_key(key);
-            (out.silent_queries, out.commands, out.prefill_input)
+            self.squad_desk.handle_key(key, feeds)
         };
-        for cmd in queries.into_iter().chain(commands) {
+        self.desk_outcome(out, r);
+    }
+
+    /// What a desk asks for. A command goes out before the questions about what it did.
+    fn desk_outcome(&mut self, out: DeskOutcome, r: &mut InputResult) {
+        for cmd in out.silent_queries.into_iter().chain(out.commands) {
             self.submit_ui_command(cmd, r);
         }
-        if let Some(prefill) = prefill {
+        for shown in out.refresh {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        for feed in out.panels {
+            if self.manifest.panels.is_empty() || manifest_has(&self.manifest, feed) {
+                let everything = Value::Object(serde_json::Map::new());
+                r.push_query((feed_query(feed).to_owned(), everything));
+            }
+        }
+        if let Some(prefill) = out.prefill_input {
             self.mode = Mode::Input;
             self.line.set(&prefill);
         }
@@ -4710,12 +4748,8 @@ impl TuiApp {
         if self.world_desk.open {
             self.world_desk.close();
         } else {
-            let queries = self
-                .world_desk
-                .open_on(super::world_desk::WorldDeskTab::Factions);
-            for q in queries {
-                self.submit_ui_command(q, r);
-            }
+            let out = self.world_desk.open_on(WorldDeskTab::default());
+            self.desk_outcome(out, r);
         }
     }
 
@@ -4727,12 +4761,8 @@ impl TuiApp {
         if self.squad_desk.open {
             self.squad_desk.close();
         } else {
-            let queries = self
-                .squad_desk
-                .open_on(super::squad_desk::SquadDeskTab::Party);
-            for q in queries {
-                self.submit_ui_command(q, r);
-            }
+            let out = self.squad_desk.open_on(SquadDeskTab::default());
+            self.desk_outcome(out, r);
         }
     }
 
@@ -7461,7 +7491,7 @@ impl TuiApp {
                     detail: emcon_cmd.clone(),
                     quest_action: Some(PaletteQuestAction::SubmitCommands(vec![emcon_cmd.clone()])),
                 });
-                if snap.thrust_permille > 0 {
+                if snap.thrust_permille > 0 || snap.bridge.lock_guided() {
                     consider("cut torch thrust 0", &|| PaletteEntry {
                         insert: "+helm/thrust 0".to_string(),
                         label: "[Space] Cut Torch Thrust".to_string(),
@@ -7471,7 +7501,30 @@ impl TuiApp {
                         ])),
                     });
                 }
-                if !snap.is_zero_dv() && snap.free_flight != Some(false) {
+                for (order, gate, label) in [
+                    (
+                        "+helm/guidance intercept",
+                        &snap.bridge.intercept,
+                        "[Space] Intercept the Target",
+                    ),
+                    (
+                        "+helm/guidance match",
+                        &snap.bridge.match_lock,
+                        "[Space] Match the Target's Velocity",
+                    ),
+                ] {
+                    if gate.can {
+                        consider(&format!("helm guidance {label}"), &|| PaletteEntry {
+                            insert: order.to_string(),
+                            label: label.to_string(),
+                            detail: order.to_string(),
+                            quest_action: Some(PaletteQuestAction::SubmitCommands(vec![
+                                order.to_string(),
+                            ])),
+                        });
+                    }
+                }
+                if !snap.is_zero_dv() && !snap.bridge.takes_no_course_guidance() {
                     consider("align prograde helm guidance", &|| PaletteEntry {
                         insert: "+helm/guidance prograde".to_string(),
                         label: "[Space] Align Prograde".to_string(),
@@ -8972,14 +9025,7 @@ impl TuiApp {
         {
             self.avatar_modal.draw(frame, area);
         }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.world_desk.draw(frame, area);
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.squad_desk.draw(frame, area);
-        }
+        self.draw_desks(frame, area);
         // An ask the engine has already expired is never painted: it would
         // stand in front of every live one behind it (I10).
         self.evict_expired_requests(now);
@@ -9538,6 +9584,20 @@ impl TuiApp {
     /// Pending OSC 52 clipboard escape sequences waiting for the next paint.
     pub fn take_osc52_bytes(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.osc52_bytes)
+    }
+
+    /// The World Affairs desk or the Squad desk, when one is open and nothing waits for an answer.
+    fn draw_desks(&self, frame: &mut Frame<'_>, area: Rect) {
+        if self.answering.is_some() || self.input_mode != InputMode::Normal {
+            return;
+        }
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            now: self.now(),
+        };
+        self.world_desk.draw(frame, area, feeds);
+        self.squad_desk.draw(frame, area, feeds);
     }
 
     /// Queue `text` for host clipboard copy via OSC 52 and emit a brief local notice.
@@ -10162,14 +10222,7 @@ impl TuiApp {
         {
             self.avatar_modal.draw(frame, area);
         }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.world_desk.draw(frame, area);
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.squad_desk.draw(frame, area);
-        }
+        self.draw_desks(frame, area);
         self.evict_expired_requests(now);
         if self.answering.is_none() && !self.requests.is_empty() {
             self.draw_request(frame, area);
@@ -11126,6 +11179,8 @@ fn pane_feed(content: PaneContent) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
+    mod bars_and_desks;
+
     use std::sync::atomic::{AtomicI64, Ordering};
 
     use super::super::quests::assert_preflight_never_green;
@@ -17589,12 +17644,12 @@ mod tests {
     /// B-007: the palette lists a guidance mode only where the server takes one.
     #[test]
     fn b007_the_palette_lists_guidance_in_free_flight_alone() {
-        for free in [true, false] {
+        for (flight, free) in [("free_flight", true), ("passage", false)] {
             let mut app = app();
             app.apply_event(&panel(
                 mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
                 serde_json::json!({
-                    "hull_pct": 100, "delta_v_mps": 500.0, "free_flight": free, "contacts": []
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": flight, "contacts": []
                 }),
             ));
             app.feed_input(b"\x0bhelm guidance");
@@ -17603,6 +17658,50 @@ mod tests {
                 let order = format!("+helm/guidance {mode}");
                 assert_eq!(listed.contains(&order), free, "{listed:?}");
             }
+        }
+    }
+
+    /// Q-53-15: the palette lists `intercept` and `match` where the frame opens them, and nowhere else.
+    #[test]
+    fn cl8b_the_palette_lists_the_guidance_that_the_frame_opens() {
+        for (intercept, matching) in [(true, false), (false, true), (false, false)] {
+            let mut app = app();
+            app.apply_event(&panel(
+                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+                serde_json::json!({
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble", "contacts": [],
+                    "bridge": { "seat": "helm", "can_intercept": intercept, "can_match": matching }
+                }),
+            ));
+            app.feed_input(b"\x0bhelm guidance");
+            let listed = app.palette_entries();
+            for (mode, open) in [("intercept", intercept), ("match", matching)] {
+                let order = format!("+helm/guidance {mode}");
+                assert_eq!(listed.contains(&order), open, "{listed:?}");
+            }
+        }
+    }
+
+    /// CL.8b: while an order steers her against her lock, the palette lists the order that ends it,
+    /// also when she coasts.
+    #[test]
+    fn cl8b_the_palette_cuts_the_thrust_of_a_ship_under_guidance() {
+        for (mode, guidance, listed) in [
+            ("bubble", "match", true),
+            ("bubble", "manual", false),
+            ("free_flight", "match", false),
+        ] {
+            let mut app = app();
+            app.apply_event(&panel(
+                mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+                serde_json::json!({
+                    "hull_pct": 100, "delta_v_mps": 500.0, "mode": mode, "contacts": [],
+                    "thrust_permille": 0, "bridge": { "seat": "helm", "guidance": guidance }
+                }),
+            ));
+            app.feed_input(b"\x0bcut torch");
+            let order = "+helm/thrust 0".to_owned();
+            assert_eq!(app.palette_entries().contains(&order), listed, "{mode}");
         }
     }
 
@@ -21745,443 +21844,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn wave191_unified_context_action_bar_swaps_stances_and_triggers_shift_digits() {
-        let mut app = app();
-        app.set_manifest(TuiManifest {
-            panels: vec![
-                PORT_TRADE_FEED.into(),
-                TACSIM_CONTENT_FEED.into(),
-                SITE_MAP_FEED.into(),
-                BODY_GROUND_FEED.into(),
-                TV_STATUS_FEED.into(),
-            ],
-            ..TuiManifest::default()
-        });
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
-                }),
-            )]),
-        }));
-        app.switch_screen(1, &mut InputResult::default());
-        let walk_bar = app.context_action_bar().expect("station walk action bar");
-        assert_eq!(walk_bar.context, ActionBarContext::StationWalk);
-        assert_eq!(walk_bar.slots.len(), 8);
-
-        // Shift+5 ('%') on Station Walk prefills `+ship/board` into input box (D-I-18 safe)
-        let mut r = InputResult::default();
-        app.handle_key(Key::Char('%'), &mut r);
-        assert_eq!(app.mode, Mode::Input);
-        assert_eq!(app.shown_input(), "+ship/board");
-        app.handle_key(Key::Esc, &mut r);
-        assert_eq!(app.mode, Mode::Nav);
-
-        // Switching to Quarry (`Alt+q`) swaps bottom action bar cleanly to Surface Rig
-        app.handle_key(Key::Alt('q'), &mut r);
-        assert_eq!(app.active_screen(), QUARRY_SCREEN);
-        let rig_bar = app.context_action_bar().expect("surface rig action bar");
-        assert_eq!(rig_bar.context, ActionBarContext::SurfaceRig);
-        app.handle_key(Key::Char('!'), &mut r); // Shift+1 -> Scan
-        assert_eq!(app.mode, Mode::Input);
-        assert_eq!(app.shown_input(), "+tv/1 scan go");
-    }
-
-    #[test]
-    fn wave194_focus_telemetry_stance_swap_notice_and_active_slot_pulse() {
-        let mut app = app();
-        app.set_manifest(TuiManifest {
-            panels: vec![
-                PORT_TRADE_FEED.into(),
-                TACSIM_CONTENT_FEED.into(),
-                SITE_MAP_FEED.into(),
-                BODY_GROUND_FEED.into(),
-                TV_STATUS_FEED.into(),
-            ],
-            ..TuiManifest::default()
-        });
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
-                }),
-            )]),
-        }));
-        app.switch_screen(1, &mut InputResult::default());
-        let walk_bar = app.context_action_bar().expect("station walk action bar");
-        assert!(
-            walk_bar
-                .focus_summary
-                .as_deref()
-                .is_some_and(|s| s.contains("Concourse") || s.contains("Focus:")),
-            "Station Walk bar must include live focus/room summary: {:?}",
-            walk_bar.focus_summary
-        );
-        assert!(app.observe_action_bar_stance().is_none());
-
-        // Switching to Quarry swaps stance to Surface Rig, surfaces stance-swap notice, and Shift+1 records active_slot
-        let mut r = InputResult::default();
-        app.handle_key(Key::Alt('q'), &mut r);
-        let notice = app.observe_action_bar_stance().expect("stance swap notice");
-        assert!(notice.contains("Stance -> Surface Rig"));
-        app.handle_key(Key::Char('!'), &mut r);
-        let rig_bar = app.context_action_bar().expect("surface rig action bar");
-        assert_eq!(rig_bar.active_slot, Some(1));
-        assert!(
-            rig_bar
-                .focus_summary
-                .as_deref()
-                .is_some_and(|s| s.contains("Rig #")),
-            "Surface Rig bar must surface active rig focus summary: {:?}",
-            rig_bar.focus_summary
-        );
-    }
-
-    #[test]
-    fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
-        let mut app = app();
-        app.set_manifest(TuiManifest {
-            panels: vec![PORT_TRADE_FEED.into(), QUESTS_FEED.into()],
-            ..TuiManifest::default()
-        });
-        app.pixel.probe_sent(Instant::now());
-        app.pixel.graphics_reply(true);
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
-                }),
-            )]),
-        }));
-        // Open StationWalk via Ctrl+G
-        let mut r = InputResult::default();
-        app.handle_key(Key::Ctrl('g'), &mut r);
-        assert!(app.pixel_active());
-        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
-
-        // Opening Quest Overlay (F11) must suspend StationWalk so the overlay is visible
-        app.handle_key(Key::F(11), &mut r);
-        assert!(app.quests_overlay.open);
-        assert!(
-            !app.pixel_active(),
-            "Kitty graphic must suspend while modal is open"
-        );
-
-        // Closing Quest Overlay (Esc) restores StationWalk seamlessly
-        app.handle_key(Key::Esc, &mut r);
-        assert!(!app.quests_overlay.open);
-        assert!(
-            app.pixel_active(),
-            "Kitty graphic must restore after modal closes"
-        );
-        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
-
-        // PR #1347 + Wave A + Q-53-6: extract the signed chat offer; Ctrl+Y fills the box, Enter sends
-        app.apply_event(&OutputEvent::Sys(RichText::with_offers(
-            "system",
-            "Mara Vance (#801): If those exact terms suit you, confirm:\n+passage/accept #801=30000.1730000000.abcdef1234567890",
-            &["+passage/accept #801=30000.1730000000.abcdef1234567890"],
-        )));
-        assert_eq!(app.chat_offers().len(), 1);
-        assert!(app.chat_offers()[0].has_signed_token);
-        let _ = super::super::frame_text(&mut app, 120, 34);
-        let mut r2 = InputResult::default();
-        app.handle_key(Key::Ctrl('y'), &mut r2);
-        assert!(r2.submit.is_empty(), "a chip never sends");
-        assert_eq!(app.mode(), Mode::Input);
-        assert_eq!(app.chat_offers().len(), 1);
-        app.handle_key(Key::Enter, &mut r2);
-        assert_eq!(
-            r2.submit,
-            vec!["+passage/accept #801=30000.1730000000.abcdef1234567890".to_string()]
-        );
-        assert!(app.chat_offers().is_empty());
-
-        // Wave A + B-25: silent background UI query suppresses non-urgent Sys scrollback
-        // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
-        let mut r3 = InputResult::default();
-        app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-        app.submit_ui_command("+factions".to_string(), &mut r3);
-        let before = app.scrollback.len();
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "Factions in the Inner Belt: Ceres Freeport",
-        )));
-        assert_eq!(
-            app.scrollback.len(),
-            before,
-            "silent UI table must not flood scrollback while desk is open"
-        );
-        app.handle_key(Key::Esc, &mut r3);
-        app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "Refused: insufficient funds.",
-        )));
-        assert!(
-            app.scrollback.len() > before,
-            "urgent refusal must appear in scrollback"
-        );
-
-        // PORT_TRADE_FEED stored in panels + /ship/voyage/status sets under_way cleanly
-        app.apply_event(&OutputEvent::Panel {
-            feed: PORT_TRADE_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "ship": {
-                    "voyage": { "status": "under_way", "dest": "stickney" }
-                }
-            }),
-        });
-        assert!(app.panels.get(PORT_TRADE_FEED).is_some());
-    }
-
-    #[test]
-    fn milestone1_ground_action_bar_reads_weapons_free_and_mouse_zooms_pixel() {
-        let mut app = app();
-        app.pixel.probe_sent(Instant::now());
-        app.pixel.graphics_reply(true);
-        app.apply_event(&OutputEvent::Panel {
-            feed: COCKPIT_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "match": 7,
-                "unit": 1,
-                "seated": true,
-                "weapons_free": false,
-                "weapons": [{ "id": "main", "ready": true }]
-            }),
-        });
-        let bar = app.context_action_bar().expect("ground action bar");
-        assert_eq!(bar.context, ActionBarContext::GroundCombat);
-        let hold_slot = bar.slots.iter().find(|s| {
-            matches!(&s.command, ActionSlotCommand::Prefill(cmd) if cmd.eq_ignore_ascii_case("FIRE FREE"))
-        });
-        assert!(
-            hold_slot.is_some(),
-            "weapons_free=false must surface FIRE FREE slot"
-        );
-
-        // OSC 52 copy queues escape bytes
-        app.queue_osc52_copy("hello", "Copied.");
-        let osc = app.take_osc52_bytes();
-        assert!(osc.starts_with(b"\x1b]52;c;"));
-    }
-
-    #[test]
-    fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
-        let mut caps = caps();
-        caps.width = 120;
-        caps.height = 40;
-        let mut app = TuiApp::new(caps);
-        app.set_manifest(TuiManifest {
-            panels: vec![
-                PORT_TRADE_FEED.to_string(),
-                crate::tui::avatar_modal::AVATAR_FEED.to_string(),
-            ],
-            ..TuiManifest::default()
-        });
-        app.pixel.probe_sent(Instant::now());
-        app.pixel.graphics_reply(true);
-        app.apply_event(&OutputEvent::Room(RoomView {
-            id: "#10".into(),
-            name: "Concourse".into(),
-            desc: RichText::plain("Ceres Freeport concourse."),
-            exits: Vec::new(),
-            contents: Vec::new(),
-            zone: None,
-            ambient: std::collections::BTreeMap::from([(
-                "atlas".into(),
-                serde_json::json!({
-                    "entry": "room.c04_concourse",
-                    "pack": "neighborhood.ceres_freeport",
-                    "venue": "ceres"
-                }),
-            )]),
-        }));
-        app.switch_screen(1, &mut InputResult::default());
-
-        // Open StationWalk Kitty graphic on screen 1
-        let mut r = InputResult::default();
-        app.handle_key(Key::Ctrl('g'), &mut r);
-        assert!(app.pixel_active());
-        assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
-
-        // F12 opens World Affairs Desk, suspends Kitty picture, hydrates silently
-        let mut r_world = InputResult::default();
-        app.handle_key(Key::F(12), &mut r_world);
-        assert!(app.world_desk.open);
-        assert!(
-            !app.pixel_active(),
-            "World Affairs Desk must suspend Kitty graphic"
-        );
-        assert!(r_world.submit.contains(&"+factions".to_string()));
-        assert!(r_world.submit.contains(&"+standing".to_string()));
-        app.handle_key(Key::Esc, &mut r_world);
-        assert!(!app.world_desk.open);
-        assert!(
-            app.pixel_active(),
-            "Closing World Affairs Desk restores Kitty graphic"
-        );
-
-        // Ctrl+B opens Squad & Operations Desk
-        let mut r_squad = InputResult::default();
-        app.handle_key(Key::Ctrl('b'), &mut r_squad);
-        assert!(app.squad_desk.open);
-        assert!(!app.pixel_active());
-        assert!(r_squad.submit.contains(&"+party".to_string()));
-        app.handle_key(Key::Esc, &mut r_squad);
-        assert!(!app.squad_desk.open);
-        assert!(app.pixel_active());
-
-        // Wave N: tacsim.avatar Keyframe populates avatar customizer + StationWalk sprite tints
-        app.apply_event(&OutputEvent::Panel {
-            feed: crate::tui::avatar_modal::AVATAR_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "schema_version": 1,
-                "self_id": "#42",
-                "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c",
-                "avatars": {
-                    "#42": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c"
-                }
-            }),
-        });
-        let walk_feed = app.port_walk.to_feed_value();
-        assert_eq!(
-            walk_feed
-                .pointer("/you/primary_hex")
-                .and_then(Value::as_str),
-            Some("a8323c")
-        );
-        assert_eq!(
-            walk_feed.pointer("/you/accent_hex").and_then(Value::as_str),
-            Some("f0b83c")
-        );
-
-        // Ctrl+F opens Avatar Customizer and Enter saves via +avatar/set
-        let mut r_av = InputResult::default();
-        app.handle_key(Key::Ctrl('f'), &mut r_av);
-        assert!(app.avatar_modal.open);
-        assert!(!app.pixel_active());
-        let mut r_save = InputResult::default();
-        app.handle_key(Key::Enter, &mut r_save);
-        assert!(!app.avatar_modal.open);
-        assert!(
-            r_save
-                .submit
-                .iter()
-                .any(|c| c.starts_with("+avatar/set v1:a=astra;"))
-        );
-
-        // Waves B–LV: port.trade v2 decodes locker, bulletins, voyage, cost basis, ore payout hint
-        app.apply_event(&OutputEvent::Panel {
-            feed: PORT_TRADE_FEED.into(),
-            kind: PanelFrameKind::Keyframe,
-            data: serde_json::json!({
-                "venue": "ceres",
-                "balance_minor": 200000,
-                "ship": {
-                    "hull_id": "#9",
-                    "hull_name": "Copperfinch",
-                    "stowage": {
-                        "vault_id": 100,
-                        "charter_locked": false,
-                        "cargo_kg": 10000,
-                        "cargo_limit_kg": 40000,
-                        "cargo_l": 10000,
-                        "cargo_limit_l": 40000,
-                        "tank_kg": 5000,
-                        "tank_limit_kg": 10000,
-                        "stores_days": 10,
-                        "stores_limit_days": 30,
-                        "items": [
-                            {
-                                "good": "metal_ore",
-                                "label": "Metal Ore",
-                                "stowage": "stow.ore",
-                                "qty": 10,
-                                "unit": "t",
-                                "total_mass_kg": 10000,
-                                "cost_source": "mined"
-                            }
-                        ],
-                        "supplies": []
-                    },
-                    "voyage": {
-                        "status": "under_way",
-                        "destination": "Stickney Yards",
-                        "leg": 1,
-                        "legs": 1,
-                        "eta_real_seconds": 90,
-                        "progress_permille": 300,
-                        "summary": "-> Stickney Yards"
-                    }
-                },
-                "locker": {
-                    "open": true,
-                    "venue": "ceres",
-                    "vault_id": 200,
-                    "mass_kg": 0,
-                    "mass_limit_kg": 20000,
-                    "volume_l": 0,
-                    "volume_limit_l": 40000,
-                    "rate_minor": 0,
-                    "rate_text": "0cr",
-                    "arrears_minor": 0,
-                    "arrears_text": "0cr",
-                    "items": []
-                },
-                "market_bulletins": {
-                    "published_ic_day": 5,
-                    "age_ic_hours": 1,
-                    "by_good": {
-                        "metal_ore": [
-                            { "venue": "ceres", "port_id": "ceres", "port_name": "Ceres Freeport", "best_bid_minor": 4000, "best_bid_qty": 30, "is_current_port": true },
-                            { "venue": "stickney", "port_id": "stickney", "port_name": "Stickney Yards", "best_bid_minor": 6000, "best_bid_qty": 30, "is_current_port": false }
-                        ]
-                    }
-                }
-            }),
-        });
-        let payout_hint = app
-            .port_walk
-            .best_ore_payout_hint()
-            .expect("ore payout hint");
-        assert!(payout_hint.contains("Stickney Yards"));
-        let transit = app
-            .port_walk
-            .living_bridge_transit_banner()
-            .expect("living bridge");
-        assert!(transit.contains("Accel Burn 30%"));
-        assert!(transit.contains("Est Payout 600cr"));
-    }
-
     /// CL.0 (B-026, B-453): words another player wrote never become a chip, sent as the server
     /// sends them: one event per line.
     #[test]
@@ -22718,13 +22380,13 @@ mod tests {
         let r = app.feed_input(b"\x1b[24~3");
         assert!(r.submit.contains(&"+enduser".to_string()), "{:?}", r.submit);
         let before = app.scrollback.len();
-        app.apply_event(&OutputEvent::Sys(RichText::plain("No debts.")));
+        app.apply_event(&OutputEvent::Sys(RichText::plain("Not registered.")));
         assert_eq!(
             app.scrollback.len(),
             before,
             "a query's answer is the desk's"
         );
-        let r = app.feed_input(b"jjj\r");
+        let r = app.feed_input(b"jj\r");
         assert_eq!(r.submit, ["+enduser/apply"]);
         app.apply_event(&OutputEvent::Sys(RichText::plain(
             "The Registry registers you as a Class III end user for 500.00 cr, once. To register, type: +enduser/apply go",

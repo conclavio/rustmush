@@ -601,11 +601,11 @@ namespace TacSim.UI
             next["escort"] = JsonNode.FromString("tacsim.unit.line_tank");
             next["carrier"] = JsonNode.FromString("tacsim.unit.conduct_carrier");
             next["core"] = JsonNode.FromString("tacsim.core.line");
-            next["cargo"] = JsonNode.Parse(@"{
+            next["cargo"] = TacSimContentStudioModel.LaidOver(next["cargo"], JsonNode.Parse(@"{
                 ""compartment"": ""cargo"", ""accepts"": [""stow.bulk""],
                 ""limits"": { ""si.mass_kg"": 2000, ""si.volume_l"": 4000 },
                 ""commodity"": ""metals"", ""quantity"": 1, ""grade"": 50
-            }");
+            }"));
             return next;
         }
 

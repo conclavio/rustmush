@@ -1,17 +1,20 @@
 //! The `envelopes` section of `port.network`: orders and reports.
 
+use std::cell::LazyCell;
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
-use mush_core::{ObjId, World};
+use mush_core::{ObjId, TransportRefusal, World};
+use mush_propagation::admission::{self, Producer};
 use mush_propagation::record::DispatchKind;
 use mush_propagation::{
-    Envelope, EnvelopeState, PropagationStore, attribution, sender_view, standing_orders,
+    Envelope, EnvelopeState, PropagationStore, acknowledgeable, attribution, sender_view,
+    standing_orders,
 };
 use mush_proto::PLAYER_TEXT_TAG;
 use serde_json::{Value, json};
 
-use crate::port_feed_wire::capped;
+use crate::port_feed_wire::{capped, merged};
 
 /// Maximum envelopes returned in one frame.
 const MAX_ENVELOPES: usize = 32;
@@ -159,7 +162,22 @@ pub(super) fn build_envelopes_json(
         })
         .collect();
     seen.sort_by_key(|(rank, id, _)| (*rank, Reverse(*id)));
-    capped(seen, MAX_ENVELOPES, |(_, _, row)| row)
+    // Whether the reader can send one acknowledgement more is the same for every row.
+    let unsent = LazyCell::new(|| {
+        let refused = admission::check(w, actor, None, Producer::Control, 1).err();
+        refused.map(TransportRefusal::message)
+    });
+    capped(seen, MAX_ENVELOPES, |(_, id, row)| {
+        let blocked = match acknowledgeable(store, actor, id) {
+            Ok(_) => unsent.map(str::to_owned),
+            Err(refusal) => Some(refusal),
+        };
+        let gate = json!({
+            "can_acknowledge": blocked.is_none(),
+            "acknowledge_blocked_text": blocked,
+        });
+        merged(row, gate)
+    })
 }
 
 #[cfg(test)]
@@ -488,6 +506,95 @@ mod tests {
         check_eq!(list[0]["id"], json!(2));
         // What Bob sent: his own words, and nothing on what became of them.
         check_eq!(shown(&list[1]), json!([60, null, false, "Wait", null]));
+        Ok(())
+    }
+
+    /// Every `can_acknowledge` is the answer of `+orders/ack`, and the text beside it is the line with
+    /// which that refuses, to the sender too. An order that the reader has answered cannot be answered
+    /// again while the answer is on its way.
+    #[test]
+    fn what_a_reader_can_acknowledge_is_what_the_command_takes() -> TestResult {
+        let mut tw = enabled_world();
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let sent = tw.engine().world.world_ic_now();
+        let order = |id| Envelope::issue(id, alice, bob, format!("Hold {id}"), 1, sent.clone());
+        // The store numbers the answers from 1, so the orders have higher numbers.
+        for (id, state) in [
+            (11, EnvelopeState::Delivered),
+            (12, EnvelopeState::Superseded),
+            (13, EnvelopeState::Acknowledged),
+            (14, EnvelopeState::Transmitted),
+        ] {
+            put(&mut tw, order(id)?.in_state(state, sent.clone()))?;
+        }
+        let contact = mush_core::ContactId::from_bytes([0xd1; 16]);
+        put(
+            &mut tw,
+            Envelope::report(15, alice, bob, contact, 1, sent.clone())?
+                .in_state(EnvelopeState::Delivered, sent.clone()),
+        )?;
+        let gates = |tw: &mut mush_testkit::TestWorld, who| {
+            let mut gates = Vec::new();
+            for row in rows(tw, who, true) {
+                let id = row["id"].as_u64().ok_or("an id")?;
+                let can = row["can_acknowledge"].as_bool().ok_or("a gate")?;
+                let blocked = row["acknowledge_blocked_text"].as_str().map(str::to_owned);
+                if can != blocked.is_none() {
+                    return Err(format!("a gate and its reason: {row}"));
+                }
+                gates.push((id, blocked));
+            }
+            gates.sort();
+            Ok(gates)
+        };
+        // The refusals first, because an answer that is taken changes the world.
+        let held = |tw: &mut mush_testkit::TestWorld, who| -> Result<Vec<u64>, String> {
+            let mut open = Vec::new();
+            for (id, blocked) in gates(tw, who)? {
+                let Some(blocked) = blocked else {
+                    open.push(id);
+                    continue;
+                };
+                let before = rows(tw, who, true);
+                let events = tw.run(who, &format!("+orders/ack {id}"));
+                let said = tw.seen_by(&events, who).join("\n");
+                if said != blocked || rows(tw, who, true) != before {
+                    return Err(format!("#{id}: {blocked} and not {said}"));
+                }
+            }
+            Ok(open)
+        };
+        check_eq!(held(&mut tw, alice)?, Vec::<u64>::new());
+        check_eq!(held(&mut tw, bob)?, [11, 15]);
+        for id in [11, 15] {
+            let events = tw.run(bob, &format!("+orders/ack {id}"));
+            let said = tw.seen_by(&events, bob).join("\n");
+            check!(said.contains("Acknowledgement queued"), "{said}");
+        }
+        check_eq!(held(&mut tw, bob)?, Vec::<u64>::new());
+        let answered = gates(&mut tw, bob)?;
+        let first = answered.first().and_then(|(_, line)| line.as_deref());
+        check!(
+            first.is_some_and(|line| line.starts_with("Already acknowledged")),
+            "{first:?}"
+        );
+
+        // With his allowance used up he can answer none.
+        for id in 100..116 {
+            put(
+                &mut tw,
+                Envelope::acknowledge(id, &order(id + 100)?, sent.clone())?,
+            )?;
+        }
+        put(
+            &mut tw,
+            order(30)?.in_state(EnvelopeState::Delivered, sent.clone()),
+        )?;
+        let answer = gates(&mut tw, bob)?;
+        let full = mush_core::TransportRefusal::Principal.message();
+        check!(answer.contains(&(30, Some(full.to_owned()))), "{answer:?}");
+        check_eq!(held(&mut tw, bob)?, Vec::<u64>::new());
         Ok(())
     }
 
