@@ -1968,7 +1968,8 @@ fn vf_a5_leaving_revokes_only_your_own_grant_and_forgets_only_your_own_row() {
 /// channel set, `channel_grant_is_current` per channel, and the document's bytes.
 #[test]
 fn vf_a6_a_restart_returns_an_orphaned_seat_to_the_stations_own_channels() {
-    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
     let op = operation(&mut tw, &fx);
     let seat = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
     ok(
@@ -1983,14 +1984,7 @@ fn vf_a6_a_restart_returns_an_orphaned_seat_to_the_stations_own_channels() {
     );
     drain(&mut tw);
     assert_eq!(granted(&tw, fx.ace, fx.atlas, "pilot"), vec!["movement"]);
-    let mut kv = BTreeMap::new();
-    fold_kv(&mut tw, &mut kv);
-    // A restart: `FocusState` is a RAM slot boot never hydrates, so a fresh
-    // process is exactly "that slot empty, the documents on disk".
-    *tw.world_mut()
-        .module_state_mut::<mush_sim::FocusState>()
-        .expect("focus state") = mush_sim::FocusState::default();
-    reboot(&mut tw, &kv);
+    restart(&mut tw, &audit, |_| {});
     assert_eq!(
         granted(&tw, fx.ace, fx.atlas, "pilot"),
         vec!["fire".to_owned(), "movement".to_owned()],
@@ -3468,7 +3462,7 @@ fn stands(row: &Value) -> (&str, [bool; 3]) {
 type Kv = BTreeMap<SmolStr, Vec<(SmolStr, Value)>>;
 
 /// The server starts again over the documents of this world, with `edit` made to them. Who drives
-/// what and the log of who took a seat are not among them.
+/// what (a RAM slot that boot never hydrates) and the log of who took a seat are not among them.
 fn restart(tw: &mut TestWorld, audit: &TestAudit, edit: impl FnOnce(&mut Kv)) {
     let mut kv = BTreeMap::new();
     fold_kv(tw, &mut kv);
@@ -3718,6 +3712,40 @@ fn the_muster_is_of_the_readers_own_units() {
     let (rows, after) = seats(&mut tw, fx.driver);
     assert_eq!(stands(&rows[0]), ("open", [false; 3]));
     assert_ne!(before, after);
+}
+
+/// **A muster is of 64 stations at most, of those that its reader commands.** Another's ship with as
+/// many does not push the reader's own out.
+#[test]
+fn a_full_ship_of_somebody_else_does_not_fill_the_readers_muster() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = operation_bare(&mut tw, &fx);
+    let hulk = tw
+        .world_mut()
+        .create(ObjKind::Thing, "Hulk", fx.bystander, Some(fx.field))
+        .unwrap();
+    bind(&mut tw, hulk, "sim.participant");
+    ok(&mut tw, GOD, &format!("@spatial/place/domain {hulk}=0"));
+    for n in 0..mush_campaign::MAX_MUSTER_SLOTS {
+        let line = format!("@spatial/station {hulk}=s{n},gunner,channels:fire");
+        ok(&mut tw, GOD, &line);
+    }
+    for unit in [hulk, fx.atlas] {
+        ok(&mut tw, GOD, &format!("@op/join {}={unit}", op.0));
+    }
+    let mine = &muster(&mut tw, fx.commander, op.0)["slots"];
+    assert_eq!(mine["rows"][0]["unit"]["name"], "Atlas");
+    assert_eq!(
+        (&mine["total"], &mine["truncated"]),
+        (&json!(1), &json!(false))
+    );
+    let shown = ok(&mut tw, fx.commander, &format!("+muster {}", op.0));
+    assert!(shown.contains("  Atlas `pilot`"), "{shown}");
+    let all = &muster(&mut tw, GOD, op.0)["slots"];
+    assert_eq!(
+        (&all["total"], &all["truncated"]),
+        (&json!(65), &json!(true))
+    );
 }
 
 /// Builds one case of [`every_seat_gate_answers_as_its_command_does`] and says who reads it, and

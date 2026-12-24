@@ -9,8 +9,9 @@ a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations`, `po
 `party` follows the same rules. It sends the parties that a player is in and the invitations they
 hold, and [its own section](#parties) has the rest. The code is `crates/mush-party/src/panel.rs`.
 
-`campaign` follows them too. It sends the declared operations that a player may know of, and [its own
-section](#declared-operations) has the rest. The code is `crates/mush-campaign/src/panel.rs`.
+`campaign` follows them too. It sends the declared operations that a player may know of, the seats that
+are offered to them and the muster of an operation, and [its own section](#declared-operations) has the
+rest. The code is `crates/mush-campaign/src/panel.rs`.
 
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
@@ -51,7 +52,8 @@ one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
 
 `campaign.json` is the sample of `campaign`, by somebody who declared three operations: one still open
 with a term of each kind, one that is activated and one that is being settled. They read the plan of a
-fourth, whose declarer named them as a side, and the notice of two more. Its test has the same name, in
+fourth, whose declarer named them as a side, and the notice of two more. They drive one seat of the first
+and took a second, and the muster is of that operation. Its test has the same name, in
 `crates/mush-campaign/tests/e7c9.rs`.
 
 `port_trade.json` is the sample of [`port.trade`](#porttrade), and answers a request that names no section, which
@@ -128,7 +130,7 @@ here.
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts` |
 | `port.jobs` | `board`, `work`, `crew_for_hire`, `crew` |
 | `party` | `parties`, `invitations` |
-| `campaign` | `operations` |
+| `campaign` | `operations`, `seats`, `muster` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
 
@@ -156,6 +158,7 @@ Every other parameter changes only the sections named here. The other sections s
 | | `region_id` | `regions` | Only this region |
 | `port.jobs` | `venue` | `board` | The board of this market, by its `venue` word, and not the one where the player stands |
 | | `kind` | `board` | Only the jobs of this kind |
+| `campaign` | `operation` | `muster` | The operation whose muster it is, by its number. Without it `muster` is null |
 
 ## When to ask again: `panel.changed`
 
@@ -205,6 +208,7 @@ with the data. These sections have a number:
 | `party/parties` | A party that the player is in changes in any way, or they join, leave or lose one |
 | `party/invitations` | An invitation of theirs comes or goes, its party gets another leader, or it fills up. Also when they join or leave a party, because that can change what they may accept |
 | `campaign/operations` | The player's own row of an operation reads differently after a write: it is declared, its terms, its units or its `state` change, or a part of it is settled. Of a notice only its times and its declarer are in the row, so nothing tells that the operation has begun or ended. Not told are a public operation in which the player has no part, that an old one left the list, and what `can_activate` asks of the account |
+| `campaign/seats` | A seat of the player's list comes or goes, or reads differently: it is offered, taken, activated or given up, the roster is locked, or its operation ends or is hidden. Whoever does not drive a taken seat is not told that somebody activated it. Not told are that the time of an offer is up, for which `expires_ic` is there, and that a player lost their seat because its unit or its crew moved away |
 
 Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
 player's money, their license, or where their ship is.
@@ -669,7 +673,8 @@ several.
 
 ## Declared operations
 
-These rules are for `campaign`. `operations` has a row for each operation that `@op/list` shows the
+These rules are for `campaign`, and [its seats and its muster](#seats-and-the-muster) have more.
+`operations` has a row for each operation that `@op/list` shows the
 player, those that are over too. Staff read all of them, theirs first.
 
 - **`lens` says how much of it the player may read.** With `"notice"` the row has its `id`, `opens_ic`,
@@ -713,7 +718,7 @@ and `forfeit_to`. To drop one costs nothing, but it cannot be taken back. To con
 | The header | `can_declare` | `@op/declare <objective>` |
 | A row | `can_amend` | `@op/terms <id>/<field>=<value>` |
 | | `can_activate` | `@op/activate <id>` |
-| | `can_join` | `@op/join <id>=#<unit>`, for a unit of the player's own that is in no operation |
+| | `can_join` | `@op/join <id>=#<unit>`, for a unit of the player's own that is in no operation. A ship is theirs while they command her, by charter or by title. An organization's ship is theirs from the filing of a passage until she docks |
 | | `can_withdraw` | `@op/withdraw <id>=#<unit>`, for any of `units`. A declarer may take out any unit that is in it |
 | | `can_concede` | `@op/resolve <id>=failure` |
 | | `can_drop` | `@op/resolve <id>=abort`. For the declarer only before the activation, for staff until it is over |
@@ -726,6 +731,45 @@ command files the request, says its number and reserves nothing. The operation s
 command activates it once the request is approved. When too many requests are open already it files none, and
 says so. How often a player may declare in an hour runs out by
 the clock, and no hint says so.
+
+### Seats and the muster
+
+`seats` has a row for each seat that is offered to the player on a unit of an operation, and for the one
+that they drive. It is what `+seat/list` shows. In a seat they direct an NPC at a station of the unit,
+and their own character stays where it is.
+
+- **`state`** is `"open"`, `"taken"` by somebody else, `"yours"` when the player took it, or `"driving"` when
+  they direct the NPC now. Nobody is told who has a taken one, nor whether it is driven. Do not guess at it.
+- **To accept a seat consents to the row:** the unit, the NPC, the station and `mission_order`, which is
+  the declarer's own text. An offer ends at `expires_ic`, 28 IC days after it was made.
+- **A row goes** when its offer or its operation is over, and when somebody gave the seat up: nobody can
+  accept that one any more. **The seat that the player drives stays** until they leave it.
+- **After a restart of the server a taken seat is `"open"` again,** because the server does not know any
+  more who took it. Whoever had it accepts it again, and so may anybody else to whom it is offered.
+
+`muster` says who crews the units of one operation, the one that the parameter `operation` names. It has
+only the units that the player commands. It is null for an operation whose plan they do not read, and for
+one that does not exist. A ship has a station once her captain gives it to somebody with `+helm/station`, so
+`slots` can be empty although `units` of the operation has her. Nothing says when somebody sits down or leaves: give the player a Refresh button.
+
+| Key of `muster` | Value |
+| --- | --- |
+| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation. It cannot be opened again |
+| `vacancies` | How many of the `slots` are vacant. A vacancy stops nothing |
+| `slots` | `{ "unit": { "id": "#9", "name": "Atlas" }, "station": "pilot", "filled_by": "ai_npc" }` |
+| `filled_by` | `"player"`, `"human_directed_npc"` (somebody took a seat there, also when they have not activated it), `"ai_npc"`, `"automation"` or `"vacant"` |
+
+| Object | Flag | The command |
+| --- | --- | --- |
+| A row of `seats` | `can_accept` | `+seat/accept <operation_id>/<seat_id>` |
+| | `can_activate` | `+seat/activate <operation_id>/<seat_id>` |
+| | `can_leave` | `+seat/leave`, which names no seat. So it is true in the row of the driven one alone |
+| `muster` | `can_lock` | `+muster/lock <operation_id>` |
+
+**Two of them say less than their command does.** `can_activate` does not cover where the unit is, nor
+whether somebody holds the station. `can_lock` does not cover whether two seats are of one player, nor
+whether one is taken and not yet activated. The command refuses then, so show its sentence. Whoever already
+drives a seat and activates another gives up the first.
 
 ## Null, absent and unreadable
 
@@ -780,7 +824,7 @@ starts and logs each one, or can no longer tell whose they are:
 - `port.network`: a faction, a membership, a stance, who holds a region, a relay link, an order or
   report, and all the `law_receipts` of a player.
 - `party`: a party, with its invitations.
-- `campaign`: an operation.
+- `campaign`: an operation, a seat and a muster.
 - In every feed, a port whose own map does not read, with the ships and rooms that are listed in it.
 
 ## What the player may do
@@ -1129,6 +1173,8 @@ cap is cut only when the frame is too large.
 | `crew_for_hire`, `crew` | none | By the number of the person |
 | `party` `parties`, `invitations` | 20 | Lowest number of the party |
 | `campaign` `operations` | none | Own, then with the plan, then notices; those that are over last, a notice when its window has closed; then newest |
+| `seats` | none | The driven one, those that the player took, the open ones, the taken ones; then the lowest number |
+| `muster` `slots` | 64 | By unit, as they joined |
 
 ## A frame that is too large
 

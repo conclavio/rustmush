@@ -939,6 +939,32 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
   `/can_withdraw`, `/can_concede` and `/can_drop` under `campaign/operations`. All are held by
   `every_campaign_gate_answers_as_its_command_does` in `mush-campaign/tests/e7c9.rs`.
 
+**Part b and the captain's ship are built, 2026-12-23, with these differences:**
+- **They are commits of one branch, and the ship is one of its own.** The rule is `helm_holder` in `T/port/coop.rs`,
+  which the bay and the field ask already, so nothing changes in tacsim. `CampaignLink` hands it to the
+  campaign. The three places ask one function, `commands` in `crates/mush-campaign/src/captain.rs`.
+- **An organization's ship has a captain only from the filing of a passage until she docks,** by that same rule. So
+  nobody but staff can commit one that lies in port with nothing filed, and a pilot who has docked her reads the plan no
+  more. The declarer can always take her out.
+- **A seat that was driven at a restart is open again too.** `+seat/accept` took only one that was not activated yet.
+- `+seat/activate` on a seat whose taker is forgotten says to accept it again, and pages nobody.
+- To activate the seat that one drives already is refused. Before the tick had seen it driven, the command said the
+  same words and counted as done.
+- `+seat/activate` asks first whose the seat is. Somebody else read "You are already driving that seat." of a driven one.
+- **A seat that somebody gave up, or that was revoked, leaves the list.** It read as free, and nobody could accept it.
+  The commander offers another.
+- An offer whose operation is over cannot be accepted. The tick ended such a grant within a quarter of a minute.
+- `+seat/list` keeps its line for each seat, because both clients read it until CL.58, and has the rest in a second one.
+- The muster is asked for by the number of the operation, and is null when there is none that the reader may see. It
+  counts at most 64 stations, and those of the reader's units alone, so that others do not push theirs out.
+- `can_lock` leaves out one thing more: that somebody took a seat and does not drive it yet. The lock is refused then,
+  because nobody can say whose seat it will be.
+- A seat of an operation that a player may not read stays hidden from them, as before, also when `to:` names them. An
+  operation that was just declared is one of those: only its declarer reads it.
+- The table of gates in `crates/tacsim/` is owed four more rows: `campaign/seats/can_accept`,
+  `campaign/seats/can_activate`, `campaign/seats/can_leave` and `campaign/muster/can_lock`. All are held by
+  `every_seat_gate_answers_as_its_command_does` in `mush-campaign/tests/e7c10.rs`.
+
 ### 3.17 CL.46 — `build`
 
 New file `crates/mush-worldgen/src/panel.rs`. The feed `worldgen.draft` is something else: it is pushed to staff who
