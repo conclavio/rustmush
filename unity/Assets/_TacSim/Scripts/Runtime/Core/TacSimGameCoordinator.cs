@@ -7058,6 +7058,7 @@ namespace TacSim.Core
                 }
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
+                    ApplySpaceCombatRows(data);
                     // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
                     TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
@@ -7554,9 +7555,22 @@ namespace TacSim.Core
             Audio?.PlayFootstep(ActiveStage == TacSimActiveStage.ShipInteriorWalk, isSprinting, isStairStep);
         }
 
+        /// <summary>The combat rows of a `space.cockpit` frame feed the log, the tally, the hit mark and the sounds (Q-53-16).</summary>
+        private void ApplySpaceCombatRows(JsonNode frame)
+        {
+            if (Hud == null || Hud.Overlays == null) return;
+            foreach (var ev in Hud.Overlays.TakeSpaceCombatRows(frame))
+                ShowSpaceCombatEvent(ev);
+        }
+
         public void DispatchSpaceCombatEventFeedback(TacSim.Space.SpaceCombatEventItem spaceEv)
         {
             Hud?.Overlays?.AppendSpaceCombatEvent(spaceEv);
+            ShowSpaceCombatEvent(spaceEv);
+        }
+
+        private void ShowSpaceCombatEvent(TacSim.Space.SpaceCombatEventItem spaceEv)
+        {
             if (SpaceStage == null) return;
 
             string vfxTarget = !string.IsNullOrEmpty(spaceEv.TargetId) ? spaceEv.TargetId : SpaceStage.LockedContactId;
@@ -7578,8 +7592,9 @@ namespace TacSim.Core
             {
                 if (SpaceStage.HasPerceivedContact(vfxTarget)) SpaceStage.TriggerNavalWeaponVfx("beam", vfxTarget);
                 ShipInterior?.TriggerHoloTankCombatPulse("beam", vfxTarget);
+                Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Hit);
                 if (Audio != null) Audio.PlayLaserPulse();
-                Hud?.FloatingCallouts?.ShowCallout("LASER BATTERY FIRED", new Color(1f, 0.36f, 0.40f, 1f));
+                Hud?.FloatingCallouts?.ShowCallout("LASER HIT", new Color(1f, 0.36f, 0.40f, 1f));
             }
             else if (spaceEv.Kind == "pdc")
             {
@@ -7612,9 +7627,7 @@ namespace TacSim.Core
             }
             else if (spaceEv.Kind == "impact")
             {
-                bool isKill = (spaceEv.Summary ?? string.Empty).IndexOf("disabled", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                              (spaceEv.Summary ?? string.Empty).IndexOf("derelict", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                              (spaceEv.Summary ?? string.Empty).IndexOf("destroyed", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isKill = spaceEv.IsKill;
                 SpaceStage.TriggerNavalWeaponVfx(isKill ? "kill" : "impact", vfxTarget);
                 ShipInterior?.TriggerHoloTankCombatPulse("impact", vfxTarget, isKill);
                 Hud?.TacticalBrackets?.TriggerArenaHitmarker(isKill ? ArenaHitmarkerKind.Kill : ArenaHitmarkerKind.Hit);
@@ -7631,6 +7644,7 @@ namespace TacSim.Core
                 string sum = spaceEv.Summary ?? string.Empty;
                 bool isRefusal = sum.IndexOf("no torpedo left", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  sum.IndexOf("no round left", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 sum.IndexOf("no laser fired", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  sum.IndexOf("refused", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (Audio != null)
                 {

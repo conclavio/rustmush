@@ -29189,11 +29189,11 @@ namespace TacSim.Tests
                 hud.TacticalOverview.SyncOverview(TacSim.Core.TacSimActiveStage.ShipHelmSeated, forceImmediate: true);
                 StringAssert.Contains("T-25s", hud.TacticalOverview.FirstRowDistanceText);
 
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_cd` (1 combat event(s)).", out var cdEv1));
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_cd`.", out var cdEv2));
                 Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("PDC auto-intercept enabled.", out var cdEv4));
-                hud.Overlays.AppendSpaceCombatEvent(cdEv1);
-                hud.Overlays.AppendSpaceCombatEvent(cdEv2);
+                hud.Overlays.TakeSpaceCombatRows(JsonNode.Parse(@"{ ""combat"": [
+                    { ""seq"": 1, ""kind"": ""hit"", ""arm"": ""laser"", ""count"": 1, ""shooter"": { ""id"": ""self"", ""you"": true }, ""target"": { ""id"": ""raider_cd"" }, ""text"": ""A laser shot from your ship hit Raider."" },
+                    { ""seq"": 2, ""kind"": ""launch"", ""arm"": ""torpedo"", ""count"": 2, ""shooter"": { ""id"": ""self"", ""you"": true }, ""target"": { ""id"": ""raider_cd"" }, ""text"": ""Your ship launched 2 torpedoes at Raider."" }
+                ] }"));
                 hud.Overlays.AppendSpaceCombatEvent(cdEv4);
                 StringAssert.Contains("1 FIRED", hud.Overlays.SpaceCombatTallySnapshot);
                 StringAssert.Contains("1 SALVO", hud.Overlays.SpaceCombatTallySnapshot);
@@ -33167,8 +33167,9 @@ namespace TacSim.Tests
                 coord.DispatchSpaceCombatEventFeedback(new TacSim.Space.SpaceCombatEventItem
                 {
                     Kind = "impact",
-                    Summary = "Corsair drive disabled — target hulk derelict",
+                    Summary = "Corsair is disabled.",
                     TargetId = "raider_gj",
+                    IsKill = true,
                 });
                 Assert.IsTrue(coord.SpaceStage.IsNavalImpactBurstActive);
                 Assert.IsTrue(coord.SpaceStage.LastNavalImpactWasKill, "Disabled/derelict impact must flag LastNavalImpactWasKill");
@@ -33316,7 +33317,8 @@ namespace TacSim.Tests
                 {
                     Kind = "impact",
                     TargetId = "raider_gm",
-                    Summary = "Corsair drive disabled — derelict hulk",
+                    Summary = "Corsair is disabled.",
+                    IsKill = true,
                 });
                 Assert.IsTrue(coord.ShipInterior.IsHoloImpactBurstActive, "Impact event must activate Bridge Holo-Tank explosion burst");
                 Assert.IsTrue(coord.ShipInterior.LastHoloImpactWasKill);
@@ -34346,8 +34348,7 @@ namespace TacSim.Tests
                 // 3. Space combat engagement log surfaces 1-click LOCK button for newest filtered event with valid TargetId
                 overlays.ClearSpaceCombatLogForTests();
                 Assert.IsFalse(overlays.IsSpaceLogLockVisible);
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_gz`.", out var beamEv));
-                overlays.AppendSpaceCombatEvent(beamEv);
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "A laser shot from your ship hit Raider.", TargetId = "raider_gz" });
                 Assert.IsTrue(overlays.IsSpaceLogLockVisible);
                 Assert.AreEqual("raider_gz", overlays.SpaceLogLockTargetSnapshot);
                 cmds.Clear();
@@ -35723,8 +35724,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(overlays.IsSpaceTowInteractable, "The release opens the collar too");
 
                 overlays.ClearSpaceCombatLogForTests();
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_hq`.", out var ev));
-                overlays.AppendSpaceCombatEvent(ev);
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "A laser shot from your ship hit Raider.", TargetId = "raider_hq" });
                 Assert.IsTrue(overlays.IsSpaceLogLockTargetAlreadyLocked);
                 Assert.AreEqual("LOCKED RAIDER", overlays.SpaceLogLockLabelSnapshot);
             }
@@ -39391,8 +39391,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.ClearSpaceCombatLogForTests();
-                Assert.IsTrue(TacSim.Space.TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Laser battery fired on `raider_jg`.", out var wpnEv));
-                overlays.AppendSpaceCombatEvent(wpnEv);
+                overlays.AppendSpaceCombatEvent(new TacSim.Space.SpaceCombatEventItem { Kind = "beam", Summary = "A laser shot from your ship hit Raider.", TargetId = "raider_jg" });
                 Assert.IsTrue(overlays.IsSpaceLogFilterInteractableForTests(0));
                 Assert.IsTrue(overlays.IsSpaceLogFilterInteractableForTests(1), "WPN filter with 1 event must be interactable");
                 Assert.IsFalse(overlays.IsSpaceLogFilterInteractableForTests(2), "Empty PDC filter must be disabled");
