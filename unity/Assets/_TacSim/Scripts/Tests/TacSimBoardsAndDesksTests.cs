@@ -34,10 +34,20 @@ namespace TacSim.Tests
             return ports;
         }
 
+        /// <summary>Two people are aboard, and each passage takes 4.1 days, but for one hour to the sites of Ceres.</summary>
         internal static TacSimSolarChartFrame Chart(string venue)
         {
-            var chart = new TacSimSolarChartFrame { Vantage = new SolarChartVantage { Port = Ports[venue].Name } };
-            foreach (string to in Ports[venue].Clears) chart.Routes.Add(new SolarChartRoute { To = Ports[to].Name, Venue = to });
+            var chart = new TacSimSolarChartFrame { Vantage = new SolarChartVantage { Port = Ports[venue].Name, Occupants = 2 } };
+            foreach (string to in Ports[venue].Clears)
+            {
+                bool near = venue == "ceres" && to != "stickney" && to != "luna" && to != "rheasilvia";
+                chart.Routes.Add(new SolarChartRoute
+                {
+                    To = Ports[to].Name,
+                    Venue = to,
+                    Loaded = new SolarChartPassage { TotalSeconds = near ? 3601 : 356451, BurnTonnes = near ? 1 : 50, CrewDays = near ? 2 : 10 }
+                });
+            }
             return chart;
         }
 
@@ -383,7 +393,7 @@ namespace TacSim.Tests
             foreach (var good in goods) trade.CargoLots.Add(new HoldCargoLot { GoodId = good.Id, Label = good.Label, Quantity = 1 });
             var customs = TacSimEconomyParsers.BuildPolityCustomsDutyAdvisor(trade);
             foreach (var row in customs.Rows) Assert.AreEqual(Price(row.GoodSlug), row.CatalogRefUnitMinor, $"B-076: {row.GoodSlug}");
-            Assert.AreEqual(goods.Count(g => !g.Id.StartsWith("tacsim.")), customs.Rows.Count);
+            Assert.AreEqual(goods.Count(g => !g.Id.StartsWith("tacsim.hull_kit.")), customs.Rows.Count);
             StringAssert.Contains("tacsim.hull_kit.dray", customs.AdvisoryNote);
         }
 

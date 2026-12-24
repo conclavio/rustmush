@@ -104,6 +104,7 @@ import {
   pickNextOrbitalRock,
   rankOrbitalClusterAssays,
 } from "./space-fire";
+import { combatRow, OWN_SHIP, rowShip } from "./combatRow.fixture";
 import { computeProceduralWaveformSamples } from "./audio";
 import ContextActionBar from "../../components/ContextActionBar.svelte";
 import {
@@ -566,18 +567,18 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     // isidis) and dynamic dock target
     expect(CORRIDOR_DESTINATIONS.map((d) => d.id)).toEqual([
       "ceres",
-      "stickney",
-      "luna",
       "deimos",
+      "isidis",
+      "luna",
+      "stickney",
       "titan",
-      "commons",
-      "kerwan",
       "ahuna",
+      "commons",
       "juling",
+      "kerwan",
       "occator",
       "rheasilvia",
       "urvara",
-      "isidis",
     ]);
     expect(resolveDynamicDockTarget({ cockpitSiteId: "stickney_yards" })).toBe("stickney");
     expect(resolveDynamicDockTarget({ stationPackId: "neighborhood.aitken_highport" })).toBe("luna");
@@ -6228,7 +6229,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(stickneyPayout).toEqual({
       destLabel: "Stickney Yards",
       totalTonnes: 40,
-      estGrossMinor: 990000,
+      estGrossMinor: 1040000,
       itemSummary: "30t Metals + 10t Water Ice",
     });
     expect(
@@ -6249,7 +6250,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     ).toEqual({
       destLabel: "Ceres Freeport",
       totalTonnes: 15,
-      estGrossMinor: 825000,
+      estGrossMinor: 860000,
       itemSummary: "10t Yard Fittings + 5t Alloys",
     });
 
@@ -6328,7 +6329,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await vi.dynamicImportSettled();
 
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr (cost unknown) at Stickney Yards");
+    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~10400cr (cost unknown) at Stickney Yards");
 
     const resupplyBtn = screen.getByRole("button", { name: /Step Ashore to Resupply \(\+ship\/leave\)/i });
     await fireEvent.click(resupplyBtn);
@@ -7030,7 +7031,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const readyDepartBtn = screen.getByRole("button", { name: /Depart → Stickney Yards/i });
     expect(readyDepartBtn.getAttribute("data-tone")).not.toBe("ready");
 
-    // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~9900cr
+    // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -7058,7 +7059,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const loadedReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(loadedReadyPill.textContent).toContain("Cargo ~9900cr");
+    expect(loadedReadyPill.textContent).toContain("Cargo ~10400cr");
     expect(loadedReadyPill.textContent).not.toContain("Hold empty");
 
     // 4. Transitioning under_way -> docked at Stickney suppresses outbound preflight and shows Arrival Payday handoff
@@ -7106,7 +7107,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.queryByRole("status", { name: "live route fuel preflight" })).toBeNull();
     const arrivalStrip = screen.getByRole("status", { name: "voyage arrival handoff" });
     expect(arrivalStrip.textContent).toContain("Docked at Stickney Yards");
-    expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~9900cr) ashore");
+    expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~10400cr) ashore");
     deck.unmount();
   });
 
@@ -7275,7 +7276,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. Orbital Cruise HUD shows hauling manifest payday + remaining fuel/stores
     const manifest = screen.getByLabelText("orbital transit manifest");
-    expect(manifest.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(manifest.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(manifest.textContent).toContain("Fuel 38t · Stores 9d");
 
     // 2. Switching to Bridge Interior keeps Orbital Cruise View button + shows live cabin transit status pill
@@ -7285,12 +7286,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const cabinPill = screen.getByRole("status", { name: "cabin transit status" });
     expect(cabinPill.textContent).toContain("Flip turnover 50%");
     expect(cabinPill.textContent).toContain("→ Stickney Yards");
-    expect(cabinPill.textContent).toContain("Cargo ~9900cr");
+    expect(cabinPill.textContent).toContain("Cargo ~10400cr");
 
-    // 3. Seating at Bridge Visor includes Cargo ~9900cr in visor title bar
+    // 3. Seating at Bridge Visor includes Cargo ~10400cr in visor title bar
     app.tacsim.seatedAtBridgeHelm = true;
     await tick();
-    expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~9900cr");
+    expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~10400cr");
     deck.unmount();
   });
 
@@ -7539,7 +7540,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(readyStrip.textContent).toContain("Fuel 55/50t");
     expect(readyStrip.textContent).toContain("Stores 10/5d");
     expect(readyStrip.textContent).toContain("~4h 08m real");
-    expect(readyStrip.textContent).toContain("Cargo ~9900cr");
+    expect(readyStrip.textContent).toContain("Cargo ~10400cr");
 
     await fireEvent.click(screen.getByRole("button", { name: /Board Ship \(\+ship\/board\)/i }));
     expect(cmds).toContain("+ship/board");
@@ -7603,7 +7604,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.chart.applyKeyframe(realSkyChart);
     app.tacsim.selectedDestination = "stickney";
 
-    // 1. Docked at Stickney carrying 30t Metals + 10t Water Ice -> Airlock & Bridge show emerald Step Ashore — Sell ~9900cr
+    // 1. Docked at Stickney carrying 30t Metals + 10t Water Ice -> Airlock & Bridge show emerald Step Ashore — Sell ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "",
@@ -7632,7 +7633,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
     await tick();
 
-    const sellAirlockBtn = screen.getByRole("button", { name: "Step Ashore — Sell ~9900cr" });
+    const sellAirlockBtn = screen.getByRole("button", { name: "Step Ashore — Sell ~10400cr" });
     expect(sellAirlockBtn.getAttribute("data-tone")).toBe("ready");
     await fireEvent.click(sellAirlockBtn);
     expect(cmds).toContain("+ship/leave");
@@ -7807,7 +7808,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.closeModal();
     await tick();
 
-    // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Sell ~9900cr ashore emits +ship/leave
+    // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Sell ~10400cr ashore emits +ship/leave
     app.tacsim.isAboardShip = true;
     app.tacsim.ambient.docked = true;
     app.tacsim.ambient.port = "stickney";
@@ -7838,7 +7839,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     const cueSell = screen.getByLabelText("minimap corridor status cue");
     expect(cueSell.classList.contains("ready")).toBe(true);
-    expect(cueSell.textContent).toContain("Sell ~9900cr ashore");
+    expect(cueSell.textContent).toContain("Sell ~10400cr ashore");
     await fireEvent.click(cueSell);
     expect(cmds).toContain("+ship/leave");
 
@@ -8012,7 +8013,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.activeModal).toBe("trade");
     app.tacsim.closeModal();
 
-    // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail → Stickney Yards (~4h 08m real) with Cargo ~9900cr
+    // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail → Stickney Yards (~4h 08m real) with Cargo ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -8041,10 +8042,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sailEntry?.label).toContain("Sail → Stickney Yards (~4h 08m real)");
     expect(sailEntry?.questTone).not.toBe("ready");
     expect(sailEntry?.detail).toContain("Empty hull: Fuel");
-    expect(sailEntry?.detail).toContain("Cargo ~9900cr (30t Metals + 10t Water Ice)");
+    expect(sailEntry?.detail).toContain("Cargo ~10400cr (30t Metals + 10t Water Ice)");
     expect(sailEntry?.insert).toBe("+ship/plan stickney");
 
-    // 3. Docked aboard at Stickney Yards carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~9900cr
+    // 3. Docked aboard at Stickney Yards carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~10400cr
     app.tacsim.isAboardShip = true;
     app.tacsim.ambient.port = "stickney";
     app.tacsim.observePortTrade({
@@ -8072,7 +8073,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.paletteQuery("/sell");
     const sellAshore = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sell_ashore");
     expect(sellAshore).toBeDefined();
-    expect(sellAshore?.label).toContain("Step Ashore — Sell ~9900cr");
+    expect(sellAshore?.label).toContain("Step Ashore — Sell ~10400cr");
     expect(sellAshore?.insert).toBe("+ship/leave");
 
     // 4. Under Way -> Voyage → Stickney Yards with hauling payout
@@ -8112,7 +8113,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const voyEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.voyage");
     expect(voyEntry).toBeDefined();
     expect(voyEntry?.label).toContain("Voyage → Stickney Yards (35%");
-    expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(voyEntry?.insert).toBe("+ship/orders");
   });
 
@@ -9690,7 +9691,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   it("Wave L: computes light-delay relay lag and renders In-Transit Living Bridge Activity Quick-Drawer & bulletin-backed Arrival Handoff", async () => {
     // 1. Corridor light-delay relay lag scales realistically from port hub to midpoint
     const midLagS = computeCorridorLightLagSeconds("ceres", "stickney", 0.5);
-    expect(midLagS).toBeGreaterThan(250);
+    // The orbits are the server's (reference.json), and Unity's test has the same two lags.
+    expect(midLagS).toBe(355);
+    expect(computeCorridorLightLagSeconds("Rheasilvia Commons", "Ceres Freeport", 0.5)).toBe(118);
     expect(formatLightLagText(midLagS)).toMatch(/^\+\d+m( \d+s)? lag$/);
     expect(formatLightLagText(42)).toBe("+42s lag");
 
@@ -9901,11 +9904,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAlert.textContent).toContain("12.0 km");
     expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
-    // Wave BQ: Overshoot Risk intercept advisory. B-007: it offers no button, because the
-    // server refuses every guidance mode inside a bubble
+    // Wave BQ: Overshoot Risk intercept advisory. B-007: its button is open only when the
+    // server says so, and this frame says nothing
     const interceptAdv = screen.getByLabelText("space intercept maneuver advisory");
     expect(interceptAdv.textContent).toContain("Overshoot Risk (+150 m/s)");
-    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Match Velocity" }) as HTMLButtonElement).disabled).toBe(true);
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
     app.tacsim.observeSpaceCockpit({
@@ -10017,9 +10020,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave DY + Review B-06: Inside a space bubble, 3D vertical evasion burn buttons emit directional `+helm/thrust`
     await fireEvent.click(screen.getByRole("button", { name: "Evade Up" }));
-    expect(sent).toContain("+helm/thrust 500,0,0,1000");
+    expect(sent).toContain("+helm/thrust 500,up");
     await fireEvent.click(screen.getByRole("button", { name: "Evade Down" }));
-    expect(sent).toContain("+helm/thrust 500,0,0,-1000");
+    expect(sent).toContain("+helm/thrust 500,down");
 
     // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
     app.tacsim.observeSpaceCockpit({
@@ -10338,6 +10341,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       pdc_mode: "OFF",
       thrust_permille: 0,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+      combat: [
+        combatRow(1),
+        combatRow(2, {
+          kind: "intercept",
+          arm: "torpedo",
+          shooter: rowShip("raider_1", "Raider"),
+          target: OWN_SHIP,
+          stopped_by: "point_defense",
+          text: "Your ship's point defense stopped a torpedo from Raider.",
+        }),
+      ],
     });
     await tick();
     expect(battleBtn.classList.contains("active")).toBe(false);
@@ -10345,22 +10359,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(silentBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave ER: Space Engagement Log category filter tabs (All / Weapons / PDC / Alerts)
-    app.tacsim.observeSys("Laser battery fired at `raider_1`");
-    app.tacsim.observeSys("PDC auto-intercepted incoming torpedo");
     app.tacsim.observeSys("Target lock acquired on `raider_1`");
     await tick();
     const logGroup = screen.getByRole("group", { name: "filter space combat log" });
     const feedEl = screen.getByLabelText("naval combat engagement feed");
-    expect(feedEl.textContent).toContain("Laser fired on raider_1");
-    expect(feedEl.textContent).toContain("PDC auto-intercepted");
+    expect(feedEl.textContent).toContain("A laser shot from your ship hit Raider.");
+    expect(feedEl.textContent).toContain("point defense stopped a torpedo");
     const pdcFilterBtn = Array.from(logGroup.querySelectorAll("button")).find((b) =>
       b.textContent?.startsWith("PDC"),
     )!;
     await fireEvent.click(pdcFilterBtn);
     await tick();
     expect(pdcFilterBtn.classList.contains("active")).toBe(true);
-    expect(feedEl.textContent).toContain("PDC auto-intercepted");
-    expect(feedEl.textContent).not.toContain("Laser fired on raider_1");
+    expect(feedEl.textContent).toContain("point defense stopped a torpedo");
+    expect(feedEl.textContent).not.toContain("A laser shot from your ship hit Raider.");
 
     // Wave ES: Decoupled free-flight state highlights from the cockpit frame
     const lock = { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" };
@@ -11245,8 +11257,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     expect(screen.getByLabelText("space weapon firing solution").textContent).toBe("Past Reach · Close Range");
     expect(screen.getByLabelText("space intercept maneuver advisory").textContent).toContain("Overshoot Risk");
-    expect(screen.queryByRole("button", { name: "Close Intercept" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
+    for (const name of ["Close Intercept", "Match Velocity"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
 
     // Defense-only laser advisory Switch Offense (+tac/pdc offense) stays enabled even at 0 m/s dV
     app.tacsim.observeSpaceCockpit({
@@ -11294,7 +11307,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    const flying = {
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -11306,7 +11319,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    };
+    app.tacsim.observeSpaceCockpit(flying);
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
@@ -11322,14 +11336,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.lastSpaceCombatPulse).toBeNull();
     expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
 
-    // An impact pulse displays the hitmarker
-    app.tacsim.lastSpaceCombatPulse = { seq: 101, kind: "impact", isKill: false };
+    // Q-53-16: the row of a hit shows the hitmarker. A hit on the player's own ship shows none.
+    const taken = combatRow(1, { shooter: rowShip("raider_1", "Raider"), target: OWN_SHIP, section: "drive" });
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken] });
+    await tick();
+    expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2)] });
     await tick();
     const hitEl = screen.getByLabelText("space naval impact hitmarker");
     expect(hitEl.getAttribute("data-hitmarker")).toBe("hit");
 
-    // Kill/disabled naval impact upgrades hitmarker to kill
-    app.tacsim.lastSpaceCombatPulse = { seq: 102, kind: "impact", isKill: true };
+    // A ship put out of the fight upgrades the hitmarker
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2), combatRow(3), combatRow(4, { kind: "disabled" })] });
     await tick();
     expect(screen.getByLabelText("space naval impact hitmarker").getAttribute("data-hitmarker")).toBe("kill");
 
@@ -11786,9 +11804,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_gz", label: "Corsair", range_m: 12000, facet: "front" },
         mounts: [{ id: "laser_gz", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 }],
       },
+      combat: [
+        combatRow(1, { target: rowShip("raider_gz") }),
+        combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_2") }),
+      ],
     });
-    app.tacsim.observeSys("Laser battery fired on `raider_gz` for 22 damage.");
-    app.tacsim.observeSys("Railgun salvo fired at `corsair_2`.");
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11802,7 +11822,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(lockEvBtn);
     expect(onCmd).toHaveBeenCalledWith("+tac/lock corsair_2");
 
-    const lockedEvBtn = screen.getByRole("button", { name: "Lock raider_gz from Beam event" }) as HTMLButtonElement;
+    const lockedEvBtn = screen.getByRole("button", { name: "Lock raider_gz from Laser Hit event" }) as HTMLButtonElement;
     expect(lockedEvBtn.getAttribute("aria-pressed")).toBe("true");
 
     deck.unmount();
@@ -12105,8 +12125,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 2. Non-threat locked derelict hides offensive 5-band strike diagram
     expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
 
-    // 3. Guidance buttons (Prograde/Retrograde/Intercept/Match) disable when propellant is exhausted (0 m/s dV)
-    for (const label of ["Prograde", "Retrograde", "Intercept", "Match"]) {
+    // 3. Prograde and Retrograde disable when propellant is exhausted (0 m/s dV)
+    for (const label of ["Prograde", "Retrograde"]) {
       const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
       expect(btn.disabled).toBe(true);
       expect(btn.getAttribute("data-dry-dv")).toBe("true");
@@ -12143,7 +12163,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("B-005 + B-007: h matches the rock the ship has reached, and the guidance modes are offered only in free flight", async () => {
+  it("B-005 + B-007: h matches the rock the ship has reached, and guidance is offered where the server takes it", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -12182,16 +12202,50 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd.mock.calls).toEqual([["+helm/match A"]]);
     expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
 
-    // A bubble, with a lock held.
-    feeds([{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 }], {
-      mode: "bubble",
-      fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
-    });
+    // A bubble, with a lock held. The two orders against the lock follow the frame's gates alone, and
+    // so does the button of the advice beside the lock (Q-53-15).
+    const fight = (vx_kms: number, bridge: object, more: object = {}): void =>
+      feeds(
+        [{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0, vx_kms, vy_kms: 0, vz_kms: 0 }],
+        {
+          mode: "bubble",
+          fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
+          bridge: { seat: "helm", assigned: true, autopilot: null, ...bridge },
+          ...more,
+        },
+      );
+    const advice = (): HTMLButtonElement =>
+      screen.getByRole("button", { name: /^(Match Velocity|Chase Intercept)$/ }) as HTMLButtonElement;
+    const why = "Remaining dV is at or below the return reserve.";
+    fight(-0.3, { guidance: "manual", can_intercept: false, intercept_blocked_text: why, can_match: false, match_blocked_text: why });
     await tick();
-    for (const btn of guidance()) {
-      expect(btn.disabled).toBe(true);
-      expect(btn.title).toContain("Guidance modes work only in free flight");
+    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
+    expect(guidance()[0]!.title).toContain("work only in free flight");
+    for (const btn of [...guidance().slice(2), advice()]) expect([btn.disabled, btn.title]).toEqual([true, why]);
+    const open = { can_intercept: true, intercept_blocked_text: null, can_match: true, match_blocked_text: null };
+    onCmd.mockClear();
+    for (const [vx, order] of [[-0.3, "match"], [0.3, "intercept"]] as const) {
+      fight(vx, { guidance: order, ...open });
+      await tick();
+      expect(guidance().map((b) => b.disabled)).toEqual([true, true, false, false]);
+      expect(guidance().map((b) => b.getAttribute("aria-pressed") === "true")).toEqual([false, false, order === "intercept", order === "match"]);
+      await fireEvent.click(advice());
+      for (const btn of guidance().slice(2)) await fireEvent.click(btn);
+      expect(onCmd.mock.calls.splice(0)).toEqual([order, "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]));
     }
+
+    // While an order steers her against her lock, she can be told to cut the thrust, also as she coasts.
+    const vitals = { delta_v_mps: 500, thrust_permille: 0, picket: { hailed: true } };
+    const cuts = (): (boolean | undefined)[] =>
+      ["Heave To (0%)", "cut burn thrust to zero"].map(
+        (name) => (screen.queryByRole("button", { name }) as HTMLButtonElement | null)?.disabled,
+      );
+    fight(0.3, { guidance: "match", ...open }, vitals);
+    await tick();
+    expect(cuts()).toEqual([false, false]);
+    fight(0.3, { guidance: "manual", ...open }, vitals);
+    await tick();
+    expect(cuts()).toEqual([true, undefined]);
 
     // A passage to a port.
     feeds([], { mode: "passage" });
@@ -12199,7 +12253,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
 
     // Free flight, with no lock and no printed line to say so, as after a reload.
-    feeds([], { mode: "free_flight" });
+    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "manual", autopilot: null, ...open } });
     await tick();
     expect(screen.getByRole("button", { name: "Decoupled" }).getAttribute("aria-pressed")).toBe("true");
     expect(guidance().map((b) => b.disabled)).toEqual([false, false, false, false]);
@@ -12423,10 +12477,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         },
         tow,
         clamp,
+        combat: [
+          combatRow(1, { target: rowShip("raider_hq") }),
+          combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_hq2") }),
+        ],
       });
     feed(hulk, hulk);
-    app.tacsim.observeSys("Laser battery fired on `raider_hq`.");
-    app.tacsim.observeSys("Railgun salvo fired at `corsair_hq2`.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12452,7 +12508,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(false);
 
     // 2. Already-locked combat log pill is disabled while other contact pill remains clickable
-    const lockedLogBtn = screen.getByRole("button", { name: "Lock raider_hq from Beam event" }) as HTMLButtonElement;
+    const lockedLogBtn = screen.getByRole("button", { name: "Lock raider_hq from Laser Hit event" }) as HTMLButtonElement;
     const otherLogBtn = screen.getByRole("button", { name: "Lock corsair_hq2 from Railgun event" }) as HTMLButtonElement;
     expect(lockedLogBtn.disabled).toBe(true);
     expect(otherLogBtn.disabled).toBe(false);
@@ -13422,8 +13478,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_jd", label: "Corsair", range_m: 12000, facet: "front" },
         mounts: [],
       },
+      combat: [combatRow(1, { target: rowShip("raider_jd") })],
     });
-    app.tacsim.observeSys("Laser battery fired at `raider_jd`");
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -16471,6 +16527,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(stakeBtn);
     expect(onCmd).toHaveBeenCalledWith("+mine/stake A strategic_elements");
 
+    // When a new bulletin has no bid for the chosen ore, it stays chosen, without a price
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: { published_ic_day: 41, published_ic_secs: 3_542_400, age_ic_hours: 1, cadence: "daily", by_good: { strategic_ore: [] } },
+    });
+    await tick();
+    expect(within(famGroup).getByRole("button", { name: "Strategic Ore (no bid now)" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(famGroup).getByRole("button", { name: "Metal Ore (no bid now)" })).toBeTruthy();
+    expect(ctaBtn.textContent?.trim()).toBe("Extract Strategic Ore");
+
     // 3. Full hold disables 4x Drones
     app.tacsim.observePortTrade({
       enabled: true,
@@ -17194,7 +17261,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // B-06: Inside bubble, Combat Burn sends directional `+helm/thrust 500,...` (not `+helm/burn`)
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,-1000,0");
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,port");
 
     // B-30: Operational ship locked disables Approach Lock & Dock Lock; Helm seat disables Fire Beam & Silent Running
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
@@ -17264,7 +17331,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,-5,0 10");
+    expect(onCmd).toHaveBeenCalledWith("+helm/burn 5,port 10");
 
     deck.unmount();
     helmSpy.mockRestore();
@@ -17469,8 +17536,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.selfAvatar.primaryHex).not.toBe("e03030");
 
     // 4. B-52: 30 space combat events exceed the 24-item ring while spaceCombatTally tracks full cumulative count
-    for (let i = 1; i <= 30; i++) {
-      app.tacsim.observeSys(`Laser battery fired at \`raider_${i}\``);
+    // Each frame carries the last rows again, so a client counts by their numbers.
+    for (let i = 1; i < 30; i++) {
+      app.tacsim.observeSpaceCockpit({ callsign: "Kestrel", combat: [combatRow(i), combatRow(i + 1)] });
     }
     expect(app.tacsim.spaceCombatEvents.length).toBe(24);
     expect(app.tacsim.spaceCombatTally?.fired).toBe(30);

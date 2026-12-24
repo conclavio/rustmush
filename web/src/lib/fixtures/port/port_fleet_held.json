@@ -314,7 +314,8 @@
       "hulls",
       "passengers",
       "captives",
-      "crew_status"
+      "crew_status",
+      "unit_grants"
     ]
   },
   "passengers": {
@@ -364,9 +365,41 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.fleet/captives": 0,
+    "port.fleet/crew_status": 0,
+    "port.fleet/hulls": 0,
+    "port.fleet/passengers": 0,
+    "port.fleet/unit_grants": 0
+  },
   "schema": {
     "id": "port.fleet",
     "version": 1
+  },
+  "started_utc": 0,
+  "unit_grants": {
+    "can_lend": {
+      "rows": [
+        {
+          "capabilities": [
+            "unit.operate_crew",
+            "unit.deploy",
+            "unit.command_assigned_ai",
+            "unit.recover_load",
+            "unit.maintain_refit"
+          ],
+          "parent_id": null,
+          "unit_id": "#3",
+          "unit_name": "Salt Moth"
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
   },
   "venue": null
 }

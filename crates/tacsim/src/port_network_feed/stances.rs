@@ -148,7 +148,7 @@ mod tests {
                     detail: json!({}),
                 },
             )?;
-            let frame = build_port_network_frame(&tw.engine().world, alice, &every());
+            let frame = build_port_network_frame(None, &tw.engine().world, alice, &every());
             check_eq!(
                 frame["stances"]["rows"].as_array().map(Vec::len),
                 Some(seen),

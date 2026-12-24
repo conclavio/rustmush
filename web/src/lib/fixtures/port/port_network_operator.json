@@ -1,8 +1,8 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
-  "now_ic": 292877,
-  "now_utc": 292877,
+  "now_ic": 292901,
+  "now_utc": 292901,
   "params": {
     "sections": [
       "relays"
@@ -247,9 +247,13 @@
       "unit_bytes": 128
     }
   },
+  "revisions": {
+    "port.network/relays": 0
+  },
   "schema": {
     "id": "port.network",
     "version": 1
   },
+  "started_utc": 292865,
   "venue": "ceres"
 }

@@ -81,22 +81,22 @@ describe("CockpitStore", () => {
       notices: [{ kind: "hit", contact: null, designator: "X3", section: null, text: "x" }],
     });
     expect(s.notices).toEqual(["RB hit", "X3 hit"]);
-    expect(s.matchHits).toBe(2);
-    expect(s.matchKills).toBe(0);
-    s.applyFrame({
-      ...FRAME(),
-      match: 8,
-      notices: [
-        { kind: "miss", contact: null, designator: "X3", section: null, text: "x" },
-        { kind: "kill", contact: null, designator: "X3", section: null, text: "x" },
-      ],
-    });
-    expect(s.matchHits).toBe(2);
-    expect(s.matchMisses).toBe(1);
-    expect(s.matchKills).toBe(1);
     // The map latches are untouched by the reset: an ask armed for match 7 is
     // spent for match 8 anyway, so match 8 asks at once.
     expect(s.needsMap(0)).toBe(true);
+  });
+
+  it("shows the server's score, so a reload shows the same (CL.16)", () => {
+    const s = new CockpitStore();
+    s.applyFrame({ ...FRAME(), notices: [{ kind: "hit", designator: "BA" }] });
+    const words = "2/3 shots hit (66%), 0 kills";
+    expect(s.frame?.score).toBe(words);
+    // A page opened again holds no notice, and one frame of the match.
+    const reloaded = new CockpitStore();
+    reloaded.applyFrame({ ...FRAME(), notices: [] });
+    expect(reloaded.frame?.score).toBe(words);
+    reloaded.applyFrame({ ...FRAME(), score: null });
+    expect(reloaded.frame?.score).toBeNull();
   });
 
   it("a full rehydrate clears the seat but keeps the switch spent (clearForRehydrate)", () => {

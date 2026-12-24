@@ -1305,7 +1305,7 @@ namespace TacSim.UI
                 string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "QUOTE";
                 ClusterLicenseStatusSnapshot = $"License: {badge} — {standing.LicenseDetail}";
                 _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = "BUY LICENSE (2500cr)";
+                btnLabel = $"BUY LICENSE ({TacSim.World.TacSimReference.LicenseFee})";
                 btnCol = new Color(0.58f, 0.42f, 0.10f);
             }
             else if (string.Equals(standing.LicenseState, "suspended", StringComparison.OrdinalIgnoreCase))
@@ -1318,9 +1318,9 @@ namespace TacSim.UI
             else
             {
                 string badge = !string.IsNullOrEmpty(standing.LicenseBadgeLabel) ? standing.LicenseBadgeLabel : "Required";
-                ClusterLicenseStatusSnapshot = $"License: {badge} (2,500cr / 168d)";
+                ClusterLicenseStatusSnapshot = $"License: {badge} ({TacSim.World.TacSimReference.LicenseFee} / {TacSim.World.TacSimReference.LicenseTerm})";
                 _activeClusterLicenseCmd = "+license/buy go";
-                btnLabel = "BUY LICENSE (2500cr)";
+                btnLabel = $"BUY LICENSE ({TacSim.World.TacSimReference.LicenseFee})";
                 btnCol = new Color(0.56f, 0.24f, 0.14f);
             }
 
@@ -1329,8 +1329,8 @@ namespace TacSim.UI
             if (isPaidBuy && IsClusterLicenseArmed)
             {
                 btnLabel = string.Equals(standing.LicenseState, "grace", StringComparison.OrdinalIgnoreCase)
-                    ? "CONFIRM RENEW (2500cr)"
-                    : "CONFIRM BUY (2500cr)";
+                    ? $"CONFIRM RENEW ({TacSim.World.TacSimReference.LicenseFee})"
+                    : $"CONFIRM BUY ({TacSim.World.TacSimReference.LicenseFee})";
                 btnCol = new Color(0.74f, 0.24f, 0.14f);
             }
 

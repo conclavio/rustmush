@@ -37,6 +37,9 @@ pub(crate) mod port_feed_samples;
 #[path = "port_feed_gates_people.rs"]
 mod port_feed_gates_people;
 
+#[path = "port_feed_gates_relay.rs"]
+mod port_feed_gates_relay;
+
 #[path = "quests.rs"]
 mod quests;
 

@@ -1,4 +1,6 @@
 //! **Who is told that their business in `port.finance` changed** (doc 53c §4), for `panel.changed`.
+//!
+//! `credit` is counted in [`crate::panel_marks`], with the balance of `port.trade`.
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::{Ctx, ObjId, PanelSectionHandle, World};
@@ -10,7 +12,6 @@ use mush_org::PrincipalId;
 /// The sections that are counted here.
 #[derive(Clone)]
 struct Counted {
-    credit: PanelSectionHandle,
     accounts: PanelSectionHandle,
     approvals: PanelSectionHandle,
     holds: PanelSectionHandle,
@@ -27,7 +28,6 @@ type Section = fn(&Counted) -> &PanelSectionHandle;
 
 pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     let counted = Counted {
-        credit: reg.panel_section("port.finance/credit")?,
         accounts: reg.panel_section("port.finance/accounts")?,
         approvals: reg.panel_section("port.finance/approvals")?,
         holds: reg.panel_section("port.finance/holds")?,
@@ -138,13 +138,7 @@ impl EconomyObserver for FinanceWatch {
                 let parties = contract.consent.parties.iter().chain(before);
                 mark_parties(w, &[|c| &c.contracts], parties);
             }
-            Written::Account(account) => {
-                // `credit` has an account of the reader's own.
-                let sections: [Section; 2] = [|c| &c.accounts, |c| &c.credit];
-                let is_own = matches!(account.owner, PrincipalId::Object(_));
-                let sections = if is_own { &sections } else { &sections[..1] };
-                mark(w, sections, |w| followers_of(w, account));
-            }
+            Written::Account(account) => mark(w, &[|c| &c.accounts], |w| followers_of(w, account)),
             Written::Hold(hold) => mark(w, &[|c| &c.holds], |w| {
                 let economy = w.module_state::<EconomyStore>();
                 let account = economy.and_then(|e| e.snapshot().account(hold.account));

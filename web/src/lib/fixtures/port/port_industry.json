@@ -133,6 +133,7 @@
     "total": 1,
     "truncated": false
   },
+  "core_shop": null,
   "enabled": true,
   "facilities": {
     "works": {
@@ -141,8 +142,6 @@
       "capabilities": [
         "tacsim.works"
       ],
-      "daily_cost_minor": 169316,
-      "daily_cost_text": "1693.16cr",
       "facility_id": "#153",
       "free_slots": 2,
       "front": "works",
@@ -164,8 +163,6 @@
         "tacsim.yard",
         "tacsim.yard.heavy"
       ],
-      "daily_cost_minor": 326120,
-      "daily_cost_text": "3261.20cr",
       "facility_id": "#152",
       "free_slots": 2,
       "front": "yard",
@@ -197,16 +194,33 @@
         },
         "bill": [
           {
+            "buy_blocked_text": "Order 169's bill is covered.",
+            "can_buy": false,
+            "deliverable_units": null,
             "delivered": 5,
             "good": "structural_alloys",
             "good_label": "structural alloy stock",
+            "next_purchase": null,
             "required": 5,
             "shortfall": 0
           },
           {
+            "buy_blocked_text": null,
+            "can_buy": true,
+            "deliverable_units": null,
             "delivered": 0,
             "good": "carbon_ore",
             "good_label": "carbon ore, run-of-mine",
+            "next_purchase": {
+              "offer": "unlisted",
+              "offer_expires_utc": null,
+              "quantity": 1,
+              "seller_name": "Stickney Yards",
+              "total_minor": 6000,
+              "total_text": "60.00cr",
+              "unit_minor": 6000,
+              "unit_text": "60.00cr"
+            },
             "required": 1,
             "shortfall": 1
           }
@@ -214,12 +228,17 @@
         "booked_ic": 292457,
         "booking_minor": 84700,
         "booking_text": "847.00cr",
+        "buy_blocked_text": null,
+        "can_buy": true,
         "can_cancel": true,
         "can_collect": false,
         "can_deliver": false,
         "cancel_blocked_text": null,
+        "cancel_forfeit_minor": 0,
+        "cancel_forfeit_text": "0.00cr",
         "closed": null,
         "collect_blocked_text": "That order has nothing to collect yet.",
+        "commission": null,
         "deliver_blocked_text": "That hold carries none of order 169's short bill goods.",
         "delivered_ic": null,
         "facility_id": "#153",
@@ -231,9 +250,11 @@
         "id": 169,
         "is_house": false,
         "is_requester": true,
+        "live_fee_minor": 26500,
+        "live_fee_text": "265.00cr",
         "pack": "tacsim.industry.recipes",
         "phase": "booked",
-        "phase_text": "booked, awaiting materials",
+        "phase_text": "booked, short 1 carbon_ore",
         "pinned_fee_minor": 26500,
         "pinned_fee_text": "265.00cr",
         "progress_units": 0,
@@ -262,7 +283,8 @@
       "facilities",
       "recipes",
       "orders",
-      "bay"
+      "bay",
+      "core_shop"
     ]
   },
   "port": "stickney_port",
@@ -275,6 +297,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 538000,
           "fee_text": "5380.00cr",
+          "fund": null,
           "ic_days": 6,
           "inputs": [
             {
@@ -302,6 +325,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "ap_30",
           "requires_heavy_yard": false,
           "version": 5,
@@ -312,6 +337,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 538000,
           "fee_text": "5380.00cr",
+          "fund": null,
           "ic_days": 6,
           "inputs": [
             {
@@ -339,6 +365,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "ball_762",
           "requires_heavy_yard": false,
           "version": 5,
@@ -349,6 +377,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 17700,
           "fee_text": "177.00cr",
+          "fund": null,
           "ic_days": 1,
           "inputs": [
             {
@@ -366,6 +395,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "carbon_feedstock",
           "requires_heavy_yard": false,
           "version": 5,
@@ -376,6 +407,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 26500,
           "fee_text": "265.00cr",
+          "fund": null,
           "ic_days": 1,
           "inputs": [
             {
@@ -398,6 +430,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "fittings",
           "requires_heavy_yard": false,
           "version": 5,
@@ -408,6 +442,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 538000,
           "fee_text": "5380.00cr",
+          "fund": null,
           "ic_days": 6,
           "inputs": [
             {
@@ -435,6 +470,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "he_105",
           "requires_heavy_yard": false,
           "version": 5,
@@ -445,6 +482,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 8900,
           "fee_text": "89.00cr",
+          "fund": null,
           "ic_days": 1,
           "inputs": [
             {
@@ -462,6 +500,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "metals",
           "requires_heavy_yard": false,
           "version": 5,
@@ -472,6 +512,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 538000,
           "fee_text": "5380.00cr",
+          "fund": null,
           "ic_days": 6,
           "inputs": [
             {
@@ -499,6 +540,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "missile",
           "requires_heavy_yard": false,
           "version": 5,
@@ -509,6 +552,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 423300,
           "fee_text": "4233.00cr",
+          "fund": null,
           "ic_days": 4,
           "inputs": [
             {
@@ -531,6 +575,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "module_command",
           "requires_heavy_yard": false,
           "version": 5,
@@ -541,6 +587,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 105900,
           "fee_text": "1059.00cr",
+          "fund": null,
           "ic_days": 1,
           "inputs": [
             {
@@ -563,6 +610,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "module_doctrine",
           "requires_heavy_yard": false,
           "version": 5,
@@ -573,6 +622,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 211700,
           "fee_text": "2117.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -595,6 +645,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "module_line",
           "requires_heavy_yard": false,
           "version": 5,
@@ -605,6 +657,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 529200,
           "fee_text": "5292.00cr",
+          "fund": null,
           "ic_days": 5,
           "inputs": [
             {
@@ -627,6 +680,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "mount_105",
           "requires_heavy_yard": false,
           "version": 5,
@@ -637,6 +692,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 264600,
           "fee_text": "2646.00cr",
+          "fund": null,
           "ic_days": 3,
           "inputs": [
             {
@@ -659,6 +715,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "mount_30",
           "requires_heavy_yard": false,
           "version": 5,
@@ -669,6 +727,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 705500,
           "fee_text": "7055.00cr",
+          "fund": null,
           "ic_days": 7,
           "inputs": [
             {
@@ -696,6 +755,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "mount_laser",
           "requires_heavy_yard": false,
           "version": 5,
@@ -706,6 +767,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 105900,
           "fee_text": "1059.00cr",
+          "fund": null,
           "ic_days": 1,
           "inputs": [
             {
@@ -723,6 +785,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "mount_mg",
           "requires_heavy_yard": false,
           "version": 5,
@@ -733,6 +797,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 538000,
           "fee_text": "5380.00cr",
+          "fund": null,
           "ic_days": 6,
           "inputs": [
             {
@@ -760,6 +825,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "pd_box",
           "requires_heavy_yard": false,
           "version": 5,
@@ -770,6 +837,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 2116500,
           "fee_text": "21165.00cr",
+          "fund": null,
           "ic_days": 20,
           "inputs": [
             {
@@ -797,6 +865,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "plant_hauler",
           "requires_heavy_yard": false,
           "version": 5,
@@ -807,6 +877,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 264600,
           "fee_text": "2646.00cr",
+          "fund": null,
           "ic_days": 3,
           "inputs": [
             {
@@ -829,6 +900,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "plant_light",
           "requires_heavy_yard": false,
           "version": 5,
@@ -839,6 +912,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 423300,
           "fee_text": "4233.00cr",
+          "fund": null,
           "ic_days": 4,
           "inputs": [
             {
@@ -866,6 +940,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "plant_vehicle",
           "requires_heavy_yard": false,
           "version": 5,
@@ -876,6 +952,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 529200,
           "fee_text": "5292.00cr",
+          "fund": null,
           "ic_days": 5,
           "inputs": [
             {
@@ -903,6 +980,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "plant_walker",
           "requires_heavy_yard": false,
           "version": 5,
@@ -913,6 +992,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 529200,
           "fee_text": "5292.00cr",
+          "fund": null,
           "ic_days": 5,
           "inputs": [
             {
@@ -940,6 +1020,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "pod_eccm",
           "requires_heavy_yard": false,
           "version": 5,
@@ -950,6 +1032,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 529200,
           "fee_text": "5292.00cr",
+          "fund": null,
           "ic_days": 5,
           "inputs": [
             {
@@ -977,6 +1060,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "pod_ecm",
           "requires_heavy_yard": false,
           "version": 5,
@@ -987,6 +1072,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 317500,
           "fee_text": "3175.00cr",
+          "fund": null,
           "ic_days": 3,
           "inputs": [
             {
@@ -1009,6 +1095,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "rack_lr",
           "requires_heavy_yard": false,
           "version": 5,
@@ -1019,6 +1107,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 529200,
           "fee_text": "5292.00cr",
+          "fund": null,
           "ic_days": 5,
           "inputs": [
             {
@@ -1046,6 +1135,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "sight_thermal",
           "requires_heavy_yard": false,
           "version": 5,
@@ -1056,6 +1147,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 264600,
           "fee_text": "2646.00cr",
+          "fund": null,
           "ic_days": 3,
           "inputs": [
             {
@@ -1083,6 +1175,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "sight_visual",
           "requires_heavy_yard": false,
           "version": 5,
@@ -1093,6 +1187,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 538000,
           "fee_text": "5380.00cr",
+          "fund": null,
           "ic_days": 6,
           "inputs": [
             {
@@ -1120,6 +1215,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "spinal_round",
           "requires_heavy_yard": false,
           "version": 5,
@@ -1130,6 +1227,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 39700,
           "fee_text": "397.00cr",
+          "fund": null,
           "ic_days": 1,
           "inputs": [
             {
@@ -1147,6 +1245,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "structural_alloys",
           "requires_heavy_yard": false,
           "version": 5,
@@ -1157,6 +1257,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 740800,
           "fee_text": "7408.00cr",
+          "fund": null,
           "ic_days": 7,
           "inputs": [
             {
@@ -1184,6 +1285,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "torpedo",
           "requires_heavy_yard": false,
           "version": 5,
@@ -1194,6 +1297,7 @@
           "booking_fee_text": "847.00cr",
           "fee_minor": 8900,
           "fee_text": "89.00cr",
+          "fund": null,
           "ic_days": 1,
           "inputs": [
             {
@@ -1211,6 +1315,8 @@
             }
           ],
           "pack": "tacsim.industry.recipes",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "volatiles",
           "requires_heavy_yard": false,
           "version": 5,
@@ -1227,6 +1333,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 611500,
           "fee_text": "6115.00cr",
+          "fund": null,
           "ic_days": 3,
           "inputs": [
             {
@@ -1274,6 +1381,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "biped_mk1",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1284,6 +1393,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 611500,
           "fee_text": "6115.00cr",
+          "fund": null,
           "ic_days": 3,
           "inputs": [
             {
@@ -1336,6 +1446,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "biped_mk2",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1346,6 +1458,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 2445900,
           "fee_text": "24459.00cr",
+          "fund": null,
           "ic_days": 12,
           "inputs": [
             {
@@ -1373,6 +1486,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "dray",
           "requires_heavy_yard": false,
           "version": 3,
@@ -1383,6 +1498,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 2445900,
           "fee_text": "24459.00cr",
+          "fund": null,
           "ic_days": 12,
           "inputs": [
             {
@@ -1410,6 +1526,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "dray_p",
           "requires_heavy_yard": false,
           "version": 3,
@@ -1420,6 +1538,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 611500,
           "fee_text": "6115.00cr",
+          "fund": null,
           "ic_days": 3,
           "inputs": [
             {
@@ -1472,6 +1591,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "heavy_mk1",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1482,6 +1603,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1529,6 +1651,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "line_tank",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1539,6 +1663,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1591,6 +1716,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "line_tank_eccm",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1601,6 +1728,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1653,6 +1781,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "line_tank_ecm",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1663,6 +1793,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1715,6 +1846,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "line_tank_laser",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1725,6 +1858,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1772,6 +1906,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "line_tank_thermal",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1782,6 +1918,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1829,6 +1966,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "scout_mk1",
           "requires_heavy_yard": true,
           "version": 3,
@@ -1839,6 +1978,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1886,6 +2026,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "tv_escort",
           "requires_heavy_yard": false,
           "version": 3,
@@ -1896,6 +2038,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1928,6 +2071,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "tv_prospector",
           "requires_heavy_yard": false,
           "version": 3,
@@ -1938,6 +2083,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -1970,6 +2116,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "tv_tender",
           "requires_heavy_yard": false,
           "version": 3,
@@ -1980,6 +2128,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 407700,
           "fee_text": "4077.00cr",
+          "fund": null,
           "ic_days": 2,
           "inputs": [
             {
@@ -2012,6 +2161,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "tv_wrecker",
           "requires_heavy_yard": false,
           "version": 3,
@@ -2022,6 +2173,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 1426800,
           "fee_text": "14268.00cr",
+          "fund": null,
           "ic_days": 7,
           "inputs": [
             {
@@ -2054,6 +2206,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "tycho_crawler",
           "requires_heavy_yard": true,
           "version": 3,
@@ -2064,6 +2218,7 @@
           "booking_fee_text": "1631.00cr",
           "fee_minor": 6114800,
           "fee_text": "61148.00cr",
+          "fund": null,
           "ic_days": 30,
           "inputs": [
             {
@@ -2091,6 +2246,8 @@
             }
           ],
           "pack": "tacsim.industry.hulls",
+          "quote": null,
+          "quote_blocked_text": null,
           "recipe": "tycho_lifter",
           "requires_heavy_yard": true,
           "version": 3,
@@ -2101,10 +2258,18 @@
       "truncated": false
     }
   },
+  "revisions": {
+    "port.industry/bay": 0,
+    "port.industry/core_shop": 0,
+    "port.industry/facilities": 0,
+    "port.industry/orders": 5,
+    "port.industry/recipes": 0
+  },
   "schema": {
     "id": "port.industry",
     "version": 1
   },
+  "started_utc": 5122,
   "storage_grace_ic_days": 28,
   "venue": "stickney"
 }

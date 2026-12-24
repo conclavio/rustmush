@@ -128,7 +128,8 @@ pub(crate) fn boot(ctx: &mut Ctx<'_>) {
     }
 }
 
-fn reader(
+/// The read service of the unit grants.
+pub(crate) fn reader(
     w: &World,
 ) -> Result<
     mush_core::read_service::OwnerReadHandle<mush_org::unit_authority::reader::UnitAuthorityReader>,

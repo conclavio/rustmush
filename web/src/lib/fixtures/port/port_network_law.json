@@ -99,9 +99,13 @@
   },
   "port": "ceres_port",
   "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.network/law_receipts": 1
+  },
   "schema": {
     "id": "port.network",
     "version": 1
   },
+  "started_utc": 172800,
   "venue": "ceres"
 }

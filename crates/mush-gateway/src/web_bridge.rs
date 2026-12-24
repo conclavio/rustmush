@@ -1006,13 +1006,24 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                 // reads, each forwarded to its same-named feed query with
                 // the closed request's own fields (the code already decoded
                 // as a `ListingCode`, the cursor as a `u64`).
-                Query::MindMarket(MindMarketRequest::Listings { after }) => (
+                Query::MindMarket(MindMarketRequest::Listings {
+                    after,
+                    organization,
+                }) => (
                     SmolStr::new_static("mind.market"),
-                    serde_json::json!({ "after": after }),
+                    serde_json::json!({ "after": after, "organization": organization }),
                 ),
-                Query::MindMarket(MindMarketRequest::Holdings { section, after }) => (
+                Query::MindMarket(MindMarketRequest::Holdings {
+                    section,
+                    after,
+                    organization,
+                }) => (
                     SmolStr::new_static("mind.holdings"),
-                    serde_json::json!({ "section": section, "after": after }),
+                    serde_json::json!({
+                        "section": section,
+                        "after": after,
+                        "organization": organization,
+                    }),
                 ),
                 Query::PanelSubscribe { feed, params } => {
                     if !self.has_panel(feed.as_str()) {
@@ -1038,6 +1049,10 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                     // DOES need one (look-back LB-10 found `intel` missing:
                     // the subscribe forwarded `intel`, which no handler
                     // answers), until `Registrar::panel_feed` declares it.
+                    let query = match feed.as_str() {
+                        "mail" => SmolStr::new_static("mail.list"),
+                        _ => feed.clone(),
+                    };
                     match feed.as_str() {
                         "comsys" => (SmolStr::new_static("comsys.state"), serde_json::json!({})),
                         "who" => (SmolStr::new_static("who"), serde_json::json!({})),
@@ -1046,22 +1061,18 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                             self.core.legal_actions_panel(conn_id, id, actor).await;
                             return;
                         }
-                        "mail" => (
-                            SmolStr::new_static("mail.list"),
-                            serde_json::json!({ "folder": null }),
-                        ),
                         // Doc 20 cut SM.9 (the brief's 3.8): a pulled feed's parameters ride as
                         // its query's arguments — an object, at most `MAX_PANEL_PARAMS_BYTES`
                         // serialised, else refused before anything is sent.
                         _ => match params {
-                            None => (feed.clone(), serde_json::json!({})),
+                            None => (query, serde_json::json!({})),
                             Some(params)
                                 if params.is_object()
                                     && serde_json::to_vec(&params).is_ok_and(|bytes| {
                                         bytes.len() <= MAX_PANEL_PARAMS_BYTES
                                     }) =>
                             {
-                                (feed.clone(), params)
+                                (query, params)
                             }
                             Some(_) => {
                                 self.direct_error_reply(

@@ -76,23 +76,20 @@
 //! one — and a knob wired into one entry point only (the shape this workstream
 //! exists to abolish) is a missing ROW, not a missing test file.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use mush_config::config::Config;
-use mush_core::{CanonicalId, Effects, GOD, GameModule, Inbound, ObjId, ObjKind, Outbox};
+use mush_core::{CanonicalId, Effects, GOD, GameModule, Inbound, Outbox};
 use mush_llm::LlmService;
-use mush_proto::OutputEvent;
 use mush_server::boot::{self, BootedEngine};
 use mush_server::quarantine::QuarantineSpool;
 use mush_server::sim_routes::TacsimRouteCatalog;
 use mush_server::staff::StaffOpKind;
 use mush_sim::RouteCatalog;
 use mush_store::{InMemoryStore, ObjectStore};
-use serde_json::{Value, json};
 use tacsim::TacsimStore;
 use tracing::instrument::WithSubscriber;
 
@@ -156,17 +153,12 @@ fn names(mods: &[Box<dyn GameModule>]) -> Vec<&str> {
 
 /// Type one line into a booted engine as God, and hand back what was said.
 fn run(engine: &mut mush_core::Engine, line: &str) -> String {
-    run_as(engine, GOD, line)
-}
-
-/// The same, typed by `actor`.
-fn run_as(engine: &mut mush_core::Engine, actor: ObjId, line: &str) -> String {
     let mut out = Outbox::new();
     let mut fx = Effects::new();
     engine.step(
         Inbound::Cmd {
             conn: 0,
-            actor,
+            actor: GOD,
             line: line.to_string(),
         },
         &mut out,
@@ -637,244 +629,6 @@ async fn the_booted_server_says_which_section_changed() {
     );
 }
 
-/// The answer of `feed` to `args`, or none when it refuses.
-fn ask(engine: &mut mush_core::Engine, actor: ObjId, feed: &str, args: Value) -> Option<Value> {
-    let (mut out, mut effects) = (Outbox::new(), Effects::new());
-    let query = Inbound::Query {
-        conn: 1,
-        actor,
-        id: 1,
-        name: feed.into(),
-        args,
-    };
-    engine.step(query, &mut out, &mut effects);
-    out.events().iter().find_map(|(_, event)| match event {
-        OutputEvent::Reply { event, .. } => match event.as_ref() {
-            OutputEvent::Panel { data, .. } => Some(data.clone()),
-            _ => None,
-        },
-        _ => None,
-    })
-}
-
-/// Doc 53 unit CL.27: `mush-party` has its own copy of the rules for a request and the header,
-/// because it has no edge to the crate that has those of the port feeds. The same requests go to both
-/// here, and one that only one of them takes fails. So does a header key that only one of them has,
-/// until it is in the list of that one's own. The next test holds the rules for a list.
-#[tokio::test]
-async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
-    /// A request of `bytes` bytes that names the two sections over and over.
-    fn request_of(bytes: usize, [one, two]: [&str; 2]) -> Value {
-        let named = |n: usize, m: usize| {
-            let names = std::iter::repeat_n(one, n).chain(std::iter::repeat_n(two, m));
-            json!({ "sections": names.collect::<Vec<_>>() })
-        };
-        (0..40)
-            .flat_map(|n| (0..40).map(move |m| (n, m)))
-            .map(|(n, m)| named(n, m))
-            .find(|args| args.to_string().len() == bytes)
-            .expect("a request of that length")
-    }
-    fn requests(sections: [&str; 2]) -> Vec<Value> {
-        let [one, two] = sections;
-        vec![
-            Value::Null,
-            json!({}),
-            json!({ "sections": null }),
-            json!({ "sections": [] }),
-            json!({ "sections": [one] }),
-            json!({ "sections": [two, one, one] }),
-            request_of(256, sections),
-            request_of(258, sections),
-            json!({ "sections": ["no_such_section"] }),
-            json!({ "sections": [one, "no_such_section"] }),
-            json!({ "sections": [one.to_uppercase()] }),
-            json!({ "sections": one }),
-            json!({ "sections": [1] }),
-            json!({ "no_such_parameter": true }),
-            json!([]),
-            json!(7),
-        ]
-    }
-    /// The keys of a header without those that only this feed has.
-    fn shared(frame: &Value, sections: [&str; 2], own: &[&str]) -> BTreeSet<String> {
-        let mut keys: BTreeSet<_> = frame
-            .as_object()
-            .expect("a frame")
-            .keys()
-            .cloned()
-            .collect();
-        keys.retain(|key| !sections.contains(&key.as_str()));
-        for key in own {
-            assert!(keys.remove(*key), "{key} is not in the header");
-        }
-        keys
-    }
-
-    let mut fx = boot_fixture("party-wire", enable_tacsim).await;
-    let engine = &mut fx.booted.engine;
-    let world = &mut engine.world;
-    let mut create = |kind, name| world.create(kind, name, GOD, None).expect("an object");
-    let player = create(ObjKind::Player, "Ann");
-    let npc = create(ObjKind::Npc, "Guard");
-    let gone = create(ObjKind::Player, "Bob");
-    let flags = &mut world.get_mut(gone).expect("Bob").flags;
-    flags.insert(mush_core::Flags::GOING);
-
-    let sections = ["parties", "invitations"];
-    let port_sections = ["hulls", "crew_status"];
-    let mut answered = 0;
-    for actor in [player, npc, gone] {
-        for (party, port) in requests(sections).into_iter().zip(requests(port_sections)) {
-            let what = format!("{actor}: {party}");
-            let ours = ask(engine, actor, "party", party.clone());
-            let theirs = ask(engine, actor, "port.fleet", port.clone());
-            assert_eq!(ours.is_some(), theirs.is_some(), "{what}");
-            let (Some(ours), Some(theirs)) = (ours, theirs) else {
-                continue;
-            };
-            answered += 1;
-            let party_only = ["revisions", "can_create", "create_blocked_text"];
-            let port_only = [
-                "port",
-                "venue",
-                "port_name",
-                "aboard_docked_port_name",
-                "active_hull_id",
-                "commanded_hull_id",
-                "hull_refused_text",
-            ];
-            let keys = shared(&ours, sections, &party_only);
-            assert_eq!(keys, shared(&theirs, port_sections, &port_only), "{what}");
-            for key in keys
-                .iter()
-                .filter(|key| !["schema", "params"].contains(&key.as_str()))
-            {
-                assert!(!ours[key].is_null(), "{what}: {key}");
-                assert_eq!(ours[key], theirs[key], "{what}: {key}");
-            }
-            assert_eq!(ours["schema"], json!({ "id": "party", "version": 1 }));
-            assert_eq!(
-                theirs["schema"],
-                json!({ "id": "port.fleet", "version": 1 })
-            );
-            for (frame, asked) in [(&ours, &party), (&theirs, &port)] {
-                let asked = if asked.is_null() { &json!({}) } else { asked };
-                assert_eq!(&frame["params"], asked, "{what}");
-            }
-            let asks = |args: &Value, name: &str| {
-                let names = args["sections"].as_array();
-                names.is_some_and(|names| names.iter().any(|asked| asked == name))
-            };
-            for name in sections {
-                assert_eq!(ours.get(name).is_some(), asks(&party, name), "{what}");
-            }
-        }
-    }
-    // The player's, down to the request of 256 bytes, and the empty array.
-    assert_eq!(answered, 8);
-}
-
-/// Doc 53 unit CL.27: the rest of what `mush-party` copied is the shape of a list, the most bytes of
-/// a frame, and the cut of its longest list to that. The player has too many rows in two lists of each
-/// feed: the first does not fit a frame, and the second is over its cap.
-#[tokio::test]
-async fn the_party_feed_cuts_its_lists_by_the_rules_of_the_port_feeds() {
-    use mush_party::{
-        LIST_CAP, MAX_PARTIES_PER_LEADER, MAX_PARTIES_PER_MEMBER, MAX_PARTY_INVITES, MAX_PARTY_SIZE,
-    };
-
-    let mut fx = boot_fixture("party-cut", enable_tacsim).await;
-    let engine = &mut fx.booted.engine;
-    let mut player = |name: &str| {
-        let made = engine.world.create(ObjKind::Player, name, GOD, None);
-        made.expect("a player")
-    };
-    let ann = player("Ann");
-    // Two digits make each name as long as a name can be.
-    let long = "\u{10348}".repeat(mush_core::world::MAX_OBJECT_NAME_CHARS - 2);
-    let others: Vec<ObjId> = (0..MAX_PARTY_SIZE - 1 + MAX_PARTY_INVITES)
-        .map(|n| player(&format!("{long}{n:02}")))
-        .collect();
-    let (crew, guests) = others.split_at(MAX_PARTY_SIZE - 1);
-    // The parties that Ann is in are full. A party's id is its place in the order they are made in.
-    for id in 0..MAX_PARTIES_PER_MEMBER {
-        let leader = crew[id / MAX_PARTIES_PER_LEADER];
-        run_as(engine, leader, &format!("+party/create {id:02} crew"));
-        for who in crew.iter().chain([&ann]).filter(|who| **who != leader) {
-            run_as(engine, leader, &format!("+party/invite {id} {who}"));
-            run_as(engine, *who, &format!("+party/accept {id}"));
-        }
-        for who in guests {
-            run_as(engine, leader, &format!("+party/invite {id} {who}"));
-        }
-    }
-    for n in 0..=LIST_CAP {
-        let (leader, id) = (
-            guests[n / MAX_PARTIES_PER_LEADER],
-            MAX_PARTIES_PER_MEMBER + n,
-        );
-        run_as(engine, leader, &format!("+party/create {n:02} guests"));
-        run_as(engine, leader, &format!("+party/invite {id} {ann}"));
-    }
-    let region_cap = 64;
-    for n in 0..40 {
-        let alias = format!("{n:02}{}", "a".repeat(mush_faction::MAX_NAME_LEN - 2));
-        run(engine, &format!("@faction/create {n:02} house"));
-        let aliases = vec![alias; 100].join(",");
-        run(
-            engine,
-            &format!("@faction/set {n:02} house=aliases:{aliases}"),
-        );
-    }
-    for n in 0..=region_cap {
-        run(engine, &format!("@region/create {n:02} region"));
-    }
-    // With those that the game comes with, which stand after these by name.
-    let known = engine.world.module_state::<mush_faction::FactionState>();
-    let known = known.expect("factions are composed");
-
-    let party = [
-        ("parties", MAX_PARTIES_PER_MEMBER, None),
-        ("invitations", LIST_CAP + 1, Some(LIST_CAP)),
-    ];
-    let port = [
-        ("factions", known.factions.len(), None),
-        ("regions", known.regions.len(), Some(region_cap)),
-    ];
-    for (feed, lists) in [("party", party), ("port.network", port)] {
-        let names = lists.map(|(name, ..)| name);
-        let frame = ask(engine, ann, feed, json!({ "sections": names })).expect("a frame");
-        // No row takes 10 KiB, so this is as full as the limit lets it be.
-        let bytes = frame.to_string().len();
-        let limit = 128 * 1024;
-        assert!(
-            (limit - 10 * 1024..=limit).contains(&bytes),
-            "{feed}: {bytes}"
-        );
-        for (name, total, cap) in lists {
-            let mut list = frame[name].clone();
-            let rows = list["rows"].take();
-            let rows = rows.as_array().expect("a list");
-            let cut = json!({ "rows": null, "total": total, "truncated": true });
-            assert_eq!(list, cut, "{name}");
-            let kept = rows.len();
-            assert!(
-                cap.map_or((1..total).contains(&kept), |cap| kept == cap),
-                "{name}: {kept}"
-            );
-            for (n, row) in rows.iter().enumerate() {
-                let label = row.pointer("/party/name").unwrap_or(&row["name"]);
-                let label = label.as_str().expect("a name");
-                assert!(
-                    label.starts_with(&format!("{n:02} ")),
-                    "{name}: {n} is {label}"
-                );
-            }
-        }
-    }
-}
-
 // ---- doc 20 cut SM.1: the geology key ----------------------------------------
 
 /// The readiness report's geology line on a booted engine.
@@ -1207,10 +961,11 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
     // Doc 18 cut IC12: `neighborhood.ceres_freeport` ships at version 2 and
     // `neighborhood.stickney_yards` at 3 (the five 18a details; Stickney was 2 from
     // cut IC8's P11 fittings card), the two region packs at 1; doc 18 cut IC14
-    // re-published Stickney at 4 (three verb meta-text clauses struck).
+    // re-published Stickney at 4 (three verb meta-text clauses struck), and B-570 at 5 (the
+    // windows of the observation gallery).
     let station_version = |pack: &str| match pack {
         CERES_PACK => 4,
-        STICKNEY_PACK => 4,
+        STICKNEY_PACK => 5,
         _ => 1,
     };
     for (pack, _) in STATION_SOURCES {
@@ -1244,8 +999,8 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
     // Doc 39 cut IN.11: relay v23, lane v32; the IN.11 house-restock ruling: relay v24, lane v33.
     // Doc 47 unit CO.10: relay v25, lane v34; doc 48 unit PL.1: relay v26, lane v35.
     // Doc 48 unit PL.2: relay v27, lane v36; doc 48 unit PL.3: relay v28, lane v37.
-    // Doc 48 unit EX.3: relay v29, lane v38.
-    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(46));
+    // Doc 48 unit EX.3: relay v29, lane v38. B-570: relay v47, Stickney v5.
+    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(47));
     assert!(after.contains_key(tacsim::port::passenger::content::PACK));
     assert_eq!(
         after.len(),

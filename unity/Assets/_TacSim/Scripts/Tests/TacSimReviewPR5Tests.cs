@@ -74,13 +74,31 @@ namespace TacSim.Tests
             Assert.AreEqual(11, tradeState.BerthDockedHulls.Count);
             Assert.AreEqual("#411 FPC-D-0401 Salt Moth", $"{tradeState.BerthDockedHulls[0].Id} {tradeState.BerthDockedHulls[0].Mark} {tradeState.BerthDockedHulls[0].Name}");
 
-            // 2. replay.json -> TacSimArenaReplayModel (with 3-element destroyed [t, victim, by])
+            // 2. replay.json -> TacSimArenaReplayModel
             string replayJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "replay", "replay.json"));
             Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(JsonNode.Parse(replayJson), out var replayDoc));
             Assert.AreEqual(7UL, replayDoc.MatchId);
             Assert.AreEqual(4, replayDoc.Roster.Count);
             Assert.AreEqual(1, replayDoc.Destroyed.Count);
-            Assert.IsTrue(replayDoc.Destroyed[0].HasAuthoritativeKiller, "PR 1 blessed replay.json carries 3-element destroyed row");
+
+            // The recorded match that all three clients are held to (doc 53 unit CL.16): this client prints
+            // the server's score, which the rows of the document do not add up to.
+            string scoreJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "replay", "replay_score.json"));
+            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(JsonNode.Parse(scoreJson), out var scored));
+            CollectionAssert.AreEqual(
+                new[] { "5/9 shots hit (55%), 1 kill", "1/2 shots hit (50%), 1 kill", "1/4 shots hit (25%), 0 kills", "no shots" },
+                scored.Score.Units);
+            Assert.AreEqual("Red: 6/11 shots hit (54%), 2 kills", scored.Score.Red);
+            Assert.AreEqual("Blue: 1/4 shots hit (25%), 0 kills", scored.Score.Blue);
+            Assert.AreEqual("Top Gun: RA, 5/9 shots hit (55%), 1 kill", scored.Score.Best);
+            Assert.AreEqual(0, scored.Score.BestUnit);
+            Assert.AreEqual(
+                "Match 7 [hold]: red won (blue eliminated). Red, 2 of 2 left: 6/11 shots hit (54%), 2 kills. " +
+                "Blue, 1 of 2 left: 1/4 shots hit (25%), 0 kills. Top Gun: RA, 5/9 shots hit (55%), 1 kill.",
+                scored.Score.Report);
+            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(
+                JsonNode.Parse(scoreJson.Replace("\"best_unit\": 0", "\"best_unit\": null")), out var nobody));
+            Assert.AreEqual(-1, nobody.Score.BestUnit);
 
             // 3. cockpit_frame.json -> OocArenaController
             string cockpitJson = File.ReadAllText(Path.Combine(root, "web", "src", "lib", "fixtures", "cockpit", "cockpit_frame.json"));
@@ -90,6 +108,8 @@ namespace TacSim.Tests
                 var arena = arenaGo.AddComponent<OocArenaController>();
                 arena.ApplyLiveCockpitFrame(JsonNode.Parse(cockpitJson));
                 Assert.IsFalse(string.IsNullOrEmpty(arena.State.Callsign), "cockpit_frame.json must hydrate Callsign");
+                // One frame of the match is enough, so a client opened again shows the same score (CL.16).
+                Assert.AreEqual("2/3 shots hit (66%), 0 kills", arena.State.ScoreText);
             }
             finally
             {
@@ -188,7 +208,7 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 overlays.OnCommandRequested += c => sent.Add(c);
                 Assert.IsTrue(overlays.ClickSpaceEvadeUpForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, sent, "B-167: Decoupled Tier-1 cluster must emit +helm/burn");
+                CollectionAssert.AreEqual(new[] { "+helm/burn 5,up 10" }, sent, "B-167: Decoupled Tier-1 cluster must emit +helm/burn");
 
                 // B-168: Disabled hull + mining wing telemetry must clear cleanly on ResetSessionState()
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 40, ""disabled"": true, ""hull_status"": ""disabled"" }"));
@@ -286,67 +306,6 @@ namespace TacSim.Tests
             {
                 Object.DestroyImmediate(rootGo);
             }
-        }
-
-        [Test]
-        public void B192_B193_B209_T21_UnityReplayScorecard_AuthoritativeByFriendlyFireCutAndFlyingShots()
-        {
-            var raw = JsonNode.Parse(@"{
-                ""schema"": { ""shape"": ""replay"" },
-                ""match"": 505,
-                ""end_ms"": 45000,
-                ""roster"": [
-                    { ""callsign"": ""RA"", ""team"": ""red"" },
-                    { ""callsign"": ""RB"", ""team"": ""red"" },
-                    { ""callsign"": ""BA"", ""team"": ""blue"" },
-                    { ""callsign"": ""BB"", ""team"": ""blue"" }
-                ],
-                ""keyframes"": [[0, [[10, 10, 0], [12, 10, 0], [20, 20, 180], [22, 20, 180]]]],
-                ""shots"": [
-                    [10000, 0, 2, ""hit""],
-                    [12000, 1, 2, ""hit""],
-                    [14000, 0, 1, ""hit""],
-                    [16000, 2, 0, ""flying""]
-                ],
-                ""destroyed"": [
-                    [13000, 2, 0],
-                    [20000, 3, null],
-                    [21000, 1, 0]
-                ],
-                ""truncated"": true,
-                ""cut"": [""shots""]
-            }");
-
-            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(raw, out var doc));
-            Assert.IsTrue(doc.ShotsTruncated);
-            Assert.AreEqual(3, doc.Destroyed.Count);
-            Assert.IsTrue(doc.Destroyed[0].HasAuthoritativeKiller);
-            Assert.AreEqual(0, doc.Destroyed[0].KillerIndex);
-            Assert.AreEqual(-1, doc.Destroyed[1].KillerIndex);
-
-            TacSimArenaReplayModel.ComputeUnitScorecard(doc, 45000f, out var shots, out var hits, out var kills, out int topGun);
-            Assert.AreEqual(2, shots[0], "RA fired 2 resolved shots (enemy hit + friendly fire)");
-            Assert.AreEqual(1, hits[0], "B-192: Friendly fire must NOT count as a credited hit");
-            Assert.AreEqual(1, kills[0], "B-192: Authoritative killer RA gets BA, NOT friendly-fire RB");
-            Assert.AreEqual(0, kills[1], "B-192: Authoritative by overrides RB's later hit");
-            Assert.AreEqual(0, shots[2], "B-209: Flying shot must NOT count in resolved shots");
-            Assert.AreEqual(0, topGun);
-
-            // Legacy 2-element destroyed with cut:["shots"] stays unattributed
-            var cutRaw = JsonNode.Parse(@"{
-                ""schema"": { ""shape"": ""replay"" },
-                ""match"": 506,
-                ""end_ms"": 40000,
-                ""roster"": [{ ""callsign"": ""RA"", ""team"": ""red"" }, { ""callsign"": ""BA"", ""team"": ""blue"" }],
-                ""keyframes"": [],
-                ""shots"": [[5000, 0, 1, ""hit""]],
-                ""destroyed"": [[35000, 1]],
-                ""truncated"": true,
-                ""cut"": [""shots""]
-            }");
-            Assert.IsTrue(TacSimArenaReplayModel.TryDecodeReplayDocument(cutRaw, out var cutDoc));
-            TacSimArenaReplayModel.ComputeUnitScorecard(cutDoc, 40000f, out _, out _, out var cutKills, out _);
-            Assert.AreEqual(0, cutKills[0], "B-192: Legacy 2-element fallback must not fire when cut includes shots");
         }
 
         [Test]

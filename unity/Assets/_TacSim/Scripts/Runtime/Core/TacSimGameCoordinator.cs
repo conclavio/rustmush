@@ -544,6 +544,7 @@ namespace TacSim.Core
             Hud.OnAuthSubmitted += HandleAuthSubmitted;
             Hud.OnCharacterSelected += HandleCharacterSelected;
             Hud.OnCommandSubmitted += ExecutePlayerCommand;
+            Hud.OnQuestDeskRoomChanged += room => StationWorld?.MarkQuestDesk(room);
             Hud.OnComposingChanged += active =>
             {
                 if (_ws != null && _ws.IsConnected)
@@ -1035,6 +1036,7 @@ namespace TacSim.Core
 
             if (Hud.SocialModal != null)
             {
+                Hud.SocialModal.BindFeeds(_ws);
                 Hud.SocialModal.OnCommandRequested += ExecutePlayerCommand;
                 Hud.SocialModal.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.SocialModal.OnRefreshWhoRequested += () =>
@@ -1096,16 +1098,12 @@ namespace TacSim.Core
             if (Hud.SceneIntelModal != null)
             {
                 Hud.SceneIntelModal.BindArena(ArenaStage);
+                Hud.SceneIntelModal.BindFeeds(_ws);
                 Hud.SceneIntelModal.OnCommandRequested += ExecutePlayerCommand;
-                Hud.SceneIntelModal.OnRefreshScenesRequested += () =>
+                Hud.SceneIntelModal.OnOrdersDeskRequested += () =>
                 {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("scenes"))
-                        _ws.SendPanelSubscribe("scenes");
-                };
-                Hud.SceneIntelModal.OnRefreshContactsRequested += () =>
-                {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tactics.contacts"))
-                        _ws.SendPanelSubscribe("tactics.contacts");
+                    Hud.SceneIntelModal.SetOpen(false);
+                    Hud.SocialModal?.SetOpen(true, SocialModalTab.SeatsOrders);
                 };
                 Hud.SceneIntelModal.OnLocalPlayerTurnStarted += title =>
                 {
@@ -1316,20 +1314,18 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+party" || head.StartsWith("+party/") || head == "+law" || head.StartsWith("+law/") || head == "+notes" || head == "+note" || head.StartsWith("+note/"))
+            if (head == "+party" || head.StartsWith("+party/"))
                 Arm("squadAndLog");
-            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/") || head == "+relay")
+            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/"))
                 Arm("quartersAndRelay");
-            else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+orders" || head.StartsWith("+orders/") || head == "+order" || head == "+crewcall" || head.StartsWith("+crewcall/"))
+            else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");
-            else if (head == "+factions" || head == "+faction" || head.StartsWith("+faction/") || head == "+standing" || head.StartsWith("+standing/") || head == "+territory" || head == "+operation" || head.StartsWith("+operation/"))
+            else if (head == "+operation" || head.StartsWith("+operation/"))
                 Arm("worldAffairs");
-            else if (head == "+record" || head.StartsWith("+record/") || head == "+enduser" || head.StartsWith("+enduser/") || head == "+jobs" || head == "+job" || head.StartsWith("+job/") || head == "+request")
+            else if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
-            else if (head == "+scene" || head.StartsWith("+scene/") || head == "+intel" || head.StartsWith("+intel/") || head == "+timestop" || head.StartsWith("+timestop/"))
-                Arm("sceneNpcIntel");
             else if (head == "+field" || head.StartsWith("+field/") || head == "+tv" || head.StartsWith("+tv/"))
             {
                 Arm("fieldRigs");
@@ -1341,7 +1337,7 @@ namespace TacSim.Core
                 Arm("simHistory");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
-            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "+contacts" || head == "+contact" || head == "+order/report" || head == "@prop/envelopes" || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
+            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
                 // @formation and @force fill no desk. They stand here so that the guess at the trade window's own answers never hides theirs.
                 Arm("tradeMarket");
             else if (head == "+ship" || head.StartsWith("+ship/"))
@@ -2913,7 +2909,7 @@ namespace TacSim.Core
                         bool arenaUnarmed = !st.IsWreck && ArenaStage.IsUnarmedHull;
                         bool arenaAllDry = !st.IsWreck && !arenaUnarmed && ArenaStage.AreAllArenaWeaponsDry();
                         string holdTag = (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllDry && !st.WeaponsFree) ? " | HOLD" : string.Empty;
-                        string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
+                        string killsTag = st.ScoreKills > 0 ? $" | {st.ScoreKills}K" : string.Empty;
                         string wreckTitleTag = st.IsWreck
                             ? " [WRECK]"
                             : (arenaPowerOff
@@ -4541,7 +4537,7 @@ namespace TacSim.Core
             else
             {
                 charterBlock =
-                    "<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · 100t cargo hold · 80t propellant tank · 1.0g torch drive (~4h Ceres ↔ Stickney)\n" +
+                    $"<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · {TacSimReference.HullTonnes("dray", "cargo_kg")}t cargo hold · {TacSimReference.HullTonnes("dray", "propellant_kg")}t propellant tank\n" +
                     "<color=#AADDFF>0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.</color>\n\n";
                 actions.Add(("Roll Name", () => Hud.SetModalInputValue(SuggestUniqueHullName())));
             }
@@ -5785,6 +5781,7 @@ namespace TacSim.Core
                 Hud.SceneIntelModal.ApplyRoomSceneGlance(rv.Scene);
             }
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
+            Hud?.SocialModal?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -6617,7 +6614,6 @@ namespace TacSim.Core
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
-            bool allowSceneIntel = TryGetPendingParser("sceneNpcIntel", out bool silentSceneIntel);
             bool allowFieldRigs = TryGetPendingParser("fieldRigs", out bool silentFieldRigs);
             bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
             bool allowSimHist = TryGetPendingParser("simHistory", out bool silentSimHist);
@@ -6632,7 +6628,7 @@ namespace TacSim.Core
             bool isUnsolicitedFieldPush = serverLine && TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
 
             // A line the server opens and a person's words close still fills the panels that list such words
-            // (notes, tickets, intel, ship orders); their rows are told by those opening words.
+            // (parties, ship orders); their rows are told by those opening words.
             if (!serverLine)
                 allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowSimHist = allowQuests = false;
 
@@ -6660,16 +6656,13 @@ namespace TacSim.Core
             if (Hud.SceneIntelModal != null)
             {
                 Hud.SceneIntelModal.IngestServerOutputScoped(
-                    plainLine, richMarkup,
+                    plainLine,
                     allowWorld, silentWorld,
                     allowComp, silentComp,
-                    allowSceneIntel, silentSceneIntel,
                     allowFieldRigs || isUnsolicitedFieldPush, allowFieldRigs && silentFieldRigs && !isUnsolicitedFieldPush,
                     allowBuild, silentBuild,
-                    out bool sceneSilent,
-                    out bool scenePlayerAuthored);
+                    out bool sceneSilent);
                 if (sceneSilent) consumedBySilentQuery = true;
-                if (scenePlayerAuthored) consumedByPlayerAuthored = true;
             }
             if (allowSimHist && Hud.Overlays != null)
             {
@@ -6677,8 +6670,8 @@ namespace TacSim.Core
                 if (shConsumed && silentSimHist) consumedBySilentQuery = true;
             }
 
-            // Review B-165: Player-authored Sys lines consumed by `+jobs`/`+job`, `+notes`, `+party`,
-            // or `+intel` must never feed batch queues, or space/trade regexes.
+            // Review B-165: Player-authored Sys lines, and those consumed by `+party`,
+            // must never feed batch queues, or space/trade regexes.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
             {
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
@@ -6750,7 +6743,6 @@ namespace TacSim.Core
                     display,
                     playerText: consumedByPlayerAuthored,
                     serverOffers: serverOffers,
-                    tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine),
                     unasked: answersWindow && suppressCommsSpam);
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
@@ -6912,17 +6904,6 @@ namespace TacSim.Core
                         Hud?.SetRoomNpcThinking(npcName, active);
                     }
                     break;
-                case "scenes":
-                    if (Hud?.SceneIntelModal != null)
-                    {
-                        if (_ws?.ActiveCharacter != null)
-                            Hud.SceneIntelModal.SetLocalCharacter(_ws.ActiveCharacter.Id, _ws.ActiveCharacter.Name);
-                        Hud.SceneIntelModal.ApplyScenesPanel(data);
-                    }
-                    break;
-                case "tactics.contacts":
-                    Hud?.SceneIntelModal?.ApplySignalContactsPanel(data);
-                    break;
                 case "tacsim.quests":
                 {
                     var qp = MushProtocol.ParseQuestsPanel(data);
@@ -7044,6 +7025,7 @@ namespace TacSim.Core
                 }
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
+                    ApplySpaceCombatRows(data);
                     // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
                     TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
@@ -7381,7 +7363,7 @@ namespace TacSim.Core
                     CameraRig?.TriggerCameraShake(0.32f, 0.28f);
                     Audio?.PlayKillConfirmChord();
                     Hud?.FloatingCallouts?.ShowMilestoneBanner(
-                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.MatchKills ?? 1, safeDesig),
+                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.ScoreKills ?? 1, safeDesig),
                         new Color(1.0f, 0.30f, 0.20f, 0.96f),
                         3.0f);
                     break;
@@ -7540,9 +7522,22 @@ namespace TacSim.Core
             Audio?.PlayFootstep(ActiveStage == TacSimActiveStage.ShipInteriorWalk, isSprinting, isStairStep);
         }
 
+        /// <summary>The combat rows of a `space.cockpit` frame feed the log, the tally, the hit mark and the sounds (Q-53-16).</summary>
+        private void ApplySpaceCombatRows(JsonNode frame)
+        {
+            if (Hud == null || Hud.Overlays == null) return;
+            foreach (var ev in Hud.Overlays.TakeSpaceCombatRows(frame))
+                ShowSpaceCombatEvent(ev);
+        }
+
         public void DispatchSpaceCombatEventFeedback(TacSim.Space.SpaceCombatEventItem spaceEv)
         {
             Hud?.Overlays?.AppendSpaceCombatEvent(spaceEv);
+            ShowSpaceCombatEvent(spaceEv);
+        }
+
+        private void ShowSpaceCombatEvent(TacSim.Space.SpaceCombatEventItem spaceEv)
+        {
             if (SpaceStage == null) return;
 
             string vfxTarget = !string.IsNullOrEmpty(spaceEv.TargetId) ? spaceEv.TargetId : SpaceStage.LockedContactId;
@@ -7564,8 +7559,9 @@ namespace TacSim.Core
             {
                 if (SpaceStage.HasPerceivedContact(vfxTarget)) SpaceStage.TriggerNavalWeaponVfx("beam", vfxTarget);
                 ShipInterior?.TriggerHoloTankCombatPulse("beam", vfxTarget);
+                Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Hit);
                 if (Audio != null) Audio.PlayLaserPulse();
-                Hud?.FloatingCallouts?.ShowCallout("LASER BATTERY FIRED", new Color(1f, 0.36f, 0.40f, 1f));
+                Hud?.FloatingCallouts?.ShowCallout("LASER HIT", new Color(1f, 0.36f, 0.40f, 1f));
             }
             else if (spaceEv.Kind == "pdc")
             {
@@ -7598,9 +7594,7 @@ namespace TacSim.Core
             }
             else if (spaceEv.Kind == "impact")
             {
-                bool isKill = (spaceEv.Summary ?? string.Empty).IndexOf("disabled", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                              (spaceEv.Summary ?? string.Empty).IndexOf("derelict", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                              (spaceEv.Summary ?? string.Empty).IndexOf("destroyed", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isKill = spaceEv.IsKill;
                 SpaceStage.TriggerNavalWeaponVfx(isKill ? "kill" : "impact", vfxTarget);
                 ShipInterior?.TriggerHoloTankCombatPulse("impact", vfxTarget, isKill);
                 Hud?.TacticalBrackets?.TriggerArenaHitmarker(isKill ? ArenaHitmarkerKind.Kill : ArenaHitmarkerKind.Hit);
@@ -7617,6 +7611,7 @@ namespace TacSim.Core
                 string sum = spaceEv.Summary ?? string.Empty;
                 bool isRefusal = sum.IndexOf("no torpedo left", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  sum.IndexOf("no round left", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 sum.IndexOf("no laser fired", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  sum.IndexOf("refused", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (Audio != null)
                 {

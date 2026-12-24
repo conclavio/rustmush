@@ -608,7 +608,7 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
     let (mut rig, actor, npc, booking) =
         passengers::paid_arrival_at_ceres_from(stocked_with_passenger(true, true));
     // Load the current catalog, which must wait for the explicitly approved
-    // passenger v1 -> v2 upgrade before it can seed the later quest pack.
+    // passenger v1 -> v3 upgrade before it can seed the later quest pack.
     rig = reboot(rig, &[actor]);
     let plan = run(
         &mut rig.tw,
@@ -626,7 +626,7 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
         &format!("@atlas/pack apply {fingerprint}"),
     );
     assert!(
-        applied.contains("Applied tacsim.passengers.stickney@2:"),
+        applied.contains("Applied tacsim.passengers.stickney@3:"),
         "{applied}"
     );
     assert!(
@@ -978,6 +978,15 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
         .expect("Ilse must show turn_in marker once enrolled");
     assert_eq!(ilse_marker["marker"], "turn_in");
     assert_eq!(ilse_marker["symbol"], "?");
+    // A step of the tour is recorded with the person who takes it in.
+    assert_eq!(
+        snap_ready["active"][0]["next_step"],
+        "Record this step with Ilse Oduya-Brandt at Registry & Co-op Desk, Ceres Freeport (+quest/check)"
+    );
+    assert_eq!(
+        snap_ready["active"][0]["next_room_entry"],
+        "room.c05_registry"
+    );
 
     step(&mut rig, actor, ilse, STEP1, "check");
     step(&mut rig, actor, ilse, STEP1, "finish");

@@ -52,10 +52,9 @@ use self::my_listings::build_my_listings_json;
 use self::my_orders::build_my_orders_json;
 use self::obligations::build_obligations_json;
 use self::order_depth::build_order_depth_json;
-use crate::client_sync::decode_closed_params;
 use crate::port_feed_wire::{
-    FeedFrame, Reader, Sections, disabled_frame, enabled_store, hides_org, merged,
-    organization_name, panel_reply,
+    Reader, Sections, decode_closed_params, disabled_frame, enabled_store, hides_org, merged,
+    open_port_frame, organization_name, panel_reply,
 };
 use crate::store::TacsimStore;
 
@@ -226,14 +225,13 @@ fn build_port_finance_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_FINANCE_FEED, PORT_FINANCE_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, venue) = open_port_frame(
         w,
         actor,
         PORT_FINANCE_FEED,
         PORT_FINANCE_SCHEMA_VERSION,
         &params.sections,
     );
-    let venue = frame.venue.clone();
     frame.put("history_window_periods", json!(HISTORY_PERIODS));
     frame.put("history_period_ic_secs", json!(PERIOD_IC_SECS));
 

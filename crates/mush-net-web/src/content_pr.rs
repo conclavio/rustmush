@@ -159,18 +159,12 @@ struct BaselinedPrFile {
     baseline_content: Option<String>,
     #[serde(default)]
     baseline_sha256: Option<String>,
-    /// Hashes of other texts that the base branch may hold: those the author has sent in earlier
-    /// pull requests, since only the server knows which of them is merged.
-    #[serde(default)]
-    accepted_sha256: Vec<String>,
     content: String,
 }
 
 impl BaselinedPrFile {
     fn has_baseline(&self) -> bool {
-        self.baseline_hash().is_some()
-            || self.baseline_text().is_some()
-            || !self.accepted_sha256.is_empty()
+        self.baseline_hash().is_some() || self.baseline_text().is_some()
     }
 
     fn baseline_hash(&self) -> Option<String> {
@@ -1730,14 +1724,8 @@ fn compare_file_with_text(
     .flatten()
     .map(|form| sha256_hex(form.as_bytes()))
     .collect();
-    let accepted = file
-        .accepted_sha256
-        .iter()
-        .any(|hash| upstream_hashes.contains(&hash.trim().to_ascii_lowercase()));
 
-    let drift = if accepted {
-        None
-    } else if let Some(clean_hash) = file.baseline_hash() {
+    let drift = if let Some(clean_hash) = file.baseline_hash() {
         if clean_hash.len() != 64
             || !clean_hash
                 .bytes()

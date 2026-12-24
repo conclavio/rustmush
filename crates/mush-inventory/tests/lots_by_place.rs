@@ -2,18 +2,19 @@
 //! finds, after moves, deletes and a restart, and a reader is never told less because it is behind.
 //! Whoever listens is told of each place whose lots a commit changed (CL.28d).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mush_core::{
     ActionStateBootRecord, ActionTxn, CanonicalId, Ctx, GameModule, ModError, ModuleWrite,
-    Registrar, SceneId, TickCadence, read_count,
+    Registrar, SceneId, TickCadence, WorldEvent, WorldEventKind, read_count,
 };
 use mush_economy::{ExternalRef, VaultId};
 use mush_inventory::{
     EndpointRef, Grade, InventoryError, InventoryFamilies, InventoryHandleCell, InventoryModule,
-    InventoryStore, Lineage, Lot, LotCensus, LotId, LotWatch, indexed_lots_at, lots_at,
+    InventoryStore, Lineage, Lot, LotCensus, LotId, LotWatch, changed_places, indexed_lots_at,
+    lots_at,
 };
 use mush_testkit::TestWorld;
 use serde_json::Value;
@@ -25,10 +26,12 @@ fn at(vault: u64) -> EndpointRef {
     EndpointRef(VaultId(vault))
 }
 
-/// A module that asks [`lots_at`] of every place each second.
+/// A module that asks [`lots_at`] of every place each second, and notes the places that each commit
+/// changed.
 struct Asker {
     cell: InventoryHandleCell,
     told: Arc<Mutex<BTreeMap<u64, Vec<u64>>>>,
+    changed: Arc<Mutex<BTreeSet<u64>>>,
 }
 
 impl GameModule for Asker {
@@ -39,6 +42,15 @@ impl GameModule for Asker {
     fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
         let families = self.cell.get().expect("inventory registers first").clone();
         let told = Arc::clone(&self.told);
+        let (changed, of) = (Arc::clone(&self.changed), families.clone());
+        reg.subscribe(
+            WorldEventKind::ActionStateChanged,
+            Arc::new(move |ctx: &mut Ctx<'_>, ev: &WorldEvent| {
+                let places = changed_places(ctx, &of, ev);
+                let mut changed = changed.lock().expect("nobody panicked");
+                changed.extend(places.into_iter().map(|place| place.vault().0));
+            }),
+        );
         reg.tick(
             "asker.ask",
             TickCadence::Coarse(Duration::from_secs(1)),
@@ -69,6 +81,7 @@ struct Rig {
     tw: TestWorld,
     families: InventoryFamilies,
     told: Arc<Mutex<BTreeMap<u64, Vec<u64>>>>,
+    changed: Arc<Mutex<BTreeSet<u64>>>,
     /// Every typed document written, for the restart.
     typed: BTreeMap<(SmolStr, SmolStr), Value>,
 }
@@ -76,6 +89,7 @@ struct Rig {
 fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
     let cell = InventoryHandleCell::default();
     let told = Arc::default();
+    let changed = Arc::default();
     let ear = Ear::default();
     let inventory = InventoryModule::new()
         .with_lot_watch(Arc::new(ear.clone()))
@@ -84,6 +98,7 @@ fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
     let asker = Asker {
         cell: Arc::clone(&cell),
         told: Arc::clone(&told),
+        changed: Arc::clone(&changed),
     };
     let mut tw = TestWorld::with_modules(vec![Box::new(inventory), Box::new(asker)]);
     let records = typed
@@ -98,6 +113,7 @@ fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
         tw,
         families: cell.get().expect("registered").clone(),
         told,
+        changed,
         typed,
     }
 }
@@ -202,6 +218,37 @@ impl Rig {
         let told = self.told.lock().expect("nobody panicked");
         told.get(&vault).cloned().unwrap_or_default()
     }
+}
+
+/// **A commit says whose goods it changed**: a pool by its book, because the key of a pool names no
+/// place, a lot where it came to, and the place that a lot left by its count of them.
+#[test]
+fn a_commit_names_the_places_whose_goods_it_changed() {
+    let mut rig = boot(BTreeMap::new());
+    let metals = CanonicalId::new("metals").expect("a good");
+    let changed = |rig: &Rig| std::mem::take(&mut *rig.changed.lock().expect("nobody panicked"));
+    rig.commit(true, |families, txn| {
+        families.credit(txn, at(1), &metals, 30).map(|_| ())
+    });
+    assert_eq!(changed(&rig), [1].into(), "goods came to a pool");
+    rig.commit(true, |families, txn| {
+        families
+            .transfer(txn, at(1), at(2), &metals, 10)
+            .map(|_| ())
+    });
+    assert_eq!(changed(&rig), [1, 2].into(), "from pool to pool");
+    rig.make(true, 3, [5]);
+    assert_eq!(changed(&rig), [3].into(), "a lot was made");
+    rig.commit(true, |families, txn| {
+        families
+            .relocate_lots(txn, &[LotId(5)], at(3), at(4))
+            .map(|_| ())
+    });
+    assert_eq!(changed(&rig), [3, 4].into(), "it was moved");
+    rig.commit(true, |families, txn| {
+        families.dissolve(txn, at(4), LotId(5)).map(|_| ())
+    });
+    assert_eq!(changed(&rig), [4].into(), "and went into the pool there");
 }
 
 fn a_lot(id: u64, vault: u64) -> Lot {

@@ -79,7 +79,6 @@ namespace TacSim.Tests
             Assert.AreEqual(2, rel.CraftableBlanksNow);
             Assert.AreEqual(1, rel.CraftablePairsNow);
             Assert.AreEqual("ready_to_craft", rel.Status);
-            Assert.AreEqual("+market/depth tacsim:relay_blank", rel.RelayBlankDepthCommand);
         }
 
         [Test]

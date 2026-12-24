@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::Frame;
 use crate::chart::SKY_CHART_FEED;
 use crate::frame::Rgb;
+use crate::marks::ContactMarks;
 use crate::math::Det as _;
 use crate::overlay::{
     BAD, BORDER, DIM, FRIEND, GOOD, HOSTILE, LOCK, ORE, PANEL, TEXT, WARN, YOU, draw_card,
@@ -54,6 +55,8 @@ const Z_HOLOTANK: i32 = -50;
 /// The 3D Holo-Tank as a [`Picture`].
 #[derive(Debug, Default)]
 pub struct HolotankPicture {
+    /// Where the last picture drew its contacts.
+    pub marks: ContactMarks,
     #[cfg(feature = "encode")]
     kitty_hash: Option<u64>,
     #[cfg(feature = "encode")]
@@ -149,9 +152,11 @@ impl Picture for HolotankPicture {
     }
 
     fn draw(&mut self, frame: &mut Frame, feeds: &dyn Feeds, look: &Look) -> bool {
+        self.marks.clear();
         if let Some(bubble) = feeds.feed(SPACE_HOLOTANK_FEED) {
             if let Some(scene) = bubble_holotank_scene(frame, bubble, look) {
                 scene.draw(frame);
+                self.marks = scene.marks;
             } else {
                 draw_card(frame, "NO HOLOTANK TELEMETRY");
             }
@@ -377,6 +382,9 @@ pub fn bubble_holotank_scene(frame: &Frame, holo: &Value, look: &Look) -> Option
                 shape,
                 colour: col,
             });
+            if !is_you {
+                scene.mark(c.get("id").and_then(Value::as_str), (ex, ey), 2 * s);
+            }
             if locked {
                 scene.push(Item::Marker {
                     at: (ex, ey),
@@ -576,16 +584,18 @@ pub fn sky_holotank_scene(frame: &Frame, sky: &Value, look: &Look) -> Option<Sce
 }
 
 /// Draw a compact 3D Holo-Tank inset into `rect = (x, y, w, h)` on `frame`
-/// (used in the top-left corner of the Space Bridge Canopy).
+/// (used in the top-left corner of the Space Bridge Canopy). Returns where it drew the contacts,
+/// from the corner of `rect`.
 pub fn draw_holotank_inset(
     frame: &mut Frame,
     rect: (i64, i64, i64, i64),
     feeds: &dyn Feeds,
     look: &Look,
-) {
+) -> ContactMarks {
+    let mut marks = ContactMarks::default();
     let (rx, ry, rw, rh) = rect;
     if rw < 32 || rh < 32 {
-        return;
+        return marks;
     }
     fill_rect(frame, rx, ry, rw, rh, PANEL);
     outline_rect(frame, rx, ry, rw, rh, BORDER);
@@ -707,6 +717,9 @@ pub fn draw_holotank_inset(
                     line(frame, pfx, pfy, pex, pey, STALK_UP);
                 }
                 fill_rect(frame, pex - 1, pey - 1, 3, 3, col);
+                if let Some(id) = c.get("id").and_then(Value::as_str) {
+                    marks.about(id, (pex - rx, pey - ry), 1);
+                }
                 if c.get("locked").and_then(Value::as_bool) == Some(true) {
                     outline_rect(frame, pex - 3, pey - 3, 7, 7, LOCK);
                 }
@@ -733,6 +746,7 @@ pub fn draw_holotank_inset(
         }
     }
     let _ = text(frame, rx + 4, ry + 3, "HOLO", DIM, 1);
+    marks
 }
 
 #[cfg(test)]

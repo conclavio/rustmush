@@ -1,9 +1,9 @@
 {
   "manifest": {
     "id": "tacsim.quests.first_steps",
-    "version": 2,
+    "version": 3,
     "kind": "campaign_seed",
-    "digest": "28df05748cea045a81c2d98b712f2bd58d6f1010abe5ff52d61d6a3fe06ace26",
+    "digest": "a654803cbb00352d2ac552e80b376f38bce0093879eae3b45262cbaad591ff82",
     "requires": [
       {
         "id": "neighborhood.ceres_freeport",
@@ -11,11 +11,11 @@
       },
       {
         "id": "neighborhood.stickney_yards",
-        "version": 4
+        "version": 5
       },
       {
         "id": "tacsim.passengers.ceres",
-        "version": 1
+        "version": 2
       }
     ]
   },

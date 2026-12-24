@@ -465,6 +465,9 @@ export function historicalSnapshotPath(repoPath: string, oldVersion: number): st
   return `${base}${separator}${safeVer}.json`;
 }
 
+/** The prefix of the pack that a unit design ships in (doc 31 D-31-9). Its file is `units/design_<name>.json`. */
+export const DESIGN_PACK_PREFIX = "tacsim.pack.design.";
+
 /**
  * Generate the 3-line Rust registration snippet when a staffer authors a brand-new
  * pack file rather than adding entries to an existing compiled-in pack (D-34-5). A look is

@@ -42,12 +42,6 @@ pub(super) fn build_facility_json(
         && mush_economy::acts_for(w, actor, operator))
     .then(|| refused(operator));
     let (booking_fee_minor, booking_fee_text) = money_opt(w, facility.booking_fee_minor());
-    let (daily_cost_minor, daily_cost_text) = money_opt(
-        w,
-        facility
-            .cost()
-            .map(mush_industry::FacilityCostDef::daily_cost_minor),
-    );
 
     json!({
         "front": front.word(),
@@ -65,8 +59,6 @@ pub(super) fn build_facility_json(
         "order_for_operator_blocked_text": for_operator.flatten(),
         "booking_fee_minor": booking_fee_minor,
         "booking_fee_text": booking_fee_text,
-        "daily_cost_minor": daily_cost_minor,
-        "daily_cost_text": daily_cost_text,
         "storage_grace_ic_days": STORAGE_GRACE_SECS / DAY_SECS,
     })
 }

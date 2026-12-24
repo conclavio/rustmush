@@ -280,8 +280,7 @@ fn crit17_housing_denies_timed_portal_before_travel_hook_intercepts() {
 
 /// Doc 53 unit CL.28a: the server that runs has the ear of `port.finance` on its market, on its
 /// economy and on its inventory (CL.28d), so a player is told when a bid, a debt, an account or a lot of
-/// theirs changes. TacSim's own
-/// composition, which its tests boot, installs the same ear by itself.
+/// theirs changes. TacSim's own composition, which its tests boot, installs the same ear by itself.
 #[test]
 fn a_players_bid_and_debt_are_told_to_their_panel() {
     use mush_economy::{AccountId, Amount, EconomicClock, EconomicDeadline, InstrumentId};
@@ -454,8 +453,15 @@ fn a_players_bid_and_debt_are_told_to_their_panel() {
     };
     let (listings, debts) = ("port.finance/my_listings", "port.finance/obligations");
     let purse = ["port.finance/accounts", "port.finance/credit"];
-    assert_eq!(told(bidder), [&purse[..], &[listings, debts]].concat());
+    let balance = "port.trade/balance";
+    assert_eq!(
+        told(bidder),
+        [&purse[..], &[listings, debts, balance]].concat()
+    );
     let lots = "port.finance/lots";
-    assert_eq!(told(creditor), [&purse[..], &[lots, debts]].concat());
+    assert_eq!(
+        told(creditor),
+        [&purse[..], &[lots, debts, balance]].concat()
+    );
     assert_eq!(told(stranger), [""; 0]);
 }

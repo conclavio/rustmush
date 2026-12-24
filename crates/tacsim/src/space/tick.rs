@@ -46,6 +46,7 @@ use super::bubble::{
     BubbleId, BubbleInputCommand, BubbleInputTape, BubbleSnapshot, DERELICT_LIFE_SUPPORT_S,
     EmconPosture, HullStatus, LocalSpaceBubble, SpaceShipState, admitted_party,
 };
+use super::combat_rows::Tracks;
 use super::custody::{
     check_in_space_unit, check_out_space_unit, instantiate_stock_space_unit,
     record_space_combat_to_black_box, space_ship_from_tactical_unit,
@@ -145,6 +146,10 @@ pub struct BubbleCarrierEntry {
     /// hold it in the bubble.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub broken_off: bool,
+    /// **The guidance order that steers it against its lock** (doc 53 Q-53-15,
+    /// [`super::guidance`]): `Intercept`, `MatchVelocity`, or `Manual` for none.
+    #[serde(default, skip_serializing_if = "FreeFlightGuidanceMode::is_manual")]
+    pub guidance: FreeFlightGuidanceMode,
 }
 
 /// **The thinks a bubble owes its next step** (doc 44 unit MW.11, Q-44-28;
@@ -224,6 +229,13 @@ pub struct ActiveInterdictionBubble {
     /// hull once, on its own state.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub stood_down: std::collections::BTreeSet<ObjId>,
+    /// What each carrier's crew was told of the shots (Q-53-16).
+    #[serde(
+        default,
+        with = "super::bubble::vec_tuple_map",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub combat: BTreeMap<ObjId, super::combat_rows::CombatLog>,
     /// **The thinks this bubble owes its next step** (doc 44 unit MW.11): set when a step
     /// collects its minds' thinks, cleared when their answers land at the head of the next.
     /// The batch itself is in RAM ([`super::thinks::ThinkHost`]); a bubble read back with
@@ -404,6 +416,25 @@ impl ActiveInterdictionBubble {
         }
     }
 
+    /// The guidance order that steers `hull` against its lock; `Manual` for none.
+    #[must_use]
+    pub fn guidance_for(&self, hull: ObjId) -> FreeFlightGuidanceMode {
+        self.carriers
+            .get(&hull)
+            .map_or(FreeFlightGuidanceMode::Manual, |entry| entry.guidance)
+    }
+
+    /// Put `hull` under a guidance order against its lock, or end it with `Manual`. She flies no
+    /// `+helm/approach` beside it.
+    pub(super) fn set_guidance_for(&mut self, hull: ObjId, mode: FreeFlightGuidanceMode) {
+        if !mode.is_manual() {
+            self.set_approaching_derelict_for(hull, false);
+        }
+        if let Some(entry) = self.carriers.get_mut(&hull) {
+            entry.guidance = mode;
+        }
+    }
+
     /// Set `holding_for_salvage` for `hull` (`SF.R12`).
     pub fn set_holding_for_salvage_for(&mut self, hull: ObjId, val: bool) {
         self.set_holding_for_salvage_for_with_deadline(hull, val, None);
@@ -478,7 +509,8 @@ impl ActiveInterdictionBubble {
                     .iter()
                     .any(|&cp| self.bubble.party_relation(cp, ship.party) == Relation::Hostile)
         });
-        if has_operational_hostile || self.picket.is_some() || self.approaching_derelict {
+        let steers = self.carriers.values().any(|c| !c.guidance.is_manual());
+        if has_operational_hostile || self.picket.is_some() || self.approaching_derelict || steers {
             COMBAT_STEP_WALL_MS
         } else {
             CRUISE_STEP_WALL_MS
@@ -827,7 +859,8 @@ pub struct SpaceDerelictRecord {
     pub salvage_title_status: Option<CustodyTitleStatus>,
 }
 
-/// Guidance attitude mode for a ship in Tier-1 free flight (`SF.R4`, `35a` §5 #5).
+/// Guidance attitude mode for a ship in Tier-1 free flight (`SF.R4`, `35a` §5 #5). In an encounter
+/// `Intercept` and `MatchVelocity` steer her against her lock ([`super::guidance`]).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FreeFlightGuidanceMode {
     /// Manual attitude (`+helm/heading`).
@@ -851,7 +884,22 @@ pub enum FreeFlightGuidanceMode {
     MatchVelocity,
 }
 
+/// The speed against her target that a ship under `intercept` or `match` leaves alone, m/s: in
+/// free flight (`35a` §5 #5), and against her lock in an encounter.
+pub const GUIDANCE_DRIFT_MPS: i64 = 5;
+
+/// How near a ship is brought to what she approaches, metres: where `+helm/approach` has arrived
+/// at a derelict, and where `+helm/guidance intercept` stops beside her lock.
+pub const APPROACH_ARRIVED_M: i64 = 250;
+
 impl FreeFlightGuidanceMode {
+    /// Whether nothing but the crew steers her.
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub const fn is_manual(&self) -> bool {
+        matches!(self, Self::Manual)
+    }
+
     /// Parse a guidance mode token (`manual`, `prograde`, `retrograde`, `radial_in`, `radial_out`,
     /// `normal`, `anti_normal`, `intercept`, `match_velocity` / `match`).
     #[must_use]
@@ -930,6 +978,9 @@ pub struct SpaceFreeFlightRecord {
     pub guidance: FreeFlightGuidanceMode,
     /// Whether `Intercept` / `MatchVelocity` has flipped to braking against the target-relative velocity.
     pub braking_flipped: bool,
+    /// Her bank angle, whole degrees (`+helm/roll`).
+    #[serde(default)]
+    pub roll_deg: i32,
     /// W-clock IC timestamp (seconds) when the hull decoupled.
     pub decoupled_at_ic_s: i64,
     /// W-clock IC timestamp (seconds) of the last integration step.
@@ -943,6 +994,33 @@ pub struct SpaceFreeFlightRecord {
 }
 
 impl SpaceFreeFlightRecord {
+    /// Where her guidance mode points her nose, as each mode of [`FreeFlightGuidanceMode`] says.
+    /// `None` for a mode that points it nowhere, which leaves it to `+helm/heading`.
+    #[must_use]
+    pub(super) fn guided_nose(&self) -> Option<[i64; 3]> {
+        let (r, v) = (self.pos_km, self.vel_mps);
+        let normal = || {
+            [(1, 2), (2, 0), (0, 1)].map(|(a, b)| {
+                // Only the direction is read, so a thousandth of it keeps the product in range.
+                let part =
+                    i128::from(r[a]) * i128::from(v[b]) - i128::from(r[b]) * i128::from(v[a]);
+                i64::try_from(part / 1_000).unwrap_or(0)
+            })
+        };
+        let back = |way: [i64; 3]| way.map(i64::saturating_neg);
+        match self.guidance {
+            FreeFlightGuidanceMode::Prograde => Some(v),
+            FreeFlightGuidanceMode::Retrograde => Some(back(v)),
+            FreeFlightGuidanceMode::RadialOut => Some(r),
+            FreeFlightGuidanceMode::RadialIn => Some(back(r)),
+            FreeFlightGuidanceMode::Normal => Some(normal()),
+            FreeFlightGuidanceMode::AntiNormal => Some(back(normal())),
+            FreeFlightGuidanceMode::Manual
+            | FreeFlightGuidanceMode::Intercept
+            | FreeFlightGuidanceMode::MatchVelocity => None,
+        }
+    }
+
     /// The prepaid reaction mass (tonnes) still unflown at `now_ic_s` (`SF.R25`, doc 35d §2 #5).
     ///
     /// A flight with an arrival deadline (`+ship/undock <cluster|body>`) burns its prepaid
@@ -984,7 +1062,7 @@ impl SpaceFreeFlightRecord {
             return;
         }
         // Target-relative flip check (`35a` §5 #5): only flip when relative speed to the target
-        // exceeds 5 m/s (`v_rel_sq > 25`).
+        // exceeds [`GUIDANCE_DRIFT_MPS`].
         if matches!(
             self.guidance,
             FreeFlightGuidanceMode::Intercept | FreeFlightGuidanceMode::MatchVelocity
@@ -994,7 +1072,7 @@ impl SpaceFreeFlightRecord {
             let rvy = i128::from(self.vel_mps[1]) - i128::from(tv[1]);
             let rvz = i128::from(self.vel_mps[2]) - i128::from(tv[2]);
             let v_rel_sq = rvx * rvx + rvy * rvy + rvz * rvz;
-            self.braking_flipped = v_rel_sq > 25;
+            self.braking_flipped = v_rel_sq > i128::from(GUIDANCE_DRIFT_MPS).pow(2);
         } else {
             self.braking_flipped = false;
         }
@@ -1511,9 +1589,22 @@ impl SpaceBubbleBook {
     }
 }
 
+/// **Put `hull` in free flight, or end it with `None`**: the one writer of a flight that begins or
+/// ends, so whoever reads her voyage in a port feed is told each time.
+pub(crate) fn set_free_flight(w: &mut World, hull: ObjId, flight: Option<SpaceFreeFlightRecord>) {
+    let Some(book) = w.module_state_mut::<SpaceBubbleBook>() else {
+        return;
+    };
+    match flight {
+        Some(record) => book.free_flights.insert(hull, record),
+        None => book.free_flights.remove(&hull),
+    };
+    crate::panel_marks::voyage_changed(w, hull);
+}
+
 /// Apply an authoritative [`BubbleInputCommand`] to the active interdiction bubble for `hull`,
-/// recording the command on its deterministic [`BubbleInputTape`], appending a snapshot, and
-/// logging any resulting combat impacts to both hulls' black-box flight recorders in
+/// recording the command on its deterministic [`BubbleInputTape`], appending a snapshot, filing
+/// what each crew is told of it ([`super::combat_rows`]), and logging any resulting combat impacts to both hulls' black-box flight recorders in
 /// [`SalvageClaimBook`] (`SF.R2`, `SF.R3`, `D-35-1`, `D-35-12`).
 pub fn apply_bubble_command(
     w: &mut World,
@@ -1527,7 +1618,9 @@ pub fn apply_bubble_command(
     let Some(active) = book.active_for_hull_mut(hull) else {
         return Vec::new();
     };
+    let held = Tracks::of(active);
     let events = active.tape.record_and_apply(&mut active.bubble, cmd);
+    super::combat_rows::file(active, &held, &events);
     active.compact_tape_if_needed();
     if events.is_empty() {
         return events;
@@ -2337,6 +2430,7 @@ pub fn persist_space_state(ctx: &mut Ctx<'_>) {
             store.space_state_held = true;
         }
     }
+    crate::port_operations_feed::space_saved(ctx);
 }
 
 /// Hydrate [`SpaceBubbleBook`], [`SalvageClaimBook`], `mush-sim` [`mush_sim::tick::StandingOrderBook`],
@@ -3321,6 +3415,10 @@ fn expire_linkdead_grace_for_hull(ctx: &mut Ctx<'_>, hull: ObjId) {
             ff.burn_remaining_ic_s = None;
             ff.guidance = FreeFlightGuidanceMode::Retrograde;
         }
+        // Q-53-15: the mind has the helm, so her crew's guidance order is over with it.
+        if let Some(active) = book.active_for_hull_mut(hull) {
+            active.set_guidance_for(hull, FreeFlightGuidanceMode::Manual);
+        }
         if let Some(cs) = book.cluster_sessions.get_mut(&hull) {
             cs.approaching_rock = None;
             cs.ship_vel_mmps = [0, 0, 0];
@@ -3376,8 +3474,9 @@ fn handle_crew_revived_or_connected(ctx: &mut Ctx<'_>, player: ObjId) {
         crate::port::voyage::narrate_hull(
             ctx,
             hull,
-            "[SPACE] Bridge link restored; the backup mind stands down; manual helm and tactical authority resumed.",
+            "[SPACE] Bridge link restored; the backup mind stands down; helm and tactical authority resumed.",
         );
+        super::guidance::tell_it_goes_on(ctx, hull);
     }
 }
 
@@ -3886,6 +3985,9 @@ pub fn deliver_active_tow_at_port(ctx: &mut Ctx<'_>, tug_hull: ObjId, now: &Cloc
             now,
         );
         let _ = mush_sim::place(ctx, derelict_hull, port_domain, port_pose);
+        // The lane tells of an arrival only for a ship with a journey.
+        crate::panel_marks::docked(ctx.w, derelict_hull);
+        crate::services::haul::on_docked(ctx.w, derelict_hull);
         let op_id = ctx.w.module_state::<SpaceBubbleBook>().and_then(|b| {
             b.space_custody
                 .get(&derelict_hull)
@@ -4248,6 +4350,7 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             let _ = check_in_space_unit(ctx, ch, &ship, now.at);
         }
         let _ = resume_carrier_journey(ctx, ch, now);
+        crate::panel_marks::voyage_changed(ctx.w, ch);
         if let Some(new_cursor) = ctx
             .w
             .module_state::<JourneyBook>()
@@ -4366,6 +4469,7 @@ fn clear_resolved_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
 
         for (ch, _, _, _) in &carrier_entries {
             let _ = resume_carrier_journey(ctx, *ch, now);
+            crate::panel_marks::voyage_changed(ctx.w, *ch);
             if let Some(new_cursor) = ctx
                 .w
                 .module_state::<JourneyBook>()
@@ -4478,6 +4582,7 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
             hull,
             "carrier hull disabled into an open-epoch derelict",
         );
+        crate::panel_marks::voyage_changed(ctx.w, hull);
         let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
         crate::port::voyage::narrate_hull(ctx, hull, line);
         // Her crew's last frame is one of a fight that is over (review 53a B-215).
@@ -4606,6 +4711,7 @@ fn settle_disabled_carrier_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                 hull,
                 "carrier hull disabled into an open-epoch derelict",
             );
+            crate::panel_marks::voyage_changed(ctx.w, hull);
             let line = "[SPACE] Drive offline; hull adrift as an open-epoch derelict with 48 hours of life support.";
             crate::port::voyage::narrate_hull(ctx, hull, line);
             // Her crew's last frame is one of a fight that is over (review 53a B-215).
@@ -4663,6 +4769,8 @@ struct BubbleTickOut {
     combat_reports: Vec<CombatReport>,
     /// What damage control tells each carrier's crew (Q-53-12).
     patch_lines: Vec<(ObjId, String)>,
+    /// The guidance orders that ended, for each carrier's bridge (Q-53-15).
+    guidance_lines: Vec<(ObjId, String)>,
 }
 
 /// **One bubble's step on one tick** (`SF.R10`, `SF.R29`; doc 44 unit MW.11, Q-44-28).
@@ -4758,6 +4866,7 @@ fn step_bubble(
         }
     }
     // The answers land, in the order they were collected, through the one applier.
+    let held = Tracks::of(active);
     let mut events = Vec::new();
     for mut answer in answers {
         // A ship that has left the bubble since the think was collected names nothing now:
@@ -4775,6 +4884,7 @@ fn step_bubble(
             dt_wall_ms,
         );
     }
+    super::combat_rows::file(active, &held, &events);
     for (chull, cship_id, _, _) in active.all_carrier_hulls() {
         if linkdead_hulls
             .get(&chull)
@@ -4814,6 +4924,13 @@ fn step_bubble(
                 );
             }
         }
+        // Q-53-15: guidance steers her, so the throttle order from before it waits.
+        if !active.guidance_for(chull).is_manual() {
+            if let Some(line) = super::guidance::steer(active, chull, dt_wall_ms, &mut events) {
+                out.guidance_lines.push((chull, line));
+            }
+            continue;
+        }
         if let Some(order) = tick.standing_orders.get(chull, OrderChannel::Thrust)
             && let OrderValue::Scalar { value } = order.value()
             && *value <= 0
@@ -4833,13 +4950,16 @@ fn step_bubble(
             );
         }
     }
-    events.extend(active.tape.record_and_apply(
+    let held = Tracks::of(active);
+    let flown = active.tape.record_and_apply(
         &mut active.bubble,
         BubbleInputCommand::StepWall {
             dt_wall_ms,
             ic_now_s,
         },
-    ));
+    );
+    super::combat_rows::file(active, &held, &flown);
+    events.extend(flown);
     if active.approaching_derelict || active.carriers.values().any(|c| c.approaching_derelict) {
         step_derelict_approach_in_bubble(active, dt_wall_ms);
     }
@@ -4960,6 +5080,7 @@ fn step_active_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         ran_picket_hulls,
         combat_reports,
         patch_lines,
+        guidance_lines,
     } = out;
     // A bubble that has closed leaves no batch behind.
     host.keep_bubbles(&book.by_domain.keys().copied().collect());
@@ -4970,8 +5091,13 @@ fn step_active_bubbles(ctx: &mut Ctx<'_>, now: &ClockStamp) {
     for (hull, flown) in backup_flown {
         super::backup::settle_bubble_backup(ctx, hull, flown);
     }
+    // Every carrier is sent her frame at the end of this step.
+    let _ = super::combat_rows::tell(ctx);
     for (hull, line) in patch_lines {
         crate::port::voyage::narrate_hull(ctx, hull, &line);
+    }
+    for (hull, line) in guidance_lines {
+        super::guidance::tell_bridge(ctx, hull, &line);
     }
 
     let burned_hulls: Vec<ObjId> = ctx
@@ -5231,8 +5357,8 @@ fn step_free_flight_records(ctx: &mut Ctx<'_>, now: &ClockStamp) {
         .unwrap_or_default();
     for (hull, cluster) in arrived_clusters {
         let _ = super::mining::ensure_cluster_laid_up(ctx, &cluster, hull);
+        set_free_flight(ctx.w, hull, None);
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-            book.free_flights.remove(&hull);
             let existing_drones = book
                 .cluster_sessions
                 .get(&hull)
@@ -5711,7 +5837,7 @@ fn step_derelict_approach_in_bubble(active: &mut ActiveInterdictionBubble, dt_wa
         let step_m = ((i128::from(eff_accel_mmps2) * 6_000 * i128::from(step_ms))
             / (12_902 * 1_000))
             .clamp(500, 12_000) as i64;
-        let (new_dist, closing_dv_mmps) = if dist_m <= 250 {
+        let (new_dist, closing_dv_mmps) = if dist_m <= APPROACH_ARRIVED_M {
             if dist_m > 120 {
                 carrier.pos_m = [d_pos[0].saturating_sub(120), d_pos[1], d_pos[2]];
             }
@@ -5759,8 +5885,8 @@ fn step_derelict_approach_in_bubble(active: &mut ActiveInterdictionBubble, dt_wa
         }
 
         let rel_speed_after = super::picket::relative_speed_3d_mmps(carrier.vel_mmps, d_vel);
-        let arrived =
-            new_dist <= 250 && rel_speed_after <= super::docking::MAX_DOCKING_INIT_REL_SPEED_MMPS;
+        let arrived = new_dist <= APPROACH_ARRIVED_M
+            && rel_speed_after <= super::docking::MAX_DOCKING_INIT_REL_SPEED_MMPS;
         let out_of_fuel = carrier.propellant_kg == 0 || carrier.delta_v_mps <= 0;
         if arrived || out_of_fuel {
             if let Some(chull) = carrier_hull {
@@ -5935,10 +6061,12 @@ fn promote_due_interdictions(ctx: &mut Ctx<'_>, now: &ClockStamp) {
                         op_foes: foes.iter().map(|f| f.0).collect(),
                         apart_since_wall_s: None,
                         broken_off: false,
+                        guidance: FreeFlightGuidanceMode::Manual,
                     },
                 );
                 active.ship_hulls.insert(carrier_ship_id, hull);
                 active.bubble.insert_ship(carrier_ship);
+                super::combat_rows::join(active, hull, now.at);
             }
             let line = "[SPACE] Interdiction contact detected at waypoint boundary; joined active domain space bubble on 1:1 wall clock.";
             crate::port::voyage::narrate_hull(ctx, hull, line);
@@ -6235,6 +6363,7 @@ fn build_interdiction_bubble(
             op_foes: Vec::new(),
             apart_since_wall_s: None,
             broken_off: false,
+            guidance: FreeFlightGuidanceMode::Manual,
         },
     );
 
@@ -6263,6 +6392,7 @@ fn build_interdiction_bubble(
         interdictor_seal,
         interdictor_contacts: super::view::ContactBook::default(),
         stood_down: std::collections::BTreeSet::new(),
+        combat: BTreeMap::new(),
         thinks_owed: None,
     })
 }
@@ -6580,11 +6710,11 @@ mod thinks_tests;
 
 /// Doc 44 unit MW.9: the interdictor on the one applier, and its stand-down hull by hull.
 #[cfg(test)]
-mod interdictor_tests {
+pub(super) mod interdictor_tests {
     use super::*;
     use crate::space::view::Stop;
 
-    const INTERDICTOR: &str = "interdictor.5.1";
+    pub(in crate::space) const INTERDICTOR: &str = "interdictor.5.1";
     const ESCORT: ObjId = ObjId(20);
     const RUNNER: ObjId = ObjId(21);
 
@@ -6602,13 +6732,16 @@ mod interdictor_tests {
             op_foes: Vec::new(),
             apart_since_wall_s: None,
             broken_off: false,
+            guidance: FreeFlightGuidanceMode::Manual,
         }
     }
 
     /// An interdiction bubble with no customs picket: the interdictor, lurking dark at rest,
     /// and `carriers` as `(hull, party, position, velocity)`, each hostile to it both ways and
     /// friends of one another.
-    fn interdiction(carriers: &[(ObjId, PartyId, [i64; 3], [i64; 3])]) -> ActiveInterdictionBubble {
+    pub(in crate::space) fn interdiction(
+        carriers: &[(ObjId, PartyId, [i64; 3], [i64; 3])],
+    ) -> ActiveInterdictionBubble {
         let mut bubble = LocalSpaceBubble::new("bubble.test.int", "domain.5", "Test", 1_000);
         let mut interdictor = SpaceShipState::new_corvette(
             INTERDICTOR,
@@ -6670,6 +6803,7 @@ mod interdictor_tests {
             ),
             interdictor_contacts: super::super::view::ContactBook::default(),
             stood_down: std::collections::BTreeSet::new(),
+            combat: BTreeMap::new(),
             thinks_owed: None,
         }
     }
@@ -7088,6 +7222,42 @@ mod interdictor_tests {
         assert!(reloaded_seal(None, None).is_none());
     }
 
+    /// Q-53-15: each guidance mode that names a course gives a ship in free flight her nose.
+    #[test]
+    fn cl8b_a_course_points_the_nose_in_free_flight() {
+        use FreeFlightGuidanceMode as Mode;
+        let place = mush_core::CanonicalId::new("ceres").expect("cid");
+        for (guidance, nose) in [
+            (Mode::Prograde, Some([0, 18_000, 0])),
+            (Mode::Retrograde, Some([0, -18_000, 0])),
+            (Mode::RadialOut, Some([414_000_000, 0, 0])),
+            (Mode::RadialIn, Some([-414_000_000, 0, 0])),
+            (Mode::Normal, Some([0, 0, 7_452_000_000])),
+            (Mode::AntiNormal, Some([0, 0, -7_452_000_000])),
+            (Mode::Manual, None),
+            (Mode::Intercept, None),
+            (Mode::MatchVelocity, None),
+        ] {
+            let ff = SpaceFreeFlightRecord {
+                hull: ObjId(42),
+                origin_place: place.clone(),
+                target_place: place.clone(),
+                pos_km: [414_000_000, 0, 0],
+                vel_mps: [0, 18_000, 0],
+                thrust_mmps2: [0, 0, 0],
+                burn_remaining_ic_s: None,
+                guidance,
+                braking_flipped: false,
+                roll_deg: 0,
+                decoupled_at_ic_s: 0,
+                last_ic_s: 0,
+                cluster_arrival_ic_s: None,
+                prepaid_unflown_t: 0,
+            };
+            assert_eq!(ff.guided_nose(), nose, "{guidance:?}");
+        }
+    }
+
     #[test]
     fn high15_free_flight_does_not_integrate_unpaid_thrust_without_timed_burn() {
         let place = mush_core::CanonicalId::new("ceres").expect("cid");
@@ -7101,6 +7271,7 @@ mod interdictor_tests {
             burn_remaining_ic_s: None,
             guidance: FreeFlightGuidanceMode::Manual,
             braking_flipped: false,
+            roll_deg: 0,
             decoupled_at_ic_s: 1_000,
             last_ic_s: 1_000,
             cluster_arrival_ic_s: None,
@@ -7480,6 +7651,7 @@ mod interdictor_tests {
                     burn_remaining_ic_s: Some(300),
                     guidance: FreeFlightGuidanceMode::Intercept,
                     braking_flipped: false,
+                    roll_deg: 0,
                     decoupled_at_ic_s: 100,
                     last_ic_s: 100,
                     cluster_arrival_ic_s: Some(500),
@@ -7675,6 +7847,7 @@ mod interdictor_tests {
                 op_foes: Vec::new(),
                 apart_since_wall_s: None,
                 broken_off: false,
+                guidance: FreeFlightGuidanceMode::Manual,
             },
         );
         carriers.insert(
@@ -7692,6 +7865,7 @@ mod interdictor_tests {
                 op_foes: Vec::new(),
                 apart_since_wall_s: None,
                 broken_off: false,
+                guidance: FreeFlightGuidanceMode::Manual,
             },
         );
         let mut active = ActiveInterdictionBubble {
@@ -7720,6 +7894,7 @@ mod interdictor_tests {
             carriers,
             ship_hulls: BTreeMap::new(),
             stood_down: std::collections::BTreeSet::new(),
+            combat: BTreeMap::new(),
         };
 
         // 1. Ordnance in flight pauses approach stepping (no teleport while missiles fly).

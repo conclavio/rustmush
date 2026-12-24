@@ -1219,7 +1219,7 @@ namespace TacSim.UI
                 : 0.5;
             // Review B-201: Respect actual free hold (0t when full or unhydrated; never invent 100t).
             int estHoldT = Math.Max(0, mkt.FreeHoldTonnes);
-            long estHoldGrossMinor = mkt.BestBidMinor * Math.Min(estHoldT, mkt.WantedQty);
+            long estHoldGrossMinor = mkt.BestBidMinor * Math.Min(estHoldT, mkt.BestBidQty);
             GroundChartFrame.TryParsePassageTelemetry(site.Passage, out int burnT, out _);
             int rtFuelT = burnT > 0 ? burnT * 2 : 0;
             long crPerFuelT = rtFuelT > 0
@@ -1597,7 +1597,8 @@ namespace TacSim.UI
                 }
             }
 
-            if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var q))
+            TacSimTradeAndShipState.WashFamilyOreMarketQuote q = default;
+            if (_tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out q))
             {
                 string srcTag = q.IsLiveBulletin ? "daily" : "ref";
                 string holdPart = q.FreeHoldTonnes > 0 && q.EstFullHoldMinor > 0
@@ -1610,6 +1611,10 @@ namespace TacSim.UI
                         : string.Empty);
                 _washMarketBannerText.text =
                     $"<color=#FFDD66><b>{MushProtocol.EscapeUnityRichText(q.OreLabel.ToUpperInvariant())}:</b></color> Best <b>{q.BestBidMinor / 100.0:0.00}cr/t</b> @ {MushProtocol.EscapeUnityRichText(q.BestPortLabel)} ({srcTag}){holdPart}{comparePart}";
+            }
+            else if (!string.IsNullOrEmpty(q.OreLabel))
+            {
+                _washMarketBannerText.text = $"{q.OreLabel.ToUpperInvariant()}: No port bids for it now";
             }
             else
             {
@@ -1935,7 +1940,7 @@ namespace TacSim.UI
                     {
                         int rtFuel = siteBurnT * 2;
                         int holdT = siteVal.FreeHoldTonnes > 0 ? siteVal.FreeHoldTonnes : 100;
-                        long crPerFuel = (long)Math.Round(((siteVal.BestBidMinor * Math.Min(holdT, siteVal.WantedQty)) / 100.0) / rtFuel);
+                        long crPerFuel = (long)Math.Round(((siteVal.BestBidMinor * Math.Min(holdT, siteVal.BestBidQty)) / 100.0) / rtFuel);
                         fuelEffBit = $" · ~{crPerFuel:0}cr/fuel t (RT {rtFuel}t)";
                     }
                     sb.AppendLine($"ORE MARKET: <color=#66EECC><b>{MushProtocol.EscapeUnityRichText(siteVal.OreLabel)} {crPerT:0}cr/t @ {MushProtocol.EscapeUnityRichText(siteVal.BestPortLabel)}</b>{MushProtocol.EscapeUnityRichText(freeHoldBit)}{MushProtocol.EscapeUnityRichText(fuelEffBit)}</color>");
@@ -2107,7 +2112,7 @@ namespace TacSim.UI
                     string floorValBit = string.Empty;
                     if (remFloorT > 0 && _tradeState != null && _tradeState.TryResolveWashFamilyOreMarket(ActiveFamily, out var clMkt) && clMkt.BestBidMinor > 0)
                     {
-                        long estFloorCr = (long)Math.Round((Math.Min(remFloorT, clMkt.WantedQty) * (double)clMkt.BestBidMinor) / 100.0);
+                        long estFloorCr = (long)Math.Round((Math.Min(remFloorT, clMkt.BestBidQty) * (double)clMkt.BestBidMinor) / 100.0);
                         floorValBit = $" (~{estFloorCr:0}cr)";
                     }
                     ClaimsWorkSummarySnapshot =

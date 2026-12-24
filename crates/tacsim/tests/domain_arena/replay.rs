@@ -31,6 +31,7 @@ use mush_core::ObjId;
 use smol_str::SmolStr;
 use support::{Muster, booted_world, ledger_events, run_until, shipped_arena_seeded};
 use tacsim::arena::ledger::{EventKind, LedgerEvent};
+use tacsim::arena::score::Score;
 use tacsim::arena::state::{ArenaDefinition, EndReason, PartyId, Waypoints};
 use tacsim::arena_task::MatchId;
 use tacsim::match_::MatchOutcome;
@@ -432,6 +433,13 @@ fn fixture_replay() -> Replay {
             unit: 3,
             by: None,
         }],
+        score: [(1, 1), (0, 0), (1, 0), (0, 0)]
+            .map(|(shots, hits)| Score {
+                shots,
+                hits,
+                kills: 0,
+            })
+            .to_vec(),
         truncated: false,
         cut: Vec::new(),
         mode: tacsim::arena::MatchMode::Skirmish,
@@ -453,12 +461,33 @@ fn i1_the_replay_fixtures_are_what_the_builders_produce() {
     pinned(
         "replay.json",
         include_str!("../../../../web/src/lib/fixtures/replay/replay.json"),
-        &text(&replay.to_document()),
+        &text(&replay.told()),
     );
     pinned(
         "replay_window.json",
         include_str!("../../../../web/src/lib/fixtures/replay/replay_window.json"),
         &text(&window),
+    );
+}
+
+/// **One recorded match, for the three clients** (doc 53 unit CL.16): the fixture's yard and
+/// roster under a score that its rows do not add up to, because the shots of it were cut. A
+/// client that counted for itself would print something else. The web, the terminal and the 3D
+/// client are each held to the words in `web/src/lib/fixtures/replay/replay_score.json`.
+#[test]
+fn cl16_the_recorded_match_that_all_three_clients_print() {
+    let mut replay = fixture_replay();
+    replay.mode = tacsim::arena::MatchMode::Hold;
+    (replay.outcome, replay.reason) = (MatchOutcome::Red, SmolStr::new("elimination"));
+    replay.score = [(9, 5, 1), (2, 1, 1), (4, 1, 0), (0, 0, 0)]
+        .map(|(shots, hits, kills)| Score { shots, hits, kills })
+        .to_vec();
+    replay.cut = vec![tacsim::match_::replay::ReplayCut::Shots];
+    replay.truncated = true;
+    pinned(
+        "replay_score.json",
+        include_str!("../../../../web/src/lib/fixtures/replay/replay_score.json"),
+        &text(&replay.told()),
     );
 }
 
@@ -564,7 +593,11 @@ fn o1_a_held_replay_carries_its_words_and_its_mode() {
     );
     // A document written before the cut: no key, a skirmish, no tag.
     let mut old = document;
-    old.as_object_mut().expect("an object").remove("mode");
+    let keys = old.as_object_mut().expect("an object");
+    keys.remove("mode");
+    // Nor a score (doc 53 unit CL.16): it reads the one of its rows.
+    keys.remove("score");
+    keys.insert("record_version".to_owned(), serde_json::json!(1));
     // Doc 43 cut TS.20: the rebuilt document is held to the pre-O.1 key set,
     // so a key a later cut adds cannot ride into it unnoticed.
     let keys: Vec<&str> = old
@@ -579,7 +612,99 @@ fn o1_a_held_replay_carries_its_words_and_its_mode() {
     got.sort_unstable();
     assert_eq!(got, want, "the rebuilt document is not a pre-O.1 replay");
     let read = Replay::from_document(&old).expect("still a replay");
+    assert_eq!(read.score, replay.score);
     assert_eq!(read.mode, tacsim::arena::MatchMode::Skirmish);
     let (header, _) = replay_lines(&read, 0, 0, &support::yard::terrain());
     assert!(!header.contains("[hold]"), "{header}");
+}
+
+/// **A ship's own bay keeps its runs to itself** (doc 53 unit CL.49): whoever stands in it reads what
+/// `SIM HISTORY` tells there, a drill with its score and an aborted run without one, and no match of
+/// the center. In the next ship's bay, or elsewhere aboard, nobody reads them.
+///
+/// **Seeds**: how each run ended, through the bridge's own completion.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cl49_a_ships_bay_tells_its_own_runs_and_offers_no_replay() {
+    use crate::driving_rig::{Rig, cid, prospector, run, stocked, teleport};
+    use tacsim::match_::{MatchBook, ship_sim};
+
+    let mut rig = stocked();
+    let (captain, ship) = prospector(&mut rig, "Captain", 1, "Sparrow");
+    let (other, next) = prospector(&mut rig, "Other", 2, "Magpie");
+    let room = |row: &tacsim::port::HullRow, id: &str| ObjId(row.rooms[&cid(id)]);
+    let asked = serde_json::json!({ "sections": ["simulator_history"] });
+    let section = |rig: &mut Rig, who: ObjId| {
+        let frame = support::pull_feed(&mut rig.tw, who, "port.trade", asked.clone());
+        frame["simulator_history"].clone()
+    };
+    let none = serde_json::json!({ "matches": null, "runs": [] });
+
+    teleport(&mut rig.tw, captain, room(&ship, "bridge"));
+    assert_eq!(section(&mut rig, captain), serde_json::Value::Null);
+    teleport(&mut rig.tw, captain, room(&ship, "engineering"));
+    teleport(&mut rig.tw, other, room(&next, "engineering"));
+    assert_eq!(section(&mut rig, captain), none);
+
+    let won = EndReason::Elimination {
+        winner: Some(PartyId::RED),
+    };
+    for (line, reason, t_ms) in [
+        ("sim drill gunnery", won, 95_000),
+        ("sim start", EndReason::Abort, 12_000),
+    ] {
+        let said = run(&mut rig.tw, captain, line);
+        let running = rig
+            .tw
+            .world()
+            .module_state::<MatchBook>()
+            .and_then(|book| book.ship_sims().bay(ObjId(ship.hull)))
+            .and_then(|bay| bay.match_id)
+            .unwrap_or_else(|| panic!("{line}: {said}"));
+        let mut out = mush_core::Outbox::new();
+        let engine = rig.tw.engine_mut();
+        let mut ctx = mush_core::Ctx {
+            w: &mut engine.world,
+            actor: mush_core::GOD,
+            switches: mush_core::SwitchSet::default(),
+            args: mush_core::ParsedArgs::default(),
+            out: &mut out,
+            reg: &engine.registry,
+            module: Some(SmolStr::new(tacsim::NS)),
+            typed_state: mush_core::ModuleActionState::unavailable(),
+        };
+        let end = tacsim::arena::MatchEnd { reason, t_ms };
+        ship_sim::on_ended(&mut ctx, running, end, "ab".repeat(32), &[]);
+    }
+
+    let told = section(&mut rig, captain);
+    let runs = told["runs"].as_array().expect("the runs");
+    let score = runs[1]["score"].as_u64().expect("the drill was scored");
+    let outcome = runs[1]["outcome"].as_str().expect("an outcome");
+    assert_eq!(
+        told,
+        serde_json::json!({
+            "matches": null,
+            "runs": [
+                { "label": "Custom Skirmish", "outcome": "aborted", "elapsed_ms": 12_000, "score": null },
+                {
+                    "label": "Drill: Belt Gunnery Qualification",
+                    "outcome": outcome,
+                    "elapsed_ms": 95_000,
+                    "score": score,
+                },
+            ],
+        })
+    );
+    let said = run(&mut rig.tw, captain, "sim history");
+    let line =
+        format!("Drill: Belt Gunnery Qualification \u{2014} {outcome} (95s) \u{b7} {score} pts");
+    assert!(said.contains(&line), "{said}");
+
+    assert_eq!(section(&mut rig, other), none, "the next ship's bay");
+    let sample = support::pull_feed(&mut rig.tw, captain, "port.trade", asked.clone());
+    let shown = ["/simulator_history/runs"];
+    crate::port_sample::hold_sample("port_trade_ship_runs.json", &sample, &shown)
+        .expect("the sample");
+    teleport(&mut rig.tw, captain, room(&ship, "bridge"));
+    assert_eq!(section(&mut rig, captain), serde_json::Value::Null);
 }

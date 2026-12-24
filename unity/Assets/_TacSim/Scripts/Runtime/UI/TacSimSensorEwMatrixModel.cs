@@ -419,7 +419,7 @@ namespace TacSim.UI
             }
 
             if (!string.IsNullOrEmpty(note)) def["note"] = JsonNode.FromString(note);
-            next["entries"][entryId]["def"] = def;
+            next["entries"][entryId]["def"] = TacSimContentStudioModel.LaidOver(oldDef, def);
             return next;
         }
 

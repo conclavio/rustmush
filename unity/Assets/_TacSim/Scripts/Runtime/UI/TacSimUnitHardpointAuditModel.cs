@@ -113,28 +113,6 @@ namespace TacSim.UI
                 states.Exists(s => string.Equals(s.AsString(), initial, StringComparison.Ordinal));
         }
 
-        /// <summary>The shipped plant for a unit of this class.</summary>
-        private static string PlantForClass(string unitClass)
-        {
-            string size;
-            switch (unitClass)
-            {
-                case "hauler":
-                case "capital":
-                case "station":
-                case "walker":
-                    size = unitClass;
-                    break;
-                case "drone":
-                    size = "light";
-                    break;
-                default:
-                    size = "vehicle";
-                    break;
-            }
-            return "tacsim.plant." + size + "_mk1";
-        }
-
         public static StudioUnitHardpointAuditReport Analyze(JsonNode doc)
         {
             var rep = new StudioUnitHardpointAuditReport();
@@ -295,11 +273,6 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static JsonNode SyncManifestRequires(JsonNode doc, out int addedCount)
-        {
-            return SyncManifestRequires(doc, out addedCount, out _);
-        }
-
         public static JsonNode SyncManifestRequires(JsonNode doc, out int addedCount, out int removedCount)
         {
             addedCount = 0;
@@ -390,20 +363,6 @@ namespace TacSim.UI
             public bool NeedsHealing;
         }
 
-        public sealed class StudioUnitHardpointLoadoutHealResult
-        {
-            public bool Healed;
-            public int IdsFixed;
-            public int SectionsRebound;
-            public int EmptyRefsFixed;
-            public bool ThermalSinkTuned;
-            public int RequiresAdded;
-            public int TotalFixes;
-            public int ScoreBefore = 100;
-            public int ScoreAfter = 100;
-            public string Summary = string.Empty;
-        }
-
         public static StudioUnitLoadoutReadinessReport AnalyzeLoadoutReadiness(JsonNode doc)
         {
             var audit = Analyze(doc);
@@ -461,166 +420,6 @@ namespace TacSim.UI
             rep.LoadoutReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
             rep.NeedsHealing = audit.ErrorCount > 0;
             return rep;
-        }
-
-        /// <summary>
-        /// Mend the rack faults that the loader refuses (Q-53-21): repeated component ids, unknown sections,
-        /// empty references, a power role with fields missing, and a heat gun with no heat pair. It also adds
-        /// the pack pins that Check would add. It mounts nothing and tunes nothing: a unit with no sight or no
-        /// plant is legal.
-        /// </summary>
-        public static JsonNode HealLoadout(JsonNode doc, out StudioUnitHardpointLoadoutHealResult result)
-        {
-            var before = AnalyzeLoadoutReadiness(doc);
-            result = new StudioUnitHardpointLoadoutHealResult
-            {
-                ScoreBefore = before.LoadoutReadinessScore,
-                ScoreAfter = before.LoadoutReadinessScore,
-                Summary = "Nothing in this unit's rack needs mending.",
-            };
-            if (!before.NeedsHealing || doc == null || !doc.IsObject) return doc;
-
-            var next = doc.Clone();
-            var def = FindUnitDef(next);
-            if (def == null || !def.IsObject) return doc;
-
-            var sectionOrder = new List<string>();
-            var sectionIds = new HashSet<string>(StringComparer.Ordinal);
-            var secArr = def["sections"].AsArray();
-            if (secArr != null)
-            {
-                for (int i = 0; i < secArr.Count; i++)
-                {
-                    string sid = secArr[i].Str("id", string.Empty);
-                    if (!string.IsNullOrEmpty(sid) && sectionIds.Add(sid)) sectionOrder.Add(sid);
-                }
-            }
-
-            string primarySection = string.Empty;
-            string[] prefs = { "hull", "torso", "center_torso", "chassis" };
-            for (int i = 0; i < prefs.Length; i++)
-                if (sectionIds.Contains(prefs[i])) { primarySection = prefs[i]; break; }
-            if (string.IsNullOrEmpty(primarySection))
-                primarySection = sectionOrder.Count > 0 ? sectionOrder[0] : "hull";
-            string mountSection = sectionIds.Contains("turret") ? "turret" : primarySection;
-
-            if (!def["components"].IsArray) def["components"] = JsonNode.NewArray();
-            var comps = def["components"].AsArray();
-
-            var usedIds = new HashSet<string>(StringComparer.Ordinal);
-            string AllocUniqueId(string baseId)
-            {
-                string clean = string.IsNullOrWhiteSpace(baseId) ? "slot" : baseId.Trim();
-                if (usedIds.Add(clean)) return clean;
-                int idx = 2;
-                while (usedIds.Contains(clean + "_" + idx)) idx++;
-                string u = clean + "_" + idx;
-                usedIds.Add(u);
-                return u;
-            }
-
-            for (int i = 0; i < comps.Count; i++)
-            {
-                var c = comps[i];
-                if (!c.IsObject) continue;
-                string rawId = c.Str("id", string.Empty).Trim();
-                string uniqueId = AllocUniqueId(string.IsNullOrEmpty(rawId) ? $"slot_{i + 1}" : rawId);
-                if (!string.Equals(uniqueId, rawId, StringComparison.Ordinal))
-                {
-                    c["id"] = JsonNode.FromString(uniqueId);
-                    result.IdsFixed++;
-                }
-
-                var role = c["role"];
-                string kind = role.IsObject ? role.Str("kind", string.Empty) : string.Empty;
-                string sec = c.Str("section", string.Empty);
-                if (sectionIds.Count > 0 && !sectionIds.Contains(sec))
-                {
-                    c["section"] = JsonNode.FromString(kind == "weapon" || kind == "sensor" ? mountSection : primarySection);
-                    result.SectionsRebound++;
-                }
-
-                if (role.IsObject)
-                {
-                    if (kind == "weapon" && string.IsNullOrWhiteSpace(role.Str("weapon", string.Empty)))
-                    {
-                        role["weapon"] = JsonNode.FromString("tacsim.weapon.cannon_105");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "sensor" && string.IsNullOrWhiteSpace(role.Str("sensor", string.Empty)))
-                    {
-                        role["sensor"] = JsonNode.FromString("tacsim.sensor.visual_mk1");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "ecm" && string.IsNullOrWhiteSpace(role.Str("sensor", string.Empty)))
-                    {
-                        role["sensor"] = JsonNode.FromString("tacsim.sensor.ecm_mk1");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "eccm" && string.IsNullOrWhiteSpace(role.Str("sensor", string.Empty)))
-                    {
-                        role["sensor"] = JsonNode.FromString("tacsim.sensor.eccm_mk1");
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "power")
-                    {
-                        string plant = role.Str("plant", string.Empty);
-                        bool hasPlant = !string.IsNullOrWhiteSpace(plant);
-                        bool whole = IsWholePowerRole(role);
-                        if (hasPlant && whole) continue;
-                        if (!hasPlant) plant = PlantForClass(TacSimUnitDesignerModel.UnitClassOf(def));
-                        if (whole) role["plant"] = JsonNode.FromString(plant);
-                        else
-                        {
-                            foreach (var kv in TacSimUnitDesignerModel.PowerRole(plant).AsObject())
-                                role[kv.Key] = kv.Value;
-                        }
-                        result.EmptyRefsFixed++;
-                    }
-                    else if (kind == "core" && string.IsNullOrWhiteSpace(role.Str("core", string.Empty)))
-                    {
-                        role["core"] = JsonNode.FromString("tacsim.core.line");
-                        result.EmptyRefsFixed++;
-                    }
-                }
-            }
-
-            // Step 4: Give a heat gun's unit the half of the heat pair that it lacks
-            var mid = AnalyzeLoadoutReadiness(next);
-            if (mid.Audit.Findings.Exists(x => x.Code == "MISSING_THERMAL_SINK"))
-            {
-                if (mid.Audit.HeatMax <= 0.0) def["heat_max"] = JsonNode.FromLong(mid.RecommendedHeatMax);
-                if (mid.Audit.HeatDissipationPerS <= 0.0) def["heat_dissipation_per_s"] = JsonNode.FromLong(mid.RecommendedDissipationPerS);
-                result.ThermalSinkTuned = true;
-            }
-
-            // Step 5: Add the pack pins that Check adds (reconcile_requires in crates/tacsim/src/content_studio.rs)
-            result.RequiresAdded = mid.Audit.MissingRequires.Count;
-            if (result.RequiresAdded > 0)
-            {
-                if (!next["manifest"].IsObject) next["manifest"] = JsonNode.NewObject();
-                if (!next["manifest"]["requires"].IsArray) next["manifest"]["requires"] = JsonNode.NewArray();
-                for (int i = 0; i < mid.Audit.MissingRequires.Count; i++)
-                {
-                    var item = JsonNode.NewObject();
-                    item["id"] = JsonNode.FromString(mid.Audit.MissingRequires[i]);
-                    item["version"] = JsonNode.FromLong(1L);
-                    next["manifest"]["requires"].Add(item);
-                }
-            }
-
-            result.TotalFixes =
-                result.IdsFixed +
-                result.SectionsRebound +
-                result.EmptyRefsFixed +
-                (result.ThermalSinkTuned ? 1 : 0) +
-                result.RequiresAdded;
-            result.Healed = result.TotalFixes > 0;
-            if (!result.Healed) return doc;
-
-            result.ScoreAfter = AnalyzeLoadoutReadiness(next).LoadoutReadinessScore;
-            result.Summary = $"Healed unit hardpoint loadout ({result.TotalFixes} fix(es): ids {result.IdsFixed}, sections {result.SectionsRebound}, refs {result.EmptyRefsFixed}, thermal {(result.ThermalSinkTuned ? "mended" : "ok")}, requires +{result.RequiresAdded}; score {result.ScoreBefore}% -> {result.ScoreAfter}%).";
-            return next;
         }
     }
 }

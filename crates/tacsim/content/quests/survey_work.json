@@ -1,12 +1,12 @@
 {
   "manifest": {
     "id": "tacsim.quests.survey_work",
-    "version": 2,
+    "version": 3,
     "kind": "campaign_seed",
-    "digest": "a1a48dc6fecc292d89ecaf177f19a82106234c6afb04783ab5b957236d2710ed",
+    "digest": "2d8c174fb4672963a435b47459e6456ba1dc1c335aa6f9825e959758ac29a154",
     "requires": [
       { "id": "neighborhood.ceres_freeport", "version": 4 },
-      { "id": "tacsim.quests.first_steps", "version": 2 }
+      { "id": "tacsim.quests.first_steps", "version": 3 }
     ]
   },
   "brief": {

@@ -58,6 +58,7 @@ use smol_str::SmolStr;
 
 use crate::port::coop::{money_minor, say};
 use crate::port::market::{PortCapacity, PortVenueGate};
+use crate::port::pools::{Bought, BuyError, Purchase, Wait};
 use crate::port_tick::{Reads, port_error};
 use crate::store::TacsimStore;
 
@@ -631,7 +632,7 @@ fn open_booked_by(w: &World, actor: ObjId) -> impl Iterator<Item = &WorksContrac
         .filter(move |c| c.requester == actor)
 }
 
-fn contract(w: &World, id: u64) -> Option<WorksContract> {
+pub(crate) fn contract(w: &World, id: u64) -> Option<WorksContract> {
     match w.module_state::<TacsimStore>()?.works_contract(id)? {
         WorksState::Present(c) => Some((**c).clone()),
         WorksState::Unreadable(_) => None,
@@ -1396,11 +1397,10 @@ fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
         ));
     }
     for c in open_booked_by(ctx.w, ctx.actor).filter(|c| c.facility == facility.object()) {
-        let state = bound_order(ctx, c)
-            .and_then(|order| {
-                order.map_or_else(|| Ok("booked".to_owned()), |o| phase_word(ctx, c, &o))
-            })
-            .unwrap_or_else(|_| STATE_DARK.to_owned());
+        let order = bound_order(ctx, c);
+        let order = order.as_ref().map(Option::as_ref).map_err(drop);
+        let state = Phase::of(c, order, || shortfall(ctx, c).map_err(drop))
+            .map_or_else(|()| STATE_DARK.to_owned(), |phase| phase.text());
         lines.push(format!(
             "  Order {}: {} x{}, {state}.",
             c.id,
@@ -1419,40 +1419,159 @@ fn show(ctx: &mut Ctx<'_>, front: Front) -> Result<(), String> {
     Ok(())
 }
 
-/// An order's state in words.
+/// **Where an order stands** (B-561): the one reading that `+works` and `port.industry` both put
+/// into words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Phase {
+    /// It waits for its materials: what the escrow is still short of, nothing while the draft has
+    /// not landed.
+    Booked(Vec<Goods>),
+    /// The bill is covered, and it waits for a slot.
+    Supplied,
+    /// Submitted, and not running yet.
+    Starting,
+    /// At work: the work units done, and the whole.
+    Running(u64, u64),
+    /// The work is done, and the output is on its way into the escrow.
+    AwaitingDelivery,
+    /// The output lies in the escrow.
+    Delivered,
+    /// Canceled, its bill returned or not.
+    Canceled,
+    /// It failed, its bill returned or not.
+    Failed,
+    /// The output was collected.
+    Collected,
+    /// The facility took the output for its storage.
+    Seized,
+}
+
+impl Phase {
+    /// The phase of `c`, whose work order is `order`. `short` reads what the escrow lacks, and is
+    /// asked only of an order that waits for its materials.
+    ///
+    /// # Errors
+    ///
+    /// The record that would tell does not read. The contract's own word stands without the others:
+    /// that it closed, or that it was delivered.
+    pub(crate) fn of(
+        c: &WorksContract,
+        order: Result<Option<&WorkOrder>, ()>,
+        short: impl FnOnce() -> Result<Vec<Goods>, ()>,
+    ) -> Result<Self, ()> {
+        if let Some(closed) = c.closed {
+            return Ok(match closed {
+                Close::Collected => Self::Collected,
+                Close::Cancelled => Self::Canceled,
+                Close::Seized => Self::Seized,
+                Close::Failed => Self::Failed,
+            });
+        }
+        let order = match order {
+            Ok(Some(order)) => order,
+            Ok(None) | Err(_) if c.delivered_ic.is_some() => return Ok(Self::Delivered),
+            Ok(None) => return Ok(Self::Booked(Vec::new())),
+            Err(()) => return Err(()),
+        };
+        Ok(match order.state() {
+            WorkOrderState::Draft => match short()? {
+                short if short.is_empty() => Self::Supplied,
+                short => Self::Booked(short),
+            },
+            WorkOrderState::Ready | WorkOrderState::AwaitingApproval { .. } => Self::Starting,
+            WorkOrderState::Running | WorkOrderState::Interrupted { .. } => {
+                let (done, total) = worked(c, order);
+                Self::Running(done, total)
+            }
+            WorkOrderState::AwaitingDelivery => Self::AwaitingDelivery,
+            WorkOrderState::Completed { .. } => Self::Delivered,
+            WorkOrderState::Cancelled => Self::Canceled,
+            WorkOrderState::Failed => Self::Failed,
+        })
+    }
+
+    /// The word of the phase, as `port.industry` sends it.
+    pub(crate) const fn word(&self) -> &'static str {
+        match self {
+            Self::Booked(_) => "booked",
+            Self::Supplied => "supplied",
+            Self::Starting => "starting",
+            Self::Running(..) => "running",
+            Self::AwaitingDelivery => "awaiting_delivery",
+            Self::Delivered => "delivered",
+            Self::Canceled => "canceled",
+            Self::Failed => "failed",
+            Self::Collected => "collected",
+            Self::Seized => "seized",
+        }
+    }
+
+    /// The phase in words, for people.
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Booked(short) if !short.is_empty() => {
+                format!("booked, short {}", bill_text(short))
+            }
+            Self::Supplied => "supplied, waiting for a slot".to_owned(),
+            Self::Running(done, total) => format!("running, {done} of {total} work units"),
+            Self::AwaitingDelivery => "done, delivering".to_owned(),
+            Self::Delivered => "delivered, ready to collect".to_owned(),
+            _ => self.word().to_owned(),
+        }
+    }
+
+    /// **The work units done, and the whole** (B-526). An order that was canceled or failed keeps
+    /// what it had done, and nobody knows that while its work `order` does not read.
+    pub(crate) fn progress(
+        &self,
+        c: &WorksContract,
+        order: Result<Option<&WorkOrder>, ()>,
+    ) -> Option<(u64, u64)> {
+        let whole = c.work_units;
+        match self {
+            Self::Booked(_) | Self::Supplied | Self::Starting => Some((0, whole)),
+            Self::Running(done, total) => Some((*done, *total)),
+            Self::AwaitingDelivery | Self::Delivered | Self::Collected | Self::Seized => {
+                Some((whole, whole))
+            }
+            Self::Canceled | Self::Failed => {
+                let order = order.ok()?;
+                Some(order.map_or((0, whole), |order| worked(c, order)))
+            }
+        }
+    }
+}
+
+/// The work units that `order` has run, and the whole: none of it before it has a schedule.
+fn worked(c: &WorksContract, order: &WorkOrder) -> (u64, u64) {
+    order
+        .schedule()
+        .map_or((0, c.work_units), |s| (s.progress_units(), s.total_units()))
+}
+
+/// What the bill of `c` still lacks in the escrow.
 ///
 /// # Errors
 ///
 /// A bill line's pool does not read, so what the order still wants is not known.
-fn phase_word(ctx: &Ctx<'_>, c: &WorksContract, order: &WorkOrder) -> Result<String, String> {
-    let word = match order.state() {
-        WorkOrderState::Draft => {
-            let mut short: Vec<String> = Vec::new();
-            for g in &c.bill {
-                let have = escrow_units(ctx, c, &g.good)?;
-                if have < g.units {
-                    short.push(format!("{} {}", g.units - have, g.good.as_str()));
-                }
-            }
-            if short.is_empty() {
-                "supplied, waiting for a slot".to_owned()
-            } else {
-                format!("booked, short {}", short.join(", "))
-            }
+pub(crate) fn shortfall(ctx: &impl Reads, c: &WorksContract) -> Result<Vec<Goods>, String> {
+    let mut short = Vec::new();
+    for line in &c.bill {
+        let have = escrow_units(ctx, c, &line.good)?;
+        if have < line.units {
+            short.push(Goods {
+                good: line.good.clone(),
+                units: line.units - have,
+            });
         }
-        WorkOrderState::Running | WorkOrderState::Interrupted { .. } => {
-            let (done, total) = order
-                .schedule()
-                .map_or((0, 0), |s| (s.progress_units(), s.total_units()));
-            format!("running, {done} of {total} work units")
-        }
-        WorkOrderState::AwaitingDelivery => "done, delivering".to_owned(),
-        WorkOrderState::Completed { .. } => "delivered, ready to collect".to_owned(),
-        WorkOrderState::Cancelled => "cancelled".to_owned(),
-        WorkOrderState::Failed => "failed".to_owned(),
-        WorkOrderState::Ready | WorkOrderState::AwaitingApproval { .. } => "starting".to_owned(),
-    };
-    Ok(word)
+    }
+    Ok(short)
+}
+
+/// **Whether `c` still waits for its work to be submitted**: the fee is charged then, and the
+/// facility cancels an order whose fee has risen ([`fee_risen`]). After that the fee is settled.
+pub(crate) fn awaits_submit(c: &WorksContract, order: Option<&WorkOrder>) -> bool {
+    c.closed.is_none() && order.is_none_or(|order| *order.state() == WorkOrderState::Draft)
 }
 
 /// **A yard builds one hull an order** (doc 38a/b, Astra #3): a commission hands over one hull
@@ -1460,44 +1579,88 @@ fn phase_word(ctx: &Ctx<'_>, c: &WorksContract, order: &WorkOrder) -> Result<Str
 /// than bill for hulls the yard never builds.
 pub const YARD_ONE_HULL: &str = "The yard builds one hull an order; order each on its own.";
 
-/// The quantity word, refused at a yard past one (Astra #3).
-fn parse_qty_at(front: Front, word: Option<&str>) -> Result<u32, String> {
-    let quantity = parse_qty(word)?;
+/// The quantity as typed: one when none was, and 0, which no order takes, for no number.
+fn typed_runs(word: Option<&str>) -> u32 {
+    word.map_or(1, |n| n.parse().unwrap_or(0))
+}
+
+/// **The recipe `word` at `facility`, for an order of `quantity` runs**: what `/quote` and `/order`
+/// both ask first.
+///
+/// # Errors
+///
+/// The refusal the actor reads.
+fn runs_of(
+    w: &World,
+    front: Front,
+    facility: &FacilityRecord,
+    word: &str,
+    quantity: u32,
+) -> Result<(mush_industry::RecipeRef, mush_industry::PinnedRecipe), String> {
+    if !(1..=MAX_RUNS).contains(&quantity) {
+        return Err("How many? One to a hundred.".to_owned());
+    }
     if front == Front::Yard && quantity != 1 {
         return Err(YARD_ONE_HULL.to_owned());
     }
-    Ok(quantity)
+    let found = find_recipe(w, facility, word).ok_or_else(|| not_made_here(w, front, word))?;
+    check_runs(front, &found.1, quantity)?;
+    Ok(found)
 }
 
-fn parse_qty(word: Option<&str>) -> Result<u32, String> {
-    match word {
-        None => Ok(1),
-        Some(n) => n
-            .parse::<u32>()
-            .ok()
-            .filter(|n| (1..=MAX_RUNS).contains(n))
-            .ok_or_else(|| "How many? One to a hundred.".to_owned()),
-    }
+/// **What an order of so many runs takes** (B-531). The days and the fee are rounded once for the
+/// whole order, so ten runs are not ten times one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RunsQuote {
+    /// The whole bill, a hull's parts included, as the order takes it (doc 38a/b F-18(a)).
+    pub bill: Vec<Goods>,
+    /// The work units.
+    pub work_units: u64,
+    /// The IC days.
+    pub ic_days: u64,
+    /// The fee, minor units; none at a facility that no cost model prices.
+    pub fee_minor: Option<u64>,
+    /// The booking fee held, minor units.
+    pub booking_fee_minor: Option<u64>,
+}
+
+/// **The quote for `quantity` runs of `word` at `facility`**, for `/quote` and `port.industry`.
+///
+/// # Errors
+///
+/// The refusal the actor reads.
+pub(crate) fn quote_of(
+    w: &World,
+    front: Front,
+    facility: &FacilityRecord,
+    word: &str,
+    quantity: u32,
+) -> Result<RunsQuote, String> {
+    let (_, pinned) = runs_of(w, front, facility, word, quantity)?;
+    let work_units = pinned.work_units().saturating_mul(u64::from(quantity));
+    Ok(RunsQuote {
+        bill: bill_with_parts(w, &pinned, quantity),
+        work_units,
+        ic_days: days_of(work_units),
+        fee_minor: facility.fee_minor(work_units),
+        booking_fee_minor: facility.booking_fee_minor(),
+    })
 }
 
 fn quote(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     let (_, facility) = here(ctx.w, ctx.actor, front)?;
     let mut words = raw.split_whitespace();
     let word = words.next().ok_or(WORKS_USAGE)?;
-    let quantity = parse_qty_at(front, words.next())?;
-    let (_, pinned) =
-        find_recipe(ctx.w, &facility, word).ok_or_else(|| not_made_here(ctx.w, front, word))?;
-    check_runs(front, &pinned, quantity)?;
-    let units = pinned.work_units().saturating_mul(u64::from(quantity));
-    let fee = facility.fee_minor(units);
-    let booking = facility.booking_fee_minor();
+    let quantity = typed_runs(words.next());
+    let quoted = quote_of(ctx.w, front, &facility, word, quantity)?;
+    let fee = |minor: Option<u64>| minor.map_or_else(|| "none".to_owned(), |f| cr(ctx, f));
     let line = format!(
-        "{word} x{quantity}: bill {}; {} IC days ({units} work units){FEE_CLAUSE}{}; booking fee {}.",
-        // Doc 38a/b F-18(a): the whole bill, a hull's parts included, as the order takes it.
-        bill_text(&bill_with_parts(ctx.w, &pinned, quantity)),
-        days_of(units),
-        fee.map_or_else(|| "none".to_owned(), |f| cr(ctx, f)),
-        booking.map_or_else(|| "none".to_owned(), |f| cr(ctx, f)),
+        "{word} x{quantity}: bill {}; {} IC days ({} work units){FEE_CLAUSE}{}; booking fee {}.",
+        bill_text(&quoted.bill),
+        quoted.ic_days,
+        quoted.work_units,
+        fee(quoted.fee_minor),
+        fee(quoted.booking_fee_minor),
     );
     say(ctx, line);
     Ok(())
@@ -1511,10 +1674,8 @@ fn order(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     };
     let mut words = terms.split_whitespace();
     let word = words.next().ok_or(WORKS_USAGE)?;
-    let quantity = parse_qty_at(front, words.next())?;
-    let (recipe, pinned) =
-        find_recipe(ctx.w, &facility, word).ok_or_else(|| not_made_here(ctx.w, front, word))?;
-    check_runs(front, &pinned, quantity)?;
+    let quantity = typed_runs(words.next());
+    let (recipe, pinned) = runs_of(ctx.w, front, &facility, word, quantity)?;
     // The triple (Q-39-30): the requester pays; the beneficiary is the requester unless an
     // officer names their organization.
     let payer = PrincipalId::Object(ctx.actor);
@@ -1970,9 +2131,10 @@ fn delivery_source(
     docked_hold(ctx.world(), actor, entry, true).map(Some)
 }
 
-/// **Whether `/deliver <order>=all` would move anything into `c` now** (B-485), for a feed. The
-/// command goes through the same two steps. `lots` is the feed's own reading of a source's lots
-/// ([`all_lots`]), because one frame asks this of many orders and each reading may walk them all.
+/// **What `/deliver <order>=all` would move into `c` now** (B-485), for a feed: the units of each
+/// good, of which there is one at least. The command goes through the same two steps. `lots` is the
+/// feed's own reading of a source's lots ([`all_lots`]), because one frame asks this of many
+/// orders and each reading may walk them all.
 ///
 /// # Errors
 ///
@@ -1983,9 +2145,9 @@ pub(crate) fn check_deliver(
     desk: &Desk,
     c: &WorksContract,
     lots: impl Fn(EndpointRef) -> Result<LotLines, String>,
-) -> Result<(), String> {
+) -> Result<Vec<(CanonicalId, u64)>, String> {
     let from = delivery_source(ctx, actor, desk, c)?.ok_or_else(|| carries_none(c))?;
-    collect_all_held_deliveries(ctx, c, from, lots).map(drop)
+    collect_all_held_deliveries(ctx, c, from, lots).map(|(_, moved)| moved)
 }
 
 /// Parse and validate one or more comma-separated `<good> <qty>` items into one atomic move bundle.
@@ -2115,6 +2277,66 @@ fn deliver(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// **Whether `actor` may buy for `c` at all now**, whatever the good: the first gate of `/buy`.
+///
+/// # Errors
+///
+/// The refusal the actor reads.
+fn check_buyer(ctx: &impl Reads, actor: ObjId, c: &WorksContract) -> Result<(), String> {
+    if c.requester != actor || c.house {
+        return Err(NO_ORDER.to_owned());
+    }
+    if bound_order(ctx, c)?.is_some_and(|o| *o.state() != WorkOrderState::Draft) {
+        return Err("That order is no longer taking goods.".to_owned());
+    }
+    if c.owed.is_some() {
+        return Err("That order's last delivery is still settling.".to_owned());
+    }
+    Ok(())
+}
+
+/// **What `/buy <order>` would buy for `c` now, or `/buy <order>=<only>`** (Pay Bill), for a feed.
+/// The command goes through the same steps. `plan` is the feed's own reading of what a purchase of
+/// so many of a good would be ([`crate::port::pools::next_buy`]), because one frame asks it of many
+/// orders.
+///
+/// # Errors
+///
+/// The refusal the actor would read.
+pub(crate) fn check_buy(
+    ctx: &impl Reads,
+    actor: ObjId,
+    c: &WorksContract,
+    only: Option<&CanonicalId>,
+    plan: impl FnOnce(&CanonicalId, u64) -> Result<Purchase, String>,
+) -> Result<Purchase, String> {
+    check_buyer(ctx, actor, c)?;
+    let (good, want) = crate::port::pools::short_line(ctx, c, only)?.ok_or_else(|| covered(c))?;
+    plan(&good, want)
+}
+
+/// The line of a bill that wants nothing more.
+fn covered(c: &WorksContract) -> String {
+    BILL_COVERED.replace("{n}", &c.id.to_string())
+}
+
+/// Why `good` cannot be bought for an order now, as `/buy` says it.
+pub(crate) fn why_not_bought(good: &CanonicalId, error: &BuyError) -> String {
+    use mush_market::MarketError;
+    match error {
+        BuyError::Wait(Wait::OnBoard) => BUY_ON_BOARD.to_owned(),
+        BuyError::Wait(Wait::Busy) => BUY_BUSY.to_owned(),
+        BuyError::Wait(Wait::Pool) => BUY_POOL.replace("{good}", good.as_str()),
+        BuyError::Wait(Wait::Held) => BUY_HELD.replace("{good}", good.as_str()),
+        BuyError::Refused(why) | BuyError::Market(MarketError::NoStanding(why)) => {
+            (*why).to_owned()
+        }
+        BuyError::Market(MarketError::Bad(why)) => why.clone(),
+        BuyError::Market(MarketError::Contract(_) | MarketError::Economy(_))
+        | BuyError::Plain(_) => NO_SELLER.replace("{good}", good.as_str()),
+    }
+}
+
 /// **`+works/buy <order>[=<good>]`** (doc 48 unit PL.5; Q-48-28): the bill's next short line, or
 /// `good`'s, bought at this port's asks straight into the order's escrow, as the requester from
 /// their own account: V7's seller and price ([`crate::port::pools::buy_into`]), with no hold.
@@ -2127,48 +2349,37 @@ fn buy(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
         None => (raw, None),
     };
     let ((entry, _), c) = mine(ctx, front, left)?;
-    if c.requester != ctx.actor || c.house {
-        return Err(NO_ORDER.to_owned());
-    }
+    check_buyer(ctx, ctx.actor, &c)?;
     if only
         .as_ref()
         .is_some_and(|good| !c.bill.iter().any(|line| line.good == *good))
     {
         return Err("That good is not on the order's bill.".to_owned());
     }
-    if bound_order(ctx, &c)?.is_some_and(|o| *o.state() != WorkOrderState::Draft) {
-        return Err("That order is no longer taking goods.".to_owned());
-    }
-    if c.owed.is_some() {
-        return Err("That order's last delivery is still settling.".to_owned());
-    }
     let Some((good, want)) = crate::port::pools::short_line(ctx, &c, only.as_ref())? else {
-        say(ctx, BILL_COVERED.replace("{n}", &c.id.to_string()));
+        say(ctx, covered(&c));
         return Ok(());
     };
     let line = match crate::port::pools::buy_into(ctx, ctx.actor, &entry, c.id, (&good, want)) {
-        Ok(crate::port::pools::Bought::Accepted {
+        Ok(Bought::Accepted {
             seller,
             quantity,
             price,
         }) => fill(BOUGHT_INTO, ctx, (&seller, quantity, &good, price), c.id),
-        Ok(crate::port::pools::Bought::Listed {
+        Ok(Bought::Listed {
             seller,
             quantity,
             price,
         }) => fill(LISTED_TO_YOU, ctx, (&seller, quantity, &good, price), c.id),
-        Ok(crate::port::pools::Bought::Wait(wait)) => match wait {
-            crate::port::pools::Wait::OnBoard => BUY_ON_BOARD.to_owned(),
-            crate::port::pools::Wait::Busy => BUY_BUSY.to_owned(),
-            crate::port::pools::Wait::Pool => BUY_POOL.replace("{good}", good.as_str()),
-            crate::port::pools::Wait::Held => BUY_HELD.replace("{good}", good.as_str()),
-        },
-        Err(crate::port::pools::BuyError::Market(error)) => {
+        Ok(Bought::Wait(wait)) => why_not_bought(&good, &BuyError::Wait(wait)),
+        Err(BuyError::Market(error)) => {
             return Err(mush_market::refuse_market(ctx, &error).to_string());
         }
-        Err(crate::port::pools::BuyError::Plain(why)) => {
-            tracing::debug!(order = c.id, %why, "tacsim: a player's escrow purchase found no seller");
-            return Err(NO_SELLER.replace("{good}", good.as_str()));
+        Err(error) => {
+            if let BuyError::Plain(why) = &error {
+                tracing::debug!(order = c.id, %why, "tacsim: a player's escrow purchase found no seller");
+            }
+            return Err(why_not_bought(&good, &error));
         }
     };
     say(ctx, line);
@@ -2196,8 +2407,8 @@ fn fill(
 /// ([`crate::port::pools::request`]).
 fn fund(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     let usage = "Usage: +yard/fund <recipe>=<org>";
-    let (entry, _) = here(ctx.w, ctx.actor, front)?;
-    if front != Front::Yard || entry.as_str() != crate::port::pools::YARD_PORT {
+    let desk = here(ctx.w, ctx.actor, front)?;
+    if !takes_a_house_order(front, &desk) {
         return Err(FUND_YARD_ONLY.to_owned());
     }
     let (recipe, org) = raw.split_once('=').ok_or(usage)?;
@@ -2234,6 +2445,12 @@ fn fund(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
             .replace("{days}", &requested.days.to_string()),
     );
     Ok(())
+}
+
+/// **Whether `front` at `desk` takes an organization's own order** (`+yard/fund`): only the yard that
+/// the houses order at does.
+pub(crate) fn takes_a_house_order(front: Front, (entry, _): &Desk) -> bool {
+    front == Front::Yard && entry.as_str() == crate::port::pools::YARD_PORT
 }
 
 /// How a finished order is collected.
@@ -2830,9 +3047,18 @@ pub(crate) fn cancelable(
     Ok(order)
 }
 
+/// **What a cancel of `order` forfeits now for the work done**, minor units, beside its booking fee.
+pub(crate) fn cancel_forfeit(w: &World, order: &WorkOrder) -> u64 {
+    mush_industry::money::live_hold_in(w, order.id()).map_or(0, |hold| {
+        let held = u64::try_from(hold.amount.minor()).unwrap_or(0);
+        mush_industry::money::cancel_forfeit_minor(w, order, held)
+    })
+}
+
 fn cancel(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
     let (_, c) = mine(ctx, front, raw)?;
     let order = cancelable(ctx, ctx.actor, &c)?;
+    let forfeit = cancel_forfeit(ctx.w, &order);
     mush_industry::commands::submit(
         ctx,
         IndustryVerb::WoCancel,
@@ -2840,12 +3066,6 @@ fn cancel(ctx: &mut Ctx<'_>, front: Front, raw: &str) -> Result<(), String> {
         "works.cancel",
     )
     .map_err(|e| e.to_string())?;
-    let forfeit = mush_industry::money::live_hold(ctx, order.id())
-        .map(|hold| {
-            let held = u64::try_from(hold.amount.minor()).unwrap_or(0);
-            mush_industry::money::cancel_forfeit_minor(ctx.w, &order, held)
-        })
-        .unwrap_or(0);
     let line = format!(
         "Order {} canceled: the bill comes back to your hold; the booking fee {} and the work \
          done, {}, are forfeit.",
@@ -3097,14 +3317,14 @@ fn step(
     let Ok(Some(order)) = work_order(ctx, id) else {
         return;
     };
+    let phase = Phase::of(c, Ok(Some(&order)), || shortfall(ctx, c).map_err(drop));
+    if let Ok(phase) = &phase {
+        crate::port_industry_feed::order_stands(ctx.w, c, phase);
+    }
     let payee = mush_industry::money::facility_payee_account(ctx, c.facility, AccountId(c.account));
     match order.state() {
         WorkOrderState::Draft => {
-            let covered = c
-                .bill
-                .iter()
-                .all(|g| escrow_units(ctx, c, &g.good).is_ok_and(|have| have >= g.units));
-            if !covered {
+            if phase != Ok(Phase::Supplied) {
                 // Security hardening CRIT-20: lock any unheld design-part lots that arrived in a
                 // yard escrow (e.g., via `+yard/buy` or `carry_into`) while waiting for the rest
                 // of the bill, without delaying `WoSubmit` once the bill is covered.

@@ -424,9 +424,6 @@ export class GameApp {
   quests = new QuestsStore();
 
   screen = $state<Screen>("login");
-  /** The latest `scenes` keyframe (the scene screen's glance rides in
-   * `ambient.scene`; this is the full record for a future scene screen). */
-  sceneFrame = $state<unknown>(null);
   /** The latest `ground.draft.v1` frame answered on `arena.map` (`D-30-8`). */
   groundDraftFrame = $state<Record<string, unknown> | null>(null);
   /** The palette's current rows and highlight. */
@@ -705,7 +702,6 @@ export class GameApp {
     this.tacsim.clear();
     this.portFeeds.clear();
     this.quests.reset();
-    this.sceneFrame = null;
     this.paletteEntries = [];
     this.paletteSelected = 0;
     this.roomView = null;
@@ -1449,7 +1445,7 @@ export class GameApp {
     } else if (d.feed.endsWith(".vitals")) {
       this.vitals.apply(d.feed, d.data, Date.now());
     } else if (d.feed === "scenes") {
-      this.sceneFrame = d.data;
+      this.portFeeds.pushed("scenes", d.data);
     } else if (d.feed === "npc.thinking") {
       this.presence.applyThinking(d.data, Date.now());
     } else if (d.feed === PANEL_CHANGED_FEED) {
@@ -2253,8 +2249,8 @@ export class GameApp {
   }
 
   /** Pull a `ground.draft.v1` document from `arena.map` for the Terrain Studio (`D-30-8`). */
-  requestGroundDraft(id = "proving_ground"): void {
-    this.#req(
+  requestGroundDraft(id = "proving_ground"): boolean {
+    return this.#req(
       { kind: "arena.map" },
       {
         t: "panel_subscribe",
@@ -3504,7 +3500,7 @@ export class GameApp {
           keywords: `space emcon stealth radar ${nextEmcon}`,
         });
       }
-      if (canMoveSeat && sf.thrustPermille !== null && sf.thrustPermille > 0) {
+      if (canMoveSeat && ((sf.thrustPermille ?? 0) > 0 || this.tacsim.spaceLockGuided)) {
         combatItems.push({
           command: "+helm/thrust 0",
           label: "Cut Torch Thrust (0%)",

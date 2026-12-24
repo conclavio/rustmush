@@ -454,6 +454,7 @@ pub fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
         Arc::new(self::econ_canon::CanonEvidenceBridge),
         Arc::new(self::econ_inbox::OrgInbox),
         Arc::new(self::econ_alerts::StaffAlerts::default()),
+        Arc::new(crate::panel_marks::PanelMoney),
         Arc::new(mush_market::MarketObserver),
         Arc::new(crate::port::coop::CoopObserver),
         // Doc 48 cut EX.2: a sold hull's hold goes with her.
@@ -528,14 +529,10 @@ pub fn domain_org_capability_vocabulary() -> std::collections::BTreeSet<mush_org
     mush_economy::CAPABILITIES
         .iter()
         .copied()
-        .chain([
-            "unit.operate_crew",
-            "unit.deploy",
-            "unit.command_assigned_ai",
-            "unit.recover_load",
-            "unit.maintain_refit",
-            "unit.transfer_abandon_title",
-        ])
+        .chain(
+            mush_org::unit_authority::UnitCapability::ALL
+                .map(mush_org::unit_authority::UnitCapability::as_str),
+        )
         .chain([
             "org.role.manage",
             "org.grant.delegate",

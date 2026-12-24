@@ -2299,9 +2299,25 @@
   },
   "port": "stickney_port",
   "port_name": "Stickney Yards",
+  "revisions": {
+    "port.finance/accounts": 12,
+    "port.finance/approvals": 2,
+    "port.finance/contracts": 21,
+    "port.finance/coop": 1,
+    "port.finance/coop_offer": 0,
+    "port.finance/credit": 7,
+    "port.finance/holds": 4,
+    "port.finance/lots": 0,
+    "port.finance/market_history": 0,
+    "port.finance/my_listings": 1,
+    "port.finance/my_orders": 6,
+    "port.finance/obligations": 3,
+    "port.finance/order_depth": 0
+  },
   "schema": {
     "id": "port.finance",
     "version": 1
   },
+  "started_utc": 5122,
   "venue": "stickney"
 }

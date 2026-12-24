@@ -90,7 +90,7 @@ Nav mode (the box is closed):
                bottom (`l look`, `r refresh`, `s send`, …).
   Shift+1–8    The action bar: what you can do where you stand. A slot opens
                a window or the box with a line ready.
-  Ctrl-B       The Squad desk; again to close it.
+  Ctrl-B       The Squad desk (see "The desks" below); again to close it.
   Ctrl-F       Your avatar's look; again to close it.
   Ctrl-Y       Put the first offer shown above the box, such as a quest you
                can accept, in the box. Nothing is sent until you press
@@ -129,9 +129,9 @@ From either mode:
                service where you stand: the market, a locker, a sailing plan.
   F10          The mind workshop.
   F11          Your quests.
-  F12          The World Affairs desk: factions, territory and scenes; again
-               to close it. While this desk, the Squad desk or your avatar's
-               look is open, every key but Ctrl-] is that window's own.
+  F12          The World Affairs desk (see "The desks" below); again to close
+               it. While this desk, the Squad desk or your avatar's look is
+               open, every key but Ctrl-] is that window's own.
   Ctrl-]       Detach to line mode.
 
 A single key in nav mode never sends anything that changes the world: it
@@ -166,6 +166,58 @@ the chat line, Enter the chat line. Each sends the line you would have typed
 back; the digits switch screens as everywhere and `0` brings the picture back
 as you left it (`help cockpit`, "The picture").
 
+## The desks
+
+F12 opens the World Affairs desk and Ctrl-B the Squad desk. Each has tabs. A
+tab lists first what the game has for you on its subject, then rows that send
+a command or put one in the box. Below the list are the details of the row
+under the cursor, and below those the game's last answers.
+
+  1–6, Tab, Left/Right   Another tab.
+  Up/Down, k/j           Another row. The list goes around at its ends.
+  Enter                  What the row does, as below.
+  r                      Ask the game again.
+  PgUp/PgDn              Scroll the details, or the answers when the cursor is
+                         on a row with a command.
+  Esc                    Close the desk.
+
+On the World Affairs desk:
+
+- **Factions**: every faction you know of, with your standing. Enter on one
+  shows its members, and why you stand with it as you do. A member reads who
+  speaks for it too, and an officer its pools (`help faction`). The end of a
+  long charter and the faction's accounts are in `+faction <name>`, which
+  **Read Charter & Accounts** puts in the box.
+- **Clocks & Map**: who holds which territory, since when, and who contests it.
+- **Compliance**: what you owe, fines too, and the tickets that you opened or
+  that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
+  every comment, yours and theirs, in the order in which they were written.
+  `+job/comment <number>=<text>` answers it until it is closed. Staff find the
+  rest of the queues they work under **Read Queues** (`+jobs`), and open one of
+  those with `+job <number>`.
+- **Scene & Intel**: the scene you are in, whose turn it is and how its votes
+  stand (`help timestop`), and what your informants told you. A scene that is
+  over stays until another begins, so that you can read who agreed to its end.
+  Staff see the scene of the room they stand in. If they come after its end,
+  they read it with `+scene`.
+
+On the Squad desk:
+
+- **Log & Law**: the receipts of your private sales of restricted goods, and
+  your character notes. Enter on a receipt reports the other side (`help law`).
+  The first Enter shows what that costs you. Enter on a note puts it in the
+  box, where you change and send it. The row below it deletes the note.
+- **Quarters & Relay**: the relays you know of and what a message costs
+  (`help relay`).
+- **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
+  waits for you acknowledges it.
+
+Paying, acknowledging, reporting and deleting take a second Enter: the first
+one says what the second will do. Where you cannot do it, the reason stands in
+its place. What other people wrote in an order, a ticket or a note is only
+shown, whatever it looks like. "unknown" means that the game did not say, not
+that there is none.
+
 ## The palette
 
 Ctrl-K opens the command palette above the input box: every
@@ -180,8 +232,10 @@ slash: `/clear` hides what is on screen, `/help` opens the key help,
 `/history` loads older scene history, `/notui` detaches, `/quests` opens your
 quests and `/minds` the mind workshop. `/mouse` (or `/mouse on`, `/mouse off`)
 lets you click and scroll with the mouse; over a picture that can zoom, the
-wheel zooms it, and over any other it scrolls the text beside it. While the mouse
-is on, your terminal's own way of selecting text may need Shift.
+wheel zooms it, and over any other it scrolls the text beside it. In a fight, a
+click on a contact in the picture locks it, and a click on empty ground or empty
+space does nothing. While the mouse is on, your terminal's own way of selecting
+text may need Shift.
 
 ## Scene history
 
@@ -263,8 +317,9 @@ reads the scene back, and is not taken as the line you were composing.
              contacts on it — `x` hostile, `+` friendly, `?` not told apart
              yet — and the line under it says which glyph is which. On the
              left: your callsign, your power, speed and heading, your heat,
-             your scope, your lock, and what is left of your tank section by
-             section. On the right: your weapons with their cycle, rounds
+             your scope, your lock, how many of your shots have hit and what
+             they destroyed (`5/9 shots hit (55%), 2 kills`), and what is left
+             of your tank section by section. On the right: your weapons with their cycle, rounds
              and chance, your contacts — bearing, band, range, how old the
              plot is, and the sections of any you have had a close look
              at — and the notices: what the arena tells you, and the answer
@@ -290,9 +345,10 @@ reads the scene back, and is not taken as the line you were composing.
              screen, and the tab with it: the ground with both sides drawn
              on it (`o` red, `*` blue, `%` a wreck), one keyframe at a time.
              The left says which match and how it ended, which keyframe,
-             whose tank the map is centered on and that both sides are shown;
-             the damage pane lists the tanks wrecked so far, the weapons
-             pane the shots fired since the keyframe before, and the
+             whose tank the map is centered on and that tank's score, and that
+             both sides are shown; the damage pane lists the tanks wrecked so
+             far, the weapons pane the score of each side and the best tank's,
+             then the shots fired since the keyframe before, and the
              contacts pane every tank of both sides where it stood. `,` and
              `.` step back and on, `u` moves the map to the next tank (Enter
              on a row of the contacts pane moves it to that one), `x`
@@ -316,10 +372,12 @@ reads the scene back, and is not taken as the line you were composing.
              best score, three for a wreck and one for a hit; a wreck counts
              for the one tank that made it, and neither counts against your
              own side. `v` changes the view, `+` and `-` zoom on the tank in
-             focus, `C` copies a report of the match,
+             focus, `C` copies a report of the match with its score,
              and Esc or `q` goes back to the panes. Between keyframes the picture moves each
              tank in a straight line and says under the timeline that it
-             drew them; the panes under it stay on the keyframe before.
+             drew them; the panes under it stay on the keyframe before. There
+             the shots come first and the scores under them, as far as there
+             is room.
              Staff who `@arena/watch` a running match see it live on the
              same screen (`Watching 12 - 1:30 (live)`), every tank with its
              object number, at most once an arena second; only `u` and `p`

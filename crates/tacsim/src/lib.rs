@@ -80,6 +80,8 @@
 mod test_checks;
 
 #[cfg(test)]
+mod client_reference;
+#[cfg(test)]
 mod help_figures;
 
 /// 16b cut A: **the combat arena's core library** (doc 16 §3.1–§3.4, §4, §8).
@@ -184,6 +186,7 @@ pub mod op_page;
 // module's own docs say how).
 pub mod operations;
 pub mod pack;
+pub mod panel_marks;
 pub mod polity;
 pub mod port;
 pub mod port_tick;
@@ -1020,6 +1023,8 @@ impl GameModule for TacsimRuleset {
         content_studio::register(reg)?;
         // Structured graphical client sync & port trade feeds (`port.trade`, `tacsim.content`).
         client_sync::register(reg)?;
+        // Doc 53 unit CL.19b: who is told that a section of a port feed changed.
+        panel_marks::register(reg)?;
         // 16b cut T.2: the arena's world side — the `arena.cockpit` and
         // `arena.map` feeds (16b cut Q.3 named the first for doc 16 and added the
         // second), the
@@ -1393,6 +1398,8 @@ impl GameModule for TacsimRuleset {
         // Doc 35 cut SF.R10 (`35b` §5 #6): re-assert custody marks for any active space bubbles
         // after `field::boot::phase` so mid-bubble restarts retain unit custody on close.
         space::reacquire_custody_after_boot(ctx);
+        // Doc 53c unit CL.26: what the sites hold now, so that only what changes later is told.
+        port_operations_feed::loaded(ctx);
         match_::selection_refs::reconcile(ctx);
         let ejected = match_::cockpit::eject_all_at_boot(ctx);
         if !ejected.is_empty() {

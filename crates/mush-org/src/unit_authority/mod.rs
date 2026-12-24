@@ -21,6 +21,7 @@ pub mod runtime;
 #[cfg(test)]
 mod tests;
 
+pub use commands::REQUEST_REFUSED;
 pub use record::*;
 pub use resolve::*;
 pub use runtime::UnitAuthorityWorldFacts;

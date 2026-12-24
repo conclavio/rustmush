@@ -13,6 +13,7 @@ import TacsimSceneDeck from "../../components/TacsimSceneDeck.svelte";
 import { GameApp } from "../game.svelte";
 import type { RoomView } from "../proto";
 import type { WebSocketLike } from "../ws";
+import { combatRow, OWN_SHIP, rowShip } from "./combatRow.fixture";
 import { resolveSpaceBridgeHotkey } from "./space-fire";
 
 function readTable<T>(name: string): T[] {
@@ -53,6 +54,7 @@ interface ManeuverRow {
   pitch_deg: number;
   velocity_kms?: [number, number, number];
   free_flight?: boolean;
+  guidance?: string;
   order: string;
 }
 
@@ -68,6 +70,7 @@ function flyRow(app: GameApp, row: ManeuverRow): void {
     emcon: "combat",
     yaw_deg: row.yaw_deg,
     pitch_deg: row.pitch_deg,
+    bridge: { seat: "helm", assigned: true, guidance: row.guidance ?? "manual", autopilot: null },
     ...(row.free_flight ? { mode: "free_flight" } : { mode: "bubble", fire: { lock_id: null, lock: null, mounts: [] } }),
   });
 }
@@ -105,6 +108,78 @@ describe("B-006: the push buttons of the bridge", () => {
   });
 });
 
+describe("CL.8c: the combat rows", () => {
+  const raider = rowShip("raider.14.2", "Raider");
+  const far = rowShip("hull.9", "Far");
+  // Each row a crew can get, with the event it makes.
+  const rows = [
+    combatRow(10, { kind: "launch", arm: "torpedo", count: 2 }),
+    combatRow(11, { kind: "launch", arm: "railgun" }),
+    combatRow(12, { count: 2 }),
+    combatRow(13, { arm: "railgun" }),
+    combatRow(14, { kind: "launch", arm: "torpedo", shooter: raider, target: OWN_SHIP }),
+    combatRow(15, { kind: "intercept", arm: "torpedo", shooter: raider, target: OWN_SHIP, stopped_by: "laser" }),
+    combatRow(16, { kind: "intercept", arm: "torpedo", target: raider }),
+    combatRow(17, { arm: "torpedo", shooter: null, target: OWN_SHIP, section: "drive" }),
+    combatRow(18, { arm: null, shooter: null, target: far }),
+    combatRow(19, { kind: "disabled", target: raider }),
+    combatRow(20, { kind: "disabled", shooter: null, target: far }),
+  ];
+  const frame = (combat: unknown[], callsign = "Kestrel") => ({ callsign, mode: "bubble", combat });
+  const SUMMARY = "3 Fired · 1 Salvo · 3 Hits · 1 Stopped · 1 Disabled · 1 Taken";
+
+  it("make the log and the tally, each counted once", () => {
+    const { tacsim } = helmApp();
+    tacsim.observeSpaceCockpit(frame([]));
+    tacsim.observeSpaceCockpit(frame(rows.slice(0, 6)));
+    // The next frame is lost, and the one after it still has the rows between, and some old ones.
+    tacsim.observeSpaceCockpit(frame(rows.slice(3)));
+    tacsim.observeSpaceCockpit(frame(rows.slice(3)));
+    expect(tacsim.spaceCombatTally?.summary).toBe(SUMMARY);
+    expect(tacsim.spaceCombatEvents.map((ev) => [ev.kind, ev.tag, ev.targetId])).toEqual([
+      ["torpedo", "Torpedo", "raider_1"],
+      ["railgun", "Railgun", "raider_1"],
+      ["beam", "Laser Hit", "raider_1"],
+      ["impact", "Hit", "raider_1"],
+      ["report", "Incoming", "raider.14.2"],
+      ["pdc", "Point Def", "raider.14.2"],
+      ["report", "Stopped", "raider.14.2"],
+      ["warning", "Hit Taken", null],
+      ["report", "Hit", "hull.9"],
+      ["impact", "Disabled", "raider.14.2"],
+      ["report", "Disabled", "hull.9"],
+    ]);
+    expect(tacsim.lastSpaceCombatPulse).toMatchObject({ kind: "impact", isKill: true, beam: false });
+    // Point defense modes and the server's own lines of the rows count for nothing (B-117).
+    tacsim.observeSys("PDC auto-intercept enabled.");
+    tacsim.observeSys(`[COMBAT] ${rows[2]!.text}`);
+    expect(tacsim.spaceCombatTally?.summary).toBe(SUMMARY);
+    // Another ship numbers her rows for herself.
+    tacsim.observeSpaceCockpit(frame([combatRow(5)], "Lark"));
+    tacsim.observeSpaceCockpit(frame(rows.slice(3)));
+    expect(tacsim.spaceCombatTally?.hits).toBe(4);
+  });
+
+  it("make no flash when they come with the first frame, as after a reload", () => {
+    const { tacsim } = helmApp();
+    tacsim.observeSpaceCockpit(frame(rows));
+    expect(tacsim.spaceCombatTally?.summary).toBe(SUMMARY);
+    expect(tacsim.lastSpaceCombatPulse).toBeNull();
+    tacsim.observeSpaceCockpit(frame([...rows, combatRow(21)]));
+    expect(tacsim.lastSpaceCombatPulse).toMatchObject({ kind: "impact", isKill: false, beam: true });
+  });
+
+  it("are read from the server's own frame", () => {
+    const sample = JSON.parse(readFileSync(resolve(__dirname, "../fixtures/space/space_cockpit.json"), "utf-8")) as {
+      combat: { text: string }[];
+    };
+    const { tacsim } = helmApp();
+    tacsim.observeSpaceCockpit(sample);
+    expect(tacsim.spaceCombatEvents.map((ev) => ev.summary)).toEqual(sample.combat.map((row) => row.text));
+    expect(tacsim.spaceCombatTally?.summary).toBe("2 Taken");
+  });
+});
+
 describe("CL.8: the bridge", () => {
   it("comes from the server's own frames, and nothing of an older one stays", () => {
     const sample = (name: string) =>
@@ -123,7 +198,12 @@ describe("CL.8: the bridge", () => {
     const fight = sample("space_cockpit.json");
     const hulk = { hull_id: "#42", name: "Drifter", contact_id: "picket.14.1" };
     tacsim.observeSpaceCockpit({ ...fight, tow: hulk, clamp: hulk });
-    expect(bridge()).toEqual(["bubble", "tactical", true, null, null, "#42", "picket.14.1", "picket.14.1"]);
+    expect(bridge()).toEqual(["bubble", "tactical", true, "manual", null, "#42", "picket.14.1", "picket.14.1"]);
+    // The gunner of the sample has a lock and no helm, and the frame gives the reason.
+    const { intercept, match } = tacsim.spaceGuidanceGates;
+    expect(intercept).toEqual(match);
+    expect(intercept.can).toBe(false);
+    expect(intercept.why).toContain("does not control the movement channel");
     tacsim.observeSpaceCockpit(sample("space_cluster_cockpit.json"));
     expect(bridge()).toEqual(["cluster", "command", false, null, null, null, null, null]);
     tacsim.observeSpaceCockpit({
@@ -134,6 +214,7 @@ describe("CL.8: the bridge", () => {
     expect(bridge()).toEqual(["free_flight", "helm", true, "intercept", "Ceres Halo (ceres_halo)", null, null, null]);
     tacsim.observeSpaceCockpit({ active: false });
     expect(bridge()).toEqual([null, null, false, null, null, null, null, null]);
+    expect(tacsim.spaceGuidanceGates.match).toEqual({ can: false, why: null });
   });
 
   // The server refuses each of these orders at a station without the channel (`NO_BRIDGE_STATION`).

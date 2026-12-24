@@ -36,6 +36,7 @@ namespace TacSim.Core
             DestroyProceduralTex(ref _proceduralDeckNormal);
             DestroyProceduralTex(ref _proceduralCeilingTex);
             DestroyProceduralTex(ref _proceduralCeilingNormal);
+            DestroyProceduralTex(ref _drivePlumeFadeTex);
             _cachedFallbackShader = null;
         }
 
@@ -577,6 +578,37 @@ namespace TacSim.Core
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             Cache[fullKey] = mat;
+            return mat;
+        }
+
+        private static Texture2D _drivePlumeFadeTex;
+
+        /// <summary>
+        /// The drive flame: a hologram whose texture runs from white at v = 0 to black at v = 1. The blend adds
+        /// color, so black is invisible, and the flame fades without a transparent variant of the shader.
+        /// </summary>
+        public static Material GetDrivePlume(Color color)
+        {
+            Material mat = GetHologramUnlit("DrivePlume", color);
+            if (_drivePlumeFadeTex == null)
+            {
+                const int Steps = 64;
+                var ramp = new Color32[Steps];
+                for (int i = 0; i < Steps; i++)
+                {
+                    byte lum = (byte)Mathf.RoundToInt(255f * (1f - i / (Steps - 1f)));
+                    ramp[i] = new Color32(lum, lum, lum, 255);
+                }
+                _drivePlumeFadeTex = new Texture2D(1, Steps, TextureFormat.RGBA32, false)
+                {
+                    name = "DrivePlumeFade",
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Bilinear
+                };
+                _drivePlumeFadeTex.SetPixels32(ramp);
+                _drivePlumeFadeTex.Apply(false, false);
+            }
+            if (mat.HasProperty("_BaseMap") || mat.HasProperty("_MainTex")) mat.mainTexture = _drivePlumeFadeTex;
             return mat;
         }
 

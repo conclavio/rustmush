@@ -27,17 +27,18 @@
 //! the launch's deployment file and nothing from the bring-up: the first registration on a
 //! world registers the instrument and opens the issuer's source account.
 
-use mush_core::{CmdError, Ctx, World};
-use mush_economy::AccountId;
+use mush_core::{CmdError, Ctx, ObjId, World};
 use mush_economy::core_integration::{
     EndUserError, EndUserRegistration, EndUserStanding, check_end_user_registration,
     end_user_standing, register_end_user,
 };
+use mush_economy::{AccountId, Amount};
 use mush_org::SystemPrincipalId;
 
 use super::LaunchMode;
 use crate::commands::NOT_ENABLED;
-use crate::port::coop::{money_minor, say};
+use crate::port::board::money;
+use crate::port::coop::say;
 use crate::store::TacsimStore;
 
 /// The verb.
@@ -105,12 +106,15 @@ fn route(world: &World) -> Option<Route> {
     })
 }
 
+/// The fee in words.
+fn fee_text(w: &World) -> String {
+    money(w, Amount::from_minor(END_USER_FEE_MINOR))
+}
+
 /// The line a standing reads as.
-fn standing_line(ctx: &Ctx<'_>, standing: EndUserStanding) -> String {
+fn standing_line(w: &World, standing: EndUserStanding) -> String {
     match standing {
-        EndUserStanding::Unlisted => {
-            END_USER_UNLISTED.replace("{fee}", &money_minor(ctx, END_USER_FEE_MINOR))
-        }
+        EndUserStanding::Unlisted => END_USER_UNLISTED.replace("{fee}", &fee_text(w)),
         EndUserStanding::Registered { account } => {
             END_USER_LISTED.replace("{account}", &account.0.to_string())
         }
@@ -121,21 +125,59 @@ fn standing_line(ctx: &Ctx<'_>, standing: EndUserStanding) -> String {
 }
 
 /// The actor's registration as the economy is asked for it, or the line that refuses it.
-fn request(ctx: &Ctx<'_>, route: Route) -> Result<EndUserRegistration, String> {
-    let payer = crate::port::credit::own_account(ctx.w, ctx.actor)
+fn request(w: &World, actor: ObjId, route: Route) -> Result<EndUserRegistration, String> {
+    let payer = crate::port::credit::own_account(w, actor)
         .ok_or_else(|| END_USER_NO_CREDIT.to_owned())?
         .id;
     Ok(EndUserRegistration {
         issuer: route.issuer,
-        holder: ctx.actor,
+        holder: actor,
         payer,
         registry: route.registry,
-        fee: mush_economy::Amount::from_minor(END_USER_FEE_MINOR),
+        fee: Amount::from_minor(END_USER_FEE_MINOR),
     })
 }
 
-/// The line a refusal reads as. Staff learn the cause from the log, never the player.
-fn refusal_line(ctx: &Ctx<'_>, error: &EndUserError) -> String {
+/// **Where `actor` stands with the Registry's Class III end users**, for a feed.
+pub(crate) struct Register {
+    /// Whether they are listed.
+    pub(crate) standing: EndUserStanding,
+    /// The same as `+enduser` says it.
+    pub(crate) text: String,
+    /// Whether `+enduser/apply go` would register them, and the line that refuses it.
+    pub(crate) apply: Result<(), String>,
+}
+
+/// `actor`'s [`Register`], none where the Registry takes no registrations. It asks what the command
+/// asks.
+pub(crate) fn register_of(w: &World, actor: ObjId) -> Option<Register> {
+    let route = route(w)?;
+    let standing = end_user_standing(w, actor);
+    let apply = request(w, actor, route).and_then(|request| {
+        check_end_user_registration(w, &request).map_err(|error| refusal_line(w, &error))
+    });
+    Some(Register {
+        standing,
+        text: standing_line(w, standing),
+        apply,
+    })
+}
+
+/// An application that was refused, as the applicant is told of it. Staff learn the cause of a
+/// failure from the log, never the player. A feed only asks, so it takes [`refusal_line`].
+fn refused(w: &World, actor: ObjId, error: &EndUserError) -> CmdError {
+    if matches!(error, EndUserError::Unavailable | EndUserError::Refused(_)) {
+        tracing::error!(
+            actor = actor.0,
+            %error,
+            "tacsim: +enduser/apply: the Registry could not register an end user"
+        );
+    }
+    CmdError::msg(refusal_line(w, error))
+}
+
+/// The line a refusal reads as.
+fn refusal_line(w: &World, error: &EndUserError) -> String {
     match error {
         EndUserError::Registered { account } => {
             END_USER_LISTED.replace("{account}", &account.0.to_string())
@@ -144,16 +186,9 @@ fn refusal_line(ctx: &Ctx<'_>, error: &EndUserError) -> String {
             END_USER_SUSPENDED.replace("{account}", &account.0.to_string())
         }
         EndUserError::Funds { available } => END_USER_FUNDS
-            .replace("{fee}", &money_minor(ctx, END_USER_FEE_MINOR))
-            .replace("{available}", &money_minor(ctx, available.minor())),
-        EndUserError::Unavailable | EndUserError::Refused(_) => {
-            tracing::error!(
-                actor = ctx.actor.0,
-                %error,
-                "tacsim: +enduser/apply: the Registry could not register an end user"
-            );
-            END_USER_FAILED.to_owned()
-        }
+            .replace("{fee}", &fee_text(w))
+            .replace("{available}", &money(w, *available)),
+        EndUserError::Unavailable | EndUserError::Refused(_) => END_USER_FAILED.to_owned(),
     }
 }
 
@@ -178,7 +213,7 @@ pub(crate) fn end_user_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         if !raw.is_empty() {
             return Err(CmdError::msg(END_USER_USAGE));
         }
-        let line = standing_line(ctx, end_user_standing(ctx.w, ctx.actor));
+        let line = standing_line(ctx.w, end_user_standing(ctx.w, ctx.actor));
         say(ctx, line);
         return Ok(());
     }
@@ -187,11 +222,11 @@ pub(crate) fn end_user_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         word if word.eq_ignore_ascii_case("go") => true,
         _ => return Err(CmdError::msg(END_USER_USAGE)),
     };
-    let request = request(ctx, route).map_err(CmdError::msg)?;
-    let fee = money_minor(ctx, END_USER_FEE_MINOR);
+    let request = request(ctx.w, ctx.actor, route).map_err(CmdError::msg)?;
+    let fee = fee_text(ctx.w);
     if !go {
         check_end_user_registration(ctx.w, &request)
-            .map_err(|error| CmdError::msg(refusal_line(ctx, &error)))?;
+            .map_err(|error| refused(ctx.w, ctx.actor, &error))?;
         say(ctx, END_USER_PREVIEW.replace("{fee}", &fee));
         return Ok(());
     }
@@ -206,7 +241,7 @@ pub(crate) fn end_user_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             );
             Ok(())
         }
-        Err(error) => Err(CmdError::msg(refusal_line(ctx, &error))),
+        Err(error) => Err(refused(ctx.w, ctx.actor, &error)),
     }
 }
 

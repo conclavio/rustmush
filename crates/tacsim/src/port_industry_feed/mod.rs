@@ -12,6 +12,7 @@
 
 mod bay;
 mod bay_desk;
+mod core_shop;
 mod facilities;
 mod orders;
 mod recipes;
@@ -27,17 +28,19 @@ use serde_json::{Value, json};
 
 pub(crate) use self::bay::bay_changed;
 use self::bay::build_bay_section;
+use self::core_shop::build_core_shop_json;
+pub(crate) use self::core_shop::core_shop_changed;
 use self::facilities::build_facility_json;
 use self::orders::{build_orders_section, share_in_order};
-use self::recipes::build_recipes_json;
-use crate::client_sync::decode_closed_params;
+pub(crate) use self::orders::{order_changed, order_stands};
+use self::recipes::{Asked, build_recipes_json};
 use crate::port::board::money;
 use crate::port::works::{
     self, DAY_SECS, DarkContract, Desk, Front, MAX_OPEN_CONTRACTS_PER_ACTOR, STORAGE_GRACE_SECS,
 };
 use crate::port_feed_wire::{
-    FeedFrame, Reader, Sections, disabled_frame, enabled_store, object_id, panel_reply,
-    port_of_entry,
+    Reader, Sections, decode_closed_params, disabled_frame, enabled_store, object_id,
+    open_port_frame, panel_reply, port_of_entry, stand_at,
 };
 use crate::store::TacsimStore;
 
@@ -49,7 +52,7 @@ pub const PORT_INDUSTRY_FEED: &str = "port.industry";
 pub const PORT_INDUSTRY_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 4] = ["facilities", "recipes", "orders", "bay"];
+pub(crate) const SECTIONS: [&str; 5] = ["facilities", "recipes", "orders", "bay", "core_shop"];
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,6 +61,11 @@ struct PortIndustryParams {
     include_closed: Option<bool>,
     #[serde(default)]
     include_every_organization: Option<bool>,
+    /// The one recipe that is asked for, and how many runs of it to quote.
+    #[serde(default)]
+    recipe: Option<String>,
+    #[serde(default)]
+    quantity: Option<u32>,
     /// The one hull whose bay block is asked for, as `+bay #<id>` names it.
     #[serde(default, deserialize_with = "object_id")]
     hull_id: Option<ObjId>,
@@ -73,6 +81,8 @@ struct PortIndustryParams {
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     drop(reg.panel_feed(PORT_INDUSTRY_FEED)?);
     bay::register(reg)?;
+    orders::register(reg)?;
+    core_shop::register(reg)?;
     reg.query_handler(PORT_INDUSTRY_FEED, Arc::new(PortIndustryQuery))?;
     Ok(())
 }
@@ -160,14 +170,13 @@ fn build_port_industry_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_INDUSTRY_FEED, PORT_INDUSTRY_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, venue) = open_port_frame(
         w,
         actor,
         PORT_INDUSTRY_FEED,
         PORT_INDUSTRY_SCHEMA_VERSION,
         &params.sections,
     );
-    let venue = frame.venue.clone();
 
     let desks = Desks {
         works: works::here(w, actor, Front::Works),
@@ -179,7 +188,7 @@ fn build_port_industry_frame(
         .map(|(entry, _)| entry.clone())
         .next();
     if entry.is_some() {
-        frame.stand_at(port_of_entry(w, entry.as_ref()));
+        stand_at(&mut frame, port_of_entry(w, entry.as_ref()));
     }
 
     frame.put(
@@ -209,7 +218,11 @@ fn build_port_industry_frame(
         desks.each(|front, desk| build_facility_json(ctx, w, actor, front, desk))
     });
     frame.section("recipes", || {
-        desks.each(|front, desk| build_recipes_json(w, store, front, desk))
+        let asked = Asked {
+            recipe: params.recipe.as_deref(),
+            quantity: params.quantity.unwrap_or(1),
+        };
+        desks.each(|front, desk| build_recipes_json(ctx, w, store, reader, asked, front, desk))
     });
     frame.section("orders", || {
         let include_closed = params.include_closed.unwrap_or(false);
@@ -219,6 +232,7 @@ fn build_port_industry_frame(
         let (venue, entry) = (venue.as_ref(), entry.as_ref());
         build_bay_section(ctx, w, store, reader, venue, entry, params.hull_id)
     });
+    frame.section("core_shop", || build_core_shop_json(ctx, w, actor));
     frame.finish()
 }
 

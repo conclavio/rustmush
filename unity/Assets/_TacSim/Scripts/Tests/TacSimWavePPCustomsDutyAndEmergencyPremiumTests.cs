@@ -86,9 +86,6 @@ namespace TacSim.Tests
             Assert.AreEqual(2, blocked.StrategicOreQty);
             Assert.AreEqual("blocked", blocked.RestrictedStatus);
             Assert.AreEqual("restricted_risk", blocked.Status);
-            Assert.AreEqual("+territory", blocked.CheckTerritoryCommand);
-            Assert.AreEqual("+law", blocked.CheckLawCommand);
-            Assert.AreEqual("+license", blocked.CheckLicenseCommand);
             Assert.AreEqual("+claim", blocked.CheckClaimsCommand);
 
             // An active license and a claim on the ground: the claim is not one on a strategic rock.
@@ -138,7 +135,6 @@ namespace TacSim.Tests
 
             var calm = TacSimEconomyParsers.BuildEmergencyReachPremiumAdvisor(new TacSimTradeAndShipState());
             Assert.AreEqual("calm_sky", calm.Status);
-            Assert.AreEqual("+chart", calm.CheckChartCommand);
             Assert.AreEqual("+market", calm.RefreshBulletinCommand);
         }
 

@@ -122,6 +122,74 @@ fn cos_q16(deg: i32) -> i128 {
     sin_q16(deg.rem_euclid(360) + 90)
 }
 
+/// A ship's nose, starboard side and top in the bubble's frame before roll, each in Q16.
+fn level_axes(yaw_deg: i32, pitch_deg: i32) -> [[i128; 3]; 3] {
+    let (sy, cy) = (sin_q16(yaw_deg), cos_q16(yaw_deg));
+    let (sp, cp) = (sin_q16(pitch_deg), cos_q16(pitch_deg));
+    [
+        [cy * cp / Q16, sy * cp / Q16, sp],
+        [-sy, cy, 0],
+        [-cy * sp / Q16, -sy * sp / Q16, cp],
+    ]
+}
+
+/// **A way that the helm is told, relative to the ship** (Q-53-15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShipWay {
+    /// Along her nose.
+    Ahead,
+    /// Against her nose.
+    Astern,
+    /// To her left, looking ahead.
+    Port,
+    /// To her right, looking ahead.
+    Starboard,
+    /// Out of her top.
+    Up,
+    /// Out of her keel.
+    Down,
+}
+
+impl ShipWay {
+    /// The way that a word names.
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ahead" => Some(Self::Ahead),
+            "astern" => Some(Self::Astern),
+            "port" => Some(Self::Port),
+            "starboard" => Some(Self::Starboard),
+            "up" => Some(Self::Up),
+            "down" => Some(Self::Down),
+            _ => None,
+        }
+    }
+
+    /// The same way in the frame that the ship flies in, thousandths, for a ship that lies at
+    /// `(yaw, pitch, roll)`. Her sides and her top are those that
+    /// [`SpaceShipState::select_facet_for_attack`] reads.
+    #[must_use]
+    pub fn direction(self, (yaw_deg, pitch_deg, roll_deg): (i32, i32, i32)) -> [i32; 3] {
+        let [nose, level_right, level_top] = level_axes(yaw_deg, pitch_deg);
+        let (sr, cr) = (sin_q16(roll_deg), cos_q16(roll_deg));
+        let (axis, sign): ([i128; 3], i128) = match self {
+            Self::Ahead | Self::Astern => (nose, if self == Self::Ahead { 1 } else { -1 }),
+            Self::Port | Self::Starboard => (
+                [0, 1, 2].map(|i| (level_right[i] * cr + level_top[i] * sr) / Q16),
+                if self == Self::Starboard { 1 } else { -1 },
+            ),
+            Self::Up | Self::Down => (
+                [0, 1, 2].map(|i| (level_top[i] * cr - level_right[i] * sr) / Q16),
+                if self == Self::Up { 1 } else { -1 },
+            ),
+        };
+        axis.map(|part| {
+            let thousandths = (part.abs() * 1_000 + Q16 / 2) / Q16;
+            i32::try_from(thousandths * part.signum() * sign).unwrap_or(0)
+        })
+    }
+}
+
 /// **Where a round came from, for its facet** (doc 48e kernel G6, G7): its position less ten
 /// seconds of its velocity relative to the target. At the end of a flight the round sits metres
 /// from the target centre, with a residual set by the substep and rounding. Ten seconds back
@@ -1252,14 +1320,10 @@ impl SpaceShipState {
         let scale2 = dist2 * Q * Q;
 
         let (yaw_d, pitch_d, roll_d) = self.attitude_deg;
-        let (sy, cy) = (sin_q16(yaw_d), cos_q16(yaw_d));
-        let (sp, cp) = (sin_q16(pitch_d), cos_q16(pitch_d));
         let (sr, cr) = (sin_q16(roll_d), cos_q16(roll_d));
 
         // Ship body axes in world space before roll, each Q-scaled.
-        let fwd = [cy * cp / Q, sy * cp / Q, sp];
-        let right0 = [-sy, cy, 0];
-        let up0 = [-cy * sp / Q, -sy * sp / Q, cp];
+        let [fwd, right0, up0] = level_axes(yaw_d, pitch_d);
         let dot = |axis: [i128; 3]| dx * axis[0] + dy * axis[1] + dz * axis[2];
 
         // `local_fwd = dot / (dist·Q)` against ±0.65: `dot² ≥ 0.4225·dist²·Q²`.
@@ -3569,7 +3633,8 @@ impl LocalSpaceBubble {
     /// `mush_pixel::space_cockpit::SpaceCockpitPicture`. `None` for a ship that is not here.
     ///
     /// The bubble holds no world, so `space_panel_pair_for_hull` adds what only the world knows:
-    /// the picket, the tow line and the collar, and each reader's bridge.
+    /// the picket, the tow line and the collar, and each reader's bridge. It adds her rows of the
+    /// fight too, which the encounter keeps.
     #[must_use]
     pub fn cockpit_feed(&self, observer_ship_id: &str) -> Option<CockpitFrame> {
         let obs = self.ships.get(observer_ship_id)?;
@@ -3685,6 +3750,7 @@ impl LocalSpaceBubble {
             active_decoy_ms: obs.active_decoy_ms,
             bodies,
             contacts,
+            combat: Vec::new(),
             fire: super::view::fire_picture(self, observer_ship_id)
                 .map(|picture| super::view::fire_feed(&picture)),
             cluster: None,
@@ -4000,7 +4066,7 @@ fn advance_pos_with_rem(
     }
 }
 
-fn vector_to_bearing_pitch(v: [i64; 3]) -> (f64, f64) {
+pub(super) fn vector_to_bearing_pitch(v: [i64; 3]) -> (f64, f64) {
     let x = v[0] as f64;
     let y = v[1] as f64;
     let z = v[2] as f64;
@@ -4011,6 +4077,65 @@ fn vector_to_bearing_pitch(v: [i64; 3]) -> (f64, f64) {
     let bearing = y.atan2(x).to_degrees().rem_euclid(360.0);
     let pitch = z.atan2(horiz.max(1e-6)).to_degrees();
     (bearing, pitch)
+}
+
+/// Q-53-15: the ways of the helm are the ship's own.
+#[cfg(test)]
+mod ship_way_tests {
+    use super::*;
+
+    #[test]
+    fn a_way_turns_with_the_ship() {
+        use ShipWay::{Ahead, Astern, Down, Port, Starboard, Up};
+        for (attitude, way, direction) in [
+            ((0, 0, 0), Ahead, [1_000, 0, 0]),
+            ((0, 0, 0), Port, [0, -1_000, 0]),
+            ((0, 0, 0), Up, [0, 0, 1_000]),
+            ((90, 0, 0), Starboard, [-1_000, 0, 0]),
+            ((180, 0, 0), Astern, [1_000, 0, 0]),
+            ((315, 0, 0), Starboard, [707, 707, 0]),
+            ((37, -20, 0), Ahead, [750, 566, -342]),
+            ((0, 30, 0), Down, [500, 0, -866]),
+            ((0, 0, 90), Up, [0, -1_000, 0]),
+            ((0, 0, 180), Port, [0, 1_000, 0]),
+        ] {
+            assert_eq!(
+                way.direction(attitude),
+                direction,
+                "{way:?} at {attitude:?}"
+            );
+        }
+    }
+
+    /// What lies the way of a word is what strikes the armor of that side.
+    #[test]
+    fn a_way_leads_to_the_side_of_its_name() {
+        let mut ship =
+            SpaceShipState::new_dray("ship.1", "Dray", admitted_party(0), [0; 3], [0; 3]);
+        for yaw in [0, 45, 90, 200, 315] {
+            for pitch in [-60, 0, 25] {
+                for roll in [-120, 0, 35, 180] {
+                    ship.attitude_deg = (yaw, pitch, roll);
+                    for (word, facet) in [
+                        ("ahead", FacetBand::Front),
+                        ("astern", FacetBand::Rear),
+                        ("port", FacetBand::Left),
+                        ("starboard", FacetBand::Right),
+                        ("up", FacetBand::Top),
+                    ] {
+                        let way = ShipWay::parse(word).expect("a way");
+                        let there = way.direction(ship.attitude_deg).map(i64::from);
+                        assert_eq!(
+                            ship.select_facet_for_attack(there),
+                            facet,
+                            "{word} at {:?}",
+                            ship.attitude_deg
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// **Doc 49 unit CC.6 (Q-49-24): the fit names a laser's modes, and each mode has its cycle.**

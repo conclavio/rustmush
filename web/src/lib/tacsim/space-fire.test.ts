@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildAttitudeSlewCommand,
   buildAutopilotCommand,
-  buildCombatBurnCommand,
   buildLaserModeToggleCommand,
   buildMineContestCommand,
   buildMountPrimaryCommand,
@@ -70,7 +69,6 @@ import {
   summarizeBeamReadiness,
   summarizeLaserPosture,
   summarizePointDefenseInventory,
-  summarizeSpaceCombatEvents,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
   summarizeSpinalInventory,
@@ -171,16 +169,10 @@ describe("space-fire combat tactics", () => {
   });
 
   it("parses space combat Sys lines into engagement ticker events", () => {
-    expect(parseSpaceCombatEvent("Laser battery fired on `corsair_1` (2 combat event(s)).", 1)).toMatchObject({
-      kind: "beam",
-      tone: "fire",
-      targetId: "corsair_1",
-    });
-    expect(parseSpaceCombatEvent("Launched torpedo salvo (x4) at `corsair_1`.", 2)).toMatchObject({
-      kind: "torpedo",
-      tone: "fire",
-      targetId: "corsair_1",
-    });
+    // Q-53-16: what a shot did comes with the frame's rows, so its line makes no second event.
+    expect(parseSpaceCombatEvent("[COMBAT] A laser shot from your ship hit Raider.", 1)).toBeNull();
+    expect(parseSpaceCombatEvent("[COMBAT] Your ship launched 2 torpedoes at Raider.", 2)).toBeNull();
+    expect(parseSpaceCombatEvent("No laser fired: cycling, ready in 3 s.", 3)).toMatchObject({ kind: "warning" });
     expect(parseSpaceCombatEvent("PDC auto-intercept enabled.", 3)).toMatchObject({
       kind: "pdc",
       tone: "defense",
@@ -195,8 +187,6 @@ describe("space-fire combat tactics", () => {
   it("formats clamped armor-band roll, combat burn, and salvage tow commands", () => {
     expect(buildRollManeuverCommand(-90)).toBe("+helm/roll -90");
     expect(buildRollManeuverCommand(260)).toBe("+helm/roll 180");
-    expect(buildCombatBurnCommand(0, 5, 0, 10)).toBe("+helm/burn 0,5,0 10");
-    expect(buildCombatBurnCommand(-120, 0, 140, 0)).toBe("+helm/burn -100,0,100 1");
     expect(buildSalvageTowCommand("derelict_4")).toBe("+helm/tow derelict_4");
     expect(buildSalvageTowCommand("derelict_4", true)).toBe("+helm/tow release");
     expect(buildAttitudeSlewCommand(-15, -10)).toBe("+helm/heading 345,-10");
@@ -787,6 +777,7 @@ describe("space-fire combat tactics", () => {
     ).toEqual({
       kind: "past_reach",
       label: "Past Reach · Close Range",
+      order: "intercept",
     });
 
     // Wave BK: Space bubble tactical force tally
@@ -846,8 +837,8 @@ describe("space-fire combat tactics", () => {
     expect(mergedPdc.nearestInboundKm).toBe(12);
     expect(mergedPdc.imminent).toBe(true);
 
-    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory. B-007: a lock means a
-    // bubble, where the server refuses every `+helm/guidance` mode, so none of it is a button.
+    // Wave BQ: Space range-rate intercept maneuver & weak-band advisory. B-007 + Q-53-15: the
+    // server steers against a lock, so the first two name the order that answers them.
     const lockRear = decodeSpaceFireFeed({
       fire: {
         lock_id: "raider_1",
@@ -858,10 +849,12 @@ describe("space-fire combat tactics", () => {
     expect(evaluateSpaceInterceptAdvisory(lockRear, 210)).toEqual({
       kind: "overshoot",
       label: "Overshoot Risk (+210 m/s)",
+      order: "match",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, -65)).toEqual({
       kind: "opening",
       label: "Target Opening (-65 m/s)",
+      order: "intercept",
     });
     expect(evaluateSpaceInterceptAdvisory(lockRear, 10)).toEqual({
       kind: "weak_band",
@@ -1071,26 +1064,13 @@ describe("space-fire combat tactics", () => {
     expect(rvBlip?.vxPx).not.toBeNull();
     expect(rvBlip?.vyPx).not.toBeNull();
 
-    // Wave CD: Live Space engagement tally scorecard (`1 Fired · 1 Salvo`). B-117: toggling point defense
-    // and approaching a wreck are orders, not results, and count for nothing.
-    const evts = [
-      parseSpaceCombatEvent("Laser battery fired on `raider_1` (1 combat event(s)).", 1)!,
-      parseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_1`.", 2)!,
-      parseSpaceCombatEvent("PDC auto-intercept enabled.", 3)!,
-      parseSpaceCombatEvent("PDC auto-intercept disabled.", 4)!,
-    ];
+    // B-117: approaching a wreck is an order, not a result.
     expect(
       parseSpaceCombatEvent(
         "Braking approach ordered toward disabled derelict `Hulk` (#42) (burned 12 kg reaction mass; standing order `thrust` rev 3).",
         5,
       ),
     ).toBeNull();
-    expect(summarizeSpaceCombatEvents(evts)).toEqual({
-      fired: 1,
-      salvos: 1,
-      summary: "1 Fired · 1 Salvo",
-    });
-    expect(summarizeSpaceCombatEvents([])).toBeNull();
 
     // Wave CE: Orbital Radar own-ship velocity / prograde drift vector tip
     const driftPlot = computeOrbitalRadarPlot(
@@ -1198,7 +1178,7 @@ describe("space-fire combat tactics", () => {
     expect(
       formatSpaceEngagementReport(
         "Ceres Orbit",
-        { fired: 2, salvos: 1, summary: "2 Fired · 1 Salvo" },
+        { fired: 2, salvos: 1, hits: 0, stopped: 0, disabled: 0, taken: 0, summary: "2 Fired · 1 Salvo" },
         [
           { tag: "Rail", summary: "Railgun fired at Corsair" },
           { tag: "PDC", summary: "PDC auto-intercept enabled." },
@@ -3066,13 +3046,13 @@ describe("space-fire combat tactics", () => {
       } as never,
       null,
     );
-    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ 220cr = 1,760cr (+360cr before the fee).
+    // 20t metal_ore raw = 20 * 70cr = 1,400cr; 2 batches -> 8t metals @ the 280cr that Kasei posts = 2,240cr (+840cr before the fee).
     expect(ret?.estGrossMinor).toBe(140_000);
-    expect(ret?.refinedEstGrossMinor).toBe(176_000);
-    expect(ret?.refinedUpliftMinor).toBe(36_000);
+    expect(ret?.refinedEstGrossMinor).toBe(224_000);
+    expect(ret?.refinedUpliftMinor).toBe(84_000);
     expect(ret?.recommendedWorksRecipeId).toBe("metals");
     expect(ret?.recommendedWorksBatches).toBe(2);
-    expect(ret?.recommendedWorksSummary).toBe("Mill +360cr before works fee @ Works (2x metals)");
+    expect(ret?.recommendedWorksSummary).toBe("Mill +840cr before works fee @ Works (2x metals)");
     expect(ret?.recommendedWorksCommand).toBe("+works/quote metals 2");
   });
 });

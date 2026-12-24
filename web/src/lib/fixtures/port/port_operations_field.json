@@ -7,8 +7,26 @@
         "at_field_ms": 0,
         "opened_ic": 100,
         "ordinal": 1,
+        "parties": [
+          {
+            "can_mark": null,
+            "is_hostile_by_stance": false,
+            "is_own": true,
+            "mark": null,
+            "mark_blocked_text": null,
+            "party": "A"
+          },
+          {
+            "can_mark": true,
+            "is_hostile_by_stance": false,
+            "is_own": false,
+            "mark": "hostile",
+            "mark_blocked_text": null,
+            "party": "B"
+          }
+        ],
         "party": "A",
-        "party_count": 1,
+        "party_count": 2,
         "party_units": [
           {
             "arrived": true,
@@ -23,7 +41,27 @@
       }
     ],
     "total": 1,
-    "truncated": false
+    "truncated": false,
+    "void_offer": {
+      "can_void": true,
+      "change_count": 1,
+      "changes": [
+        {
+          "effects": [
+            {
+              "delta": -4,
+              "faction_name": "Skulk Syndicate"
+            }
+          ],
+          "ordinal": 1,
+          "party": "B",
+          "port_name": "Occator Rim",
+          "site": "occator_port"
+        }
+      ],
+      "until_ic": 600,
+      "void_blocked_text": null
+    }
   },
   "claims": {
     "claims_held": null,
@@ -141,6 +179,11 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.operations/active_fields": 0,
+    "port.operations/claims": 0,
+    "port.operations/rigs": 0
+  },
   "rigs": {
     "bay": null,
     "bay_blocked_text": "The Brine Lark has no vehicle bay; +coop/refit prospector at the neighborhood.ceres_freeport.room.c05_registry in Ceres Freeport fits one.",
@@ -396,5 +439,6 @@
     "id": "port.operations",
     "version": 1
   },
+  "started_utc": 0,
   "venue": null
 }

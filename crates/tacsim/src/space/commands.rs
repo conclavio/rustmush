@@ -39,7 +39,8 @@ use mush_sim::tick::{MAX_ORDER_SCALAR, MIN_ORDER_SCALAR, OrderChannel, OrderValu
 use mush_sim::{DomainId, JourneyBook, SpatialState, StationId};
 
 use super::bubble::{
-    BubbleInputCommand, EmconPosture, HullStatus, LocalSpaceBubble, SpaceShipState, SubsystemCrit,
+    BubbleInputCommand, EmconPosture, HullStatus, LocalSpaceBubble, ShipWay, SpaceShipState,
+    SubsystemCrit,
 };
 use super::cockpit_frame::{ClusterFeed, CockpitFrame, FlightMode, bridge_feed, tow_and_clamp};
 use super::tick::{
@@ -81,15 +82,18 @@ pub const HELM_HELP: &str = "\
 +helm/station <seat>[=<crew>]         Assign an aboard crew member (or yourself) to a bridge station
                                       (command|helm|tactical|ew|engineering|flight_ops), or `off`.
 +helm/heading <yaw_deg>[,<pitch_deg>] Set nose attitude and write StandingOrder::Heading.
-+helm/thrust <permille>[,<x>,<y>,<z>] [force]
-                                      Set main-drive throttle (0..1000) and write StandingOrder::Thrust.
++helm/thrust <permille>[,<way>|,<x>,<y>,<z>] [force]
+                                      Set main-drive throttle (0..1000) and write StandingOrder::Thrust. A way
+                                      is ahead, astern, port, starboard, up or down, relative to the ship.
 +helm/emcon <ghost|passive|standard|combat>
                                       Set emission posture and write StandingOrder::Posture.
 +helm/roll <roll_deg>                 Set roll angle in degrees (-180..180).
 +helm/guidance <attitude_deg|mode>    Set guidance yaw (0..359) or mode (prograde|retrograde|intercept|match).
+                                      In an encounter intercept and match steer against your lock.
 +helm/decouple                        Decouple from corridor transit into 3D heliocentric free flight.
-+helm/burn <ax>,<ay>,<az> [<s_ic>] [force]
++helm/burn <accel>,<way> [<s_ic>] [force], or +helm/burn <ax>,<ay>,<az> [<s_ic>] [force]
                                       Execute a timed reaction-mass burn (m/s²) against stow.propellant.
+                                      Here a way can also be brake: against her course, wherever her nose is.
 +helm/autopilot <port|cluster_id>     Plan and fly a corridor or orbital-cluster passage from live (pos, vel).
 +helm/approach <rock|derelict>        Execute a braking approach toward rock `A`/`B`/`C` or a disabled derelict.
 +helm/match <rock>                    Lock RCS velocity match (`|Δv| < 5 m/s` within `2,000 m`) with rock `A`, `B`, or `C`.
@@ -426,7 +430,18 @@ fn require_aboard_and_seat(
 ) -> Result<(ObjId, BridgeRole), CmdError> {
     let hull =
         hull_aboard_for_actor(ctx.w, ctx.actor).ok_or_else(|| CmdError::msg(NOT_ABOARD_SHIP))?;
-    if let Some(book) = ctx.w.module_state::<SpaceBubbleBook>()
+    let role = require_seat(ctx.w, hull, ctx.actor, required_channel)?;
+    Ok((hull, role))
+}
+
+/// [`require_aboard_and_seat`] for `actor`, who is aboard `hull`.
+fn require_seat(
+    w: &World,
+    hull: ObjId,
+    actor: ObjId,
+    required_channel: Option<&str>,
+) -> Result<BridgeRole, CmdError> {
+    if let Some(book) = w.module_state::<SpaceBubbleBook>()
         && (book.quarantined_hulls.contains(&hull)
             || book
                 .active_for_hull(hull)
@@ -437,8 +452,8 @@ fn require_aboard_and_seat(
             hull.0
         )));
     }
-    let role = seat_role_for_actor(ctx.w, hull, ctx.actor)
-        .ok_or_else(|| CmdError::msg(NO_BRIDGE_STATION))?;
+    let role =
+        seat_role_for_actor(w, hull, actor).ok_or_else(|| CmdError::msg(NO_BRIDGE_STATION))?;
     if let Some(channel) = required_channel
         && !role.grants_channel(channel)
     {
@@ -447,7 +462,7 @@ fn require_aboard_and_seat(
             role.station_token()
         )));
     }
-    Ok((hull, role))
+    Ok(role)
 }
 
 /// Resolve the active `(DomainId, generation, tick)` for recording a `mush-sim` [`StandingOrder`]
@@ -823,10 +838,11 @@ fn space_panel_pair_for_hull(
     {
         Some(active) => {
             let own_ship_id = active.carrier_ship_id_for(hull);
-            (
-                active.bubble.holotank_feed(own_ship_id),
-                active.bubble.cockpit_feed(own_ship_id)?,
-            )
+            let mut cockpit = active.bubble.cockpit_feed(own_ship_id)?;
+            if let Some(log) = active.combat.get(&hull) {
+                cockpit.combat.clone_from(&log.rows);
+            }
+            (active.bubble.holotank_feed(own_ship_id), cockpit)
         }
         None => build_tier1_space_panel_payloads(w, hull, viewer, ctx)?,
     };
@@ -883,16 +899,22 @@ impl mush_core::QueryHandler for SpaceCockpitQuery {
     }
 }
 
+/// Everybody aboard `hull`, with the acting person: who gets her frames, and the lines of her fight.
+pub(super) fn crew_to_tell(ctx: &Ctx<'_>, hull: ObjId) -> Vec<ObjId> {
+    let mut crew = all_aboard_crew_for_hull(ctx.w, hull);
+    if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !crew.contains(&ctx.actor) {
+        crew.push(ctx.actor);
+    }
+    crew
+}
+
 /// Emit viewer-filtered `space.holotank`, `space.cockpit`, and `space.docking` panel frames to
 /// every crew member aboard `hull` (`SF.R13`, `SF.R16`, `D-35-10`, `D-35-14`, `D-35-15`).
 ///
 /// A hull with neither a berth nor a passage has no frame, and her crew get `{ "active": false }`
 /// as the queries answer them, so no client keeps the frame before it.
 pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
-    let mut recipients = all_aboard_crew_for_hull(ctx.w, hull);
-    if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !recipients.contains(&ctx.actor) {
-        recipients.push(ctx.actor);
-    }
+    let recipients = crew_to_tell(ctx, hull);
     let is_tier1_cluster = ctx.w.module_state::<SpaceBubbleBook>().is_some_and(|b| {
         b.active_for_hull(hull).is_none() && b.cluster_sessions.contains_key(&hull)
     });
@@ -977,10 +999,7 @@ pub(crate) fn push_docking_closed_panel(
     session_id: &str,
     outcome: &'static str,
 ) {
-    let mut recipients = all_aboard_crew_for_hull(ctx.w, hull);
-    if hull_aboard_for_actor(ctx.w, ctx.actor) == Some(hull) && !recipients.contains(&ctx.actor) {
-        recipients.push(ctx.actor);
-    }
+    let recipients = crew_to_tell(ctx, hull);
     let data = serde_json::json!({
         "refused": true,
         "closed": true,
@@ -1405,6 +1424,16 @@ fn build_tier1_space_panel_payloads(
     } else {
         0
     };
+    // In free flight she has a nose and a course of her own. Elsewhere the canopy faces its first body.
+    let camera = (f64::from(cam_yaw_deg), f64::from(cam_pitch_deg));
+    let ((yaw_deg, pitch_deg, roll_deg), course) = book
+        .and_then(|book| book.free_flight_for_hull(hull))
+        .map_or(((cam_yaw_deg, cam_pitch_deg, 0), camera), |flight| {
+            (
+                ship_attitude(w, hull),
+                super::bubble::vector_to_bearing_pitch(flight.vel_mps),
+            )
+        });
     let cockpit = CockpitFrame {
         callsign,
         site_id: Some(site_id),
@@ -1413,12 +1442,12 @@ fn build_tier1_space_panel_payloads(
         bridge: None,
         tow: None,
         clamp: None,
-        yaw_deg: cam_yaw_deg,
-        pitch_deg: cam_pitch_deg,
-        roll_deg: 0,
+        yaw_deg,
+        pitch_deg,
+        roll_deg,
         speed_mps,
-        prograde_bearing_deg: f64::from(cam_yaw_deg),
-        prograde_pitch_deg: f64::from(cam_pitch_deg),
+        prograde_bearing_deg: course.0,
+        prograde_pitch_deg: course.1,
         delta_v_mps: tier1_ship.delta_v_mps,
         propellant_kg: tier1_ship.propellant_kg,
         heat_permille: tier1_ship.heat_permille,
@@ -1438,6 +1467,7 @@ fn build_tier1_space_panel_payloads(
         active_decoy_ms: tier1_ship.active_decoy_ms,
         bodies,
         contacts: Vec::new(),
+        combat: Vec::new(),
         fire: None,
         cluster: cluster_feed,
     };
@@ -1652,7 +1682,7 @@ fn helm_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         {
             let (yaw_deg, pitch_deg, roll_deg) = ship.attitude_deg;
             lines.push(format!(
-                "  Bubble #{} — pos ({}, {}, {}) m, vel ({}, {}, {}) mm/s, attitude yaw={}° pitch={}° roll={}°, thrust=({}, {}, {}) m/s², EMCON={}.",
+                "  Bubble #{} — pos ({}, {}, {}) m, vel ({}, {}, {}) mm/s, attitude yaw={}° pitch={}° roll={}°, thrust=({}, {}, {}) m/s², EMCON={}, guidance={}.",
                 active.bubble.id.0,
                 ship.pos_m[0],
                 ship.pos_m[1],
@@ -1667,6 +1697,7 @@ fn helm_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 ship.thrust_mps2[1],
                 ship.thrust_mps2[2],
                 ship.emcon.code_str(),
+                active.guidance_for(hull).code_str(),
             ));
         }
         if let Some(ff) = book.free_flight_for_hull(hull).cloned() {
@@ -1966,30 +1997,7 @@ fn helm_heading(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Err(CmdError::msg("Pitch must be in -90..=90 degrees."));
     }
 
-    let (domain, generation, tick) = domain_stamp_for_hull(ctx.w, hull);
-    let vector = heading_order_vector(yaw_deg, pitch_deg);
-    let order = record_hull_standing_order(
-        ctx.w,
-        hull,
-        OrderChannel::Heading,
-        vector,
-        ctx.actor,
-        domain,
-        generation,
-        tick,
-    )?;
-
-    let mut bubble_cmd = None;
-    if let Some((ship_id, roll_deg)) = active_carrier_ship_and_roll(ctx.w, hull) {
-        let cmd = BubbleInputCommand::SetAttitude {
-            ship_id,
-            attitude_deg: (yaw_deg, pitch_deg, roll_deg),
-        };
-        let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
-        bubble_cmd = Some(cmd);
-    }
-    let _ = super::tick::submit_bubble_input(ctx, hull, "heading", bubble_cmd);
-
+    let order = point_nose(ctx, hull, "heading", yaw_deg, pitch_deg)?;
     ctx.out.sys_to_actor(
         ctx.actor,
         "tacsim.space",
@@ -2003,13 +2011,54 @@ fn helm_heading(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Point `hull`'s nose by the pilot's hand. The newest order wins, so guidance ends: in an
+/// encounter with its line, and in free flight because a mode there gives her nose
+/// ([`ship_attitude`]).
+fn point_nose(
+    ctx: &mut Ctx<'_>,
+    hull: ObjId,
+    switch: &str,
+    yaw_deg: i32,
+    pitch_deg: i32,
+) -> Result<StandingOrder, CmdError> {
+    let (domain, generation, tick) = domain_stamp_for_hull(ctx.w, hull);
+    let order = record_hull_standing_order(
+        ctx.w,
+        hull,
+        OrderChannel::Heading,
+        heading_order_vector(yaw_deg, pitch_deg),
+        ctx.actor,
+        domain,
+        generation,
+        tick,
+    )?;
+    let mut bubble_cmd = None;
+    if let Some((ship_id, roll_deg)) = active_carrier_ship_and_roll(ctx.w, hull) {
+        let cmd = BubbleInputCommand::SetAttitude {
+            ship_id,
+            attitude_deg: (yaw_deg, pitch_deg, roll_deg),
+        };
+        let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
+        bubble_cmd = Some(cmd);
+    } else if let Some(flight) = ctx
+        .w
+        .module_state_mut::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull_mut(hull))
+    {
+        flight.guidance = FreeFlightGuidanceMode::Manual;
+    }
+    let _ = super::tick::submit_bubble_input(ctx, hull, switch, bubble_cmd);
+    super::guidance::pilot_takes_helm(ctx, hull, true);
+    Ok(order)
+}
+
 fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
         return Err(CmdError::msg(
-            "Usage: +helm/thrust <permille 0..1000>[,<dir_x>,<dir_y>,<dir_z>] [force]",
+            "Usage: +helm/thrust <permille 0..1000>[,<ahead|astern|port|starboard|up|down>|,<dir_x>,<dir_y>,<dir_z>] [force]",
         ));
     }
     let all_parts: Vec<&str> = raw
@@ -2050,30 +2099,24 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
         [dx, dy, dz]
     } else {
-        default_nose_burn_dir(ctx.w, hull)
+        let way = match parts.as_slice() {
+            [_, word] => ShipWay::parse(word),
+            [_] => Some(ShipWay::Ahead),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            CmdError::msg(
+                "Thrust goes ahead, astern, port, starboard, up or down, or along three components (-1000..=1000).",
+            )
+        })?;
+        way.direction(ship_attitude(ctx.w, hull))
     };
 
     let effective_accel_mmps2: Option<[i64; 3]>;
     let mut bubble_cmd: Option<BubbleInputCommand> = None;
     if let Some((ship_id, max_accel_mmps2)) = active_carrier_ship_and_max_accel_mmps2(ctx.w, hull) {
-        if thrust_permille > 0
-            && let Some(book) = ctx.w.module_state::<SpaceBubbleBook>()
-            && let Some(active) = book.active_for_hull(hull)
-            && let Some(ship) = active.bubble.ships.get(&ship_id)
-        {
-            if book.is_hull_paused_for_docking(hull) || ship.docking_hold {
-                return Err(CmdError::msg(
-                    "Main drive is locked during an active docking session (`docking_hold`).",
-                ));
-            }
-            if ship.collector.as_ref().is_some_and(|kit| kit.landed) {
-                return Err(CmdError::msg("Cannot engage main drive while landed."));
-            }
-            if ship.propellant_kg == 0 || ship.delta_v_mps <= 0 {
-                return Err(CmdError::msg(
-                    "Insufficient propellant: tank is dry (0 kg / 0 m/s Δv).",
-                ));
-            }
+        if thrust_permille > 0 {
+            ensure_encounter_burn(ctx.w, hull)?;
         }
         let scale = i64::from(thrust_permille);
         let thrust_mmps2 = if scale == 0 {
@@ -2179,6 +2222,7 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         tick,
     )?;
     let _ = super::tick::submit_bubble_input(ctx, hull, "thrust", bubble_cmd);
+    super::guidance::pilot_takes_helm(ctx, hull, false);
 
     let accel_clause = effective_accel_mmps2.map_or_else(String::new, |a| {
         format!(", accel=({}, {}, {}) mm/s²", a[0], a[1], a[2])
@@ -2197,6 +2241,33 @@ fn helm_thrust(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ),
     );
     push_space_panels(ctx, hull);
+    Ok(())
+}
+
+/// Refuse a burn in an encounter that `hull`'s main drive cannot give now.
+fn ensure_encounter_burn(w: &World, hull: ObjId) -> Result<(), CmdError> {
+    let Some(book) = w.module_state::<SpaceBubbleBook>() else {
+        return Ok(());
+    };
+    let Some(ship) = book
+        .active_for_hull(hull)
+        .and_then(|active| active.bubble.ships.get(active.carrier_ship_id_for(hull)))
+    else {
+        return Ok(());
+    };
+    if book.is_hull_paused_for_docking(hull) || ship.docking_hold {
+        return Err(CmdError::msg(
+            "Main drive is locked during an active docking session (`docking_hold`).",
+        ));
+    }
+    if ship.collector.as_ref().is_some_and(|kit| kit.landed) {
+        return Err(CmdError::msg("Cannot engage main drive while landed."));
+    }
+    if ship.propellant_kg == 0 || ship.delta_v_mps <= 0 {
+        return Err(CmdError::msg(
+            "Insufficient propellant: tank is dry (0 kg / 0 m/s Δv).",
+        ));
+    }
     Ok(())
 }
 
@@ -2269,6 +2340,12 @@ fn helm_roll(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
         bubble_cmd = Some(cmd);
+    } else if let Some(flight) = ctx
+        .w
+        .module_state_mut::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull_mut(hull))
+    {
+        flight.roll_deg = roll_deg;
     }
     let _ = super::tick::submit_bubble_input(ctx, hull, "roll", bubble_cmd);
 
@@ -2281,21 +2358,57 @@ fn helm_roll(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// Whether `actor`, who is aboard `hull`, may put her under guidance `mode` now. `+helm/guidance`
+/// asks here, and so does the cockpit frame for its two gates (Q-53-1).
+pub(super) fn guidance_gate(
+    w: &World,
+    hull: ObjId,
+    actor: ObjId,
+    mode: FreeFlightGuidanceMode,
+) -> Result<(), CmdError> {
+    if let Some(held) = crate::field::crew::refusal(w, actor, crate::field::crew::Gate::Operate) {
+        return Err(CmdError::msg(held));
+    }
+    require_space_state_healthy(w)?;
+    require_seat(w, hull, actor, Some("movement"))?;
+    let book = w.module_state::<SpaceBubbleBook>();
+    if book.is_some_and(|book| book.active_for_hull(hull).is_some()) {
+        return match mode {
+            FreeFlightGuidanceMode::Manual => Ok(()),
+            FreeFlightGuidanceMode::Intercept | FreeFlightGuidanceMode::MatchVelocity => {
+                ensure_hull_can_maneuver(w, hull)?;
+                ensure_encounter_burn(w, hull)?;
+                super::guidance::encounter_refusal(w, hull, mode)
+                    .map_or(Ok(()), |line| Err(CmdError::msg(line)))
+            }
+            _ => Err(CmdError::msg(
+                "In an encounter guidance takes `intercept`, `match` and `manual`.",
+            )),
+        };
+    }
+    if book.is_none_or(|book| book.free_flight_for_hull(hull).is_none()) {
+        return Err(CmdError::msg(
+            "Guidance modes require decoupled free flight (+helm/decouple first), or a lock in an encounter.",
+        ));
+    }
+    Ok(())
+}
+
 fn helm_guidance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
     let raw = ctx.args.raw().trim().to_owned();
     if let Some(mode) = FreeFlightGuidanceMode::parse(&raw) {
-        let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() else {
-            return Err(CmdError::msg(
-                "Guidance modes require decoupled free flight (+helm/decouple first).",
-            ));
-        };
-        let Some(ff) = book.free_flight_for_hull_mut(hull) else {
-            return Err(CmdError::msg(
-                "Guidance modes require decoupled free flight (+helm/decouple first).",
-            ));
-        };
-        ff.guidance = mode;
+        guidance_gate(ctx.w, hull, ctx.actor, mode)?;
+        if mode.is_manual() {
+            super::guidance::pilot_takes_helm(ctx, hull, true);
+        }
+        if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
+            if let Some(active) = book.active_for_hull_mut(hull) {
+                active.set_guidance_for(hull, mode);
+            } else if let Some(ff) = book.free_flight_for_hull_mut(hull) {
+                ff.guidance = mode;
+            }
+        }
         let _ = super::tick::submit_bubble_input(ctx, hull, "guidance", None);
         ctx.out.sys_to_actor(
             ctx.actor,
@@ -2316,17 +2429,8 @@ fn helm_guidance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ));
     }
 
-    let mut bubble_cmd = None;
-    if let Some((ship_id, _, pitch_deg)) = active_carrier_attitude(ctx.w, hull) {
-        let roll_deg = active_carrier_ship_and_roll(ctx.w, hull).map_or(0, |(_, r)| r);
-        let cmd = BubbleInputCommand::SetAttitude {
-            ship_id,
-            attitude_deg: (yaw_deg, pitch_deg, roll_deg),
-        };
-        let _ = apply_bubble_command(ctx.w, hull, cmd.clone());
-        bubble_cmd = Some(cmd);
-    }
-    let _ = super::tick::submit_bubble_input(ctx, hull, "guidance", bubble_cmd);
+    let (_, pitch_deg, _) = ship_attitude(ctx.w, hull);
+    point_nose(ctx, hull, "guidance", yaw_deg, pitch_deg)?;
 
     ctx.out.sys_to_actor(
         ctx.actor,
@@ -3290,14 +3394,13 @@ fn decouple_carrier_into_free_flight(
         burn_remaining_ic_s: None,
         guidance: FreeFlightGuidanceMode::Manual,
         braking_flipped: false,
+        roll_deg: 0,
         decoupled_at_ic_s: now.at,
         last_ic_s: now.at,
         cluster_arrival_ic_s: None,
         prepaid_unflown_t,
     };
-    if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-        book.free_flights.insert(hull, record);
-    }
+    super::tick::set_free_flight(ctx.w, hull, Some(record));
     push_space_panels(ctx, hull);
     Ok((origin_place, target_place, pos_km, vel_mps))
 }
@@ -3531,13 +3634,28 @@ fn engage_free_flight_burn(
     })
 }
 
+/// The direction, in thousandths, of a word that `+helm/burn` takes: a way of the ship, or `brake`,
+/// which is against her course wherever her guidance mode points her nose.
+fn burn_way(w: &World, hull: ObjId, word: &str) -> Option<[i32; 3]> {
+    if !word.eq_ignore_ascii_case("brake") {
+        return ShipWay::parse(word).map(|way| way.direction(ship_attitude(w, hull)));
+    }
+    let velocity = w
+        .module_state::<SpaceBubbleBook>()?
+        .free_flight_for_hull(hull)?
+        .vel_mps
+        .map(i128::from);
+    let speed = super::weapons::isqrt_i128(velocity.iter().map(|part| part * part).sum()).max(1);
+    Some(velocity.map(|part| i32::try_from(-part * 1_000 / speed).unwrap_or(0)))
+}
+
 fn helm_burn(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("movement"))?;
     ensure_hull_can_maneuver(ctx.w, hull)?;
     let raw = ctx.args.raw().trim();
     if raw.is_empty() {
         return Err(CmdError::msg(
-            "Usage: +helm/burn <ax_mps2>,<ay_mps2>,<az_mps2> [<dur_ic_s>] [force]",
+            "Usage: +helm/burn <mps2>,<ahead|astern|port|starboard|up|down|brake> [<dur_ic_s>] [force], or +helm/burn <ax_mps2>,<ay_mps2>,<az_mps2> [<dur_ic_s>] [force]",
         ));
     }
 
@@ -3551,26 +3669,34 @@ fn helm_burn(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         CmdError::msg("Usage: +helm/burn <ax_mps2>,<ay_mps2>,<az_mps2> [<dur_ic_s>] [force]")
     })?;
     let axes: Vec<&str> = vec_token.split(',').map(str::trim).collect();
-    if axes.len() != 3 {
-        return Err(CmdError::msg(
-            "Burn acceleration must be three comma-separated integers: <ax>,<ay>,<az> (m/s²).",
-        ));
-    }
-    let ax_mps2: i64 = axes[0]
-        .parse()
-        .map_err(|_| CmdError::msg("Burn ax must be an integer (m/s²)."))?;
-    let ay_mps2: i64 = axes[1]
-        .parse()
-        .map_err(|_| CmdError::msg("Burn ay must be an integer (m/s²)."))?;
-    let az_mps2: i64 = axes[2]
-        .parse()
-        .map_err(|_| CmdError::msg("Burn az must be an integer (m/s²)."))?;
-    if ax_mps2.unsigned_abs() > 100 || ay_mps2.unsigned_abs() > 100 || az_mps2.unsigned_abs() > 100
+    let asked_mmps2: [i64; 3] = if let [accel, word] = axes.as_slice()
+        && let Some(way) = burn_way(ctx.w, hull, word)
     {
-        return Err(CmdError::msg(
-            "Burn acceleration components must be in -100..=100 m/s².",
-        ));
-    }
+        let accel_mps2 = accel
+            .parse::<i64>()
+            .ok()
+            .filter(|accel| (1..=100).contains(accel))
+            .ok_or_else(|| CmdError::msg("Burn acceleration must be 1..=100 m/s²."))?;
+        way.map(|thousandths| i64::from(thousandths) * accel_mps2)
+    } else {
+        if axes.len() != 3 {
+            return Err(CmdError::msg(
+                "Burn acceleration must be <accel>,<ahead|astern|port|starboard|up|down|brake>, or three comma-separated integers: <ax>,<ay>,<az> (m/s²).",
+            ));
+        }
+        let mut asked = [0_i64; 3];
+        for ((part, axis), name) in asked.iter_mut().zip(&axes).zip(["ax", "ay", "az"]) {
+            *part = axis
+                .parse()
+                .map_err(|_| CmdError::msg(format!("Burn {name} must be an integer (m/s²).")))?;
+            if part.unsigned_abs() > 100 {
+                return Err(CmdError::msg(
+                    "Burn acceleration components must be in -100..=100 m/s².",
+                ));
+            }
+        }
+        asked.map(|part| part * 1_000)
+    };
 
     let dur_ic_s: u32 = match non_force.get(1) {
         Some(s) => s
@@ -3584,13 +3710,7 @@ fn helm_burn(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ));
     }
 
-    let engaged = engage_free_flight_burn(
-        ctx,
-        hull,
-        [ax_mps2 * 1_000, ay_mps2 * 1_000, az_mps2 * 1_000],
-        dur_ic_s,
-        force_into_reserve,
-    )?;
+    let engaged = engage_free_flight_burn(ctx, hull, asked_mmps2, dur_ic_s, force_into_reserve)?;
 
     let (domain, generation, tick) = domain_stamp_for_hull(ctx.w, hull);
     let throttle_scalar = i32::try_from(engaged.flown_mag_mmps2 / 5)
@@ -3730,6 +3850,7 @@ pub(crate) fn promote_departed_hull_to_space_free_flight(
         burn_remaining_ic_s: None,
         guidance: FreeFlightGuidanceMode::Intercept,
         braking_flipped: false,
+        roll_deg: 0,
         decoupled_at_ic_s: plan.depart_ic,
         last_ic_s: plan.depart_ic,
         cluster_arrival_ic_s: Some(arrival_ic),
@@ -3737,11 +3858,11 @@ pub(crate) fn promote_departed_hull_to_space_free_flight(
     };
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.end_cluster_session(hull);
-        book.free_flights.insert(hull, record);
         let _ = book
             .propellant_ledger_mut(hull)
             .record_burn_kg(post_burn_tank_t, 0);
     }
+    super::tick::set_free_flight(ctx.w, hull, Some(record));
     super::tick::persist_space_state(ctx);
     push_space_panels(ctx, hull);
 }
@@ -3921,6 +4042,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             burn_remaining_ic_s: None,
             guidance: FreeFlightGuidanceMode::Intercept,
             braking_flipped: false,
+            roll_deg: 0,
             decoupled_at_ic_s: now.at,
             last_ic_s: now.at,
             cluster_arrival_ic_s: Some(arrival_ic),
@@ -3928,10 +4050,10 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
             book.end_cluster_session(hull);
-            book.free_flights.insert(hull, record);
             book.propellant_ledger_mut(hull)
                 .record_passage_burn_t(basis.tank, burn_t);
         }
+        super::tick::set_free_flight(ctx.w, hull, Some(record));
         let _ = submit_passage_burn(ctx, hull, basis.vault.0, burn_t, plan.crew_days)?;
         update_departed_burn(ctx, hull, plan.burn_t, plan.crew_days);
 
@@ -4087,6 +4209,7 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             burn_remaining_ic_s: None,
             guidance: FreeFlightGuidanceMode::Intercept,
             braking_flipped: false,
+            roll_deg: 0,
             decoupled_at_ic_s: now.at,
             last_ic_s: now.at,
             cluster_arrival_ic_s: Some(arrival_ic),
@@ -4094,10 +4217,10 @@ fn helm_autopilot(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         };
         if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
             book.end_cluster_session(hull);
-            book.free_flights.insert(hull, record);
             book.propellant_ledger_mut(hull)
                 .record_passage_burn_t(basis.tank, burn_t);
         }
+        super::tick::set_free_flight(ctx.w, hull, Some(record));
         let _ = submit_passage_burn(ctx, hull, basis.vault.0, burn_t, crew_days)?;
         update_departed_burn(ctx, hull, plan.burn_t, plan.crew_days);
 
@@ -4467,11 +4590,11 @@ pub(crate) fn engage_port_autopilot(
         .map_err(|e| CmdError::msg(e.to_string()))?;
 
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-        book.free_flights.remove(&hull);
         book.end_cluster_session(hull);
         book.propellant_ledger_mut(hull)
             .record_passage_burn_t(basis.tank, charge_burn_t);
     }
+    super::tick::set_free_flight(ctx.w, hull, None);
     let _ = submit_passage_burn(ctx, hull, basis.vault.0, charge_burn_t, plan.crew_days)?;
 
     if let Some(mut voyage) =
@@ -4550,18 +4673,32 @@ fn active_carrier_attitude(w: &World, hull: ObjId) -> Option<(String, i32, i32)>
     Some((ship_id.to_owned(), ship.attitude_deg.0, ship.attitude_deg.1))
 }
 
-fn default_nose_burn_dir(w: &World, hull: ObjId) -> [i32; 3] {
+/// How `hull` lies, `(yaw, pitch, roll)`: her attitude in an encounter. In free flight her
+/// guidance mode points her nose where it gives a course, and else her standing `+helm/heading`.
+fn ship_attitude(w: &World, hull: ObjId) -> (i32, i32, i32) {
     if let Some((_, yaw_deg, pitch_deg)) = active_carrier_attitude(w, hull)
-        && let OrderValue::Vector { x, y, z } = heading_order_vector(yaw_deg, pitch_deg)
+        && let Some((_, roll_deg)) = active_carrier_ship_and_roll(w, hull)
     {
-        return [x, y, z];
+        return (yaw_deg, pitch_deg, roll_deg);
     }
-    if let Some(order) = mush_sim::tick::standing_order(w, hull, OrderChannel::Heading)
-        && let OrderValue::Vector { x, y, z } = *order.value()
+    let flight = w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.free_flight_for_hull(hull));
+    let heading = || match *mush_sim::tick::standing_order(w, hull, OrderChannel::Heading)?.value()
     {
-        return [x, y, z];
-    }
-    [1_000, 0, 0]
+        OrderValue::Vector { x, y, z } => Some([x, y, z].map(i64::from)),
+        _ => None,
+    };
+    let nose = flight
+        .and_then(SpaceFreeFlightRecord::guided_nose)
+        .or_else(heading)
+        .unwrap_or([1, 0, 0]);
+    let (yaw_deg, pitch_deg) = super::bubble::vector_to_bearing_pitch(nose);
+    (
+        (yaw_deg.round() as i32).rem_euclid(360),
+        pitch_deg.round() as i32,
+        flight.map_or(0, |flight| flight.roll_deg),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -4993,6 +5130,20 @@ fn tac_lock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// End an order to fire. Doc 48e kernel G4: a shot the kernel refused reads as refused, with why, to
+/// the person who ordered it. One that left the ship is told by its row to each crew that sees it
+/// (Q-53-16), in text and in a frame.
+fn end_fire_order(ctx: &mut Ctx<'_>, hull: ObjId, refused: Option<String>) {
+    if let Some(line) = refused {
+        ctx.out.sys_to_actor(ctx.actor, "tacsim.space", line);
+    }
+    let mut hulls = super::combat_rows::tell(ctx);
+    hulls.insert(hull);
+    for hull in hulls {
+        push_space_panels(ctx, hull);
+    }
+}
+
 fn tac_beam(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, Some("fire"))?;
     let raw = ctx.args.raw().trim();
@@ -5000,21 +5151,22 @@ fn tac_beam(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         resolve_detected_contact(ctx.w, hull, (!raw.is_empty()).then_some(raw))?;
     verify_hostile_fire_allowed(ctx.w, hull, &shooter_id, &target_id)?;
 
+    let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Laser);
     let cmd = BubbleInputCommand::FireOffensiveLasers {
         shooter_id,
-        target_id: target_id.clone(),
+        target_id,
     };
-    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
+    let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
+        .is_empty()
+        .then(|| {
+            let why = match held {
+                None => "she has none in offense".to_owned(),
+                held => held_words(held),
+            };
+            format!("No laser fired: {why}.")
+        });
     let _ = super::tick::submit_bubble_input(ctx, hull, "beam", Some(cmd));
-    ctx.out.sys_to_actor(
-        ctx.actor,
-        "tacsim.space",
-        format!(
-            "Laser battery fired on `{target_id}` ({} combat event(s)).",
-            events.len()
-        ),
-    );
-    push_space_panels(ctx, hull);
+    end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
@@ -5040,23 +5192,14 @@ fn tac_torp(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Tubes);
     let cmd = BubbleInputCommand::FireTorpedoSalvo {
         shooter_id,
-        target_id: target_id.clone(),
+        target_id,
         count,
     };
-    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
-    let launched = events
-        .iter()
-        .filter(|e| matches!(e, super::bubble::SpaceCombatEvent::TorpedoLaunched { .. }))
-        .count();
+    let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
+        .is_empty()
+        .then(|| format!("No torpedo left her tubes: {}.", held_words(held)));
     let _ = super::tick::submit_bubble_input(ctx, hull, "torp", Some(cmd));
-    // Doc 48e kernel G4: a salvo the kernel refused reads as refused, with why.
-    let said = if launched == 0 {
-        format!("No torpedo left her tubes: {}.", held_words(held))
-    } else {
-        format!("Launched torpedo salvo (x{launched}) at `{target_id}`.")
-    };
-    ctx.out.sys_to_actor(ctx.actor, "tacsim.space", said);
-    push_space_panels(ctx, hull);
+    end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
@@ -5070,21 +5213,13 @@ fn tac_railgun(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let held = mount_hold(ctx.w, hull, &shooter_id, super::view::MountFamily::Spinal);
     let cmd = BubbleInputCommand::FireRailgun {
         shooter_id,
-        target_id: target_id.clone(),
+        target_id,
     };
-    let events = apply_bubble_command(ctx.w, hull, cmd.clone());
-    let fired = events
-        .iter()
-        .any(|e| matches!(e, super::bubble::SpaceCombatEvent::RailgunFired { .. }));
+    let refused = apply_bubble_command(ctx.w, hull, cmd.clone())
+        .is_empty()
+        .then(|| format!("No round left her spinal gun: {}.", held_words(held)));
     let _ = super::tick::submit_bubble_input(ctx, hull, "railgun", Some(cmd));
-    // Doc 48e kernel G4: a round the kernel refused reads as refused, with why.
-    let said = if fired {
-        format!("Railgun salvo fired at `{target_id}`.")
-    } else {
-        format!("No round left her spinal gun: {}.", held_words(held))
-    };
-    ctx.out.sys_to_actor(ctx.actor, "tacsim.space", said);
-    push_space_panels(ctx, hull);
+    end_fire_order(ctx, hull, refused);
     Ok(())
 }
 
@@ -5268,7 +5403,8 @@ fn set_laser_modes(
 }
 
 /// **What holds her first mount of `family` back**, read before the order (doc 48e kernel G4):
-/// the state the fire picture gives it, and the seconds to its next cycle.
+/// the state the fire picture gives it, and the seconds to its next cycle. A laser in point defense
+/// answers no order to fire, so it is not one of them.
 fn mount_hold(
     w: &World,
     hull: ObjId,
@@ -5281,7 +5417,7 @@ fn mount_hold(
     picture
         .mounts
         .iter()
-        .find(|m| m.family == family)
+        .find(|m| m.family == family && m.mode != Some(LaserMode::Defense))
         .map(|m| (m.state, m.ready_in_ms))
 }
 
@@ -5544,6 +5680,7 @@ fn helm_approach(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             tick,
         )?;
         let _ = super::tick::submit_bubble_input(ctx, hull, "approach", None);
+        super::guidance::pilot_takes_helm(ctx, hull, true);
         ctx.out.sys_to_actor(
             ctx.actor,
             "tacsim.space",
@@ -6756,9 +6893,10 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                             push_space_panels(ctx, hull);
                             return Ok(());
                         }
+                        super::tick::set_free_flight(ctx.w, hull, None);
+                        crate::panel_marks::docked(ctx.w, hull);
                         let (removed_bubble, was_last) =
                             if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
-                                book.free_flights.remove(&hull);
                                 let removed = book.remove_carrier_from_active(hull);
                                 let last = removed
                                     .as_ref()
@@ -7013,6 +7151,7 @@ fn helm_dock(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if let Some(book) = ctx.w.module_state_mut::<SpaceBubbleBook>() {
         book.docking_sessions.insert(hull, session);
     }
+    super::guidance::pilot_takes_helm(ctx, hull, true);
 
     let line = format!(
         "[DOCKING] Initiated 60 fps 6-DOF docking session `{session_id}` toward {target_desc}: hull stepped out of live world tick (`paused_from_world_tick=true`, start dz={} mm, dx={} mm, dy={} mm). Submit `+helm/dock tape {session_id} <rle_tape>` to clamp.",
@@ -8543,6 +8682,7 @@ mod thrust_permille_tests {
                 burn_remaining_ic_s: None,
                 guidance: super::super::tick::FreeFlightGuidanceMode::Manual,
                 braking_flipped: false,
+                roll_deg: 0,
                 decoupled_at_ic_s: 0,
                 last_ic_s: 0,
                 cluster_arrival_ic_s: None,
@@ -8783,6 +8923,7 @@ mod space_engineering_tests {
             carriers: BTreeMap::new(),
             ship_hulls: BTreeMap::new(),
             stood_down: BTreeSet::new(),
+            combat: BTreeMap::new(),
         };
         let Some(book) = tw.world_mut().module_state_mut::<SpaceBubbleBook>() else {
             return crate::test_checks::failed("SpaceBubbleBook missing");

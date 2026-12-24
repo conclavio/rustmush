@@ -1465,6 +1465,10 @@ pub fn render_scene_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         clean(&format!("{} \u{00b7} {}", s("kind"), s("status"))),
         system,
     ))));
+    // Nobody is asked to act in one that is over.
+    if s("status") == "closed" {
+        return PaneRows { rows };
+    }
     rows.push(PaneRow::plain(Line::from(Span::raw(format!(
         "round {}  turn {}",
         n("round"),
@@ -3257,6 +3261,9 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
         None => "No lock".to_string(),
     };
     rows.push(PaneRow::plain(Line::from(Span::raw(lock))));
+    if let Some(score) = score_words(data) {
+        rows.push(PaneRow::plain(Line::from(Span::raw(score))));
+    }
     // Doc 32 cut CF.4 (Q-CF-49): a rig's cab is a cockpit — its quarry-screen
     // line rides the status pane, the web's words in the web's place.
     if let Some(rig) = data.pointer("/rig/line").and_then(Value::as_str) {
@@ -3564,6 +3571,14 @@ pub fn render_cockpit_weapons_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRow
     // 17b cut M5.5: the mind's rows, last.
     rows.extend(tail.rows);
     PaneRows { rows }
+}
+
+/// **What the server has counted of the pilot's own fire** (doc 53 unit CL.16), in its words:
+/// `5/9 shots hit (55%), 2 kills`. `None` until a round of theirs has come down.
+pub(crate) fn score_words(data: &Value) -> Option<String> {
+    data.pointer("/score/text")
+        .and_then(Value::as_str)
+        .map(clean)
 }
 
 /// **A weapon's readiness, the web's `weaponLines` word**: `ready`, or the
@@ -5057,7 +5072,7 @@ pub struct ChartQuestContext<'a> {
     pub arrived: bool,
     pub aboard_ship: bool,
     pub can_finish_now: bool,
-    pub preflight_line: Option<(String, bool)>,
+    pub preflight_line: Option<String>,
     pub ore_stowed: Option<bool>,
     pub voyage_transit_line: Option<String>,
 }
@@ -5345,9 +5360,6 @@ pub fn render_chart_table_rows_with_quest_context(
     let ready_style = Style::default()
         .fg(Color::Green)
         .add_modifier(Modifier::BOLD);
-    let warn_style = Style::default()
-        .fg(Color::LightYellow)
-        .add_modifier(Modifier::BOLD);
     let recover_style = Style::default()
         .fg(Color::LightRed)
         .add_modifier(Modifier::BOLD);
@@ -5415,10 +5427,10 @@ pub fn render_chart_table_rows_with_quest_context(
                     style,
                 ),
             ])));
-            if let Some((ref pf_line, pf_ready)) = qc.preflight_line {
+            if let Some(ref pf_line) = qc.preflight_line {
                 rows.push(PaneRow::plain(Line::from(Span::styled(
                     clean(pf_line),
-                    if pf_ready { ready_style } else { warn_style },
+                    super::quests::PREFLIGHT_STYLE,
                 ))));
             }
         }
@@ -9938,11 +9950,10 @@ mod tests {
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
                 step_badge: " [Step 3/7]",
-                preflight_line: Some((
-                    "[CHECK BEFORE UNDOCK] Fuel 10t OK | Provisions 10d OK | metals 0/5! -> Stickney Yards"
+                preflight_line: Some(
+                    "[CHECK BEFORE UNDOCK] Fuel 10t | Provisions 10d | metals 0/5! -> Stickney Yards"
                         .into(),
-                    false,
-                )),
+                ),
                 ..Default::default()
             },
         ));

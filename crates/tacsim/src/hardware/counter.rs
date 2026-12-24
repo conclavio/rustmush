@@ -39,17 +39,18 @@ use mush_core::module::{ModError, Registrar, TickCadence};
 use mush_core::{
     CmdError, CommitToken, Ctx, DefinitionRef, IdempotencyKeyText, ObjId, PerceivedRef, World,
 };
-use mush_economy::AccountId;
 use mush_economy::core_integration::{CoreClass, EndUserStanding, end_user_standing};
+use mush_economy::{AccountId, Amount};
 use mush_industry::core_production::DieClass;
 use mush_industry::core_production::counter::{self, CounterView};
-use mush_inventory::{LotId, record::EndpointRef};
+use mush_inventory::{Lineage, LotId, record::EndpointRef};
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
 use crate::launch::LaunchMode;
+use crate::port::board::money;
 use crate::port::coop::{money_minor, say};
-use crate::port_tick::{Fire, Step};
+use crate::port_tick::{Fire, Reads, Step};
 
 /// The verb.
 pub const CORE_VERB: &str = "+core";
@@ -189,6 +190,23 @@ struct Request {
     reserve_sent: bool,
     /// The counter submitted this request's acceptance itself.
     accepted_here: bool,
+    /// The stage that the player's feed was last told of.
+    told_stage: Option<&'static str>,
+}
+
+impl Request {
+    /// A request that the counter has not begun.
+    const fn new(kind: Kind, payer: AccountId) -> Self {
+        Self {
+            kind,
+            payer,
+            tried: None,
+            told_accepted: false,
+            reserve_sent: false,
+            accepted_here: false,
+            told_stage: None,
+        }
+    }
 }
 
 /// **The counter's RAM slot**: one request a player, and the key ordinal.
@@ -227,14 +245,17 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 }
 
 /// The shop the counter serves: the Active launch's hardware.
-struct Shop {
-    factory: ObjId,
+pub(crate) struct Shop {
+    /// The shop itself.
+    pub(crate) factory: ObjId,
     agent: ObjId,
+    /// The agent's stock, where the dies they issue lie.
+    stock: EndpointRef,
 }
 
 /// **The launch's shop**: `Some` only where this crate's launch is composed and Active, with a
 /// stock agent that is not GOD (a tick never acts as GOD).
-fn shop(w: &World) -> Option<Shop> {
+pub(crate) fn shop(w: &World) -> Option<Shop> {
     if w.module_state_owner(std::any::TypeId::of::<
         crate::launch::registration::LaunchService,
     >())
@@ -251,25 +272,22 @@ fn shop(w: &World) -> Option<Shop> {
         return None;
     }
     let hardware = &deployment.hardware;
-    let agent = hardware
-        .agents
-        .iter()
-        .map(|a| a.actor)
-        .find(|a| *a != mush_core::GOD)?;
+    let agent = hardware.agents.iter().find(|a| a.actor != mush_core::GOD)?;
     Some(Shop {
         factory: hardware.factory,
-        agent,
+        agent: agent.actor,
+        stock: EndpointRef(agent.stock),
     })
 }
 
 /// The name of `thing`, or its number.
-fn name_of(w: &World, thing: ObjId) -> String {
+pub(crate) fn name_of(w: &World, thing: ObjId) -> String {
     w.get(thing)
         .map_or_else(|| format!("#{}", thing.0), |o| o.name.clone())
 }
 
 /// The die class of an economy class.
-const fn die_class(class: CoreClass) -> DieClass {
+pub(crate) const fn die_class(class: CoreClass) -> DieClass {
     match class {
         CoreClass::I => DieClass::I,
         CoreClass::II => DieClass::II,
@@ -287,7 +305,7 @@ const fn core_class(class: DieClass) -> CoreClass {
 }
 
 /// The roman numeral of a class.
-const fn roman(class: DieClass) -> &'static str {
+pub(crate) const fn roman(class: DieClass) -> &'static str {
     match class {
         DieClass::I => "I",
         DieClass::II => "II",
@@ -298,7 +316,7 @@ const fn roman(class: DieClass) -> &'static str {
 /// The shop's hours of an integration and of a fitting, by class: the shipped catalogue's work
 /// units, which the work orders run (doc 48e, production G32: no table of the counter's own to
 /// drift from them). 0 only if the shipped catalogue does not load, which its own test refuses.
-fn hours(class: DieClass, fitting: bool) -> u64 {
+pub(crate) fn hours(class: DieClass, fitting: bool) -> u64 {
     let process = if fitting {
         crate::hardware::HardwareProcess::Refit
     } else {
@@ -309,7 +327,7 @@ fn hours(class: DieClass, fitting: bool) -> u64 {
 }
 
 /// The governed cores in `actor`'s hands titled to them: each with its class and manufacture.
-fn cores_in_hand(w: &World, actor: ObjId) -> Vec<(ObjId, CoreClass, CommitToken)> {
+pub(crate) fn cores_in_hand(w: &World, actor: ObjId) -> Vec<(ObjId, CoreClass, CommitToken)> {
     let Some(economy) = w.module_state::<mush_economy::EconomyStore>() else {
         return Vec::new();
     };
@@ -347,9 +365,9 @@ fn names(w: &World, thing: ObjId, text: &str) -> bool {
 /// The actor's available credit and account, or the refusal: the posted balance less what is
 /// held (doc 48e, production G14), which is what an acceptance can pay. The posted balance let a
 /// buyer whose money was held order a core whose offer then lapsed unpaid.
-fn wallet(ctx: &Ctx<'_>) -> Result<(AccountId, i64), String> {
-    let account = crate::port::credit::own_account(ctx.w, ctx.actor)
-        .ok_or_else(|| CORE_NO_CREDIT.to_owned())?;
+fn wallet(w: &World, actor: ObjId) -> Result<(AccountId, i64), String> {
+    let account =
+        crate::port::credit::own_account(w, actor).ok_or_else(|| CORE_NO_CREDIT.to_owned())?;
     let available = account
         .posted_balance
         .minor()
@@ -357,62 +375,49 @@ fn wallet(ctx: &Ctx<'_>) -> Result<(AccountId, i64), String> {
     Ok((account.id, available))
 }
 
-/// Pages of the retained die certificates a search for a spare die reads.
-const DIE_PAGES: usize = 16;
-/// Certificates a page reads.
-const DIE_PAGE: usize = 64;
-
 /// **The dies the shop's stock agent can offer again** (doc 48e, production G14), by class: from
-/// durable state, each retained certificate of `agent`'s whose die lot still lies whole and
-/// unheld in the stock it was minted into, and that no live offer names
-/// ([`counter::live_offered_lots`]), less the dies another request has drawn (`drawn`).
+/// durable state, each die lot of `shop.agent`'s that still lies whole and unheld in their stock and
+/// that no live offer names ([`counter::live_offered_lots`]), less the dies another request has drawn
+/// (`drawn`). The retained certificate that a lot names tells its class and its agent.
 ///
 /// The counter used to reuse only the dies this boot's record held that no offer had ever named,
 /// so a die issued before a restart, or named by an offer that lapsed, stayed in the agent's
-/// stock for good while the next order cut another die from the importer's finite depot.
-fn spare_dies(ctx: &Ctx<'_>, agent: ObjId, drawn: &[LotId]) -> Vec<(DieClass, LotId)> {
-    let Some(certificates) = ctx
-        .w
-        .module_state::<mush_industry::core_production::DieCertificates>()
+/// stock for good while the next order cut another die from the importer's finite depot. Then it
+/// read the certificates from their start, which are kept for every core that was ever made: each
+/// pull of `port.industry` read up to 1,024 of them, and no die behind those was found (doc 53c
+/// §3.2).
+fn spare_dies(ctx: &impl Reads, shop: &Shop, drawn: &[LotId]) -> Vec<(DieClass, LotId)> {
+    let w = ctx.world();
+    let Some(certificates) = w.module_state::<mush_industry::core_production::DieCertificates>()
     else {
         return Vec::new();
     };
-    let Some(inventory) = ctx
-        .w
+    let Some(inventory) = w
         .module_state::<mush_inventory::InventoryHandles>()
         .map(|handles| handles.0.clone())
     else {
         return Vec::new();
     };
-    let live = counter::live_offered_lots(ctx.w);
-    let mut spare = Vec::new();
-    let mut cursor: Option<String> = None;
-    for _ in 0..DIE_PAGES {
-        let Ok(page) = ctx.scan_action_state(certificates.handle(), cursor.as_deref(), DIE_PAGE)
-        else {
-            break;
-        };
-        for entry in page.entries() {
-            let certificate = entry.value();
-            let lot = certificate.lot();
-            if certificate.agent() != agent || live.contains(&lot) || drawn.contains(&lot) {
-                continue;
-            }
-            let lies = matches!(
-                ctx.action_state(&inventory.lots, &lot),
-                Ok(Some(here)) if here.endpoint() == certificate.origin() && here.quantity() > 0
-            );
-            let free = matches!(ctx.action_state(&inventory.lot_holds, &lot), Ok(None));
-            if lies && free {
-                spare.push((certificate.class(), lot));
-            }
-        }
-        match page.next_after() {
-            Some(next) => cursor = Some(next.to_string()),
-            None => break,
-        }
+    // A stock that does not read is told in the log.
+    let stock = crate::port::works::lots_at(ctx, &inventory, shop.stock).unwrap_or_default();
+    if stock.is_empty() {
+        return Vec::new();
     }
-    spare
+    let live = counter::live_offered_lots(w);
+    stock
+        .into_iter()
+        .filter(|lot| !live.contains(&lot.id()) && !drawn.contains(&lot.id()) && lot.quantity() > 0)
+        .filter(|lot| matches!(ctx.record(&inventory.lot_holds, &lot.id()), Ok(None)))
+        .filter_map(|lot| {
+            let Lineage::Origin { source } = lot.lineage() else {
+                return None;
+            };
+            let certificate = ctx.record(certificates.handle(), &source.id.to_string());
+            let certificate = certificate.ok().flatten()?;
+            (certificate.lot() == lot.id() && certificate.agent() == shop.agent)
+                .then(|| (certificate.class(), lot.id()))
+        })
+        .collect()
 }
 
 /// The dies the counter's requests have drawn and not yet seen offered.
@@ -431,14 +436,16 @@ fn drawn_dies(w: &World) -> Vec<LotId> {
         .unwrap_or_default()
 }
 
-/// Refuse when `price` is more than `available`.
-fn afford(ctx: &Ctx<'_>, price: i64, available: i64) -> Result<(), String> {
+/// The account of `actor`'s that pays `price`, or the refusal.
+fn payer(w: &World, actor: ObjId, price: i64) -> Result<AccountId, String> {
+    let (account, available) = wallet(w, actor)?;
     if available < price {
+        let text = |minor| money(w, Amount::from_minor(minor));
         return Err(CORE_FUNDS
-            .replace("{price}", &money_minor(ctx, price))
-            .replace("{available}", &money_minor(ctx, available)));
+            .replace("{price}", &text(price))
+            .replace("{available}", &text(available)));
     }
-    Ok(())
+    Ok(account)
 }
 
 /// **`+core`, `+core/buy`, `+core/fit`.**
@@ -498,10 +505,7 @@ fn status(ctx: &mut Ctx<'_>, shop: &Shop) {
     };
     say(ctx, line);
     let held = cores_in_hand(ctx.w, ctx.actor);
-    let working = ctx
-        .w
-        .module_state::<CounterState>()
-        .and_then(|s| s.requests.get(&ctx.actor).cloned());
+    let working = under_way(ctx.w, ctx.actor);
     if held.is_empty() && working.is_none() {
         say(ctx, CORE_NOTHING);
         return;
@@ -512,14 +516,12 @@ fn status(ctx: &mut Ctx<'_>, shop: &Shop) {
             .replace("{class}", roman(die_class(class)));
         say(ctx, line);
     }
-    if let Some(request) = working {
-        let view = counter::view(ctx.w, ctx.actor).unwrap_or_default();
-        let (what, stage) = describe(ctx.w, &request, &view);
+    if let Some(work) = working {
         say(
             ctx,
             CORE_WORKING
-                .replace("{what}", &what)
-                .replace("{stage}", stage),
+                .replace("{what}", &work.what)
+                .replace("{stage}", work.stage),
         );
     }
 }
@@ -528,11 +530,19 @@ fn status(ctx: &mut Ctx<'_>, shop: &Shop) {
 /// die of `class` takes them from the depot when it is issued, so the counter refuses an order
 /// it could not cut a die for. An integration of the class already offered to the actor needs no
 /// new die (a restart's request picks it up), so it is not asked.
-fn stocked(ctx: &Ctx<'_>, class: DieClass) -> Result<(), String> {
+///
+/// `spare` are the dies of [`dies_in_stock`], asked for once however many classes are.
+fn stocked(
+    ctx: &impl Reads,
+    actor: ObjId,
+    class: DieClass,
+    spare: impl FnOnce() -> Vec<DieClass>,
+) -> Result<(), String> {
+    let w = ctx.world();
     // Doc 48e, production G14: an offer that lapsed unaccepted is not one under way (the rule a
     // request's pickup reads in `next`); its die, if it is still in stock, is a spare one below.
-    let now = ctx.w.now();
-    let offered = counter::view(ctx.w, ctx.actor)
+    let now = w.now();
+    let offered = counter::view(w, actor)
         .unwrap_or_default()
         .integrations
         .iter()
@@ -548,15 +558,10 @@ fn stocked(ctx: &Ctx<'_>, class: DieClass) -> Result<(), String> {
     }
     // Doc 48e, production G14: a die the agent issued and never sold is offered again, so it
     // needs nothing from the depot either.
-    if let Some(shop) = shop(ctx.w)
-        && spare_dies(ctx, shop.agent, &drawn_dies(ctx.w))
-            .iter()
-            .any(|(spare, _)| *spare == class)
-    {
+    if spare().contains(&class) {
         return Ok(());
     }
-    let Some(depot) = ctx
-        .w
+    let Some(depot) = w
         .module_state::<crate::launch::registration::LaunchService>()
         .map(|service| service.0.deployment().hardware.depot)
     else {
@@ -568,10 +573,9 @@ fn stocked(ctx: &Ctx<'_>, class: DieClass) -> Result<(), String> {
         .chain()
         .map_err(|_| CORE_NO_PRICE.to_owned())?;
     let lines = &chain[class.index()];
-    let short = lines.iter().any(|line| {
-        crate::port_tick::read_pool(ctx, EndpointRef(depot), &line.commodity).unwrap_or(0)
-            < line.units
-    });
+    let short = lines
+        .iter()
+        .any(|line| ctx.pool(EndpointRef(depot), &line.commodity).unwrap_or(0) < line.units);
     if !short {
         return Ok(());
     }
@@ -589,6 +593,64 @@ fn chain_text(lines: &[mush_industry::core_production::ChainLine]) -> String {
         .join(" and ")
 }
 
+/// The classes of the dies that the shop's agent can offer again ([`spare_dies`]).
+pub(crate) fn dies_in_stock(ctx: &impl Reads, shop: &Shop) -> Vec<DieClass> {
+    spare_dies(ctx, shop, &drawn_dies(ctx.world()))
+        .into_iter()
+        .map(|(class, _)| class)
+        .collect()
+}
+
+/// The price of a core of `class`, minor units: the catalogue's, which the launch's payment policy
+/// charges (doc 48 unit PL.7).
+///
+/// # Errors
+///
+/// The shop has no price list.
+pub(crate) fn price_of(class: DieClass) -> Result<i64, String> {
+    let hardware = crate::hardware::PublishedHardware::shipped_once().ok_or(CORE_NO_PRICE)?;
+    Ok(hardware.catalogue().finished_minor(core_class(class)))
+}
+
+/// **Whether `actor` may have a core of `class` made now**: the one gate of `+core/buy` and
+/// `port.industry`. Answers who pays. `spare` is [`dies_in_stock`].
+///
+/// # Errors
+///
+/// The refusal the actor reads.
+pub(crate) fn check_buy(
+    ctx: &impl Reads,
+    actor: ObjId,
+    class: DieClass,
+    spare: impl FnOnce() -> Vec<DieClass>,
+) -> Result<AccountId, String> {
+    let w = ctx.world();
+    if class == DieClass::III
+        && !matches!(
+            end_user_standing(w, actor),
+            EndUserStanding::Registered { .. }
+        )
+    {
+        return Err(CORE_END_USER.to_owned());
+    }
+    let account = payer(w, actor, price_of(class)?)?;
+    stocked(ctx, actor, class, spare)?;
+    Ok(account)
+}
+
+/// **Whether the counter is free for `actor`**: it does one thing at a time for each.
+///
+/// # Errors
+///
+/// The refusal the actor reads.
+pub(crate) fn check_idle(w: &World, actor: ObjId) -> Result<(), String> {
+    let state = w.module_state::<CounterState>().ok_or(CORE_NOT_OPEN)?;
+    if state.requests.contains_key(&actor) {
+        return Err(CORE_BUSY.to_owned());
+    }
+    Ok(())
+}
+
 /// `+core/buy <class> [go]`.
 fn buy(ctx: &mut Ctx<'_>, body: &str, go: bool) -> Result<(), String> {
     let class = match body.to_ascii_uppercase().as_str() {
@@ -597,23 +659,10 @@ fn buy(ctx: &mut Ctx<'_>, body: &str, go: bool) -> Result<(), String> {
         "III" | "3" => DieClass::III,
         _ => return Err(CORE_USAGE.to_owned()),
     };
-    if class == DieClass::III
-        && !matches!(
-            end_user_standing(ctx.w, ctx.actor),
-            EndUserStanding::Registered { .. }
-        )
-    {
-        return Err(CORE_END_USER.to_owned());
-    }
-    let (payer, available) = wallet(ctx)?;
-    // Doc 48 unit PL.7: the catalogue's price, which the launch's payment policy charges.
-    let price = crate::hardware::PublishedHardware::shipped_once()
-        .ok_or(CORE_NO_PRICE)?
-        .catalogue()
-        .finished_minor(core_class(class));
-    afford(ctx, price, available)?;
-    stocked(ctx, class)?;
-    let price_text = money_minor(ctx, price);
+    let payer = check_buy(ctx, ctx.actor, class, || {
+        shop(ctx.w).map_or_else(Vec::new, |shop| dies_in_stock(ctx, &shop))
+    })?;
+    let price_text = money_minor(ctx, price_of(class)?);
     if !go {
         say(
             ctx,
@@ -626,18 +675,14 @@ fn buy(ctx: &mut Ctx<'_>, body: &str, go: bool) -> Result<(), String> {
     }
     queue(
         ctx,
-        Request {
-            kind: Kind::Buy {
+        Request::new(
+            Kind::Buy {
                 class,
                 die: None,
                 offer: None,
             },
             payer,
-            tried: None,
-            told_accepted: false,
-            reserve_sent: false,
-            accepted_here: false,
-        },
+        ),
     )?;
     say(
         ctx,
@@ -658,6 +703,66 @@ fn fits_chassis(w: &World, hull: ObjId) -> bool {
     })
 }
 
+/// **The hulls at the shop, for `actor` who stands there too**: those beside them, and those inside
+/// the shop.
+pub(crate) fn hulls_at_shop(w: &World, shop: &Shop, actor: ObjId) -> Vec<ObjId> {
+    let here = w.get(actor).and_then(|o| o.location);
+    [here, Some(shop.factory)]
+        .into_iter()
+        .flatten()
+        .filter_map(|place| w.get(place))
+        .flat_map(|place| place.contents.iter().copied())
+        .filter(|thing| mush_tactics::module::unit_of(w, *thing).is_some())
+        .collect()
+}
+
+/// **Whether `actor` stands at the shop**, where fittings are signed.
+///
+/// # Errors
+///
+/// The refusal the actor reads.
+pub(crate) fn at_shop(w: &World, shop: &Shop, actor: ObjId) -> Result<(), String> {
+    if mush_economy::core_refit::at_shop(w, actor, shop.factory) {
+        return Ok(());
+    }
+    Err(CORE_NOT_AT_SHOP.replace("{shop}", &name_of(w, shop.factory)))
+}
+
+/// **Whether the shop fits a core of `actor`'s to `hull`**, which is one of [`hulls_at_shop`]: the
+/// one gate of `+core/fit` and `port.industry`. Answers who pays.
+///
+/// # Errors
+///
+/// The refusal the actor reads.
+pub(crate) fn check_fit(
+    ctx: &impl Reads,
+    shop: &Shop,
+    actor: ObjId,
+    hull: ObjId,
+) -> Result<AccountId, String> {
+    let w = ctx.world();
+    at_shop(w, shop, actor)?;
+    let hull_name = name_of(w, hull);
+    if crate::port::ship_mind::holds(ctx, hull) {
+        return Err(crate::port::ship_mind::MIND_HOLDS_HER.replace("{name}", &hull_name));
+    }
+    let clear = w
+        .module_state::<mush_economy::EconomyStore>()
+        .and_then(|e| e.snapshot().asset(hull))
+        .is_some_and(|t| {
+            t.title_owner == PrincipalId::Object(actor)
+                && t.scope.is_none()
+                && t.encumbrances.is_empty()
+        });
+    if !clear {
+        return Err(CORE_NOT_YOURS.replace("{hull}", &hull_name));
+    }
+    if !fits_chassis(w, hull) {
+        return Err(CORE_UNFIT.replace("{hull}", &hull_name));
+    }
+    payer(w, actor, mush_economy::core_refit::FITTING_MINOR)
+}
+
 /// `+core/fit <core>=<hull> [go]`.
 fn fit(ctx: &mut Ctx<'_>, shop: &Shop, body: &str, go: bool) -> Result<(), String> {
     let (core_text, hull_text) = body
@@ -665,54 +770,20 @@ fn fit(ctx: &mut Ctx<'_>, shop: &Shop, body: &str, go: bool) -> Result<(), Strin
         .map(|(c, h)| (c.trim(), h.trim()))
         .filter(|(c, h)| !c.is_empty() && !h.is_empty())
         .ok_or_else(|| CORE_USAGE.to_owned())?;
-    let shop_name = name_of(ctx.w, shop.factory);
-    if !mush_economy::core_refit::at_shop(ctx.w, ctx.actor, shop.factory) {
-        return Err(CORE_NOT_AT_SHOP.replace("{shop}", &shop_name));
-    }
+    at_shop(ctx.w, shop, ctx.actor)?;
     let (core, class, manufacture) = cores_in_hand(ctx.w, ctx.actor)
         .into_iter()
         .find(|(core, ..)| names(ctx.w, *core, core_text))
         .ok_or_else(|| CORE_NO_SUCH_CORE.replace("{what}", core_text))?;
     // The hull is looked for beside the requester and inside the shop, both of them at the
     // shop once the requester is, so a hull found is at the shop.
-    let here = ctx.w.get(ctx.actor).and_then(|o| o.location);
-    let candidates: Vec<ObjId> = [here, Some(shop.factory)]
-        .into_iter()
-        .flatten()
-        .flat_map(|place| {
-            ctx.w
-                .get(place)
-                .map(|o| o.contents.clone())
-                .unwrap_or_default()
-        })
-        .filter(|thing| mush_tactics::module::unit_of(ctx.w, *thing).is_some())
-        .collect();
-    let hull = candidates
+    let hull = hulls_at_shop(ctx.w, shop, ctx.actor)
         .into_iter()
         .find(|thing| names(ctx.w, *thing, hull_text))
         .ok_or_else(|| CORE_NO_SUCH_HULL.replace("{what}", hull_text))?;
+    let payer = check_fit(ctx, shop, ctx.actor, hull)?;
     let hull_name = name_of(ctx.w, hull);
-    if crate::port::ship_mind::holds(ctx, hull) {
-        return Err(crate::port::ship_mind::MIND_HOLDS_HER.replace("{name}", &hull_name));
-    }
-    let clear = ctx
-        .w
-        .module_state::<mush_economy::EconomyStore>()
-        .and_then(|e| e.snapshot().asset(hull).cloned())
-        .is_some_and(|t| {
-            t.title_owner == PrincipalId::Object(ctx.actor)
-                && t.scope.is_none()
-                && t.encumbrances.is_empty()
-        });
-    if !clear {
-        return Err(CORE_NOT_YOURS.replace("{hull}", &hull_name));
-    }
-    if !fits_chassis(ctx.w, hull) {
-        return Err(CORE_UNFIT.replace("{hull}", &hull_name));
-    }
-    let (payer, available) = wallet(ctx)?;
     let fee = mush_economy::core_refit::FITTING_MINOR;
-    afford(ctx, fee, available)?;
     let class = die_class(class);
     let (core_name, fee_text) = (name_of(ctx.w, core), money_minor(ctx, fee));
     if !go {
@@ -728,8 +799,8 @@ fn fit(ctx: &mut Ctx<'_>, shop: &Shop, body: &str, go: bool) -> Result<(), Strin
     }
     queue(
         ctx,
-        Request {
-            kind: Kind::Fit {
+        Request::new(
+            Kind::Fit {
                 core,
                 class,
                 manufacture,
@@ -737,11 +808,7 @@ fn fit(ctx: &mut Ctx<'_>, shop: &Shop, body: &str, go: bool) -> Result<(), Strin
                 offer: None,
             },
             payer,
-            tried: None,
-            told_accepted: false,
-            reserve_sent: false,
-            accepted_here: false,
-        },
+        ),
     )?;
     say(
         ctx,
@@ -756,13 +823,12 @@ fn fit(ctx: &mut Ctx<'_>, shop: &Shop, body: &str, go: bool) -> Result<(), Strin
 /// Keep `request` for the actor, refusing a second.
 fn queue(ctx: &mut Ctx<'_>, request: Request) -> Result<(), String> {
     let actor = ctx.actor;
+    check_idle(ctx.w, actor)?;
     let state = ctx
         .state_mut::<CounterState>()
         .ok_or_else(|| CORE_NOT_OPEN.to_owned())?;
-    if state.requests.contains_key(&actor) {
-        return Err(CORE_BUSY.to_owned());
-    }
     state.requests.insert(actor, request);
+    crate::port_industry_feed::core_shop_changed(ctx.w, actor);
     Ok(())
 }
 
@@ -770,14 +836,39 @@ fn queue(ctx: &mut Ctx<'_>, request: Request) -> Result<(), String> {
 /// when it is doing nothing for them.
 #[must_use]
 pub fn working(w: &World, who: ObjId) -> Option<String> {
-    let request = w
-        .module_state::<CounterState>()?
-        .requests
-        .get(&who)?
-        .clone();
+    let work = under_way(w, who)?;
+    Some(format!("{}: {}", work.what, work.stage))
+}
+
+/// What the counter is doing for one player.
+pub(crate) struct Work {
+    /// The core that it fits, and the hull it fits it to: none while it has one made.
+    pub(crate) fitting: Option<(ObjId, ObjId)>,
+    /// The class of the core.
+    pub(crate) class: DieClass,
+    /// What it is doing, in words.
+    pub(crate) what: String,
+    /// The stage it is at, in words.
+    pub(crate) stage: &'static str,
+}
+
+/// **What the counter is doing for `who`**, for `+core` and `port.industry`.
+pub(crate) fn under_way(w: &World, who: ObjId) -> Option<Work> {
+    let request = w.module_state::<CounterState>()?.requests.get(&who)?;
     let view = counter::view(w, who).unwrap_or_default();
-    let (what, stage) = describe(w, &request, &view);
-    Some(format!("{what}: {stage}"))
+    let (what, stage) = describe(w, request, &view);
+    let (class, fitting) = match &request.kind {
+        Kind::Buy { class, .. } => (*class, None),
+        Kind::Fit {
+            class, core, hull, ..
+        } => (*class, Some((*core, *hull))),
+    };
+    Some(Work {
+        fitting,
+        class,
+        what,
+        stage,
+    })
 }
 
 /// What a request is, and the stage it stands at, for the status read.
@@ -1095,7 +1186,7 @@ fn counter_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::SceneId
         )
     });
     let mut spare = if wants_die {
-        spare_dies(ctx, shop.agent, &drawn_dies(ctx.w))
+        spare_dies(ctx, &shop, &drawn_dies(ctx.w))
     } else {
         Vec::new()
     };
@@ -1105,6 +1196,12 @@ fn counter_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::SceneId
             continue;
         };
         let outcome = next(ctx.w, &shop, requester, &mut request, &mut spare);
+        let view = counter::view(ctx.w, requester).unwrap_or_default();
+        let stage = Some(describe(ctx.w, &request, &view).1);
+        if request.told_stage != stage {
+            request.told_stage = stage;
+            crate::port_industry_feed::core_shop_changed(ctx.w, requester);
+        }
         if !request.told_accepted
             && let Some((hours, what)) = accepted(ctx.w, requester, &request)
         {
@@ -1124,6 +1221,7 @@ fn counter_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<mush_core::SceneId
             Next::Done(line) => {
                 ctx.out.info(requester, line);
                 state.requests.remove(&requester);
+                crate::port_industry_feed::core_shop_changed(ctx.w, requester);
             }
             Next::GiveUp(why) => {
                 give_up(ctx, &mut state, requester, &request, why);
@@ -1219,6 +1317,7 @@ fn give_up(
     ctx.out
         .info(requester, CORE_GAVE_UP.replace("{what}", &what));
     state.requests.remove(&requester);
+    crate::port_industry_feed::core_shop_changed(ctx.w, requester);
 }
 
 #[cfg(test)]
