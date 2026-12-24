@@ -332,8 +332,9 @@ Its power and structural loss follow the ordinary installed-station rules.
 
 `+relaypair/discover #half` requires physical inspection of a completed private
 installation: stand in its room, where `look` at its mount shows you the half. It
-files intelligence and advances the Concord's anti-proliferation front once per
-pair. Repeated inspections and restarts do not advance it again.
+files intelligence, puts the pair in the public chronicle for good with your name
+(`help chronicle`), and advances the Concord's anti-proliferation front, once per
+pair. That holds for a pair of your own too. Repeated inspections and restarts do not advance it again.
 
 
 ## Concord Fleet mobile program

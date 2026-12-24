@@ -3,10 +3,13 @@
 // Unit & component integration tests for Track 4A (Web 3D Station/Ship Spatial
 // Engine, `port.trade` Quote-to-Accept state machine, and Svelte 5 Port Modals).
 
+import { PORT_IDS } from "./reference";
+import { answerPassages, passageOf } from "../fixtures/passages";
 import { noOrders, withOrders } from "../fixtures/bridgeOrders";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { fireEvent, screen, within } from "@testing-library/svelte";
+import { render } from "../fixtures/passages";
 import { tick } from "svelte";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
@@ -69,7 +72,6 @@ import {
   computeSellableCargoOffers,
   computeTradeStateDeltas,
   computeVendorQuickBuyPlan,
-  CORRIDOR_DESTINATIONS,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   estimateDestinationCargoPayout,
@@ -89,7 +91,6 @@ import {
   pickCheapestVendorAsk,
   PORT_TRADE_FEED,
   resolveUnambiguousNpcAddressName,
-  supportsKirkwoodViaOption,
   TACSIM_CONTENT_FEED,
 } from "./tradePlans";
 import {
@@ -409,7 +410,7 @@ describe("Corridor destinations (48e L8, clients:G7)", () => {
       .filter((e) => e.kind === "port")
       .map((e) => e.def["venue"] as string)
       .sort();
-    expect(CORRIDOR_DESTINATIONS.map((d) => d.id).sort()).toEqual(venues);
+    expect([...PORT_IDS].sort()).toEqual(venues);
   });
 });
 
@@ -544,23 +545,6 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     });
     expect(elsewhere).toMatchObject({ asks: [], bids: [], hasMore: false, nextAfterId: null, locker: null });
 
-    // H-40 & 48e L8 (clients:G7): all 13 canonical corridor venue IDs (doc 50 cut OP.1 adds
-    // isidis) and dynamic dock target
-    expect(CORRIDOR_DESTINATIONS.map((d) => d.id)).toEqual([
-      "ceres",
-      "deimos",
-      "isidis",
-      "luna",
-      "stickney",
-      "titan",
-      "ahuna",
-      "commons",
-      "juling",
-      "kerwan",
-      "occator",
-      "rheasilvia",
-      "urvara",
-    ]);
     expect(resolveDynamicDockTarget({ cockpitSiteId: "stickney_yards" })).toBe("stickney");
     expect(resolveDynamicDockTarget({ stationPackId: "neighborhood.aitken_highport" })).toBe("luna");
     expect(resolveDynamicDockTarget({ stationPackId: "neighborhood.freeport_commons" })).toBe("commons");
@@ -3507,7 +3491,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       cargoLines: [],
     };
 
-    // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [RUN +SHIP/PLAN]
+    // 1. Step 3 with 0/5t metals at Ceres -> [CHECK HOLD], then with 5/5t metals -> [READY TO LEAVE]
     app.quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
     app.quests.applyFrame({
       schema: 1,
@@ -3534,7 +3518,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
     expect(
-      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[CHECK HOLD\]/i }).length,
+      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[CARGO MISSING\]/i }).length,
     ).toBeGreaterThanOrEqual(2);
 
     app.tacsim.trade.stowage = {
@@ -3544,7 +3528,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     await tick();
     expect(
-      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[RUN \+SHIP\/PLAN\]/i }).length,
+      screen.getAllByRole("button", { name: /Dest: Stickney Yards \[Step 3\/7\] · \[READY TO LEAVE\]/i }).length,
     ).toBeGreaterThanOrEqual(2);
 
     // 2. Arrived & docked at Stickney Yards -> switches to [QUEST ARRIVED] + clicks +ship/leave
@@ -4222,7 +4206,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. Step 3 missing metals at Ceres -> chip prompts Buy metals (+ship/leave)
     const chip1 = deck.container.querySelector(".quest-dest-chip") as HTMLButtonElement;
-    expect(chip1.textContent).toContain("[CHECK HOLD]");
+    expect(chip1.textContent).toContain("[CARGO MISSING]");
     expect(chip1.textContent).toContain("Buy metals (+ship/leave)");
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+ship/leave");
@@ -4239,10 +4223,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+ship/leave");
 
-    // 3. Step 3 metals + provisions + propellant ready -> chip shows [RUN +SHIP/PLAN] and plans Stickney
+    // 3. Step 3 metals + provisions + propellant ready -> chip shows [READY TO LEAVE] and plans Stickney
     app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, provisionsCrewDays: 10 };
     await tick();
-    expect(chip1.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(chip1.textContent).toContain("[READY TO LEAVE]");
     chip1.click();
     expect(cmds[cmds.length - 1]).toBe("+ship/plan stickney");
 
@@ -4314,7 +4298,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(subscribed).toContain("space.holotank");
     expect(subscribed).toContain("space.cockpit");
 
-    // Structured voyage ETA decoded from port.trade AND fallback parsed from `+ship` line
+    // The voyage comes from port.trade
     store.observePortTrade({
       enabled: true,
       ship: {
@@ -4334,15 +4318,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     expect(store.trade.voyage?.destination).toBe("Stickney Yards");
     expect(store.trade.voyage?.etaIcDays).toBe("13.8");
-    expect(store.trade.voyage?.etaUtc).toBe("17:04 UTC today");
 
-    store.observeSys("phoenix (Dray): docked Ceres Freeport, Berth Gallery.");
-    expect(store.trade.voyage).toBeNull();
-    store.observeSys("phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 4.2 IC days, about 21:15 UTC today.");
-    expect(store.trade.voyage?.destination).toBe("Stickney Yards");
-    expect(store.trade.voyage?.leg).toBe(2);
-    expect(store.trade.voyage?.etaIcDays).toBe("4.2");
-    expect(store.trade.voyage?.etaUtc).toBe("21:15 UTC today");
     expect(sent).toHaveLength(0);
   });
 
@@ -4404,9 +4380,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_name: "Drift Kestrel",
         docked: true,
         port: "ceres",
+        stowage: { cargo_kg: 0, cargo_limit_kg: 100_000, tank_kg: 1_000, tank_limit_kg: 80_000, stores_days: 1, stores_limit_days: 120, items: [] },
       },
     });
 
+    Object.assign(app, { needs: {} });
     const sent: string[] = [];
     const deck = render(TacsimSceneDeck, {
       props: { app, onCmd: (c: string) => sent.push(c) },
@@ -4427,7 +4405,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByRole("button", { name: /Fire Beam/i })).toBeTruthy();
 
-    // 2. Direct vendor NPC modal offers atomic 1-click buy (+market/buy #42=70 go max=280000) & Open Shop
+    // 2. Direct vendor NPC modal offers atomic 1-click buy (+market/buy #42=69 go max=276000) & Open Shop
     app.tacsim.openNpcModal({
       id: "npc.rosalind",
       name: "Rosalind Qureshi-Mbeki",
@@ -4435,12 +4413,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       isNpc: true,
     });
     await vi.dynamicImportSettled();
-    const directBuyBtn = screen.getByRole("button", { name: /Buy 70 reaction mass \(2800\.00cr\)/i });
+    const directBuyBtn = screen.getByRole("button", { name: /Top Up \+69 reaction mass \(2760\.00cr\)/i });
     expect(screen.getByRole("button", { name: /Open Shop \(Buy & Sell\)/i })).toBeTruthy();
     await fireEvent.click(directBuyBtn);
     await fireEvent.click(directBuyBtn);
     await tick();
-    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=70 go max=280000"))).toBe(true);
+    expect(socket.sent.some((raw) => raw.includes("+market/buy #42=69 go max=276000"))).toBe(true);
     app.tacsim.closeModal();
 
     // 3. Departure flips automatically to 3D Orbital Departure & Cruise View with live real countdown
@@ -4450,6 +4428,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -4470,7 +4449,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const transitHud = screen.getByRole("status", { name: "orbital transit view" });
     expect(transitHud.textContent).toMatch(/clearing station/i);
     expect(transitHud.textContent).toContain("Stickney Yards");
-    expect(transitHud.textContent).toContain("01:02:05 real");
+    expect(transitHud.textContent).toContain("arrives in 01:02:05");
 
     // 1-click return to Bridge Interior, then back to Orbital Cruise View
     await fireEvent.click(screen.getByRole("button", { name: "Bridge Interior" }));
@@ -4564,8 +4543,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. Live sky.chart route fuel/stores preflight warns when fuel (12t) < 50t and stores (3d) < 5d
     const preflightPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(preflightPill.textContent).toContain("Low fuel 12/50t (+38t)");
-    expect(preflightPill.textContent).toContain("Low stores 3/5d");
+    expect(preflightPill.textContent).toContain("Fuel 12/50 t (38 t short)");
+    expect(preflightPill.textContent).toContain("Provisions 3/5 d (2 d short)");
     await fireEvent.click(screen.getByRole("button", { name: "Step Ashore (Refuel)" }));
     expect(sent).toContain("+ship/leave");
 
@@ -4672,7 +4651,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5, burning: true },
     });
     intern.stepOrbitalTransit(0.05);
     expect(intern.orbitalApproachStationGroup?.visible).toBe(false);
@@ -4690,7 +4669,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.91 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.91, burning: true },
     });
     intern.stepOrbitalTransit(0.05);
     expect(intern.orbitalApproachStationGroup?.visible).toBe(true);
@@ -4710,7 +4689,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.99 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.99, burning: true },
     });
     intern.stepOrbitalTransit(0.05);
     const zAt99 = intern.orbitalApproachStationGroup!.position.z;
@@ -4739,6 +4718,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -5385,7 +5365,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.25 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.25, burning: true },
     });
     expect(stage.orbitalTransitPhase).toBe("accel");
     expect(stage.orbitalShipYawDeg).toBe(0);
@@ -5403,7 +5383,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5, burning: true },
     });
     expect(stage.orbitalTransitPhase).toBe("flip");
     expect(stage.orbitalShipYawDeg).toBeCloseTo(90, 1);
@@ -5421,7 +5401,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.72 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.72, burning: true },
     });
     expect(stage.orbitalTransitPhase).toBe("brake");
     expect(stage.orbitalShipYawDeg).toBe(180);
@@ -5455,6 +5435,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           destination: "Stickney Yards",
@@ -5482,6 +5463,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#77",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           destination: "Stickney Yards",
@@ -5502,13 +5484,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
   it("Wave 170: Sailing Plan renders live sky.chart route cards, preflight summary, and Direct vs Via-Kirkwood selector", async () => {
     // 1. Pure corridor command & real-time ETA helpers
-    expect(supportsKirkwoodViaOption("ceres", "stickney")).toBe(true);
-    expect(supportsKirkwoodViaOption("stickney", "ceres")).toBe(true);
-    expect(supportsKirkwoodViaOption("ceres", "luna")).toBe(false);
-    expect(formatCorridorPlanCommand("plan", "stickney", false, "ceres")).toBe("+ship/plan stickney");
-    expect(formatCorridorPlanCommand("plan", "stickney", true, "ceres")).toBe("+ship/plan stickney via=kirkwood");
-    expect(formatCorridorPlanCommand("undock", "stickney", true, "ceres")).toBe("+ship/undock stickney via=kirkwood");
-    expect(formatCorridorPlanCommand("plan", "luna", true, "ceres")).toBe("+ship/plan luna");
+    expect(formatCorridorPlanCommand("undock", "stickney")).toBe("+ship/undock stickney");
+    expect(formatCorridorPlanCommand("undock", "stickney", "kirkwood_depot")).toBe("+ship/undock stickney via=kirkwood_depot");
+    expect(formatCorridorPlanCommand("order depart", "luna", null, 520)).toBe("+ship/order depart luna throttle=520");
     expect(formatRealTransitDuration(241_920)).toBe("~2h 48m real");
     expect(formatRealTransitDuration(3_600)).toBe("~3m real");
 
@@ -5585,28 +5563,30 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
     await vi.dynamicImportSettled();
 
-    // Destination card displays live sky.chart real-time ETA, burn, stores, and LOW FUEL state
-    expect(document.body.textContent).toContain("~4h 08m real · empty hull 50t · 5d · LOW FUEL");
+    // The cards name the ports that she can clear for. What the voyage takes is said once, of the one that is picked.
+    expect(document.querySelectorAll(".dest-card").length).toBeGreaterThan(2);
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(preflight.textContent).toContain("[CHECK SUPPLIES]");
-    expect(preflight.textContent).toContain("Fuel 20/50t");
-    expect(preflight.textContent).toContain("Stores 3/5d");
+    expect(preflight.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(preflight.textContent).toContain("Fuel 20/50 t (30 t short)");
+    expect(preflight.textContent).toContain("Provisions 3/5 d (2 d short)");
 
-    // Direct Torch default emits +ship/plan stickney & +ship/undock stickney
+    // She is short, so the server would refuse her, and the button says why
     const routeGroup = screen.getByRole("group", { name: "corridor routing mode" });
-    expect(routeGroup.textContent).toContain("Direct Torch");
+    expect(routeGroup.textContent).toContain("The fastest");
     expect(routeGroup.textContent).toContain("Via Kirkwood Depot");
-    await fireEvent.click(screen.getByRole("button", { name: /File Sailing Plan \(\+ship\/plan stickney\)/i }));
-    await fireEvent.click(screen.getByRole("button", { name: /Clear & Undock \(\+ship\/undock stickney\)/i }));
-    expect(sent).toEqual(["+ship/plan stickney", "+ship/undock stickney"]);
+    const undock = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    expect(undock(/Clear & Undock \(\+ship\/undock stickney\)/i).disabled).toBe(true);
+    expect(undock(/Clear & Undock/i).title).toBe("The tank is short.");
 
-    // Switching to Via Kirkwood Depot appends via=kirkwood to both buttons
-    sent.length = 0;
+    // Once she has what it takes, both buttons go by the way that is picked
+    app.tacsim.trade.stowage = { ...app.tacsim.trade.stowage, propellantKg: 60_000, provisionsCrewDays: 10 };
     await fireEvent.click(screen.getByRole("button", { name: /Via Kirkwood Depot/i }));
     await tick();
-    await fireEvent.click(screen.getByRole("button", { name: /File Sailing Plan \(\+ship\/plan stickney via=kirkwood\)/i }));
-    await fireEvent.click(screen.getByRole("button", { name: /Clear & Undock \(\+ship\/undock stickney via=kirkwood\)/i }));
-    expect(sent).toEqual(["+ship/plan stickney via=kirkwood", "+ship/undock stickney via=kirkwood"]);
+    await fireEvent.click(undock(/Clear & Undock \(\+ship\/undock stickney via=kirkwood_depot\)/i));
+    expect(sent).toEqual(["+ship/undock stickney via=kirkwood_depot"]);
+    expect((screen.getByRole("button", { name: "File Sailing Plan" }) as HTMLButtonElement).title).toBe(
+      "The sailing plan was not read yet.",
+    );
     deck.unmount();
   });
 
@@ -6226,15 +6206,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
   it("Wave 174: computeRouteSupplyTopUps & Exchange [ROUTE TOP-UP] telemetry + 1-click Top Up All + Step 5 refit suppression", async () => {
     const goodsById = parseGoodsJson(readRepoContent("market/goods.json"));
-    const routes = [
-      {
-        venue: "stickney",
-        body: "phobos",
-        to: "Stickney Yards",
-        loaded: { burn_t: 50, crew_days: 5 },
-        empty: { burn_t: 45, crew_days: 5 },
-      },
-    ];
+    const toStickney = (tank: number, stores: number) => passageOf("stickney", { burn_t: 50, crew_days: 5 }, tank, stores);
     const asks = [
       {
         listingId: 41,
@@ -6302,7 +6274,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
 
     // 1. Pure helper picks cheapest asks, reports have/need, and sets canBuyAll when affordable
-    const plan = computeRouteSupplyTopUps(routes, asks, goodsById, shortStowage, 500_000, "stickney");
+    const plan = computeRouteSupplyTopUps(toStickney(10, 2), asks, goodsById, shortStowage, 500_000);
     expect(plan).not.toBeNull();
     expect(plan?.destLabel).toBe("Stickney Yards");
     expect(plan?.canBuyAll).toBe(true);
@@ -6314,19 +6286,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     ]);
 
     // Tight liquid credits (1610cr < 1630cr) hides Top Up All while keeping individual buttons
-    const tightPlan = computeRouteSupplyTopUps(routes, asks, goodsById, shortStowage, 161_000, "stickney");
+    const tightPlan = computeRouteSupplyTopUps(toStickney(10, 2), asks, goodsById, shortStowage, 161_000);
     expect(tightPlan?.canBuyAll).toBe(false);
     expect(tightPlan?.items).toHaveLength(2);
 
     // Full supplies return null
     expect(
       computeRouteSupplyTopUps(
-        routes,
+        toStickney(55, 10),
         asks,
         goodsById,
         { ...shortStowage, propellantKg: 55_000, provisionsCrewDays: 10 },
         500_000,
-        "stickney",
       ),
     ).toBeNull();
 
@@ -6453,15 +6424,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
   it("Wave 175: route-aware Step 2 vendor quick-buy, fuel-safe commercial cargo buy, and funded highest-bid vendor sell", async () => {
     const goodsById = parseGoodsJson(readRepoContent("market/goods.json"));
-    const routes = [
-      {
-        venue: "stickney",
-        body: "phobos",
-        to: "Stickney Yards",
-        loaded: { burn_t: 50, crew_days: 5 },
-        empty: { burn_t: 45, crew_days: 5 },
-      },
-    ];
+    const toStickney = (tank: number, stores: number) => passageOf("stickney", { burn_t: 50, crew_days: 5 }, tank, stores);
     const asks = [
       {
         listingId: 41,
@@ -6571,8 +6534,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       slug: "propellant",
       isQuestTarget: true,
       questTargetQty: 10,
-      routes,
-      targetPort: "stickney",
+      passage: toStickney(10, 10),
       asks,
       goodsById,
       stowage: stowageLowFuel,
@@ -6587,8 +6549,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       slug: "metals",
       isQuestTarget: false,
       questTargetQty: 0,
-      routes,
-      targetPort: "stickney",
+      passage: toStickney(10, 10),
       asks,
       goodsById,
       stowage: stowageLowFuel,
@@ -6847,7 +6808,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
     await tick();
 
-    const lowFuelDepartBtn = screen.getByRole("button", { name: /Low Fuel → Stickney Yards/i });
+    const lowFuelDepartBtn = screen.getByRole("button", { name: /\[FUEL SHORT\] → Stickney Yards/i });
     expect(lowFuelDepartBtn.getAttribute("data-tone")).toBe("warn");
 
     // 2. Fueled (55/50t) with empty hold -> Ready pill shows real ETA + Hold empty
@@ -6876,10 +6837,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const emptyReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
     expect(emptyReadyPill.textContent).toContain(
-      "[RUN +SHIP/PLAN] Empty hull: Fuel 55/50t · Stores 10/5d",
+      "[READY TO LEAVE] Fuel 55/50 t · Provisions 10/5 d",
     );
     expect(emptyReadyPill.classList.contains("ready")).toBe(false);
-    expect(emptyReadyPill.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(emptyReadyPill.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(emptyReadyPill.textContent).toContain("Hold empty");
     const readyDepartBtn = screen.getByRole("button", { name: /Depart → Stickney Yards/i });
     expect(readyDepartBtn.getAttribute("data-tone")).not.toBe("ready");
@@ -7102,6 +7063,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#99",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           destination: "Stickney Yards",
@@ -7141,8 +7103,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(screen.getByRole("button", { name: "Orbital Cruise View" })).toBeTruthy();
     const cabinPill = screen.getByRole("status", { name: "cabin transit status" });
-    expect(cabinPill.textContent).toContain("Flip turnover 50%");
-    expect(cabinPill.textContent).toContain("→ Stickney Yards");
+    expect(cabinPill.textContent).toContain("Under way for Stickney Yards · leg 1 of 1 · arrives in 02:0");
     expect(cabinPill.textContent).toContain("Cargo ~10400cr");
 
     // 3. Seating at Bridge Visor includes Cargo ~10400cr in visor title bar
@@ -7225,9 +7186,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
     await vi.dynamicImportSettled();
 
-    // 1. Clear & Undock button warns "Low Fuel — Clear & Undock" with warn-undock class
-    const warnUndockBtn = screen.getByRole("button", { name: /Low Fuel — Clear & Undock \(\+ship\/undock stickney\)/i });
-    expect(warnUndockBtn.classList.contains("warn-undock")).toBe(true);
+    // 1. Clear & Undock is off with the server's reason
+    const warnUndockBtn = screen.getByRole("button", { name: /Clear & Undock/i }) as HTMLButtonElement;
+    expect(warnUndockBtn.disabled).toBe(true);
+    expect(warnUndockBtn.title).toBe("The tank is short.");
 
     // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & paces both atomic buys (B-154)
     const before = socket.sent.length;
@@ -7350,9 +7312,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 1. Low fuel & stores -> amber Berth Check strip with Open Exchange & Board Anyway buttons
     const strip = screen.getByRole("status", { name: "berth pre-boarding readiness" });
     expect(strip.classList.contains("warn")).toBe(true);
-    expect(strip.textContent).toContain("Berth Check");
-    expect(strip.textContent).toContain("Low fuel 10/50t (+40t)");
-    expect(strip.textContent).toContain("Low stores 2/5d (+3d)");
+    expect(strip.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(strip.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(strip.textContent).toContain("Provisions 2/5 d (3 d short)");
 
     await fireEvent.click(screen.getByRole("button", { name: /Open Exchange \(Top Up\)/i }));
     await tick();
@@ -7363,7 +7325,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Board Anyway \(\+ship\/board\)/i }));
     expect(cmds).toContain("+ship/board");
 
-    // 2. Refueled + stocked + carrying 30t Metals & 10t Water Ice -> [RUN +SHIP/PLAN] with ETA & Cargo payout
+    // 2. Refueled + stocked + carrying 30t Metals & 10t Water Ice -> [READY TO LEAVE] with ETA & Cargo payout
     cmds.length = 0;
     app.tacsim.observePortTrade({
       enabled: true,
@@ -7394,9 +7356,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const readyStrip = screen.getByRole("status", { name: "berth pre-boarding readiness" });
     expect(readyStrip.querySelector('[data-tone="ready"]')).toBeNull();
     expect(readyStrip.classList.contains("ready")).toBe(false);
-    expect(readyStrip.textContent).toContain("[RUN +SHIP/PLAN]");
-    expect(readyStrip.textContent).toContain("Fuel 55/50t");
-    expect(readyStrip.textContent).toContain("Stores 10/5d");
+    expect(readyStrip.textContent).toContain("[READY TO LEAVE]");
+    expect(readyStrip.textContent).toContain("Fuel 55/50 t");
+    expect(readyStrip.textContent).toContain("Provisions 10/5 d");
     expect(readyStrip.textContent).toContain("~4h 08m real");
     expect(readyStrip.textContent).toContain("Cargo ~10400cr");
 
@@ -7636,7 +7598,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.closeModal();
     await tick();
 
-    // 2. Fueled to 55t -> [RUN +SHIP/PLAN] → Stickney Yards (~4h 08m real) opens Sailing modal on click
+    // 2. Fueled to 55t -> [READY TO LEAVE] → Stickney Yards (~4h 08m real) opens Sailing modal on click
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -7659,7 +7621,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     const cueReady = screen.getByLabelText("minimap corridor status cue");
     expect(cueReady.classList.contains("ready")).toBe(false);
-    expect(cueReady.textContent).toContain("[RUN +SHIP/PLAN] → Stickney Yards (~4h 08m real)");
+    expect(cueReady.textContent).toContain("[READY TO LEAVE] → Stickney Yards");
     await fireEvent.click(cueReady);
     await tick();
     expect(app.tacsim.activeModal).toBe("sailing");
@@ -7764,7 +7726,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cardLow.textContent).toContain("Fuel 0/80t · Stores 0d · Hold 0/100t");
     expect(cardLow.textContent).toContain("Step Ashore (+ship/leave)");
 
-    // 3. Settled on a surface pad with fueled ship + 4t Carbon Ore & 2t Metal Ore stowed -> [RUN +SHIP/PLAN] + payout + 1-click Return
+    // 3. Settled on a surface pad with fueled ship + 4t Carbon Ore & 2t Metal Ore stowed -> [READY TO LEAVE] + payout + 1-click Return
     app.tacsim.ambient.settledPad = true;
     app.tacsim.observePortTrade({
       enabled: true,
@@ -7791,7 +7753,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     const cardPad = screen.getByLabelText("vehicle bay ship vitals and ore status");
     expect(cardPad.classList.contains("ready")).toBe(false);
-    expect(cardPad.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(cardPad.textContent).toContain("Supplies Aboard");
     expect(cardPad.textContent).toContain("Fuel 45/80t · Stores 12d · Hold 6/100t");
     expect(cardPad.textContent).toContain("4t Carbon Ore + 2t Metal Ore · Est. ~340cr at Ceres Freeport");
     const retBtn = screen.getByRole("button", { name: /Return → Ceres Freeport/i });
@@ -7861,10 +7823,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         },
       },
     });
+    answerPassages(app);
     app.paletteQuery("/top");
     const resupplyIdx = app.paletteEntries.findIndex((e) => e.questAction?.key === "corridor.resupply_exchange");
     expect(resupplyIdx).toBeGreaterThanOrEqual(0);
-    expect(app.paletteEntries[resupplyIdx]?.label).toContain("Top Up Supplies (+35t fuel) at Exchange");
+    expect(app.paletteEntries[resupplyIdx]?.label).toContain("Top Up Supplies (+40 t fuel) at Exchange");
     expect(app.paletteEntries[resupplyIdx]?.detail).toContain("~4h 08m real");
     app.paletteSelected = resupplyIdx;
     app.palettePick(true);
@@ -7897,9 +7860,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.paletteQuery("/sail");
     const sailEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sail.stickney");
     expect(sailEntry).toBeDefined();
-    expect(sailEntry?.label).toContain("Sail → Stickney Yards (~4h 08m real)");
+    expect(sailEntry?.label).toContain("Sail → Stickney Yards (4.1 IC days, ~4h 08m real)");
     expect(sailEntry?.questTone).not.toBe("ready");
-    expect(sailEntry?.detail).toContain("Empty hull: Fuel");
+    expect(sailEntry?.detail).toContain("[READY TO LEAVE] Fuel 55/50 t");
     expect(sailEntry?.detail).toContain("Cargo ~10400cr (30t Metals + 10t Water Ice)");
     expect(sailEntry?.insert).toBe("+ship/plan stickney");
 
@@ -7934,7 +7897,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sellAshore?.label).toContain("Step Ashore — Sell ~10400cr");
     expect(sellAshore?.insert).toBe("+ship/leave");
 
-    // 4. Under Way -> Voyage → Stickney Yards with hauling payout
+    // 4. Under way -> the strip of the voyage, with what the hold brings
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "",
@@ -7942,6 +7905,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#110",
         hull_name: "Drift Kestrel",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -7970,7 +7934,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.paletteQuery("/voyage");
     const voyEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.voyage");
     expect(voyEntry).toBeDefined();
-    expect(voyEntry?.label).toContain("Voyage → Stickney Yards (35%");
+    expect(voyEntry?.label).toContain("Under way for Stickney Yards · leg 1 of 1 · arrives in 4.1 IC days");
     expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(voyEntry?.insert).toBe("+ship/orders");
   });
@@ -8114,6 +8078,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Swapping stance to Ship Deck triggers stance-flash pulse and updates focus pill with hull/dock status
     app.tacsim.isAboardShip = true;
+    app.tacsim.trade = { ...app.tacsim.trade, berthState: "docked", hullPortName: "Ceres Freeport" };
     app.tacsim.ambient.hullName = "Drift Kestrel";
     app.tacsim.ambient.docked = true;
     app.tacsim.serverShipCompartment = "bridge";
@@ -8121,7 +8086,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(bar.getAttribute("data-context")).toBe("ship-deck");
     expect(bar.getAttribute("data-stance-flash")).toBe("true");
-    expect(focusPill.textContent).toContain("Drift Kestrel · Docked CERES");
+    expect(focusPill.textContent).toContain("Drift Kestrel · Docked at Ceres Freeport");
 
     // 3. Seating at Space Helm swaps focus pill to route status and pressing '1' flashes slot [1]
     app.tacsim.sitAtBridgeHelm();
@@ -8259,10 +8224,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         leg: 1,
         legs: 1,
         etaIcDays: "2.4d",
-        etaUtc: "18:00 UTC",
         etaRealSeconds: 3600,
         progressPermille: 420,
-        summary: "Under way to Stickney Yards",
       },
       simulator: {
         isShipSim: true,
@@ -9121,7 +9084,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rig.rightArm.rotation.x).toBeLessThan(-0.5);
   });
 
-  it("Docked arrival reconciliation: clears stale voyage on room/sys updates and avoids false departure flips", () => {
+  it("Docked arrival reconciliation: clears stale voyage on room updates and avoids false departure flips", () => {
     const store = new TacsimPortStore({
       sendCommand: () => {},
       subscribePanel: () => true,
@@ -9129,7 +9092,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       selfCharacterId: () => "#10",
     });
 
-    // 1. observeSys clears active voyage on ARRIVAL_NOTICE, STATUS_DOCKED, and SHIP_DOCKED
     const seedUnderWay = () => {
       store.observePortTrade({
         enabled: true,
@@ -9151,20 +9113,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       expect(store.trade.voyage?.status).toBe("under_way");
     };
 
-    seedUnderWay();
-    store.observeSys("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.");
-    expect(store.trade.voyage).toBeNull();
-    expect(store.trade.hullDocked).toBe(true);
-
-    seedUnderWay();
-    store.observeSys("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.");
-    expect(store.trade.voyage).toBeNull();
-
-    seedUnderWay();
-    store.observeSys("Phoenix (Dray): docked Stickney Yards, Berth Gallery.");
-    expect(store.trade.voyage).toBeNull();
-
-    // 2. Authoritative docked room view clears stale under_way voyage and walking bridge -> passage
+    // 1. Authoritative docked room view clears stale under_way voyage and walking bridge -> passage
     //    never flips to orbitalCruiseView or triggers departureStartedAtMs.
     seedUnderWay();
     store.observeRoom({
@@ -9214,7 +9163,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(store.orbitalCruiseView).toBe(false);
     expect(store.departureStartedAtMs).toBeNull();
 
-    // 3. Logging in while already under way (docked: false) followed by port.trade does NOT fire departure cinematic
+    // 2. Logging in while already under way (docked: false) followed by port.trade does NOT fire departure cinematic
     const midFlightStore = new TacsimPortStore({
       sendCommand: () => {},
       subscribePanel: () => true,
@@ -9413,8 +9362,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   it("Wave A: classifies silent background UI queries and strips raw HMAC tokens from NPC chat prose", () => {
     expect(isBackgroundUiQuery("+works")).toBe(true);
     expect(isBackgroundUiQuery("+market/jobs haul")).toBe(true);
-    expect(isBackgroundUiQuery("+ship/orders")).toBe(true);
-    // No window sends these by itself any more (CL.31).
+    // No window sends these by itself any more (CL.31, CL.33).
+    expect(isBackgroundUiQuery("+ship/orders")).toBe(false);
     expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(false);
     expect(isBackgroundUiQuery("+debts")).toBe(false);
     expect(isBackgroundUiQuery("+works/buy 1")).toBe(false);
@@ -9600,6 +9549,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#99",
         hull_name: "Salt Moth",
         docked: false,
+        berth_state: "under_way",
         voyage: {
           status: "under_way",
           origin: "Ceres Freeport",
@@ -9630,7 +9580,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const transitHud = screen.getByRole("status", { name: "orbital transit view" });
-    expect(transitHud.textContent).toContain("Ceres Freeport");
     expect(transitHud.textContent).toContain("Stickney Yards");
     expect(transitHud.textContent).toMatch(/Relay \+\d+m/);
     // Bulletin bid 350cr * 10t = 3500cr (overrides fallback 280cr = 2800cr)
@@ -13559,6 +13508,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         docked: false,
       },
     } as unknown as RoomView);
+    app.tacsim.observePortTrade({ enabled: true, ship: { hull_id: "#77", docked: false, berth_state: "elsewhere", voyage: null } });
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = true;
     app.picture.spaceHolotankData = {
@@ -13594,6 +13544,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(switchBtn.textContent?.trim()).toBe("Bridge Visor");
     await fireEvent.click(switchBtn);
     await tick();
+    expect(app.tacsim.orbitalCruiseView).toBe(false);
+    // The press is a choice, and an answer about her voyage leaves it alone.
+    app.tacsim.standFromBridgeHelm();
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        docked: false,
+        berth_state: "under_way",
+        voyage: { status: "under_way", destination: "Stickney Yards", leg: 1, legs: 1, progress_permille: 100 },
+      },
+    });
+    expect(app.tacsim.trade.voyage?.destination).toBe("Stickney Yards");
     expect(app.tacsim.orbitalCruiseView).toBe(false);
 
     deck.unmount();
@@ -14060,11 +14023,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         leg: 1,
         legs: 2,
         etaIcDays: "4.2",
-        etaUtc: "14:00 UTC",
         etaRealSeconds: 600,
         progressPermille: 400,
         capturedAtMs: Date.now(),
-        summary: "Under way",
       },
     };
     app.tacsim.sitAtBridgeHelm();
@@ -14347,7 +14308,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         hull_id: "#82",
         hull_name: "Drift Kestrel",
         docked: true,
+        berth_state: "docked",
         port: "ceres",
+        port_name: "Ceres Freeport",
         stowage: {
           cargo_kg: 0,
           cargo_limit_kg: 100_000,
@@ -14373,7 +14336,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     // 1. Healthy docked baseline: visor shows Docked and arrival handoff shows Step Ashore
-    expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Flight Deck · Docked");
+    expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Visor · Docked at Ceres Freeport");
     expect(screen.getByLabelText("voyage arrival handoff")).toBeTruthy();
 
     // 2. Active docking updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay
@@ -14657,7 +14620,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         holotankData: holo,
         holotankHullWrecked: true,
         holotankDockingActive: false,
-        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4 },
+        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4, burning: true },
       });
       expect(stageInternal.holotankStatusBanner?.lastText).toContain("[Hull Wrecked]");
       expect(stageInternal.holotankStatusBanner?.lastText).not.toContain("[PDC Alert]");
@@ -15080,7 +15043,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         holotankData: holo,
         holotankHullWrecked: false,
         holotankDockingActive: true,
-        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4 },
+        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4, burning: true },
       });
       expect(stageInternal.holotankContactsGroup?.children.length).toBe(baseCount);
       const dockTether = stageInternal.holotankContactsGroup?.children.find(
@@ -15552,7 +15515,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ship: {
         hull_id: "#940",
         hull_name: "Ore Hauler",
-        docked: false,
+        docked: true,
         stowage: {
           cargo_kg: 80_000,
           cargo_limit_kg: 86_000,

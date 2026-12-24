@@ -16,7 +16,7 @@ export function stripNumericId(raw: string | null | undefined): string {
 }
 
 /** Whom somebody typed: a name, a number, or `Name (#12)` as `+party` prints it. */
-export function extractPartyActorTarget(rawPlayer: string | null | undefined): string {
+function extractPartyActorTarget(rawPlayer: string | null | undefined): string {
   const trimmed = (rawPlayer ?? "").trim();
   if (!trimmed) return "";
   const idMatch = ACTOR_DBREF_RE.exec(trimmed);

@@ -113,7 +113,7 @@ namespace TacSim.Tests
         private static void ShipFeed(TacSimTradeAndShipState trade, string port) =>
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""ship"": { ""hull_id"": ""#411"", " + (port != null
                 ? @"""docked"": true, ""voyage"": null, ""port"": """ + port + @""" } }"
-                : @"""docked"": false, ""voyage"": { ""status"": ""under_way"" } } }")));
+                : @"""docked"": false, ""berth_state"": ""under_way"", ""voyage"": { ""status"": ""under_way"" } } }")));
 
         private static void Sail(TacSimTradeAndShipState trade, string to)
         {
@@ -327,20 +327,6 @@ namespace TacSim.Tests
             // The headless engine calls no OnDestroy, so the test does.
             typeof(TacSimHudController).GetMethod("OnDestroy", Hidden).Invoke(hud, null);
             CollectionAssert.IsEmpty(Listeners().Where(t => ReferenceEquals(t, hud)));
-        }
-
-        [Test]
-        public void B344_TheFleetsFundIsPledgedOnTheSecondPress()
-        {
-            var modal = _root.AddComponent<TacSimSocialAndMailModal>();
-            var sent = new List<string>();
-            modal.OnCommandRequested += sent.Add;
-            modal.BuildModal(_root.transform, null);
-            Named("FUND FLEET").onClick.Invoke();
-            CollectionAssert.IsEmpty(sent);
-            Named("PAY 60,000cr?").onClick.Invoke();
-            Assert.AreEqual("+relayfleet/fund", sent[0]);
-            Assert.IsNotNull(Named("FUND FLEET"));
         }
     }
 }

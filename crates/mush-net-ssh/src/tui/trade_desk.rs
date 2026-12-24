@@ -3,7 +3,7 @@
 //!
 //! Pure, deterministic decoders and calculators over `port.trade` v2 keyframes
 //! (`market_bulletins`, `locker`, enriched `ship.stowage` with acquisition cost
-//! basis and `supplies`, `ship.voyage`), `+ship/orders` sailing queues, and
+//! basis and `supplies`, `ship.voyage`), and
 //! `site.map` / `body.ground` quarry telemetry.
 
 use std::collections::HashMap;
@@ -379,7 +379,7 @@ impl MarketBulletinState {
     }
 }
 
-/// Decoded live voyage transit telemetry (`port.trade.ship.voyage`, Wave L Living Bridge).
+/// `ship.voyage` of `port.trade`. [`ShipPlace`](super::voyage_strip::ShipPlace) reads it for the player.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VoyageTransitState {
     pub status: String,
@@ -389,10 +389,9 @@ pub struct VoyageTransitState {
     pub legs: u64,
     pub eta_ic_days: String,
     pub eta_real_seconds: Option<u64>,
-    pub eta_utc: Option<String>,
     pub progress_permille: u32,
-    pub astern: Option<String>,
-    pub summary: String,
+    /// Her clearance is filed and the passage cannot begin. `None` when the server did not say.
+    pub is_held: Option<bool>,
 }
 
 impl VoyageTransitState {
@@ -415,26 +414,20 @@ impl VoyageTransitState {
                 .and_then(Value::as_str)
                 .map(sanitize)
                 .unwrap_or_default(),
-            leg: obj.get("leg").and_then(Value::as_u64).unwrap_or(1),
-            legs: obj.get("legs").and_then(Value::as_u64).unwrap_or(1),
+            leg: obj.get("leg").and_then(Value::as_u64).unwrap_or(0),
+            legs: obj.get("legs").and_then(Value::as_u64).unwrap_or(0),
             eta_ic_days: obj
                 .get("eta_ic_days")
                 .and_then(Value::as_str)
                 .map(sanitize)
                 .unwrap_or_default(),
             eta_real_seconds: obj.get("eta_real_seconds").and_then(Value::as_u64),
-            eta_utc: obj.get("eta_utc").and_then(Value::as_str).map(sanitize),
             progress_permille: obj
                 .get("progress_permille")
                 .and_then(Value::as_u64)
                 .and_then(|n| u32::try_from(n.min(1_000)).ok())
                 .unwrap_or(0),
-            astern: obj.get("astern").and_then(Value::as_str).map(sanitize),
-            summary: obj
-                .get("summary")
-                .and_then(Value::as_str)
-                .map(sanitize)
-                .unwrap_or_default(),
+            is_held: obj.get("is_held").and_then(Value::as_bool),
         })
     }
 
@@ -443,50 +436,17 @@ impl VoyageTransitState {
     pub fn is_under_way(&self) -> bool {
         self.status == "under_way"
     }
+}
 
-    /// Flip-and-burn phase label for the Living Bridge HUD (Wave L).
-    #[must_use]
-    pub fn burn_phase_label(&self) -> &'static str {
-        if self.status == "departing" {
-            "Undocking"
-        } else if self.progress_permille < 480 {
-            "Accel Burn"
-        } else if self.progress_permille <= 520 {
-            "Turnover Flip"
-        } else {
-            "Braking Burn"
-        }
-    }
-
-    /// Compact transit strip for the Living Bridge & StationWalk HUD.
-    #[must_use]
-    pub fn format_bridge_strip(&self, est_payout_minor: Option<i64>) -> String {
-        let pct = self.progress_permille / 10;
-        let phase = self.burn_phase_label();
-        let eta = self.eta_real_seconds.map_or_else(
-            || {
-                if self.eta_ic_days.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ETA {}d", self.eta_ic_days)
-                }
-            },
-            |s| format!(" ETA {}", format_compact_real_secs(s)),
-        );
-        let payout = est_payout_minor
-            .filter(|&m| m > 0)
-            .map_or_else(String::new, |m| {
-                format!(" · Est Payout {}", format_minor_credits(m))
-            });
-        let leg_tag = if self.legs > 1 {
-            format!(" ({}/{})", self.leg, self.legs)
-        } else {
-            String::new()
-        };
-        format!(
-            "Transit -> {}{leg_tag} [{phase} {pct}%]{eta}{payout}",
-            self.destination
-        )
+/// The phase of the burn at this much of a passage.
+#[must_use]
+pub fn burn_phase_label(progress_permille: u32) -> &'static str {
+    if progress_permille < 480 {
+        "Accel Burn"
+    } else if progress_permille <= 520 {
+        "Turnover Flip"
+    } else {
+        "Braking Burn"
     }
 }
 
@@ -512,18 +472,6 @@ pub fn format_minor_credits(minor: i64) -> String {
         format!("{sign}{whole}cr")
     } else {
         format!("{sign}{whole}.{cents:02}cr")
-    }
-}
-
-/// Format real wall-clock seconds concisely (`42s`, `3m15s`, `1h12m`).
-#[must_use]
-pub fn format_compact_real_secs(secs: u64) -> String {
-    if secs < 60 {
-        format!("{secs}s")
-    } else if secs < 3_600 {
-        format!("{}m{:02}s", secs / 60, secs % 60)
-    } else {
-        format!("{}h{:02}m", secs / 3_600, (secs % 3_600) / 60)
     }
 }
 
@@ -922,7 +870,6 @@ pub struct TradeDeltaSnapshot {
     pub cargo_kg: i64,
     pub reaction_kg: i64,
     pub stores_days: i64,
-    pub docked: bool,
 }
 
 /// Diff two consecutive `port.trade` snapshots into compact delta notifications (Wave D).
@@ -948,109 +895,6 @@ pub fn diff_trade_deltas(prev: TradeDeltaSnapshot, curr: TradeDeltaSnapshot) -> 
     if d_stores != 0 {
         let sign = if d_stores > 0 { "+" } else { "" };
         out.push(format!("Stores {sign}{d_stores}d"));
-    }
-    if !prev.docked && curr.docked {
-        out.push("Docked in port (+ship/leave to step ashore)".to_string());
-    }
-    out
-}
-
-/// Parsed sailing queue order entry from `+ship/orders` (Wave I).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SailingOrderEntry {
-    pub index: usize,
-    pub text: String,
-    pub paused: bool,
-}
-
-/// Parse ONLY the latest `+ship/orders` block and subsequent strike/pause/resume/clear
-/// notices from the drawer log so old legs never repeat and resumed/cleared state
-/// clears cleanly (Wave I + B-107).
-#[must_use]
-pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
-    let mut out: Vec<SailingOrderEntry> = Vec::new();
-    let mut paused = false;
-    for raw in lines {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let low = line.to_ascii_lowercase();
-        // Reset on a fresh `+ship/orders` listing header (`The <name>'s sailing plan (<mark>),
-        // revision <n>: <state>.`) or an explicit clear/empty notice.
-        if low.contains("'s sailing plan (") {
-            out.clear();
-            paused = low.ends_with(": paused.");
-            continue;
-        }
-        // `+ship/order del`: `Order <n> is struck from the sailing plan.`
-        if let Some(struck) = low
-            .strip_prefix("order ")
-            .and_then(|rest| rest.strip_suffix(" is struck from the sailing plan."))
-            .and_then(|n| n.parse::<usize>().ok())
-        {
-            out.retain(|entry| entry.index != struck);
-            continue;
-        }
-        if low.contains("the sailing plan is cleared")
-            || low.contains("no sailing plan")
-            || low.contains("sailing plan cleared")
-        {
-            out.clear();
-            paused = false;
-            continue;
-        }
-        if low.contains("the sailing plan is paused") || low.contains("while the plan is paused") {
-            paused = true;
-            for entry in &mut out {
-                entry.paused = true;
-            }
-            continue;
-        }
-        if low.contains("the sailing plan runs again")
-            || low.contains("the sailing plan is running")
-            || low.contains("sailing plan resumed")
-        {
-            paused = false;
-            for entry in &mut out {
-                entry.paused = false;
-            }
-            continue;
-        }
-        // Match server rows `"  1. buy Metals, 20 t — pending"` or `"1. buy metals 10 ..."`
-        let stripped = line.trim_start_matches('#');
-        let digits: String = stripped.chars().take_while(char::is_ascii_digit).collect();
-        if digits.is_empty() {
-            continue;
-        }
-        let after_digits = &stripped[digits.len()..];
-        if !after_digits.starts_with(['.', ')', ':', ' ']) {
-            continue;
-        }
-        let rest = after_digits.trim_start_matches(['.', ')', ':', ' ']);
-        let low_rest = rest.to_ascii_lowercase();
-        if !(low_rest.starts_with("buy ")
-            || low_rest.starts_with("sell ")
-            || low_rest.starts_with("depart ")
-            || low_rest.starts_with("stop")
-            || low_rest.starts_with("await ")
-            || low_rest.starts_with("load ")
-            || low_rest.starts_with("unload "))
-        {
-            continue;
-        }
-        if let Ok(idx) = digits.parse::<usize>() {
-            let entry = SailingOrderEntry {
-                index: idx,
-                text: rest.to_string(),
-                paused,
-            };
-            if let Some(existing) = out.iter_mut().find(|e| e.index == idx) {
-                *existing = entry;
-            } else {
-                out.push(entry);
-            }
-        }
     }
     out
 }
@@ -1389,20 +1233,17 @@ mod tests {
                 cargo_kg: 0,
                 reaction_kg: 2_000,
                 stores_days: 5,
-                docked: false,
             },
             TradeDeltaSnapshot {
                 credits_minor: 25_000,
                 cargo_kg: 4_000,
                 reaction_kg: 7_000,
                 stores_days: 15,
-                docked: true,
             },
         );
         assert!(deltas.iter().any(|d| d.contains("+150cr")));
         assert!(deltas.iter().any(|d| d.contains("+4t")));
         assert!(deltas.iter().any(|d| d.contains("+5t")));
-        assert!(deltas.iter().any(|d| d.contains("Docked")));
 
         let q = evaluate_quarry_pipeline(
             &json!({
@@ -1468,65 +1309,6 @@ mod tests {
         );
         let best = best_ore_payout_port(&hold, &bulletins).expect("best ore");
         assert_eq!(best.2, 50_000);
-
-        // B-107: parse_sailing_orders resets on header/clear and clears paused on resume
-        let order_lines = vec![
-            "The Copperfinch's sailing plan (DP-7), revision 1: running.".to_string(),
-            "  1. buy Water, 10 t — pending".to_string(),
-            "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
-            "The Copperfinch's sailing plan (DP-7), revision 3: paused.".to_string(),
-            "  1. buy Metals, 20 t — pending".to_string(),
-            "  2. depart Stickney — pending".to_string(),
-            "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
-            "The sailing plan runs again from order 1.".to_string(),
-        ];
-        let parsed = parse_sailing_orders(&order_lines);
-        assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].index, 1);
-        assert!(parsed[0].text.contains("Metals"));
-        assert!(!parsed[0].paused, "resume must clear paused state");
-
-        let mut cleared_lines = order_lines;
-        cleared_lines.push("The sailing plan is cleared.".to_string());
-        assert!(parse_sailing_orders(&cleared_lines).is_empty());
-    }
-
-    /// B-136: the queue drops an order the player deletes, whether the notice or a fresh
-    /// listing says so. The lines are the server's own (`tacsim::port::orders`).
-    #[test]
-    fn b136_the_sailing_queue_forgets_struck_orders() {
-        let mut lines: Vec<String> = [
-            "The Salt Moth's sailing plan (DP-7), revision 4: running.",
-            "  1. sell Metals, all — next",
-            "  2. buy Reaction mass, fill — pending",
-            "  3. depart for Stickney now — pending",
-            "Next due: order 1 on the next tick.",
-            "Log: nothing yet.",
-        ]
-        .map(str::to_string)
-        .to_vec();
-        let indexes = |lines: &[String]| -> Vec<usize> {
-            parse_sailing_orders(lines)
-                .iter()
-                .map(|o| o.index)
-                .collect()
-        };
-        assert_eq!(indexes(&lines), [1, 2, 3]);
-
-        lines.push("Order 1 is struck from the sailing plan.".to_string());
-        assert_eq!(indexes(&lines), [2, 3], "the notice alone drops the row");
-
-        lines.extend(
-            [
-                "The Salt Moth's sailing plan (DP-7), revision 6: paused.",
-                "  3. depart for Stickney now — next",
-                "  4. await rig 1, at most 6 IC h — pending",
-                "Next due: nothing while the plan is paused (order 3 is next).",
-            ]
-            .map(str::to_string),
-        );
-        assert_eq!(indexes(&lines), [3, 4], "a fresh listing replaces the old");
-        assert!(parse_sailing_orders(&lines).iter().all(|o| o.paused));
     }
 
     /// B-369: with only fair readings the hint names the nearest, which comes first.

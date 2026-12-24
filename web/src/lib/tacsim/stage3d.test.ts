@@ -205,6 +205,41 @@ describe("faults of the scenes that players reported (docs/design/53a)", () => {
   });
 });
 
+describe("the outside view of a ship (CL.32)", () => {
+  it("lights the drive on a passage, at a departure and by the throttle, and not for a ship that stopped", () => {
+    const stage = new TacsimStage3D(document.createElement("canvas"), {
+      onSendCommand: () => {},
+      onPhysicalLocationChanged: () => {},
+      onFocusedPromptChanged: () => {},
+      onInteractableTriggered: () => {},
+      isUiBlockingInput: () => false,
+      createRenderer: makeMockRenderer,
+    });
+    const intern = stage as unknown as { orbitalPlumeMesh: THREE.Mesh; stepOrbitalTransit(dt: number): void };
+    const id = "neighborhood.ceres_freeport";
+    const lit = (burning: boolean, departureStartedAtMs: number | null): boolean => {
+      stage.syncWorldState({
+        stationPack: parseNeighborhoodPack(readRepoContent(`atlas/${id}.json`), id),
+        shipTemplate: parseShipUnitJson(readRepoContent("units/dray.json"), "tacsim.unit.dray"),
+        isAboardShip: true,
+        serverStationRoomEntry: null,
+        serverShipCompartment: "bridge",
+        ambient: decodeTacsimRoomAmbient(null),
+        visibleActors: [],
+        actorSpeech: {},
+        actorComposing: {},
+        stowageCargoKg: 0,
+        holotankData: null,
+        orbitalMode: { active: true, departureStartedAtMs, destination: null, progress01: 0, burning },
+      });
+      intern.stepOrbitalTransit(0.1);
+      return intern.orbitalPlumeMesh.visible;
+    };
+    expect([lit(true, null), lit(false, null), lit(false, Date.now()), lit(false, null)]).toEqual([true, false, true, false]);
+    stage.dispose();
+  });
+});
+
 describe("B-570: a room with a window has a view", () => {
   type Wi = { kind: string; title: string; actionOrKey: string; detailBody?: string; worldPos: THREE.Vector3; meshTargets: THREE.Object3D[] };
   type Intern = {

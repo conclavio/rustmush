@@ -81,6 +81,9 @@ namespace TacSim.UI
             foreach (string line in words.Split('\n')) Add(line);
         }
 
+        /// <summary>For a further text that the player opens in the same pane.</summary>
+        public void ToTop() => _content.anchoredPosition = Vector2.zero;
+
         /// <summary>Sends the command, and shows what is answered to it.</summary>
         public void Ask(string command, Action<string> send)
         {
@@ -99,7 +102,7 @@ namespace TacSim.UI
                 _open = _asking;
                 if (!_open) return;
                 Empty();
-                _content.anchoredPosition = Vector2.zero;
+                ToTop();
             }
             if (_open && !string.IsNullOrWhiteSpace(richLine)) Add(richLine);
         }
