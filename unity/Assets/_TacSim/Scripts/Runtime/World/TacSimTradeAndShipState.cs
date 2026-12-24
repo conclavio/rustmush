@@ -367,7 +367,8 @@ namespace TacSim.World
         public long BulletinPublishedIcSecs { get; private set; }
         public long BulletinAgeIcHours { get; private set; }
         public string BulletinCadence { get; private set; } = "daily";
-        public bool HasMarketBulletin => BulletinByGood.Count > 0;
+        /// <summary>Whether one was read. One that names no good is a bulletin too: then no port has a price.</summary>
+        public bool HasMarketBulletin { get; private set; }
         /// <summary>The charter and the license, which many windows show (doc 53 unit CL.39).</summary>
         internal readonly TacSim.UI.TacSimCharterFeeds Charter = new TacSim.UI.TacSimCharterFeeds();
         public List<string> PilotConditionLines { get; } = new List<string>();
@@ -5667,6 +5668,7 @@ namespace TacSim.World
             OrbitalMiningStatus = default;
             BerthDockedHulls.Clear();
             HasAuthoritativeBerthFeed = false;
+            HasMarketBulletin = false;
             ActiveVenue = string.Empty;
             _portName = string.Empty;
             _chartPort = string.Empty;
@@ -6080,6 +6082,7 @@ namespace TacSim.World
                 var byGoodObj = bulletinObj["by_good"].AsObject();
                 if (byGoodObj != null)
                 {
+                    HasMarketBulletin = true;
                     BulletinByGood.Clear();
                     foreach (var kv in byGoodObj)
                     {
