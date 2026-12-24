@@ -84,9 +84,12 @@ namespace TacSim.Tests
         {
             _server.Frames["port.network"]["relay_foundry"]["mounts_here"] = Sample("port_network_foundry.json")["relay_foundry"]["mounts_here"];
             OpenFoundry();
-            StringAssert.Contains("<b>Relay pair 00000000000000d2 half 1 (5 tonnes)</b> <color=#8EB0CA>[installed here]</color>\nDiscover files what you see here as intelligence.\n", Works);
+            StringAssert.Contains("<b>Relay pair 00000000000000d2 half 1 (5 tonnes)</b> <color=#8EB0CA>[installed here]</color>\nDiscover files what you see here as intelligence.\nThe first discovery of a pair also puts it in the public chronicle for good, with your name, and advances the Concord's campaign against private pairs.\n", Works);
             foreach (string word in new[] { "half 2", "#900", "other half" }) StringAssert.DoesNotContain(word, Works);
             Press("DISCOVER");
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("Press again to send: puts this pair in the public chronicle for good, with your name. +relaypair/discover #899", Works);
+            Press("CONFIRM DISCOVER");
             CollectionAssert.AreEqual(new[] { "+relaypair/discover #899" }, _sent);
         }
 

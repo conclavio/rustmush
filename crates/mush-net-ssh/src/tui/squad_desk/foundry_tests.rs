@@ -135,13 +135,18 @@ fn one_end_of_a_pair_is_discovered_and_nothing_is_said_of_the_other() {
         &[
             "installed here",
             "Discover files what you see here as intelligence.",
+            "public chronicle for good, with your name",
         ],
     );
     let text = list(&server);
     for word in ["half 2", "#900", "#901", "other half", "missing", "lost"] {
         assert!(!text.contains(word), "{word} is in\n{text}");
     }
-    server.press(b"\r\r");
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0]);
+    let asks = "discover and publish this pair for good (+relaypair/discover #899)";
+    shows(&mut server, &[&format!("Press Enter again to {asks}")]);
+    server.press(b"\r");
     assert_eq!(server.commands, ["+relaypair/discover #899"]);
 }
 

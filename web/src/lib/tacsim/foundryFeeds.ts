@@ -132,15 +132,15 @@ export const mountCards = (foundry: unknown): FoundryCard[] =>
     title: said(mount["name"], "A relay half"),
     state: "installed here",
     tone: "",
-    lines: ["Discover files what you see here as intelligence."],
+    lines: [
+      "Discover files what you see here as intelligence.",
+      "The first discovery of a pair also puts it in the public chronicle for good, with your name, and advances the Concord's campaign against private pairs.",
+    ],
     acts: [
-      once(
-        actOf(
-          "Discover",
-          gateButton(mount, "can_discover"),
-          buildRelayPairDiscoverCommand(said(mount["half_id"])),
-        ),
-      ),
+      {
+        ...actOf("Discover", gateButton(mount, "can_discover"), buildRelayPairDiscoverCommand(said(mount["half_id"]))),
+        names: "puts this pair in the public chronicle for good, with your name",
+      },
     ],
   }));
 

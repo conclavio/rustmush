@@ -123,8 +123,14 @@ namespace TacSim.UI
 
         /// <summary>A half that stands installed where the player is, whoever's it is. Nothing here says whose.</summary>
         private static TacSimActCard MountCard(JsonNode mount) =>
-            Card(Of(mount, "name", "A relay half"), Quiet, "installed here", new[] { "Discover files what you see here as intelligence." },
-                TacSimAct.From("DISCOVER", PortGateButton.From(mount, "can_discover"), TacSimRelayFoundryAndMusterState.BuildRelayPairDiscoverCommand(mount.Str("half_id"))));
+            Card(Of(mount, "name", "A relay half"), Quiet, "installed here",
+                new[]
+                {
+                    "Discover files what you see here as intelligence.",
+                    "The first discovery of a pair also puts it in the public chronicle for good, with your name, and advances the Concord's campaign against private pairs."
+                },
+                TacSimAct.From("DISCOVER", PortGateButton.From(mount, "can_discover"), TacSimRelayFoundryAndMusterState.BuildRelayPairDiscoverCommand(mount.Str("half_id")),
+                    "puts this pair in the public chronicle for good, with your name."));
 
         // ---- The relief cruiser -------------------------------------------------------------------------
 

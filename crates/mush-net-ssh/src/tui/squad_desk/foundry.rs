@@ -190,12 +190,20 @@ fn mount<'a>(of: &Value) -> FeedRow<'a> {
     let name = text(of, "name", "A relay half");
     let act = sends(
         Gate::of(of, "can_discover"),
-        format!("Discover {name}"),
+        "Discover and publish this pair for good".to_owned(),
         number_in(&of["half_id"]).map(|id| format!("+relaypair/discover {id}")),
     );
     let files = "Discover files what you see here as intelligence.".to_owned();
+    let public = "The first discovery of a pair also puts it in the public chronicle for good, with your name, \
+                  and advances the Concord's campaign against private pairs.";
     let key = format!("mount {}", word(of, "half_id"));
-    row(key, name, "installed here", act, vec![files])
+    row(
+        key,
+        name,
+        "installed here",
+        act,
+        vec![files, public.to_owned()],
+    )
 }
 
 // ---- The relief cruiser -----------------------------------------------------------------------------

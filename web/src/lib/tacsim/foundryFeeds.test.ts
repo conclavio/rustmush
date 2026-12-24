@@ -95,9 +95,19 @@ describe("the relay foundry", () => {
         title: "Relay pair 00000000000000d2 half 1 (5 tonnes)",
         state: "installed here",
         tone: "",
-        lines: ["Discover files what you see here as intelligence."],
+        lines: [
+          "Discover files what you see here as intelligence.",
+          "The first discovery of a pair also puts it in the public chronicle for good, with your name, and advances the Concord's campaign against private pairs.",
+        ],
         acts: [
-          { offered: true, disabled: false, reason: null, label: "Discover", command: "+relaypair/discover #899", names: "" },
+          {
+            offered: true,
+            disabled: false,
+            reason: null,
+            label: "Discover",
+            command: "+relaypair/discover #899",
+            names: "puts this pair in the public chronicle for good, with your name",
+          },
         ],
       },
     ]);

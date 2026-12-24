@@ -75,12 +75,16 @@ it("gives Collect to the owner of a pair, and none to an official who owns none"
   expect(buttons("Collect")).toEqual([]);
 });
 
-it("discovers from one end of a pair, and says nothing about the other", async () => {
+it("discovers from one end of a pair on the second press, and says nothing about the other", async () => {
   foundry()["mounts_here"] = (sample("port_network_foundry.json")["relay_foundry"] as Row)["mounts_here"];
   await open();
   expect(squad()).toContain("Relay pair 00000000000000d2 half 1 (5 tonnes) installed here Discover files what you see here as intelligence.");
   expect(squad()).not.toMatch(/half 2|#900|other half/);
+  expect(squad()).toContain("The first discovery of a pair also puts it in the public chronicle for good, with your name, and advances the Concord's campaign against private pairs.");
   await press("Discover");
+  expect(server.commands).toEqual([]);
+  expect(squad()).toContain("Press again to send: puts this pair in the public chronicle for good, with your name +relaypair/discover #899");
+  await press("Confirm Discover");
   expect(server.commands).toEqual(["+relaypair/discover #899"]);
 });
 
