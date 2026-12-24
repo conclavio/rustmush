@@ -1,58 +1,29 @@
-//! Opt-in Content Studio source-tree & PR coordinator (`/api/content-studio/*`).
+//! A studio's set, compared with the base branch, committed to a branch of its own, and offered as a
+//! pull request.
 //!
-//! Coordinates multi-file JSON/Rhai content edits produced in the Web or Unity
-//! Content Studio back into a git checkout of the repository inside an isolated
-//! temporary `git worktree` (so the host's live working tree is never touched),
-//! returning unified diffs, branch/commit metadata, and (when explicitly enabled
-//! via [`crate::WebConfig::content_studio_pr_push`]) pushing the branch and
-//! opening a GitHub pull request via `gh pr create`.
+//! - **Strict path allowlist**: writes are permitted ONLY under `crates/tacsim/content/` and
+//!   `crates/mush-pixel/looks/` with `.json` or `.rhai` extensions, no traversal (`..`), no
+//!   backslashes, no symlinks, and valid JSON syntax for every `.json` file.
+//! - **Isolated worktree**: a commit is made inside a temporary `git worktree` of its own, so the
+//!   checkout is never dirtied. It is removed when the step ends. A run that is stopped before that
+//!   leaves it behind, and the next run removes it ([`remove_leftover_worktrees`]).
 //!
 //! A client reads only the values of a JSON file, so the text it sends has lost the layout of the
 //! repository's. Its values are applied to the text on the base branch (`content_text`), and only
 //! the lines that they change move.
-//!
-//! ## Security posture
-//!
-//! - **Opt-in and fail-closed**: disabled unless BOTH a repo directory
-//!   ([`crate::WebConfig::content_studio_repo_dir`] or `RUSTMUSH_CONTENT_REPO_DIR`)
-//!   AND a bearer token ([`crate::WebConfig::content_studio_pr_token`] or
-//!   `RUSTMUSH_CONTENT_PR_TOKEN`) are configured.
-//! - **Constant-time bearer auth**: tokens are compared with `ct_eq` and never
-//!   logged.
-//! - **Strict path allowlist**: writes are permitted ONLY under
-//!   `crates/tacsim/content/` and `crates/mush-pixel/looks/` with `.json` or
-//!   `.rhai` extensions, no traversal (`..`), no backslashes, no symlinks, and
-//!   valid JSON syntax for every `.json` file.
-//! - **Isolated worktree**: every request runs inside a temporary `git worktree` of its own, which is
-//!   removed when the request ends. A server that stops before that leaves it behind, and the next
-//!   start removes it ([`spawn_leftover_sweep`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use axum::extract::{FromRequest, Request, State};
-use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse, Response};
-use axum::{Json, RequestExt as _};
-use futures::StreamExt as _;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::process::Command;
 
-use crate::app::AppState;
-use crate::config::WebConfig;
+use crate::bundle::ContentBundle;
+use mush_content::shipped::{Recorded, Shipped};
+
 use crate::content_text::{client_canonical_json, patch_json_text, replace_json_string};
-
-pub(crate) mod bundle;
-
-/// Hard request body cap for `POST /api/content-studio/pr` (4 MiB).
-pub(crate) const CONTENT_PR_BODY_LIMIT_BYTES: usize = 4 * 1024 * 1024;
-
-/// Minimum length for `RUSTMUSH_CONTENT_PR_TOKEN` (B-111).
-const MIN_PR_TOKEN_BYTES: usize = 32;
 
 /// Timeout for local git subprocesses (`rev-parse`, `worktree`, `add`, `diff`, `commit`).
 const LOCAL_GIT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -60,29 +31,22 @@ const LOCAL_GIT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Timeout for network-bound subprocesses (`git fetch`, `git push`, `gh pr create`).
 const REMOTE_CMD_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// How long the body of a refused request may still arrive.
-const REFUSED_BODY_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// Maximum files accepted in a single PR submission.
-const MAX_PR_FILES: usize = 32;
-
 /// Maximum UTF-8 bytes per staged content file (1 MiB — comfortably covers
 /// `crates/tacsim/content/lane/ceres_phobos.json` and arena terrain drafts).
 const MAX_FILE_BYTES: usize = 1024 * 1024;
 
-/// Maximum unified diff bytes returned in an HTTP response (256 KiB).
+/// Maximum unified diff bytes in an answer (256 KiB).
 const MAX_DIFF_RESPONSE_BYTES: usize = 256 * 1024;
 
 /// The most studio branches that an answer lists.
 const MAX_STUDIO_BRANCHES: usize = 24;
 
 /// Allowed repository-relative path prefixes for Content Studio edits.
-const ALLOWED_PREFIXES: [&str; 2] = ["crates/tacsim/content/", "crates/mush-pixel/looks/"];
+pub(crate) const ALLOWED_PREFIXES: [&str; 2] =
+    ["crates/tacsim/content/", "crates/mush-pixel/looks/"];
 
 /// Allowed file extensions for Content Studio edits.
 const ALLOWED_EXTENSIONS: [&str; 2] = [".json", ".rhai"];
-
-static NEXT_WORKTREE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// The start of a worktree folder's name. The id of the process that made it comes next.
 const WORKTREE_PREFIX: &str = "rustmush-cs-pr-";
@@ -91,33 +55,23 @@ const WORKTREE_PREFIX: &str = "rustmush-cs-pr-";
 const STUDIO_BRANCHES_REFSPEC: &str =
     "+refs/heads/content-studio/*:refs/remotes/origin/content-studio/*";
 
-#[derive(Deserialize)]
-pub(crate) struct SubmitContentPrReq {
-    #[serde(default)]
-    branch_slug: String,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    body: String,
-    #[serde(default)]
-    base_branch: Option<String>,
-    #[serde(default)]
-    dry_run: bool,
-    files: Vec<BaselinedPrFile>,
+/// What to do with a bundle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Compare each file with the base branch, and commit nothing.
+    Preflight,
+    /// Say what a commit would change, and commit nothing.
+    DryRun,
+    /// Commit to a new branch of the checkout.
+    Commit,
+    /// Commit, push the branch and open the pull request.
+    Push,
 }
 
-#[derive(Serialize)]
-struct RepoStatusResp {
-    enabled: bool,
-    base_branch: String,
-    /// The commit of `base_branch`, and not the one that is checked out.
-    head_sha: Option<String>,
-    push_enabled: bool,
-    gh_available: bool,
-    allowlist: Vec<String>,
-    open_studio_branches: Vec<String>,
-    max_file_bytes: usize,
-    max_pr_files: usize,
+/// The reply to a step, as both studio clients read it. A refusal has an `error`.
+pub struct Answer {
+    pub ok: bool,
+    pub body: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -142,28 +96,19 @@ struct SubmitContentPrResp {
     notes: Vec<String>,
 }
 
+/// One staged file and the text its author started from.
 #[derive(Deserialize)]
-pub(crate) struct PreflightContentPrReq {
-    #[serde(default)]
-    base_branch: Option<String>,
-    #[serde(default)]
-    files: Vec<BaselinedPrFile>,
-}
-
-/// One staged file and the text its author started from. `/preflight` and `/pr` read the same
-/// shape, so a pull request is held to the comparison that the preflight shows.
-#[derive(Deserialize)]
-struct BaselinedPrFile {
-    path: String,
+pub(crate) struct BaselinedPrFile {
+    pub(crate) path: String,
     #[serde(default)]
     baseline_content: Option<String>,
     #[serde(default)]
     baseline_sha256: Option<String>,
-    content: String,
+    pub(crate) content: String,
 }
 
 impl BaselinedPrFile {
-    fn has_baseline(&self) -> bool {
+    pub(crate) fn has_baseline(&self) -> bool {
         self.baseline_hash().is_some() || self.baseline_text().is_some()
     }
 
@@ -182,11 +127,11 @@ impl BaselinedPrFile {
 }
 
 #[derive(Serialize)]
-struct PreflightFileReport {
+pub(crate) struct PreflightFileReport {
     path: String,
     status: String,
     upstream_exists: bool,
-    detail: String,
+    pub(crate) detail: String,
     /// The text of a drifted file on the base branch, for the client to show and to edit from.
     #[serde(skip_serializing_if = "Option::is_none")]
     base_content: Option<String>,
@@ -214,138 +159,18 @@ struct PreflightContentPrResp {
 }
 
 /// The refusal of a submission, with what the base branch holds for each drifted file.
-struct StaleRefusal {
-    status: StatusCode,
+struct Refusal {
     message: String,
     files: Vec<PreflightFileReport>,
 }
 
-impl IntoResponse for StaleRefusal {
-    fn into_response(self) -> Response {
-        let body = serde_json::json!({ "error": self.message, "files": self.files });
-        (self.status, Json(body)).into_response()
+impl From<String> for Refusal {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            files: Vec::new(),
+        }
     }
-}
-
-fn err_json(status: StatusCode, msg: &str) -> Response {
-    (status, Json(serde_json::json!({ "error": msg }))).into_response()
-}
-
-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let token = value.strip_prefix("Bearer ")?.trim();
-    (!token.is_empty()).then_some(token)
-}
-
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0_u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-fn configured_repo_dir(config: &WebConfig) -> Option<PathBuf> {
-    config
-        .content_studio_repo_dir
-        .clone()
-        .or_else(|| {
-            std::env::var("RUSTMUSH_CONTENT_REPO_DIR")
-                .ok()
-                .map(PathBuf::from)
-        })
-        .filter(|p| !p.as_os_str().is_empty())
-}
-
-fn configured_pr_token(config: &WebConfig) -> Option<String> {
-    config
-        .content_studio_pr_token
-        .clone()
-        .or_else(|| std::env::var("RUSTMUSH_CONTENT_PR_TOKEN").ok())
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-}
-
-fn authorize_request(
-    state: &AppState,
-    headers: &HeaderMap,
-) -> Result<PathBuf, (StatusCode, &'static str)> {
-    let Some(repo_dir) = configured_repo_dir(&state.config) else {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Content Studio source-tree PR coordinator is not enabled on this server.",
-        ));
-    };
-    let Some(expected_token) = configured_pr_token(&state.config) else {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Content Studio PR token is not configured on this server.",
-        ));
-    };
-    if expected_token.len() < MIN_PR_TOKEN_BYTES {
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Content Studio PR token must be at least 32 bytes.",
-        ));
-    }
-    let Some(presented) = bearer_token(headers) else {
-        return Err((
-            StatusCode::UNAUTHORIZED,
-            "Missing Authorization: Bearer token for Content Studio PR coordinator.",
-        ));
-    };
-    if !ct_eq(presented.as_bytes(), expected_token.as_bytes()) {
-        return Err((StatusCode::UNAUTHORIZED, "Invalid Content Studio PR token."));
-    }
-    Ok(repo_dir)
-}
-
-/// A JSON request body, with the checkout that its token opens. The token is checked before the body is
-/// read, and the body must arrive within `request_timeout_ms`: the routes here have no other limit on
-/// it, since git may take longer than that.
-pub(crate) struct Authorized<T> {
-    repo_dir: PathBuf,
-    req: T,
-}
-
-impl<T: DeserializeOwned> FromRequest<AppState> for Authorized<T> {
-    type Rejection = Response;
-
-    async fn from_request(request: Request, state: &AppState) -> Result<Self, Response> {
-        let repo_dir = match authorize_request(state, request.headers()) {
-            Ok(repo_dir) => repo_dir,
-            Err((status, msg)) => {
-                discard_body(request);
-                return Err(err_json(status, msg));
-            }
-        };
-        let read = Json::<T>::from_request(request, state);
-        let read = match state.config.request_timeout_ms {
-            0 => read.await,
-            limit_ms => tokio::time::timeout(Duration::from_millis(limit_ms), read)
-                .await
-                .map_err(|_| {
-                    err_json(
-                        StatusCode::REQUEST_TIMEOUT,
-                        "The request body took too long to arrive.",
-                    )
-                })?,
-        };
-        let Json(req) = read.map_err(IntoResponse::into_response)?;
-        Ok(Self { repo_dir, req })
-    }
-}
-
-/// Read what still arrives of a refused request, and keep none of it. The server closes a connection whose
-/// body nobody reads, and a client that is still sending then loses the answer.
-fn discard_body(request: Request) {
-    let mut body = request.with_limited_body().into_body().into_data_stream();
-    tokio::spawn(tokio::time::timeout(REFUSED_BODY_TIMEOUT, async move {
-        while let Some(Ok(_)) = body.next().await {}
-    }));
 }
 
 /// Refuse staged `.json` or `.rhai` content that cannot be read. The digest of a pack is for
@@ -433,6 +258,12 @@ fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
         ));
     }
 
+    if normalized == SHIPPED_PATH {
+        return Err(format!(
+            "`{normalized}` is written when a set is applied, so leave it out"
+        ));
+    }
+
     let rel = Path::new(&normalized);
     for comp in rel.components() {
         match comp {
@@ -454,7 +285,7 @@ fn normalize_allowlisted_path(raw: &str) -> Result<String, String> {
 }
 
 /// The repository path of each file, once all of them may be written as they are.
-fn validated_paths(files: &[BaselinedPrFile]) -> Result<Vec<String>, String> {
+pub(crate) fn validated_paths(files: &[BaselinedPrFile]) -> Result<Vec<String>, String> {
     if files.is_empty() {
         return Err("At least one staged content file is required.".to_owned());
     }
@@ -475,7 +306,7 @@ fn validated_paths(files: &[BaselinedPrFile]) -> Result<Vec<String>, String> {
 }
 
 /// Where `rel_path` is under `root`. A link on the way may lead out of `root`, so any is refused.
-fn destination_under(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
+pub(crate) fn destination_under(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
     let mut dest = root.to_path_buf();
     for segment in Path::new(rel_path).components() {
         dest.push(segment);
@@ -570,7 +401,7 @@ fn shell_single_quote(raw: &str) -> String {
     format!("'{}'", raw.replace('\'', "'\\''"))
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest: [u8; 32] = Sha256::digest(bytes).into();
     let mut out = String::with_capacity(64);
     for b in digest {
@@ -644,9 +475,8 @@ async fn fetch_base_sha(
             STUDIO_BRANCHES_REFSPEC,
         ];
         if let Err(err) = run_git_with_timeout(repo_dir, &fetch, REMOTE_CMD_TIMEOUT).await {
-            tracing::warn!(%base_branch, %err, "content-studio: the base branch may be old");
             stale = Some(format!(
-                "The server could not fetch `{base_branch}` from origin, so its commit may be old: {err}"
+                "`{base_branch}` could not be fetched from origin, so its commit may be old: {err}"
             ));
         }
     }
@@ -702,11 +532,11 @@ async fn running_processes() -> Option<BTreeSet<u32>> {
     running.contains(&std::process::id()).then_some(running)
 }
 
-/// Remove the worktrees that a stopped server left. They are those that the checkout knows under the
-/// name that [`submit_content_pr`] gives, and whose process is gone: another server may be at work in
-/// the same checkout.
-async fn remove_leftover_worktrees(repo_dir: PathBuf) {
-    let listed = run_git(&repo_dir, &["worktree", "list", "--porcelain"])
+/// Remove the worktrees that a stopped run left. They are those that the checkout knows under the
+/// name that [`pull_request`] gives, and whose process is gone: another run may be at work in the same
+/// checkout.
+async fn remove_leftover_worktrees(repo_dir: &Path) {
+    let listed = run_git(repo_dir, &["worktree", "list", "--porcelain"])
         .await
         .unwrap_or_default();
     let ours: Vec<(u32, &Path)> = listed
@@ -724,304 +554,320 @@ async fn remove_leftover_worktrees(repo_dir: PathBuf) {
         return;
     };
     for (_, path) in ours.iter().filter(|(pid, _)| !running.contains(pid)) {
-        tracing::info!(path = %path.display(), "content-studio: removing a leftover worktree");
-        cleanup_worktree(&repo_dir, path).await;
+        cleanup_worktree(repo_dir, path).await;
     }
 }
 
-/// At a start with the service on, remove what a stopped server left behind.
-pub(crate) fn spawn_leftover_sweep(config: &WebConfig) {
-    if let (Some(repo_dir), Some(_)) = (configured_repo_dir(config), configured_pr_token(config)) {
-        tokio::spawn(remove_leftover_worktrees(repo_dir));
-    }
-}
-
-/// `GET /api/content-studio/repo-status` — reports whether source-tree PR
-/// coordination is enabled, the base branch/SHA, allowlisted prefixes, and
-/// existing `content-studio/*` branches.
-pub(crate) async fn repo_status(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let allowlist: Vec<String> = ALLOWED_PREFIXES.iter().map(|s| (*s).to_owned()).collect();
-    if configured_repo_dir(&state.config).is_none() || configured_pr_token(&state.config).is_none()
-    {
-        return (
-            StatusCode::OK,
-            Json(RepoStatusResp {
-                enabled: false,
-                base_branch: state.config.content_studio_pr_base_branch.clone(),
-                head_sha: None,
-                push_enabled: false,
-                gh_available: false,
-                allowlist,
-                open_studio_branches: Vec::new(),
-                max_file_bytes: MAX_FILE_BYTES,
-                max_pr_files: MAX_PR_FILES,
-            }),
-        )
-            .into_response();
-    }
-
-    let repo_dir = match authorize_request(&state, &headers) {
-        Ok(dir) => dir,
-        Err((status, msg)) => return err_json(status, msg),
+/// Do `step` with the text of a studio's bundle, in the checkout at `repo_dir`.
+pub async fn run(step: Step, bundle: &str, repo_dir: &Path) -> Answer {
+    let (ok, mut body) = match answer(step, bundle, repo_dir).await {
+        Ok(body) => (true, body),
+        Err(Refusal { message, files }) => (
+            false,
+            serde_json::json!({ "error": message, "files": files }),
+        ),
     };
-
-    let base_branch = state.config.content_studio_pr_base_branch.clone();
-    // No fetch here: this answer must come at once, also when `origin` does not.
-    let base_sha = known_base_sha(&repo_dir, &base_branch).await.ok();
-    let open_studio_branches = match &base_sha {
-        Some(sha) => list_studio_branch_summaries(&repo_dir, sha).await,
-        None => Vec::new(),
-    }
-    .into_iter()
-    .map(|summary| summary.branch)
-    .collect();
-    let gh_available = gh_is_available(&repo_dir).await;
-
-    (
-        StatusCode::OK,
-        Json(RepoStatusResp {
-            enabled: true,
-            base_branch,
-            head_sha: base_sha.as_deref().map(short_sha),
-            push_enabled: state.config.content_studio_pr_push,
-            gh_available,
-            allowlist,
-            open_studio_branches,
-            max_file_bytes: MAX_FILE_BYTES,
-            max_pr_files: MAX_PR_FILES,
-        }),
-    )
-        .into_response()
-}
-
-/// `POST /api/content-studio/pr` — validates staged Content Studio files,
-/// applies them in an isolated temporary `git worktree`, returns the unified
-/// diff, and optionally commits, pushes, and opens a GitHub PR.
-pub(crate) async fn submit_content_pr(
-    State(state): State<AppState>,
-    Authorized { repo_dir, req }: Authorized<SubmitContentPrReq>,
-) -> Response {
-    let base_branch_raw = req
-        .base_branch
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(state.config.content_studio_pr_base_branch.as_str());
-    let base_branch = match validate_ref_name(base_branch_raw) {
-        Ok(b) => b,
-        Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
-    };
-
-    if req.files.len() > MAX_PR_FILES {
-        return err_json(
-            StatusCode::BAD_REQUEST,
-            "Too many files in a single PR submission (maximum 32).",
+    // A client shows an answer only beside the files that it is about.
+    if let (Some(body), Ok(bundle)) = (body.as_object_mut(), ContentBundle::parse(bundle)) {
+        body.insert(
+            "files_sha256".to_owned(),
+            files_sha256(&bundle.files).into(),
         );
     }
-    let paths = match validated_paths(&req.files) {
-        Ok(paths) => paths,
-        Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
-    };
+    Answer { ok, body }
+}
 
-    let (base_sha, base_stale) = match fetch_base_sha(&repo_dir, &base_branch).await {
-        Ok(found) => found,
-        Err(err) => {
-            return err_json(
-                StatusCode::BAD_REQUEST,
-                &format!("Cannot resolve base branch `{base_branch}`: {err}"),
-            );
+async fn answer(step: Step, bundle: &str, repo_dir: &Path) -> Result<serde_json::Value, Refusal> {
+    let bundle = ContentBundle::parse(bundle)?;
+    let json = if step == Step::Preflight {
+        serde_json::to_value(preflight(&bundle, repo_dir).await?)
+    } else {
+        remove_leftover_worktrees(repo_dir).await;
+        serde_json::to_value(pull_request(step, &bundle, repo_dir).await?)
+    };
+    json.map_err(|err| format!("The answer cannot be written: {err}").into())
+}
+
+/// What an answer says of the files that it is about, so that a client can tell them from others. Both
+/// studio clients compute the same.
+fn files_sha256(files: &[BaselinedPrFile]) -> String {
+    let rows: String = files
+        .iter()
+        .map(|file| format!("{}\n{}\n", file.path, sha256_hex(file.content.as_bytes())))
+        .collect();
+    sha256_hex(rows.as_bytes())
+}
+
+/// The commit that `bundle` is for, and why it may be old.
+async fn base_of(
+    bundle: &ContentBundle,
+    repo_dir: &Path,
+) -> Result<(String, String, Option<String>), String> {
+    let wanted = bundle.base_branch.trim();
+    let base_branch = validate_ref_name(if wanted.is_empty() { "main" } else { wanted })?;
+    let (base_sha, base_stale) = fetch_base_sha(repo_dir, &base_branch)
+        .await
+        .map_err(|err| format!("Cannot resolve base branch `{base_branch}`: {err}"))?;
+    Ok((base_branch, base_sha, base_stale))
+}
+
+/// Apply the files of `bundle` in a temporary worktree, and commit, push and offer them as far as `step`
+/// says.
+async fn pull_request(
+    step: Step,
+    bundle: &ContentBundle,
+    repo_dir: &Path,
+) -> Result<SubmitContentPrResp, Refusal> {
+    let author = author_name(&bundle.author)?;
+    let paths = validated_paths(&bundle.files)?;
+    let (base_branch, base_sha, base_stale) = base_of(bundle, repo_dir).await?;
+    let base = Base {
+        branch: base_branch,
+        sha: base_sha,
+    };
+    let answered = async {
+        let (files, mut notes) = files_to_commit(bundle, paths, &base, repo_dir).await?;
+        notes.extend(base_stale.clone());
+        let message = Message::of(bundle, &author, files.len());
+        // The same slug may be taken by a branch that is only on origin, by one that is only here, or by
+        // a run at this moment, so every branch gets a suffix of its own.
+        let slug = sanitize_branch_slug(
+            Some(bundle.branch.trim())
+                .map(|name| name.strip_prefix("content-studio/").unwrap_or(name))
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&bundle.title),
+        );
+        let branch = format!("content-studio/{slug}-{}", random_hex_suffix(4));
+
+        // An unpredictable folder of its own, so the checkout is never dirtied (B-146).
+        let worktree_dir = std::env::temp_dir().join(format!(
+            "{WORKTREE_PREFIX}{}-{}",
+            std::process::id(),
+            random_hex_suffix(8)
+        ));
+        let result = async {
+            run_git(
+                repo_dir,
+                &[
+                    "worktree",
+                    "add",
+                    "--detach",
+                    &worktree_dir.to_string_lossy(),
+                    &base.sha,
+                ],
+            )
+            .await
+            .map_err(|err| format!("Failed to create isolated git worktree: {err}"))?;
+            apply_in_worktree(
+                step,
+                repo_dir,
+                &worktree_dir,
+                &branch,
+                &base,
+                &message,
+                &files,
+            )
+            .await
         }
-    };
+        .await;
+        cleanup_worktree(repo_dir, &worktree_dir).await;
+        let mut reply = result?;
+        reply.notes = notes;
+        // Once it is on origin, the local branch is of no use, and they would pile up (B-146).
+        if reply.pushed {
+            let _ = run_git(repo_dir, &["branch", "-D", &reply.branch]).await;
+        }
+        Ok(reply)
+    }
+    .await;
+    answered.map_err(|mut refusal: Refusal| {
+        // What is refused here is refused by the commit that may be old.
+        if let Some(age) = &base_stale {
+            refusal.message = format!("{} {age}", refusal.message);
+        }
+        refusal
+    })
+}
 
-    // What is refused from here on is refused by the commit that may be old.
-    let with_base_age = |msg: &str| match &base_stale {
-        Some(age) => format!("{msg} {age}"),
-        None => msg.to_owned(),
-    };
-
-    let base_texts = read_base_texts(&repo_dir, &base_sha, &req.files).await;
+/// The path and the text of each file to commit, the data file with the pins among them, and what the
+/// author should know. The error is the first reason to refuse them.
+async fn files_to_commit(
+    bundle: &ContentBundle,
+    paths: Vec<String>,
+    base: &Base,
+    repo_dir: &Path,
+) -> Result<(Vec<(String, String)>, Vec<String>), Refusal> {
+    let files = &bundle.files;
+    let base_texts = read_base_texts(repo_dir, &base.sha, files).await;
     // A file takes every value that its author sent, so an author who started from an older copy
     // would take back whatever changed there since. A dry run is held to the same rule: it must
     // not promise a pull request that the real run refuses.
-    if let Err(mut refusal) = refuse_stale_files(
-        &repo_dir,
-        &base_branch,
-        &base_sha,
-        &req.files,
-        &paths,
-        &base_texts,
+    refuse_stale_files(repo_dir, base, files, &paths, &base_texts).await?;
+    if let Some(msg) = first_pack_refusal(files, &paths, &base_texts) {
+        return Err(msg.into());
+    }
+    let (texts, mut notes) = texts_to_write(files, &paths, &base_texts);
+    let mut written: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
+    let faults = pins_in_no_file(
+        repo_dir,
+        &base.sha,
+        written
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
     )
-    .await
-    {
-        refusal.message = with_base_age(&refusal.message);
-        return refusal.into_response();
+    .await?;
+    if !faults.is_empty() {
+        let lines: Vec<String> = faults
+            .iter()
+            .map(|(path, detail)| format!("`{path}`: {detail}"))
+            .collect();
+        return Err(format!("Refused: {}", lines.join(" ")).into());
     }
-    if let Some(msg) = first_pack_refusal(&req.files, &paths, &base_texts) {
-        return err_json(StatusCode::BAD_REQUEST, &with_base_age(&msg));
-    }
-    let (texts, mut notes) = texts_to_write(&req.files, &paths, &base_texts);
-    notes.extend(base_stale.clone());
-    let validated_files: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
-    let submitted = validated_files
-        .iter()
-        .map(|(path, content)| (path.as_str(), content.as_str()));
-    match pins_in_no_file(&repo_dir, &base_sha, submitted).await {
-        Ok(faults) if faults.is_empty() => {}
-        Ok(faults) => {
-            let lines: Vec<String> = faults
-                .iter()
-                .map(|(path, detail)| format!("`{path}`: {detail}"))
-                .collect();
-            return err_json(
-                StatusCode::BAD_REQUEST,
-                &with_base_age(&format!("Refused: {}", lines.join(" "))),
-            );
+    if let Some(held) = read_git_blob_at(repo_dir, &base.sha, SHIPPED_PATH).await? {
+        let pinned = pin_files(&held, &written)?;
+        if let Some((path, reason)) = pinned.refused.first() {
+            return Err(format!("`{path}`: {reason}").into());
         }
-        Err(err) => return err_json(StatusCode::BAD_REQUEST, &with_base_age(&err)),
+        notes.extend(pinned.notes);
+        written.extend(pinned.text.map(|text| (SHIPPED_PATH.to_owned(), text)));
     }
+    Ok((written, notes))
+}
 
-    // Provision a unique sequence + cryptographic random suffix for the isolated worktree (B-146).
-    let seq = NEXT_WORKTREE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let rand_tag = random_hex_suffix(8);
-    let slug = sanitize_branch_slug(if req.branch_slug.trim().is_empty() {
-        &req.title
-    } else {
-        &req.branch_slug
-    });
-    // The same slug may be taken by a branch that is only on origin, by one that is only here, or by a
-    // request that runs at this moment, so every branch gets a suffix of its own.
-    let branch = format!("content-studio/{slug}-{}", random_hex_suffix(4));
+/// What the files of a set do to the data file that pins them.
+pub(crate) struct Pinned {
+    /// Its new text, when it changes.
+    pub(crate) text: Option<String>,
+    /// The files whose content moved without their version, each with the reason.
+    pub(crate) refused: Vec<(String, String)>,
+    /// What the author should know of a new pack.
+    pub(crate) notes: Vec<String>,
+}
 
-    let cleaned_title: String = req
-        .title
-        .trim()
+/// Pin the content files among `written` in the data file, whose text is `held`.
+pub(crate) fn pin_files(held: &str, written: &[(String, String)]) -> Result<Pinned, String> {
+    let before = Shipped::parse(held)?;
+    let mut after = before.clone();
+    let mut pinned = Pinned {
+        text: None,
+        refused: Vec::new(),
+        notes: Vec::new(),
+    };
+    for (path, text) in written {
+        let Some(name) = path
+            .strip_prefix(CONTENT_FOLDER)
+            .filter(|name| name.ends_with(".json"))
+        else {
+            continue;
+        };
+        match after.record(name, text) {
+            Ok(Recorded::Listed(list)) => pinned.notes.push(format!(
+                "`{path}` is a new pack, and it joins the list `{list}` of `{SHIPPED_PATH}`, so the next build loads it."
+            )),
+            Ok(Recorded::Unlisted) => pinned.notes.push(format!(
+                "`{path}` is a new pack in a folder that no list of `{SHIPPED_PATH}` covers. The game loads it only once a developer names it in the code."
+            )),
+            Ok(Recorded::Unchanged | Recorded::Moved | Recorded::NotPinned) => {}
+            Err(reason) => pinned.refused.push((path.clone(), reason)),
+        }
+    }
+    if after != before {
+        pinned.text = Some(
+            after
+                .to_text()
+                .map_err(|err| format!("`{SHIPPED_PATH}` cannot be written: {err}"))?,
+        );
+    }
+    Ok(pinned)
+}
+
+/// The name of the person who wrote a set, as the studio knows it. It becomes text of the commit and of
+/// the pull request, and never a git identity: a bundle is a file that its sender can edit. So nothing
+/// stays that git or GitHub reads as an address, a mention, a link or a line of its own.
+fn author_name(raw: &str) -> Result<String, String> {
+    let kept: String = raw
         .chars()
-        .map(|c| if matches!(c, '\r' | '\n') { ' ' } else { c })
-        .take(160)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '\'' | '.'))
         .collect();
-    let title = if cleaned_title.is_empty() {
-        format!("feat(content): update {} file(s)", validated_files.len())
-    } else {
-        cleaned_title
-    };
-    let body = if req.body.trim().is_empty() {
-        format!(
-            "Submitted from Content Studio ({} file(s)).",
-            validated_files.len()
-        )
-    } else {
-        req.body.trim().chars().take(8_192).collect()
-    };
+    let words: Vec<&str> = kept.split_whitespace().collect();
+    let name: String = words.join(" ").chars().take(MAX_AUTHOR_CHARS).collect();
+    if name.is_empty() {
+        return Err(
+            "The set does not name who wrote it. Log in with a character, and make it again."
+                .to_owned(),
+        );
+    }
+    Ok(name)
+}
 
-    // Provision an unpredictable isolated temporary worktree so the host checkout is never dirtied (B-146).
-    let pid = std::process::id();
-    let worktree_dir =
-        std::env::temp_dir().join(format!("{WORKTREE_PREFIX}{pid}-{seq}-{rand_tag}"));
-    let push_enabled = state.config.content_studio_pr_push;
-    let dry_run = req.dry_run;
+/// The commit that a set starts from.
+struct Base {
+    branch: String,
+    sha: String,
+}
 
-    // B-110: run the entire worktree lifecycle inside a spawned task so a client
-    // disconnect never cancels cleanup_worktree or strands git/gh subprocesses.
-    let task_result = tokio::spawn(async move {
-        let wt_str = worktree_dir.to_string_lossy().to_string();
-        if let Err(err) = run_git(
-            &repo_dir,
-            &["worktree", "add", "--detach", &wt_str, &base_sha],
-        )
-        .await
-        {
-            cleanup_worktree(&repo_dir, &worktree_dir).await;
-            return Err((
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("Failed to create isolated git worktree: {err}"),
-            ));
-        }
+/// What the commit and the pull request say.
+struct Message {
+    title: String,
+    /// The author's own words, and after them who wrote the change.
+    body: String,
+}
 
-        let result = apply_in_worktree(
-            &repo_dir,
-            &worktree_dir,
-            &branch,
-            &base_branch,
-            &base_sha,
-            &title,
-            &body,
-            dry_run,
-            push_enabled,
-            &validated_files,
-            notes,
-        )
-        .await;
-
-        cleanup_worktree(&repo_dir, &worktree_dir).await;
-
-        // B-146: once pushed to origin, prune the temporary local branch so branches
-        // do not pile up indefinitely in the server checkout.
-        if let Ok(ref resp) = result
-            && resp.pushed
-            && !resp.dry_run
-        {
-            let _ = run_git(&repo_dir, &["branch", "-D", &resp.branch]).await;
-        }
-
-        result
-    })
-    .await;
-
-    match task_result {
-        Ok(Ok(resp)) => (StatusCode::OK, Json(resp)).into_response(),
-        Ok(Err((status, msg))) => err_json(status, &with_base_age(&msg)),
-        Err(join_err) => err_json(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            &format!("Content Studio PR task terminated unexpectedly: {join_err}"),
-        ),
+impl Message {
+    fn of(bundle: &ContentBundle, author: &str, files: usize) -> Self {
+        let cleaned: String = bundle
+            .title
+            .trim()
+            .chars()
+            .map(|c| if matches!(c, '\r' | '\n') { ' ' } else { c })
+            .take(160)
+            .collect();
+        let title = if cleaned.is_empty() {
+            format!("feat(content): update {files} file(s)")
+        } else {
+            cleaned
+        };
+        let words: String = bundle.body.trim().chars().take(8_192).collect();
+        let words = if words.is_empty() {
+            format!("Submitted from Content Studio ({files} file(s)).")
+        } else {
+            words
+        };
+        // Git reads `Co-authored-by` and its like from the last paragraph only, so this line also keeps
+        // the author's words from naming a git identity.
+        let body = format!("{words}\n\n{AUTHOR_LINE}{author}");
+        Self { title, body }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Write `files` into the worktree, and go as far as `step` says. The notes are for the caller.
 async fn apply_in_worktree(
+    step: Step,
     repo_dir: &Path,
     worktree_dir: &Path,
     branch: &str,
-    base_branch: &str,
-    base_sha: &str,
-    title: &str,
-    body: &str,
-    dry_run: bool,
-    push_enabled: bool,
-    validated_files: &[(String, String)],
-    notes: Vec<String>,
-) -> Result<SubmitContentPrResp, (StatusCode, String)> {
-    let mut add_paths: Vec<&str> = Vec::with_capacity(validated_files.len());
-    for (rel_path, content) in validated_files {
-        let dest = destination_under(worktree_dir, rel_path)
-            .map_err(|msg| (StatusCode::BAD_REQUEST, msg))?;
+    base: &Base,
+    message: &Message,
+    files: &[(String, String)],
+) -> Result<SubmitContentPrResp, String> {
+    let Message { title, body } = message;
+    let mut add_args = vec!["add", "--"];
+    for (rel_path, content) in files {
+        let dest = destination_under(worktree_dir, rel_path)?;
         if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent).await.map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to prepare parent directory for `{rel_path}`: {e}"),
-                )
-            })?;
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| format!("Failed to prepare parent directory for `{rel_path}`: {e}"))?;
         }
         tokio::fs::write(&dest, content.as_bytes())
             .await
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    format!("Failed to write `{rel_path}`: {e}"),
-                )
-            })?;
-        add_paths.push(rel_path.as_str());
+            .map_err(|e| format!("Failed to write `{rel_path}`: {e}"))?;
+        add_args.push(rel_path.as_str());
     }
+    run_git(worktree_dir, &add_args).await?;
 
-    let mut add_args = vec!["add", "--"];
-    add_args.extend(add_paths.iter().copied());
-    run_git(worktree_dir, &add_args)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
-    let changed_out = run_git(worktree_dir, &["diff", "--cached", "--name-only"])
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let changed_out = run_git(worktree_dir, &["diff", "--cached", "--name-only"]).await?;
     let files_changed: Vec<String> = changed_out
         .lines()
         .map(str::trim)
@@ -1029,9 +875,7 @@ async fn apply_in_worktree(
         .map(str::to_owned)
         .collect();
 
-    let raw_diff = run_git(worktree_dir, &["diff", "--cached", "--no-color"])
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    let raw_diff = run_git(worktree_dir, &["diff", "--cached", "--no-color"]).await?;
     let (diff, diff_truncated) = if raw_diff.len() > MAX_DIFF_RESPONSE_BYTES {
         let mut end = MAX_DIFF_RESPONSE_BYTES;
         while end > 0 && !raw_diff.is_char_boundary(end) {
@@ -1044,44 +888,37 @@ async fn apply_in_worktree(
 
     let pr_command = format!(
         "gh pr create --base {} --head {} --title {}",
-        shell_single_quote(base_branch),
+        shell_single_quote(&base.branch),
         shell_single_quote(branch),
         shell_single_quote(title),
     );
-    let push_and_pr_command = format!(
-        "git push -u origin {} && {pr_command}",
-        shell_single_quote(branch)
-    );
-
-    if dry_run {
-        return Ok(SubmitContentPrResp {
-            ok: true,
-            dry_run: true,
-            branch: branch.to_owned(),
-            base_branch: base_branch.to_owned(),
-            base_sha: base_sha.to_owned(),
-            commit_sha: None,
-            files_changed,
-            diff,
-            diff_truncated,
-            pushed: false,
-            pr_url: None,
-            pr_error: None,
-            next_command: push_and_pr_command,
-            notes,
-        });
+    let mut reply = SubmitContentPrResp {
+        ok: true,
+        dry_run: step == Step::DryRun,
+        branch: branch.to_owned(),
+        base_branch: base.branch.clone(),
+        base_sha: base.sha.clone(),
+        commit_sha: None,
+        files_changed,
+        diff,
+        diff_truncated,
+        pushed: false,
+        pr_url: None,
+        pr_error: None,
+        next_command: format!(
+            "git push -u origin {} && {pr_command}",
+            shell_single_quote(branch)
+        ),
+        notes: Vec::new(),
+    };
+    if step == Step::DryRun {
+        return Ok(reply);
+    }
+    if reply.files_changed.is_empty() {
+        return Err("No changes detected relative to base branch; nothing to commit.".to_owned());
     }
 
-    if files_changed.is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "No changes detected relative to base branch; nothing to commit.".to_owned(),
-        ));
-    }
-
-    run_git(worktree_dir, &["checkout", "-b", branch])
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    run_git(worktree_dir, &["checkout", "-b", branch]).await?;
     run_git(
         worktree_dir,
         &[
@@ -1096,65 +933,43 @@ async fn apply_in_worktree(
             body,
         ],
     )
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
-    let commit_sha = run_git(worktree_dir, &["rev-parse", "HEAD"])
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
-    let mut pr_url = None;
-    let mut pr_error = None;
-    let mut next_command = push_and_pr_command;
-    if push_enabled {
-        run_git_with_timeout(
-            worktree_dir,
-            &["push", "-u", "origin", branch],
-            REMOTE_CMD_TIMEOUT,
-        )
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("git push failed: {e}")))?;
-
-        // The branch is on origin from here on, so nothing below may fail the request.
-        let opened = if gh_is_available(repo_dir).await {
-            let mut gh_cmd = Command::new("gh");
-            gh_cmd
-                .args(["pr", "create", "--base", base_branch, "--head", branch])
-                .args(["--title", title, "--body", body])
-                .current_dir(worktree_dir);
-            open_pull_request(gh_cmd, REMOTE_CMD_TIMEOUT).await
-        } else {
-            Err("the server has no `gh` command".to_owned())
-        };
-        match opened {
-            Ok(url) => {
-                pr_url = Some(url);
-                next_command = String::new();
-            }
-            Err(err) => {
-                tracing::warn!(%branch, %err, "content-studio: no pull request after the push");
-                pr_error = Some(err);
-                next_command = pr_command;
-            }
-        }
+    .await?;
+    reply.commit_sha = Some(run_git(worktree_dir, &["rev-parse", "HEAD"]).await?);
+    if step != Step::Push {
+        return Ok(reply);
     }
 
-    Ok(SubmitContentPrResp {
-        ok: true,
-        dry_run: false,
-        branch: branch.to_owned(),
-        base_branch: base_branch.to_owned(),
-        base_sha: base_sha.to_owned(),
-        commit_sha: Some(commit_sha),
-        files_changed,
-        diff,
-        diff_truncated,
-        pushed: push_enabled,
-        pr_url,
-        pr_error,
-        next_command,
-        notes,
-    })
+    run_git_with_timeout(
+        worktree_dir,
+        &["push", "-u", "origin", branch],
+        REMOTE_CMD_TIMEOUT,
+    )
+    .await
+    .map_err(|e| format!("git push failed: {e}"))?;
+    reply.pushed = true;
+
+    // The branch is on origin from here on, so nothing below may fail the run.
+    let opened = if gh_is_available(repo_dir).await {
+        let mut gh_cmd = Command::new("gh");
+        gh_cmd
+            .args(["pr", "create", "--base", &base.branch, "--head", branch])
+            .args(["--title", title, "--body", body])
+            .current_dir(worktree_dir);
+        open_pull_request(gh_cmd, REMOTE_CMD_TIMEOUT).await
+    } else {
+        Err("there is no `gh` command".to_owned())
+    };
+    match opened {
+        Ok(url) => {
+            reply.pr_url = Some(url);
+            reply.next_command = String::new();
+        }
+        Err(err) => {
+            reply.pr_error = Some(err);
+            reply.next_command = pr_command;
+        }
+    }
+    Ok(reply)
 }
 
 /// Run `gh pr create`, and answer with the address of the pull request.
@@ -1179,8 +994,20 @@ async fn open_pull_request(mut gh: Command, limit: Duration) -> Result<String, S
     Ok(url)
 }
 
+/// Where the content files of the game are.
+const CONTENT_FOLDER: &str = "crates/tacsim/content/";
+
+/// The data file that pins them. A set never holds it: it changes with the files that it is about.
+pub(crate) const SHIPPED_PATH: &str = "crates/tacsim/content/shipped.json";
+
+/// What stands before the author's name in a commit and in a pull request.
+pub(crate) const AUTHOR_LINE: &str = "Written in the Content Studio by: ";
+
+/// The most characters of an author's name that stay.
+const MAX_AUTHOR_CHARS: usize = 64;
+
 /// What the base branch holds of one file: `None` when it has no such file.
-type BaseText = Result<Option<String>, String>;
+pub(crate) type BaseText = Result<Option<String>, String>;
 
 /// The base branch's text of each file. A path that is refused later has none.
 async fn read_base_texts(
@@ -1276,7 +1103,7 @@ fn pack_refusal(
 }
 
 /// The first [`pack_refusal`] among the files.
-fn first_pack_refusal(
+pub(crate) fn first_pack_refusal(
     files: &[BaselinedPrFile],
     paths: &[String],
     base_texts: &[BaseText],
@@ -1289,7 +1116,7 @@ fn first_pack_refusal(
 }
 
 /// The text to commit for each file, and what the author should know about them.
-fn texts_to_write(
+pub(crate) fn texts_to_write(
     files: &[BaselinedPrFile],
     paths: &[String],
     base_texts: &[BaseText],
@@ -1379,22 +1206,17 @@ fn apply_to_base<'a>(
 /// names no baseline (as a client older than the baseline fields sends it).
 async fn refuse_stale_files(
     repo_dir: &Path,
-    base_branch: &str,
-    base_sha: &str,
+    base: &Base,
     files: &[BaselinedPrFile],
     paths: &[String],
     base_texts: &[BaseText],
-) -> Result<(), StaleRefusal> {
+) -> Result<(), Refusal> {
     let mut stale = Vec::new();
-    for ((file, norm_path), base) in files.iter().zip(paths).zip(base_texts) {
+    for ((file, norm_path), text) in files.iter().zip(paths).zip(base_texts) {
         let (report, conflict, invalid) =
-            compare_file_with_base(repo_dir, base_sha, norm_path.clone(), file, base).await;
+            compare_file_with_base(repo_dir, &base.sha, norm_path.clone(), file, text).await;
         if invalid {
-            return Err(StaleRefusal {
-                status: StatusCode::BAD_REQUEST,
-                message: format!("File `{norm_path}`: {}", report.detail),
-                files: Vec::new(),
-            });
+            return Err(format!("File `{norm_path}`: {}", report.detail).into());
         }
         if conflict {
             stale.push(report);
@@ -1403,14 +1225,13 @@ async fn refuse_stale_files(
     if stale.is_empty() {
         return Ok(());
     }
-    Err(StaleRefusal {
-        status: StatusCode::CONFLICT,
-        message: stale_message(&stale, &format!("on `{base_branch}`")),
+    Err(Refusal {
+        message: stale_message(&stale, &format!("on `{}`", base.branch)),
         files: stale,
     })
 }
 
-fn stale_message(stale: &[PreflightFileReport], place: &str) -> String {
+pub(crate) fn stale_message(stale: &[PreflightFileReport], place: &str) -> String {
     let details: Vec<String> = stale
         .iter()
         .map(|report| format!("`{}`: {}", report.path, report.detail))
@@ -1573,7 +1394,7 @@ async fn last_change_of(
     let shallow = run_git(repo_dir, &["rev-parse", "--is-shallow-repository"]).await?;
     if shallow.trim() == "true" {
         return Err(
-            "the server's checkout is a shallow clone, so it cannot show whether the file was deleted; it needs full history"
+            "the checkout is a shallow clone, so it cannot show whether the file was deleted; it needs full history"
                 .to_owned(),
         );
     }
@@ -1667,7 +1488,7 @@ async fn compare_file_with_base(
 }
 
 /// [`compare_file_with_base`] for a file that is there, with the text it has there.
-fn compare_file_with_text(
+pub(crate) fn compare_file_with_text(
     norm_path: String,
     file: &BaselinedPrFile,
     upstream_text: &str,
@@ -1836,7 +1657,7 @@ async fn pack_versions_at(repo_dir: &Path, rev: &str) -> Result<BTreeMap<String,
 
 /// For each submitted path, the pins that name a version which would be in no file. A pack loads only
 /// with the exact versions that it pins. A client cannot judge this: it knows the versions that the
-/// server was built with or holds as a trial, and the base branch may have others.
+/// game server was built with or holds as a trial, and the base branch may have others.
 async fn pins_in_no_file(
     repo_dir: &Path,
     base_sha: &str,
@@ -1906,48 +1727,19 @@ async fn pins_in_no_file(
     Ok(faults)
 }
 
-/// `POST /api/content-studio/preflight` — read-only drift, conflict, and branch
-/// monitor check comparing staged files against `base_branch` without creating
-/// a worktree or mutating git state.
-pub(crate) async fn preflight_content_pr(
-    State(state): State<AppState>,
-    Authorized { repo_dir, req }: Authorized<PreflightContentPrReq>,
-) -> Response {
-    if req.files.len() > MAX_PR_FILES {
-        return err_json(
-            StatusCode::BAD_REQUEST,
-            "Too many files in preflight request (maximum 32).",
-        );
-    }
-
-    let base_branch_raw = req
-        .base_branch
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(state.config.content_studio_pr_base_branch.as_str());
-    let base_branch = match validate_ref_name(base_branch_raw) {
-        Ok(b) => b,
-        Err(msg) => return err_json(StatusCode::BAD_REQUEST, &msg),
-    };
-
-    // B-112: resolve base branch via remote/local ref and always return 400 if
-    // missing instead of silently comparing against HEAD.
-    let (base_sha, base_stale) = match fetch_base_sha(&repo_dir, &base_branch).await {
-        Ok(found) => found,
-        Err(err) => {
-            return err_json(
-                StatusCode::BAD_REQUEST,
-                &format!("Cannot resolve base branch `{base_branch}`: {err}"),
-            );
-        }
-    };
-
-    let base_texts = read_base_texts(&repo_dir, &base_sha, &req.files).await;
-    let mut reports = Vec::with_capacity(req.files.len());
+/// Compare the files of `bundle` with the base branch, without a worktree and without a commit.
+async fn preflight(
+    bundle: &ContentBundle,
+    repo_dir: &Path,
+) -> Result<PreflightContentPrResp, String> {
+    let files = &bundle.files;
+    let (base_branch, base_sha, base_stale) = base_of(bundle, repo_dir).await?;
+    let base_texts = read_base_texts(repo_dir, &base_sha, files).await;
+    let mut reports = Vec::with_capacity(files.len());
     let mut seen_paths = BTreeSet::new();
     let mut has_conflicts = false;
     let mut has_errors = false;
-    for (file, base) in req.files.iter().zip(&base_texts) {
+    for (file, base) in files.iter().zip(&base_texts) {
         if let Ok(norm_path) = normalize_allowlisted_path(&file.path)
             && !seen_paths.insert(norm_path.clone())
         {
@@ -1962,23 +1754,23 @@ pub(crate) async fn preflight_content_pr(
             continue;
         }
         let (rep, conflict, invalid) =
-            evaluate_preflight_file(&repo_dir, &base_sha, file, base).await;
+            evaluate_preflight_file(repo_dir, &base_sha, file, base).await;
         has_conflicts |= conflict;
         has_errors |= invalid;
         reports.push(rep);
     }
-    for (idx, (file, base)) in req.files.iter().zip(&base_texts).enumerate() {
+    for (idx, (file, base)) in files.iter().zip(&base_texts).enumerate() {
         let drifted = |at: usize| {
             reports
                 .get(at)
                 .is_some_and(|rep| rep.status == "upstream_drift")
         };
         let refused = reports.get(idx).is_none_or(|rep| rep.status == "invalid");
-        if refused || drifted(idx) || kept_from(file, &req.files).is_some_and(drifted) {
+        if refused || drifted(idx) || kept_from(file, files).is_some_and(drifted) {
             continue;
         }
         if let Some(rep) = reports.get_mut(idx)
-            && let Some(msg) = pack_refusal(&rep.path, file, base, &req.files, &base_texts)
+            && let Some(msg) = pack_refusal(&rep.path, file, base, files, &base_texts)
         {
             has_errors = true;
             "invalid".clone_into(&mut rep.status);
@@ -1988,12 +1780,17 @@ pub(crate) async fn preflight_content_pr(
 
     let submitted = reports
         .iter()
-        .zip(&req.files)
+        .zip(files)
         .map(|(report, file)| (report.path.as_str(), file.content.as_str()));
-    let faults = match pins_in_no_file(&repo_dir, &base_sha, submitted).await {
-        Ok(faults) => faults,
-        Err(err) => return err_json(StatusCode::BAD_REQUEST, &err),
-    };
+    let mut faults = pins_in_no_file(repo_dir, &base_sha, submitted).await?;
+    if let Some(held) = read_git_blob_at(repo_dir, &base_sha, SHIPPED_PATH).await? {
+        let paths: Vec<String> = reports.iter().map(|report| report.path.clone()).collect();
+        let (texts, _) = texts_to_write(files, &paths, &base_texts);
+        let written: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
+        for (path, reason) in pin_files(&held, &written)?.refused {
+            faults.entry(path).or_insert(reason);
+        }
+    }
     for report in &mut reports {
         if let Some(detail) = faults.get(&report.path)
             && !matches!(report.status.as_str(), "invalid" | "upstream_drift")
@@ -2004,23 +1801,16 @@ pub(crate) async fn preflight_content_pr(
         }
     }
 
-    let studio_branches = list_studio_branch_summaries(&repo_dir, &base_sha).await;
-    let short_base = short_sha(&base_sha);
-
-    (
-        StatusCode::OK,
-        Json(PreflightContentPrResp {
-            ok: !has_errors && !has_conflicts,
-            base_branch,
-            base_sha: short_base,
-            base_stale,
-            has_conflicts,
-            has_errors,
-            files: reports,
-            studio_branches,
-        }),
-    )
-        .into_response()
+    Ok(PreflightContentPrResp {
+        ok: !has_errors && !has_conflicts,
+        base_branch,
+        studio_branches: list_studio_branch_summaries(repo_dir, &base_sha).await,
+        base_sha: short_sha(&base_sha),
+        base_stale,
+        has_conflicts,
+        has_errors,
+        files: reports,
+    })
 }
 
 #[cfg(test)]
@@ -2033,7 +1823,7 @@ mod tests {
         cmd
     }
 
-    /// 53a, B-437: only a worktree that this service made in this checkout goes, and only when its process
+    /// 53a, B-437: only a worktree that this program made in this checkout goes, and only when its process
     /// is gone.
     #[tokio::test]
     async fn only_the_worktrees_of_gone_processes_are_leftovers() {
@@ -2076,7 +1866,7 @@ mod tests {
         let of_another_checkout = folder.join(name(gone, "elsewhere"));
         std::fs::create_dir(&of_another_checkout).expect("a folder");
 
-        remove_leftover_worktrees(repo.clone()).await;
+        remove_leftover_worktrees(&repo).await;
 
         let listed = run_git(&repo, &["worktree", "list"]).await.expect("a list");
         for (path, stays) in [

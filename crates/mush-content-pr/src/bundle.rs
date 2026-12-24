@@ -1,29 +1,56 @@
-//! The bundle that a studio client gives out while the service is off, applied to a checkout.
+//! The set that a studio client gives out, and its application to the files of a checkout.
 //!
-//! The rules are those of `/pr`: the same paths, the same comparison with the text that the author
-//! started from, and the same edit of the text that is there. The limits on the number of files and on
-//! the size of them all protect a server, so they do not apply here.
+//! [`apply_content_bundle`] is for the scripts that split a large set over several branches. The rules
+//! are those of a pull request: the same paths, the same comparison with the text that the author
+//! started from, the same edit of the text that is there, and the same pins.
 //!
-//! Nothing here runs git, so what `/pr` reads from the history or from the whole tree is not known:
-//! whether a missing file was deleted, and whether a pinned version is in some other file.
+//! Nothing here runs git, so what a pull request reads from the history or from the whole tree is not
+//! known: whether a missing file was deleted, and whether a pinned version is in some other file.
 
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{
-    ALLOWED_PREFIXES, BaseText, BaselinedPrFile, compare_file_with_text, destination_under,
-    first_pack_refusal, stale_message, texts_to_write, validated_paths,
+use crate::pull_request::{
+    ALLOWED_PREFIXES, BaseText, BaselinedPrFile, SHIPPED_PATH, compare_file_with_text,
+    destination_under, first_pack_refusal, pin_files, stale_message, texts_to_write,
+    validated_paths,
 };
 
 /// The `schema` that both clients write into a bundle.
 const BUNDLE_SCHEMA: u64 = 1;
 
+/// A studio's set. All but the files is for the pull request.
 #[derive(Deserialize)]
-struct ContentBundle {
+pub(crate) struct ContentBundle {
     #[serde(default)]
     schema: u64,
-    files: Vec<BaselinedPrFile>,
+    /// Who wrote it, as the studio knows them.
+    #[serde(default)]
+    pub(crate) author: String,
+    #[serde(default)]
+    pub(crate) branch: String,
+    #[serde(default)]
+    pub(crate) base_branch: String,
+    #[serde(default)]
+    pub(crate) title: String,
+    #[serde(default)]
+    pub(crate) body: String,
+    pub(crate) files: Vec<BaselinedPrFile>,
+}
+
+impl ContentBundle {
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+        let bundle: Self = serde_json::from_str(text)
+            .map_err(|err| format!("The bundle cannot be read: {err}."))?;
+        if bundle.schema == BUNDLE_SCHEMA {
+            return Ok(bundle);
+        }
+        Err(format!(
+            "The bundle has schema {}, and this program reads schema {BUNDLE_SCHEMA}.",
+            bundle.schema
+        ))
+    }
 }
 
 /// What [`apply_content_bundle`] did, by repository path.
@@ -80,13 +107,7 @@ pub fn apply_content_bundle(bundle: &str, checkout: &Path) -> Result<AppliedBund
 }
 
 fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>), String> {
-    let ContentBundle { schema, files } =
-        serde_json::from_str(bundle).map_err(|err| format!("The bundle cannot be read: {err}."))?;
-    if schema != BUNDLE_SCHEMA {
-        return Err(format!(
-            "The bundle has schema {schema}, and this program reads schema {BUNDLE_SCHEMA}."
-        ));
-    }
+    let files = ContentBundle::parse(bundle)?.files;
     for folder in ALLOWED_PREFIXES {
         if !checkout.join(folder).is_dir() {
             return Err(format!(
@@ -146,17 +167,32 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
         return Err(reason);
     }
 
-    let (texts, notes) = texts_to_write(&files, &paths, &base_texts);
-    let planned = paths
+    let (texts, mut notes) = texts_to_write(&files, &paths, &base_texts);
+    let written: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
+    let pins = checkout.join(SHIPPED_PATH);
+    let held = std::fs::read_to_string(&pins)
+        .map_err(|err| format!("`{SHIPPED_PATH}` cannot be read: {err}."))?;
+    let pinned = pin_files(&held, &written)?;
+    if let Some((path, reason)) = pinned.refused.first() {
+        return Err(format!("`{path}`: {reason}"));
+    }
+    notes.extend(pinned.notes);
+    let mut planned: Vec<PlannedFile> = written
         .into_iter()
         .zip(dests)
-        .zip(base_texts.into_iter().zip(texts))
-        .map(|((path, dest), (base, text))| PlannedFile {
+        .zip(base_texts)
+        .map(|(((path, text), dest), base)| PlannedFile {
             path,
             dest,
             base: base.ok().flatten(),
             text,
         })
         .collect();
+    planned.extend(pinned.text.map(|text| PlannedFile {
+        path: SHIPPED_PATH.to_owned(),
+        dest: pins,
+        base: Some(held),
+        text,
+    }));
     Ok((planned, notes))
 }

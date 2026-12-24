@@ -1,0 +1,27 @@
+[package]
+name = "mush-content-pr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "The program that turns a Content Studio set into a commit and a pull request (doc 53, Q-53-23)"
+
+# Nothing of the server may link this crate: it is run by its own user, with credentials that no process
+# that faces the internet has. `tests/boundary.rs` holds that.
+[[bin]]
+name = "content-pr"
+path = "src/main.rs"
+
+[dependencies]
+mush-content.workspace = true
+getrandom.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+mush-storykit.workspace = true
+
+[lints]
+workspace = true
