@@ -3,7 +3,7 @@
 // (Content Studio PR 4).
 import type { JsonValue } from "../proto";
 import { sha256HexUtf8 } from "./mind-envelope-studio";
-import { historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
+import { DESIGN_PACK_PREFIX, historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
 
 export interface StagedWorkspaceFile {
   id: string;
@@ -155,8 +155,6 @@ export interface PreflightPrFile {
   path: string;
   baseline_content?: string;
   baseline_sha256?: string;
-  /** Hashes of other texts that the base branch may hold. */
-  accepted_sha256?: string[];
   content: string;
 }
 
@@ -978,7 +976,8 @@ function sameApartFromDigest(a: JsonValue, b: JsonValue): boolean {
  * correct a file name but not move the pack to another folder.
  */
 function serverPathApplies(file: StagedWorkspaceFile, serverPath: string): boolean {
-  if (!serverPath.trim()) return false;
+  // The guess leaves out the `design` of a design's file, and could be the file of a shipped unit.
+  if (!serverPath.trim() || file.id.startsWith(DESIGN_PACK_PREFIX)) return false;
   const folder = (p: string): string => fullRepoPath(p).replace(/[^/]*$/, "");
   return file.baselineDoc !== null || folder(file.repoPath) === folder(serverPath);
 }

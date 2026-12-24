@@ -533,7 +533,9 @@ namespace TacSim.UI
             }
 
             var next = doc.Clone();
-            next["role"] = roleObj;
+            // A tool has one role, so another one replaces it.
+            bool sameRole = next["role"].IsObject && next["role"].ContainsKey(new List<string>(roleObj.AsObject().Keys)[0]);
+            next["role"] = sameRole ? TacSimContentStudioModel.LaidOver(next["role"], roleObj) : roleObj;
             return next;
         }
 

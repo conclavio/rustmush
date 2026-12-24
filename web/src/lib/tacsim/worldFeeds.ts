@@ -1,5 +1,5 @@
 // What the World window, the Squad window and the contact ledger show of the feeds (doc 53 unit
-// CL.40a), as `docs/interface/08-panel-feeds.md` describes them. The server decides what is true and
+// CL.40), as `docs/interface/08-panel-feeds.md` describes them. The server decides what is true and
 // what a player may do, and this file only puts it into the words of the windows. A field that is not
 // there reads as "unknown", never as zero or "no". What another player wrote is shown and never read.
 
@@ -428,6 +428,77 @@ export const sentOrders = (words: string, envelopes: unknown): string[] =>
   rowsOf(envelopes)
     .filter((envelope) => envelope["direction"] === "outgoing" && envelope["player_text"] === words)
     .map((envelope) => said(envelope["id"]));
+
+// ---- Receipts of private sales, and notes ---------------------------------------------------------
+
+export interface SaleCard {
+  id: string;
+  title: string;
+  /** Where it was, and how long ago by the IC clock. */
+  detail: string;
+  isReported: boolean;
+  report: GateButton;
+  /** What a report does, in the words of `+law/report` without its `go`. */
+  names: string;
+}
+
+/** The receipts of the reader's private sales. `frame` is the whole answer, for its clock. */
+export function saleCards(receipts: unknown, frame: Row): SaleCard[] {
+  return rowsOf(receipts).map((receipt) => {
+    const id = said(receipt["quote_id"]);
+    const role = receipt["role"];
+    const did = role === "buyer" ? "Bought" : role === "seller" ? "Sold" : capital(UNKNOWN);
+    const other = said(asRow(receipt["counterparty"])["name"]);
+    const handsOver = receipt["hands_over_goods"];
+    const report = gateButton(receipt, "can_report");
+    return {
+      id,
+      title: `Sale #${id} — ${did} ${said(receipt["quantity"])} ${said(receipt["good"]).replaceAll("_", " ")}`,
+      detail: `At ${said(receipt["port_name"], said(receipt["venue"]))} · Age ${icAge(frame["now_ic"], receipt["at_ic"])}`,
+      isReported: receipt["is_reported"] === true,
+      // Nobody gives up what they were not told of (Q-53-7).
+      report:
+        report.disabled || (typeof handsOver === "boolean" && other !== UNKNOWN)
+          ? report
+          : { ...report, disabled: true, reason: "The server did not say what the report does." },
+      names: `reports ${other} for sale #${id}.${handsOver === true ? " You hand over the goods you bought." : ""}`,
+    };
+  });
+}
+
+export interface NoteCard {
+  /** A note has no number. This is its key. */
+  category: string;
+  approval: "Approved" | "Unapproved" | "Approval unknown";
+  /** All of it. Staff can have written it. */
+  text: string;
+  edit: GateButton;
+  erase: GateButton;
+}
+
+export function noteCards(notes: unknown): NoteCard[] {
+  return rowsOf(notes).map((note) => {
+    const approved = note["is_approved"];
+    const edit = gateButton(note, "can_edit");
+    return {
+      category: said(note["category"]),
+      approval: approved === true ? "Approved" : approved === false ? "Unapproved" : "Approval unknown",
+      text: said(note["text"]),
+      // A new text takes the place of the old one, so nobody writes over what they cannot read.
+      edit:
+        edit.disabled || typeof note["text"] === "string"
+          ? edit
+          : { ...edit, disabled: true, reason: "The server did not say what is in it." },
+      erase: gateButton(note, "can_delete"),
+    };
+  });
+}
+
+/** The note that reads `category=text`, as a list of one or none. */
+export const savedNote = (words: string, notes: unknown): string[] =>
+  noteCards(notes)
+    .filter(({ category, text }) => `${category}=${text}` === words)
+    .map(({ category }) => category);
 
 // ---- Tickets and fines --------------------------------------------------------------------------
 

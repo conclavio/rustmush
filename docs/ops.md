@@ -3791,9 +3791,7 @@ are left by hand, since a second run makes the commits again and their push is r
 The program runs no git, so two things differ from the service:
 - It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
   the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. In a script of
-  "PR Waves" the bundle is the JSON in the line above the program. A design from the
-  Unit Designer names only the texts that were sent before. So it is written as a new file, and a note says that
-  this brings the file back if it was deleted.
+  "PR Waves" the bundle is the JSON in the line above the program.
 - It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
 
 **When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`

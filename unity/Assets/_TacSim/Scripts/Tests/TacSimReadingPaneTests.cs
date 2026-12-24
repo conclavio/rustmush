@@ -56,8 +56,8 @@ namespace TacSim.Tests
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) world.SelectTab(tab);
             world.SetOpen(false);
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) squad.SetOpen(true, tab);
-            CollectionAssert.IsSupersetOf(_sent, new[] { "+operation", "+enduser", "+law", "+notes" });
-            string[] read = { "+clocks", "+chronicle", "+recap", "+record", "+npc/", "+hull/box", "+relay/receipts" };
+            CollectionAssert.IsSupersetOf(_sent, new[] { "+operation", "+enduser" });
+            string[] read = { "+clocks", "+chronicle", "+recap", "+record", "+npc/", "+hull/box", "+relay/receipts", "+law", "+notes" };
             CollectionAssert.IsEmpty(_sent.Where(c => read.Any(r => c.StartsWith(r, StringComparison.Ordinal))));
         }
 
@@ -92,8 +92,8 @@ namespace TacSim.Tests
             Server("06-01 08:00 out · surface from the bay of Phoenix", "  Valkyrie · Class I · governed · license active · seal 1a2b3c4d");
             StringAssert.Contains("seal 1a2b3c4d", squad.BlackBoxSnapshot);
 
-            _coord.Hud.AppendModalResponseLine("Your notes:", unasked: true);
-            StringAssert.DoesNotContain("Your notes:", squad.BlackBoxSnapshot);
+            _coord.Hud.AppendModalResponseLine("Parties you are in:", unasked: true);
+            StringAssert.DoesNotContain("Parties you are in:", squad.BlackBoxSnapshot);
 
             squad.SetOpen(false);
             squad.SetOpen(true, SocialModalTab.QuartersRelay);

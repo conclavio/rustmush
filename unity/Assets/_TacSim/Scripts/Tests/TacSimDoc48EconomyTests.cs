@@ -6581,17 +6581,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, squad.Snapshot.Parties.Count);
             Assert.AreEqual(1, squad.Snapshot.Invitations.Count);
 
-            // B-17: Real +law/report preview emits literal `<quote>`; client resolves it from PrepareLawReportPreview
-            squad.IngestOutput(string.Join("\n", new[]
-            {
-                "Your receipts of private sales of restricted goods:",
-                "  sale 104: bought 5 munitions at stickney"
-            }));
-            squad.PrepareLawReportPreview("104");
-            squad.IngestOutput("Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report <quote> go");
-            Assert.AreEqual("104", squad.Snapshot.PendingReportPreviewQuote);
-            Assert.AreEqual("+law/report 104 go", TacSimSquadAndLogState.BuildLawReportCommand(squad.Snapshot.PendingReportPreviewQuote, confirm: true));
-
             // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
             Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));

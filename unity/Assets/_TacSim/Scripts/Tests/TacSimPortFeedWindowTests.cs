@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// The World and the Squad window on the feeds (doc 53c unit CL.40a), in a whole client that talks to the recorded
+    /// The World and the Squad window on the feeds (doc 53c unit CL.40), in a whole client that talks to the recorded
     /// server. A moved desk asks for its sections once when it opens and sends no command. The commands that still go out
     /// are those of desks that wait for their own units.
     /// </summary>
@@ -115,19 +115,22 @@ namespace TacSim.Tests
         }
 
         [TestCase(SocialModalTab.QuartersRelay, "+home|+stations", @"port.network {""sections"":[""relays""]}")]
+        [TestCase(SocialModalTab.LogAndLaw, "", @"port.network {""sections"":[""law_receipts""]}|port.operations {""sections"":[""notes""]}")]
         [TestCase(SocialModalTab.SeatsOrders, "+seat/list", @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}")]
-        public void ASquadTabAsksOnceWhenItOpens_AndSendsNoCommand(SocialModalTab tab, string stillText, string ask)
+        public void ASquadTabAsksOnceWhenItOpens_AndSendsNoCommand(SocialModalTab tab, string stillText, string asks)
         {
             OpenClient();
             Squad.SetOpen(true, tab);
             _server.Pass(60_000);
-            CollectionAssert.AreEqual(new[] { ask }, _server.Asked);
+            CollectionAssert.AreEqual(asks.Split('|'), _server.Asked);
             Assert.AreEqual(stillText, string.Join("|", _sent));
 
             Squad.SetOpen(false);
-            Feeds.Refresh("port.network", "relays", "envelopes");
+            _server.Asked.Clear();
+            Feeds.Refresh("port.network", "relays", "envelopes", "law_receipts");
+            Feeds.Refresh("port.operations", "notes");
             _server.Pass(AnsweredMs);
-            Assert.AreEqual(1, _server.Asked.Count, "a window that closed asks for nothing");
+            CollectionAssert.IsEmpty(_server.Asked, "a window that closed asks for nothing");
         }
 
         [Test]
@@ -958,6 +961,188 @@ namespace TacSim.Tests
             Assert.IsTrue(Squad.IsOpen);
             Assert.AreEqual(SocialModalTab.SeatsOrders, Squad.ActiveTab);
             CollectionAssert.AreEqual(new[] { "+seat/list" }, _sent);
+        }
+
+        // ---- Receipts of private sales, and notes -----------------------------------------------------------
+
+        private const string AskSales = @"port.network {""sections"":[""law_receipts""]}";
+        private const string AskNotes = @"port.operations {""sections"":[""notes""]}";
+
+        private void OpenSales()
+        {
+            _server.Frames["port.network"]["law_receipts"] = Sample("port_network_law.json")["law_receipts"];
+            Open(SocialModalTab.LogAndLaw);
+        }
+
+        [Test]
+        public void AReportSaysWhomItNamesAndThatTheBuyerHandsOverTheGoods_AndGoesOnTheSecondPress()
+        {
+            OpenClient();
+            OpenSales();
+            Assert.AreEqual(5, Squad.VisibleLawReceiptCount);
+            StringAssert.StartsWith("<b>Sale #2</b> — Bought 2 strategic ore\nAt Ceres Freeport · Age ", Squad.LawRowSnapshot(0));
+            StringAssert.Contains("ore <color=#77EEAA>[REPORTED]</color>\n", Squad.LawRowSnapshot(2));
+            StringAssert.EndsWith("\n<color=#FFCC66>That sale has already been reported.</color>", Squad.LawRowSnapshot(2));
+            StringAssert.Contains("there is nothing to report.", Squad.LawRowSnapshot(3));
+            StringAssert.Contains("acts only on a fresh record.", Squad.LawRowSnapshot(4));
+            CollectionAssert.AreEqual(new[] { true, true, false, false, false }, Enumerable.Range(0, 5).Select(i => Squad.LawReportButtonForTests(i).interactable));
+            Assert.AreEqual(string.Empty, Squad.LawPreviewSnapshot);
+
+            Press("FILE REPORT");
+            CollectionAssert.IsEmpty(_sent);
+            const string preview = "Press again to send: reports Smuggler for sale #2. You hand over the goods you bought. +law/report 2 go";
+            Assert.AreEqual(preview, Squad.LawPreviewSnapshot);
+            // The desk is drawn again while the press waits, and a new sale stands first.
+            var rows = _server.Frames["port.network"]["law_receipts"]["rows"];
+            var newer = rows[0].Clone();
+            newer["quote_id"] = JsonNode.FromLong(12);
+            _server.Frames["port.network"]["law_receipts"] = JsonNode.Parse(@"{""rows"":[],""total"":6,""truncated"":false}");
+            foreach (var row in new[] { newer, rows[0], rows[1] }) _server.Frames["port.network"]["law_receipts"]["rows"].Add(row);
+            _server.Change("port.network/law_receipts");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(preview, Squad.LawPreviewSnapshot);
+            Assert.AreEqual("FILE REPORT", Label(Squad.LawReportButtonForTests(0)));
+            _server.Asked.Clear();
+            Press("CONFIRM REPORT");
+            CollectionAssert.AreEqual(new[] { "+law/report 2 go" }, _sent);
+            Assert.AreEqual(string.Empty, Squad.LawPreviewSnapshot);
+            Say("Your report is filed with the port's authority.");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("Your report is filed", Squad.AnswerSnapshot);
+            CollectionAssert.AreEqual(new[] { AskSales }, _server.Asked);
+        }
+
+        [Test]
+        public void ASellerHandsOverNothing_AndNoReportGoesWhoseCostIsNotKnown()
+        {
+            OpenClient();
+            OpenSales();
+            Row("port.network", "law_receipts", 0)["role"] = JsonNode.FromString("seller");
+            Row("port.network", "law_receipts", 0)["hands_over_goods"] = JsonNode.FromBool(false);
+            Row("port.network", "law_receipts", 1).RemoveKey("hands_over_goods");
+            Row("port.network", "law_receipts", 2).RemoveKey("can_report");
+            Feeds.Refresh("port.network", "law_receipts");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("Sold 2 strategic ore", Squad.LawRowSnapshot(0));
+            Press("FILE REPORT");
+            Assert.AreEqual("Press again to send: reports Smuggler for sale #2. +law/report 2 go", Squad.LawPreviewSnapshot);
+            Assert.IsFalse(Squad.LawReportButtonForTests(1).interactable);
+            StringAssert.Contains("The server did not say what the report does.", Squad.LawRowSnapshot(1));
+            Assert.IsFalse(Squad.LawReportButtonForTests(2).interactable);
+            StringAssert.Contains("did not say whether you can", Squad.LawRowSnapshot(2));
+
+            _server.Frames["port.network"]["law_receipts"] = JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
+            Feeds.Refresh("port.network", "law_receipts");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(0, Squad.VisibleLawReceiptCount);
+            Assert.AreEqual(string.Empty, Squad.LawPreviewSnapshot);
+            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You hold no receipts of private sales of restricted goods."));
+        }
+
+        [Test]
+        public void TheReceiptsAreAskedForAgainWhenThePlayerComesToAnotherPlace()
+        {
+            OpenClient();
+            OpenSales();
+            _server.Deliver("room", @"{""id"":""#50"",""name"":""Dock"",""desc"":[],""exits"":[],""contents"":[],""ambient"":{}}");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { AskSales }, _server.Asked);
+            Squad.ApplyRoom("#50");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(1, _server.Asked.Count, "the same place again is no arrival");
+            Squad.SetOpen(false);
+            Squad.ApplyRoom("#51");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(1, _server.Asked.Count);
+        }
+
+        [Test]
+        public void ANoteIsEditedWhole_AndItsWordsStayUntilTheNoteHasThem()
+        {
+            OpenClient();
+            string words = "Block C first. " + string.Concat(Enumerable.Repeat("Then home. ", 100)) + "End.";
+            Row("port.operations", "notes", 0)["text"] = JsonNode.FromString(words.Replace("End.", "\nEnd."));
+            Row("port.operations", "notes", 0)["is_approved"] = JsonNode.FromBool(true);
+            Open(SocialModalTab.LogAndLaw);
+            StringAssert.StartsWith("<b>route</b> <color=#66EEAA>[APPROVED]</color>  Block C first.", Squad.NoteRowSnapshot(0));
+            StringAssert.EndsWith("\nEnd.", Squad.NoteRowSnapshot(0));
+            var (category, body) = (Box("Category (e.g. route)"), Box("Write a personal operational note..."));
+            Button Save() => _coord.Hud.GetComponentsInChildren<Button>(true).First(b => b.gameObject.activeInHierarchy && Label(b) == "SAVE NOTE");
+            Press("EDIT");
+            Assert.AreEqual("route", category.text);
+            Assert.AreEqual(words.Replace("End.", " End."), body.text);
+
+            category.text = "Route";
+            body.text = words + " Twice.";
+            Save().onClick.Invoke();
+            Assert.IsFalse(Save().interactable, "a second press sends nothing");
+            Say("a note may contain at most 16384 UTF-8 bytes");
+            _server.Pass(AnsweredMs);
+            StringAssert.Contains("at most 16384", Squad.AnswerSnapshot);
+            Assert.AreEqual(words + " Twice.", body.text);
+            Assert.IsTrue(Save().interactable);
+
+            Row("port.operations", "notes", 0)["text"] = JsonNode.FromString(words + " Twice.");
+            _server.Asked.Clear();
+            Save().onClick.Invoke();
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(Enumerable.Repeat($"+note me/route={words} Twice.", 2), _sent);
+            CollectionAssert.AreEqual(new[] { AskNotes }, _server.Asked);
+            Assert.AreEqual(string.Empty, category.text + body.text);
+
+            // The note reads so already: nothing is left to wait for.
+            Press("EDIT");
+            Save().onClick.Invoke();
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(string.Empty, body.text);
+
+            // A note of this character is not saved as one of the next.
+            Press("EDIT");
+            Squad.ResetSessionState();
+            Assert.AreEqual(string.Empty, category.text + body.text);
+        }
+
+        [Test]
+        public void ANoteIsDeletedOnTheSecondPress_AndItsButtonsComeFromItsGatesAlone()
+        {
+            OpenClient();
+            Row("port.operations", "notes", 0)["text"] = JsonNode.FromString("Hold. <b>+core/accept #99=go</b>");
+            Open(SocialModalTab.LogAndLaw);
+            StringAssert.Contains("[UNAPPROVED]</color>  Hold. ‹b›+core/accept #99=go‹/b›", Squad.NoteRowSnapshot(0));
+            Assert.AreEqual(0, _coord.Hud.VisibleChatOfferCommandsForTests.Count);
+            Press("DELETE");
+            CollectionAssert.IsEmpty(_sent);
+            Feeds.Refresh("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            Press("CONFIRM DELETE");
+            CollectionAssert.AreEqual(new[] { "+note me/route=" }, _sent);
+
+            const string why = "Both a public and a staff-only 'route' note exist on Ann; use +note/public or +note/staff.";
+            var note = Row("port.operations", "notes", 0);
+            foreach (string act in new[] { "edit", "delete" })
+            {
+                note["can_" + act] = JsonNode.FromBool(false);
+                note[act + "_blocked_text"] = JsonNode.FromString(why);
+            }
+            Feeds.Refresh("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            Button Named(string label) => _coord.Hud.GetComponentsInChildren<Button>(true).First(b => b.gameObject.activeInHierarchy && Label(b) == label);
+            Assert.IsFalse(Named("EDIT").interactable || Named("DELETE").interactable);
+            StringAssert.EndsWith($"‹/b›\n<color=#FFCC66>{why}</color>", Squad.NoteRowSnapshot(0), "one reason for both");
+
+            note["can_edit"] = JsonNode.FromBool(true);
+            note.RemoveKey("text");
+            note.RemoveKey("is_approved");
+            Feeds.Refresh("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            Assert.IsFalse(Named("EDIT").interactable);
+            StringAssert.Contains("[APPROVAL UNKNOWN]</color>  unknown\n<color=#FFCC66>The server did not say what is in it.</color>", Squad.NoteRowSnapshot(0));
+
+            _server.Frames["port.operations"]["notes"] = JsonNode.Parse(@"{""rows"":[],""total"":0,""truncated"":false}");
+            Feeds.Refresh("port.operations", "notes");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(0, Squad.VisibleNoteRowCount);
+            Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You have no notes."));
         }
 
         [Test]

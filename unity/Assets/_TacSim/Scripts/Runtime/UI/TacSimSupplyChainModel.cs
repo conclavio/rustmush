@@ -566,27 +566,6 @@ namespace TacSim.UI
             return rep;
         }
 
-        public static string FormatResilienceMarkdown(StudioSupplyChainResilienceReport report)
-        {
-            if (report == null) return string.Empty;
-            var sb = new System.Text.StringBuilder();
-            sb.Append("## Supply-Chain Resilience Audit\n\n");
-            sb.Append($"- **Advice score**: {report.ResilienceScore}%\n");
-            string deepSuffix = !string.IsNullOrEmpty(report.DeepestCommodityId) ? $" ({report.DeepestCommodityId})" : string.Empty;
-            sb.Append($"- **Topology**: {report.RecipeCount} recipes, {report.RawCount} raw / {report.IntermediateCount} intermediate / {report.FinishedCount} finished commodities, max BOM depth {report.MaxChainDepth}{deepSuffix}\n");
-            sb.Append($"- **Diagnostics**: {report.ErrorCount} error(s), {report.WarnCount} warning(s) ({report.CycleCommodityIds.Count} cycles, {report.ChokepointCommodityIds.Count} chokepoints)\n");
-            if (report.Findings.Count > 0)
-            {
-                sb.Append("\n### Findings\n");
-                for (int i = 0; i < report.Findings.Count; i++)
-                {
-                    var f = report.Findings[i];
-                    sb.Append($"- **[{f.Severity}] {f.Code}** (`{f.TargetId}`): {f.Message}\n");
-                }
-            }
-            return sb.ToString().Replace("\r\n", "\n");
-        }
-
         // =========================================================================
         // Cross-Catalog Goods & Multi-Pack Industry Economy Supply Network Matrix
         // (PR 271 / Engine #153)

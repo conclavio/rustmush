@@ -37,7 +37,7 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "MISSING_THERMAL_SINK"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "MISSING_MANIFEST_REQUIRES"));
 
-            var synced = TacSimUnitHardpointAuditModel.SyncManifestRequires(doc, out int added);
+            var synced = TacSimUnitHardpointAuditModel.SyncManifestRequires(doc, out int added, out _);
             Assert.AreEqual(3, added);
             var tuned = TacSimUnitHardpointAuditModel.AutoTuneThermalSink(synced, out long hMax, out long diss);
             Assert.AreEqual(60L, hMax);
@@ -132,7 +132,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void UnitDesignerView_LoadoutReadinessAndHealer_WorksEndToEnd()
+        public void UnitDesignerView_ShowsWhatIsWrongWithALoadout()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": {
@@ -161,18 +161,12 @@ namespace TacSim.Tests
             }");
 
             var host = new GameObject("LoadoutHealViewHost");
-            JsonNode committedDoc = null;
-            string committedMsg = null;
             try
             {
                 var view = new TacSimUnitDesignerView(
                     host.transform,
                     null,
-                    (next, msg) =>
-                    {
-                        committedDoc = next;
-                        committedMsg = msg;
-                    });
+                    (_, __) => { });
                 view.Refresh(doc, null);
 
                 Assert.IsNotNull(view.LastLoadoutReadiness);
@@ -183,22 +177,6 @@ namespace TacSim.Tests
                 StringAssert.Contains("Hardpoints (9%", view.TelemetryText);
                 StringAssert.Contains("EW unprotected", view.TelemetryText);
 
-                var res = view.TriggerHealHardpointLoadout();
-                Assert.IsTrue(res.Healed);
-                Assert.AreEqual(1, res.IdsFixed);
-                Assert.AreEqual(1, res.SectionsRebound);
-                Assert.AreEqual(1, res.EmptyRefsFixed);
-                Assert.IsTrue(res.ThermalSinkTuned);
-                Assert.IsNotNull(committedDoc);
-                StringAssert.Contains("Healed unit hardpoint loadout", committedMsg);
-
-                view.Refresh(committedDoc, null);
-                Assert.IsFalse(view.LastLoadoutReadiness.NeedsHealing);
-                Assert.AreEqual(2, view.LastLoadoutReadiness.ComponentCount);
-                Assert.AreEqual(100, view.LastLoadoutReadiness.Audit.SustainableDutyPct);
-
-                var second = view.TriggerHealHardpointLoadout();
-                Assert.IsFalse(second.Healed);
             }
             finally
             {
@@ -229,22 +207,5 @@ namespace TacSim.Tests
             Assert.AreSame(cold, TacSimUnitHardpointAuditModel.AutoTuneThermalSink(cold, out _, out _));
         }
 
-        [TestCase("hauler", "", "tacsim.plant.hauler_mk1")]
-        [TestCase("walker", "", "tacsim.plant.walker_mk1")]
-        [TestCase("drone", "", "tacsim.plant.light_mk1")]
-        [TestCase("armour", "", "tacsim.plant.vehicle_mk1")]
-        [TestCase("hauler", "tacsim.plant.capital_mk1", "tacsim.plant.capital_mk1")]
-        public void PowerRole_GetsItsWholeSetOfFields_WithThePlantOfTheUnitsClass(string unitClass, string plant, string want)
-        {
-            var doc = Rig(unitClass, @"{ ""id"": ""power"", ""section"": ""hull"", ""role"": { ""kind"": ""power"", ""plant"": """ + plant + @""" } }");
-            Assert.IsTrue(TacSimUnitHardpointAuditModel.Analyze(doc).Findings.Exists(f => f.Code == "INCOMPLETE_POWER_ROLE"));
-            var healed = TacSimUnitHardpointAuditModel.HealLoadout(doc, out _);
-            var role = healed["entries"]["tacsim.unit.rig"]["def"]["components"][0]["role"];
-            Assert.AreEqual(want, role.Str("plant", string.Empty));
-            Assert.AreEqual("tacsim.power", role.Str("capability", string.Empty));
-            Assert.AreEqual("off", role.Str("initial", string.Empty));
-            Assert.AreEqual(3, role["states"].Count);
-            Assert.AreEqual(0, TacSimUnitHardpointAuditModel.Analyze(healed).ErrorCount);
-        }
     }
 }

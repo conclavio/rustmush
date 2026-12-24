@@ -39,7 +39,7 @@ A browser gets the page in two steps (doc 53, ruling Q-53-27):
 
 - **Before the login form:** the main script, `three` and the styles. This holds the shell, the scene,
   the cockpit and the other small screens.
-- **When it is first opened:** the three studios of the build screen, each on its own; the windows over
+- **When it is first opened:** the two studios of the build screen, each on its own; the windows over
   the scene (trade desk, cargo, sailing plan and the rest, `TacsimPortModals.svelte`) with their parsers
   and planners (`lib/tacsim/economy.ts` and `tradePlans.ts`); and the mind workshop with CodeMirror.
 
@@ -53,7 +53,7 @@ to 688 kB.
 **To load a panel when it is opened,** draw it through `LazyPanel.svelte` and take its import out:
 
 ```svelte
-<LazyPanel name="the Unit Designer" load={() => import("./UnitDesignerStudio.svelte")} props={{ app }} />
+<LazyPanel name="the Content Studio" load={() => import("./ContentStudio.svelte")} props={{ app }} />
 ```
 
 For a window that opens over the screen, pass `open` and `onClose` as well. It is then fetched when it
@@ -183,7 +183,7 @@ src/
 │   ├── RollsPanel.svelte     # the rolls screen: wod.roll readout (M6b)
 │   ├── ActionsPanel.svelte   # the actions screen: legal.actions offers
 │   ├── LlmPanel.svelte       # the llm screen: staff cost dashboard
-│   └── WorldgenPanel.svelte  # the build screen: the three studios' tabs, and worldgen.draft preview (M7 — see below)
+│   └── WorldgenPanel.svelte  # the build screen: the two studios' tabs, and worldgen.draft preview (M7 — see below)
 └── lib/
     ├── proto/                # GENERATED wire types (cargo gen-ts) — committed
     ├── ws.ts                 # WsClient: connect/send/dispatch/resume/keepalive/backoff

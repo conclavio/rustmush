@@ -253,7 +253,7 @@ export type PendingSysParserFamily =
   | "worldgenBuilder"
   | "simHistory";
 
-/** The panels that list another person's words: parties and notes. */
+/** The panels that list another person's words. */
 const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set(["squadAndLog"]);
 
 export interface ObserveSysResult {
@@ -455,8 +455,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+registry/")
   ) out.push("miningClaims", "orbitalAssay");
   else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
-  // Review B-161: Include `+note/*` (e.g. `+note/del`).
-  else if (head === "+party" || head.startsWith("+party/") || head === "+law" || head.startsWith("+law/") || head === "+notes" || head === "+note" || head.startsWith("+note/")) out.push("squadAndLog");
+  else if (head === "+party" || head.startsWith("+party/")) out.push("squadAndLog");
   // Review B-161: Include `+guest`/`+guest/*` and `+focus`/`+focus/*`.
   else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/")) {
     out.push("quartersAndRelay");
@@ -1645,7 +1644,7 @@ export class TacsimPortStore {
       this.squadAndLog = nextSquad.next;
       if (nextSquad.changed) {
         markConsumed(pSquad);
-        // Review B-165: `+notes` and `+party` render player-authored strings as `Sys`.
+        // Review B-165: `+party` renders player-authored strings as `Sys`.
         consumedPlayerAuthoredSys = true;
       }
     }
@@ -1699,7 +1698,7 @@ export class TacsimPortStore {
       this.worldgenBuilder = nextBuilder.next;
       if (nextBuilder.changed) markConsumed(pBuild);
     }
-    // Review B-165: Fence player-authored `Sys` surfaces (`+notes`, `+party`)
+    // Review B-165: Fence player-authored `Sys` surfaces (`+party`)
     // from unfenced voyage state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
       if (!answersDesk) this.#showInDialog(line);
@@ -2190,7 +2189,7 @@ export class TacsimPortStore {
       }
     } else if (kind === "squad") {
       // Review B-26: Query ONLY the default active tab on open instead of flooding 17 commands at once.
-      this.refreshSquadAndLog("party");
+      this.refreshSquadAndLog();
     }
   }
 
@@ -2231,16 +2230,8 @@ export class TacsimPortStore {
     this.#dispatchUiQuery(cmd, true);
   }
 
-  refreshSquadAndLog(scope: "all" | "party" | "law" | "notes", force = false): void {
-    if (scope === "all" || scope === "party") {
-      this.#dispatchUiQuery("+party", force);
-    }
-    if (scope === "all" || scope === "law") {
-      this.#dispatchUiQuery("+law", force);
-    }
-    if (scope === "all" || scope === "notes") {
-      this.#dispatchUiQuery("+notes", force);
-    }
+  refreshSquadAndLog(force = false): void {
+    this.#dispatchUiQuery("+party", force);
   }
 
   refreshOperation(force = false): void {
