@@ -148,7 +148,7 @@ impl<'a, 'w> BayDesk<'a, 'w> {
             let line = self.build_quoted_job_json(bench, &facility, job, class, charged);
             merged(
                 line,
-                json!({ "fits": self.build_fits_json(bench, job, loose.as_ref()) }),
+                json!({ "fits": self.build_fits_json(bench, &facility, job, loose.as_ref()) }),
             )
         };
         // What this place may not do is a workshop's, and takes a workshop's time.
@@ -238,16 +238,19 @@ impl<'a, 'w> BayDesk<'a, 'w> {
     }
 
     /// The parts in the hold that are made for the slot a job replaces: none for any other job, and
-    /// none when the reader was told of no hold.
+    /// none when the reader was told of no hold. A fit takes the time of the place where she stands,
+    /// also away from port, where the job's own line has a workshop's.
     fn build_fits_json(
         &self,
         bench: &Result<Bench, String>,
+        facility: &Facility,
         job: &QuotedJob,
         loose: Option<&LotLines>,
     ) -> Option<Value> {
         let (hook, actor, hull) = (self.hook, self.actor, self.hull);
         let good = part_for(hook.world(), hull, job)?;
         let slot = job.job.target();
+        let secs = BayQuote::secs(std::slice::from_ref(job), facility.class);
         let fits = loose?.iter().filter(|(_, held, _)| *held == good);
         Some(capped(fits.collect(), MAX_FITS, |(lot, ..)| {
             let fit = self.ask(|| bay_work::check_fit(hook, actor, hull, bench, slot, *lot));
@@ -255,6 +258,7 @@ impl<'a, 'w> BayDesk<'a, 'w> {
             let named = json!({
                 "selector": format!("{slot} {lot}"),
                 "condition": part.map(|part| part.condition.as_str()),
+                "duration_ic_secs": secs,
             });
             merged(named, gate("fit", &fit))
         }))

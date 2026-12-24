@@ -1284,8 +1284,9 @@ work them out. Send `hull_id` to get them for another hull.
   Do not show the sum as the price. The price of everything together is in `total`.
 - **`fits`** of a `replace` has the loose parts in the carrier's hold that are made for the slot, in the
   shape of [a list that can be cut](#lists). A row's `selector` is what `+bay/fit <hull>=` takes. Such an
-  order pays `cost_minor` alone. `fits` is null for other jobs, while the `can_order` of the hull's row is
-  false, and where no hold serves the player and her.
+  order pays `cost_minor` alone, and takes the row's own `duration_ic_secs`: away from port that is twice
+  what the job has, which is a workshop's time. `fits` is null for other jobs, while the `can_order` of the
+  hull's row is false, and where no hold serves the player and her.
 - **`total`** is for `+bay/order <hull>=all`, which is all that this place can do. `draws` is what that
   takes, and `source` says from where: `"hold"` or `"stores"`. Rounds of which the two together are
   short are not in it. `bale_after` is the loose material that is hers when it is done. `total` is null
