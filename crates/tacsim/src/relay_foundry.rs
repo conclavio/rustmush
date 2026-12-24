@@ -43,6 +43,8 @@ pub const BLANKS_PAST_LIMIT: &str = "The relay registry can host {limit} private
      foundry has issued {issued} blanks for them; it takes no more.";
 /// The refusal of a collection. A pair of somebody else's gets the same as an order that has none.
 const NOT_COLLECTED: &str = "Output owner must collect a claimed pair at the lunar foundry.";
+/// The refusal of a second claim on one order.
+const CLAIMED: &str = "That pair is claimed already. Its owner collects it at the lunar foundry.";
 /// The refusal of an installation. A half of somebody else's gets the same as a number that is none.
 const NOT_INSTALLED: &str =
     "Local cargo title, owned empty mount and operator authority are required.";
@@ -967,6 +969,13 @@ fn take_output(ctx: &mut Ctx<'_>, f: &Foundry, recipe: &str) -> Result<(), Strin
     // Doc 48 unit PL.2b: the registry's room, said before anything is submitted.
     let limit = installable(ctx.w, f) as u64;
     let b = book(ctx, f)?;
+    // A second claim never lands. Its proposal would stay, and `landed_claims` would take it for a
+    // new claim when somebody else's lands.
+    if b.as_ref()
+        .is_some_and(|b| b.receipts.contains_key(&order.0))
+    {
+        return Err(CLAIMED.into());
+    }
     let issued = b.as_ref().map_or(0, Fabrications::issued);
     let fabricated = b.as_ref().map_or(0, |b| b.receipts.len() as u64);
     // A blank order's one lot carries all its blanks (the delivery is one lot a line).

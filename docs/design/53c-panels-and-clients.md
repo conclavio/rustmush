@@ -820,6 +820,8 @@ stands at one end of a finished pair, and the other place is not in their frame.
   `/collect` and `+relayfleet/refit` did not. `/load` and `/unload` did already. `/discover` takes a half only when `look`
   at its mount shows it, or a number could be tried for a hidden one. It also took the number of the other half, which
   told whoever tried it which number that is. `/refit` asks for the command of the cruiser first.
+- `/claim` refuses an order whose pair is claimed already. Before, the repeat stayed among the proposals, and the next
+  claim of somebody else sent the first owner a hint.
 - `/load` says of a full bay what `+tv/lease` says of it.
 - A discovery gives the owner no hint, and changes nothing in their row.
 - The gates are held to the commands by `port_feed_gates_match_the_commands` in
