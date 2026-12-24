@@ -101,7 +101,20 @@ export interface ReplayShot {
   outcome: ShotOutcome;
 }
 
-/** One replay document, decoded (16b cut I.1's `Replay::to_document`). */
+/** **The score of the match, as the server counted and worded it** (doc 53 unit CL.16). The whole
+ * match's, wherever the playback stands. The clients print these words and count nothing. */
+export interface ReplayScore {
+  /** One line for each roster entry. */
+  units: string[];
+  red: string;
+  blue: string;
+  /** The best unit's line and its roster index, or `null` when nobody hit anything. */
+  best: { text: string; unit: number } | null;
+  /** The report that Copy AAR copies. */
+  report: string;
+}
+
+/** One replay document, decoded (16b cut I.1's `Replay::told`). */
 export interface Replay {
   match: number;
   arena: string;
@@ -119,8 +132,10 @@ export interface Replay {
   roster: ReplayRoster[];
   keyframes: Keyframe[];
   shots: ReplayShot[];
-  /** `[t_ms, roster index]` (legacy) or `[t_ms, roster index, killer_idx_or_null]` (B-192), in tape order. */
-  destroyed: ([number, number] | [number, number, number | null])[];
+  /** `[t_ms, roster index]`, in tape order. */
+  destroyed: [number, number][];
+  /** `null` on a live picture. */
+  score: ReplayScore | null;
   truncated: boolean;
   /** Why: `roster`, `keyframes`, `shots`, `page`, each once. */
   cut: string[];
@@ -218,24 +233,16 @@ export function decodeReplay(data: unknown): Replay | null {
         : [];
     },
   );
-  const destroyed: ([number, number] | [number, number, number | null])[] = (
-    Array.isArray(data.destroyed) ? data.destroyed : []
-  ).flatMap((d): ([number, number] | [number, number, number | null])[] => {
-    if (!Array.isArray(d)) {
-      return [];
-    }
-    const t = nat(d[0]);
-    const at = nat(d[1]);
-    if (t === null || at === null || at >= n) {
-      return [];
-    }
-    if (d.length >= 3) {
-      const rawBy = d[2] === null ? null : nat(d[2]);
-      const by = rawBy !== null && rawBy < n ? rawBy : null;
-      return [[t, at, by]];
-    }
-    return [[t, at]];
-  });
+  const destroyed = (Array.isArray(data.destroyed) ? data.destroyed : []).flatMap(
+    (d): [number, number][] => {
+      if (!Array.isArray(d)) {
+        return [];
+      }
+      const t = nat(d[0]);
+      const at = nat(d[1]);
+      return t !== null && at !== null && at < n ? [[t, at]] : [];
+    },
+  );
   const cut = (Array.isArray(data.cut) ? data.cut : []).filter(
     (c): c is string => typeof c === "string" && ["roster", "keyframes", "shots", "page"].includes(c),
   );
@@ -254,8 +261,26 @@ export function decodeReplay(data: unknown): Replay | null {
     keyframes,
     shots,
     destroyed,
+    score: decodeScore(data.score_text, data.best_unit, n),
     truncated: data.truncated === true,
     cut,
+  };
+}
+
+/** The server's words for the score, or `null` where it sent none. */
+function decodeScore(raw: unknown, bestUnit: unknown, roster: number): ReplayScore | null {
+  if (!isObj(raw)) {
+    return null;
+  }
+  const line = (key: string, max = 80): string => clean(raw[key], "", max);
+  const unit = nat(bestUnit);
+  const best = line("best");
+  return {
+    units: (Array.isArray(raw.units) ? raw.units : []).slice(0, roster).map((u) => clean(u, "", 80)),
+    red: line("red"),
+    blue: line("blue"),
+    best: best !== "" && unit !== null && unit < roster ? { text: best, unit } : null,
+    report: line("report", 600),
   };
 }
 
@@ -380,6 +405,7 @@ export function liveAsReplay(pic: ObserverPicture): Replay {
     destroyed: pic.units.flatMap((u, i): [number, number][] =>
       u.flags.includes("w") ? [[pic.now_ms, i]] : [],
     ),
+    score: null,
     truncated: false,
     cut: [],
   };
@@ -855,12 +881,6 @@ export function findAdjacentReplayWreckMs(
   return null;
 }
 
-export interface ReplayUnitStats {
-  shots: number;
-  hits: number;
-  kills: number;
-}
-
 export interface ReplayTimelinePin {
   tMs: number;
   fracPct: number;
@@ -868,137 +888,21 @@ export interface ReplayTimelinePin {
   label: string;
 }
 
-export interface ReplayScorecard {
-  redTotal: number;
-  redAlive: number;
-  redShots: number;
-  redHits: number;
-  redAccuracyPct: number;
-  blueTotal: number;
-  blueAlive: number;
-  blueShots: number;
-  blueHits: number;
-  blueAccuracyPct: number;
-  totalShots: number;
-  totalHits: number;
-  totalWrecks: number;
-  overallAccuracyPct: number;
-  topGun: { callsign: string; team: "red" | "blue"; hits: number; kills: number } | null;
-  unitStats: ReplayUnitStats[];
-  pins: ReplayTimelinePin[];
+/** How many of each side stand in the picture at `cursorMs`. */
+export function sidesStanding(
+  doc: Replay,
+  cursorMs: number,
+): Record<"red" | "blue", { alive: number; total: number }> {
+  const sides = { red: { alive: 0, total: 0 }, blue: { alive: 0, total: 0 } };
+  doc.roster.forEach((unit, i) => {
+    sides[unit.team].total += 1;
+    if (!wreckedBy(doc, i, cursorMs)) sides[unit.team].alive += 1;
+  });
+  return sides;
 }
 
-/**
- * Pure cumulative match scorecard and clickable timeline pins computed strictly
- * from the replay document at `cursorMs` (zero lookups into any other store).
- */
-export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplayScorecard {
-  const n = doc.roster.length;
-  const unitStats: ReplayUnitStats[] = Array.from({ length: n }, () => ({
-    shots: 0,
-    hits: 0,
-    kills: 0,
-  }));
-  const wrecked = new Set<number>();
-
-  let redTotal = 0;
-  let blueTotal = 0;
-  for (const r of doc.roster) {
-    if (r.team === "blue") blueTotal += 1;
-    else redTotal += 1;
-  }
-
-  let redShots = 0;
-  let redHits = 0;
-  let blueShots = 0;
-  let blueHits = 0;
-
-  for (const s of doc.shots) {
-    if (s.t_ms > cursorMs) continue;
-    // Review B-209: Exclude unresolved in-flight shots from resolved accuracy / hit tallies.
-    if (s.outcome === "flying") continue;
-    const entry = doc.roster[s.shooter];
-    const targetEntry = doc.roster[s.target];
-    const stat = unitStats[s.shooter];
-    if (!entry || !stat) continue;
-    const isFriendlyFire =
-      s.shooter === s.target || (targetEntry !== undefined && entry.team === targetEntry.team);
-    stat.shots += 1;
-    // Review B-192: Never credit friendly-fire hits toward accuracy or Top Gun MVP.
-    const isHit = s.outcome === "hit" && !isFriendlyFire;
-    if (isHit) stat.hits += 1;
-    if (entry.team === "blue") {
-      blueShots += 1;
-      if (isHit) blueHits += 1;
-    } else {
-      redShots += 1;
-      if (isHit) redHits += 1;
-    }
-  }
-
-  const shotsTruncated = doc.cut.includes("shots");
-  for (const wreckRow of doc.destroyed) {
-    const tMs = wreckRow[0];
-    const victimIdx = wreckRow[1];
-    if (tMs > cursorMs) continue;
-    wrecked.add(victimIdx);
-    const victimEntry = doc.roster[victimIdx];
-    let killer = -1;
-    if (wreckRow.length >= 3) {
-      // Review B-192: Prefer authoritative server killer index (`by`); explicit `null` means unattributed.
-      const authKiller = wreckRow[2];
-      if (
-        typeof authKiller === "number" &&
-        authKiller >= 0 &&
-        authKiller < n &&
-        authKiller !== victimIdx &&
-        doc.roster[authKiller]?.team !== victimEntry?.team
-      ) {
-        killer = authKiller;
-      }
-    } else if (!shotsTruncated) {
-      // Legacy 2-element fallback (disabled when `cut` includes `"shots"` to prevent misattribution).
-      let bestHitMs = -1;
-      for (const s of doc.shots) {
-        if (s.t_ms > tMs) continue;
-        const shooterEntry = doc.roster[s.shooter];
-        if (
-          s.target === victimIdx &&
-          s.outcome === "hit" &&
-          s.shooter !== victimIdx &&
-          shooterEntry !== undefined &&
-          shooterEntry.team !== victimEntry?.team &&
-          s.t_ms >= bestHitMs
-        ) {
-          bestHitMs = s.t_ms;
-          killer = s.shooter;
-        }
-      }
-    }
-    const kStat = unitStats[killer];
-    if (kStat) kStat.kills += 1;
-  }
-
-  let redAlive = 0;
-  let blueAlive = 0;
-  let topGunIdx = -1;
-  let topScore = 0;
-  for (let i = 0; i < n; i += 1) {
-    const r = doc.roster[i]!;
-    if (!wrecked.has(i)) {
-      if (r.team === "blue") blueAlive += 1;
-      else redAlive += 1;
-    }
-    const st = unitStats[i]!;
-    const score = st.kills * 100 + st.hits * 10;
-    if (score > topScore) {
-      topScore = score;
-      topGunIdx = i;
-    }
-  }
-
-  const totalShots = redShots + blueShots;
-  const totalHits = redHits + blueHits;
+/** The hits and wrecks of the match as pins on its timeline, 24 at most. */
+export function replayPins(doc: Replay): ReplayTimelinePin[] {
   const wreckPins: ReplayTimelinePin[] = [];
   const hitPins: ReplayTimelinePin[] = [];
   const endMs = Math.max(1, doc.end_ms);
@@ -1026,36 +930,7 @@ export function computeReplayScorecard(doc: Replay, cursorMs: number): ReplaySco
   const remainingSlots = Math.max(0, 24 - selectedWrecks.length);
   const pins: ReplayTimelinePin[] = [...selectedWrecks, ...hitPins.slice(0, remainingSlots)];
   pins.sort((a, b) => a.tMs - b.tMs || (a.kind === "wreck" ? -1 : b.kind === "wreck" ? 1 : 0));
-
-  const topGun =
-    topGunIdx >= 0
-      ? {
-          callsign: doc.roster[topGunIdx]!.callsign,
-          team: doc.roster[topGunIdx]!.team,
-          hits: unitStats[topGunIdx]!.hits,
-          kills: unitStats[topGunIdx]!.kills,
-        }
-      : null;
-
-  return {
-    redTotal,
-    redAlive,
-    redShots,
-    redHits,
-    redAccuracyPct: redShots > 0 ? Math.round((redHits / redShots) * 100) : 0,
-    blueTotal,
-    blueAlive,
-    blueShots,
-    blueHits,
-    blueAccuracyPct: blueShots > 0 ? Math.round((blueHits / blueShots) * 100) : 0,
-    totalShots,
-    totalHits,
-    totalWrecks: wrecked.size,
-    overallAccuracyPct: totalShots > 0 ? Math.round((totalHits / totalShots) * 100) : 0,
-    topGun,
-    unitStats,
-    pins,
-  };
+  return pins;
 }
 
 export type ReplayShotFilter = "all" | "hits" | "focus";
@@ -1126,46 +1001,19 @@ export function listReplayWreckRows(
     .reverse();
 }
 
-/**
- * Formats a concise cumulative combat scorecard badge for the currently focused replay unit
- * (e.g. `Focus: R1 · 2/3 (67%) · 1K`), or `null` when out of bounds.
- */
+/** The unit in focus and its score for the whole match: `Focus: RA · 5/9 shots hit (55%), 1 kill`,
+ * with ` · Wrecked` once the playback has passed its end. `null` past the roster. */
 export function formatReplayFocusUnitBadge(
   replay: Replay,
-  scorecard: ReplayScorecard,
   focusIndex: number,
-  cursorMs?: number,
+  cursorMs: number,
 ): string | null {
   const entry = replay.roster[focusIndex];
-  const stat = scorecard.unitStats[focusIndex];
-  if (!entry || !stat) return null;
-  const wrecked =
-    typeof cursorMs === "number" &&
-    replay.destroyed.some(([t, idx]) => idx === focusIndex && t <= cursorMs);
-  const statusSuffix = wrecked ? " · Wrecked" : "";
-  if (stat.shots <= 0) {
-    return `Focus: ${entry.callsign} · 0 shots${statusSuffix}`;
-  }
-  const acc = Math.round((stat.hits / stat.shots) * 100);
-  return `Focus: ${entry.callsign} · ${stat.hits}/${stat.shots} (${acc}%) · ${stat.kills}K${statusSuffix}`;
-}
-
-/**
- * Formats a concise, plain-text After-Action Report (AAR) summary for clipboard sharing,
- * built strictly from the replay document. The report states the match's outcome, so its score is
- * the whole match's too, wherever the playback stands (B-119).
- */
-export function formatReplayAfterActionReport(replay: Replay): string {
-  const scorecard = computeReplayScorecard(replay, replay.end_ms);
-  const modeStr = replay.mode && replay.mode !== "skirmish" ? ` [${replay.mode}]` : "";
-  const outcomeStr = outcomeWords(replay.outcome, replay.reason);
-  const parts = [
-    `Match #${replay.match}${modeStr} — ${outcomeStr}`,
-    `Red ${scorecard.redAlive}/${scorecard.redTotal} (${scorecard.redAccuracyPct}% acc) vs Blue ${scorecard.blueAlive}/${scorecard.blueTotal} (${scorecard.blueAccuracyPct}% acc)`,
-    `${scorecard.totalHits}/${scorecard.totalShots} hits (${scorecard.overallAccuracyPct}%) · ${scorecard.totalWrecks} wrecks`,
-  ];
-  if (scorecard.topGun) {
-    parts.push(`Top Gun: ${scorecard.topGun.callsign} (${scorecard.topGun.hits}H / ${scorecard.topGun.kills}K)`);
-  }
-  return parts.join(" | ");
+  if (!entry) return null;
+  const score = replay.score?.units[focusIndex];
+  return [
+    `Focus: ${entry.callsign}`,
+    ...(score ? [score] : []),
+    ...(wreckedBy(replay, focusIndex, cursorMs) ? ["Wrecked"] : []),
+  ].join(" · ");
 }

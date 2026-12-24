@@ -481,13 +481,6 @@
       dismissedDebriefFallback = false;
     }
   });
-  const matchKills = $derived(app.cockpit.matchKills ?? 0);
-  const matchHits = $derived(app.cockpit.matchHits ?? 0);
-  const matchMisses = $derived(app.cockpit.matchMisses ?? 0);
-  const matchShots = $derived(matchHits + matchMisses);
-  const matchAccuracyPct = $derived(
-    matchShots > 0 ? Math.round((matchHits * 100) / matchShots) : 0,
-  );
   const showWreckDebrief = $derived(
     frame !== null &&
       frame.wreck &&
@@ -507,9 +500,7 @@
     const summary = formatGroundWreckDebriefSummary({
       matchId: match,
       mode: frame.mode,
-      kills: matchKills,
-      hits: matchHits,
-      misses: matchMisses,
+      score: frame.score,
       elapsedSec: frame.t_ms !== null ? frame.t_ms / 1000 : null,
       heat: frame.heat,
     });
@@ -1428,9 +1419,13 @@
             >Vehicle Destroyed{#if frame.match !== null} — Match {frame.match} Debrief{/if}</strong
           >
           <span class="debrief-stats">
-            Kills {matchKills} · Hits {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}{#if frame.t_ms !== null}
-              {" "}· {formatSimClock(frame.t_ms / 1000)}{/if}{#if frame.heat}
-              {" "}· Heat {frame.heat.heat}/{frame.heat.max}{/if}
+            {[
+              frame.score,
+              frame.t_ms !== null ? formatSimClock(frame.t_ms / 1000) : null,
+              frame.heat ? `Heat ${frame.heat.heat}/${frame.heat.max}` : null,
+            ]
+              .filter((part) => part !== null)
+              .join(" · ")}
           </span>
         </div>
         <div class="debrief-actions">
@@ -1582,7 +1577,7 @@
         {frame}
         {prefill}
         {mayFire}
-        combatTally={matchKills > 0 || matchShots > 0 ? `${matchKills}K · ${matchHits}/${matchShots}H` : null}
+        combatTally={frame.score}
         terrainCover={terrainTactics.selfTerrain ? terrainTactics.selfTerrain.name : null}
         targetTerrainCover={!lockedDossier?.readsDead &&
         !lockedTargetNonHostile &&
@@ -2538,10 +2533,8 @@
           aria-label="active standing order">{standingOrderBadge.label}</span
         >
       {/if}
-      {#if matchKills > 0 || matchShots > 0}
-        <span class="combat-score-pill" aria-label="match combat tally">
-          {matchKills}K · {matchHits}/{matchShots}{#if matchShots > 0} ({matchAccuracyPct}%){/if}
-        </span>
+      {#if frame.score}
+        <span class="combat-score-pill" aria-label="match combat tally">{frame.score}</span>
       {/if}
       <button
         type="button"

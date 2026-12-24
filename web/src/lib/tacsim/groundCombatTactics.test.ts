@@ -149,6 +149,7 @@ function makeFrame(overrides: Partial<CockpitFrame> = {}): CockpitFrame {
     mind: null,
     unit_type: "tacsim.unit.line_tank",
     weapons_free: true,
+    score: null,
     max_speed_kph: 54,
     reverse_kph: 20,
     campaign: null,
@@ -1135,23 +1136,19 @@ describe("groundCombatTactics", () => {
       formatGroundWreckDebriefSummary({
         matchId: 77,
         mode: "skirmish",
-        kills: 2,
-        hits: 6,
-        misses: 4,
+        score: "6/10 shots hit (60%), 2 kills",
         elapsedSec: 75,
         heat: { heat: 82, max: 100 },
       }),
-    ).toBe("Match 77 Debrief (skirmish) · Kills 2 · Hits 6/10 (60%) · Time 01:15 · Heat 82/100");
+    ).toBe("Match 77 Debrief (skirmish) · 6/10 shots hit (60%), 2 kills · Time 01:15 · Heat 82/100");
     expect(
       formatGroundWreckDebriefSummary({
         matchId: null,
-        kills: 0,
-        hits: 0,
-        misses: 0,
+        score: null,
         elapsedSec: null,
         heat: null,
       }),
-    ).toBe("Arena Debrief · Kills 0 · Hits 0/0");
+    ).toBe("Arena Debrief");
 
     // Wave CM: Ground vehicle throttle gauge percentage & gear state
     expect(evaluateGroundThrottleGauge(50, 54, 20, false)).toEqual({ pct: 93, gear: "flank", label: "Flank 93%" });
