@@ -63,7 +63,8 @@ impl PanelSectionHandle {
     /// Say that this section changed for `reader`. See the module's rules.
     pub fn mark(&self, w: &mut World, reader: ObjId) {
         let changes = &mut w.panel_changes;
-        if let Some(counts) = changes.readers.get_mut(&reader) {
+        let counts = changes.readers.get_mut(&reader);
+        if let Some(counts) = counts.filter(|counts| !counts.left) {
             *counts.revisions.entry(self.section.clone()).or_default() += 1;
             changes.due.insert(reader);
         }
@@ -93,7 +94,7 @@ pub fn revision(w: &World, reader: ObjId, section: &str) -> u64 {
 #[must_use]
 pub fn started_utc(w: &World, reader: ObjId) -> Option<i64> {
     let counts = w.panel_changes.readers.get(&reader)?;
-    Some(counts.started_utc)
+    (!counts.left).then_some(counts.started_utc)
 }
 
 /// The counts of every player who is on. The [`World`] holds them, because a mark and a query
@@ -112,22 +113,42 @@ pub(crate) struct PanelChanges {
 struct Counts {
     started_utc: i64,
     revisions: BTreeMap<SmolStr, u64>,
+    /// The reader is not on any more. A change of theirs is not marked from then on, so these
+    /// numbers cannot go on when they are back.
+    left: bool,
+}
+
+impl Counts {
+    fn from(started_utc: i64) -> Self {
+        Self {
+            started_utc,
+            revisions: BTreeMap::new(),
+            left: false,
+        }
+    }
 }
 
 impl PanelChanges {
     /// `reader` has a new connection. They get a frame even before the first mark: what their
     /// client still holds from an earlier visit, or from before a restart, is old. Their counts go
-    /// on if they were on already.
+    /// on if they were on already. If they had left, the count begins again, and at another second
+    /// than the old one.
     pub(crate) fn arrive(&mut self, reader: ObjId, now: i64) {
-        self.readers.entry(reader).or_insert_with(|| Counts {
-            started_utc: now,
-            revisions: BTreeMap::new(),
-        });
+        let counts = self
+            .readers
+            .entry(reader)
+            .or_insert_with(|| Counts::from(now));
+        if counts.left {
+            *counts = Counts::from(now.max(counts.started_utc.saturating_add(1)));
+        }
         self.due.insert(reader);
     }
 
     /// `reader` left. The tick forgets them, unless they are back by then.
     pub(crate) fn leave(&mut self, reader: ObjId) {
+        if let Some(counts) = self.readers.get_mut(&reader) {
+            counts.left = true;
+        }
         self.due.insert(reader);
     }
 
@@ -584,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn a_player_who_is_back_within_the_second_keeps_the_count() {
+    fn a_player_who_is_back_within_the_second_is_told_that_the_count_began_again() {
         let mut rig = Rig::new();
         let (hulls, ann) = (rig.hulls.clone(), rig.ann);
         rig.connect(1, ann);
@@ -593,12 +614,15 @@ mod tests {
         // The tick comes in the same second, and a count that began now would look like this one.
         rig.engine
             .fire_due((START + 1) * 1_000, &mut Outbox::new(), &mut Effects::new());
+        // Most writers mark only for those who are on, so this change is not counted.
         rig.mark(&hulls, ann);
+        assert_eq!(hulls.revision(&rig.engine.world, ann), 1);
+        assert_eq!(started_utc(&rig.engine.world, ann), None);
         rig.connect(2, ann);
         rig.mark(&hulls, ann);
         rig.now += 1;
-        let hint = json!({ "port.fleet/hulls": 3 });
-        assert_eq!(rig.second(), [(ann, frame(START, &hint))]);
+        let hint = json!({ "port.fleet/hulls": 1 });
+        assert_eq!(rig.second(), [(ann, frame(START + 1, &hint))]);
 
         rig.disconnect(2, ann, DisconnectKind::Quit);
         rig.second();

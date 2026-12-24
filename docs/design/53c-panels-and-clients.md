@@ -799,7 +799,7 @@ this:
   a quote, through a new ear that the composition installs (`MarketWatch` in `crates/mush-market/src/module.rs`), and
   not by `ContractChanged` as §4 has it. A post, a withdrawal and a listing that runs out change no contract, and a
   purchase that is called off leaves the buyer's orders some seconds after its contract ended. `open_quotes` of
-  `port.trade` can use the same ear. A sale into a person's bid is told to them when it is in force, and never when it
+  `port.trade` uses the same ear. A sale into a person's bid is told to them when it is in force, and never when it
   is refused.
 - **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
   charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
@@ -1414,6 +1414,8 @@ from the table above in this:
 - **The event is `Written::Vault`,** beside those of CL.28c, with the vault as it was when it changes hands. Six writers
   tell of it: the three of the table in §4, the end of the object that a vault is in, a thing that is put in or taken
   out, and the closed sale of a ship with a core, which hands over her hold by itself.
+- **While staff have a vault frozen, only staff close it.** Its owner reads why in the feed, and the command says the
+  same (R1-03-04 of the second outside review, 2026-12-24).
 - **Nothing is recovered out of a vault that is frozen or closed,** as `@inv/move` has it. Staff may.
 - **A lost ship that staff put at a berth is not lost any more,** though her last journey still says that it failed. A
   pad on a site is the field, so a wreck there stays one. The hook that tells of her helm (`helm_changed`) marks
