@@ -14429,7 +14429,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered.contains("[QUEST] 24w Trend: METALS (h: Price History)"),
+            rendered.contains("[QUEST] 24w Trend: METALS (h: Prices)"),
             "{rendered}"
         );
         assert!(rendered.contains("[Q] 24-Week Metals Trend"), "{rendered}");

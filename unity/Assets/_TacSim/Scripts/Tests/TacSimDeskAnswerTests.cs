@@ -116,6 +116,7 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
                 var sent = new List<string>();
                 coord.OnCommandDispatched += sent.Add;
+                TacSimPortFeedTests.SayNothingChanged(MushWsClient.LatestInstance);
                 var sheet = coord.Hud.CharacterSheet;
                 var none = JsonNode.Parse(@"{ ""self_id"": ""#7"", ""self_avatar"": null, ""avatars"": {} }");
 

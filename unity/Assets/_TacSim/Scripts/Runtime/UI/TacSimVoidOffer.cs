@@ -32,6 +32,20 @@ namespace TacSim.UI
 
         public bool IsOpen => _offer != null && Time.unscaledTime < _until;
 
+        /// <summary>
+        /// One is open, or nobody knows yet: after a login the room comes before the first word of an offer.
+        /// </summary>
+        public bool MayBeOpen
+        {
+            get
+            {
+                if (!_feeds.IsSettled(Feed, Section)) return true;
+                // The answer can have come in this frame, before the windows were told.
+                Read();
+                return IsOpen;
+            }
+        }
+
         /// <summary>The `void_offer` of the section, or null when there is none.</summary>
         public JsonNode Offer => IsOpen ? _offer : null;
 
