@@ -4899,6 +4899,40 @@ fn wrote(rig: &mut Rig) -> bool {
     ops.iter().any(|op| op.ns.as_str() == tacsim::NS)
 }
 
+/// **A player who checks plans too often gets no forecast** (R1-02-02): the check, `port.fleet` and
+/// `+ship/plan` have one limit, since each works out a passage for each buy. The rest of the answer is
+/// the same, and says from when there are forecasts again.
+#[test]
+fn a_plan_that_is_checked_too_often_has_no_forecast() {
+    let mut rig = stocked();
+    let (pilot, _) = docked_at_stickney(&mut rig, &[("metals", 20)]);
+    let mut frames = Vec::new();
+    for _ in 0..9 {
+        frames.push(draft(&mut rig, pilot, "check sell metals all"));
+    }
+    let (mut last, said) = frames.pop().expect("nine");
+    let (first, said_first) = frames.pop().expect("eight");
+    assert_eq!(first["orders"][0]["forecast"]["units"], 20, "{first}");
+    assert_eq!(first["forecasts_from_utc"], serde_json::Value::Null);
+    assert_eq!(last["orders"][0]["forecast"], serde_json::Value::Null);
+    let again = rig.tw.world().now() + 2;
+    assert_eq!(last["forecasts_from_utc"], again);
+    last["orders"][0]["forecast"] = first["orders"][0]["forecast"].clone();
+    last["forecasts_from_utc"] = serde_json::Value::Null;
+    assert_eq!(last, first, "otherwise the same answer");
+    assert_eq!(said, said_first);
+
+    let _ = order(&mut rig, pilot, "sell metals all");
+    assert_eq!(feed_plan(&mut rig, pilot)["forecasts_from_utc"], again);
+    let told = "You are charting passages too quickly; try again in a moment.";
+    let planned = "  Order 1, sell ";
+    let plan = run(&mut rig.tw, pilot, "+ship/plan");
+    assert!(plan.contains(told) && !plan.contains(planned), "{plan}");
+    rig.tw.set_now(again);
+    let plan = run(&mut rig.tw, pilot, "+ship/plan");
+    assert!(plan.contains(planned) && !plan.contains(told), "{plan}");
+}
+
 /// A run of 16 orders whose last is refused leaves the sailing plan as it was, an older order on it
 /// too, and says which one is wrong and why. Without it the other fifteen are filed, by one write.
 #[test]

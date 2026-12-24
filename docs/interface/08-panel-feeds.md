@@ -524,7 +524,8 @@ stop, or after a step that would hold. It is null for every step in three cases:
   not there to count until it is done, as a rule in a minute or two.
 - The reader asked too often. A forecast takes work, so a reader gets it 8 times at once and then once in
   2 seconds. `forecasts_from_utc` of the plan is the second from which they get it again, so ask once more
-  then. It is null in every other case. The rest of the plan is there all the same.
+  then. It is null in every other case. The rest of the plan is there all the same. A check of a plan with
+  `+ship/order check` and the dry run of `+ship/plan` count for the same limit.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -595,6 +596,7 @@ header it has `schema`, `enabled` and the two clocks alone, and it goes by no nu
 | `act_kind` | `"spending"` when a buy is among them, else `"plain"` |
 | `most_minor` | The most that the buys with a price limit can pay, all together, or null when none has a limit. A `fill` counts as a full tank or locker. Each row has its own |
 | `unlimited_buy_count` | How many buys have no `max=`. They pay what the board asks, and are not in `most_minor` |
+| `forecasts_from_utc` | The second from which a check has forecasts again, for a player who asked too often. Null in every other case. It is one limit with that of `port.fleet` |
 | `rev` | The revision of the sailing plan |
 | `from` | The port where the first of these orders runs. Its keys are null for a ship in open space, or cleared for a place there |
 
