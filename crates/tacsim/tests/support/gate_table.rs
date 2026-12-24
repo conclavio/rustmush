@@ -1,5 +1,5 @@
-//! **The gates of the works, the yard, the fitting shop, the end-user register and the relay foundry, held to
-//! their commands** (doc 53c §3, rule 3), and what a story asks of such a table: what a `can_*` says no to is
+//! **The gates of the works, the yard, the fitting shop, the end-user register, the relay foundry and the Isidis
+//! operation, held to their commands** (doc 53c §3, rule 3), and what a story asks of such a table: what a `can_*` says no to is
 //! refused by the command behind it, with the same words. The stories ask it at the turns of their own
 //! worlds.
 
@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::gate_names::{gates_in, with_around};
 
-/// One gate of a table: where it is, with `*` for each item of a list; its act, whose flag is
+/// One gate of a table: where it is, with `*` for each item of a list, or `*haul` for those of that `kind`; its act, whose flag is
 /// `can_<act>`; and the command that asks the same. In the command `{name}` is a field beside the
 /// gate, or of the row around it, or a name that the story gives.
 pub(crate) type Gate = (&'static str, &'static str, &'static str);
@@ -89,6 +89,23 @@ pub(crate) const RELAY: [Gate; 9] = [
         "refit",
         "+relayfleet/refit {work_order}",
     ),
+];
+
+/// Every gate of `isidis_operation` in `port.network`. A story names the `{hull}` that an escort as a whole is asked
+/// with: the player's first, or one that is not theirs when they have none.
+pub(crate) const ISIDIS: [Gate; 4] = [
+    ("/work/rows/*haul", "take", "+haul/accept {job} go"),
+    (
+        "/work/rows/*escort",
+        "take",
+        "+escort/accept {job} with={hull} go",
+    ),
+    (
+        "/work/rows/*escort/escort/with/*",
+        "take",
+        "+escort/accept {job} with={hull_id} go",
+    ),
+    ("/bid", "sell", "+market/sell {listing_id}=all"),
 ];
 
 /// One act that a feed speaks of.

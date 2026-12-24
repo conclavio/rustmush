@@ -1088,7 +1088,8 @@ fn lot_sell_args(ctx: &Ctx<'_>) -> Option<Result<LotSell, &'static str>> {
 /// seller holds at the source a sale would default to, and what `=all` would sell. A
 /// pure read through [`crate::trade::bid_take`], so it never says more than a sale would.
 fn sell_preview(ctx: &mut Ctx<'_>, listing: ListingId) -> Result<(), CmdError> {
-    let take = match crate::trade::bid_take(ctx, listing, None, crate::module::Presence::Here) {
+    let here = crate::module::Presence::Here;
+    let take = match crate::trade::bid_take(ctx, ctx.actor, listing, None, here) {
         Ok(take) => take,
         Err(e) => return Err(refuse_market(ctx, &e)),
     };
@@ -1130,32 +1131,14 @@ fn sell(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     match lot_sell_args(ctx) {
         Some(Ok(LotSell::Preview(listing))) => return sell_preview(ctx, listing),
         Some(Ok(LotSell::Sell(listing, quantity, source))) => {
-            // Doc 20 cut SM.5: `all` sells what the bid takes now, read through the
-            // same steps as the preview; nothing to take is refused with the reason.
             let quantity = match quantity {
                 SellQty::Exact(quantity) => quantity,
                 SellQty::All => {
-                    let take = match crate::trade::bid_take(
-                        ctx,
-                        listing,
-                        source,
-                        crate::module::Presence::Here,
-                    ) {
-                        Ok(take) => take,
+                    let here = crate::module::Presence::Here;
+                    match crate::trade::all_it_takes(ctx, ctx.actor, listing, source, here) {
+                        Ok(units) => units,
                         Err(e) => return Err(refuse_market(ctx, &e)),
-                    };
-                    let units = take.take();
-                    if units == 0 {
-                        let why = if take.remaining == 0 {
-                            crate::trade::NOT_BUYING
-                        } else if take.house_units == 0 {
-                            crate::trade::UNFUNDED
-                        } else {
-                            crate::trade::SELL_NONE_HELD
-                        };
-                        return Err(refuse_market(ctx, &MarketError::bad(why)));
                     }
-                    units
                 }
             };
             let req = crate::trade::BidSaleRequest {

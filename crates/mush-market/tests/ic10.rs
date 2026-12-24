@@ -2560,3 +2560,138 @@ fn sm5_sell_all_with_nothing_held_refuses() {
     );
     no_settlement_pages(&r.tw);
 }
+
+/// A contract with the house that the client pays for, and that nothing fulfills.
+fn client_paid_spec(client: AccountId, now: i64) -> mush_economy::ContractSpec {
+    use mush_economy::{
+        ConsiderationSpec, ContractRoles, ContractSpec, EconomicClock, EconomicDeadline,
+        EconomicVisibility, EvidenceKind, Expiry, OutcomeTerms, PayoutShare, Share, TypedCondition,
+    };
+    ContractSpec {
+        name: "ic10 client".into(),
+        scope: None,
+        parties: vec![PrincipalId::Organization(VENDOR_ORG)],
+        considerations: vec![ConsiderationSpec {
+            account: client,
+            amount: Amount::from_minor(1),
+        }],
+        outcomes: vec![OutcomeTerms {
+            name: "done".into(),
+            when: vec![0],
+            payouts: vec![PayoutShare {
+                to: client,
+                share: Share::Exact(Amount::from_minor(1)),
+            }],
+            expense_treatment: mush_economy::ExpenseTreatment::None,
+            asset_consequences: Vec::new(),
+        }],
+        remainder_to: client,
+        conditions: vec![TypedCondition::Fact {
+            fact: ExternalRef {
+                provider: mush_inventory::NS.into(),
+                kind: mush_inventory::FACT_TRANSFERRED.into(),
+                id: "never".into(),
+                revision: None,
+            },
+        }],
+        adjudicator: None,
+        evidence: vec![EvidenceKind::Fact],
+        deadline: Some(EconomicDeadline {
+            clock: EconomicClock::RealUtc,
+            at: now + 3_600,
+        }),
+        on_expiry: Expiry::Refund,
+        visibility: EconomicVisibility::Parties,
+        roles: ContractRoles::default(),
+        deterministic: true,
+        deliverables: Vec::new(),
+    }
+}
+
+/// **`may_sell_all` is the answer of `=all`** (doc 53c §3.18), which a panel asks: what the command refuses in the
+/// seller's place, at the house's till, by the port's own split or for want of room for one more contract it refuses
+/// in the same words, and what it lets through sells as many.
+#[test]
+fn cl47b_the_gate_of_a_sale_is_the_commands_own() {
+    type Stage = fn(&mut Rig);
+    let away: Stage = |r| {
+        r.tw.world_mut().move_to(r.pat, r.corridor).expect("out");
+    };
+    let split: Stage = |r| r.policy.lock().expect("policy").mode = Mode::Refuse;
+    let frozen: Stage = |r| {
+        with_probe(&mut r.tw, GOD, |ctx| {
+            mush_economy::set_economy_frozen(ctx, true)
+        });
+    };
+    let busy_seller: Stage = |r| {
+        for n in 0..mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER {
+            ok(&mut r.tw, r.pat, &format!("@contract/draft Deal {n}"));
+        }
+    };
+    // As many escrows as one account holds.
+    let paying_house: Stage = |r| {
+        let each = mush_market::MAX_OPEN_SELLS_PER_VENDOR;
+        for n in 0..mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT / each {
+            let (who, _, hold) = seller(&mut r.tw, &format!("Seller{n}"), r.faucet);
+            let lot = LotId(0x100 + u64::try_from(n).expect("small"));
+            seed_rooted_pool(&mut r.tw, &r.families, hold, HELD, lot);
+            r.cfg.lock().expect("cfg").holds.push((who, hold));
+            for _ in 0..each {
+                ok(&mut r.tw, who, &format!("+market/sell {}=1", r.bid));
+                // The leg is left unlanded, so the sale stays live.
+                let _ = r.tw.engine_mut().take_authoritative_submit();
+            }
+        }
+    };
+    let busy_house: Stage = |r| {
+        let each = mush_economy::MAX_OPEN_CONTRACTS_PER_ISSUER;
+        for n in 0..mush_economy::MAX_LIVE_CONTRACTS_PER_PARTY.div_ceil(each) {
+            let (who, account, _) = seller(&mut r.tw, &format!("Client{n}"), r.faucet);
+            let left = mush_economy::MAX_LIVE_CONTRACTS_PER_PARTY - n * each;
+            with_probe(&mut r.tw, who, move |ctx| {
+                for _ in 0..left.min(each) {
+                    let spec = client_paid_spec(account, ctx.w.now());
+                    let id = mush_economy::offer_contract(ctx, spec).expect("offered");
+                    mush_economy::accept_contract(ctx, id).expect("the client accepts");
+                    let house = PrincipalId::Organization(VENDOR_ORG);
+                    mush_economy::accept_contract_as(ctx, id, &house).expect("the house accepts");
+                }
+            });
+        }
+    };
+    let poor = Opts {
+        house_funds: 0,
+        ..Opts::default()
+    };
+    let unheard = Opts {
+        inventory_facts: false,
+        ..Opts::default()
+    };
+    for (opts, stage, sells) in [
+        (Opts::default(), (|_| ()) as Stage, Some(HELD)),
+        (Opts::default(), away, None),
+        (Opts::default(), split, None),
+        (poor, |_| (), None),
+        (unheard, |_| (), None),
+        (Opts::default(), frozen, None),
+        (Opts::default(), busy_seller, None),
+        (Opts::default(), paying_house, None),
+        (Opts::default(), busy_house, None),
+    ] {
+        let mut r = rig_with(opts);
+        stage(&mut r);
+        let (seller, bid) = (r.pat, r.bid);
+        let told = with_probe(&mut r.tw, seller, move |ctx| {
+            mush_market::may_sell_all(ctx, seller, bid, Presence::Here).map_err(|e| e.to_string())
+        });
+        assert_eq!(told.clone().ok(), sells, "{told:?}");
+        let line = format!("+market/sell {}=all", r.bid);
+        match told {
+            Ok(units) => {
+                let said = ok(&mut r.tw, seller, &line);
+                assert!(said.contains(&format!("sold {units}:")), "{said}");
+            }
+            Err(why) => assert_eq!(err(&mut r.tw, seller, &line).trim(), why),
+        }
+    }
+}

@@ -9,7 +9,6 @@ import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
 import { heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
-import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import {
@@ -515,11 +514,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("shows direct Accept Now and Complete Now quest buttons in NPC Talk modal with name-fallback matching", async () => {
     const quests = new QuestsStore();
+    quests.applyMarks({ marks: [
+        { npc_id: "#18", npc_name: "Maren Halvorsen", marker: "available", title: "First Papers at the Registry" },
+      ] });
     quests.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#18", npc_name: "Maren Halvorsen", marker: "available", quest_title: "First Papers at the Registry" },
-      ],
       available: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -552,11 +551,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     first.unmount();
 
     // Ready-to-finish active quest on Ilse -> shows [?] Turn In Quest + [?] Complete Now
+    quests.applyMarks({ marks: [
+        { npc_id: "#19", npc_name: "Ilse Oduya-Brandt", marker: "turn_in", title: "First Papers at the Registry" },
+      ] });
     quests.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#19", npc_name: "Ilse Oduya-Brandt", marker: "turn_in", quest_title: "First Papers at the Registry" },
-      ],
       active: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -851,30 +850,28 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("prioritizes ready turn-in over available offers and shows extra quest count inside NPC Talk modal", async () => {
     const quests = new QuestsStore();
-    quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#50",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[1],
-          quest_title: "Locker & Tanks",
+          title: "Locker & Tanks",
           category: "guided",
         },
         {
           npc_id: "#50",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       available: [
         {
           key: GUIDED_TOUR_KEYS[1],
@@ -1201,18 +1198,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     rSail.unmount();
 
     // Step 1 Co-op Desk + NPC Conversation modal
-    quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    quests.applyMarks({ marks: [
         {
           npc_id: "#11",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
       active: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -2254,18 +2250,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("guards NPC Talk modal against premature Step 6 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
     const quests = new QuestsStore();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
-    quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    quests.applyMarks({ marks: [
         {
           npc_id: "#31",
           npc_name: "Rosalind Qureshi-Mbeki",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[5],
-          quest_title: "Scan, Sound, and Mine a Landing Site",
+          title: "Scan, Sound, and Mine a Landing Site",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
       active: [
         {
           key: GUIDED_TOUR_KEYS[5],
@@ -4867,7 +4862,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("sim mind Standard profile Sniper");
   });
 
-  it("Wave HZ: Ship Sim Bay shows 3v3 AI fill, clamps preset labels, highlights active AI fill, and launches Recent Replays from SIM HISTORY", async () => {
+  it("Wave HZ: Ship Sim Bay shows 3v3 AI fill, clamps preset labels, highlights active AI fill, and replays a match by its gate", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "sim");
@@ -4897,16 +4892,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         lastDebrief: null,
       },
     };
-    const realStore = new TacsimPortStore({
-      hasPanel: () => false,
-      subscribePanel: () => false,
-      sendCommand: () => {},
-      selfCharacterId: () => null,
-    });
-    realStore.recordOutboundCommand("sim history");
-    realStore.observeSys("  #42  red wins  3m12s  3 v 3");
-    realStore.observeSys("  #45  blue wins [hold]  2m40s  3 v 3");
-    app.tacsim.recentSimReplays = realStore.recentSimReplays;
+    const row = (match_id: number, can_replay: boolean, replay_blocked_text: string | null) => ({ match_id, can_replay, replay_blocked_text });
+    const missing = "Match 42 was recorded before replays existed; there is nothing to watch of it.";
+    hold(app, { "port.trade/simulator_history": { matches: [row(45, true, null), row(42, false, missing)], runs: null } });
 
     render(TacsimPortModals, { props: { app, onCmd } });
 
@@ -4920,12 +4908,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(lifeRow).getByRole("button", { name: "3v3 Skirmish" })).toBeTruthy();
     expect(within(lifeRow).getByRole("button", { name: "3v3 Hold" })).toBeTruthy();
 
-    const replayRow = screen.getByRole("group", { name: "recent match replays" });
-    const replayBtns = within(replayRow).getAllByRole("button");
-    expect(replayBtns[0]!.textContent).toBe("Replay #45 (HOLD)");
-    expect(replayBtns[1]!.textContent).toBe("Replay #42 (RED)");
-
-    await fireEvent.click(replayBtns[0]!);
+    const list = within(screen.getByRole("region", { name: "last simulator matches" }));
+    expect(list.getByText(missing)).toBeTruthy();
+    const [playable, blocked] = list.getAllByRole<HTMLButtonElement>("button", { name: "Replay" });
+    expect(blocked!.disabled).toBe(true);
+    await fireEvent.click(playable!);
     expect(onCmd).toHaveBeenCalledWith("sim replay 45");
     expect(app.tacsim.closeModal).toHaveBeenCalled();
   });

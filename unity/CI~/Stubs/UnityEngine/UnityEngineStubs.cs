@@ -929,15 +929,21 @@ namespace UnityEngine
         public Vector2 mainTextureOffset { get; set; } = Vector2.zero;
         public int renderQueue { get; set; }
         public Material(Shader shader) { this.shader = shader; }
-        public Material(Material source) { this.shader = source?.shader; this.color = source != null ? source.color : Color.white; }
+        private readonly Dictionary<string, Color> _colors = new Dictionary<string, Color>();
+        public Material(Material source)
+        {
+            this.shader = source?.shader;
+            this.color = source != null ? source.color : Color.white;
+            if (source != null) _colors = new Dictionary<string, Color>(source._colors);
+        }
         public bool HasProperty(string name) => true;
-        public Color GetColor(string name) => color;
+        public Color GetColor(string name) => _colors.TryGetValue(name, out Color set) ? set : color;
         public float GetFloat(string name) => 0f;
         public Texture GetTexture(string name) => null;
         public Vector2 GetTextureScale(string name) => Vector2.one;
         public Vector2 GetTextureOffset(string name) => Vector2.zero;
         public bool IsKeywordEnabled(string keyword) => false;
-        public void SetColor(string name, Color value) { }
+        public void SetColor(string name, Color value) { _colors[name] = value; }
         public void SetFloat(string name, float value) { }
         public void SetInt(string name, int value) { }
         public void SetVector(string name, Vector4 value) { }

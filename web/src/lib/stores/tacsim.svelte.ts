@@ -58,9 +58,6 @@ import {
   startDeskList,
 } from "../tacsim/economyLines";
 import {
-  mergeSimHistoryReplays,
-  parseSimHistoryMatchLines,
-  type SimHistoryReplayEntry,
 } from "../tacsim/groundCombatTactics";
 import {
   areRoomsConnectedWithinHops,
@@ -223,8 +220,7 @@ export type PendingSysParserFamily =
   | "complianceAndTickets"
   | "travelSeatsOrders"
   | "relayFoundryAndMuster"
-  | "worldgenBuilder"
-  | "simHistory";
+  | "worldgenBuilder";
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -425,7 +421,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
-  else if (head === "sim" && /^sim\s+history\b/i.test(trimmed)) out.push("simHistory");
   return out;
 }
 
@@ -614,8 +609,6 @@ export class TacsimPortStore {
   spaceBridgeSeat = $state<string | null>(null);
   /** False for a captain who has the command only because nobody holds it: there is nothing to vacate. */
   spaceSeatAssigned = $state(false);
-  /** Wave HZ: Recent arena match replay pills parsed from authoritative `SIM HISTORY` Sys lines. */
-  recentSimReplays = $state<SimHistoryReplayEntry[]>([]);
   lastSpaceCombatPulse = $state<{
     seq: number;
     kind: "railgun" | "torpedo" | "pdc" | "impact";
@@ -635,6 +628,8 @@ export class TacsimPortStore {
   selfAvatar = $state<AvatarProfile>(loadLocalAvatar());
   avatarSyncedWire = $state<string | null>(null);
   remoteAvatars = $state<Record<string, AvatarProfile>>({});
+  /** What people read when they look at this player: the game's line about the saved look, and the player's `own` text below it. */
+  lookParts = $state<{ line: string | null; own: string | null } | null>(null);
 
   /** Focused 3D interactable prompt (`[E] ...`). */
   focusedPrompt = $state<{ title: string; subtitle: string } | null>(null);
@@ -862,7 +857,6 @@ export class TacsimPortStore {
     this.spaceAutopilotDest = null;
     this.spaceBridgeSeat = null;
     this.spaceSeatAssigned = false;
-    this.recentSimReplays = [];
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
     this.#lastCombatRow = {};
@@ -900,6 +894,7 @@ export class TacsimPortStore {
     this.#avatarCharacterKey = charId;
     this.avatarSyncedWire = null;
     this.remoteAvatars = {};
+    this.lookParts = null;
     this.#savedAvatar = loadLocalAvatar(charId);
     this.selfAvatar = this.#savedAvatar;
     this.#avatarEdited = false;
@@ -1634,14 +1629,6 @@ export class TacsimPortStore {
       }
       this.spaceCombatTally = null;
     }
-    const pSimHist = this.#pendingQueryEntry("simHistory", now);
-    if (pSimHist) {
-      const simHist = parseSimHistoryMatchLines(line);
-      if (simHist.length > 0) {
-        this.recentSimReplays = mergeSimHistoryReplays(this.recentSimReplays, simHist);
-        markConsumed(pSimHist);
-      }
-    }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) this.#pushSpaceCombatEvent(spaceEv);
     if (!answersDesk) this.#showInDialog(line);
@@ -1979,7 +1966,9 @@ export class TacsimPortStore {
    * another room, and for a Refresh button.
    */
   requestPortTrade(): void {
-    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, ["balance", "listings", "market_bulletins", "ship", "locker", "simulator"]);
+    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, [
+      "balance", "listings", "market_bulletins", "ship", "locker", "simulator", "simulator_history",
+    ]);
     this.#hooks.refreshFeed?.("port.finance", [
       "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
     ]);
@@ -2642,6 +2631,11 @@ export class TacsimPortStore {
     this.#hooks.sendCommand("+avatar/reset");
   }
 
+  /** Saves the player's own description, on one line. The feed answers with the text as it is stored. */
+  saveSelfDescription(text: string): void {
+    this.#hooks.sendCommand(`@desc me=${text}`);
+  }
+
   observeAvatarPanel(raw: unknown): void {
     const obj = asObj(raw);
     if (!obj) return;
@@ -2650,6 +2644,15 @@ export class TacsimPortStore {
         ? obj["self_id"].trim()
         : this.#hooks.selfCharacterId();
     if (selfId && selfId !== this.#avatarCharacterKey) this.#scopeAvatars(selfId);
+    // A change brings the part that changed, and a keyframe brings both.
+    const part = (key: string, held: string | null | undefined): string | null =>
+      key in obj ? (typeof obj[key] === "string" ? obj[key] : null) : (held ?? null);
+    if ("self_line" in obj || "self_description" in obj) {
+      this.lookParts = {
+        line: part("self_line", this.lookParts?.line),
+        own: part("self_description", this.lookParts?.own),
+      };
+    }
     const adoptOwn = (look: AvatarProfile | null): void => {
       this.#savedAvatar = look ?? createDefaultAvatar("trooper_f");
       this.avatarSyncedWire = look ? encodeAvatarSpec(look) : null;

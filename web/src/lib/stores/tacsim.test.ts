@@ -103,6 +103,8 @@ describe("what comes with a hint", () => {
     expect(refreshed).toHaveLength(1);
     room("#2");
     expect(refreshed.slice(1).map(([feed]) => feed)).toEqual(["port.trade", "port.finance"]);
+    // The simulator center and the bay of a ship have lists of their own.
+    expect(refreshed[1]![1]).toContain("simulator_history");
   });
 });
 
@@ -194,7 +196,6 @@ describe("the desk that a reply feeds", () => {
     travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+crewcall"],
     relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
     worldgenBuilder: ["+build"],
-    simHistory: ["sim history"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {
@@ -214,7 +215,7 @@ describe("the desk that a reply feeds", () => {
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
-      "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88",
+      "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
   });

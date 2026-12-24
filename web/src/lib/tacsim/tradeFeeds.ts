@@ -1,12 +1,13 @@
 // What the exchange and the history tab of the trade window show of `port.finance` (doc 53 unit
-// CL.31), as `docs/interface/08-panel-feeds.md` describes it. The server decides what is true and what
-// a player may do, and this file only puts it into the words of the window. A field that is not there
-// reads as "unknown", never as zero or "no".
+// CL.31), and the simulator's last matches from `port.trade` (CL.52), as
+// `docs/interface/08-panel-feeds.md` describes them. The server decides what is true and what a player
+// may do, and this file only puts it into the words of the window. A field that is not there reads as
+// "unknown", never as zero or "no".
 
 import { fmtDuration } from "../render";
 import { gateButton, type FeedParams, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
 import { formatMinorCredits, IC_RATE, type MarketBulletinSnapshot } from "./trade";
-import { asRow, cutLine, isCut, listOf, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
+import { asRow, cutLine, emptyLine, isCut, listOf, numberIn, payOf, said, UNKNOWN, type Row } from "./worldFeeds";
 
 /** What the desks of the trade window read of `port.trade`. The balance is in the header of every answer. */
 export const TRADE_DESK = ["balance", "listings", "market_bulletins", "ship", "locker"] as const;
@@ -459,3 +460,76 @@ export function creditLine(credit: unknown): CreditLine {
 export function readSection<T>(view: SectionView, read: (section: unknown, frame: Row) => T | null): T | null {
   return view.state === "data" ? read(view.data, view.frame) : null;
 }
+
+// ---- The last matches of the simulator ----------------------------------------------------------
+
+export interface SimHistoryRow {
+  /** What `SIM HISTORY` tells of it, in one line. */
+  line: string;
+  /** Null for a run in a ship's own simulator, which keeps no replay. */
+  replay: GateButton | null;
+  replayCommand: string;
+}
+
+export interface SimHistory {
+  title: string;
+  /** The newest first, or null when the server did not say which there are. */
+  rows: SimHistoryRow[] | null;
+  /** What stands in place of the rows. */
+  none: string;
+}
+
+/**
+ * The last matches of the simulator center, or the last runs in the bay of the ship. The twins are Unity's
+ * `TacSimSimHistory` and `matches.rs` of the terminal, and all three say the same.
+ */
+export function simHistory(section: unknown): SimHistory {
+  const { matches, runs } = asRow(section);
+  const inShip = matches === null && runs !== null;
+  const rows = inShip ? listOf(runs)?.map(runRow) : listOf(matches)?.map(matchRow);
+  const empty = inShip ? "No completed runs logged yet." : "The center has no finished match on record.";
+  return {
+    title: inShip ? "Last runs" : "Last matches",
+    rows: rows ?? null,
+    none: emptyLine(inShip ? runs : matches, empty),
+  };
+}
+
+function matchRow(match: Row): SimHistoryRow {
+  const id = said(match["match_id"]);
+  const mode = match["mode"];
+  const flew = match["you_flew"];
+  const parts = [
+    `#${id}`,
+    // A skirmish has no tag, and neither has a match whose record does not say.
+    `${said(match["outcome_text"])}${mode === null || mode === "skirmish" ? "" : ` [${mode === undefined ? "mode unknown" : said(mode)}]`}`,
+    matchTime(match["arena_ms"]),
+    `${said(match["red_count"])} v ${said(match["blue_count"])}`,
+    typeof match["ended_utc"] === "number" ? utcMinute(match["ended_utc"]) : UNKNOWN,
+  ];
+  if (flew !== false) parts.push(flew === true ? "you flew" : `you flew: ${UNKNOWN}`);
+  // Without its number there is nothing to ask for.
+  const gate = typeof match["match_id"] === "number" ? match : {};
+  return { line: parts.join(" · "), replay: gateButton(gate, "can_replay"), replayCommand: `sim replay ${id}` };
+}
+
+function runRow(run: Row): SimHistoryRow {
+  const score = run["score"];
+  const points = score === null ? "not scored" : `${said(score)} pts`;
+  return {
+    line: `${said(run["label"])} — ${said(run["outcome"])} · ${matchTime(run["elapsed_ms"])} · ${points}`,
+    replay: null,
+    replayCommand: "",
+  };
+}
+
+/** `4 m 32 s`, as the server says it. */
+function matchTime(ms: unknown): string {
+  if (typeof ms !== "number") return UNKNOWN;
+  const secs = Math.floor(Math.max(0, ms) / 1_000);
+  const [hours, minutes] = [Math.floor(secs / 3_600), Math.floor((secs % 3_600) / 60)];
+  return `${hours > 0 ? `${hours} h ` : ""}${secs >= 60 ? `${minutes} m ` : ""}${secs % 60} s`;
+}
+
+/** `2026-09-24 14:02 UTC` */
+const utcMinute = (utc: number): string => `${new Date(utc * 1_000).toISOString().slice(0, 16).replace("T", " ")} UTC`;

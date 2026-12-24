@@ -429,7 +429,7 @@ fn a_stranger_at_one_end_of_a_pair_learns_nothing_of_the_other() {
     story.go(stranger, north);
     let every = json!({ "sections": [
         "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
-        "relay_foundry", "relay_fleet",
+        "relay_foundry", "relay_fleet", "isidis_operation",
     ] });
     let whole = |story: &mut Story| {
         let asked = every.clone();

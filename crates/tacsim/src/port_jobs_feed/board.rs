@@ -11,9 +11,11 @@ use serde_json::{Value, json};
 use super::gate_json;
 use super::kinds::{duties_json, escort_json, haul_json, person_json, retrieval_json, survey_json};
 use crate::detachment::crew::wages;
+use crate::op_page::operation_of_job;
 use crate::port::coop::name_of;
 use crate::port::{passenger, survey};
 use crate::port_feed_wire::{capped, marked, merged, port_of_venue_word, principal_json};
+use crate::port_tick::Read;
 use crate::port_trade_feed::format_price;
 use crate::services::{escort, haul};
 use crate::surface::retrieval;
@@ -28,18 +30,9 @@ struct Job {
     about: Value,
 }
 
-/// The board of `venue`: empty away from every market.
-///
-/// The jobs that the reader can take come first, then those that pay the most for a tonne, then those
-/// that pay the most. The board is ranked whole and then cut.
-pub(super) fn build_board_json(
-    hook: &HookReadContext<'_>,
-    actor: ObjId,
-    venue: Option<&MarketId>,
-    kind: Option<ServiceKind>,
-) -> Value {
-    let w = hook.world();
-    let services = venue.map_or_else(Vec::new, |venue| mush_market::services_at(w, venue, kind));
+/// `services` with what their hosts know of them. The jobs that the reader can take come first, then
+/// those that pay the most for a tonne, then those that pay the most.
+fn ranked(hook: &HookReadContext<'_>, actor: ObjId, services: Vec<Service>) -> Vec<(Service, Job)> {
     let mut jobs: Vec<(Service, Job)> = services
         .into_iter()
         .filter_map(|service| {
@@ -52,6 +45,34 @@ pub(super) fn build_board_json(
         let per_tonne = job.about["pay_per_tonne_minor"].as_i64().unwrap_or(0);
         (refused, Reverse(per_tonne), Reverse(service.pay))
     });
+    jobs
+}
+
+/// Open jobs of any ports, for another feed: each a row of the board, with the port that has it on its
+/// own.
+pub(crate) fn open_jobs_json(
+    hook: &HookReadContext<'_>,
+    actor: ObjId,
+    services: Vec<Service>,
+) -> Value {
+    let w = hook.world();
+    let jobs = ranked(hook, actor, services);
+    capped(jobs, MAX_SERVICES_SHOWN, |(service, job)| {
+        let whose = port_of_venue_word(w, Some(service.venue.as_str()));
+        merged(row_json(w, &service, job), whose)
+    })
+}
+
+/// The board of `venue`: empty away from every market. It is ranked whole and then cut.
+pub(super) fn build_board_json(
+    hook: &HookReadContext<'_>,
+    actor: ObjId,
+    venue: Option<&MarketId>,
+    kind: Option<ServiceKind>,
+) -> Value {
+    let w = hook.world();
+    let services = venue.map_or_else(Vec::new, |venue| mush_market::services_at(w, venue, kind));
+    let jobs = ranked(hook, actor, services);
     let dark = [
         (ServiceKind::Haul, haul::any_unreadable(w)),
         (ServiceKind::Escort, escort::any_unreadable(w)),
@@ -96,6 +117,7 @@ fn row_json(w: &World, service: &Service, job: Job) -> Value {
         "bond_minor": service.bond.map(mush_economy::Amount::minor),
         "bond_text": service.bond.map(price),
         "term": term,
+        "for_operation": service.contract.and_then(|ContractId(id)| operation_of_job(w, id)),
         service.kind.word(): job.about,
     });
     merged(row, gate_json("take", job.taken))
@@ -156,7 +178,7 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
             let def = passenger::traveller(w, traveler)?;
             Job {
                 word: traveler.to_string(),
-                taken: Some(passenger::may_offer(hook, actor, traveler)),
+                taken: Some(passenger::may_offer(hook, actor, traveler, Read::Current)),
                 about: json!({
                     "traveler": person_json(w, traveler),
                     "to": port_of_venue_word(w, Some(&def.destination)),

@@ -84,6 +84,7 @@ use mush_core::{
     RevisionSet, RulesValue, ScopedIdempotencyKey, SubjectKey,
 };
 use mush_economy::{ContractId, ContractState, VaultId};
+use mush_inventory::Reads;
 use mush_inventory::{
     EndpointRef, Grade, InventoryError, InventoryFamilies, LotSale, MAX_GRADE, MAX_LOT_QUANTITY,
     pool_resource,
@@ -2258,15 +2259,15 @@ pub(crate) fn withdrawn_hold_standing(
 /// endpoint holds no pool of that commodity, `Err(())` when this server composed no lot
 /// supply or the family cannot be read from this context (a module the composition did
 /// not name a quantity delegate) — which every caller refuses on, never reading it as
-/// zero. Read through `Ctx::action_state`, IC0's hold read's seam.
+/// zero. Read through [`Reads::record`], IC0's hold read's seam.
 pub(crate) fn pool_balance(
-    ctx: &mush_core::Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, ()> {
-    let families = crate::module::lot_supply(ctx.w).ok_or(())?;
+    let families = crate::module::lot_supply(ctx.world()).ok_or(())?;
     let key = mush_inventory::pool_key(endpoint, commodity).map_err(|_| ())?;
-    match ctx.action_state(&families.pools, &key) {
+    match ctx.record(&families.pools, &key) {
         Ok(None) => Ok(0),
         Ok(Some(scalar)) => u64::try_from(scalar.current()).map_err(|_| ()),
         Err(_) => Err(()),
@@ -2277,14 +2278,14 @@ pub(crate) fn pool_balance(
 /// the units held in lots there — the reading the composition's capacity rule weighs. Doc 48e
 /// (48c #6, 48d C-03): every good's lots, a divisible good's too. Refused as [`pool_balance`] is.
 pub(crate) fn held_balance(
-    ctx: &mush_core::Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, ()> {
     let pooled = pool_balance(ctx, endpoint, commodity)?;
-    let families = crate::module::lot_supply(ctx.w).ok_or(())?;
+    let families = crate::module::lot_supply(ctx.world()).ok_or(())?;
     let key = mush_inventory::pool_key(endpoint, commodity).map_err(|_| ())?;
-    match ctx.action_state(&families.lot_tally, &key) {
+    match ctx.record(&families.lot_tally, &key) {
         Ok(held) => Ok(pooled.saturating_add(held.copied().unwrap_or(0))),
         Err(_) => Err(()),
     }
@@ -2295,14 +2296,14 @@ pub(crate) fn held_balance(
 /// [`pool_balance`]. A half pool (a scalar with no book) is unreadable, as it is to the
 /// families themselves.
 pub(crate) fn pool_available(
-    ctx: &mush_core::Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, ()> {
-    let families = crate::module::lot_supply(ctx.w).ok_or(())?;
+    let families = crate::module::lot_supply(ctx.world()).ok_or(())?;
     let key = mush_inventory::pool_key(endpoint, commodity).map_err(|_| ())?;
-    let scalar = ctx.action_state(&families.pools, &key).map_err(|_| ())?;
-    let book = ctx.action_state(&families.books, &key).map_err(|_| ())?;
+    let scalar = ctx.record(&families.pools, &key).map_err(|_| ())?;
+    let book = ctx.record(&families.books, &key).map_err(|_| ())?;
     match (scalar, book) {
         (None, _) => Ok(0),
         (Some(scalar), Some(book)) => book.checked_available(*scalar).map_err(|_| ()),

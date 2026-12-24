@@ -16,6 +16,7 @@ use mush_core::module::WorldObserver;
 use mush_core::{CanonicalHash, Ctx, ReservationBookId, StateFamilyHandle, World, WorldEvent};
 
 use crate::pool::InventoryFamilies;
+use crate::reads::Reads;
 use crate::record::{EndpointRef, Lot, LotId};
 use crate::store::{BOOT_SCAN_PAGE, InventoryStore, endpoint_of, parse_endpoint_text};
 
@@ -58,13 +59,13 @@ impl LotPlaces {
 
 /// Every lot in the game, handed to `each` in lot order.
 fn walk<'a>(
-    ctx: &'a Ctx<'_>,
+    ctx: &'a impl Reads,
     families: &InventoryFamilies,
     mut each: impl FnMut(&'a Lot),
 ) -> Result<(), ModuleActionStateReadError> {
     let mut after = None;
     loop {
-        let page = ctx.scan_action_state(&families.lots, after.as_deref(), BOOT_SCAN_PAGE)?;
+        let page = ctx.page(&families.lots, after.as_deref(), BOOT_SCAN_PAGE)?;
         for entry in page.entries() {
             each(entry.value());
         }
@@ -197,14 +198,14 @@ pub fn indexed_lots_at<'a, E>(
 ///
 /// The endpoint's count or a lot does not read.
 pub fn lots_at<'a>(
-    ctx: &'a Ctx<'_>,
+    ctx: &'a impl Reads,
     families: &InventoryFamilies,
     endpoint: EndpointRef,
 ) -> Result<Vec<&'a Lot>, ModuleActionStateReadError> {
-    let count = ctx.action_state(&families.lot_census, &endpoint)?;
+    let count = ctx.record(&families.lot_census, &endpoint)?;
     let count = count.map_or(0, |census| census.get());
-    let get = |id| ctx.action_state(&families.lots, &id);
-    if let Some(lots) = indexed_lots_at(ctx.w, endpoint, count, get)? {
+    let get = |id| ctx.record(&families.lots, &id);
+    if let Some(lots) = indexed_lots_at(ctx.world(), endpoint, count, get)? {
         return Ok(lots);
     }
     let mut lots = Vec::new();

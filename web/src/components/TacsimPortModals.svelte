@@ -30,6 +30,7 @@
     findSecondaryReadyTurnIn,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
+    isQuestMark,
     formatTradeNeedVenueHint,
     matchesQuestTradeRow,
     normalizeGoodSlug,
@@ -468,6 +469,7 @@
     ofGood,
     priceHistory,
     readSection,
+    simHistory,
     TRADE_DESK,
   } from "$lib/tacsim/tradeFeeds";
   import {
@@ -967,7 +969,7 @@
   const board = $derived(app.tacsim.tradePage ?? null);
   $effect(() => (atMarket ? app.portFeeds.show(PORT_TRADE_FEED, TRADE_DESK) : undefined));
   $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
-  $effect(() => (app.tacsim.activeModal === "sim" ? app.portFeeds.show(PORT_TRADE_FEED, ["simulator"]) : undefined));
+  $effect(() => (app.tacsim.activeModal === "sim" ? app.portFeeds.show(PORT_TRADE_FEED, ["simulator", "simulator_history"]) : undefined));
   $effect(() => (app.tacsim.activeModal === "coop" ? app.portFeeds.show(FINANCE_FEED, ["credit"]) : undefined));
   $effect(() => (showsMine ? app.portFeeds.show(FINANCE_FEED, ["my_listings", "my_orders"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["obligations"]) : undefined));
@@ -15761,10 +15763,11 @@
       {:else if modal === "npc" && app.tacsim.focusedNpc}
         {@const npc = app.tacsim.focusedNpc}
         {@const npcNameLow = npc.name.trim().toLowerCase()}
-        {@const npcQuestMarker =
-          app.quests.prioritizedRoomMarkers.find(
-            (m) => m.npcId === npc.id || m.npcName.trim().toLowerCase() === npcNameLow,
-          ) ?? null}
+        {@const npcMarks = app.quests.prioritizedRoomMarkers.filter(
+          (m) => m.npcId === npc.id || m.npcName.trim().toLowerCase() === npcNameLow,
+        )}
+        {@const npcQuestMarker = npcMarks.find(isQuestMark) ?? null}
+        {@const npcServiceMark = npcMarks.find((m) => !isQuestMark(m)) ?? null}
         {@const npcOffer =
           app.quests.available.find(
             (q) => q.giverId === npc.id || q.giverName.trim().toLowerCase() === npcNameLow,
@@ -15781,8 +15784,8 @@
           npcMatchingActives[0] ??
           null}
         {@const npcDistinctQuestKeys = new Set([
-          ...app.quests.roomMarkers
-            .filter((m) => m.npcId === npc.id || m.npcName.trim().toLowerCase() === npcNameLow)
+          ...npcMarks
+            .filter(isQuestMark)
             .map((m) => m.questKey || `${m.marker}:${m.questTitle}`),
           ...app.quests.available
             .filter((q) => q.giverId === npc.id || q.giverName.trim().toLowerCase() === npcNameLow)
@@ -16155,15 +16158,16 @@
             </div>
           {/if}
         {/if}
-        {#if npcQuestMarker?.marker === "passenger"}
+        {#if npcServiceMark}
+          <p class="muted">[{npcServiceMark.symbol}] {npcServiceMark.questTitle}</p>
           <div class="act-row">
-            <!-- A quote books nothing and spends nothing, so one press sends it. -->
+            <!-- A quote or the crew terms book nothing and spend nothing, so one press sends it. -->
             <button
               type="button"
               class="buybtn"
-              onclick={() => onCmd(`+passage/offer ${npcQuestMarker.npcId}`)}
+              onclick={() => onCmd(npcServiceMark.command)}
             >
-              [$] Ask for a fare
+              [{npcServiceMark.symbol}] {npcServiceMark.marker === "passenger" ? "Ask for a fare" : "Crew terms"}
             </button>
           </div>
         {/if}
@@ -16767,30 +16771,55 @@
           {/each}
           <span class="muted">Match:</span>
           <button type="button" class="qchip" onclick={() => onCmd("sim status")}>Status</button>
-          <button type="button" class="qchip" onclick={() => onCmd("sim history")}>History</button>
           <button type="button" class="qchip" onclick={() => onCmd("sim report")}>My Debrief</button>
           <button type="button" class="qchip" onclick={() => onCmd("sim leave")}>Leave Slot</button>
           <button type="button" class="qchip" onclick={() => sendTwice("sim concede", CONCEDE_NAMES)}>{twice.armed("sim concede", CONCEDE_NAMES) ? "Confirm Concede" : "Concede"}</button>
           <button type="button" class="qchip" onclick={() => sendTwice("sim abort", ABORT_NAMES)}>{twice.armed("sim abort", ABORT_NAMES) ? "Confirm Abort" : "Abort"}</button>
         </div>
-        <div class="act-row" role="group" aria-label="recent match replays">
-          <span class="muted">Recent Replays:</span>
-          {#if (app.tacsim.recentSimReplays?.length ?? 0) > 0}
-            {#each app.tacsim.recentSimReplays ?? [] as rep (rep.matchId)}
-              <button
-                type="button"
-                class="qchip"
-                title={`sim replay ${rep.matchId}`}
-                onclick={() => {
-                  app.tacsim.closeModal();
-                  onCmd(`sim replay ${rep.matchId}`);
-                }}>Replay #{rep.matchId} ({rep.badge})</button
-              >
-            {/each}
-          {:else}
-            <span class="muted">Click History to load clickable 3D Replay Theater buttons.</span>
-          {/if}
-        </div>
+        <section aria-label="last simulator matches">
+          <PortSection
+            view={app.portFeeds.view(PORT_TRADE_FEED, "simulator_history")}
+            onRefresh={() => app.portFeeds.refresh(PORT_TRADE_FEED, ["simulator_history"])}
+          >
+            {#snippet children(section)}
+              {@const last = simHistory(section)}
+              <div class="act-row">
+                <span class="muted">{last.title}:</span>
+                <button
+                  type="button"
+                  class="qchip"
+                  onclick={() => app.portFeeds.refresh(PORT_TRADE_FEED, ["simulator_history"])}>Refresh</button
+                >
+              </div>
+              <div class="action-cards">
+                {#each last.rows ?? [] as row, i (i)}
+                  <div class="action-card">
+                    <div class="ac-main">
+                      <span>{row.line}</span>
+                      {#if row.replay?.reason}<span class="muted">{row.replay.reason}</span>{/if}
+                    </div>
+                    {#if row.replay?.offered}
+                      <div class="ac-btns">
+                        <button
+                          type="button"
+                          class="qchip"
+                          disabled={row.replay.disabled}
+                          title={row.replayCommand}
+                          onclick={() => {
+                            app.tacsim.closeModal();
+                            onCmd(row.replayCommand);
+                          }}>Replay</button
+                        >
+                      </div>
+                    {/if}
+                  </div>
+                {:else}
+                  <p class="muted">{last.none}</p>
+                {/each}
+              </div>
+            {/snippet}
+          </PortSection>
+        </section>
 
       {:else if modal === "rig"}
         <header class="mhead">

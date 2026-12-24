@@ -7,7 +7,7 @@ use super::model::{
 pub use super::model::{MAX_INDEX_BYTES, MAX_RECORD_BYTES};
 use crate::port::families::PortHandles;
 use crate::port::passenger::store::{Booking, BookingIndex, BookingKey};
-use crate::port_tick::port_error;
+use crate::port_tick::{Reads, port_error};
 use crate::surface::act::{offer_draft_with_revisions, parameter, self_query};
 use crate::surface::survey::{SurveyKey, SurveyRecord};
 use mush_core::mechanics::OwnerId;
@@ -60,14 +60,14 @@ struct Order {
 #[derive(Clone, Default)]
 struct Orders(BTreeMap<ObjId, Order>);
 
-pub fn get(ctx: &Ctx<'_>, key: &QuestKey) -> Result<Option<QuestRecord>, String> {
+pub fn get(ctx: &impl Reads, key: &QuestKey) -> Result<Option<QuestRecord>, String> {
     key.check()?;
     let handles = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .ok_or("quest service unavailable")?;
     let row = ctx
-        .action_state(&handles.families.quests, key)
+        .record(&handles.families.quests, key)
         .map_err(|_| "quest receipt unreadable")?
         .cloned();
     if let Some(row) = &row {
@@ -78,13 +78,13 @@ pub fn get(ctx: &Ctx<'_>, key: &QuestKey) -> Result<Option<QuestRecord>, String>
     }
     Ok(row)
 }
-fn index(ctx: &Ctx<'_>, key: QuestIndexKey) -> Result<Option<QuestIndex>, String> {
+fn index(ctx: &impl Reads, key: QuestIndexKey) -> Result<Option<QuestIndex>, String> {
     let handles = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .ok_or("quest service unavailable")?;
     let index = ctx
-        .action_state(&handles.families.quest_index, &key)
+        .record(&handles.families.quest_index, &key)
         .map_err(|_| "quest index unreadable")?
         .cloned();
     if let Some(index) = &index {
@@ -95,7 +95,7 @@ fn index(ctx: &Ctx<'_>, key: QuestIndexKey) -> Result<Option<QuestIndex>, String
 pub fn list(ctx: &Ctx<'_>) -> Result<Vec<QuestRecord>, String> {
     list_for(ctx, ctx.actor)
 }
-fn list_scope(ctx: &Ctx<'_>, scope: QuestIndexKey) -> Result<Vec<QuestRecord>, String> {
+fn list_scope(ctx: &impl Reads, scope: QuestIndexKey) -> Result<Vec<QuestRecord>, String> {
     index(ctx, scope)?
         .unwrap_or_default()
         .keys
@@ -104,7 +104,7 @@ fn list_scope(ctx: &Ctx<'_>, scope: QuestIndexKey) -> Result<Vec<QuestRecord>, S
         .collect()
 }
 /// Owner reads used by the tick; open quest indices remain scoped to one character.
-pub fn list_for(ctx: &Ctx<'_>, actor: ObjId) -> Result<Vec<QuestRecord>, String> {
+pub fn list_for(ctx: &impl Reads, actor: ObjId) -> Result<Vec<QuestRecord>, String> {
     let mut rows = list_scope(ctx, QuestIndexKey::Legacy)?;
     rows.extend(list_scope(ctx, QuestIndexKey::Actor(actor))?);
     Ok(rows)

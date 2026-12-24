@@ -27,12 +27,16 @@ use tacsim::operations::{
     OperationFrame, OperationFrameSlot, OperationOutcome, OperationPhase, OperationRequest,
     OperationStatus,
 };
+use tacsim::port_network_feed::PORT_NETWORK_FEED;
 use tacsim::port_tick::pending_notices;
 
+use serde_json::{Value, json};
+
 use crate::driving_rig::{
-    OutputEvent, Rig, cid, drain, land_quietly, pilot, port_map, prospector, reboot, run, said,
-    station_room, stocked,
+    OutputEvent, Rig, cid, command, drain, ic_now, land_all, land_quietly, pilot, port_map,
+    prospector, reboot, reboot_seeding, run, said, station_room, stocked, to_ic,
 };
+use crate::gate_table::{ISIDIS, agree, offers};
 
 /// The operation number the fake frame hands out.
 const OP: u64 = 11;
@@ -259,6 +263,303 @@ fn seat(rig: &mut Rig) -> Arc<FakeFrame> {
         .world_mut()
         .module_state_insert(OperationFrameSlot::new(seated));
     frame
+}
+
+/// Everybody's part of the section, held to the page of the same moment, and the section's own gates held to their
+/// commands. `hull` is the one that `who` would guard with.
+fn section(rig: &mut Rig, who: ObjId, hull: &str) -> Value {
+    let page = run(&mut rig.tw, who, OPERATION_VERB);
+    let pull = |tw: &mut mush_testkit::TestWorld| {
+        let asked = json!({ "sections": ["isidis_operation"] });
+        crate::support::pull_feed(tw, who, PORT_NETWORK_FEED, asked)["isidis_operation"].take()
+    };
+    let (seen, _) = agree(&mut rig.tw, who, &ISIDIS, &[("hull", hull)], pull);
+    let text = |v: &Value| v.as_str().unwrap_or("?").to_owned();
+    let date = |v: &Value| tacsim::port::licence::ic_stamp(v.as_i64().expect("a time"));
+    let mut told = vec![
+        text(&seen["holder"]["name"]) + " administers the Concession (since ",
+        date(&seen["holder"]["since_ic"]) + " IC)",
+        text(&seen["holder"]["terms_text"])[1..].to_owned(),
+        format!("stands at {} t of", seen["tank_farm"]["target_t"]),
+        format!("It holds {} t now.", seen["tank_farm"]["level_t"]),
+    ];
+    for clock in seen["clocks"].as_array().expect("the clocks") {
+        let side = ["the Republic", "the Freeport"][usize::from(clock["side"] == "freeport")];
+        let title = text(&clock["title"]);
+        told.push(format!(
+            "{title} ({side}): {} of {}",
+            clock["filled"], clock["segments"]
+        ));
+    }
+    let operation = &seen["operation"];
+    assert_eq!(
+        operation.is_null(),
+        page.contains("No operation is declared")
+    );
+    assert_eq!(operation.is_null(), seen["stake_text"].is_null());
+    if operation.is_object() {
+        told.push(format!("(operation {})", operation["id"]));
+        told.push(text(&seen["stake_text"]));
+        told.push(text(&operation["declarer"]["name"]) + ", for the Republic");
+        for defender in operation["defenders"].as_array().expect("the defenders") {
+            told.push(text(&defender["name"]));
+        }
+        told.push(format!("Declared {} IC", date(&operation["declared_ic"])));
+        match operation["phase"].as_str() {
+            Some("notice") => told.push(format!("opens {} IC", date(&operation["opens_ic"]))),
+            Some("open") => told.push(format!("closes {} IC", date(&operation["closes_ic"]))),
+            _ => told.push("Decided: ".to_owned()),
+        }
+    }
+    let work = seen["work"]["rows"].as_array().expect("the work");
+    let takes = |row: &Value| format!("+{}/accept {}", text(&row["kind"]), text(&row["job"]));
+    told.extend(work.iter().map(takes));
+    assert_eq!(page.matches("/accept ").count(), work.len(), "{page}");
+    let bid = &seen["bid"];
+    assert_eq!(
+        bid.is_object(),
+        page.contains("The Republic's bid"),
+        "{bid}"
+    );
+    if bid.is_object() {
+        told.push(format!(
+            "{} buys up to {} t",
+            text(&bid["buyer"]["name"]),
+            bid["remaining"]
+        ));
+        told.push(format!("at {} a tonne", text(&bid["unit_price_text"])));
+        told.push(format!("+market/sell {}=", bid["listing_id"]));
+    }
+    for past in seen["past"]["rows"].as_array().expect("the past") {
+        told.push(format!(
+            "Operation {}, declared {} IC",
+            past["id"],
+            date(&past["declared_ic"])
+        ));
+    }
+    for words in told {
+        assert!(page.contains(&words), "{words:?} in {page}");
+    }
+    seen
+}
+
+/// Do `command`, which `who`'s section offers, and land what it staged; what it said.
+fn take(rig: &mut Rig, who: ObjId, hull: &str, seen: &Value, command_line: &str) -> String {
+    let offers = offers(&ISIDIS, seen, &[("hull", hull)]);
+    let offer = offers.iter().find(|offer| offer.command == command_line);
+    let offer = offer.unwrap_or_else(|| panic!("no {command_line}: {seen}"));
+    assert_eq!(offer.blocked, None, "{command_line}");
+    let (out, queued) = command(rig, who, command_line);
+    land_all(rig, &queued);
+    out
+}
+
+/// **`isidis_operation` says what `+operation` prints, and each of its gates is the answer of its command** (doc 53c
+/// §3.18), before the declaration, in the notice, in the window, while it settles and with the result. Its work is that of
+/// the job board, which names the operation too. A pilot at Stickney sells into the Republic's bid, one at Ceres takes
+/// a haul, and one who stands somewhere else is told where.
+///
+/// **Seeds**: two operations of the past, and the reason of a refusal, which is for staff.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)] // one story, in order
+async fn port_feed_gates_match_the_commands() {
+    const REFUSED: &str = "the declarer has no such account";
+    let past = json!({ "refused": REFUSED, "past": [
+        { "operation": 3, "declared_ic": 1_000, "outcome": "freeport" },
+        { "operation": 7, "declared_ic": 90_000, "outcome": "none" },
+    ] });
+    let docs = vec![(tacsim::isidis_op::OP_KEY.into(), past)];
+    let mut rig = reboot_seeding(stocked(), docs, &[]);
+    let frame = seat(&mut rig);
+    let (seller, sold_from) = prospector(&mut rig, "Seller", 94, "Salt Moth");
+    crate::in3_order_contract::sail_to_stickney(&mut rig, &[(seller, &sold_from, 9_500)]);
+    let ashore = run(&mut rig.tw, seller, "+ship/leave");
+    assert!(ashore.contains("You cycle the lock out into"), "{ashore}");
+    let (hauler, ship) = prospector(&mut rig, "Hauler", 95, "Brine Moth");
+    let walker = pilot(&mut rig, "Walker", 96);
+    let [hers, his] = [&sold_from, &ship].map(|row| ObjId(row.hull).to_string());
+
+    // ---- Before ----
+    let seen = section(&mut rig, walker, "#1");
+    for none in ["operation", "stake_text", "bid"] {
+        assert_eq!(seen[none], Value::Null, "{none}");
+    }
+    assert_eq!(seen["holder"]["side"], "freeport");
+    assert_eq!(seen["work"]["total"], 0);
+    let past: Vec<_> = seen["past"]["rows"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .collect();
+    assert_eq!([&past[0]["id"], &past[1]["id"]], [7, 3], "the newest first");
+    assert_eq!(past[1]["outcome"], "freeport");
+    for who in [walker, GOD] {
+        let seen = section(&mut rig, who, "#1");
+        assert!(!seen.to_string().contains(REFUSED), "{seen}");
+    }
+
+    // ---- The notice: the Freeport's work and the Republic's bid ----
+    let review = tacsim::concession::review_clock(rig.tw.world()).expect("the Review");
+    let left = review.segments - review.filled;
+    let _ = run(
+        &mut rig.tw,
+        GOD,
+        &format!("@clock/advance {}={left}", review.id.0),
+    );
+    let opened = run(&mut rig.tw, GOD, "@tacsim/port arm on");
+    assert!(opened.contains("Freeport arm: open"), "{opened}");
+    let posted = |rig: &mut Rig, count: usize| {
+        for _ in 0..60 {
+            let arm = tacsim::stockpile::arm(rig.tw.world());
+            if arm.is_some_and(|arm| arm.posts.len() == count) {
+                return;
+            }
+            let _ = fires(rig, 1);
+        }
+        panic!("the arm did not post {count}");
+    };
+    posted(&mut rig, 1);
+    let seen = section(&mut rig, walker, "#1");
+    let operation = &seen["operation"];
+    assert_eq!(
+        (&operation["id"], &operation["phase"]),
+        (&json!(OP), &json!("notice"))
+    );
+    assert_eq!(operation["outcome"], Value::Null);
+    let times = ["declared_ic", "opens_ic", "closes_ic"].map(|at| operation[at].as_i64());
+    let days = times.map(|at| (at.expect("a time") - times[0].expect("a time")) / 86_400);
+    assert_eq!(days, [0, 28, 56]);
+    let kinds = |seen: &Value| {
+        let rows = seen["work"]["rows"].as_array().expect("rows").iter();
+        let mut kinds: Vec<String> = rows.map(|row| row["kind"].to_string()).collect();
+        kinds.sort();
+        kinds
+    };
+    assert_eq!(kinds(&seen), ["\"escort\"", "\"haul\""]);
+    assert_eq!(seen["bid"]["can_sell"], false);
+    assert_eq!(seen["bid"]["port"], "stickney_port");
+
+    // The same jobs are on the board of their port, row for row, and no other is for the operation.
+    let of_board = |rig: &mut Rig, who: ObjId| -> Vec<Value> {
+        let asked = json!({ "sections": ["board"], "venue": "ceres" });
+        let feed = tacsim::port_jobs_feed::PORT_JOBS_FEED;
+        let board = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+        let rows = board["board"]["rows"]
+            .as_array()
+            .expect("the board")
+            .clone();
+        assert!(rows.iter().any(|row| row["for_operation"].is_null()));
+        rows.into_iter()
+            .filter(|row| row["for_operation"] == OP)
+            .collect()
+    };
+    let without_port = |seen: &Value| -> Vec<Value> {
+        let mut rows = seen["work"]["rows"].as_array().expect("rows").clone();
+        for row in &mut rows {
+            assert_eq!(row["port"], "ceres_port", "where it is taken");
+            let row = row.as_object_mut().expect("a row");
+            row.retain(|key, _| !["port", "venue", "port_name"].contains(&key.as_str()));
+        }
+        rows
+    };
+    assert_eq!(without_port(&seen), of_board(&mut rig, walker));
+
+    // From Stickney the haul is out of reach, and says where it loads. The escort and the bid are not.
+    let job = |seen: &Value, kind: &str| {
+        let rows = seen["work"]["rows"].as_array().expect("rows");
+        let row = rows.iter().find(|row| row["kind"] == kind);
+        row.unwrap_or_else(|| panic!("no {kind}: {seen}")).clone()
+    };
+    let word = |row: &Value| row["job"].as_str().expect("a number").to_owned();
+    let seen = section(&mut rig, seller, &hers);
+    let haul = job(&seen, "haul");
+    assert_eq!(haul["can_take"], false);
+    let blocked = haul["take_blocked_text"].as_str().expect("a reason");
+    assert!(blocked.contains("Ceres"), "{blocked}");
+    let sample = {
+        let asked = json!({ "sections": ["isidis_operation"] });
+        crate::support::pull_feed(&mut rig.tw, seller, PORT_NETWORK_FEED, asked)
+    };
+    let shows = [
+        "operation",
+        "stake_text",
+        "holder",
+        "tank_farm/read_ic_day",
+        "clocks",
+        "work/rows/1",
+        "bid",
+        "past/rows",
+    ]
+    .map(|at| format!("/isidis_operation/{at}"));
+    let shows = shows.each_ref().map(String::as_str);
+    crate::port_sample::hold_sample("port_network_isidis.json", &sample, &shows)
+        .expect("the sample");
+    let bid = seen["bid"]["listing_id"].clone();
+    let sell = format!("+market/sell {bid}=all");
+    let sold = take(&mut rig, seller, &hers, &seen, &sell);
+    assert!(sold.contains("Sold "), "{sold}");
+    let after = section(&mut rig, seller, &hers);
+    let remaining = |seen: &Value| seen["bid"]["remaining"].as_u64().expect("a count");
+    assert!(remaining(&after) < remaining(&seen), "{after}");
+    assert_eq!(
+        after["bid"]["can_sell"], false,
+        "there is nothing left to sell"
+    );
+
+    // At Ceres a haul can be taken, and it is no open work then.
+    let seen = section(&mut rig, hauler, &his);
+    let line = format!("+haul/accept {} go", word(&job(&seen, "haul")));
+    let taken = take(&mut rig, hauler, &his, &seen, &line);
+    assert!(taken.contains("You take haul"), "{taken}");
+    let _ = fires(&mut rig, 1);
+    let seen = section(&mut rig, seller, &hers);
+    assert_eq!(kinds(&seen), ["\"escort\""]);
+    let line = format!(
+        "+escort/accept {} with={hers} go",
+        word(&job(&seen, "escort"))
+    );
+    let taken = take(&mut rig, seller, &hers, &seen, &line);
+    assert!(taken.contains("You take escort"), "{taken}");
+    assert_eq!(section(&mut rig, hauler, &his)["work"]["total"], 0);
+    let tomorrow = ic_now(&rig.tw) + 86_400;
+    let _ = to_ic(&mut rig, tomorrow);
+    posted(&mut rig, 2);
+
+    // ---- The window, while it settles, and the result ----
+    let turn = |rig: &mut Rig, phase, outcome| {
+        *frame.phase.lock().expect("lock") = Some(phase);
+        *frame.outcome.lock().expect("lock") = outcome;
+        section(rig, walker, "#1")
+    };
+    let seen = turn(&mut rig, OperationPhase::Running, None);
+    assert_eq!(seen["operation"]["phase"], "open");
+    assert_eq!(seen["work"]["total"], 2);
+    assert!(seen["bid"].is_object(), "{seen}");
+    let won = Some(OperationOutcome::DeclarerSucceeded);
+    let seen = turn(&mut rig, OperationPhase::Settling, won);
+    assert_eq!(seen["operation"]["phase"], "settling");
+    assert_eq!(
+        seen["operation"]["outcome"],
+        Value::Null,
+        "it can still be aborted"
+    );
+    assert_eq!(
+        (&seen["work"]["total"], &seen["bid"]),
+        (&json!(0), &Value::Null)
+    );
+    assert_eq!(of_board(&mut rig, walker), Vec::<Value>::new());
+    let _ = turn(&mut rig, OperationPhase::Settled, won);
+    let _ = fires(&mut rig, 4);
+    let seen = section(&mut rig, walker, "#1");
+    let operation = &seen["operation"];
+    assert_eq!(
+        (&operation["phase"], &operation["outcome"]),
+        (&json!("decided"), &json!("republic"))
+    );
+    assert_eq!(seen["holder"]["side"], "republic");
+    let terms = seen["holder"]["terms_text"].as_str().expect("the terms");
+    assert!(terms.contains("an import duty of 5%"), "{terms}");
+    assert_eq!(seen["past"]["total"], 2);
 }
 
 /// **Doc 50 cut OP.7b: the Republic bids at Stickney while the operation runs** (Q-50-27):

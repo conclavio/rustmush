@@ -24,6 +24,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::{Value, json};
 
 mod feeds;
+mod matches;
 mod spending;
 
 pub use self::feeds::TRADE_SECTIONS;
@@ -34,8 +35,7 @@ use super::exchange_desk::ExchangeTab;
 use super::keys::{Arrow, Key};
 use super::quests::{
     PREFLIGHT_STYLE, QuestDestinationHint, QuestMarker, QuestSuggestedAction,
-    QuestSurfaceMiningStatus, QuestTradeNeed, infer_station_port_from_room_entry,
-    parse_room_markers, preflight_tag,
+    QuestSurfaceMiningStatus, QuestTradeNeed, infer_station_port_from_room_entry, preflight_tag,
 };
 
 /// Panel/query name for port trade & stowage telemetry.
@@ -1156,7 +1156,8 @@ pub struct PortWalkState {
     sim_ai_count: u64,
     sim_ai_class_idx: usize,
     sim_doctrine_idx: usize,
-    sim_history_matches: Vec<super::ground_tactics::SimHistoryReplayEntry>,
+    /// The last matches of the simulator, in place of the Sim tab's rows while the list is open.
+    matches: matches::MatchList,
     cursor_row: usize,
     qty_preset_idx: usize,
     custom_trade_qty: Option<i64>,
@@ -1296,7 +1297,7 @@ impl PortWalkState {
             sim_ai_count: 1,
             sim_ai_class_idx: 1,
             sim_doctrine_idx: 0,
-            sim_history_matches: Vec::new(),
+            matches: matches::MatchList::default(),
             cursor_row: 0,
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
@@ -1680,10 +1681,11 @@ impl PortWalkState {
         self.drawer = None;
         self.armed_drawer_action = None;
         self.editing_hull_name = false;
+        self.matches.open = false;
         self.drawer_log_scroll = 0;
     }
 
-    /// Sync live quest markers from `"tacsim.quests"` onto 2.5D NPC actors & `[E]` focus labels.
+    /// Sync the marks of `"tacsim.marks"` onto 2.5D NPC actors & `[E]` focus labels.
     pub fn observe_quest_markers(&mut self, markers: &[QuestMarker]) {
         if self.quest_markers == markers {
             return;
@@ -1865,6 +1867,8 @@ impl PortWalkState {
                 )),
                 "turn_in" => Some((format!("Complete: {}", m.quest_title), Color::Green)),
                 "available" => Some((format!("Offer: {}", m.quest_title), Color::Yellow)),
+                "passenger" => Some((format!("{} ({})", m.quest_title, m.command), Color::Green)),
+                "crew_hire" => Some((format!("{} ({})", m.quest_title, m.command), Color::Cyan)),
                 _ => Some((format!("Active: {}", m.quest_title), Color::Cyan)),
             };
         }
@@ -1979,12 +1983,13 @@ impl PortWalkState {
         None
     }
 
-    /// The passage mark of the person selected in the Talk drawer.
-    fn selected_npc_passage_marker(&self) -> Option<&QuestMarker> {
+    /// The mark of the person selected in the Talk drawer, when they want passage or are for hire.
+    fn selected_npc_service_mark(&self) -> Option<&QuestMarker> {
         let selected = self.selected_npc_name.trim();
-        self.quest_markers
-            .iter()
-            .find(|m| m.marker == "passenger" && m.npc_name.trim().eq_ignore_ascii_case(selected))
+        self.quest_markers.iter().find(|m| {
+            matches!(m.marker.as_str(), "passenger" | "crew_hire")
+                && m.npc_name.trim().eq_ignore_ascii_case(selected)
+        })
     }
 
     /// Count distinct quests on the currently selected NPC in the Talk drawer.
@@ -2988,6 +2993,8 @@ impl PortWalkState {
                 "turn_in" if recover_rig => format!("[!] {name} — Recover Rig First{step}{more}"),
                 "turn_in" => format!("[?] {name} — Turn In Quest{step}{more}"),
                 "available" => format!("[!] {name} — Quest Available{step}{more}"),
+                "passenger" => format!("[$] {name} — Seeking Passage"),
+                "crew_hire" => format!("[#] {name} — Crew for Hire"),
                 _ => format!("[?] Talk to {name}{step}{more}"),
             };
         }
@@ -3127,7 +3134,6 @@ impl PortWalkState {
         let clean_self = self_name.map(sanitize);
         self.last_room_view = Some(view.clone());
         self.last_self_name.clone_from(&clean_self);
-        self.quest_markers = parse_room_markers(view);
 
         let tac = view.ambient.get("tacsim").and_then(Value::as_object);
         let atlas = view.ambient.get("atlas").and_then(Value::as_object);
@@ -3530,24 +3536,9 @@ impl PortWalkState {
         self.speech_bubbles.insert(key, (text, exp));
     }
 
-    pub fn observe_sys(&mut self, text: &str) {
-        // Always parse `SIM HISTORY` replay rows even if drawer was briefly closed. The server
-        // sends the header and each row as events of their own, newest match first: the header
-        // starts a new list, and each row joins its end.
-        for line in text.lines() {
-            if super::ground_tactics::is_sim_history_header(line) {
-                self.sim_history_matches.clear();
-            }
-            for row in super::ground_tactics::parse_sim_history_lines(line) {
-                if !self
-                    .sim_history_matches
-                    .iter()
-                    .any(|held| held.match_id == row.match_id)
-                {
-                    self.sim_history_matches.push(row);
-                }
-            }
-        }
+    /// Puts the game's lines into the log of the open drawer. It shows them as they came and takes nothing
+    /// from them.
+    pub fn show_in_drawer(&mut self, text: &str) {
         if self.drawer.is_none() {
             return;
         }
@@ -6171,6 +6162,10 @@ impl PortWalkState {
             self.spending.let_go();
         }
 
+        if kind == PortDrawerKind::Sim && self.matches.open && self.match_list_key(&key, &mut out) {
+            return out;
+        }
+
         match key {
             Key::Esc | Key::Ctrl('t') => {
                 self.close_drawer();
@@ -6768,27 +6763,7 @@ impl PortWalkState {
                         out.commands.push(cmd);
                     }
                 }
-                Key::Char('H') => {
-                    out.commands.push("SIM HISTORY".to_string());
-                    self.push_drawer_log("> SIM HISTORY".to_string());
-                }
-                Key::Char('e' | 'E') => {
-                    // B-108: onboard ship simulators reject `SIM REPLAY` (`ship_sim.rs:1837`).
-                    if self.simulator.as_ref().is_some_and(|s| s.is_ship_sim) {
-                        self.push_drawer_log(
-                            "[Sim] Match replay is unavailable in onboard ship simulator bays."
-                                .to_string(),
-                        );
-                    } else if let Some(latest) = self.sim_history_matches.first() {
-                        let cmd = format!("SIM REPLAY {}", latest.match_id);
-                        self.push_drawer_log(format!("> {cmd}"));
-                        out.commands.push(cmd);
-                        self.close_drawer();
-                    } else {
-                        out.commands.push("SIM HISTORY".to_string());
-                        self.push_drawer_log("[Sim] Fetching recent match history...".to_string());
-                    }
-                }
+                Key::Char('H' | 'e' | 'E') => self.show_matches(true),
                 Key::Enter => {
                     if let Some(&(label, cmd)) = self.sim_loadouts().get(self.cursor_row) {
                         let running = self
@@ -6831,10 +6806,10 @@ impl PortWalkState {
                         }
                     }
                 }
-                // A quote books nothing and spends nothing, so one press sends it.
+                // A quote or the crew terms book nothing and spend nothing, so one press sends it.
                 Key::Char('p' | 'P') => {
-                    if let Some(m) = self.selected_npc_passage_marker() {
-                        let cmd = format!("+passage/offer {}", m.npc_id);
+                    if let Some(m) = self.selected_npc_service_mark() {
+                        let cmd = m.command.clone();
                         self.push_drawer_log(format!("> {cmd}"));
                         out.commands.push(cmd);
                     }
@@ -8502,8 +8477,17 @@ impl PortWalkState {
             .border_type(border_type)
             .border_style(Style::default().fg(Color::Cyan))
             .title(Line::from(title_spans));
-        if active == PortDrawerKind::Trade {
-            block = block.title_bottom(" e: prices, depth, your listings, orders and debts ");
+        let own_key = match active {
+            PortDrawerKind::Trade => " e: prices, depth, your listings, orders and debts ",
+            PortDrawerKind::Sim if self.matches.open => "",
+            PortDrawerKind::Sim if self.simulator.as_ref().is_some_and(|sim| sim.is_ship_sim) => {
+                " H: the last runs "
+            }
+            PortDrawerKind::Sim => " H: the last matches and their replays ",
+            _ => "",
+        };
+        if !own_key.is_empty() {
+            block = block.title_bottom(own_key);
         }
         let inner = block.inner(area);
         frame.render_widget(block, area);
@@ -9759,6 +9743,9 @@ impl PortWalkState {
                     Style::default().fg(Color::Green),
                 )));
             }
+            PortDrawerKind::Sim if self.matches.open => {
+                lines.extend(self.matches.lines(self.cursor_row, inner_w, main_budget));
+            }
             PortDrawerKind::Sim => {
                 let sim_hdr = if let Some(ref sim) = self.simulator {
                     if sim.is_ship_sim {
@@ -10088,7 +10075,7 @@ impl PortWalkState {
                 };
                 let builder_line = if is_ship_sim {
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | H:history",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{}",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 } else {
@@ -10096,12 +10083,8 @@ impl PortWalkState {
                     let (_, tier_lbl) = tiers[self.sim_ai_class_idx % tiers.len()];
                     let profiles = super::ground_tactics::SIM_DOCTRINE_PROFILES;
                     let doc_lbl = profiles[self.sim_doctrine_idx % profiles.len()];
-                    let replay_tag = self.sim_history_matches.first().map_or_else(
-                        || "H:history".to_string(),
-                        |m| format!("e:replay #{} ({})", m.match_id, m.badge),
-                    );
                     format!(
-                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl} | {replay_tag}",
+                        "Setup: u:{unit_label} | m:{mode_str} | a:{}v{} | d:{tier_lbl} | p:{doc_lbl}",
                         self.sim_ai_count, self.sim_ai_count,
                     )
                 };
@@ -10217,15 +10200,18 @@ impl PortWalkState {
                         Style::default().fg(quick_col).add_modifier(Modifier::BOLD),
                     )));
                 }
-                if let Some(m) = self.selected_npc_passage_marker() {
+                if let Some(m) = self.selected_npc_service_mark() {
+                    let (act, col) = match m.marker.as_str() {
+                        "passenger" => ("Ask for a fare", Color::Green),
+                        _ => ("Crew terms", Color::Cyan),
+                    };
+                    // The key comes first: the terms of a hand can be longer than the row.
                     lines.push(Line::from(Span::styled(
                         truncate_str(
-                            &format!("[$] {} (p: ask for a fare)", m.quest_title),
+                            &format!("[{}] {act} (p): {}", m.symbol, m.quest_title),
                             inner_w,
                         ),
-                        Style::default()
-                            .fg(Color::Green)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
                 }
                 if let Some(b) = npc_brief
@@ -12441,7 +12427,7 @@ mod tests {
             .map(|w| format!("Week {w:02}: volatiles 100.00cr"))
             .collect::<Vec<_>>()
             .join("\n");
-        st.observe_sys(&history_25);
+        st.show_in_drawer(&history_25);
         assert_eq!(st.drawer_log.len(), 25, "all 25 lines kept");
 
         // Canonical ports (`H-40`) plus lane extraction venues (`clients:G7`) — no invalid legacy slugs.
@@ -12452,36 +12438,6 @@ mod tests {
         for invalid in ["vesta", "pallas", "hygiea", "juno"] {
             assert!(!ids.contains(&invalid), "unexpected legacy slug {invalid}");
         }
-    }
-
-    /// B-142: `SIM HISTORY` answers one event a line, newest match first; `e` replays the
-    /// newest. The lines are the server's own (`tacsim::match_::record::history_lines`).
-    #[test]
-    fn b142_the_replay_key_takes_the_newest_match_of_the_history() {
-        let mut st = PortWalkState::new();
-        let say = |st: &mut PortWalkState, lines: &[&str]| {
-            for line in lines {
-                st.observe_sys(line);
-            }
-            st.sim_history_matches
-                .iter()
-                .map(|m| m.match_id)
-                .collect::<Vec<_>>()
-        };
-        let first = [
-            "The center's last 3 matches, newest first:",
-            "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC  (you flew RA)",
-            "  #11  red won (red held the key spot) [hold]  2 m 0 s  2 v 2  2026-09-24 13:02 UTC",
-            "  #9  draw (time ran out)  9 m 0 s  1 v 1  2026-09-24 12:02 UTC",
-        ];
-        assert_eq!(say(&mut st, &first), [12, 11, 9]);
-        let second = [
-            "The center's last 2 matches, newest first:",
-            "  #13  red won (blue eliminated)  1 m 2 s  2 v 2  2026-09-24 15:02 UTC",
-            "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC",
-        ];
-        assert_eq!(say(&mut st, &second), [13, 12]);
-        assert!(say(&mut st, &["The center has no finished match on record."]).is_empty());
     }
 
     /// The ports and their names are in the file that the server's own test writes for
@@ -13431,20 +13387,6 @@ mod tests {
                 { "id": "#42", "name": "Maren Halvorsen" }
             ]),
         );
-        ambient.insert(
-            "quest_markers".into(),
-            json!([
-                {
-                    "npc_id": "#42",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry",
-                    "category": "guided"
-                }
-            ]),
-        );
         let rv = RoomView {
             id: "#10".into(),
             name: "Port Watch Arrivals".into(),
@@ -13454,6 +13396,19 @@ mod tests {
             zone: None,
             ambient,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [
+                {
+                    "npc_id": "#42",
+                    "npc_name": "Maren Halvorsen",
+                    "marker": "available",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Papers at the Registry",
+                    "category": "guided"
+                }
+            ] }))
+            .1,
+        );
         st.observe_room(&rv, Some("Pilot"));
 
         // 1. Kitty scene JSON carries gold '!' quest marker on Maren
@@ -13499,6 +13454,7 @@ mod tests {
             quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
             quest_title: "First Papers at the Registry".into(),
             category: "guided".into(),
+            command: String::new(),
         }]);
         let scene2 = st.to_feed_value();
         let maren2 = scene2["actors"]
@@ -14788,6 +14744,7 @@ mod tests {
                 quest_key: "side.in_progress".into(),
                 quest_title: "In-Progress Favor".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -14797,6 +14754,7 @@ mod tests {
                 quest_key: "side.offer".into(),
                 quest_title: "One-Shot Audit".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -14806,6 +14764,7 @@ mod tests {
                 quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
                 quest_title: "First Papers at the Registry".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
 
@@ -14846,27 +14805,55 @@ mod tests {
     }
 
     #[test]
-    fn talk_drawer_asks_a_marked_traveler_for_a_fare() {
+    fn a_traveler_and_a_hand_for_hire_have_their_own_act_and_no_quest() {
         let mut st = PortWalkState::new();
-        let marked = |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str| QuestMarker {
-            npc_id: npc_id.into(),
-            npc_name: npc_name.into(),
-            marker: marker.into(),
-            symbol: "$".into(),
-            quest_key: String::new(),
-            quest_title: quest_title.into(),
-            category: "service".into(),
-        };
+        let marked =
+            |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str, command: &str| {
+                QuestMarker {
+                    npc_id: npc_id.into(),
+                    npc_name: npc_name.into(),
+                    marker: marker.into(),
+                    symbol: if marker == "passenger" { "$" } else { "#" }.into(),
+                    quest_key: String::new(),
+                    quest_title: quest_title.into(),
+                    category: "service".into(),
+                    command: command.into(),
+                }
+            };
         st.observe_quest_markers(&[
-            marked("#805", "Nadia Okafor-Sato", "passenger", "Seeks passage"),
-            marked("#806", "Tomas Lindholm", "crew_hire", "Available for crew"),
+            marked(
+                "#805",
+                "Nadia Okafor-Sato",
+                "passenger",
+                "Seeks passage",
+                "+passage/offer #805",
+            ),
+            marked(
+                "#806",
+                "Tomas Lindholm",
+                "crew_hire",
+                "Available for crew",
+                "+sortie/crew",
+            ),
         ]);
-        let line = "[$] Seeks passage (p: ask for a fare)";
-        for (person, asks) in [
-            ("Nadia Okafor-Sato", true),
-            ("Tomas Lindholm", false),
-            ("", false),
+        for (id, person, label, line, command) in [
+            (
+                "#805",
+                "Nadia Okafor-Sato",
+                "[$] Nadia Okafor-Sato — Seeking Passage",
+                "[$] Ask for a fare (p): Seeks passage",
+                "+passage/offer #805",
+            ),
+            (
+                "#806",
+                "Tomas Lindholm",
+                "[#] Tomas Lindholm — Crew for Hire",
+                "[#] Crew terms (p): Available for crew",
+                "+sortie/crew",
+            ),
+            ("", "", "Talk to ", "(p): ", ""),
         ] {
+            assert_eq!(st.format_npc_interact_label(id, person, true), label);
             st.selected_npc_name = person.into();
             st.drawer = Some(PortDrawerKind::Npc);
             let backend = ratatui::backend::TestBackend::new(120, 20);
@@ -14876,15 +14863,12 @@ mod tests {
                 .expect("render npc drawer");
             let cells = &terminal.backend().buffer().content;
             let drawn: String = cells.iter().map(ratatui::buffer::Cell::symbol).collect();
-            assert_eq!(drawn.contains(line), asks, "{person}: {drawn}");
+            assert_eq!(drawn.contains(line), !id.is_empty(), "{person}: {drawn}");
+            assert!(!drawn.contains("quest dialog"), "{person}: {drawn}");
             let sent = st.handle_drawer_key(Key::Char('p'), &[], Instant::now());
             assert_eq!(
                 sent.commands,
-                if asks {
-                    vec!["+passage/offer #805"]
-                } else {
-                    vec![]
-                },
+                Vec::from_iter((!id.is_empty()).then_some(command)),
                 "{person}"
             );
         }
@@ -15089,6 +15073,7 @@ mod tests {
                 quest_key: "q.avail".into(),
                 quest_title: "First Papers".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#18".into(),
@@ -15098,6 +15083,7 @@ mod tests {
                 quest_key: "q.turnin".into(),
                 quest_title: "Ready Turn-In".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
         assert!(
@@ -15334,6 +15320,7 @@ mod tests {
             marker: "available".into(),
             symbol: "!".into(),
             category: "guided".into(),
+            command: String::new(),
             quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
             quest_title: "First Papers at the Registry".into(),
         }]);
@@ -16029,6 +16016,7 @@ mod tests {
                 quest_key: "side.extra_shift".into(),
                 quest_title: "Optional Dockside Shift".into(),
                 category: "optional".into(),
+                command: String::new(),
             },
             QuestMarker {
                 npc_id: "#42".into(),
@@ -16038,6 +16026,7 @@ mod tests {
                 quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll".into(),
                 quest_title: "First Papers at the Registry".into(),
                 category: "guided".into(),
+                command: String::new(),
             },
         ]);
         let best = st
@@ -16359,6 +16348,7 @@ mod tests {
             quest_key: crate::tui::quests::GUIDED_TOUR_KEYS[0].to_string(),
             quest_title: "First Papers at the Registry".to_string(),
             category: "guided".to_string(),
+            command: String::new(),
         }]);
         let (sub_offer, col_offer) = st
             .focused_interactable_quest_subtitle()
@@ -16638,18 +16628,6 @@ mod tests {
         // 1. Ceres Exchange with Rosalind turn_in marker while 0t carbon_ore stowed -> LightRed Recover Rig First
         let mut ex_amb = std::collections::BTreeMap::new();
         ex_amb.insert("tacsim".into(), json!({ "npc_ids": ["#31"] }));
-        ex_amb.insert(
-            "quest_markers".into(),
-            json!([{
-                "npc_id": "#31",
-                "npc_name": "Rosalind Qureshi-Mbeki",
-                "marker": "turn_in",
-                "symbol": "?",
-                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
-                "category": "guided"
-            }]),
-        );
         let ex_view = RoomView {
             id: "#70".into(),
             name: "Ceres Exchange".into(),
@@ -16662,6 +16640,17 @@ mod tests {
             zone: None,
             ambient: ex_amb,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided"
+            }] }))
+            .1,
+        );
         st.observe_room(&ex_view, Some("Pilot"));
         assert!(
             st.interactables

@@ -27,7 +27,7 @@ pub(crate) fn gates_in(v: &Value) -> usize {
     }
 }
 
-/// Everything at `path` in `v`, where `*` is each item of a list.
+/// Everything at `path` in `v`, where `*` is each item of a list and `*haul` each whose `kind` is `haul`.
 pub(crate) fn at<'a>(v: &'a Value, path: &str) -> Vec<&'a Value> {
     let found = with_around(v, path).into_iter();
     found.filter_map(|around| around.last().copied()).collect()
@@ -39,7 +39,11 @@ pub(crate) fn with_around<'a>(v: &'a Value, path: &str) -> Vec<Vec<&'a Value>> {
     steps.fold(vec![vec![v]], |found, step| {
         let inner = |around: Vec<&'a Value>| -> Vec<Vec<&'a Value>> {
             let next: Vec<&'a Value> = match around.last() {
-                Some(Value::Array(items)) if step == "*" => items.iter().collect(),
+                Some(Value::Array(items)) => match step.strip_prefix('*') {
+                    Some("") => items.iter().collect(),
+                    Some(kind) => items.iter().filter(|item| item["kind"] == kind).collect(),
+                    None => Vec::new(),
+                },
                 Some(Value::Object(fields)) => fields.get(step).into_iter().collect(),
                 _ => Vec::new(),
             };
@@ -54,7 +58,7 @@ pub(crate) fn with_around<'a>(v: &'a Value, path: &str) -> Vec<Vec<&'a Value>> {
 /// out the steps of a list, as [`names_in`] does.
 pub(crate) fn name_of(place: &str, path: &str, act: &str) -> String {
     let steps = path.split('/');
-    let steps = steps.filter(|step| !matches!(*step, "" | "*" | "rows"));
+    let steps = steps.filter(|step| !matches!(*step, "" | "rows") && !step.starts_with('*'));
     let steps: String = steps.map(|step| format!("/{step}")).collect();
     format!("{place}{steps}/can_{act}")
 }

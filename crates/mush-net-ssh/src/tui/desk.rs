@@ -499,7 +499,9 @@ impl<T: DeskTab> DeskState<T> {
             RowAct::Open { .. } | RowAct::Read => None,
         };
         let lines = enter.into_iter().chain((row.detail)());
-        lines.flat_map(|line| wrapped(&line)).collect()
+        lines
+            .flat_map(|line| wrapped(&line, text_width()))
+            .collect()
     }
 
     pub fn draw(&self, frame: &mut Frame<'_>, area: Rect, feeds: DeskFeeds<'_>) {
@@ -645,7 +647,7 @@ impl<T: DeskTab> DeskState<T> {
                 DeskLine::Note(note) => {
                     let mut note = note.clone();
                     note.spans.insert(0, Span::raw("  "));
-                    rows.extend(wrapped(&note));
+                    rows.extend(wrapped(&note, text_width()));
                     continue;
                 }
                 DeskLine::Row(row) => row.label.clone(),
@@ -739,8 +741,8 @@ fn heading(text: String) -> Span<'static> {
 }
 
 /// A line in as many rows as it takes.
-fn wrapped(line: &Line<'static>) -> Vec<Line<'static>> {
-    let rows = wrap_spans(&line.spans, text_width());
+pub(super) fn wrapped(line: &Line<'static>, width: usize) -> Vec<Line<'static>> {
+    let rows = wrap_spans(&line.spans, width);
     rows.into_iter()
         .map(|spans| Line::from(spans).style(line.style))
         .collect()

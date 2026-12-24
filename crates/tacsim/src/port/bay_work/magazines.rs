@@ -17,6 +17,10 @@
 //!   storefront, as a replaced part is) at the good's catalogue price, and that price joins the
 //!   fee held in escrow ([`split`]). Both are drawn when the work is done, in the order's one draw.
 //!
+//! **Her decoy canisters are loaded with them** (doc 53 Q-53-13): the job names
+//! [`DECOY_RACK`] and no good, since the goods table has no canister. They are the workshop's
+//! own, as a beam's charge is, so only a workshop loads them and she pays the labour alone.
+//!
 //! The labour is the tariff's per round and its time per mount, at the operator's multiplier, as
 //! the ground's. The draw counts the rounds' kilograms into her bay record's `loaded`, which the
 //! matter census reads (doc 48 cut EX.0).
@@ -33,6 +37,7 @@ use mush_tactics::{TacticalUnit, UnitMutationPlan, apply};
 use super::act::GoodUnits;
 use super::jobs::{BayJob, QuotedJob};
 use crate::definitions::GoodsTable;
+use crate::definitions::space_mount::DECOY_RACK;
 use crate::port_tick::Reads;
 use crate::space::custody;
 
@@ -52,18 +57,19 @@ pub const SHORT_OF_ROUNDS: &str =
 /// and the ammunition that loads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Magazine {
-    /// The mount's id on her hull.
+    /// The mount's id on her hull, or [`DECOY_RACK`].
     pub mount: String,
     /// The rounds it holds.
     pub left: u32,
     /// What her fit stows: the most it holds.
     pub stow: u32,
-    /// The ammunition that loads it ([`TORPEDO_AMMUNITION`] and its siblings).
-    pub ammunition: &'static str,
+    /// The ammunition that loads it ([`TORPEDO_AMMUNITION`] and its siblings), or `None` for
+    /// her decoy canisters, which no good loads.
+    pub ammunition: Option<&'static str>,
 }
 
 /// **Every magazine `unit` carries**, with what it holds: her fit's tube families, spinal guns
-/// and point-defence rotaries, read against what her unit kept
+/// and point-defence rotaries, then her decoy canisters, read against what her unit kept
 /// ([`custody::kept_magazines`]). Empty for a unit that flies no space fit (a ground unit).
 #[must_use]
 pub fn magazines(unit: &TacticalUnit) -> Vec<Magazine> {
@@ -73,7 +79,7 @@ pub fn magazines(unit: &TacticalUnit) -> Vec<Magazine> {
     }
     let full = custody::space_unit_overlay_for_id(id);
     let kept = custody::kept_magazines(unit);
-    let magazine = |mount: &str, stow: u32, ammunition: &'static str| Magazine {
+    let magazine = |mount: &str, stow: u32, ammunition: Option<&'static str>| Magazine {
         mount: mount.to_owned(),
         left: kept.get(mount).copied().map_or(stow, |left| left.min(stow)),
         stow,
@@ -84,22 +90,25 @@ pub fn magazines(unit: &TacticalUnit) -> Vec<Magazine> {
         out.push(magazine(
             &tube.id,
             u32::from(tube.magazine_remaining),
-            TORPEDO_AMMUNITION,
+            Some(TORPEDO_AMMUNITION),
         ));
     }
     for gun in &full.railguns {
         out.push(magazine(
             &gun.id,
             u32::from(gun.rounds_remaining),
-            SPINAL_AMMUNITION,
+            Some(SPINAL_AMMUNITION),
         ));
     }
     for pd in &full.pdcs {
         out.push(magazine(
             &pd.id,
             pd.ammo_remaining,
-            POINT_DEFENCE_AMMUNITION,
+            Some(POINT_DEFENCE_AMMUNITION),
         ));
+    }
+    if full.decoys_remaining > 0 {
+        out.push(magazine(DECOY_RACK, u32::from(full.decoys_remaining), None));
     }
     out
 }
@@ -108,7 +117,7 @@ pub fn magazines(unit: &TacticalUnit) -> Vec<Magazine> {
 /// the whole units of its good that fit in what it is short, and the rounds they hold. The
 /// labour is `tariff.cost_per_ammo_round` a round and its time `duration_ic_rearm_component` a
 /// mount, as the ground's rearm. A magazine short by less than one unit of its good, or whose
-/// good the goods table does not carry, has no job.
+/// good the goods table does not carry, has no job. Her decoy canisters load whole.
 #[must_use]
 pub fn quote_jobs(
     unit: &TacticalUnit,
@@ -118,18 +127,24 @@ pub fn quote_jobs(
     magazines(unit)
         .into_iter()
         .filter_map(|magazine| {
-            let good = goods.munitions_for(magazine.ammunition)?;
-            let per = good.munitions.as_ref()?.rounds_per_unit.max(1);
-            let units = magazine.stow.saturating_sub(magazine.left) / per;
-            if units == 0 {
+            let short = magazine.stow.saturating_sub(magazine.left);
+            let (good, units, rounds) = match magazine.ammunition {
+                Some(ammunition) => {
+                    let good = goods.munitions_for(ammunition)?;
+                    let per = good.munitions.as_ref()?.rounds_per_unit.max(1);
+                    let units = short / per;
+                    (Some(good.id.clone()), units, units.saturating_mul(per))
+                }
+                None => (None, 0, short),
+            };
+            if rounds == 0 {
                 return None;
             }
-            let rounds = units.saturating_mul(per);
             Some(QuotedJob {
                 job: BayJob::Magazine {
                     mount: ComponentId::new(magazine.mount.as_str()).ok()?,
                     rounds: i64::from(rounds),
-                    good: good.id.clone(),
+                    good,
                     units: u64::from(units),
                 },
                 cost_minor: u64::from(rounds).saturating_mul(tariff.cost_per_ammo_round),
@@ -146,7 +161,12 @@ pub fn quote_jobs(
 pub fn magazine_goods(jobs: &[QuotedJob]) -> Vec<GoodUnits> {
     let mut goods: BTreeMap<CanonicalId, u64> = BTreeMap::new();
     for job in jobs {
-        if let BayJob::Magazine { good, units, .. } = &job.job {
+        if let BayJob::Magazine {
+            good: Some(good),
+            units,
+            ..
+        } = &job.job
+        {
             let sum = goods.entry(good.clone()).or_default();
             *sum = sum.saturating_add(*units);
         }
@@ -228,7 +248,11 @@ pub fn split(
         let price = unit_price(goods, &need.good);
         let mut hold_left = from_hold;
         for job in jobs.iter_mut() {
-            if let BayJob::Magazine { good, units, .. } = &job.job
+            if let BayJob::Magazine {
+                good: Some(good),
+                units,
+                ..
+            } = &job.job
                 && *good == need.good
             {
                 let taken = (*units).min(hold_left);
