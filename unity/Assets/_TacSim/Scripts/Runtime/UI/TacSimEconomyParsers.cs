@@ -1228,46 +1228,6 @@ namespace TacSim.UI
 
         // ── Wave J: Core Shop (`+core`), License (`+license`) ──
 
-        public static string BuildCoopRefitCommand(bool toProspector)
-        {
-            return toProspector ? "+coop/refit prospector" : "+coop/refit standard";
-        }
-
-        public static CoopDrydockReadiness EvaluateCoopDrydockReadiness(
-            TacSimTradeAndShipState trade,
-            TacSimBayFacts bay)
-        {
-            var res = new CoopDrydockReadiness();
-            string cls = trade != null
-                ? $"{trade.ShipHullClass} {trade.ShipUnitId}".Trim().ToLowerInvariant()
-                : string.Empty;
-            if (cls.Contains("dray_p") || cls.Contains("dray-p") || cls.Contains("prospector"))
-                res.CurrentVariant = "prospector";
-            else if (cls.Contains("dray"))
-                res.CurrentVariant = "standard";
-            else if (!string.IsNullOrEmpty(cls))
-                res.CurrentVariant = "other";
-            else
-                res.CurrentVariant = "unknown";
-
-            bool dockedOk = trade != null && !string.IsNullOrEmpty(trade.ShipDockedPort) && !trade.IsVoyageUnderWay;
-            bool cargoOk = trade == null || QuestRefitHoldReadiness.Of(trade).CargoEmpty;
-            bool bayOk = bay?.HasOpenOrder == false && bay.NeedsRepair == false;
-
-            res.Checks.Add(new CoopDrydockCheck { Label = "Docked at Co-op Port", Ok = dockedOk, Detail = dockedOk ? "Ship berthed & stationary" : "Must be docked (not under way)" });
-            res.Checks.Add(new CoopDrydockCheck { Label = "Cargo Hold Empty", Ok = cargoOk, Detail = cargoOk ? "0 t cargo (tank and stores stay aboard)" : $"{trade.HoldMassKg / 1000.0:0.0} t cargo must be cleared" });
-            res.Checks.Add(new CoopDrydockCheck { Label = "Bay Clear & Sound", Ok = bayOk, Detail = bayOk ? "No open bay work or damage"
-                : bay?.HasOpenOrder == true ? "Open bay order in progress"
-                : bay?.NeedsRepair == true ? "Repair hull damage before refit"
-                : "Whether she has open bay work or damage is unknown" });
-
-            bool allOk = dockedOk && cargoOk && bayOk && res.CurrentVariant != "other";
-            res.AllChecksGreen = allOk;
-            res.CanRefitProspector = allOk && res.CurrentVariant != "prospector";
-            res.CanRefitStandard = allOk && res.CurrentVariant != "standard";
-            return res;
-        }
-
         private static readonly Regex RxLicNone = new Regex(
             @"^You\s+hold\s+no\s+prospecting\s+license\.\s*(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -1411,22 +1371,6 @@ namespace TacSim.UI
 
             return res;
         }
-    }
-
-    public sealed class CoopDrydockCheck
-    {
-        public string Label = string.Empty;
-        public bool Ok;
-        public string Detail = string.Empty;
-    }
-
-    public sealed class CoopDrydockReadiness
-    {
-        public string CurrentVariant = "unknown";
-        public bool CanRefitProspector;
-        public bool CanRefitStandard;
-        public bool AllChecksGreen;
-        public List<CoopDrydockCheck> Checks { get; } = new List<CoopDrydockCheck>();
     }
 
     public sealed class ParsedAccountStanding
@@ -7945,53 +7889,7 @@ namespace TacSim.UI
             return plan;
         }
 
-        // ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
-
-        public static HullVariantRefitAdvisorPlan BuildHullVariantRefitAdvisor(
-            CoopDrydockReadiness drydock,
-            MiningYieldAdvisorPlan miningYield = null)
-        {
-            string curVar = drydock != null ? drydock.CurrentVariant : "unknown";
-            var checks = drydock?.Checks;
-            var failed = new List<string>();
-            int totalChecks = checks != null ? checks.Count : 0;
-            if (checks != null)
-            {
-                for (int i = 0; i < checks.Count; i++)
-                    if (!checks[i].Ok) failed.Add($"{checks[i].Label}: {checks[i].Detail}");
-            }
-            int passed = totalChecks - failed.Count;
-            bool allGreen = drydock != null && drydock.AllChecksGreen;
-
-            long bestMining = miningYield != null ? Math.Max(0L, miningYield.BestFullHoldRevenueMinor) : 0L;
-            // The refit is permanent, and freight has no price here (`PassageNotKnown`), so the card recommends nothing.
-            string recLabel = curVar == "other" ? "Non-Dray Hull" : "Not Compared";
-
-            bool canProsp = drydock != null && drydock.CanRefitProspector;
-            bool canStd = drydock != null && drydock.CanRefitStandard;
-            string note = failed.Count > 0
-                ? $"Drydock blocked ({failed.Count} gate(s)): {failed[0]}."
-                : $"All {totalChecks} drydock gates green — ready for permanent Dray / Dray-P re-dressing.";
-            if (curVar == "other")
-                note = "Co-op drydock re-dressing applies to Dray and Prospector Dray hulls.";
-
-            var plan = new HullVariantRefitAdvisorPlan
-            {
-                CurrentVariant = curVar,
-                AllDrydockChecksGreen = allGreen,
-                PassedCheckCount = passed,
-                TotalCheckCount = totalChecks,
-                BestMiningHoldRevenueMinor = bestMining,
-                RecommendationLabel = recLabel,
-                AdvisoryNote = note,
-                CanRefitProspector = canProsp,
-                CanRefitStandard = canStd,
-                RefitProspectorCommand = canProsp ? "+coop/refit prospector" : string.Empty,
-                RefitStandardCommand = canStd ? "+coop/refit standard" : string.Empty
-            };
-            plan.FailedCheckLabels.AddRange(failed);
-            return plan;
-        }
+        // ── Wave PG: Carrier Journey Departure Readiness Advisor ──
 
         public static CarrierJourneyAdvisorPlan BuildCarrierJourneyAdvisor(
             ParsedJourneyDesk journeyDesk)
@@ -16078,22 +15976,6 @@ namespace TacSim.UI
         public string InspectDestPoolCommand = string.Empty;
         public string TopWreckListLotsCommand = string.Empty;
         public List<WreckRecoverySiteSummary> Sites { get; } = new List<WreckRecoverySiteSummary>();
-    }
-
-    public sealed class HullVariantRefitAdvisorPlan
-    {
-        public string CurrentVariant = "unknown";
-        public bool AllDrydockChecksGreen;
-        public int PassedCheckCount;
-        public int TotalCheckCount;
-        public long BestMiningHoldRevenueMinor;
-        public string RecommendationLabel = "Not Compared";
-        public string AdvisoryNote = string.Empty;
-        public bool CanRefitProspector;
-        public bool CanRefitStandard;
-        public string RefitProspectorCommand = string.Empty;
-        public string RefitStandardCommand = string.Empty;
-        public List<string> FailedCheckLabels { get; } = new List<string>();
     }
 
     public sealed class CarrierJourneyAdvisorPlan

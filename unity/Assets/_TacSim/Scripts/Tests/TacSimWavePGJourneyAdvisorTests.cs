@@ -9,9 +9,9 @@ using UnityEngine;
 namespace TacSim.Tests
 {
     /// <summary>
-    /// Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor.
+    /// Wave PG: Carrier Journey Departure Readiness Advisor.
     /// </summary>
-    public sealed class TacSimWavePGHullVariantRefitAndJourneyAdvisorTests
+    public sealed class TacSimWavePGJourneyAdvisorTests
     {
         private static TacSimTradeAndShipState BuildDrydockReadyTradeFixture()
         {
@@ -56,24 +56,6 @@ namespace TacSim.Tests
         };
 
         [Test]
-        public void BuildHullVariantRefitAdvisor_EvaluatesDrydockGatesAndRecommendsNoPermanentRefit()
-        {
-            var trade = BuildDrydockReadyTradeFixture();
-            var drydock = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(trade, TacSimBayRows.Of());
-            var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade);
-
-            var plan = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(drydock, mining);
-            Assert.AreEqual("standard", plan.CurrentVariant);
-            Assert.IsTrue(plan.AllDrydockChecksGreen);
-            Assert.IsTrue(plan.CanRefitProspector);
-            Assert.AreEqual("+coop/refit prospector", plan.RefitProspectorCommand);
-            Assert.AreEqual(string.Empty, plan.RefitStandardCommand);
-
-            // With freight not priced there is nothing to compare, so the permanent refit is not recommended.
-            Assert.AreEqual("Not Compared", plan.RecommendationLabel);
-        }
-
-        [Test]
         public void BuildCarrierJourneyAdvisor_ComputesRemainingTransitAndNeverClearsADeparture()
         {
             var desk = TacSimEconomyParsers.ParseJourneyLines(PlannedJourneyLines);
@@ -89,7 +71,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_WavePGAdvisorEmitsRefitAndJourneyCommitWithTwoClickGuards()
+        public void EconomyPanels_WavePGAdvisorEmitsJourneyCommitWithATwoClickGuard()
         {
             var root = new GameObject("WavePGRoot");
             try
@@ -106,17 +88,8 @@ namespace TacSim.Tests
                 BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row())));
                 panels.SetProfitAdvisorOpen(true);
 
-                Assert.IsNotNull(panels.LatestHullVariantRefit);
-                Assert.IsTrue(panels.LatestHullVariantRefit.CanRefitProspector);
                 Assert.IsNotNull(panels.LatestCarrierJourneyAdvisor);
                 Assert.IsTrue(panels.LatestCarrierJourneyAdvisor.HasPlannedJourney);
-
-                // 2-click confirmation guard on permanent Prospector drydock refit:
-                int beforeRefit = emitted.Count;
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("variant_refit_prospector", string.Empty));
-                Assert.AreEqual(beforeRefit, emitted.Count, "First click on PROSPECTOR refit must arm confirm only.");
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("variant_refit_prospector", string.Empty));
-                Assert.AreEqual("+coop/refit prospector", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("journey_adv_refresh", string.Empty));
                 Assert.AreEqual("@journey", emitted[emitted.Count - 1]);

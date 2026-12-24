@@ -578,14 +578,10 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _wreckLogListLotsBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public TreasuryLiquidityAdvisorPlan LatestTreasuryLiquidity { get; private set; }
         public WreckRecoveryLogisticsPlan LatestWreckRecoveryLogistics { get; private set; }
-        // Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor
-        private Button _variantRefitBayBtn;
-        private Button _variantRefitProspectorBtn;
-        private Button _variantRefitStandardBtn;
+        // Wave PG: Carrier Journey Departure Readiness Advisor
         private Button _journeyAdvRefreshBtn;
         private Button _journeyAdvShowBtn;
         private Button _journeyAdvCommitBtn;
-        public HullVariantRefitAdvisorPlan LatestHullVariantRefit { get; private set; }
         public CarrierJourneyAdvisorPlan LatestCarrierJourneyAdvisor { get; private set; }
         // Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer
         private Button _spreadMatrixRefreshBtn;
@@ -890,9 +886,7 @@ namespace TacSim.UI
         private readonly Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Image> _industryCatButtonImgs =
             new Dictionary<TacSimEconomyParsers.IndustryCatalogCategory, Image>();
         private Button _firstCatalogQuoteBtn;
-        // Wave NW: Bay Workbench selective jobs, drydock/fit/strip/scrap/return & permanent Co-op Drydock
-        private Button _coopDrydockProspectorBtn;
-        private Button _coopDrydockStandardBtn;
+        // Wave NW: Bay Workbench selective jobs, fit/strip/scrap/return
         private int _firstRepriceSuggestedCr;
         private string _postPricingGoodRef = string.Empty;
         private readonly List<string> _staleListingWithdrawCmds = new List<string>();
@@ -918,6 +912,8 @@ namespace TacSim.UI
         private string _industryQuestCommand = string.Empty;
         private bool _industryQuestIsWayfinder;
         private bool _industryQuestIsClearHold;
+        /// <summary>The button shows what the Co-op's yard would do with her.</summary>
+        private bool _industryQuestIsYard;
         private bool _industryQuestClosesTradeModal;
 
         public event Action OnIndustryQuestWayfinderRequested;
@@ -1259,23 +1255,6 @@ namespace TacSim.UI
         {
             if (_firstCatalogQuoteBtn == null || !_firstCatalogQuoteBtn.interactable) return false;
             _firstCatalogQuoteBtn.onClick.Invoke();
-            return true;
-        }
-
-        // Wave NW live button test hooks
-        public string CoopDrydockSummarySnapshot { get; private set; } = string.Empty;
-
-        public bool IsCoopDrydockRefitInteractable(bool toProspector)
-        {
-            var btn = toProspector ? _coopDrydockProspectorBtn : _coopDrydockStandardBtn;
-            return btn != null && btn.interactable;
-        }
-
-        public bool TriggerCoopDrydockRefitForTests(bool toProspector)
-        {
-            var btn = toProspector ? _coopDrydockProspectorBtn : _coopDrydockStandardBtn;
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
             return true;
         }
 
@@ -1653,9 +1632,6 @@ namespace TacSim.UI
                 "wreck_log_vaults" => _wreckLogVaultsBtn,
                 "wreck_log_dest" => _wreckLogInspectDestBtn,
                 "wreck_log_lots" => _wreckLogListLotsBtns.TryGetValue(k, out var wll) ? wll : null,
-                "variant_refit_bay" => _variantRefitBayBtn,
-                "variant_refit_prospector" => _variantRefitProspectorBtn,
-                "variant_refit_standard" => _variantRefitStandardBtn,
                 "journey_adv_refresh" => _journeyAdvRefreshBtn,
                 "journey_adv_show" => _journeyAdvShowBtn,
                 "journey_adv_commit" => _journeyAdvCommitBtn,
@@ -2352,6 +2328,11 @@ namespace TacSim.UI
                 OnIndustryQuestClearHoldRequested?.Invoke();
                 return true;
             }
+            if (_industryQuestIsYard)
+            {
+                ShowYard();
+                return true;
+            }
             if (_industryQuestIsWayfinder)
             {
                 OnIndustryQuestWayfinderRequested?.Invoke();
@@ -2471,6 +2452,7 @@ namespace TacSim.UI
             _industryQuestCommand = string.Empty;
             _industryQuestIsWayfinder = false;
             _industryQuestIsClearHold = false;
+            _industryQuestIsYard = false;
             _industryQuestClosesTradeModal = false;
             if (_industryQuestBanner != null)
             {
@@ -2480,18 +2462,18 @@ namespace TacSim.UI
                     bool hasStowageSummary = !string.IsNullOrEmpty(refitReadinessSummary);
                     bool refitBlocked = hasStowageSummary && !refitReady;
                     _industryQuestIsClearHold = refitBlocked;
-                    _industryQuestCommand = coopActionCommand.Trim();
+                    _industryQuestIsYard = !refitBlocked;
                     if (_industryQuestLabel != null)
                     {
                         string hdr = string.IsNullOrEmpty(coopActionLabel) ? "REFIT DRAY-P" : coopActionLabel.ToUpperInvariant();
-                        string detail = hasStowageSummary ? refitReadinessSummary : _industryQuestCommand;
+                        string detail = hasStowageSummary ? refitReadinessSummary : coopActionCommand.Trim();
                         string prefix = refitBlocked
                             ? "[CLEAR HOLD FIRST]"
-                            : (hasStowageSummary ? "[READY TO REFIT]" : "[QUEST]");
+                            : (hasStowageSummary ? "[HOLD CLEAR]" : "[QUEST]");
                         _industryQuestLabel.text = $"{prefix} {hdr} — {detail}{stepSuffix}";
                     }
                     if (_industryQuestBtnLabel != null)
-                        _industryQuestBtnLabel.text = refitBlocked ? "CLEAR HOLD AT EXCHANGE" : $"Run {_industryQuestCommand}";
+                        _industryQuestBtnLabel.text = refitBlocked ? "CLEAR HOLD AT EXCHANGE" : "SHOW THE CO-OP YARD";
                     if (_industryQuestBannerBg != null)
                         _industryQuestBannerBg.color = refitReady
                             ? new Color(0.08f, 0.34f, 0.22f, 0.94f)
@@ -2700,6 +2682,7 @@ namespace TacSim.UI
             ForgetBay();
             ForgetWorks();
             ForgetMind();
+            _sentRefit.Forget();
             ForgetJobs();
             ClearCardsContainer(_bookCardsRoot, _bookCardsPanel);
             LatestInventoryLots = new ParsedInventoryLotsView();
@@ -2811,11 +2794,7 @@ namespace TacSim.UI
             _wreckLogVaultsBtn = null;
             _wreckLogInspectDestBtn = null;
             _wreckLogListLotsBtns.Clear();
-            LatestHullVariantRefit = null;
             LatestCarrierJourneyAdvisor = null;
-            _variantRefitBayBtn = null;
-            _variantRefitProspectorBtn = null;
-            _variantRefitStandardBtn = null;
             _journeyAdvRefreshBtn = null;
             _journeyAdvShowBtn = null;
             _journeyAdvCommitBtn = null;
@@ -4572,14 +4551,14 @@ namespace TacSim.UI
             });
 
             var recipeRow = CreateRow(IndustryTabBody.transform, "WorksRecipesRow", -82f, -44f);
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining (5)");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Munitions, "Munitions (7)");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Parts, "Parts (13)");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Modules, "Modules (3)");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.LightYard, "Light Yard (6)");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.HeavyYard, "Heavy Yard (11)");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Refining, "Refining");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Munitions, "Munitions");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Parts, "Parts");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Modules, "Modules");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.LightYard, "Light Yard");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.HeavyYard, "Heavy Yard");
             AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Chains, "Ore Chains (3)");
-            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Drydock, "Co-op Drydock");
+            AddIndustryCategoryButton(recipeRow, TacSimEconomyParsers.IndustryCatalogCategory.Drydock, "Co-op Yard");
 
             var orderRow = CreateRow(IndustryTabBody.transform, "OrderEscrowRow", -126f, -88f);
             _industryBatchQtyInput = CreateMiniInput(orderRow, "Qty", "1");
@@ -4892,6 +4871,8 @@ namespace TacSim.UI
 
         private void AddIndustryCategoryButton(Transform parent, TacSimEconomyParsers.IndustryCatalogCategory cat, string label)
         {
+            int count = TacSimEconomyParsers.GetIndustryCatalogEntries(cat).Count;
+            if (count > 0) label = $"{label} ({count})";
             var btn = CreateButton(parent, label, new Color(0.14f, 0.28f, 0.40f), () =>
             {
                 _selectedIndustryCategory = cat;
@@ -4921,11 +4902,8 @@ namespace TacSim.UI
             if (_industryCatalogRoot == null || _industryCatalogPanel == null) return;
             ClearCardsContainer(_industryCatalogRoot, _industryCatalogPanel);
             _firstCatalogQuoteBtn = null;
-            _coopDrydockProspectorBtn = null;
-            _coopDrydockStandardBtn = null;
             VisibleIndustryCatalogCountSnapshot = 0;
             IndustryCatalogSummarySnapshot = string.Empty;
-            CoopDrydockSummarySnapshot = string.Empty;
 
             foreach (var kv in _industryCatButtonImgs)
             {
@@ -4944,49 +4922,7 @@ namespace TacSim.UI
             _industryCatalogPanel.SetActive(true);
             if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Drydock)
             {
-                var readiness = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(trade, ShipBay(trade));
-                VisibleIndustryCatalogCountSnapshot = readiness.Checks.Count;
-                var headRow = CreateCardRow(_industryCatalogRoot, "CoopDrydockHead", new Color(0.10f, 0.22f, 0.34f, 0.96f), 46f);
-                string curLbl = readiness.CurrentVariant == "prospector"
-                    ? "Current: Dray-P Prospector (86t + 2-rig bay)"
-                    : (readiness.CurrentVariant == "standard"
-                        ? "Current: Standard Dray (100t bulk hold)"
-                        : "Co-op Dray <-> Dray-P Re-Dress");
-                var hl = CreateText(headRow.transform, $"[CO-OP DRYDOCK] {curLbl}\nIn-place refit at programme Co-op desk (magazines preserved).", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(hl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-286f, -2f));
-
-                _coopDrydockProspectorBtn = CreateConfirmButton(headRow.transform, "REFIT DRAY-P", "CONFIRM P?",
-                    readiness.CanRefitProspector ? new Color(0.14f, 0.50f, 0.36f) : new Color(0.24f, 0.26f, 0.30f),
-                    () => NotifyIndustryConfirm("+coop/refit prospector"),
-                    () => readiness.CanRefitProspector ? TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: true) : null);
-                _coopDrydockProspectorBtn.interactable = readiness.CanRefitProspector;
-                var pTxt = _coopDrydockProspectorBtn.GetComponentInChildren<Text>();
-                if (pTxt != null) pTxt.fontSize = 9;
-                SetRect(_coopDrydockProspectorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 5f), new Vector2(-146f, -5f));
-
-                _coopDrydockStandardBtn = CreateConfirmButton(headRow.transform, "REFIT STANDARD", "CONFIRM STD?",
-                    readiness.CanRefitStandard ? new Color(0.20f, 0.44f, 0.58f) : new Color(0.24f, 0.26f, 0.30f),
-                    () => NotifyIndustryConfirm("+coop/refit standard"),
-                    () => readiness.CanRefitStandard ? TacSimEconomyParsers.BuildCoopRefitCommand(toProspector: false) : null);
-                _coopDrydockStandardBtn.interactable = readiness.CanRefitStandard;
-                var sTxt = _coopDrydockStandardBtn.GetComponentInChildren<Text>();
-                if (sTxt != null) sTxt.fontSize = 9;
-                SetRect(_coopDrydockStandardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 5f), new Vector2(-8f, -5f));
-
-                var drySb = new List<string> { curLbl };
-                for (int ci = 0; ci < readiness.Checks.Count; ci++)
-                {
-                    var chk = readiness.Checks[ci];
-                    var cRow = CreateCardRow(_industryCatalogRoot, $"DrydockChk_{ci}",
-                        chk.Ok ? new Color(0.08f, 0.24f, 0.18f, 0.92f) : new Color(0.30f, 0.12f, 0.14f, 0.92f), 26f);
-                    string mark = chk.Ok ? "[OK]" : "[BLOCK]";
-                    string txt = $"{mark} {chk.Label}: {chk.Detail}";
-                    drySb.Add(txt);
-                    summaryLines.Add(txt);
-                    var cl = CreateText(cRow.transform, txt, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                }
-                CoopDrydockSummarySnapshot = string.Join(" | ", drySb);
+                DrawYard();
             }
             else if (_selectedIndustryCategory == TacSimEconomyParsers.IndustryCatalogCategory.Chains)
             {
@@ -5373,6 +5309,7 @@ namespace TacSim.UI
             FollowBay(tab == TradeTerminalTab.Industry, feeds);
             FollowWorks(tab == TradeTerminalTab.Industry, feeds);
             FollowMind(tab == TradeTerminalTab.Industry, feeds);
+            FollowYard(tab == TradeTerminalTab.Industry, feeds);
             FollowJobs(tab == TradeTerminalTab.Jobs, tab == TradeTerminalTab.Industry && _profitAdvisorOpen, feeds);
         }
 
@@ -6296,7 +6233,7 @@ namespace TacSim.UI
             var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
             var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ulong data = TacSimDrawnData.Digest(
-                BayDrawnFrom(), WorksDrawnFrom(), MindDrawnFrom(), wrkDesk, autoDesk,
+                BayDrawnFrom(), WorksDrawnFrom(), MindDrawnFrom(), YardDrawnFrom(), wrkDesk, autoDesk,
                 journeyMindDesk, campaignDesk,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
@@ -6394,9 +6331,6 @@ namespace TacSim.UI
             _wreckLogVaultsBtn = null;
             _wreckLogInspectDestBtn = null;
             _wreckLogListLotsBtns.Clear();
-            _variantRefitBayBtn = null;
-            _variantRefitProspectorBtn = null;
-            _variantRefitStandardBtn = null;
             _journeyAdvRefreshBtn = null;
             _journeyAdvShowBtn = null;
             _journeyAdvCommitBtn = null;
@@ -7517,33 +7451,7 @@ namespace TacSim.UI
                     _wreckLogListLotsBtns[wid] = lBtn;
                 }
 
-                // Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor
-                var drydockReadiness = TacSimEconomyParsers.EvaluateCoopDrydockReadiness(tradeForIndustry, shipBay);
-                LatestHullVariantRefit = TacSimEconomyParsers.BuildHullVariantRefitAdvisor(
-                    drydockReadiness, LatestMiningYieldAdvisor);
-                var hvr = LatestHullVariantRefit;
-                var hvrc = CreateCardRow(_industryOrderCardsRoot, "HullVariantRefitCard", hvr.AllDrydockChecksGreen ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f), 40f);
-                var hvrl = CreateText(hvrc.transform, $"[REFIT: {hvr.RecommendationLabel}] {hvr.CurrentVariant.ToUpperInvariant()} ({hvr.PassedCheckCount}/{hvr.TotalCheckCount} gates) · Mine {TacSimEconomyParsers.FormatMinorCreditsCompact(hvr.BestMiningHoldRevenueMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(hvrl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-284f, -2f));
-                _variantRefitBayBtn = CreateButton(hvrc.transform, "BAY", new Color(0.18f, 0.36f, 0.50f), () => ShowBay());
-                SetRect(_variantRefitBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-278f, 4f), new Vector2(-224f, -4f));
-                if (!string.IsNullOrEmpty(hvr.RefitProspectorCommand))
-                {
-                    string rpCmd = hvr.RefitProspectorCommand;
-                    _variantRefitProspectorBtn = CreateConfirmButton(hvrc.transform, "PROSPECTOR", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
-                        () => NotifyIndustryConfirm(rpCmd),
-                        () => rpCmd);
-                    SetRect(_variantRefitProspectorBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-218f, 4f), new Vector2(-114f, -4f));
-                }
-                if (!string.IsNullOrEmpty(hvr.RefitStandardCommand))
-                {
-                    string rsCmd = hvr.RefitStandardCommand;
-                    _variantRefitStandardBtn = CreateConfirmButton(hvrc.transform, "STANDARD", "CONFIRM", new Color(0.16f, 0.46f, 0.38f),
-                        () => NotifyIndustryConfirm(rsCmd),
-                        () => rsCmd);
-                    SetRect(_variantRefitStandardBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
-                }
-
+                // Wave PG: Carrier Journey Departure Readiness Advisor
                 LatestCarrierJourneyAdvisor = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(journeyMindDesk);
                 var cja = LatestCarrierJourneyAdvisor;
                 var cjac = CreateCardRow(_industryOrderCardsRoot, "CarrierJourneyAdvisorCard", cja.Status == "en_route" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f), 40f);

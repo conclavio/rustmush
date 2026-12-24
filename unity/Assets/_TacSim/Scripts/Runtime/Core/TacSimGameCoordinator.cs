@@ -1668,19 +1668,18 @@ namespace TacSim.Core
                         }
                         else
                         {
-                            string refitCmdCapture = npcRefitCmd;
                             Hud.UnitFrames.SetTarget(
                                 "[Q]",
                                 new Color(0.14f, 0.58f, 0.34f, 0.98f),
                                 rawName,
                                 $"Active: {qTitle}{stepSuffix}{moreSuffix}",
                                 inRange ? 1f : rangeFrac,
-                                $"READY TO REFIT ({refitCmdCapture})",
+                                "HOLD CLEAR",
                                 new Color(0.22f, 0.84f, 0.48f, 0.96f),
                                 "TALK",
                                 () => OpenNpcConversationModal(wi),
-                                "REFIT",
-                                () => ExecutePlayerCommand(refitCmdCapture),
+                                "YARD",
+                                () => ExecutePlayerCommand("ui:open_yard"),
                                 "QUEST",
                                 () =>
                                 {
@@ -3871,11 +3870,10 @@ namespace TacSim.Core
                                 }
                                 else
                                 {
-                                    string refitCmdCapture = refitCmd;
-                                    topics.Add(($"[Q] Refit Dray-P ({refitCmdCapture})", () =>
+                                    topics.Add(("[Q] Show the Co-op Yard", () =>
                                     {
                                         Hud.CloseDetailModal(cancelServerRequest: false);
-                                        ExecutePlayerCommand(refitCmdCapture);
+                                        ExecutePlayerCommand("ui:open_yard");
                                     }));
                                 }
                             }
@@ -4314,7 +4312,7 @@ namespace TacSim.Core
         {
             if (refit.Ready)
             {
-                return $"<color=#55EE99><b>[READY TO REFIT]</b> Cargo: 0t [OK]  |  Stores: {refit.ProvisionsDays}d OK  |  Tank: {refit.PropellantTonnes}t OK</color>";
+                return $"<color=#55EE99><b>[HOLD CLEAR]</b> Cargo: 0t  |  Stores: {refit.ProvisionsDays}d  |  Tank: {refit.PropellantTonnes}t</color>";
             }
             string cargoStatus = refit.CargoEmpty ? "0t [OK]" : $"{refit.CargoTonnes}t [CLEAR]";
             return $"<color=#FFCC44><b>[CLEAR HOLD FIRST]</b> Cargo: {cargoStatus}  |  Stores: {refit.ProvisionsDays}d OK  |  Tank: {refit.PropellantTonnes}t OK</color>";
@@ -4473,10 +4471,10 @@ namespace TacSim.Core
                         }
                         Hud.ShowDetailModal(
                             "STICKNEY YARD REFIT & SERVICE DESK",
-                            $"{refitQuestBanner}Refit a chartered Dray into a <b>Dray-P Prospector</b> (adds 2-rig stern Vehicle Bay + 86 t ore hold), inspect Stickney yard works, or review rig status (Occator terrain rigs are leased at Ceres Freeport Exchange):",
+                            $"{refitQuestBanner}Refit a chartered Dray into a <b>Dray-P Prospector</b> (a vehicle bay aft of a smaller hold), inspect Stickney yard works, or review rig status (Occator terrain rigs are leased at Ceres Freeport Exchange):",
                             new List<(string, Action)>
                             {
-                                ("Refit Dray-P (+coop/refit prospector)", () => ExecutePlayerCommand("+coop/refit prospector")),
+                                ("Show the Co-op Yard", () => ExecutePlayerCommand("ui:open_yard")),
                                 ("Inspect Works", OpenIndustryDesk),
                                 ("Rig Status (+tv)", () => ExecutePlayerCommand("+tv")),
                                 ("Check Ship Status (+ship)", () => ExecutePlayerCommand("+ship"))
@@ -5007,10 +5005,11 @@ namespace TacSim.Core
                 OpenVisualTradeTerminal("PORT EXCHANGE & HOLD LOGISTICS", openSailingTab: false);
                 return;
             }
-            if (cmd == "ui:open_industry")
+            if (cmd == "ui:open_industry" || cmd == "ui:open_yard")
             {
                 if (Audio != null) Audio.PlayUiClick();
                 OpenIndustryDesk();
+                if (cmd == "ui:open_yard") Hud.EconomyPanels?.ShowYard();
                 return;
             }
             if (cmd == "ui:open_sailing")

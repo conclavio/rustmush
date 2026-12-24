@@ -11719,7 +11719,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Cargo: 2t [CLEAR]", blockedMarkup);
                 StringAssert.Contains("Stores: 4d OK", blockedMarkup);
 
-                // 2. Empty cargo & stores with propellant still in tank -> READY TO REFIT
+                // 2. Empty cargo & stores with propellant still in tank -> HOLD CLEAR
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -11741,8 +11741,8 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.QuestJournal.TryGetRefitHoldReadiness(tradeState, out var ready));
                 Assert.IsTrue(ready.Ready);
                 string readyMarkup = TacSimGameCoordinator.FormatRefitHoldCheckMarkup(ready);
-                StringAssert.Contains("[READY TO REFIT]", readyMarkup);
-                StringAssert.Contains("Tank: 12t OK", readyMarkup);
+                StringAssert.Contains("[HOLD CLEAR]", readyMarkup);
+                StringAssert.Contains("Tank: 12t", readyMarkup);
 
                 // 3. Step 6 surface prospecting prep hints (pre-scan) & post-mine rig recovery command
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -13825,7 +13825,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("carbon_ore", hud.EconomyPanels.SelectedHistoryGood);
                 CollectionAssert.IsEmpty(emitted);
 
-                // 3. Step 5 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + 1-click refit
+                // 3. Step 5 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + the way to the yard
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -13871,7 +13871,8 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
-                CollectionAssert.Contains(emitted, "+coop/refit prospector");
+                CollectionAssert.IsEmpty(emitted, "a refit is confirmed at the desk of the Co-op's yard");
+                Assert.AreEqual(UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, hud.EconomyPanels.SelectedIndustryCategory);
             }
             finally
             {
@@ -19120,7 +19121,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hasClearQ, "Registry quick actions should badge [Q] Clear Hold (Exchange) while hold is non-empty");
                 Assert.IsFalse(hasRefitQ, "Registry quick actions should not badge [Q] Refit Dray-P while hold is non-empty");
 
-                // 2. Empty hold & stores (12t propellant OK) -> [READY TO REFIT] + Run +coop/refit prospector & [Q] Refit Dray-P
+                // 2. Empty hold & stores (12t propellant OK) -> [HOLD CLEAR] + the way to the yard & [Q] Refit Dray-P
                 emitted.Clear();
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Industry, autoQuery: false);
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -19136,10 +19137,10 @@ namespace TacSim.Tests
                     }
                 }"));
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[READY TO REFIT]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
-                Assert.AreEqual("Run +coop/refit prospector", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
+                StringAssert.Contains("[HOLD CLEAR]", hud.EconomyPanels.IndustryQuestBannerTextForTests);
+                Assert.AreEqual("SHOW THE CO-OP YARD", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
-                Assert.IsTrue(emitted.Contains("+coop/refit prospector"));
+                Assert.IsFalse(emitted.Contains("+coop/refit prospector"));
 
                 hud.RefreshContextualQuickActions("room.c05_registry", isSeatedAtHelm: false);
                 bool readyRefitQ = false;
@@ -22195,7 +22196,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Clear Hold at Exchange"));
                 coord.Hud.CloseDetailModal(cancelServerRequest: false);
 
-                // 2. Empty cargo (provisions 10d & tank 12t OK) -> Target Frame flips to [Q] + REFIT, NPC Modal offers Refit Dray-P
+                // 2. Empty cargo (provisions 10d & tank 12t OK) -> Target Frame flips to [Q] + YARD, and both lead to the desk of the Co-op's yard
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""aboard_docked_port"": """", ""listings"": [],
                     ""ship"": {
@@ -22211,18 +22212,24 @@ namespace TacSim.Tests
                 coord.Player.SelectTarget(ilseWi);
                 Assert.AreEqual("[Q]", coord.Hud.UnitFrames.TargetCrestText);
                 Assert.AreEqual("TALK", coord.Hud.UnitFrames.TargetAction1Label);
-                Assert.AreEqual("REFIT", coord.Hud.UnitFrames.TargetAction2Label);
+                Assert.AreEqual("YARD", coord.Hud.UnitFrames.TargetAction2Label);
 
+                void ShowsTheYard()
+                {
+                    CollectionAssert.DoesNotContain(sent, "+coop/refit prospector");
+                    Assert.AreEqual(UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, coord.Hud.EconomyPanels.SelectedIndustryCategory);
+                    coord.Hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(UI.TacSimEconomyParsers.IndustryCatalogCategory.Refining);
+                }
                 coord.Hud.UnitFrames.TriggerTargetAction(1);
-                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+                ShowsTheYard();
 
                 sent.Clear();
                 coord.Hud.UnitFrames.TriggerTargetAction(0);
                 StringAssert.Contains("[READY]", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Cargo empty", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("Stores 10d OK", coord.Hud.DetailModalBodySnapshot);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Refit Dray-P"));
-                Assert.IsTrue(sent.Count > 0 && sent[sent.Count - 1] == "+coop/refit prospector");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Show the Co-op Yard"));
+                ShowsTheYard();
             }
             finally
             {
