@@ -325,7 +325,7 @@ pub(super) fn build_magazines_json(w: &World, store: &TacsimStore, hull: ObjId) 
         .map(|magazine| {
             let good = store
                 .goods()
-                .and_then(|goods| goods.munitions_for(magazine.ammunition));
+                .and_then(|goods| goods.munitions_for(magazine.ammunition?));
             json!({
                 "mount": magazine.mount,
                 "good": good.map(|good| good.id.as_str()),

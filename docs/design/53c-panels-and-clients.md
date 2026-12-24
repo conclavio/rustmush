@@ -247,7 +247,7 @@ client reads its text any more.
 | 85 | Unit grants | `economy.ts:6458` | `U:7106` | — | `port.fleet` `unit_grants` | section | CL.54b |
 | 86 | Pool ledger and reservations of a vault | `economyLines.ts:2199-2205` | `U:8164-8188` | — | the reply itself | text | CL.54a |
 | 87 | Carrier journeys | `economyLines.ts:2688-2697` | `U:10504-10522` | — | `port.fleet` `hulls` | fields | CL.53 |
-| 88 | Simulator history | `groundCombatTactics.ts:249` | `TacSimMissionOverlays.cs:8153` | `ground_tactics.rs:1289` | `port.trade` `simulator_history` | section | CL.52 |
+| 88 | Simulator history | — | — | — | `port.trade` `simulator_history` | section | CL.52, built |
 | 89 | Site builder | `worldgenBuilder.ts:124-129` | `TacSimWorldgenBuilderParser.cs:61-78` | raw | `build` | feed | CL.61 |
 | 90 | A letter in Unity's mail reader. The web and the terminal show it in the log | — | `TacSimSocialAndMailModal.cs:1934` | — | `mail`, with `message_id` | fields | CL.62 |
 
@@ -260,7 +260,7 @@ client reads its text any more.
 | 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8 |
 | 70 | Urgent-line tests that decide what the log shows | `chatOffers.ts:520` | `TacSimUiCommandSanitizer.cs:214` | `chat_offers.rs:828` | nothing: once no reply is hidden, none is needed | CL.41 |
 | 91 | The ways in to the World and the Squad window, and the terminal's panes of raw text | — | `TacSimSceneAndIntelModal.cs:1764`, `:1799`; `TacSimSocialAndMailModal.cs:1969` | `world_desk.rs:342`; `squad_desk.rs:428` | a strip that shows replies and takes nothing from them | CL.62 |
-| 92 | The log of the terminal's drawer | — | — | `port_walk.rs:3557` | the same: it stays a log | CL.52 |
+| 92 | The log of the terminal's drawer | — | — | — | the same: it stays a log, and nothing reads it | CL.52, built |
 
 **Rows 53, 64 and 66 are gone.** They stood for the small desks, which now have a row each.
 
@@ -1610,6 +1610,22 @@ A small unit for a gap of the trade chain. All three clients use this desk today
 | Lists | family `simHistory` |
 | Tests | the history cases of `groundCombatTactics.test.ts`, `TacSimArenaAndSpaceCockpitFixTests`, `TacSimEditModeTests` and `ground_tactics.rs` |
 | Done when | a match that a restart ended has no Replay button, and a hold match says who won |
+
+**Built, with these differences.** The words of a row are the same on all three clients, and each has the same test:
+- **A blocked replay keeps its button, off, with the server's reason,** by rule 4 of §5.1. A run in a ship's own simulator has
+  no gate and no button.
+- The lists are whole: twenty matches, or the ten runs of the ship. The clients used to keep four, or the newest one.
+- A row has the result, the length, the sides, the date and whether the player flew. A match has no score in this section:
+  `arena.replay` has it, and every client prints that already. A run has its points.
+- On the web the list is a part of the simulator window. In Unity it opens over the console with HISTORY, and in the
+  terminal in place of the rows of the Sim tab with `H` or `e`. It asks when it comes onto the screen, on its Refresh
+  button or `r`, and after a walk, and at no other time.
+- In the terminal, `e` replayed the newest match at once. It now opens the list on that match, and a second `e` replays it.
+- Under the station walk the drawer of the terminal is narrower than most rows. The row under the cursor and the reason
+  below the heading wrap there and stand whole, and the frame of the Sim tab names the key `H`. When the drawer is too
+  short for that, the notes keep one line each, and the row is there before them.
+- `observe_sys` of the drawer is now `show_in_drawer`.
+- The other buttons of Unity with this name send `SIM HISTORY`, as the typed command, and its answer shows in the log.
 
 ### 5.15 CL.53 — carrier journeys
 

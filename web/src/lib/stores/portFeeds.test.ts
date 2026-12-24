@@ -551,7 +551,7 @@ describe("a desk that has moved", () => {
   const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
   const exchange = { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship", "locker"] } };
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
-  it.each<["world" | "squad" | "trade" | "coop", (string | RegExp)[], object[], string[]]>([
+  it.each<["world" | "squad" | "trade" | "coop" | "sim", (string | RegExp)[], object[], string[]]>([
     ["world", [], [network("factions", "my_memberships")], []],
     ["world", [/^Territory/], [network("regions")], ["+operation"]],
     [
@@ -570,6 +570,8 @@ describe("a desk that has moved", () => {
     ["trade", [], [exchange, finance(["my_listings", "my_orders"])], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
     ["coop", [], [exchange, finance(["credit"])], []],
+    ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
+    ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],
     ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
     ["trade", ["Works & Yard", "Contacts"], [{ feed: "tactics.contacts", params: {} }, envelopes], []],

@@ -17506,7 +17506,7 @@ fn with_ctx_keeping<T>(
 
 /// **Doc 49 unit CC.7 (Q-49-12): a hull's magazines persist across check-in, a full engine
 /// restart and check-out.** A chartered Dray is checked out into a bubble's custody, her point
-/// defence fires 300 rounds, and she is checked in. After a restart her unit still holds what she
+/// defence fires 300 rounds and she launches a decoy (doc 53 Q-53-13), and she is checked in. After a restart her unit still holds what she
 /// left, and the next check-out loads it: every round is conserved, and nothing refilled her.
 #[test]
 fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
@@ -17515,9 +17515,11 @@ fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
     let (_pilot, row) = chartered(&mut rig, "Pilot", 1);
     let hull = ObjId(row.hull);
     let rounds = |ship: &tacsim::space::bubble::SpaceShipState| -> Vec<(String, u32)> {
-        ship.pdcs
-            .iter()
+        let rotaries = ship.pdcs.iter();
+        let decoys = ("decoys".to_owned(), u32::from(ship.decoys_remaining));
+        rotaries
             .map(|pd| (pd.id.clone(), pd.ammo_remaining))
+            .chain([decoys])
             .collect()
     };
     let at_ic = rig.tw.world().world_ic_now().at;
@@ -17544,18 +17546,21 @@ fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
             "the Dray carries point defense: {full:?}"
         );
         ship.pdcs[0].ammo_remaining -= 300;
+        ship.decoys_remaining -= 1;
         tacsim::space::check_in_space_unit(ctx, hull, &ship, at_ic).expect("she checks in");
         (full, rounds(&ship))
     });
     let (full, spent) = full;
     assert_eq!(spent[0].1, full[0].1 - 300);
-    let kept = BTreeMap::from([(spent[0].0.clone(), spent[0].1)]);
+    let decoys = spent.last().cloned().expect("her decoys");
+    assert_eq!(decoys.1 + 1, full.last().expect("her decoys").1);
+    let kept = BTreeMap::from([spent[0].clone(), decoys]);
     assert_eq!(
         tacsim::space::custody::kept_magazines(
             mush_tactics::module::unit_of(rig.tw.world(), hull).expect("her unit")
         ),
         kept,
-        "check-in keeps the one magazine short of her fit"
+        "check-in keeps the magazine and the canisters short of her fit"
     );
     // The world's own writes first (the charter's unit document among them), then the check-in's,
     // which are newer.

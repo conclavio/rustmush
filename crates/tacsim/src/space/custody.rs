@@ -40,7 +40,7 @@ use crate::arena::party::PartyId;
 use crate::definitions::Catalog;
 use crate::definitions::logistics::DriveLaw;
 use crate::definitions::space_mount::{
-    LaserModeWord, SpaceFitDef, SpaceMountDef, SpaceMountFamily,
+    DECOY_RACK, LaserModeWord, SpaceFitDef, SpaceMountDef, SpaceMountFamily,
 };
 use crate::definitions::unit::{
     ARMOR_CELL, Consequence, HEAT_CELL, HEAT_SINK_CELL, INTERNALS_CELL, UnitSpec,
@@ -140,7 +140,8 @@ pub fn mended_crits_op(
 
 /// **The capability a hull's magazines persist under** (doc 49 unit CC.7; Q-49-12): the rounds
 /// left in each of her tube families, spinal guns and point-defence rotaries that is short of
-/// what her fit stows, by mount id, written at check-in and read at check-out, so what she fired
+/// what her fit stows, by mount id, and the canisters in a decoy rack that is short under
+/// [`DECOY_RACK`] (Q-53-13), written at check-in and read at check-out, so what she fired
 /// stays fired across fights, a restart and a custody move.
 ///
 /// It is its own capability, not a key of [`SPACE_SUBSYSTEMS_CAPABILITY`], because a bay repair
@@ -152,7 +153,8 @@ pub const SPACE_MAGAZINES_CAPABILITY: &str = "tacsim.space.magazines";
 const MAGAZINE_ROUNDS_KEY: &str = "rounds";
 
 /// **The rounds left in each of `ship`'s magazines that is short of what her fit stows**, by
-/// mount id (doc 49 unit CC.7): her tube families, spinal guns and point-defence rotaries. What
+/// mount id (doc 49 unit CC.7): her tube families, spinal guns, point-defence rotaries and
+/// [`DECOY_RACK`]. What
 /// her fit stows is read from the fit her hull flies ([`space_unit_overlay_for_id`]), the one
 /// check-out builds her from; a mount her fit no longer has is left out.
 #[must_use]
@@ -179,6 +181,9 @@ pub fn spent_magazines(ship: &SpaceShipState) -> BTreeMap<String, u32> {
         {
             spent.insert(pd.id.clone(), pd.ammo_remaining);
         }
+    }
+    if ship.decoys_remaining < full.decoys_remaining {
+        spent.insert(DECOY_RACK.to_owned(), u32::from(ship.decoys_remaining));
     }
     spent
 }
@@ -208,6 +213,10 @@ pub fn load_kept_magazines(ship: &mut SpaceShipState, rounds: &BTreeMap<String, 
         if let Some(&left) = rounds.get(&pd.id) {
             pd.ammo_remaining = left.min(pd.ammo_remaining);
         }
+    }
+    if let Some(&left) = rounds.get(DECOY_RACK) {
+        let left = u8::try_from(left).unwrap_or(u8::MAX);
+        ship.decoys_remaining = left.min(ship.decoys_remaining);
     }
 }
 
@@ -1791,10 +1800,12 @@ mod cc7_tests {
         for pd in &ship.pdcs {
             all.insert(pd.id.clone(), pd.ammo_remaining);
         }
+        all.insert(DECOY_RACK.to_owned(), u32::from(ship.decoys_remaining));
         all
     }
 
-    /// She fires five torpedoes, twelve spinal rounds and 900 point-defence rounds.
+    /// She fires five torpedoes, twelve spinal rounds and 900 point-defence rounds, and
+    /// launches two decoys.
     fn spend(ship: &mut SpaceShipState) {
         let tube = &mut ship.torpedo_tubes[0];
         tube.magazine_remaining -= 5;
@@ -1803,6 +1814,7 @@ mod cc7_tests {
         gun.rounds_remaining -= 12;
         gun.fired_since_full += 12;
         ship.pdcs[0].ammo_remaining -= 900;
+        ship.decoys_remaining -= 2;
     }
 
     fn check_in(unit: &TacticalUnit, spec: &UnitSpec, ship: &SpaceShipState) -> TacticalUnit {
@@ -1825,6 +1837,7 @@ mod cc7_tests {
         assert_eq!(
             kept,
             BTreeMap::from([
+                (DECOY_RACK.to_owned(), full[DECOY_RACK] - 2),
                 ("pdc_port".to_owned(), full["pdc_port"] - 900),
                 ("rail_spinal".to_owned(), full["rail_spinal"] - 12),
                 ("torp_bow".to_owned(), full["torp_bow"] - 5),
@@ -1882,6 +1895,7 @@ mod cc7_tests {
             gun.fired_since_full = 0;
         }
         rearmed.pdcs[0].ammo_remaining = full["pdc_port"];
+        rearmed.decoys_remaining = u8::try_from(full[DECOY_RACK]).expect("fits");
         let dropped = check_in(&spent, &spec, &rearmed);
         assert!(kept_magazines(&dropped).is_empty());
         assert_eq!(rounds(&out(&dropped)), full);
@@ -1939,6 +1953,7 @@ mod cc7_tests {
             &BTreeMap::from([
                 ("torp_bow".to_owned(), 1_000_000),
                 ("pdc_port".to_owned(), u32::MAX),
+                (DECOY_RACK.to_owned(), u32::MAX),
                 ("no_such_mount".to_owned(), 3),
             ]),
         );
