@@ -275,6 +275,37 @@ namespace TacSim.Tests
             Assert.AreEqual(0, _server.Asked.Count(ask => ask.Contains("after")), "a page that went is not asked for");
         }
 
+        [TestCase(false, "No more board.")]
+        [TestCase(true, "No answer from the game.")]
+        public void AFurtherPageThatFailsSaysSo_AndTheButtonStays(bool silent, string says)
+        {
+            OpenTrade(TradeTerminalTab.Exchange);
+            string Seen() => string.Join("\n", _coord.Hud.GetComponentsInChildren<Text>().Select(text => text.text));
+            if (silent) _server.Silent = true;
+            else _server.Refusal = "No more board.";
+            Press("LOAD MORE LISTINGS");
+            _server.Pass(1);
+            StringAssert.DoesNotContain("Loading...", Seen(), "the board stands there meanwhile");
+            _server.Pass(silent ? AnsweredMs + 2 * AnswerMs : AnsweredMs);
+            StringAssert.Contains(says, Seen());
+            Assert.AreEqual((20, (ulong?)9), (Trade.Listings.Count, Trade.NextAfterListingId));
+
+            // A second press asks for the page again, and the words go when it comes.
+            _server.Silent = false;
+            _server.Refusal = null;
+            var more = _server.Frames["port.trade"].Clone();
+            var row = more["listings"][0].Clone();
+            row["id"] = JsonNode.FromLong(8);
+            more["listings"] = JsonNode.NewArray();
+            more["listings"].Add(row);
+            more["next_after"] = JsonNode.Null;
+            _server.Frames["port.trade after"] = more;
+            Press("LOAD MORE LISTINGS");
+            _server.Pass(AnsweredMs);
+            StringAssert.DoesNotContain(says, Seen());
+            Assert.AreEqual(21, Trade.Listings.Count);
+        }
+
         [Test]
         public void APurchaseShowsItsTotal_AsksAgain_AndGoesOutOnce()
         {
