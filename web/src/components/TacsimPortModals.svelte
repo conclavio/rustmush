@@ -14,6 +14,22 @@
   import TacsimWorldModal from "./TacsimWorldModal.svelte";
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
+  import LicenseStrip from "./LicenseStrip.svelte";
+  import TacsimCoopDesk from "./TacsimCoopDesk.svelte";
+  import TacsimDeskCards from "./TacsimDeskCards.svelte";
+  import TacsimTreasury from "./TacsimTreasury.svelte";
+  import type { WorkAct } from "$lib/tacsim/isidisOperation";
+  import {
+    charterCard,
+    coopStatement,
+    type DeskCard,
+    licenseStands,
+    lotCards,
+    NO_LOTS,
+    TREASURY,
+    treasuryCards,
+    treasurySums,
+  } from "$lib/tacsim/treasury";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
@@ -73,27 +89,13 @@
     ESCORT_FIELD_SITES,
     evaluateAndRankJobBoardCards,
     evaluateCoopDrydockReadiness,
-    formatAccountListCommand,
-    formatContractActionCommand,
-    formatContractListCommand,
     formatCoreOfferCommand,
     formatCoreOfferWithdrawCommand,
     formatCoreSellCommand,
-    formatEconApprovalDecisionCommand,
-    formatEconApprovalsCommand,
-    formatEconPayCommand,
     formatEscortPostByModeCommand,
     formatHaulPostCommand,
-    formatHoldCaptureCommand,
-    formatHoldListCommand,
-    formatHoldPlaceCommand,
-    formatObligationListCommand,
     formatInvCrystallizeCommand,
-    formatInvDissolveCommand,
     formatInvLotInspectCommand,
-    formatInvLotsCommand,
-    formatInvMergeCommand,
-    formatInvSplitCommand,
     formatJobCommand,
     formatMarketJobsCommand,
     formatMarketQuoteCommand,
@@ -127,8 +129,6 @@
     MAX_AWAIT_RIG_IC_HOURS,
     MAX_BAY_RIG_SLOTS,
     MAX_SAILING_PLAN_ORDERS,
-    parseAccountStandingLines,
-    parseTreasuryGovernanceLines,
     parseFleetCustodyLines,
     formatAssetAssignCommand,
     formatAssetListCommand,
@@ -338,10 +338,8 @@
     parseActiveRosterLines,
     isSoundCondition,
     parseBayLines,
-    parseCoopStatementLines,
     parseCoreLines,
     parseIndustryOrderLines,
-    parseInventoryLotsLines,
     parseJobBoardLines,
     parsePilotConditionLines,
     parseSailingPlanLines,
@@ -482,6 +480,7 @@
     FINANCE_FEED,
     MORE_DEBTS,
     NETWORK_FEED,
+    OPERATIONS_FEED,
   } from "$lib/tacsim/worldFeeds";
 
   let {
@@ -534,11 +533,9 @@
     if (twice.press(cmd, names)) onCmd(cmd!);
     else if (cmd && termsCmd) sendCmd(termsCmd);
   }
-  const LICENSE_BUY = "+license/buy go";
   const RIG_LEASE = "+tv/lease go";
   const CONCEDE_NAMES = "gives the match to the other side";
   const ABORT_NAMES = "calls the match off for everyone in it";
-  const buyLicense = (): void => sendTwice(LICENSE_BUY, "", "+license/buy");
   const leaseRig = (): void => sendTwice(RIG_LEASE, "", "+tv/lease");
   /** Spends on the second press, with the total on the first (Q-53-7). It goes out once, and waits for the board. */
   function buy(ask: PortListingRow, qty: number): void {
@@ -613,12 +610,6 @@
   let escortFieldSiteDraft = $state<string>(ESCORT_FIELD_SITES[0]!.id);
   let escortHaulJobDraft = $state<string>("");
   let escortAsOrgDraft = $state<string>("");
-  // Wave OE: Org Treasury, Escrow Holds, Obligations & Contracts Governance state
-  let treasuryFromAcctDraft = $state<string>("");
-  let treasuryToAcctDraft = $state<string>("");
-  let treasuryAmountCrDraft = $state<number>(100);
-  let treasuryAssetOrReasonDraft = $state<string>("");
-  let treasuryContractCondDraft = $state<number | null>(null);
   // Wave OF: Fleet Asset Custody, Vaults & Hull Unit-Grants state
   let custodyObjIdDraft = $state<string>("");
   let custodyPrincipalDraft = $state<string>("");
@@ -750,7 +741,6 @@
   let bidMarketVenueDraft = $state<string>("");
   let lotInspectorOpen = $state<boolean>(false);
   let lotSplitQtyById = $state<Record<string, number>>({});
-  let selectedMergeLotIds = $state<string[]>([]);
   let crystallizeVaultChoice = $state<"hold" | "locker">("hold");
   let crystallizeGoodDraft = $state<string>("metals");
   let crystallizeQtyDraft = $state<number>(5);
@@ -970,7 +960,6 @@
   $effect(() => (atMarket ? app.portFeeds.show(PORT_TRADE_FEED, TRADE_DESK) : undefined));
   $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
   $effect(() => (app.tacsim.activeModal === "sim" ? app.portFeeds.show(PORT_TRADE_FEED, ["simulator", "simulator_history"]) : undefined));
-  $effect(() => (app.tacsim.activeModal === "coop" ? app.portFeeds.show(FINANCE_FEED, ["credit"]) : undefined));
   $effect(() => (showsMine ? app.portFeeds.show(FINANCE_FEED, ["my_listings", "my_orders"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["obligations"]) : undefined));
   $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["market_history"], ofGood(historyGood)) : undefined));
@@ -1135,7 +1124,18 @@
   }
   /** The debt whose number is in the box, or null when it is none of the reader's. */
   const debtInBox = $derived(debts?.find((debt) => debt.id === debtIdDraft.trim()) ?? null);
-  const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
+  // The Co-op, the license and the treasury (doc 53 unit CL.39). Their desks ask for what they show; the advisor and the
+  // forecast ask here.
+  const showsCharter = $derived(app.tacsim.activeModal === "coop" || onAdvisor);
+  $effect(() => (showsCharter ? app.portFeeds.show(FINANCE_FEED, ["coop", "credit"]) : undefined));
+  $effect(() => (onAdvisor ? app.portFeeds.show(FINANCE_FEED, TREASURY) : undefined));
+  $effect(() => (onAdvisor ? app.portFeeds.show(OPERATIONS_FEED, ["license"]) : undefined));
+  const sectionData = (view: SectionView): unknown => (view.state === "data" ? view.data : view.state === "not_here" ? null : undefined);
+  const parsedCoopStatement = $derived(
+    coopStatement(sectionData(app.portFeeds.view(FINANCE_FEED, "coop")), sectionData(creditView)),
+  );
+  const licenseStanding = $derived(licenseStands(sectionData(app.portFeeds.view(OPERATIONS_FEED, "license"))));
+  const treasuryViews = $derived(TREASURY.map((list) => [list, app.portFeeds.view(FINANCE_FEED, list)] as const));
   const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
   const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
   const listingsView = $derived(app.portFeeds.view(FINANCE_FEED, "my_listings"));
@@ -1325,25 +1325,6 @@
     }
     return total;
   }
-  const parsedAccountStanding = $derived(parseAccountStandingLines(app.tacsim.accountStandingLines ?? []));
-  const parsedTreasuryDesk = $derived(parseTreasuryGovernanceLines(app.tacsim.treasuryDeskLines ?? []));
-  const treasuryPayPreviewCmd = $derived(
-    formatEconPayCommand(
-      treasuryFromAcctDraft,
-      treasuryToAcctDraft,
-      treasuryAmountCrDraft,
-      /^\s*#?\d+\s*$/.test(treasuryAssetOrReasonDraft) ? treasuryAssetOrReasonDraft : null,
-    ),
-  );
-  const treasuryHoldPreviewCmd = $derived(
-    formatHoldPlaceCommand(
-      treasuryFromAcctDraft,
-      treasuryAmountCrDraft,
-      null,
-      null,
-      /^\s*#?\d+\s*$/.test(treasuryAssetOrReasonDraft) ? null : treasuryAssetOrReasonDraft,
-    ),
-  );
   const parsedFleetCustody = $derived(parseFleetCustodyLines(app.tacsim.fleetCustodyLines ?? []));
   const custodyTransferPreviewCmd = $derived(
     formatAssetTransferCommand(custodyObjIdDraft, custodyPrincipalDraft),
@@ -1629,9 +1610,23 @@
   const liveContractPortfolioAdvisor = $derived(
     buildActiveContractPortfolioAdvisor(parsedActiveContracts),
   );
-  const liveTreasuryLiquidity = $derived(
-    buildTreasuryLiquidityAdvisor(parsedTreasuryDesk),
-  );
+  const liveTreasuryLiquidity = $derived.by(() => {
+    const accounts = sectionData(app.portFeeds.view(FINANCE_FEED, "accounts"));
+    const lists = treasuryViews.map(([list, view]) => [list, view.state === "data" ? treasuryCards(list, view.data, view.frame, accounts) : null]);
+    return buildTreasuryLiquidityAdvisor(treasurySums(accounts), Object.fromEntries(lists));
+  });
+  const sumText = (minor: number | null): string => (minor === null ? "unknown" : formatMinorCreditsCompact(minor));
+  const buyOutAct = $derived.by(() => {
+    const view = app.portFeeds.view(FINANCE_FEED, "coop");
+    return view.state === "data" ? (charterCard(view.data).acts[0] ?? null) : null;
+  });
+  const advised = sentWords(() => app.portFeeds.view(FINANCE_FEED, "accounts"), () => []);
+  function sendAdvised(act: WorkAct): void {
+    if (!act.command || advised.out || !twice.press(act.command, act.names)) return;
+    onCmd(act.command);
+    askFinance(...TREASURY, "coop", "credit");
+    advised.send(act.command, () => {});
+  }
   const liveWreckRecovery = $derived(
     buildWreckRecoveryLogisticsAdvisor(parsedWreckAndLedger, parsedFleetCustody, app.tacsim.trade),
   );
@@ -1675,7 +1670,7 @@
     const target = postTargetDraft.trim().toLowerCase().replace(/^lot#/, "");
     const pieces = target.startsWith("#")
       ? 1
-      : parsedInventoryLots.lots.find((lot) => lot.lotId === `lot#${target}`)?.quantity;
+      : (lots?.find((card) => card.lot === `lot#${target}`)?.quantity ?? undefined);
     return pieces === undefined
       ? `${PERSONAL_LISTING_FEE_PERMILLE / 10}%, at least ${formatMinorCredits(PERSONAL_LISTING_FEE_FLOOR_MINOR)}`
       : formatMinorCredits(personalListingFeeMinor(pieces * Math.round((Number(postPriceCrDraft) || 0) * 100)));
@@ -1776,13 +1771,16 @@
   const trade = $derived(app.tacsim.trade);
   const st = $derived(trade.stowage);
   // Wave NX: Lot Inspector, Listing Detail / Vendor Directory, Buy Bid Escrow & Direct Locker Sell
-  const parsedInventoryLots = $derived(
-    parseInventoryLotsLines(app.tacsim.inventoryLotsLines ?? []),
-  );
-  const showsLots = $derived(
-    !hiddenLines.has(app.tacsim.inventoryLotsLines) &&
-      Boolean(parsedInventoryLots.lots.length > 0 || parsedInventoryLots.inspectedDetail || parsedInventoryLots.empty || parsedInventoryLots.notice),
-  );
+  // The lots of every vault (doc 53 unit CL.39). A listing is of one of the player's own.
+  const showsLots = $derived(onBook && (lotInspectorOpen || postListingOpen));
+  $effect(() => (showsLots ? app.portFeeds.show(FINANCE_FEED, ["lots"]) : undefined));
+  const lotsView = $derived(app.portFeeds.view(FINANCE_FEED, "lots"));
+  const lots = $derived(lotsView.state === "data" ? lotCards(lotsView.data, lotSplitQtyById) : null);
+  const lotsSent = sentWords(() => lotsView, () => []);
+  function sendLot(command: string): void {
+    onCmd(command);
+    askFinance("lots");
+  }
   /** The bid that the player looks at. */
   let inspectedBid = $state<number | null>(null);
   const bidDetail = $derived(app.tacsim.trade.bids.find((row) => row.listingId === inspectedBid) ?? null);
@@ -1837,7 +1835,6 @@
       crystallizeGradeDraft,
     ),
   );
-  const selectedMergeCmd = $derived(formatInvMergeCommand(selectedMergeLotIds));
   const activeSellFromVaultId = $derived.by((): number | null => {
     if (exchangeSellSource !== "locker") return null;
     const lk = trade.locker;
@@ -1849,20 +1846,6 @@
   const sellStock = $derived(
     activeSellFromVaultId ? lockerAsStowage(st, trade.locker?.items ?? []) : st,
   );
-  function toggleMergeLot(lotId: string): void {
-    const id = lotId.toLowerCase();
-    if (selectedMergeLotIds.includes(id)) {
-      selectedMergeLotIds = selectedMergeLotIds.filter((x) => x !== id);
-    } else {
-      selectedMergeLotIds = [...selectedMergeLotIds, id];
-    }
-  }
-  function openVaultLotsInspector(vaultId: number | null | undefined): void {
-    lotInspectorOpen = true;
-    selectedMergeLotIds = [];
-    const cmd = formatInvLotsCommand(vaultId);
-    if (cmd) runQuery(cmd);
-  }
   const haulPostReadiness = $derived(
     evaluateHaulPostReadiness(
       haulQtyDraft,
@@ -2553,7 +2536,7 @@
   const livePolityCustomsDuty = $derived(
     buildPolityCustomsDutyAdvisor(
       app.tacsim.trade,
-      parsedAccountStanding.license?.state ?? null,
+      licenseStanding,
       parsedMiningClaims,
     ),
   );
@@ -2581,7 +2564,7 @@
   const liveSurfaceMiningSites = $derived(
     buildSurfaceMiningSiteDirectoryAdvisor(
       app.tacsim.trade,
-      parsedAccountStanding.license?.state ?? null,
+      licenseStanding,
     ),
   );
   const liveHullResaleReadiness = $derived(
@@ -2700,11 +2683,6 @@
     void tradeSubView;
     twice.disarm();
   });
-  const coopBuyoutNames = $derived(
-    `pays ${parsedCoopStatement?.buyoutText ?? "the buyout price"} and takes the hull's title`,
-  );
-  const COOP_RELEASE_NAMES =
-    "ends the charter and gives up the ship, with the fuel and stores aboard; the stake stays yours";
   const clearPlanNames = $derived(
     `strikes the whole sailing plan (${parsedSailingPlan.orders.length} orders, ${parsedSailingPlan.planState}, revision ${parsedSailingPlan.revision})`,
   );
@@ -3073,11 +3051,6 @@
     hullNameDraft = next;
   }
 
-  function submitCoopEnroll(): void {
-    const chosen = hullNameDraft.trim() || app.tacsim.coopSuggestedHull;
-    onCmd(`+coop/enroll ${chosen}`);
-  }
-
   const activeCharterHullName = $derived(
     app.tacsim.ambient?.ownHullName ||
       trade.hullName ||
@@ -3097,8 +3070,71 @@
 
 <svelte:window onkeydown={onWindowKeyDown} />
 
-{#snippet notShown(count: number | undefined)}
-  {#if count}<p class="muted">{count} more not shown.</p>{/if}
+<!-- An act that an advisor names. It is that of its own desk, with the same second press. -->
+{#snippet advisedButton(act: WorkAct)}
+  {@const armed = twice.armed(act.command, act.names)}
+  <button type="button" class="sellbtn sm" class:armed disabled={advised.out} onclick={() => sendAdvised(act)}>
+    {advised.words === act.command ? SENT : armed ? `Confirm ${act.label}` : act.label}
+  </button>
+{/snippet}
+
+{#snippet lotTools(card: DeskCard)}
+  {@const lot = lots?.find((row) => row.key === card.key)}
+  {#if lot}
+    <button
+      type="button"
+      class="ghost sm"
+      onclick={() => {
+        postListingOpen = true;
+        postTargetDraft = lot.lot;
+        postPricingGoodRef = lot.good;
+      }}
+    >
+      Post Ask
+    </button>
+    <button type="button" class="ghost sm" onclick={() => runQuery(formatInvLotInspectCommand(lot.lot) ?? "")}>Lineage</button>
+    {#if lot.splitMost !== null}
+      <input
+        type="number"
+        min="1"
+        max={lot.splitMost}
+        step="1"
+        class="mini-input num"
+        aria-label={`split quantity for ${lot.lot}`}
+        value={lotSplitQtyById[lot.lot] ?? Math.max(1, Math.floor((lot.splitMost + 1) / 2))}
+        oninput={(ev) => {
+          const typed = Number.parseInt(ev.currentTarget.value, 10);
+          lotSplitQtyById = { ...lotSplitQtyById, [lot.lot]: Number.isFinite(typed) ? typed : 1 };
+        }}
+      />
+    {/if}
+  {/if}
+{/snippet}
+
+<!-- What the hold would bring towards the buyout. -->
+{#snippet charterForecast()}
+  {@const coopForecast = evaluateCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade, app.tacsim.goodsById)}
+  {#if coopForecast}
+    <div class="coop-forecast-bar" class:closes={coopForecast.holdClosesBuyout} role="status" aria-label="coop charter buyout forecast">
+      <span>{coopForecast.summaryText}</span>
+      {#if coopForecast.holdClosesBuyout && coopForecast.holdBestPortId}
+        <button
+          type="button"
+          class="buybtn sm"
+          disabled={sailingPlanBlock !== null}
+          title={sailingPlanBlock?.reason ?? `Plot course to ${coopForecast.holdBestPortLabel}`}
+          onclick={() => {
+            if (!sailingPlanBlock && coopForecast.holdBestPortId) {
+              app.tacsim.selectedDestination = coopForecast.holdBestPortId;
+              onCmd(`+ship/plan ${coopForecast.holdBestPortId}`);
+            }
+          }}
+        >
+          {sailingPlanBlock ? sailingPlanBlock.label : `Plot ${coopForecast.holdBestPortLabel}`}
+        </button>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet payButton(debt: DebtCard | DebtPaydownItem, label: string)}
@@ -3865,14 +3901,7 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  if (lotInspectorOpen) {
-                    lotInspectorOpen = false;
-                    hideLines(app.tacsim.inventoryLotsLines);
-                  } else {
-                    openVaultLotsInspector(st.vaultId ?? trade.locker?.vaultId);
-                  }
-                }}
+                onclick={() => (lotInspectorOpen = !lotInspectorOpen)}
               >
                 {lotInspectorOpen ? "Hide Lots" : "Inspect Lots"}
               </button>
@@ -3882,7 +3911,7 @@
             </div>
           </div>
 
-          {#if postListingOpen || postBidOpen || lotInspectorOpen || showsDesk || showsLots || bidDetail}
+          {#if postListingOpen || postBidOpen || lotInspectorOpen || showsDesk || bidDetail}
             <section class="personal-desk" aria-label="my listings and open quotes">
               <div class="card-section-head">
                 <h3>
@@ -3997,30 +4026,21 @@
                       placeholder="here (or ceres/stickney)"
                     />
                   </label>
-                  {#if st.vaultId || trade.locker?.vaultId}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => openVaultLotsInspector(st.vaultId ?? trade.locker?.vaultId)}
-                    >
-                      Pick Lot ID…
-                    </button>
-                  {/if}
                 </div>
-                {#if parsedInventoryLots.lots.length > 0}
+                {#if lots?.some((card) => card.isPersonal && card.quantity !== null)}
                   <div class="ppa-row" aria-label="discovered vault lot chips">
                     <span class="muted">Vault Lots:</span>
-                    {#each parsedInventoryLots.lots as vLot (`pick-${vLot.lotId}`)}
+                    {#each lots.filter((card) => card.isPersonal && card.quantity !== null) as vLot (`pick-${vLot.lot}`)}
                       <button
                         type="button"
                         class="qchip"
-                        class:on={postTargetDraft.trim().toLowerCase() === vLot.lotId}
+                        class:on={postTargetDraft.trim().toLowerCase() === vLot.lot}
                         onclick={() => {
-                          postTargetDraft = vLot.lotId;
-                          postPricingGoodRef = vLot.commodity;
+                          postTargetDraft = vLot.lot;
+                          postPricingGoodRef = vLot.good;
                         }}
                       >
-                        {vLot.lotId} ({vLot.quantity} {vLot.commodity} g{vLot.grade})
+                        {vLot.lot} ({vLot.title})
                       </button>
                     {/each}
                   </div>
@@ -4235,56 +4255,12 @@
                   {/if}
                 </div>
               {/if}
-              {#if lotInspectorOpen || showsLots}
+              {#if lotInspectorOpen}
                 <div class="post-pricing-assistant" aria-label="inventory lot inspector and operations">
                   <div class="ppa-row">
-                    <strong>
-                      Vault Lot Inspector{#if parsedInventoryLots.endpointLabel}{" "}({parsedInventoryLots.endpointLabel}){/if}
-                    </strong>
-                    <div class="act-row">
-                      {#if st.vaultId}
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => openVaultLotsInspector(st.vaultId)}
-                        >
-                          Hold Lots (#{st.vaultId})
-                        </button>
-                      {/if}
-                      {#if trade.locker?.open && trade.locker.vaultId}
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => openVaultLotsInspector(trade.locker?.vaultId)}
-                        >
-                          Locker Lots (#{trade.locker.vaultId})
-                        </button>
-                      {/if}
-                      {#if selectedMergeCmd}
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => {
-                            if (selectedMergeCmd) {
-                              onCmd(selectedMergeCmd);
-                              selectedMergeLotIds = [];
-                              const refreshCmd = formatInvLotsCommand(
-                                parsedInventoryLots.vaultId ?? st.vaultId ?? trade.locker?.vaultId,
-                              );
-                              if (refreshCmd) runQuery(refreshCmd);
-                            }
-                          }}
-                        >
-                          Merge Selected ({selectedMergeLotIds.length})
-                        </button>
-                      {/if}
-                    </div>
+                    <strong>Lots in Your Vaults</strong>
+                    <button type="button" class="ghost sm" onclick={() => askFinance("lots")}>Refresh Lots</button>
                   </div>
-                  {#if parsedInventoryLots.notice}
-                    <div class="ppa-row" role="status">
-                      <span class="ppa-pill">{parsedInventoryLots.notice}</span>
-                    </div>
-                  {/if}
                   {#if activeCrystallizeVaultId}
                     <div class="post-listing-row" aria-label="crystallize pooled cargo into lot">
                       <span class="muted">Crystallize Pool:</span>
@@ -4339,9 +4315,7 @@
                         disabled={crystallizePreviewCmd === null}
                         onclick={() => {
                           if (crystallizePreviewCmd) {
-                            onCmd(crystallizePreviewCmd);
-                            const refreshCmd = formatInvLotsCommand(activeCrystallizeVaultId);
-                            if (refreshCmd) runQuery(refreshCmd);
+                            sendLot(crystallizePreviewCmd);
                           }
                         }}
                       >
@@ -4349,130 +4323,11 @@
                       </button>
                     </div>
                   {/if}
-                  {#if parsedInventoryLots.lots.length > 0}
-                    <div class="action-cards">
-                      {#each parsedInventoryLots.lots as lot (lot.lotId)}
-                        {@const splitDraft = lotSplitQtyById[lot.lotId] ?? Math.max(1, Math.floor(lot.quantity / 2))}
-                        {@const isMergeChecked = selectedMergeLotIds.includes(lot.lotId)}
-                        <div class="action-card">
-                          <div class="ac-main">
-                            <div class="ac-top">
-                              <span class="kind-pill">{lot.lotId}</span>
-                              <strong>{lot.quantity} × {lot.commodity}</strong>
-                              <span class="muted">Grade {lot.grade}</span>
-                            </div>
-                          </div>
-                          <div class="ac-btns">
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => {
-                                postListingOpen = true;
-                                postTargetDraft = lot.lotId;
-                                postPricingGoodRef = lot.commodity;
-                              }}
-                            >
-                              Post Ask
-                            </button>
-                            <button
-                              type="button"
-                              class="ghost sm"
-                              onclick={() => {
-                                const cmd = formatInvLotInspectCommand(lot.lotId);
-                                if (cmd) runQuery(cmd);
-                              }}
-                            >
-                              Lineage
-                            </button>
-                            <button
-                              type="button"
-                              class="qchip"
-                              class:on={isMergeChecked}
-                              onclick={() => toggleMergeLot(lot.lotId)}
-                            >
-                              {isMergeChecked ? "Merge ✓" : "Merge +"}
-                            </button>
-                            {#if lot.quantity >= 2}
-                              <input
-                                type="number"
-                                min="1"
-                                max={lot.quantity - 1}
-                                step="1"
-                                class="mini-input num"
-                                aria-label={`split quantity for ${lot.lotId}`}
-                                value={splitDraft}
-                                oninput={(e) => {
-                                  const v = Number.parseInt((e.currentTarget as HTMLInputElement).value, 10);
-                                  lotSplitQtyById = {
-                                    ...lotSplitQtyById,
-                                    [lot.lotId]: Number.isFinite(v) ? Math.max(1, Math.min(lot.quantity - 1, v)) : 1,
-                                  };
-                                }}
-                              />
-                              <button
-                                type="button"
-                                class="ghost sm"
-                                onclick={() => {
-                                  const cmd = formatInvSplitCommand(lot.lotId, splitDraft);
-                                  if (cmd) {
-                                    onCmd(cmd);
-                                    const refreshCmd = formatInvLotsCommand(lot.vaultId ?? parsedInventoryLots.vaultId);
-                                    if (refreshCmd) runQuery(refreshCmd);
-                                  }
-                                }}
-                              >
-                                Split
-                              </button>
-                            {/if}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              class:armed={twice.armed(formatInvDissolveCommand(lot.lotId))}
-                              onclick={() => {
-                                const cmd = formatInvDissolveCommand(lot.lotId);
-                                if (cmd && twice.press(cmd)) {
-                                  onCmd(cmd);
-                                  const refreshCmd = formatInvLotsCommand(lot.vaultId ?? parsedInventoryLots.vaultId);
-                                  if (refreshCmd) runQuery(refreshCmd);
-                                }
-                              }}
-                            >
-                              {twice.armed(formatInvDissolveCommand(lot.lotId)) ? "Confirm Dissolve" : "Dissolve"}
-                            </button>
-                          </div>
-                        </div>
-                      {/each}
-                    </div>
-                  {:else if parsedInventoryLots.empty}
-                    <p class="muted sailing-empty-hint">
-                      No exact crystallized lots in this vault yet. Crystallize pooled cargo above to post an exact lot ask.
-                    </p>
-                  {/if}
-                  {#if parsedInventoryLots.continuationCmd}
-                    <div class="ppa-row">
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          if (parsedInventoryLots.continuationCmd) runQuery(parsedInventoryLots.continuationCmd);
-                        }}
-                      >
-                        Load More Lots
-                      </button>
-                    </div>
-                  {/if}
-                  {#if parsedInventoryLots.inspectedDetail}
-                    {@const det = parsedInventoryLots.inspectedDetail}
-                    <div class="ppa-row" aria-label="lot lineage detail">
-                      <strong>{det.lotId}</strong>
-                      <span class="muted">
-                        {det.quantity} {det.commodity} (grade {det.grade}) at {det.endpointText} · depth {det.lineageDepth}
-                      </span>
-                      {#each det.lineageLines as lLine (`lin-${lLine}`)}
-                        <span class="muted">· {lLine}</span>
-                      {/each}
-                    </div>
-                  {/if}
+                  <PortSection view={lotsView} onRefresh={() => askFinance("lots")}>
+                    {#snippet children(section)}
+                      <TacsimDeskCards cards={lots} list={section} empty={NO_LOTS} {twice} sent={lotsSent} send={sendLot} more={lotTools} />
+                    {/snippet}
+                  </PortSection>
                 </div>
               {/if}
               {#if bidDetail}
@@ -9193,7 +9048,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Co-op Charter Buyout Progress Forecaster</h4>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(liveCoopBuyoutForecast.statementCommand)}>
+                  <button type="button" class="ghost sm" onclick={() => askFinance("coop", "credit")}>
                     Refresh Charter
                   </button>
                 </div>
@@ -9215,18 +9070,12 @@
                           {" "}· Shortfall <strong>{formatMinorCreditsCompact(liveCoopBuyoutForecast.remainingShortfallMinor)}</strong>
                         {/if}
                       </span>
-                      {#if liveCoopBuyoutForecast.buyoutCommand}
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() => sendTwice(liveCoopBuyoutForecast.buyoutCommand, `pays ${formatMinorCredits(liveCoopBuyoutForecast.buyoutMinor)} and takes the hull's title`)}
-                        >
-                          {twice.armed(liveCoopBuyoutForecast.buyoutCommand, `pays ${formatMinorCredits(liveCoopBuyoutForecast.buyoutMinor)} and takes the hull's title`) ? "Confirm Buyout" : "Buy Out Charter"}
-                        </button>
+                      {#if buyOutAct && !buyOutAct.disabled}
+                        {@render advisedButton(buyOutAct)}
                       {/if}
                     {:else}
                       <strong>No Active Co-op Charter Loaded</strong>
-                      <span class="muted">Click Refresh Charter (+coop/statement) to read what the buyout still needs.</span>
+                      <span class="muted">You hold no charter, or none was read yet.</span>
                     {/if}
                   </div>
                   {#if liveCoopBuyoutForecast.readyForBuyout}
@@ -10422,14 +10271,9 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Treasury Liquidity &amp; Governance Action Desk</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTreasuryLiquidity.refreshAccountsCommand)}>
-                      Accounts
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTreasuryLiquidity.refreshApprovalsCommand)}>
-                      Approvals ({liveTreasuryLiquidity.actionableApprovalCount})
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveTreasuryLiquidity.refreshObligationsCommand)}>
-                      Obligations
+                    <button type="button" class="ghost sm" onclick={() => askFinance(...TREASURY)}>Refresh Treasury</button>
+                    <button type="button" class="ghost sm" onclick={() => (app.tacsim.activeModal = "coop")}>
+                      Open Treasury ({liveTreasuryLiquidity.actionableApprovalCount} to sign)
                     </button>
                   </div>
                 </div>
@@ -10443,19 +10287,10 @@
                       {liveTreasuryLiquidity.statusLabel}
                     </span>
                     <span class="muted">
-                      Total {formatMinorCreditsCompact(liveTreasuryLiquidity.totalTreasuryBalanceMinor)} · Held {formatMinorCreditsCompact(liveTreasuryLiquidity.totalHeldCapitalMinor)} · Free {formatMinorCreditsCompact(liveTreasuryLiquidity.freeLiquidCapitalMinor)}
+                      Total {sumText(liveTreasuryLiquidity.sums.postedMinor)} · Held {sumText(liveTreasuryLiquidity.sums.heldMinor)} · Free {sumText(liveTreasuryLiquidity.sums.availableMinor)}
                     </span>
-                    {#if liveTreasuryLiquidity.priorityActionCommand && liveTreasuryLiquidity.priorityActionLabel}
-                      <button
-                        type="button"
-                        class={liveTreasuryLiquidity.priorityRequiresConfirm && twice.armed(liveTreasuryLiquidity.priorityActionCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() =>
-                          sendPriority(liveTreasuryLiquidity.priorityActionCommand, liveTreasuryLiquidity.priorityRequiresConfirm)}
-                      >
-                        {liveTreasuryLiquidity.priorityRequiresConfirm && twice.armed(liveTreasuryLiquidity.priorityActionCommand)
-                          ? `Confirm ${liveTreasuryLiquidity.priorityActionLabel}`
-                          : liveTreasuryLiquidity.priorityActionLabel}
-                      </button>
+                    {#if liveTreasuryLiquidity.priority}
+                      {@render advisedButton(liveTreasuryLiquidity.priority)}
                     {/if}
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTreasuryLiquidity.advisoryNote}</p>
@@ -10833,7 +10668,7 @@
                     <button type="button" class="ghost sm" onclick={showMine}>
                       Listings
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkAccountsCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => (app.tacsim.activeModal = "coop")}>
                       Treasury
                     </button>
                   </div>
@@ -14837,13 +14672,7 @@
                 </button>
               {/if}
             {:else}
-              <button
-                type="button"
-                class="qbtn-gold"
-                onclick={submitCoopEnroll}
-              >
-                Enroll Now
-              </button>
+              <span class="muted">Name the ship below, and press Sign On.</span>
             {/if}
           </div>
           {#if refitHoldReadiness}
@@ -14962,21 +14791,8 @@
               {/if}
             </div>
           </div>
-        {:else}
-          <div class="coop-charter-card specs" role="region" aria-label="starter dray charter specs">
-            <div class="cc-copy">
-              <span class="cc-badge">Starter Dray</span>
-              <strong>Dray Bulk Hauler</strong>
-              <span class="cc-vitals">
-                · {UNITS.dray.cargo_kg / 1000}t cargo hold · {UNITS.dray.propellant_kg / 1000}t propellant tank
-              </span>
-            </div>
-            <div class="cc-sub">
-              0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.
-            </div>
-          </div>
         {/if}
-        <section class="standing-strip" aria-label="credit and prospecting license badges">
+        <section class="standing-strip" aria-label="credit line">
           <div class="standing-card">
             <div class="standing-head">
               <strong>Credit Line</strong>
@@ -14998,329 +14814,10 @@
               </PortSection>
             {/if}
           </div>
-
-          <div class="standing-card">
-            <div class="standing-head">
-              <strong>Prospecting License</strong>
-              {#if parsedAccountStanding.license}
-                <span
-                  class="lic-pill"
-                  class:active={parsedAccountStanding.license.state === "active"}
-                  class:warn={parsedAccountStanding.license.state === "grace" || parsedAccountStanding.license.state === "preview"}
-                  class:bad={parsedAccountStanding.license.state === "none" || parsedAccountStanding.license.state === "lapsed" || parsedAccountStanding.license.state === "suspended"}
-                >
-                  {parsedAccountStanding.license.badgeLabel}
-                </span>
-              {:else}
-                <span class="lic-pill">Unchecked</span>
-              {/if}
-            </div>
-            <div class="standing-body">
-              <span class="muted">
-                {parsedAccountStanding.license
-                  ? parsedAccountStanding.license.detailText
-                  : "Freeport Registry mining license — check status or renew anywhere."}
-              </span>
-              <div class="act-row">
-                <button type="button" class="ghost sm" onclick={() => runQuery("+license")}>Check License</button>
-                <button type="button" class="ghost sm" onclick={() => runQuery("+license/buy")}>Quote Fee</button>
-                {#if parsedAccountStanding.license?.state !== "suspended"}
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    onclick={buyLicense}
-                  >
-                    {twice.armed(LICENSE_BUY)
-                      ? "Confirm License"
-                      : parsedAccountStanding.license?.state === "active" || parsedAccountStanding.license?.state === "grace"
-                        ? "Extend License"
-                        : "Buy License"}
-                  </button>
-                {/if}
-              </div>
-            </div>
-          </div>
         </section>
 
-        <section class="standing-card treasury-desk" aria-label="org treasury, escrow holds, obligations, and contracts governance">
-          <div class="standing-head">
-            <strong>Treasury, Escrow &amp; Contracts Governance</strong>
-            <div class="act-row">
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatAccountListCommand())}>
-                Accounts
-              </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatEconApprovalsCommand())}>
-                Approvals
-              </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatHoldListCommand())}>
-                Holds
-              </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatObligationListCommand())}>
-                Obligations
-              </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatContractListCommand())}>
-                Contracts
-              </button>
-            </div>
-          </div>
-          <div class="act-row" role="group" aria-label="treasury transfer and escrow hold composer">
-            <input
-              type="text"
-              class="mini-input"
-              aria-label="treasury source account id"
-              bind:value={treasuryFromAcctDraft}
-              placeholder="From acct #id"
-            />
-            <input
-              type="text"
-              class="mini-input"
-              aria-label="treasury destination account id"
-              bind:value={treasuryToAcctDraft}
-              placeholder="To acct #id"
-            />
-            <input
-              type="number"
-              class="mini-input num"
-              aria-label="treasury amount credits"
-              bind:value={treasuryAmountCrDraft}
-              min="0.01"
-              step="1"
-            />
-            <input
-              type="text"
-              class="mini-input"
-              aria-label="treasury asset dbref or hold reason"
-              bind:value={treasuryAssetOrReasonDraft}
-              placeholder="Asset #id or hold note"
-            />
-            <button
-              type="button"
-              class="buybtn sm"
-              class:armed={twice.armed(treasuryPayPreviewCmd)}
-              disabled={treasuryPayPreviewCmd === null}
-              title={treasuryPayPreviewCmd ?? "Enter source acct #, destination acct #, and positive credit amount"}
-              onclick={() => sendTwice(treasuryPayPreviewCmd)}
-            >
-              {twice.armed(treasuryPayPreviewCmd)
-                ? `Confirm Pay (${creditsToMinorInt(treasuryAmountCrDraft)} minor)`
-                : "Pay (@econ/pay)"}
-            </button>
-            <button
-              type="button"
-              class="sellbtn sm"
-              class:armed={twice.armed(treasuryHoldPreviewCmd)}
-              disabled={treasuryHoldPreviewCmd === null}
-              title={treasuryHoldPreviewCmd ?? "Enter source acct # and positive credit amount"}
-              onclick={() => sendTwice(treasuryHoldPreviewCmd)}
-            >
-              {twice.armed(treasuryHoldPreviewCmd) ? "Confirm Hold" : "Place Hold"}
-            </button>
-          </div>
-          {#if parsedTreasuryDesk.latestNotice}
-            <div class="muted" role="status">{parsedTreasuryDesk.latestNotice}</div>
-          {/if}
-          {#if parsedTreasuryDesk.accounts.length > 0}
-            <div class="treasury-sublist" aria-label="visible treasury accounts">
-              {#each parsedTreasuryDesk.accounts as acct (acct.id)}
-                <div class="act-row">
-                  <span>
-                    <strong>#{acct.id} {acct.name}</strong> ({acct.instrument}) · <span class="cr">{acct.balanceText}</span> · [{acct.status}]{#if acct.hasApprovalRule}{" "}· Approval Rule{/if}
-                  </span>
-                  <button type="button" class="ghost sm" onclick={() => (treasuryFromAcctDraft = `#${acct.id}`)}>From</button>
-                  <button type="button" class="ghost sm" onclick={() => (treasuryToAcctDraft = `#${acct.id}`)}>To</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(acct.showCommand)}>Inspect</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(acct.historyCommand)}>History</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(acct.holdsCommand)}>Holds</button>
-                </div>
-              {/each}
-              {@render notShown(parsedTreasuryDesk.notShown.accounts)}
-            </div>
-          {/if}
-          {#if parsedTreasuryDesk.approvals.length > 0}
-            <div class="treasury-sublist" aria-label="pending treasury approvals">
-              {#each parsedTreasuryDesk.approvals as req (req.id)}
-                <div class="act-row">
-                  <span>
-                    <strong>Approval #{req.id}</strong> · by {req.requester} · {req.approvalCount} signed · {req.accountsText}{#if req.isYours}{" "}· (Yours — 4-eyes){/if}{#if req.alreadyApproved}{" "}· [Approved]{/if}
-                  </span>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    class:armed={twice.armed(formatEconApprovalDecisionCommand(req.id, true))}
-                    disabled={!req.canDecide}
-                    title={req.canDecide ? req.approveCommand : "Four-eyes rule: cannot approve own or already-signed request"}
-                    onclick={() => sendTwice(formatEconApprovalDecisionCommand(req.id, true))}
-                  >
-                    {twice.armed(formatEconApprovalDecisionCommand(req.id, true)) ? "Confirm Approve" : "Approve"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    class:armed={twice.armed(formatEconApprovalDecisionCommand(req.id, false))}
-                    disabled={!req.canDecide}
-                    title={req.canDecide ? req.denyCommand : "Cannot deny own or already-signed request"}
-                    onclick={() => sendTwice(formatEconApprovalDecisionCommand(req.id, false))}
-                  >
-                    {twice.armed(formatEconApprovalDecisionCommand(req.id, false)) ? "Confirm Deny" : "Deny"}
-                  </button>
-                </div>
-              {/each}
-              {@render notShown(parsedTreasuryDesk.notShown.approvals)}
-            </div>
-          {/if}
-          {#if parsedTreasuryDesk.holds.length > 0}
-            <div class="treasury-sublist" aria-label="escrow holds">
-              {#each parsedTreasuryDesk.holds as h (h.id)}
-                {@const captureCmd = formatHoldCaptureCommand(h.id, treasuryToAcctDraft, treasuryAmountCrDraft)}
-                <div class="act-row">
-                  <span>
-                    <strong>Hold #{h.id}</strong> · {h.accountText} · {h.amountText} · [{h.status}]
-                  </span>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(h.showCommand)}>Inspect</button>
-                  {#if h.isActive}
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      class:armed={twice.armed(h.releaseCommand)}
-                      onclick={() => sendTwice(h.releaseCommand)}
-                    >
-                      {twice.armed(h.releaseCommand) ? "Confirm Release" : "Release"}
-                    </button>
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      class:armed={twice.armed(captureCmd)}
-                      disabled={captureCmd === null}
-                      title={captureCmd ?? "Set To acct # and credit amount above to capture"}
-                      onclick={() => sendTwice(captureCmd)}
-                    >
-                      {twice.armed(captureCmd) ? "Confirm Capture" : "Capture"}
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-              {@render notShown(parsedTreasuryDesk.notShown.holds)}
-            </div>
-          {/if}
-          {#if parsedTreasuryDesk.obligations.length > 0}
-            <div class="treasury-sublist" aria-label="recurring obligations">
-              {#each parsedTreasuryDesk.obligations as ob (ob.id)}
-                <div class="act-row">
-                  <span>
-                    <strong>Obligation #{ob.id}</strong> · {ob.debitAccount} → {ob.creditAccount} · {ob.amountText} · [{ob.status}]
-                  </span>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(ob.showCommand)}>Inspect</button>
-                  {#if ob.isDelinquent}
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      class:armed={twice.armed(ob.reinstateCommand)}
-                      onclick={() => sendTwice(ob.reinstateCommand)}
-                    >
-                      {twice.armed(ob.reinstateCommand) ? "Confirm Reinstate" : "Reinstate"}
-                    </button>
-                  {/if}
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    class:armed={twice.armed(ob.advanceCommand)}
-                    onclick={() => sendTwice(ob.advanceCommand)}
-                  >
-                    {twice.armed(ob.advanceCommand) ? "Confirm Advance" : "Advance"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    class:armed={twice.armed(ob.cancelCommand)}
-                    onclick={() => sendTwice(ob.cancelCommand)}
-                  >
-                    {twice.armed(ob.cancelCommand) ? "Confirm Cancel" : "Cancel"}
-                  </button>
-                </div>
-              {/each}
-              {@render notShown(parsedTreasuryDesk.notShown.obligations)}
-            </div>
-          {/if}
-          {#if parsedTreasuryDesk.contracts.length > 0}
-            <div class="treasury-sublist" aria-label="bilateral contracts">
-              {#each parsedTreasuryDesk.contracts as c (c.id)}
-                {@const lowState = c.state.toLowerCase()}
-                <div class="act-row">
-                  <span>
-                    <strong>Contract #{c.id}</strong> "{c.name}" · {c.state}{#if c.partyCount !== null}{" "}({c.partyCount} {c.partyCount === 1 ? "party" : "parties"}){/if}
-                  </span>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(c.showCommand)}>Inspect</button>
-                  {#if lowState.includes("offered")}
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      class:armed={twice.armed(c.acceptCommand)}
-                      onclick={() => sendTwice(c.acceptCommand)}
-                    >
-                      {twice.armed(c.acceptCommand) ? "Confirm Accept" : "Accept"}
-                    </button>
-                  {/if}
-                  {#if lowState.includes("active")}
-                    <input
-                      type="number"
-                      class="mini-input num"
-                      aria-label="contract attest condition index"
-                      bind:value={treasuryContractCondDraft}
-                      min="0"
-                      step="1"
-                    />
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      class:armed={twice.armed(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
-                      disabled={!formatContractActionCommand(c.id, "attest", treasuryContractCondDraft)}
-                      onclick={() => sendTwice(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft))}
-                    >
-                      {twice.armed(formatContractActionCommand(c.id, "attest", treasuryContractCondDraft)) ? `Confirm Attest #${treasuryContractCondDraft}` : "Attest"}
-                    </button>
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      class:armed={twice.armed(c.disputeCommand)}
-                      onclick={() => sendTwice(c.disputeCommand)}
-                    >
-                      {twice.armed(c.disputeCommand) ? "Confirm Dispute" : "Dispute"}
-                    </button>
-                  {/if}
-                  {#if lowState.includes("disput")}
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      class:armed={twice.armed(c.agreeSettleCommand)}
-                      onclick={() => sendTwice(c.agreeSettleCommand)}
-                    >
-                      {twice.armed(c.agreeSettleCommand) ? "Confirm Settle" : "Agree Settle"}
-                    </button>
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      class:armed={twice.armed(c.agreeRefundCommand)}
-                      onclick={() => sendTwice(c.agreeRefundCommand)}
-                    >
-                      {twice.armed(c.agreeRefundCommand) ? "Confirm Refund" : "Agree Refund"}
-                    </button>
-                  {/if}
-                  {#if lowState.includes("draft") || lowState.includes("offered")}
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      class:armed={twice.armed(c.cancelCommand)}
-                      onclick={() => sendTwice(c.cancelCommand)}
-                    >
-                      {twice.armed(c.cancelCommand) ? "Confirm Cancel" : "Cancel"}
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-              {@render notShown(parsedTreasuryDesk.notShown.contracts)}
-            </div>
-          {/if}
-        </section>
+        <TacsimCoopDesk {app} {twice} {onCmd} bind:shipName={hullNameDraft} onRoll={rollHullName} forecast={charterForecast} />
+        <TacsimTreasury {app} {twice} {onCmd} onRead={runQuery} />
         <!-- Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants -->
         <section class="standing-card treasury-strip" aria-label="fleet asset custody vaults and unit grants">
           <div class="standing-head">
@@ -15620,137 +15117,8 @@
             {/if}
           </div>
         </section>
-        {#if parsedCoopStatement.hasStatement}
-          {@const coopForecast = evaluateCoopBuyoutForecast(
-            parsedCoopStatement,
-            app.tacsim.trade,
-            app.tacsim.goodsById,
-          )}
-          <section class="coop-buyout-card" aria-label="coop charter buyout progress">
-            <div class="buyout-head">
-              <div class="buyout-title">
-                <strong>
-                  {parsedCoopStatement.hullName ?? activeCharterHullName}{#if parsedCoopStatement.mark}{" "}({parsedCoopStatement.mark}){/if}
-                </strong>
-                <span
-                  class="plan-state-pill"
-                  class:paused={parsedCoopStatement.charterStatus === "buyout_pending"}
-                  class:held={parsedCoopStatement.charterStatus === "ended"}
-                >
-                  {parsedCoopStatement.charterStatusLabel}
-                </span>
-              </div>
-              <span class="buyout-pct">
-                {#if parsedCoopStatement.charterStatus === "bought_out"}
-                  100% · Hull Owned
-                {:else}
-                  {parsedCoopStatement.progressPct}% to Buyout
-                {/if}
-              </span>
-            </div>
-            <div class="buyout-bar-track" role="progressbar" aria-valuenow={parsedCoopStatement.progressPct} aria-valuemin={0} aria-valuemax={100}>
-              <div
-                class="buyout-bar-fill"
-                class:ready={parsedCoopStatement.canBuyout || parsedCoopStatement.charterStatus === "bought_out"}
-                style={`width: ${parsedCoopStatement.progressPct}%`}
-              ></div>
-            </div>
-            <div class="buyout-stats">
-              <span>
-                Cash: <strong>{parsedCoopStatement.cashAvailableText ?? "—"}</strong> / Buyout <strong>{parsedCoopStatement.buyoutText ?? "—"}</strong>
-                {#if parsedCoopStatement.shortfallMinor > 0 && parsedCoopStatement.charterStatus === "in_force"}
-                  <span class="muted">({(parsedCoopStatement.shortfallMinor / 100).toFixed(2)}cr remaining)</span>
-                {/if}
-              </span>
-              <span class="muted">
-                Sales: {parsedCoopStatement.salesCount} · Lay {parsedCoopStatement.sharePermille}‰ · Paid {parsedCoopStatement.sharePaidText ?? "0.00cr"}{#if parsedCoopStatement.marginText}{" "}· Margin {parsedCoopStatement.marginText}{/if}
-              </span>
-            </div>
-            {#if coopForecast}
-              <div
-                class="coop-forecast-bar"
-                class:closes={coopForecast.holdClosesBuyout}
-                role="status"
-                aria-label="coop charter buyout forecast"
-              >
-                <span>{coopForecast.summaryText}</span>
-                {#if coopForecast.holdClosesBuyout && coopForecast.holdBestPortId}
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    disabled={sailingPlanBlock !== null}
-                    title={sailingPlanBlock?.reason ?? `Plot course to ${coopForecast.holdBestPortLabel}`}
-                    onclick={() => {
-                      if (!sailingPlanBlock && coopForecast.holdBestPortId) {
-                        app.tacsim.selectedDestination = coopForecast.holdBestPortId;
-                        onCmd(`+ship/plan ${coopForecast.holdBestPortId}`);
-                      }
-                    }}
-                  >
-                    {sailingPlanBlock ? sailingPlanBlock.label : `Plot ${coopForecast.holdBestPortLabel}`}
-                  </button>
-                {/if}
-              </div>
-            {/if}
-            <div class="act-row">
-              {#if parsedCoopStatement.charterStatus === "in_force"}
-                <button
-                  type="button"
-                  class="buybtn"
-                  disabled={!parsedCoopStatement.canBuyout}
-                  title={parsedCoopStatement.canBuyout ? "Pay off Co-op charter and take full title" : "Earn more available cash to reach buyout price"}
-                  onclick={() => sendTwice("+coop/buyout", coopBuyoutNames)}
-                >
-                  {twice.armed("+coop/buyout", coopBuyoutNames)
-                    ? `Confirm Buyout: ${parsedCoopStatement.buyoutText ?? "price on the statement"}`
-                    : parsedCoopStatement.canBuyout ? "Buy Out Hull" : `Buy Out Hull (${parsedCoopStatement.progressPct}%)`}
-                </button>
-              {/if}
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => runQuery("+coop/statement")}
-              >
-                Refresh Statement
-              </button>
-              {#if parsedCoopStatement.charterStatus === "in_force"}
-                <button
-                  type="button"
-                  class="sellbtn sm"
-                  onclick={() => sendTwice("+coop/release", COOP_RELEASE_NAMES)}
-                >
-                  {twice.armed("+coop/release", COOP_RELEASE_NAMES) ? "Confirm Release: Give Up the Ship" : "Release Charter"}
-                </button>
-              {/if}
-            </div>
-          </section>
-        {/if}
-        <p class="prose">
-          The Co-op stakes a Stickney-built Dray bulk hauler and your initial hold; it takes its lay
-          from settled cargo sales until buyout. Choose a unique hull registry name:
-        </p>
-        <div class="form-row">
-          <input
-            type="text"
-            aria-label="charter hull name"
-            bind:value={hullNameDraft}
-            placeholder="Hull registry name..."
-          />
-          <button
-            type="button"
-            class="ghost"
-            aria-label="roll suggested hull name"
-            onclick={rollHullName}
-          >
-            Roll Name
-          </button>
-          <button type="button" class="buybtn" onclick={submitCoopEnroll}>
-            Enroll Charter Hull
-          </button>
-        </div>
         <div class="act-row">
           <button type="button" class="ghost" onclick={() => onCmd("+coop")}>Read Terms (+coop)</button>
-          <button type="button" class="ghost" onclick={() => onCmd("+coop/statement")}>Statement (+coop/statement)</button>
           <button
             type="button"
             class={questCoopAction?.kind === "refit" && (!refitHoldReadiness || refitHoldReadiness.ready) ? "qbtn-gold" : "ghost"}
@@ -16184,13 +15552,7 @@
         {/if}
         {#if (npcNameLow.includes("qureshi") || npcNameLow.includes("rosalind")) && ((questMining && !questMining.mineDone) || Boolean(app.tacsim.shipTemplate?.compartments?.has("bay")))}
           <div class="act-row" aria-label="prospector prep actions">
-            <button
-              type="button"
-              class="buybtn"
-              onclick={buyLicense}
-            >
-              {twice.armed(LICENSE_BUY) ? "Confirm" : "Buy"} Mining License (+license/buy go)
-            </button>
+            <LicenseStrip {app} {twice} {onCmd} look="buybtn" always />
             <button
               type="button"
               class="buybtn"
@@ -17089,9 +16451,7 @@
           <button type="button" class="buybtn" onclick={() => onCmd("+tv/1 launch go")}>
             Launch Rig 1
           </button>
-          <button type="button" class="ghost" onclick={buyLicense}>
-            {twice.armed(LICENSE_BUY) ? "Confirm" : "Buy"} Mining License
-          </button>
+          <LicenseStrip {app} {twice} {onCmd} always />
           <button type="button" class="ghost" onclick={leaseRig}>
             {twice.armed(RIG_LEASE) ? "Confirm Lease of" : "Lease"} Surface Rig
           </button>
@@ -20904,65 +20264,7 @@
     font-size: 0.78rem;
   }
 
-  /* Wave F: Visual Co-op Buyout Progress Meter & Active Crew/Passenger Roster */
-  .coop-buyout-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-    padding: 0.65rem 0.8rem;
-    border-radius: 6px;
-    border: 1px solid rgba(56, 189, 248, 0.36);
-    background: rgba(8, 19, 33, 0.94);
-  }
-
-  .buyout-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    font-size: 0.85rem;
-  }
-
-  .buyout-title {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    flex-wrap: wrap;
-  }
-
-  .buyout-pct {
-    font-family: var(--font-mono);
-    font-size: 0.78rem;
-    font-weight: 700;
-    color: #6ee7b7;
-  }
-
-  .buyout-bar-track {
-    height: 0.65rem;
-    border-radius: 999px;
-    overflow: hidden;
-    background: rgba(15, 23, 42, 0.95);
-    border: 1px solid rgba(71, 85, 105, 0.6);
-  }
-
-  .buyout-bar-fill {
-    height: 100%;
-    background: linear-gradient(90deg, #0284c7, #38bdf8);
-    transition: width 180ms ease-out;
-  }
-
-  .buyout-bar-fill.ready {
-    background: linear-gradient(90deg, #059669, #34d399);
-  }
-
-  .buyout-stats {
-    display: flex;
-    flex-direction: column;
-    gap: 0.18rem;
-    font-size: 0.78rem;
-  }
-
+  /* Wave F: Co-op buyout forecast & Active Crew/Passenger Roster */
   .coop-forecast-bar {
     display: flex;
     align-items: center;

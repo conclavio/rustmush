@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
+import finance from "$lib/fixtures/port/port_finance.json";
 import { heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
@@ -54,12 +55,10 @@ function makeApp(
       selectedQtyPreset: 1,
       goodsById: new Map(),
       sailingOrderLines: [],
-      coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
       bayReportLines: [],
       coreDeskLines: [],
-      accountStandingLines: [],
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
@@ -158,14 +157,6 @@ describe("TacsimPortModals desk buttons and lists", () => {
     const ops = screen.getByLabelText("declared operations desk");
     expect(ops.textContent).not.toMatch(/formation|order of battle/i);
     expect(within(ops).queryAllByPlaceholderText(/fm\d|formation/i)).toEqual([]);
-  });
-
-  it("shows under a treasury list how many rows are left out (B-246)", () => {
-    const app = makeApp(new QuestsStore(), "coop");
-    app.tacsim.treasuryDeskLines = ["#1 Ops cr = 9.00cr [Active]", "(3 more)", "Approval required: request #9. Nothing has moved."];
-    render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
-    expect(screen.getByLabelText("visible treasury accounts").textContent).toContain("3 more not shown.");
-    expect(screen.getByText("Approval required: request #9. Nothing has moved.")).toBeTruthy();
   });
 
   it("reads the plan again after a skip (B-250)", async () => {
@@ -295,12 +286,11 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(onCmd.mock.calls).toEqual([["+works/collect 5"], ["+works/collect 6"]]);
   });
 
-  it("releases each claim on an asset, and attests the condition that the player names (B-270)", async () => {
+  it("releases each claim on an asset (B-270)", async () => {
     const onCmd = vi.fn();
     const app = makeApp(new QuestsStore(), "coop");
     const custody = fromStore(writable(["asset #77 — title #42 [Active]", "  encumbrances: 3"]));
     Object.defineProperty(app.tacsim, "fleetCustodyLines", { get: () => custody.current });
-    app.tacsim.treasuryDeskLines = ['#14 "Tow" — active (2 parties)'];
     render(TacsimPortModals, { props: { app, onCmd } });
     onCmd.mockClear();
     await press("Release Claim #2");
@@ -311,12 +301,6 @@ describe("TacsimPortModals desk buttons and lists", () => {
     custody.current = [...custody.current, "asset #77 — title #42 [Active]", "  encumbrances: 2"];
     await tick();
     expect(screen.getAllByRole("button", { name: /Release/ }).map((b) => b.textContent?.trim())).toEqual(["Release Claim #1", "Release Claim #2"]);
-    const attest = () => screen.getByRole("button", { name: /Attest/ }) as HTMLButtonElement;
-    expect(attest().disabled).toBe(true);
-    await fireEvent.input(screen.getByLabelText("contract attest condition index"), { target: { value: "0" } });
-    await fireEvent.click(attest());
-    await fireEvent.click(attest());
-    expect(onCmd).toHaveBeenLastCalledWith("@contract/attest #14=0");
   });
 });
 
@@ -3268,22 +3252,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r6.unmount();
   });
 
-  it("Wave 183: Co-op Charter Desk shows Starter Dray specs + Roll Name before enrolling and Active Charter next-step CTAs after", async () => {
+  it("Wave 183: Co-op Charter Desk shows what the Co-op offers + Roll Name before enrolling and Active Charter next-step CTAs after", async () => {
     const onCmd = vi.fn();
     const quests = new QuestsStore();
 
-    // 1. First-time pilot without a hull -> Starter Dray specs card + 1-click Roll Name
+    // 1. First-time pilot without a hull -> the offer, from the server + 1-click Roll Name
     const unenrolled = makeApp(quests, "coop");
     (unenrolled.tacsim.ambient as unknown as { ownHullName: string | null; hullName: string | null }).ownHullName = null;
     (unenrolled.tacsim.ambient as unknown as { ownHullName: string | null; hullName: string | null }).hullName = null;
+    hold(unenrolled, { "port.finance/coop_offer": { ...finance.coop_offer, can_enroll: true, enroll_blocked_text: null } });
     const r1 = render(TacsimPortModals, { props: { app: unenrolled, onCmd } });
-
-    const specsCard = screen.getByRole("region", { name: "starter dray charter specs" });
-    expect(specsCard.textContent).toContain("Starter Dray");
-    expect(specsCard.textContent).toContain("100t cargo hold");
-    expect(specsCard.textContent).toContain("80t propellant tank");
-    // How long a passage takes is the chart's to say.
-    expect(specsCard.textContent).not.toMatch(/IC days|~\d+h/);
 
     const nameInput = screen.getByRole("textbox", { name: "charter hull name" }) as HTMLInputElement;
     const initialName = nameInput.value;
@@ -3291,7 +3269,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(nameInput.value).not.toBe(initialName);
     const rolledName = nameInput.value;
 
-    await fireEvent.click(screen.getByRole("button", { name: "Enroll Charter Hull" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Sign On" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Sign On" }));
     expect(onCmd).toHaveBeenCalledWith(`+coop/enroll ${rolledName}`);
     r1.unmount();
 
@@ -4416,65 +4396,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave F: renders Visual Co-op Buyout Progress Meter and Active Crew & Passenger Roster cards", async () => {
+  it("Wave F: renders Active Crew & Passenger Roster cards", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const onSilentCmd = vi.fn();
 
-    // 1. Partial Co-op Statement (74% funded) disables Buy Out Hull button and shows shortfall
-    const partialApp = makeApp(quests, "coop");
-    partialApp.tacsim.coopStatementLines = [
-      "Statement: the Salt Moth (DR-01), First Captain program.",
-      "  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.",
-      "  Sales: 4; margin 6,000.00cr; Co-op share paid 900.00cr.",
-      "  Cash: 18,500.00cr available; the buyout is 25,000.00cr.",
-      "  Charter: in force.",
-    ];
-    const r1 = render(TacsimPortModals, { props: { app: partialApp, onCmd, onSilentCmd } });
-    const meter1 = screen.getByLabelText("coop charter buyout progress");
-    expect(meter1.textContent).toContain("74% to Buyout");
-    expect(meter1.textContent).toContain("6500.00cr remaining");
-    expect(meter1.textContent).toContain("Sales: 4");
-    const buyOutDisabled = screen.getByRole("button", { name: /Buy Out Hull \(74%\)/i }) as HTMLButtonElement;
-    expect(buyOutDisabled.disabled).toBe(true);
-    r1.unmount();
-
-    // 2. Funded Co-op Statement (100%) enables 1-click Buy Out Hull (+coop/buyout) & Release Charter (+coop/release)
-    const readyApp = makeApp(quests, "coop");
-    readyApp.tacsim.coopStatementLines = [
-      "Statement: the Salt Moth (DR-01), First Captain program.",
-      "  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.",
-      "  Sales: 9; margin 16,000.00cr; Co-op share paid 2,400.00cr.",
-      "  Cash: 27,500.00cr available; the buyout is 25,000.00cr.",
-      "  Charter: in force.",
-    ];
-    const r2 = render(TacsimPortModals, { props: { app: readyApp, onCmd, onSilentCmd } });
-    const buyOutBtn = screen.getByRole("button", { name: "Buy Out Hull" }) as HTMLButtonElement;
-    expect(buyOutBtn.disabled).toBe(false);
-    await fireEvent.click(buyOutBtn);
-    expect(onCmd).not.toHaveBeenCalled();
-    expect(screen.getByText(/^Press again to send/).textContent).toContain(
-      "pays 25,000.00cr and takes the hull's title",
-    );
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buyout: 25,000.00cr" }));
-    expect(onCmd).toHaveBeenCalledWith("+coop/buyout");
-    await fireEvent.click(screen.getByRole("button", { name: "Refresh Statement" }));
-    expect(onSilentCmd).toHaveBeenCalledWith("+coop/statement");
-    // B-025: the release asks again and names what is given up; a refresh between drops it.
-    await fireEvent.click(screen.getByRole("button", { name: "Release Charter" }));
-    expect(onCmd).not.toHaveBeenCalledWith("+coop/release");
-    expect(screen.getByText(/^Press again to send/).textContent).toContain(
-      "gives up the ship, with the fuel and stores aboard",
-    );
-    await fireEvent.click(screen.getByRole("button", { name: "Refresh Statement" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Release Charter" }));
-    expect(onCmd).not.toHaveBeenCalledWith("+coop/release");
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Release: Give Up the Ship" }));
-    expect(onCmd).toHaveBeenCalledWith("+coop/release");
-    r2.unmount();
-
-    // 3. Active Crew & Passengers Roster cards in Jobs & Crew tab
-    onCmd.mockClear();
+    // Active Crew & Passengers Roster cards in Jobs & Crew tab
     const rosterApp = makeApp(quests, "trade");
     rosterApp.tacsim.activeRosterLines = [
       "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
@@ -4741,10 +4668,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.\n" +
         "Core #510: Maren to Pilot, 2400.00cr; 14 days left to accept it.",
     ];
-    app.tacsim.accountStandingLines = [
-      "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
-    ];
-
     // 1. Works & Yard tab renders Bay & Ordnance panel + Governed Core Shop cards with 1-click commands
     const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
@@ -4783,17 +4706,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     app.tacsim.activeModal = "coop";
     hold(app, { "port.finance/credit": { posted_text: "3200.00cr", held_text: "400.00cr", available_text: "2800.00cr" } });
     const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
-    const standing = screen.getByLabelText("credit and prospecting license badges");
+    const standing = screen.getByLabelText("credit line");
     expect(standing.textContent).toContain("2800.00cr available");
     expect(standing.textContent).toContain("Held 400.00cr");
-    expect(standing.textContent).toContain("Active · 94d left");
-    await fireEvent.click(within(standing).getByRole("button", { name: "Check License" }));
-    expect(onSilentCmd).toHaveBeenCalledWith("+license");
-    // The first press asks the server for its price, the second pays it.
-    await fireEvent.click(within(standing).getByRole("button", { name: "Extend License" }));
-    expect(onCmd.mock.calls).toEqual([["+license/buy"]]);
-    await fireEvent.click(within(standing).getByRole("button", { name: "Confirm License" }));
-    expect(onCmd.mock.calls).toEqual([["+license/buy"], ["+license/buy go"]]);
     r2.unmount();
   });
 
@@ -6380,13 +6295,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         ],
       },
     };
-    app.tacsim.coopStatementLines = [
-      "Statement: the Salt Moth (DR-01), First Captain program.",
-      "  Terms: stake 20,000.00cr; 150‰ of trading margin; buyout 20,000.00cr.",
-      "  Sales: 4; margin 5,000.00cr; Co-op share paid 750.00cr.",
-      "  Cash: 18,000.00cr available; the buyout is 20,000.00cr.",
-      "  Charter: in force.",
-    ];
+    hold(app, {
+      "port.finance/coop": { ...finance.coop, share_permille: 150, buyout_minor: 2_000_000, buyout_gap_minor: 200_000 },
+      "port.finance/credit": finance.credit,
+    });
 
     // 1. Loaded hold closes buyout (+850cr surplus) and exposes 1-click Plot Stickney Yards CTA
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
@@ -7977,16 +7889,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const onCmd = vi.fn();
     const app = makeApp(new QuestsStore(), "coop");
     render(TacsimPortModals, { props: { app, onCmd } });
-    const box = within(screen.getByRole("group", { name: "treasury transfer and escrow hold composer" }));
+    const box = within(screen.getByRole("region", { name: "treasury" }));
     const fill = (label: string, value: string) =>
       fireEvent.input(box.getByLabelText(label), { target: { value } });
-    await fill("treasury source account id", "1");
-    await fill("treasury destination account id", "12");
-    await fireEvent.click(box.getByRole("button", { name: /^Pay/ }));
+    await fill("account to pay from", "1");
+    await fill("account to pay into", "12");
+    await fireEvent.click(box.getByRole("button", { name: "Pay" }));
     expect(box.getByRole("button", { name: /^Confirm Pay/ })).toBeTruthy();
 
-    await fill("treasury destination account id", "13");
-    await fireEvent.click(box.getByRole("button", { name: /^Pay/ }));
+    await fill("account to pay into", "13");
+    await fireEvent.click(box.getByRole("button", { name: "Pay" }));
     expect(onCmd).not.toHaveBeenCalled();
     await fireEvent.click(box.getByRole("button", { name: /^Confirm Pay/ }));
     expect(onCmd.mock.calls).toHaveLength(1);
@@ -8272,13 +8184,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         isPrivate: true,
       },
     ];
-    app.tacsim.inventoryLotsLines = [
-      "Lots at vault#101:",
-      "  lot#0123456789abcdef — 10 metals (grade 75)",
-      "  lot#fedcba9876543210 — 4 metals (grade 75)",
-      "lot#0123456789abcdef — 10 metals (grade 75) at vault#101, lineage depth 2",
-      "  origin: tacsim/extract/abcd1234",
-    ];
+    const lotRow = (lot: string, quantity: number) => ({ ...finance.lots.rows[0]!, lot, quantity, good: "metals", grade: 75 });
+    hold(app, { "port.finance/lots": list(lotRow("lot#0123456789abcdef", 10), lotRow("lot#fedcba9876543210", 4)) });
     const sellSpy = vi.fn();
     (app.tacsim as unknown as { sellListing: typeof sellSpy }).sellListing = sellSpy;
     const r = render(TacsimPortModals, { props: { app, onCmd } });
@@ -8304,9 +8211,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     );
 
     // 2. Lot Inspector: Crystallize, Use for Post Ask (+ OTC/Org/Venue), Lineage, Split, Merge, 2-click Dissolve
+    await fireEvent.click(screen.getByRole("button", { name: "Inspect Lots" }));
     const lotsBox = screen.getByLabelText("inventory lot inspector and operations");
     expect(lotsBox.textContent).toContain("lot#0123456789abcdef");
-    expect(lotsBox.textContent).toContain("origin: tacsim/extract/abcd1234");
 
     onCmd.mockClear();
     await fireEvent.click(within(lotsBox).getByRole("button", { name: "Crystallize Lot" }));
@@ -8325,25 +8232,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith(
       "+market/post lot#0123456789abcdef price=25000 days=7 to=Vex as=house_kestrel market=stickney",
     );
-
-    // Split, Merge, 2-click Dissolve
-    onCmd.mockClear();
-    await fireEvent.click(within(lotsBox).getAllByRole("button", { name: "Split" })[0]!);
-    expect(onCmd).toHaveBeenCalledWith("@inv/split lot#0123456789abcdef=5");
-
-    const mergeToggles = within(lotsBox).getAllByRole("button", { name: "Merge +" });
-    await fireEvent.click(mergeToggles[0]!);
-    await fireEvent.click(mergeToggles[1]!);
-    onCmd.mockClear();
-    await fireEvent.click(within(lotsBox).getByRole("button", { name: "Merge Selected (2)" }));
-    expect(onCmd).toHaveBeenCalledWith("@inv/merge lot#0123456789abcdef,lot#fedcba9876543210");
-
-    onCmd.mockClear();
-    const dissolveBtns = within(lotsBox).getAllByRole("button", { name: "Dissolve" });
-    await fireEvent.click(dissolveBtns[0]!);
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(within(lotsBox).getByRole("button", { name: "Confirm Dissolve" }));
-    expect(onCmd).toHaveBeenCalledWith("@inv/dissolve lot#0123456789abcdef");
 
     // 3. Listing Detail card
     await fireEvent.click(screen.getByRole("button", { name: "?" }));

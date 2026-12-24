@@ -3,6 +3,9 @@
 // Unit & component integration tests for Track 6 (Doc 48 Economy, 24-Week Price
 // History Sparklines, Open Jobs & Crew Board, Works, Shipyard, Bay & Lockers).
 
+import { charter } from "../fixtures/charter";
+import finance from "../fixtures/port/port_finance.json";
+import { treasuryCards, treasurySums } from "./treasury";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/svelte";
@@ -25,7 +28,6 @@ import {
   ESCORT_FIELD_SITES,
   evaluateAndRankJobBoardCards,
   evaluateCoopDrydockReadiness,
-  foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
   formatAssetAssignCommand,
   formatAssetListCommand,
@@ -211,36 +213,18 @@ import {
   buildWorkshopThroughputOptimizer,
   buildWreckRecoveryLogisticsAdvisor,
   rankCorridorTradeOpportunities,
-  formatAccountListCommand,
-  formatAccountShowCommand,
-  formatContractActionCommand,
-  formatContractListCommand,
   formatCoreOfferCommand,
   formatCoreOfferWithdrawCommand,
   formatCoreSellCommand,
-  formatEconApprovalDecisionCommand,
-  formatEconApprovalsCommand,
-  formatEconHistoryCommand,
   formatEconPayCommand,
   formatEscortAcceptCommand,
   formatEscortPostByModeCommand,
   formatEscortPostCommand,
   formatHaulAcceptCommand,
   formatHaulPostCommand,
-  formatHoldCaptureCommand,
-  formatHoldListCommand,
   formatHoldPlaceCommand,
-  formatHoldReleaseCommand,
-  formatHoldShowCommand,
-  formatObligationActionCommand,
-  formatObligationListCommand,
-  parseTreasuryGovernanceLines,
   formatInvCrystallizeCommand,
-  formatInvDissolveCommand,
   formatInvLotInspectCommand,
-  formatInvLotsCommand,
-  formatInvMergeCommand,
-  formatInvSplitCommand,
   formatJobCommand,
   formatMarketJobsCommand,
   formatMarketQuoteCommand,
@@ -271,14 +255,11 @@ import {
   formatSurfaceRoutePlanCommand,
   formatSurfaceTargetedMineCommand,
   formatSurveyAcceptCommand,
-  foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
   foldBayLines,
   buildBayBulkOrder,
-  foldCoopStatementLines,
   foldCoreLines,
-  foldInventoryLotsLines,
   foldMiningClaimsLines,
   foldPilotConditionLines,
   SequentialBatchDispatcher,
@@ -290,14 +271,11 @@ import {
   isValidHullDbref,
   isValidPersonalPostTarget,
   normalizeJobPortToken,
-  parseAccountStandingLines,
   parseActiveContractsLines,
   parseActiveRosterLines,
   parseBayLines,
-  parseCoopStatementLines,
   parseCoreLines,
   parseIndustryOrderLines,
-  parseInventoryLotsLines,
   parseJobBoardLines,
   parseMiningClaimsLines,
   parsePilotConditionLines,
@@ -735,27 +713,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(parsed.planState).toBe("empty");
   });
 
-  it("Wave F: folds and parses +coop/statement buyout progress and +sortie/contract + +passage roster", () => {
-    let stmtLines: string[] = [];
-    for (const raw of [
-      "Statement: the Salt Moth (DR-01), First Captain program.",
-      "  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.",
-      "  Sales: 6; margin 10,000.00cr; Co-op share paid 1,500.00cr.",
-      "  Cash: 25,000.00cr available; the buyout is 25,000.00cr.",
-      "  Charter: in force.",
-    ]) {
-      stmtLines = foldCoopStatementLines(stmtLines, raw) ?? stmtLines;
-    }
-    const stmt = parseCoopStatementLines(stmtLines);
-    expect(stmt.hasStatement).toBe(true);
-    expect(stmt.hullName).toBe("Salt Moth");
-    expect(stmt.mark).toBe("DR-01");
-    expect(stmt.sharePermille).toBe(150);
-    expect(stmt.salesCount).toBe(6);
-    expect(stmt.progressPct).toBe(100);
-    expect(stmt.canBuyout).toBe(true);
-    expect(stmt.shortfallMinor).toBe(0);
-
+  it("Wave F: folds and parses the +sortie/contract + +passage roster", () => {
     let rosterLines: string[] = [];
     for (const raw of [
       "Crew contract — NPC #802; employer #12; unit operator; duties: scout; hiring port: ceres.",
@@ -836,7 +794,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ]);
   });
 
-  it("Wave J: parses verbatim +bay, +core, +core/offers, and +license server outputs", () => {
+  it("Wave J: parses verbatim +bay, +core, and +core/offers server outputs", () => {
     // 1. +bay report with sections, magazines, full-service quote, and active bay order
     let bayLines: string[] = [];
     for (const raw of [
@@ -887,18 +845,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(core.coresInHand[0]?.coreRef).toBe("#412");
     expect(core.offers).toHaveLength(1);
     expect(core.offers[0]?.acceptCommand).toBe("+core/accept #510=go");
-
-    // 3. +license
-    let acctLines: string[] = [];
-    for (const raw of [
-      "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
-    ]) {
-      acctLines = foldAccountStandingLines(acctLines, raw) ?? acctLines;
-    }
-    const standing = parseAccountStandingLines(acctLines);
-    expect(standing.license?.state).toBe("active");
-    expect(standing.license?.daysLeft).toBe(94);
-    expect(standing.license?.badgeLabel).toBe("Active · 94d left");
   });
 
   it("Wave K: parses verbatim pilot medical condition", () => {
@@ -1513,36 +1459,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatPersonalBidCommand("metals", 5, 100, null)).toBeNull();
 
     // 3. Inventory lot operation formatters
-    expect(formatInvLotsCommand(101, "tacsim:metals")).toBe("@inv/lots 101 metals");
     expect(formatInvLotInspectCommand("0123456789abcdef")).toBe("@inv/lot lot#0123456789abcdef");
-    expect(formatInvSplitCommand("lot#0123456789abcdef", 4)).toBe("@inv/split lot#0123456789abcdef=4");
-    expect(formatInvMergeCommand(["lot#0123456789abcdef", "fedcba9876543210"])).toBe(
-      "@inv/merge lot#0123456789abcdef,lot#fedcba9876543210",
-    );
-    expect(formatInvDissolveCommand("lot#0123456789abcdef")).toBe("@inv/dissolve lot#0123456789abcdef");
     expect(formatInvCrystallizeCommand(101, "metals", 6, 80)).toBe("@inv/crystallize 101/metals=6/80");
     expect(formatInvCrystallizeCommand(101, "metals", 6, 0)).toBe("@inv/crystallize 101/metals=6");
-
-    // 4. Lot Inspector fold & parse (including continuation + @inv/lot lineage)
-    let lotAcc: string[] = [];
-    for (const line of [
-      "Lots at vault#101:",
-      "  lot#0123456789abcdef — 10 metals (grade 75)",
-      "  lot#fedcba9876543210 — 4 metals (grade 75)",
-      "  … 64 records visited and more remain; continue with @inv/lots 101 after=cursor99",
-      "lot#0123456789abcdef — 10 metals (grade 75) at vault#101, lineage depth 2",
-      "  origin: tacsim/extract/abcd1234",
-    ]) {
-      const next = foldInventoryLotsLines(lotAcc, line);
-      if (next) lotAcc = next;
-    }
-    const parsedLots = parseInventoryLotsLines(lotAcc);
-    expect(parsedLots.vaultId).toBe(101);
-    expect(parsedLots.lots).toHaveLength(2);
-    expect(parsedLots.continuationCmd).toBe("@inv/lots 101 after=cursor99");
-    expect(parsedLots.inspectedDetail?.lineageDepth).toBe(2);
-    expect(parsedLots.inspectedDetail?.lineageLines).toEqual(["origin: tacsim/extract/abcd1234"]);
-
   });
 
   it("Wave NY: expands HISTORY_GOODS with raw ores & munitions, supports multi-venue history/jobs, remote quotes, and route+refining arbitrage economics", () => {
@@ -1876,61 +1795,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ).toBeNull();
   });
 
-  it("Wave OE: formats minor-unit treasury transfers/holds/contracts and parses governance lists with 4-eyes enforcement", () => {
+  it("Wave OE: formats minor-unit treasury transfers and holds", () => {
     // Minor centicredit conversion matching `mush-economy::commands::parse_amount`
     expect(creditsToMinorInt(250.5)).toBe(25050);
     expect(creditsToMinorInt(0)).toBe(0);
-    expect(formatAccountListCommand()).toBe("@account/list");
-    expect(formatAccountShowCommand("#12")).toBe("@account/show #12");
     expect(formatEconPayCommand("12", "#34", 250.5)).toBe("@econ/pay #12=#34 25050");
     expect(formatEconPayCommand("#12", "34", 100, "#801")).toBe("@econ/pay #12=#34 10000 asset=#801");
-    expect(formatEconHistoryCommand("12", 25)).toBe("@econ/history #12 20");
-    expect(formatEconApprovalsCommand()).toBe("@econ/approvals");
-    expect(formatEconApprovalDecisionCommand("#7", true)).toBe("@econ/approve #7");
-    expect(formatEconApprovalDecisionCommand(7, false)).toBe("@econ/deny #7");
-    expect(formatHoldListCommand()).toBe("@hold/list");
-    expect(formatHoldListCommand("12")).toBe("@hold/list account=#12");
-    expect(formatHoldShowCommand("5")).toBe("@hold/show #5");
     expect(formatHoldPlaceCommand("12", 500, "org:house_kestrel", "ic:86400", "dock retainer")).toBe(
       "@hold/place #12=50000 for=org:house_kestrel expires=ic:86400 dock retainer",
     );
-    expect(formatHoldReleaseCommand("5")).toBe("@hold/release #5");
-    expect(formatHoldCaptureCommand("5", "34", 250)).toBe("@hold/capture #5=#34 25000");
-    expect(formatObligationListCommand()).toBe("@obligation/list");
-    expect(formatObligationActionCommand("9", "reinstate")).toBe("@obligation/reinstate #9");
-    expect(formatContractListCommand()).toBe("@contract/list");
-    expect(formatContractActionCommand("14", "accept")).toBe("@contract/accept #14");
-    expect(formatContractActionCommand("14", "agree_settle")).toBe("@contract/agree #14=settle");
-    expect(formatContractActionCommand("14", "attest", 2)).toBe("@contract/attest #14=2");
-
-    // Parse exact server list outputs across all 5 governance lists
-    const rawLines = [
-      "#12 House Kestrel Treasury credits = 48500.00cr [Active] (approval rule)",
-      "#7 — requested by Maren, 1 approval(s) so far, account(s) #12",
-      "#8 — requested by Pilot, 0 approval(s) so far, account(s) #12 (yours)",
-      "#5 #12 500.00cr [held]",
-      "#9 #12 → #34 1200.00cr [Delinquent]",
-      '#14 "Ceres Alloy Supply" — Offered (2 parties)',
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldTreasuryGovernanceLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    const desk = parseTreasuryGovernanceLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.accounts).toHaveLength(1);
-    expect(desk.accounts[0]?.hasApprovalRule).toBe(true);
-    expect(desk.accounts[0]?.historyCommand).toBe("@econ/history #12");
-    expect(desk.approvals).toHaveLength(2);
-    expect(desk.approvals[0]?.canDecide).toBe(true);
-    expect(desk.approvals[1]?.isYours).toBe(true);
-    expect(desk.approvals[1]?.canDecide).toBe(false);
-    expect(desk.holds[0]?.isActive).toBe(true);
-    expect(desk.obligations[0]?.isDelinquent).toBe(true);
-    expect(desk.contracts[0]?.name).toBe("Ceres Alloy Supply");
-    expect(desk.contracts[0]?.partyCount).toBe(2);
   });
 
   it("Wave OF: formats fleet asset custody, vault operations, and unit grants and parses JSON grant + vault/asset replies", () => {
@@ -2624,16 +2497,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave OS: computes volume-clamped round-trip cargo circuits and Co-op buyout progress", () => {
-    const coop = parseCoopStatementLines([
-      "Statement: the Phoenix (CR-77), First Captain program.",
-      "Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.",
-      "Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.",
-      "Cash: 20,000.00cr available; the buyout is 50,000.00cr.",
-      "Charter: in force.",
-    ]);
-    expect(coop.hasStatement).toBe(true);
+    const coop = charter({ buyout_minor: 5_000_000, buyout_gap_minor: 3_000_000 }, 2_000_000);
     expect(coop.sharePermille).toBe(250);
-    expect(coop.buyoutMinor).toBe(5_000_000);
 
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
@@ -2694,12 +2559,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(forecast.progressPct).toBe(40);
     expect(forecast.remainingShortfallMinor).toBe(3_000_000);
     expect(forecast.readyForBuyout).toBe(false);
-    expect(forecast.buyoutCommand).toBeNull();
 
-    // Once captain has 50,000cr+, buyout becomes ready and emits +coop/buyout
-    const readyForecast = buildCoopBuyoutForecast(coop, { ...trade, creditsMinor: 5_200_000 });
-    expect(readyForecast.readyForBuyout).toBe(true);
-    expect(readyForecast.buyoutCommand).toBe("+coop/buyout");
+    // Money alone does not make it ready: she must stand where the buyout is signed, and the server knows that.
+    expect(buildCoopBuyoutForecast(coop, { ...trade, creditsMinor: 5_200_000 }).readyForBuyout).toBe(false);
+    const ready = charter({ buyout_minor: 5_000_000, buyout_gap_minor: 0, can_buy_out: true }, 5_200_000);
+    expect(buildCoopBuyoutForecast(ready, trade).readyForBuyout).toBe(true);
   });
 
   it("Wave OT: computes refit parts sourcing matrix (stowed vs buy vs craft) and bay strip-vs-repair appraisal", () => {
@@ -3281,13 +3145,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const coop = parseCoopStatementLines([
-      "Statement: the Phoenix (CR-77), First Captain program.",
-      "Terms: stake 5,000.00cr; 250‰ of trading margin; buyout 50,000.00cr.",
-      "Sales: 4; margin 8,000.00cr; Co-op share paid 2,000.00cr.",
-      "Cash: 20,000.00cr available; the buyout is 50,000.00cr.",
-      "Charter: in force.",
-    ]);
+    const coop = charter();
 
     const loops = buildTriangleTradeLoopPlan(trade, coop, 4);
     expect(loops.length).toBeGreaterThanOrEqual(1);
@@ -3562,34 +3420,27 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave PF: computes treasury free liquidity with governance priority and plans wreck recovery destination endpoints", () => {
-    const treasuryDesk = parseTreasuryGovernanceLines([
-      "#101 Operating Account cr = 25,000.00cr [Active] (approval rule)",
-      "#102 Reserve Vault cr = 15,000.00cr [Active]",
-      "#201 #101 10,000.00cr [held]",
-      "#301 — requested by Maren, 1 approval(s) so far, account(s) #101",
-      "#401 #101 -> #999 5,000.00cr [delinquent]",
-    ]);
+    // The rows are the server's own, with what this test changes in them.
+    const frame = finance as unknown as Record<string, { rows: Record<string, unknown>[] }>;
+    const lists = (debt: Record<string, unknown>) => ({
+      approvals: treasuryCards("approvals", frame["approvals"], finance, null),
+      obligations: treasuryCards("obligations", { rows: [{ ...frame["obligations"]!.rows[0], ...debt }] }, finance, null),
+    });
+    const sums = treasurySums(finance.accounts);
+    const all = (key: string) => frame["accounts"]!.rows.reduce((sum, row) => sum + (row[key] as number), 0);
+    expect(sums).toMatchObject({ postedMinor: all("posted_minor"), heldMinor: all("held_minor"), availableMinor: all("available_minor") });
 
-    const tPlan = buildTreasuryLiquidityAdvisor(treasuryDesk);
-    expect(tPlan.accountCount).toBe(2);
-    expect(tPlan.totalTreasuryBalanceMinor).toBe(4_000_000);
-    expect(tPlan.activeHoldCount).toBe(1);
-    expect(tPlan.totalHeldCapitalMinor).toBe(1_000_000);
-    expect(tPlan.freeLiquidCapitalMinor).toBe(3_000_000);
-    expect(tPlan.actionableApprovalCount).toBe(1);
-    expect(tPlan.delinquentObligationCount).toBe(1);
-    // Delinquent obligation takes top priority over approval
-    expect(tPlan.status).toBe("delinquent_obligation");
-    expect(tPlan.priorityActionCommand).toBe("@obligation/reinstate #401");
-    expect(tPlan.priorityRequiresConfirm).toBe(true);
-
-    const approvalOnlyDesk = parseTreasuryGovernanceLines([
-      "#101 Operating Account cr = 25,000.00cr [Active] (approval rule)",
-      "#301 — requested by Maren, 1 approval(s) so far, account(s) #101",
-    ]);
-    const apPlan = buildTreasuryLiquidityAdvisor(approvalOnlyDesk);
+    // A debt that the player can reinstate goes before a signature.
+    const tPlan = buildTreasuryLiquidityAdvisor(sums, lists({ role: "creditor", can_reinstate: true }));
+    expect(tPlan).toMatchObject({ accountCount: finance.accounts.rows.length, actionableApprovalCount: 1, status: "delinquent_obligation" });
+    expect(tPlan.priority?.command).toBe(`@obligation/reinstate #${finance.obligations.rows[0]!.id}`);
+    const apPlan = buildTreasuryLiquidityAdvisor(sums, lists({}));
     expect(apPlan.status).toBe("approval_waiting");
-    expect(apPlan.priorityActionCommand).toBe("@econ/approve #301");
+    expect(apPlan.priority?.command).toBe(`@econ/approve #${finance.approvals.rows[0]!.id}`);
+    // An amount that is not there is unknown, and no zero.
+    const gone = treasurySums({ rows: [{ id: 1 }] });
+    expect(gone.postedMinor).toBeNull();
+    expect(buildTreasuryLiquidityAdvisor(gone, {}).advisoryNote).toContain("an unknown amount");
 
     const wrkDesk = parseWreckAndLedgerLines([
       "Wreck #701 (in #55): endpoint 810 — @salvage/recover 701/810/<lot>=<endpoint>",
@@ -3897,12 +3748,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         status: "clearable_now", statusLabel: "Clearable", priorityDebt: null, orderedDebts: [],
       },
       {
-        accountCount: 1, totalTreasuryBalanceMinor: 200_000, activeHoldCount: 0,
-        totalHeldCapitalMinor: 0, freeLiquidCapitalMinor: 200_000, actionableApprovalCount: 0,
-        delinquentObligationCount: 0, openContractCount: 0, status: "liquid", statusLabel: "Liquid",
-        advisoryNote: "", refreshAccountsCommand: "@account/list", refreshApprovalsCommand: "@econ/approvals",
-        refreshObligationsCommand: "@econ/obligations", priorityActionLabel: null,
-        priorityActionCommand: null, priorityRequiresConfirm: false,
+        accountCount: 1, sums: treasurySums({ rows: [] }), freeLiquidCapitalMinor: 200_000, actionableApprovalCount: 0,
+        status: "liquid", statusLabel: "Liquid", advisoryNote: "", priority: null,
       },
       null,
     );
@@ -4165,11 +4012,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(leaseVsBuild.prospectorRow?.yardQuoteCommand).toBe("+yard/quote tv_prospector");
 
     // Bid vs Personal Ask with active 25% Co-op charter (metals ref 200cr, volatiles ref 100cr):
-    const coop = parseCoopStatementLines([
-      "The Slack Water (FPC-D-04-01).",
-      "Charter: in force.",
-      "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
-    ]);
+    const coop = charter();
     const bva = buildBidVsAskNetProceedsAdvisor(trade, coop);
     expect(bva.coopSharePermille).toBe(250);
     expect(bva.status).toBe("post_ask_edge");
@@ -4229,7 +4072,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
 
     // 1. Customs & restricted papers audit without license
-    const blocked = buildPolityCustomsDutyAdvisor(trade, "none", []);
+    const blocked = buildPolityCustomsDutyAdvisor(trade, { valid: false, label: "None" }, []);
     // Hold dutiable catalog = 200,000 (metals) + 120,000 (strategic_ore) = 320,000 (propellant & provisions excluded!)
     // Kirkwood 2% = 6,400 (> 5,000 floor)
     expect(blocked.holdDutiableUnits).toBe(12);
@@ -4242,7 +4085,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blocked.status).toBe("restricted_risk");
 
     // An active license and a claim on the ground: the claim is not one on a strategic rock.
-    const claimed = buildPolityCustomsDutyAdvisor(trade, "active", [
+    const claimed = buildPolityCustomsDutyAdvisor(trade, { valid: true, label: "In force" }, [
       {
         site: "ahuna_mons",
         block: "A",
@@ -4459,7 +4302,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave PT: ranks all 7 surface mining sites by bankroll tier and audits hull resale admission gates + fuel/stores transfer value", () => {
     // 1. Surface Mining Site Directory
-    const rich = buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, creditsMinor: 800_000 }, "active");
+    const rich = buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, creditsMinor: 800_000 }, { valid: true, label: "In force" });
     expect(rich.rows.length).toBe(7);
     expect(rich.status).toBe("bonded_tier_ready");
     expect(rich.affordableCount).toBe(7);
@@ -4467,18 +4310,14 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rich.recommendedSite?.upfrontMinor).toBe(700_000);
     expect(rich.recommendedPlanCommand).toBe("+ship/plan occator");
 
-    const starter = buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, creditsMinor: 50_000 }, "none");
+    const starter = buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, creditsMinor: 50_000 }, { valid: false, label: "None" });
     expect(starter.status).toBe("commons_starter");
     expect(starter.affordableCount).toBe(2); // commons + rheasilvia
     expect(starter.recommendedSite?.portWord).toBe("rheasilvia");
     expect(starter.recommendedPlanCommand).toBe("+ship/plan rheasilvia");
 
     // 2. Hull Resale Readiness Checklist
-    const coop = parseCoopStatementLines([
-      "The Slack Water (FPC-D-04-01).",
-      "Charter: in force.",
-      "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
-    ]);
+    const coop = charter();
     const bay = parseBayLines(["Phoenix (#77) stands in a workshop.", "Condition: operational."]);
     const blocked = buildHullResaleReadinessAdvisor(
       {
@@ -4714,11 +4553,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // 2. Co-op Charter Dormancy & Release Forfeit Guard
     // At Ceres with empty hold & 50t propellant + 30d stores -> 230,000 minor (2,300cr) forfeit risk!
-    const activeCoop = parseCoopStatementLines([
-      "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
-      "Charter: in force.",
-      "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
-    ]);
+    const activeCoop = charter();
     const highForfeit = buildCoopDormancyAndReleaseGuard(
       {
         venueId: "ceres", clearedVenues: CLEARED.ceres,
@@ -4746,10 +4581,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blockedAway.planCeresCommand).toBe("+ship/plan ceres");
 
     // Bought out -> graduated_or_owned (dormancy immune)
-    const graduatedCoop = parseCoopStatementLines([
-      "Statement: the Salt Moth (FPC-D-01-01), First Captain program.",
-      "Charter: bought out — the hull is yours.",
-    ]);
+    const graduatedCoop = charter({ status: "graduated", in_force: false, title_is_own: true });
     const owned = buildCoopDormancyAndReleaseGuard({ venueId: "stickney", clearedVenues: CLEARED.stickney }, graduatedCoop, null);
     expect(owned.status).toBe("graduated_or_owned");
   });

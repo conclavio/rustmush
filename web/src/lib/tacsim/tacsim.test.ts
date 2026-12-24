@@ -3,6 +3,8 @@
 // Unit & component integration tests for Track 4A (Web 3D Station/Ship Spatial
 // Engine, `port.trade` Quote-to-Accept state machine, and Svelte 5 Port Modals).
 
+import operations from "../fixtures/port/port_operations.json";
+import { heldFeeds, hold } from "../fixtures/heldFeeds";
 import { noOrders, withOrders } from "../fixtures/bridgeOrders";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -5048,6 +5050,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       1,
     );
 
+    Object.defineProperty(app, "portFeeds", { value: heldFeeds({ "port.operations/license": operations.license }) });
     const sent: string[] = [];
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c: string) => sent.push(c) } });
     await tick();
@@ -5061,27 +5064,26 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await vi.dynamicImportSettled();
 
-    const buyLic = screen.getByRole("button", { name: /Buy Mining License \(\+license\/buy go\)/i });
+    const buyLic = screen.getByRole("button", { name: "Extend License" });
     const leaseRig = screen.getByRole("button", { name: /Lease Surface Rig \(\+tv\/lease go\)/i });
-    // Q-53-7: the first press asks the server for its price, the second pays it.
+    // Q-53-7: the first press names the price, or asks the server for it, and the second pays it.
     await fireEvent.click(buyLic);
     await fireEvent.click(leaseRig);
-    expect(sent).toEqual(["+license/buy", "+tv/lease"]);
+    expect(sent).toEqual(["+tv/lease"]);
     expect(leaseRig.textContent).toContain("Confirm Lease of Surface Rig");
     await fireEvent.click(leaseRig);
     await fireEvent.click(buyLic);
     await fireEvent.click(buyLic);
-    expect(sent.slice(2)).toEqual(["+tv/lease go", "+license/buy", "+license/buy go"]);
+    expect(sent.slice(1)).toEqual(["+tv/lease go", "+license/buy go"]);
 
     // 2. Vehicle Bay modal also surfaces Buy Mining License
     sent.length = 0;
     app.tacsim.openModal("rig");
     await tick();
-    const bayLic = screen.getByRole("button", { name: /^Buy Mining License$/i });
-    await fireEvent.click(bayLic);
-    expect(sent).toEqual(["+license/buy"]);
-    await fireEvent.click(screen.getByRole("button", { name: /^Confirm Mining License$/i }));
-    expect(sent).toEqual(["+license/buy", "+license/buy go"]);
+    await fireEvent.click(screen.getByRole("button", { name: "Extend License" }));
+    expect(sent).toEqual([]);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Extend License" }));
+    expect(sent).toEqual(["+license/buy go"]);
     deck.unmount();
   });
 
@@ -16110,7 +16112,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Wave NA: Orbital mining collar displays live Prospecting License pill and 1-click Check / Buy / Renew License actions", async () => {
+  it("Wave NA: Orbital mining collar says whether the player has a license, and buys one on the second press", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -16134,33 +16136,25 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     }));
 
     const onCmd = vi.fn();
+    const held = heldFeeds({ "port.operations/license": { ...operations.license, status: "unlicensed", authorized: false } });
+    Object.defineProperty(app, "portFeeds", { value: held });
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
-
-    const collar = screen.getByLabelText("orbital mining collar reticle");
-
-    // 1. Unchecked -> Check License sends +license
-    expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("License: Unchecked");
-    await fireEvent.click(within(collar).getByRole("button", { name: "Check License" }));
-    expect(onCmd).toHaveBeenCalledWith("+license");
-
-    // 2. No license -> Review B-85: 2-click confirm before spending 2,500 cr on +license/buy go
-    app.tacsim.recordOutboundCommand("+license");
-    app.tacsim.observeSys("You hold no prospecting license. +license/buy takes one from the Freeport Registry.");
-    await tick();
-    expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("2,500cr");
-    await fireEvent.click(within(collar).getByRole("button", { name: "Buy License" }));
-    expect(onCmd).not.toHaveBeenCalledWith("+license/buy go");
-    await fireEvent.click(within(collar).getByRole("button", { name: "Confirm Buy License (2,500cr)" }));
-    expect(onCmd).toHaveBeenCalledWith("+license/buy go");
-
-    // 3. Active license -> Active pill with days left and action button hidden
-    app.tacsim.observeSys("Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left).");
-    await tick();
-    expect(within(collar).getByLabelText("orbital prospecting license").textContent).toContain("License: Active (140d)");
-    expect(within(collar).queryByRole("button", { name: /License/i })).toBeNull();
-
+    const strip = () => within(screen.getByLabelText("orbital mining collar reticle"));
+    const words = () => strip().getByRole("status", { name: "prospecting license readiness" }).textContent;
+    expect(words()).toBe("License: none");
+    await fireEvent.click(strip().getByRole("button", { name: "Buy License" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(strip().getByRole("button", { name: "Confirm Buy License" }));
+    expect(onCmd.mock.calls).toEqual([["+license/buy go"]]);
     deck.unmount();
+
+    hold(app, { "port.operations/license": operations.license });
+    const again = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    expect(words()).toMatch(/^License: in force, \d+ IC days left$/);
+    expect(strip().queryByRole("button", { name: /License/ })).toBeNull();
+    again.unmount();
   });
 
   it("Wave ND: Orbital mining collar ranks the pinged rocks (safe > held > depleted), guards depleted extraction, and flags +18 Bloom Heat Risk", async () => {
@@ -17079,12 +17073,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(collar.textContent).toContain("Ore Family Depleted");
     expect((collar.querySelector("button.oc-cta") as HTMLButtonElement).disabled).toBe(true);
-
-    // B-144c: License purchase line with real `ic_stamp` colon (`05-12 08:30`) parses as Active
-    app.tacsim.recordOutboundCommand("+license/buy go");
-    app.tacsim.observeSys("The Freeport Registry licenses you to prospect at its sites until 05-12 08:30: 2500.00cr paid, account #42.");
-    await tick();
-    expect(screen.getByLabelText("orbital prospecting license").textContent).toContain("Active");
 
     deck.unmount();
   });

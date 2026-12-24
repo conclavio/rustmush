@@ -31,7 +31,7 @@
     type ChartRoute,
   } from "$lib/chart";
   import { expandRows } from "$lib/stores/map.svelte";
-  import { LICENSE_FEE, LICENSE_TERM } from "$lib/tacsim/reference";
+  import LicenseStrip from "./LicenseStrip.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
@@ -42,7 +42,6 @@
     resolveNextGuidedOfferDestination,
     resolveOriginPortRestockNeed,
   } from "$lib/stores/quests.svelte";
-  import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     computeDockedTurnaroundPlan,
     estimateDestinationCargoNetPnl,
@@ -108,75 +107,6 @@
     filterOrbitalMiningClusters(orbitalMiningClusters, clusterZoneFilter),
   );
   const bestOrbitalBelt = $derived(visibleOrbitalClusters[0] ?? null);
-  const clusterLicenseReadiness = $derived.by(() => {
-    const standing = parseAccountStandingLines(app.tacsim?.accountStandingLines ?? []);
-    const lic = standing.license;
-    if (!lic) {
-      return {
-        tone: "info" as const,
-        badge: "Unchecked",
-        text: "Prospecting license standing not checked yet (+license).",
-        buttonLabel: "Check License",
-        command: "+license",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "active") {
-      const daysText = lic.daysLeft !== null && lic.daysLeft > 0 ? ` (${lic.daysLeft}d left)` : "";
-      return {
-        tone: "ok" as const,
-        badge: `Active${daysText}`,
-        text: lic.detailText || "Freeport Registry prospecting license active.",
-        buttonLabel: null,
-        command: null,
-        disabled: false,
-        showButton: false,
-      };
-    }
-    if (lic.state === "grace") {
-      return {
-        tone: "warn" as const,
-        badge: "Grace",
-        text: lic.detailText || "Prospecting license in grace period — renew before lapse.",
-        buttonLabel: `Renew License (${LICENSE_FEE})`,
-        command: "+license/buy go",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "preview") {
-      return {
-        tone: "warn" as const,
-        badge: lic.badgeLabel || "Quote",
-        text: lic.detailText || "License quote ready — confirm purchase to activate.",
-        buttonLabel: `Buy License (${LICENSE_FEE})`,
-        command: "+license/buy go",
-        disabled: false,
-        showButton: true,
-      };
-    }
-    if (lic.state === "suspended") {
-      return {
-        tone: "bad" as const,
-        badge: "Suspended",
-        text: lic.detailText || "Prospecting license suspended by Registry.",
-        buttonLabel: "License Suspended",
-        command: null,
-        disabled: true,
-        showButton: true,
-      };
-    }
-    return {
-      tone: "bad" as const,
-      badge: lic.badgeLabel || "Required",
-      text: `Extraction & claims require a ${LICENSE_FEE} / ${LICENSE_TERM} Freeport Registry license.`,
-      buttonLabel: `Buy License (${LICENSE_FEE})`,
-      command: "+license/buy go",
-      disabled: false,
-      showButton: true,
-    };
-  });
   const isShipDockedAtBerth = $derived(
     Boolean(app.tacsim?.ambient?.docked) && !Boolean(app.tacsim?.trade?.voyage),
   );
@@ -467,8 +397,6 @@
   }
 
   const twice = secondPress(() => app);
-  const LICENSE_BUY = "+license/buy go";
-  const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
 
   // The offers of the drawer need the board of this port, the bulletin and the ship's hold.
   const hasChart = $derived(chart !== null);
@@ -991,37 +919,9 @@
               </div>
             {/if}
             <div
-              class="cluster-license-bar {clusterLicenseReadiness.tone}"
-              role="status"
-              aria-label="prospecting license readiness"
+              class="cluster-license-bar"
             >
-              <span class="cl-lic-badge {clusterLicenseReadiness.tone}">
-                License: {clusterLicenseReadiness.badge}
-              </span>
-              <span class="cl-lic-copy">{clusterLicenseReadiness.text}</span>
-              {#if clusterLicenseReadiness.showButton && clusterLicenseReadiness.buttonLabel}
-                {@const isPaidLicense = clusterLicenseReadiness.command === "+license/buy go"}
-                <button
-                  type="button"
-                  class="cl-lic-btn {clusterLicenseReadiness.tone}"
-                  class:armed={isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)}
-                  disabled={clusterLicenseReadiness.disabled}
-                  title={isPaidLicense
-                    ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                        ? `Confirm spending ${LICENSE_FEE} (+license/buy go)`
-                        : `Click twice to confirm spending ${LICENSE_FEE} (+license/buy go)`)
-                    : (clusterLicenseReadiness.command ?? "License suspended by Registry")}
-                  onclick={() => {
-                    if (clusterLicenseReadiness.disabled || !clusterLicenseReadiness.command) return;
-                    if (isPaidLicense && !twice.press(LICENSE_BUY, LICENSE_NAMES)) return;
-                    dispatchMapCommand(clusterLicenseReadiness.command);
-                  }}
-                >
-                  {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                    ? `Confirm ${clusterLicenseReadiness.buttonLabel} (${LICENSE_FEE})`
-                    : clusterLicenseReadiness.buttonLabel}
-                </button>
-              {/if}
+              <LicenseStrip {app} {twice} onCmd={dispatchMapCommand} />
             </div>
             <ul class="cluster-list">
               {#each visibleOrbitalClusters as cl (cl.clusterId)}
@@ -1533,66 +1433,6 @@
     background: rgba(12, 26, 40, 0.88);
     font-size: 0.74rem;
     color: #dbeafe;
-  }
-  .cluster-license-bar.ok {
-    border-color: rgba(52, 211, 153, 0.52);
-    background: rgba(12, 46, 36, 0.62);
-  }
-  .cluster-license-bar.warn {
-    border-color: rgba(250, 204, 21, 0.6);
-    background: rgba(74, 48, 12, 0.62);
-  }
-  .cluster-license-bar.bad {
-    border-color: rgba(248, 113, 113, 0.62);
-    background: rgba(78, 20, 22, 0.62);
-  }
-  .cl-lic-badge {
-    font-weight: 800;
-    padding: 0.05rem 0.36rem;
-    border-radius: 4px;
-    font-size: 0.68rem;
-  }
-  .cl-lic-badge.ok {
-    background: rgba(16, 128, 84, 0.72);
-    color: #a7f3d0;
-  }
-  .cl-lic-badge.warn {
-    background: rgba(146, 64, 14, 0.78);
-    color: #fef3c7;
-  }
-  .cl-lic-badge.bad {
-    background: rgba(153, 27, 27, 0.8);
-    color: #fecaca;
-  }
-  .cl-lic-badge.info {
-    background: rgba(14, 116, 144, 0.72);
-    color: #cffafe;
-  }
-  .cl-lic-copy {
-    flex: 1 1 auto;
-  }
-  .cl-lic-btn {
-    padding: 0.16rem 0.48rem;
-    border-radius: 4px;
-    border: 1px solid rgba(56, 189, 248, 0.65);
-    background: rgba(14, 116, 144, 0.82);
-    color: #f8fafc;
-    font: inherit;
-    font-size: 0.72rem;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .cl-lic-btn.warn {
-    border-color: rgba(250, 204, 21, 0.75);
-    background: rgba(146, 64, 14, 0.88);
-  }
-  .cl-lic-btn.bad {
-    border-color: rgba(248, 113, 113, 0.75);
-    background: rgba(153, 27, 27, 0.88);
-  }
-  .cl-lic-btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
   }
   .clusters-head-row {
     display: flex;

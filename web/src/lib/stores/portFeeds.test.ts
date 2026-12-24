@@ -592,7 +592,16 @@ describe("a desk that has moved", () => {
     ],
     ["trade", [], [exchange, finance(["my_listings", "my_orders"])], []],
     ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
-    ["coop", [], [exchange, finance(["credit"])], []],
+    [
+      "coop",
+      [],
+      [
+        finance(["coop", "coop_offer", "accounts", "approvals", "holds", "obligations", "contracts", "credit"]),
+        { feed: "port.operations", params: { sections: ["license"] } },
+        exchange,
+      ],
+      [],
+    ],
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],

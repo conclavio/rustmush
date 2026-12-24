@@ -28,20 +28,16 @@ import {
   type PlayerText,
 } from "../tacsim/chatOffers";
 import {
-  foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
   foldBayLines,
-  foldCoopStatementLines,
   foldCoreLines,
   foldIndustryOrderLines,
   foldJobBoardLines,
   foldMiningClaimsLines,
-  foldInventoryLotsLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
   foldSalvageDeskLines,
-  foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
@@ -168,11 +164,9 @@ export type PendingSysParserFamily =
   | "jobBoard"
   | "industry"
   | "sailingOrders"
-  | "coopStatement"
   | "activeRoster"
   | "activeContracts"
   | "salvageDesk"
-  | "treasuryDesk"
   | "fleetCustody"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
@@ -180,10 +174,8 @@ export type PendingSysParserFamily =
   | "stations"
   | "journeyWorkshop"
   | "campaignForcesOps"
-  | "inventoryLots"
   | "bayReport"
   | "coreDesk"
-  | "accountStanding"
   | "pilotCondition"
   | "miningClaims"
   | "complianceAndTickets"
@@ -255,14 +247,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   const head = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
   const out: PendingSysParserFamily[] = [];
   if (head === "+market/jobs") out.push("jobBoard");
-  else if (
-    head === "@inv/lots" ||
-    head === "@inv/lot" ||
-    head === "@inv/split" ||
-    head === "@inv/merge" ||
-    head === "@inv/dissolve" ||
-    head === "@inv/crystallize"
-  ) out.push("inventoryLots");
   else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
   // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
   else if (
@@ -277,7 +261,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     out.push("sailingOrders");
     if (head === "+ship") out.push("autonomyAndCaptives");
   }
-  else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
   else if (head === "+sortie/crew") out.push("jobBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
   else if (head === "+sortie" || head.startsWith("+sortie/") || head === "+passage" || head.startsWith("+passage/")) out.push("activeRoster");
@@ -293,20 +276,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+salvage" || head.startsWith("+salvage/")) {
     out.push("activeContracts");
     out.push("salvageDesk");
-  }
-  else if (
-    head === "@account" ||
-    head.startsWith("@account/") ||
-    head === "@econ" ||
-    head.startsWith("@econ/") ||
-    head === "@hold" ||
-    head.startsWith("@hold/") ||
-    head === "@obligation" ||
-    head.startsWith("@obligation/") ||
-    head === "@contract" ||
-    head.startsWith("@contract/")
-  ) {
-    out.push("treasuryDesk");
   }
   else if (
     head === "@asset" ||
@@ -368,7 +337,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+core/")
   )
     out.push("coreDesk");
-  else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
   else if (
     head === "+mine" ||
@@ -439,8 +407,6 @@ export class TacsimPortStore {
   industryOrderLines = $state<string[]>([]);
   /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
   sailingOrderLines = $state<string[]>([]);
-  /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
-  coopStatementLines = $state<string[]>([]);
   /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
   activeRosterLines = $state<string[]>([]);
   #crewDischarged = "";
@@ -448,8 +414,6 @@ export class TacsimPortStore {
   activeContractLines = $state<string[]>([]);
   /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
   salvageDeskLines = $state<string[]>([]);
-  /** Wave OE: Latest `@account`, `@econ`, `@hold`, `@obligation`, & `@contract` governance lines. */
-  treasuryDeskLines = $state<string[]>([]);
   /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
   fleetCustodyLines = $state<string[]>([]);
   /** Wave OI: Latest `@salvage/*`, `@inv/show|reservations`, & `+ship/mind` lines. */
@@ -485,14 +449,10 @@ export class TacsimPortStore {
     }
   }
 
-  /** Wave NX: Latest `@inv/lots` & `@inv/lot` lines for the Lot Inspector & Operations drawer. */
-  inventoryLotsLines = $state<string[]>([]);
   /** Wave J: Latest `+bay` / `+bay/order` lines for Visual Ship Bay & Ordnance panel. */
   bayReportLines = $state<string[]>([]);
   /** Wave J: Latest `+core` & `+core/offers` lines for Governed Core Shop cards. */
   coreDeskLines = $state<string[]>([]);
-  /** Wave J: Latest `+license` lines for the license badge. */
-  accountStandingLines = $state<string[]>([]);
   /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
@@ -760,11 +720,9 @@ export class TacsimPortStore {
     this.jobBoardLines = [];
     this.industryOrderLines = [];
     this.sailingOrderLines = [];
-    this.coopStatementLines = [];
     this.activeRosterLines = [];
     this.activeContractLines = [];
     this.salvageDeskLines = [];
-    this.treasuryDeskLines = [];
     this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
@@ -773,11 +731,9 @@ export class TacsimPortStore {
     this.journeyWorkshopLines = [];
     this.mindCheckedDraft = "";
     this.campaignForcesOpsLines = [];
-    this.inventoryLotsLines = [];
     this.batchDispatcher.clear();
     this.bayReportLines = [];
     this.coreDeskLines = [];
-    this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.complianceAndTickets = emptyComplianceAndTicketsState();
@@ -1274,14 +1230,6 @@ export class TacsimPortStore {
         markConsumed(pSail);
       }
     }
-    const pCoop = pending("coopStatement");
-    if (pCoop) {
-      const coopStmt = foldCoopStatementLines(this.coopStatementLines, line);
-      if (coopStmt !== null) {
-        this.coopStatementLines = coopStmt;
-        markConsumed(pCoop);
-      }
-    }
     const pRoster = pending("activeRoster");
     if (pRoster) {
       const roster = foldActiveRosterLines(this.activeRosterLines, line, this.#crewDischarged);
@@ -1304,14 +1252,6 @@ export class TacsimPortStore {
       if (salvage !== null) {
         this.salvageDeskLines = salvage;
         markConsumed(pSalvage);
-      }
-    }
-    const pTreasury = pending("treasuryDesk");
-    if (pTreasury) {
-      const treasury = foldTreasuryGovernanceLines(this.#answerStart("treasuryDesk", this.treasuryDeskLines, line), line);
-      if (treasury !== null) {
-        this.treasuryDeskLines = treasury;
-        markConsumed(pTreasury);
       }
     }
     const pCustody = pending("fleetCustody");
@@ -1375,14 +1315,6 @@ export class TacsimPortStore {
         markConsumed(pCampaignOps);
       }
     }
-    const pLots = pending("inventoryLots");
-    if (pLots) {
-      const invLots = foldInventoryLotsLines(this.inventoryLotsLines, line);
-      if (invLots !== null) {
-        this.inventoryLotsLines = invLots;
-        markConsumed(pLots);
-      }
-    }
     const pBay = pending("bayReport");
     if (pBay) {
       const bay = foldBayLines(this.bayReportLines, line);
@@ -1397,14 +1329,6 @@ export class TacsimPortStore {
       if (coreDesk !== null) {
         this.coreDeskLines = coreDesk;
         markConsumed(pCore);
-      }
-    }
-    const pAcct = pending("accountStanding");
-    if (pAcct) {
-      const acctStanding = foldAccountStandingLines(this.accountStandingLines, line);
-      if (acctStanding !== null) {
-        this.accountStandingLines = acctStanding;
-        markConsumed(pAcct);
       }
     }
     const pCond = pending("pilotCondition");

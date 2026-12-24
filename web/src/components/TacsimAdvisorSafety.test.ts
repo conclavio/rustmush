@@ -47,12 +47,10 @@ function makeApp(destination = "stickney"): GameApp {
       selectedQtyPreset: 1,
       goodsById: buildFallbackGoodsTable(),
       sailingOrderLines: [],
-      coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
       bayReportLines: [],
       coreDeskLines: [],
-      accountStandingLines: [],
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
@@ -352,7 +350,7 @@ describe("nothing named for a check can write (B-028)", () => {
       }
     }
     expect(bad).toEqual([]);
-    expect(seen).toBeGreaterThan(80);
+    expect(seen).toBeGreaterThan(75);
   });
 
   it("sends only reading commands from the advisor's check and stock buttons", async () => {

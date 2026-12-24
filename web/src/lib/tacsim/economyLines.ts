@@ -180,56 +180,10 @@ export function foldSailingOrderLines(
   return next;
 }
 
-export const COOP_STMT_HEAD_RE =
-  /^Statement:\s+the\s+(.+?)\s*\(([^)]+)\),\s*First\s+Captain\s+program\.?$/i;
-export const COOP_TERMS_RE =
-  /^Terms:\s*stake\s+([^;]+);\s*(\d+)‰\s+of\s+trading\s+margin;\s*buyout\s+(.+?)\.?$/i;
-export const COOP_SALES_RE =
-  /^Sales:\s*(\d+);\s*margin\s+([^;]+);\s*Co-op\s+share\s+paid\s+(.+?)\.?$/i;
-export const COOP_CASH_RE = /^Cash:\s*(.+?)\s+available;\s*the\s+buyout\s+is\s+(.+?)\.?$/i;
-export const COOP_NO_ACCT_RE = /^Cash:\s*no\s+account\s+is\s+open;\s*the\s+buyout\s+is\s+(.+?)\.?$/i;
-export const COOP_CHARTER_RE = /^Charter:\s*(.+?)\.?$/i;
-
 export function parseCreditsMinor(raw: string): number {
   const cleaned = (raw ?? "").replace(/[^\d.-]/g, "");
   const major = Number.parseFloat(cleaned);
   return Number.isFinite(major) ? Math.round(major * 100) : 0;
-}
-
-/**
- * Wave F: Rolling accumulator for `+coop/statement` server lines.
- */
-export function foldCoopStatementLines(
-  current: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  if (sublines.some((l) => /^You hold no charter\.?$/i.test(l))) {
-    return ["You hold no charter."];
-  }
-  if (sublines.some((l) => COOP_STMT_HEAD_RE.test(l))) {
-    return [trimmed];
-  }
-  if (
-    current.length > 0 &&
-    sublines.some(
-      (l) =>
-        COOP_TERMS_RE.test(l) ||
-        COOP_SALES_RE.test(l) ||
-        COOP_CASH_RE.test(l) ||
-        COOP_NO_ACCT_RE.test(l) ||
-        COOP_CHARTER_RE.test(l),
-    )
-  ) {
-    const next = [...current, trimmed];
-    if (next.length > 10) next.splice(0, next.length - 10);
-    return next;
-  }
-  return null;
 }
 
 export const CREW_CONTRACT_HEAD_RE =
@@ -369,44 +323,6 @@ export function foldActiveContractsLines(
 
   const next = [...current, trimmed];
   if (next.length > 64) next.splice(0, next.length - 64);
-  return next;
-}
-
-export const INV_LOTS_HEAD_RE = /^Lots\s+at\s+(vault#(\d+)|[^:]+):$/i;
-export const INV_LOT_ROW_RE =
-  /^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)$/i;
-export const INV_LOT_DETAIL_RE =
-  /^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)\s+at\s+([^,]+),\s*lineage\s+depth\s+(\d+)$/i;
-export const INV_LOT_LINEAGE_RE =
-  /^(?:origin:|heirloom:|gray:|split\s+from\s+|merged\s+from\s+|crystallized\s+from\s+|that\s+tranche\s+absorbed\s+|…\s+and\s+\d+\s+more\s+stored\s+parents)/i;
-export const INV_LOTS_CONT_RE = /continue\s+with\s+(@inv\/lots\s+.+)$/i;
-export const INV_LOTS_NOTICE_RE =
-  /^(?:No such (?:lot|endpoint)\.|Usage:\s*@inv\/|That is too many lots\.|How much\?|A grade is 0 to 100\.|Indivisible\b|Cannot merge\b|Merged\b|Split\b|Dissolved\b|Crystallized\b)/i;
-
-export function foldInventoryLotsLines(
-  current: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  if (sublines.some((l) => INV_LOTS_HEAD_RE.test(l))) {
-    return [trimmed];
-  }
-  const relevant = sublines.some(
-    (l) =>
-      INV_LOT_ROW_RE.test(l) ||
-      INV_LOT_DETAIL_RE.test(l) ||
-      INV_LOT_LINEAGE_RE.test(l) ||
-      INV_LOTS_CONT_RE.test(l) ||
-      INV_LOTS_NOTICE_RE.test(l) ||
-      /^\(none\)$/i.test(l),
-  );
-  if (!relevant) return null;
-  const next = [...current, trimmed];
-  if (next.length > 80) next.splice(0, next.length - 80);
   return next;
 }
 
@@ -600,206 +516,6 @@ export function foldCoreLines(current: readonly string[], rawLine: string): stri
   }
 
   return null;
-}
-
-export type LicenseBadgeState = "none" | "active" | "grace" | "lapsed" | "suspended" | "preview";
-
-export interface ParsedLicenseStatus {
-  state: LicenseBadgeState;
-  badgeLabel: string;
-  issuer: string | null;
-  account: string | null;
-  untilText: string | null;
-  daysLeft: number | null;
-  feeText: string | null;
-  detailText: string;
-}
-
-export interface ParsedAccountStanding {
-  license: ParsedLicenseStatus | null;
-}
-
-const LIC_NONE_RE = /^You\s+hold\s+no\s+prospecting\s+license\.\s*(.+)$/i;
-const LIC_ACTIVE_RE =
-  /^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*in\s+force\s+until\s+([^(]+?)\s*\((\d+)\s+IC\s+days\s+left\)/i;
-const LIC_GRACE_RE =
-  /^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*it\s+ended\s+at\s+([^;]+);\s*its\s+grace\s+runs\s+to\s+([^.]+)\./i;
-const LIC_LAPSED_RE = /^Your\s+license\s+lapsed\s+at\s+([^.]+)\./i;
-const LIC_SUSPENDED_RE = /^The\s+(.+?)\s+has\s+suspended\s+your\s+prospecting\s+license,\s*account\s+#([^.]+)\./i;
-const LIC_PREVIEW_RE =
-  /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+for|extends\s+your\s+license\s+by)\s+(\d+)\s+IC\s+days.*?(?:until|to)\s+([^,]+),\s+for\s+(.+?)\.(?:\s|$)/i;
-// Review B-144: `ic_stamp` contains a colon (`05-12 08:30`), so match up to `: <fee> paid` greedily-safely.
-const LIC_BOUGHT_RE =
-  /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+(.+?):\s*([\d.,]+\s*cr)\s+paid/i;
-
-/**
- * Wave J: Rolling accumulator for `+license` status lines.
- */
-export function foldAccountStandingLines(
-  current: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  const isLicense = sublines.some(
-    (l) =>
-      LIC_NONE_RE.test(l) ||
-      LIC_ACTIVE_RE.test(l) ||
-      LIC_GRACE_RE.test(l) ||
-      LIC_LAPSED_RE.test(l) ||
-      LIC_SUSPENDED_RE.test(l) ||
-      LIC_PREVIEW_RE.test(l) ||
-      LIC_BOUGHT_RE.test(l),
-  );
-  if (!isLicense) return null;
-
-  const filtered = current.filter((existing) => {
-    const subs = existing.split(/\r?\n/).map((l) => l.trim());
-    if (
-      subs.some(
-        (l) =>
-          LIC_NONE_RE.test(l) ||
-          LIC_ACTIVE_RE.test(l) ||
-          LIC_GRACE_RE.test(l) ||
-          LIC_LAPSED_RE.test(l) ||
-          LIC_SUSPENDED_RE.test(l) ||
-          LIC_PREVIEW_RE.test(l) ||
-          LIC_BOUGHT_RE.test(l),
-      )
-    ) {
-      return false;
-    }
-    return true;
-  });
-  filtered.push(trimmed);
-  return filtered;
-}
-
-/**
- * Wave J: Parses verbatim `+license` lines into a compact visual badge.
- */
-export function parseAccountStandingLines(lines: readonly string[]): ParsedAccountStanding {
-  let license: ParsedLicenseStatus | null = null;
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      const am = LIC_ACTIVE_RE.exec(line);
-      if (am && am[1] && am[2] && am[3] && am[4]) {
-        const days = Number.parseInt(am[4], 10) || 0;
-        license = {
-          state: "active",
-          badgeLabel: `Active · ${days}d left`,
-          issuer: am[1].trim(),
-          account: am[2].trim(),
-          untilText: am[3].trim(),
-          daysLeft: days,
-          feeText: null,
-          detailText: `In force until ${am[3].trim()} (Account #${am[2].trim()})`,
-        };
-        continue;
-      }
-
-      const gm = LIC_GRACE_RE.exec(line);
-      if (gm && gm[1] && gm[2] && gm[3] && gm[4]) {
-        license = {
-          state: "grace",
-          badgeLabel: "Grace Period",
-          issuer: gm[1].trim(),
-          account: gm[2].trim(),
-          untilText: gm[4].trim(),
-          daysLeft: 0,
-          feeText: null,
-          detailText: `Ended ${gm[3].trim()} · grace runs to ${gm[4].trim()}`,
-        };
-        continue;
-      }
-
-      const lm = LIC_LAPSED_RE.exec(line);
-      if (lm && lm[1]) {
-        license = {
-          state: "lapsed",
-          badgeLabel: "Lapsed",
-          issuer: null,
-          account: null,
-          untilText: lm[1].trim(),
-          daysLeft: 0,
-          feeText: null,
-          detailText: `Lapsed at ${lm[1].trim()} — renew to work Registry ore`,
-        };
-        continue;
-      }
-
-      const sm = LIC_SUSPENDED_RE.exec(line);
-      if (sm && sm[1] && sm[2]) {
-        license = {
-          state: "suspended",
-          badgeLabel: "Suspended",
-          issuer: sm[1].trim(),
-          account: sm[2].trim(),
-          untilText: null,
-          daysLeft: 0,
-          feeText: null,
-          detailText: `Suspended by ${sm[1].trim()} (Account #${sm[2].trim()})`,
-        };
-        continue;
-      }
-
-      const nm = LIC_NONE_RE.exec(line);
-      if (nm && nm[1]) {
-        const feeM = /([\d.,]+\s*cr)\s+for\s+(\d+)\s+IC\s+days/i.exec(nm[1]);
-        license = {
-          state: "none",
-          badgeLabel: "No License",
-          issuer: "Freeport Registry",
-          account: null,
-          untilText: null,
-          daysLeft: 0,
-          feeText: feeM && feeM[1] ? feeM[1].trim() : null,
-          detailText: feeM && feeM[1] && feeM[2]
-            ? `Unlicensed (${feeM[1].trim()} for ${feeM[2]} IC days)`
-            : "No prospecting license held",
-        };
-        continue;
-      }
-
-      const pm = LIC_PREVIEW_RE.exec(line);
-      if (pm && pm[1] && pm[2] && pm[3] && pm[4]) {
-        license = {
-          state: "preview",
-          badgeLabel: `Quote · ${pm[4].trim()}`,
-          issuer: pm[1].trim(),
-          account: null,
-          untilText: pm[3].trim(),
-          daysLeft: Number.parseInt(pm[2], 10) || null,
-          feeText: pm[4].trim(),
-          detailText: `${pm[2]} IC days until ${pm[3].trim()} for ${pm[4].trim()}`,
-        };
-        continue;
-      }
-
-      const bm = LIC_BOUGHT_RE.exec(line);
-      if (bm && bm[1] && bm[2] && bm[3]) {
-        license = {
-          state: "active",
-          badgeLabel: "Active",
-          issuer: bm[1].trim(),
-          account: null,
-          untilText: bm[2].trim(),
-          daysLeft: null,
-          feeText: bm[3].trim(),
-          detailText: `Active until ${bm[2].trim()} (${bm[3].trim()} paid)`,
-        };
-      }
-    }
-  }
-
-  return { license };
 }
 
 export const CREW_FIT_CLEAR_RE = /^Crew:\s*fit;\s*the\s+field\s+has\s+nothing\s+on\s+you\.?$/i;
@@ -1564,37 +1280,8 @@ function foldDeskLines(
   return lines.length > 0 ? [...prev, ...lines].slice(-80) : null;
 }
 
-export const TREASURY_ACCOUNT_ROW_RE =
-  /^#(\d+)\s+(.+?)\s+([A-Za-z0-9_.:-]+)\s+=\s+(.+?)\s+\[([^\]]+)\](\s+\(approval rule\))?$/i;
-export const TREASURY_APPROVAL_ROW_RE =
-  /^#(\d+)\s+[—-]\s+requested\s+by\s+(.+?),\s+(\d+)\s+approval\(s\)\s+so\s+far,\s+account\(s\)\s+(.+?)(?:\s+\(yours\))?(?:\s+\[approved\])?$/i;
-export const TREASURY_HOLD_ROW_RE =
-  /^#(\d+)\s+(#\d+|an\s+account)\s+(.+?)\s+\[(held|captured|released|expired)\]$/i;
-export const TREASURY_OBLIGATION_ROW_RE =
-  /^#(\d+)\s+(#\d+|an\s+account)\s+(?:→|->)\s+(#\d+|an\s+account)\s+(.+?)\s+\[([^\]]+)\]$/i;
-export const TREASURY_CONTRACT_ROW_RE =
-  /^#(\d+)\s+"([^"]+)"\s+[—-]\s+(.+?)(?:\s+\((\d+)\s+part(?:y|ies)\))?$/i;
-export const TREASURY_EMPTY_OR_NOTICE_RE =
-  /^(?:No accounts\.|No approval requests await you\.|No holds\.|No obligations\.|No contracts\.|Account #\d+|Approval #\d+|Request #\d+|Hold #\d+|Obligation #\d+|Contract #\d+|Approval required: request #\d+|Approved request #\d+|Denied request #\d+|Paid\b|Transferred\b|Released\b|Captured\b|\(store \[ECONOMY FROZEN\]\))/i;
 /** The end of a list that was cut (`emit_list` in `crates/mush-economy/src/commands.rs`). It names no list. */
-export const TREASURY_CUT_RE = /^\((\d+) more\)$/;
-
-export function isTreasuryGovernanceLine(rawLine: string): boolean {
-  const s = (rawLine ?? "").trim();
-  if (!s) return false;
-  return (
-    TREASURY_ACCOUNT_ROW_RE.test(s) ||
-    TREASURY_APPROVAL_ROW_RE.test(s) ||
-    TREASURY_HOLD_ROW_RE.test(s) ||
-    TREASURY_OBLIGATION_ROW_RE.test(s) ||
-    TREASURY_CONTRACT_ROW_RE.test(s) ||
-    TREASURY_CUT_RE.test(s) ||
-    TREASURY_EMPTY_OR_NOTICE_RE.test(s)
-  );
-}
-
-export const foldTreasuryGovernanceLines = (prev: readonly string[], raw: string): string[] | null =>
-  foldDeskLines(prev, raw, isTreasuryGovernanceLine);
+const LIST_CUT_RE = /^\((\d+) more\)$/;
 
 // Note: `@vault/list` ALWAYS contains `— owner ` whereas `@asset/list` never uses the `owner ` prefix.
 export const FLEET_VAULT_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$/i;
@@ -2298,11 +1985,6 @@ export function foldCampaignForcesAndOpsLines(
  * (53a B-081).
  */
 const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegExp[]; more?: RegExp }[] = [
-  { desk: "treasuryDesk", command: "@account/list", rows: [TREASURY_ACCOUNT_ROW_RE, /^No accounts\.$/i] },
-  { desk: "treasuryDesk", command: "@econ/approvals", rows: [TREASURY_APPROVAL_ROW_RE, /^No approval requests await you\.$/i] },
-  { desk: "treasuryDesk", command: "@hold/list", rows: [TREASURY_HOLD_ROW_RE, /^No holds\.$/i] },
-  { desk: "treasuryDesk", command: "@obligation/list", rows: [TREASURY_OBLIGATION_ROW_RE, /^No obligations\.$/i] },
-  { desk: "treasuryDesk", command: "@contract/list", rows: [TREASURY_CONTRACT_ROW_RE, /^No contracts\.$/i] },
   { desk: "fleetCustody", command: "@asset/list", rows: [FLEET_ASSET_ROW_RE, /^No assets\.$/i], more: FLEET_ASSET_MORE_RE },
   { desk: "fleetCustody", command: "@vault/list", rows: [FLEET_VAULT_ROW_RE, /^No vaults\.$/i] },
   { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
@@ -2341,7 +2023,7 @@ export function startDeskList(
     lines = lines.filter((line) => {
       const s = line.trim();
       // The end of a cut list names no list, so it goes with the row before it.
-      if (!TREASURY_CUT_RE.test(s)) kept = !isMore(s) && (nextPage || !list.rows.some((row) => row.test(s)));
+      if (!LIST_CUT_RE.test(s)) kept = !isMore(s) && (nextPage || !list.rows.some((row) => row.test(s)));
       return kept;
     });
   }

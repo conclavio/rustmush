@@ -323,7 +323,10 @@ it("posts an ask once, on the second press that names its listing fee, and waits
   await type("listing unit price credits", "4000.5");
   await ask();
   expect(text()).toContain("Press again to send: pays a listing fee of 40.00 Cr");
-  server.app.tacsim.inventoryLotsLines = ["Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)"];
+  const lots = finance()["lots"] as { rows: Json[] };
+  lots.rows = [{ ...lots.rows[0], lot: "lot#0123456789abcdef", quantity: 10 }];
+  server.change("port.finance/lots");
+  await pass();
   await type("listing lot or hull ref", "0123456789ABCDEF");
   await ask();
   expect(text()).toContain("Press again to send: pays a listing fee of 400.05 Cr");
@@ -465,6 +468,8 @@ it("reads the board of the port for the sky chart, and keeps none of another por
   await pass();
   expect(server.asked).toEqual([
     { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship"] } },
+    // The license stands beside the belts.
+    { feed: "port.operations", params: { sections: ["license"] } },
   ]);
 });
 
