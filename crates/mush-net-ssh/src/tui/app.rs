@@ -39,6 +39,8 @@ use ratatui::text::{Line, Span, Text};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
 use serde_json::Value;
 
+mod marks;
+
 use super::action_bar::{
     self, ActionBarContext, ActionBarInput, ActionSlotCommand, ContextActionBar,
 };
@@ -61,9 +63,9 @@ use super::pixel::{KeyUse, PictureKind, PixelView};
 use super::port_feeds::{PANEL_CHANGED_FEED, PortFeedStore, PortRequest, is_port_ask};
 use super::port_walk::{PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED};
 use super::quests::{
-    QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState,
-    QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
-    parse_frame as parse_quests_frame, parse_room_markers, render_quest_overlay_full,
+    MARKS_FEED, QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction,
+    QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
+    parse_frame as parse_quests_frame, parse_marks_frame, render_quest_overlay_full,
     render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
@@ -680,6 +682,8 @@ pub struct TuiApp {
     workshop: MindWorkshop,
     quests_overlay: QuestOverlayState,
     quests_snap: QuestsSnapshot,
+    /// The room that `quests_snap.room_markers` is about.
+    marks_room: String,
     quest_milestones: QuestMilestoneTracker,
     /// **The market desk** (17g cut C3b): the market screen's forms and its
     /// one pending typed request, and the legal-actions panel's typed submit
@@ -1162,6 +1166,7 @@ impl TuiApp {
             workshop: MindWorkshop::default(),
             quests_overlay: QuestOverlayState::default(),
             quests_snap: QuestsSnapshot::default(),
+            marks_room: String::new(),
             quest_milestones: QuestMilestoneTracker::default(),
             market: MarketDesk::new(),
             requests: VecDeque::new(),
@@ -1226,6 +1231,9 @@ impl TuiApp {
             self.workshop.reset();
             self.market.reset();
             self.avatar_modal.reset();
+            self.marks_room.clear();
+            self.quests_snap.room_markers.clear();
+            self.port_walk.observe_quest_markers(&[]);
             self.port_walk.observe_avatar_tints(None, HashMap::new());
             self.port_feeds.clear();
             self.chat_offers.clear();
@@ -1791,8 +1799,10 @@ impl TuiApp {
         if self.manifest.panels.is_empty() || manifest_has(&self.manifest, COCKPIT_FEED) {
             q.push((COCKPIT_FEED.to_string(), empty()));
         }
-        if manifest_has(&self.manifest, QUESTS_FEED) {
-            q.push((QUESTS_FEED.to_string(), empty()));
+        for feed in [QUESTS_FEED, MARKS_FEED] {
+            if manifest_has(&self.manifest, feed) {
+                q.push((feed.to_string(), empty()));
+            }
         }
         if manifest_has(&self.manifest, super::avatar_modal::AVATAR_FEED) {
             q.push((super::avatar_modal::AVATAR_FEED.to_string(), empty()));
@@ -2670,7 +2680,12 @@ impl TuiApp {
                 self.room = Some(view.clone());
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
-                self.quests_snap.room_markers = parse_room_markers(view);
+                // The marks of a room can come before its view or after it, and never go with another.
+                if self.marks_room != view.id {
+                    self.quests_snap.room_markers.clear();
+                }
+                self.port_walk
+                    .observe_quest_markers(&self.quests_snap.room_markers);
                 self.port_walk
                     .observe_room(view, self.manifest.character.as_deref());
                 if prev_room_id
@@ -2798,10 +2813,18 @@ impl TuiApp {
                     self.port_feeds.changed(data);
                     return queries;
                 }
+                if feed.as_str() == MARKS_FEED {
+                    if *kind == PanelFrameKind::Keyframe {
+                        self.apply_marks(data);
+                    }
+                    return queries;
+                }
                 if feed.as_str() == QUESTS_FEED {
                     if *kind == PanelFrameKind::Keyframe {
                         let rig_out = self.quests_snap.rig_out;
+                        let marks = std::mem::take(&mut self.quests_snap.room_markers);
                         self.quests_snap = parse_quests_frame(data);
+                        self.quests_snap.room_markers = marks;
                         self.quests_snap.set_rig_out(rig_out);
                         self.quests_overlay.clamp_selection(&self.quests_snap);
                         self.quests_overlay.sync_tracked_for(&self.quests_snap);
@@ -3450,6 +3473,7 @@ impl TuiApp {
             &self.theme,
             now,
             quest_exit.as_ref(),
+            &self.quests_snap.room_markers,
             step6_rig_recovery_blocked,
         ) {
             self.push_entry(entry);
@@ -11159,6 +11183,16 @@ mod tests {
         RequestKind, RequestOption, RespondChoice, RichText, SmolStr,
     };
 
+    /// The server pushes `marks` for the room on screen.
+    fn apply_marks(app: &mut TuiApp, marks: Value) {
+        let room = app.room.as_ref().map(|room| room.id.clone());
+        app.apply_event(&OutputEvent::Panel {
+            feed: SmolStr::new_static(MARKS_FEED),
+            kind: PanelFrameKind::Keyframe,
+            data: serde_json::json!({ "room_id": room, "marks": marks }),
+        });
+    }
+
     fn caps() -> ClientCaps {
         ClientCaps {
             kind: ClientKind::Ssh,
@@ -11170,7 +11204,7 @@ mod tests {
         }
     }
 
-    fn app() -> TuiApp {
+    pub(super) fn app() -> TuiApp {
         let mut app = TuiApp::new(caps());
         app.set_clock(|| 3600 * 14 + 60 * 30);
         app
@@ -17134,22 +17168,7 @@ mod tests {
         let mut app = app();
         app.manifest.panels.push(QUESTS_FEED.into());
 
-        // 1. RoomView with `ambient.quest_markers` decorates NPC name with `[!]`
-        let mut ambient = std::collections::BTreeMap::new();
-        ambient.insert(
-            "quest_markers".into(),
-            serde_json::json!([
-                {
-                    "npc_id": "#42",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Berth: Enroll in the Belt Co-op",
-                    "category": "guided"
-                }
-            ]),
-        );
+        // 1. The room's marks come after its view, and have a line of their own.
         app.apply_event(&OutputEvent::Room(RoomView {
             id: "#10".into(),
             name: "Port Watch Arrivals".into(),
@@ -17160,8 +17179,21 @@ mod tests {
             }],
             exits: Vec::new(),
             zone: None,
-            ambient,
+            ambient: std::collections::BTreeMap::new(),
         }));
+        apply_marks(
+            &mut app,
+            serde_json::json!([
+                {
+                    "npc_id": "#42",
+                    "npc_name": "Maren Halvorsen",
+                    "marker": "available",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Berth: Enroll in the Belt Co-op",
+                    "category": "guided"
+                }
+            ]),
+        );
         let room_buf = painted(&mut app, 130, 36);
         let dump = |b: &ratatui::buffer::Buffer| -> String {
             (0..b.area.height)
@@ -17174,8 +17206,8 @@ mod tests {
                 .join("\n")
         };
         assert!(
-            find_in(&room_buf, "Maren Halvorsen [!]", 0).is_some(),
-            "room view must render [!] quest marker next to Maren:\n{}",
+            find_in(&room_buf, "Here for you: Maren Halvorsen [!]", 0).is_some(),
+            "the marks that come with the room name Maren:\n{}",
             dump(&room_buf)
         );
 
@@ -17187,17 +17219,6 @@ mod tests {
                 "schema": 1,
                 "room_id": "#10",
                 "room_name": "Port Watch Arrivals",
-                "room_markers": [
-                    {
-                        "npc_id": "#42",
-                        "npc_name": "Maren Halvorsen",
-                        "marker": "available",
-                        "symbol": "!",
-                        "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                        "quest_title": "First Berth: Enroll in the Belt Co-op",
-                        "category": "guided"
-                    }
-                ],
                 "available": [
                     {
                         "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
@@ -18079,19 +18100,21 @@ mod tests {
     #[test]
     fn npc_talk_drawer_renders_quest_banner_and_q_hands_off_to_f11_quest_dialog() {
         let mut app = app();
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Maren Halvorsen",
+                "marker": "available",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers at the Registry"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry"
-                }],
                 "available": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers at the Registry",
@@ -19006,18 +19029,21 @@ mod tests {
                 .join("\n")
         };
 
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#11",
+                "npc_name": "Maren Halvorsen",
+                "marker": "available",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#11",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers"
-                }],
                 "available": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers",
@@ -19032,18 +19058,21 @@ mod tests {
             "{offer_txt}"
         );
 
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "turn_in",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers",
@@ -19863,18 +19892,21 @@ mod tests {
         };
 
         // 1. Available Step 1 offer from Maren -> Talk drawer shows objective + reward + [a:Accept Now], 'a' emits accept_cmd & closes
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#11",
+                "npc_name": "Maren Halvorsen",
+                "marker": "available",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers at the Registry"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#11",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry"
-                }],
                 "available": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers at the Registry",
@@ -19932,18 +19964,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+                "title": "Refit the Dray for Surface Mining"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
-                    "quest_title": "Refit the Dray for Surface Mining"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
                     "title": "Refit the Dray for Surface Mining",
@@ -19972,18 +20007,21 @@ mod tests {
         assert!(refit_txt.contains("[REFIT CHECK]"), "{refit_txt}");
 
         // 3. Turn-in ready quest -> shows [f:Complete Now], 'f' emits finish_cmd & closes
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
+                "title": "Stock the Locker and Tanks"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "turn_in",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
-                    "quest_title": "Stock the Locker and Tanks"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
                     "title": "Stock the Locker and Tanks",
@@ -20039,18 +20077,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "turn_in",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                    "quest_title": "Scan, Sound, and Mine a Landing Site"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
                     "title": "Scan, Sound, and Mine a Landing Site",
@@ -20873,19 +20914,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#31",
-                    "npc_name": "Rosalind Qureshi-Mbeki",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                    "quest_title": "Scan, Sound, and Mine a Landing Site"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
                     "title": "Scan, Sound, and Mine a Landing Site",
@@ -21240,19 +21283,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
+                "title": "Refit to a Dray-P Prospector"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
-                    "quest_title": "Refit to a Dray-P Prospector"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_05_refit_prospector",
                     "title": "Refit to a Dray-P Prospector",
@@ -21384,19 +21429,21 @@ mod tests {
                 }),
             )]),
         }));
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                "title": "First Papers at the Registry"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
                     "title": "First Papers at the Registry",
@@ -21456,19 +21503,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#18",
+                "npc_name": "Ilse Oduya-Brandt",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                "title": "Metals Down the Corridor"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#18",
-                    "npc_name": "Ilse Oduya-Brandt",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
-                    "quest_title": "Metals Down the Corridor"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
                     "title": "Metals Down the Corridor",
@@ -21578,19 +21627,21 @@ mod tests {
                 }
             }),
         });
+        apply_marks(
+            &mut app,
+            serde_json::json!([{
+                "npc_id": "#44",
+                "npc_name": "Jonas Achterberg-Nkemelu",
+                "marker": "in_progress",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
+                "title": "Metals Down the Corridor"
+            }]),
+        );
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(QUESTS_FEED),
             kind: PanelFrameKind::Keyframe,
             data: serde_json::json!({
                 "schema": 1,
-                "room_markers": [{
-                    "npc_id": "#44",
-                    "npc_name": "Jonas Achterberg-Nkemelu",
-                    "marker": "in_progress",
-                    "symbol": "?",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
-                    "quest_title": "Metals Down the Corridor"
-                }],
                 "active": [{
                     "key": "tacsim.quests.guided_onboarding/quest.guide_03_metals_delivery",
                     "title": "Metals Down the Corridor",

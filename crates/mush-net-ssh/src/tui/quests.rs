@@ -1,12 +1,11 @@
 //! WoW-style Quest Markers, Tracker, Quest Dialog & Completion Log for the SSH TUI.
 //!
-//! Consumes the `"tacsim.quests"` panel feed and `RoomView.ambient["quest_markers"]`.
+//! Consumes the `"tacsim.quests"` and `"tacsim.marks"` panel feeds.
 //! Every mutation submits a server-signed `+quest/...` command after an explicit key
 //! inside the modal overlay (never from a bare nav key on the main screen).
 
 use std::collections::{BTreeMap, HashSet};
 
-use mush_proto::RoomView;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -18,15 +17,18 @@ use super::keys::Key;
 use super::port_walk::QuestExitBreadcrumb;
 use super::render::clean;
 
-/// Panel feed id carrying structured quest state and room NPC markers.
+/// Panel feed id carrying structured quest state.
 pub const QUESTS_FEED: &str = "tacsim.quests";
+
+/// Panel feed id carrying who has something for the player where they stand. The server pushes it.
+pub const MARKS_FEED: &str = "tacsim.marks";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestMarker {
     pub npc_id: String,
     pub npc_name: String,
-    pub marker: String, // "turn_in" | "available" | "in_progress"
-    pub symbol: String, // "!" | "?"
+    pub marker: String, // "turn_in" | "available" | "in_progress" | "passenger" | "crew_hire"
+    pub symbol: String, // "!" | "?" | "$" | "#"
     pub quest_key: String,
     pub quest_title: String,
     pub category: String,
@@ -99,6 +101,7 @@ pub struct CompletedQuest {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QuestsSnapshot {
     pub room_name: String,
+    /// From [`MARKS_FEED`], and never from the quest frame.
     pub room_markers: Vec<QuestMarker>,
     pub active: Vec<ActiveQuest>,
     /// See [`ActiveQuest::rig_out`].
@@ -2686,6 +2689,15 @@ fn bool_field(v: &Value, key: &str) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// A [`MARKS_FEED`] keyframe: the room that it is about, and the marks over the people there.
+#[must_use]
+pub fn parse_marks_frame(data: &Value) -> (String, Vec<QuestMarker>) {
+    (
+        str_field(data, "room_id"),
+        parse_markers_value(data.get("marks")),
+    )
+}
+
 fn parse_markers_value(raw: Option<&Value>) -> Vec<QuestMarker> {
     let Some(arr) = raw.and_then(Value::as_array) else {
         return Vec::new();
@@ -2717,7 +2729,7 @@ fn parse_markers_value(raw: Option<&Value>) -> Vec<QuestMarker> {
             marker,
             symbol,
             quest_key: str_field(item, "quest_key"),
-            quest_title: str_field(item, "quest_title"),
+            quest_title: str_field(item, "title"),
             category: str_field(item, "category"),
         });
     }
@@ -2742,12 +2754,6 @@ fn parse_checkpoints(raw: Option<&Value>) -> Vec<QuestCheckpoint> {
         .collect()
 }
 
-/// Extract quest markers from a `RoomView`'s `ambient["quest_markers"]`.
-#[must_use]
-pub fn parse_room_markers(view: &RoomView) -> Vec<QuestMarker> {
-    parse_markers_value(view.ambient.get("quest_markers"))
-}
-
 fn marker_priority(marker: &str) -> u8 {
     match marker {
         "turn_in" => 0,
@@ -2759,69 +2765,18 @@ fn marker_priority(marker: &str) -> u8 {
     }
 }
 
-/// Return a compact colored badge (`" [!]"`, `" [?]"`, `" [$]"`, `" [#]"`) for an NPC listed in
-/// `RoomView`, prioritizing `turn_in` -> `available` -> `in_progress` -> `passenger` -> `crew_hire`.
-#[must_use]
-pub fn marker_badge_for_npc(view: &RoomView, npc_id: &str) -> Option<(&'static str, Style)> {
-    let markers = parse_room_markers(view);
-    let found = markers
-        .iter()
-        .filter(|m| m.npc_id == npc_id)
-        .min_by_key(|m| marker_priority(&m.marker))?;
-    match found.marker.as_str() {
-        "turn_in" => Some((
-            " [?]",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "available" => Some((
-            " [!]",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "in_progress" => Some((
-            " [?]",
-            Style::default()
-                .fg(Color::DarkGray)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "passenger" => Some((
-            " [$]",
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "crew_hire" => Some((
-            " [#]",
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        )),
-        _ => None,
-    }
-}
-
-/// Return a compact colored badge for an NPC listed in `RoomView`, prioritizing
-/// `turn_in` -> `available` -> `in_progress` and appending ` xN` when multiple quests apply.
-#[must_use]
-pub fn marker_badge_with_count_for_npc(view: &RoomView, npc_id: &str) -> Option<(String, Style)> {
-    marker_badge_with_count_for_npc_guarded(view, npc_id, false)
-}
-
-/// Variant of [`marker_badge_with_count_for_npc`] that suppresses premature Step 6 `turn_in`
-/// badges while mined ore has not yet been recovered into the ship's hold (`0t` stowed).
+/// A compact colored badge for an NPC (`" [!]"`, `" [?]"`, `" [$]"`, `" [#]"`), from their most
+/// urgent mark, with ` xN` when several quests apply. It holds back a Step 6 `turn_in` while the
+/// mined ore is not yet in the ship's hold (`0t` stowed).
 #[must_use]
 pub fn marker_badge_with_count_for_npc_guarded(
-    view: &RoomView,
+    markers: &[QuestMarker],
     npc_id: &str,
     step6_rig_recovery_blocked: bool,
 ) -> Option<(String, Style)> {
-    let markers = parse_room_markers(view);
     let mut best: Option<&QuestMarker> = None;
     let mut keys: Vec<String> = Vec::new();
-    for m in &markers {
+    for m in markers {
         if m.npc_id != npc_id {
             continue;
         }
@@ -2984,7 +2939,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
 
     QuestsSnapshot {
         room_name: str_field(data, "room_name"),
-        room_markers: parse_markers_value(data.get("room_markers")),
+        room_markers: Vec::new(),
         active,
         rig_out: false,
         available,
@@ -4855,18 +4810,24 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// A quest frame and, from its `marks`, the marks frame that came with it.
+    fn frame_with_marks(data: &Value) -> QuestsSnapshot {
+        let mut snap = parse_frame(data);
+        (_, snap.room_markers) = parse_marks_frame(data);
+        snap
+    }
+
     #[test]
     fn quest_overlay_parses_panel_and_submits_accept_and_abandon_commands() {
         let data = json!({
             "schema": 1,
             "room_name": "Port Watch Arrivals",
-            "room_markers": [{
+            "marks": [{
                 "npc_id": "#42",
                 "npc_name": "Maren Halvorsen",
                 "marker": "available",
-                "symbol": "!",
                 "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                "quest_title": "First Papers at the Registry",
+                "title": "First Papers at the Registry",
                 "category": "guided"
             }],
             "active": [{
@@ -4903,7 +4864,7 @@ mod tests {
             }],
             "completed": []
         });
-        let snap = parse_frame(&data);
+        let snap = frame_with_marks(&data);
         assert_eq!(snap.active.len(), 1);
         assert_eq!(snap.available.len(), 1);
 
@@ -6179,11 +6140,11 @@ mod tests {
 
     #[test]
     fn passenger_and_crew_hire_markers_parse_with_distinct_symbols_below_quest_priority() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
-                { "npc_id": "#4", "npc_name": "Tomas Lindholm", "marker": "crew_hire", "symbol": "#", "quest_title": "Available for crew (mining)" },
-                { "npc_id": "#5", "npc_name": "Nadia Okafor-Sato", "marker": "passenger", "symbol": "$", "quest_title": "Seeking paid passage to Stickney Yards" },
+            "marks": [
+                { "npc_id": "#4", "npc_name": "Tomas Lindholm", "marker": "crew_hire", "title": "Available for crew (mining)" },
+                { "npc_id": "#5", "npc_name": "Nadia Okafor-Sato", "marker": "passenger", "title": "Seeking paid passage to Stickney Yards" },
                 { "npc_id": "#1", "npc_name": "Silver Clerk", "marker": "in_progress", "quest_key": "q1" },
                 { "npc_id": "#2", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": "q2" },
                 { "npc_id": "#3", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "quest_key": "q3" }
@@ -6211,9 +6172,9 @@ mod tests {
 
     #[test]
     fn prioritized_room_markers_and_status_bar_quest_badge() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 { "npc_id": "#1", "npc_name": "Silver Clerk", "marker": "in_progress", "quest_key": "q1" },
                 { "npc_id": "#2", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": "q2" },
                 { "npc_id": "#3", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "quest_key": "q3" }
@@ -6232,9 +6193,9 @@ mod tests {
         assert_eq!(badge, "[?] Ilse Oduya-Brandt: Turn-In (F11)");
         assert_eq!(color, Color::Green);
 
-        let offer_only = parse_frame(&json!({
+        let offer_only = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 { "npc_id": "#2", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": "q2" }
             ],
             "available": [{ "key": "q2", "title": "First Papers", "giver_name": "Maren Halvorsen" }]
@@ -6347,9 +6308,9 @@ mod tests {
         let mut milestones = QuestMilestoneTracker::default();
 
         // Step 1: Maren offer -> enroll Co-op -> Ilse turn-in
-        let s1_offer = parse_frame(&json!({
+        let s1_offer = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [{ "npc_id": "#11", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": GUIDED_TOUR_KEYS[0] }],
+            "marks": [{ "npc_id": "#11", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": GUIDED_TOUR_KEYS[0] }],
             "available": [{ "key": GUIDED_TOUR_KEYS[0], "title": "First Papers at the Registry", "giver_name": "Maren Halvorsen", "accept_cmd": "+quest/accept #11 tok1" }],
             "completed": completed
         }));
@@ -6512,26 +6473,24 @@ mod tests {
 
     #[test]
     fn quest_overlay_prioritizes_npc_turn_in_and_confirms_permanent_decline() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
             "room_name": "Registry & Co-op Desk",
-            "room_markers": [
+            "marks": [
                 {
                     "npc_id": "#18",
                     "npc_name": "Ilse Oduya-Brandt",
                     "marker": "available",
-                    "symbol": "!",
                     "quest_key": "side.one_shot",
-                    "quest_title": "One-Shot Audit",
+                    "title": "One-Shot Audit",
                     "category": "optional"
                 },
                 {
                     "npc_id": "#18",
                     "npc_name": "Ilse Oduya-Brandt",
                     "marker": "turn_in",
-                    "symbol": "?",
                     "quest_key": GUIDED_TOUR_KEYS[0],
-                    "quest_title": "First Papers at the Registry",
+                    "title": "First Papers at the Registry",
                     "category": "guided"
                 }
             ],
@@ -7408,16 +7367,15 @@ mod tests {
         let mut completed: Vec<serde_json::Value> = Vec::new();
 
         // 0. Spawn hydration at Ceres Arrivals -> Maren Halvorsen [!] offer, 0 milestones
-        let spawn = parse_frame(&json!({
+        let spawn = frame_with_marks(&json!({
             "schema": 1,
             "room_name": "Port Watch Arrivals",
-            "room_markers": [{
+            "marks": [{
                 "npc_id": "#42",
                 "npc_name": "Maren Halvorsen",
                 "marker": "available",
-                "symbol": "!",
                 "quest_key": GUIDED_TOUR_KEYS[0],
-                "quest_title": raw_pack["entries"][entry_names[0]]["def"]["title"]
+                "title": raw_pack["entries"][entry_names[0]]["def"]["title"]
             }],
             "available": [{
                 "key": GUIDED_TOUR_KEYS[0],
@@ -8081,9 +8039,9 @@ mod tests {
 
     #[test]
     fn guided_markers_win_equal_urgency_tiebreak_and_show_step_badge_in_status_bar() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 {
                     "npc_id": "#88",
                     "npc_name": "Dockside Broker",
@@ -8115,9 +8073,9 @@ mod tests {
         assert_eq!(badge, "[!] Maren Halvorsen: Offer [Step 1/7] (F11)");
         assert_eq!(color, Color::Yellow);
 
-        let turn_in_snap = parse_frame(&json!({
+        let turn_in_snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 {
                     "npc_id": "#90",
                     "npc_name": "Side Clerk",
@@ -8898,16 +8856,16 @@ mod tests {
 
     #[test]
     fn status_bar_quest_badge_guards_step6_rig_recovery_until_ore_stowed() {
-        let mut snap = parse_frame(&json!({
+        let mut snap = frame_with_marks(&json!({
             "schema": 1,
             "room_id": "#19",
             "room_name": "Exchange Hall",
-            "room_markers": [{
+            "marks": [{
                 "npc_id": "#31",
                 "npc_name": "Rosalind Qureshi-Mbeki",
                 "marker": "turn_in",
                 "quest_key": GUIDED_TOUR_KEYS[5],
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
+                "title": "Scan, Sound, and Mine a Landing Site",
                 "category": "guided"
             }],
             "active": [{

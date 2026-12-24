@@ -27,7 +27,7 @@ use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::{Arrow, Key};
 use super::quests::{
     QuestDestinationHint, QuestMarker, QuestSuggestedAction, QuestSurfaceMiningStatus,
-    QuestTradeNeed, infer_station_port_from_room_entry, parse_room_markers,
+    QuestTradeNeed, infer_station_port_from_room_entry,
 };
 
 /// Panel/query name for port trade & stowage telemetry.
@@ -1715,7 +1715,7 @@ impl PortWalkState {
         self.drawer_log_scroll = 0;
     }
 
-    /// Sync live quest markers from `"tacsim.quests"` onto 2.5D NPC actors & `[E]` focus labels.
+    /// Sync the marks of `"tacsim.marks"` onto 2.5D NPC actors & `[E]` focus labels.
     pub fn observe_quest_markers(&mut self, markers: &[QuestMarker]) {
         if self.quest_markers == markers {
             return;
@@ -1897,6 +1897,11 @@ impl PortWalkState {
                 )),
                 "turn_in" => Some((format!("Complete: {}", m.quest_title), Color::Green)),
                 "available" => Some((format!("Offer: {}", m.quest_title), Color::Yellow)),
+                "passenger" => Some((
+                    format!("{} (+passage/offer {})", m.quest_title, m.npc_id),
+                    Color::Green,
+                )),
+                "crew_hire" => Some((format!("{} (+sortie/crew)", m.quest_title), Color::Cyan)),
                 _ => Some((format!("Active: {}", m.quest_title), Color::Cyan)),
             };
         }
@@ -3012,6 +3017,8 @@ impl PortWalkState {
                 "turn_in" if recover_rig => format!("[!] {name} — Recover Rig First{step}{more}"),
                 "turn_in" => format!("[?] {name} — Turn In Quest{step}{more}"),
                 "available" => format!("[!] {name} — Quest Available{step}{more}"),
+                "passenger" => format!("[$] {name} — Seeking Passage"),
+                "crew_hire" => format!("[#] {name} — Crew for Hire"),
                 _ => format!("[?] Talk to {name}{step}{more}"),
             };
         }
@@ -3151,7 +3158,6 @@ impl PortWalkState {
         let clean_self = self_name.map(sanitize);
         self.last_room_view = Some(view.clone());
         self.last_self_name.clone_from(&clean_self);
-        self.quest_markers = parse_room_markers(view);
 
         let tac = view.ambient.get("tacsim").and_then(Value::as_object);
         let atlas = view.ambient.get("atlas").and_then(Value::as_object);
@@ -13500,20 +13506,6 @@ mod tests {
                 { "id": "#42", "name": "Maren Halvorsen" }
             ]),
         );
-        ambient.insert(
-            "quest_markers".into(),
-            json!([
-                {
-                    "npc_id": "#42",
-                    "npc_name": "Maren Halvorsen",
-                    "marker": "available",
-                    "symbol": "!",
-                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                    "quest_title": "First Papers at the Registry",
-                    "category": "guided"
-                }
-            ]),
-        );
         let rv = RoomView {
             id: "#10".into(),
             name: "Port Watch Arrivals".into(),
@@ -13523,6 +13515,19 @@ mod tests {
             zone: None,
             ambient,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [
+                {
+                    "npc_id": "#42",
+                    "npc_name": "Maren Halvorsen",
+                    "marker": "available",
+                    "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
+                    "title": "First Papers at the Registry",
+                    "category": "guided"
+                }
+            ] }))
+            .1,
+        );
         st.observe_room(&rv, Some("Pilot"));
 
         // 1. Kitty scene JSON carries gold '!' quest marker on Maren
@@ -16654,18 +16659,6 @@ mod tests {
         // 1. Ceres Exchange with Rosalind turn_in marker while 0t carbon_ore stowed -> LightRed Recover Rig First
         let mut ex_amb = std::collections::BTreeMap::new();
         ex_amb.insert("tacsim".into(), json!({ "npc_ids": ["#31"] }));
-        ex_amb.insert(
-            "quest_markers".into(),
-            json!([{
-                "npc_id": "#31",
-                "npc_name": "Rosalind Qureshi-Mbeki",
-                "marker": "turn_in",
-                "symbol": "?",
-                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
-                "category": "guided"
-            }]),
-        );
         let ex_view = RoomView {
             id: "#70".into(),
             name: "Ceres Exchange".into(),
@@ -16678,6 +16671,17 @@ mod tests {
             zone: None,
             ambient: ex_amb,
         };
+        st.observe_quest_markers(
+            &super::super::quests::parse_marks_frame(&json!({ "marks": [{
+                "npc_id": "#31",
+                "npc_name": "Rosalind Qureshi-Mbeki",
+                "marker": "turn_in",
+                "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
+                "title": "Scan, Sound, and Mine a Landing Site",
+                "category": "guided"
+            }] }))
+            .1,
+        );
         st.observe_room(&ex_view, Some("Pilot"));
         assert!(
             st.interactables
