@@ -1351,7 +1351,7 @@ namespace TacSim.UI
                             liveVersionByPack.TryGetValue(reqId, out var held) &&
                             TacSimPackDependencyDagModel.IsStalePin(rec.Int("version", 0), held))
                         {
-                            rec["version"] = JsonNode.FromLong(held.version);
+                            TacSimPackDependencyDagModel.SetPinVersion(rec, held.version);
                             res.PinsSyncedCount++;
                         }
                     }

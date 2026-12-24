@@ -72,6 +72,9 @@ it is about:
 | `port_network_foundry.json` | `relay_foundry` and `relay_fleet` to an official of the foundry who stands there, owns three pairs and commands the relief cruiser |
 | `port_network_isidis.json` | `isidis_operation` in its notice, to a captain at Stickney: the open work, a bid that they can sell into, and two operations of the past |
 
+`port_operations_cab.json` and `port_operations_used_hulls.json` hold their sections alone, without
+[the header](#the-header) that every frame has.
+
 `party.json` beside them is the sample of `party`, by somebody who leads one party, is in a locked
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
 `crates/mush-party/tests/e6a_party.rs` holds it to the server in the same way.
@@ -406,6 +409,10 @@ is aboard, whichever that is. `party` has neither `started_utc` nor the four key
 port, and it adds `can_create`. `home` and `atlas.travel` have none of those four either. Neither has `campaign`,
 which adds [`can_declare`, `live_count` and `max_live`](#declared-operations), nor `build`, which adds
 [`max_brief_bytes` and `max_answer_bytes`](#the-site-builder).
+`port.finance` adds `history_period_ic_secs`, how long one period of [the past prices](#past-prices) is, and
+`history_window_periods`, how many of them the server keeps. `port.industry` adds `storage_grace_ic_days`, how
+long a finished output is stored without a charge, and [`open_contract_count` and
+`max_open_contracts`](#the-works-and-the-yard).
 `hull_refused_text` is null, or a line that says why `hulls` has no row for
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
 not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
@@ -432,7 +439,7 @@ there. It edits, launches or leaves that other ship, so send none for this row.
   `+ship/leave` takes them ashore. Whether the lock cycles and a berth aboard is free is checked later.
 - **`posture`** is what a mind flies her on while her crew has no link: `"return"`, `"guard"` or `"hold"`.
   `+ship/posture` tells it of the commanded ship alone, so it is null in every other row.
-  `may_set_posture` is whether the command sets it now.
+  `may_set_posture` is whether the command sets it now, and `set_posture_blocked_text` why not.
 - **`berth_state`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
   `"under_way"` on a passage, `"free_flight"` when she has left the lanes or is at an orbital cluster, or
   `"elsewhere"` when it is none of these. The first two come with the port. In free flight
@@ -823,7 +830,8 @@ Those with `go` show what they would do when it is left out. The other two act a
   on their title. It is false once they have made it, and for somebody who only saw an unlawful recovery
   and has neither `"title"` nor `"landholder"` in `roles`. A contest with `=procedure` or `=right` has no flag.
 - **Only the custodian reads** `carrier_id`, `recovered_by_id`, `recovered_ic` and `left_ic`. They are
-  null for the others, because `+salvage` does not print them.
+  null for the others, because `+salvage` does not print them. Every reader of the row gets `carrier_name`,
+  which it prints.
 - **`in_space`** is true for a hull under tow that is not at a port yet. Its `site` is null then, and
   once it is docked `site` is the key of that port, which need not be a place that can be mined.
 - **`claim_window_ends_utc`** is when the contest window of the claim ends, in real time, so count down
@@ -944,6 +952,8 @@ These rules are for `port.network` too.
 - **A `cause`** is the key of what the reader did. It is no command and no id to ask by. A receipt with
   `is_voided` no longer counts in `score`.
 - **`standing`** is null for a faction that keeps itself hidden, to its members too.
+- **`can_read_intel`** in a row of `my_memberships` is whether the player's level in that faction lets them read what
+  its members share as intel.
 - **`is_hidden`** marks such a faction for staff, so that they do not name it in public. It is null for
   everybody else.
 - **`footprint`** of a region is the place on the map that it stands on: `kind`, `name`, how large it is
@@ -1635,7 +1645,7 @@ placeholder rent that never falls due. It is no debt, and not in the list.
 | `deadline` | When it closes. Time that the server was away is added to one in real time |
 | `conditions` | What has to be true before it pays, in the words of `@contract/show`. `is_met` is true once it was attested, or once the server saw that it holds, which it looks for every half minute. `number` counts from 0 and is what `@contract/attest` takes. `can_attest` is null for a condition that nobody attests, such as a time |
 
-`you_pay_minor` and `you_get_minor` are null while the terms of a draft do not add up.
+`you_pay_minor` of the row, and `you_get_minor` in each row of `outcomes`, are null while the terms of a draft do not add up.
 
 ## The Co-op
 

@@ -712,7 +712,7 @@ namespace TacSim.UI
             string norm = text.Replace("\r\n", "\n");
             if (norm.EndsWith("\n", StringComparison.Ordinal))
                 norm = norm.Substring(0, norm.Length - 1);
-            return norm.Length == 0 ? Array.Empty<string>() : norm.Split('\n');
+            return norm.Split('\n');
         }
 
         private static readonly string[] DefaultPrAllowlist =

@@ -148,9 +148,13 @@ fn at<'a>(v: &'a Value, path: &str) -> Vec<(Words, &'a Value)> {
     found
 }
 
+/// Where a gate is and its act. The act alone names no row: a license and a used hull are both bought.
+pub(crate) type Gate = (&'static str, &'static str);
+
 /// One act that a frame speaks of.
 pub(crate) struct Offer {
-    act: &'static str,
+    /// The row of the table: where its gate is, and its act.
+    gate: Gate,
     /// What shows the act, when something does.
     show: Option<String>,
     /// What does it.
@@ -184,7 +188,7 @@ pub(crate) fn offers(frame: &Value) -> Vec<Offer> {
                 line
             };
             offers.push(Offer {
-                act,
+                gate: (path, act),
                 show: show.map(line),
                 command: line(command),
                 blocked: blocked.map(str::to_owned),
@@ -228,9 +232,9 @@ fn is_elsewhere(blocked: &str) -> bool {
         || blocked.starts_with("+field/mark marks from ")
 }
 
-/// Which acts were seen to be refused, and which to be offered.
+/// Which gates were seen to say no, and which to offer their act.
 #[derive(Default)]
-pub(crate) struct Seen(pub BTreeSet<(&'static str, bool)>);
+pub(crate) struct Seen(pub BTreeSet<(Gate, bool)>);
 
 impl Seen {
     /// **Every act that `who`'s feed says no to is refused with the text beside it**, and every act it
@@ -239,7 +243,7 @@ impl Seen {
     pub(crate) fn agree(&mut self, tw: &mut TestWorld, who: ObjId) -> Value {
         let shown = pull(tw, who, json!({}));
         for offer in offers(&shown) {
-            self.0.insert((offer.act, offer.blocked.is_none()));
+            self.0.insert((offer.gate, offer.blocked.is_none()));
             match (&offer.blocked, &offer.show) {
                 (Some(blocked), _) if is_elsewhere(blocked) => {}
                 (Some(blocked), _) => {
@@ -262,11 +266,20 @@ impl Seen {
     }
 }
 
-/// The command that would do `act` for `who` now. The feed must offer it.
+/// The command that would do `act` for `who` now. The feed must offer it, and only one gate have it.
 pub(crate) fn offered(tw: &mut TestWorld, who: ObjId, act: &str) -> String {
+    let rows: Vec<Gate> = gates().into_iter().filter(|gate| gate.1 == act).collect();
+    let [gate] = rows[..] else {
+        panic!("{act} stands at {rows:?}: name the one with `offered_at`");
+    };
+    offered_at(tw, who, gate)
+}
+
+/// [`offered`] for an act that more than one gate has.
+pub(crate) fn offered_at(tw: &mut TestWorld, who: ObjId, gate: Gate) -> String {
     let frame = pull(tw, who, json!({}));
-    let offer = offers(&frame).into_iter().find(|offer| offer.act == act);
-    let offer = offer.unwrap_or_else(|| panic!("no {act} in {frame}"));
+    let offer = offers(&frame).into_iter().find(|offer| offer.gate == gate);
+    let offer = offer.unwrap_or_else(|| panic!("no {gate:?} in {frame}"));
     assert_eq!(offer.blocked, None, "{}", offer.command);
     offer.command
 }
@@ -299,7 +312,10 @@ pub(crate) fn hints(tw: &mut TestWorld) -> BTreeMap<ObjId, BTreeMap<String, u64>
         .collect()
 }
 
-/// Every act of the table.
-pub(crate) fn acts() -> BTreeSet<&'static str> {
-    GATES.iter().map(|(_, act, _, _)| *act).collect()
+/// Every gate of the table.
+pub(crate) fn gates() -> BTreeSet<Gate> {
+    GATES
+        .iter()
+        .map(|(path, act, _, _)| (*path, *act))
+        .collect()
 }
