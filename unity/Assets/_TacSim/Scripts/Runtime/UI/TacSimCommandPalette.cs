@@ -385,6 +385,8 @@ namespace TacSim.UI
             _modalRoot.SetActive(open);
             if (open)
             {
+                // The Squad and the World window raise themselves when they open, and can be open now.
+                _modalRoot.transform.SetAsLastSibling();
                 RebuildCatalog();
                 if (_searchInput != null)
                 {
