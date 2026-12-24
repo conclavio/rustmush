@@ -381,6 +381,10 @@ fn p0_2_the_salvor_cannot_dispute_and_agree_their_claim_away() {
         agree.contains("is a salvage claim"),
         "the agreement is refused: {agree}"
     );
+    // Nor with the party named, whose `=` is not the end of the number.
+    let line = format!("@contract/accept #{c} as=#{}", o.0);
+    let accept = run(&mut stage.rig.tw, o, &line);
+    assert!(accept.contains("is a salvage claim"), "{accept}");
     let cancel = run(&mut stage.rig.tw, o, &format!("@contract/cancel #{c}"));
     assert!(
         cancel.contains("is a salvage claim"),

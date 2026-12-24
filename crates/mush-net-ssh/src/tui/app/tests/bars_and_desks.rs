@@ -208,17 +208,18 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
         "urgent refusal must appear in scrollback"
     );
 
-    // PORT_TRADE_FEED stored in panels + /ship/voyage/status sets under_way cleanly
+    // The voyage of the ship puts the bar of actions under way.
+    assert!(!app.port_walk.has_voyage());
     app.apply_event(&OutputEvent::Panel {
         feed: PORT_TRADE_FEED.into(),
         kind: PanelFrameKind::Keyframe,
         data: serde_json::json!({
             "ship": {
-                "voyage": { "status": "under_way", "dest": "stickney" }
+                "voyage": { "status": "under_way", "destination": "Stickney Yards" }
             }
         }),
     });
-    assert!(app.panels.get(PORT_TRADE_FEED).is_some());
+    assert!(app.port_walk.has_voyage());
 }
 
 #[test]
@@ -368,6 +369,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
             "ship": {
                 "hull_id": "#9",
                 "hull_name": "Copperfinch",
+                "berth_state": "under_way",
                 "stowage": {
                     "vault_id": 100,
                     "charter_locked": false,
@@ -433,10 +435,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
         .best_ore_payout_hint()
         .expect("ore payout hint");
     assert!(payout_hint.contains("Stickney Yards"));
-    let transit = app
-        .port_walk
-        .living_bridge_transit_banner()
-        .expect("living bridge");
+    let transit = app.port_walk.living_bridge_transit_banner(Instant::now());
     assert!(transit.contains("Accel Burn 30%"));
     assert!(transit.contains("Est Payout 600cr"));
 }

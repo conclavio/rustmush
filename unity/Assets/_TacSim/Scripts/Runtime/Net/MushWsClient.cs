@@ -197,6 +197,8 @@ namespace TacSim.Net
         public event Action<string, string, IReadOnlyList<string>, PlayerText, bool> OnSystemLineWithMarkupReceived; // (plainText, richMarkup, commands the server offers, how much another person wrote, the server refuses)
         public event Action<string> OnSystemLineReceived;
         public event Action<string, JsonNode> OnPanelUpdated;
+        /// <summary>The answer to `+ship/order check` or `+ship/order file`. It is pushed to the connection that sent the command.</summary>
+        public event Action<JsonNode> OnPlanAnswered;
         public event Action<string> OnCommandRejected;
         public event Action<string> OnLineSent;
         public event Action<ulong, string, JsonNode> OnInvokeResultReceived; // (requestId, service, resultPayload)
@@ -1006,6 +1008,11 @@ namespace TacSim.Net
             if (feed == PortFeedStore.PanelChangedFeed)
             {
                 PortFeeds.Changed(payload);
+                return;
+            }
+            if (feed == TacSim.UI.TacSimPlanDraft.Feed)
+            {
+                OnPlanAnswered?.Invoke(payload);
                 return;
             }
 

@@ -51,8 +51,8 @@ namespace TacSim.Tests
             Assert.IsFalse(TacSimEconomyParsers.TryNormalizeDepartUntilToken("+30h", out _));
 
             Assert.AreEqual(
-                "+ship/order depart stickney at=+1h until=+4h via=kirkwood throttle=500",
-                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", viaKirkwood: true, departAt: "+1h", departUntil: "+4h", throttlePermille: 500));
+                "+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot throttle=500",
+                TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", via: "kirkwood_depot", departAt: "+1h", departUntil: "+4h", throttlePermille: 500));
             Assert.AreEqual(
                 "+ship/order depart ceres at=daily 20:00",
                 TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "ceres", departAt: "daily 20:00", throttlePermille: 1000));
@@ -83,9 +83,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("+escort/post haul=#77 fee=250 as=house_kestrel go", sent[sent.Count - 1]);
 
                 // 3. Scheduled departure leg in Sailing Plan builder
-                hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", throttlePermille: 500, viaKirkwood: true);
+                hud.BindTradeState(new TacSim.World.TacSimTradeAndShipState());
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
+                hud.SetSailingDepartLegForTests("stickney", "+1h", "+4h", throttlePermille: 500, via: "kirkwood_depot");
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
-                Assert.IsTrue(sent.Contains("+ship/order depart stickney at=+1h until=+4h via=kirkwood throttle=500"), string.Join(" | ", sent));
+                Assert.IsTrue(sent.Contains("+ship/order depart stickney at=+1h until=+4h via=kirkwood_depot throttle=500"), string.Join(" | ", sent));
             }
             finally
             {

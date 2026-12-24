@@ -180,6 +180,12 @@ namespace TacSim.Net
         /// a number like a section. `balance_minor` is its data.
         /// </summary>
         public const string Balance = "balance";
+        /// <summary>
+        /// A feed with a header and no sections: its answer is one voyage (unit CL.34). Nothing counts it, so it is as old as
+        /// what it goes by: where the ship is, what is in her, and the money.
+        /// </summary>
+        public const string PassageFeed = "port.passage";
+        private static readonly string[] PassageGoesBy = { "port.fleet/hulls", "port.trade/ship", "port.trade/balance" };
         /// <summary>How long the store collects sections before it asks (provisional).</summary>
         public const int GatherMs = 250;
         /// <summary>How long it waits for an answer.</summary>
@@ -198,6 +204,8 @@ namespace TacSim.Net
             public int Shown;
             /// <summary>It goes into the next request.</summary>
             public bool Due;
+            /// <summary>When a player who asked too often gets an answer again.</summary>
+            public double? AsksAgainAt;
             /// <summary>The newest request for it that is still open.</summary>
             public Ask Ask;
             /// <summary>The section's number in `panel.changed` when the answer was made.</summary>
@@ -331,7 +339,8 @@ namespace TacSim.Net
             }
             var frame = type == "panel" ? d["data"] : JsonNode.Null;
             var schema = frame["schema"];
-            bool whole = ask.Slots[0].Section == WholeFrame;
+            bool passage = ask.Feed == PassageFeed;
+            bool whole = ask.Slots[0].Section == WholeFrame && !passage;
             if ((whole ? d : schema).Str(whole ? "feed" : "id") != ask.Feed) return;
             // Of the feeds without sections only `tactics.contacts` has a version.
             if (!(whole && schema.IsNull) && schema.StrictInt("version", -1) != VersionOf(ask.Feed))
@@ -343,13 +352,27 @@ namespace TacSim.Net
             if (!off && !whole && KeyOf(frame["params"]) != KeyOf(ask.Params)) return;
             _asks.Remove(ask);
             if (!off && (!_newest.TryGetValue(ask.Feed, out var held) || held.Id < ask.Id)) _newest[ask.Feed] = (ask.Id, frame);
-            var revisions = frame["revisions"].IsObject ? frame["revisions"] : ask.Revisions;
+            var revisions = frame["revisions"].IsObject && !passage ? frame["revisions"] : ask.Revisions;
             foreach (var slot in ask.Slots)
             {
                 if (slot.Ask == ask) slot.Ask = null;
                 slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
+                if (!off && ToldToWait(frame, slot)) continue;
                 SetView(slot, ViewOf(frame, off, slot));
             }
+        }
+
+        /// <summary>
+        /// Who asks for passages too often gets none until `ask_again_utc`. Then it is asked for once more, and what is held stays
+        /// on the screen, marked old.
+        /// </summary>
+        private bool ToldToWait(JsonNode frame, Slot slot)
+        {
+            if (!frame["ask_again_utc"].IsNumber || !frame["now_utc"].IsNumber) return false;
+            slot.AsksAgainAt = _nowMs() + Math.Max(1L, frame.Long("ask_again_utc") - frame.Long("now_utc")) * 1000.0;
+            if (slot.View.State != PortSectionState.Data || slot.View.Frame["passage"].IsNull) return false;
+            SetView(slot, slot.View.AsOld(null));
+            return true;
         }
 
         /// <summary>A `panel.changed` frame: ask again for what is on the screen, and mark the rest old.</summary>
@@ -403,6 +426,12 @@ namespace TacSim.Net
         public void Tick()
         {
             double now = _nowMs();
+            foreach (var slot in _slots)
+            {
+                if (!(slot.AsksAgainAt <= now)) continue;
+                slot.AsksAgainAt = null;
+                Want(slot);
+            }
             if (_asksAt <= now) AskForAllDue();
             for (int i = _asks.Count - 1; i >= 0; i--)
             {
@@ -542,6 +571,12 @@ namespace TacSim.Net
         /// </summary>
         private static long NumberOf(JsonNode revisions, Slot slot)
         {
+            if (slot.Feed == PassageFeed)
+            {
+                long sum = 0;
+                foreach (string goesBy in PassageGoesBy) sum += revisions[goesBy].AsStrictLong();
+                return sum;
+            }
             var told = revisions[GoesBy(slot) ?? $"{slot.Feed}/{slot.Section}"];
             return (told.IsNull ? revisions[slot.Section] : told).AsStrictLong();
         }

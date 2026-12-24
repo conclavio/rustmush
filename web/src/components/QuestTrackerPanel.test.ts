@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, screen } from "@testing-library/svelte";
+
+import { render } from "$lib/fixtures/passages";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 
@@ -729,9 +731,9 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const onCmd = vi.fn();
     const first = render(QuestTrackerPanel, { props: { app, onCmd } });
     const pfStrip = screen.getByLabelText("Tracked quest sailing preflight");
-    expect(pfStrip.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfStrip.textContent).toContain("Propellant 12t");
-    expect(pfStrip.textContent).toContain("✗ Provisions 0d");
+    expect(pfStrip.textContent).toContain("[PROVISIONS SHORT]");
+    expect(pfStrip.textContent).toContain("Fuel 12/1 t");
+    expect(pfStrip.textContent).toContain("Provisions 0/1 d (1 d short)");
     expect(pfStrip.textContent).toContain("→ Stickney Yards");
     first.unmount();
 
@@ -1158,7 +1160,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pillRec.classList.contains("recover")).toBe(true);
     r6RecCol.unmount();
 
-    // 3. Step 6 post-mine with 1t carbon_ore stowed -> flips to emerald .ready & turn_in marker, shows [RUN +SHIP/PLAN] -> Ceres Freeport and hides [PREP]
+    // 3. Step 6 post-mine with 1t carbon_ore stowed -> flips to emerald .ready & turn_in marker, shows [READY TO LEAVE] -> Ceres Freeport and hides [PREP]
     quests.trackerCollapsed = false;
     const r6Ready = render(QuestTrackerPanel, {
       props: { app: makeApp([{ good: "tacsim:carbon_ore", label: "Carbon Ore", qty: 1 }]), onCmd: vi.fn() },
@@ -1170,7 +1172,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(r6Ready.container.querySelector(".qmark")?.getAttribute("data-marker")).toBe("turn_in");
     expect(r6Ready.container.textContent).toContain("speak with Rosalind Qureshi-Mbeki");
     const pf6 = screen.getByLabelText("Tracked quest sailing preflight");
-    expect(pf6.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pf6.textContent).toContain("[READY TO LEAVE]");
     expect(pf6.classList.contains("ready")).toBe(false);
     expect(pf6.textContent).toContain("→ Ceres Freeport");
     expect(screen.queryByLabelText("Tracked quest prospecting prep")).toBeNull();
@@ -1363,7 +1365,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     quests.trackerCollapsed = false;
     const rDry = render(QuestTrackerPanel, { props: { app: makeApp(0, false), onCmd: vi.fn() } });
     const pfDry = screen.getByLabelText("Tracked quest sailing preflight");
-    expect(pfDry.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfDry.textContent).toContain("[PROVISIONS SHORT]");
     expect(pfDry.textContent).toContain("→ Ceres Landing Site");
     expect(pfDry.textContent).toContain("Restock provisions at Co-op Chandlery");
     rDry.unmount();
@@ -1375,7 +1377,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
     const rOk = render(QuestTrackerPanel, { props: { app: makeApp(10, false), onCmd: vi.fn() } });
     const pfOk = screen.getByLabelText("Tracked quest sailing preflight");
-    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
     expect(pfOk.classList.contains("ready")).toBe(false);
     expect(pfOk.textContent).not.toContain("Restock");
     rOk.unmount();
@@ -1428,7 +1430,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     // 1. Ashore at Ceres needing to sail to Stickney (Step 4) with 0d provisions -> [CHECK BEFORE UNDOCK] + Co-op Chandlery
     const rAshore = render(QuestTrackerPanel, { props: { app: makeApp(0, false), onCmd: vi.fn() } });
     const pfAshore = screen.getByLabelText("Next guided quest sailing preflight");
-    expect(pfAshore.textContent).toContain("[CHECK BEFORE UNDOCK]");
+    expect(pfAshore.textContent).toContain("[PROVISIONS SHORT]");
     expect(pfAshore.textContent).toContain("→ Stickney Yards");
     expect(pfAshore.textContent).toContain("Restock provisions at Co-op Chandlery");
     rAshore.unmount();
@@ -1439,10 +1441,10 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfAboard.textContent).toContain("Step ashore (+ship/leave) → Co-op Chandlery");
     rAboard.unmount();
 
-    // 3. Provisions stocked -> [RUN +SHIP/PLAN] → Stickney Yards
+    // 3. Provisions stocked -> [READY TO LEAVE] → Stickney Yards
     const rOk = render(QuestTrackerPanel, { props: { app: makeApp(10, false), onCmd: vi.fn() } });
     const pfOk = screen.getByLabelText("Next guided quest sailing preflight");
-    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
     expect(pfOk.classList.contains("ready")).toBe(false);
     expect(pfOk.textContent).not.toContain("Restock");
     rOk.unmount();
@@ -1521,21 +1523,21 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     const rLow = render(QuestTrackerPanel, { props: { app: makeTrackedApp(10_000, 2), onCmd: vi.fn() } });
     const pfLow = screen.getByLabelText("Tracked quest sailing preflight");
     expect(pfLow.classList.contains("ready")).toBe(false);
-    expect(pfLow.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfLow.textContent).toContain("Propellant 10/50t (+40t)");
-    expect(pfLow.textContent).toContain("Provisions 2/5d (+3d)");
-    expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfLow.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(pfLow.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(pfLow.textContent).toContain("Provisions 2/5 d (3 d short)");
+    expect(pfLow.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfLow.textContent).toContain("Cargo ~10400cr");
     rLow.unmount();
 
     const rOk = render(QuestTrackerPanel, { props: { app: makeTrackedApp(55_000, 10), onCmd: vi.fn() } });
     const pfOk = screen.getByLabelText("Tracked quest sailing preflight");
     expect(pfOk.classList.contains("ready")).toBe(false);
-    expect(pfOk.textContent).toContain("[RUN +SHIP/PLAN]");
+    expect(pfOk.textContent).toContain("[READY TO LEAVE]");
     expect(pfOk.classList.contains("ready")).toBe(false);
-    expect(pfOk.textContent).toContain("Propellant 55/50t");
-    expect(pfOk.textContent).toContain("Provisions 10/5d");
-    expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfOk.textContent).toContain("Fuel 55/50 t");
+    expect(pfOk.textContent).toContain("Provisions 10/5 d");
+    expect(pfOk.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfOk.textContent).toContain("Cargo ~10400cr");
     rOk.unmount();
 
@@ -1585,10 +1587,10 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       },
     });
     const pfBetween = screen.getByLabelText("Next guided quest sailing preflight");
-    expect(pfBetween.textContent).toContain("[CHECK BEFORE UNDOCK]");
-    expect(pfBetween.textContent).toContain("Fuel 10/50t (+40t)");
-    expect(pfBetween.textContent).toContain("Provisions 2/5d (+3d)");
-    expect(pfBetween.textContent).toContain("~4h 08m real (~4.1d)");
+    expect(pfBetween.textContent).toContain("[FUEL AND PROVISIONS SHORT]");
+    expect(pfBetween.textContent).toContain("Fuel 10/50 t (40 t short)");
+    expect(pfBetween.textContent).toContain("Provisions 2/5 d (3 d short)");
+    expect(pfBetween.textContent).toContain("4.1 IC days, ~4h 08m real");
     expect(pfBetween.textContent).toContain("Cargo ~10400cr");
     rBetween.unmount();
   });

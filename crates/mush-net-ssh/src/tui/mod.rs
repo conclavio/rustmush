@@ -35,6 +35,7 @@ pub mod keys;
 mod market;
 mod mind_workshop;
 pub mod panels;
+mod passage;
 pub mod pixel;
 pub mod port_feeds;
 pub mod port_walk;
@@ -43,6 +44,7 @@ pub mod quests;
 mod recorded_server;
 pub mod render;
 pub mod replay;
+mod sailing_plan;
 pub mod screen;
 pub mod sheet;
 pub mod sound;
@@ -51,6 +53,7 @@ pub mod space_tactics;
 pub mod squad_desk;
 pub mod trade_desk;
 pub mod void_offer;
+pub mod voyage_strip;
 pub mod world_desk;
 
 pub use app::{
