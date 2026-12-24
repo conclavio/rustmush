@@ -42,7 +42,8 @@ use super::bubble::{
     BubbleInputCommand, EmconPosture, HullStatus, LocalSpaceBubble, ShipWay, SpaceShipState,
     SubsystemCrit,
 };
-use super::cockpit_frame::{ClusterFeed, CockpitFrame, FlightMode, bridge_feed, tow_and_clamp};
+use super::cockpit_frame::{ClusterFeed, CockpitFrame, FlightMode, tow_and_clamp};
+use super::orders::OrderList;
 use super::tick::{
     ActiveInterdictionBubble, FreeFlightGuidanceMode, SpaceBubbleBook, SpaceFreeFlightRecord,
     apply_bubble_command,
@@ -834,7 +835,8 @@ pub(super) fn ship_thrust_permille(ship: &SpaceShipState) -> u32 {
 /// preferring an active local combat bubble and falling back to Tier-1 telemetry (free-flight,
 /// asteroid cluster, corridor passage, or docked port canopy).
 ///
-/// `bridge` is the reader's own, so the caller sets it ([`bridge_feed`]).
+/// The bridge and the orders are the reader's own, so the caller adds them
+/// ([`CockpitFrame::make_readers_own`]).
 #[must_use]
 fn space_panel_pair_for_hull(
     w: &World,
@@ -897,7 +899,7 @@ impl mush_core::QueryHandler for SpaceCockpitQuery {
         let data = hull_aboard_for_actor(w, actor)
             .and_then(|hull| {
                 let (_, mut cockpit) = space_panel_pair_for_hull(w, hull, Some(actor), None)?;
-                cockpit.bridge = bridge_feed(w, hull, actor, cockpit.mode);
+                cockpit.make_readers_own(w, hull, actor, None);
                 Some(serde_json::json!(cockpit))
             })
             .unwrap_or_else(|| serde_json::json!({ "active": false }));
@@ -950,7 +952,7 @@ pub(crate) fn push_space_panels(ctx: &mut Ctx<'_>, hull: ObjId) {
         let (holotank, cockpit) = pair.map_or_else(
             || (inactive(), inactive()),
             |(holotank, mut cockpit)| {
-                cockpit.bridge = bridge_feed(ctx.w, hull, actor, cockpit.mode);
+                cockpit.make_readers_own(ctx.w, hull, actor, Some(ctx));
                 (holotank, serde_json::json!(cockpit))
             },
         );
@@ -1450,6 +1452,7 @@ fn build_tier1_space_panel_payloads(
         mode,
         bubble_active: false,
         bridge: None,
+        orders: OrderList::default(),
         tow: None,
         clamp: None,
         yaw_deg,
@@ -1589,7 +1592,7 @@ pub fn rcs_authority_for_hull(w: &World, hull: ObjId) -> super::docking::Docking
 // `+helm` handler and switches
 // ---------------------------------------------------------------------------
 
-fn require_space_state_healthy(w: &World) -> Result<(), CmdError> {
+pub(super) fn require_space_state_healthy(w: &World) -> Result<(), CmdError> {
     if w.module_state::<crate::store::TacsimStore>()
         .is_some_and(crate::store::TacsimStore::is_space_state_held)
     {
@@ -9202,6 +9205,169 @@ mod space_engineering_tests {
         let _ = ship(&mut tw)?;
         let empty = tw.run(ew, "+tac/decoy");
         check!(sys_contains(&empty, "No ECM decoy canisters remaining."));
+        Ok(())
+    }
+
+    /// Doc 53 unit CL.8d (Q-53-1): whatever state her ship is in, a row of `space.cockpit` and the
+    /// command behind it answer alike.
+    #[test]
+    fn cl8d_a_row_and_its_command_agree_in_every_state_of_the_ship() -> TestResult {
+        type State = (&'static str, fn(&mut LocalSpaceBubble), &'static str, bool);
+        fn her(bubble: &mut LocalSpaceBubble, change: impl FnOnce(&mut SpaceShipState)) {
+            if let Some(ship) = bubble.ships.get_mut("hull.dray") {
+                change(ship);
+            }
+        }
+        let states: [State; 16] = [
+            ("sound", |_| {}, "+helm/thrust", true),
+            ("sound", |_| {}, "+tac/torp", true),
+            ("sound", |_| {}, "+tac/railgun", true),
+            ("sound", |_| {}, "+helm/coolant", true),
+            (
+                "at her reserve",
+                |b| her(b, |ship| ship.return_reserve_dv_mps = ship.delta_v_mps),
+                "+helm/thrust",
+                false,
+            ),
+            (
+                "dry",
+                |b| her(b, |ship| ship.propellant_kg = 0),
+                "+helm/thrust",
+                false,
+            ),
+            (
+                "dry",
+                |b| her(b, |ship| ship.propellant_kg = 0),
+                "+helm/coolant",
+                false,
+            ),
+            (
+                "dry",
+                |b| her(b, |ship| ship.propellant_kg = 0),
+                "+helm/thrust 0",
+                true,
+            ),
+            (
+                "held to dock",
+                |b| her(b, |ship| ship.docking_hold = true),
+                "+helm/thrust",
+                false,
+            ),
+            (
+                "cold",
+                |b| her(b, |ship| ship.heat_permille = 0),
+                "+helm/coolant",
+                false,
+            ),
+            (
+                "hot",
+                |b| her(b, |ship| ship.heat_permille = 1_000),
+                "+tac/railgun",
+                false,
+            ),
+            (
+                "out of torpedoes",
+                |b| her(b, |ship| ship.torpedo_tubes[0].magazine_remaining = 0),
+                "+tac/torp",
+                false,
+            ),
+            (
+                "far off",
+                |b| her(b, |ship| ship.pos_m = [130_000, 0, 0]),
+                "+tac/beam",
+                false,
+            ),
+            (
+                "unhurt",
+                |b| her(b, |ship| ship.crits.clear()),
+                "+helm/repair",
+                false,
+            ),
+            (
+                "no lock",
+                |b| her(b, |ship| ship.locked_target_id = None),
+                "+tac/torp",
+                false,
+            ),
+            (
+                "a wreck",
+                |b| {
+                    her(b, |ship| {
+                        ship.status = HullStatus::DisabledDerelict {
+                            epoch_open: true,
+                            life_support_remaining_s: 1,
+                        };
+                    });
+                },
+                "+helm/thrust 0",
+                false,
+            ),
+        ];
+        let (mut tw, hull, crew) = setup_active_bubble_world("command")?;
+        let mut base = LocalSpaceBubble::new("bubble.eng.test", "domain.77", "Test", 1_000);
+        let (blue, red) = (
+            crate::space::tick::CARRIER_PARTY,
+            crate::space::BELT_RAIDER_PARTY,
+        );
+        let mut own = SpaceShipState::new_corvette("hull.dray", "Dray", blue, [0; 3], [0; 3]);
+        own.heat_permille = 400;
+        own.propellant_kg = 600;
+        own.crits = vec![SubsystemCrit::RadiatorDamaged];
+        own.locked_target_id = Some("raider".to_owned());
+        base.insert_ship(own);
+        let mut raider =
+            SpaceShipState::new_corvette("raider", "Raider", red, [20_000, 0, 0], [0; 3]);
+        raider.emcon = EmconPosture::ActiveCombat;
+        raider.heat_permille = 900;
+        base.insert_ship(raider);
+        base.set_party_relation(blue, red, Some(crate::arena::party::Mark::Hostile));
+        for (name, change, order, can_give) in states {
+            let mut bubble = base.clone();
+            change(&mut bubble);
+            let mut asked = None;
+            for row in 0.. {
+                let world = tw.world_mut();
+                let book = world.module_state_mut::<SpaceBubbleBook>();
+                let Some(active) = book.and_then(|b| b.active_for_hull_mut(hull)) else {
+                    return crate::test_checks::failed("missing bubble");
+                };
+                active.bubble = bubble.clone();
+                let pair = space_panel_pair_for_hull(tw.world(), hull, Some(crew), None);
+                let (_, mut frame) = pair.ok_or("no frame")?;
+                frame.make_readers_own(tw.world(), hull, crew, None);
+                let Some(told) = frame.orders.orders.get(row) else {
+                    break;
+                };
+                let line = match told.order {
+                    "+helm/station" => "+helm/station command",
+                    "+helm/emcon" => "+helm/emcon standard",
+                    "+helm/heading" => "+helm/heading 90",
+                    "+helm/roll" => "+helm/roll 10",
+                    "+helm/thrust" => "+helm/thrust 1",
+                    "+tac/lock" => "+tac/lock raider",
+                    "+tac/hail" => "+tac/hail raider",
+                    "+tac/pdc" => "+tac/pdc auto",
+                    whole => whole,
+                };
+                let refusal = told
+                    .refusal
+                    .map(|place| &frame.orders.order_refusals[place]);
+                let heard = tw.run(crew, line);
+                let refused = has_cmd_error(&heard)
+                    || ["No laser", "No torpedo", "No round"]
+                        .iter()
+                        .any(|held| sys_contains(&heard, held));
+                check_eq!(refused, refusal.is_some(), "{name}: {line}: {heard:?}");
+                if let Some(refusal) = refusal {
+                    check!(sys_contains(&heard, refusal), "{name}: {line}: {refusal}");
+                }
+                check_eq!(told.can_give, Some(refusal.is_none()));
+                if told.order == order {
+                    asked = told.can_give;
+                }
+            }
+            check_eq!(asked, Some(can_give), "{name}: {order}");
+        }
         Ok(())
     }
 

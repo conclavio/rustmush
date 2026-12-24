@@ -3754,6 +3754,7 @@ impl LocalSpaceBubble {
             mode: FlightMode::Bubble,
             bubble_active: true,
             bridge: None,
+            orders: super::orders::OrderList::default(),
             tow: None,
             clamp: None,
             yaw_deg,
