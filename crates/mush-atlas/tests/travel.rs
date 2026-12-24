@@ -1743,3 +1743,67 @@ fn blocking_a_vehicle_spends_the_order_to_wait_for_it() {
     assert!(out.contains("You hold the Studio Tour Bus here"), "{out}");
     assert!(atlas(&tw).travel.intercepts.is_empty());
 }
+
+/// **CL.44**: `+stakeout` takes the whole name of a checkpoint before a part of another's that the
+/// road passes first.
+#[test]
+fn a_checkpoint_goes_by_its_whole_name_before_a_part_of_anothers() {
+    let mut region: Value = serde_json::from_str(&region_pack()).expect("the region parses");
+    region["entries"]["checkpoint.mid1"]["def"]["name"] = json!("Old Mill Bridge");
+    region["entries"]["checkpoint.mid2"]["def"]["name"] = json!("Old Mill");
+    let mut tw = TestWorld::with_modules(modules(vec![signed(region), west(), east(), hollow()]));
+    let west_gate = room(&tw, "West Gate");
+    let alice = player(&mut tw, "Alice", west_gate);
+    let bob = player(&mut tw, "Bob", west_gate);
+    let out = run(&mut tw, alice, "+stakeout old mill");
+    assert!(out.contains("You settle in at Old Mill."), "{out}");
+    let out = run(&mut tw, bob, "+stakeout bridge");
+    assert!(out.contains("You settle in at Old Mill Bridge."), "{out}");
+}
+
+/// **CL.44**: of a hidden road's vehicle nobody but staff reads, neither by `+travel` nor by
+/// `+intercept`, and nobody waits for a vehicle that is stopped where they stand.
+#[test]
+fn a_vehicle_is_named_to_those_who_may_know_its_road() {
+    let mut region: Value = serde_json::from_str(starter::REGION_JSON).expect("the region parses");
+    region["entries"]["connection.lot_tour"]["def"]["visibility"] = json!("hidden");
+    for hidden in [false, true] {
+        let region = if hidden {
+            signed(region.clone())
+        } else {
+            starter::REGION_JSON.to_string()
+        };
+        let rest = [starter::OOC_AREA_JSON, starter::STAFF_LOBBY_JSON].map(str::to_string);
+        let mut tw = TestWorld::with_modules(modules([vec![region], rest.to_vec()].concat()));
+        let _ = tick_at(&mut tw, T0);
+        let stop = room(&tw, "Bus Stop (OOC)");
+        let ann = player(&mut tw, "Ann", stop);
+        let out = run(&mut tw, ann, "+travel");
+        assert_eq!(
+            out.contains("The Studio Tour Bus stands here"),
+            !hidden,
+            "{out}"
+        );
+        let out = run(&mut tw, ann, "+intercept bus");
+        assert_eq!(out == "No such traveler.", hidden, "{out}");
+    }
+
+    let mut tw = lot();
+    let bus = room(&tw, "Studio Tour Bus");
+    let forecourt = room(&tw, "Forecourt & Bus Stop");
+    let watchers = ["Ann", "Ben"].map(|name| player(&mut tw, name, forecourt));
+    for who in watchers {
+        let _ = run(&mut tw, who, "+stakeout Water Tower");
+    }
+    for t in (T0 + 1)..=(T0 + 400) {
+        let _ = tick_at(&mut tw, t);
+    }
+    assert!(
+        journey_of(&tw, bus).is_some_and(|j| matches!(j.state, JourneyState::Held { .. })),
+        "the bus is held at the tower"
+    );
+    for who in watchers {
+        let out = run(&mut tw, who, "+intercept bus");
+        assert_eq!(out, "The Studio Tour Bus is already stopped here.");
+    }
+}

@@ -21,16 +21,16 @@ use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::output::{display_name, name_span};
-use mush_core::{ArgShape, CmdError, CommandSpec, Ctx, ObjId, ObjKind, match_object};
+use mush_core::{ArgShape, CmdError, CommandSpec, Ctx, ObjId, ObjKind, World, match_object};
 use mush_proto::{NarrativeKind, OutputEvent, RichText};
 use smol_str::SmolStr;
 
 use crate::module::{AtlasState, NS, is_staff};
-use crate::record::RecordKey;
+use crate::record::{ConnectionRec, RecordKey};
 use crate::travel::{
     self, Heading, HoldReason, JourneyId, JourneyState, Node, Route, TravelOption, Traveler, Way,
-    about_real, node_name, options_from, position_line, resolve_connection, route_real_s,
-    service_vehicle, vehicle_connection, vehicle_stop,
+    about_real, known_vehicles, node_name, options_from, position_line, resolve_connection,
+    route_real_s, service_vehicle, vehicle_connection, vehicle_stop,
 };
 
 /// The words `@atlas/journey` understands.
@@ -139,11 +139,8 @@ fn cmd_travel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return travel_status(ctx);
     }
     if ctx.switches.has("cancel") {
-        let id = state(ctx)?
-            .travel
-            .journey_of(actor)
-            .map(|j| j.id)
-            .ok_or_else(|| CmdError::msg("You are not traveling."))?;
+        let journey = state(ctx)?.travel.journey_to_cancel(actor);
+        let id = journey.map(|j| j.id).map_err(CmdError::msg)?;
         travel::cancel(ctx, id, "you turned back", Some(actor)).map_err(CmdError::msg)?;
         return Ok(());
     }
@@ -156,7 +153,7 @@ fn cmd_travel(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let here = here_of(ctx, actor)?;
     let staff = is_staff(ctx.w, actor);
     // Stranded on a road: the way's two ends are the choices.
-    if let Some((way, cursor, heading)) = stranded_on(ctx, actor, here)? {
+    if let Some((way, cursor, heading)) = stranded_on(state(ctx)?, actor, here) {
         return travel_from_road(ctx, &raw, way, cursor, heading);
     }
     let options = {
@@ -240,7 +237,7 @@ fn list_options(ctx: &mut Ctx<'_>, here: ObjId, options: &[TravelOption]) -> Res
     let mut lines = Vec::new();
     if options.is_empty() {
         lines.push("You know no road out of here.".to_string());
-        if let Some(vehicle) = vehicle_here(ctx, here) {
+        if let Some((_, vehicle)) = vehicle_here(state(ctx)?, ctx.w, ctx.actor, here) {
             lines.push(format!(
                 "The {} stands here; board it and it will take you.",
                 display_name(ctx.w, vehicle)
@@ -275,13 +272,17 @@ fn list_options(ctx: &mut Ctx<'_>, here: ObjId, options: &[TravelOption]) -> Res
     Ok(())
 }
 
-fn vehicle_here(ctx: &Ctx<'_>, here: ObjId) -> Option<ObjId> {
-    let st = ctx.state::<AtlasState>()?;
-    st.records
-        .connections
-        .values()
-        .filter_map(|c| service_vehicle(ctx.w, c))
-        .find(|v| vehicle_stop(st, ctx.w, *v) == Some(here))
+/// The vehicle that stands at `here` and that `who` may name, with the connection that it serves.
+pub(crate) fn vehicle_here(
+    st: &AtlasState,
+    w: &World,
+    who: ObjId,
+    here: ObjId,
+) -> Option<(RecordKey, ObjId)> {
+    known_vehicles(st, w, is_staff(w, who))
+        .filter(|(_, v)| can_see_traveler(st, w, who, *v))
+        .find(|(_, v)| vehicle_stop(st, w, *v) == Some(here))
+        .map(|(conn, v)| (conn.clone(), v))
 }
 
 fn travel_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -366,15 +367,11 @@ fn aboard_line(w: &mush_core::World, actor: ObjId) -> Option<String> {
 
 /// A traveler standing in a transit room with a stranded position: the way, the node
 /// index it stopped at, and the heading it had.
-fn stranded_on(
-    ctx: &Ctx<'_>,
+pub(crate) fn stranded_on(
+    st: &AtlasState,
     actor: ObjId,
     here: ObjId,
-) -> Result<Option<(Way, u32, Heading)>, CmdError> {
-    let st = state(ctx)?;
-    if !st.travel.is_transit(here) {
-        return Ok(None);
-    }
+) -> Option<(Way, u32, Heading)> {
     if let Some((way, cursor, heading)) = st.travel.stranded.get(&actor)
         && st
             .travel
@@ -382,22 +379,17 @@ fn stranded_on(
             .get(way.key())
             .is_some_and(|d| d.room == here)
     {
-        return Ok(Some((way.clone(), *cursor, *heading)));
+        return Some((way.clone(), *cursor, *heading));
     }
     // A restart forgot where along the road they were: from the near end.
-    let way = st
-        .travel
-        .transit
-        .iter()
-        .find(|(_, d)| d.room == here)
-        .map(|(k, _)| k.clone())
-        .ok_or_else(|| CmdError::msg("You are nowhere the atlas knows."))?;
+    let transit = st.travel.transit.iter().find(|(_, d)| d.room == here);
+    let way = transit.map(|(k, _)| k.clone())?;
     let way = if st.records.connections.contains_key(&way) {
         Way::Connection(way)
     } else {
         Way::Portal(way)
     };
-    Ok(Some((way, 0, Heading::Forward)))
+    Some((way, 0, Heading::Forward))
 }
 
 fn travel_from_road(
@@ -486,66 +478,74 @@ fn travel_from_road(
 // +stakeout
 // ---------------------------------------------------------------------------
 
+/// A checkpoint that somebody may watch, and the names of the roads through it that they know.
+pub(crate) struct Lookout {
+    pub(crate) key: RecordKey,
+    pub(crate) name: String,
+    pub(crate) ways: Vec<String>,
+}
+
+/// Whether `who` is told of a road and its checkpoints: a hidden one only when they know an end of
+/// it, or are staff.
+fn knows_road(st: &AtlasState, w: &World, who: ObjId, conn: &ConnectionRec) -> bool {
+    is_staff(w, who)
+        || conn.visibility == crate::record::Visibility::Public
+        || [&conn.endpoints.0, &conn.endpoints.1].iter().any(|ap| {
+            st.records
+                .neighborhoods
+                .values()
+                .find(|n| Some(&n.key.pack) == ap.neighborhood.as_ref())
+                .is_some_and(|n| st.travel.knows(who, &n.key))
+        })
+}
+
 /// The checkpoints `who` may watch from `here`: those on connections out of the
 /// room's neighborhood, or on the connection of the vehicle they are aboard.
-fn watchable(ctx: &Ctx<'_>, here: ObjId) -> Result<Vec<(RecordKey, String, String)>, CmdError> {
-    let st = state(ctx)?;
-    let staff = is_staff(ctx.w, ctx.actor);
-    let mut out: Vec<(RecordKey, String, String)> = Vec::new();
-    let conns: Vec<&crate::record::ConnectionRec> =
-        if let Some(c) = vehicle_connection(st, ctx.w, here) {
-            if travel::aboard_moving_vehicle(st, ctx.w, here) {
-                Vec::new()
-            } else {
-                vec![c]
-            }
-        } else if let Some(nb) = st.records.neighborhood_of_room(here) {
-            st.records
-                .connections_in(&nb.region)
-                .filter(|c| {
-                    c.endpoints.0.neighborhood.as_ref() == Some(&nb.key.pack)
-                        || c.endpoints.1.neighborhood.as_ref() == Some(&nb.key.pack)
-                })
-                .collect()
-        } else if let Some(cp) = st.travel.patch_at(here) {
-            st.records
-                .connections
-                .values()
-                .filter(|c| c.legs.iter().any(|l| &l.to == cp))
-                .collect()
-        } else {
+pub(crate) fn watchable(st: &AtlasState, w: &World, who: ObjId, here: ObjId) -> Vec<Lookout> {
+    let mut out: Vec<Lookout> = Vec::new();
+    let conns: Vec<&ConnectionRec> = if let Some(c) = vehicle_connection(st, w, here) {
+        if travel::aboard_moving_vehicle(st, w, here) {
             Vec::new()
-        };
+        } else {
+            vec![c]
+        }
+    } else if let Some(nb) = st.records.neighborhood_of_room(here) {
+        st.records
+            .connections_in(&nb.region)
+            .filter(|c| {
+                c.endpoints.0.neighborhood.as_ref() == Some(&nb.key.pack)
+                    || c.endpoints.1.neighborhood.as_ref() == Some(&nb.key.pack)
+            })
+            .collect()
+    } else if let Some(cp) = st.travel.patch_at(here) {
+        st.records
+            .connections
+            .values()
+            .filter(|c| c.legs.iter().any(|l| &l.to == cp))
+            .collect()
+    } else {
+        Vec::new()
+    };
     for conn in conns {
-        // K: a hidden road's checkpoints are offered only to someone who knows an end
-        // of it, or to staff.
-        let known = staff
-            || conn.visibility == crate::record::Visibility::Public
-            || [&conn.endpoints.0, &conn.endpoints.1].iter().any(|ap| {
-                st.records
-                    .neighborhoods
-                    .values()
-                    .find(|n| Some(&n.key.pack) == ap.neighborhood.as_ref())
-                    .is_some_and(|n| st.travel.knows(ctx.actor, &n.key))
-            });
-        if !known {
+        if !knows_road(st, w, who, conn) {
             continue;
         }
         for leg in &conn.legs {
             let Some(cp) = st.records.checkpoints.get(&leg.to) else {
                 continue;
             };
-            match out.iter_mut().find(|(k, _, _)| k == &cp.key) {
-                Some((_, _, ways)) if !ways.contains(&conn.name) => {
-                    ways.push_str(", the ");
-                    ways.push_str(&conn.name);
-                }
+            match out.iter_mut().find(|l| l.key == cp.key) {
+                Some(l) if !l.ways.contains(&conn.name) => l.ways.push(conn.name.clone()),
                 Some(_) => {}
-                None => out.push((cp.key.clone(), cp.name.clone(), conn.name.clone())),
+                None => out.push(Lookout {
+                    key: cp.key.clone(),
+                    name: cp.name.clone(),
+                    ways: vec![conn.name.clone()],
+                }),
             }
         }
     }
-    Ok(out)
+    out
 }
 
 fn cmd_stakeout(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -556,42 +556,42 @@ fn cmd_stakeout(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     let here = here_of(ctx, actor)?;
-    let st = state(ctx)?;
-    if st.travel.journey_of(actor).is_some() || travel::aboard_moving_vehicle(st, ctx.w, here) {
-        return Err(CmdError::msg(
-            "You are under way; you cannot watch a road from the road.",
-        ));
-    }
     let raw = ctx.args.raw().trim().to_string();
-    let choices = watchable(ctx, here)?;
+    let st = state(ctx)?;
+    if travel::is_under_way(st, ctx.w, actor) {
+        return travel::watch_gate(st, ctx.w, actor).map_err(CmdError::msg);
+    }
+    let choices = watchable(st, ctx.w, actor, here);
     if raw.is_empty() {
         let mut lines = Vec::new();
         if choices.is_empty() {
             lines.push("No road out of here has a checkpoint you could watch.".to_string());
         } else {
             lines.push("Checkpoints you could watch from here:".to_string());
-            for (_, name, way) in &choices {
-                lines.push(format!("  {name:<24} on the {way}"));
+            for Lookout { name, ways, .. } in &choices {
+                lines.push(format!("  {name:<24} on the {}", ways.join(", the ")));
             }
             lines.push("+stakeout <checkpoint> goes and watches it.".to_string());
         }
         say(ctx, lines);
         return Ok(());
     }
-    let (key, name, way) = choices
-        .into_iter()
-        .find(|(_, name, _)| matches_name(name, &raw))
+    // The whole name of one before a part of another's.
+    let whole = choices.iter().find(|l| l.name.eq_ignore_ascii_case(&raw));
+    let Lookout { key, name, ways } = whole
+        .or_else(|| choices.iter().find(|l| matches_name(&l.name, &raw)))
         .ok_or_else(|| {
             CmdError::msg(format!(
                 "No checkpoint called {raw:?} on a road out of here."
             ))
         })?;
-    travel::begin_watch(ctx, actor, &key).map_err(CmdError::msg)?;
+    travel::begin_watch(ctx, actor, key).map_err(CmdError::msg)?;
     say(
         ctx,
         vec![format!(
-            "You settle in at {name}. Anything that comes along the {way} stops in front of you; \
-             +stakeout/end gives it up."
+            "You settle in at {name}. Anything that comes along the {} stops in front of you; \
+             +stakeout/end gives it up.",
+            ways.join(", the ")
         )],
     );
     Ok(())
@@ -661,13 +661,8 @@ fn can_see_traveler(st: &AtlasState, w: &mush_core::World, viewer: ObjId, target
 /// oracle nor a `Flags::DARK`/hidden-NPC existence oracle).
 fn find_traveler(ctx: &Ctx<'_>, raw: &str) -> Result<ObjId, CmdError> {
     let st = state(ctx)?;
-    let staff = is_staff(ctx.w, ctx.actor);
-    let vehicles: Vec<ObjId> = st
-        .records
-        .connections
-        .values()
-        .filter(|c| staff || c.visibility == crate::record::Visibility::Public)
-        .filter_map(|c| service_vehicle(ctx.w, c))
+    let vehicles: Vec<ObjId> = known_vehicles(st, ctx.w, is_staff(ctx.w, ctx.actor))
+        .map(|(_, vehicle)| vehicle)
         .filter(|o| can_see_traveler(st, ctx.w, ctx.actor, *o))
         .collect();
     let matched = match_object(ctx.w, ctx.actor, raw)
@@ -727,37 +722,18 @@ fn cmd_intercept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .find(|c| service_vehicle(ctx.w, c) == Some(traveler))
         .map(|c| c.key.clone());
     if let Some(conn) = vehicle_conn {
-        let standing_here = {
-            let st = state(ctx)?;
-            st.travel.journey_of(traveler).is_none()
-                && vehicle_stop(st, ctx.w, traveler) == Some(here)
-        };
-        if standing_here {
+        let st = state(ctx)?;
+        if vehicle_stop(st, ctx.w, traveler) == Some(here) {
+            travel::hold_gate(st, ctx.w, actor, &conn, traveler).map_err(CmdError::msg)?;
             let now_real = ctx.w.now();
-            let staff = is_staff(ctx.w, actor);
-            if let Some(st) = ctx.state_mut::<AtlasState>()
-                && let Some(service) = st.travel.services.get_mut(&conn)
-            {
-                if service.held_by == Some(actor) {
-                    return Err(CmdError::msg(format!(
-                        "You are already holding the {name}."
-                    )));
+            travel::write_watch(ctx, |travel| {
+                if let Some(service) = travel.services.get_mut(&conn) {
+                    service.held_by = Some(actor);
+                    service.held_since_real = Some(now_real);
                 }
-                if service.held_by.is_some_and(|b| b != actor) {
-                    return Err(CmdError::msg(format!(
-                        "Someone is already holding the {name}."
-                    )));
-                }
-                if !staff && now_real < service.grace_until {
-                    return Err(CmdError::msg(format!(
-                        "The {name} is pulling away before you can block it — try again in a moment."
-                    )));
-                }
-                service.held_by = Some(actor);
-                service.held_since_real = Some(now_real);
                 // Whoever waited for it has it now.
-                st.travel.intercepts.remove(&(traveler, actor));
-            }
+                travel.intercepts.remove(&(traveler, actor));
+            });
             let text = RichText::new().span(name_span(ctx.w, actor)).text(format!(
                 " blocks the doors of the {name}; it is going nowhere."
             ));
@@ -812,12 +788,11 @@ fn cmd_intercept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // One pending intercept per actor, keyed by `(traveler, actor)` so no
     // other player can overwrite or cancel this actor's intercept, and
     // installed regardless of whether the target currently has a live journey.
-    if let Some(st) = ctx.state_mut::<AtlasState>() {
-        st.travel.intercepts.retain(|&(_, by), _| by != actor);
-        st.travel
-            .intercepts
-            .insert((traveler, actor), travel::Intercept { by: actor, at });
-    }
+    travel::write_watch(ctx, |travel| {
+        travel.intercepts.retain(|&(_, by), _| by != actor);
+        let order = travel::Intercept { by: actor, at };
+        travel.intercepts.insert((traveler, actor), order);
+    });
     // K: no confirmation of whether it is traveling or coming this way at all.
     say(
         ctx,
@@ -897,13 +872,13 @@ fn intercept_release(ctx: &mut Ctx<'_>, traveler: ObjId, here: ObjId) -> Result<
         return Ok(());
     }
     if pending_mine || pending_any_for_staff {
-        if let Some(st) = ctx.state_mut::<AtlasState>() {
+        travel::write_watch(ctx, |travel| {
             if pending_mine {
-                st.travel.intercepts.remove(&(traveler, actor));
+                travel.intercepts.remove(&(traveler, actor));
             } else {
-                st.travel.intercepts.retain(|&(t, _), _| t != traveler);
+                travel.intercepts.retain(|&(t, _), _| t != traveler);
             }
-        }
+        });
         say(ctx, vec![format!("You stop waiting for the {name}.")]);
         return Ok(());
     }
