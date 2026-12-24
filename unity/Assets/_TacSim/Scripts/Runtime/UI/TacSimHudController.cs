@@ -7668,6 +7668,7 @@ namespace TacSim.UI
         public void JumpFromExchangeToRefitYard()
         {
             SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
+            EconomyPanels?.ShowYard();
         }
 
         public bool TriggerExchangeQuestTurnIn()
@@ -9097,7 +9098,7 @@ namespace TacSim.UI
                         SetRect(_exchangeSailJumpBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-176f, 3f), new Vector2(-6f, -3f));
                     }
                     if (showRefitJump && _exchangeSailJumpBtnLbl != null)
-                        _exchangeSailJumpBtnLbl.text = "WORKS & REFIT";
+                        _exchangeSailJumpBtnLbl.text = "SHOW THE CO-OP YARD";
                     if (!refitReadiness.Ready && _boundTradeState != null && _boundTradeState.IsShipDockedHere && _exchangeRefitClearBtn != null)
                     {
                         for (int bIdx = 0; bIdx < _boundTradeState.Listings.Count; bIdx++)
@@ -9127,7 +9128,7 @@ namespace TacSim.UI
                         string stepSuffix = string.IsNullOrEmpty(stepTag) ? string.Empty : $" <color=#FFDD44>{stepTag}</color>";
                         if (refitReadiness.Ready)
                         {
-                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <color=#55EE99><b>[REFIT HOLD CLEAR]</b></color> Cargo empty (tank & stores OK) — Ready for <b>+coop/refit prospector</b>{stepSuffix}";
+                            _exchangeQuestBannerText.text = $"<color=#FFDD44>[QUEST]</color> <color=#55EE99><b>[REFIT HOLD CLEAR]</b></color> Cargo empty. The Co-op's yard says whether it refits her now.{stepSuffix}";
                         }
                         else
                         {

@@ -16592,7 +16592,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(903UL, hud.FirstExchangeListingIdSnapshot, "Matching cargo refit-clear bid must sort ahead of unrelated bids");
                 Assert.IsFalse(hud.IsExchangeSailJumpVisible);
 
-                // 2. Cargo cleared (provisions & propellant stay) -> [REFIT HOLD CLEAR] + WORKS & REFIT handoff button
+                // 2. Cargo cleared (provisions & propellant stay) -> [REFIT HOLD CLEAR], and a button that shows the Co-op's yard
                 tradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -16617,9 +16617,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsExchangeQuestBannerVisible);
                 StringAssert.Contains("[REFIT HOLD CLEAR]", hud.ExchangeQuestBannerText);
                 Assert.IsTrue(hud.IsExchangeSailJumpVisible);
-                Assert.AreEqual("WORKS & REFIT", hud.ExchangeSailJumpLabelSnapshot);
+                StringAssert.Contains("Cargo empty. The Co-op's yard says whether it refits her now.", hud.ExchangeQuestBannerText);
+                StringAssert.DoesNotContain("Ready for", hud.ExchangeQuestBannerText);
+                Assert.AreEqual("SHOW THE CO-OP YARD", hud.ExchangeSailJumpLabelSnapshot);
                 hud.JumpFromExchangeToRefitYard();
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Industry, hud.ActiveTradeTab);
+                Assert.AreEqual(TacSim.UI.TacSimEconomyParsers.IndustryCatalogCategory.Drydock, hud.EconomyPanels.SelectedIndustryCategory);
             }
             finally
             {
