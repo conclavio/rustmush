@@ -65,8 +65,8 @@ use super::port_walk::{PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED};
 use super::quests::{
     MARKS_FEED, QUESTS_FEED, QuestMilestoneKind, QuestMilestoneTracker, QuestOverlayAction,
     QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge, is_guided_quest,
-    parse_frame as parse_quests_frame, parse_marks_frame, render_quest_overlay_full,
-    render_quest_sheet_lines_full, render_quest_tracker_lines_full,
+    parse_frame as parse_quests_frame, render_quest_overlay_full, render_quest_sheet_lines_full,
+    render_quest_tracker_lines_full,
 };
 use super::render::{
     BODY_GROUND_FEED, CHART_FEED, ChartQuestContext, Entry, GUTTER_W, PaneRow, PaneRows,

@@ -523,35 +523,6 @@ them.
 A frame that is too large even with every list empty is refused with one line, such as
 `Port fleet payload too large.`
 
-## port.trade
-
-`port.trade` keeps the names its clients read. Its sections are `listings`, `open_quotes`,
-`market_bulletins`, `ship`, `locker`, `berth` and `simulator`. It breaks these rules:
-
-- **Asking.** A request without `sections` gets every section, and no `params` in the header. One that
-  names some gets those and `params`, and `[]` gives the header alone. `next_after` comes with
-  `listings`.
-- **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
-  An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
-  `berth` and `port_id` in a market bulletin.
-- **Times.** An open quote's `expires_at` does not say its clock. It is UTC.
-- **Lists.** They are plain arrays, and `listings` comes in pages. Send `next_after` back as the
-  parameter `after` for the next one.
-- **Size.** A frame that is too large is refused, not cut.
-- **A bid's quantity.** `available_qty` of a bid is what its buyer takes and can pay for now, the
-  `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
-  all that the buyer asks for, and null on an ask.
-- **A passage** has other names, and two of its times are texts. `port.fleet` sends the same passage
-  by the rules of this page:
-
-| `port.trade` | `port.fleet` | Value |
-| --- | --- | --- |
-| `origin` | `from_port_name` | Name of the port |
-| `destination` | `to_port_name` | Name of the port |
-| `eta_real_seconds` | `remaining_utc_secs` | Whole seconds |
-| `eta_ic_days` | `eta_ic_days_text` | Text |
-| `eta_utc` | `eta_text` | Text such as `14:05 UTC today`, not a moment |
-
 ## tacsim.marks
 
 `tacsim.marks` is no port feed. It says **who has something for the player, now, in the room where they
@@ -587,3 +558,32 @@ no sections and no parameters. A sample is `web/src/lib/fixtures/port/tacsim_mar
 
 `in_progress` means that the next step of the quest can be recorded with this person now. A quest under
 way with nothing to do here has no mark, and is in the player's journal (`tacsim.quests`).
+
+## port.trade
+
+`port.trade` keeps the names its clients read. Its sections are `listings`, `open_quotes`,
+`market_bulletins`, `ship`, `locker`, `berth` and `simulator`. It breaks these rules:
+
+- **Asking.** A request without `sections` gets every section, and no `params` in the header. One that
+  names some gets those and `params`, and `[]` gives the header alone. `next_after` comes with
+  `listings`.
+- **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
+  An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
+  `berth` and `port_id` in a market bulletin.
+- **Times.** An open quote's `expires_at` does not say its clock. It is UTC.
+- **Lists.** They are plain arrays, and `listings` comes in pages. Send `next_after` back as the
+  parameter `after` for the next one.
+- **Size.** A frame that is too large is refused, not cut.
+- **A bid's quantity.** `available_qty` of a bid is what its buyer takes and can pay for now, the
+  `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
+  all that the buyer asks for, and null on an ask.
+- **A passage** has other names, and two of its times are texts. `port.fleet` sends the same passage
+  by the rules of this page:
+
+| `port.trade` | `port.fleet` | Value |
+| --- | --- | --- |
+| `origin` | `from_port_name` | Name of the port |
+| `destination` | `to_port_name` | Name of the port |
+| `eta_real_seconds` | `remaining_utc_secs` | Whole seconds |
+| `eta_ic_days` | `eta_ic_days_text` | Text |
+| `eta_utc` | `eta_text` | Text such as `14:05 UTC today`, not a moment |
