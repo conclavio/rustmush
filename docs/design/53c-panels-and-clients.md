@@ -1664,7 +1664,11 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   and Cores, which the first two rows of the drawer's Works tab open. A row there adds a run or ten. An order for an
   organization, and a private offer of a core, are written in the box. In the terminal a row whose price is on the
   screen sends nothing on the first Enter, also when its command ends in `go`.
-- **For an organization the player types its number.** The typed requests take a number, and no feed tells the player for
+- **An order for an organization goes out as `=org:<name>`,** as the server reads it. The player types a name or a number,
+  and the desk writes the prefix. The help of `+works` and `+yard` says it now.
+- In Unity too the pages of the mind market are asked for again when the receipt of an act comes. What the buyer needs
+  for an offer stays on the screen once the server took the offer.
+- **For an organization on the Market screen the player types its number.** The typed requests take a number, and no feed tells the player for
   which organizations they act. Offers, forks, listings and withdrawals are for the player alone, and the server says so.
 - A quote and a renewal are paid only while their price is on the screen. A renewal needs `renewal_offer` of CL.23.
 - **What the Registry takes for a filing is in no feed.** File and Update ask twice, and say that the server does not
