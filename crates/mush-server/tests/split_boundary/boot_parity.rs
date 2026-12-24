@@ -284,6 +284,8 @@ fn expected_panels() -> Vec<&'static str> {
         "tactics.unit",
         "tactics.vitals",
         "tactics.contacts",
+        // Doc 53 unit CL.45a: the declared operations that the reader may know, a pulled feed.
+        "campaign",
         "mail",
         // S1/S4 + CRIT-17: the atlas composes after `mush-housing` (after every
         // deny-only `MoveAttempt` hook) and before `mush-weather`, and the map
