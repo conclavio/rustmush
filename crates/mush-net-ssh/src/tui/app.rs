@@ -85,6 +85,7 @@ use super::render::{
     vitals_line, wrap_spans, wrap_spans_count,
 };
 use super::replay::{Document, Live, Picture, REPLAY_DOCUMENT_SHAPE, REPLAY_GRID_SHAPE};
+use super::sailing_plan;
 use super::screen::{
     BorderRole, CHART_SCREEN, COCKPIT_SCREEN, FLOOR_COLS, GLOBAL_KEYS, JUMP_KEYS, KeyAction,
     KeyBinding, LocalAction, MARKET_SCREEN, PaneContent, PaneId, PaneSlot, PaneSpec, QUARRY_SCREEN,
@@ -2661,6 +2662,8 @@ impl TuiApp {
     fn refresh_port_trade(&mut self) {
         self.port_walk.first_trade_page();
         self.port_feeds.refresh(PORT_TRADE_FEED, &TRADE_SECTIONS);
+        self.port_feeds
+            .refresh(sailing_plan::FLEET_FEED, sailing_plan::HULLS);
     }
 
     fn apply_event_inner(&mut self, event: &OutputEvent) -> Vec<(String, Value)> {
@@ -18309,6 +18312,7 @@ mod tests {
             .quest_dest_hint()
             .expect("expected off-station Next Guided destination hint");
         assert_eq!(hint.port_id, "stickney");
+        app.port_walk.read_a_plan();
         let mut queries = Vec::new();
         app.port_walk.open_drawer(
             crate::tui::port_walk::PortDrawerKind::Sailing,

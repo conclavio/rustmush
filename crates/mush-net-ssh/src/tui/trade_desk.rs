@@ -3,7 +3,7 @@
 //!
 //! Pure, deterministic decoders and calculators over `port.trade` v2 keyframes
 //! (`market_bulletins`, `locker`, enriched `ship.stowage` with acquisition cost
-//! basis and `supplies`, `ship.voyage`), `+ship/orders` sailing queues, and
+//! basis and `supplies`, `ship.voyage`), and
 //! `site.map` / `body.ground` quarry telemetry.
 
 use std::collections::HashMap;
@@ -899,106 +899,6 @@ pub fn diff_trade_deltas(prev: TradeDeltaSnapshot, curr: TradeDeltaSnapshot) -> 
     out
 }
 
-/// Parsed sailing queue order entry from `+ship/orders` (Wave I).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SailingOrderEntry {
-    pub index: usize,
-    pub text: String,
-    pub paused: bool,
-}
-
-/// Parse ONLY the latest `+ship/orders` block and subsequent strike/pause/resume/clear
-/// notices from the drawer log so old legs never repeat and resumed/cleared state
-/// clears cleanly (Wave I + B-107).
-#[must_use]
-pub fn parse_sailing_orders(lines: &[String]) -> Vec<SailingOrderEntry> {
-    let mut out: Vec<SailingOrderEntry> = Vec::new();
-    let mut paused = false;
-    for raw in lines {
-        let line = raw.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let low = line.to_ascii_lowercase();
-        // Reset on a fresh `+ship/orders` listing header (`The <name>'s sailing plan (<mark>),
-        // revision <n>: <state>.`) or an explicit clear/empty notice.
-        if low.contains("'s sailing plan (") {
-            out.clear();
-            paused = low.ends_with(": paused.");
-            continue;
-        }
-        // `+ship/order del`: `Order <n> is struck from the sailing plan.`
-        if let Some(struck) = low
-            .strip_prefix("order ")
-            .and_then(|rest| rest.strip_suffix(" is struck from the sailing plan."))
-            .and_then(|n| n.parse::<usize>().ok())
-        {
-            out.retain(|entry| entry.index != struck);
-            continue;
-        }
-        if low.contains("the sailing plan is cleared")
-            || low.contains("no sailing plan")
-            || low.contains("sailing plan cleared")
-        {
-            out.clear();
-            paused = false;
-            continue;
-        }
-        if low.contains("the sailing plan is paused") || low.contains("while the plan is paused") {
-            paused = true;
-            for entry in &mut out {
-                entry.paused = true;
-            }
-            continue;
-        }
-        if low.contains("the sailing plan runs again")
-            || low.contains("the sailing plan is running")
-            || low.contains("sailing plan resumed")
-        {
-            paused = false;
-            for entry in &mut out {
-                entry.paused = false;
-            }
-            continue;
-        }
-        // Match server rows `"  1. buy Metals, 20 t — pending"` or `"1. buy metals 10 ..."`
-        let stripped = line.trim_start_matches('#');
-        let digits: String = stripped.chars().take_while(char::is_ascii_digit).collect();
-        if digits.is_empty() {
-            continue;
-        }
-        let after_digits = &stripped[digits.len()..];
-        if !after_digits.starts_with(['.', ')', ':', ' ']) {
-            continue;
-        }
-        let rest = after_digits.trim_start_matches(['.', ')', ':', ' ']);
-        let low_rest = rest.to_ascii_lowercase();
-        if !(low_rest.starts_with("buy ")
-            || low_rest.starts_with("sell ")
-            || low_rest.starts_with("depart ")
-            || low_rest.starts_with("stop")
-            || low_rest.starts_with("await ")
-            || low_rest.starts_with("load ")
-            || low_rest.starts_with("unload "))
-        {
-            continue;
-        }
-        if let Ok(idx) = digits.parse::<usize>() {
-            let entry = SailingOrderEntry {
-                index: idx,
-                text: rest.to_string(),
-                paused,
-            };
-            if let Some(existing) = out.iter_mut().find(|e| e.index == idx) {
-                *existing = entry;
-            } else {
-                out.push(entry);
-            }
-        }
-    }
-    out
-}
-
 /// Yield grade classification for Quarry sounding pins (Waves D, M, LV), the best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SoundingYieldGrade {
@@ -1409,65 +1309,6 @@ mod tests {
         );
         let best = best_ore_payout_port(&hold, &bulletins).expect("best ore");
         assert_eq!(best.2, 50_000);
-
-        // B-107: parse_sailing_orders resets on header/clear and clears paused on resume
-        let order_lines = vec![
-            "The Copperfinch's sailing plan (DP-7), revision 1: running.".to_string(),
-            "  1. buy Water, 10 t — pending".to_string(),
-            "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
-            "The Copperfinch's sailing plan (DP-7), revision 3: paused.".to_string(),
-            "  1. buy Metals, 20 t — pending".to_string(),
-            "  2. depart Stickney — pending".to_string(),
-            "The sailing plan is paused; nothing more runs until +ship/order resume.".to_string(),
-            "The sailing plan runs again from order 1.".to_string(),
-        ];
-        let parsed = parse_sailing_orders(&order_lines);
-        assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0].index, 1);
-        assert!(parsed[0].text.contains("Metals"));
-        assert!(!parsed[0].paused, "resume must clear paused state");
-
-        let mut cleared_lines = order_lines;
-        cleared_lines.push("The sailing plan is cleared.".to_string());
-        assert!(parse_sailing_orders(&cleared_lines).is_empty());
-    }
-
-    /// B-136: the queue drops an order the player deletes, whether the notice or a fresh
-    /// listing says so. The lines are the server's own (`tacsim::port::orders`).
-    #[test]
-    fn b136_the_sailing_queue_forgets_struck_orders() {
-        let mut lines: Vec<String> = [
-            "The Salt Moth's sailing plan (DP-7), revision 4: running.",
-            "  1. sell Metals, all — next",
-            "  2. buy Reaction mass, fill — pending",
-            "  3. depart for Stickney now — pending",
-            "Next due: order 1 on the next tick.",
-            "Log: nothing yet.",
-        ]
-        .map(str::to_string)
-        .to_vec();
-        let indexes = |lines: &[String]| -> Vec<usize> {
-            parse_sailing_orders(lines)
-                .iter()
-                .map(|o| o.index)
-                .collect()
-        };
-        assert_eq!(indexes(&lines), [1, 2, 3]);
-
-        lines.push("Order 1 is struck from the sailing plan.".to_string());
-        assert_eq!(indexes(&lines), [2, 3], "the notice alone drops the row");
-
-        lines.extend(
-            [
-                "The Salt Moth's sailing plan (DP-7), revision 6: paused.",
-                "  3. depart for Stickney now — next",
-                "  4. await rig 1, at most 6 IC h — pending",
-                "Next due: nothing while the plan is paused (order 3 is next).",
-            ]
-            .map(str::to_string),
-        );
-        assert_eq!(indexes(&lines), [3, 4], "a fresh listing replaces the old");
-        assert!(parse_sailing_orders(&lines).iter().all(|o| o.paused));
     }
 
     /// B-369: with only fair readings the hint names the nearest, which comes first.

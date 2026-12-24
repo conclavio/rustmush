@@ -43,6 +43,7 @@ pub mod quests;
 mod recorded_server;
 pub mod render;
 pub mod replay;
+mod sailing_plan;
 pub mod screen;
 pub mod sheet;
 pub mod sound;

@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 mod feeds;
 mod matches;
+mod plan;
 mod spending;
 mod voyage;
 
@@ -1162,6 +1163,7 @@ pub struct PortWalkState {
     sim_doctrine_idx: usize,
     /// The last matches of the simulator, in place of the Sim tab's rows while the list is open.
     matches: matches::MatchList,
+    filed: plan::FiledPlan,
     cursor_row: usize,
     qty_preset_idx: usize,
     custom_trade_qty: Option<i64>,
@@ -1172,7 +1174,7 @@ pub struct PortWalkState {
     editing_hull_name: bool,
     selected_npc_name: String,
     thinking_npcs: HashSet<String>,
-    drawer_log: VecDeque<String>,
+    pub(super) drawer_log: VecDeque<String>,
     drawer_log_scroll: usize,
 }
 
@@ -1303,6 +1305,7 @@ impl PortWalkState {
             sim_ai_class_idx: 1,
             sim_doctrine_idx: 0,
             matches: matches::MatchList::default(),
+            filed: plan::FiledPlan::default(),
             cursor_row: 0,
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
@@ -6486,24 +6489,14 @@ impl PortWalkState {
                         }
                     }
                 }
-                Key::Char('o') => {
-                    out.commands.push("+ship/orders".to_string());
-                    self.push_drawer_log("> +ship/orders".to_string());
-                }
-                Key::Char('p') => {
-                    out.commands.push("+ship/order pause".to_string());
-                    self.push_drawer_log("> +ship/order pause".to_string());
-                }
-                Key::Char('P') => {
-                    out.commands.push("+ship/order resume".to_string());
-                    self.push_drawer_log("> +ship/order resume".to_string());
-                }
+                Key::Char('o') => Self::open_plan(&mut out),
+                Key::Char('p') => self.act_on_plan("Pause", &mut out),
+                Key::Char('P') => self.act_on_plan("Resume", &mut out),
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
                     if self.armed_drawer_action.as_deref() == Some(ARM_KEY) {
                         self.armed_drawer_action = None;
-                        out.commands.push("+ship/order clear".to_string());
-                        self.push_drawer_log("> +ship/order clear".to_string());
+                        self.act_on_plan("Clear", &mut out);
                     } else {
                         self.armed_drawer_action = Some(ARM_KEY.to_string());
                         self.push_drawer_log(
@@ -6512,7 +6505,7 @@ impl PortWalkState {
                         );
                     }
                 }
-                Key::Char('w') => {
+                Key::Char('w') if self.has_room_in_plan(2) => {
                     self.top_up(true, true, now, &mut out);
                 }
                 Key::Char('d') => {
@@ -6537,7 +6530,11 @@ impl PortWalkState {
                     }
                 }
                 Key::Enter => {
+                    if self.queue_depart && !self.has_room_in_plan(1) {
+                        return out;
+                    }
                     if let Some((dest_id, label, _)) = CORRIDORS.get(self.corridor_idx) {
+                        out.refresh_trade = self.queue_depart;
                         let cmd = if self.queue_depart {
                             format!("+ship/order depart {dest_id}")
                         } else {
@@ -9351,7 +9348,7 @@ impl PortWalkState {
                 )));
                 lines.push(Line::from(Span::styled(
                     truncate_str(
-                        "u:+ship/undock  d:+helm/dock  o:orders  p/P:pause/res  x:clear  w:refuel",
+                        "u:+ship/undock  d:+helm/dock  o:steps  p/P:pause/res  x:clear  w:refuel",
                         inner_w,
                     ),
                     Style::default().fg(Color::DarkGray),
@@ -9365,23 +9362,7 @@ impl PortWalkState {
                             .add_modifier(Modifier::BOLD),
                     )));
                 }
-                let log_vec: Vec<String> = self.drawer_log.iter().cloned().collect();
-                let orders = super::trade_desk::parse_sailing_orders(&log_vec);
-                if let Some(first) = orders.first() {
-                    let pause_tag = if first.paused { " [Paused]" } else { "" };
-                    lines.push(Line::from(Span::styled(
-                        truncate_str(
-                            &format!(
-                                "Queue ({} legs{pause_tag}): #{} {}",
-                                orders.len(),
-                                first.index,
-                                first.text
-                            ),
-                            inner_w,
-                        ),
-                        Style::default().fg(Color::Yellow),
-                    )));
-                }
+                lines.extend(self.filed.lines(inner_w));
                 let ore_stowed = self.quest_mining_ore_stowed();
                 let push_preflight = |lines: &mut Vec<Line<'static>>| {
                     if let Some(pf) = self.quest_sailing_preflight_readiness() {
@@ -18719,6 +18700,7 @@ mod tests {
         );
 
         // B-85: Sailing `x` and `u` require 2-step confirmation
+        st.read_a_plan();
         let mut q = Vec::new();
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut q);
         let x1 = st.handle_key(Key::Char('x'), false, false, &[], now);

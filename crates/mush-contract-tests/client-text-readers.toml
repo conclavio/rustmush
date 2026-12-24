@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.32", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.32", "CL.33", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -38,7 +38,6 @@ inventoryLots = { functions = ["parseInventoryLotsLines"], units = ["CL.39"] }
 jobBoard = { functions = ["parseJobBoardLines"], units = ["CL.37"] }
 mindMarket = { functions = ["parseMindMarketLines"], units = ["CL.36"] }
 pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] }
-sailingOrders = { functions = ["parseSailingPlanLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["parseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["parseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
@@ -65,7 +64,6 @@ journeyWorkshop = { functions = ["foldJourneyAndMindWorkshopLines", "parseJourne
 mindMarket = { functions = ["foldMindMarketLines"], units = ["CL.36"] }
 miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
-sailingOrders = { functions = ["foldSailingOrderLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["foldSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["foldStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
@@ -98,9 +96,6 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 [readers."web/src/lib/tacsim/trade.ts"]
 "the words of the quarry's frames" = { functions = ["parseGroundPassageBurnTonnes", "classifyGroundYieldGrade", "resolveGroundSiteOreFamily", "resolveSurfaceReadingOreMarket"], units = ["CL.38b"] }
 
-[readers."web/src/lib/tacsim/tradePlans.ts"]
-"what a sailing plan earns, and where it ends" = { functions = ["evaluateSailingPlanPnl", "resolveSailingPlanTerminalPortId"], units = ["CL.33"] }
-
 [readers."web/src/lib/quarry.ts"]
 "the words of the quarry's frames" = { functions = ["parseGroundPassage", "classifySoundingYieldGrade", "filterGroundSites", "parseRigHopperLoad", "isSiteRigAway"], units = ["CL.38b"] }
 
@@ -120,7 +115,6 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 "a rig's posture, hidden by its whole line" = { functions = ["isBackgroundUiQuery"], tests = 1, units = ["CL.38b"] }
 
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
-"CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.35" = ["+bay"]
 "CL.36" = [
   "@mind/check", "@mind/info", "@mind/list",
@@ -170,7 +164,6 @@ journeyWorkshop = { functions = ["ParseJourneyAndMindWorkshopLines"], units = ["
 mindMarket = { functions = ["ParseMindMarketLines"], units = ["CL.36"] }
 miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
-sailingOrders = { functions = ["ParseSailingPlanLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["ParseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["ParseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
@@ -239,9 +232,7 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 "the words of the quarry's frames" = { functions = ["TryParseHopperTonnes", "ClassifyReadingYieldGrade", "ApplySiteMapFrame"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/World/TacSimTradeAndShipState.cs"]
-"what a sailing plan earns, and where it ends" = { functions = ["TryEvaluateSailingPlanPnl", "ResolveSailingPlanTerminalPortId"], units = ["CL.33"] }
 "the way in to the desks" = { functions = ["IngestServerLine"], units = ["CL.41"] }
-sailingOrders = { functions = ["IngestServerLineScoped"], tests = 26, units = ["CL.33"] }
 coopStatement = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.39"] }
 accountStanding = { functions = ["IngestServerLineScoped"], tests = 6, units = ["CL.39"] }
 pilotCondition = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.38b"] }
@@ -254,7 +245,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "a scan, a sounding or a dig at the quarry" = { functions = ["HandleServerSystemLine"], tests = 6, units = ["CL.38b"] }
 
 [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
-"CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.35" = ["+bay"]
 "CL.36" = [
   "@mind/check", "@mind/info", "@mind/list",
@@ -288,7 +278,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 # ---- The terminal -------------------------------------------------------------------------------
 
 [readers."crates/mush-net-ssh/src/tui/trade_desk.rs"]
-"the sailing plan" = { functions = ["parse_sailing_orders"], units = ["CL.33"] }
 "the words of the quarry's frames" = { functions = ["classify_sounding_yield_grade"], units = ["CL.38b"] }
 
 [readers."crates/mush-net-ssh/src/tui/desk.rs"]
@@ -303,7 +292,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "which lines the log always shows" = { functions = ["should_always_show_sys_in_scrollback"], units = ["CL.41"] }
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
-"CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.35" = ["+bay"]
 "CL.36" = ["+core", "+core/offers", "+enduser", "+enduser/show", "+works", "+yard"]
 "CL.37" = [
