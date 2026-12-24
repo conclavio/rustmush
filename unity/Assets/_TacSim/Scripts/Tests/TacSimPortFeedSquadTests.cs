@@ -664,14 +664,14 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AnotherRoomAsksAgainForTheRigsAndTheBillets()
+        public void AnotherRoomAsksAgainForTheRigsTheBilletsAndTheFoundry()
         {
             OpenClient();
             Open(SocialModalTab.QuartersRelay);
             Squad.ApplyRoom("#50");
             Squad.ApplyRoom("#50");
             _server.Pass(AnsweredMs);
-            CollectionAssert.AreEqual(new[] { @"port.operations {""sections"":[""stations""]}" }, _server.Asked);
+            CollectionAssert.AreEqual(new[] { AskFoundry, @"port.operations {""sections"":[""stations""]}" }, _server.Asked);
             Squad.SetOpen(false);
             Open(SceneIntelTab.FieldRigs);
             World.ApplyRoom("#51");

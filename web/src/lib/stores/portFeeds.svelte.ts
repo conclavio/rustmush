@@ -22,6 +22,12 @@ export const PANEL_CHANGED_FEED = "panel.changed";
 const versionOf = (feed: string): number => (feed === PORT_TRADE_FEED ? 2 : 1);
 /** The section of a feed that has none. Such a feed is older than the rules: its answer has no header. */
 export const WHOLE = "";
+/**
+ * A feed with a header and no sections: its answer is one voyage (unit CL.34). Nothing counts it, so it is as old as what
+ * it goes by: where the ship is, what is in her, and the money.
+ */
+export const PASSAGE_FEED = "port.passage";
+const PASSAGE_GOES_BY = ["port.fleet/hulls", "port.trade/ship", "port.trade/balance"];
 /** `port.trade` counts the player's balance like a section, and sends it in the header of every answer. */
 const BALANCE = "balance";
 const WHOLE_FEEDS: ReadonlySet<string> = new Set(["scenes", "intel", "tactics.contacts"]);
@@ -80,10 +86,10 @@ interface Slot {
   revision: number;
   /** When the server that made the answer began to count, and null when it did not say. */
   startedUtc: number | null;
-  /** The number of the newest request that was answered, and 0 before the first. */
+  /** The number of the newest request that brought an answer, and 0 before the first. */
   answered: number;
-  /** The newest request that failed. */
-  failed: { readonly ask: number; readonly trouble: Trouble } | null;
+  /** The newest request that brought none, and why. To be told to wait is no trouble. */
+  unserved: { readonly ask: number; readonly trouble: Trouble | null } | null;
 }
 
 /** One request. It keeps its number when it is sent a second time. */
@@ -178,6 +184,7 @@ export class PortFeedStore {
       this.#close(ask);
       const slots = ask.slots.filter((slot) => takes(slot, ask));
       for (const slot of slots) {
+        slot.answered = ask.id;
         const held = this.#views.get(slot.key);
         // A scene that is over is pushed again with each late vote, but no answer has it. The last
         // push stays to be read until another scene begins.
@@ -198,23 +205,44 @@ export class PortFeedStore {
     if (!off && paramsKey(asObj(frame["params"])) !== paramsKey(ask.params)) return false;
     this.#close(ask);
     const started = frame["started_utc"];
+    const wait = !off && ask.feed === PASSAGE_FEED ? waitOf(frame) : null;
     const slots = ask.slots.filter((slot) => takes(slot, ask));
     for (const slot of slots) {
-      // The number of a newer refusal stays.
-      if (failedSince(slot, ask) === null) {
-        slot.revision = numberOf((goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
+      // The number of a newer request that brought nothing stays.
+      if (unservedSince(slot, ask) === null) {
+        const told = ask.feed === PASSAGE_FEED || goesBy(slot) ? null : asObj(frame["revisions"]);
+        slot.revision = numberOf(told ?? ask.revisions, slot);
       }
       slot.startedUtc = typeof started === "number" ? started : null;
+      if (wait === null) slot.answered = ask.id;
+      else if (this.#toldToWait(slot, ask, wait)) continue;
       this.#answered(slot, ask, sectionView(frame, off, slot));
     }
     return slots.length > 0;
   }
 
-  /** What an answer says. When a newer request has failed, the answer is old, and only data can be marked so. */
+  /** What an answer says. When a newer request brought nothing, the answer is old, and only data can be marked so. */
   #answered(slot: Slot, ask: Ask, view: SectionView): void {
-    const trouble = failedSince(slot, ask);
-    if (trouble === null) this.#views.set(slot.key, view);
-    else if (view.state === "data") this.#views.set(slot.key, { ...view, old: true, trouble });
+    const newer = unservedSince(slot, ask);
+    if (newer === null) this.#views.set(slot.key, view);
+    else if (view.state === "data") this.#views.set(slot.key, { ...view, old: true, trouble: newer.trouble });
+  }
+
+  /**
+   * Who asks for passages too often gets none until `ask_again_utc`. Then it is asked for once more, and what is held
+   * stays on the screen, marked old. True when something is held. An answer to an older request can still come and be
+   * shown, and one that says to wait changes nothing after a newer request.
+   */
+  #toldToWait(slot: Slot, ask: Ask, waitMs: number): boolean {
+    const isNewest = unservedSince(slot, ask) === null;
+    if (isNewest) {
+      slot.unserved = { ask: ask.id, trouble: null };
+      setTimeout(() => this.#want(slot), waitMs);
+    }
+    const held = this.#views.get(slot.key);
+    if (held?.state !== "data" || held.frame["passage"] === null) return false;
+    if (isNewest) this.#views.set(slot.key, { ...held, old: true, trouble: null });
+    return true;
   }
 
   /** A frame of a whole feed that came unasked: `scenes` goes to everybody in the scene, and to the staff in its room. */
@@ -270,7 +298,7 @@ export class PortFeedStore {
     const key = slotKey(feed, section, params);
     let slot = this.#slots.get(key);
     if (!slot) {
-      slot = { key, feed, section, params, shown: 0, due: false, ask: null, revision: 0, startedUtc: null, answered: 0, failed: null };
+      slot = { key, feed, section, params, shown: 0, due: false, ask: null, revision: 0, startedUtc: null, answered: 0, unserved: null };
       this.#slots.set(key, slot);
     }
     return slot;
@@ -312,7 +340,7 @@ export class PortFeedStore {
       const ask: Ask = {
         id: this.#nextAsk++,
         feed,
-        params: WHOLE_FEEDS.has(feed) ? params : { ...params, sections: slots.filter((slot) => !isBalance(slot)).map((slot) => slot.section) },
+        params: WHOLE_FEEDS.has(feed) || feed === PASSAGE_FEED ? params : { ...params, sections: slots.filter((slot) => !isBalance(slot)).map((slot) => slot.section) },
         slots,
         revisions: this.#revisions,
         timer: null,
@@ -341,7 +369,7 @@ export class PortFeedStore {
       if (slot.ask !== ask) continue;
       slot.ask = null;
       if (slot.due) continue;
-      slot.failed = { ask: ask.id, trouble };
+      slot.unserved = { ask: ask.id, trouble };
       // A refusal is the answer until the section changes. A lost answer is none.
       if (trouble.state === "refused") slot.revision = numberOf(ask.revisions, slot);
       const view = this.#views.get(slot.key);
@@ -358,18 +386,22 @@ export class PortFeedStore {
 /** Whether the answer to `ask` is news for the slot. It is none after the answer to a newer request. */
 function takes(slot: Slot, ask: Ask): boolean {
   if (slot.ask === ask) slot.ask = null;
-  if (slot.answered > ask.id) return false;
-  slot.answered = ask.id;
-  return true;
+  return slot.answered <= ask.id;
 }
 
-/** Why a newer request than `ask` failed, or null when none did. */
-const failedSince = ({ failed }: Slot, ask: Ask): Trouble | null => (failed !== null && failed.ask > ask.id ? failed.trouble : null);
+/** A newer request than `ask` that brought no answer, or null when there is none. */
+const unservedSince = ({ unserved }: Slot, ask: Ask): Slot["unserved"] => (unserved !== null && unserved.ask > ask.id ? unserved : null);
+
+/** How long the server says to wait before the next request, or null. */
+function waitOf(frame: Json): number | null {
+  const [again, now] = [frame["ask_again_utc"], frame["now_utc"]];
+  return typeof again === "number" && typeof now === "number" ? Math.max(1, again - now) * 1_000 : null;
+}
 
 const isBalance = ({ feed, section }: Slot): boolean => feed === PORT_TRADE_FEED && section === BALANCE;
 
 function sectionView(frame: Json, off: boolean, slot: Slot): SectionView {
-  const data = frame[isBalance(slot) ? "balance_minor" : slot.section];
+  const data = slot.section === WHOLE ? frame : frame[isBalance(slot) ? "balance_minor" : slot.section];
   if (off || data === null) return NOT_HERE;
   // An answer without a section that was asked for does not say that it is empty.
   if (data === undefined) return NO_ANSWER;
@@ -399,6 +431,9 @@ const goesBy = ({ feed, section }: Slot): string | null => GOES_BY[`${feed}/${se
  * answer may leave out the feed's name.
  */
 function numberOf(revisions: Json, slot: Slot): number {
+  if (slot.feed === PASSAGE_FEED) {
+    return PASSAGE_GOES_BY.reduce((sum, key) => sum + (typeof revisions[key] === "number" ? revisions[key] : 0), 0);
+  }
   const told = revisions[goesBy(slot) ?? `${slot.feed}/${slot.section}`] ?? revisions[slot.section];
   return typeof told === "number" ? told : 0;
 }

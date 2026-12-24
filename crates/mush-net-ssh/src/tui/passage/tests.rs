@@ -1,0 +1,510 @@
+//! Choosing a passage, against the server's own sample files (doc 53 unit CL.34). The web and Unity read the same
+//! file of cases and words.
+
+#![cfg(test)]
+
+use std::time::Duration;
+
+use super::super::port_feeds::GATHER;
+use super::super::quests::{self, KNOWN_DESTINATIONS, QuestsSnapshot};
+use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
+use super::*;
+
+/// A request is out by then.
+const ASKED: Duration = GATHER.saturating_add(super::super::pixel::FRAME_INTERVAL);
+
+/// Ctrl-T opens the drawer on its Jobs tab, and two tabs on is Sailing.
+const SAILING: &[u8] = b"\x14\t\t";
+
+impl Passages {
+    /// A short hop to every port, for which only an empty tank or an empty locker is too little.
+    pub fn hops(tank_kg: i64, stores: i64) -> Passages {
+        Passages::needing(1, 1, tank_kg, stores)
+    }
+
+    /// Every voyage takes this much.
+    pub fn needing(burn: i64, days: i64, tank_kg: i64, stores: i64) -> Passages {
+        let tank = tank_kg / 1_000;
+        let (fuel, food) = ((burn - tank).max(0), (days - stores).max(0));
+        let blocked = match (fuel, food) {
+            (0, 0) => Value::Null,
+            (0, _) => json!("The locker is short."),
+            _ => json!("The tank is short."),
+        };
+        let passage = Passage::of(&json!({ "passage": {
+            "tank_t": tank, "tank_needed_t": burn, "tank_short_t": fuel,
+            "stores_crew_days": stores, "stores_needed_crew_days": days, "stores_short_crew_days": food,
+            "total_ic_secs": 86_400, "can_depart": blocked.is_null(), "depart_blocked_text": blocked,
+        } }));
+        let port = |(venue, name, _): &(&str, &str, &[&str])| Destination {
+            venue: (*venue).to_owned(),
+            name: (*name).to_owned(),
+            is_site: false,
+        };
+        let ports: Vec<_> = KNOWN_DESTINATIONS.iter().map(port).collect();
+        Passages {
+            to: ports
+                .iter()
+                .map(|port| (port.venue.clone(), passage.clone()))
+                .collect(),
+            ports: Some(ports),
+        }
+    }
+}
+
+fn cases() -> Vec<Value> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../web/src/lib/fixtures/passage.json"
+    );
+    let text = std::fs::read_to_string(path).expect("the cases");
+    let file: Value = serde_json::from_str(&text).expect("the cases");
+    file["cases"].as_array().expect("a list").clone()
+}
+
+fn frame(case: &Value) -> Value {
+    let mut frame = sample(&format!(
+        "{}.json",
+        case["sample"].as_str().expect("a file")
+    ));
+    for (pointer, value) in case["set"].as_object().into_iter().flatten() {
+        let (of, key) = pointer.rsplit_once('/').expect("a pointer");
+        frame.pointer_mut(of).expect(pointer)[key] = value.clone();
+    }
+    for pointer in case["drop"].as_array().into_iter().flatten() {
+        let pointer = pointer.as_str().expect("a pointer");
+        let (of, key) = pointer.rsplit_once('/').expect("a pointer");
+        let of = frame.pointer_mut(of).expect(pointer).as_object_mut();
+        of.expect(pointer).remove(key);
+    }
+    frame
+}
+
+#[test]
+fn it_says_the_words_that_every_client_says() {
+    for case in cases() {
+        let it = Passage::of(&frame(&case));
+        let said = json!({
+            "tag": it.tag, "supplies": it.supplies, "time": it.time, "reason": it.reason, "advice": it.advice,
+            "short": [it.tank_short, it.stores_short],
+        });
+        assert_eq!(said, case["says"], "{}", case["name"]);
+    }
+    assert_eq!(
+        Passage::default().reason,
+        "The server was asked for the passage."
+    );
+    let refused = SectionView::Failed(Trouble::Refused("Not now.".to_owned()));
+    assert_eq!(Passage::read(&refused).reason, "Not now.");
+    let silent = Passage::read(&SectionView::Failed(Trouble::NoAnswer));
+    assert_eq!(
+        (silent.tag.as_str(), silent.reason.as_str()),
+        ("[UNKNOWN]", "The server did not answer.")
+    );
+}
+
+/// The loaded ship of 53a B-574: 42 t of fuel, and a voyage to Ceres that takes 59 t.
+fn loaded_ship() -> RecordedServer {
+    let cases = cases();
+    let case = cases
+        .iter()
+        .find(|case| case["name"].as_str().unwrap_or("").contains("B-574"));
+    let mut server = RecordedServer::new();
+    server
+        .frames
+        .insert(PASSAGE_FEED.to_owned(), frame(case.expect("the case")));
+    server
+}
+
+#[test]
+fn the_quest_rail_and_what_it_buys_first_take_the_servers_figure_and_not_the_tank_alone() {
+    let snap = quests::parse_frame(
+        &json!({ "schema": 1, "available": [], "completed": [], "active": [{
+        "key": quests::GUIDED_TOUR_KEYS[6],
+        "title": "Sell the Ore",
+        "checkpoints": [{
+            "id": "sell_carbon_ore", "title": "Sell 1t carbon_ore at Stickney Yards",
+            "instructions": "Fly to Stickney Yards (+ship/plan stickney).", "checked": false, "live_ready": false,
+        }],
+    }] }),
+    );
+    let hold = quests::QuestStowageTelemetry {
+        cargo_kg: 45_000,
+        propellant_kg: 42_000,
+        provisions_days: 146,
+        cargo_lots: vec![("tacsim:carbon_ore".into(), "Carbon Ore".into(), 45)],
+        passages: Passages::needing(59, 10, 42_000, 146),
+    };
+    let port = Some("ceres");
+    let rail = quests::render_quest_tracker_lines_full(&snap, None, None, Some(&hold), port);
+    let rail: Vec<_> = rail.iter().map(ToString::to_string).collect();
+    let rail = rail.join("\n");
+    assert!(
+        rail.contains("[FUEL SHORT] Fuel 42/59 t (17 t short)"),
+        "{rail}"
+    );
+    let need = QuestsSnapshot::origin_port_restock_need(&snap.active[0], &hold, "ceres");
+    let need = need.expect("she is short of fuel");
+    assert_eq!(
+        (need.commodity_slug.as_str(), need.target_quantity),
+        ("propellant", 59)
+    );
+}
+
+fn asked(server: &RecordedServer) -> Vec<Value> {
+    let asked = server.asked.iter().filter(|ask| ask.feed == PASSAGE_FEED);
+    asked.map(|ask| ask.params.clone()).collect()
+}
+
+#[test]
+fn the_sailing_tab_shows_the_verdict_and_the_reason_and_lets_her_leave_only_when_the_server_does() {
+    let mut server = loaded_ship();
+    server.press(SAILING);
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    assert!(
+        screen.contains("[FUEL SHORT] Fuel 42/59 t (17 t short)"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("You undock from aboard the Passenger Moth."),
+        "{screen}"
+    );
+    // The ports are those that the server clears her for. Her plan has a departure, so a later one can go anywhere.
+    assert!(screen.contains("Isidis Concession   port"), "{screen}");
+    assert!(
+        screen.contains("Ligeia Terminal     a later leg"),
+        "{screen}"
+    );
+    assert_eq!(asked(&server), [json!({}), json!({ "to": "ceres" })]);
+    server.press(b"uu");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+
+    let passage = sample("port_passage.json");
+    let fuel = |key: &str| passage["passage"][key].to_string();
+    let ready = format!(
+        "[READY TO LEAVE] Fuel {}/{} t",
+        fuel("tank_t"),
+        fuel("tank_needed_t")
+    );
+    server.frames.insert(PASSAGE_FEED.to_owned(), passage);
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED);
+    assert!(server.screen().contains(&ready), "{ready}");
+    server.press(b"uu");
+    assert_eq!(server.commands, ["+ship/undock ceres"]);
+}
+
+#[test]
+fn it_asks_again_when_the_ship_or_the_money_has_changed_and_waits_when_it_asks_too_often() {
+    let mut server = loaded_ship();
+    let show = Passages::shows(&["ceres".to_owned()], false);
+    server.app.port_feeds.show("test", show);
+    server.pass(ANSWERED);
+    for (section, times) in [
+        ("port.trade/ship", 2),
+        ("port.finance/credit", 2),
+        ("port.fleet/hulls", 3),
+        ("port.trade/balance", 4),
+    ] {
+        server.change(&[section]);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&server).len(), times, "{section}");
+    }
+
+    let held = server.frames[PASSAGE_FEED].clone();
+    let mut wait = held.clone();
+    wait["passage"] = Value::Null;
+    wait["refused_text"] = json!("You ask too often.");
+    wait["ask_again_utc"] = json!(held["now_utc"].as_i64().expect("a time") + 3);
+    server.frames.insert(PASSAGE_FEED.to_owned(), wait);
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED);
+    let read = |server: &RecordedServer| {
+        Passages::read(&server.app.port_feeds, &["ceres".to_owned()])
+            .to("ceres")
+            .tag
+    };
+    assert_eq!(
+        (asked(&server).len(), read(&server).as_str()),
+        (5, "[FUEL SHORT]")
+    );
+    server.frames.insert(PASSAGE_FEED.to_owned(), held);
+    server.pass(Duration::from_secs(2));
+    assert_eq!(asked(&server).len(), 5);
+    server.pass(Duration::from_secs(2));
+    assert_eq!(asked(&server).len(), 6);
+}
+
+/// The server with one passage on the screen, and the frame with which it says to wait for `secs`.
+fn one_passage(secs: i64) -> (RecordedServer, Value) {
+    let mut server = loaded_ship();
+    let show = Passages::shows(&["ceres".to_owned()], false);
+    server.app.port_feeds.show("test", show);
+    let mut wait = server.frames[PASSAGE_FEED].clone();
+    wait["passage"] = Value::Null;
+    wait["refused_text"] = json!("You ask too often.");
+    wait["ask_again_utc"] = json!(wait["now_utc"].as_i64().expect("a time") + secs);
+    (server, wait)
+}
+
+/// What is held of it: its tag, whether it is old, and its trouble.
+fn held(server: &RecordedServer) -> (String, bool, Option<Trouble>) {
+    let view = server
+        .app
+        .port_feeds
+        .view(PASSAGE_FEED, PASSAGE[0], &params("ceres"));
+    let SectionView::Data(section) = view else {
+        panic!("{view:?}");
+    };
+    (
+        Passage::read(view).tag,
+        section.old,
+        section.trouble.clone(),
+    )
+}
+
+fn answers_with(server: &mut RecordedServer, frame: &Value, latency: Duration) {
+    server.frames.insert(PASSAGE_FEED.to_owned(), frame.clone());
+    server.latency = latency;
+}
+
+// The three clients have this story and the next two.
+#[test]
+fn an_older_answer_is_shown_after_a_newer_request_was_told_to_wait_and_is_old() {
+    let (mut server, wait) = one_passage(5);
+    let passage = server.frames[PASSAGE_FEED].clone();
+    let (soon, late) = (server.latency, 4 * GATHER);
+    server.latency = late;
+    server.pass(ASKED);
+    answers_with(&mut server, &wait, soon);
+    server.change(&["port.trade/ship"]);
+    server.pass(ANSWERED);
+    assert_eq!(held(&server), ("[NO PASSAGE]".to_owned(), false, None));
+    server.pass(late);
+    let fuel_short = "[FUEL SHORT]".to_owned();
+    assert_eq!(held(&server), (fuel_short.clone(), true, None));
+    // It has the number of the newer request still, so a hint for something else asks nothing.
+    server.change(&["port.finance/credit"]);
+    server.pass(ANSWERED);
+    assert_eq!(asked(&server).len(), 2);
+    answers_with(&mut server, &passage, soon);
+    server.pass(Duration::from_secs(5));
+    assert_eq!(asked(&server).len(), 3);
+    assert_eq!(held(&server), (fuel_short, false, None));
+}
+
+#[test]
+fn a_word_to_wait_is_no_trouble_and_nothing_at_all_after_a_newer_request() {
+    let (mut server, wait) = one_passage(600);
+    let passage = server.frames[PASSAGE_FEED].clone();
+    let (soon, late) = (server.latency, 4 * GATHER);
+    let ask = |server: &mut RecordedServer| server.app.port_feeds.refresh(PASSAGE_FEED, PASSAGE);
+    let is = |old: bool, trouble: Option<&str>| {
+        let trouble = trouble.map(|line| Trouble::Refused(line.to_owned()));
+        ("[FUEL SHORT]".to_owned(), old, trouble)
+    };
+    server.pass(ANSWERED);
+    server.refusal = Some("Not now.");
+    ask(&mut server);
+    server.pass(ANSWERED);
+    assert_eq!(held(&server), is(true, Some("Not now.")));
+    server.refusal = None;
+    answers_with(&mut server, &wait, soon);
+    ask(&mut server);
+    server.pass(ANSWERED);
+    assert_eq!(held(&server), is(true, None));
+    let mut wait = wait;
+    wait["ask_again_utc"] = json!(wait["now_utc"].as_i64().expect("a time") + 1);
+    for refusal in [Some("Not now."), None] {
+        server.refusal = None;
+        answers_with(&mut server, &wait, late);
+        ask(&mut server);
+        server.pass(ASKED);
+        answers_with(&mut server, &passage, soon);
+        server.refusal = refusal;
+        ask(&mut server);
+        for time in [ANSWERED, late] {
+            server.pass(time);
+            assert_eq!(held(&server), is(refusal.is_some(), refusal));
+        }
+    }
+    server.pass(Duration::from_mins(1));
+    assert_eq!(asked(&server).len(), 7);
+}
+
+#[test]
+fn a_passage_from_before_the_first_hint_is_compared_by_the_start_that_it_tells() {
+    let (mut server, _) = one_passage(1);
+    server.pass(ANSWERED);
+    // The numbers agree.
+    server.started_utc += 60;
+    for old in [true, false] {
+        server.change(&[]);
+        assert_eq!(held(&server).1, old);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&server).len(), 2);
+    }
+}
+
+fn sailing_tab(server: &mut RecordedServer) -> String {
+    server.press(SAILING);
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    server.screen()
+}
+
+/// No ship has a sailing plan.
+fn without_a_plan(server: &mut RecordedServer) {
+    let fleet = server.frames.get_mut("port.fleet").expect("a frame");
+    for row in fleet["hulls"]["rows"].as_array_mut().expect("the ships") {
+        row["orders_plan"] = Value::Null;
+    }
+}
+
+fn enter_room(server: &mut RecordedServer, id: &str) {
+    let room = json!({ "id": id, "name": "Airlock", "desc": [], "exits": [], "contents": [], "ambient": {} });
+    let room = serde_json::from_value(room).expect("a room");
+    server.deliver(&mush_proto::OutputEvent::Room(room));
+}
+
+#[test]
+fn a_captain_who_was_refused_ashore_comes_aboard_and_leaves() {
+    let mut server = RecordedServer::new();
+    let aboard = server.frames[PASSAGE_FEED].clone();
+    let mut ashore = aboard.clone();
+    ashore["passage"]["can_depart"] = json!(false);
+    ashore["passage"]["depart_blocked_text"] = json!("You undock from aboard the Passenger Moth.");
+    server.frames.insert(PASSAGE_FEED.to_owned(), ashore);
+    let screen = sailing_tab(&mut server);
+    enter_room(&mut server, "#40");
+    assert!(screen.contains("You undock from aboard"), "{screen}");
+
+    // Nothing in `panel.changed` tells that she came aboard.
+    server.frames.insert(PASSAGE_FEED.to_owned(), aboard);
+    enter_room(&mut server, "#41");
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    assert!(screen.contains("[READY TO LEAVE]"), "{screen}");
+    server.press(b"uu");
+    assert_eq!(server.commands, ["+ship/undock ceres"]);
+}
+
+#[test]
+fn a_refused_press_asks_the_server_once_more() {
+    let mut server = loaded_ship();
+    let _ = sailing_tab(&mut server);
+    server
+        .frames
+        .insert(PASSAGE_FEED.to_owned(), sample("port_passage.json"));
+    server.press(b"u");
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    assert!(screen.contains("[READY TO LEAVE]"), "{screen}");
+    server.press(b"uu");
+    assert_eq!(server.commands, ["+ship/undock ceres"]);
+}
+
+#[test]
+fn a_later_leg_can_be_filed_back_to_the_port_where_she_lies() {
+    let mut server = RecordedServer::new();
+    let plan = server.frames["port.fleet"].clone();
+    without_a_plan(&mut server);
+    let screen = sailing_tab(&mut server);
+    assert!(!screen.contains("a later leg"), "{screen}");
+    server.frames.insert("port.fleet".to_owned(), plan);
+    server.change(&["port.fleet/hulls"]);
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    // She lies at Stickney, and her plan leaves for Ceres.
+    for _ in 0..20 {
+        server.press(b"j");
+        if server.screen().contains("> Stickney Yards") {
+            break;
+        }
+    }
+    let screen = server.screen();
+    assert!(screen.contains("Stickney Yards: a later leg."), "{screen}");
+    server.press(b"uu");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+ship/order depart stickney"]);
+}
+
+#[test]
+fn enter_says_so_when_there_is_no_port() {
+    let mut server = RecordedServer::new();
+    without_a_plan(&mut server);
+    server.frames.get_mut(PASSAGE_FEED).expect("a frame")["destinations"] = json!([]);
+    let _ = sailing_tab(&mut server);
+    server.press(b"\r");
+    assert!(server.commands.is_empty(), "{:?}", server.commands);
+    let screen = server.screen();
+    let said = screen.contains("[Sailing] She can clear for no port from here.");
+    assert!(said, "{screen}");
+}
+
+/// With a quest to Ceres, which is the tracked one, and another to Isidis.
+fn two_quests() -> RecordedServer {
+    let mut server = RecordedServer::new();
+    let quest = |key: &str, title: &str, port: &str| {
+        json!({ "key": key, "title": title, "checkpoints": [{
+            "id": "go", "title": format!("Dock there (+ship/plan {port})"), "checked": false, "live_ready": false,
+        }] })
+    };
+    let active = [
+        quest("one", "First", "ceres"),
+        quest("two", "Second", "isidis"),
+    ];
+    let frame = json!({ "schema": 1, "available": [], "completed": [], "active": active });
+    server.deliver(&mush_proto::OutputEvent::Panel {
+        feed: quests::QUESTS_FEED.into(),
+        kind: mush_proto::PanelFrameKind::Keyframe,
+        data: frame,
+    });
+    let _ = sailing_tab(&mut server);
+    server.press(b"\x1b");
+    assert!(!asked(&server).contains(&json!({ "to": "isidis" })));
+    server
+}
+
+#[test]
+fn the_palette_asks_about_its_quests_and_shows_the_verdict_when_it_has_come() {
+    let mut server = two_quests();
+    server.press(b"\x0bsecond"); // Ctrl-K
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    let screen = server.screen();
+    let mut rows = screen.lines().filter(|row| row.contains("Second"));
+    assert!(rows.any(|row| row.contains("[READY TO LEAVE]")), "{screen}");
+}
+
+#[test]
+fn the_quest_on_the_card_is_asked_about_though_another_one_is_tracked() {
+    let mut server = two_quests();
+    let to = |port: &str| json!({ "to": port });
+
+    server.press(b"\x1b[23~"); // F11
+    let _ = server.screen();
+    server.press(b"\x1b[B");
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    let _ = server.screen();
+    server.pass(ANSWERED);
+    assert!(
+        asked(&server).contains(&to("isidis")),
+        "{:?}",
+        asked(&server)
+    );
+    let screen = server.screen();
+    assert!(!screen.contains("The server was asked"), "{screen}");
+    // Nobody asks about this port, so nothing says that the server was asked.
+    let not_asked = Passages::read(&server.app.port_feeds, &[]).to("titan");
+    assert_eq!(
+        (not_asked.tag.as_str(), not_asked.reason.as_str()),
+        ("[UNKNOWN]", "")
+    );
+}

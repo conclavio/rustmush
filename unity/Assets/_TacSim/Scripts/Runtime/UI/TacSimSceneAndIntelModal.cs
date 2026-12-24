@@ -293,8 +293,6 @@ namespace TacSim.UI
         }
         public string RecapSnapshot => _recapPane.Shown;
         public string ClocksSnapshot => _clocksPane.Shown;
-        public string NpcRelationshipSnapshot => _npcRelationshipPane.Shown;
-        public string NpcLoreSnapshot => _npcLorePane.Shown;
         public bool QueryNpcRelationshipForTests(string npcName)
         {
             _npcTargetInput.text = npcName;
@@ -657,7 +655,6 @@ namespace TacSim.UI
             _fineRowPool.Count > 0 && _fineRowPool[0].Button.gameObject.activeSelf ? _fineRowPool[0].Button : null;
         public Button ShareReportButtonForTests => _reportBtn;
         public void SetReportRecipientForTests(string who) => _reportRecipientInput.text = who;
-        public Button LeaveSceneButtonForTests => _leaveBtn;
         public Button EndSceneButtonForTests => _endBtn;
         public Button FieldOpenFireButtonForTests => _fieldOpenFireBtn;
         public Button FieldMarkHostileButtonForTests => _fieldMarkHostileBtn;

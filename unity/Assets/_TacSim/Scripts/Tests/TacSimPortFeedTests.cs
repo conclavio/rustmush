@@ -26,7 +26,9 @@ namespace TacSim.Tests
         public readonly List<string> Commands = new List<string>();
         /// <summary>Every request for a feed: its name and its parameters.</summary>
         public readonly List<string> Asked = new List<string>();
-        /// <summary>The id of each of them on the wire.</summary>
+        /// <summary>The requests for passages, which every window sends that checks a departure.</summary>
+        public readonly List<string> AskedForPassages = new List<string>();
+        /// <summary>The id of each request on the wire.</summary>
         public readonly List<ulong> Ids = new List<ulong>();
         /// <summary>
         /// What each feed answers with: a frame with every section that a request may name. A frame that names no sections,
@@ -50,9 +52,12 @@ namespace TacSim.Tests
 
         public RecordedPortServer()
         {
+            // The passages come from here, and not from what a test without a server says.
+            TacSim.World.TacSimPassages.AnswersForTests = null;
             foreach (string name in new[] { "industry", "finance", "fleet", "operations", "network" })
                 Frames["port." + name] = Sample($"port_{name}.json");
             Frames["party"] = Sample("party.json");
+            Frames[PortFeedStore.PassageFeed] = Sample("port_passage.json");
             Frames["home"] = Sample("home.json");
             Frames["atlas.travel"] = Sample("atlas_travel.json");
             Frames["campaign"] = Sample("campaign.json");
@@ -168,7 +173,7 @@ namespace TacSim.Tests
                 if (sent.Str("t") != "req" || query.Str("t") != "panel_subscribe") continue;
                 string feed = query["d"].Str("feed");
                 var queryParams = query["d"]["params"];
-                Asked.Add($"{feed} {queryParams.ToJson()}");
+                (feed == PortFeedStore.PassageFeed ? AskedForPassages : Asked).Add($"{feed} {queryParams.ToJson()}");
                 Ids.Add(sent["d"].ULong("id"));
                 if (!Silent && Frames.ContainsKey(feed))
                     _answers.Add((_nowMs + LatencyMs, sent["d"].ULong("id"), AnswerTo(feed, queryParams)));
@@ -180,6 +185,14 @@ namespace TacSim.Tests
             var frame = Frames[feed];
             foreach (string name in queryParams.AsObject()?.Keys.ToList() ?? new List<string>())
                 frame = Frames.TryGetValue($"{feed} {name}", out var named) ? named : frame;
+            if (Refusal == null && feed == PortFeedStore.PassageFeed)
+            {
+                var answer = frame.Clone();
+                answer["params"] = queryParams;
+                answer["started_utc"] = JsonNode.FromLong(StartedUtc);
+                if (!queryParams.ContainsKey("to")) answer["passage"] = JsonNode.Parse("null");
+                return Object(("t", JsonNode.FromString("panel")), ("d", PanelOf(feed, "keyframe", answer)));
+            }
             if (Refusal == null && !frame["params"]["sections"].IsArray)
                 return Object(("t", JsonNode.FromString("panel")), ("d", PanelOf(feed, "keyframe", frame)));
             var known = (frame["params"]["sections"].AsArray() ?? new List<JsonNode>()).Select(name => name.AsString()).ToList();
@@ -286,7 +299,7 @@ namespace TacSim.Tests
         [Test]
         public void ReadsEverySectionOfEverySampleFile()
         {
-            foreach (var feed in _server.Frames)
+            foreach (var feed in _server.Frames.Where(feed => feed.Key != PortFeedStore.PassageFeed))
             {
                 string[] sections = feed.Value["params"]["sections"].AsArray().Select(name => name.AsString()).ToArray();
                 Show(feed.Key, sections);

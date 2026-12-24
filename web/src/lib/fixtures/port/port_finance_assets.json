@@ -1,0 +1,103 @@
+{
+  "aboard_docked_port_name": null,
+  "assets": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "assign_blocked_text": null,
+        "assignment": {
+          "purpose": "the night watch",
+          "to": {
+            "id": "#833",
+            "kind": "object",
+            "name": "Mate"
+          },
+          "until_utc": 1900000000
+        },
+        "can_assign": true,
+        "can_deposit": true,
+        "can_unassign": true,
+        "deposit_blocked_text": null,
+        "deposit_into": [
+          {
+            "contract_id": null,
+            "vault_id": 161,
+            "vault_name": "locker at ceres"
+          }
+        ],
+        "encumbrance_count": 2,
+        "encumbrances": [
+          {
+            "amount_minor": 12500,
+            "amount_text": "125.00cr",
+            "contract_id": null,
+            "kind": "lien",
+            "reason": null,
+            "to": {
+              "id": "#834",
+              "kind": "object",
+              "name": "Stranger"
+            }
+          },
+          {
+            "amount_minor": null,
+            "amount_text": null,
+            "contract_id": null,
+            "kind": "dispute",
+            "reason": "taken from the bridge",
+            "to": {
+              "id": "#832",
+              "kind": "object",
+              "name": "Owner"
+            }
+          }
+        ],
+        "is_frozen": false,
+        "is_personal": true,
+        "kind": "other",
+        "lifecycle": "active",
+        "object_id": "#835",
+        "object_name": "sextant",
+        "owner": {
+          "id": "#832",
+          "kind": "object",
+          "name": "Owner"
+        },
+        "stolen": {
+          "reason": "taken from the bridge",
+          "reported_by": {
+            "id": "#832",
+            "kind": "object",
+            "name": "Owner"
+          },
+          "reported_utc": 382,
+          "visibility": "covert"
+        },
+        "unassign_blocked_text": null
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "enabled": true,
+  "history_period_ic_secs": 604800,
+  "history_window_periods": 24,
+  "now_ic": 384,
+  "now_utc": 384,
+  "params": {
+    "sections": [
+      "assets"
+    ]
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.finance/assets": 4
+  },
+  "schema": {
+    "id": "port.finance",
+    "version": 1
+  },
+  "started_utc": 372,
+  "venue": "ceres"
+}

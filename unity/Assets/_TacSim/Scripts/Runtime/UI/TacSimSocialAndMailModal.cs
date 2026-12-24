@@ -20,13 +20,6 @@ namespace TacSim.UI
         SeatsOrders = 7
     }
 
-    public sealed class MailFolderSummary
-    {
-        public string Name = "inbox";
-        public int Count;
-        public int Unread;
-    }
-
     public sealed class MailInboxEntry
     {
         public int Index;
@@ -34,7 +27,6 @@ namespace TacSim.UI
         public string FromName = string.Empty;
         public string Subject = string.Empty;
         public string Status = "read"; // "urgent" | "unread" | "read"
-        public string Delivery = string.Empty;
     }
 
     public sealed class ComsysChannelInfo
@@ -137,7 +129,9 @@ namespace TacSim.UI
         }
 
         // What the window asks the feeds for. Each part is open while it is on the screen.
+        private readonly PortFeedPane _letterFeed = new PortFeedPane(TacSimMailLetter.Feed, PortFeedStore.WholeFrame);
         private readonly PortFeedPane _relaysFeed = new PortFeedPane("port.network", "relays");
+        private readonly PortFeedPane _foundryFeed = new PortFeedPane(TacSimFoundryFeeds.Feed, "relay_foundry", "relay_fleet");
         private readonly PortFeedPane _ordersFeed = new PortFeedPane("port.network", "envelopes");
         private readonly PortFeedPane _salesFeed = new PortFeedPane("port.network", "law_receipts");
         private readonly PortFeedPane _notesFeed = new PortFeedPane("port.operations", "notes");
@@ -165,17 +159,16 @@ namespace TacSim.UI
 
         // Tab 1: Mail
         private Text _mailFolderStatusText;
-        private Text _mailReaderText;
+        private TacSimReadingPane _mailReaderPane;
+        /// <summary>The letter in the reader, as the parameters that ask for it, or null.</summary>
+        private JsonNode _letterOf;
         private InputField _mailToInput;
         private InputField _mailSubjInput;
         private InputField _mailBodyInput;
         private readonly List<PooledMailRow> _mailPool = new List<PooledMailRow>(MaxMailRows);
-        private readonly List<MailFolderSummary> _mailFolders = new List<MailFolderSummary>();
         private readonly List<MailInboxEntry> _mailEntries = new List<MailInboxEntry>();
-        private readonly List<string> _mailReaderLines = new List<string>();
         private string _activeMailFolder = "inbox";
         private string _mailQuotaLabel = string.Empty;
-        private float _mailCaptureUntilUnscaled;
 
         // Tab 2: Channels
         private Text _channelTranscriptText;
@@ -230,6 +223,7 @@ namespace TacSim.UI
         private readonly TacSimSentWords _sentGuest = new TacSimSentWords(TacSimSquadFeeds.AdmittedGuests);
         private TacSimActRows _billetRows;
         private TacSimReadingPane _relayPane;
+        private TacSimActRows _foundryRows;
         private TacSimReadingPane _relayReceiptsPane;
 
         // Tab 6: the journey, the checkpoints and what is held
@@ -261,9 +255,6 @@ namespace TacSim.UI
         private RectTransform _envelopeRows;
         private readonly List<PooledEnvelopeRow> _envelopePool = new List<PooledEnvelopeRow>();
 
-        // Wave U: Lunar Relay Foundry (+relaypair) & Mobile Relay Fleet (+relayfleet)
-        private readonly TacSimRelayFoundryAndMusterState _relayFoundryMuster = new TacSimRelayFoundryAndMusterState();
-
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
         public int UnreadMailCount { get; private set; }
@@ -271,8 +262,8 @@ namespace TacSim.UI
         public int MailEntryCount => _mailEntries.Count;
         public int ChannelCount => _channels.Count;
         public string ActiveMailFolder => _activeMailFolder;
+        public string LetterSnapshot => _mailReaderPane.Shown;
         public string SelectedChannelName => _selectedChannelName;
-        public RelayFoundryAndMusterSnapshot RelayFoundryMusterState => _relayFoundryMuster.Snapshot;
         public int VisibleEnvelopeRowCount
         {
             get
@@ -315,6 +306,7 @@ namespace TacSim.UI
         public InputField HomeGuestInputForTests => _homeGuestInput;
         internal TacSimActRows PartyRowsForTests => _partyRows;
         internal TacSimActRows BilletRowsForTests => _billetRows;
+        internal TacSimActRows FoundryRowsForTests => _foundryRows;
         public string BlackBoxSnapshot => _blackBoxPane.Shown;
         public string RelayReceiptsSnapshot => _relayReceiptsPane.Shown;
         /// <summary>What the next press of a report sends, and "" while none waits.</summary>
@@ -368,6 +360,8 @@ namespace TacSim.UI
             _salesFeed.Refresh();
             // Nor that they came to another console.
             _billetsFeed.Refresh();
+            // Nor to the foundry, or to a room with a relay half in it.
+            _foundryFeed.Refresh();
         }
 
         public static string FormatDurationShort(int seconds)
@@ -418,7 +412,9 @@ namespace TacSim.UI
         private void HandleViewsChanged()
         {
             if (!IsOpen) return;
+            RefreshLetterUi();
             RefreshRelayUi();
+            RefreshFoundryUi();
             RefreshOrdersUi();
             RefreshSalesUi();
             RefreshNotesUi();
@@ -449,7 +445,9 @@ namespace TacSim.UI
         /// <summary>Opens the parts of the tab that is on the screen, which asks for them, and closes the others.</summary>
         private void ShowFeeds()
         {
+            _letterFeed.Close();
             _relaysFeed.Close();
+            _foundryFeed.Close();
             _ordersFeed.Close();
             _salesFeed.Close();
             _notesFeed.Close();
@@ -461,11 +459,16 @@ namespace TacSim.UI
             _hullsFeed.Close();
             _musterFeed.Close();
             if (!IsOpen) return;
-            if (ActiveTab == SocialModalTab.PartySquad) _partyFeed.Show(_ws?.PortFeeds);
+            if (ActiveTab == SocialModalTab.Mail)
+            {
+                if (_letterOf != null) _letterFeed.Show(_ws?.PortFeeds, _letterOf);
+            }
+            else if (ActiveTab == SocialModalTab.PartySquad) _partyFeed.Show(_ws?.PortFeeds);
             else if (ActiveTab == SocialModalTab.QuartersRelay)
             {
                 _homeFeed.Show(_ws?.PortFeeds);
                 _relaysFeed.Show(_ws?.PortFeeds);
+                _foundryFeed.Show(_ws?.PortFeeds);
                 _billetsFeed.Show(_ws?.PortFeeds);
             }
             else if (ActiveTab == SocialModalTab.TravelWatch) _travelFeed.Show(_ws?.PortFeeds);
@@ -618,7 +621,11 @@ namespace TacSim.UI
             CreateButton(fBar.transform, "INBOX", new Color(0.14f, 0.38f, 0.50f), () => SwitchMailFolder("inbox"));
             CreateButton(fBar.transform, "SENT", new Color(0.14f, 0.28f, 0.40f), () => SwitchMailFolder("sent"));
             CreateButton(fBar.transform, "ARCHIVE", new Color(0.14f, 0.28f, 0.40f), () => SwitchMailFolder("archive"));
-            CreateButton(fBar.transform, "REFRESH", new Color(0.16f, 0.46f, 0.38f), () => OnRefreshMailRequested?.Invoke(_activeMailFolder));
+            CreateButton(fBar.transform, "REFRESH", new Color(0.16f, 0.46f, 0.38f), () =>
+            {
+                OnRefreshMailRequested?.Invoke(_activeMailFolder);
+                _letterFeed.Refresh();
+            });
             CreateButton(fBar.transform, "PURGE TRASH", new Color(0.46f, 0.20f, 0.22f), () =>
             {
                 OnCommandRequested?.Invoke("@mail/purge");
@@ -650,8 +657,11 @@ namespace TacSim.UI
                 row.ReadBtn = CreateButton(rowGo.transform, "READ", new Color(0.16f, 0.44f, 0.56f), () =>
                 {
                     if (row.BoundId <= 0) return;
-                    _mailReaderLines.Clear();
-                    _mailCaptureUntilUnscaled = Time.unscaledTime + 4.0f;
+                    _letterOf = TacSimMailLetter.ParamsOf(row.BoundId);
+                    _mailReaderPane.ToTop();
+                    ShowFeeds();
+                    RefreshLetterUi();
+                    // The feed does not mark the letter as read.
                     OnCommandRequested?.Invoke($"@mail id:{row.BoundId}");
                     OnRefreshMailRequested?.Invoke(_activeMailFolder);
                 });
@@ -670,12 +680,8 @@ namespace TacSim.UI
             }
 
             // Right: Message Reader pane
-            var readBox = CreatePanel(body.transform, "MailReaderBox", new Vector2(0.55f, 0.32f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-12f, -64f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
-            _mailReaderText = CreateText(readBox.transform, "<color=#88AAC8>Select a message and click READ to inspect IC mail contents.</color>", 12, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.94f, 0.98f));
-            _mailReaderText.supportRichText = true;
-            _mailReaderText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            _mailReaderText.verticalOverflow = VerticalWrapMode.Truncate;
-            SetRect(_mailReaderText.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 8f), new Vector2(-10f, -8f));
+            _mailReaderPane = CreateReadingPane(body.transform, "MailReaderBox", new Vector2(0.55f, 0.32f), new Vector2(1f, 1f), new Vector2(6f, 4f), new Vector2(-12f, -64f),
+                "<color=#88AAC8>Select a message and click READ to read it.</color>");
 
             // Bottom: One-Shot Quick Mail Composer (@mail/quick)
             var compBox = CreatePanel(body.transform, "MailComposeBox", new Vector2(0f, 0f), new Vector2(1f, 0.31f), new Vector2(12f, 10f), new Vector2(-12f, -4f), new Color(0.05f, 0.10f, 0.16f, 0.95f));
@@ -889,40 +895,24 @@ namespace TacSim.UI
             var bilList = CreatePanel(bilPane.transform, "BilletsList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
             _billetRows = CreateActRows(bilList, 60, command => Act(command, _billetsFeed), () => _billetsFeed.View("stations"));
 
-            // Bottom: Corridor Relay Network, and the receipts of arrived traffic (+relay/receipts), which are only read
+            // Bottom: the corridor relays, the foundry with the relief cruiser, and the receipts of arrived traffic
+            // (+relay/receipts), which are only read
             var relayPane = CreatePanel(body.transform, "RelayPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
-            var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD, FOUNDRY & MOBILE FLEET", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
-            SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.48f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            // Review B-188: Refresh only the affected relay subsystem on action buttons instead of bursting all 4 relay queries.
-            // The foundry issues its starting blanks once, so the button says so and asks first (53a B-028).
-            _relayStockIssueBtn = CreateButton(relayPane.transform, "ISSUE STOCK", new Color(0.20f, 0.34f, 0.46f), () =>
-            {
-                string issue = TacSimRelayFoundryAndMusterState.BuildRelayPairStockCommand();
-                if (!_twice.Press(issue, string.Empty, _relayStockIssueBtn, "ISSUE STOCK", "CONFIRM")) return;
-                OnCommandRequested?.Invoke(issue);
-                OnCommandRequested?.Invoke("+relaypair");
-            });
-            SetRect(_relayStockIssueBtn.GetComponent<RectTransform>(), new Vector2(0.49f, 1f), new Vector2(0.61f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
-            // It pledges six payments of 10,000cr from the Fleet treasury, so the button names the sum and asks first.
-            Button fundBtn = null;
-            fundBtn = CreateButton(relayPane.transform, "FUND FLEET", new Color(0.14f, 0.46f, 0.38f), () =>
-            {
-                string fund = TacSimRelayFoundryAndMusterState.BuildRelayFleetFundCommand();
-                if (!_twice.Press(fund, string.Empty, fundBtn, "FUND FLEET", "PAY 60,000cr?")) return;
-                OnCommandRequested?.Invoke(fund);
-                OnCommandRequested?.Invoke("+relayfleet");
-            });
-            SetRect(fundBtn.GetComponent<RectTransform>(), new Vector2(0.62f, 1f), new Vector2(0.76f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
-            var consentBtn = CreateButton(relayPane.transform, "CONSENT", new Color(0.52f, 0.36f, 0.14f), () => { OnCommandRequested?.Invoke(TacSimRelayFoundryAndMusterState.BuildRelayFleetConsentCommand()); OnCommandRequested?.Invoke("+relayfleet"); });
-            SetRect(consentBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(0.88f, 1f), new Vector2(2f, -24f), new Vector2(-2f, -4f));
+            var relayTitle = CreateText(relayPane.transform, "CORRIDOR RELAY BOARD", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(relayTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.32f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
             var relayRefBtn = CreateButton(relayPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestRelayRefresh);
             SetRect(relayRefBtn.GetComponent<RectTransform>(), new Vector2(0.89f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
-            _relayPane = CreateReadingPane(relayPane.transform, "RelayBoard", Vector2.zero, new Vector2(0.6f, 1f), new Vector2(4f, 6f), new Vector2(-4f, -28f), string.Empty);
+            _relayPane = CreateReadingPane(relayPane.transform, "RelayBoard", Vector2.zero, new Vector2(0.32f, 1f), new Vector2(4f, 6f), new Vector2(-4f, -28f), string.Empty);
+
+            var foundryTitle = CreateText(relayPane.transform, "RELAY FOUNDRY & RELIEF CRUISER", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.80f, 0.44f));
+            SetRect(foundryTitle.rectTransform, new Vector2(0.32f, 1f), new Vector2(0.70f, 1f), new Vector2(4f, -24f), new Vector2(-4f, -4f));
+            var foundryList = CreatePanel(relayPane.transform, "FoundryList", new Vector2(0.32f, 0f), new Vector2(0.70f, 1f), new Vector2(2f, 6f), new Vector2(-2f, -28f), Color.clear);
+            _foundryRows = CreateActRows(foundryList, 48, command => Act(command, _foundryFeed), () => _foundryFeed.View("relay_foundry"));
 
             var receiptsBtn = CreateButton(relayPane.transform, "READ RECEIPTS", new Color(0.14f, 0.44f, 0.48f), () => _relayReceiptsPane.Ask("+relay/receipts", OnCommandRequested));
-            SetRect(receiptsBtn.GetComponent<RectTransform>(), new Vector2(0.6f, 1f), new Vector2(1f, 1f), new Vector2(2f, -50f), new Vector2(-6f, -28f));
-            _relayReceiptsPane = CreateReadingPane(relayPane.transform, "RelayReceiptsReading", new Vector2(0.6f, 0f), Vector2.one, new Vector2(2f, 6f), new Vector2(-6f, -54f), "Press READ RECEIPTS to read what reached you over the relay.");
+            SetRect(receiptsBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -50f), new Vector2(-6f, -28f));
+            _relayReceiptsPane = CreateReadingPane(relayPane.transform, "RelayReceiptsReading", new Vector2(0.70f, 0f), Vector2.one, new Vector2(2f, 6f), new Vector2(-6f, -54f), "Press READ RECEIPTS to read what reached you over the relay.");
         }
 
         private TacSimActRows CreateActRows(GameObject viewport, int across, Action<string> send, Func<PortSectionView> view)
@@ -1170,8 +1160,7 @@ namespace TacSim.UI
         private void RequestRelayRefresh()
         {
             _relaysFeed.Refresh();
-            OnCommandRequested?.Invoke("+relaypair");
-            OnCommandRequested?.Invoke("+relayfleet");
+            _foundryFeed.Refresh();
         }
 
         private void SubmitAdmitGuest()
@@ -1224,9 +1213,6 @@ namespace TacSim.UI
         public Button PartyInviteButtonForTests => _partyInviteBtn;
         public Button PartyRoleButtonForTests => _partyRoleBtn;
         public Button PartyCreateButtonForTests => _partyCreateBtn;
-
-        private Button _relayStockIssueBtn;
-        public Button RelayStockIssueButtonForTests => _relayStockIssueBtn;
 
         /// <summary>The second press of every button in this window that ends something.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
@@ -1320,9 +1306,9 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             _whoEntries.Clear();
-            _mailFolders.Clear();
             _mailEntries.Clear();
-            _mailReaderLines.Clear();
+            _letterOf = null;
+            _mailReaderPane?.Clear();
             _channels.Clear();
             _activeMailFolder = "inbox";
             _selectedChannelName = string.Empty;
@@ -1332,7 +1318,6 @@ namespace TacSim.UI
             _selectedTenancyId = string.Empty;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
-            _relayFoundryMuster.Reset();
             _blackBoxPane?.Clear();
             _relayReceiptsPane?.Clear();
             _answerPane?.Clear();
@@ -1348,6 +1333,7 @@ namespace TacSim.UI
             _journeyRows?.Forget();
             _watchRows?.Forget();
             _billetRows?.Forget();
+            _foundryRows?.Forget();
             _seatRows?.Forget();
             _musterRows?.Forget();
             _musterOf = null;
@@ -1396,7 +1382,6 @@ namespace TacSim.UI
             // Review B-188: Throttle automatic open/tab-switch refreshes per tab so rapid clicks
             // never burst into the server's rate limiter.
             if (!ConsumeAutoRefreshSlot(ActiveTab)) return;
-            // The foundry and the fleet, on the tab of the homes, wait for a press of REFRESH.
             switch (ActiveTab)
             {
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
@@ -1434,7 +1419,6 @@ namespace TacSim.UI
             if (!string.IsNullOrEmpty(folder))
                 _activeMailFolder = folder.Trim().ToLowerInvariant();
 
-            _mailFolders.Clear();
             int inboxUnread = UnreadMailCount;
             var fArr = data["folders"].AsArray();
             if (fArr != null)
@@ -1443,15 +1427,8 @@ namespace TacSim.UI
                 {
                     var f = fArr[i];
                     if (!f.IsObject) continue;
-                    var item = new MailFolderSummary
-                    {
-                        Name = f.Str("name", "inbox"),
-                        Count = f.Int("count", 0),
-                        Unread = f.Int("unread", 0)
-                    };
-                    _mailFolders.Add(item);
-                    if (string.Equals(item.Name, "inbox", StringComparison.OrdinalIgnoreCase))
-                        inboxUnread = item.Unread;
+                    if (string.Equals(f.Str("name", "inbox"), "inbox", StringComparison.OrdinalIgnoreCase))
+                        inboxUnread = f.Int("unread", 0);
                 }
             }
             SetUnreadCount(inboxUnread);
@@ -1472,8 +1449,7 @@ namespace TacSim.UI
                         Id = e.Long("id", 0),
                         FromName = fromName,
                         Subject = e.Str("subject", "(no subject)"),
-                        Status = e.Str("status", "read"),
-                        Delivery = e.Str("delivery", string.Empty)
+                        Status = e.Str("status", "read")
                     });
                 }
             }
@@ -1483,54 +1459,18 @@ namespace TacSim.UI
             RefreshMailUi();
         }
 
-        public void AppendMailReaderLineOnly(string plain, string rich)
+        /// <summary>Another person's words: they are shown, and nothing is read from them.</summary>
+        private void RefreshLetterUi()
         {
-            if (string.IsNullOrWhiteSpace(plain)) return;
-            if (!IsOpen || ActiveTab != SocialModalTab.Mail) return;
-            if (Time.unscaledTime > _mailCaptureUntilUnscaled) return;
-
-            string line = !string.IsNullOrWhiteSpace(rich) ? rich : MushProtocol.EscapeUnityRichText(plain);
-            _mailReaderLines.Add(line);
-            while (_mailReaderLines.Count > 24)
-                _mailReaderLines.RemoveAt(0);
-            if (_mailReaderText != null)
-                _mailReaderText.text = string.Join("\n", _mailReaderLines);
+            if (_mailReaderPane != null && _letterOf != null) _mailReaderPane.Say(TacSimMailLetter.Words(_letterFeed.View(PortFeedStore.WholeFrame)));
         }
 
-        public bool IngestSystemLineScoped(
-            string plain,
-            string rich,
-            bool allowRelayFoundryMuster)
+        /// <summary>Says something about the letter that the player writes, in place of the one that they read.</summary>
+        private void SayInMailReader(string rich)
         {
-            return IngestSystemLineScoped(
-                plain, rich,
-                allowRelayFoundryMuster, false,
-                out _);
-        }
-
-        /// <summary>Review B-189: Reports exact per-family silent consumption.</summary>
-        public bool IngestSystemLineScoped(
-            string plain,
-            string rich,
-            bool allowRelayFoundryMuster, bool silentRelayFoundryMuster,
-            out bool consumedBySilent)
-        {
-            consumedBySilent = false;
-            if (string.IsNullOrWhiteSpace(plain)) return false;
-            bool consumed = false;
-            if (allowRelayFoundryMuster && _relayFoundryMuster.IngestOutput(plain))
-            {
-                RefreshRelayUi();
-                consumed = true;
-                if (silentRelayFoundryMuster) consumedBySilent = true;
-            }
-            AppendMailReaderLineOnly(plain, rich);
-            return consumed;
-        }
-
-        public void IngestMailReadOutput(string plain, string rich)
-        {
-            IngestSystemLineScoped(plain, rich, true);
+            _letterOf = null;
+            _letterFeed.Close();
+            _mailReaderPane?.Say(rich);
         }
 
         public void ApplyComsysPanel(JsonNode data)
@@ -1693,16 +1633,14 @@ namespace TacSim.UI
             string body = _mailBodyInput != null ? _mailBodyInput.text : string.Empty;
             if (!TryBuildQuickMailCommand(to, subj, body, out string cmd, out string err))
             {
-                if (_mailReaderText != null)
-                    _mailReaderText.text = $"<color=#FF7766>{MushProtocol.EscapeUnityRichText(err)}</color>";
+                SayInMailReader($"<color=#FF7766>{MushProtocol.EscapeUnityRichText(err)}</color>");
                 return;
             }
             if (_mailSubjInput != null) _mailSubjInput.text = string.Empty;
             if (_mailBodyInput != null) _mailBodyInput.text = string.Empty;
             OnCommandRequested?.Invoke(cmd);
             OnRefreshMailRequested?.Invoke(_activeMailFolder);
-            if (_mailReaderText != null)
-                _mailReaderText.text = $"<color=#66FFAA>Dispatched IC mail to <b>{MushProtocol.EscapeUnityRichText(to.Trim())}</b>.</color>";
+            SayInMailReader($"<color=#66FFAA>Dispatched IC mail to <b>{MushProtocol.EscapeUnityRichText(to.Trim())}</b>.</color>");
         }
 
         private void SubmitChannelMessage()
@@ -1753,12 +1691,14 @@ namespace TacSim.UI
         {
             RefreshWhoUi();
             RefreshMailUi();
+            RefreshLetterUi();
             RefreshChannelsUi();
             RefreshPartyUi();
             RefreshBilletsUi();
             RefreshHomeUi();
             RefreshTravelUi();
             RefreshRelayUi();
+            RefreshFoundryUi();
             RefreshSeatsUi();
             RefreshOrdersUi();
             RefreshSalesUi();
@@ -1856,19 +1796,15 @@ namespace TacSim.UI
             return $"report of contact {(contact == null || contact.Length <= 12 ? TacSimFeedWords.Of(e, "contact") : MushProtocol.EscapeUnityRichText(contact.Substring(0, 12)))}";
         }
 
-        /// <summary>
-        /// The relay board of `port.network`, below what the foundry and the fleet last answered to their own commands.
-        /// </summary>
+        /// <summary>The relay foundry with the player's own pairs, and the relief cruiser.</summary>
+        private void RefreshFoundryUi() =>
+            _foundryRows?.Draw(TacSimFoundryFeeds.Cards(_foundryFeed.View("relay_foundry"), _foundryFeed.View("relay_fleet")), null);
+
+        /// <summary>The relay board of `port.network`.</summary>
         private void RefreshRelayUi()
         {
             if (_relayPane == null) return;
             var lines = new List<string>();
-            var rfm = _relayFoundryMuster.Snapshot;
-            if (rfm.HasFleetData)
-                lines.Add($"<color=#66EECC><b>A Half Afloat ({rfm.FleetProgress}/{rfm.FleetProgressMax})</b></color> · Hull #{MushProtocol.EscapeUnityRichText(rfm.FleetHullId)} · Treasury {rfm.TreasuryPayments}/{rfm.TreasuryPaymentsMax} · Consent {(rfm.PostmasterConsent ? "Yes" : "No")} · Refit {(rfm.RefitDone ? "Done" : "Pending")} · Mounted {(rfm.Mounted ? "Yes" : "No")}");
-            if (rfm.HasFoundryData)
-                lines.Add($"<color=#FFE28A><b>Lunar Foundry #{MushProtocol.EscapeUnityRichText(rfm.FacilityId)}</b></color> · Blanks {rfm.BlanksIssued}/{rfm.InstallableLimit} · Receipts {rfm.ReceiptsCount}/{rfm.InstallableLimit}");
-
             var view = _relaysFeed.View("relays");
             if (view.Notice != null) lines.Add($"<i>{MushProtocol.EscapeUnityRichText(view.Notice)}</i>");
             if (view.Data != null) AddRelayBoard(lines, view.Data);

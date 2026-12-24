@@ -30,6 +30,14 @@ namespace TacSim.Tests
             _server.Pass(ms);
         }
 
+        /// <summary>The voyage takes 50 t and 5 d, and she has nothing aboard.</summary>
+        private void HasEmptyTanks()
+        {
+            var passage = _server.Frames[PortFeedStore.PassageFeed]["passage"];
+            foreach (var (key, value) in new[] { ("tank_t", 0), ("tank_needed_t", 50), ("tank_short_t", 50), ("stores_crew_days", 0), ("stores_needed_crew_days", 5), ("stores_short_crew_days", 5) })
+                passage[key] = JsonNode.FromLong(value);
+        }
+
         /// <summary>The solar chart with one route, for which the ship has neither the fuel nor the stores.</summary>
         private void ReadChart() => _coord.Hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{""chart"":{""vantage"":{""body"":""ceres"",""port"":""Ceres Freeport""},
                 ""bodies"":[{""id"":""ceres"",""label"":""Ceres"",""r_au"":2.77,""here"":true},{""id"":""phobos"",""label"":""Phobos"",""r_au"":1.52}],
@@ -156,7 +164,7 @@ namespace TacSim.Tests
                 Follow();
                 CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""ship""]}" }, _server.Asked);
             }
-            Aboard(null, @"{""docked"":false,""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
+            Aboard(null, @"{""docked"":false, ""berth_state"": ""under_way"",""port"":null,""voyage"":{""status"":""under_way"",""origin"":""Ceres Freeport"",""destination"":""Stickney Yards""}}");
             ShipAlone();
             Assert.AreEqual((string.Empty, true), (Trade.AboardDockedPortHint, Trade.HasActiveVoyage));
             StringAssert.DoesNotContain("Ceres Freeport", Words("EmptyNotice"));
@@ -186,9 +194,9 @@ namespace TacSim.Tests
             Assert.IsTrue(Trade.PortLockerOpen);
         }
 
-        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}")]
+        [TestCase(TradeTerminalTab.Exchange, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
         [TestCase(TradeTerminalTab.History, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|" + Books + "|port.finance {\"good\":\"volatiles\",\"sections\":[\"market_history\",\"order_depth\"]}")]
-        [TestCase(TradeTerminalTab.Sailing, "+ship/orders", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}")]
+        [TestCase(TradeTerminalTab.Sailing, "", "port.trade {\"sections\":[\"listings\",\"market_bulletins\",\"locker\"]}|port.fleet {\"sections\":[\"hulls\"]}")]
         public void ATradeTabAsksOnceWhenItOpens_AndTheMovedOnesSendNoCommand(TradeTerminalTab tab, string stillText, string asks)
         {
             OpenClient();
@@ -433,9 +441,10 @@ namespace TacSim.Tests
         [TestCase("You have not enough credits.")]
         public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem(params string[] lastWords)
         {
+            HasEmptyTanks();
             OpenTrade(TradeTerminalTab.Exchange);
-            ReadChart();
-            _coord.Hud.RefreshTradeTerminal();
+            Follow();
+            _server.Asked.Clear();
             string Shown() => _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot;
             string rest = Shown();
             StringAssert.StartsWith("Top Up All", rest);
@@ -456,12 +465,14 @@ namespace TacSim.Tests
         [Test]
         public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
         {
+            HasEmptyTanks();
             OpenClient();
             Follow();
             var map = _coord.Hud.SolarMap;
             map.SetOpen(true);
             ReadChart();
             map.SelectBody("phobos", "stickney");
+            Follow();
             Follow();
             _sent.Clear();
             string rest = map.InlineFixButtonLabelSnapshot;

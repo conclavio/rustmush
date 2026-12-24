@@ -201,6 +201,8 @@ mod quarry;
 mod reset;
 #[path = "domain_economy/sale.rs"]
 mod sale;
+#[path = "domain_economy/salvage_recover_cl48.rs"]
+mod salvage_recover_cl48;
 #[path = "domain_economy/security_t1b_port.rs"]
 mod security_t1b_port;
 #[path = "domain_economy/sites.rs"]

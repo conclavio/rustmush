@@ -22,6 +22,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use serde_json::{Map, Value, json};
 
+use super::passage::{PASSAGE_FEED, PASSAGE_GOES_BY};
 use super::port_walk::PORT_TRADE_FEED;
 use super::render::{clean, dim_span_owned};
 
@@ -155,10 +156,13 @@ struct Slot {
     revision: u64,
     /// When the server that made the answer began to count, if it said so.
     started_utc: Option<i64>,
-    /// The number of the newest request that was answered, and 0 before the first.
+    /// The number of the newest request that brought an answer, and 0 before the first.
     answered: u64,
-    /// The newest request that failed.
-    failed: Option<(u64, Trouble)>,
+    /// The newest request that brought none, and why. To be told to wait is no trouble.
+    unserved: Option<(u64, Option<Trouble>)>,
+    /// How long a player who asked too often waits, and when that is over.
+    waits: Option<Duration>,
+    asks_again_at: Option<Instant>,
 }
 
 impl Slot {
@@ -187,9 +191,7 @@ impl Slot {
         if self.ask == Some(id) {
             self.ask = None;
         }
-        let is_news = self.answered <= id;
-        self.answered = self.answered.max(id);
-        is_news
+        self.answered <= id
     }
 
     /// The number that a section goes by when nothing counts it. Which work of the operation the player
@@ -214,6 +216,12 @@ impl Slot {
             let told = told.or_else(|| revisions.get(section));
             told.and_then(Value::as_u64).unwrap_or(0)
         };
+        if self.feed == PASSAGE_FEED {
+            let told = PASSAGE_GOES_BY
+                .iter()
+                .filter_map(|key| revisions[*key].as_u64());
+            return told.sum();
+        }
         // The balance is in the header of `port.trade` and no section of its own. A window that shows
         // the wallet shows the ship's gauges with it. Both numbers only go up, and so does their sum.
         if self.feed == PORT_TRADE_FEED && self.section == "ship" {
@@ -221,6 +229,34 @@ impl Slot {
         } else {
             number(self.section)
         }
+    }
+
+    /// Who asks for passages too often gets none until `ask_again_utc`. Then it is asked for once more, and what
+    /// is held stays on the screen, marked old.
+    /// True when something is held. An answer to an older request can still come and be shown, and one that says to
+    /// wait changes nothing after a newer request.
+    fn told_to_wait(&mut self, id: u64, wait: Duration) -> bool {
+        let is_newest = self.unserved_since(id).is_none();
+        if is_newest {
+            self.unserved = Some((id, None));
+            self.waits = Some(wait);
+        }
+        match &mut self.view {
+            SectionView::Data(section) if !section.data().is_null() => {
+                section.old = true;
+                if is_newest {
+                    section.trouble = None;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a newer request than `id` brought no answer, and its trouble.
+    fn unserved_since(&self, id: u64) -> Option<Option<Trouble>> {
+        let newer = self.unserved.as_ref().filter(|(newer, _)| *newer > id);
+        newer.map(|(_, trouble)| trouble.clone())
     }
 }
 
@@ -240,7 +276,9 @@ struct Ask {
 impl Ask {
     fn request(&self) -> PortRequest {
         let mut params = self.params.clone();
-        params.insert("sections".to_owned(), json!(self.sections));
+        if self.feed != PASSAGE_FEED {
+            params.insert("sections".to_owned(), json!(self.sections));
+        }
         PortRequest {
             id: self.id,
             feed: self.feed,
@@ -356,8 +394,11 @@ impl PortFeedStore {
         }
         let ask = self.asks.remove(at);
         let frame = Arc::new(frame.clone());
-        let revisions = Some(&frame["revisions"]).filter(|told| told.is_object());
+        let passage = ask.feed == PASSAGE_FEED;
+        // Nothing counts a passage, so the numbers in its header are none.
+        let revisions = Some(&frame["revisions"]).filter(|told| told.is_object() && !passage);
         let revisions = revisions.unwrap_or(&ask.revisions);
+        let wait = wait_of(&frame).filter(|_| passage && !off);
         let mut taken = false;
         for slot in self.slots.iter_mut().filter(|slot| ask.asks_for(slot)) {
             if !slot.takes(id) {
@@ -365,28 +406,33 @@ impl PortFeedStore {
             }
             taken = true;
             slot.started_utc = frame["started_utc"].as_i64();
-            // When a newer request has failed, the answer is old, and only data can be marked so. The
-            // number of a newer refusal stays.
-            let newer = slot.failed.as_ref().filter(|(failed, _)| *failed > id);
-            let trouble = newer.map(|(_, trouble)| trouble.clone());
-            if trouble.is_none() {
+            // When a newer request brought nothing, the answer is old, and only data can be marked so. The
+            // number of the newer one stays.
+            let newer = slot.unserved_since(id);
+            if newer.is_none() {
                 let told = slot.goes_by().map_or(revisions, |_| &ask.revisions);
                 slot.revision = slot.number_in(told);
             }
+            match wait {
+                Some(wait) if slot.told_to_wait(id, wait) => continue,
+                Some(_) => {}
+                None => slot.answered = id,
+            }
             let view = match frame.get(slot.section) {
                 _ if off => SectionView::NotHere,
-                Some(Value::Null) => SectionView::NotHere,
+                // Without a passage the header still says why, and lists the ports.
+                Some(Value::Null) if !passage => SectionView::NotHere,
                 // An answer without a section that was asked for does not say that it is empty.
                 None => SectionView::Failed(Trouble::NoAnswer),
                 Some(_) => SectionView::Data(Section {
                     name: slot.section,
                     frame: Arc::clone(&frame),
                     // With a newer request out, this answer may already be old.
-                    old: slot.is_unread() || trouble.is_some(),
-                    trouble: trouble.clone(),
+                    old: slot.is_unread() || newer.is_some(),
+                    trouble: newer.clone().flatten(),
                 }),
             };
-            if trouble.is_none() || matches!(view, SectionView::Data(_)) {
+            if newer.is_none() || matches!(view, SectionView::Data(_)) {
                 slot.view = view;
             }
         }
@@ -458,6 +504,15 @@ impl PortFeedStore {
     #[must_use]
     pub fn tick(&mut self, now: Instant) -> (Vec<PortRequest>, bool) {
         let mut requests = Vec::new();
+        for slot in &mut self.slots {
+            if let Some(waits) = slot.waits.take() {
+                slot.asks_again_at = Some(now + waits);
+            }
+            if slot.asks_again_at.is_some_and(|at| at <= now) {
+                slot.asks_again_at = None;
+                slot.want();
+            }
+        }
         let is_due = |slot: &Slot| slot.due && on_screen(&self.windows, slot);
         if !self.slots.iter().any(is_due) {
             self.asks_at = None;
@@ -524,7 +579,7 @@ impl PortFeedStore {
             if slot.due {
                 continue;
             }
-            slot.failed = Some((id, trouble.clone()));
+            slot.unserved = Some((id, Some(trouble.clone())));
             // A refusal is the answer until the section changes. A lost answer is none.
             if matches!(trouble, Trouble::Refused(_)) {
                 slot.revision = slot.number_in(&ask.revisions);
@@ -558,12 +613,22 @@ impl PortFeedStore {
                 revision: 0,
                 started_utc: None,
                 answered: 0,
-                failed: None,
+                unserved: None,
+                waits: None,
+                asks_again_at: None,
             });
             self.slots.len() - 1
         });
         &mut self.slots[at]
     }
+}
+
+/// How long the server says to wait before the next request, if it does.
+fn wait_of(frame: &Value) -> Option<Duration> {
+    let time = |key: &str| frame[key].as_i64();
+    let (again, now) = time("ask_again_utc").zip(time("now_utc"))?;
+    let secs = u64::try_from(again - now).unwrap_or(0).max(1);
+    Some(Duration::from_secs(secs))
 }
 
 fn on_screen(windows: &HashMap<&'static str, Vec<PortSections>>, slot: &Slot) -> bool {
@@ -741,7 +806,8 @@ mod tests {
     #[test]
     fn it_reads_every_section_of_every_sample() {
         let mut server = RecordedServer::new();
-        let of_ports = |(feed, _): &(String, Value)| feed.starts_with("port.");
+        let of_ports =
+            |(feed, _): &(String, Value)| feed.starts_with("port.") && feed != PASSAGE_FEED;
         for (feed, frame) in server.frames.clone().into_iter().filter(of_ports) {
             let names: Vec<String> =
                 serde_json::from_value(frame["params"]["sections"].clone()).unwrap();
@@ -937,6 +1003,7 @@ mod tests {
         let id = server.asked[0].id;
         let mut late = server.frames["port.trade"].clone();
         late["ship"]["hull_name"] = json!("Copperfinch");
+        late["ship"]["voyage"] = json!({ "status": "under_way" });
         for event in [
             panel("port.trade", late),
             OutputEvent::Sys(RichText::plain(TOO_FAST)),
@@ -944,9 +1011,8 @@ mod tests {
             let event = Box::new(event);
             server.deliver(&OutputEvent::Reply { id, event });
         }
-        // The voyage bar goes by the last answer that was taken.
-        let ship = &server.app.panels().get("port.trade").unwrap()["ship"];
-        assert_eq!(ship["hull_name"], "Salt Moth");
+        // The strip of the voyage goes by the last answer that was taken.
+        assert!(!server.app.port_walk.has_voyage());
         assert_eq!(server.screen(), screen);
     }
 
@@ -1043,7 +1109,9 @@ mod tests {
     fn an_older_answer_after_a_newer_one_is_dropped() {
         let mut server = RecordedServer::new();
         let clock = |server: &mut RecordedServer, now: u64| {
-            server.frames.get_mut("port.trade").unwrap()["now_utc"] = json!(now);
+            let trade = server.frames.get_mut("port.trade").unwrap();
+            trade["now_utc"] = json!(now);
+            trade["balance_minor"] = json!(now);
         };
         clock(&mut server, 1);
         server.latency = 4 * ASKED;
@@ -1057,9 +1125,8 @@ mod tests {
             let ship = data(&server, "port.trade", "ship");
             assert_eq!(ship.frame()["now_utc"], 2);
             assert_eq!((ship.old, &ship.trouble), (false, &None));
-            // The voyage bar goes by the last answer that was taken.
-            let trade = server.app.panels().get("port.trade").unwrap();
-            assert_eq!(trade["now_utc"], 2);
+            // The drawer goes by the last answer that was taken.
+            assert_eq!(server.app.port_walk.credits_minor(), Some(2));
             server.pass(4 * ASKED);
         }
     }
@@ -1416,14 +1483,15 @@ mod tests {
         );
     }
 
-    /// The relief cruiser still reads text. When it has moved, the server notes no command here.
+    /// The end-user registry still reads text. When it has moved, the server notes no command here.
     #[test]
     fn the_recorded_server_notes_the_commands_that_a_window_sends_by_itself() {
         let mut server = RecordedServer::new();
-        server.press(b"\x02");
+        // World Affairs.
+        server.press(b"\x1b[24~");
         assert_eq!(server.commands, [""; 0]);
-        server.press(b"5");
-        assert!(server.commands.contains(&"+relayfleet".to_owned()));
+        server.press(b"3");
+        assert!(server.commands.contains(&"+enduser".to_owned()));
     }
 
     // ---- a key from its gate ----

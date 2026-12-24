@@ -86,7 +86,9 @@ fn a_first_press_runs_out_after_eight_seconds() {
     ] {
         let mut server = trade_tab();
         server.app.port_walk.drawer = Some(kind);
-        server.pass(ANSWERED);
+        // The passage waits for the list of ports.
+        answered(&mut server);
+        answered(&mut server);
         let waits = |server: &mut RecordedServer, time: Duration| {
             let (_, at) = server.app.port_walk.armed_drawer_action.as_mut().unwrap();
             *at = at.checked_sub(time).unwrap();
@@ -214,7 +216,7 @@ fn filling_the_tank_and_the_stores_asks_first_and_goes_out_once() {
     ] {
         let mut server = trade_tab();
         server.app.port_walk.drawer = Some(kind);
-        server.pass(ANSWERED);
+        answered(&mut server);
         server.press(&[key]);
         assert_eq!(sent(&mut server), NOTHING);
         says(&mut server, terms);

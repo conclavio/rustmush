@@ -44,7 +44,7 @@ pub(super) fn ran_out(feeds: DeskFeeds<'_>) -> Option<i64> {
 }
 
 /// A text that can be empty, and a name whose thing can be gone by now.
-fn text(row: &Value, key: &str, none: &str) -> String {
+pub(super) fn text(row: &Value, key: &str, none: &str) -> String {
     match row.get(key) {
         Some(value) if value.is_null() || value == "" => none.to_owned(),
         _ => word(row, key),

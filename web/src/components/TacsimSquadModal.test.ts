@@ -13,6 +13,7 @@ import { GameApp } from "$lib/game.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import type { OutputEvent } from "$lib/proto";
 import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
+import { emptyComplianceAndTicketsState } from "$lib/tacsim/complianceAndTickets";
 
 class FakeSocket {
   url: string;
@@ -95,18 +96,6 @@ function makeConnectedApp(): { app: GameApp; socket: FakeSocket } {
 }
 
 describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
-  it("B-344: paying the fleet asks twice", async () => {
-    const { app } = makeConnectedApp();
-    const onCmd = vi.fn();
-    render(TacsimSquadModal, { props: { app, onCmd, onClose: vi.fn() } });
-    await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
-    await fireEvent.click(screen.getByRole("button", { name: "Fund Fleet" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    expect(screen.getByText(/^Press again to send/).textContent).toContain("pledges six payments of 10,000cr from the Fleet treasury");
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Fund" }));
-    expect(onCmd.mock.calls).toEqual([["+relayfleet/fund"]]);
-  });
-
   it("B-01: a recap shows as it came, and nothing is read from it", () => {
     const { app, socket } = makeConnectedApp();
     let seq = 1;
@@ -115,10 +104,10 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
-      "  Lunar relay foundry #410 at #88; org:12; vault v9.",
+      "  The Registry takes no end-user registrations on this world.",
     ];
     recap.forEach(sendSys);
-    expect(app.tacsim.relayFoundryAndMuster.hasFoundryData).toBe(false);
+    expect(app.tacsim.complianceAndTickets).toEqual(emptyComplianceAndTicketsState());
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 
@@ -157,33 +146,22 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
     const view = render(TacsimSquadModal, { props: { app, onCmd, onClose: vi.fn() } });
 
-    // B-185: Relay (uncommissioned foundry, absent fleet)
+    // B-190: Server flood/queue refusals remain visible in scrollback during silent refresh
     socket.sent.length = 0;
     await fireEvent.click(screen.getByRole("button", { name: /Relay Net/i }));
     await tick();
-    sendSys("The lunar relay foundry has not been commissioned yet.");
-    sendSys("Fleet program not present.");
-
-    // B-190: Server flood/queue refusals remain visible in scrollback during silent refresh
+    app.tacsim.refreshEndUser(true);
+    sendSys("The Registry takes no end-user registrations on this world.");
     sendSys("You're doing that too fast.");
     sendSys("Too many commands queued.");
     sendSys("Too many actions are committing right now.");
     const scrollAfter = app.scrollback.entries
       .flatMap((b) => b.lines.map((l) => l.map((s) => s.text).join("")))
       .join("\n");
-    expect(scrollAfter).not.toContain("The lunar relay foundry has not been commissioned yet.");
-    expect(scrollAfter).not.toContain("Fleet program not present.");
+    expect(scrollAfter).not.toContain("takes no end-user registrations");
     expect(scrollAfter).toContain("You're doing that too fast.");
     expect(scrollAfter).toContain("Too many commands queued.");
     expect(scrollAfter).toContain("Too many actions are committing right now.");
-
-    // B-028: the one-time stock issue is named for what it does, and asks before it sends.
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Issue Stock" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Issue" }));
-    expect(onCmd.mock.calls).toEqual([["+relaypair/stock"]]);
-    expect(screen.getByRole("button", { name: "Issue Stock" })).toBeTruthy();
 
     // T-18: Exercise Billets, Travel & Watch, Seats & Orders, Black Box, Law, and Notes tabs
     await fireEvent.click(screen.getByRole("button", { name: /Billets/i }));
@@ -199,15 +177,11 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Notes/i }));
     await tick();
 
-    // B-161: Newly mapped reply-window heads populate miningClaimLines and sailingOrderLines
+    // B-161: Newly mapped reply-window heads populate miningClaimLines
     app.submit("+claim/list");
     sendSys("Your claims (1 of 3):");
     sendSys("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.");
     expect(app.tacsim.miningClaimLines.length).toBeGreaterThan(0);
-
-    app.submit("+ship/plan");
-    sendSys("The sailing plan from order 1 (revision 3):");
-    expect(app.tacsim.sailingOrderLines.length).toBeGreaterThan(0);
 
     // B-166 & B-191: Avatar null reset & spaceClampedDerelict clear on disconnect/reset
     app.tacsim.observeAvatarPanel({

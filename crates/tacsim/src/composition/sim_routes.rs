@@ -18,7 +18,7 @@
 
 use crate::TacsimStore;
 use mush_core::{CanonicalId, Ctx, ObjId, World};
-use mush_sim::{CarrierHooks, CarrierJourney, RouteCatalog, RouteDef};
+use mush_sim::{CarrierHooks, CarrierJourney, JourneyState, RouteCatalog, RouteDef};
 
 /// The one route catalog, handed to `SimulationModule::with_route_catalog` at
 /// composition. Holds nothing: it reads the per-world `TacsimStore`.
@@ -95,10 +95,24 @@ impl CarrierHooks for TacsimCarrierHooks {
 
     /// Doc 53 unit CL.8: each reader's `space.cockpit` names their own station, and a captain
     /// who holds none has the command only while nobody else does. It names the port of her
-    /// passage too.
+    /// passage too. A ship whose passage stopped, was diverted, or ended in a loss may be lost now, or
+    /// back (doc 53c §3.19).
     fn helm_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
-        if crate::port::ship::hull_view(ctx.w, host).is_some() {
-            crate::space::commands::push_helm_panels(ctx, host, crate::port::owned::may_take_out);
+        if crate::port::ship::hull_view(ctx.w, host).is_none() {
+            return;
+        }
+        crate::space::commands::push_helm_panels(ctx, host, crate::port::owned::may_take_out);
+        let book = ctx.w.module_state::<mush_sim::JourneyBook>();
+        let state = book.and_then(|book| book.get(host)).map(|j| j.state());
+        if matches!(
+            state,
+            Some(
+                JourneyState::Failed
+                    | JourneyState::Captured { .. }
+                    | JourneyState::Diverted { .. }
+            )
+        ) {
+            crate::port_finance_feed::ship_lost_or_found(ctx.w, host);
         }
     }
 
