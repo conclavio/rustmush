@@ -693,7 +693,10 @@ mod tests {
         content.latches.set(
             Applied::new(
                 id(ROOM_PACK),
-                4,
+                mush_content::parse_pack(crate::definitions::content::CERES_JSON)
+                    .unwrap()
+                    .manifest()
+                    .version(),
                 DefinitionDigest::from_bytes([3; 32]),
                 ClockStamp {
                     clock: ClockRef::WorldIc { generation: 1 },

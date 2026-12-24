@@ -876,7 +876,9 @@ fn docked_at_stickney(rig: &mut Rig, cargo: &[(&str, u64)]) -> (ObjId, HullRow) 
 /// Kirkwood boundary to reach Stickney; the customs picket stops a hull there however late she
 /// crosses, and the picket is not this suite's subject.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut serde_json::Value)) -> String {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+            .expect("the lane is JSON");
     doc["entries"]["ceres_stickney"]["def"]["legs"][0]["interdiction"] = serde_json::json!(0);
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);

@@ -30,6 +30,7 @@ pub mod apply;
 pub mod latch;
 pub mod module;
 pub mod pack;
+pub mod shipped;
 
 pub use apply::{
     Appliers, ApplyError, ApplyReport, EntryApplier, PLAN_FINGERPRINT_CHARS,

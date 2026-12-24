@@ -771,10 +771,11 @@ fn two_packs_declaring_one_definition_id_refuse_naming_both() {
     });
     let error = Catalog::build(&twin, tacsim::NS).expect_err("one id names one definition");
     let message = error.to_string();
+    let version = crate::support::version_of(content::VISUAL_MK1_JSON);
     assert!(
         message.contains("tacsim.sensor.visual_mk1")
-            && message.contains("tacsim.pack.visual_mk1@1")
-            && message.contains("tacsim.pack.visual_mk2@1"),
+            && message.contains(&format!("tacsim.pack.visual_mk1@{version}"))
+            && message.contains(&format!("tacsim.pack.visual_mk2@{version}")),
         "{message}"
     );
 }

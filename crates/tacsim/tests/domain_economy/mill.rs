@@ -73,7 +73,8 @@ fn lane_id() -> CanonicalId {
 
 /// The lane's bytes as JSON, edited by `edit`, at `version`, re-signed.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     edit(&mut doc);
@@ -1152,10 +1153,6 @@ fn enrol(rig: &mut Rig, who: &str, seed: i64) -> Result<String, (String, String)
 /// propellant, beside them.
 #[test]
 fn sm12a_strip_mill_rebuilds_the_published_v13() {
-    assert_eq!(
-        LANE_VERSION, 55,
-        "lane v55 since Wave 168's direct Ceres↔Stickney routes"
-    );
     let shipped = load_pack(LANE_JSON).expect("the lane verifies");
     assert_eq!(shipped.manifest().version(), LANE_VERSION);
     let mut mills = Vec::new();

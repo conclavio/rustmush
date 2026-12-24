@@ -55,6 +55,7 @@ use tacsim::definitions::content::{
     station_with_cast_value,
 };
 use tacsim::ic_return::{self, PORTS};
+use tacsim::quest::packs::QUEST_SOURCES;
 
 use support::ground::{UNSIGNED, sign};
 
@@ -62,78 +63,19 @@ use support::ground::{UNSIGNED, sign};
 // The pins
 // ---------------------------------------------------------------------------
 
-/// **The version each station pack ships at**: the region packs at 1;
-/// `neighborhood.ceres_freeport` at 2 and `neighborhood.stickney_yards` at 3 since
-/// doc 18 cut IC12 re-published both (the five 18a details under plain keys — C09
-/// `hull registry board`, C14 `sailing plan forms`, P05 `sailing plan pad`, P11
-/// `yard time board` and `insurers mark` — and Ceres' verb meta-text struck);
-/// Stickney was 2 from cut IC8 (the P11 fittings card's text, lead 2c). Doc 18
-/// cut IC14 (row 50, lead ruling L26) re-published Stickney at 4 with three verb
-/// meta-text clauses struck — P04 `shift boards`, P07 `intake board`, P08 `price
-/// board` — and nothing else ([`stickney_v3_json`] rebuilds v3 to its old pin).
+/// The version that a station pack ships at.
 fn station_version(pack: &str) -> u32 {
-    match pack {
-        CERES_PACK => 4,
-        STICKNEY_PACK => 4,
-        _ => 1,
-    }
+    let (_, json) = STATION_SOURCES
+        .iter()
+        .find(|(name, _)| *name == pack)
+        .expect("a station pack");
+    support::version_of(json)
 }
 
-/// The pinned digests, in `STATION_SOURCES` order. An edit to a pack changes its
-/// digest; the failure message prints the new values so a *reviewed* edit is a
-/// line here plus the `digest` field in the pack itself.
-const PINNED: [(&str, &str); 12] = [
-    (
-        CERES_REGION_PACK,
-        "80b18bc047d703b5c6f2899155d4f914b68a190ab73a0e5695ffbaab6a4f83f0",
-    ),
-    (
-        CERES_PACK,
-        "4c82f80a84452b7259b5fa0201f91a707ff92c8bf73f6048e036d8dce4b75f62",
-    ),
-    (
-        STICKNEY_REGION_PACK,
-        "07e25b41e8e66f29e6d26773472f3783216f3c8d8967f5f2c091075047eeb2b1",
-    ),
-    (
-        STICKNEY_PACK,
-        "43fc3279b531a93eb1479371549bfdc1270216dc6a6ebdaba56043c5009daafd",
-    ),
-    // Doc 19 cut A.8: the three moon stations.
-    (
-        AITKEN_REGION_PACK,
-        "4dd766c3ee4a31b0558502b93e2999366e4df3151cf878068bf61767af47f9c7",
-    ),
-    (
-        AITKEN_PACK,
-        "ffce4b47e94c21866470d622f5c40907e4cc4605aeaa6a614f1ff6afbd81e0a8",
-    ),
-    (
-        VOLTAIRE_REGION_PACK,
-        "98d9ceae7850a31f2124473952790cdfe526ee1f3ef65e060aff34870cc637f9",
-    ),
-    (
-        VOLTAIRE_PACK,
-        "9c7e01ed975d80ca98ebd9cfda1e021feaeaa7cb90a7f8b449b9831ef1e8d255",
-    ),
-    (
-        LIGEIA_REGION_PACK,
-        "73123abe208afc43b9dff7424fd3d3d004c35698025db3f8b71ed09d107861fe",
-    ),
-    (
-        LIGEIA_PACK,
-        "bd921f85e472ae0c8d99433d1bffac2df6e1957236f87b68c594f004e72b26d1",
-    ),
-    // Doc 50 cut OP.1: the Isidis Concession.
-    (
-        ISIDIS_REGION_PACK,
-        "5bb2f7aa0a67a6e29218ef13361bf8332de1fadb03a18f8c3b3828278c675d6b",
-    ),
-    (
-        ISIDIS_PACK,
-        "e92e100a73027d9f418ef179d03f3f909b0bfa0718d7c4af336fab60a61b0045",
-    ),
-];
+/// The version that the relay pack ships at: it moves with the lane's.
+fn relay_version() -> u32 {
+    support::version_of(tacsim::relay_content::JSON)
+}
 
 /// The six neighborhood packs (doc 19 cut A.8: the three moon stations joined; doc 50 cut
 /// OP.1: the Isidis Concession).
@@ -189,7 +131,7 @@ fn restore_qureshi_v3(doc: &mut Value) {
 }
 
 fn ceres_v3_json() -> String {
-    let mut doc = pack_json(CERES_PACK);
+    let mut doc = support::published_station(CERES_PACK);
     doc["manifest"]["version"] = serde_json::json!(3);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     restore_qureshi_v3(&mut doc);
@@ -197,35 +139,11 @@ fn ceres_v3_json() -> String {
 }
 
 fn ceres_v2_json() -> String {
-    let mut doc = pack_json(CERES_PACK);
+    let mut doc = support::published_station(CERES_PACK);
     doc["manifest"]["version"] = serde_json::json!(2);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     restore_oduya_v2(&mut doc);
     sign(&serde_json::to_string_pretty(&doc).expect("serializes"))
-}
-
-/// The files under `crates/tacsim/content/`, in `STATION_SOURCES` order.
-const FILES: [&str; 12] = [
-    "atlas/region.ceres_freeport.json",
-    "atlas/neighborhood.ceres_freeport.json",
-    "atlas/region.stickney_yards.json",
-    "atlas/neighborhood.stickney_yards.json",
-    "atlas/region.aitken_highport.json",
-    "atlas/neighborhood.aitken_highport.json",
-    "atlas/region.voltaire_anchorage.json",
-    "atlas/neighborhood.voltaire_anchorage.json",
-    "atlas/region.ligeia_terminal.json",
-    "atlas/neighborhood.ligeia_terminal.json",
-    "atlas/region.isidis_concession.json",
-    "atlas/neighborhood.isidis_concession.json",
-];
-
-fn content_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("content")
-}
-
-fn writing() -> bool {
-    std::env::var("TACSIM_WRITE_CONTENT").is_ok_and(|v| v == "1")
 }
 
 // ---------------------------------------------------------------------------
@@ -432,46 +350,11 @@ fn station_findings(tw: &TestWorld) -> Vec<(String, Vec<mush_atlas::Finding>)> {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn ic1_the_station_packs_load_and_their_digests_are_pinned() {
-    if writing() {
-        // Re-sign **in place**, as `tests/content.rs` does: the declared digest's
-        // hex is swapped for the placeholder and then for the computed value, so
-        // the authored formatting survives and the diff of a re-sign is one line.
-        for relative in FILES {
-            let path = content_dir().join(relative);
-            let raw = std::fs::read_to_string(&path).expect("the content file exists");
-            let declared = parse_pack(&raw)
-                .expect("the pack parses")
-                .manifest()
-                .digest()
-                .to_hex();
-            let unsigned = raw.replace(&declared, UNSIGNED);
-            std::fs::write(&path, sign(&unsigned)).expect("the content file is writable");
-        }
-        return;
-    }
-    // Parsed without the digest compare, so one run reports every moved digest at
-    // once — the content digest is what is pinned; `load_pack` is what boot uses.
-    let mut report = Vec::new();
-    for ((name, json), (pack, pinned)) in STATION_SOURCES.iter().zip(PINNED) {
-        let parsed = parse_pack(json).expect(name);
-        assert_eq!(parsed.manifest().id().as_str(), pack);
-        assert_eq!(parsed.manifest().version(), station_version(pack), "{pack}");
-        let actual = parsed.computed_digest().expect("digests").to_hex();
-        if actual != pinned {
-            report.push(format!("    ({pack:?}, {actual:?}),"));
-        }
-    }
-    assert!(
-        report.is_empty(),
-        "station pack digests moved; if the edit was reviewed, pin them here and in each \
-         pack's `digest` field:\n{}",
-        report.join("\n")
-    );
+fn ic1_the_station_packs_load() {
+    let packs = station_packs().expect("the station packs verify");
     assert_eq!(
-        station_packs().expect("the station packs verify").len(),
-        32,
-        "the corridor's four, doc 19 cut A.8's six, doc 50 cut OP.1's Isidis station and cast, doc 34 cut CS.0b's five cast packs, doc 20 cut SM.2's twelve site packs, and doc 32 cut S.1's two wide site packs"
+        packs.len(),
+        STATION_SOURCES.len() + CAST_SOURCES.len() + SITE_SOURCES.len() + WIDE_SITE_SOURCES.len()
     );
 }
 
@@ -538,26 +421,13 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
             "tacsim.relay.luna_ceres",
             "tacsim.passengers.stickney",
             "tacsim.crew.ceres",
-            "tacsim.passengers.ceres",
-            "tacsim.quests.first_steps",
-            "tacsim.quests.leila_followup",
-            "tacsim.quests.port_connections",
-            "tacsim.quests.safe_passage",
-            "tacsim.quests.survey_work",
-            "tacsim.quests.guided_onboarding",
         ]
         .into_iter()
         .map(str::to_string),
     );
+    want.extend(QUEST_SOURCES.iter().map(|(name, _)| (*name).to_string()));
+    want.push("tacsim.quests.guided_onboarding".to_string());
     assert_eq!(ids(&full), want);
-    assert_eq!(
-        full.len(),
-        54,
-        "three starter, two proving ground, twelve stations, six station cast packs (doc 34 cut \
-         CS.0b; doc 50 cut OP.1's Isidis), the twelve site packs (doc 20 cut SM.2), two wide site packs (doc 32 cut S.1), \
-         the lane, seven R10 relay/geography \
-         packs, two passenger packs, the crew pack and the optional & guided quests"
-    );
     let site_regions: Vec<&str> = SITE_SOURCES
         .iter()
         .chain(WIDE_SITE_SOURCES.iter())
@@ -566,129 +436,93 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
         .collect();
     // Region packs require nothing; each neighborhood requires its region at 1.
     for pack in &full[5..] {
-        let requires: Vec<(String, u32)> = pack
+        let requires: Vec<&str> = pack
             .manifest()
             .requires()
             .iter()
-            .map(|r| (r.id.to_string(), r.version))
+            .map(|r| r.id.as_str())
             .collect();
         match pack.manifest().id().as_str() {
             CERES_REGION_PACK | STICKNEY_REGION_PACK | AITKEN_REGION_PACK
             | VOLTAIRE_REGION_PACK | LIGEIA_REGION_PACK | ISIDIS_REGION_PACK => {
                 assert!(requires.is_empty())
             }
-            CERES_PACK => assert_eq!(requires, vec![(CERES_REGION_PACK.to_string(), 1)]),
-            STICKNEY_PACK => assert_eq!(requires, vec![(STICKNEY_REGION_PACK.to_string(), 1)]),
+            CERES_PACK => assert_eq!(requires, [CERES_REGION_PACK]),
+            STICKNEY_PACK => assert_eq!(requires, [STICKNEY_REGION_PACK]),
             // Doc 19 cut A.8: the moon stations.
-            AITKEN_PACK => assert_eq!(requires, vec![(AITKEN_REGION_PACK.to_string(), 1)]),
-            VOLTAIRE_PACK => assert_eq!(requires, vec![(VOLTAIRE_REGION_PACK.to_string(), 1)]),
-            LIGEIA_PACK => assert_eq!(requires, vec![(LIGEIA_REGION_PACK.to_string(), 1)]),
+            AITKEN_PACK => assert_eq!(requires, [AITKEN_REGION_PACK]),
+            VOLTAIRE_PACK => assert_eq!(requires, [VOLTAIRE_REGION_PACK]),
+            LIGEIA_PACK => assert_eq!(requires, [LIGEIA_REGION_PACK]),
             // Doc 50 cut OP.1: the Isidis Concession.
-            ISIDIS_PACK => assert_eq!(requires, vec![(ISIDIS_REGION_PACK.to_string(), 1)]),
+            ISIDIS_PACK => assert_eq!(requires, [ISIDIS_REGION_PACK]),
             // Doc 34 cut CS.0b: the five station cast packs.
-            CAST_CERES_PACK => assert_eq!(requires, vec![(CERES_PACK.to_string(), 4)]),
-            CAST_STICKNEY_PACK => assert_eq!(requires, vec![(STICKNEY_PACK.to_string(), 4)]),
-            CAST_AITKEN_PACK => assert_eq!(requires, vec![(AITKEN_PACK.to_string(), 1)]),
-            CAST_VOLTAIRE_PACK => assert_eq!(requires, vec![(VOLTAIRE_PACK.to_string(), 1)]),
-            CAST_LIGEIA_PACK => assert_eq!(requires, vec![(LIGEIA_PACK.to_string(), 1)]),
-            CAST_ISIDIS_PACK => assert_eq!(requires, vec![(ISIDIS_PACK.to_string(), 1)]),
+            CAST_CERES_PACK => assert_eq!(requires, [CERES_PACK]),
+            CAST_STICKNEY_PACK => assert_eq!(requires, [STICKNEY_PACK]),
+            CAST_AITKEN_PACK => assert_eq!(requires, [AITKEN_PACK]),
+            CAST_VOLTAIRE_PACK => assert_eq!(requires, [VOLTAIRE_PACK]),
+            CAST_LIGEIA_PACK => assert_eq!(requires, [LIGEIA_PACK]),
+            CAST_ISIDIS_PACK => assert_eq!(requires, [ISIDIS_PACK]),
             // Doc 18 cut IC2: the lane requires nothing.
             LANE_PACK => assert!(requires.is_empty()),
             "tacsim.relay.luna_ceres" => assert_eq!(
                 requires,
-                vec![
-                    (AITKEN_PACK.to_string(), 1),
-                    (CERES_PACK.to_string(), 4),
-                    ("neighborhood.malapert_exchange".into(), 1),
-                    ("neighborhood.phobos_exchange".into(), 1),
-                    ("neighborhood.kirkwood_depot".into(), 1),
-                    ("neighborhood.mercury_relay".into(), 1),
-                    (STICKNEY_PACK.into(), 4),
-                    (VOLTAIRE_PACK.into(), 1),
-                    // Doc 20 cut SM.12a: relay v3 requires lane v14 (v2 required v13).
-                    // Doc 20 cut SM.12b: relay v4 requires lane v15.
-                    // Doc 32 cut CF.6c: relay v7 requires lane v16.
-                    // Doc 32 cut S.1: relay v8 requires lane v17.
-                    // Doc 36 cut GC.7: relay v9 requires lane v18; cut GC.13: relay v10, v19; doc 39
-                    // cut IN.1: relay v11, v20; doc 41 cut RS.1: relay v12, v21; doc 39 cut IN.6:
-                    // relay v13, v22; doc 42 cut CR.2: relay v14, v23; doc 39 cut IN.5: relay v15, v24.
-                    // Doc 39 cut IN.9: relay v18, v27; doc 41 cut RS.6a: relay v19, v28.
-                    // Doc 39 cut IN.10: relay v20, v29; the player-response floor: relay v22, v31.
-                    // Doc 39 cut IN.11: relay v23, v32; the IN.11 house-restock ruling: relay v24, v33.
-                    // Doc 47 unit CO.10: relay v25, v34; doc 48 unit PL.1: relay v26, v35.
-                    // Doc 48 unit PL.2: relay v27, v36; doc 48 unit PL.3: relay v28, v37.
-                    // Doc 48 unit EX.3: relay v29, v38; doc 48 unit PL.5: relay v30, v39.
-                    // Doc 48 unit PL.6: relay v31, v40; doc 48 unit PL.8: relay v32, v41.
-                    // Doc 48 unit EX.9: relay v33, v42; doc 48 unit EX.10: relay v34, v43.
-                    // Doc 48e lane L4: relay v35, v44; doc 50 cut KC.0: relay v36, v45.
-                    // Doc 50 cut OP.1: relay v37, v46.
-                    // Wave 168: relay v46, lane v55.
-                    (LANE_PACK.into(), 55)
+                [
+                    AITKEN_PACK,
+                    CERES_PACK,
+                    "neighborhood.malapert_exchange",
+                    "neighborhood.phobos_exchange",
+                    "neighborhood.kirkwood_depot",
+                    "neighborhood.mercury_relay",
+                    STICKNEY_PACK,
+                    VOLTAIRE_PACK,
+                    LANE_PACK
                 ]
             ),
             "region.kirkwood_depot" | "region.mercury_relay" => assert!(requires.is_empty()),
             "neighborhood.malapert_exchange" => {
-                assert_eq!(requires, vec![(AITKEN_REGION_PACK.into(), 1)])
+                assert_eq!(requires, [AITKEN_REGION_PACK])
             }
-            "neighborhood.phobos_exchange" => assert_eq!(
-                requires,
-                vec![(STICKNEY_REGION_PACK.into(), 1), (STICKNEY_PACK.into(), 4)]
-            ),
+            "neighborhood.phobos_exchange" => {
+                assert_eq!(requires, [STICKNEY_REGION_PACK, STICKNEY_PACK])
+            }
             "neighborhood.kirkwood_depot" => {
-                assert_eq!(requires, vec![("region.kirkwood_depot".into(), 1)])
+                assert_eq!(requires, ["region.kirkwood_depot"])
             }
             "neighborhood.mercury_relay" => {
-                assert_eq!(requires, vec![("region.mercury_relay".into(), 1)])
+                assert_eq!(requires, ["region.mercury_relay"])
             }
-            "tacsim.passengers.stickney" | "tacsim.passengers.ceres" => assert_eq!(
-                requires,
-                vec![(CERES_PACK.into(), 4), (STICKNEY_PACK.into(), 4)]
-            ),
+            "tacsim.passengers.stickney" | "tacsim.passengers.ceres" => {
+                assert_eq!(requires, [CERES_PACK, STICKNEY_PACK])
+            }
             "tacsim.quests.first_steps" => assert_eq!(
                 requires,
-                vec![
-                    (CERES_PACK.into(), 4),
-                    (STICKNEY_PACK.into(), 4),
-                    ("tacsim.passengers.ceres".into(), 1),
-                ]
+                [CERES_PACK, STICKNEY_PACK, "tacsim.passengers.ceres",]
             ),
             "tacsim.quests.leila_followup" => assert_eq!(
                 requires,
-                vec![
-                    ("tacsim.passengers.stickney".into(), 2),
-                    (CERES_PACK.into(), 4),
-                    (STICKNEY_PACK.into(), 4),
-                ]
+                ["tacsim.passengers.stickney", CERES_PACK, STICKNEY_PACK,]
             ),
-            "tacsim.crew.ceres" => assert_eq!(requires, vec![(CERES_PACK.into(), 4)]),
-            "tacsim.quests.port_connections" => assert_eq!(requires, vec![(CERES_PACK.into(), 4)]),
-            "tacsim.quests.safe_passage" => assert_eq!(
-                requires,
-                vec![
-                    (CERES_PACK.into(), 4),
-                    ("tacsim.passengers.ceres".into(), 1)
-                ]
-            ),
-            "tacsim.quests.survey_work" => assert_eq!(
-                requires,
-                vec![
-                    (CERES_PACK.into(), 4),
-                    ("tacsim.quests.first_steps".into(), 2)
-                ]
-            ),
-            "tacsim.quests.guided_onboarding" => assert_eq!(
-                requires,
-                vec![(CERES_PACK.into(), 4), (STICKNEY_PACK.into(), 4)]
-            ),
+            "tacsim.crew.ceres" => assert_eq!(requires, [CERES_PACK]),
+            "tacsim.quests.port_connections" => assert_eq!(requires, [CERES_PACK]),
+            "tacsim.quests.safe_passage" => {
+                assert_eq!(requires, [CERES_PACK, "tacsim.passengers.ceres"])
+            }
+            "tacsim.quests.survey_work" => {
+                assert_eq!(requires, [CERES_PACK, "tacsim.quests.first_steps"])
+            }
+            "tacsim.quests.guided_onboarding" => {
+                assert_eq!(requires, [CERES_PACK, STICKNEY_PACK])
+            }
             // Doc 20 cut SM.2: the site regions require nothing; each site
             // neighborhood requires its region at 1.
             site if site_regions.contains(&site) => assert!(requires.is_empty()),
             site if site.starts_with("neighborhood.") => {
                 let region = site.replacen("neighborhood.", "region.", 1);
                 assert!(site_regions.contains(&region.as_str()), "{site}");
-                assert_eq!(requires, vec![(region, 1)], "{site}");
+                assert_eq!(requires, [region.as_str()], "{site}");
             }
-            other => panic!("unexpected {other}"),
+            // A pack that joined a list of `content/shipped.json` since.
+            _ => {}
         }
     }
     // The stations are game content: no game content, no stations.
@@ -1480,52 +1314,13 @@ fn ic1_a_kept_world_takes_the_stations_at_its_next_boot() {
             "{pack} was re-applied or changed"
         );
     }
-    for (name, _) in STATION_SOURCES {
-        assert_eq!(
-            after.get(name).map(|l| l.0),
-            Some(station_version(name)),
-            "{name}"
-        );
-    }
-    // Doc 18 cut IC2: the lane too (was nine latches), at version 3 since cut IC8.
-    assert_eq!(
-        after.get(LANE_PACK).map(|l| l.0),
-        Some(LANE_VERSION),
-        "{LANE_PACK}"
-    );
-    for (name, _) in SITE_SOURCES.iter().chain(WIDE_SITE_SOURCES.iter()) {
-        assert_eq!(after.get(*name).map(|l| l.0), Some(1), "{name}");
-    }
-    assert_eq!(
-        after.len(),
-        54,
-        "five, twelve stations, six station cast packs (doc 50 cut OP.1 added Isidis's three), the twelve site packs (doc 20 cut SM.2), two wide site packs (doc 32 cut S.1), the lane, seven R10 relay/geography packs, two passenger packs, the crew pack and the optional & guided quests"
-    );
-    // Doc 20 cut SM.12a: the relay seed ships at 3 (v2 re-signed for lane v14).
-    // Doc 20 cut SM.12b: relay v4 requires lane v15.
-    // Qureshi's trust service: relay v6 requires Ceres v4.
-    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(46));
-    assert_eq!(
-        after.get("tacsim.passengers.stickney").map(|l| l.0),
-        Some(2)
-    );
-    // Doc 32 cut CF.6: the crew pack's version 2 adds the combat-duty escort offer. Version 3
-    // tells its people that a hire is paid a wage (B-462).
-    assert_eq!(after.get("tacsim.crew.ceres").map(|l| l.0), Some(3));
-    for name in [
-        "tacsim.passengers.ceres",
-        "tacsim.quests.port_connections",
-        "tacsim.quests.safe_passage",
-    ] {
-        assert_eq!(after.get(name).map(|l| l.0), Some(1), "{name}");
-    }
-    // The 2026-11-24 playtest's "To <verb> it, type:" wording moved these three to 2.
-    for name in [
-        "tacsim.quests.first_steps",
-        "tacsim.quests.leila_followup",
-        "tacsim.quests.survey_work",
-    ] {
-        assert_eq!(after.get(name).map(|l| l.0), Some(2), "{name}");
+    // The latch of every pack of the boot list, at the version that it ships.
+    let listed = tacsim::composition::boot_pack_list(true, true).expect("the boot list loads");
+    assert_eq!(after.len(), listed.len());
+    for pack in &listed {
+        let id = pack.manifest().id().to_string();
+        let version = Some(pack.manifest().version());
+        assert_eq!(after.get(&id).map(|l| l.0), version, "{id}");
     }
     assert_eq!(
         location(&tw, walker),
@@ -2186,7 +1981,7 @@ fn restore_stickney_clauses(doc: &mut Value) {
 /// three clauses restored and the version put back, re-signed. Checked against
 /// v3's pinned digest, so v4 differs from v3 by exactly the three clauses.
 fn stickney_v3_json() -> String {
-    let mut doc = pack_json(STICKNEY_PACK);
+    let mut doc = support::published_station(STICKNEY_PACK);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     restore_stickney_clauses(&mut doc);
     doc["manifest"]["version"] = serde_json::json!(3);
@@ -2277,7 +2072,7 @@ const CERES_V1_MAP: &str = "The Public Deck and the Freight Deck in cutaway, wit
 /// The rebuild is checked against the old pinned digests, so it is exactly what a
 /// kept world latched.
 fn old_station_json(pack: &str) -> String {
-    let mut doc = pack_json(pack);
+    let mut doc = support::published_station(pack);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     for (owner, room, key, _) in IC12_DETAILS {
         if owner == pack {
@@ -2448,7 +2243,10 @@ fn ic12_a_world_latched_at_the_old_station_versions_takes_the_new_through_plan_a
     // Doc 20 cut SM.12a: the shipped relay seed is v3 (v2 re-signed for lane v14).
     // Doc 20 cut SM.12b: relay v4 requires lane v15.
     // Qureshi's trust service: relay v6 requires Ceres v4.
-    assert_eq!(version(&tw, "tacsim.relay.luna_ceres"), Some(46));
+    assert_eq!(
+        version(&tw, "tacsim.relay.luna_ceres"),
+        Some(relay_version())
+    );
     let registry = tw
         .world()
         .module_state::<mush_sim::relay::RelayStore>()

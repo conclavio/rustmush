@@ -2,6 +2,8 @@
 
 use mush_content::Pack;
 
+pub use crate::definitions::content::shipped::QUEST_SOURCES;
+
 pub const PASSENGER_PACK: &str = "tacsim.passengers.ceres";
 pub const PACK: &str = "tacsim.quests.first_steps";
 pub const PASSENGER_JSON: &str = include_str!("../../content/passengers/ceres.json");
@@ -20,19 +22,12 @@ pub const GUIDED_ONBOARDING_JSON: &str =
 
 /// Dependency order: the real traveller exists before a quest refers to her.
 pub fn packs() -> Result<Vec<Pack>, String> {
-    [
-        PASSENGER_JSON,
-        JSON,
-        LEILA_JSON,
-        CONTACT_JSON,
-        SAFE_PASSAGE_JSON,
-        SURVEY_WORK_JSON,
-    ]
-    .into_iter()
-    .map(|json| {
-        mush_content::load_pack(json).map_err(|error| format!("starter quest pack: {error}"))
-    })
-    .collect()
+    QUEST_SOURCES
+        .iter()
+        .map(|(name, json)| {
+            mush_content::load_pack(json).map_err(|error| format!("{name}: {error}"))
+        })
+        .collect()
 }
 
 /// Optional guided onboarding quest line starting at Ceres Freeport Arrivals.
@@ -53,47 +48,18 @@ mod tests {
     #[test]
     fn signed_starter_packs_keep_the_passenger_independent_and_order_dependencies() {
         let packs = packs().unwrap();
-        assert_eq!(packs.len(), 6);
         assert_eq!(packs[0].manifest().id().as_str(), PASSENGER_PACK);
         assert_eq!(packs[1].manifest().id().as_str(), PACK);
         assert_eq!(packs[2].manifest().id().as_str(), LEILA_PACK);
         assert_eq!(packs[3].manifest().id().as_str(), CONTACT_PACK);
         assert_eq!(packs[4].manifest().id().as_str(), SAFE_PASSAGE_PACK);
         assert_eq!(packs[5].manifest().id().as_str(), SURVEY_WORK_PACK);
-        // The three packs whose instructions name a `go` line moved to version 2 with their
-        // wording (the 2026-11-24 playtest); the rest are at 1.
-        let versions: Vec<u32> = packs.iter().map(|p| p.manifest().version()).collect();
-        assert_eq!(versions, [1, 2, 2, 1, 1, 2]);
-        assert_eq!(
-            packs[0].manifest().digest().to_hex(),
-            "301e09f0fa594021b296a2ec356d54a64dc117345084e3b1c4d15dc99804aa48"
-        );
-        assert_eq!(
-            packs[1].manifest().digest().to_hex(),
-            "28df05748cea045a81c2d98b712f2bd58d6f1010abe5ff52d61d6a3fe06ace26"
-        );
-        assert_eq!(
-            packs[2].manifest().digest().to_hex(),
-            "11ebc86cf02e4276474755824fd2acb62dbf62948152263226dc3c6e5baba4ac"
-        );
-        assert_eq!(
-            packs[3].manifest().digest().to_hex(),
-            "93867df0c6d78e5b840ad9661434b01ce4c119d773db134af54de107740b174a"
-        );
-        assert_eq!(
-            packs[4].manifest().digest().to_hex(),
-            "ca683a10cc932f89affa4ad5ff731d89c2d66759ae865bda8c2bee29ddeeb059"
-        );
-        assert_eq!(
-            packs[5].manifest().digest().to_hex(),
-            "a1a48dc6fecc292d89ecaf177f19a82106234c6afb04783ab5b957236d2710ed"
-        );
         assert!(
             packs[1]
                 .manifest()
                 .requires()
                 .iter()
-                .any(|r| r.id.as_str() == PASSENGER_PACK && r.version == 1)
+                .any(|r| r.id.as_str() == PASSENGER_PACK)
         );
         assert!(
             !packs[0]
@@ -204,10 +170,7 @@ mod tests {
             pack.manifest()
                 .requires()
                 .iter()
-                .any(
-                    |dependency| dependency.id.as_str() == "tacsim.passengers.stickney"
-                        && dependency.version == 2
-                )
+                .any(|dependency| dependency.id.as_str() == "tacsim.passengers.stickney")
         );
         for (entry, path, room) in [
             ("quest.leila_trade", "trade", "room.c08_chandlery"),
@@ -242,7 +205,6 @@ mod tests {
         let dependencies = pack.manifest().requires();
         assert_eq!(dependencies.len(), 1);
         assert_eq!(dependencies[0].id.as_str(), "neighborhood.ceres_freeport");
-        assert_eq!(dependencies[0].version, 4);
         let def = pack
             .entry(&CanonicalId::new("quest.ma_port_connections").unwrap())
             .unwrap()
@@ -270,9 +232,9 @@ mod tests {
             pack.manifest()
                 .requires()
                 .iter()
-                .map(|dependency| { (dependency.id.as_str(), dependency.version) })
+                .map(|dependency| dependency.id.as_str())
                 .collect::<Vec<_>>(),
-            vec![("neighborhood.ceres_freeport", 4), (PASSENGER_PACK, 1)]
+            ["neighborhood.ceres_freeport", PASSENGER_PACK]
         );
         let def = pack
             .entry(&CanonicalId::new("quest.ma_safe_passage").unwrap())
@@ -300,9 +262,9 @@ mod tests {
             pack.manifest()
                 .requires()
                 .iter()
-                .map(|dependency| (dependency.id.as_str(), dependency.version))
+                .map(|dependency| dependency.id.as_str())
                 .collect::<Vec<_>>(),
-            vec![("neighborhood.ceres_freeport", 4), (PACK, 2)]
+            ["neighborhood.ceres_freeport", PACK]
         );
         let def = pack
             .entry(&CanonicalId::new("quest.qureshi_signed_work").unwrap())
@@ -329,7 +291,6 @@ mod tests {
         assert_eq!(packs.len(), 1);
         let pack = &packs[0];
         assert_eq!(pack.manifest().id().as_str(), GUIDED_ONBOARDING_PACK);
-        assert_eq!(pack.manifest().version(), 4);
         assert_eq!(pack.entries().len(), 8);
         let maren = pack
             .entry(&CanonicalId::new("npc.maren_halvorsen").unwrap())

@@ -900,6 +900,31 @@ pub fn ooc_pack_v6() -> String {
     signed_as(doc, OOC_V6_DIGEST, "the OOC pack's version 6")
 }
 
+/// The version in the manifest of a pack.
+pub fn version_of(json: &str) -> u32 {
+    mush_content::parse_pack(json)
+        .expect("the pack parses")
+        .manifest()
+        .version()
+}
+
+/// Ceres or Stickney with its cast, as it was at version 4: what an older published version is built
+/// from. It is a copy, so an edit of the shipped pack moves no published digest (doc 53, Q-53-25).
+pub fn published_station(pack: &str) -> serde_json::Value {
+    let (station, cast) = if pack == tacsim::definitions::content::CERES_PACK {
+        (
+            include_str!("history/ceres_v4.json"),
+            include_str!("history/ceres_cast.json"),
+        )
+    } else {
+        (
+            include_str!("history/stickney_v4.json"),
+            include_str!("history/stickney_cast.json"),
+        )
+    };
+    tacsim::definitions::content::station_with_cast_value(station, cast).expect("a station")
+}
+
 /// Every text edit made to Ceres in place at v4 undone (the 2026-11-24 playtest's exit names
 /// and US spelling; Ceres was re-signed in place, as the 2026-11-17 Co-op rewording was), so a
 /// rebuild of a published version starts from the text it had. The `[now, was]` pairs live in
@@ -2733,11 +2758,7 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
         .iter_mut()
         .find(|p| p.manifest().id().as_str() == tacsim::definitions::content::CERES_PACK)
         .expect("Ceres in boot order");
-    let mut old_ceres = tacsim::definitions::content::station_with_cast_value(
-        tacsim::definitions::content::CERES_JSON,
-        tacsim::definitions::content::CAST_CERES_JSON,
-    )
-    .expect("Ceres JSON");
+    let mut old_ceres = published_station(tacsim::definitions::content::CERES_PACK);
     restore_ceres_before_2026_11_24(&mut old_ceres);
     old_ceres["manifest"]["version"] = 2.into();
     old_ceres["manifest"]["digest"] = ground::UNSIGNED.into();
