@@ -1,0 +1,265 @@
+//! **What the server says of the voyage that the player is about to make** (doc 53 unit CL.34): the check of the
+//! quest's departure, and the ports of the Sailing tab.
+
+use std::borrow::Cow;
+
+use super::super::passage::{Destination, Passage, Passages, departure_line, departure_style};
+use super::super::port_feeds::{PortFeedStore, PortSections};
+use super::super::quests::KNOWN_DESTINATIONS;
+use super::super::render::wrap_spans;
+use super::*;
+
+/// The voyage that the tracked quest asks for, and its cargo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuestDeparture {
+    pub passage: Passage,
+    pub propellant_ok: bool,
+    pub provisions_ok: bool,
+    pub cargo_needs_buy: bool,
+    pub cargo_label: String,
+    /// `metals 2/5`, or nothing when no cargo is asked for or all of it is aboard.
+    pub cargo_gap: String,
+    pub cargo_ok: bool,
+    /// Nothing is known to be missing. Whether she can leave is the passage's to say.
+    pub stocked: bool,
+}
+
+impl PortWalkState {
+    /// What the server said when the screen was last drawn.
+    pub(super) fn passages(&self) -> Cow<'_, Passages> {
+        // Without a server, every voyage of a test is a short hop.
+        #[cfg(test)]
+        if self.hops {
+            let stowage = &self.stowage;
+            return Cow::Owned(Passages::hops(stowage.reaction_kg, stowage.stores_days));
+        }
+        Cow::Borrowed(&self.passages)
+    }
+
+    fn aboard(&self) -> (i64, i64) {
+        let tank = self.stowage.reaction_kg.max(0) / 1000;
+        (tank, self.stowage.stores_days.max(0))
+    }
+
+    /// The ports whose passages the screen reads. The passage of a ship that has left is no news, so nobody asks
+    /// for it. `others` are those of the quest cards, the ones that matter most first.
+    #[must_use]
+    pub fn passage_ports(&self, others: Vec<String>) -> Vec<String> {
+        if !self.stowage_loaded || self.place.passage().is_some() {
+            return Vec::new();
+        }
+        let on_tab = self.drawer == Some(PortDrawerKind::Sailing);
+        let tab = self
+            .sail_to()
+            .filter(|port| on_tab && self.clears_for(&port.venue))
+            .map(|port| port.venue.clone());
+        let quest = self.sailing_quest_target_code().map(str::to_owned);
+        let mut ports: Vec<String> = Vec::new();
+        for port in quest.into_iter().chain(tab).chain(others) {
+            if !ports.contains(&port) {
+                ports.push(port);
+            }
+        }
+        ports
+    }
+
+    /// The same as requests.
+    #[must_use]
+    pub fn passages_shown(&self, ports: &[String]) -> Vec<PortSections> {
+        Passages::shows(ports, self.drawer == Some(PortDrawerKind::Sailing))
+    }
+
+    /// Whether any of them says something else than before.
+    pub fn observe_passages(&mut self, feeds: &PortFeedStore, ports: &[String]) -> bool {
+        let passages = Passages::read(feeds, ports);
+        let news = passages != self.passages;
+        self.passages = passages;
+        news
+    }
+
+    /// Whether there is enough fuel, and enough provisions, for the voyage to this port.
+    pub(super) fn has_for(&self, port: &str) -> (bool, bool) {
+        let (tank, stores) = self.aboard();
+        self.passages().to(port).has(tank, stores)
+    }
+
+    /// What a card says of the voyage to this port.
+    #[must_use]
+    pub fn departure_to(&self, port: &str, label: &str) -> String {
+        departure_line(&self.passages().to(port), self.aboard(), "", label, "")
+    }
+
+    /// The check of the departure that the tracked quest asks for.
+    #[must_use]
+    pub fn quest_departure(&self) -> Option<QuestDeparture> {
+        let is_pre_mine =
+            self.is_pre_mine_surface_expedition() && !(self.aboard_ship && self.settled_pad);
+        let has_ore = self.quest_mining_ore_stowed() == Some(true);
+        if !self.stowage_loaded || (self.quest_dest_port.is_none() && !has_ore && !is_pre_mine) {
+            return None;
+        }
+        let port = self.sailing_quest_target_code().unwrap_or("ceres");
+        let passage = self.passages().to(port);
+        let (tank, stores) = self.aboard();
+        let (propellant_ok, provisions_ok) = passage.has(tank, stores);
+        let need = self.quest_trade_need.as_ref();
+        let need = need
+            .filter(|need| !["propellant", "provisions"].contains(&need.commodity_slug.as_str()));
+        let cargo_label = need.map(|need| need.commodity_slug.replace('_', " "));
+        let gap = need.and_then(|need| {
+            let have = self.hold_commodity_quantity(&need.commodity_slug);
+            let target = need.target_quantity.max(1);
+            (have < target)
+                .then(|| format!("{} {have}/{target}", need.commodity_slug.replace('_', " ")))
+        });
+        let cargo_ok = gap.is_none();
+        Some(QuestDeparture {
+            passage,
+            propellant_ok,
+            provisions_ok,
+            cargo_needs_buy: need.is_some_and(|need| need.wants_buy),
+            cargo_label: cargo_label.unwrap_or_default(),
+            cargo_gap: gap.unwrap_or_default(),
+            cargo_ok,
+            stocked: propellant_ok && provisions_ok && cargo_ok,
+        })
+    }
+
+    /// Whether she can clear for this port from where she lies.
+    pub(super) fn clears_for(&self, venue: &str) -> bool {
+        let passages = self.passages();
+        let ports = passages.ports.as_ref();
+        ports.is_some_and(|ports| ports.iter().any(|port| port.venue == venue))
+    }
+
+    /// The ports that she can clear for, the quest's first. A departure can be filed for every port once she leaves from
+    /// another one first, and the server checks the route from there.
+    pub(super) fn sailing_ports(&self) -> Vec<Destination> {
+        let quest = self.sailing_quest_target_code();
+        let is_quest = |port: &Destination| Some(port.venue.as_str()) == quest;
+        let mut ports = self.passages().ports.clone().unwrap_or_default();
+        if self.queue_depart && (self.place.passage().is_some() || self.filed.departs()) {
+            for (venue, name, _) in KNOWN_DESTINATIONS {
+                if !ports.iter().any(|port| port.venue == venue) {
+                    ports.push(Destination {
+                        venue: venue.to_owned(),
+                        name: name.to_owned(),
+                        is_site: false,
+                    });
+                }
+            }
+        }
+        ports.sort_by_key(|port| !is_quest(port));
+        ports
+    }
+
+    /// The port that the Sailing tab is on: the one picked, when she can clear for it, else the first.
+    pub(super) fn sail_to(&self) -> Option<Destination> {
+        let ports = self.sailing_ports();
+        let picked = ports
+            .iter()
+            .find(|port| Some(&port.venue) == self.picked_port.as_ref());
+        picked.or(ports.first()).cloned()
+    }
+
+    /// The next port of the tab, or the one before.
+    pub(super) fn step_port(&mut self, down: bool) {
+        let ports = self.sailing_ports();
+        let current = self.sail_to();
+        let at = ports
+            .iter()
+            .position(|port| Some(port) == current.as_ref())
+            .unwrap_or(0);
+        let next = if down {
+            (at + 1).min(ports.len().saturating_sub(1))
+        } else {
+            at.saturating_sub(1)
+        };
+        let next = ports.get(next).map(|port| port.venue.clone());
+        self.picked_port = next.or(self.picked_port.take());
+    }
+
+    /// `u` leaves for the port on its second press, when the server lets her. The drawer says why not, and the server is
+    /// asked once more.
+    pub(super) fn undock(&mut self, out: &mut WalkKeyOutcome) {
+        let Some(Destination {
+            venue: port, name, ..
+        }) = self.sail_to()
+        else {
+            self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
+            return;
+        };
+        if !self.clears_for(&port) {
+            self.push_drawer_log(format!("[Sailing] She cannot clear for {name} now."));
+            return;
+        }
+        let passage = self.passages().to(&port);
+        let command = format!("+ship/undock {port}");
+        let arm_key = format!("sailing:undock:{port}");
+        if passage.can_depart != Some(true) {
+            self.armed_drawer_action = None;
+            out.ask_passages = true;
+            self.push_drawer_log(format!(
+                "[Sailing] {} {} The server was asked again.",
+                passage.tag,
+                passage.why()
+            ));
+        } else if self.armed_drawer_action.as_deref() == Some(arm_key.as_str()) {
+            self.armed_drawer_action = None;
+            self.picked_port = Some(port);
+            self.push_drawer_log(format!("> {command}"));
+            out.commands.push(command);
+        } else {
+            self.armed_drawer_action = Some(arm_key);
+            self.push_drawer_log(format!(
+                "[Confirm] Press u again to run {command} (any other key cancels)."
+            ));
+        }
+    }
+
+    pub(super) fn no_port(&self) -> &'static str {
+        if self.passages().ports.is_none() {
+            "The ports that she can clear for are unknown."
+        } else {
+            "She can clear for no port from here."
+        }
+    }
+
+    /// What the tab says of the voyage to the port that it is on.
+    pub(super) fn departure_lines(&self, width: usize) -> Vec<Line<'static>> {
+        let Some(port) = self.sail_to() else {
+            return vec![Line::styled(
+                self.no_port(),
+                Style::default().fg(Color::Yellow),
+            )];
+        };
+        if !self.clears_for(&port.venue) {
+            let line = format!(
+                "{}: a later leg. The server checks it when it is filed.",
+                port.name
+            );
+            return vec![Line::styled(line, Style::default().fg(Color::Gray))];
+        }
+        let quest = self.quest_departure();
+        let quest = quest.filter(|_| Some(port.venue.as_str()) == self.sailing_quest_target_code());
+        let gap = quest.map(|quest| quest.cargo_gap).unwrap_or_default();
+        let passage = self.passages().to(&port.venue);
+        let why = passage.why();
+        let head = Passage {
+            reason: String::new(),
+            advice: String::new(),
+            ..passage
+        };
+        let head = departure_line(&head, self.aboard(), &gap, &port.name, "");
+        let style = departure_style(&head);
+        let lines = [
+            Span::styled(head, style),
+            Span::styled(why, Style::default().fg(Color::Gray)),
+        ];
+        let lines = lines.into_iter().filter(|line| !line.content.is_empty());
+        lines
+            .flat_map(|line| wrap_spans(&[line], width))
+            .map(Line::from)
+            .collect()
+    }
+}

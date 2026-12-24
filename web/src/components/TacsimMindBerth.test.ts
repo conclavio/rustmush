@@ -14,6 +14,8 @@ type Frame = Record<string, unknown>;
 const HULLS = { feed: "port.fleet", params: { sections: ["hulls"] } };
 
 let server: RecordedServer;
+/** What was asked of the ships. The window asks for passages too. */
+const asked = () => server.asked.filter(({ feed }) => feed === HULLS.feed);
 const ship = (): Frame => (server.frames["port.fleet"]!["hulls"] as { rows: Frame[] }).rows[0]!;
 const pass = async (): Promise<void> => {
   await tick();
@@ -46,7 +48,7 @@ afterEach(() => {
 it("asks for the ships when it opens, and sends no command", async () => {
   await open({});
   expect(server.commands).toEqual([]);
-  expect(server.asked).toEqual([HULLS]);
+  expect(asked()).toEqual([HULLS]);
   const name = String(ship()["hull_name"]);
   expect(screen.getByLabelText("mind aboard").textContent).toContain(`No mind is sealed aboard the ${name}.`);
   expect(button("Seal").disabled).toBe(true);
@@ -65,7 +67,7 @@ it("seals on the second press, which says what it does, and goes out once", asyn
   await fireEvent.click(seal);
   expect(server.commands).toEqual(["+ship/mind filed:21 org=house_kestrel go"]);
   await pass();
-  expect(server.asked).toEqual([HULLS, HULLS]);
+  expect(asked()).toEqual([HULLS, HULLS]);
 });
 
 it("unseals the mind that the feed names, and follows its hint", async () => {

@@ -10,6 +10,9 @@
   // **Click-to-prefill, never submit**: a site cell prefills `+tv/<n> drive <x>,<y>`, a reading
   // `+tv/<n> drive <target>`, a ground site `+ship/plan <venue>` — each into the composer.
   import type { GameApp } from "$lib/game.svelte";
+  import { passageFor, showPassages } from "$lib/tacsim/passage";
+  import { portRef } from "$lib/tacsim/reference";
+  import PassageCheck from "./PassageCheck.svelte";
   import {
     classifySoundingYieldGrade,
     filterGroundSites,
@@ -61,8 +64,7 @@
   import { expandRows } from "$lib/stores/map.svelte";
   import {
     GUIDED_TOUR_KEYS,
-    evaluateSailingPreflightReadiness,
-    preflightTag,
+    departureCheck,
     extractSurfaceMiningPrepActions,
     inferStationPortFromRoomEntry,
     normalizeGoodSlug,
@@ -210,14 +212,6 @@
     );
   });
 
-  const PORT_LABELS: Record<string, string> = {
-    ceres: "Ceres Freeport",
-    stickney: "Stickney Yards",
-    luna: "Aitken Basin",
-    deimos: "Voltaire Base",
-    titan: "Ligeia Dock",
-  };
-
   const questMiningStep = $derived.by((): number | null => {
     const key = app.quests?.trackedQuest?.key;
     if (!key) return null;
@@ -289,7 +283,7 @@
     return {
       questTitle: questMining.questTitle,
       portId: inferred,
-      portLabel: PORT_LABELS[inferred] ?? "Ceres Freeport",
+      portLabel: portRef(inferred)?.name ?? "Ceres Freeport",
     };
   });
 
@@ -299,39 +293,46 @@
     return questMining.recoverRig ? "recover" : null;
   });
 
+  // The passage of a ship that has left is no news, so nobody asks for it.
+  const atBerth = $derived(!app.tacsim?.trade?.voyage && Boolean(liveStowage));
+  const returnPort = $derived((atBerth && questMiningHoldState === "stowed" && questReturnDest?.portId) || null);
   const questReturnPreflight = $derived(
     questMiningHoldState === "stowed" && questReturnDest
-      ? evaluateSailingPreflightReadiness(questReturnDest, null, liveStowage)
+      ? departureCheck(questReturnDest, null, liveStowage, passageFor(app.portFeeds, returnPort ? { to: returnPort } : null))
       : null,
   );
 
+  /** Where an expedition goes before the player has picked a site. */
+  const EXPEDITION = { questTitle: "", portId: "commons", portLabel: portRef("commons")!.name };
+  const expeditionPort = $derived(
+    atBerth && questMining && !questMining.mineDone && !app.tacsim?.ambient?.settledPad ? EXPEDITION.portId : null,
+  );
   const questExpeditionPreflight = $derived.by(() => {
     if (!questMining || questMining.mineDone || !liveStowage) return null;
     if (app.tacsim?.ambient?.settledPad) return null;
     if (q.mode !== "ground" && block !== null) return null;
-    const propellantTonnes = Math.floor(Math.max(0, liveStowage.propellantKg) / 1000);
-    const provisionsDays = Math.max(0, Math.floor(liveStowage.provisionsCrewDays));
-    const stocked = propellantTonnes > 0 && provisionsDays > 0;
+    const passage = passageFor(app.portFeeds, expeditionPort ? { to: expeditionPort } : null);
+    const check = departureCheck(EXPEDITION, null, liveStowage, passage)!;
     const currentPort =
       app.tacsim?.trade?.venueId ||
       app.tacsim?.ambient?.port ||
       app.tacsim?.trade?.hullPort ||
       null;
-    const restockNeed = !stocked && !quarryAshoreBlocked
+    const restockNeed = !check.stocked && !quarryAshoreBlocked
       ? resolveOriginPortRestockNeed(
           app.quests.active,
           app.quests.trackedKey,
           liveStowage,
           currentPort,
+          null,
+          passage,
         )
       : null;
     const aboardDocked = Boolean(
       app.tacsim?.isAboardShip && app.tacsim?.ambient?.docked,
     );
     return {
-      propellantTonnes,
-      provisionsDays,
-      stocked,
+      check,
       restockNeed,
       aboardDocked,
     };
@@ -585,48 +586,37 @@
       fleetValueCr,
     };
   });
-  const groundShipPreflight = $derived.by(() => {
-    if (q.mode !== "ground" || !groundBlock || !liveStowage) return null;
-    const targetSite =
-      recommendedQuestSite ??
+  const targetSite = $derived(
+    recommendedQuestSite ??
       orderedGroundSites.find((s) => !s.here && Boolean(parseGroundPassage(s.passage))) ??
       orderedGroundSites.find((s) => !s.here) ??
-      null;
-    const telemetry = targetSite ? parseGroundPassage(targetSite.passage) : null;
+      null,
+  );
+  const sitePort = $derived((atBerth && q.mode === "ground" && targetSite?.venue) || null);
+  $effect(() => showPassages(app.portFeeds, [returnPort, expeditionPort, sitePort]));
+  const groundShipPreflight = $derived.by(() => {
+    if (q.mode !== "ground" || !groundBlock || !liveStowage) return null;
     const haveFuelT = Math.floor(Math.max(0, liveStowage.propellantKg ?? 0) / 1000);
     const tankMaxT = Math.round(Math.max(0, liveStowage.propellantMaxKg ?? 0) / 1000);
     const haveStoresD = Math.max(0, Math.floor(liveStowage.provisionsCrewDays ?? 0));
     const cargoT = Math.floor(Math.max(0, liveStowage.cargoKg ?? 0) / 1000);
     const cargoMaxT = Math.round(Math.max(0, liveStowage.cargoMaxKg ?? 0) / 1000);
-    // The server may answer with no passage ("no passage from ..."). Then its words stand, and no
-    // burn is known: only an empty tank is a lack.
-    const unplanned = targetSite && !telemetry ? targetSite.passage || "burn not known" : "";
-    const needFuelT = telemetry?.burnTonnes ?? 0;
-    const roundTripFuelT = needFuelT * 2;
-    const lowFuel = haveFuelT < Math.max(1, needFuelT);
-    const roundTripShort = !lowFuel && haveFuelT < roundTripFuelT;
-    const lowStores = haveStoresD < 1;
+    const to = sitePort ? { to: sitePort } : null;
+    const dest = { questTitle: "", portId: targetSite?.venue ?? "", portLabel: targetSite?.site ?? "" };
+    const check = targetSite && atBerth ? departureCheck(dest, null, liveStowage, passageFor(app.portFeeds, to)) : null;
     const settledPad = Boolean(app.tacsim?.ambient?.settledPad);
     const aboardDocked = Boolean(
       app.tacsim?.isAboardShip && app.tacsim?.ambient?.docked && !settledPad,
     );
     return {
       targetSite,
-      telemetry,
-      unplanned,
+      check,
       haveFuelT,
       tankMaxT,
       haveStoresD,
       cargoT,
       cargoMaxT,
-      needFuelT,
-      roundTripFuelT,
-      needFuelAdd: Math.max(0, needFuelT - haveFuelT),
-      roundTripFuelAdd: Math.max(0, roundTripFuelT - haveFuelT),
-      lowFuel,
-      roundTripShort,
-      lowStores,
-      stocked: !lowFuel && !lowStores,
+      stocked: check?.stocked ?? (haveFuelT > 0 && haveStoresD > 0),
       settledPad,
       aboardDocked,
     };
@@ -1181,14 +1171,14 @@
               class="qm-preflight"
               aria-label="quarry return preflight"
             >
-              · {preflightTag(questReturnPreflight.stocked)} Fuel {questReturnPreflight.propellantTonnes}t · Stores {questReturnPreflight.provisionsDays}d{#if !questReturnPreflight.stocked && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
+              · <PassageCheck check={questReturnPreflight} dest={questReturnDest?.portLabel ?? ""} />{#if !questReturnPreflight.stocked && app.tacsim?.ambient?.settledPad && questReturnDest}{" "}· Surface pad (no market) — restock at {questReturnDest.portLabel}{/if}
             </span>
           {:else if questExpeditionPreflight}
             <span
               class="qm-preflight"
               aria-label="quarry expedition preflight"
             >
-              · {preflightTag(questExpeditionPreflight.stocked)} Fuel {questExpeditionPreflight.propellantTonnes}t · Stores {questExpeditionPreflight.provisionsDays}d{#if questExpeditionPreflight.restockNeed}{" "}· {#if questExpeditionPreflight.aboardDocked}Step ashore (+ship/leave) → {questExpeditionPreflight.restockNeed.roomName}{:else}Restock {questExpeditionPreflight.restockNeed.commoditySlug} at {questExpeditionPreflight.restockNeed.roomName}{/if}{:else if !questExpeditionPreflight.stocked && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
+              · <PassageCheck check={questExpeditionPreflight.check} dest={EXPEDITION.portLabel} restock={questExpeditionPreflight.restockNeed} aboard={questExpeditionPreflight.aboardDocked} />{#if !questExpeditionPreflight.check.stocked && !questExpeditionPreflight.restockNeed && quarryAshoreBlockReason}{" "}· {quarryAshoreBlockReason}{/if}
             </span>
           {/if}
         </div>
@@ -1216,24 +1206,17 @@
         {#if groundShipPreflight}
           <div
             class="ground-ship-bar"
-            class:warn={!groundShipPreflight.stocked || groundShipPreflight.unplanned !== ""}
+            class:warn={!groundShipPreflight.stocked || groundShipPreflight.check?.passage.canDepart === null}
             role="status"
             aria-label="ground chart ship readiness"
           >
             <div class="gsb-copy">
-              <span class="gsb-badge">{groundShipPreflight.stocked ? preflightTag(!groundShipPreflight.unplanned) : "Check Supplies"}</span>
               <span class="gsb-vitals">
                 Fuel {groundShipPreflight.haveFuelT}{#if groundShipPreflight.tankMaxT > 0}/{groundShipPreflight.tankMaxT}{/if}t · Stores {groundShipPreflight.haveStoresD}d · Hold {groundShipPreflight.cargoT}{#if groundShipPreflight.cargoMaxT > 0}/{groundShipPreflight.cargoMaxT}{/if}t
               </span>
               {#if groundShipPreflight.targetSite}
                 <span class="gsb-target">
-                  → <strong>{groundShipPreflight.targetSite.site}</strong>:{" "}
-                  {groundShipPreflight.unplanned}{#if groundShipPreflight.unplanned && !groundShipPreflight.stocked}{" "}·{" "}{/if}
-                  {#if !groundShipPreflight.stocked}
-                    {#if groundShipPreflight.lowFuel}Low fuel {groundShipPreflight.haveFuelT}{#if groundShipPreflight.needFuelT > 0}/{groundShipPreflight.needFuelT}t (+{groundShipPreflight.needFuelAdd}t){:else}t{/if}{/if}{#if groundShipPreflight.lowFuel && groundShipPreflight.lowStores}{" "}·{" "}{/if}{#if groundShipPreflight.lowStores}Low stores (0d){/if}
-                  {:else if !groundShipPreflight.unplanned}
-                    burn {groundShipPreflight.needFuelT}t (1-way){#if groundShipPreflight.telemetry?.realEta}{" "}· {groundShipPreflight.telemetry.realEta}{/if}{#if groundShipPreflight.roundTripShort}{" "}· <span class="rt-warn">Est. Unladen RT Short ({groundShipPreflight.haveFuelT}/{groundShipPreflight.roundTripFuelT}t · +{groundShipPreflight.roundTripFuelAdd}t+ to return)</span>{:else}{" "}· Est. ~{groundShipPreflight.roundTripFuelT}t+ RT; laden return higher{/if}
-                  {/if}
+                  {#if groundShipPreflight.check}<PassageCheck check={groundShipPreflight.check} dest={groundShipPreflight.targetSite.site} />{:else}→ {groundShipPreflight.targetSite.site}{/if}
                 </span>
               {/if}
             </div>
@@ -1261,7 +1244,7 @@
                   {#if quarryDepartBlock}
                     {quarryDepartBlock.label}
                   {:else if !groundShipPreflight.stocked}
-                    {groundShipPreflight.lowFuel ? "Low Fuel — Undock" : "Low Stores — Undock"}
+                    {groundShipPreflight.check?.tag ?? "[SHORT]"} Undock
                   {:else}
                     Undock: {groundShipPreflight.targetSite.site}
                   {/if}
@@ -2675,21 +2658,6 @@
     gap: 0.45rem;
     min-width: 0;
   }
-  .gsb-badge {
-    display: inline-block;
-    font-size: 0.64rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    padding: 0.06rem 0.4rem;
-    border-radius: 4px;
-    color: #082f49;
-    background: #38bdf8;
-  }
-  .ground-ship-bar.warn .gsb-badge {
-    color: #451a03;
-    background: #fbbf24;
-  }
   .gsb-vitals {
     color: #bae6fd;
   }
@@ -2960,10 +2928,6 @@
   }
   .wm-hold {
     color: #86efac;
-  }
-  .rt-warn {
-    color: #fbbf24;
-    font-weight: 700;
   }
   .sites-head-row {
     display: flex;

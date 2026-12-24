@@ -190,7 +190,8 @@ namespace TacSim.Tests
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) World.SelectTab(tab);
             World.SelectTab(SceneIntelTab.FieldRigs);
             _server.Pass(AnsweredMs);
-            CollectionAssert.IsEmpty(_sent, "the sailing plan is still text, and its query waits");
+            _coord.DispatchCommandForTests("+coop/statement");
+            CollectionAssert.IsEmpty(_sent, "the statement of the Co-op is still text, and its query waits");
             Assert.IsTrue(World.HoldsVoidOffer);
             StringAssert.Contains("A void cancels 1 change of standing. Yours:</color>\nField #1 on Occator Rim, party B: Skulk Syndicate -4\nYour next command ends this offer, whatever it is.", Fields);
 
@@ -199,10 +200,8 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+field/void" }, _sent);
             Assert.IsFalse(World.HoldsVoidOffer);
             CollectionAssert.IsEmpty(World.FieldRowsForTests.Buttons("VOID FRIENDLY FIRE"));
-            Time.unscaledTime += 60f;
-            _coord.Hud.OpenTradeAndSailingModal("EXCHANGE", openSailingTab: false);
-            _coord.Hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing);
-            CollectionAssert.AreEqual(new[] { "+field/void", "+ship/orders" }, _sent, "nothing waits any more");
+            _coord.DispatchCommandForTests("+coop/statement");
+            CollectionAssert.AreEqual(new[] { "+field/void", "+coop/statement" }, _sent, "nothing waits any more");
         }
 
         [Test]

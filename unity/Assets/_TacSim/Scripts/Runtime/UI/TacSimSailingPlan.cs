@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.World;
+using Ref = TacSim.World.TacSimReference;
+
+namespace TacSim.UI
+{
+    /// <summary>One step of the filed sailing plan. Plain text.</summary>
+    public sealed class TacSimSailingStep
+    {
+        /// <summary>`4. depart for Ceres Freeport now`.</summary>
+        public string Head = string.Empty;
+        /// <summary>The word of `+ship/orders`, such as "next" or "at the counter".</summary>
+        public string State = string.Empty;
+        public string Where = string.Empty;
+        /// <summary>Why it has not run yet.</summary>
+        public string Why = string.Empty;
+        /// <summary>What a buy or a sale would do as things stand, or nothing.</summary>
+        public string Forecast = string.Empty;
+        /// <summary>Up, Down, Skip and Strike.</summary>
+        internal readonly List<TacSimAct> Acts = new List<TacSimAct>();
+        internal JsonNode What = JsonNode.Null;
+        /// <summary>The market where it runs, or null while nobody can say.</summary>
+        internal string Venue;
+        /// <summary>The server's figures for it, or null.</summary>
+        internal PricedUnits? Told;
+    }
+
+    /// <summary>
+    /// The sailing plan of the ship that the player commands (doc 53 unit CL.33), from `port.fleet` `hulls`. The server says
+    /// where each step runs, what the plan waits for and what a player may do, and this only puts it into words. Its twins
+    /// are the web's `sailingPlan.ts` and the terminal's `sailing_plan.rs`, and `fixtures/sailing_plan.json` has the same
+    /// words for all three.
+    /// </summary>
+    public sealed class TacSimSailingPlan
+    {
+        public const string Feed = "port.fleet";
+        private const string Unknown = TacSimFeedWords.Unknown;
+
+        public string Title = string.Empty;
+        /// <summary>`running`, `paused`, `held`, or nothing without a plan.</summary>
+        public string State = string.Empty;
+        public string NextDue = string.Empty;
+        public readonly List<TacSimSailingStep> Steps = new List<TacSimSailingStep>();
+        /// <summary>Pause or Resume, and Clear. None without a plan.</summary>
+        internal readonly List<TacSimAct> Acts = new List<TacSimAct>();
+        /// <summary>How many steps still fit, or null when the server did not say.</summary>
+        public int? Free;
+        /// <summary>In how many seconds after the answer the forecasts can be asked for again, or null.</summary>
+        public long? ForecastsInSecs;
+        /// <summary>Whether a new step can be filed.</summary>
+        private PortGateButton _file;
+
+        /// <summary>What the section says of the plan. Before there is an answer, nothing can be filed.</summary>
+        internal static TacSimSailingPlan Read(PortSectionView view)
+        {
+            var plan = new TacSimSailingPlan();
+            if (view.State != PortSectionState.Data) return plan;
+            var rows = view.Data["rows"].AsArray();
+            var ship = rows?.FirstOrDefault(row => row.Bool("is_commanded"));
+            if (ship == null)
+            {
+                plan.Title = rows == null ? "Your ships are unknown." : Said(view.Frame, "no_ship_text", "You command no ship.");
+                return plan;
+            }
+            string name = Said(ship, "hull_name");
+            plan._file = PortGateButton.From(ship, "can_order");
+            var filed = ship["orders_plan"];
+            if (!ship.ContainsKey("orders_plan"))
+            {
+                plan.Title = $"Whether a sailing plan is filed for the {name} is unknown.";
+                return plan;
+            }
+            if (filed.IsNull)
+            {
+                plan.Title = $"You have filed no sailing plan for the {name}.";
+                plan.Free = Ref.Constant("max_sailing_orders");
+                return plan;
+            }
+            if (filed.Bool("record_unreadable"))
+            {
+                plan.Title = $"The sailing plan of the {name} cannot be read.";
+                return plan;
+            }
+            plan.ReadFiled(filed, name, view.Frame["now_utc"]);
+            return plan;
+        }
+
+        private void ReadFiled(JsonNode filed, string name, JsonNode now)
+        {
+            State = Said(filed, "state");
+            long? most = Number(filed, "max_step_count"), left = Number(filed, "unfinished_step_count"), all = Number(filed, "total_step_count");
+            string steps = $"{left?.ToString() ?? Unknown} of {most?.ToString() ?? Unknown} steps{(all > left ? $", {all - left} finished" : string.Empty)}";
+            Title = $"Sailing plan of the {name}, revision {Said(filed, "rev")}: {State}. {steps}.";
+            NextDue = $"Next due: {Said(filed["next_due"], "text")}";
+            Acts.Add(State == "running"
+                ? Act("Pause", PortGateButton.From(filed, "can_pause"), "+ship/order pause")
+                : Act("Resume", PortGateButton.From(filed, "can_resume"), "+ship/order resume"));
+            Acts.Add(Act("Clear", _file, "+ship/order clear", $"strikes the whole sailing plan ({steps}, revision {Said(filed, "rev")})"));
+            if (most.HasValue && left.HasValue) Free = (int)Math.Max(0L, most.Value - left.Value);
+            if (Number(filed, "forecasts_from_utc") is long from && now.IsNumber) ForecastsInSecs = Math.Max(1L, from - now.AsLong());
+            var rows = TacSimFeedWords.Rows(filed["steps"]);
+            for (int i = 0; i < rows.Count; i++)
+                Steps.Add(ReadStep(filed, rows[i], i > 0 ? rows[i - 1] : null, i + 1 < rows.Count ? rows[i + 1] : null, now));
+        }
+
+        private static TacSimSailingStep ReadStep(JsonNode filed, JsonNode row, JsonNode before, JsonNode after, JsonNode now)
+        {
+            string id = Said(row, "id"), summary = Said(row, "summary", Unknown), state = Said(row, "state");
+            var next = filed["next_due"];
+            bool isNext = row["id"].IsNumber && next["step_id"].IsNumber && row.Long("id") == next.Long("step_id");
+            var forecast = row["forecast"];
+            var step = new TacSimSailingStep
+            {
+                Head = $"{id}. {summary}",
+                State = isNext && state == "pending" ? "next" : state == "inflight" ? "at the counter" : state,
+                Where = row.ContainsKey("port_name") ? $"at {Said(row, "port_name", "a port that nobody can name yet")}" : "its port is unknown",
+                Why = isNext ? WhyNext(filed["hold"], next, now) : $"waits for order {(before != null ? Said(before, "id") : Said(next, "step_id", Unknown))}",
+                Forecast = ForecastWords(row),
+                What = row["what"],
+                Venue = row["venue"].IsNull ? null : row.Str("venue"),
+                Told = forecast["units"].IsNumber ? new PricedUnits(Number(forecast, "unit_price_minor") ?? 0L, (int)forecast.Long("units")) : (PricedUnits?)null
+            };
+            var move = PortGateButton.From(row, "can_move");
+            step.Acts.Add(Act("Up", move, MoveTo(row, before)));
+            step.Acts.Add(Act("Down", move, MoveTo(row, after)));
+            step.Acts.Add(Act("Skip", PortGateButton.From(row, "can_skip"), $"+ship/order skip {id}"));
+            step.Acts.Add(Act("Strike", PortGateButton.From(row, "can_strike"), $"+ship/order del {id}", $"strikes \"{summary}\""));
+            return step;
+        }
+
+        /// <summary>To the place of the step beside it. A finished step between the two is not on the list.</summary>
+        private static string MoveTo(JsonNode row, JsonNode beside)
+        {
+            long? place = beside == null ? null : Number(beside, "position"), first = Number(row, "move_min"), last = Number(row, "move_max");
+            return place >= first && place <= last ? $"+ship/order move {Said(row, "id")}={place}" : null;
+        }
+
+        /// <summary>What the step waits for that the plan does next.</summary>
+        private static string WhyNext(JsonNode hold, JsonNode next, JsonNode now)
+        {
+            string state = next.Str("state");
+            switch (state)
+            {
+                case "held": return $"held: {Said(hold, "reason")}";
+                case "paused": return "waits while the plan is paused";
+                case "inflight": return "is being carried out";
+            }
+            if (hold.Bool("retry")) return $"tries again by itself: {Said(hold, "reason")}";
+            long? due = Number(next, "due_utc");
+            switch (state)
+            {
+                case "next_tick": return "runs on the next tick";
+                case "scheduled": return now.IsNumber && due <= now.AsLong() ? "leaves on the next tick" : "waits for its hour of departure";
+                case "waiting" when next.Str("waits_for") == "parking": return "waits until her rigs are parked";
+                case "waiting" when next.Str("waits_for") == "docking":
+                    return $"waits until she docks{(due.HasValue ? ", and for its hour of departure" : string.Empty)}";
+                default: return $"waits for: {Unknown}";
+            }
+        }
+
+        /// <summary>What `+ship/plan` says that a buy or a sale would do now.</summary>
+        internal static string ForecastWords(JsonNode row)
+        {
+            var it = row["forecast"];
+            if (row.ContainsKey("forecast") && it.IsNull) return string.Empty;
+            if (!it.ContainsKey("units")) return $"As things stand: {Unknown}";
+            string cut = Said(it, "cut_by_text");
+            // Why the step is not carried out. Otherwise it names what runs short.
+            if (cut.StartsWith("it would ", StringComparison.Ordinal)) return $"As things stand, {cut}";
+            bool sells = row["what"].Str("kind") == "sell";
+            string traded = it.ContainsKey("unit_price_text") && it["unit_price_text"].IsNull
+                ? "nothing"
+                : $"{Said(it, "units")} at {Said(it, "unit_price_text")} each {(sells ? "to" : "from")} {Said(it, "vendor_name", Unknown)}";
+            return $"As things stand, it would {(sells ? "sell" : "buy")} {traded}{(cut.Length > 0 ? $", cut by {cut}" : string.Empty)}.";
+        }
+
+        /// <summary>Why <paramref name="count"/> more steps cannot be filed now, or null when they can. Plain text.</summary>
+        public string WhyNotFiled(int count)
+        {
+            if (!Free.HasValue)
+            {
+                if (State.Length > 0) return "How many more steps fit into the sailing plan is unknown.";
+                return Title.Length > 0 ? Title : "The sailing plan was not read yet.";
+            }
+            if (!_file.Interactable) return _file.Reason ?? Unknown;
+            return Free < count ? $"The sailing plan has room for {Free} more, and this needs {count}." : null;
+        }
+
+        /// <summary>
+        /// The ports that a departure can be filed for: those that she can clear for now, and every port once she leaves from
+        /// another one first. The server checks the route from there.
+        /// </summary>
+        public List<(string Venue, string Name)> DepartPorts(bool underWay, IEnumerable<TacSimDestination> clears)
+        {
+            var ports = (clears ?? Enumerable.Empty<TacSimDestination>()).Select(port => (port.Venue, port.Name)).ToList();
+            if (underWay || Steps.Exists(step => step.What.Str("kind") == "depart"))
+                ports.AddRange(Ref.PortIds.Where(id => !ports.Exists(port => port.Venue == id)).Select(id => (id, Ref.PortName(id))).ToList());
+            return ports;
+        }
+
+        /// <summary>The market where the plan leaves her, or <paramref name="here"/>.</summary>
+        public string EndsAt(string here)
+        {
+            var last = Steps.LastOrDefault(step => step.What.Str("kind") == "depart");
+            return TacSimTradeAndShipState.ResolveCanonicalVenuePortId(last?.What["to"].Str("venue") ?? here);
+        }
+
+        /// <summary>The plan and its first steps, a line for each, for a window that only shows them. Plain text.</summary>
+        public IEnumerable<string> Lines(int steps) => new[] { Title.Length > 0 ? Title : "The sailing plan was not read yet." }
+            .Concat(Steps.Take(steps).Select(step => $"{step.Head} [{step.State}] {step.Where}"));
+
+        /// <summary>A card for the plan, with why any of its buttons is off, and one for each step. Rich text.</summary>
+        internal List<TacSimActCard> Cards(string profit)
+        {
+            string color = State == "running" ? "#66EEAA" : "#FFDF9E";
+            var words = new[] { $"<color={color}><b>{Esc(Title)}</b></color>", Esc(NextDue), string.IsNullOrEmpty(profit) ? string.Empty : $"<color=#66EECC>{Esc(profit)}</color>" };
+            var head = new TacSimActCard(string.Join("\n", words.Where(line => line.Length > 0)), Acts.ToArray());
+            head.Elsewhere.AddRange(Steps.SelectMany(step => step.Acts));
+            var cards = new List<TacSimActCard> { head };
+            foreach (var step in Steps)
+            {
+                string forecast = step.Forecast.Length > 0 ? $"\n<color=#9FB4C6>{Esc(step.Forecast)}</color>" : string.Empty;
+                cards.Add(new TacSimActCard(
+                    $"<b>{Esc(step.Head)}</b>  <color={(step.State == "held" ? "#FFDF9E" : "#88CCFF")}>[{Esc(step.State)}]</color>\n{Esc(step.Where)} · {Esc(step.Why)}{forecast}",
+                    step.Acts.Select(act => new TacSimAct { Label = act.Label, Offered = act.Offered, Command = act.Command, Names = act.Names }).ToArray()));
+            }
+            return cards;
+        }
+
+        private static TacSimAct Act(string label, PortGateButton gate, string command, string names = null) =>
+            new TacSimAct { Label = label, Offered = gate.Offered, Reason = gate.Reason, Command = gate.Interactable ? command : null, Names = names };
+
+        private static string Esc(string text) => MushProtocol.EscapeUnityRichText(text);
+
+        /// <summary>A value in words: <paramref name="none"/> for null and an empty text, and "unknown" for a field that is not there.</summary>
+        private static string Said(JsonNode row, string key, string none = "")
+        {
+            if (!row.ContainsKey(key)) return Unknown;
+            string text = row[key].IsNull ? string.Empty : row[key].AsString(Unknown);
+            return text.Length > 0 ? text : none;
+        }
+
+        private static long? Number(JsonNode row, string key) => row[key].IsNumber ? row.Long(key) : (long?)null;
+    }
+}

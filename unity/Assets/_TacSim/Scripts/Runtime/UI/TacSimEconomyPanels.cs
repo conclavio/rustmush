@@ -521,13 +521,11 @@ namespace TacSim.UI
         public List<MarketMakerSpreadRow> LatestMarketMakerSpreads { get; private set; } = new List<MarketMakerSpreadRow>();
         // Wave OX: Voyage Pre-Flight Supply Readiness Checklist & Debt Solvency Paydown Planner
         private string _preflightDestPortId = "stickney";
-        private Button _preflightInspectBayBtn;
         private Button _preflightPlotBtn;
         private Button _solvencyRefreshDebtsBtn;
         private Button _solvencyPayPriorityBtn;
         /// <summary>What the player pays by hand, or null while no list has been read.</summary>
         private List<ParsedDebtCard> _lastParsedDebts;
-        public VoyagePreflightChecklist LatestVoyagePreflight { get; private set; }
         public DebtSolvencyPlan LatestDebtSolvency { get; private set; }
         // Wave OY: Optimal Dense/Bulky Cargo Mix Solver & Haulage Contract Stacking Planner
         private Button _cargoMixPlotBtn;
@@ -599,7 +597,6 @@ namespace TacSim.UI
         private Button _claimReserveRefreshBtn;
         private Button _claimReserveTopActionBtn;
         private Button _claimReserveRenewCommitBtn;
-        private Button _loopAutopilotOrdersBtn;
         private Button _loopAutopilotResumeBtn;
         private Button _loopAutopilotQueueAllBtn;
         public ClaimWorkFloorReservePlan LatestClaimWorkFloorReserve { get; private set; }
@@ -1140,6 +1137,26 @@ namespace TacSim.UI
                 _acceptAllQuotesBtnLbl.text = $"{(armed ? "CONFIRM ACCEPT" : "ACCEPT ALL")} ({_openQuoteAcceptCmds.Count})";
         }
 
+        /// <summary>What the profit advisor shows of the voyages: the one that it is on, and the ports that a loop can start with.</summary>
+        private string PassageDrawn()
+        {
+            var trade = _profitAdvisorOpen ? _resolveTradeState?.Invoke() : null;
+            if (trade == null) return null;
+            return TacSimQuestJournal.DepartureLine(trade, trade.Passages.Next(_preflightDestPortId)) + string.Join(" ", (trade.Passages.Ports ?? new List<TacSimDestination>()).ConvertAll(port => port.Venue));
+        }
+
+        /// <summary>A run of sailing orders, for the desk where it is checked and filed whole.</summary>
+        public event Action<string, List<string>> OnDraftRequested;
+        /// <summary>A port, for the desk where the voyage there is planned.</summary>
+        public event Action<string> OnPassageRequested;
+
+        /// <summary>
+        /// Whether she can clear for the first leg of a loop from here. What the ports after it clear for, only the check of the
+        /// whole plan says.
+        /// </summary>
+        private static bool ClearsForLeg(TacSimTradeAndShipState trade, string from, string to) =>
+            !string.Equals(from, trade.Passages.From, StringComparison.OrdinalIgnoreCase) || trade.Passages.CanClearFor(to);
+
         private static string OneBatch(List<string> commands) => string.Join("\n", commands);
 
         /// <summary>
@@ -1578,7 +1595,6 @@ namespace TacSim.UI
                 "locker_debts" => _lockerDebtsBtn,
                 "mm_depth" => _mmSpreadDepthBtns.TryGetValue(k, out var mmd) ? mmd : null,
                 "mm_history" => _mmSpreadHistoryBtns.TryGetValue(k, out var mmh) ? mmh : null,
-                "preflight_bay" => _preflightInspectBayBtn,
                 "preflight_plot" => _preflightPlotBtn,
                 "solvency_refresh" => _solvencyRefreshDebtsBtn,
                 "solvency_pay_priority" => _solvencyPayPriorityBtn,
@@ -1630,7 +1646,6 @@ namespace TacSim.UI
                 "claim_reserve_refresh" => _claimReserveRefreshBtn,
                 "claim_reserve_top" => _claimReserveTopActionBtn,
                 "claim_reserve_renew" => _claimReserveRenewCommitBtn,
-                "loop_autopilot_orders" => _loopAutopilotOrdersBtn,
                 "loop_autopilot_resume" => _loopAutopilotResumeBtn,
                 "loop_autopilot_queue" => _loopAutopilotQueueAllBtn,
                 "net_worth_debts" => _netWorthDebtsBtn,
@@ -2730,9 +2745,7 @@ namespace TacSim.UI
             _mmSpreadDepthBtns.Clear();
             _mmSpreadHistoryBtns.Clear();
             _preflightDestPortId = "stickney";
-            LatestVoyagePreflight = null;
             LatestDebtSolvency = null;
-            _preflightInspectBayBtn = null;
             _preflightPlotBtn = null;
             _solvencyRefreshDebtsBtn = null;
             _solvencyPayPriorityBtn = null;
@@ -2800,7 +2813,6 @@ namespace TacSim.UI
             _claimReserveRefreshBtn = null;
             _claimReserveTopActionBtn = null;
             _claimReserveRenewCommitBtn = null;
-            _loopAutopilotOrdersBtn = null;
             _loopAutopilotResumeBtn = null;
             _loopAutopilotQueueAllBtn = null;
             LatestNetWorthAllocation = null;
@@ -5306,6 +5318,8 @@ namespace TacSim.UI
         private readonly Dictionary<string, PortSectionView> _drawnViews = new Dictionary<string, PortSectionView>(StringComparer.Ordinal);
 
         /// <summary>Asks for the sections that the open tab shows. It may run in every frame.</summary>
+        internal TacSimSailingPlan SailingPlan = new TacSimSailingPlan();
+
         public void FollowFeeds(PortFeedStore feeds, TradeTerminalTab? tab)
         {
             _feedsHere = feeds;
@@ -6257,7 +6271,7 @@ namespace TacSim.UI
                 // What the advisor takes from the other tabs, and what the player chose.
                 IsJourneyWorkshopOpen ? DrawnFrom(_provingFeed) : null, IsJourneyWorkshopOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
                 _lastParsedDebts, JobsAdvisorDrawnFrom(), LatestHistory, LatestFleetCustody, _lastPersonalMarketDesk, LatestTreasuryDesk, LatestMarketDepth,
-                _profitAdvisorOpen, TacSimFeatureSwitches.TradeLoops, _selectedIndustryCategory, _bomRecipeId, _bomBatches, _preflightDestPortId,
+                _profitAdvisorOpen, PassageDrawn(), _selectedIndustryCategory, _bomRecipeId, _bomBatches, _preflightDestPortId,
                 custodyDesk,
                 ResolveIndustryOrg(), ResolveIndustryBatchQty(), ResolveBayTarget());
             if (onlyIfChanged && data == _drawnIndustryData) return;
@@ -6313,7 +6327,6 @@ namespace TacSim.UI
             _lockerDebtsBtn = null;
             _mmSpreadDepthBtns.Clear();
             _mmSpreadHistoryBtns.Clear();
-            _preflightInspectBayBtn = null;
             _preflightPlotBtn = null;
             _solvencyRefreshDebtsBtn = null;
             _solvencyPayPriorityBtn = null;
@@ -6364,7 +6377,6 @@ namespace TacSim.UI
             _claimReserveRefreshBtn = null;
             _claimReserveTopActionBtn = null;
             _claimReserveRenewCommitBtn = null;
-            _loopAutopilotOrdersBtn = null;
             _loopAutopilotResumeBtn = null;
             _loopAutopilotQueueAllBtn = null;
             _netWorthDebtsBtn = null;
@@ -6878,9 +6890,8 @@ namespace TacSim.UI
                 ParsedCoopStatement parsedCoop = (tradeForIndustry.CoopStatementLines != null && tradeForIndustry.CoopStatementLines.Count > 0)
                     ? TacSimEconomyParsers.ParseCoopStatementLines(tradeForIndustry.CoopStatementLines)
                     : null;
-                LatestRoundTripCircuits = TacSimFeatureSwitches.TradeLoops
-                    ? TacSimEconomyParsers.BuildRoundTripCircuitPlan(tradeForIndustry, parsedCoop, 5)
-                    : new List<RoundTripCircuitRow>();
+                LatestRoundTripCircuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(tradeForIndustry, parsedCoop, 5)
+                    .FindAll(loop => ClearsForLeg(tradeForIndustry, loop.OriginPortId, loop.DestPortId));
                 for (int ci = 0; ci < LatestRoundTripCircuits.Count; ci++)
                 {
                     var cir = LatestRoundTripCircuits[ci];
@@ -7155,20 +7166,13 @@ namespace TacSim.UI
                 string pfDest = !string.IsNullOrEmpty(_preflightDestPortId)
                     ? _preflightDestPortId
                     : (LatestRoundTripCircuits.Count > 0 ? LatestRoundTripCircuits[0].DestPortId : "stickney");
-                LatestVoyagePreflight = TacSimEconomyParsers.BuildVoyagePreflightChecklist(tradeForIndustry, pfDest, shipBay);
-                var pf = LatestVoyagePreflight;
-                var pfc = CreateCardRow(_industryOrderCardsRoot, "VoyagePreflightCard", new Color(0.28f, 0.20f, 0.14f, 0.96f), 40f);
-                var pfl = CreateText(pfc.transform, $"[PREFLIGHT: {pf.StatusLabel}] {pf.DestPortName} · Aboard: Fuel {pf.HavePropellantTonnes}/{pf.MaxPropellantTonnes}t · Stores {pf.HaveProvisionsDays}/{pf.MaxProvisionsDays}d · {pf.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(pfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-180f, -2f));
-                if (pf.Status == "needs_repair")
+                string voyageTo = tradeForIndustry.Passages.Next(pfDest);
+                if (voyageTo != null)
                 {
-                    _preflightInspectBayBtn = CreateButton(pfc.transform, "BAY", new Color(0.36f, 0.26f, 0.18f), () => ShowBay());
-                    SetRect(_preflightInspectBayBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-174f, 4f), new Vector2(-132f, -4f));
-                }
-                if (!string.IsNullOrEmpty(pf.PlotRouteCommand))
-                {
-                    string prCmd = pf.PlotRouteCommand;
-                    _preflightPlotBtn = CreateButton(pfc.transform, "PLOT", new Color(0.14f, 0.48f, 0.34f), () => _emitCommand?.Invoke(prCmd));
+                    var pfc = CreateCardRow(_industryOrderCardsRoot, "VoyagePreflightCard", new Color(0.28f, 0.20f, 0.14f, 0.96f), 40f);
+                    var pfl = CreateText(pfc.transform, TacSimQuestJournal.DepartureMarkup(tradeForIndustry, voyageTo), 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    SetRect(pfl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-72f, -2f));
+                    _preflightPlotBtn = CreateButton(pfc.transform, "PLAN", new Color(0.14f, 0.48f, 0.34f), () => OnPassageRequested?.Invoke(voyageTo));
                     SetRect(_preflightPlotBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-66f, 4f), new Vector2(-6f, -4f));
                 }
 
@@ -7233,9 +7237,8 @@ namespace TacSim.UI
                 foreach (var job in jst.StackedJobs) DrawBayLine(new TacSimBayLine { Text = $"{job.Title} · Pays {job.PayText}", Act = job.Take }, AdvisorJobActs);
 
                 // Wave PA: Multi-Port 3-Leg Triangle Trade Loop Finder & 24-Week Price History Mean-Reversion Signal
-                LatestTriangleTradeLoops = TacSimFeatureSwitches.TradeLoops
-                    ? TacSimEconomyParsers.BuildTriangleTradeLoopPlan(tradeForIndustry, parsedCoop, 4)
-                    : new List<TriangleTradeLoopRow>();
+                LatestTriangleTradeLoops = TacSimEconomyParsers.BuildTriangleTradeLoopPlan(tradeForIndustry, parsedCoop, 4)
+                    .FindAll(loop => ClearsForLeg(tradeForIndustry, loop.OriginPortId, loop.PortBId));
                 for (int ti = 0; ti < LatestTriangleTradeLoops.Count; ti++)
                 {
                     var tri = LatestTriangleTradeLoops[ti];
@@ -7621,18 +7624,14 @@ namespace TacSim.UI
                 }
 
                 LatestLoopAutopilotSequence = null;
-                if (TacSimFeatureSwitches.TradeLoops)
+                if (LatestRoundTripCircuits.Count + LatestTriangleTradeLoops.Count > 0)
                 {
-                    var parsedSailing = TacSimEconomyParsers.ParseSailingPlanLines(tradeForIndustry.SailingOrderLines);
                     LatestLoopAutopilotSequence = TacSimEconomyParsers.BuildLoopAutopilotSequencer(
-                        tradeForIndustry, parsedSailing, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
+                        tradeForIndustry, SailingPlan, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
                     var las = LatestLoopAutopilotSequence;
                     var lasc = CreateCardRow(_industryOrderCardsRoot, "LoopAutopilotSequencerCard", las.Status == "ready_to_queue" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (las.Status == "no_loop" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
-                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)} · Slots {las.RemainingQueueSlots}/16", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lasl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
-                    string lasOrdCmd = las.RefreshOrdersCommand;
-                    _loopAutopilotOrdersBtn = CreateButton(lasc.transform, "ORDERS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lasOrdCmd));
-                    SetRect(_loopAutopilotOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-232f, -4f));
                     if (!string.IsNullOrEmpty(las.ResumePlanCommand))
                     {
                         string lasResCmd = las.ResumePlanCommand;
@@ -7642,10 +7641,8 @@ namespace TacSim.UI
                     if (las.CanQueueAll && las.Commands.Count > 0)
                     {
                         var batchCmds = new List<string>(las.Commands);
-                        string batchPreview = $"Queue {batchCmds.Count} orders ({batchCmds[0]})";
-                        _loopAutopilotQueueAllBtn = CreateConfirmButton(lasc.transform, $"QUEUE ({batchCmds.Count})", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
-                            () => NotifyIndustryConfirm(batchPreview),
-                            () => OneBatch(batchCmds));
+                        string batchLabel = las.RouteLabel;
+                        _loopAutopilotQueueAllBtn = CreateButton(lasc.transform, $"CHECK ({batchCmds.Count})", new Color(0.14f, 0.50f, 0.34f), () => OnDraftRequested?.Invoke(batchLabel, batchCmds));
                         SetRect(_loopAutopilotQueueAllBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
                     }
                 }

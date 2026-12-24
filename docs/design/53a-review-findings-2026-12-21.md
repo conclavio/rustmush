@@ -3771,6 +3771,7 @@ server. §2 gives the order to fix them.
   it to the preview functions, or label the figure as before duty.
   [trade.ts:3415](../../web/src/lib/tacsim/trade.ts#L3415),
   [trade.ts:3339](../../web/src/lib/tacsim/trade.ts#L3339)
+  **Mended (CL.34, 2026-12-24):** the web and Unity read `net_unit_minor` of the bid.
 - **B-337. Web `Mark Hostile` opens a field with one click, and stays active inside a field where it
   means something else.** (web; since [#1376](https://github.com/conclavio/rustmush/pull/1376))
   Outside a field, the mark starts hostilities with no confirm step, unlike Open Fire beside it.
@@ -6477,6 +6478,8 @@ only judged from the picture is said so.
   it, and point at `+ship/plan`.
   [chart.rs](../../crates/tacsim/src/port/chart.rs), `TacSimQuestJournal.cs:1170`, `:2715`,
   `TacSimHudController.cs:2398`, `QuestTrackerPanel.svelte:174`, `QuestDialogModal.svelte:130`
+  **Mended 2026-12-24 (CL.34):** every card of the web, Unity and the terminal reads `port.passage`. Only the chart screens
+  keep the figure for an empty hull, and say so.
 
 - **B-575. At a port, nobody tells a captain who is short of fuel that a lower throttle would do.** (server) The plan
   needs 59 t and the tank has 42 t. At about half throttle 42 t is enough, for two more days under way. `+ship/plan` has
@@ -6492,6 +6495,7 @@ only judged from the picture is said so.
   "[PRE-FLIGHT OK] Fuel 3t | Provisions 10d -> Ceres Freeport" is green when both figures are above zero. The web and
   Unity stopped saying it with B-027. **Fix:** One function for the badge: `[RUN +SHIP/PLAN]` when nothing is known to be
   missing, `[CHECK BEFORE UNDOCK]` as today. CL.34 then puts the server's verdict in its place.
+  **Mended (CL.34, 2026-12-24):** the badge is the server's verdict, and green only when `can_depart` says yes.
   [quests.rs:1956](../../crates/mush-net-ssh/src/tui/quests.rs#L1956),
   [quests.rs:2346](../../crates/mush-net-ssh/src/tui/quests.rs#L2346), `port_walk.rs`, `app.rs`
 

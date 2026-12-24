@@ -188,10 +188,10 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
     // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
     let mut r3 = InputResult::default();
     app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-    app.submit_ui_command("+ship/orders".to_string(), &mut r3);
+    app.submit_ui_command("+coop/statement".to_string(), &mut r3);
     let before = app.scrollback.len();
     app.apply_event(&OutputEvent::Sys(RichText::plain(
-        "The Salt Moth's sailing plan (DR-01), revision 3: running.",
+        "Statement: the Salt Moth (DR-01), First Captain program.",
     )));
     assert_eq!(
         app.scrollback.len(),
@@ -207,17 +207,18 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
         "urgent refusal must appear in scrollback"
     );
 
-    // PORT_TRADE_FEED stored in panels + /ship/voyage/status sets under_way cleanly
+    // The voyage of the ship puts the bar of actions under way.
+    assert!(!app.port_walk.has_voyage());
     app.apply_event(&OutputEvent::Panel {
         feed: PORT_TRADE_FEED.into(),
         kind: PanelFrameKind::Keyframe,
         data: serde_json::json!({
             "ship": {
-                "voyage": { "status": "under_way", "dest": "stickney" }
+                "voyage": { "status": "under_way", "destination": "Stickney Yards" }
             }
         }),
     });
-    assert!(app.panels.get(PORT_TRADE_FEED).is_some());
+    assert!(app.port_walk.has_voyage());
 }
 
 #[test]
@@ -367,6 +368,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
             "ship": {
                 "hull_id": "#9",
                 "hull_name": "Copperfinch",
+                "berth_state": "under_way",
                 "stowage": {
                     "vault_id": 100,
                     "charter_locked": false,
@@ -432,10 +434,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
         .best_ore_payout_hint()
         .expect("ore payout hint");
     assert!(payout_hint.contains("Stickney Yards"));
-    let transit = app
-        .port_walk
-        .living_bridge_transit_banner()
-        .expect("living bridge");
+    let transit = app.port_walk.living_bridge_transit_banner(Instant::now());
     assert!(transit.contains("Accel Burn 30%"));
     assert!(transit.contains("Est Payout 600cr"));
 }

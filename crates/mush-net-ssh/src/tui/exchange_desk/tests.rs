@@ -229,6 +229,18 @@ fn a_terminal_without_utf8_gets_plain_bars() {
     hides(&mut server, &["▁", "█"]);
 }
 
+/// The desk is not wider than its frame, so what does not fit there is cut off.
+#[test]
+fn the_title_names_every_tab() {
+    let mut server = at_the_sample();
+    desk(&mut server, b"1");
+    let tabs = ExchangeTab::ALL.iter().enumerate();
+    let named: Vec<String> = tabs
+        .map(|(i, tab)| format!("{}:{} ", i + 1, tab.label()))
+        .collect();
+    shows(&mut server, &[named.concat().as_str()]);
+}
+
 /// The rows of the Works tab and its quest key open the prices on their own good.
 #[test]
 fn the_desk_opens_on_a_good() {
@@ -236,7 +248,7 @@ fn the_desk_opens_on_a_good() {
     server.press(b"\x14\t");
     server.press(b"jjj\r");
     server.pass(ANSWERED);
-    shows(&mut server, &["1:Price History", "> metal concentrate"]);
+    shows(&mut server, &["1:Prices", "> metal concentrate"]);
     server.press(b"\x1b");
     server.press(b"m");
     server.pass(ANSWERED);

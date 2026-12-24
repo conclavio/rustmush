@@ -683,8 +683,6 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
 const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
-    "+ship/orders",
-    "+ship/hold",
     "+license",
     "+sortie/condition",
     "+coop/statement",
@@ -886,6 +884,7 @@ mod tests {
             "+haul",
             "+sortie/contract",
             "+salvage/jobs",
+            "+ship/orders",
         ] {
             assert!(!is_background_ui_query(typed), "{typed}");
         }

@@ -346,8 +346,6 @@ const INLINE_PASSAGE_TOKEN_RE = /\+passage\/accept\s+#\d+=\d+\.\d+\.[0-9a-fA-F]{
 const INLINE_QUEST_TOKEN_RE = /\+quest\/(?:accept|decline)\s+#\d+=\d+\.[0-9a-fA-F]{12,64}/gi;
 
 const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
-  "+ship/orders",
-  "+ship/hold",
   "@account/list",
   "@account/show",
   "@econ/approvals",

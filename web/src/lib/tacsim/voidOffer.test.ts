@@ -36,8 +36,7 @@ it("asks for nothing until a hint names it, and holds the client's own questions
 
   offer();
   expect(app.voidOffer.open).toBe(true);
-  app.submitUiQuery("+ship/orders");
-  app.tacsim.openModal("sailing");
+  app.submitUiQuery("+coop/statement");
   expect(server.commands).toEqual([]);
   // To ask for a feed is no command.
   app.portFeeds.show("port.operations", ["rigs"]);
@@ -50,12 +49,11 @@ it("ends with the command that the player sends, and is asked for again after it
   offer();
   server.asked.length = 0;
   server.frames["port.operations"]!["active_fields"] = none();
-  app.tacsim.openModal("sailing");
+  app.submitUiQuery("+coop/statement");
   app.submit("+who");
   expect(app.voidOffer.open).toBe(false);
-  // What the offer held back does not count as asked, so this is not too soon.
-  app.tacsim.openModal("sailing");
-  expect(server.commands).toEqual(["+who", "+ship/orders"]);
+  app.submitUiQuery("+coop/statement");
+  expect(server.commands).toEqual(["+who", "+coop/statement"]);
   vi.advanceTimersByTime(ANSWERED_MS);
   expect(server.asked).toEqual([{ feed: "port.operations", params: { sections: ["active_fields"] } }]);
 

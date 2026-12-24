@@ -90,7 +90,8 @@ describe("the bay desk", () => {
     }
     expect(server.commands).toHaveLength(1);
     await pass();
-    expect(server.asked).toEqual([{ feed: "port.industry", params: { sections: ["bay"] } }]);
+    const asked = server.asked.filter(({ feed }) => feed === "port.industry");
+    expect(asked).toEqual([{ feed: "port.industry", params: { sections: ["bay"] } }]);
     expect(order.textContent?.trim()).toBe("Order");
   });
 

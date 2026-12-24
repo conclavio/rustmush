@@ -1248,6 +1248,7 @@ export class TacsimStage3D {
   private orbitalModeActive = false;
   private orbitalDepartureStartedAtMs: number | null = null;
   private orbitalProgress01 = 0;
+  private orbitalBurning = false;
   private orbitalTransitPhaseState: OrbitalFlipBurnPhase = "accel";
   private orbitalShipYawDegState = 0;
   private orbitalShipGroup: THREE.Group | null = null;
@@ -1711,6 +1712,8 @@ export class TacsimStage3D {
       departureStartedAtMs: number | null;
       destination: string | null;
       progress01?: number;
+      /** Whether her drive burns, on her passage or by the throttle. A departure burns by itself. */
+      burning: boolean;
     };
   }): void {
     const {
@@ -1788,6 +1791,7 @@ export class TacsimStage3D {
     this.orbitalModeActive = wantOrbital;
     this.orbitalDepartureStartedAtMs = orbitalMode?.departureStartedAtMs ?? null;
     this.orbitalProgress01 = Math.max(0, Math.min(1, orbitalMode?.progress01 ?? 0));
+    this.orbitalBurning = orbitalMode?.burning ?? false;
     if (wantOrbital && !this.orbitalStageBuilt) {
       this.buildOrbitalTransitStage();
     }
@@ -5045,7 +5049,8 @@ export class TacsimStage3D {
     }
 
     if (this.orbitalPlumeMesh) {
-      const plumeAllowed = !this.lastHolotankHullWrecked && !this.lastHolotankDockingActive;
+      const plumeAllowed =
+        (isDeparting || this.orbitalBurning) && !this.lastHolotankHullWrecked && !this.lastHolotankDockingActive;
       this.orbitalPlumeMesh.visible = plumeAllowed;
       if (plumeAllowed) {
         const baseScale = isDeparting ? 1.28 + depProg * 0.22 : flip.plumeScale;

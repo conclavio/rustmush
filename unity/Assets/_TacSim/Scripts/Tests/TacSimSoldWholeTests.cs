@@ -16,11 +16,6 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimSoldWholeTests
     {
-        [SetUp]
-        public void TurnTradeLoopsOn() => TacSimFeatureSwitches.SetTradeLoopsForTests(true);
-
-        [TearDown]
-        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
 
         private const string Sight = "tacsim.part.sensor.thermal_mk1";
         private static readonly (string Good, int Price, int Qty)[] InParts =

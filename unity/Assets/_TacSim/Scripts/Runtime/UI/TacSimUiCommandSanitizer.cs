@@ -46,8 +46,6 @@ namespace TacSim.UI
 
             switch (verb)
             {
-                case "+ship/orders":
-                case "+ship/hold":
                 case "+coop/statement":
                 case "@account/list":
                 case "@account/show":

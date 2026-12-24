@@ -137,15 +137,12 @@ namespace TacSim.Tests
             var trade = Trade(bulletins: $@"""structural_alloys"": [
                 {{ ""venue"": ""ceres"", ""port_id"": ""ceres"", ""port_name"": ""ceres"", ""best_ask_minor"": 100, ""best_ask_qty"": 1, ""ask_qty"": 7001, ""is_current_port"": true }},
                 {BidAt("stickney", 52000, 60)}]");
-            var orders = new List<TacSimTradeAndShipState.SailingOrderLegInput>
-            {
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "buy structural_alloys, 50 t", PortLabel = "ceres" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "depart for stickney now" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "sell structural_alloys, 50 t" },
-            };
-            Assert.IsTrue(trade.TryEvaluateSailingPlanPnl(orders, out var plan));
-            Assert.AreEqual(100L, plan.EstBuyOutlayMinor);
-            Assert.AreEqual(52000L, plan.EstSellRevenueMinor);
+            var plan = HullsFeed.Read("running",
+                HullsFeed.Step(1, "", HullsFeed.Buy("structural_alloys", 50), "ceres"),
+                HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"),
+                HullsFeed.Step(3, "", HullsFeed.Sell("structural_alloys", "50"), "stickney"));
+            Assert.IsTrue(trade.TryPlanProfit(plan.Steps, out long spent, out long earned, out _));
+            Assert.AreEqual((100L, 52000L), (spent, earned));
         }
 
         [Test]

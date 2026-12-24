@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { passageOf } from "../fixtures/passages";
+import { passageOfView } from "../tacsim/passage";
 import {
   QUESTS_FEED,
   QuestsStore,
   buildGuidedTourRoadmap,
   evaluateQuestStowageReadiness,
   evaluateRefitHoldReadiness,
-  evaluateSailingPreflightReadiness,
+  departureCheck,
   extractActiveTradeNeeds,
   extractQuestSuggestedAction,
   extractSurfaceMiningPrepActions,
@@ -648,12 +650,16 @@ describe("QuestsStore", () => {
       wantsBuy: true,
       wantsSell: true,
     };
-    const missing = evaluateSailingPreflightReadiness(dest, need, {
+    const unknown = passageOfView({ state: "loading" });
+    const missing = departureCheck(dest, need, {
       propellantKg: 10_000,
       provisionsCrewDays: 0,
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 3 }],
-    });
+    }, unknown);
     expect(missing).toEqual({
+      tag: "[CARGO MISSING]",
+      supplies: "Fuel 10 t · Provisions 0 d",
+      passage: unknown,
       propellantTonnes: 10,
       propellantOk: true,
       provisionsDays: 0,
@@ -667,22 +673,27 @@ describe("QuestsStore", () => {
       stocked: false,
     });
 
-    const ready = evaluateSailingPreflightReadiness(dest, need, {
+    const ready = departureCheck(dest, need, {
       propellantKg: 15_000,
       provisionsCrewDays: 12,
       cargoLines: [{ good: "tacsim:metals", label: "Metals", qty: 5 }],
-    });
+    }, unknown);
     expect(ready?.stocked).toBe(true);
     expect(ready?.cargoOk).toBe(true);
 
     // Non-cargo destination (e.g. return haul without trade cargo need) checks propellant & stores only
-    const noCargo = evaluateSailingPreflightReadiness(dest, null, {
+    const noCargo = departureCheck(dest, null, {
       propellantKg: 8_000,
       provisionsCrewDays: 6,
       cargoLines: [],
-    });
+    }, unknown);
     expect(noCargo?.cargoRequired).toBe(false);
     expect(noCargo?.stocked).toBe(true);
+
+    // What the server says of the passage goes before what the client could count (53a B-574).
+    const hold = { propellantKg: 42_000, provisionsCrewDays: 10, cargoLines: [] };
+    const short = departureCheck(dest, null, hold, passageOf("stickney", { burn_t: 59, crew_days: 10 }, 42, 10));
+    expect(short).toMatchObject({ tag: "[FUEL SHORT]", supplies: "Fuel 42/59 t (17 t short) · Provisions 10/10 d", stocked: false });
   });
 
   it("detects when a cross-port buy+deliver quest requires local Exchange procurement before boarding", () => {

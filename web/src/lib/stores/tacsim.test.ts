@@ -168,7 +168,6 @@ describe("tacsim.content pack sync (48e L8, clients:G1)", () => {
 describe("the desk that a reply feeds", () => {
   // Every parser family with the verbs that print its lines. A new family does not compile without a row.
   const VERBS: Record<PendingSysParserFamily, string[]> = {
-    sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
     coopStatement: ["+coop", "+coop/statement"],
     treasuryDesk: ["@account", "@econ/pay", "@hold", "@obligation", "@contract"],
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],

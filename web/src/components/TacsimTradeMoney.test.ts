@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The trade windows, driven by a frame that the server writes (review 53a).
 
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, screen, within } from "@testing-library/svelte";
+import { render } from "$lib/fixtures/passages";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { flushSync } from "svelte";
@@ -35,7 +36,7 @@ function open(modal: "trade" | "inventory", change: (frame: Json) => void = () =
   };
   const bid = (frame["listings"] as Json[]).find((row) => row["side"] === "bid")!;
   frame["listings"] = [
-    { ...bid, id: 134, good: "metals", good_label: "metal concentrate", available_qty: 40, unit_price_minor: 20_000, price_text: "200.00cr" },
+    { ...bid, id: 134, good: "metals", good_label: "metal concentrate", available_qty: 40, unit_price_minor: 20_000, net_unit_minor: 20_000, price_text: "200.00cr" },
   ];
   change(frame);
   const onCmd = vi.fn();
@@ -56,7 +57,8 @@ describe("a sale from the locker (B-092)", () => {
   const profit = (): string => document.querySelector(".bid-rev")?.closest(".lrow")?.querySelector(".pnl-pill")?.textContent ?? "";
 
   const personal = (frame: Json): void => {
-    (frame["listings"] as Json[])[0]!["is_personal"] = true;
+    // The port takes 4 percent of a sale into a person's bid, and the server has taken it off.
+    Object.assign((frame["listings"] as Json[])[0]!, { is_personal: true, net_unit_minor: 19_200 });
   };
 
   it("is sized and priced by the locker's loose stock, and a sale from the hold by the hold's", async () => {

@@ -13,13 +13,6 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWavePIClaimReserveAndLoopAutopilotTests
     {
-        // Trade loops ship switched off (53a B-002); these tests keep the finders working for unit CL.7.
-        [SetUp]
-        public void TurnTradeLoopsOn() => TacSimFeatureSwitches.SetTradeLoopsForTests(true);
-
-        [TearDown]
-        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
-
         private static TacSimTradeAndShipState BuildWavePITradeFixture(long creditsMinor = 2000000L)
         {
             var trade = new TacSimTradeAndShipState();
@@ -107,7 +100,7 @@ namespace TacSim.Tests
             var circuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(trade);
             Assert.Greater(circuits.Count, 0);
 
-            var emptyPlan = TacSimEconomyParsers.ParseSailingPlanLines(null);
+            var emptyPlan = TacSimSailingPlan.Read(HullsFeed.With());
             var ready = TacSimEconomyParsers.BuildLoopAutopilotSequencer(trade, emptyPlan, circuits, null, true);
 
             Assert.AreEqual("round_trip", ready.SourceKind);
@@ -120,19 +113,16 @@ namespace TacSim.Tests
             CollectionAssert.Contains(ready.Commands, "+ship/order depart stickney");
             CollectionAssert.Contains(ready.Commands, "+ship/order depart ceres");
 
-            var heldPlan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
-            {
-                "The Phoenix's sailing plan (DR-01), revision 4: held.",
-                "  1. buy 10t metals — held, at Ceres Freeport"
-            });
+            var heldPlan = HullsFeed.Read("held", HullsFeed.Step(1, "buy metals, 10 t", HullsFeed.Buy("metals", 10), "ceres", "held"));
             var held = TacSimEconomyParsers.BuildLoopAutopilotSequencer(trade, heldPlan, circuits, null, true);
             Assert.AreEqual("plan_held", held.Status);
+            StringAssert.Contains("(held: The hold is full.)", held.AdvisoryNote);
             Assert.IsFalse(held.CanQueueAll);
             Assert.AreEqual("+ship/order resume", held.ResumePlanCommand);
         }
 
         [Test]
-        public void EconomyPanels_WavePIClaimRenewAndLoopQueueUseTwoClickConfirmGuards()
+        public void EconomyPanels_WavePIClaimRenewAndLoopQueueAskFirst()
         {
             var root = new GameObject("WavePIRoot");
             try
@@ -147,6 +137,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestClaimWorkFloorReserve);
@@ -161,14 +152,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("claim_reserve_renew", string.Empty));
                 Assert.AreEqual("+claim/renew ahuna_mons A go", emitted[emitted.Count - 1]);
 
-                // 2-click confirm guard on queueing multi-leg sailing autopilot loop
+                // The loop goes to the sailing desk, where it is checked and filed whole
                 int beforeQueue = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
-                Assert.AreEqual(beforeQueue, emitted.Count, "First click on QUEUE must arm confirm only.");
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
-                Assert.AreEqual(beforeQueue + 1, emitted.Count, "B-032: one order at a time.");
-                TacSimSecondPressTests.FileOrders(panels.BatchQueue);
-                Assert.AreEqual(beforeQueue + 8, emitted.Count, "Second click must emit all 8 compiled +ship/order steps.");
+                Assert.AreEqual(beforeQueue + 1, emitted.Count);
+                Assert.AreEqual(8, PassageFeed.Checked(emitted).Count);
             }
             finally
             {

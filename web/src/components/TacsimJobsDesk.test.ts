@@ -44,7 +44,8 @@ describe("the job board", () => {
     await openTab();
     expect(server.commands).toEqual([]);
     expect(asked("port.jobs")).toEqual([{ sections: ["board", "work", "crew_for_hire", "crew"] }]);
-    expect(asked("port.fleet")).toEqual([{ sections: ["passengers"] }]);
+    // The window shows the filed sailing plan too, which is in `hulls`.
+    expect(asked("port.fleet")).toEqual([{ sections: ["hulls", "passengers"] }]);
     expect(asked("port.operations")).toEqual([{ sections: ["salvage", "used_hulls"] }]);
   });
 

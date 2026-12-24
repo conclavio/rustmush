@@ -1,10 +1,10 @@
 //! **The Exchange desk** (doc 53 unit CL.31), which the port drawer opens (`e` on its Trade tab, and rows
 //! of its Jobs and Works tabs): what the port's houses paid in the last weeks, the order book, the
 //! player's own listings and orders, what they owe, with their credit line, the bay, the works and the yard,
-//! and the shop for cores.
+//! and the shop for cores. The Sailing tab opens it on the filed sailing plan (`o`, CL.33).
 //!
-//! Every row is from `port.finance`, `port.industry` or `port.operations`, and the desk sends a command only
-//! for an act of the player.
+//! Every row is from `port.finance`, `port.industry` or `port.operations`, and the plan from `port.fleet`, and
+//! the desk sends a command only for an act of the player.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -16,6 +16,7 @@ use super::desk::{
 };
 use super::port_feeds::{Gate, Params, PortSections, Section, SectionView, section_lines};
 use super::render::clean;
+use super::sailing_plan::{self, FLEET_FEED, HULLS, SailingPlan};
 use super::trade_desk::{format_minor_credits, render_sparkline};
 use super::world_desk::WorldDeskTab;
 
@@ -47,6 +48,7 @@ pub enum ExchangeTab {
     Bay,
     Works,
     Cores,
+    Plan,
 }
 
 impl ExchangeTab {
@@ -58,6 +60,7 @@ impl ExchangeTab {
             Self::Orders => &["my_orders"],
             Self::Debts => &["credit", "obligations"],
             Self::Bay | Self::Works | Self::Cores => &[],
+            Self::Plan => HULLS,
         }
     }
 }
@@ -72,6 +75,7 @@ impl DeskTab for ExchangeTab {
         Self::Bay,
         Self::Works,
         Self::Cores,
+        Self::Plan,
     ];
     const DESK: &'static str = "Exchange";
     const COLOR: Color = Color::Green;
@@ -79,7 +83,7 @@ impl DeskTab for ExchangeTab {
 
     fn label(self) -> &'static str {
         match self {
-            Self::History => "Price History",
+            Self::History => "Prices",
             Self::Depth => "Public Depth",
             Self::Listings => "My Listings",
             Self::Orders => "My Orders",
@@ -87,6 +91,7 @@ impl DeskTab for ExchangeTab {
             Self::Bay => "Ship Bay",
             Self::Works => "Works",
             Self::Cores => "Cores",
+            Self::Plan => "Plan",
         }
     }
 
@@ -95,12 +100,14 @@ impl DeskTab for ExchangeTab {
     }
 
     fn shows(self, opened: Option<&str>) -> Vec<PortSections> {
-        match self {
-            Self::Bay => bay::shows(opened),
-            Self::Works => works::shows(opened),
-            Self::Cores => cores::shows(),
-            _ => vec![PortSections::new(FINANCE_FEED, self.sections())],
-        }
+        let feed = match self {
+            Self::Bay => return bay::shows(opened),
+            Self::Works => return works::shows(opened),
+            Self::Cores => return cores::shows(),
+            Self::Plan => FLEET_FEED,
+            _ => FINANCE_FEED,
+        };
+        vec![PortSections::new(feed, self.sections())]
     }
 
     fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
@@ -117,6 +124,7 @@ impl DeskTab for ExchangeTab {
             Self::Bay => bay::lines(feeds, opened),
             Self::Works => works::lines(feeds, opened),
             Self::Cores => cores::lines(feeds),
+            Self::Plan => sailing_plan::lines(plan_view(feeds), opened),
         }
     }
 
@@ -125,6 +133,11 @@ impl DeskTab for ExchangeTab {
             Self::Listings => |row| row["is_open"] == true,
             Self::Orders => |row| row["state"] == "open",
             Self::Debts => return last_charge(finance(feeds, "obligations"), feeds.now),
+            // Who asked too often gets the forecasts again from then on.
+            Self::Plan => {
+                let from = SailingPlan::read(plan_view(feeds)).forecasts_from;
+                return from.filter(|from| *from <= feeds.now);
+            }
             _ => return None,
         };
         let SectionView::Data(section) = finance(feeds, self.sections().first()?) else {
@@ -133,6 +146,10 @@ impl DeskTab for ExchangeTab {
         let rows = rows_of(section.data()).filter(|row| open(row) && is_over(row, feeds.now));
         rows.filter_map(|row| row["expires_utc"].as_i64()).max()
     }
+}
+
+fn plan_view(feeds: DeskFeeds<'_>) -> &SectionView {
+    feeds.port.view(FLEET_FEED, "hulls", &Params::new())
 }
 
 fn finance<'a>(feeds: DeskFeeds<'a>, section: &str) -> &'a SectionView {

@@ -22,6 +22,12 @@ export const PANEL_CHANGED_FEED = "panel.changed";
 const versionOf = (feed: string): number => (feed === PORT_TRADE_FEED ? 2 : 1);
 /** The section of a feed that has none. Such a feed is older than the rules: its answer has no header. */
 export const WHOLE = "";
+/**
+ * A feed with a header and no sections: its answer is one voyage (unit CL.34). Nothing counts it, so it is as old as what
+ * it goes by: where the ship is, what is in her, and the money.
+ */
+export const PASSAGE_FEED = "port.passage";
+const PASSAGE_GOES_BY = ["port.fleet/hulls", "port.trade/ship", "port.trade/balance"];
 /** `port.trade` counts the player's balance like a section, and sends it in the header of every answer. */
 const BALANCE = "balance";
 const WHOLE_FEEDS: ReadonlySet<string> = new Set(["scenes", "intel", "tactics.contacts"]);
@@ -193,9 +199,24 @@ export class PortFeedStore {
     this.#close(ask);
     for (const slot of ask.slots) {
       if (slot.ask === ask) slot.ask = null;
-      slot.revision = numberOf((goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
+      slot.revision = numberOf((ask.feed === PASSAGE_FEED || goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
+      if (!off && this.#toldToWait(frame, slot)) continue;
       this.#views.set(slot.key, sectionView(frame, off, slot));
     }
+    return true;
+  }
+
+  /**
+   * Who asks for passages too often gets none until `ask_again_utc`. Then it is asked for once more, and what is held
+   * stays on the screen, marked old.
+   */
+  #toldToWait(frame: Json, slot: Slot): boolean {
+    const [again, now] = [frame["ask_again_utc"], frame["now_utc"]];
+    if (typeof again !== "number" || typeof now !== "number") return false;
+    setTimeout(() => this.#want(slot), Math.max(1, again - now) * 1_000);
+    const held = this.#views.get(slot.key);
+    if (held?.state !== "data" || held.frame["passage"] === null) return false;
+    this.#views.set(slot.key, { ...held, old: true });
     return true;
   }
 
@@ -287,7 +308,7 @@ export class PortFeedStore {
       const ask: Ask = {
         id: this.#nextAsk++,
         feed,
-        params: WHOLE_FEEDS.has(feed) ? params : { ...params, sections: slots.filter((slot) => !isBalance(slot)).map((slot) => slot.section) },
+        params: WHOLE_FEEDS.has(feed) || feed === PASSAGE_FEED ? params : { ...params, sections: slots.filter((slot) => !isBalance(slot)).map((slot) => slot.section) },
         slots,
         revisions: this.#revisions,
         timer: null,
@@ -330,7 +351,7 @@ export class PortFeedStore {
 const isBalance = ({ feed, section }: Slot): boolean => feed === PORT_TRADE_FEED && section === BALANCE;
 
 function sectionView(frame: Json, off: boolean, slot: Slot): SectionView {
-  const data = frame[isBalance(slot) ? "balance_minor" : slot.section];
+  const data = slot.section === WHOLE ? frame : frame[isBalance(slot) ? "balance_minor" : slot.section];
   if (off || data === null) return NOT_HERE;
   // An answer without a section that was asked for does not say that it is empty.
   if (data === undefined) return NO_ANSWER;
@@ -360,6 +381,9 @@ const goesBy = ({ feed, section }: Slot): string | null => GOES_BY[`${feed}/${se
  * answer may leave out the feed's name.
  */
 function numberOf(revisions: Json, slot: Slot): number {
+  if (slot.feed === PASSAGE_FEED) {
+    return PASSAGE_GOES_BY.reduce((sum, key) => sum + (typeof revisions[key] === "number" ? revisions[key] : 0), 0);
+  }
   const told = revisions[goesBy(slot) ?? `${slot.feed}/${slot.section}`] ?? revisions[slot.section];
   return typeof told === "number" ? told : 0;
 }
