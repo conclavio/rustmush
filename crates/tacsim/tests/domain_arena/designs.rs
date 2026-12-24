@@ -276,7 +276,9 @@ fn cs10a_the_studio_signs_a_design_as_the_registry_keeps_it() {
         let (refusals, signed) = sign(&mut tw, &file);
         assert_eq!(refusals, Vec::<String>::new());
         let rules = file["entries"][id]["def"].clone();
-        match publish_design(&mut tw, id, version, (rules, laser().1)) {
+        let mut look = laser().1;
+        look["units"] = serde_json::json!([id]);
+        match publish_design(&mut tw, id, version, (rules, look)) {
             UnitDesignResponse::Published { refusals, .. } => {
                 assert_eq!(refusals, Vec::<String>::new());
             }
@@ -302,6 +304,36 @@ fn cs10a_the_studio_signs_a_design_as_the_registry_keeps_it() {
     );
     cannon(&mut file, "tacsim.weapon.cannon_105", 3);
     assert_eq!(sign(&mut tw, &file).0, Vec::<String>::new());
+}
+
+/// R1-09-05: a client drops a look that it cannot read, so the registry takes only one that draws the unit.
+#[test]
+fn a_design_is_published_only_with_a_look_that_draws_it() {
+    let mut tw = boot(enabled());
+    let (rules, look) = laser();
+    let with = |key: &str, value: Value| {
+        let mut look = look.clone();
+        look[key] = value;
+        look
+    };
+    for (look, reason) in [
+        (serde_json::json!({}), "look"),
+        (with("no_such_key", 1.into()), "no_such_key"),
+        (with("model", "no_such_model".into()), "unknown baked model"),
+        (
+            with("units", serde_json::json!(["tacsim.unit.line_tank"])),
+            "and not tacsim.unit.design.laser_tank",
+        ),
+    ] {
+        match publish_design(&mut tw, ID, 1, (rules.clone(), look)) {
+            UnitDesignResponse::Published { refusals, .. } => assert!(
+                refusals.len() == 1 && refusals[0].contains(reason),
+                "{reason}: {refusals:?}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(snap(&tw).designs().count(), 0, "{reason}");
+    }
 }
 
 #[test]

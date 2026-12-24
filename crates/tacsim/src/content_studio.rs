@@ -3284,7 +3284,7 @@ fn try_validate_encounter_table(
 
 /// Run one validator, and answer a panic inside it as a refusal. The release build traps arithmetic
 /// overflow and unwinds, so without this one odd number in a staff document stops the world.
-fn guarded<T>(
+pub(crate) fn guarded<T>(
     id: &str,
     validator: impl FnOnce() -> Result<T, Vec<String>>,
 ) -> Result<T, Vec<String>> {
@@ -3294,6 +3294,18 @@ fn guarded<T>(
             "{id}: the validator failed on a value in this document; look for a number far out of range"
         )])
     })
+}
+
+/// The look in `text`, once a client can draw it: it parses, and its model is one that is baked. `id` is
+/// what a refusal names.
+pub(crate) fn read_look(id: &str, text: &str) -> Result<mush_pixel::look::Look, Vec<String>> {
+    let look = mush_pixel::look::Look::parse(text).map_err(|e| vec![format!("{id}: {e}")])?;
+    match &look.model {
+        Some(model) if mush_pixel::model::entry(model).is_none() => Err(vec![format!(
+            "{id}: unknown baked model `{model}` (not listed in mush-pixel/models/index.json)"
+        )]),
+        _ => Ok(look),
+    }
 }
 
 /// The venue words of the loaded ports (`ceres`), which a crew offer and a passenger name, and not
@@ -3486,15 +3498,7 @@ fn validate_document(
             || repo_path.starts_with("crates/mush-pixel/looks/")
         {
             use sha2::{Digest as _, Sha256};
-            let parsed_look =
-                mush_pixel::look::Look::parse(&encoded).map_err(|e| vec![format!("{id}: {e}")])?;
-            if let Some(ref model_id) = parsed_look.model
-                && mush_pixel::model::entry(model_id).is_none()
-            {
-                return Err(vec![format!(
-                    "{id}: unknown baked model `{model_id}` (not listed in mush-pixel/models/index.json)"
-                )]);
-            }
+            read_look(id, &encoded)?;
             let digest_bytes: [u8; 32] = Sha256::digest(encoded.as_bytes()).into();
             let sha256: String = digest_bytes.iter().map(|b| format!("{b:02x}")).collect();
             return Ok(CheckedDocument {
