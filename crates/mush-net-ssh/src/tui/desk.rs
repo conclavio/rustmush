@@ -233,6 +233,13 @@ impl<T: DeskTab> DeskState<T> {
         out
     }
 
+    /// Open on `tab` as Enter on a row with this [`RowAct::Open`] would leave it.
+    pub fn open_opened(&mut self, tab: T, id: Option<String>) -> DeskOutcome {
+        let out = self.open_on(tab);
+        self.opened = id;
+        out
+    }
+
     pub fn close(&mut self) {
         self.open = false;
         self.armed = None;

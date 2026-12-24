@@ -28,10 +28,10 @@ mod matches;
 mod spending;
 
 pub use self::feeds::TRADE_SECTIONS;
-use self::feeds::{JOB_ROWS, RowDoes, WORKS_ROWS, is_market_room};
+use self::feeds::{HAULAGE, JOB_ROWS, RowDoes, SURVEYS, WORKS_ROWS, is_market_room};
 use super::backend::sanitize_control_sequences as sanitize;
 use super::desk::DeskTab;
-use super::exchange_desk::ExchangeTab;
+use super::exchange_desk::{ExchangeTab, JobsTab};
 use super::keys::{Arrow, Key};
 use super::quests::{
     PREFLIGHT_STYLE, QuestDestinationHint, QuestMarker, QuestSuggestedAction,
@@ -123,6 +123,8 @@ pub struct WalkKeyOutcome {
     pub refresh_trade: bool,
     /// A list of the Exchange desk to open, on this good.
     pub open_list: Option<(ExchangeTab, Option<String>)>,
+    /// A tab of the Jobs desk to open, the board with the jobs of one kind.
+    pub open_jobs: Option<(JobsTab, Option<String>)>,
     pub enter_helm_cockpit: bool,
     pub close_pixel_view: bool,
     /// When `[E]` targets an NPC with an `available` or `turn_in` quest marker,
@@ -6372,22 +6374,19 @@ impl PortWalkState {
                     if recover_rig || can_finish_here {
                         self.try_trigger_quest_ready_turn_in(&mut out);
                     } else if self.quest_mining_status.is_some() {
-                        out.commands.push("+market/jobs survey".to_string());
-                        self.push_drawer_log("> +market/jobs survey".to_string());
+                        self.press_row(SURVEYS, &mut out);
                     } else if self.quest_dest_port.is_some() || self.quest_tour_mastered {
-                        out.commands.push("+market/jobs haul".to_string());
-                        self.push_drawer_log("> +market/jobs haul".to_string());
+                        self.press_row(HAULAGE, &mut out);
                     }
                 }
                 Key::Char('s' | 'S') => {
                     if self.quest_tour_mastered {
-                        out.commands.push("+market/jobs survey".to_string());
-                        self.push_drawer_log("> +market/jobs survey".to_string());
+                        self.press_row(SURVEYS, &mut out);
                     }
                 }
                 Key::Enter => {
-                    if let Some(row) = JOB_ROWS.get(self.cursor_row) {
-                        self.press_row("Jobs", *row, &mut out);
+                    if let Some((_, does)) = JOB_ROWS.get(self.cursor_row) {
+                        self.press_row(*does, &mut out);
                     }
                 }
                 _ => {}
@@ -6434,8 +6433,8 @@ impl PortWalkState {
                     }
                 }
                 Key::Enter => {
-                    if let Some(row) = WORKS_ROWS.get(self.cursor_row) {
-                        self.press_row("Works", *row, &mut out);
+                    if let Some((_, does)) = WORKS_ROWS.get(self.cursor_row) {
+                        self.press_row(*does, &mut out);
                     }
                 }
                 _ => {}
@@ -9170,7 +9169,7 @@ impl PortWalkState {
                 let can_finish_here = self
                     .effective_ready_turn_in()
                     .is_some_and(|(r, _)| r.can_finish_now && !r.finish_cmd.is_empty());
-                let quest_job_cmd: Option<&str> = if (recover_rig || can_finish_here)
+                let quest_jobs: Option<RowDoes> = if (recover_rig || can_finish_here)
                     && let Some((ready_txt, ready_col)) =
                         self.format_quest_ready_banner(step_suffix)
                 {
@@ -9183,7 +9182,7 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "[QUEST] Surface Surveys (f: +market/jobs survey){step_suffix}"
+                                "[QUEST] Surface Surveys (f: Survey Commissions){step_suffix}"
                             ),
                             inner_w,
                         ),
@@ -9191,12 +9190,12 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs survey")
+                    Some(SURVEYS)
                 } else if let Some(ref dest) = self.quest_dest_port {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
                             &format!(
-                                "[QUEST] Corridor Haul -> {} (f: +market/jobs haul){step_suffix}",
+                                "[QUEST] Corridor Haul -> {} (f: Haulage Contracts){step_suffix}",
                                 dest.port_label
                             ),
                             inner_w,
@@ -9205,7 +9204,7 @@ impl PortWalkState {
                             .fg(Color::Yellow)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs haul")
+                    Some(HAULAGE)
                 } else if let Some((ready_txt, ready_col)) =
                     self.format_quest_ready_banner(step_suffix)
                 {
@@ -9217,19 +9216,19 @@ impl PortWalkState {
                 } else if self.quest_tour_mastered {
                     lines.push(Line::from(Span::styled(
                         truncate_str(
-                            "[★ CORRIDOR CAPTAIN 7/7] Tour Complete — f:+market/jobs haul | s:+market/jobs survey",
+                            "[★ CORRIDOR CAPTAIN 7/7] Tour Complete — f: Haulage Contracts | s: Survey Commissions",
                             inner_w,
                         ),
                         Style::default()
                             .fg(Color::Green)
                             .add_modifier(Modifier::BOLD),
                     )));
-                    Some("+market/jobs haul")
+                    Some(HAULAGE)
                 } else {
                     None
                 };
                 lines.push(Line::from(Span::styled(
-                    truncate_str("Jobs & Crew — Up/Dn Enter:run  o:+locker/open", inner_w),
+                    truncate_str("Jobs & Crew — Up/Dn Enter:open  o:+locker/open", inner_w),
                     Style::default().fg(Color::Cyan),
                 )));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
@@ -9237,7 +9236,7 @@ impl PortWalkState {
                 for idx in visible_window(JOB_ROWS.len(), cur, list_rows) {
                     if let Some(&(label, does)) = JOB_ROWS.get(idx) {
                         let sel = idx == cur;
-                        let is_quest_row = quest_job_cmd.map(RowDoes::Run) == Some(does);
+                        let is_quest_row = quest_jobs == Some(does);
                         let mark = if sel { "> " } else { "  " };
                         let tag = if is_quest_row { "[Q] " } else { "" };
                         let st = if sel {
@@ -12512,7 +12511,8 @@ mod tests {
         let now = Instant::now();
         st.open_drawer(PortDrawerKind::Jobs, &[], &mut Vec::new());
         let jobs_out = st.handle_key(Key::Enter, false, false, &[], now);
-        assert_eq!(jobs_out.commands, vec!["+market/jobs"]);
+        assert_eq!(jobs_out.commands, [""; 0]);
+        assert_eq!(jobs_out.open_jobs, Some((JobsTab::Board, None)));
 
         let locker_out = st.handle_key(Key::Char('o'), false, false, &[], now);
         assert_eq!(locker_out.commands, vec!["+locker/open"]);
@@ -14695,13 +14695,16 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered.contains("[QUEST] Corridor Haul -> Stickney Yards (f: +market/jobs haul)"),
+            rendered.contains("[QUEST] Corridor Haul -> Stickney Yards (f: Haulage Contracts)"),
             "{rendered}"
         );
         assert!(rendered.contains("[Q] Haulage Contracts"), "{rendered}");
 
         let out_haul = st.handle_key(Key::Char('f'), false, false, &[], now);
-        assert_eq!(out_haul.commands, vec!["+market/jobs haul"]);
+        assert_eq!(
+            out_haul.open_jobs,
+            Some((JobsTab::Board, Some("haul".to_owned())))
+        );
 
         // Step 6 surface mining switches cross-link to Survey Commissions
         st.observe_quest_mining_status(Some(QuestSurfaceMiningStatus {
@@ -14723,13 +14726,16 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered2.contains("[QUEST] Surface Surveys (f: +market/jobs survey)"),
+            rendered2.contains("[QUEST] Surface Surveys (f: Survey Commissions)"),
             "{rendered2}"
         );
         assert!(rendered2.contains("[Q] Survey Commissions"), "{rendered2}");
 
         let out_survey = st.handle_key(Key::Char('f'), false, false, &[], now);
-        assert_eq!(out_survey.commands, vec!["+market/jobs survey"]);
+        assert_eq!(
+            out_survey.open_jobs,
+            Some((JobsTab::Board, Some("survey".to_owned())))
+        );
     }
 
     #[test]
@@ -16096,9 +16102,15 @@ mod tests {
             "{master_txt}"
         );
         let out_haul = st.handle_drawer_key(Key::Char('f'), &[], Instant::now());
-        assert_eq!(out_haul.commands, vec!["+market/jobs haul"]);
+        assert_eq!(
+            out_haul.open_jobs,
+            Some((JobsTab::Board, Some("haul".to_owned())))
+        );
         let out_survey = st.handle_drawer_key(Key::Char('s'), &[], Instant::now());
-        assert_eq!(out_survey.commands, vec!["+market/jobs survey"]);
+        assert_eq!(
+            out_survey.open_jobs,
+            Some((JobsTab::Board, Some("survey".to_owned())))
+        );
     }
 
     #[test]

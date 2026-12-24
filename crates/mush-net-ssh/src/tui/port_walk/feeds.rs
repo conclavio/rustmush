@@ -1,5 +1,5 @@
 //! **What the port drawer and the walk view ask of `port.trade`** (doc 53 unit CL.31), and the rows that
-//! open a list of the [Exchange desk](super::super::exchange_desk).
+//! open a list of the [Exchange desk or the Jobs desk](super::super::exchange_desk).
 //!
 //! The [`PortFeedStore`] asks for the sections named here, and again when `panel.changed` says that
 //! one of them has changed. Each answer goes to [`PortWalkState::observe_port_trade`], which keeps what
@@ -7,7 +7,7 @@
 
 use serde_json::json;
 
-use super::super::exchange_desk::ExchangeTab;
+use super::super::exchange_desk::{ExchangeTab, JobsTab};
 use super::super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, section_lines};
 use super::*;
 
@@ -26,7 +26,8 @@ pub const TRADE_SECTIONS: [&str; 8] = [
 /// What a row of the Jobs or the Works tab does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum RowDoes {
-    Run(&'static str),
+    /// Opens this tab of the Jobs desk, the board with the jobs of this kind alone.
+    Jobs(JobsTab, Option<&'static str>),
     /// Opens this list of the Exchange desk, on this good.
     List(ExchangeTab, Option<&'static str>),
     /// Shows the hold and the locker on the Trade tab.
@@ -37,27 +38,35 @@ impl RowDoes {
     /// What stands behind the row's name.
     pub(super) fn text(self) -> &'static str {
         match self {
-            Self::Run(command) => command,
+            Self::Jobs(tab, _) => tab.label(),
             Self::List(tab, _) => tab.label(),
             Self::Locker => "Trade, Hold",
         }
     }
 }
 
-pub(super) const JOB_ROWS: [(&str, RowDoes); 9] = [
-    ("All Open Port Jobs", RowDoes::Run("+market/jobs")),
-    ("Haulage Contracts", RowDoes::Run("+market/jobs haul")),
+pub(super) const HAULAGE: RowDoes = RowDoes::Jobs(JobsTab::Board, Some("haul"));
+pub(super) const SURVEYS: RowDoes = RowDoes::Jobs(JobsTab::Board, Some("survey"));
+
+pub(super) const JOB_ROWS: [(&str, RowDoes); 11] = [
+    ("All Open Port Jobs", RowDoes::Jobs(JobsTab::Board, None)),
+    ("Haulage Contracts", HAULAGE),
     (
         "Armed Escort Contracts",
-        RowDoes::Run("+market/jobs escort"),
+        RowDoes::Jobs(JobsTab::Board, Some("escort")),
     ),
-    ("Survey Commissions", RowDoes::Run("+market/jobs survey")),
+    ("Survey Commissions", SURVEYS),
     (
         "Salvage Retrieval Jobs",
-        RowDoes::Run("+market/jobs retrieval"),
+        RowDoes::Jobs(JobsTab::Board, Some("retrieval")),
     ),
-    ("Crew Terms In Room", RowDoes::Run("+sortie/crew")),
-    ("Active Crew Agreements", RowDoes::Run("+sortie/contract")),
+    ("Your Own Jobs", RowDoes::Jobs(JobsTab::Work, None)),
+    ("Crew & Crew For Hire", RowDoes::Jobs(JobsTab::Crew, None)),
+    ("Your Passengers", RowDoes::Jobs(JobsTab::Passengers, None)),
+    (
+        "Salvage & Restored Hulls",
+        RowDoes::Jobs(JobsTab::Salvage, None),
+    ),
     ("Port Locker Status", RowDoes::Locker),
     (
         "Arrears & Obligations",
@@ -245,13 +254,9 @@ impl PortWalkState {
     }
 
     /// Enter on a row of the Jobs or the Works tab.
-    pub(super) fn press_row(&mut self, tab: &str, row: (&str, RowDoes), out: &mut WalkKeyOutcome) {
-        let (label, does) = row;
+    pub(super) fn press_row(&mut self, does: RowDoes, out: &mut WalkKeyOutcome) {
         match does {
-            RowDoes::Run(command) => {
-                out.commands.push(command.to_owned());
-                self.push_drawer_log(format!("[{tab}] {label}: {command}"));
-            }
+            RowDoes::Jobs(tab, kind) => out.open_jobs = Some((tab, kind.map(str::to_owned))),
             RowDoes::List(list, good) => out.open_list = Some((list, good.map(str::to_owned))),
             RowDoes::Locker => {
                 self.drawer = Some(PortDrawerKind::Trade);

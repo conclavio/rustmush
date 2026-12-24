@@ -63,9 +63,16 @@ pub struct RecordedServer {
 
 impl RecordedServer {
     pub fn new() -> RecordedServer {
-        let mut frames: BTreeMap<_, _> = ["industry", "finance", "fleet", "operations", "network"]
-            .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
-            .into();
+        let mut frames: BTreeMap<_, _> = [
+            "industry",
+            "finance",
+            "fleet",
+            "operations",
+            "network",
+            "jobs",
+        ]
+        .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
+        .into();
         for name in ["scenes", "intel", "party"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }

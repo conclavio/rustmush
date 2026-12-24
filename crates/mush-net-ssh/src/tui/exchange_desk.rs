@@ -21,9 +21,11 @@ use super::world_desk::WorldDeskTab;
 
 mod bay;
 mod cores;
+mod jobs;
 mod works;
 
 pub use cores::{register_lines, register_shows};
+pub use jobs::{JobsDeskState, JobsTab};
 
 /// The Exchange desk.
 pub type ExchangeDeskState = DeskState<ExchangeTab>;

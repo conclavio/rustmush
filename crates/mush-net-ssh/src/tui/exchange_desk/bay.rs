@@ -119,10 +119,19 @@ pub(super) fn draw<'a>(title: String, lines: Vec<BayLine>) -> Vec<DeskLine<'a>> 
             key: command.clone(),
             label: text.clone(),
             title: title.clone(),
-            act: RowAct::Told {
-                gate,
-                act: names,
-                command,
+            // Only a page is not sent from here: the player says the rest of it.
+            act: if command.starts_with("page ") {
+                RowAct::Fill {
+                    gate,
+                    act: "Write the page",
+                    line: command,
+                }
+            } else {
+                RowAct::Told {
+                    gate,
+                    act: names,
+                    command,
+                }
             },
             detail: Box::new(move || vec![Line::raw(text.clone())]),
         })

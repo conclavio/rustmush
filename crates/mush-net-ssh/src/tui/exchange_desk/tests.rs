@@ -245,7 +245,7 @@ fn the_desk_opens_on_a_good() {
         &["You hold 1 of the 32 listings a seller may."],
     );
     server.press(b"\x1b\x1b[Z");
-    server.press(b"jjjjjjjj\r");
+    server.press(b"jjjjjjjjjj\r");
     server.pass(ANSWERED);
     shows(&mut server, &["Credit Line", "Arrears & Debts"]);
     assert_eq!(server.commands, [""; 0]);

@@ -27,7 +27,12 @@ pub fn words(line: &BayLine) -> Vec<String> {
 
 /// Every case of `desk` in the file of words, as `desk_of` makes it from the whole answer.
 pub fn says_the_same(desk: &str, desk_of: impl Fn(&Value, &Value) -> Vec<Group>) {
-    let file = sample("../works_desk_words.json");
+    says_the_same_in("works_desk_words.json", desk, desk_of);
+}
+
+/// The same for another file of words.
+pub fn says_the_same_in(file: &str, desk: &str, desk_of: impl Fn(&Value, &Value) -> Vec<Group>) {
+    let file = sample(&format!("../{file}"));
     let cases = file["cases"].as_array().unwrap().iter();
     let cases: Vec<_> = cases.filter(|case| case["desk"] == desk).collect();
     assert!(!cases.is_empty(), "{desk}");

@@ -53,7 +53,7 @@ use super::chat_offers::{
 };
 use super::cockpit_text;
 use super::desk::{DeskFeeds, DeskOutcome, DeskTab};
-use super::exchange_desk::{self, ExchangeDeskState, ExchangeTab};
+use super::exchange_desk::{self, ExchangeDeskState, ExchangeTab, JobsDeskState, JobsTab};
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
 use super::mind_workshop::MindWorkshop;
@@ -814,6 +814,7 @@ pub struct TuiApp {
     squad_desk: SquadDeskState,
     /// The lists that the port drawer opens (doc 53 unit CL.31).
     exchange_desk: ExchangeDeskState,
+    jobs_desk: JobsDeskState,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
     last_action_bar_hits: Option<ActionBarHits>,
     last_offer_bar_hits: Option<OfferBarHits>,
@@ -1220,6 +1221,7 @@ impl TuiApp {
             world_desk: WorldDeskState::default(),
             squad_desk: SquadDeskState::default(),
             exchange_desk: ExchangeDeskState::default(),
+            jobs_desk: JobsDeskState::default(),
             last_action_bar_hits: None,
             last_offer_bar_hits: None,
             last_tab_hits: None,
@@ -1374,6 +1376,7 @@ impl TuiApp {
             || self.world_desk.open
             || self.squad_desk.open
             || self.exchange_desk.open
+            || self.jobs_desk.open
             || self.answering.is_some()
             || !self.requests.is_empty()
             || self.input_mode != InputMode::Normal
@@ -2620,6 +2623,7 @@ impl TuiApp {
             .show(SquadDeskTab::DESK, self.squad_desk.shown());
         self.port_feeds
             .show(ExchangeTab::DESK, self.exchange_desk.shown());
+        self.port_feeds.show(JobsTab::DESK, self.jobs_desk.shown());
         if self.manifest.panels.is_empty() || manifest_has(&self.manifest, PORT_TRADE_FEED) {
             let walks = self.pixel.is_active() && self.pixel.kind() == PictureKind::StationWalk;
             let walk = walks.then(|| self.port_walk.walk_shows());
@@ -2654,6 +2658,7 @@ impl TuiApp {
         self.world_desk.let_go();
         self.squad_desk.let_go();
         self.exchange_desk.let_go();
+        self.jobs_desk.let_go();
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
@@ -2776,12 +2781,18 @@ impl TuiApp {
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
                     self.port_feeds.refresh("port.industry", &["bay"]);
+                    // Nor whom they can hire here, and what they can take.
+                    let jobs = ["board", "work", "crew_for_hire", "crew"];
+                    self.port_feeds.refresh("port.jobs", &jobs);
+                    self.port_feeds.refresh("port.fleet", &["passengers"]);
                     // A private sale is reported at its own port, and no hint says that the player came
                     // to it.
                     self.port_feeds.refresh("port.network", &["law_receipts"]);
                     // Nor that they came to another cab, counter or console.
-                    self.port_feeds
-                        .refresh("port.operations", &["rigs", "stations"]);
+                    self.port_feeds.refresh(
+                        "port.operations",
+                        &["rigs", "stations", "salvage", "used_hulls"],
+                    );
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();
@@ -3309,6 +3320,7 @@ impl TuiApp {
                     self.world_desk.observe_sys_line(&plain);
                     self.squad_desk.observe_sys_line(&plain);
                     self.exchange_desk.observe_sys_line(&plain);
+                    self.jobs_desk.observe_sys_line(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.
@@ -4320,11 +4332,12 @@ impl TuiApp {
         }
     }
 
-    /// Whether the World Affairs desk, the Squad desk, the Exchange desk or the avatar editor is open.
+    /// Whether the World Affairs desk, the Squad desk, the Exchange desk, the Jobs desk or the avatar editor is open.
     fn desk_open(&self) -> bool {
         self.world_desk.open
             || self.squad_desk.open
             || self.exchange_desk.open
+            || self.jobs_desk.open
             || self.avatar_modal.open
     }
 
@@ -4361,6 +4374,10 @@ impl TuiApp {
             let out = self.exchange_desk.handle_key(key, feeds);
             trades = !out.commands.is_empty();
             out
+        } else if self.jobs_desk.open {
+            let out = self.jobs_desk.handle_key(key, feeds);
+            trades = !out.commands.is_empty();
+            out
         } else if self.world_desk.open {
             if key == Key::F(12) {
                 self.world_desk.close();
@@ -4394,6 +4411,10 @@ impl TuiApp {
         if let Some((tab, good)) = out.open_list {
             let row = good.map(|good| exchange_desk::row_of_good(&good));
             let out = self.exchange_desk.open_on_row(tab, row);
+            self.desk_outcome(out, r);
+        }
+        if let Some((tab, kind)) = out.open_jobs {
+            let out = self.jobs_desk.open_opened(tab, kind);
             self.desk_outcome(out, r);
         }
         if let Some((npc_id, npc_name)) = out.open_quest_for_npc {
@@ -4843,6 +4864,7 @@ impl TuiApp {
         self.help = false;
         self.squad_desk.close();
         self.exchange_desk.close();
+        self.jobs_desk.close();
         self.avatar_modal.close_modal();
         if self.world_desk.open {
             self.world_desk.close();
@@ -4857,6 +4879,7 @@ impl TuiApp {
         self.help = false;
         self.world_desk.close();
         self.exchange_desk.close();
+        self.jobs_desk.close();
         self.avatar_modal.close_modal();
         if self.squad_desk.open {
             self.squad_desk.close();
@@ -4878,6 +4901,7 @@ impl TuiApp {
         self.world_desk.close();
         self.squad_desk.close();
         self.exchange_desk.close();
+        self.jobs_desk.close();
         if self.avatar_modal.open {
             self.avatar_modal.close_modal();
         } else {
@@ -9709,6 +9733,7 @@ impl TuiApp {
         self.world_desk.draw(frame, area, feeds);
         self.squad_desk.draw(frame, area, feeds);
         self.exchange_desk.draw(frame, area, feeds);
+        self.jobs_desk.draw(frame, area, feeds);
         if self.exchange_desk.open && !self.caps.utf8 {
             super::trade_desk::sparklines_to_ascii(frame.buffer_mut(), area);
         }
