@@ -38,6 +38,10 @@ pub const NO_SUCH_QUOTE: &str = "No such quote.";
 pub const NO_SUCH_VENDOR: &str = "No such vendor.";
 /// The same, for a market maker.
 pub const NO_SUCH_SOURCE: &str = "No such market source.";
+/// A lot listing out of a vault that is not the vendor's organization's, which is paid for it.
+/// Said only to an actor who may take from the vault.
+pub const NOT_VENDORS_GOODS: &str = "A house lists only its own organization's goods; sell \
+     your own with +market/post.";
 /// The same, for a catalogue entry.
 pub const NO_SUCH_ENTRY: &str = "No such catalog entry.";
 
@@ -807,6 +811,10 @@ pub fn list_goods(ctx: &mut Ctx<'_>, spec: ListingSpec) -> Result<ListingId, Mar
         // `Engine::resolve_legal_action` rebuilds immediately before preparation.
         if !mush_inventory::may_take(ctx.w, ctx.actor, *endpoint) {
             return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+        }
+        let owner = PrincipalId::Organization(vendor.org);
+        if !crate::seller::owns_goods_at(ctx.w, &owner, *endpoint) {
+            return Err(MarketError::bad(NOT_VENDORS_GOODS));
         }
         // **One live listing per pool** (the one-live-listing-per-lot index). Two
         // listings over one `(endpoint, commodity)` would each hold their own share of
