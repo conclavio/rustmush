@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::panel_wire::{
-    FeedFrame, NO_CAP, Sections, capped, decode_closed_params, merged, panel_reply,
+    FeedFrame, NO_CAP, Sections, capped, decode_closed_params, gated, merged, panel_reply,
 };
 use mush_core::{CmdError, ObjId, ObjKind, PanelSectionHandle, QueryHandler, World};
 use mush_org::PrincipalId;
@@ -263,16 +263,6 @@ fn muster(w: &World, who: ObjId, operation: Option<OperationId>) -> Value {
         "slots": merged(slots, json!({ "total": total, "truncated": truncated })),
     });
     gated(row, [("lock", lock_gate(w, who, doc))])
-}
-
-/// `row` with a flag for each act, and beside it the reason when it is false.
-fn gated<const N: usize>(row: Value, gates: [(&str, Result<(), CmdError>); N]) -> Value {
-    gates.into_iter().fold(row, |mut row, (act, gate)| {
-        let text = blocked(gate);
-        row[format!("can_{act}")] = json!(text.is_none());
-        row[format!("{act}_blocked_text")] = json!(text);
-        row
-    })
 }
 
 /// Every term that `@op/terms` sets and the row does not have, for whoever may set them.
