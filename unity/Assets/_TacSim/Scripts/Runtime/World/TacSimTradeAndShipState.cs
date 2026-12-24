@@ -618,8 +618,6 @@ namespace TacSim.World
         public int VoyageLeg { get; private set; }
         public int VoyageTotalLegs { get; private set; }
         public string VoyageEtaIcDays { get; private set; } = string.Empty;
-        public string VoyageEtaUtc { get; private set; } = string.Empty;
-        public string VoyageSummary { get; private set; } = string.Empty;
         public long VoyageEtaRealSeconds { get; private set; } = -1;
         public int VoyageProgressPermille { get; private set; }
         public float VoyageCapturedAtUnscaledTime { get; private set; } = -1f;
@@ -5722,8 +5720,6 @@ namespace TacSim.World
             VoyageLeg = 0;
             VoyageTotalLegs = 0;
             VoyageEtaIcDays = string.Empty;
-            VoyageEtaUtc = string.Empty;
-            VoyageSummary = string.Empty;
             VoyageEtaRealSeconds = -1;
             VoyageProgressPermille = 0;
             VoyageCapturedAtUnscaledTime = -1f;
@@ -5737,13 +5733,14 @@ namespace TacSim.World
 
         /// <summary>
         /// The player stands in a room of this ship. The room says whether she lies at a berth, and of one that is at none it
-        /// says no more. What is held of another ship is not of her.
+        /// says no more. What is held of another ship is not of her. True when they were aboard her before.
         /// </summary>
-        public void StandAboard(string hullId, bool docked, bool settledPad, string port)
+        public bool StandAboard(string hullId, bool docked, bool settledPad, string port)
         {
-            bool wasAboard = IsAboard;
+            string hull = NormalizeHullRef(hullId);
+            bool wasAboard = IsAboard && hull == _aboardHullId;
             IsAboard = true;
-            _aboardHullId = NormalizeHullRef(hullId);
+            _aboardHullId = hull;
             _roomPlace = (docked, settledPad, (port ?? string.Empty).Trim());
             if (_roomPlace.Port.Length > 0) AboardDockedPortHint = _roomPlace.Port;
             bool atBerth = docked || settledPad;
@@ -5760,6 +5757,7 @@ namespace TacSim.World
                 if (arrived) NoteArrival();
             }
             OnStateChanged?.Invoke();
+            return wasAboard;
         }
 
         public void StandAshore()
@@ -6506,8 +6504,6 @@ namespace TacSim.World
                 VoyageLeg = v.Int("leg", 0);
                 VoyageTotalLegs = v.Int("legs", 0);
                 VoyageEtaIcDays = v.Str("eta_ic_days", string.Empty);
-                VoyageEtaUtc = v.Str("eta_utc", string.Empty);
-                VoyageSummary = v.Str("summary", string.Empty);
                 var etaRealNode = v["eta_real_seconds"];
                 VoyageEtaRealSeconds = (etaRealNode != null && !etaRealNode.IsNull)
                     ? etaRealNode.AsLong(-1)

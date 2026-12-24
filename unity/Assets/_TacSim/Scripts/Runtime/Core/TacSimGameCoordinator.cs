@@ -5824,7 +5824,7 @@ namespace TacSim.Core
                     if (rv.TacSim != null)
                     {
                         bool prevDocked = _hullIsDocked;
-                        TradeState?.StandAboard(rv.TacSim.HullId, rv.TacSim.Docked, rv.TacSim.SettledPad, rv.TacSim.Port);
+                        bool stays = TradeState != null && TradeState.StandAboard(rv.TacSim.HullId, rv.TacSim.Docked, rv.TacSim.SettledPad, rv.TacSim.Port);
                         _hullIsDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark})";
                         if (ArenaStage != null && rv.TacSim.HasShipSim)
@@ -5845,7 +5845,7 @@ namespace TacSim.Core
                         Hud.UpdateTopBar(
                             $"{rv.TacSim.HullName.ToUpperInvariant()} [{rv.TacSim.ClassWord}] — {rv.Name.ToUpperInvariant()}",
                             $"{_currentClockStr} | {_currentHullBadge}");
-                        FollowShip(prevDocked, allowCinematic: !firstSync && wasAboard);
+                        FollowShip(stays ? prevDocked : _hullIsDocked, allowCinematic: !firstSync && wasAboard);
                     }
                     else
                     {

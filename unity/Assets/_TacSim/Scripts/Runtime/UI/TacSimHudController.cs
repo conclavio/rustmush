@@ -2399,7 +2399,7 @@ namespace TacSim.UI
                         string arrivalSub = trade.TryEstimateDestinationCargoPayout(trade.RecentArrivalPort, out var arrivalPayout)
                             ? $"<color=#FFEE88>Sell {MushProtocol.EscapeUnityRichText(arrivalPayout.ItemSummary)} (~{arrivalPayout.EstimatedGrossMinor / 100}cr) ashore</color>"
                             : "Step ashore to trade or turn in";
-                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED AT {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort.ToUpperInvariant())}</b></color>  ·  {arrivalSub}";
+                        _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
                     }
                     else if (trade != null && (lowFuel || lowStores))
                     {

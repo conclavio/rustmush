@@ -105,7 +105,9 @@ namespace TacSim.Tests
                 void Turns(string name)
                 {
                     bool was = (bool)docked.GetValue(coord);
-                    Says(coord.TradeState, ShipOf(name));
+                    var ship = ShipOf(name);
+                    ship["hull_id"] = JsonNode.FromString(own);
+                    Says(coord.TradeState, ship);
                     docked.SetValue(coord, coord.TradeState.AtBerth);
                     follow.Invoke(coord, new object[] { was, true });
                 }
@@ -113,6 +115,9 @@ namespace TacSim.Tests
                 Turns("cleared");
                 Turns("held");
                 Assert.IsFalse(Outside(), "a clearance is no departure");
+                Turns("stopped on the way");
+                Assert.IsFalse(Outside(), "staff took her from her berth");
+                Turns("docked");
                 Turns("on the first leg");
                 Assert.IsTrue(Outside());
 
@@ -161,7 +166,11 @@ namespace TacSim.Tests
                 CollectionAssert.IsEmpty(_server.Asked);
                 ship["voyage"]["eta_real_seconds"] = JsonNode.FromLong(0);
                 Time.unscaledTime += 4f;
+                // The windows are followed in every frame, and the answer takes its time.
+                _server.LatencyMs = 1_500;
                 Follow();
+                Follow();
+                Follow(1_500);
                 CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""ship""]}" }, _server.Asked);
                 StringAssert.EndsWith("due now", Trade.VoyageLine);
                 Time.unscaledTime += 600f;

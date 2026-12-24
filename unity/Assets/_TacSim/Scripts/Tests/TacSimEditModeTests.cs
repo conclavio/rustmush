@@ -23569,7 +23569,7 @@ namespace TacSim.Tests
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 20f);
                 Assert.IsTrue(coord.Hud.IsHelmArrivalHandoffVisible, "Docked arrival handoff must show STEP ASHORE primary button");
-                StringAssert.Contains("ARRIVED AT STICKNEY YARDS", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Docked at Stickney Yards", coord.Hud.HelmPrimarySummarySnapshot);
 
                 // Stepping ashore (+ship/leave) clears RecentArrivalPort and hides handoff button
                 coord.ExecutePlayerCommand("+ship/leave");
@@ -24621,7 +24621,7 @@ namespace TacSim.Tests
                 }"));
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 10f);
                 Assert.IsTrue(coord.Hud.IsHelmArrivalHandoffVisible);
-                StringAssert.Contains("ARRIVED AT STICKNEY YARDS", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Docked at Stickney Yards", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~10400cr) ashore", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
