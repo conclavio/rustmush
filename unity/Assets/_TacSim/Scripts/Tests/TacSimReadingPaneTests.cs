@@ -56,7 +56,7 @@ namespace TacSim.Tests
             foreach (SceneIntelTab tab in Enum.GetValues(typeof(SceneIntelTab))) world.SelectTab(tab);
             world.SetOpen(false);
             foreach (SocialModalTab tab in Enum.GetValues(typeof(SocialModalTab))) squad.SetOpen(true, tab);
-            CollectionAssert.IsSupersetOf(_sent, new[] { "+factions", "+territory", "+enduser", "+law", "+notes", "+relay" });
+            CollectionAssert.IsSupersetOf(_sent, new[] { "+operation", "+enduser", "+law", "+notes" });
             string[] read = { "+clocks", "+chronicle", "+recap", "+record", "+npc/", "+hull/box", "+relay/receipts" };
             CollectionAssert.IsEmpty(_sent.Where(c => read.Any(r => c.StartsWith(r, StringComparison.Ordinal))));
         }
@@ -69,11 +69,8 @@ namespace TacSim.Tests
             world.SelectTab(SceneIntelTab.FactionsClocks);
             Press(world, "READ CLOCKS");
             Assert.AreEqual("+clocks", _sent.Last());
-            // The answer to the window's own query, which was on its way.
-            Server("Factions:", "  Ceres Freeport  (4 known members)");
             Server("Faction clocks you know of:", "  Concession Review [5/6] — Martian Republic");
             StringAssert.Contains("> +clocks", world.ClocksSnapshot);
-            StringAssert.DoesNotContain("known members", world.ClocksSnapshot);
             StringAssert.Contains(">Faction clocks you know of:<", world.ClocksSnapshot);
             StringAssert.Contains(">  Concession Review [5/6] — Martian Republic<", world.ClocksSnapshot);
 
@@ -167,13 +164,14 @@ namespace TacSim.Tests
         {
             var world = _coord.Hud.SceneIntelModal;
             world.SetOpen(true);
-            _coord.ExecutePlayerCommand("+scene");
-            Server("Docking Bay Confrontation (scene #42) — active");
-            Assert.IsTrue(world.SceneNpcIntelState.InScene);
+            world.SelectTab(SceneIntelTab.RecordTickets);
+            Server("The Registry lists you as a Class III end user, account #309.");
+            StringAssert.Contains("REGISTERED #309", world.EndUserSummarySnapshot);
+            world.SelectTab(SceneIntelTab.RpScene);
             Press(world, "RECAP");
-            Server("Recap of Docking Bay Confrontation (scene #42) — as you witnessed it:", "  You are not in a scene.");
-            Assert.IsTrue(world.SceneNpcIntelState.InScene);
-            StringAssert.Contains("You are not in a scene.", world.RecapSnapshot);
+            Server("Recap of Docking Bay Confrontation (scene #42) — as you witnessed it:", "  The Registry has suspended your Class III end-user registration, account #309.");
+            StringAssert.Contains("REGISTERED #309", world.EndUserSummarySnapshot);
+            StringAssert.Contains("The Registry has suspended", world.RecapSnapshot);
         }
 
         [Test]
@@ -187,29 +185,5 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "+chronicle", "+chronicle/archive 0", "+chronicle/archive 1", "+chronicle/archive 0", "+chronicle" }, _sent);
         }
 
-        [Test]
-        public void TheRecordShowsAsItCameWithAButtonForAFine()
-        {
-            var world = _coord.Hud.SceneIntelModal;
-            world.SetOpen(true);
-            world.SelectTab(SceneIntelTab.RecordTickets);
-            Press(world, "READ RECORD");
-            Server(
-                "Proven offenses:",
-                "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).",
-                "Restrictions in force:",
-                "  Martian Republic: trade refused. It lifts on paying fine #44.",
-                "The Registry holds the core fitted on the Phoenix impounded.");
-            StringAssert.Contains("The Registry holds the core fitted on the Phoenix impounded.", world.RecordSummarySnapshot);
-
-            _sent.Clear();
-            Assert.IsTrue(world.ClickPayFirstFineForTests());
-            CollectionAssert.IsEmpty(_sent);
-            Assert.IsTrue(world.ClickPayFirstFineForTests());
-            CollectionAssert.AreEqual(new[] { "+debts/pay #44" }, _sent);
-            Server("You pay fine #44.");
-            StringAssert.Contains("You pay fine #44.", world.RecordSummarySnapshot);
-            Assert.IsFalse(world.ClickPayFirstFineForTests(), "the paid fine has no button until the record is read again");
-        }
     }
 }

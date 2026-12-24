@@ -1,12 +1,15 @@
 <script lang="ts">
-  // Wave P: Visual Squad & Log Desk — Party/Squadron Management (+party),
-  // Customs & Law Receipts (+law), and Captain's Character Notes (+notes / +note). A hull's black box
-  // (+hull/box) and the relay receipts are only read, so the server's words show below the window.
+  // The Squad window. The relay board and the orders and reports come from `port.network` (doc 53 unit
+  // CL.40a). The other desks still read printed text. A hull's black box (+hull/box) and the relay
+  // receipts are only read, so the server's words show below the window.
 
   import { untrack } from "svelte";
+  import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import type { Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     buildBlackBoxCommand,
     buildLawReportCommand,
@@ -43,7 +46,6 @@
     buildStakeoutStartCommand,
     buildTravelCancelCommand,
     buildTravelDepartCommand,
-    canAcknowledgeEnvelope,
   } from "$lib/tacsim/travelSeatsOrders";
   import {
     buildMusterCommand,
@@ -69,6 +71,18 @@
     buildTvQuietCommand,
     buildTvReturnCommand,
   } from "$lib/tacsim/fieldAndRigs";
+  import {
+    cutLine,
+    emptyLine,
+    envelopeCards,
+    EVERY_ENVELOPE,
+    NETWORK_FEED,
+    relayCards,
+    relayPairs,
+    sentOrders,
+    speaksForLine,
+    tariffLine,
+  } from "$lib/tacsim/worldFeeds";
 
   let {
     app,
@@ -123,9 +137,23 @@
   const tso = $derived(app.tacsim.travelSeatsOrders);
   const rfm = $derived(app.tacsim.relayFoundryAndMuster);
   const fr = $derived(app.tacsim.fieldAndRigs);
-  const pendingAckCount = $derived(
-    tso.envelopes.filter((e) => canAcknowledgeEnvelope(e)).length,
+
+  /** What a tab reads from the feeds. Its other desks still ask with a command. */
+  const TAB_SECTIONS: Partial<Record<SquadTab, readonly Shown[]>> = {
+    relay: [[NETWORK_FEED, ["relays"]]],
+    command: [[NETWORK_FEED, ["envelopes"], EVERY_ENVELOPE]],
+  };
+  $effect(() => app.portFeeds.showAll(TAB_SECTIONS[activeTab] ?? []));
+  const refreshFeeds = (): void => app.portFeeds.refreshAll(TAB_SECTIONS[activeTab] ?? []);
+  const relayView = $derived(app.portFeeds.view(NETWORK_FEED, "relays"));
+  const relayCount = $derived(relayView.state === "data" ? relayCards(relayView.data).length : 0);
+  const envelopeView = $derived(app.portFeeds.view(NETWORK_FEED, "envelopes", EVERY_ENVELOPE));
+  const envelopes = $derived(
+    envelopeView.state === "data" ? envelopeCards(envelopeView.data, envelopeView.frame) : [],
   );
+  const pendingAckCount = $derived(envelopes.filter((e) => e.acknowledge?.disabled === false).length);
+  const standingCount = $derived(envelopes.filter((e) => e.standing).length);
+
   const hullId = $derived(app.tacsim.trade.hullId ?? "");
   const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
 
@@ -138,6 +166,7 @@
   }
 
   function refreshCurrentTab(tab: SquadTab, force = false): void {
+    if (force) app.portFeeds.refreshAll(TAB_SECTIONS[tab] ?? []);
     if (tab === "quarters" || tab === "billets" || tab === "relay") {
       app.tacsim.refreshQuartersAndRelay(tab, force);
     } else if (tab === "travel" || tab === "command") {
@@ -162,13 +191,27 @@
 
   function handleIssueOrder(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildOrderIssueCommand(orderRecipientDraft, orderBodyDraft);
+    const body = orderBodyDraft;
+    const cmd = buildOrderIssueCommand(orderRecipientDraft, body);
+    if (order.out) return;
     if (!cmd) {
       actionHint = "Enter both a recipient and an order instruction.";
       return;
     }
-    orderBodyDraft = "";
-    runAndRefresh(cmd, "command", "");
+    sendEnvelope(cmd);
+    order.send(wordsOf(cmd), () => {
+      if (orderBodyDraft === body) orderBodyDraft = "";
+    });
+  }
+  // The recipient is typed by hand, so a refusal is likely.
+  const order = sentWords(() => envelopeView, sentOrders);
+
+  /** Sends an order, or an answer to one, and asks for the envelopes again. */
+  function sendEnvelope(cmd: string | null): void {
+    if (!cmd) return;
+    actionHint = "";
+    onCmd(cmd);
+    app.portFeeds.refresh(NETWORK_FEED, ["envelopes"]);
   }
 
   function handleInspectMuster(ev: SubmitEvent): void {
@@ -293,6 +336,10 @@
   }
 </script>
 
+{#snippet cut(list: unknown)}
+  {#if cutLine(list)}<div class="sq-sub">{cutLine(list)}</div>{/if}
+{/snippet}
+
 <div class="sq-shell" role="dialog" aria-modal="true" aria-label="Squad and Captain's Log Desk">
   <header class="sq-header">
     <div>
@@ -358,8 +405,8 @@
       onclick={() => selectTab("relay")}
     >
       Relay Net
-      {#if qr.relayLinks.length > 0}
-        <span class="sq-pill">{qr.relayLinks.length}</span>
+      {#if relayCount > 0}
+        <span class="sq-pill">{relayCount}</span>
       {/if}
     </button>
     <button
@@ -386,8 +433,8 @@
         <span class="sq-pill alert">{pendingAckCount} ack</span>
       {:else if tso.activeSeatId}
         <span class="sq-pill warn">Seat</span>
-      {:else if tso.seats.length > 0 || tso.standingOrders.length > 0}
-        <span class="sq-pill">{tso.seats.length + tso.standingOrders.length}</span>
+      {:else if tso.seats.length > 0 || standingCount > 0}
+        <span class="sq-pill">{tso.seats.length + standingCount}</span>
       {/if}
     </button>
     <button
@@ -781,43 +828,40 @@
     {:else if activeTab === "relay"}
       <section class="sq-section">
         <div class="sq-section-title">Corridor Relay Board &amp; Light-Speed Tariffs</div>
-        {#if qr.relayBoardHeader}
-          <div class="sq-prose">{qr.relayBoardHeader}</div>
-        {/if}
-        {#if qr.relayTariffLine}
-          <div class="sq-sub">{qr.relayTariffLine}</div>
-        {/if}
-
-        {#if qr.relayLinks.length === 0}
-          <div class="sq-empty">
-            {qr.relayNotice || "No discoverable relay links reported yet."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each qr.relayLinks as link, idx (idx)}
-              {@const svc = link.serviceState.toLowerCase()}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">
-                    {link.scheduleDetail}
+        <PortSection view={relayView} onRefresh={refreshFeeds}>
+          {#snippet children(relays)}
+            {@const links = relayCards(relays)}
+            <div class="sq-sub">{tariffLine(relays)}</div>
+            {#if speaksForLine(relays)}<div class="sq-sub">{speaksForLine(relays)}</div>{/if}
+            {#if links.length === 0}
+              <div class="sq-empty">{emptyLine(relayPairs(relays), "No public relay service.")}</div>
+            {:else}
+              <div class="sq-list">
+                {#each links as link, i (i)}
+                  <div class="sq-card">
+                    <div class="sq-card-row">
+                      <div class="sq-card-name">{link.title}</div>
+                      <div class="sq-actions">
+                        <span class="sq-badge">{link.serviceClass}</span>
+                        <span
+                          class="sq-badge"
+                          class:accent={link.service === "Served"}
+                          class:warn={link.service === "Throttled"}
+                          class:danger={link.service === "Suspended"}
+                        >
+                          {link.service}
+                        </span>
+                      </div>
+                    </div>
+                    <div class="sq-sub">Link state: {link.state}</div>
+                    {#each link.notes as note, ni (ni)}<div class="sq-sub">{note}</div>{/each}
                   </div>
-                  <div class="sq-actions">
-                    <span class="sq-badge">{link.userClass}</span>
-                    <span
-                      class="sq-badge"
-                      class:accent={svc === "served"}
-                      class:warn={svc === "throttled"}
-                      class:danger={svc === "suspended"}
-                    >
-                      {link.serviceState}
-                    </span>
-                  </div>
-                </div>
-                <div class="sq-sub">Link state: {link.pairState}</div>
+                {/each}
               </div>
-            {/each}
-          </div>
-        {/if}
+              {@render cut(relayPairs(relays))}
+            {/if}
+          {/snippet}
+        </PortSection>
 
         <div class="sq-card-row">
           <div class="sq-section-title">Arrived Relay Receipts</div>
@@ -1307,72 +1351,54 @@
             bind:value={orderBodyDraft}
             maxlength="300"
           />
-          <button type="submit" class="sq-btn accent">Issue Order</button>
+          <button type="submit" class="sq-btn accent" disabled={order.out}>Issue Order</button>
         </form>
 
-        {#if tso.ordersNotice}
-          <div class="sq-sub">{tso.ordersNotice}</div>
-        {/if}
-
-        {#if tso.standingOrders.length > 0}
-          <div class="sq-list">
-            {#each tso.standingOrders as ord, idx (`${ord.source}-${ord.revision}-${idx}`)}
-              <div class="sq-card invite">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">Standing Order · Rev {ord.revision}</div>
-                  <span class="sq-badge accent">From {ord.source}</span>
-                </div>
-                <div class="sq-sub">"{ord.payload}"</div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-
-        {#if tso.envelopes.length === 0 && tso.standingOrders.length === 0}
-          <div class="sq-empty">
-            {tso.ordersNotice || "No issued or received command envelopes yet."}
-          </div>
-        {:else if tso.envelopes.length > 0}
-          <div class="sq-list">
-            {#each tso.envelopes as env (env.id)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {env.isOutbound ? "Out" : "In"} #{env.id} · Rev {env.revision}
-                      <span
-                        class="sq-badge"
-                        class:accent={env.state === "Acknowledged"}
-                        class:warn={env.state === "Delivered" || env.state === "Transmitted"}
-                        class:danger={env.state === "Expired"}
-                      >
-                        {env.state}
-                      </span>
+        <PortSection view={envelopeView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if envelopes.length === 0}
+              <div class="sq-empty">{emptyLine(list, "No traffic.")}</div>
+            {:else}
+              <div class="sq-list">
+                {#each envelopes as env, i (i)}
+                  <div class="sq-card" class:invite={env.standing}>
+                    <div class="sq-card-row">
+                      <div>
+                        <div class="sq-card-name">
+                          {env.title}
+                          <span
+                            class="sq-badge"
+                            class:accent={env.state === "Acknowledged"}
+                            class:warn={env.state === "Delivered" || env.state === "Transmitted"}
+                            class:danger={env.state === "Expired"}
+                          >
+                            {env.state}
+                          </span>
+                        </div>
+                        <div class="sq-sub">From {env.from}{env.to ? ` to ${env.to}` : ""} · Age {env.age}</div>
+                        <div class="sq-sub">{env.words}</div>
+                      </div>
+                      {#if env.acknowledge?.offered}
+                        <div class="sq-actions">
+                          {#if env.acknowledge.reason}<span class="sq-sub">{env.acknowledge.reason}</span>{/if}
+                          <button
+                            type="button"
+                            class="sq-btn accent"
+                            disabled={env.acknowledge.disabled}
+                            onclick={() => sendEnvelope(buildOrderAckCommand(env.id))}
+                          >
+                            Acknowledge
+                          </button>
+                        </div>
+                      {/if}
                     </div>
-                    <div class="sq-sub">
-                      From {env.source} · Age {env.age}{env.hops ? ` · Hops ${env.hops}` : ""}
-                    </div>
-                    <div class="sq-sub">"{env.payload}"</div>
                   </div>
-                  {#if canAcknowledgeEnvelope(env)}
-                    <button
-                      type="button"
-                      class="sq-btn accent"
-                      onclick={() =>
-                        runAndRefresh(
-                          buildOrderAckCommand(env.id),
-                          "command",
-                          "Invalid envelope id.",
-                        )}
-                    >
-                      Acknowledge
-                    </button>
-                  {/if}
-                </div>
+                {/each}
               </div>
-            {/each}
-          </div>
-        {/if}
+              {@render cut(list)}
+            {/if}
+          {/snippet}
+        </PortSection>
       </section>
 
       <section class="sq-section">

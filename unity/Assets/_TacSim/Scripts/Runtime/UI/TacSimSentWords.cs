@@ -1,0 +1,59 @@
+using System;
+using System.Collections.Generic;
+using TacSim.Core;
+using TacSim.Net;
+
+namespace TacSim.UI
+{
+    /// <summary>
+    /// Words that went out from a box. They stay in the box until the list of the feed has them, because the server can
+    /// refuse them, and its line is all that says so. The twin of `web/src/lib/tacsim/sentWords.svelte.ts`.
+    /// </summary>
+    internal sealed class TacSimSentWords
+    {
+        /// <summary>The numbers of the rows that have these words.</summary>
+        private readonly Func<string, JsonNode, List<string>> _rowsWith;
+        private string _words;
+        /// <summary>Rows with the same words that were there before. They do not say that these were taken.</summary>
+        private List<string> _before;
+        /// <summary>The list as it stood when they went out. Its trouble is from before.</summary>
+        private PortSectionView _atSend;
+        private Action _taken;
+
+        public TacSimSentWords(Func<string, JsonNode, List<string>> rowsWith)
+        {
+            _rowsWith = rowsWith;
+        }
+
+        /// <summary>The words of a command that is `+name what=words`, as they went out.</summary>
+        public static string Of(string command) => command.Substring(command.IndexOf('=') + 1);
+
+        /// <summary>
+        /// Call it after the command and the request that follows it. <paramref name="taken"/> empties the box.
+        /// </summary>
+        public void Send(string words, PortSectionView view, Action taken)
+        {
+            _words = words;
+            _before = view.Data != null ? _rowsWith(words, view.Data) : new List<string>();
+            _atSend = view;
+            _taken = taken;
+        }
+
+        public void Forget() => _words = null;
+
+        /// <summary>Reads what the list says now.</summary>
+        public void Settle(PortSectionView view)
+        {
+            if (_words == null || view.Old || view.State == PortSectionState.Loading) return;
+            bool taken = view.Data != null && _rowsWith(_words, view.Data).Exists(row => !_before.Contains(row));
+            _words = null;
+            if (taken) _taken();
+        }
+
+        /// <summary>
+        /// Whether they are still on the way. The button is off until then, so that they go out once. They can go out again
+        /// when the read after them failed.
+        /// </summary>
+        public bool IsOut(PortSectionView view) => _words != null && (view.Trouble == null || view == _atSend);
+    }
+}

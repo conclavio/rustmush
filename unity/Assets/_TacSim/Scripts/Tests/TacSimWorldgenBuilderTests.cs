@@ -73,8 +73,7 @@ namespace TacSim.Tests
 
                 modal.IngestServerOutput(
                     "Proposal 14 — ready — by Nick — $0.10 over 1 call(s)\n" +
-                    "  request 7: a cantina — Dockside noodle bar",
-                    null);
+                    "  request 7: a cantina — Dockside noodle bar");
                 Assert.IsTrue(modal.BuildDetailSnapshot.Contains("Proposal #14"));
 
                 sent.Clear();

@@ -1,26 +1,7 @@
 /**
- * Wave O: Pure state folders, parsers, and safe command builders for Corridor World Affairs
- * (`+factions`, `+faction <name>`, `+standing`, `+territory`, `+operation`). The clocks and the chronicle are only
- * read, so the window shows the server's words.
+ * Wave O: Pure state folder and safe command builder for the Isidis operation (`+operation`), until doc 53 unit CL.60
+ * gives it a feed. The factions and the territory of the World window come from `port.network` (`worldFeeds.ts`).
  */
-
-export interface WorldFactionEntry {
-  name: string;
-  knownMembers: number;
-  isMember: boolean;
-  memberTitle: string;
-  isHiddenStaff: boolean;
-  hasStanding: boolean;
-  standingBand: string;
-  standingScore: number;
-}
-
-export interface StandingCauseReceipt {
-  delta: number;
-  reason: string;
-  cause: string;
-  voided: boolean;
-}
 
 export interface WorldClockEntry {
   title: string;
@@ -28,20 +9,6 @@ export interface WorldClockEntry {
   segments: number;
   faction: string;
   completed: boolean;
-}
-
-export interface TerritoryHoldingEntry {
-  holder: string;
-  kind: string;
-  sinceDate: string;
-  contestedBy: string[];
-}
-
-export interface TerritoryRegionEntry {
-  name: string;
-  isUnclaimed: boolean;
-  mapFootprint: string;
-  holdings: TerritoryHoldingEntry[];
 }
 
 export interface OperationWorkOffer {
@@ -70,22 +37,9 @@ export interface OperationSnapshot {
   pastOperations: string[];
 }
 
-export type WorldCaptureStream =
-  | "none"
-  | "factions"
-  | "territory"
-  | "operation"
-  | "dossier"
-  | "receipts";
-
 export interface WorldAffairsState {
-  factions: WorldFactionEntry[];
-  territories: TerritoryRegionEntry[];
   operation: OperationSnapshot;
-  selectedFactionName: string;
-  selectedFactionDossierLines: string[];
-  selectedFactionReceipts: StandingCauseReceipt[];
-  captureStream: WorldCaptureStream;
+  captureStream: "none" | "operation";
   opSection: "body" | "work" | "past";
 }
 
@@ -110,26 +64,12 @@ export function emptyOperationSnapshot(): OperationSnapshot {
 
 export function emptyWorldAffairsState(): WorldAffairsState {
   return {
-    factions: [],
-    territories: [],
     operation: emptyOperationSnapshot(),
-    selectedFactionName: "",
-    selectedFactionDossierLines: [],
-    selectedFactionReceipts: [],
     captureStream: "none",
     opSection: "body",
   };
 }
 
-const FACTION_LIST_RE =
-  /^(.+?)(?:\s+\[HIDDEN\])?\s+\((\d+)\s+known\s+members?\)(?:\s+[—-]\s+you\s+are\s+(.+))?$/i;
-const STANDING_ROW_RE = /^([^:]{2,72}):\s*([A-Za-z][A-Za-z -]{1,30})\s*\(([+-]?\d+)\)\.?$/;
-const STANDING_RECEIPT_RE = /^([+-]\d+):\s*(.+?)\s+\[([^\]]+)\](\s+\(voided\))?$/i;
-const TERRITORY_ROW_RE = /^(.+?)\s+[—-]\s+(.+)$/;
-const TERRITORY_MAP_RE = /\s+\[map:\s*([^\]]+)\]\s*$/i;
-// Review B-16: `since_date()` contains a comma (e.g. "March 1, 2350", `mush-faction/src/data.rs:521-524`).
-const TERRITORY_HOLD_RE =
-  /^(.+?)\s+\(([^,()]+?)\s+since\s+(.+?)(?:,\s*contested\s+by\s+([^)]+))?\)$/i;
 const OP_ACTIVE_RE = /^The Isidis operation\s+\(operation\s+(\d+)\):/i;
 const OP_DECISION_RE =
   /stands\s+at\s+(\d+)\s*t\s+of\s+(.+?)\s+when\s+the\s+window\s+closes\.(?:\s*It\s+holds\s+(\d+)\s*t\s+now\.)?/i;
@@ -138,23 +78,6 @@ const OP_HAUL_RE =
   /^Haul\s+(\d+)\s+for\s+the\s+Freeport:\s*(.+?);\s*pays\s+(.+?)\.\s*Take\s+it\s+at\s+([^:]+):/i;
 const OP_ESCORT_RE =
   /^Escort\s+(\d+)\s+for\s+the\s+Freeport:\s*(.+?);\s*pays\s+(.+?)\.\s*Take\s+it\s+at\s+([^:]+):/i;
-const SAFE_FACTION_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 .,'&_-]{0,63}$/;
-
-export function sanitizeFactionName(raw: string): string {
-  const trimmed = (raw ?? "").trim();
-  if (!SAFE_FACTION_NAME_RE.test(trimmed)) return "";
-  return trimmed;
-}
-
-export function buildFactionInspectCommand(factionName: string): string | null {
-  const safe = sanitizeFactionName(factionName);
-  return safe ? `+faction ${safe}` : null;
-}
-
-export function buildStandingInspectCommand(factionName: string): string | null {
-  const safe = sanitizeFactionName(factionName);
-  return safe ? `+standing ${safe}` : null;
-}
 
 export function buildOperationAcceptCommand(
   offer: OperationWorkOffer,
@@ -174,69 +97,6 @@ export function buildOperationAcceptCommand(
   return `+escort/accept ${job}`;
 }
 
-export function normalizeStandingPercent(score: number): number {
-  const clamped = Math.max(-100, Math.min(100, score));
-  return Math.round(((clamped + 100) / 200) * 100);
-}
-
-export function standingTone(
-  score: number,
-  band: string,
-): "allied" | "warm" | "neutral" | "cold" | "hostile" {
-  const b = (band ?? "").trim().toLowerCase();
-  if (score >= 60 || b.includes("allied") || b.includes("devoted") || b.includes("champion")) {
-    return "allied";
-  }
-  if (score >= 25 || b.includes("trusted") || b.includes("warm") || b.includes("friendly")) {
-    return "warm";
-  }
-  if (score <= -50 || b.includes("hostile") || b.includes("enemy") || b.includes("hated")) {
-    return "hostile";
-  }
-  if (score <= -15 || b.includes("cold") || b.includes("unfriendly") || b.includes("wary")) {
-    return "cold";
-  }
-  return "neutral";
-}
-
-export function selectWorldFaction(
-  current: WorldAffairsState,
-  factionName: string,
-): WorldAffairsState {
-  const safe = sanitizeFactionName(factionName);
-  if (!safe) return current;
-  return {
-    ...current,
-    selectedFactionName: safe,
-    selectedFactionDossierLines: [],
-    selectedFactionReceipts: [],
-  };
-}
-
-function upsertFaction(
-  list: WorldFactionEntry[],
-  name: string,
-  updater: (entry: WorldFactionEntry) => WorldFactionEntry,
-): WorldFactionEntry[] {
-  const idx = list.findIndex((f) => f.name.toLowerCase() === name.toLowerCase());
-  if (idx >= 0) {
-    const next = list.slice();
-    next[idx] = updater(next[idx]!);
-    return next;
-  }
-  const created: WorldFactionEntry = {
-    name,
-    knownMembers: 0,
-    isMember: false,
-    memberTitle: "",
-    isHiddenStaff: false,
-    hasStanding: false,
-    standingBand: "",
-    standingScore: 0,
-  };
-  return [...list, updater(created)];
-}
-
 function foldSingleWorldAffairsLine(
   state: WorldAffairsState,
   rawLine: string,
@@ -244,27 +104,6 @@ function foldSingleWorldAffairsLine(
   if (!rawLine || !rawLine.trim()) return { next: state, changed: false };
   const indented = rawLine.length >= 2 && rawLine[0] === " " && rawLine[1] === " ";
   const trimmed = rawLine.trim();
-
-  if (trimmed === "Factions:") {
-    return {
-      next: {
-        ...state,
-        captureStream: "factions",
-        factions: state.factions.map((f) => ({ ...f, knownMembers: 0 })),
-      },
-      changed: true,
-    };
-  }
-  if (trimmed === "No factions are known.") {
-    return { next: { ...state, captureStream: "none", factions: [] }, changed: true };
-  }
-
-  if (trimmed === "Territory:") {
-    return { next: { ...state, captureStream: "territory", territories: [] }, changed: true };
-  }
-  if (trimmed === "No territory is mapped.") {
-    return { next: { ...state, captureStream: "none", territories: [] }, changed: true };
-  }
 
   const opActive = OP_ACTIVE_RE.exec(trimmed);
   if (opActive || trimmed.startsWith("No operation is declared at Isidis.")) {
@@ -285,141 +124,7 @@ function foldSingleWorldAffairsLine(
     };
   }
 
-  if (!indented) {
-    const standing = STANDING_ROW_RE.exec(trimmed);
-    if (standing) {
-      const fName = (standing[1] ?? "").trim();
-      const band = (standing[2] ?? "").trim();
-      const score = Number.parseInt(standing[3] ?? "0", 10) || 0;
-      const factions = upsertFaction(state.factions, fName, (f) => ({
-        ...f,
-        hasStanding: true,
-        standingBand: band,
-        standingScore: score,
-      }));
-      const matchesSelected =
-        state.selectedFactionName.length > 0 &&
-        state.selectedFactionName.toLowerCase() === fName.toLowerCase();
-      return {
-        next: {
-          ...state,
-          factions,
-          selectedFactionReceipts: matchesSelected ? [] : state.selectedFactionReceipts,
-          captureStream: matchesSelected ? "receipts" : state.captureStream,
-        },
-        changed: true,
-      };
-    }
-
-    if (
-      state.selectedFactionName.length > 0 &&
-      (trimmed.toLowerCase() === state.selectedFactionName.toLowerCase() ||
-        trimmed.toLowerCase().startsWith(`${state.selectedFactionName.toLowerCase()}  (also known as `))
-    ) {
-      return {
-        next: {
-          ...state,
-          captureStream: "dossier",
-          selectedFactionDossierLines: [trimmed],
-        },
-        changed: true,
-      };
-    }
-  }
-
   switch (state.captureStream) {
-    case "factions": {
-      if (!indented) return { next: { ...state, captureStream: "none" }, changed: false };
-      const m = FACTION_LIST_RE.exec(trimmed);
-      if (!m) return { next: state, changed: false };
-      const name = (m[1] ?? "").trim();
-      const count = Number.parseInt(m[2] ?? "0", 10) || 0;
-      const rawRole = (m[3] ?? "").trim();
-      const hidden = trimmed.includes("[HIDDEN]");
-      const factions = upsertFaction(state.factions, name, (f) => ({
-        ...f,
-        knownMembers: count,
-        isHiddenStaff: hidden,
-        isMember: rawRole.length > 0,
-        memberTitle: rawRole.toLowerCase() === "a member" ? "Member" : rawRole,
-      }));
-      return { next: { ...state, factions }, changed: true };
-    }
-
-    case "territory": {
-      if (!indented) return { next: { ...state, captureStream: "none" }, changed: false };
-      const m = TERRITORY_ROW_RE.exec(trimmed);
-      if (!m) return { next: state, changed: false };
-      const name = (m[1] ?? "").trim();
-      let rest = (m[2] ?? "").trim();
-      let mapFootprint = "";
-      const mm = TERRITORY_MAP_RE.exec(rest);
-      if (mm) {
-        mapFootprint = (mm[1] ?? "").trim();
-        rest = rest.slice(0, mm.index).trim();
-      }
-      const isUnclaimed = rest.toLowerCase() === "unclaimed";
-      const holdings: TerritoryHoldingEntry[] = [];
-      if (!isUnclaimed) {
-        for (const rawPart of rest.split(";")) {
-          const part = rawPart.trim();
-          if (!part) continue;
-          const hm = TERRITORY_HOLD_RE.exec(part);
-          if (hm) {
-            const contestRaw = hm[4] ?? "";
-            holdings.push({
-              holder: (hm[1] ?? "").trim(),
-              kind: (hm[2] ?? "").trim(),
-              sinceDate: (hm[3] ?? "").trim(),
-              contestedBy: contestRaw
-                ? contestRaw
-                    .split(",")
-                    .map((c) => c.trim())
-                    .filter(Boolean)
-                : [],
-            });
-          } else {
-            holdings.push({ holder: part, kind: "", sinceDate: "", contestedBy: [] });
-          }
-        }
-      }
-      const region: TerritoryRegionEntry = { name, isUnclaimed, mapFootprint, holdings };
-      return { next: { ...state, territories: [...state.territories, region] }, changed: true };
-    }
-
-    case "dossier": {
-      if (!indented) return { next: { ...state, captureStream: "none" }, changed: false };
-      if (state.selectedFactionDossierLines.length >= 32) {
-        return { next: state, changed: false };
-      }
-      return {
-        next: {
-          ...state,
-          selectedFactionDossierLines: [...state.selectedFactionDossierLines, trimmed],
-        },
-        changed: true,
-      };
-    }
-
-    case "receipts": {
-      if (!indented) return { next: { ...state, captureStream: "none" }, changed: false };
-      const rm = STANDING_RECEIPT_RE.exec(trimmed);
-      if (!rm) return { next: { ...state, captureStream: "none" }, changed: false };
-      const receipt: StandingCauseReceipt = {
-        delta: Number.parseInt(rm[1] ?? "0", 10) || 0,
-        reason: (rm[2] ?? "").trim(),
-        cause: (rm[3] ?? "").trim(),
-        voided: Boolean(rm[4]),
-      };
-      return {
-        next: {
-          ...state,
-          selectedFactionReceipts: [...state.selectedFactionReceipts, receipt],
-        },
-        changed: true,
-      };
-    }
-
     case "operation": {
       const op = state.operation;
       if (trimmed === "Clocks:") {

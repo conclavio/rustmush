@@ -1,12 +1,16 @@
 <script lang="ts">
-  // Wave O + Wave R: Visual World Affairs Desk — Factions & Reputation, Territory Control & Isidis
-  // Operation, and Compliance / Support Tickets. What is only read (clocks, chronicle, legal record,
-  // recap, relationships, lore) is asked for with a button, and the server's words show below the window.
+  // The World window: factions, territory, the legal record with support tickets, the scene, intel and
+  // the site builder. The factions, regions, fines, tickets, scene and intel come from the server's feeds
+  // (doc 53 unit CL.40a). The Isidis operation, the end-user register and the site builder still read
+  // printed text. What is only read (clocks, chronicle, legal record, recap, relationships, lore) is asked
+  // for with a button, and the server's words show below the window.
 
+  import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
-  import { parseDebtLines } from "$lib/tacsim/economy";
+  import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     buildEndUserApplyCommand,
     buildNewRequestCommand,
@@ -29,12 +33,35 @@
     buildProposalPlaceCommand,
     buildProposalWithdrawCommand,
   } from "$lib/tacsim/worldgenBuilder";
+  import { buildOperationAcceptCommand, type OperationWorkOffer } from "$lib/tacsim/worldAffairs";
   import {
-    buildOperationAcceptCommand,
-    normalizeStandingPercent,
-    standingTone,
-    type OperationWorkOffer,
-  } from "$lib/tacsim/worldAffairs";
+    cutLine,
+    dossier,
+    emptyLine,
+    EVERY_TICKET,
+    factionCards,
+    fineCards,
+    FINANCE_FEED,
+    finesNote,
+    holdingLines,
+    INTEL_FEED,
+    intelCards,
+    canLeaveScene,
+    NETWORK_FEED,
+    noSceneLine,
+    OPERATIONS_FEED,
+    OWED_BY_AN_ORGANIZATION,
+    regionCards,
+    sceneCard,
+    sceneIsOver,
+    SCENES_FEED,
+    stanceLines,
+    ticketCards,
+    ticketThread,
+    UNKNOWN,
+    type FineCard,
+    type Standing,
+  } from "$lib/tacsim/worldFeeds";
 
   let {
     app,
@@ -58,23 +85,68 @@
 
   const world = $derived(app.tacsim.worldAffairs);
   const comp = $derived(app.tacsim.complianceAndTickets);
-  const si = $derived(app.tacsim.sceneAndNpcIntel);
   const wg = $derived(app.tacsim.worldgenBuilder);
   const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
-  const selectedFaction = $derived(
-    world.factions.find(
-      (f) => f.name.toLowerCase() === world.selectedFactionName.toLowerCase(),
-    ) ?? null,
+
+  let selectedFaction = $state("");
+  let selectedTicket = $state("");
+
+  /** What each tab reads. The other desks on a tab still ask with a command. */
+  const TAB_SECTIONS: Partial<Record<WorldTab, readonly Shown[]>> = {
+    factions: [[NETWORK_FEED, ["factions", "my_memberships"]]],
+    territory: [[NETWORK_FEED, ["regions"]]],
+    compliance: [
+      [FINANCE_FEED, ["obligations"]],
+      [OPERATIONS_FEED, ["tickets"], EVERY_TICKET],
+    ],
+    scene: [[SCENES_FEED, [WHOLE]]],
+    intel: [[INTEL_FEED, [WHOLE]]],
+  };
+  const ofFaction = $derived<FeedParams>({ faction: selectedFaction });
+  const ofTicket = $derived<FeedParams>({ ticket_id: Number(selectedTicket) });
+  const dossierOpen = $derived(activeTab === "factions" && selectedFaction !== "");
+  $effect(() => app.portFeeds.showAll(TAB_SECTIONS[activeTab] ?? []));
+  $effect(() => (dossierOpen ? app.portFeeds.show(NETWORK_FEED, ["regions", "stances"]) : undefined));
+  $effect(() => (dossierOpen ? app.portFeeds.show(NETWORK_FEED, ["factions"], ofFaction) : undefined));
+  $effect(() =>
+    activeTab === "compliance" && selectedTicket !== ""
+      ? app.portFeeds.show(OPERATIONS_FEED, ["tickets"], ofTicket)
+      : undefined,
   );
-  const contestedCount = $derived(
-    world.territories.filter((r) => r.holdings.some((h) => h.contestedBy.length > 0)).length,
-  );
-  const unpaidFineIds = $derived([...new Set(comp.restrictions.flatMap((r) => r.unpaidFineIds))]);
+
+  /** The section, or null while there is none to show. */
+  function held(feed: string, section: string, params: FeedParams = {}): unknown {
+    const view = app.portFeeds.view(feed, section, params);
+    return view.state === "data" ? view.data : null;
+  }
+  const memberships = $derived(held(NETWORK_FEED, "my_memberships"));
+  const factionCount = $derived(factionCards(held(NETWORK_FEED, "factions"), null).length);
+  const contestedCount = $derived(regionCards(held(NETWORK_FEED, "regions")).filter((r) => r.contested).length);
+  const fineCount = $derived(fineCards(held(FINANCE_FEED, "obligations")).length);
+  const ticketCount = $derived(ticketCards(held(OPERATIONS_FEED, "tickets", EVERY_TICKET)).length);
+  const sceneView = $derived(app.portFeeds.view(SCENES_FEED, WHOLE));
+  const inScene = $derived(sceneView.state === "data" && !sceneIsOver(sceneView.data));
+  /** The scene that is over, or null. */
+  const lastScene = $derived(sceneView.state === "data" && !inScene ? sceneView.data : null);
+  const intelCount = $derived(intelCards(held(INTEL_FEED, WHOLE), 0).length);
+
+  /** Asks again for what the open tab shows. */
+  function refreshFeeds(): void {
+    app.portFeeds.refreshAll(TAB_SECTIONS[activeTab] ?? []);
+    if (dossierOpen) app.portFeeds.refresh(NETWORK_FEED, ["regions", "stances"]);
+  }
+
+  /** Sends the player's own act, and asks again for what it changes. */
+  function act(cmd: string, feed: string, section: string): void {
+    onCmd(cmd);
+    app.portFeeds.refresh(feed, [section]);
+  }
 
   let reqTitle = $state("");
   let reqBody = $state("");
   let replyBody = $state("");
   let intelFilter = $state("");
+  let intelSubject = $state("");
   let npcTarget = $state("");
   let npcLoreTopic = $state("");
   /** The archive page last asked for, or null for the newest. */
@@ -112,35 +184,23 @@
     read(buildRecapCommand(page));
   }
 
+  /** The desks that still read printed text. */
+  function askInText(tab: WorldTab, force: boolean): void {
+    if (tab === "territory") app.tacsim.refreshOperation(force);
+    else if (tab === "compliance") app.tacsim.refreshEndUser(force);
+    else if (tab === "build") app.tacsim.refreshWorldgenBuilder(force);
+  }
+
   function refreshCurrentTab(): void {
     twice.disarm();
-    if (activeTab === "compliance") {
-      app.tacsim.refreshComplianceAndTickets(true);
-    } else if (activeTab === "scene") {
-      app.tacsim.refreshScene(true);
-    } else if (activeTab === "intel") {
-      app.tacsim.refreshIntelLog(intelFilter, true);
-    } else if (activeTab === "build") {
-      app.tacsim.refreshWorldgenBuilder(true);
-    } else if (activeTab !== "reading") {
-      app.tacsim.refreshWorldAffairs(activeTab, true);
-    }
+    refreshFeeds();
+    askInText(activeTab, true);
   }
 
   function selectTab(tab: WorldTab): void {
     activeTab = tab;
     twice.disarm();
-    if (tab === "compliance") {
-      app.tacsim.refreshComplianceAndTickets(false);
-    } else if (tab === "scene") {
-      app.tacsim.refreshScene(false);
-    } else if (tab === "intel") {
-      app.tacsim.refreshIntelLog(intelFilter, false);
-    } else if (tab === "build") {
-      app.tacsim.refreshWorldgenBuilder(false);
-    } else if (tab !== "reading") {
-      app.tacsim.refreshWorldAffairs(tab, false);
-    }
+    askInText(tab, false);
   }
 
   function submitBuildProposal(): void {
@@ -179,14 +239,12 @@
   function runTimestop(action: TimestopAction): void {
     const ends = SCENE_ENDS[action];
     if (ends && !twice.press(buildTimestopCommand(action), ends)) return;
-    onCmd(buildTimestopCommand(action));
-    setTimeout(() => app.tacsim.refreshScene(true), 300);
+    act(buildTimestopCommand(action), SCENES_FEED, WHOLE);
   }
 
   function handleClearIntel(): void {
     if (!twice.press(buildIntelClearCommand(), CLEAR_INTEL_NAMES)) return;
-    onCmd(buildIntelClearCommand());
-    setTimeout(() => app.tacsim.refreshIntelLog(intelFilter, true), 300);
+    act(buildIntelClearCommand(), INTEL_FEED, WHOLE);
   }
 
   function pickPresentNpc(name: string): void {
@@ -194,48 +252,61 @@
     read(buildNpcRelationshipCommand(name));
   }
 
-  /** What each fine costs. The offense's own line on the same record names it. */
-  const fineAmounts = $derived(
-    new Map(
-      parseDebtLines(comp.offenses.map((o) => `${o.polity}: ${o.detail}`)).debts.map((d) => [
-        d.id,
-        d.amountText,
-      ]),
-    ),
-  );
+  const payNames = (fine: FineCard): string => `pays ${fine.amount}`;
 
-  function payFine(fineId: string): void {
-    const cmd = buildPayFineCommand(fineId);
-    const amount = fineAmounts.get(fineId);
-    if (!amount) read("+record");
-    else if (cmd && twice.press(cmd, `pays ${amount}`)) {
-      onCmd(cmd);
-      app.tacsim.forgetRecord();
-    }
+  function payFine(fine: FineCard): void {
+    const cmd = buildPayFineCommand(fine.id);
+    if (cmd && twice.press(cmd, payNames(fine))) act(cmd, FINANCE_FEED, "obligations");
   }
 
   function applyEndUser(confirm: boolean): void {
     onCmd(buildEndUserApplyCommand(confirm));
   }
 
-  function inspectTicket(jobId: string): void {
-    app.tacsim.inspectSupportTicket(jobId);
+  function submitSupportRequest(): void {
+    const [title, body] = [reqTitle, reqBody];
+    const cmd = buildNewRequestCommand(title, body);
+    if (!cmd || request.out) return;
+    act(cmd, OPERATIONS_FEED, "tickets");
+    request.send(cmd.slice("+request ".length, cmd.indexOf("=")), () => {
+      if (reqTitle !== title || reqBody !== body) return;
+      reqTitle = "";
+      reqBody = "";
+    });
   }
 
-  function submitSupportRequest(): void {
-    const cmd = buildNewRequestCommand(reqTitle, reqBody);
-    if (!cmd) return;
-    onCmd(cmd);
-    reqTitle = "";
-    reqBody = "";
+  const request = sentWords(
+    () => app.portFeeds.view(OPERATIONS_FEED, "tickets", EVERY_TICKET),
+    (title, tickets) => ticketCards(tickets).filter((ticket) => ticket.title === title).map(({ id }) => id),
+  );
+
+  /** One box serves every ticket: words for the last one must not go to this one. */
+  function selectTicket(id: string): void {
+    if (id !== selectedTicket) {
+      replyBody = "";
+      sentReply.forget();
+    }
+    selectedTicket = id;
   }
+
+  const thread = $derived(app.portFeeds.view(OPERATIONS_FEED, "tickets", ofTicket));
+  // The server can refuse a reply: no hint says that somebody closed the ticket meanwhile.
+  const sentReply = sentWords(
+    () => thread,
+    (words, tickets, frame) =>
+      (ticketThread(tickets, frame)?.comments ?? [])
+        .filter(({ text }) => text === words)
+        .map(({ index }) => String(index)),
+  );
 
   function submitTicketReply(): void {
-    if (!comp.selectedTicket) return;
-    const cmd = buildTicketCommentCommand(comp.selectedTicket.id, replyBody);
-    if (!cmd) return;
-    onCmd(cmd);
-    replyBody = "";
+    const body = replyBody;
+    const cmd = buildTicketCommentCommand(selectedTicket, body);
+    if (!cmd || sentReply.out) return;
+    act(cmd, OPERATIONS_FEED, "tickets");
+    sentReply.send(wordsOf(cmd), () => {
+      if (replyBody === body) replyBody = "";
+    });
   }
 
   function endUserLabel(status: EndUserRegistryStatus): string {
@@ -266,10 +337,6 @@
     }
   }
 
-  function inspectFaction(name: string): void {
-    app.tacsim.inspectWorldFaction(name);
-  }
-
   /** What takes the work: the sale into a bid, or the job's own command with `go`. And its words. */
   function opWorkAct(offer: OperationWorkOffer): [string | null, string] {
     const cmd = buildOperationAcceptCommand(offer, app.tacsim.trade.hullId);
@@ -291,7 +358,8 @@
     return twice.armed(...opWorkAct(offer)) ? `Confirm ${act}` : act;
   }
 
-  function formatSigned(n: number): string {
+  function formatSigned(n: number | null): string {
+    if (n === null) return UNKNOWN;
     return n >= 0 ? `+${n}` : `${n}`;
   }
 
@@ -330,6 +398,99 @@
   </div>
 {/snippet}
 
+{#snippet cut(list: unknown)}
+  {#if cutLine(list)}<div class="wm-card-sub">{cutLine(list)}</div>{/if}
+{/snippet}
+
+{#snippet standingBar(standing: Standing, wide: boolean)}
+  <div class={wide ? "" : "wm-standing-row"}>
+    <span class="wm-band tone-{standing.tone}">{standing.band}</span>
+    <span class="wm-score tone-{standing.tone}">
+      {wide ? `(${formatSigned(standing.score)} / 100)` : formatSigned(standing.score)}
+    </span>
+  </div>
+  {#if standing.score !== null}
+    <div class="wm-meter-track" class:wide aria-label={`Standing ${standing.score}`}>
+      <div class="wm-meter-mid"></div>
+      <div class="wm-meter-fill tone-{standing.tone}" style={`width: ${standing.percent}%`}></div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet told(lines: readonly string[], lead: boolean)}
+  {#if lines.length > 0}
+    <div class="wm-dossier-block">
+      {#each lines as line, idx (idx)}
+        <div class="wm-dossier-line" class:lead={lead && idx === 0}>{line}</div>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- A scene, and what its driver can do. One that is over is only read: people still answer how it ended. -->
+{#snippet sceneBox(scene: unknown)}
+  {@const card = sceneCard(scene)}
+  {@const over = sceneIsOver(scene)}
+  <div class="wm-op-card" class:live={!over}>
+    <div class="wm-card-top">
+      <span class="wm-card-name">{card.title}</span>
+      <span class="wm-badge" class:warn={card.paused} class:member={!card.paused && !over}>{card.status}</span>
+    </div>
+    {#if !over}
+      <p class="wm-prose accent">{card.turn}</p>
+      {#each card.notes as note, i (i)}
+        <p class="wm-prose">{note}</p>
+      {/each}
+    {/if}
+
+    {#if card.participants.length > 0}
+      <div class="wm-subhead">Turn Order</div>
+      <div class="wm-receipts">
+        {#each card.participants as p, idx (idx)}
+          <div class="wm-receipt">
+            <span class="wm-delta" class:pos={p.isCurrentTurn && !over}>#{idx + 1}</span>
+            <span class="wm-receipt-reason">{p.name}</span>
+            {#if p.isCurrentTurn && !over}
+              <span class="wm-badge member">Current Turn</span>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    {#if card.consent.length > 0}
+      <div class="wm-subhead">Consent Record</div>
+      {@render told(card.consent, false)}
+    {/if}
+
+    {#if !over}
+      <div class="wm-fine-actions">
+        <button type="button" class="wm-btn-accent" onclick={() => runTimestop("next")}>
+          Next Turn
+        </button>
+        <button
+          type="button"
+          class="wm-btn-ghost"
+          onclick={() => runTimestop(card.paused ? "resume" : "pause")}
+        >
+          {card.paused ? "Resume" : "Pause"}
+        </button>
+        <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("rewind")}>
+          Rewind
+        </button>
+        {#if canLeaveScene(scene, app.session.character?.id ?? null)}
+          <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
+            {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
+          </button>
+        {/if}
+        <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
+          {twice.armed(buildTimestopCommand("end"), SCENE_ENDS.end) ? "Confirm End Scene?" : "End Scene"}
+        </button>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="wm-shell" role="dialog" aria-modal="true" aria-label="World Affairs Desk">
   <header class="wm-header">
     <div class="wm-title-group">
@@ -357,8 +518,8 @@
       onclick={() => selectTab("factions")}
     >
       Factions &amp; Standing
-      {#if world.factions.length > 0}
-        <span class="wm-pill">{world.factions.length}</span>
+      {#if factionCount > 0}
+        <span class="wm-pill">{factionCount}</span>
       {/if}
     </button>
     <button
@@ -389,10 +550,10 @@
       onclick={() => selectTab("compliance")}
     >
       Record &amp; Tickets
-      {#if unpaidFineIds.length > 0}
-        <span class="wm-pill alert">{unpaidFineIds.length}</span>
-      {:else if comp.tickets.length > 0}
-        <span class="wm-pill">{comp.tickets.length}</span>
+      {#if fineCount > 0}
+        <span class="wm-pill alert">{fineCount}</span>
+      {:else if ticketCount > 0}
+        <span class="wm-pill">{ticketCount}</span>
       {/if}
     </button>
     <button
@@ -402,7 +563,7 @@
       onclick={() => selectTab("scene")}
     >
       Scene &amp; Recap
-      {#if si.inScene}
+      {#if inScene}
         <span class="wm-pill alert">Live</span>
       {/if}
     </button>
@@ -413,8 +574,8 @@
       onclick={() => selectTab("intel")}
     >
       Intel &amp; NPCs
-      {#if si.intelRecords.length > 0}
-        <span class="wm-pill">{si.intelRecords.length}</span>
+      {#if intelCount > 0}
+        <span class="wm-pill">{intelCount}</span>
       {/if}
     </button>
     <button
@@ -436,110 +597,112 @@
       <div class="wm-split">
         <section class="wm-pane">
           <div class="wm-pane-title">Known Factions &amp; Reputation</div>
-          {#if world.factions.length === 0}
-            <div class="wm-empty">
-              No factions loaded yet. Click Refresh to pull public faction rosters and your standing.
-            </div>
-          {:else}
-            <div class="wm-card-list">
-              {#each world.factions as fac (fac.name)}
-                {@const tone = standingTone(fac.standingScore, fac.standingBand)}
-                {@const pct = normalizeStandingPercent(fac.standingScore)}
-                <button
-                  type="button"
-                  class="wm-faction-card"
-                  class:selected={world.selectedFactionName.toLowerCase() === fac.name.toLowerCase()}
-                  onclick={() => inspectFaction(fac.name)}
-                >
-                  <div class="wm-card-top">
-                    <span class="wm-card-name">{fac.name}</span>
-                    <div class="wm-badges">
-                      {#if fac.isMember}
-                        <span class="wm-badge member">{fac.memberTitle || "Member"}</span>
+          <PortSection view={app.portFeeds.view(NETWORK_FEED, "factions")} onRefresh={refreshFeeds}>
+            {#snippet children(factions)}
+              {@const cards = factionCards(factions, memberships)}
+              {#if cards.length === 0}
+                <div class="wm-empty">{emptyLine(factions, "No factions are known.")}</div>
+              {:else}
+                <div class="wm-card-list">
+                  {#each cards as fac, i (i)}
+                    <button
+                      type="button"
+                      class="wm-faction-card"
+                      class:selected={selectedFaction === fac.name}
+                      onclick={() => (selectedFaction = fac.name)}
+                    >
+                      <div class="wm-card-top">
+                        <span class="wm-card-name">{fac.name}</span>
+                        <div class="wm-badges">
+                          {#if fac.isHidden}
+                            <span class="wm-badge alert">Hidden</span>
+                          {/if}
+                          {#if fac.title}
+                            <span class="wm-badge member">{fac.title}</span>
+                          {/if}
+                        </div>
+                      </div>
+                      {#if fac.standing}
+                        {@render standingBar(fac.standing, false)}
+                      {:else}
+                        <div class="wm-card-sub">Click to inspect charter, holdings, and standing.</div>
                       {/if}
-                      {#if fac.knownMembers > 0}
-                        <span class="wm-badge muted">{fac.knownMembers} known</span>
-                      {/if}
-                    </div>
-                  </div>
-                  {#if fac.hasStanding}
-                    <div class="wm-standing-row">
-                      <span class="wm-band tone-{tone}">{fac.standingBand}</span>
-                      <span class="wm-score tone-{tone}">{formatSigned(fac.standingScore)}</span>
-                    </div>
-                    <div class="wm-meter-track" aria-label={`Standing ${fac.standingScore}`}>
-                      <div class="wm-meter-mid"></div>
-                      <div class="wm-meter-fill tone-{tone}" style={`width: ${pct}%`}></div>
-                    </div>
-                  {:else}
-                    <div class="wm-card-sub">Click to inspect charter, holdings, and standing.</div>
-                  {/if}
-                </button>
-              {/each}
-            </div>
-          {/if}
+                    </button>
+                  {/each}
+                </div>
+                {@render cut(factions)}
+              {/if}
+            {/snippet}
+          </PortSection>
         </section>
 
         <section class="wm-pane detail">
           <div class="wm-pane-title">
-            {world.selectedFactionName ? `${world.selectedFactionName} — Dossier` : "Faction Dossier"}
+            {selectedFaction ? `${selectedFaction} — Dossier` : "Faction Dossier"}
           </div>
-          {#if !world.selectedFactionName}
+          {#if !selectedFaction}
             <div class="wm-empty">
               Select a faction on the left to inspect its charter, known members, holdings, declared
               stances, and your recent standing receipts.
             </div>
           {:else}
-            {#if selectedFaction?.hasStanding}
-              {@const tone = standingTone(selectedFaction.standingScore, selectedFaction.standingBand)}
-              <div class="wm-dossier-standing">
-                <div>
-                  <span class="wm-band tone-{tone}">{selectedFaction.standingBand}</span>
-                  <span class="wm-score tone-{tone}">
-                    ({formatSigned(selectedFaction.standingScore)} / 100)
-                  </span>
-                </div>
-                <div class="wm-meter-track wide">
-                  <div class="wm-meter-mid"></div>
-                  <div
-                    class="wm-meter-fill tone-{tone}"
-                    style={`width: ${normalizeStandingPercent(selectedFaction.standingScore)}%`}
-                  ></div>
-                </div>
-              </div>
-            {/if}
-
-            {#if world.selectedFactionDossierLines.length > 0}
-              <div class="wm-dossier-block">
-                {#each world.selectedFactionDossierLines as line, idx (idx)}
-                  <div class="wm-dossier-line" class:lead={idx === 0}>{line}</div>
-                {/each}
-              </div>
-            {:else}
-              <div class="wm-empty compact">Fetching faction charter and roster...</div>
-            {/if}
-
-            <div class="wm-subhead">Standing Cause Receipts</div>
-            {#if world.selectedFactionReceipts.length === 0}
-              <div class="wm-empty compact">
-                No recorded standing receipts yet for {world.selectedFactionName}.
-              </div>
-            {:else}
-              <div class="wm-receipts">
-                {#each world.selectedFactionReceipts as rec, i (i)}
-                  <div class="wm-receipt" class:voided={rec.voided}>
-                    <span class="wm-delta" class:pos={rec.delta > 0} class:neg={rec.delta < 0}>
-                      {formatSigned(rec.delta)}
-                    </span>
-                    <span class="wm-receipt-reason">{rec.reason}</span>
-                    <span class="wm-receipt-cause">{rec.cause}</span>
-                    {#if rec.voided}
-                      <span class="wm-badge muted">Voided</span>
-                    {/if}
+            <PortSection view={app.portFeeds.view(NETWORK_FEED, "factions", ofFaction)} onRefresh={refreshFeeds}>
+              {#snippet children(found)}
+                {@const one = dossier(found, memberships)}
+                {#if !one}
+                  <div class="wm-empty compact">No such faction.</div>
+                {:else}
+                  {#if one.standing}
+                    <div class="wm-dossier-standing">{@render standingBar(one.standing, true)}</div>
+                  {/if}
+                  {@render told(one.lines, true)}
+                  <!-- The feed has neither the end of a long charter nor the accounts of the faction. -->
+                  <div class="wm-fine-actions">
+                    <button type="button" class="wm-btn-ghost" onclick={() => read(`+faction ${selectedFaction}`)}>
+                      Read Charter &amp; Accounts
+                    </button>
                   </div>
-                {/each}
-              </div>
-            {/if}
+                  <PortSection view={app.portFeeds.view(NETWORK_FEED, "regions")} onRefresh={refreshFeeds}>
+                    {#snippet children(regions)}
+                      {@render told(holdingLines(selectedFaction, regions), false)}
+                    {/snippet}
+                  </PortSection>
+                  {#if one.membership}{@render told([one.membership], false)}{/if}
+                  <PortSection view={app.portFeeds.view(NETWORK_FEED, "stances")} onRefresh={refreshFeeds}>
+                    {#snippet children(stances)}
+                      {@render told(stanceLines(selectedFaction, stances), false)}
+                    {/snippet}
+                  </PortSection>
+
+                  <!-- A faction that keeps itself hidden tells nobody where they stand. -->
+                  {#if one.standing}
+                    <div class="wm-subhead">Standing Cause Receipts</div>
+                    {#if one.receipts === null}
+                      <div class="wm-empty compact">{UNKNOWN}</div>
+                    {:else if one.receipts.length === 0}
+                      <div class="wm-empty compact">
+                        No recorded standing receipts yet for {selectedFaction}.
+                      </div>
+                    {:else}
+                      <div class="wm-receipts">
+                        {#each one.receipts as rec, i (i)}
+                          <div class="wm-receipt" class:voided={rec.voided}>
+                            <span class="wm-delta" class:pos={(rec.delta ?? 0) > 0} class:neg={(rec.delta ?? 0) < 0}>
+                              {formatSigned(rec.delta)}
+                            </span>
+                            <span class="wm-receipt-reason">{rec.reason}</span>
+                            <span class="wm-receipt-cause">{rec.cause}</span>
+                            {#if rec.voided}
+                              <span class="wm-badge muted">Voided</span>
+                            {/if}
+                          </div>
+                        {/each}
+                      </div>
+                    {/if}
+                  {/if}
+                {/if}
+              {/snippet}
+            </PortSection>
           {/if}
         </section>
       </div>
@@ -639,48 +802,49 @@
 
         <section class="wm-pane">
           <div class="wm-pane-title">Corridor Territory Holdings</div>
-          {#if world.territories.length === 0}
-            <div class="wm-empty">No corridor territories are currently mapped.</div>
-          {:else}
-            <div class="wm-card-list">
-              {#each world.territories as region (region.name)}
-                {@const isContested = region.holdings.some((h) => h.contestedBy.length > 0)}
-                <div class="wm-territory-card" class:contested={isContested}>
-                  <div class="wm-card-top">
-                    <span class="wm-card-name">{region.name}</span>
-                    {#if region.isUnclaimed}
-                      <span class="wm-badge muted">Unclaimed</span>
-                    {:else if isContested}
-                      <span class="wm-badge alert">Contested</span>
-                    {:else}
-                      <span class="wm-badge member">Held</span>
-                    {/if}
-                  </div>
-                  {#if !region.isUnclaimed}
-                    {#each region.holdings as hold, hi (hi)}
-                      <div class="wm-hold-row">
-                        <span class="wm-hold-holder">{hold.holder}</span>
-                        {#if hold.kind}
-                          <span class="wm-badge muted">{hold.kind}</span>
-                        {/if}
-                        {#if hold.sinceDate}
-                          <span class="wm-hold-since">since {hold.sinceDate}</span>
+          <PortSection view={app.portFeeds.view(NETWORK_FEED, "regions")} onRefresh={refreshFeeds}>
+            {#snippet children(regions)}
+              {@const cards = regionCards(regions)}
+              {#if cards.length === 0}
+                <div class="wm-empty">{emptyLine(regions, "No territory is mapped.")}</div>
+              {:else}
+                <div class="wm-card-list">
+                  {#each cards as region, i (i)}
+                    <div class="wm-territory-card" class:contested={region.contested}>
+                      <div class="wm-card-top">
+                        <span class="wm-card-name">{region.name}</span>
+                        {#if region.holds === null}
+                          <span class="wm-badge muted">{UNKNOWN}</span>
+                        {:else if region.holds.length === 0}
+                          <span class="wm-badge muted">Unclaimed</span>
+                        {:else if region.contested}
+                          <span class="wm-badge alert">Contested</span>
+                        {:else}
+                          <span class="wm-badge member">Held</span>
                         {/if}
                       </div>
-                      {#if hold.contestedBy.length > 0}
-                        <div class="wm-hold-contest">
-                          Contested by: {hold.contestedBy.join(", ")}
+                      {#each region.holds ?? [] as hold, hi (hi)}
+                        <div class="wm-hold-row">
+                          <span class="wm-hold-holder">{hold.holder}</span>
+                          <span class="wm-badge muted">{hold.kind}</span>
+                          <span class="wm-hold-since">since {hold.since}</span>
                         </div>
+                        {#if hold.contestedBy === null || hold.contestedBy.length > 0}
+                          <div class="wm-hold-contest">
+                            Contested by: {hold.contestedBy?.join(", ") ?? UNKNOWN}
+                          </div>
+                        {/if}
+                      {/each}
+                      {#if region.footprint}
+                        <div class="wm-card-sub">{region.footprint}</div>
                       {/if}
-                    {/each}
-                  {/if}
-                  {#if region.mapFootprint}
-                    <div class="wm-card-sub">{region.mapFootprint}</div>
-                  {/if}
+                    </div>
+                  {/each}
                 </div>
-              {/each}
-            </div>
-          {/if}
+                {@render cut(regions)}
+              {/if}
+            {/snippet}
+          </PortSection>
         </section>
       </div>
     {:else if activeTab === "compliance"}
@@ -689,21 +853,31 @@
           <div class="wm-pane-title">Legal Record &amp; Registry Compliance</div>
           <div class="wm-fine-actions">
             <button type="button" class="wm-btn-accent" onclick={() => read("+record")}>Read Record</button>
-            {#each unpaidFineIds as fid (fid)}
-              {@const amount = fineAmounts.get(fid)}
-              {@const armed = twice.armed(buildPayFineCommand(fid), `pays ${amount}`)}
-              <button
-                type="button"
-                class={armed ? "wm-btn-danger" : "wm-btn-accent"}
-                onclick={() => payFine(fid)}
-              >
-                {amount
-                  ? `${armed ? "Confirm Pay" : "Pay Fine"} #${fid} (${amount})`
-                  : `Read Fine #${fid}`}
-              </button>
-            {/each}
           </div>
-          <div class="wm-card-sub">The record shows below. Each unpaid fine in it then has a button here.</div>
+          <div class="wm-card-sub">
+            The record shows below. Each unpaid fine of your own has a button here. {OWED_BY_AN_ORGANIZATION}
+          </div>
+          <PortSection view={app.portFeeds.view(FINANCE_FEED, "obligations")} onRefresh={refreshFeeds}>
+            {#snippet children(obligations)}
+              {#each fineCards(obligations) as fine, i (i)}
+                {@const armed = twice.armed(buildPayFineCommand(fine.id), payNames(fine))}
+                {#if fine.pay.offered}
+                  <div class="wm-fine-actions">
+                    <button
+                      type="button"
+                      class={armed ? "wm-btn-danger" : "wm-btn-accent"}
+                      disabled={fine.pay.disabled}
+                      onclick={() => payFine(fine)}
+                    >
+                      {armed ? "Confirm Pay" : `Pay ${fine.kind}`} #{fine.id} ({fine.amount})
+                    </button>
+                    {#if fine.pay.reason}<span class="wm-card-sub">{fine.pay.reason}</span>{/if}
+                  </div>
+                {/if}
+              {/each}
+              {#if finesNote(obligations)}<div class="wm-card-sub">{finesNote(obligations)}</div>{/if}
+            {/snippet}
+          </PortSection>
 
           <div class="wm-subhead">Class III End-User Registry</div>
           <div class="wm-op-card" class:live={comp.endUserStatus === "registered"}>
@@ -749,7 +923,11 @@
         </section>
 
         <section class="wm-pane detail">
-          <div class="wm-pane-title">Support Tickets &amp; Requests</div>
+          <div class="wm-chron-bar">
+            <div class="wm-pane-title">Support Tickets &amp; Requests</div>
+            <!-- The list below holds the reader's own. Staff read the rest of their queues here. -->
+            <button type="button" class="wm-btn-ghost" onclick={() => read("+jobs")}>Read Queues</button>
+          </div>
 
           <form
             class="wm-ticket-form"
@@ -778,108 +956,129 @@
               <button
                 type="submit"
                 class="wm-btn-accent"
-                disabled={!reqTitle.trim() || !reqBody.trim()}
+                disabled={request.out || !reqTitle.trim() || !reqBody.trim()}
               >
                 File Request
               </button>
             </div>
           </form>
 
-          {#if comp.ticketsNotice}
-            <div class="wm-notice">{comp.ticketsNotice}</div>
-          {/if}
+          <PortSection view={app.portFeeds.view(OPERATIONS_FEED, "tickets", EVERY_TICKET)} onRefresh={refreshFeeds}>
+            {#snippet children(tickets)}
+              {@const cards = ticketCards(tickets)}
+              {#if cards.length === 0}
+                <div class="wm-empty compact">
+                  {emptyLine(
+                    tickets,
+                    "You have opened no ticket, and none is assigned to you. Use the form above to file one.",
+                  )}
+                </div>
+              {:else}
+                <div class="wm-card-list">
+                  {#each cards as ticket, i (i)}
+                    <button
+                      type="button"
+                      class="wm-faction-card"
+                      class:selected={selectedTicket === ticket.id}
+                      onclick={() => selectTicket(ticket.id)}
+                    >
+                      <div class="wm-card-top">
+                        <span class="wm-card-name">#{ticket.id} {ticket.title}</span>
+                        <div class="wm-badges">
+                          <span class="wm-badge muted">{ticket.queue}</span>
+                          <span
+                            class="wm-badge"
+                            class:member={ticket.status === "Resolved"}
+                            class:warn={ticket.status === "Open"}
+                            class:alert={ticket.status === "Denied"}
+                          >
+                            {ticket.status}
+                          </span>
+                        </div>
+                      </div>
+                      <div class="wm-card-sub">
+                        Opened by {ticket.opener} · Assignee: {ticket.assignee}
+                      </div>
+                    </button>
+                  {/each}
+                </div>
+                {@render cut(tickets)}
+              {/if}
+            {/snippet}
+          </PortSection>
 
-          {#if comp.tickets.length === 0}
-            <div class="wm-empty compact">
-              No open or recent support tickets found. Use the form above to file one.
-            </div>
-          {:else}
-            <div class="wm-card-list">
-              {#each comp.tickets as ticket (ticket.id)}
-                <button
-                  type="button"
-                  class="wm-faction-card"
-                  class:selected={comp.selectedTicket?.id === ticket.id}
-                  onclick={() => inspectTicket(ticket.id)}
-                >
-                  <div class="wm-card-top">
-                    <span class="wm-card-name">#{ticket.id} {ticket.title}</span>
-                    <div class="wm-badges">
-                      <span class="wm-badge muted">{ticket.queue}</span>
-                      <span
-                        class="wm-badge"
-                        class:member={ticket.status.toLowerCase() === "resolved"}
-                        class:warn={ticket.status.toLowerCase() === "open"}
-                        class:alert={ticket.status.toLowerCase() === "denied"}
+          {#if selectedTicket}
+            <PortSection view={thread} onRefresh={refreshFeeds}>
+              {#snippet children(tickets, frame)}
+                {@const ticket = ticketThread(tickets, frame)}
+                {#if !ticket}
+                  <div class="wm-empty compact">You have no ticket #{selectedTicket}.</div>
+                {:else}
+                  <div class="wm-subhead">Ticket #{ticket.id} [{ticket.queue}] — {ticket.title}</div>
+                  <div class="wm-dossier-block">
+                    <div class="wm-dossier-line lead">
+                      Status: {ticket.status} · Opener: {ticket.opener} · Assignee: {ticket.assignee}
+                    </div>
+                    <div class="wm-dossier-line">{ticket.timing}</div>
+                    {#if ticket.tags}
+                      <div class="wm-dossier-line">Tags: {ticket.tags}</div>
+                    {/if}
+                  </div>
+
+                  {#if ticket.comments === null}
+                    <div class="wm-empty compact">Comments: {UNKNOWN}</div>
+                  {:else if ticket.comments.length === 0}
+                    <div class="wm-empty compact">No comments.</div>
+                  {:else}
+                    <div class="wm-receipts">
+                      {#each ticket.comments as c, i (i)}
+                        <div class="wm-comment-card">
+                          <div class="wm-standing-row">
+                            <span>#{c.index} {c.author}</span>
+                            <span class="wm-hold-since">{c.age}</span>
+                          </div>
+                          <p class="wm-prose">{c.text}</p>
+                        </div>
+                        {#if c.index === 1 && ticket.leftOut > 0}
+                          <div class="wm-card-sub">{ticket.leftOut} more not shown.</div>
+                        {/if}
+                      {/each}
+                    </div>
+                  {/if}
+                  {#if ticket.isClosed}
+                    <div class="wm-card-sub">
+                      This ticket is closed and takes no reply. File a new request if you need more.
+                    </div>
+                  {/if}
+                  <!-- Words that the server refused stay to be read, also when the ticket was closed meanwhile. -->
+                  {#if !ticket.isClosed || replyBody}
+                    <form
+                      class="wm-reply-bar"
+                      onsubmit={(e) => {
+                        e.preventDefault();
+                        submitTicketReply();
+                      }}
+                    >
+                      <input
+                        type="text"
+                        class="wm-input"
+                        maxlength="500"
+                        placeholder={`Reply on ticket #${selectedTicket}...`}
+                        aria-label="Ticket comment reply"
+                        bind:value={replyBody}
+                      />
+                      <button
+                        type="submit"
+                        class="wm-btn-accent"
+                        disabled={ticket.isClosed || sentReply.out || !replyBody.trim()}
                       >
-                        {ticket.status}
-                      </span>
-                    </div>
-                  </div>
-                  <div class="wm-card-sub">
-                    Opened by {ticket.opener} · Assignee: {ticket.assignee || "Unassigned"}
-                  </div>
-                </button>
-              {/each}
-            </div>
-          {/if}
-
-          {#if comp.selectedTicket}
-            <div class="wm-subhead">
-              Ticket #{comp.selectedTicket.id} [{comp.selectedTicket.queue}] — {comp.selectedTicket.title}
-            </div>
-            <div class="wm-dossier-block">
-              <div class="wm-dossier-line lead">
-                Status: {comp.selectedTicket.status} · Opener: {comp.selectedTicket.opener} ·
-                Assignee: {comp.selectedTicket.assignee}
-              </div>
-              {#if comp.selectedTicket.timingLine}
-                <div class="wm-dossier-line">{comp.selectedTicket.timingLine}</div>
-              {/if}
-              {#if comp.selectedTicket.tags}
-                <div class="wm-dossier-line">Tags: {comp.selectedTicket.tags}</div>
-              {/if}
-            </div>
-
-            {#if comp.selectedTicket.comments.length === 0}
-              <div class="wm-empty compact">No comments on this ticket yet.</div>
-            {:else}
-              <div class="wm-receipts">
-                {#each comp.selectedTicket.comments as c (c.index)}
-                  <div class="wm-comment-card">
-                    <div class="wm-standing-row">
-                      <span>#{c.index} {c.author}</span>
-                      <span class="wm-hold-since">{c.age}</span>
-                    </div>
-                    <p class="wm-prose">{c.text}</p>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-
-            <form
-              class="wm-reply-bar"
-              onsubmit={(e) => {
-                e.preventDefault();
-                submitTicketReply();
-              }}
-            >
-              <input
-                type="text"
-                class="wm-input"
-                maxlength="500"
-                placeholder={`Reply on ticket #${comp.selectedTicket.id}...`}
-                aria-label="Ticket comment reply"
-                bind:value={replyBody}
-              />
-              <button
-                type="submit"
-                class="wm-btn-accent"
-                disabled={!replyBody.trim()}
-              >
-                Reply
-              </button>
-            </form>
+                        Reply
+                      </button>
+                    </form>
+                  {/if}
+                {/if}
+              {/snippet}
+            </PortSection>
           {/if}
         </section>
       </div>
@@ -888,10 +1087,9 @@
         <section class="wm-pane">
           <div class="wm-pane-title">Turn-Based Roleplay Scene</div>
 
-          {#if !si.inScene}
-            <div class="wm-empty compact">
-              No active timestop scene in this room. Freeze the room into structured turn order to coordinate a scene.
-            </div>
+          {#if sceneView.state === "not_here" || lastScene}
+            {#if lastScene}{@render sceneBox(lastScene)}{/if}
+            <div class="wm-empty compact">{noSceneLine(app.roomView?.ambient?.["scene"], lastScene)}</div>
             <div class="wm-fine-actions">
               <button
                 type="button"
@@ -902,75 +1100,18 @@
               </button>
             </div>
           {:else}
-            {@const isPaused = si.sceneStatus.toLowerCase() === "paused"}
-            <div class="wm-op-card live">
-              <div class="wm-card-top">
-                <span class="wm-card-name">
-                  {si.sceneTitle || "Active Scene"} {si.sceneId ? `(#${si.sceneId})` : ""}
-                </span>
-                <span class="wm-badge" class:warn={isPaused} class:member={!isPaused}>
-                  {si.sceneStatus || "Active"}
-                </span>
-              </div>
-              {#if si.turnLine}
-                <p class="wm-prose accent">{si.turnLine}</p>
-              {/if}
-              {#if si.nudgeLine}
-                <p class="wm-prose">{si.nudgeLine}</p>
-              {/if}
-
-              {#if si.participants.length > 0}
-                <div class="wm-subhead">Turn Order</div>
-                <div class="wm-receipts">
-                  {#each si.participants as p, idx (`${p.name}-${idx}`)}
-                    <div class="wm-receipt">
-                      <span class="wm-delta" class:pos={p.isCurrentTurn}>#{idx + 1}</span>
-                      <span class="wm-receipt-reason">{p.name}</span>
-                      {#if p.isCurrentTurn}
-                        <span class="wm-badge member">Current Turn</span>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
-              {/if}
-
-              {#if si.consentLines.length > 0}
-                <div class="wm-subhead">Consent Record</div>
-                <div class="wm-dossier-block">
-                  {#each si.consentLines as cLine, ci (ci)}
-                    <div class="wm-dossier-line">{cLine}</div>
-                  {/each}
-                </div>
-              {/if}
-
-              <div class="wm-fine-actions">
-                <button type="button" class="wm-btn-accent" onclick={() => runTimestop("next")}>
-                  Next Turn
-                </button>
-                <button
-                  type="button"
-                  class="wm-btn-ghost"
-                  onclick={() => runTimestop(isPaused ? "resume" : "pause")}
-                >
-                  {isPaused ? "Resume" : "Pause"}
-                </button>
-                <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("rewind")}>
-                  Rewind
-                </button>
-                <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
-                  {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
-                </button>
-                <button type="button" class="wm-btn-close" onclick={() => runTimestop("end")}>
-                  {twice.armed(buildTimestopCommand("end"), SCENE_ENDS.end) ? "Confirm End Scene?" : "End Scene"}
-                </button>
-              </div>
-            </div>
+            <PortSection view={sceneView} onRefresh={refreshFeeds}>
+              {#snippet children(scene)}
+                {@render sceneBox(scene)}
+              {/snippet}
+            </PortSection>
           {/if}
         </section>
 
         <section class="wm-pane detail">
           <div class="wm-chron-bar">
             <div class="wm-pane-title">Witnessed Scene Recap</div>
+            <button type="button" class="wm-btn-ghost" onclick={() => read("+timestop/log")}>Read Timeline</button>
             {@render pages("Read Recap", recapPage, readRecap)}
           </div>
         </section>
@@ -993,50 +1134,56 @@
             class="wm-reply-bar"
             onsubmit={(e) => {
               e.preventDefault();
-              app.tacsim.refreshIntelLog(intelFilter, true);
+              intelSubject = intelFilter.trim();
             }}
           >
             <input
               type="text"
               class="wm-input"
               maxlength="64"
-              placeholder="Filter intel by subject name or dbref..."
+              placeholder="Filter intel by subject name..."
               aria-label="Filter informant intel subject"
               bind:value={intelFilter}
             />
             <button type="submit" class="wm-btn-ghost">Filter</button>
           </form>
 
-          {#if si.intelNotice}
-            <div class="wm-notice">{si.intelNotice}</div>
-          {/if}
-
-          {#if si.intelRecords.length === 0}
-            <div class="wm-empty compact">
-              No informant intel records on file yet.
-            </div>
-          {:else}
-            <div class="wm-card-list">
-              {#each si.intelRecords as rec, ii (`${rec.subject}-${rec.ago}-${ii}`)}
-                <div class="wm-territory-card">
-                  <div class="wm-card-top">
-                    <span class="wm-card-name">{rec.subject}</span>
-                    <div class="wm-badges">
-                      <span class="wm-badge">{rec.kind}</span>
-                      <span class="wm-badge muted">{rec.ago} ago</span>
-                      {#if rec.factionPool}
-                        <span class="wm-badge member">To {rec.factionPool}</span>
-                      {/if}
-                    </div>
-                  </div>
-                  <p class="wm-prose">{rec.detail}</p>
-                  <div class="wm-card-sub">
-                    {rec.room ? `In ${rec.room} · ` : ""}Source: {rec.provenance}
-                  </div>
+          <PortSection view={app.portFeeds.view(INTEL_FEED, WHOLE)} onRefresh={refreshFeeds}>
+            {#snippet children(intel)}
+              {@const cards = intelCards(intel, Date.now() / 1_000, intelSubject)}
+              {#if cards.length === 0}
+                <div class="wm-empty compact">
+                  {emptyLine(
+                    (intel as { records?: unknown }).records,
+                    intelSubject
+                      ? `No intel on file about ${intelSubject}.`
+                      : "You have no intel on file. Your informants report here when they have something to tell you.",
+                  )}
                 </div>
-              {/each}
-            </div>
-          {/if}
+              {:else}
+                <div class="wm-card-list">
+                  {#each cards as rec, ii (ii)}
+                    <div class="wm-territory-card">
+                      <div class="wm-card-top">
+                        <span class="wm-card-name">{rec.subject}</span>
+                        <div class="wm-badges">
+                          <span class="wm-badge">{rec.kind}</span>
+                          <span class="wm-badge muted">{rec.ago} ago</span>
+                          {#if rec.pool}
+                            <span class="wm-badge member">To {rec.pool}</span>
+                          {/if}
+                        </div>
+                      </div>
+                      <p class="wm-prose">{rec.detail}</p>
+                      <div class="wm-card-sub">
+                        {rec.room ? `In ${rec.room} · ` : ""}Source: {rec.provenance}
+                      </div>
+                    </div>
+                  {/each}
+                </div>
+              {/if}
+            {/snippet}
+          </PortSection>
         </section>
 
         <section class="wm-pane detail">
@@ -1683,6 +1830,10 @@
     font-size: 0.82rem;
     line-height: 1.42;
     color: #d6e7f4;
+  }
+
+  .wm-dossier-line {
+    white-space: pre-wrap;
   }
 
   .wm-dossier-line.lead {
