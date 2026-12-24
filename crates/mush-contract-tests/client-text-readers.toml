@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.32", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -112,7 +112,6 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "the pace of a batch" = { functions = ["observeBatchServerLine"], units = ["CL.41"] }
 "where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
-"the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
 journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]
@@ -241,9 +240,7 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/World/TacSimTradeAndShipState.cs"]
 "what a sailing plan earns, and where it ends" = { functions = ["TryEvaluateSailingPlanPnl", "ResolveSailingPlanTerminalPortId"], units = ["CL.33"] }
-"a hull at a port" = { functions = ["IsHullAtPortLine"], units = ["CL.32"] }
 "the way in to the desks" = { functions = ["IngestServerLine"], units = ["CL.41"] }
-"the voyage: cleared, sealed, under way, at port" = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.32"] }
 sailingOrders = { functions = ["IngestServerLineScoped"], tests = 26, units = ["CL.33"] }
 coopStatement = { functions = ["IngestServerLineScoped"], tests = 7, units = ["CL.39"] }
 accountStanding = { functions = ["IngestServerLineScoped"], tests = 6, units = ["CL.39"] }

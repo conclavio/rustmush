@@ -866,6 +866,7 @@ mod tests {
         let id = server.asked[0].id;
         let mut late = server.frames["port.trade"].clone();
         late["ship"]["hull_name"] = json!("Copperfinch");
+        late["ship"]["voyage"] = json!({ "status": "under_way" });
         for event in [
             panel("port.trade", late),
             OutputEvent::Sys(RichText::plain(TOO_FAST)),
@@ -873,9 +874,8 @@ mod tests {
             let event = Box::new(event);
             server.deliver(&OutputEvent::Reply { id, event });
         }
-        // The voyage bar goes by the last answer that was taken.
-        let ship = &server.app.panels().get("port.trade").unwrap()["ship"];
-        assert_eq!(ship["hull_name"], "Salt Moth");
+        // The strip of the voyage goes by the last answer that was taken.
+        assert!(!server.app.port_walk.has_voyage());
         assert_eq!(server.screen(), screen);
     }
 

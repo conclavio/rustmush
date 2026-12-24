@@ -12,6 +12,7 @@
 //! a placeholder rather than panicking (invariant T6).
 
 use std::collections::{HashMap, VecDeque};
+use std::time::Instant;
 
 use mush_ansi::{AnsiTheme, fmt_duration, merge_styles};
 use mush_proto::{
@@ -28,6 +29,7 @@ use super::port_walk::QuestExitBreadcrumb;
 use super::quests::QuestMarker;
 use super::replay::{self, Picture};
 use super::sheet::{Glyphs, SheetRow, sheet_rows};
+use super::voyage_strip::ShipPlace;
 
 /// The speaker gutter's width (plan §7).
 pub const GUTTER_W: usize = 10;
@@ -5193,16 +5195,9 @@ pub fn format_chart_comms_and_window_briefs(data: &Value) -> Vec<String> {
     out
 }
 
-/// Format a compact flip-and-burn corridor transit bar with a 50% flip midpoint marker
-/// for the SSH TUI Solar Chart pane (Wave 201).
+/// The phase of the burn with a gauge, which has a marker where the ship turns.
 #[must_use]
-pub fn format_chart_transit_bar(
-    origin: &str,
-    destination: &str,
-    progress_pct: u8,
-    eta_str: &str,
-    utf8: bool,
-) -> String {
+pub fn format_chart_transit_bar(progress_pct: u8, utf8: bool) -> String {
     let pct = progress_pct.min(100);
     let phase = if pct < 47 {
         "Accel Burn"
@@ -5227,23 +5222,7 @@ pub fn format_chart_transit_bar(
             gauge.push('-');
         }
     }
-    let arrow = if utf8 { "→" } else { "->" };
-    let orig = if origin.trim().is_empty() {
-        "Origin"
-    } else {
-        origin.trim()
-    };
-    let dest = if destination.trim().is_empty() {
-        "Corridor"
-    } else {
-        destination.trim()
-    };
-    let eta_tail = if eta_str.trim().is_empty() {
-        String::new()
-    } else {
-        format!(" · ETA {}", eta_str.trim())
-    };
-    format!("{phase} · {orig} {arrow} {dest} [{gauge}] {pct}% (Flip @ 50%){eta_tail}")
+    format!("{phase} [{gauge}] {pct}% (Flip @ 50%)")
 }
 
 /// Wave 210: Compute a compact brachistochrone midpoint flip-burn countdown from live
@@ -5257,14 +5236,7 @@ pub fn format_flip_countdown(progress_pct: u8, eta_real_seconds: Option<u64>) ->
             let frac_rem = f64::from(100_u8.saturating_sub(pct).max(1));
             let secs = (rem as f64 * (frac_to_flip / frac_rem)).round() as u64;
             if secs > 0 {
-                let h = secs / 3600;
-                let m = (secs % 3600) / 60;
-                let s = secs % 60;
-                return if h > 0 {
-                    format!("Flip in {h:02}:{m:02}:{s:02}")
-                } else {
-                    format!("Flip in {m:02}:{s:02}")
-                };
+                return format!("Flip in {}", super::voyage_strip::countdown(secs));
             }
         }
         let pct_left = 50_u8.saturating_sub(pct).max(1);
@@ -5279,35 +5251,21 @@ pub fn format_flip_countdown(progress_pct: u8, eta_real_seconds: Option<u64>) ->
     }
 }
 
-/// Extract a live underway flip-burn transit bar from a `port.trade` panel frame, if underway.
+/// The strip of the ship over the tables of the chart, with the gauge of the burn while she is on her
+/// passage, or `None` while she only lies at a berth.
 #[must_use]
-pub fn chart_transit_bar_from_trade_panel(trade: &Value, utf8: bool) -> Option<String> {
-    let voyage = trade.pointer("/ship/voyage")?;
-    let status = voyage.get("status").and_then(Value::as_str)?;
-    if !status.eq_ignore_ascii_case("under_way") {
+pub fn chart_transit_bar(place: &ShipPlace, now: Instant, utf8: bool) -> Option<String> {
+    if !place.away_or_cleared() {
         return None;
     }
-    let origin = voyage.get("origin").and_then(Value::as_str).unwrap_or("");
-    let dest = voyage
-        .get("destination")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let permille = voyage
-        .get("progress_permille")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        .min(1000);
-    let pct = (permille / 10) as u8;
-    let eta = voyage
-        .get("eta_ic_days")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let eta_real_seconds = voyage.get("eta_real_seconds").and_then(Value::as_u64);
-    let mut bar = format_chart_transit_bar(origin, dest, pct, eta, utf8);
-    if eta_real_seconds.is_some() {
-        let flip_cue = format_flip_countdown(pct, eta_real_seconds);
-        bar.push_str(" · ");
-        bar.push_str(&flip_cue);
+    let mut bar = place.line(now);
+    if place.on_passage().is_some() {
+        let pct = u8::try_from(place.progress_permille(now) / 10).unwrap_or(100);
+        let flip = format_flip_countdown(pct, place.secs_to_arrival(now));
+        bar.push_str(&format!(
+            " · {} · {flip}",
+            format_chart_transit_bar(pct, utf8)
+        ));
     }
     Some(bar)
 }
@@ -10302,37 +10260,48 @@ mod tests {
 
     #[test]
     fn wave201_chart_transit_bar_shows_accel_flip_decel_phases_and_prepends_in_chart_table() {
-        let accel = format_chart_transit_bar("Ceres", "Stickney Yards", 28, "2.1d", true);
+        let accel = format_chart_transit_bar(28, true);
         assert!(accel.contains("Accel Burn"), "{accel}");
         assert!(accel.contains("28%"), "{accel}");
         assert!(accel.contains("Flip @ 50%"), "{accel}");
         assert!(accel.contains('◆'), "{accel}");
-        assert!(accel.contains("ETA 2.1d"), "{accel}");
 
-        let flip = format_chart_transit_bar("Ceres", "Stickney Yards", 50, "1.4d", true);
+        let flip = format_chart_transit_bar(50, true);
         assert!(flip.contains("Flip & Turnover"), "{flip}");
 
-        let decel = format_chart_transit_bar("Ceres", "Stickney Yards", 75, "0.6d", false);
+        let decel = format_chart_transit_bar(75, false);
         assert!(decel.contains("Decel Burn"), "{decel}");
-        assert!(decel.contains("->"), "{decel}");
         assert!(decel.contains('|'), "{decel}");
 
-        let trade = serde_json::json!({
-            "ship": {
-                "voyage": {
-                    "status": "under_way",
-                    "origin": "Ceres",
-                    "destination": "Stickney Yards",
-                    "progress_permille": 280,
-                    "eta_ic_days": "2.1d"
-                }
+        let ship = serde_json::json!({
+            "berth_state": "under_way",
+            "voyage": {
+                "status": "under_way",
+                "destination": "Stickney Yards",
+                "progress_permille": 280,
+                "eta_ic_days": "2.1"
             }
         });
-        let bar = chart_transit_bar_from_trade_panel(&trade, true);
+        let now = Instant::now();
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), now, true);
+        let text = bar.as_deref().expect("a bar");
         assert!(
-            bar.as_deref()
-                .is_some_and(|s| s.contains("Accel Burn") && s.contains("28%"))
+            text.starts_with(
+                "Under way for Stickney Yards · arrives in 2.1 IC days · Accel Burn ["
+            ),
+            "{text}"
         );
+        assert!(text.contains("28%"), "{text}");
+        // A ship that has stopped keeps her line over the chart, and one that lies at a berth has none.
+        let of = |berth: &str| {
+            let ship = serde_json::json!({ "berth_state": berth, "voyage": null });
+            chart_transit_bar(&ShipPlace::read(&ship, now), now, true)
+        };
+        assert_eq!(
+            of("elsewhere").as_deref(),
+            Some("Stopped, at no port and on no passage")
+        );
+        assert_eq!(of("docked"), None);
 
         let theme = AnsiTheme::classic();
         let store = PanelStore::new();
@@ -10415,19 +10384,17 @@ mod tests {
         assert_eq!(format_flip_countdown(70, Some(1200)), "Decel Burn");
         assert_eq!(format_flip_countdown(95, Some(120)), "Final Approach");
 
-        let trade = serde_json::json!({
-            "ship": {
-                "voyage": {
-                    "status": "under_way",
-                    "origin": "Ceres",
-                    "destination": "Stickney Yards",
-                    "progress_permille": 250,
-                    "eta_ic_days": "2.1d",
-                    "eta_real_seconds": 5400
-                }
+        let ship = serde_json::json!({
+            "berth_state": "under_way",
+            "voyage": {
+                "status": "under_way",
+                "destination": "Stickney Yards",
+                "progress_permille": 250,
+                "eta_real_seconds": 5400
             }
         });
-        let bar = chart_transit_bar_from_trade_panel(&trade, true).expect("transit bar");
+        let now = Instant::now();
+        let bar = chart_transit_bar(&ShipPlace::read(&ship, now), now, true).expect("a bar");
         assert!(bar.contains("Flip @ 50%"), "{bar}");
         assert!(bar.contains("Flip in 30:00"), "{bar}");
     }

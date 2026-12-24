@@ -22,7 +22,7 @@ namespace TacSim.Tests
             return JsonNode.Parse(File.ReadAllText(path))["cases"].AsArray().ToList();
         }
 
-        private static JsonNode ShipOf(string name) => Cases().Single(one => one.Str("name") == name)["ship"];
+        internal static JsonNode ShipOf(string name) => Cases().Single(one => one.Str("name") == name)["ship"];
 
         private static void Says(TacSimTradeAndShipState trade, JsonNode ship)
         {
@@ -138,4 +138,41 @@ namespace TacSim.Tests
             ""section"": null, ""stopped_by"": null, ""text"": ""A laser shot from your ship hit Raider."" } ] }";
         private const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
     }
+
+#if !UNITY_5_3_OR_NEWER
+    public sealed partial class TacSimPortFeedTests
+    {
+        /// <summary>CL.32: something on the way can hold her, and no hint says so. So the ship is asked for once when her time has passed.</summary>
+        [Test]
+        public void AShipThatShouldBeThere_IsAskedForOnce()
+        {
+            OpenClient();
+            float was = Time.unscaledTime;
+            try
+            {
+                var ship = TacSimVoyageStripTests.ShipOf("on the first leg");
+                _server.Frames["port.trade"]["ship"] = ship;
+                _server.Change("port.trade/ship");
+                Follow();
+                StringAssert.EndsWith("arrives in 01:22", Trade.VoyageLine);
+                _server.Asked.Clear();
+                Time.unscaledTime += 80f;
+                Follow();
+                CollectionAssert.IsEmpty(_server.Asked);
+                ship["voyage"]["eta_real_seconds"] = JsonNode.FromLong(0);
+                Time.unscaledTime += 4f;
+                Follow();
+                CollectionAssert.AreEqual(new[] { @"port.trade {""sections"":[""ship""]}" }, _server.Asked);
+                StringAssert.EndsWith("due now", Trade.VoyageLine);
+                Time.unscaledTime += 600f;
+                Follow();
+                Assert.AreEqual(1, _server.Asked.Count);
+            }
+            finally
+            {
+                Time.unscaledTime = was;
+            }
+        }
+    }
+#endif
 }

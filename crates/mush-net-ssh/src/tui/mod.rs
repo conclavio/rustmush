@@ -50,6 +50,7 @@ pub mod space_tactics;
 pub mod squad_desk;
 pub mod trade_desk;
 pub mod void_offer;
+pub mod voyage_strip;
 pub mod world_desk;
 
 pub use app::{

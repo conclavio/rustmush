@@ -40,6 +40,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::Value;
 
 mod marks;
+mod voyage;
 
 use super::action_bar::{
     self, ActionBarContext, ActionBarInput, ActionSlotCommand, ContextActionBar,
@@ -76,13 +77,12 @@ use super::quests::{
 };
 use super::render::{
     BODY_GROUND_FEED, CHART_FEED, ChartQuestContext, Entry, GUTTER_W, PaneRow, PaneRows,
-    QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED,
-    chart_transit_bar_from_trade_panel, dim_span_owned, floor_line, legend_line,
-    render_backlog_rows, render_channels_rows, render_chart_table_rows_with_quest_context,
-    render_cockpit_notices_rows, render_event, render_event_with_quest_context,
-    render_quarry_side_rows_with_quest_context, render_rolls_rows, render_sheet_rows,
-    render_vitals_rows, render_who_rail, status_line, tab_strip_with_hits, vitals_line, wrap_spans,
-    wrap_spans_count,
+    QuarryQuestContext, RenderCtx, SITE_MAP_FEED, TV_STATUS_FEED, chart_transit_bar,
+    dim_span_owned, floor_line, legend_line, render_backlog_rows, render_channels_rows,
+    render_chart_table_rows_with_quest_context, render_cockpit_notices_rows, render_event,
+    render_event_with_quest_context, render_quarry_side_rows_with_quest_context, render_rolls_rows,
+    render_sheet_rows, render_vitals_rows, render_who_rail, status_line, tab_strip_with_hits,
+    vitals_line, wrap_spans, wrap_spans_count,
 };
 use super::replay::{Document, Live, Picture, REPLAY_DOCUMENT_SHAPE, REPLAY_GRID_SHAPE};
 use super::screen::{
@@ -2630,6 +2630,8 @@ impl TuiApp {
             self.port_feeds.show("Quarry", quarry.unwrap_or_default());
             self.port_feeds
                 .show("Drawer", self.port_walk.drawer_shows());
+            self.port_feeds
+                .show("Voyage", self.port_walk.voyage_shows());
         }
         let utc = self.now();
         self.void_offer.tick(&mut self.port_feeds, utc);
@@ -2644,15 +2646,15 @@ impl TuiApp {
         for shown in &over {
             self.port_feeds.refresh(shown.feed, shown.sections);
         }
+        let counts = self.follow_voyage(now);
         let (requests, lost) = self.port_feeds.tick(now);
-        (requests, lost || !over.is_empty())
+        (requests, lost || counts || !over.is_empty())
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
     fn forget_port_feeds(&mut self) {
         self.port_feeds.clear();
         self.port_walk.forget_port_trade();
-        self.panels.forget(PORT_TRADE_FEED);
     }
 
     /// After an act in the drawer, and where the player stands somewhere else.
@@ -2757,8 +2759,10 @@ impl TuiApp {
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
                 self.show_marks();
+                let was_flying = self.port_walk.is_flying();
                 self.port_walk
                     .observe_room(view, self.manifest.character.as_deref());
+                self.end_flight_at_berth(was_flying, now);
                 if prev_room_id
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
@@ -2956,9 +2960,11 @@ impl TuiApp {
                 }
                 if feed.as_str() == PORT_TRADE_FEED {
                     if *kind == PanelFrameKind::Keyframe {
+                        let was_flying = self.port_walk.is_flying();
                         if self.port_walk.observe_port_trade(data, Instant::now()) {
                             self.refresh_port_trade();
                         }
+                        self.end_flight_at_berth(was_flying, now);
                         for delta_msg in self.port_walk.drain_trade_deltas() {
                             self.push_local_line(&format!("[Trade] {delta_msg}"));
                         }
@@ -2976,11 +2982,6 @@ impl TuiApp {
                         queries.extend(self.port_walk.drain_pack_queries(&self.manifest.panels));
                         if self.pixel.kind() == PictureKind::StationWalk {
                             self.pixel.invalidate_last_sent();
-                        }
-                        // `chart_transit_bar_from_trade_panel` and `context_action_bar` read the
-                        // ship's voyage in the last answer that has her.
-                        if data.get("ship").is_some() {
-                            let _ = self.panels.apply_panel(feed, *kind, data, now);
                         }
                     }
                     return queries;
@@ -5124,15 +5125,7 @@ impl TuiApp {
             (None, false, None, None, false)
         };
 
-        let under_way = self
-            .panels
-            .get(PORT_TRADE_FEED)
-            .and_then(|v| {
-                v.pointer("/ship/voyage/status")
-                    .or_else(|| v.pointer("/voyage/status"))
-            })
-            .and_then(Value::as_str)
-            .is_some_and(|s| s == "under_way" || s == "departing");
+        let under_way = self.port_walk.has_voyage();
         let sim_career = self.port_walk.sim_career_summary();
         let sim_career_badge_owned = sim_career.as_ref().map(|c| {
             if c.all_ace {
@@ -9924,9 +9917,9 @@ impl TuiApp {
             None
         };
         let voyage_transit_line = self
-            .panels
-            .get(PORT_TRADE_FEED)
-            .and_then(|trade| chart_transit_bar_from_trade_panel(trade, ctx.utf8));
+            .port_walk
+            .ship_place()
+            .and_then(|place| chart_transit_bar(place, Instant::now(), ctx.utf8));
         render_chart_table_rows_with_quest_context(
             data,
             ctx,

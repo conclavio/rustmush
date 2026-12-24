@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::super::exchange_desk::ExchangeTab;
 use super::super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, section_lines};
+use super::super::voyage_strip::ShipPlace;
 use super::*;
 
 /// The sections of `port.trade` that the drawer and the walk view read.
@@ -149,7 +150,7 @@ impl PortWalkState {
     #[must_use]
     pub fn walk_shows(&self) -> Vec<PortSections> {
         let mut shown = vec![trade(&["ship", "berth", "simulator"])];
-        if self.voyage.is_some() {
+        if self.place.passage().is_some() {
             shown.push(trade(&["market_bulletins"]));
         }
         shown
@@ -217,7 +218,7 @@ impl PortWalkState {
         self.own_hull_id = None;
         self.own_hull_name.clear();
         self.reset_stowage();
-        self.voyage = None;
+        self.place = ShipPlace::default();
         self.berth_docked_hulls.clear();
         self.simulator = None;
         self.own_quotes.clear();

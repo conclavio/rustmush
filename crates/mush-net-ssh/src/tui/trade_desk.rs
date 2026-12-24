@@ -379,7 +379,7 @@ impl MarketBulletinState {
     }
 }
 
-/// Decoded live voyage transit telemetry (`port.trade.ship.voyage`, Wave L Living Bridge).
+/// `ship.voyage` of `port.trade`. [`ShipPlace`](super::voyage_strip::ShipPlace) reads it for the player.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VoyageTransitState {
     pub status: String,
@@ -389,10 +389,9 @@ pub struct VoyageTransitState {
     pub legs: u64,
     pub eta_ic_days: String,
     pub eta_real_seconds: Option<u64>,
-    pub eta_utc: Option<String>,
     pub progress_permille: u32,
-    pub astern: Option<String>,
-    pub summary: String,
+    /// Her clearance is filed and the passage cannot begin. `None` when the server did not say.
+    pub is_held: Option<bool>,
 }
 
 impl VoyageTransitState {
@@ -415,26 +414,20 @@ impl VoyageTransitState {
                 .and_then(Value::as_str)
                 .map(sanitize)
                 .unwrap_or_default(),
-            leg: obj.get("leg").and_then(Value::as_u64).unwrap_or(1),
-            legs: obj.get("legs").and_then(Value::as_u64).unwrap_or(1),
+            leg: obj.get("leg").and_then(Value::as_u64).unwrap_or(0),
+            legs: obj.get("legs").and_then(Value::as_u64).unwrap_or(0),
             eta_ic_days: obj
                 .get("eta_ic_days")
                 .and_then(Value::as_str)
                 .map(sanitize)
                 .unwrap_or_default(),
             eta_real_seconds: obj.get("eta_real_seconds").and_then(Value::as_u64),
-            eta_utc: obj.get("eta_utc").and_then(Value::as_str).map(sanitize),
             progress_permille: obj
                 .get("progress_permille")
                 .and_then(Value::as_u64)
                 .and_then(|n| u32::try_from(n.min(1_000)).ok())
                 .unwrap_or(0),
-            astern: obj.get("astern").and_then(Value::as_str).map(sanitize),
-            summary: obj
-                .get("summary")
-                .and_then(Value::as_str)
-                .map(sanitize)
-                .unwrap_or_default(),
+            is_held: obj.get("is_held").and_then(Value::as_bool),
         })
     }
 
@@ -443,50 +436,17 @@ impl VoyageTransitState {
     pub fn is_under_way(&self) -> bool {
         self.status == "under_way"
     }
+}
 
-    /// Flip-and-burn phase label for the Living Bridge HUD (Wave L).
-    #[must_use]
-    pub fn burn_phase_label(&self) -> &'static str {
-        if self.status == "departing" {
-            "Undocking"
-        } else if self.progress_permille < 480 {
-            "Accel Burn"
-        } else if self.progress_permille <= 520 {
-            "Turnover Flip"
-        } else {
-            "Braking Burn"
-        }
-    }
-
-    /// Compact transit strip for the Living Bridge & StationWalk HUD.
-    #[must_use]
-    pub fn format_bridge_strip(&self, est_payout_minor: Option<i64>) -> String {
-        let pct = self.progress_permille / 10;
-        let phase = self.burn_phase_label();
-        let eta = self.eta_real_seconds.map_or_else(
-            || {
-                if self.eta_ic_days.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ETA {}d", self.eta_ic_days)
-                }
-            },
-            |s| format!(" ETA {}", format_compact_real_secs(s)),
-        );
-        let payout = est_payout_minor
-            .filter(|&m| m > 0)
-            .map_or_else(String::new, |m| {
-                format!(" · Est Payout {}", format_minor_credits(m))
-            });
-        let leg_tag = if self.legs > 1 {
-            format!(" ({}/{})", self.leg, self.legs)
-        } else {
-            String::new()
-        };
-        format!(
-            "Transit -> {}{leg_tag} [{phase} {pct}%]{eta}{payout}",
-            self.destination
-        )
+/// The phase of the burn at this much of a passage.
+#[must_use]
+pub fn burn_phase_label(progress_permille: u32) -> &'static str {
+    if progress_permille < 480 {
+        "Accel Burn"
+    } else if progress_permille <= 520 {
+        "Turnover Flip"
+    } else {
+        "Braking Burn"
     }
 }
 
@@ -512,18 +472,6 @@ pub fn format_minor_credits(minor: i64) -> String {
         format!("{sign}{whole}cr")
     } else {
         format!("{sign}{whole}.{cents:02}cr")
-    }
-}
-
-/// Format real wall-clock seconds concisely (`42s`, `3m15s`, `1h12m`).
-#[must_use]
-pub fn format_compact_real_secs(secs: u64) -> String {
-    if secs < 60 {
-        format!("{secs}s")
-    } else if secs < 3_600 {
-        format!("{}m{:02}s", secs / 60, secs % 60)
-    } else {
-        format!("{}h{:02}m", secs / 3_600, (secs % 3_600) / 60)
     }
 }
 
@@ -922,7 +870,6 @@ pub struct TradeDeltaSnapshot {
     pub cargo_kg: i64,
     pub reaction_kg: i64,
     pub stores_days: i64,
-    pub docked: bool,
 }
 
 /// Diff two consecutive `port.trade` snapshots into compact delta notifications (Wave D).
@@ -948,9 +895,6 @@ pub fn diff_trade_deltas(prev: TradeDeltaSnapshot, curr: TradeDeltaSnapshot) -> 
     if d_stores != 0 {
         let sign = if d_stores > 0 { "+" } else { "" };
         out.push(format!("Stores {sign}{d_stores}d"));
-    }
-    if !prev.docked && curr.docked {
-        out.push("Docked in port (+ship/leave to step ashore)".to_string());
     }
     out
 }
@@ -1389,20 +1333,17 @@ mod tests {
                 cargo_kg: 0,
                 reaction_kg: 2_000,
                 stores_days: 5,
-                docked: false,
             },
             TradeDeltaSnapshot {
                 credits_minor: 25_000,
                 cargo_kg: 4_000,
                 reaction_kg: 7_000,
                 stores_days: 15,
-                docked: true,
             },
         );
         assert!(deltas.iter().any(|d| d.contains("+150cr")));
         assert!(deltas.iter().any(|d| d.contains("+4t")));
         assert!(deltas.iter().any(|d| d.contains("+5t")));
-        assert!(deltas.iter().any(|d| d.contains("Docked")));
 
         let q = evaluate_quarry_pipeline(
             &json!({

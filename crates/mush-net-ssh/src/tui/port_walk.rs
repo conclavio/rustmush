@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 mod feeds;
 mod matches;
 mod spending;
+mod voyage;
 
 pub use self::feeds::TRADE_SECTIONS;
 use self::feeds::{JOB_ROWS, RowDoes, WORKS_ROWS, is_market_room};
@@ -1121,7 +1122,10 @@ pub struct PortWalkState {
     supply_details: Vec<super::trade_desk::StowageItemDetail>,
     locker: Option<super::trade_desk::LockerState>,
     bulletins: Option<super::trade_desk::MarketBulletinState>,
-    voyage: Option<super::trade_desk::VoyageTransitState>,
+    /// Where the ship is that the player is aboard, or ashore the one that they command.
+    place: super::voyage_strip::ShipPlace,
+    /// The ship that the player is aboard, as her room names her.
+    aboard_hull_id: Option<String>,
     last_trade_snapshot: Option<super::trade_desk::TradeDeltaSnapshot>,
     trade_delta_toasts: Vec<String>,
     asks: Vec<AskRow>,
@@ -1269,7 +1273,8 @@ impl PortWalkState {
             supply_details: Vec::new(),
             locker: None,
             bulletins: None,
-            voyage: None,
+            place: super::voyage_strip::ShipPlace::default(),
+            aboard_hull_id: None,
             last_trade_snapshot: None,
             trade_delta_toasts: Vec::new(),
             asks: Vec::new(),
@@ -1558,20 +1563,6 @@ impl PortWalkState {
         } else {
             Some(format!("Best Ore Port: {port_name} ~{best_txt}"))
         }
-    }
-
-    /// Living Bridge live transit strip when aboard a hull departing or under way (Wave L).
-    #[must_use]
-    pub fn living_bridge_transit_banner(&self) -> Option<String> {
-        let voyage = self.voyage.as_ref()?;
-        let est_payout = self.bulletins.as_ref().and_then(|b| {
-            super::trade_desk::estimate_hold_payout_at_port(
-                &self.stowage_details,
-                b,
-                &voyage.destination,
-            )
-        });
-        Some(voyage.format_bridge_strip(est_payout))
     }
 
     /// Tick using internal `last_tick` timestamp and queue any emitted movement commands.
@@ -3238,6 +3229,7 @@ impl PortWalkState {
                 self.reset_stowage();
             }
             self.hull_name = new_hull_name;
+            let was_docked = was_aboard.then_some(self.docked);
             self.docked = tac
                 .and_then(|t| t.get("docked"))
                 .and_then(Value::as_bool)
@@ -3246,16 +3238,7 @@ impl PortWalkState {
                 .and_then(|t| t.get("settled_pad"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            // PR #1346: climbing stairs inside a docked or settled hull must clear any
-            // stale `under_way` voyage state rather than re-showing a departure/transit banner.
-            if (self.docked || self.settled_pad)
-                && self
-                    .voyage
-                    .as_ref()
-                    .is_some_and(super::trade_desk::VoyageTransitState::is_under_way)
-            {
-                self.voyage = None;
-            }
+            self.follow_room(tac, was_docked);
             if !self.docked || self.settled_pad {
                 self.docked_port = None;
             } else if let Some(raw_port) = tac
@@ -3619,6 +3602,7 @@ impl PortWalkState {
                 self.own_hull_id = None;
                 self.own_hull_name.clear();
                 self.reset_stowage();
+                self.place = super::voyage_strip::ShipPlace::default();
             } else if let Some(ship_obj) = ship_val.as_object() {
                 let new_hull_id = ship_obj
                     .get("hull_id")
@@ -3674,13 +3658,7 @@ impl PortWalkState {
                     self.reset_stowage();
                     visual_changed = true;
                 }
-                if let Some(voy_val) = ship_obj.get("voyage") {
-                    if voy_val.is_null() {
-                        self.voyage = None;
-                    } else if let Some(v) = super::trade_desk::VoyageTransitState::decode(voy_val) {
-                        self.voyage = Some(v);
-                    }
-                }
+                self.follow_feed(ship_val, now);
             }
         }
 
@@ -4267,7 +4245,6 @@ impl PortWalkState {
                 cargo_kg: self.stowage.cargo_kg,
                 reaction_kg: self.stowage.reaction_kg,
                 stores_days: self.stowage.stores_days,
-                docked: self.docked,
             };
             if let Some(prev_snap) = self.last_trade_snapshot {
                 let deltas = super::trade_desk::diff_trade_deltas(prev_snap, curr_snap);
@@ -5537,13 +5514,7 @@ impl PortWalkState {
             format!(
                 "{}  |  {}",
                 self.hull_name,
-                if self.settled_pad {
-                    "Settled Pad"
-                } else if self.docked {
-                    "Docked"
-                } else {
-                    "Under Way"
-                }
+                self.place.words(Instant::now()).0
             )
         } else if !self.own_hull_name.is_empty() {
             format!("Deck {:+}  |  Hull: {}", self.you_floor, self.own_hull_name)
@@ -5769,10 +5740,9 @@ impl PortWalkState {
         if let Some(deck) = self.deck_footing_badge() {
             top.push_str(&format!("  |  {deck}"));
         }
-        if self.aboard_ship
-            && let Some(transit) = self.living_bridge_transit_banner()
-        {
-            top.push_str(&format!("  |  {transit}"));
+        if self.aboard_ship {
+            let strip = self.living_bridge_transit_banner(Instant::now());
+            top.push_str(&format!("  |  {strip}"));
         }
         if let Some((cue, _)) = self.deck_transition_cue {
             top.push_str(&format!("  |  {cue}"));
@@ -9386,7 +9356,8 @@ impl PortWalkState {
                     ),
                     Style::default().fg(Color::DarkGray),
                 )));
-                if let Some(transit) = self.living_bridge_transit_banner() {
+                if self.aboard_ship {
+                    let transit = self.living_bridge_transit_banner(Instant::now());
                     lines.push(Line::from(Span::styled(
                         truncate_str(&transit, inner_w),
                         Style::default()
