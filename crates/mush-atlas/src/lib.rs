@@ -43,6 +43,7 @@ pub mod theme_cmd;
 pub mod trace;
 pub mod travel;
 pub mod travel_cmd;
+mod travel_panel;
 pub mod validate;
 pub mod view;
 pub mod window;
@@ -89,6 +90,7 @@ pub use travel::{
     JourneyState, MAX_INTERCEPT_HOLD_REAL_S, MAX_JOURNEYS, Node, RESUME_GRACE_S, TICK_TAG,
     TravelState, Traveler, Way, plan_legs,
 };
+pub use travel_panel::TRAVEL_FEED;
 pub use validate::{
     Finding, Severity, ValidateContext, ValidateScope, blocking, check_pack, validate,
 };

@@ -291,6 +291,8 @@ fn expected_panels() -> Vec<&'static str> {
         // deny-only `MoveAttempt` hook) and before `mush-weather`, and the map
         // frame is the feed it publishes.
         "atlas.map",
+        // Doc 53c, unit CL.44: the reader's journey, watch and holds, a pulled feed.
+        "atlas.travel",
         "weather",
         // Doc 53 unit CL.27: the reader's parties and invitations, a pulled feed.
         "party",

@@ -54,6 +54,7 @@ use crate::record::{
     ConnectionRec, ConnectionStatus, Direction, Endpoint, MAX_KNOWN_PLACES, MAX_LEGS, PortalRec,
     RecordKey, Records, TimePolicy, Visibility,
 };
+use crate::travel_panel::Standing;
 
 // ---------------------------------------------------------------------------
 // Constants (plan §7)
@@ -968,22 +969,27 @@ pub(crate) fn known_key(who: ObjId) -> SmolStr {
     SmolStr::new(format!("{KIND_KNOWN}:{}", who.0))
 }
 
-/// Write a journey, into its document and into the state. Every write of one goes through here, and
-/// its end through [`retire`].
+/// Write a journey, into its document and into the state, and tell whom it is about
+/// (`panel.changed`). Every write of one goes through here, and its end through [`retire`].
 fn put_journey(ctx: &mut Ctx<'_>, j: JourneyRec) {
     put_doc(ctx, journey_key(j.id), &j);
-    if let Some(st) = state_mut(ctx) {
+    let was = state_mut(ctx).and_then(|st| {
         st.travel.by_traveler.insert(j.traveler.obj(), j.id);
-        st.travel.journeys.insert(j.id, j);
+        st.travel.journeys.insert(j.id, j.clone())
+    });
+    for j in was.iter().chain([&j]) {
+        crate::travel_panel::mark_journey(ctx.w, j);
     }
 }
 
-/// Write who watches a checkpoint, who waits for whom and who holds a vehicle at its stop. Every
-/// write of one of the three goes through here.
+/// Write who watches a checkpoint, who waits for whom and who holds a vehicle at its stop, and tell
+/// those whose own row came or went. Every write of one of the three goes through here.
 pub(crate) fn write_watch(ctx: &mut Ctx<'_>, write: impl FnOnce(&mut TravelState)) {
-    if let Some(st) = state_mut(ctx) {
-        write(&mut st.travel);
-    }
+    let Some(st) = state_mut(ctx) else { return };
+    let before = crate::travel_panel::rows_of(&st.travel);
+    write(&mut st.travel);
+    let after = crate::travel_panel::rows_of(&st.travel);
+    crate::travel_panel::mark_watch(ctx.w, &before, &after);
 }
 
 fn persist_meta(ctx: &mut Ctx<'_>) {
@@ -1841,7 +1847,7 @@ fn hold_reason_at(ctx: &Ctx<'_>, j: &JourneyRec) -> Option<HoldReason> {
     None
 }
 
-fn node_room(st: &AtlasState, node: &Node) -> Option<ObjId> {
+pub(crate) fn node_room(st: &AtlasState, node: &Node) -> Option<ObjId> {
     match node {
         Node::Checkpoint { key } => st.travel.patches.get(key).map(|d| d.room),
         Node::Room { room } => Some(*room),
@@ -1856,7 +1862,7 @@ fn interceptor_present_at(st: &AtlasState, w: &World, who: ObjId, node: &Node) -
         .is_some_and(|o| !o.flags.contains(Flags::GOING) && o.location == Some(room))
 }
 
-fn service_stop_room(st: &AtlasState, conn_key: &RecordKey) -> Option<ObjId> {
+pub(crate) fn service_stop_room(st: &AtlasState, conn_key: &RecordKey) -> Option<ObjId> {
     let conn = st.records.connections.get(conn_key)?;
     let service = st.travel.services.get(conn_key)?;
     let end = match service.doc.at {
@@ -2171,18 +2177,18 @@ fn abort(ctx: &mut Ctx<'_>, id: JourneyId, why: &str, by: Option<ObjId>) -> Step
 /// Drop a journey's record and index. Whoever waits for its traveler goes on waiting: an order that
 /// ended here would tell them that somebody was under way and has just stopped.
 fn retire(ctx: &mut Ctx<'_>, id: JourneyId) {
-    let obj = state_of(ctx)
-        .and_then(|st| st.travel.journeys.get(&id))
-        .map(|j| j.traveler.obj());
     del_doc(ctx, journey_key(id));
-    if let Some(st) = state_mut(ctx) {
-        st.travel.journeys.remove(&id);
+    let ended = state_mut(ctx).and_then(|st| {
         st.travel.intercept_hold_started.remove(&id);
-        if let Some(obj) = obj
-            && st.travel.by_traveler.get(&obj) == Some(&id)
-        {
+        let ended = st.travel.journeys.remove(&id)?;
+        let obj = ended.traveler.obj();
+        if st.travel.by_traveler.get(&obj) == Some(&id) {
             st.travel.by_traveler.remove(&obj);
         }
+        Some(ended)
+    });
+    if let Some(ended) = ended {
+        crate::travel_panel::mark_journey(ctx.w, &ended);
     }
 }
 
@@ -2992,9 +2998,11 @@ pub(crate) fn plan_learn(known: &[RecordKey], place: &RecordKey) -> Option<Known
 /// `Moved`: a character leaving a stop drops their vehicle/intercept holds, and a
 /// player entering an authored room learns its neighborhood.
 pub(crate) fn on_moved(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
-    let WorldEvent::Moved { who, to, .. } = ev else {
+    let WorldEvent::Moved { who, from, to } = ev else {
         return;
     };
+    // Before anything of theirs ends, and before they know the place.
+    let before = Standing::in_room(ctx.w, *who, *from);
     clear_holds_by(ctx, *who, "the holder left the stop", true);
     let is_player = ctx.w.get(*who).is_some_and(|o| o.kind == ObjKind::Player);
     if !is_player {
@@ -3005,6 +3013,11 @@ pub(crate) fn on_moved(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
         .map(|g| g.neighborhood.clone());
     if let Some(place) = place {
         learn(ctx, *who, &place);
+    }
+    if let Some(before) = before
+        && let Some(now) = Standing::in_room(ctx.w, *who, Some(*to))
+    {
+        before.mark(ctx.w, *who, &now);
     }
 }
 

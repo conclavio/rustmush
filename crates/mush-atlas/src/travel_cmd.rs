@@ -65,7 +65,8 @@ pub(crate) fn register_travel(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             help: "+stakeout                   the checkpoints you could watch from here\n\
                    +stakeout <checkpoint>      go and watch a checkpoint on a road out of this\n\
                    \x20                           neighborhood (or of the vehicle you are aboard). Anything\n\
-                   \x20                           that comes that way is stopped in front of you\n\
+                   \x20                           that comes that way is stopped in front of you, for as\n\
+                   \x20                           long as somebody stays there\n\
                    +stakeout/end               give the watch up and come back; whatever you were\n\
                    \x20                           holding goes on its way"
                 .into(),
@@ -83,7 +84,8 @@ pub(crate) fn register_travel(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    \x20                           you are watching, or here — or hold a vehicle standing\n\
                    \x20                           at your stop. You learn only that it is here, now.\n\
                    \x20                           You go on waiting until you release it, wait for\n\
-                   \x20                           another, leave the room or leave the game\n\
+                   \x20                           another, leave the room or leave the game. A hold\n\
+                   \x20                           ends by itself after 10 minutes\n\
                    +intercept/release <traveler>   let it go on"
                 .into(),
             ..CommandSpec::default()
@@ -497,6 +499,20 @@ fn knows_road(st: &AtlasState, w: &World, who: ObjId, conn: &ConnectionRec) -> b
                 .find(|n| Some(&n.key.pack) == ap.neighborhood.as_ref())
                 .is_some_and(|n| st.travel.knows(who, &n.key))
         })
+}
+
+/// The names of the roads through a checkpoint that `who` is told of.
+pub(crate) fn roads_past(
+    st: &AtlasState,
+    w: &World,
+    who: ObjId,
+    checkpoint: &RecordKey,
+) -> Vec<String> {
+    let all = st.records.connections.values();
+    all.filter(|c| c.legs.iter().any(|l| &l.to == checkpoint))
+        .filter(|c| knows_road(st, w, who, c))
+        .map(|c| c.name.clone())
+        .collect()
 }
 
 /// The checkpoints `who` may watch from `here`: those on connections out of the

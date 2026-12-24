@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use mush_atlas::{AtlasModule, AtlasState, JourneyState, Node, starter};
 use mush_content::{Appliers, ContentModule, parse_pack};
 use mush_core::clock::ClockRef;
+use mush_core::engine::{Effects, Inbound};
 use mush_core::{
     Audience, DetachedTypedState, GOD, GameModule, ModuleBootData, ModuleWrite, ObjId, ObjKind,
     Outbox, TypedStateLens,
@@ -1806,4 +1807,804 @@ fn a_vehicle_is_named_to_those_who_may_know_its_road() {
         let out = run(&mut tw, who, "+intercept bus");
         assert_eq!(out, "The Studio Tour Bus is already stopped here.");
     }
+}
+
+// ---------------------------------------------------------------------------
+// The `atlas.travel` feed (doc 53c §3.15, unit CL.44)
+// ---------------------------------------------------------------------------
+
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+/// A player whose client is on, so that the server counts for them.
+fn online(tw: &mut TestWorld, name: &str, at: ObjId) -> ObjId {
+    let who = player(tw, name, at);
+    let _ = tw.connect(who);
+    who
+}
+
+/// The feed as `who`'s client asks for it with `args`, or nothing when the server refuses.
+fn ask(tw: &mut TestWorld, who: ObjId, args: Value) -> Option<Value> {
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    tw.engine_mut().step(
+        Inbound::Query {
+            conn: 1,
+            actor: who,
+            id: 1,
+            name: mush_atlas::TRAVEL_FEED.into(),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events().iter().find_map(|(_, event)| match event {
+        OutputEvent::Reply { event, .. } => match event.as_ref() {
+            OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The whole feed as `who` reads it, without the two clocks.
+fn feed(tw: &mut TestWorld, who: ObjId) -> Value {
+    let args = json!({ "sections": ["journey", "watch"] });
+    let mut frame = ask(tw, who, args).expect("the feed answers");
+    let header = frame.as_object_mut().expect("an object");
+    header.remove("now_ic");
+    header.remove("now_utc");
+    frame
+}
+
+fn list(rows: Value) -> Value {
+    let total = rows.as_array().expect("rows").len();
+    json!({ "rows": rows, "total": total, "truncated": false })
+}
+
+/// Tick second by second, from `from`, until `done` holds. The second at which it does.
+fn tick_until(tw: &mut TestWorld, from: i64, done: impl Fn(&TestWorld) -> bool) -> i64 {
+    for t in from..from + 900 {
+        let _ = tick_at(tw, t);
+        if done(tw) {
+            return t;
+        }
+    }
+    panic!("it never came");
+}
+
+fn is_held(tw: &TestWorld, traveler: ObjId) -> bool {
+    journey_of(tw, traveler).is_some_and(|j| matches!(j.state, JourneyState::Held { .. }))
+}
+
+/// The tour of the lot, held at the Water Tower: Rider is aboard, Watcher watches there and waits for
+/// Ann, Blocker stands at the bus's first stop and Zed at the other.
+struct Tour {
+    tw: TestWorld,
+    bus: ObjId,
+    rider: ObjId,
+    watcher: ObjId,
+    blocker: ObjId,
+    zed: ObjId,
+    ann: ObjId,
+    held_at: i64,
+}
+
+fn tour() -> Tour {
+    let mut tw = lot();
+    let bus = room(&tw, "Studio Tour Bus");
+    let stop = room(&tw, "Bus Stop (OOC)");
+    let forecourt = room(&tw, "Forecourt & Bus Stop");
+    let rider = online(&mut tw, "Rider", stop);
+    let watcher = online(&mut tw, "Watcher", forecourt);
+    let blocker = online(&mut tw, "Blocker", stop);
+    let zed = online(&mut tw, "Zed", forecourt);
+    let ann = online(&mut tw, "Ann", forecourt);
+    let _ = run(&mut tw, rider, "board");
+    let _ = run(&mut tw, watcher, "+stakeout Water Tower");
+    let _ = run(&mut tw, watcher, "+intercept Ann");
+    let held_at = tick_until(&mut tw, T0 + 1, |tw| is_held(tw, bus));
+    Tour {
+        tw,
+        bus,
+        rider,
+        watcher,
+        blocker,
+        zed,
+        ann,
+        held_at,
+    }
+}
+
+/// A passenger, a player who watches a checkpoint and holds the bus there, which has no end, a player
+/// who blocks the bus at its stop, which has one, and a stranger each read what is theirs.
+#[test]
+fn the_feed_tells_each_reader_what_is_theirs() {
+    let mut t = tour();
+    let tw = &mut t.tw;
+    let tower = |can_watch: bool, blocked: Value| {
+        let row = |name: &str| {
+            json!({
+                "name": name,
+                "ways": ["Studio Tour"],
+                "can_watch": can_watch,
+                "watch_blocked_text": blocked,
+            })
+        };
+        list(json!([row("Security Gate"), row("Water Tower")]))
+    };
+    let idle = |vehicle: Value| {
+        json!({
+            "watching": null,
+            "checkpoints": tower(true, Value::Null),
+            "waiting_for": null,
+            "holding": list(json!([])),
+            "vehicle_here": vehicle,
+        })
+    };
+    let bus = json!({ "id": t.bus.to_string(), "name": "Studio Tour Bus" });
+    let j = journey_of(tw, t.bus).expect("on the road");
+
+    let rider = feed(tw, t.rider);
+    let held = json!({
+        "kind": "vehicle",
+        "vehicle": "Studio Tour Bus",
+        "way": "Studio Tour",
+        "at": "Water Tower",
+        "next": { "name": "Forecourt & Bus Stop", "due_ic": null },
+        "arrival_ic": null,
+        "held": { "by_name": "Watcher", "since_ic": j.advanced_at.at },
+        // The bus goes there, and not the passenger.
+        "destination": null,
+        "can_cancel": false,
+        "cancel_blocked_text": "You are not traveling.",
+        "turns_back": false,
+    });
+    assert_eq!(rider["journey"], held);
+    let aboard = json!({
+        "watching": null,
+        "checkpoints": list(json!([])),
+        "waiting_for": null,
+        "holding": list(json!([])),
+        "vehicle_here": null,
+    });
+    assert_eq!(rider["watch"], aboard);
+
+    let watcher = feed(tw, t.watcher);
+    assert_eq!(watcher["journey"], Value::Null);
+    let already = "You are already staking a checkpoint out (+stakeout/end first).";
+    let stopped = "The Studio Tour Bus is already stopped here.";
+    let watch = json!({
+        "watching": { "checkpoint": "Water Tower", "ways": ["Studio Tour"] },
+        "checkpoints": tower(false, json!(already)),
+        "waiting_for": { "id": t.ann.to_string(), "name": "Ann" },
+        "holding": list(json!([{
+            "id": bus["id"],
+            "name": "Studio Tour Bus",
+            "at": "Water Tower",
+            "by": "stakeout",
+            "ends_utc": null,
+        }])),
+        "vehicle_here": {
+            "id": bus["id"],
+            "name": "Studio Tour Bus",
+            "can_hold": false,
+            "hold_blocked_text": stopped,
+        },
+    });
+    assert_eq!(watcher["watch"], watch);
+
+    for who in [t.blocker, t.zed] {
+        let frame = feed(tw, who);
+        assert_eq!(frame["journey"], Value::Null);
+        assert_eq!(frame["watch"], idle(Value::Null));
+    }
+
+    // It is let go, and Rider reads when it comes. At the forecourt it goes no further.
+    let _ = run(tw, t.watcher, "+intercept/release bus");
+    let j = journey_of(tw, t.bus).expect("on the road");
+    let running = feed(tw, t.rider)["journey"].clone();
+    assert_eq!(running["held"], Value::Null);
+    assert_eq!(running["next"]["due_ic"], json!(j.next_due()));
+    assert_eq!(running["arrival_ic"], json!(j.arrival_at()));
+    let bus_id = t.bus;
+    let now = tick_until(tw, t.held_at + 1, |tw| journey_of(tw, bus_id).is_none());
+    assert_eq!(feed(tw, t.rider)["journey"], Value::Null);
+    let standing = json!({
+        "id": bus["id"],
+        "name": "Studio Tour Bus",
+        "can_hold": true,
+        "hold_blocked_text": null,
+    });
+    assert_eq!(feed(tw, t.zed)["watch"], idle(standing));
+
+    // Zed blocks it there. The hold says when it ends, and ends then.
+    let _ = run(tw, t.zed, "+intercept bus");
+    let ends = now + mush_atlas::MAX_INTERCEPT_HOLD_REAL_S;
+    let holding = list(json!([{
+        "id": bus["id"],
+        "name": "Studio Tour Bus",
+        "at": "Forecourt & Bus Stop",
+        "by": "intercept",
+        "ends_utc": ends,
+    }]));
+    assert_eq!(feed(tw, t.zed)["watch"]["holding"], holding);
+    let ann = feed(tw, t.ann)["watch"].clone();
+    assert_eq!(ann["holding"], list(json!([])), "what is Zed's");
+    let someone = "Someone is already holding the Studio Tour Bus.";
+    assert_eq!(ann["vehicle_here"]["hold_blocked_text"], someone);
+    let _ = tick_at(tw, ends - 1);
+    assert_eq!(feed(tw, t.zed)["watch"]["holding"], holding);
+    let _ = tick_at(tw, ends);
+    assert_eq!(feed(tw, t.zed)["watch"]["holding"], list(json!([])));
+}
+
+/// One's own journey on foot: where it goes, whether stopping turns back, a hold with its end, and
+/// where one is stranded.
+#[test]
+fn the_feed_tells_a_traveler_of_their_own_road() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let alice = online(&mut tw, "Alice", west_gate);
+    let bob = online(&mut tw, "Bob", west_gate);
+    let _ = run(&mut tw, bob, "+stakeout Second Milestone");
+    let _ = run(&mut tw, bob, "+intercept Alice");
+    let _ = run(&mut tw, alice, "+travel East End");
+    let road = |at: &str, next: &str, due: Value, held: Value| {
+        json!({
+            "kind": "road",
+            "vehicle": null,
+            "way": "Valley Road",
+            "at": at,
+            "next": { "name": next, "due_ic": due },
+            "arrival_ic": if held.is_null() { json!(T0 + 180) } else { Value::Null },
+            "held": held,
+            "destination": "East Gate",
+            "can_cancel": true,
+            "cancel_blocked_text": null,
+            "turns_back": at == "West Gate",
+        })
+    };
+    let none = Value::Null;
+    let at_gate = road("West Gate", "First Milestone", json!(T0 + 60), none.clone());
+    assert_eq!(feed(&mut tw, alice)["journey"], at_gate);
+    let _ = tick_at(&mut tw, T0 + 61);
+    let past_one = road("First Milestone", "Second Milestone", json!(T0 + 120), none);
+    assert_eq!(feed(&mut tw, alice)["journey"], past_one);
+
+    let _ = tick_at(&mut tw, T0 + 120);
+    let held = json!({ "by_name": "Bob", "since_ic": T0 + 120 });
+    let stopped = road("Second Milestone", "East Gate", Value::Null, held);
+    assert_eq!(feed(&mut tw, alice)["journey"], stopped);
+    let ends = T0 + 120 + mush_atlas::MAX_INTERCEPT_HOLD_REAL_S;
+    let watch = feed(&mut tw, bob)["watch"].clone();
+    assert_eq!(watch["waiting_for"], Value::Null, "the order is spent");
+    let row = json!({
+        "id": alice.to_string(),
+        "name": "Alice",
+        "at": "Second Milestone",
+        "by": "intercept",
+        "ends_utc": ends,
+    });
+    assert_eq!(watch["holding"], list(json!([row])));
+    // Alice stands with Bob and may not go and watch: they are still on their way.
+    let row = feed(&mut tw, alice)["watch"].clone();
+    assert_eq!(row["watching"], Value::Null);
+    assert_eq!(row["checkpoints"]["rows"][0]["can_watch"], false);
+    let _ = tick_at(&mut tw, ends - 1);
+    assert!(is_held(&tw, alice));
+    let _ = tick_at(&mut tw, ends);
+    assert!(!is_held(&tw, alice), "the hold ended when it said");
+
+    let _ = run(&mut tw, alice, "+travel/cancel");
+    let stranded = json!({
+        "kind": "stranded",
+        "vehicle": null,
+        "way": "Valley Road",
+        "at": "Second Milestone",
+        "next": null,
+        "arrival_ic": null,
+        "held": null,
+        "destination": null,
+        "can_cancel": false,
+        "cancel_blocked_text": "You are not traveling.",
+        "turns_back": false,
+    });
+    assert_eq!(feed(&mut tw, alice)["journey"], stranded);
+}
+
+/// **The first and the third secret.** Bob waits for Alice, and Zed stands by. Alice sets out, passes
+/// a checkpoint, arrives, sets out again, turns back, and leaves the game on the road. Neither frame
+/// changes in anything, and neither does its number. Nor does it tell whether Alice is under way.
+#[test]
+fn an_order_to_wait_tells_nothing_of_whom_one_waits_for() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let shed = room(&tw, "Shed");
+    let hollow = room(&tw, "The Hollow");
+    let alice = online(&mut tw, "Alice", west_gate);
+    let still = online(&mut tw, "Still", west_gate);
+    let bob = online(&mut tw, "Bob", shed);
+    let carol = online(&mut tw, "Carol", shed);
+    let zed = online(&mut tw, "Zed", hollow);
+    let _ = run(&mut tw, bob, "+intercept Alice");
+    let _ = run(&mut tw, carol, "+intercept Still");
+    let readers = [bob, carol, zed];
+    let before = readers.map(|who| feed(&mut tw, who));
+    let waits = &before[0]["watch"]["waiting_for"];
+    let whom = json!({ "id": alice.to_string(), "name": "Alice" });
+    assert_eq!(waits, &whom, "the order, and nothing else");
+
+    let hidden = |tw: &mut TestWorld| {
+        tw.world_mut()
+            .set_flag(alice, mush_core::Flags::DARK, true)
+            .expect("dark");
+    };
+    let line = |line: &'static str| {
+        move |tw: &mut TestWorld| {
+            let _ = run(tw, alice, line);
+        }
+    };
+    let at = |t: i64| {
+        move |tw: &mut TestWorld| {
+            let _ = tick_at(tw, t);
+        }
+    };
+    type Act<'a> = &'a dyn Fn(&mut TestWorld);
+    let story: [(&str, Act<'_>); 10] = [
+        ("sets out", &line("+travel East End")),
+        ("passes a checkpoint", &at(T0 + 61)),
+        ("arrives", &at(T0 + 181)),
+        ("sets out again", &line("+travel West End")),
+        ("turns back", &line("+travel/cancel")),
+        ("sets out a third time", &line("+travel West End")),
+        ("passes again", &at(T0 + 242)),
+        ("hides", &hidden),
+        ("leaves the game", &|tw| disconnect(tw, alice)),
+        ("is forgotten", &at(T0 + 900)),
+    ];
+    for (what, act) in story {
+        act(&mut tw);
+        let after = readers.map(|who| feed(&mut tw, who));
+        assert_eq!(after, before, "Alice {what}");
+    }
+    assert_eq!(journey_of(&tw, alice), None);
+
+    // One's order reads the same whether the other travels or not.
+    let same = |frame: &Value, name: &str, id: ObjId| {
+        let text = frame["watch"].to_string();
+        text.replace(name, "X").replace(&id.to_string(), "#0")
+    };
+    assert_eq!(
+        same(&before[0], "Alice", alice),
+        same(&before[1], "Still", still)
+    );
+}
+
+/// **The second secret.** Whoever does not know an end of a hidden road reads nothing of it, also when
+/// somebody goes along it, watches it, or both roads pass one checkpoint. Whoever knows it reads it.
+#[test]
+fn the_feed_does_not_tell_that_a_hidden_road_exists() {
+    let mut region: Value = serde_json::from_str(&region_pack()).expect("the region parses");
+    // The hidden road passes the first milestone of the public one too.
+    let legs = &mut region["entries"]["connection.secret"]["def"];
+    legs["legs"] = json!([
+        { "to": "checkpoint.mid1", "base_s": 40 },
+        { "to": "checkpoint.ford", "base_s": 40 },
+        { "to": "connection.secret", "base_s": 40 },
+    ]);
+    legs["corridor"] = json!([[30, 30, 0], [100, 100, 0], [60, 300, 0], [60, 340, 0]]);
+    let mut tw = TestWorld::with_modules(modules(vec![signed(region), west(), east(), hollow()]));
+    tw.set_now(T0);
+    let _ = tick_at(&mut tw, T0);
+    let west_gate = room(&tw, "West Gate");
+    let hollow = room(&tw, "The Hollow");
+    let zed = online(&mut tw, "Zed", west_gate);
+    let bob = online(&mut tw, "Bob", west_gate);
+    let guide = online(&mut tw, "Guide", hollow);
+    let scout = online(&mut tw, "Scout", hollow);
+    let _ = run(&mut tw, bob, "+stakeout First Milestone");
+    for who in [guide, scout] {
+        // By the engine's own move, so that they learn the place where they stand.
+        for to in [west_gate, hollow] {
+            let _ = run(&mut tw, GOD, &format!("@teleport {who}={to}"));
+        }
+    }
+    let names = |frame: &Value| {
+        let text = frame.to_string();
+        ["Smugglers", "Ford"].map(|name| text.contains(name))
+    };
+    let before = [zed, bob].map(|who| feed(&mut tw, who));
+    for frame in &before {
+        assert_eq!(names(frame), [false, false], "{frame}");
+        assert_eq!(frame["watch"]["checkpoints"]["total"], 2);
+    }
+    assert_eq!(
+        before[1]["watch"]["watching"]["ways"],
+        json!(["Long Drive", "Valley Road"])
+    );
+    assert_eq!(names(&feed(&mut tw, guide)), [true, true]);
+
+    let _ = run(&mut tw, scout, "+stakeout The Ford");
+    let _ = run(&mut tw, guide, "+travel West End");
+    let _ = tick_at(&mut tw, T0 + 30);
+    let at_ford = feed(&mut tw, scout);
+    assert_eq!(names(&at_ford), [true, true]);
+    assert_eq!([zed, bob].map(|who| feed(&mut tw, who)), before);
+
+    // Guide comes by where Bob stands. Bob reads who it is and where they are, and not by which road.
+    let _ = tick_at(&mut tw, T0 + 41);
+    let _ = run(&mut tw, scout, "+stakeout/end");
+    let _ = tick_at(&mut tw, T0 + 85);
+    assert!(is_held(&tw, guide));
+    let holds = feed(&mut tw, bob);
+    assert_eq!(holds["watch"]["holding"]["rows"][0]["name"], "Guide");
+    assert_eq!(names(&holds), [false, false], "{holds}");
+    assert_eq!(feed(&mut tw, zed), before[0]);
+}
+
+/// Bob's hold goes on when Bob leaves the checkpoint and Carol stays there. From then on Bob reads
+/// nothing of it, and does not learn when it ends.
+#[test]
+fn a_holder_who_has_left_does_not_learn_when_the_hold_ends() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let alice = online(&mut tw, "Alice", west_gate);
+    let bob = online(&mut tw, "Bob", west_gate);
+    let carol = online(&mut tw, "Carol", west_gate);
+    for who in [bob, carol] {
+        let _ = run(&mut tw, who, "+stakeout First Milestone");
+    }
+    let _ = run(&mut tw, alice, "+travel East End");
+    let _ = tick_at(&mut tw, T0 + 60);
+    assert_eq!(feed(&mut tw, bob)["watch"]["holding"]["total"], 1);
+    assert_eq!(feed(&mut tw, carol)["watch"]["holding"]["total"], 0);
+    let _ = run(&mut tw, bob, "+stakeout/end");
+    let _ = tick_at(&mut tw, T0 + 62);
+    assert!(is_held(&tw, alice), "Carol stands there");
+    let before = feed(&mut tw, bob);
+    assert_eq!(before["watch"]["holding"]["total"], 0);
+    let _ = run(&mut tw, carol, "+stakeout/end");
+    let _ = tick_at(&mut tw, T0 + 64);
+    assert!(!is_held(&tw, alice));
+    assert_eq!(feed(&mut tw, bob), before);
+}
+
+fn has_error(events: &[(Audience, OutputEvent)]) -> bool {
+    events.iter().any(|(_, e)| {
+        matches!(e, OutputEvent::Sys(rt) if rt.spans().iter().any(|sp| sp.tag.as_deref() == Some("error")))
+    })
+}
+
+/// Each flag of the feed is what its command does then, and the text beside a false one is the line
+/// that the command refuses with.
+#[test]
+fn every_gate_answers_as_its_command_does() {
+    type Rig = fn() -> (TestWorld, ObjId);
+    /// Where the flag stands, its act, and the command.
+    type Gate = (&'static str, &'static str, &'static str);
+    const CANCEL: Gate = ("/journey", "cancel", "+travel/cancel");
+    const WATCH: Gate = (
+        "/watch/checkpoints/rows/0",
+        "watch",
+        "+stakeout First Milestone",
+    );
+    const TOWER: Gate = (
+        "/watch/checkpoints/rows/1",
+        "watch",
+        "+stakeout Water Tower",
+    );
+    const HOLD: Gate = ("/watch/vehicle_here", "hold", "+intercept bus");
+    fn traveler(events: &[&str]) -> (TestWorld, ObjId) {
+        let mut tw = valley();
+        let west_gate = room(&tw, "West Gate");
+        let alice = online(&mut tw, "Alice", west_gate);
+        let bob = online(&mut tw, "Bob", west_gate);
+        let _ = run(&mut tw, bob, "+stakeout Second Milestone");
+        for line in events {
+            let _ = run(&mut tw, alice, line);
+        }
+        let _ = tick_at(&mut tw, T0 + 121);
+        (tw, alice)
+    }
+    fn at_the_stop(blocker: &[&str], own: &[&str]) -> (TestWorld, ObjId) {
+        let mut tw = lot();
+        let stop = room(&tw, "Bus Stop (OOC)");
+        let ann = online(&mut tw, "Ann", stop);
+        let ben = online(&mut tw, "Ben", stop);
+        for line in blocker {
+            let _ = run(&mut tw, ben, line);
+        }
+        for line in own {
+            let _ = run(&mut tw, ann, line);
+        }
+        (tw, ann)
+    }
+    let table: [(&str, Gate, Rig, bool); 12] = [
+        (
+            "on the road",
+            CANCEL,
+            || traveler(&["+travel East End"]),
+            true,
+        ),
+        (
+            "aboard",
+            CANCEL,
+            || {
+                let t = tour();
+                (t.tw, t.rider)
+            },
+            false,
+        ),
+        ("free", WATCH, || traveler(&[]), true),
+        (
+            "watching",
+            WATCH,
+            || traveler(&["+stakeout Second Milestone"]),
+            false,
+        ),
+        (
+            "held on the road",
+            WATCH,
+            || traveler(&["+travel East End"]),
+            false,
+        ),
+        ("at the bus stop", TOWER, || at_the_stop(&[], &[]), true),
+        (
+            "aboard at the stop",
+            TOWER,
+            || at_the_stop(&[], &["board"]),
+            true,
+        ),
+        ("the bus stands there", HOLD, || at_the_stop(&[], &[]), true),
+        (
+            "one's own hold",
+            HOLD,
+            || at_the_stop(&[], &["+intercept bus"]),
+            false,
+        ),
+        (
+            "another's hold",
+            HOLD,
+            || at_the_stop(&["+intercept bus"], &[]),
+            false,
+        ),
+        (
+            "just let go",
+            HOLD,
+            || at_the_stop(&["+intercept bus", "+intercept/release bus"], &[]),
+            false,
+        ),
+        (
+            "stopped on the road",
+            HOLD,
+            || {
+                let t = tour();
+                (t.tw, t.watcher)
+            },
+            false,
+        ),
+    ];
+    for (what, (at, act, line), rig, can) in table {
+        let (mut tw, who) = rig();
+        let frame = feed(&mut tw, who);
+        let row = frame
+            .pointer(at)
+            .unwrap_or_else(|| panic!("{what}: {frame}"));
+        assert_eq!(row[format!("can_{act}")], can, "{what}: {row}");
+        let text = row[format!("{act}_blocked_text")]
+            .as_str()
+            .map(str::to_owned);
+        let events = tw.run(who, line);
+        let refused = has_error(&events);
+        assert_eq!(refused, !can, "{what}: {events:?}");
+        match text {
+            Some(text) => assert_eq!(seen(&tw, &events, who), text, "{what}"),
+            None => assert!(can, "{what}: no reason"),
+        }
+    }
+
+    let mut shown = Vec::new();
+    for (_, frame) in samples() {
+        for (section, at) in [
+            ("journey", ""),
+            ("watch", "/checkpoints/rows/0"),
+            ("watch", "/vehicle_here"),
+        ] {
+            let row = frame
+                .pointer(&format!("/{section}{at}"))
+                .and_then(Value::as_object);
+            let gates = row.into_iter().flat_map(|row| row.keys());
+            shown.extend(gates.filter(|k| k.starts_with("can_")).cloned());
+        }
+        let gates = frame.to_string().matches("\"can_").count();
+        assert!(gates > 0);
+    }
+    shown.sort();
+    shown.dedup();
+    assert_eq!(
+        shown,
+        ["can_cancel", "can_hold", "can_watch"],
+        "the table has them all"
+    );
+}
+
+/// `panel.changed` counts a section for whoever has a new answer in it by a write, and for nobody else.
+#[test]
+fn a_write_is_told_to_whom_it_is_about() {
+    let mut t = tour();
+    let people = [
+        ("Rider", t.rider),
+        ("Watcher", t.watcher),
+        ("Blocker", t.blocker),
+        ("Zed", t.zed),
+        ("Ann", t.ann),
+    ];
+    let bus = t.bus;
+    let far = |tw: &mut TestWorld, stop: &str| {
+        let stop = room(tw, stop);
+        let now = tw.world().now();
+        tick_until(tw, now + 1, |tw| {
+            mush_atlas::travel::vehicle_stop(atlas(tw), tw.world(), bus) == Some(stop)
+        });
+    };
+    let say = |who: ObjId, line: &'static str| {
+        move |tw: &mut TestWorld| {
+            let _ = run(tw, who, line);
+        }
+    };
+    let expire = |tw: &mut TestWorld| {
+        let now = tw.world().now();
+        let _ = tick_at(tw, now + mush_atlas::MAX_INTERCEPT_HOLD_REAL_S);
+    };
+    let away = |tw: &mut TestWorld| {
+        let to = room(tw, "Backlot");
+        let _ = run(tw, GOD, &format!("@teleport {}={to}", t.zed));
+    };
+    type Act<'a> = &'a dyn Fn(&mut TestWorld);
+    // What happens, who is told of `journey`, and who of `watch`.
+    let story: [(&str, Act<'_>, &str, &str); 13] = [
+        (
+            "Zed waits for Rider",
+            &say(t.zed, "+intercept Rider"),
+            "",
+            "Zed",
+        ),
+        (
+            "Zed waits for Ann too",
+            &say(t.zed, "+intercept Ann"),
+            "",
+            "Zed",
+        ),
+        (
+            "Ann tries to hold a stranger",
+            &say(t.ann, "+intercept Nobody"),
+            "",
+            "",
+        ),
+        (
+            "Watcher lets the bus go",
+            &say(t.watcher, "+intercept/release bus"),
+            "Rider",
+            "Rider Watcher",
+        ),
+        (
+            "Watcher waits no longer",
+            &say(t.watcher, "+intercept/release Ann"),
+            "",
+            "Watcher",
+        ),
+        (
+            "the bus comes to the forecourt",
+            &|tw| {
+                far(tw, "Forecourt & Bus Stop");
+            },
+            "Rider",
+            "Rider",
+        ),
+        (
+            "Watcher comes back",
+            &say(t.watcher, "+stakeout/end"),
+            "",
+            "Watcher",
+        ),
+        (
+            "Zed blocks the bus",
+            &say(t.zed, "+intercept bus"),
+            "",
+            "Zed",
+        ),
+        ("Rider steps off", &say(t.rider, "lot"), "", "Rider"),
+        (
+            "the hold ends, and the bus leaves empty",
+            &expire,
+            "",
+            "Zed",
+        ),
+        (
+            "Zed waits for Ann again",
+            &say(t.zed, "+intercept Ann"),
+            "",
+            "",
+        ),
+        ("Zed is moved away", &away, "", "Zed"),
+        (
+            "the bus comes to the other stop",
+            &|tw| {
+                far(tw, "Bus Stop (OOC)");
+            },
+            "",
+            "",
+        ),
+    ];
+    let all = |tw: &mut TestWorld| people.map(|(_, who)| feed(tw, who));
+    for (what, act, journey, watch) in story {
+        let before = all(&mut t.tw);
+        act(&mut t.tw);
+        let after = all(&mut t.tw);
+        for (section, told) in [("journey", journey), ("watch", watch)] {
+            let key = format!("atlas.travel/{section}");
+            for (((name, _), old), new) in people.iter().zip(&before).zip(&after) {
+                let counted = old["revisions"][key.as_str()] != new["revisions"][key.as_str()];
+                let expected = told.split_whitespace().any(|who| who == *name);
+                assert_eq!(counted, expected, "{what}: {section} of {name}");
+                // Nobody keeps an old answer without a word, but for the vehicle that comes and goes.
+                let mut rows = [old[section].clone(), new[section].clone()];
+                for row in &mut rows {
+                    if let Some(row) = row.as_object_mut() {
+                        row.remove("vehicle_here");
+                    }
+                }
+                assert!(counted || rows[0] == rows[1], "{what}: {section} of {name}");
+            }
+        }
+    }
+}
+
+/// The clients' samples: the tour of the lot to the player who holds the bus at a checkpoint, and to a
+/// passenger.
+fn samples() -> [(&'static str, Value); 2] {
+    let mut t = tour();
+    let mut whole = |who| {
+        let args = json!({ "sections": ["journey", "watch"] });
+        ask(&mut t.tw, who, args).expect("the feed answers")
+    };
+    [
+        ("atlas_travel.json", whole(t.watcher)),
+        ("atlas_travel_passenger.json", whole(t.rider)),
+    ]
+}
+
+#[test]
+fn the_clients_samples_match_the_live_frames() {
+    let shown: [&[&str]; 2] = [
+        &[
+            "/watch/watching/checkpoint",
+            "/watch/checkpoints/rows/1/name",
+            "/watch/waiting_for/name",
+            "/watch/holding/rows/0/at",
+            "/watch/vehicle_here/name",
+        ],
+        &["/journey/next/name", "/journey/held/by_name"],
+    ];
+    for ((name, frame), shown) in samples().into_iter().zip(shown) {
+        port_sample::hold_sample(name, &frame, shown).expect("the sample");
+    }
+}
+
+/// What a client may ask for. The rules for a request are `mush_core::panel_wire`'s, and have their
+/// test there.
+#[test]
+fn a_client_asks_for_sections_by_name() {
+    let mut tw = lot();
+    let stop = room(&tw, "Bus Stop (OOC)");
+    let ann = online(&mut tw, "Ann", stop);
+    let mut has = |args: Value| -> Option<[bool; 2]> {
+        let frame = ask(&mut tw, ann, args)?;
+        Some(["journey", "watch"].map(|section| frame.get(section).is_some()))
+    };
+    assert_eq!(has(json!({})), Some([false, false]));
+    assert_eq!(has(json!({ "sections": ["journey"] })), Some([true, false]));
+    assert_eq!(has(json!({ "sections": ["watch"] })), Some([false, true]));
+    assert_eq!(has(json!({ "sections": ["routes"] })), None);
+    assert_eq!(has(json!({ "who": "#1" })), None);
 }
