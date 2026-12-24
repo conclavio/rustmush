@@ -3247,11 +3247,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(strat?.hopperConstraint).toBe("mass");
     expect(strat?.tripsToFillCarrier).toBe(10); // 120t / 12t = 10 trips!
 
-    const custodyDesk = parseFleetCustodyLines([
-      "#77 Phoenix — player [Active]",
-      "#88 Hauler B — player [Active] FROZEN",
-      "#501 Ceres Locker — owner player [Active]",
-    ]);
   });
 
   it("Wave PD: flags undercut/outbid personal listings and plans field repair bale return or spares restock", () => {

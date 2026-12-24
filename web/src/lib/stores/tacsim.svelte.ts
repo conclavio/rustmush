@@ -1958,6 +1958,8 @@ export class TacsimPortStore {
     this.#hooks.refreshFeed?.("port.finance", [
       "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
     ]);
+    // What the bay can do for a hull depends on what is in the hold.
+    this.#hooks.refreshFeed?.("port.industry", ["bay"]);
   }
 
   /** Shows the next page of the board under the ones before it. */

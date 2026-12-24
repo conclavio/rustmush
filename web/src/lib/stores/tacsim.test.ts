@@ -102,7 +102,7 @@ describe("what comes with a hint", () => {
     room("#1");
     expect(refreshed).toHaveLength(1);
     room("#2");
-    expect(refreshed.slice(1).map(([feed]) => feed)).toEqual(["port.trade", "port.finance"]);
+    expect(refreshed.slice(1).map(([feed]) => feed)).toEqual(["port.trade", "port.finance", "port.industry"]);
     // The simulator center and the bay of a ship have lists of their own.
     expect(refreshed[1]![1]).toContain("simulator_history");
   });

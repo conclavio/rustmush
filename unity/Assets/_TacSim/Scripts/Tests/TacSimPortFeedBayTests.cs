@@ -160,6 +160,17 @@ namespace TacSim.Tests
             CollectionAssert.IsEmpty(_sent);
         }
 
+        /// <summary>What the bay can do depends on what is in the hold, and no hint tells the bay of that.</summary>
+        [Test]
+        public void TheBay_IsAskedForAgainWithTheBoard()
+        {
+            OpenBay(TacSimBayRows.Row(string.Empty, Unjam()));
+            _server.Asked.Clear();
+            _coord.Hud.GetComponentsInChildren<Button>(true).First(button => Label(button) == "REFRESH BOARD").onClick.Invoke();
+            Follow();
+            CollectionAssert.Contains(_server.Asked, BayAsk);
+        }
+
         [Test]
         public void ALostAnswer_IsNoEmptyBay()
         {

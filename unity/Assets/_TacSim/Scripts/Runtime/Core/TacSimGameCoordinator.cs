@@ -4786,6 +4786,8 @@ namespace TacSim.Core
             FollowPortFeeds();
             _simulatorFeed.Refresh();
             Hud?.Overlays?.AskSimHistoryAgain();
+            // What the bay can do for a hull depends on what is in the hold.
+            Hud?.EconomyPanels?.RefreshBay();
         }
 
         /// <summary>Buys fuel and stores, each when the server has finished the one before it (B-154). A refusal stops the rest.</summary>

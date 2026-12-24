@@ -12159,7 +12159,7 @@
 
             <section class="card-section bay-panel" aria-label="ship bay and ordnance" bind:this={bayDeskCard}>
               <div class="card-section-head">
-                <h3>Ship Bay &amp; Ordnance{#if deskRow}{" "}— {bayTitle(deskRow)}{/if}</h3>
+                <h3>Ship Bay &amp; Ordnance{#if deskRow && bayHullId !== null}{" "}— {bayTitle(deskRow)}{/if}</h3>
                 <div class="act-row">
                   <input
                     type="text"
