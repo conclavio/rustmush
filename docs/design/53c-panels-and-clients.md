@@ -339,9 +339,16 @@ contracts and orders, and a count of the records that each feed reads. It counts
 
 **As built.** The test pulls all seven port feeds, for a captain and for somebody with no business. Rig leases have an
 index by pilot too, debts one by party that has the finished ones last, and the register one of its rigs. Every section
-of later units is in the test too. Of `port.network` it counts only what the two relay sections read, so of the
-other sections of that feed it says nothing. These still read more than their reader has now:
+of later units is in the test too. The cost of a section that is null is not measured, so the test names those that
+are. Five are null for everybody there: `berth`, `simulator` and `simulator_history`, because
+nobody stands at a berth or a simulator, and `core_shop` and `end_user`, because that world has no launch. The last two
+have a test of their own in the world that has one, `a_pull_of_the_shop_does_not_read_the_dies_it_sold`: the shop looks
+for a die it can sell in its agent's stock, and no longer in the certificates of all dies that were ever cut. Of
+`port.network` the test counts only what the two relay sections read, so of the other sections of that feed it says
+nothing. These still read more than their reader has now:
 
+- *The fitting shop* keeps its offers and orders in memory for good, and `core_shop` goes over them all. No test counts
+  that.
 - *The board of `port.jobs`* reads every contract that Occator is a party to, the finished ones too, for each survey on
   offer: a finished survey takes the offer off the board, and only the contract says so there.
 - *Staff* act for every organization, so to find the ship that they command takes a walk of the whole register. With
