@@ -57,8 +57,8 @@
     "truncated": false
   },
   "enabled": true,
-  "now_ic": 416,
-  "now_utc": 416,
+  "now_ic": 434,
+  "now_utc": 434,
   "params": {
     "sections": [
       "board",
@@ -80,7 +80,7 @@
     "id": "port.jobs",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "venue": "ceres",
   "work": {
     "record_unreadable": false,
@@ -90,7 +90,7 @@
         "bond_text": "300.00cr",
         "can_deliver": false,
         "can_withdraw": false,
-        "deadline_ic": 2419574,
+        "deadline_ic": 2419592,
         "deliver_blocked_text": "Your hull is not docked at Stickney Yards, the haul's destination.",
         "haul": {
           "from": {

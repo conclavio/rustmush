@@ -111,9 +111,8 @@ pub use record::{
     RESERVATION_TTL_SECS, RingEntry, TrancheId, owner,
 };
 pub use salvage::{
-    ACTION_SALVAGE, MAX_SALVAGE_ENDPOINTS, MAX_SALVAGE_SITES, MAX_SALVAGE_WRECKS, NO_SUCH_WRECK,
-    SalvageHandle, SalvageSource, WreckReport, salvage_holder, salvage_holder_text, site_token,
-    sites,
+    ACTION_SALVAGE, MAX_SALVAGE_ENDPOINTS, MAX_SALVAGE_SITES, NO_SUCH_WRECK, SalvageHandle,
+    SalvageSource, WreckReport, salvage_holder, salvage_holder_text, site_token, sites,
 };
 pub use store::{InventoryStore, Quarantine};
 pub use vault_use::{GoodsInVault, VAULT_GOODS_UNREAD, VAULT_HOLDS_GOODS, holds_goods};

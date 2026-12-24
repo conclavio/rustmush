@@ -250,13 +250,13 @@ with the data. These sections have a number:
 | `port.finance/coop` | The Co-op's books of the player were written: they signed, sold something under the charter, filed or finished a buyout, or the charter ended. Also when another character of their account signs in their place, and when the ship's lease changes its state, which `in_force` goes by |
 | `port.industry/orders` | An order that the player reads was booked or written: its draft has landed, a delivery or a collection was sent off or has landed, the output has come, it is closed, the hull that it made is ready. Within some seconds it is told too when the work begins or ends, and when bought goods come into the escrow. The progress of work that goes on is not told, nor a change of what somebody sells or of the fee |
 | `port.industry/core_shop` | The counter has taken an order of the player's, reached another stage of it or ended it, and an offer that names them was made, replaced, withdrawn or taken. A core that changes hands in another way is not told, nor what stands in the way of an act |
-| `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
-| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, or staff take her from the berth to which another flew her, she goes from the player's list, and that counts too. For the one who commands her, also when her `posture` changes and when something is written of her `mind`: a claim is asked for, admitted, given up, or closes, or her last passage is written up, which `can_seal` waits for. For those who read her `berth_arrears`, also when a debt in it is made, paid or ended. See below for what is not told |
+| `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold, a sale of the hull and a refit by the Co-op's yard are not told: for the refit of the ship that they act from, ask when `port.trade/ship` changes too |
+| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, or the Co-op's yard refits her, for everybody who may see her. When another officer of an organization is cleared to take its ship out, or staff take her from the berth to which another flew her, she goes from the player's list, and that counts too. For the one who commands her, also when her `posture` changes and when something is written of her `mind`: a claim is asked for, admitted, given up, or closes, or her last passage is written up, which `can_seal` waits for. For those who read her `berth_arrears`, also when a debt in it is made, paid or ended. See below for what is not told |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
 | `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
 | `port.operations/license` | The player's license is bought or runs on for more |
-| `port.operations/rigs` | A rig of theirs is leased, paid for, forfeit or handed back, gets another posture, or has done something on a site: an act that starts or ends, a cycle of its run, a line in its log. Also when a lease on another rig in their bay begins or ends |
+| `port.operations/rigs` | A rig of theirs is leased, paid for, forfeit or handed back, gets another posture, or has done something on a site: an act that starts or ends, a cycle of its run, a line in its log. Also when a lease on another rig in their bay begins or ends. A refit by the Co-op's yard, which gives the ship a `bay` or takes it away, is not told: ask when `port.fleet/hulls` changes too |
 | `port.operations/claims` | A claim of theirs, or of an organization they are a member of, is staked, renewed, released, contested or lapsed, and when they lose one by a contest. When the Registry has taken the fee of a claim of theirs, which `can_renew` and `can_release` wait for. And with each change of a rig of theirs, because the stakes and the tonnes worked go by it |
 | `port.operations/salvage` | A row of `custody` that they have comes, goes or reads otherwise, and when what they know of a site's salvage does |
 | `port.operations/open_fields` | A field opens or settles at a site where they have a ship, a rig, a standing claim or a place in the field. Nobody else is told, though anybody may ask |
@@ -304,13 +304,16 @@ when the player opens the desk. That a player sold the ship that they had bought
 `title_is_own` goes by it. Of `coop_offer` no change is told, because the terms seldom move and the free ships
 are everybody's.
 
-**Five things in `hulls` change without a hint too.** A debt in `berth_arrears` grows with each IC day that is
+**Six things in `hulls` change without a hint too.** A debt in `berth_arrears` grows with each IC day that is
 not paid. `can_pay` there goes by the money, so ask again when `port.finance/credit` changes. A `forecast` goes by
 the board, the hold and the money, and is as old as the frame: ask for it again when the player opens the plan.
 While something on the way holds a ship, her `arrival_ic` and each `due_ic` move back with the clock, and the hint
 comes when the inspection or the fight that held her is over. A `mind` is `"unfit"` from the moment when her core or her title changes, and the hint comes
 some seconds later, when its claim is closing. `can_seal` goes by her core, and by how many minds the player has
-sealed of late, which are not told either.
+sealed of late, which are not told either. Each `can_refit` goes by where the ship and the player are, by what is
+in her hold, by the rigs in her bay, and by her repairs. Ask again when `port.trade/ship` changes, for the hold;
+when `port.operations/rigs` does, for the rigs; when `port.industry/bay` does, for an open order and for repairs;
+and when the player comes to the yard's desk.
 
 ### Sections with no number
 
@@ -446,6 +449,12 @@ there. It edits, launches or leaves that other ship, so send none for this row.
 - **`voyage.stopped_text`** says why her passage stopped, and is null for every other ship. She is
   `"elsewhere"` then, `passage` is null, and `legs` still shows how far she came, with no `due_ic`. She
   goes no further until she is towed in or staff place her.
+- **`refit`** is what the Co-op's yard would do with the commanded ship, and null in every other row. It has a
+  row for each `+coop/refit <to>`: `to` is `"prospector"` for a Dray-P, or `"standard"` for the way back.
+  `can_refit` is whether the yard does it now, and `refit_blocked_text` why not. It is never open for the fit that
+  she has. The list is empty where no yard refits. The yard takes no money and no time, and the command has
+  no step to confirm, so let the player confirm it.
+- **`structure_damage`** is the line that [the bay](#the-bay) has under this name. It never says that she is whole.
 - **`mind`** is the mind sealed aboard, as `+ship/mind` tells it of the commanded ship. It is null in every
   other row, and for a reader whom that command refuses. `state` is one of these:
 
@@ -1132,17 +1141,17 @@ one object each, and `journey` is null when the player is on no journey. Staff t
 | `way` | The name of the road. Null for a path between two rooms that takes time, which has none |
 | `at`, `next` | The checkpoint or the room that they passed last, and the one ahead: `name`, and `due_ic`. Of somebody who is stranded, `at` is where they stopped, and it is null after a restart, which forgets it |
 | `arrival_ic` | When the journey ends |
-| `held` | Null, or who stopped it, `by_name`, and since when, `since_ic`. As long as it is held, `due_ic` and `arrival_ic` are null |
+| `held` | Null, or who stopped it, `by_name`, which is `"Someone"` for a hidden person, and since when, `since_ic`. As long as it is held, `due_ic` and `arrival_ic` are null |
 | `destination` | Where the player goes. It is null for a passenger, because the vehicle goes there and not they |
 | `can_cancel` | Whether `+travel/cancel` ends a journey, with `cancel_blocked_text` beside it. False for a passenger |
 | `turns_back` | Canceling takes them back to the room they left. When it is false and `can_cancel` is true, they stay where they are on the road, so say that before the press |
 
 | Key of `watch` | Meaning |
 | --- | --- |
-| `watching` | Null, or the `checkpoint` where the player watches, and the `ways` that pass it. Somebody who steps off a vehicle there watches too, because whatever comes stops for them. `+stakeout/end` ends it |
+| `watching` | Null, or the `checkpoint` where the player watches, and the `ways` that pass it. Somebody who steps off a vehicle there watches too, because whatever comes stops for them. `+stakeout/end` ends it, and until then every `can_watch` is false |
 | `checkpoints` | What `+stakeout` lists from here, with a `name` and `ways`. `can_watch` is about `+stakeout <name>`, with `watch_blocked_text` beside it |
 | `waiting_for` | Null, or whom the player waits for by `+intercept`, as `{ "id": "#12", "name": "Ann" }`. `+intercept/release <id>` ends it |
-| `holding` | What the player holds where they stand: `id`, `name`, the place `at`, and `by`, `"intercept"` or `"stakeout"`. `+intercept/release <id>` lets it go |
+| `holding` | What the player holds where they stand: `id`, `name`, the place `at`, and `by`, `"intercept"` or `"stakeout"`. `+intercept/release <id>` lets it go. A hold by a stake-out goes over to somebody else at the checkpoint when its maker leaves |
 | `ends_utc` of a row of `holding` | When a hold by `+intercept` ends by itself, 10 minutes after it began. It is null for a hold by a stake-out, which lasts as long as somebody stays at the checkpoint: say that |
 | `vehicle_here` | Null, or the vehicle that stands where the player does, with its `id` and `name`. `can_hold` is about `+intercept <id>`, with `hold_blocked_text` beside it |
 
@@ -1169,6 +1178,8 @@ player, those that are over too. Staff read all of them, theirs first.
 - **`lens` says how much of it the player may read.** With `"notice"` the row has its `id`, `opens_ic`,
   `closes_ic` and `notice_ic`, and with `"plan"` all that `@op/full` prints. The plan is for the
   declarer, the sides that they name, and whoever commands a unit in it.
+- **A notice is there from the activation on.** Until then the hours can still move, and only those who read the plan
+  have the row. One that was dropped before never comes to anybody else.
 - **A notice does not say who declared the operation,** unless it is public or its terms say so.
   `declarer` is null then. Say that the declarer is not disclosed. It does not say either whether the
   operation has begun, was called off or is over, so do not show it as running: every key of the plan is
@@ -1187,7 +1198,7 @@ player, those that are over too. Staff read all of them, theirs first.
 | --- | --- |
 | `objective_kind`, `visibility` | The word that `@op/terms <id>/objective.kind=` and `/visibility=` take. The words of the objective are `objective` in the row, and the targets `legal_targets` |
 | `notice_ic_hours`, `window_ic_hours` | Whole IC hours, as `/notice=` and `/window=` take them |
-| `defenders` | Who may defend, and reads the notice unless `visibility` is `"covert"` |
+| `defenders` | Who may defend, and reads the notice from the activation on, unless `visibility` is `"covert"` |
 | `other_readers` | Who reads the notice and is no defender any more. `/visibility=audience` makes the list anew |
 | `sides` | `{ "name": "ally", "principal": … }`. Each side reads the plan |
 | `stakes` | `{ "kind": "front", "region_id": 7, "control": "orbit" }`, or `{ "kind": "outcome", "contract_id": 3, "outcome": "success" }` |
@@ -1233,7 +1244,9 @@ and their own character stays where it is.
 - **To accept a seat consents to the row:** the unit, the NPC, the station and `mission_order`, which is
   the declarer's own text. An offer ends at `expires_ic`, 28 IC days after it was made.
 - **A row goes** when its offer or its operation is over, and when somebody gave the seat up: nobody can
-  accept that one any more. **The seat that the player drives stays** until they leave it.
+  accept that one any more. **The seat that the player drives stays** until they leave it, and one that
+  the lock of the roster kept (`is_locked` below) stays until the operation is over. `expires_ic` may lie in
+  the past in both.
 - **After a restart of the server a taken seat is `"open"` again,** because the server does not know any
   more who took it. Whoever had it accepts it again, and so may anybody else to whom it is offered.
 - **Whoever drove a seat and lost their connection for good** comes back to `"yours"`, and activates it again.
@@ -1245,7 +1258,7 @@ one that does not exist. A ship has a station once her captain gives it to someb
 
 | Key of `muster` | Value |
 | --- | --- |
-| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, by somebody whose account has no other station of the operation and took no other of those seats. Of two seats at one station that is the driven one alone. The roster cannot be opened again |
+| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, also when its offer has run out, by somebody whose account has no other station of the operation and took no other of those seats. Of two seats at one station that is the driven one alone. The roster cannot be opened again |
 | `vacancies` | How many of the `slots` are vacant. A vacancy stops nothing |
 | `slots` | `{ "unit": { "id": "#9", "name": "Atlas" }, "station": "pilot", "filled_by": "ai_npc" }` |
 | `filled_by` | `"player"`, `"human_directed_npc"` (somebody took a seat there, also when they have not activated it, and the server still knows who), `"ai_npc"`, `"automation"` or `"vacant"` |
@@ -1255,7 +1268,7 @@ one that does not exist. A ship has a station once her captain gives it to someb
 | A row of `seats` | `can_accept` | `+seat/accept <operation_id>/<seat_id>` |
 | | `can_activate` | `+seat/activate <operation_id>/<seat_id>` |
 | | `can_leave` | `+seat/leave`, which names no seat. So it is true in the row of the driven one alone |
-| `muster` | `can_lock` | `+muster/lock <operation_id>` |
+| `muster` | `can_lock` | `+muster/lock <operation_id>`, once for each operation: false when `is_locked` |
 
 **Two of them say less than their command does.** `can_activate` does not cover where the unit is, nor
 whether somebody holds the station. `can_lock` does not cover whether two seats are of one player, nor
@@ -1497,7 +1510,7 @@ work them out. Send `hull_id` to get them for another hull.
 | `right` | What the player may have done to her: `kind` is `"title"`, `"grant"`, `"lessee"`, `"salvor"` or `"retrieval"`. Null when they hold no right. `standing` is the same word, but for a ship that the player acts from it is the word of `+ship` |
 | `facility` | Where she would be worked on. Its `class` is `"workshop"` or `"carrier bay"`. When `away` is true no port's workshop has a part in it, nobody is paid, and every price is null. Without a `facility`, `facility_blocked_text` says why |
 | `sections`, `components` | Her sections with their points, and the part in each slot with the rounds of its magazine. A section is `"intact"` while its inner structure is, so judge its armor by `points` and `points_max`. `part` is what the workshop stocks for the slot, with its price |
-| `magazines` | The magazines of a ship, which are no parts of hers. Empty for a rig. The last row is her decoy canisters: its `mount` is `"decoys"`, and its `good` is null, because the workshop loads its own |
+| `magazines` | The magazines of a ship, which are no parts of hers. Empty for a rig. The last row is her decoy canisters: its `mount` is `"decoys"`, and its `good` is `"decoy_canister"`, which is drawn and bought as any other magazine's is |
 | `held_for` | Whom she is held for, after a claim on her was vacated |
 | `last_order` | The open order, or the last one. It stays when the work has ended, so read its `status`: `"open"`, `"done"` or `"canceled"` |
 
@@ -2003,6 +2016,7 @@ cap is cut only when the frame is too large.
 | `market_history`, `order_depth` | 64 | By the good's code |
 | `asks`, `whole_lots` and `bids` of a good | 12 | Best price first. A bid with no `funded_qty` comes after the rest |
 | `port.fleet` `hulls` | 16 | `active_hull_id`, `commanded_hull_id`, own, lowest number |
+| `refit` of a ship | none | By its word, `"standard"` last. A plain array |
 | `steps` of a sailing plan | none | Still to do before finished, then queue order. `position` is the place in the queue, from 1 |
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |
 | `passengers` | 32 | Live before finished, newest |

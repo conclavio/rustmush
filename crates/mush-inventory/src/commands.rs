@@ -35,7 +35,7 @@ use std::sync::Arc;
 
 use mush_core::{
     ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, IdempotencyKeyText, ModError,
-    PerceivedRef, Registrar, StateFamilyHandle,
+    ObjId, PerceivedRef, Registrar, StateFamilyHandle,
 };
 use mush_economy::VaultId;
 use serde_json::json;
@@ -312,8 +312,8 @@ fn cmd_salvage(
 
 /// **What this actor may recover, and from where.**
 ///
-/// It discloses **no other principal's wreck**: the list is `salvage::sites`, which is
-/// `may_take_from_vault` over the wreck's own endpoints and nothing else, so a captor
+/// It discloses **no other principal's wreck**: the list is `salvage::sites`, or that of the one
+/// wreck they name, which is `may_take_from_vault` over its own endpoints and nothing else, so a captor
 /// and a stranger both read `(nothing to recover)` — the same line an actor reads on a
 /// world with no wrecks in it at all.
 fn salvage_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -324,7 +324,20 @@ fn salvage_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ctx.out.info(ctx.actor, "(nothing to recover)");
         return Ok(());
     };
-    let (sites, truncated) = crate::salvage::sites(ctx.w, source.as_ref(), ctx.actor);
+    let named = ctx.args.lhs().trim();
+    let (sites, truncated) = if named.is_empty() {
+        crate::salvage::sites(ctx.w, source.as_ref(), ctx.actor)
+    } else {
+        let root = named.strip_prefix('#').unwrap_or(named).parse().map(ObjId);
+        let report = root.ok().and_then(|root| source.wreck(ctx.w, root));
+        let aboard = report.iter().flat_map(|report| {
+            let endpoints = report.endpoints().iter();
+            endpoints.map(|endpoint| (report.root(), *endpoint))
+        });
+        let theirs =
+            aboard.filter(|(_, endpoint)| crate::provider::may_take(ctx.w, ctx.actor, *endpoint));
+        (theirs.collect(), false)
+    };
     if sites.is_empty() {
         ctx.out.info(ctx.actor, "(nothing to recover)");
         return Ok(());
@@ -393,22 +406,27 @@ fn salvage_recover(
     // take from that wreck endpoint reads exactly what an actor naming a wreck that
     // never existed reads, and a captor reads it too — before and after the capture,
     // because capture does not change `may_take_from_vault`'s answer for anybody.
-    let sites = salvage_source(ctx).map_or_else(Vec::new, |source| {
-        crate::salvage::sites(ctx.w, source.as_ref(), ctx.actor).0
-    });
+    let Some(source) = salvage_source(ctx) else {
+        return Err(CmdError::msg(crate::salvage::NO_SUCH_WRECK));
+    };
+    let (source, site) = (source.as_ref(), (root, from));
     let record = ctx.action_state(&families.lots, &lot).ok().flatten();
     let held = is_held(ctx, families, lot);
-    crate::salvage::check_stranded_lot(ctx.w, ctx.actor, &sites, (root, from), record, held)
+    crate::salvage::check_stranded_lot(ctx.w, source, ctx.actor, site, record, held)
         .and_then(|()| crate::salvage::check_recovery(ctx.w, ctx.actor, policy, from, to))
         .map_err(CmdError::msg)?;
     let Some(action) = crate::salvage::action_ref(ctx.reg) else {
         return Err(CmdError::msg(crate::salvage::NO_SUCH_WRECK));
     };
     let at = ctx.w.world_ic_now().at;
+    let actor = ctx.actor;
     let attempt = ctx
         .w
         .module_state_mut::<InventoryStore>()
-        .map_or(0, |store| store.next_attempt(at));
+        .map_or(0, |store| {
+            store.name_wreck_site(actor, site);
+            store.next_attempt(at)
+        });
     ctx.submit_authoritative(
         action,
         PerceivedRef::SelfActor,

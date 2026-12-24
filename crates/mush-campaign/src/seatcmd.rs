@@ -185,9 +185,9 @@ fn standing_of(
     let store = w.module_state::<CampaignStore>()?;
     let doc = store.operation(offer.operation)?;
     if doc.runtime.state.is_terminal()
-        || offer.is_expired(&w.world_ic_now())
+        || crate::seatstate::has_lapsed(store, offer, &w.world_ic_now())
         || !may_take_seat(w, who, offer)
-        || render::lens_for(w, doc, who) == Lens::Hidden
+        || render::lens_by_terms(w, doc, who) == Lens::Hidden
     {
         return None;
     }
@@ -466,17 +466,25 @@ fn seat_lines(w: &World, now: i64, offer: &SeatOffer, standing: SeatStanding) ->
         SeatStanding::Open => ("", "It is open"),
         SeatStanding::Taken => (" (taken)", "Somebody else has it"),
     };
-    let left = offer.expires.at.saturating_sub(now).max(0);
+    let left = offer.expires.at.saturating_sub(now);
+    let time = if left > 0 {
+        format!(
+            "is offered for {} more IC days {} hours",
+            left.div_euclid(86_400),
+            left.rem_euclid(86_400).div_euclid(3_600)
+        )
+    } else {
+        // It is driven, or the lock of the roster kept it.
+        "its offer has run out".to_owned()
+    };
     format!(
-        "  {} — operation {}, station `{}`{taken}\n    {whose}. It directs {} on {}, and is \
-         offered for {} more IC days {} hours. The order: {}",
+        "  {} — operation {}, station `{}`{taken}\n    {whose}. It directs {} on {}, and {time}. \
+         The order: {}",
         offer.id,
         offer.operation,
         offer.scope.station,
         mush_core::output::display_name(w, offer.fallback.holder.0),
         mush_core::output::display_name(w, offer.scope.unit.0),
-        left.div_euclid(86_400),
-        left.rem_euclid(86_400).div_euclid(3_600),
         offer.scope.mission_order,
     )
 }
@@ -569,9 +577,9 @@ pub(crate) fn activate_gate(
     // period a second `+seat/activate` passed every check and re-ran the focus
     // bump — and `cgen` is per UNIT, so each re-run staled every OTHER crew
     // member's captured intents as well as the driver's own.
-    if crate::seatstate::proxy_focus_of(w, who).is_some_and(|(unit, station)| {
-        unit == offer.scope.unit.0 && station == offer.scope.station.as_str()
-    }) {
+    if crate::seatstate::proxy_focus_of(w, who)
+        .is_some_and(|focus| crate::seatstate::is_drive_of(focus, grant, offer))
+    {
         return Err(CmdError::msg("You are already driving that seat."));
     }
     // **A12: "frozen at acceptance" is enforced.** `seat_accept` copies the
@@ -582,7 +590,6 @@ pub(crate) fn activate_gate(
     if grant.consent_hash != offer.consent_hash
         // HIGH-29 defense-in-depth: a seat grant may only drive a live NPC.
         || !is_live_npc(w, grant.actor)
-        || offer.is_expired(&w.world_ic_now())
         || !offer.consent_intact()
     {
         return Err(no_seat());
@@ -706,16 +713,9 @@ fn roster_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<(), CmdError>
     let Some(store) = w.module_state::<CampaignStore>() else {
         return Ok(());
     };
-    let Some(report) = store.latest_muster(offer.operation).filter(|r| r.locked) else {
+    let Some(kept) = crate::seatstate::kept_seats(store, offer.operation) else {
         return Ok(());
     };
-    // The seats that the lock kept and that nobody gave up since.
-    let kept: Vec<&SeatGrant> = report
-        .slots
-        .iter()
-        .filter_map(|slot| store.seat_grant(offer.operation, slot.seat?))
-        .filter(|grant| !grant.state.is_terminal())
-        .collect();
     if !kept.iter().any(|grant| is_grant_of(grant, offer)) {
         return Err(CmdError::msg(
             "That operation's roster is locked; no further seat can be taken on it.",
@@ -845,6 +845,8 @@ fn seat_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 previous.operation.0, previous.offer.0
             ))
         })?;
+        // That seat is gone, whatever becomes of the next one.
+        ctx.out.pin_deferred();
     }
     let ticket = mush_sim::request_seat_activation(
         ctx,
@@ -893,36 +895,36 @@ fn seat_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// leaver's own grant stayed re-activatable. The grant is resolved through the
 /// audit seam now: it must be the caller's OWN.
 fn active_grant_of(w: &World, who: ObjId) -> Option<&SeatGrant> {
-    let (unit, station) = crate::seatstate::proxy_focus_of(w, who)?;
-    let account = crate::seatstate::account_of(w, who)?;
+    let focus = crate::seatstate::proxy_focus_of(w, who)?;
     let store = w.module_state::<CampaignStore>()?;
     store.seat_grants().find(|grant| {
         !grant.state.is_terminal()
             && store
                 .seat_offer(grant.operation, grant.offer)
-                .is_some_and(|offer| {
-                    offer.scope.unit.0 == unit && offer.scope.station.as_str() == station
-                })
-            && crate::seatstate::audit_is(w, grant.driver.0.as_str(), account)
+                .is_some_and(|offer| crate::seatstate::is_drive_of(focus, grant, offer))
+            && crate::seatstate::audit_is(w, grant.driver.0.as_str(), focus.account)
     })
 }
 
 /// The shared stand-down: `mush-sim` clears the narrowing, bumps the epoch and
 /// fires the declared fallback at a safe boundary; the grant becomes terminal
-/// and its audit row is forgotten.
+/// and its audit row is forgotten. Of a seat that was only accepted there is nothing to clear, and
+/// its NPC may be anywhere, or directed by another seat.
 fn stand_down(ctx: &mut Ctx<'_>, grant: &SeatGrant, offer: &SeatOffer) -> Result<(), CmdError> {
-    custody_gate(ctx.w, offer)?;
-    let station = mush_sim::StationId::new(offer.scope.station.as_str()).ok_or_else(no_seat)?;
     let seats = crate::panel::seats_read(ctx.w, grant.operation);
-    mush_sim::request_seat_activation(
-        ctx,
-        &SeatRequest::Revoke {
-            unit: offer.scope.unit.0,
-            station,
-            npc: grant.actor.0,
-        },
-    )
-    .map_err(render_seat_error)?;
+    if crate::seatstate::seat_is_live(ctx.w, grant) {
+        custody_gate(ctx.w, offer)?;
+        let station = mush_sim::StationId::new(offer.scope.station.as_str()).ok_or_else(no_seat)?;
+        mush_sim::request_seat_activation(
+            ctx,
+            &SeatRequest::Revoke {
+                unit: offer.scope.unit.0,
+                station,
+                npc: grant.actor.0,
+            },
+        )
+        .map_err(render_seat_error)?;
+    }
     let mut done = grant.clone();
     done.state = GrantState::Revoked;
     crate::seatstate::audit_forget(ctx, done.driver.0.as_str());
@@ -981,10 +983,15 @@ pub(crate) fn cmd_seat_staff(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// seat to its declared fallback **at a safe boundary**.
 fn seat_revoke(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (operation, id) = parse_seat_ref(ctx.args.raw())?;
-    render::visible_operation(ctx.w, operation, ctx.actor).ok_or_else(no_seat)?;
+    // By the terms, as [`standing_of`] asks: a seat is known by its offer before the notice is given.
     let offer = ctx
         .w
         .module_state::<CampaignStore>()
+        .filter(|store| {
+            store
+                .operation(operation)
+                .is_some_and(|doc| render::lens_by_terms(ctx.w, doc, ctx.actor) != Lens::Hidden)
+        })
         .and_then(|store| store.seat_offer(operation, id))
         .cloned()
         .ok_or_else(no_seat)?;
@@ -1104,6 +1111,11 @@ pub(crate) fn mustered_units(w: &World, who: ObjId, doc: &OperationDoc) -> Vec<U
 pub(crate) fn lock_gate(w: &World, who: ObjId, doc: &OperationDoc) -> Result<(), CmdError> {
     if !crate::commands::may_roster(w, who, doc) || doc.runtime.state.is_terminal() {
         return Err(CmdError::msg(NO_SUCH_OPERATION));
+    }
+    // A second one would count the seats that are driven then, and after a restart that shuts out
+    // every driver who has not come back yet.
+    if roster_locked(w, doc.id()) {
+        return Err(CmdError::msg("That operation's roster is already locked."));
     }
     if mustered_units(w, who, doc).len() < doc.runtime.participants.len() {
         return Err(CmdError::msg(

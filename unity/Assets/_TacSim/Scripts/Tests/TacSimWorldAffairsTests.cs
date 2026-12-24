@@ -126,9 +126,10 @@ namespace TacSim.Tests
             Answered();
             Press("SELL ALL");
             CollectionAssert.IsEmpty(_sent);
-            StringAssert.Contains("sells all the reaction mass that you hold there into the bid, 200 t at most, for 41.00cr a tonne. +market/sell 87=all", OperationRows.Shown);
+            string sell = $"+market/sell {Isidis["bid"].Str("listing_id")}=all";
+            StringAssert.Contains($"sells all the reaction mass that you hold there into the bid, 200 t at most, for 41.00cr a tonne. {sell}", OperationRows.Shown);
             Press("CONFIRM SELL ALL");
-            CollectionAssert.AreEqual(new[] { "+market/sell 87=all" }, _sent);
+            CollectionAssert.AreEqual(new[] { sell }, _sent);
         }
 
         [Test]

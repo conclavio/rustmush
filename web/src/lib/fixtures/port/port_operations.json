@@ -20,11 +20,11 @@
         "can_release": true,
         "can_renew": false,
         "claim": {
-          "contest_until_ic": 2597004,
+          "contest_until_ic": 2597022,
           "declared_ore": null,
           "epoch": 0,
           "fee_contract_id": 4,
-          "first_reading_ic": 4904,
+          "first_reading_ic": 4922,
           "floor_t": 50,
           "holder": {
             "id": "#890",
@@ -37,10 +37,10 @@
           "live": true,
           "player_held": true,
           "record_unreadable": false,
-          "registered_ic": 5004,
+          "registered_ic": 5022,
           "remaining_ic_secs": 604794,
-          "term_end_ic": 609904,
-          "term_start_ic": 5004,
+          "term_end_ic": 609922,
+          "term_start_ic": 5022,
           "worked_t": 0
         },
         "contest_blocked_text": null,
@@ -76,10 +76,10 @@
           "live": true,
           "player_held": false,
           "record_unreadable": false,
-          "registered_ic": 5098,
+          "registered_ic": 5116,
           "remaining_ic_secs": 3153599988,
-          "term_end_ic": 3153605098,
-          "term_start_ic": 5098,
+          "term_end_ic": 3153605116,
+          "term_start_ic": 5116,
           "worked_t": null
         },
         "contest_blocked_text": null,
@@ -115,10 +115,10 @@
           "live": true,
           "player_held": false,
           "record_unreadable": false,
-          "registered_ic": 5104,
+          "registered_ic": 5122,
           "remaining_ic_secs": 3153599994,
-          "term_end_ic": 3153605104,
-          "term_start_ic": 5104,
+          "term_end_ic": 3153605122,
+          "term_start_ic": 5122,
           "worked_t": null
         },
         "contest_blocked_text": null,
@@ -213,13 +213,13 @@
     "buy_blocked_text": null,
     "can_buy": true,
     "entitlement_account_id": 40,
-    "expires_ic": 14515572,
+    "expires_ic": 14515590,
     "fee_minor": 250000,
     "fee_text": "2500.00cr",
-    "first_bought_ic": 372,
+    "first_bought_ic": 390,
     "grace_ic_days": 28,
     "issuer": "freeport_registry",
-    "lapses_ic": 16934772,
+    "lapses_ic": 16934790,
     "last_contract_id": 4,
     "record_unreadable": false,
     "remaining_ic_secs": 14510462,
@@ -242,8 +242,8 @@
     "total": 1,
     "truncated": false
   },
-  "now_ic": 5110,
-  "now_utc": 5110,
+  "now_ic": 5128,
+  "now_utc": 5128,
   "open_fields": {
     "record_unreadable": false,
     "rows": [
@@ -387,7 +387,7 @@
         "is_reached_by_tv": true,
         "lease_ended": false,
         "lease_id": 5,
-        "leased_at_ic": 372,
+        "leased_at_ic": 390,
         "loans": [],
         "loans_issued": false,
         "mark": "OWP-TV-01",
@@ -406,7 +406,7 @@
         "status": "active",
         "telemetry": {
           "act": {
-            "due_ic": 5136,
+            "due_ic": 5154,
             "kind": "drive",
             "ordinal": 2,
             "remaining_ic_secs": 26
@@ -421,7 +421,7 @@
           "recent_log": {
             "rows": [
               {
-                "at_ic": 5086,
+                "at_ic": 5104,
                 "text": "Rig 1 is down the stern ramp on Ahuna Flank."
               }
             ],
@@ -434,7 +434,7 @@
           "state": "out",
           "waypoint_count": 2
         },
-        "term_ends_ic": 14515572,
+        "term_ends_ic": 14515590,
         "terms_due": 0,
         "terms_paid": 1,
         "tv_id": "#564",
@@ -472,10 +472,10 @@
           "hull_id": "#892",
           "hull_name": "Grey Tern",
           "in_space": false,
-          "left_ic": 4654,
+          "left_ic": 4672,
           "port_name": "Occator Rim",
           "recovered_by_id": "#890",
-          "recovered_ic": 4804,
+          "recovered_ic": 4822,
           "roles": [
             "custodian"
           ],
@@ -497,7 +497,7 @@
             }
           ],
           "port_name": "Occator Rim",
-          "seen_ic": 4704,
+          "seen_ic": 4722,
           "site": "occator_port"
         }
       ],
@@ -509,7 +509,7 @@
     "id": "port.operations",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "stations": {
     "rows": [
       {
@@ -541,19 +541,19 @@
         "is_assignee": false,
         "is_opener": true,
         "latest_comment": {
-          "at_utc": 5092,
+          "at_utc": 5110,
           "text": "The mast lamp is out.",
           "text_truncated": false,
           "who_id": "#890",
           "who_name": "Digger"
         },
-        "opened_utc": 5092,
+        "opened_utc": 5110,
         "opener_name": "Digger",
         "queue": "REQ",
         "status": "open",
         "tags": [],
         "title": "Rig lamp",
-        "updated_utc": 5092
+        "updated_utc": 5110
       }
     ],
     "total": 1,

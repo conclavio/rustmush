@@ -1134,6 +1134,9 @@ pub fn transit_room(ctx: &mut Ctx<'_>, way: &Way, name: &str) -> Result<ObjId, S
     if let Some(st) = state_mut(ctx) {
         st.travel.transit.insert(way.key().clone(), doc);
     }
+    // The room stands, though the journey may be refused. Without its document a restart would leave it
+    // to nobody, and the next traveler would get another.
+    ctx.out.pin_deferred();
     Ok(room)
 }
 
@@ -1199,6 +1202,8 @@ pub fn patch_room(ctx: &mut Ctx<'_>, checkpoint: &RecordKey) -> Result<ObjId, St
     if let Some(st) = state_mut(ctx) {
         st.travel.patches.insert(checkpoint.clone(), doc);
     }
+    // As in `transit_room`.
+    ctx.out.pin_deferred();
     Ok(room)
 }
 
@@ -1219,24 +1224,95 @@ pub fn watcher_at_except(
     checkpoint: &RecordKey,
     except: Option<ObjId>,
 ) -> Option<ObjId> {
-    if let Some(who) = st
-        .travel
-        .watches
-        .iter()
-        .find(|(who, wt)| &wt.checkpoint == checkpoint && Some(**who) != except)
-        .map(|(who, _)| *who)
-    {
-        return Some(who);
+    watchers_at(st, w, checkpoint, except).next()
+}
+
+/// All of whom [`watcher_at_except`] is the first.
+fn watchers_at(
+    st: &AtlasState,
+    w: &World,
+    checkpoint: &RecordKey,
+    except: Option<ObjId>,
+) -> impl Iterator<Item = ObjId> {
+    let registered = st.travel.watches.iter();
+    let registered = registered.filter(move |(_, wt)| &wt.checkpoint == checkpoint);
+    let patch = st.travel.patches.get(checkpoint).map(|d| d.room);
+    let standing = patch.into_iter().flat_map(|room| w.contents_of(room));
+    let standing = standing.copied().filter(|o| {
+        w.get(*o).is_some_and(|o| {
+            o.kind == ObjKind::Player
+                && !o.flags.contains(Flags::GOING)
+                && st.travel.journey_of(o.id).is_none()
+        })
+    });
+    let all = registered.map(|(who, _)| *who).chain(standing);
+    all.filter(move |who| Some(*who) != except)
+}
+
+/// Whether `who` is hidden, so that others do not read their name.
+fn is_hidden(w: &World, who: ObjId) -> bool {
+    w.get(who).is_some_and(|o| o.flags.contains(Flags::DARK))
+}
+
+/// The name of whoever holds a journey, as `reader` may read it. Whoever only stands at a checkpoint
+/// holds what comes by, a hidden person too.
+pub(crate) fn holder_name(w: &World, reader: ObjId, holder: ObjId) -> String {
+    if crate::frame::actor_visible_to(w, reader, holder, None, &BTreeSet::new()) {
+        display_name(w, holder)
+    } else {
+        UNSEEN_HOLDER.to_string()
     }
-    let patch = st.travel.patches.get(checkpoint)?.room;
-    w.contents_of(patch).iter().copied().find(|o| {
-        Some(*o) != except
-            && w.get(*o).is_some_and(|o| {
-                o.kind == ObjKind::Player
-                    && !o.flags.contains(Flags::GOING)
-                    && st.travel.journey_of(o.id).is_none()
-            })
-    })
+}
+
+const UNSEEN_HOLDER: &str = "Someone";
+
+/// **A hold by a stake-out is of somebody who stands there.** When its maker is gone from
+/// `checkpoint`, or is `leaving` it, the hold goes over to whoever stays: they read it, and can let
+/// the traveler go. A hidden person gets it only when nobody else stays.
+fn hand_on_holds(ctx: &mut Ctx<'_>, checkpoint: &RecordKey, leaving: Option<ObjId>) {
+    let handed: Vec<JourneyRec> = state_of(ctx)
+        .and_then(|st| {
+            let heir = watchers_at(st, ctx.w, checkpoint, leaving)
+                .min_by_key(|who| is_hidden(ctx.w, *who))?;
+            let held = st.travel.journeys.values().filter_map(|j| {
+                let JourneyState::Held {
+                    by: HoldReason::Watch { by },
+                    since,
+                } = &j.state
+                else {
+                    return None;
+                };
+                let is_here =
+                    matches!(j.here(), Some(Node::Checkpoint { key }) if key == checkpoint);
+                if !is_here || (Some(*by) != leaving && is_held_by(st, ctx.w, j, *by)) {
+                    return None;
+                }
+                let state = JourneyState::Held {
+                    by: HoldReason::Watch { by: heir },
+                    since: since.clone(),
+                };
+                Some(JourneyRec { state, ..j.clone() })
+            });
+            Some(held.collect())
+        })
+        .unwrap_or_default();
+    for journey in handed {
+        put_journey(ctx, journey);
+    }
+}
+
+/// Whether `who` holds `j` and stands where it is stopped. **Not by the name alone**: whoever has left
+/// is not told whether it still stands there.
+pub(crate) fn is_held_by(st: &AtlasState, w: &World, j: &JourneyRec, who: ObjId) -> bool {
+    matches!(&j.state, JourneyState::Held { by, .. } if by.by() == who)
+        && is_stopped_at(st, j, w.get(who).and_then(|o| o.location))
+}
+
+/// Whether `j` is held in `room`.
+pub(crate) fn is_stopped_at(st: &AtlasState, j: &JourneyRec, room: Option<ObjId>) -> bool {
+    matches!(j.state, JourneyState::Held { .. })
+        && room.is_some()
+        && j.here().and_then(|node| node_room(st, node)) == room
 }
 
 /// Where someone leaving a patch on foot ends up: where they came from, else the
@@ -1439,7 +1515,11 @@ pub(crate) fn watch_gate(st: &AtlasState, w: &World, who: ObjId) -> Result<(), S
     if is_under_way(st, w, who) {
         return Err("You are under way; you cannot watch a road from the road.".to_string());
     }
-    if st.travel.watches.contains_key(&who) {
+    // Somebody who stands at a checkpoint watches it, whether or not they staked it out.
+    let here = w.get(who).and_then(|o| o.location);
+    if st.travel.watches.contains_key(&who)
+        || here.is_some_and(|here| st.travel.patch_at(here).is_some())
+    {
         return Err("You are already staking a checkpoint out (+stakeout/end first).".to_string());
     }
     Ok(())
@@ -1937,6 +2017,12 @@ fn apply_hold(
         ..journey
     };
     let holder = reason.by();
+    // Everybody there reads the same lines.
+    let shown_holder = if is_hidden(ctx.w, holder) {
+        RichText::new().text(UNSEEN_HOLDER)
+    } else {
+        RichText::new().span(name_span(ctx.w, holder))
+    };
     let where_ = state_of(ctx)
         .map(|st| node_name(&st.records, ctx.w, &here))
         .unwrap_or_else(|| "here".to_string());
@@ -1951,7 +2037,7 @@ fn apply_hold(
             RichText::new().text(format!(
                 "The {} slows and stops at {where_}: {} is standing in the road. The doors open.",
                 display_name(ctx.w, obj),
-                display_name(ctx.w, holder)
+                shown_holder.to_plain_text()
             )),
         );
     } else {
@@ -1981,12 +2067,11 @@ fn apply_hold(
             tell(
                 ctx,
                 who,
-                format!("{} stops you at {where_}.", display_name(ctx.w, holder)),
+                format!("{} stops you at {where_}.", shown_holder.to_plain_text()),
             );
         }
     }
-    let text = RichText::new()
-        .span(name_span(ctx.w, holder))
+    let text = shown_holder
         .text(" stops ")
         .span(name_span(ctx.w, obj))
         .text(format!(" at {where_}."));
@@ -2488,7 +2573,7 @@ pub fn release(ctx: &mut Ctx<'_>, id: JourneyId, by: Option<ObjId>) -> Result<()
         }
         if let Traveler::Character(who) = journey.traveler {
             let by = by
-                .map(|b| display_name(ctx.w, b))
+                .map(|b| holder_name(ctx.w, who, b))
                 .unwrap_or_else(|| "Staff".to_string());
             tell(ctx, who, format!("{by} lets you go on from {where_}."));
         }
@@ -2746,6 +2831,12 @@ fn sweep_patches(ctx: &mut Ctx<'_>) {
             tracing::debug!(journey = %id, %error, "atlas: an unwatched hold stayed");
         }
     }
+    let watched: Vec<RecordKey> = state_of(ctx)
+        .map(|st| st.travel.patches.keys().cloned().collect())
+        .unwrap_or_default();
+    for key in watched {
+        hand_on_holds(ctx, &key, None);
+    }
     // HIGH-38: drop pending intercepts whose actor is gone or left their room,
     // and lift HoldReason::Intercept journeys when the interceptor left, is gone,
     // or exceeded MAX_INTERCEPT_HOLD_REAL_S.
@@ -2882,6 +2973,7 @@ pub fn end_watch(ctx: &mut Ctx<'_>, who: ObjId, walk_back: bool) -> Result<(), S
             tracing::debug!(journey = %id, %error, "atlas: a held traveler stayed after its watcher left");
         }
     }
+    hand_on_holds(ctx, &watch.checkpoint, Some(who));
     if let Some((patch, back)) = back_target
         && ctx.w.move_to(who, back).is_ok()
     {
@@ -2920,6 +3012,7 @@ pub fn begin_watch(ctx: &mut Ctx<'_>, who: ObjId, checkpoint: &RecordKey) -> Res
     let patch = patch_room(ctx, checkpoint)?;
     if let Err(e) = authorize_travel_move(ctx, who, patch, false) {
         retire_patch_if_idle(ctx, checkpoint);
+        ctx.out.pin_deferred();
         return Err(format!("You cannot get there: {e}"));
     }
     ctx.w
@@ -3222,12 +3315,12 @@ impl EventHook for TravelHook {
             && !j.traveler.is_carrier()
             && st.travel.is_transit(room)
         {
-            lines.push(RichText::new().text(position_line(st, w, j)));
+            lines.push(RichText::new().text(position_line(st, w, looker, j)));
         }
         if let Some(j) = st.travel.journey_of(room)
             && j.traveler.is_carrier()
         {
-            lines.push(RichText::new().text(position_line(st, w, j)));
+            lines.push(RichText::new().text(position_line(st, w, looker, j)));
         }
         lines
     }
@@ -3258,9 +3351,9 @@ impl EventHook for TravelHook {
     }
 }
 
-/// One line saying where a journey has got to — for its traveler and for staff.
+/// One line saying to `reader` where a journey has got to — for its traveler and for staff.
 #[must_use]
-pub fn position_line(st: &AtlasState, w: &World, j: &JourneyRec) -> String {
+pub fn position_line(st: &AtlasState, w: &World, reader: ObjId, j: &JourneyRec) -> String {
     let name = match &j.way {
         Way::Connection(key) => st.records.connections.get(key).map(|c| c.name.clone()),
         Way::Portal(_) => None,
@@ -3274,7 +3367,7 @@ pub fn position_line(st: &AtlasState, w: &World, j: &JourneyRec) -> String {
         (JourneyState::Held { by, .. }, _) => format!(
             "{} is stopped at {here} by {}.",
             display_name(w, j.traveler.obj()),
-            display_name(w, by.by())
+            holder_name(w, reader, by.by())
         ),
         (_, Some(ahead)) => {
             let eta = j

@@ -97,23 +97,22 @@ pub enum BayJob {
     },
     /// **Load a space hull's magazine** (doc 49 unit CC.7 part 2; Q-49-12): whole units of a
     /// space munitions good, drawn from her hold or bought from the workshop's stores
-    /// ([`super::magazines`]); or decoy canisters, which are no good yet (doc 53 Q-53-13).
+    /// ([`super::magazines`]).
     Magazine {
         /// The mount, by its id on her hull, or [`crate::definitions::space_mount::DECOY_RACK`].
         mount: ComponentId,
         /// The rounds it loads: `units` times the good's rounds a unit, never past her fit.
         rounds: i64,
-        /// The munitions good that loads it, or `None` for decoy canisters.
-        good: Option<CanonicalId>,
-        /// Whole units of `good`, 0 without one.
+        /// The munitions good that loads it.
+        good: CanonicalId,
+        /// Whole units of `good`.
         units: u64,
     },
 }
 
 impl BayJob {
     /// The least facility class that may do this job (Q-36-35): armour, mending, unjamming and
-    /// rearming in a carrier bay; rebuilding, replacing and loading what no good stands for in a
-    /// workshop only, whose own the canisters are.
+    /// rearming in a carrier bay; rebuilding and replacing in a workshop only.
     #[must_use]
     pub const fn needs(&self) -> FacilityClass {
         match self {
@@ -122,10 +121,8 @@ impl BayJob {
             | Self::Crit { .. }
             | Self::Unjam { .. }
             | Self::Rearm { .. }
-            | Self::Magazine { good: Some(_), .. } => FacilityClass::CarrierBay,
-            Self::Rebuild { .. } | Self::Replace { .. } | Self::Magazine { good: None, .. } => {
-                FacilityClass::Workshop
-            }
+            | Self::Magazine { .. } => FacilityClass::CarrierBay,
+            Self::Rebuild { .. } | Self::Replace { .. } => FacilityClass::Workshop,
         }
     }
 
@@ -217,13 +214,10 @@ impl BayJob {
             }
             Self::Magazine {
                 rounds,
-                good: Some(good),
+                good,
                 units,
                 ..
             } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
-            Self::Magazine { rounds, .. } => {
-                format!("rearm {} ({rounds} canisters)", self.target())
-            }
             Self::Replace { lot: Some(lot), .. } => format!("fit {} from {lot}", self.target()),
             _ => format!("{} {}", self.kind_word(), self.target()),
         }
@@ -816,7 +810,7 @@ mod tests {
             BayJob::Magazine {
                 mount: mount()?,
                 rounds: 10,
-                good: Some(good),
+                good,
                 units: 10,
             },
         ];
@@ -844,26 +838,6 @@ mod tests {
             let record = serde_json::to_value(&job.job)?;
             check_eq!(record["job"], serde_json::json!(job.job.kind()));
             check_eq!(quote.select(&job.job.selector()), Some(vec![job.clone()]));
-        }
-        Ok(())
-    }
-
-    /// Q-53-13: decoy canisters are the workshop's own, so a carrier's bay under way makes none.
-    /// Rounds that a good stands for load in either.
-    #[test]
-    fn only_a_workshop_loads_decoy_canisters() -> TestResult {
-        let good = Some(CanonicalId::new("pd_box")?);
-        for (good, class) in [
-            (good, FacilityClass::CarrierBay),
-            (None, FacilityClass::Workshop),
-        ] {
-            let job = BayJob::Magazine {
-                mount: ComponentId::new("decoys")?,
-                rounds: 3,
-                units: u64::from(good.is_some()),
-                good,
-            };
-            check_eq!(job.needs(), class);
         }
         Ok(())
     }

@@ -1559,6 +1559,8 @@ async fn ic12_part_one_a_leg_by_hand(phase: Phase) {
         cell("torpedo", 0),
         cell("spinal_round", 0),
         cell("pd_box", 0),
+        // Doc 53 unit CL.13b: the decoy canister.
+        cell("decoy_canister", 0),
         format!(
             "    TOTAL: {} t · {} m³",
             tacsim::port::capacity::format_tonnes(mass),

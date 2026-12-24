@@ -716,7 +716,7 @@ mod tests {
                 "your class deferred",
                 "service throttled",
                 "You can send over this link.",
-                "operator.berth Throttled: an unpaid berth (IC 292505).",
+                "operator.berth Throttled: an unpaid berth (IC 292523).",
                 "Standard admission 60 IC seconds",
                 "window 0..3600 / 86400,",
                 "now closed; aging 300",
