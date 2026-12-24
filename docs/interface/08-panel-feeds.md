@@ -509,20 +509,6 @@ cap is cut only when the frame is too large.
 | `regions` | 64 | Held by an own faction, then by name |
 | `stances` | 128 | Own, then no order to rely on |
 
-## A frame that is too large
-
-A frame takes at most 128 KiB. When it would take more, the server cuts the longest list from its
-end, then the next longest, until the frame fits. Each list it cut says `"truncated": true` and keeps
-its `total`. Everything else in the frame is complete.
-
-So check `truncated` on every list, whatever its usual length. Asking for one section alone brings
-back the rows that were cut for the size of the frame. It does not bring back rows over the list's own
-cap. Only a parameter that narrows that list can do that, and where there is none, a client cannot get
-them.
-
-A frame that is too large even with every list empty is refused with one line, such as
-`Port fleet payload too large.`
-
 ## tacsim.marks
 
 `tacsim.marks` is no port feed. It says **who has something for the player, now, in the room where they
@@ -558,6 +544,20 @@ no sections and no parameters. A sample is `web/src/lib/fixtures/port/tacsim_mar
 
 `in_progress` means that the next step of the quest can be recorded with this person now. A quest under
 way with nothing to do here has no mark, and is in the player's journal (`tacsim.quests`).
+
+## A frame that is too large
+
+A frame takes at most 128 KiB. When it would take more, the server cuts the longest list from its
+end, then the next longest, until the frame fits. Each list it cut says `"truncated": true` and keeps
+its `total`. Everything else in the frame is complete.
+
+So check `truncated` on every list, whatever its usual length. Asking for one section alone brings
+back the rows that were cut for the size of the frame. It does not bring back rows over the list's own
+cap. Only a parameter that narrows that list can do that, and where there is none, a client cannot get
+them.
+
+A frame that is too large even with every list empty is refused with one line, such as
+`Port fleet payload too large.`
 
 ## port.trade
 
