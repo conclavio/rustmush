@@ -20,6 +20,7 @@ mod contracts;
 mod coop;
 mod credit;
 mod holds;
+mod lots;
 mod market_history;
 mod my_listings;
 mod my_orders;
@@ -45,6 +46,7 @@ use self::contracts::build_contracts_json;
 use self::coop::{build_coop_offer_section, build_coop_section};
 use self::credit::build_credit_section;
 use self::holds::build_holds_json;
+use self::lots::build_lots_json;
 use self::market_history::build_market_history_json;
 use self::my_listings::build_my_listings_json;
 use self::my_orders::build_my_orders_json;
@@ -57,7 +59,7 @@ use crate::port_feed_wire::{
 };
 use crate::store::TacsimStore;
 
-/// Pulled panel feed returning live credit accounts, Co-op statement, obligations, contracts, the
+/// Pulled panel feed returning live credit accounts, lots of goods, Co-op statement, obligations, contracts, the
 /// reader's own listings and orders, 24-week price history, and venue order-book depth.
 pub const PORT_FINANCE_FEED: &str = "port.finance";
 
@@ -65,11 +67,12 @@ pub const PORT_FINANCE_FEED: &str = "port.finance";
 pub const PORT_FINANCE_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 12] = [
+pub(crate) const SECTIONS: [&str; 13] = [
     "credit",
     "accounts",
     "approvals",
     "holds",
+    "lots",
     "coop",
     "coop_offer",
     "obligations",
@@ -240,6 +243,7 @@ fn build_port_finance_frame(
     });
     frame.section("approvals", || build_approvals_json(w, reader));
     frame.section("holds", || build_holds_json(w, reader));
+    frame.section("lots", || build_lots_json(ctx, w, store, reader));
     frame.section("coop", || build_coop_section(ctx, w, store, actor));
     frame.section("coop_offer", || {
         build_coop_offer_section(ctx, w, store, actor)

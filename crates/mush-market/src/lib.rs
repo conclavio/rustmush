@@ -163,8 +163,8 @@ pub use ids::{
 pub use lot::{
     ACTION_LOT, HoldStanding, LOT_REFUSED, LapsedHold, LotError, LotOp, MAX_LOT_ENDPOINT_CHOICES,
     MAX_PAID_ENTRIES_PER_KIND, OUTCOME_ID as LOT_OUTCOME_ID, action_ref as lot_action_ref,
-    draw_fact_id, hold_ttl_real_secs, lapsed_holds, lapsed_holds_where, listing_holder,
-    listing_holder_text, listing_reservation, release_lapsed_hold,
+    draw_fact_id, hold_ttl_real_secs, is_listing_hold, lapsed_holds, lapsed_holds_where,
+    listing_holder, listing_holder_text, listing_reservation, release_lapsed_hold,
 };
 pub use module::{
     AssetSale, AvailabilityProvider, CapacityPlan, CapacityProvider, CapacityReadError,

@@ -107,7 +107,16 @@ pub const MAX_LOT_ENDPOINT_CHOICES: usize = mush_inventory::MAX_ENDPOINT_CHOICES
 /// `MAX_IDEMPOTENCY_KEY_BYTES` (128).
 #[must_use]
 pub fn listing_holder_text(listing: ListingId) -> String {
-    format!("listing/{}", listing.0)
+    format!("{LISTING_HOLDER}{}", listing.0)
+}
+
+/// What every [`listing_holder_text`] begins with.
+const LISTING_HOLDER: &str = "listing/";
+
+/// Whether `hold` is a listing's, which sells that very lot.
+#[must_use]
+pub fn is_listing_hold(hold: &mush_inventory::LotHold) -> bool {
+    hold.holder().starts_with(LISTING_HOLDER)
 }
 
 /// The **deterministic holder key** every reservation of one lot listing carries, so a

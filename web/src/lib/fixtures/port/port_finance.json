@@ -418,6 +418,70 @@
     "total": 2,
     "truncated": false
   },
+  "lots": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "can_dissolve": true,
+        "can_merge": true,
+        "can_split": true,
+        "dissolve_blocked_text": null,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "grade": 4,
+        "is_listed": false,
+        "is_personal": true,
+        "lot": "lot#101eeebf4a86de2b",
+        "merge_blocked_text": null,
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 4,
+        "split_blocked_text": null,
+        "vault_id": 168,
+        "vault_name": "FPC-D-0402 hold"
+      },
+      {
+        "can_dissolve": true,
+        "can_merge": true,
+        "can_split": true,
+        "dissolve_blocked_text": null,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "grade": 4,
+        "is_listed": false,
+        "is_personal": true,
+        "lot": "lot#2036cb6b2a239b4d",
+        "merge_blocked_text": null,
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 4,
+        "split_blocked_text": null,
+        "vault_id": 168,
+        "vault_name": "FPC-D-0402 hold"
+      },
+      {
+        "can_dissolve": false,
+        "can_merge": false,
+        "can_split": false,
+        "dissolve_blocked_text": "that lot is reserved or its identity is retired",
+        "good": "structural_alloys",
+        "good_label": "structural alloy stock",
+        "grade": 4,
+        "is_listed": true,
+        "is_personal": true,
+        "lot": "lot#31a53f0636e10470",
+        "merge_blocked_text": "that lot is reserved or its identity is retired",
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 20,
+        "split_blocked_text": "that lot is reserved or its identity is retired",
+        "vault_id": 168,
+        "vault_name": "FPC-D-0402 hold"
+      }
+    ],
+    "total": 3,
+    "truncated": false
+  },
   "market_history": {
     "rows": [
       {
@@ -1106,8 +1170,8 @@
     "total": 2,
     "truncated": false
   },
-  "now_ic": 292829,
-  "now_utc": 292829,
+  "now_ic": 292853,
+  "now_utc": 292853,
   "obligations": {
     "rows": [
       {
@@ -2222,6 +2286,7 @@
       "accounts",
       "approvals",
       "holds",
+      "lots",
       "coop",
       "coop_offer",
       "obligations",

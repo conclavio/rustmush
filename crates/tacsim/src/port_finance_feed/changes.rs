@@ -2,7 +2,8 @@
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::{Ctx, ObjId, PanelSectionHandle, World};
-use mush_economy::{Account, EconomicEvent, EconomyObserver, Written};
+use mush_economy::{Account, EconomicEvent, EconomyObserver, EconomyStore, Vault, Written};
+use mush_inventory::{EndpointRef, LotWatch};
 use mush_market::MarketWatch;
 use mush_org::PrincipalId;
 
@@ -13,6 +14,7 @@ struct Counted {
     accounts: PanelSectionHandle,
     approvals: PanelSectionHandle,
     holds: PanelSectionHandle,
+    lots: PanelSectionHandle,
     contracts: PanelSectionHandle,
     coop: PanelSectionHandle,
     my_listings: PanelSectionHandle,
@@ -29,6 +31,7 @@ pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         accounts: reg.panel_section("port.finance/accounts")?,
         approvals: reg.panel_section("port.finance/approvals")?,
         holds: reg.panel_section("port.finance/holds")?,
+        lots: reg.panel_section("port.finance/lots")?,
         contracts: reg.panel_section("port.finance/contracts")?,
         coop: reg.panel_section("port.finance/coop")?,
         my_listings: reg.panel_section("port.finance/my_listings")?,
@@ -78,13 +81,23 @@ fn followers_of(w: &World, account: &Account) -> Vec<ObjId> {
     }
 }
 
+/// Those whose `lots` have what lies in `vault`.
+fn viewers_of(w: &World, vault: &Vault) -> Vec<ObjId> {
+    match &vault.owner {
+        PrincipalId::Organization(_) => on_who(w, |reader| {
+            mush_economy::may_view_vault_by_right(w, reader, vault.id)
+        }),
+        owner => readers_of(w, owner),
+    }
+}
+
 /// Everybody on for whom `is` holds.
 fn on_who(w: &World, is: impl Fn(ObjId) -> bool) -> Vec<ObjId> {
     w.connected().filter(|reader| is(*reader)).collect()
 }
 
-/// **The ear of `port.finance`**, on the market for listings and orders and on the economy for its
-/// records. The composition wires it into both.
+/// **The ear of `port.finance`**, on the market for listings and orders, on the economy for its
+/// records and on the inventory for its lots. The composition wires it into all three.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FinanceWatch;
 
@@ -98,6 +111,16 @@ impl MarketWatch for FinanceWatch {
         if matches!(buyer, PrincipalId::Object(_)) {
             mark(w, &[|c| &c.my_orders], |w| readers_of(w, buyer));
         }
+    }
+}
+
+impl LotWatch for FinanceWatch {
+    fn lots_changed(&self, w: &mut World, endpoint: EndpointRef) {
+        mark(w, &[|c| &c.lots], |w| {
+            let economy = w.module_state::<EconomyStore>();
+            let vault = economy.and_then(|e| e.snapshot().vault(endpoint.vault()));
+            vault.map_or_else(Vec::new, |vault| viewers_of(w, vault))
+        });
     }
 }
 
@@ -123,7 +146,7 @@ impl EconomyObserver for FinanceWatch {
                 mark(w, sections, |w| followers_of(w, account));
             }
             Written::Hold(hold) => mark(w, &[|c| &c.holds], |w| {
-                let economy = w.module_state::<mush_economy::EconomyStore>();
+                let economy = w.module_state::<EconomyStore>();
                 let account = economy.and_then(|e| e.snapshot().account(hold.account));
                 let on_theirs = account.map(|account| followers_of(w, account));
                 let mut readers = on_theirs.unwrap_or_default();

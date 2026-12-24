@@ -278,8 +278,9 @@ fn crit17_housing_denies_timed_portal_before_travel_hook_intercepts() {
     );
 }
 
-/// Doc 53 unit CL.28a: the server that runs has the ear of `port.finance` on its market and on its
-/// economy, so a player is told when a bid, a debt or an account of theirs changes. TacSim's own
+/// Doc 53 unit CL.28a: the server that runs has the ear of `port.finance` on its market, on its
+/// economy and on its inventory (CL.28d), so a player is told when a bid, a debt, an account or a lot of
+/// theirs changes. TacSim's own
 /// composition, which its tests boot, installs the same ear by itself.
 #[test]
 fn a_players_bid_and_debt_are_told_to_their_panel() {
@@ -386,6 +387,50 @@ fn a_players_bid_and_debt_are_told_to_their_panel() {
         due,
     )
     .expect("the debt");
+    let vault = mush_economy::VaultId(903);
+    mush_economy::create_vault(
+        &mut ctx,
+        mush_economy::Vault {
+            id: vault,
+            owner: PrincipalId::Object(creditor),
+            scope: None,
+            name: "a chest".into(),
+            backing: mush_economy::CustodyRef::Container(creditor),
+            status: mush_economy::VaultStatus::Active,
+            revision: 1,
+        },
+    );
+    let handles = engine
+        .world
+        .module_state::<mush_inventory::InventoryHandles>();
+    let families = handles.expect("the inventory").0.clone();
+    let mut txn = engine
+        .action_transaction(&families.lots)
+        .expect("a transaction");
+    let source = mush_economy::ExternalRef {
+        provider: "test".into(),
+        kind: "seed".into(),
+        id: "1".into(),
+        revision: None,
+    };
+    let metals = mush_core::CanonicalId::new("metals").expect("a good");
+    let grade = mush_inventory::Grade::new(1).expect("a grade");
+    let at = mush_inventory::EndpointRef(vault);
+    families
+        .mint_origin(
+            &mut txn,
+            at,
+            &metals,
+            2,
+            grade,
+            source,
+            mush_inventory::LotId(1),
+        )
+        .expect("a lot");
+    let (_, installation) = txn.prepare().expect("prepares").into_parts();
+    engine
+        .install_prepared_action_announcing(installation, &mut out, &mut fx)
+        .expect("installs");
 
     let now = engine.world.now() + 2;
     engine.world.set_now(now);
@@ -410,6 +455,7 @@ fn a_players_bid_and_debt_are_told_to_their_panel() {
     let (listings, debts) = ("port.finance/my_listings", "port.finance/obligations");
     let purse = ["port.finance/accounts", "port.finance/credit"];
     assert_eq!(told(bidder), [&purse[..], &[listings, debts]].concat());
-    assert_eq!(told(creditor), [&purse[..], &[debts]].concat());
+    let lots = "port.finance/lots";
+    assert_eq!(told(creditor), [&purse[..], &[lots, debts]].concat());
     assert_eq!(told(stranger), [""; 0]);
 }

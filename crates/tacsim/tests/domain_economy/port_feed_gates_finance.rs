@@ -14,16 +14,16 @@ use serde_json::{Value, json};
 use tacsim::port_finance_feed::PORT_FINANCE_FEED;
 
 use crate::driving_rig::{
-    Rig, drain, fire, land_all, land_quietly, run, seed_lot, seed_pool, staff_hand, station_room,
-    stocked, teleport,
+    Rig, drain, fire, land_all, land_quietly, read_lots_again, run, seed_lot, seed_pool,
+    staff_hand, station_room, stocked, teleport,
 };
 use crate::ex1b_venue::{locker_vault, with_account};
 use crate::in5_production::mint;
 
 /// Every gate of these sections: where it is, its act, and the command that asks the same. An `{id}`
 /// is the row's, and a `{number}` that of a condition in it. A capture is into the account `{own}` of
-/// the one who asks, and a dispute is agreed to end in a payment.
-pub(crate) const GATES: [(&str, &str, &str); 14] = [
+/// the one who asks, and a dispute is agreed to end in a payment. A `{lot}` is the row's.
+pub(crate) const GATES: [(&str, &str, &str); 17] = [
     ("my_listings", "withdraw", "+market/withdraw {id}"),
     ("obligations", "pay", "+debts/pay {id}"),
     ("obligations", "advance", "@obligation/advance {id}"),
@@ -38,16 +38,21 @@ pub(crate) const GATES: [(&str, &str, &str); 14] = [
     ("approvals", "deny", "@econ/deny {id}"),
     ("holds", "release", "@hold/release {id}"),
     ("holds", "capture", "@hold/capture {id}={own} 1"),
+    // One unit is the least that comes off, and what is wrong with a lot is said of it alone.
+    ("lots", "split", "@inv/split {lot}=1"),
+    ("lots", "merge", "@inv/merge {lot},{lot}"),
+    ("lots", "dissolve", "@inv/dissolve {lot}"),
 ];
 const CONDITIONS: &str = "contracts/conditions";
 
-const SECTIONS: [&str; 6] = [
+const SECTIONS: [&str; 7] = [
     "my_listings",
     "my_orders",
     "obligations",
     "contracts",
     "approvals",
     "holds",
+    "lots",
 ];
 /// Those of the exchange and the debts, whose hints the stories of CL.28a read.
 const OF_THE_EXCHANGE: [&str; 3] = ["my_listings", "my_orders", "obligations"];
@@ -89,9 +94,9 @@ fn agree(rig: &mut Rig, who: ObjId) -> Value {
         for (id, row) in gates {
             let blocked = row[format!("{act}_blocked_text")].as_str();
             let Some(can) = row[format!("can_{act}")].as_bool() else {
-                // Nobody attests a fact or a time.
+                // Nobody attests a fact or a time, and one lot alone is not merged.
                 assert!(
-                    section == CONDITIONS && blocked.is_none(),
+                    (section == CONDITIONS || act == "merge") && blocked.is_none(),
                     "{section}: {row}"
                 );
                 continue;
@@ -103,6 +108,7 @@ fn agree(rig: &mut Rig, who: ObjId) -> Value {
             let command = command
                 .replace("{id}", &id.to_string())
                 .replace("{number}", &row["number"].to_string())
+                .replace("{lot}", row["lot"].as_str().unwrap_or_default())
                 .replace("{own}", &own.to_string());
             let events = rig.tw.run(who, &command);
             let said = rig.tw.seen_by(&events, who).join("\n");
@@ -133,7 +139,9 @@ fn press(rig: &mut Rig, who: ObjId, row: &Value, act: &str) -> String {
     let out = run(
         &mut rig.tw,
         who,
-        &command.replace("{id}", &row["id"].to_string()),
+        &command
+            .replace("{id}", &row["id"].to_string())
+            .replace("{lot}", row["lot"].as_str().unwrap_or_default()),
     );
     land(rig);
     out
@@ -925,4 +933,322 @@ async fn a_treasury_tells_those_who_sign_for_it() {
             "it is settled"
         );
     }
+}
+
+/// Every lot and every hold on one, by family and key.
+type Lots = BTreeMap<(&'static str, String), Value>;
+
+/// The lots and the holds on them as they are now. **What changed since `before` is announced**, as the
+/// world task does with each commit: these rigs install without it.
+fn announce_lots(rig: &mut Rig, before: &Lots) -> Lots {
+    fn all<K: Send + Sync + 'static, V: Clone + serde::Serialize + Send + Sync + 'static>(
+        rig: &Rig,
+        family: &mush_core::StateFamilyHandle<K, V>,
+    ) -> Vec<(String, Value)> {
+        let (mut found, mut after) = (Vec::new(), None::<smol_str::SmolStr>);
+        loop {
+            let state = rig.tw.engine().action_state();
+            let page = state.scan_family(family, after.as_deref(), 256);
+            let page = page.expect("the family reads");
+            found.extend(page.entries().iter().map(|entry| {
+                let value = serde_json::to_value(entry.value()).expect("json");
+                (entry.encoded_key().to_owned(), value)
+            }));
+            after = page.next_after().cloned();
+            if after.is_none() {
+                return found;
+            }
+        }
+    }
+    let inventory = rig
+        .tw
+        .world()
+        .module_state::<mush_inventory::InventoryHandles>();
+    let inventory = inventory.expect("the inventory").0.clone();
+    let of = |name: &'static str| move |(key, value)| ((name, key), value);
+    let lots = all(rig, &inventory.lots).into_iter().map(of("lots"));
+    let holds = all(rig, &inventory.lot_holds).into_iter();
+    let now: Lots = lots.chain(holds.map(of("holds"))).collect();
+    for (name, id) in [
+        ("lots", inventory.lots.descriptor().id()),
+        ("holds", inventory.lot_holds.descriptor().id()),
+    ] {
+        let known: std::collections::BTreeSet<_> = before.keys().chain(now.keys()).collect();
+        let changed = known
+            .into_iter()
+            .filter(|key| key.0 == name && before.get(*key) != now.get(*key));
+        let keys: Vec<_> = changed.map(|key| key.1.as_str().into()).collect();
+        if keys.is_empty() {
+            continue;
+        }
+        let event = mush_core::WorldEvent::ActionStateChanged {
+            owner: inventory.lots.owner().clone(),
+            family: id.clone(),
+            keys,
+        };
+        let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+        let engine = rig.tw.engine_mut();
+        engine.emit_world_event(&event, &mut out, &mut fx);
+    }
+    now
+}
+
+/// The row of `lot`.
+fn lot_row(frame: &Value, lot: LotId) -> &Value {
+    let mut rows = rows(frame, "lots").iter();
+    let row = rows.find(|row| row["lot"] == lot.to_string());
+    row.unwrap_or_else(|| panic!("no {lot}: {frame}"))
+}
+
+/// **What can be done to each lot in a vault is what `@inv` does** (doc 53c §3.11, part d): loose, alone
+/// of its kind, a single unit, a part, and held for a listing. The rows are those that `@inv/lots`
+/// prints. Each change is told to the vault's owner and to nobody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)] // one story, in order
+async fn the_lots_of_a_vault_answer_as_their_commands_do() {
+    let mut rig = stocked();
+    let mut heard = Heard::default();
+    let (owner, locker) = trader(&mut rig, "Owner", 71);
+    let (stranger, _) = trader(&mut rig, "Stranger", 72);
+    let _ = heard.all(&mut rig);
+    let mut lots = announce_lots(&mut rig, &Lots::new());
+    assert!(heard.all(&mut rig).is_empty(), "the houses' are nobody's");
+
+    // ---- (1) Five lots come in ----
+    let [first, second, single, part, gear] = [0xd1, 0xd2, 0xd3, 0xd4, 0xd5].map(LotId);
+    for (lot, good, units) in [
+        (first, "metals", 2),
+        (second, "metals", 3),
+        (single, "structural_alloys", 1),
+        (part, "tacsim.part.sensor.visual_mk1", 1),
+        (gear, "industrial_parts", 2),
+    ] {
+        seed_lot(&mut rig, locker, good, units, lot);
+    }
+    // Until the commit is told, what lies there is not known, and is not made up.
+    let behind = finance(&mut rig, owner, &["lots"]);
+    assert_eq!(behind["lots"]["record_unreadable"], true, "{behind}");
+    assert_eq!(behind["lots"]["total"], Value::Null);
+    lots = announce_lots(&mut rig, &lots);
+    let of_the_owner = told(&[(owner, "lots")]);
+    assert_eq!(heard.all(&mut rig), of_the_owner);
+    let seen = agree(&mut rig, owner);
+    assert_eq!(seen["lots"]["total"], 5, "{seen}");
+    let gates = |frame: &Value, lot| {
+        let row = lot_row(frame, lot);
+        ["can_split", "can_merge", "can_dissolve"].map(|key| row[key].as_bool())
+    };
+    let (yes, no) = (Some(true), Some(false));
+    for (lot, answers) in [
+        (first, [yes, yes, yes]),
+        (second, [yes, yes, yes]),
+        (single, [no, None, yes]),
+        (part, [no, no, no]),
+        (gear, [yes, None, yes]),
+    ] {
+        assert_eq!(gates(&seen, lot), answers, "{lot}");
+    }
+    let row = lot_row(&seen, second);
+    for (key, value) in [
+        ("good", json!("metals")),
+        ("quantity", json!(3)),
+        ("vault_id", json!(locker.0)),
+        ("vault_name", json!("locker at ceres")),
+        ("is_listed", json!(false)),
+        ("is_personal", json!(true)),
+        ("organization_id", Value::Null),
+    ] {
+        assert_eq!(row[key], value, "{key}: {row}");
+    }
+    let printed = run(&mut rig.tw, owner, &format!("@inv/lots {}", locker.0));
+    for row in rows(&seen, "lots") {
+        let word = |key: &str| row[key].as_str().expect("a word").to_owned();
+        let line = format!(
+            "  {} — {} {} (grade {})",
+            word("lot"),
+            row["quantity"],
+            word("good"),
+            row["grade"]
+        );
+        assert!(printed.contains(&line), "{line}: {printed}");
+    }
+    assert_eq!(printed.matches("lot#").count(), 5, "{printed}");
+    assert_eq!(agree(&mut rig, stranger)["lots"]["total"], 0);
+
+    // ---- (2) Two made one, and one of that ----
+    let line = format!("@inv/merge {first},{second}");
+    let _ = run(&mut rig.tw, owner, &line);
+    land(&mut rig);
+    lots = announce_lots(&mut rig, &lots);
+    assert_eq!(heard.all(&mut rig), of_the_owner);
+    let metals = |frame: &Value| -> Vec<Value> {
+        let rows = rows(frame, "lots").iter();
+        rows.filter(|row| row["good"] == "metals")
+            .cloned()
+            .collect()
+    };
+    let [made] = &metals(&agree(&mut rig, owner))[..] else {
+        panic!("one lot of metals");
+    };
+    assert_eq!(
+        (&made["quantity"], &made["can_merge"]),
+        (&json!(5), &Value::Null)
+    );
+    let _ = press(&mut rig, owner, made, "split");
+    lots = announce_lots(&mut rig, &lots);
+    assert_eq!(heard.all(&mut rig), of_the_owner);
+    let mut left: Vec<_> = metals(&agree(&mut rig, owner))
+        .iter()
+        .map(|row| row["quantity"].as_u64())
+        .collect();
+    left.sort_unstable();
+    assert_eq!(left, [Some(1), Some(4)]);
+
+    // ---- (3) Held for a listing: every act is refused at once, and nothing is staged ----
+    let seen = agree(&mut rig, owner);
+    let gear_row = lot_row(&seen, gear).clone();
+    let _ = run(
+        &mut rig.tw,
+        owner,
+        &format!("+market/post {gear} price=500"),
+    );
+    land(&mut rig);
+    lots = announce_lots(&mut rig, &lots);
+    let news = heard.all(&mut rig);
+    // The port took its fee for the listing too.
+    let theirs = news.iter().all(|(who, _)| *who == owner);
+    assert!(theirs && news.contains(&of_the_owner[0]), "{news:?}");
+    let seen = agree(&mut rig, owner);
+    let listed = lot_row(&seen, gear);
+    assert_eq!(listed["is_listed"], true, "{listed}");
+    assert_eq!(gates(&seen, gear), [no; 3], "{listed}");
+    let why = "that lot is reserved or its identity is retired";
+    assert_eq!(listed["split_blocked_text"], why);
+    assert!(drain(&mut rig.tw).is_empty(), "a refusal stages nothing");
+    let mine = only(&seen, "my_listings").clone();
+    let _ = press(&mut rig, owner, &mine, "withdraw");
+    settle(&mut rig);
+    lots = announce_lots(&mut rig, &lots);
+    assert!(heard.all(&mut rig).contains(&of_the_owner[0]));
+    assert_eq!(lot_row(&agree(&mut rig, owner), gear), &gear_row);
+
+    // ---- (4) Poured into the pool, it is no lot any more ----
+    let _ = press(&mut rig, owner, &gear_row, "dissolve");
+    let _ = announce_lots(&mut rig, &lots);
+    assert!(heard.all(&mut rig).contains(&of_the_owner[0]));
+    let seen = agree(&mut rig, owner);
+    assert_eq!(seen["lots"]["total"], 4, "{seen}");
+}
+
+/// **Who reads the lots in a vault is who `@inv/lots` lists them to** (doc 53c §3.11, part d). What staff
+/// may read for being staff is not in their list, and an organization's only when they ask. One who may
+/// look and not take is told so by every gate. Of an act that the command's own list of vaults has no room
+/// for, the feed says no as the command does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_reads_the_lots_of_a_vault_is_who_the_command_lists_them_to() {
+    let mut rig = stocked();
+    let (owner, locker) = trader(&mut rig, "Owner", 73);
+    let [keeper, viewer, purser, stranger] = [
+        ("Keeper", 74),
+        ("Viewer", 75),
+        ("Purser", 76),
+        ("Stranger", 77),
+    ]
+    .map(|(name, seed)| with_account(&mut rig, name, seed));
+    for line in [
+        "@org/create Lark".to_owned(),
+        format!("@org/grant #{}=Lark vault.view", keeper.0),
+        format!("@org/grant #{}=Lark vault.withdraw", keeper.0),
+        format!("@org/grant #{}=Lark vault.view", viewer.0),
+        format!("@org/grant #{}=Lark economy.account.post", purser.0),
+        // An officer of theirs is staff too, with no right to look into the store.
+        format!("@org/grant #{}=Lark economy.account.post", GOD.0),
+    ] {
+        let out = run(&mut rig.tw, GOD, &line);
+        assert!(!out.contains("Permission denied"), "{line}: {out}");
+    }
+    let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+    let mut orgs = orgs.expect("the organizations").state().orgs();
+    let lark = orgs.find(|org| org.name == "Lark").expect("Lark");
+    let scope = lark.root_scope;
+    drop(orgs);
+    let vault = |rig: &mut Rig, name: &str, owner: &str| {
+        let thing = mush_core::ObjKind::Thing;
+        let chest = rig.tw.world_mut().create(thing, name, GOD, None);
+        let chest = chest.expect("a chest");
+        let line = format!("@vault/create {name}=container:#{} owner={owner}", chest.0);
+        let out = run(&mut rig.tw, GOD, &line);
+        let backing = mush_economy::CustodyRef::Container(chest);
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let made = economy.expect("the economy").snapshot();
+        let made = made.vault_by_backing(&backing).map(|vault| vault.id);
+        made.unwrap_or_else(|| panic!("{line}: {out}"))
+    };
+    let of_lark = format!("org:Lark scope={}", scope.0);
+    let store = vault(&mut rig, "Lark store", &of_lark);
+    // Staff may take from every vault, and a command names the first 64 of them.
+    for _ in 0..=mush_inventory::MAX_ENDPOINT_CHOICES {
+        let _ = vault(&mut rig, "Chest", &format!("#{}", stranger.0));
+    }
+    let staffs = vault(&mut rig, "Staff chest", &format!("#{}", GOD.0));
+    let places = [
+        (locker, LotId(0xe1)),
+        (store, LotId(0xe2)),
+        (staffs, LotId(0xe3)),
+    ];
+    for (vault, lot) in places {
+        seed_lot(&mut rig, vault, "metals", 4, lot);
+    }
+    read_lots_again(&mut rig.tw);
+
+    let word = |lot: &LotId| json!(lot.to_string());
+    for (who, theirs, can) in [
+        (owner, Some(0xe1), true),
+        (keeper, Some(0xe2), true),
+        (viewer, Some(0xe2), false),
+        (purser, None, false),
+        (stranger, None, false),
+        (GOD, Some(0xe3), false),
+    ] {
+        let seen = agree(&mut rig, who);
+        let read: Vec<_> = rows(&seen, "lots")
+            .iter()
+            .map(|row| row["lot"].clone())
+            .collect();
+        let theirs: Vec<_> = theirs.iter().map(|lot| word(&LotId(*lot))).collect();
+        assert_eq!(read, theirs, "#{}: {seen}", who.0);
+        assert_eq!(seen["lots"]["total"], theirs.len(), "#{}", who.0);
+        for row in rows(&seen, "lots") {
+            assert_eq!(row["can_dissolve"], can, "#{}: {row}", who.0);
+        }
+        // Staff are answered of every vault. Their list has their own.
+        if who != GOD {
+            for (vault, lot) in places {
+                let out = run(&mut rig.tw, who, &format!("@inv/lots {}", vault.0));
+                assert_eq!(
+                    out.contains(&lot.to_string()),
+                    read.contains(&word(&lot)),
+                    "{out}"
+                );
+            }
+        }
+    }
+    let row = finance(&mut rig, viewer, &["lots"]);
+    let row = only(&row, "lots");
+    assert_eq!(
+        (
+            &row["is_personal"],
+            &row["organization_name"],
+            &row["vault_name"]
+        ),
+        (&json!(false), &json!("Lark"), &json!("Lark store"))
+    );
+    let every = json!({ "sections": ["lots"], "include_every_organization": true });
+    let all = crate::support::pull_feed(&mut rig.tw, GOD, PORT_FINANCE_FEED, every);
+    let read: Vec<_> = rows(&all, "lots").iter().map(|row| &row["lot"]).collect();
+    assert!(read.contains(&&word(&LotId(0xe2))), "{all}");
+    assert!(
+        !read.contains(&&word(&LotId(0xe1))),
+        "a person's stays theirs"
+    );
 }

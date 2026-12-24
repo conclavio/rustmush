@@ -895,6 +895,16 @@ pub(crate) fn seed_lot(rig: &mut Rig, vault: VaultId, good: &str, qty: u64, lot:
     seed_steps(rig, vault, good, qty, lot, 1);
 }
 
+/// Read again which lots lie where, as a boot does. The rigs install without the announcement that the
+/// world task makes, so the inventory's index is behind until then.
+pub(crate) fn read_lots_again(tw: &mut TestWorld) {
+    let boot = mush_core::ModuleBootData::default();
+    let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+    tw.engine_mut()
+        .module_loaded(mush_inventory::NS, boot, &mut out, &mut fx)
+        .expect("the inventory loads");
+}
+
 /// **One part lot with its provenance** (the seed): [`seed_lot`]'s single part, and the bay's
 /// provenance row a real lot always carries (Q-39-13) — a seeded origin of `condition` and
 /// `legality`. `+yard/deliver` takes only a lot whose provenance reads (doc 38a/b F-07).

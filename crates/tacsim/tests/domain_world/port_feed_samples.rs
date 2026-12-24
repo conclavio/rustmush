@@ -17,6 +17,7 @@
 //! they are under and a report to them. The rest is reached by commands.
 
 use super::*;
+use crate::driving_rig::read_lots_again;
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
 use serde_json::{Value, json};
 use tacsim::surface::claims::{BlockClaim, BlockKey, BlockTenure};
@@ -487,13 +488,20 @@ fn port_feed_samples_match_the_live_frames() {
     assert_eq!(tariff["is_on_sale"], !pending, "{board}");
     let withdraw = posted_lot(&mut rig, captain, hold);
     treasury(&mut rig, captain, mate);
+    // Two lots of metals beside the posted one, which can be made one.
+    seed_pool(&mut rig, hold, "metals", 8, LotId(90_012));
+    for _ in 0..2 {
+        let line = format!("@inv/crystallize #{}/metals=4/4", hold.0);
+        let _ = say(&mut rig, captain, &line);
+    }
+    read_lots_again(&mut rig.tw);
     let finance = support::pull_feed(
         &mut rig.tw,
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
-            "credit", "accounts", "approvals", "holds", "coop", "coop_offer", "obligations", "contracts",
-            "my_listings", "my_orders", "market_history", "order_depth",
+            "credit", "accounts", "approvals", "holds", "lots", "coop", "coop_offer", "obligations",
+            "contracts", "my_listings", "my_orders", "market_history", "order_depth",
         ] }),
     );
     let _ = say(&mut rig, captain, &withdraw);
@@ -509,6 +517,7 @@ fn port_feed_samples_match_the_live_frames() {
         "accounts",
         "approvals",
         "holds",
+        "lots",
         "obligations",
         "contracts",
         "my_listings",
@@ -517,6 +526,13 @@ fn port_feed_samples_match_the_live_frames() {
     ] {
         let _ = first(&finance, &format!("/{list}"));
     }
+    let lots = finance["lots"]["rows"].as_array().expect("the lots").iter();
+    let lots: Vec<Value> = lots
+        .map(|lot| json!([lot["good"], lot["is_listed"], lot["can_merge"]]))
+        .collect();
+    let posted = json!(["structural_alloys", true, false]);
+    let loose = json!(["metals", false, true]);
+    assert_eq!(lots, [loose.clone(), loose, posted]);
     assert_eq!(finance["coop"]["status"], "active");
     assert_eq!(finance["coop"]["in_force"], true);
     let request = &first(&finance, "/approvals")["accounts"][0];
