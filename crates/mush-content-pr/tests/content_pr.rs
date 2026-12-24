@@ -868,6 +868,26 @@ async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
         pretty(&doc)
     };
     commit_file(&repo, "cast/old.json", &newer);
+    let pins = json!({ "lists": {}, "pins": { "cast/old.json": {
+        "version": 3,
+        "digest": serde_json::from_str::<Value>(&newer).expect("json")["manifest"]["digest"],
+    } } });
+    commit_file(&repo, "shipped.json", &pins.to_string());
+    let lane_on_main = make_signed_pack_json("lane.up", 3);
+    let lane = |path: &str| {
+        json!({
+            "path": path,
+            "content": make_signed_pack_json("lane.up", 4),
+            "baseline_content": (path == "lane/up.json").then_some(&lane_on_main),
+        })
+    };
+    let old = |version: u32, pins: &[(&str, u32)]| {
+        json!({
+            "path": "cast/old.json",
+            "content": make_signed_pack_with_pins("cast.old", version, pins),
+            "baseline_content": newer,
+        })
+    };
     for (case, files, fault) in [
         (
             "the base branch's version",
@@ -908,9 +928,33 @@ async fn content_pr_refuses_a_pin_on_a_version_that_is_in_no_file() {
         (
             "an old text that the submission keeps",
             json!([
+                old(4, &[("lane.up", 3)]),
+                { "path": "cast/old-v3.json", "content": newer },
+            ]),
+            None,
+        ),
+        // R1-09-04: neither of these three loads.
+        (
+            "an old text that never shipped",
+            json!([
                 { "path": "cast/dep.json", "content": dep(2, &[("lane.up", 3)]) },
                 { "path": "cast/dep-v1.json", "content": dep(1, &[("lane.up", 2)]) },
             ]),
+            Some("Has the id cast.dep, which `crates/tacsim/content/cast/dep-v1.json` has too"),
+        ),
+        (
+            "a new file with the id of another",
+            json!([lane("lane/up_again.json")]),
+            Some("Has the id lane.up, which `crates/tacsim/content/lane/up"),
+        ),
+        (
+            "a raised pack without the pack that pins it",
+            json!([lane("lane/up.json")]),
+            Some("on the base branch `crates/tacsim/content/cast/old.json` pins lane.up@3"),
+        ),
+        (
+            "a raised pack and the pack that pins it",
+            json!([lane("lane/up.json"), old(4, &[("lane.up", 4)])]),
             None,
         ),
         (

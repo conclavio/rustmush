@@ -5,10 +5,11 @@
 //! started from, the same edit of the text that is there, and the same pins.
 //!
 //! Nothing here runs git, so what a pull request reads from the history or from the whole tree is not
-//! known: whether a missing file was deleted, and whether a pinned version is in some other file.
+//! known: whether a missing file was deleted, and whether the set fits the packs that are in no file of it.
 
 use std::path::{Path, PathBuf};
 
+use mush_content::shipped::Shipped;
 use serde::Deserialize;
 
 use crate::pull_request::{
@@ -197,7 +198,7 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
     let pins = checkout.join(SHIPPED_PATH);
     let held = std::fs::read_to_string(&pins)
         .map_err(|err| format!("`{SHIPPED_PATH}` cannot be read: {err}."))?;
-    let pinned = pin_files(&held, &written, &base_texts)?;
+    let pinned = pin_files(Shipped::parse(&held)?, &written, &base_texts)?;
     if let Some((path, reason)) = pinned.refused.first() {
         return Err(format!("`{path}`: {reason}"));
     }
