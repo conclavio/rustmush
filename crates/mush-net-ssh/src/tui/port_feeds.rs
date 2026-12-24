@@ -153,6 +153,12 @@ struct Slot {
     ask: Option<u64>,
     /// The section's number in `panel.changed` when the answer was made.
     revision: u64,
+    /// When the server that made the answer began to count, if it said so.
+    started_utc: Option<i64>,
+    /// The number of the newest request that was answered, and 0 before the first.
+    answered: u64,
+    /// The newest request that failed.
+    failed: Option<(u64, Trouble)>,
 }
 
 impl Slot {
@@ -174,6 +180,16 @@ impl Slot {
             section.old = true;
         }
         self.want();
+    }
+
+    /// Whether the answer to request `id` is news. It is none after the answer to a newer request.
+    fn takes(&mut self, id: u64) -> bool {
+        if self.ask == Some(id) {
+            self.ask = None;
+        }
+        let is_news = self.answered <= id;
+        self.answered = self.answered.max(id);
+        is_news
     }
 
     /// The number that a section goes by when nothing counts it. Which work of the operation the player
@@ -314,7 +330,7 @@ impl PortFeedStore {
     }
 
     /// The answer to request `id`: a frame, or the server's line of refusal. True for a frame that it
-    /// has taken.
+    /// has taken, and false after the answer to a newer request.
     pub fn answer(&mut self, id: u64, event: &OutputEvent) -> bool {
         let Some(at) = self.asks.iter().position(|ask| ask.id == id) else {
             return false;
@@ -342,13 +358,22 @@ impl PortFeedStore {
         let frame = Arc::new(frame.clone());
         let revisions = Some(&frame["revisions"]).filter(|told| told.is_object());
         let revisions = revisions.unwrap_or(&ask.revisions);
+        let mut taken = false;
         for slot in self.slots.iter_mut().filter(|slot| ask.asks_for(slot)) {
-            if slot.ask == Some(id) {
-                slot.ask = None;
+            if !slot.takes(id) {
+                continue;
             }
-            let told = slot.goes_by().map_or(revisions, |_| &ask.revisions);
-            slot.revision = slot.number_in(told);
-            slot.view = match frame.get(slot.section) {
+            taken = true;
+            slot.started_utc = frame["started_utc"].as_i64();
+            // When a newer request has failed, the answer is old, and only data can be marked so. The
+            // number of a newer refusal stays.
+            let newer = slot.failed.as_ref().filter(|(failed, _)| *failed > id);
+            let trouble = newer.map(|(_, trouble)| trouble.clone());
+            if trouble.is_none() {
+                let told = slot.goes_by().map_or(revisions, |_| &ask.revisions);
+                slot.revision = slot.number_in(told);
+            }
+            let view = match frame.get(slot.section) {
                 _ if off => SectionView::NotHere,
                 Some(Value::Null) => SectionView::NotHere,
                 // An answer without a section that was asked for does not say that it is empty.
@@ -357,12 +382,15 @@ impl PortFeedStore {
                     name: slot.section,
                     frame: Arc::clone(&frame),
                     // With a newer request out, this answer may already be old.
-                    old: slot.is_unread(),
-                    trouble: None,
+                    old: slot.is_unread() || trouble.is_some(),
+                    trouble: trouble.clone(),
                 }),
             };
+            if trouble.is_none() || matches!(view, SectionView::Data(_)) {
+                slot.view = view;
+            }
         }
-        !off
+        taken && !off
     }
 
     /// A `panel.changed` frame: ask again for what is on the screen, and mark the rest old.
@@ -384,7 +412,10 @@ impl PortFeedStore {
         for slot in &mut self.slots {
             let ask = self.asks.iter().find(|ask| slot.ask == Some(ask.id));
             let held = ask.map_or(slot.revision, |ask| slot.number_in(&ask.revisions));
-            if slot.number_in(revisions) != held {
+            // An answer from before the first hint can be of an earlier count.
+            let is_of_another = slot.started_utc.is_some_and(|told| told != started);
+            if is_of_another || slot.number_in(revisions) != held {
+                slot.started_utc = None;
                 slot.outdated();
             }
         }
@@ -409,6 +440,7 @@ impl PortFeedStore {
         self.revisions = Arc::default();
         for slot in &mut self.slots {
             slot.ask = None;
+            slot.started_utc = None;
             slot.outdated();
         }
     }
@@ -492,6 +524,7 @@ impl PortFeedStore {
             if slot.due {
                 continue;
             }
+            slot.failed = Some((id, trouble.clone()));
             // A refusal is the answer until the section changes. A lost answer is none.
             if matches!(trouble, Trouble::Refused(_)) {
                 slot.revision = slot.number_in(&ask.revisions);
@@ -523,6 +556,9 @@ impl PortFeedStore {
                 due: false,
                 ask: None,
                 revision: 0,
+                started_utc: None,
+                answered: 0,
+                failed: None,
             });
             self.slots.len() - 1
         });
@@ -971,6 +1007,63 @@ mod tests {
         assert!(!hulls.old && !asking);
     }
 
+    // The three stores have this story and the next.
+    #[test]
+    fn an_older_answer_after_a_newer_refusal_is_taken_but_stays_old() {
+        let mut server = RecordedServer::new();
+        server.latency = 4 * ASKED;
+        show(&mut server, "desk", "port.operations", &["notes"]);
+        server.pass(ASKED);
+        server.latency = FRAME_INTERVAL;
+        server.refusal = Some(TOO_FAST);
+        server.change(&["port.operations/notes"]);
+        server.pass(2 * ASKED);
+        assert_eq!(
+            *view(&server, "port.operations", "notes"),
+            refused(TOO_FAST)
+        );
+        server.pass(4 * ASKED);
+        let notes = data(&server, "port.operations", "notes");
+        assert_eq!(*notes.data(), sample("port_operations.json")["notes"]);
+        let trouble = Some(Trouble::Refused(TOO_FAST.to_owned()));
+        assert_eq!((notes.old, &notes.trouble), (true, &trouble));
+        // It has the number of the refusal still, so a hint for something else asks nothing.
+        server.change(&["port.finance/credit"]);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server).len(), 2);
+
+        server.refusal = None;
+        server.app.port_feeds.refresh("port.operations", &["notes"]);
+        server.pass(ANSWERED);
+        let notes = data(&server, "port.operations", "notes");
+        assert_eq!((notes.old, &notes.trouble), (false, &None));
+    }
+
+    #[test]
+    fn an_older_answer_after_a_newer_one_is_dropped() {
+        let mut server = RecordedServer::new();
+        let clock = |server: &mut RecordedServer, now: u64| {
+            server.frames.get_mut("port.trade").unwrap()["now_utc"] = json!(now);
+        };
+        clock(&mut server, 1);
+        server.latency = 4 * ASKED;
+        show(&mut server, "desk", "port.trade", &["ship"]);
+        server.pass(ASKED);
+        clock(&mut server, 2);
+        server.latency = FRAME_INTERVAL;
+        server.app.port_feeds.refresh("port.trade", &["ship"]);
+        server.pass(2 * ASKED);
+        for _ in 0..2 {
+            let ship = data(&server, "port.trade", "ship");
+            assert_eq!(ship.frame()["now_utc"], 2);
+            assert_eq!((ship.old, &ship.trouble), (false, &None));
+            // The voyage bar goes by the last answer that was taken.
+            let trade = server.app.panels().get("port.trade").unwrap();
+            assert_eq!(trade["now_utc"], 2);
+            server.pass(4 * ASKED);
+        }
+    }
+
     #[test]
     fn it_does_not_ask_a_second_time_for_a_window_that_closed() {
         let mut server = RecordedServer::new();
@@ -1197,6 +1290,35 @@ mod tests {
         let hulls = [("port.fleet", json!({ "sections": ["hulls"] }))];
         assert_eq!(asked(&mut server), hulls);
         assert!(!data(&server, "port.fleet", "hulls").old);
+    }
+
+    #[test]
+    fn an_answer_from_before_the_first_hint_is_compared_by_the_start_that_it_tells() {
+        for restarted in [true, false] {
+            let mut server = RecordedServer::new();
+            server.numbers_in_header = true;
+            show(&mut server, "desk", "port.operations", &["notes"]);
+            server.pass(ANSWERED);
+            asked(&mut server);
+            // The numbers agree.
+            server.started_utc += if restarted { 60 } else { 0 };
+            for asks in [usize::from(restarted), 0] {
+                server.change(&[]);
+                assert_eq!(data(&server, "port.operations", "notes").old, asks > 0);
+                server.pass(ANSWERED);
+                assert_eq!(asked(&mut server).len(), asks);
+                let notes = data(&server, "port.operations", "notes");
+                assert!(!notes.old);
+                assert_eq!(notes.frame()["started_utc"], server.started_utc);
+            }
+            // After a login all is asked for anyway, so the hint finds that request out and asks for no other.
+            server.started_utc += 60;
+            server.app.port_feeds.connected();
+            server.pass(ASKED);
+            server.change(&[]);
+            server.pass(ANSWERED);
+            assert_eq!(asked(&mut server).len(), 1);
+        }
     }
 
     // ---- a new login ----

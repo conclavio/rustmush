@@ -352,7 +352,13 @@ Ask again when the player changes the voyage, when the voyage of the ship or wha
 - **While the server cannot write its store, no frame comes.** After a new login or a refused resume,
   take what you hold for old until the first frame has come.
 - **An answer from before the first frame has a `started_utc` of its own.** When that frame brings
-  another one, the server was restarted in between, and the answer is old too.
+  another one, the server was restarted in between, and the answer is old too. An answer of `party` has
+  none, so nobody can tell.
+- **Answers can come in another order than their requests.** A refusal can come at once while the server still
+  works on an earlier request. When an answer comes after the refusal or the loss of a newer request, show it,
+  but as old and with that line. When it comes after the answer to a newer request, drop it.
+- **One answer starts one timer.** Where a section says to ask again when a time in it has passed, ask once.
+  A refusal of that request starts no other one: show its line and a Refresh button.
 - **An answer is at least as new as the frame that you ask on,** even when you ask at once.
 - **At most one frame comes in a second.** Apart from the first frame of a new connection, which goes
   to the player's other connections too, none comes when nothing has changed.

@@ -78,6 +78,12 @@ interface Slot {
   ask: Ask | null;
   /** The section's number in `panel.changed` when the answer was made. */
   revision: number;
+  /** When the server that made the answer began to count, and null when it did not say. */
+  startedUtc: number | null;
+  /** The number of the newest request that was answered, and 0 before the first. */
+  answered: number;
+  /** The newest request that failed. */
+  failed: { readonly ask: number; readonly trouble: Trouble } | null;
 }
 
 /** One request. It keeps its number when it is sent a second time. */
@@ -170,15 +176,15 @@ export class PortFeedStore {
     if (WHOLE_FEEDS.has(ask.feed)) {
       if (event.t !== "panel" || event.d.feed !== ask.feed) return false;
       this.#close(ask);
-      for (const slot of ask.slots) {
-        if (slot.ask === ask) slot.ask = null;
+      const slots = ask.slots.filter((slot) => takes(slot, ask));
+      for (const slot of slots) {
         const held = this.#views.get(slot.key);
         // A scene that is over is pushed again with each late vote, but no answer has it. The last
         // push stays to be read until another scene begins.
         const over = event.d.data === null && held?.state === "data" && held.frame["status"] === "closed";
-        this.#views.set(slot.key, wholeView(over ? held.frame : event.d.data, slot));
+        this.#answered(slot, ask, wholeView(over ? held.frame : event.d.data, slot));
       }
-      return true;
+      return slots.length > 0;
     }
     const frame = event.t === "panel" ? asObj(event.d.data) : null;
     const schema = asObj(frame?.["schema"]);
@@ -191,12 +197,24 @@ export class PortFeedStore {
     const off = frame["enabled"] === false;
     if (!off && paramsKey(asObj(frame["params"])) !== paramsKey(ask.params)) return false;
     this.#close(ask);
-    for (const slot of ask.slots) {
-      if (slot.ask === ask) slot.ask = null;
-      slot.revision = numberOf((goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
-      this.#views.set(slot.key, sectionView(frame, off, slot));
+    const started = frame["started_utc"];
+    const slots = ask.slots.filter((slot) => takes(slot, ask));
+    for (const slot of slots) {
+      // The number of a newer refusal stays.
+      if (failedSince(slot, ask) === null) {
+        slot.revision = numberOf((goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
+      }
+      slot.startedUtc = typeof started === "number" ? started : null;
+      this.#answered(slot, ask, sectionView(frame, off, slot));
     }
-    return true;
+    return slots.length > 0;
+  }
+
+  /** What an answer says. When a newer request has failed, the answer is old, and only data can be marked so. */
+  #answered(slot: Slot, ask: Ask, view: SectionView): void {
+    const trouble = failedSince(slot, ask);
+    if (trouble === null) this.#views.set(slot.key, view);
+    else if (view.state === "data") this.#views.set(slot.key, { ...view, old: true, trouble });
   }
 
   /** A frame of a whole feed that came unasked: `scenes` goes to everybody in the scene, and to the staff in its room. */
@@ -218,7 +236,11 @@ export class PortFeedStore {
     this.#revisions = revisions;
     for (const slot of this.#slots.values()) {
       const held = slot.ask ? numberOf(slot.ask.revisions, slot) : slot.revision;
-      if (numberOf(revisions, slot) !== held) this.#outdated(slot);
+      // An answer from before the first hint can be of an earlier count.
+      const isOfAnother = slot.startedUtc !== null && slot.startedUtc !== started;
+      if (!isOfAnother && numberOf(revisions, slot) === held) continue;
+      slot.startedUtc = null;
+      this.#outdated(slot);
     }
     this.#watched = this.#watched.filter(([feed, section]) => {
       const waits = !(`${feed}/${section}` in revisions);
@@ -232,7 +254,10 @@ export class PortFeedStore {
     for (const ask of this.#asks.values()) this.#close(ask);
     this.#startedUtc = null;
     this.#revisions = {};
-    for (const slot of this.#slots.values()) this.#outdated(slot);
+    for (const slot of this.#slots.values()) {
+      slot.startedUtc = null;
+      this.#outdated(slot);
+    }
   }
 
   /** Another character, or a server that counts anew: nothing that is held is good. */
@@ -245,7 +270,7 @@ export class PortFeedStore {
     const key = slotKey(feed, section, params);
     let slot = this.#slots.get(key);
     if (!slot) {
-      slot = { key, feed, section, params, shown: 0, due: false, ask: null, revision: 0 };
+      slot = { key, feed, section, params, shown: 0, due: false, ask: null, revision: 0, startedUtc: null, answered: 0, failed: null };
       this.#slots.set(key, slot);
     }
     return slot;
@@ -316,6 +341,7 @@ export class PortFeedStore {
       if (slot.ask !== ask) continue;
       slot.ask = null;
       if (slot.due) continue;
+      slot.failed = { ask: ask.id, trouble };
       // A refusal is the answer until the section changes. A lost answer is none.
       if (trouble.state === "refused") slot.revision = numberOf(ask.revisions, slot);
       const view = this.#views.get(slot.key);
@@ -328,6 +354,17 @@ export class PortFeedStore {
     this.#asks.delete(ask.id);
   }
 }
+
+/** Whether the answer to `ask` is news for the slot. It is none after the answer to a newer request. */
+function takes(slot: Slot, ask: Ask): boolean {
+  if (slot.ask === ask) slot.ask = null;
+  if (slot.answered > ask.id) return false;
+  slot.answered = ask.id;
+  return true;
+}
+
+/** Why a newer request than `ask` failed, or null when none did. */
+const failedSince = ({ failed }: Slot, ask: Ask): Trouble | null => (failed !== null && failed.ask > ask.id ? failed.trouble : null);
 
 const isBalance = ({ feed, section }: Slot): boolean => feed === PORT_TRADE_FEED && section === BALANCE;
 

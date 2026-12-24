@@ -270,6 +270,50 @@ describe("no answer", () => {
     }
   });
 
+  // The three stores have this story and the next.
+  it("takes an older answer after a newer refusal, but says that it is old, and why", () => {
+    feeds().show("port.operations", ["notes"]);
+    feeds().show("intel", [WHOLE]);
+    server.latencyMs = 4 * GATHER_MS;
+    vi.advanceTimersByTime(GATHER_MS);
+    server.latencyMs = LATENCY_MS;
+    server.refusal = "You're doing that too fast.";
+    server.change("port.operations/notes");
+    feeds().refresh("intel", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    const trouble = { state: "refused", text: server.refusal };
+    expect(view("port.operations", "notes")).toEqual(trouble);
+    vi.advanceTimersByTime(4 * GATHER_MS);
+    const { notes } = sample("port_operations.json");
+    expect(data("port.operations", "notes")).toMatchObject({ data: notes, old: true, trouble });
+    expect(data("intel", WHOLE)).toMatchObject({ old: true, trouble });
+    // It has the number of the refusal still, so a hint for something else asks nothing.
+    server.change("port.finance/credit");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(4);
+    server.refusal = null;
+    feeds().refresh("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.operations", "notes")).toMatchObject({ old: false, trouble: null });
+  });
+
+  it("drops an older answer after a newer one", () => {
+    const now = () => data("port.operations", "notes").frame["now_utc"];
+    const operations = server.frames["port.operations"]!;
+    operations["now_utc"] = 1;
+    feeds().show("port.operations", ["notes"]);
+    server.latencyMs = 4 * GATHER_MS;
+    vi.advanceTimersByTime(GATHER_MS);
+    operations["now_utc"] = 2;
+    server.latencyMs = LATENCY_MS;
+    feeds().refresh("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(now()).toBe(2);
+    vi.advanceTimersByTime(4 * GATHER_MS);
+    expect(now()).toBe(2);
+    expect(data("port.operations", "notes")).toMatchObject({ old: false, trouble: null });
+  });
+
   it("does not ask a second time for a window that closed", () => {
     server.silent = true;
     const close = feeds().show("port.fleet", ["hulls"]);
@@ -428,6 +472,39 @@ describe("panel.changed", () => {
     vi.advanceTimersByTime(ANSWERED_MS);
     expect(server.asked).toEqual([{ feed: "port.fleet", params: { sections: ["hulls"] } }]);
     expect(data("port.fleet", "hulls").old).toBe(false);
+  });
+
+  it("compares an answer from before the first hint by the start that it tells", () => {
+    server.numbersInHeader = true;
+    feeds().show("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    // The server was restarted, and the numbers agree.
+    server.startedUtc += 60;
+    server.change();
+    expect(data("port.operations", "notes").old).toBe(true);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+    expect(data("port.operations", "notes")).toMatchObject({ old: false, frame: { started_utc: server.startedUtc } });
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
+  });
+
+  it("asks nothing twice when the first hint tells of the same start", () => {
+    server.numbersInHeader = true;
+    feeds().show("port.operations", ["notes"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(1);
+
+    // After a login all is asked for anyway, so the hint finds that request out and asks for no other.
+    server.startedUtc += 60;
+    server.login("#7");
+    vi.advanceTimersByTime(GATHER_MS);
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(2);
   });
 });
 

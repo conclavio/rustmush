@@ -202,6 +202,21 @@ namespace TacSim.Net
             public Ask Ask;
             /// <summary>The section's number in `panel.changed` when the answer was made.</summary>
             public long Revision;
+            /// <summary>When the server that made the answer began to count, and null when it did not say.</summary>
+            public long? StartedUtc;
+            /// <summary>The number of the newest request that was answered, and 0 before the first.</summary>
+            public int Answered;
+            /// <summary>The newest request that failed, and its line.</summary>
+            public (int Id, string Trouble) Failed;
+
+            /// <summary>Whether the answer to <paramref name="ask"/> is news. It is none after the answer to a newer request.</summary>
+            public bool Takes(Ask ask)
+            {
+                if (Ask == ask) Ask = null;
+                if (Answered > ask.Id) return false;
+                Answered = ask.Id;
+                return true;
+            }
         }
 
         /// <summary>One request. It keeps its number when it is sent a second time.</summary>
@@ -336,9 +351,17 @@ namespace TacSim.Net
             var revisions = frame["revisions"].IsObject ? frame["revisions"] : ask.Revisions;
             foreach (var slot in ask.Slots)
             {
-                if (slot.Ask == ask) slot.Ask = null;
-                slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
-                SetView(slot, ViewOf(frame, off, slot));
+                if (!slot.Takes(ask)) continue;
+                slot.StartedUtc = frame["started_utc"].IsNumber ? frame.Long("started_utc") : (long?)null;
+                var view = ViewOf(frame, off, slot);
+                if (slot.Failed.Id < ask.Id)
+                {
+                    slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
+                    SetView(slot, view);
+                }
+                // When a newer request has failed, the answer is old, and only data can be marked so. The number of a newer
+                // refusal stays.
+                else if (view.State == PortSectionState.Data) SetView(slot, view.AsOld(slot.Failed.Trouble));
             }
         }
 
@@ -356,7 +379,11 @@ namespace TacSim.Net
             foreach (var slot in _slots)
             {
                 long held = slot.Ask != null ? NumberOf(slot.Ask.Revisions, slot) : slot.Revision;
-                if (NumberOf(revisions, slot) != held) Outdated(slot);
+                // An answer from before the first hint can be of an earlier count.
+                bool isOfAnother = slot.StartedUtc != null && slot.StartedUtc != started;
+                if (!isOfAnother && NumberOf(revisions, slot) == held) continue;
+                slot.StartedUtc = null;
+                Outdated(slot);
             }
             foreach (var (feed, section) in _watched.FindAll(w => revisions.ContainsKey($"{w.Feed}/{w.Section}")))
             {
@@ -374,6 +401,7 @@ namespace TacSim.Net
             foreach (var slot in _slots)
             {
                 slot.Ask = null;
+                slot.StartedUtc = null;
                 Outdated(slot);
             }
         }
@@ -506,6 +534,7 @@ namespace TacSim.Net
                 if (slot.Ask != ask) continue;
                 slot.Ask = null;
                 if (slot.Due) continue;
+                slot.Failed = (ask.Id, trouble);
                 // A refusal is the answer until the section changes. A lost answer is none.
                 if (state == PortSectionState.Refused) slot.Revision = NumberOf(ask.Revisions, slot);
                 SetView(slot, slot.View.State == PortSectionState.Data
