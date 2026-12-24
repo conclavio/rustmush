@@ -888,6 +888,15 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ATabInALineGoesOutAsASpace_AndALineBreakDoesNotGoOut()
+        {
+            _server.Client.SendLine("+scene/pose one\ttwo");
+            _server.Client.SendLine("+scene/pose one\ntwo");
+            _server.Pass(0);
+            CollectionAssert.AreEqual(new[] { "+scene/pose one two" }, _server.Commands);
+        }
+
+        [Test]
         public void TakesAFeedWithoutSectionsWhole_AndAPushOfItWithoutAsking()
         {
             _server.Frames["scenes"] = JsonNode.Parse(@"{""id"":19,""title"":""Broker Dispute""}");
