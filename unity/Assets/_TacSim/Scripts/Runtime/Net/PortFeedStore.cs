@@ -307,12 +307,12 @@ namespace TacSim.Net
 
         /// <summary>
         /// Whether a watched section is known on this connection: the first hint has come, and nothing that it names is still
-        /// asked for. A lost answer ends the wait too.
+        /// asked for. One that no window shows is not asked for. A lost answer ends the wait too.
         /// </summary>
         public bool IsSettled(string feed, string section)
         {
             var slot = Find(feed, section, null);
-            return _startedUtc != null && (slot == null || (!slot.Due && slot.Ask == null));
+            return _startedUtc != null && (slot == null || (slot.Ask == null && (!slot.Due || slot.Shown == 0)));
         }
 
         /// <summary>
