@@ -251,11 +251,12 @@ describe("rigs", () => {
       `hands rig 2 (OWP-TV-02) back to Occator. Its damage costs 120.00cr. 4880.00cr of the deposit comes back.${settles}`,
     );
     expect(leaseOffers(list(late))![0]!.names).toBe(
-      `takes 18,900.00 Cr: 2500.00cr for 168 IC days, and 15000.00cr held as a deposit.${settles}`,
+      // Without the 1400.00cr: the server takes the deposit when the account cannot pay them.
+      `takes 17,500.00 Cr: 2500.00cr for 168 IC days, and 15000.00cr held as a deposit.${settles}`,
     );
     const unknown = "It is not known what Occator takes first for rigs past their term.";
     for (const list_ of [
-      list({ ...late, owed_minor: undefined }), list({ ...late, owed_text: undefined }), list({ ...late, past_term: undefined }),
+      list({ ...late, owed_text: undefined }), list({ ...late, past_term: undefined }),
       list(late, { truncated: true }), list(late, { record_unreadable: true }),
     ]) {
       expect(rigCards(list_)[1]!.handBack).toMatchObject({ command: null, reason: unknown });

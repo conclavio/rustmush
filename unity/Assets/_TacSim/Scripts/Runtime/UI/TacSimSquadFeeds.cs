@@ -337,13 +337,13 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// What a lease and a return take before anything else, in minor units and in plain words: what the player owes for
-        /// each of their rigs past its term. Null when the list does not tell all of it.
+        /// What a lease and a return settle before anything else, in plain words: what the player owes for each of their
+        /// rigs past its term. Null when the list does not tell all of it. No sum: for a rig that the account cannot pay
+        /// for, Occator takes the deposit and nothing from the account.
         /// </summary>
-        private static (long Owed, string Words)? Settles(JsonNode rigs)
+        private static string Settles(JsonNode rigs)
         {
             if (!rigs["rows"].IsArray || rigs.Bool("truncated") || rigs.Bool("record_unreadable")) return null;
-            long owed = 0;
             var each = new List<string>();
             foreach (var row in TacSimFeedWords.Rows(rigs))
             {
@@ -351,14 +351,12 @@ namespace TacSim.UI
                 if (row.ContainsKey("past_term") && row["past_term"].IsNull) continue;
                 if (row["past_term"].Kind != JsonKind.Bool) return null;
                 if (!row.Bool("past_term")) continue;
-                if (!row["owed_minor"].IsNumber || row["owed_text"].Kind != JsonKind.String) return null;
-                owed += row.Long("owed_minor");
+                if (row["owed_text"].Kind != JsonKind.String) return null;
                 each.Add($"{row.Str("owed_text")} for {RigName(row)}");
             }
-            string words = each.Count == 0
+            return each.Count == 0
                 ? string.Empty
                 : $" First Occator takes what you owe for rigs past their term: {string.Join(", ", each)}. It keeps the deposit of each that your account cannot pay for.";
-            return (owed, words);
         }
 
         /// <summary>What a return comes to, or null when the server did not say all of it. Plain text.</summary>
@@ -425,7 +423,7 @@ namespace TacSim.UI
             // Nobody gives up what they were not told of (Q-53-7).
             if (gate.Interactable && names == null) gate = gate.Off("The server did not say what the return costs.");
             if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
-            acts.Add(TacSimAct.From("HAND BACK", gate, TacSimFieldAndRigsCommands.BuildTvReturnCommand(slot), names == null ? string.Empty : names + first?.Words));
+            acts.Add(TacSimAct.From("HAND BACK", gate, TacSimFieldAndRigsCommands.BuildTvReturnCommand(slot), names == null ? string.Empty : names + first));
 
             var detail = new List<string>();
             if (Tells("where")) detail.Add(row.ContainsKey("where") ? Of(row["where"], "text") : TacSimFeedWords.Unknown);
@@ -487,8 +485,8 @@ namespace TacSim.UI
                 // Nobody pays what they were not told (Q-53-7).
                 if (gate.Interactable && !told) gate = gate.Off("The server did not say how much it is.");
                 if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
-                string names = told && first is { } settled
-                    ? $"takes {TacSimEconomyParsers.FormatMinorCreditsCompact(row.Long("fee_minor") + row.Long("deposit_minor") + settled.Owed)}: {price}.{settled.Words}"
+                string names = told && first != null
+                    ? $"takes {TacSimEconomyParsers.FormatMinorCreditsCompact(row.Long("fee_minor") + row.Long("deposit_minor"))}: {price}.{first}"
                     : string.Empty;
                 return new TacSimActCard(
                     $"<b>{Esc(TacSimFeedWords.Capital(design.Replace('_', ' ')))}</b>: {Esc(price)}",

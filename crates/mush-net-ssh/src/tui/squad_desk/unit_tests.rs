@@ -543,14 +543,14 @@ fn what_is_owed_for_late_rigs_stands_in_a_lease_and_a_return() {
     ];
     let (lease, back) = ("escort", "Hand rig 2 (OWP-TV-02) back to Occator");
     let mut server = opened(lease, |_| {});
-    shows(&mut server, &["Enter: Lease it for 18900cr: 2500.00cr"]);
+    // Without the 1400.00cr: the server takes the deposit when the account cannot pay them.
+    shows(&mut server, &["Enter: Lease it for 17500cr: 2500.00cr"]);
     shows(&mut server, &settles);
     let mut server = opened(back, |_| {});
     shows(&mut server, &["5000.00cr of the deposit comes back."]);
     shows(&mut server, &settles);
     for change in [
-        (|list| without(&mut list["rows"][0], "owed_minor")) as fn(&mut Value),
-        |list| without(&mut list["rows"][0], "owed_text"),
+        (|list| without(&mut list["rows"][0], "owed_text")) as fn(&mut Value),
         |list| without(&mut list["rows"][0], "past_term"),
         |list| list["truncated"] = json!(true),
         |list| list["record_unreadable"] = json!(true),

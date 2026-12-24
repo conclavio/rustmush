@@ -357,9 +357,10 @@ namespace TacSim.Tests
                 return new[] { TacSimSquadFeeds.LeaseCards(list)[0].Acts[0], TacSimSquadFeeds.RigCards(list)[1].Acts.Find(act => act.Label == "HAND BACK") };
             }
             var known = Both(late);
-            Assert.AreEqual("takes 7,800cr: 1400.00cr for 168 IC days, and 5000.00cr held as a deposit." + settles, known[0].Names);
+            // Without the 1400.00cr: the server takes the deposit when the account cannot pay them.
+            Assert.AreEqual("takes 6,400cr: 1400.00cr for 168 IC days, and 5000.00cr held as a deposit." + settles, known[0].Names);
             Assert.AreEqual("hands rig 2 (TV-02) back to Occator. 5000.00cr of the deposit comes back." + settles, known[1].Names);
-            foreach (var act in Both(late.Replace("owed_minor", "x")).Concat(Both(late.Replace("owed_text", "x"))).Concat(Both(late.Replace("past_term", "x")))
+            foreach (var act in Both(late.Replace("owed_text", "x")).Concat(Both(late.Replace("past_term", "x")))
                 .Concat(Both(late, @",""truncated"":true")).Concat(Both(late, @",""record_unreadable"":true")))
             {
                 Assert.IsNull(act.Command);

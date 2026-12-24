@@ -376,24 +376,20 @@ function rigName(row: Row): string {
 }
 
 /**
- * What a lease and a return take before anything else: what the player owes for each of their rigs past its term. Null
- * when the list does not tell all of it.
+ * What a lease and a return settle before anything else, in words: what the player owes for each of their rigs past its
+ * term. Null when the list does not tell all of it. No sum: for a rig that the account cannot pay for, Occator takes the
+ * deposit and nothing from the account.
  */
-function settles(rigs: unknown): { owed: number; words: string } | null {
+function settles(rigs: unknown): string | null {
   const rows = listOf(rigs);
   if (rows === null || asRow(rigs)["truncated"] === true || unreadLine(rigs)) return null;
   // Null is the word for a rig that is held by title.
   const late = rows.filter((row) => row["past_term"] !== false && row["past_term"] !== null);
-  const owed = late.map((row) => (row["past_term"] === true ? numberIn(row["owed_minor"]) : null));
-  if (owed.includes(null) || late.some((row) => typeof row["owed_text"] !== "string")) return null;
+  if (late.some((row) => row["past_term"] !== true || typeof row["owed_text"] !== "string")) return null;
   const each = late.map((row) => `${said(row["owed_text"])} for ${rigName(row)}`).join(", ");
-  return {
-    owed: owed.reduce<number>((sum, minor) => sum + (minor ?? 0), 0),
-    words:
-      late.length === 0
-        ? ""
-        : ` First Occator takes what you owe for rigs past their term: ${each}. It keeps the deposit of each that your account cannot pay for.`,
-  };
+  return late.length === 0
+    ? ""
+    : ` First Occator takes what you owe for rigs past their term: ${each}. It keeps the deposit of each that your account cannot pay for.`;
 }
 
 /** What a return comes to, or null when the server did not say all of it. */
@@ -471,7 +467,7 @@ export function rigCards(rigs: unknown): RigCard[] {
       detail: detail.filter((part) => part !== "").join(" · "),
       acts: acts.filter((act) => act.offered),
       handBack,
-      handBackNames: names === null ? "" : names + (first?.words ?? ""),
+      handBackNames: names === null ? "" : names + (first ?? ""),
       reasons: whyOff([...acts, handBack]),
     };
   });
@@ -525,7 +521,7 @@ export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
           !gate.disabled && (!told || first === null)
             ? offAct("Lease", told ? UNSETTLED : "The server did not say how much it is.")
             : actOf("Lease", gate, buildTvLeaseCommand(typeof word === "string" ? word : null)),
-        names: told && first ? `takes ${formatMinorCredits(fee + deposit + first.owed)}: ${price}.${first.words}` : "",
+        names: told && first !== null ? `takes ${formatMinorCredits(fee + deposit)}: ${price}.${first}` : "",
       };
     }) ?? null
   );
