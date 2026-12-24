@@ -740,6 +740,9 @@ pub struct OperationRuntime {
     /// intactness re-check simply by choosing the word `abort`. The flag is written
     /// by the transition that took it, so choosing an outcome cannot set it.
     pub abandoned: bool,
+    /// Whether it was called off before it was ever activated, so that nobody was given notice of
+    /// it. Set by [`crate::settle::abandon`] alone.
+    pub dropped: bool,
     /// How many times each consumer has refused, durably. A consumer past
     /// [`MAX_CONSUMER_ATTEMPTS`] pauses **this** operation and pages level 2 — it
     /// never freezes the lane, so one operation's wall of refusals cannot starve
@@ -801,10 +804,18 @@ impl OperationRuntime {
             root: None,
             paused: None,
             abandoned: false,
+            dropped: false,
             attempts: BTreeMap::new(),
             noticed: false,
             revision: 1,
         }
+    }
+
+    /// Whether the notice was given: at the activation (`@op/activate`). Until then the operation is
+    /// a draft, and its hours still move.
+    #[must_use]
+    pub fn is_announced(&self) -> bool {
+        !self.dropped && self.state != OperationState::Declared
     }
 
     /// Re-run every documented invariant (the wire calls this).
@@ -932,6 +943,8 @@ struct OperationRuntimeWire {
     #[serde(default)]
     abandoned: bool,
     #[serde(default)]
+    dropped: bool,
+    #[serde(default)]
     attempts: BTreeMap<SmolStr, u32>,
     #[serde(default)]
     noticed: bool,
@@ -996,6 +1009,7 @@ impl TryFrom<OperationRuntimeWire> for OperationRuntime {
             root: w.root,
             paused: w.paused,
             abandoned: w.abandoned,
+            dropped: w.dropped,
             attempts: w.attempts,
             noticed: w.noticed,
             revision: w.revision,
@@ -1040,6 +1054,7 @@ impl From<OperationRuntime> for OperationRuntimeWire {
             root: r.root.clone(),
             paused: r.paused.clone(),
             abandoned: r.abandoned,
+            dropped: r.dropped,
             attempts: r.attempts.clone(),
             noticed: r.noticed,
             revision: r.revision,
