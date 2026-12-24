@@ -301,7 +301,7 @@ fn it_asks_once_when_the_window_has_opened_and_in_another_place() {
         server.deliver(&OutputEvent::Room(room));
     }
     server.pass(ANSWERED);
-    let asked: Vec<_> = server.asked.drain(..).collect();
+    let asked = std::mem::take(&mut server.asked);
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].params["sections"], json!([isidis::SECTION]));
     assert_eq!(server.commands, [""; 0]);
