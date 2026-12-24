@@ -18,7 +18,6 @@ import {
   buildGroundMunitionsRefitAdvisor,
   buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
-  buildHullResaleReadinessAdvisor,
   buildHullSelfSmeltAdvisor,
   buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
@@ -40,17 +39,15 @@ import {
   buildSupplyChainBottleneckAdvisor,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildTwoStageRelayChainPlanner,
-  buildWorkshopLaborScheduleAdvisor,
   buildWorkshopLaborTariffSchedule,
-  buildWorkshopTariffAuditor,
   evaluateAndRankJobBoardCards,
-  parseBayLines,
   parseCoopStatementLines,
   parseIndustryOrderLines,
   parseJobBoardLines,
   parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
+import { bayJob, bayOf } from "../fixtures/heldFeeds";
 import { portRef, postedBid } from "./reference";
 import {
   compareGroundWashFamilies,
@@ -150,31 +147,14 @@ describe("the size of a good", () => {
 });
 
 describe("the workshop cards", () => {
-  const JAMMED = [
-    "Line Tank (#44) stands in a workshop.",
-    "  hull      intact     100/100",
-    "      cannon    jammed",
-  ];
-
   it("give a rate only where there is a workshop (B-232, B-239)", () => {
     for (const { venue, workshop } of PORTS) {
       const rate = workshop?.multiplier_permille ?? 0;
       const tariff = buildWorkshopLaborTariffSchedule({ venueId: venue });
-      const schedule = buildWorkshopLaborScheduleAdvisor({ venueId: venue });
-      expect([tariff.localMultiplierPermille, schedule.localMultiplierPermille], venue).toEqual([rate, rate]);
-      expect([tariff.status === "no_workshop", schedule.status === "no_workshop"], venue).toEqual([!workshop, !workshop]);
-      if (!workshop) expect(`${tariff.statusLabel} ${schedule.statusLabel}`, venue).toBe("No Workshop Here No Workshop Here");
+      expect(tariff.localMultiplierPermille, venue).toBe(rate);
+      expect(tariff.status === "no_workshop", venue).toBe(!workshop);
+      if (!workshop) expect(tariff.statusLabel, venue).toBe("No Workshop Here");
     }
-    const away = buildWorkshopLaborScheduleAdvisor({ venueId: "isidis" }, parseBayLines(JAMMED));
-    expect(away).toMatchObject({ status: "no_workshop", estimatedLocalLaborMinor: 0, estimatedStickneyLaborMinor: 20_000 });
-    expect(away.advisoryNote).toContain("about 200cr at Stickney");
-  });
-
-  it("bill a jammed part as a repair, on both cards (B-239)", () => {
-    const bay = parseBayLines(JAMMED);
-    const schedule = buildWorkshopLaborScheduleAdvisor({ venueId: "ceres" }, bay);
-    expect(schedule).toMatchObject({ damagedComponentsCount: 1, estimatedLocalLaborMinor: 24_000 });
-    expect(buildWorkshopTariffAuditor(bay).damagedComponentsCount).toBe(1);
   });
 });
 
@@ -187,9 +167,7 @@ describe("the cards on the port here", () => {
     for (const trade of [flight, null]) {
       const relay = buildRelayTrunkCoverageAtlas(trade);
       expect(relay).toMatchObject({ localPortId: "", isLocalPortCovered: false, status: "no_port", statusLabel: "No Port Here" });
-      for (const card of [buildWorkshopLaborTariffSchedule(trade), buildWorkshopLaborScheduleAdvisor(trade)]) {
-        expect(card).toMatchObject({ localPortId: "", localMultiplierPermille: 0, status: "no_workshop", statusLabel: "No Port Here" });
-      }
+      expect(buildWorkshopLaborTariffSchedule(trade)).toMatchObject({ localPortId: "", localMultiplierPermille: 0, status: "no_workshop", statusLabel: "No Port Here" });
     }
   });
 });
@@ -291,16 +269,6 @@ describe("the customs card", () => {
     // 7 t at 40 cr, 5% of it.
     expect(card).toMatchObject({ isidisDutiableUnits: 7, isidisImportDutyMinor: 1_400 });
     expect(card.rows).toHaveLength(1);
-  });
-});
-
-describe("the hull resale card", () => {
-  it("is not ready for a player with no hull (B-281)", () => {
-    const none = buildHullResaleReadinessAdvisor({ venueId: "ceres", hullId: null });
-    expect(none).toMatchObject({ status: "blocked", statusLabel: "1 Resale Blocker(s)" });
-    expect(none.gates[0]).toMatchObject({ gateId: "hull_known", passed: false, detail: "No ship of yours is here." });
-    expect(none.advisoryNote).not.toContain("#<hull>");
-    expect(buildHullResaleReadinessAdvisor({ venueId: "ceres", hullId: "#77" }).statusLabel).toBe("Ready to List");
   });
 });
 
@@ -780,7 +748,7 @@ describe("one cheap listing (B-041)", () => {
 
   it("does not price a restock of the magazines, or a works batch beside it", () => {
     // The rotary lacks 8 boxes. One is for sale at 1 cr.
-    const bay = parseBayLines(["Escort (#88) stands in a workshop.", "  hull      intact     400/400", "      pdc_rotary  intact  0/4000 rounds"]);
+    const bay = bayOf({}, bayJob("magazine:pdc_rotary", 20, { job: { kind: "magazine", good: "pd_box", rounds: 4_000, units: 8 } }));
     const ref = (good: string) => GOODS.find((g) => g.id === good)!.reference_major * 100;
     const restock = (...asks: ReturnType<typeof ask>[]) => {
       const plan = buildMunitionsRestockPlan({ venueId: "ceres", asks }, bay);
@@ -804,12 +772,9 @@ describe("one cheap listing (B-041)", () => {
     };
     const value = 100 + 49 * 4_000 + 30 * 1_000;
     const charter = parseCoopStatementLines(["Statement: the Salt Moth (FPC-D-01-01), First Captain program.", "Charter: in force."]);
-    expect(buildCoopDormancyAndReleaseGuard(trade, charter)).toMatchObject({
+    expect(buildCoopDormancyAndReleaseGuard(trade, charter, bayOf())).toMatchObject({
       forfeitValueMinor: value, status: "high_forfeit_exposure", statusLabel: "Forfeit Risk 2,261cr",
     });
-    const resale = buildHullResaleReadinessAdvisor(trade);
-    expect(resale.fuelAndStoresForfeitMinor).toBe(value);
-    expect(resale.advisoryNote).toContain("Include 2,261cr of onboard fuel/stores");
   });
 
   it("does not say that a good is sold here when its price is from elsewhere", () => {

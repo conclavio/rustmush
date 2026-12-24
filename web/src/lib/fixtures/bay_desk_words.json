@@ -1,0 +1,1167 @@
+{
+ "cases": [
+  {
+   "name": "a rig with whole structure, lost armor and a jammed mount",
+   "row": {
+    "hull_id": "#77",
+    "hull_name": "Phoenix",
+    "mark": "RIG-01",
+    "unit": "tacsim.unit.line_tank",
+    "class": "rig",
+    "docked": false,
+    "port": "ceres_port",
+    "venue": "ceres",
+    "port_name": "Ceres Freeport",
+    "standing": "title",
+    "right": {
+     "kind": "title",
+     "text": "title (everything)"
+    },
+    "facility": {
+     "facility_id": "#4",
+     "class": "workshop",
+     "away": false,
+     "multiplier_permille": 1250
+    },
+    "facility_blocked_text": null,
+    "condition": "operational",
+    "needs_repair": true,
+    "structure_damage": null,
+    "sections": [
+     {
+      "section": "hull",
+      "condition": "intact",
+      "points": 400,
+      "points_max": 400
+     },
+     {
+      "section": "turret",
+      "condition": "intact",
+      "points": 120,
+      "points_max": 200
+     }
+    ],
+    "components": [
+     {
+      "component": "turret.cannon",
+      "section": "turret",
+      "condition": "jammed",
+      "rounds": 30,
+      "rounds_max": 40,
+      "part": {
+       "good": "tacsim.part.weapon.cannon_105",
+       "good_label": "105 mm cannon",
+       "price_minor": 900000,
+       "price_text": "9000.00cr"
+      },
+      "can_strip": true,
+      "strip_blocked_text": null
+     },
+     {
+      "component": "turret.radar",
+      "section": "turret",
+      "condition": "destroyed",
+      "rounds": null,
+      "rounds_max": null,
+      "part": {
+       "good": "tacsim.part.sensor.radar_mk1",
+       "good_label": "radar, mark 1",
+       "price_minor": 20000,
+       "price_text": "200.00cr"
+      },
+      "can_strip": false,
+      "strip_blocked_text": "There is no part in that slot."
+     },
+     {
+      "component": "hull.power",
+      "section": "hull",
+      "condition": "intact",
+      "rounds": null,
+      "rounds_max": null,
+      "part": null,
+      "can_strip": true,
+      "strip_blocked_text": null
+     }
+    ],
+    "magazines": [],
+    "held_for": null,
+    "under_sale": false,
+    "scrapped_ic": null,
+    "scrapped_kg": 0,
+    "bale": {
+     "alloys_kg": 450,
+     "fittings_kg": 220
+    },
+    "berthed": {
+     "workshop_id": "#4",
+     "workshop_name": "Refit Hall",
+     "carrier_id": "#3",
+     "bay_room_id": "#9",
+     "at_ic": 100
+    },
+    "last_order": null,
+    "shop_bale": null,
+    "orders_total": 0,
+    "repaired_kg": 0,
+    "loaded_kg": 0,
+    "settling": false,
+    "record_unreadable": false,
+    "quote": {
+     "jobs": [
+      {
+       "job": {
+        "kind": "armor",
+        "section": "turret"
+       },
+       "text": "armor turret",
+       "selector": "armor:turret",
+       "target": "turret",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 7200,
+       "cost_minor": 12000,
+       "cost_text": "120.00cr",
+       "part_minor": 0,
+       "part_text": "0.00cr",
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": null
+      },
+      {
+       "job": {
+        "kind": "unjam",
+        "component": "turret.cannon"
+       },
+       "text": "unjam turret.cannon",
+       "selector": "unjam:turret.cannon",
+       "target": "turret.cannon",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 1800,
+       "cost_minor": 1500,
+       "cost_text": "15.00cr",
+       "part_minor": 0,
+       "part_text": "0.00cr",
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": null
+      },
+      {
+       "job": {
+        "kind": "rearm",
+        "component": "turret.cannon",
+        "rounds": 10,
+        "good": "ammo_he_105",
+        "units": 10
+       },
+       "text": "rearm turret.cannon (10 rounds, 10 ammo_he_105)",
+       "selector": "rearm:turret.cannon",
+       "target": "turret.cannon",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 1800,
+       "cost_minor": 3000,
+       "cost_text": "30.00cr",
+       "part_minor": 0,
+       "part_text": "0.00cr",
+       "can_order": false,
+       "order_blocked_text": "The work draws 10 ammo_he_105 from the carrier's hold, which carries 4.",
+       "fits": null
+      },
+      {
+       "job": {
+        "kind": "replace",
+        "component": "turret.radar"
+       },
+       "text": "replace turret.radar",
+       "selector": "replace:turret.radar",
+       "target": "turret.radar",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 14400,
+       "cost_minor": 40000,
+       "cost_text": "400.00cr",
+       "part_minor": 20000,
+       "part_text": "200.00cr",
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": {
+        "rows": [
+         {
+          "selector": "turret.radar lot#0000000000000009",
+          "condition": "intact",
+          "can_fit": true,
+          "fit_blocked_text": null
+         },
+         {
+          "selector": "turret.radar lot#000000000000000a",
+          "condition": null,
+          "can_fit": false,
+          "fit_blocked_text": "That part is hot; the workshop will not fit it."
+         }
+        ],
+        "total": 3,
+        "truncated": true
+       }
+      }
+     ],
+     "total": {
+      "fee_minor": 76500,
+      "fee_text": "765.00cr",
+      "duration_ic_secs": 25200,
+      "can_order": false,
+      "order_blocked_text": "The work draws 10 ammo_he_105 from the carrier's hold, which carries 4."
+     },
+     "draws": [
+      {
+       "good": "structural_alloys",
+       "good_label": "structural alloy stock",
+       "units": 1,
+       "source": "hold"
+      },
+      {
+       "good": "ammo_he_105",
+       "good_label": "105 mm HE",
+       "units": 10,
+       "source": "hold"
+      }
+     ],
+     "bale_after": {
+      "alloys_kg": 1290,
+      "fittings_kg": 180
+     },
+     "berth_cost_minor": 18000,
+     "berth_cost_text": "180.00cr"
+    },
+    "can_order": true,
+    "order_blocked_text": null,
+    "can_cancel": false,
+    "cancel_blocked_text": "That hull has no open order.",
+    "can_berth": false,
+    "berth_blocked_text": "That hull is in the workshop already.",
+    "scrap": {
+     "can_scrap": true,
+     "scrap_blocked_text": null,
+     "credit_minor": 1234500,
+     "credit_text": "12345.00cr"
+    },
+    "bale_return": {
+     "can_return": true,
+     "return_blocked_text": null,
+     "credit_minor": 21000,
+     "credit_text": "210.00cr"
+    },
+    "stow_targets": [
+     {
+      "hull_id": "#3",
+      "hull_name": "Salt Moth",
+      "can_stow": true,
+      "stow_blocked_text": null
+     },
+     {
+      "hull_id": "#12",
+      "hull_name": "Dunnage",
+      "can_stow": false,
+      "stow_blocked_text": "Her bay will not take her: every slot is taken."
+     }
+    ]
+   },
+   "picked": [
+    "armor:turret",
+    "unjam:turret.cannon",
+    "rearm:turret.cannon"
+   ],
+   "words": [
+    "Phoenix (#77)",
+    "== Her state",
+    "Condition: operational, needs repair.",
+    "She stands in a workshop, where labor is at 1.25 times the base rate.",
+    "Berthed in Refit Hall.",
+    "Your right: title (everything).",
+    "Her bale: 450 kg of alloys and 220 kg of fittings.",
+    "== Work",
+    "armor turret: 120.00cr, 2h00",
+    "  Order armor turret for 120.00cr, in 2h00 IC time -> +bay/order #77=armor:turret",
+    "unjam turret.cannon: 15.00cr, 0h30",
+    "  Order unjam turret.cannon for 15.00cr, in 0h30 IC time -> +bay/order #77=unjam:turret.cannon",
+    "rearm turret.cannon (10 rounds, 10 ammo_he_105): 30.00cr, 0h30",
+    "  off: Order rearm turret.cannon (10 rounds, 10 ammo_he_105) -> +bay/order #77=rearm:turret.cannon: The work draws 10 ammo_he_105 from the carrier's hold, which carries 4.",
+    "replace turret.radar: 400.00cr and 200.00cr for the part, 4h00",
+    "  Order replace turret.radar for 400.00cr and 200.00cr for the part, in 4h00 IC time -> +bay/order #77=replace:turret.radar",
+    "From the hold: turret.radar lot#0000000000000009, intact",
+    "  Fit turret.radar lot#0000000000000009 from the hold for 400.00cr, in 4h00 IC time -> +bay/fit #77=turret.radar lot#0000000000000009",
+    "From the hold: turret.radar lot#000000000000000a, unknown",
+    "  off: Fit turret.radar lot#000000000000000a from the hold -> +bay/fit #77=turret.radar lot#000000000000000a: That part is hot; the workshop will not fit it.",
+    "1 more not shown.",
+    "All the work: 765.00cr, 7h00",
+    "  off: Order all the work -> +bay/order #77=all: The work draws 10 ammo_he_105 from the carrier's hold, which carries 4.",
+    "It takes 1 of structural alloy stock from the hold.",
+    "It takes 10 of 105 mm HE from the hold.",
+    "Her bale after it: 1290 kg of alloys and 180 kg of fittings.",
+    "The berth itself costs the workshop 180.00cr.",
+    "== Sections",
+    "hull: intact, 400/400 points",
+    "turret: intact, 120/200 points",
+    "== Parts",
+    "turret.cannon on turret: jammed, 30/40 rounds. A new one is 105 mm cannon, 9000.00cr",
+    "  Take turret.cannon off her into the hold -> +bay/strip #77=turret.cannon",
+    "turret.radar on turret: destroyed. A new one is radar, mark 1, 200.00cr",
+    "  off: Take turret.radar off her into the hold -> +bay/strip #77=turret.radar: There is no part in that slot.",
+    "hull.power on hull: intact",
+    "  Take hull.power off her into the hold -> +bay/strip #77=hull.power",
+    "== Berth and scrap",
+    "Her berth: a workshop takes her out of her carrier's bay",
+    "  off: Berth her in the workshop -> +bay/berth #77 (one press): That hull is in the workshop already.",
+    "A carrier for her: Salt Moth (#3)",
+    "  Stow her in Salt Moth (#3) -> +bay/stow #77=#3 (one press)",
+    "A carrier for her: Dunnage (#12)",
+    "  off: Stow her in Dunnage (#12) -> +bay/stow #77=#12 (one press): Her bay will not take her: every slot is taken.",
+    "Her bale: the workshop pays 210.00cr",
+    "  Sell what is left of her bale, and get 210.00cr -> +bay/return #77",
+    "Her hull: the workshop pays 12345.00cr",
+    "  Break her up for good, and get 12345.00cr -> +bay/scrap #77"
+   ],
+   "together": "Order armor turret, unjam turret.cannon for 135cr, in 2h30 IC time -> +bay/order #77=armor:turret,unjam:turret.cannon"
+  },
+  {
+   "name": "two jobs that load the same rounds have no price together",
+   "row": {
+    "hull_id": "#3",
+    "hull_name": "Salt Moth",
+    "mark": "RIG-01",
+    "unit": "tacsim.unit.line_tank",
+    "class": "Dray",
+    "docked": true,
+    "port": "ceres_port",
+    "venue": "ceres",
+    "port_name": "Ceres Freeport",
+    "standing": "title",
+    "right": {
+     "kind": "salvor",
+     "text": "salvage custody (repair at your own risk)"
+    },
+    "facility": {
+     "facility_id": "#4",
+     "class": "workshop",
+     "away": false,
+     "multiplier_permille": 1000
+    },
+    "facility_blocked_text": null,
+    "condition": "operational",
+    "needs_repair": false,
+    "structure_damage": null,
+    "sections": [
+     {
+      "section": "hull",
+      "condition": "intact",
+      "points": 500,
+      "points_max": 500
+     }
+    ],
+    "components": [
+     {
+      "component": "drive",
+      "section": "hull",
+      "condition": null,
+      "rounds": null,
+      "rounds_max": null,
+      "part": null,
+      "can_strip": false,
+      "strip_blocked_text": "That hull is up for sale; nothing comes off or goes on until she is sold or the sale is withdrawn or lapses."
+     }
+    ],
+    "magazines": [
+     {
+      "mount": "tube.1",
+      "good": "torpedo_lr",
+      "good_label": "long torpedo",
+      "rounds": 2,
+      "rounds_max": 4
+     },
+     {
+      "mount": "tube.2",
+      "good": "torpedo_lr",
+      "good_label": "long torpedo",
+      "rounds": 3,
+      "rounds_max": 4
+     },
+     {
+      "mount": "decoys",
+      "good": null,
+      "good_label": null,
+      "rounds": 8,
+      "rounds_max": 8
+     }
+    ],
+    "held_for": {
+     "kind": "object",
+     "id": "#8",
+     "name": "Alice"
+    },
+    "under_sale": true,
+    "scrapped_ic": null,
+    "scrapped_kg": 0,
+    "bale": null,
+    "berthed": null,
+    "last_order": {
+     "seq": 4,
+     "status": "canceled",
+     "facility_class": "workshop",
+     "facility_id": "#4",
+     "fee_minor": 950,
+     "fee_text": "9.50cr",
+     "started_ic": 0,
+     "due_ic": 10,
+     "remaining_ic_secs": 0,
+     "paused_remaining_ic_secs": null,
+     "closed_ic": 5,
+     "note": "canceled by order",
+     "right": "title",
+     "job_count": 0,
+     "jobs": [],
+     "settling": false
+    },
+    "shop_bale": null,
+    "orders_total": 0,
+    "repaired_kg": 0,
+    "loaded_kg": 0,
+    "settling": false,
+    "record_unreadable": false,
+    "quote": {
+     "jobs": [
+      {
+       "job": {
+        "kind": "magazine",
+        "mount": "tube.1",
+        "rounds": 2,
+        "good": "torpedo_lr",
+        "units": 2
+       },
+       "text": "rearm tube.1 (2 rounds, 2 torpedo_lr)",
+       "selector": "magazine:tube.1",
+       "target": "tube.1",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 3600,
+       "cost_minor": 200,
+       "cost_text": "2.00cr",
+       "part_minor": 0,
+       "part_text": "0.00cr",
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": null
+      },
+      {
+       "job": {
+        "kind": "magazine",
+        "mount": "tube.2",
+        "rounds": 1,
+        "good": "torpedo_lr",
+        "units": 1
+       },
+       "text": "rearm tube.2 (1 rounds, 1 torpedo_lr)",
+       "selector": "magazine:tube.2",
+       "target": "tube.2",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 3600,
+       "cost_minor": 100,
+       "cost_text": "1.00cr",
+       "part_minor": 250000,
+       "part_text": "2500.00cr",
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": null
+      }
+     ],
+     "total": {
+      "fee_minor": 250300,
+      "fee_text": "2503.00cr",
+      "duration_ic_secs": 7200,
+      "can_order": true,
+      "order_blocked_text": null
+     },
+     "draws": [
+      {
+       "good": "torpedo_lr",
+       "good_label": "long torpedo",
+       "units": 2,
+       "source": "hold"
+      },
+      {
+       "good": "torpedo_lr",
+       "good_label": "long torpedo",
+       "units": 1,
+       "source": "stores"
+      }
+     ],
+     "bale_after": null,
+     "berth_cost_minor": 6000,
+     "berth_cost_text": "60.00cr"
+    },
+    "can_order": true,
+    "order_blocked_text": null,
+    "can_cancel": false,
+    "cancel_blocked_text": "That hull has no open order.",
+    "can_berth": false,
+    "berth_blocked_text": "That hull is in the workshop already.",
+    "scrap": {
+     "can_scrap": false,
+     "scrap_blocked_text": "Only the title holder scraps a hull.",
+     "credit_minor": null,
+     "credit_text": null
+    },
+    "bale_return": {
+     "can_return": false,
+     "return_blocked_text": "That hull has no bale.",
+     "credit_minor": null,
+     "credit_text": null
+    },
+    "stow_targets": null
+   },
+   "picked": [
+    "magazine:tube.1",
+    "magazine:tube.2"
+   ],
+   "words": [
+    "Salt Moth (#3)",
+    "== Her state",
+    "Condition: operational, needs no repair.",
+    "She stands in a workshop, where labor is at 1 times the base rate.",
+    "Your right: salvage custody (repair at your own risk).",
+    "At your risk: the claim on her is open, and a failed claim repays nothing.",
+    "She is held for Alice.",
+    "She is up for sale.",
+    "== Her last order",
+    "Order 4 in a workshop for 9.50cr: canceled (canceled by order).",
+    "== Work",
+    "rearm tube.1 (2 rounds, 2 torpedo_lr): 2.00cr, 1h00",
+    "  Order rearm tube.1 (2 rounds, 2 torpedo_lr) for 2.00cr, in 1h00 IC time -> +bay/order #3=magazine:tube.1",
+    "rearm tube.2 (1 rounds, 1 torpedo_lr): 1.00cr and 2500.00cr for the rounds, 1h00",
+    "  Order rearm tube.2 (1 rounds, 1 torpedo_lr) for 1.00cr and 2500.00cr for the rounds, in 1h00 IC time -> +bay/order #3=magazine:tube.2",
+    "All the work: 2503.00cr, 2h00",
+    "  Order all the work for 2503.00cr, in 2h00 IC time -> +bay/order #3=all",
+    "It takes 2 of long torpedo from the hold.",
+    "It takes 1 of long torpedo from the workshop's stores.",
+    "The berth itself costs the workshop 60.00cr.",
+    "== Sections",
+    "hull: intact, 500/500 points",
+    "== Parts",
+    "drive on hull: unknown",
+    "  off: Take drive off her into the hold -> +bay/strip #3=drive: That hull is up for sale; nothing comes off or goes on until she is sold or the sale is withdrawn or lapses.",
+    "== Magazines",
+    "tube.1: 2/4 rounds, loaded with long torpedo",
+    "tube.2: 3/4 rounds, loaded with long torpedo",
+    "decoys: 8/8 canisters",
+    "== Berth and scrap",
+    "Her berth: a workshop takes her out of her carrier's bay",
+    "  off: Berth her in the workshop -> +bay/berth #3 (one press): That hull is in the workshop already.",
+    "Her bale: the workshop pays nothing now",
+    "  off: Sell what is left of her bale -> +bay/return #3: That hull has no bale.",
+    "Her hull: the workshop pays nothing now",
+    "  off: Break her up for good -> +bay/scrap #3: Only the title holder scraps a hull."
+   ],
+   "together": "off: Order rearm tube.1 (2 rounds, 2 torpedo_lr), rearm tube.2 (1 rounds, 1 torpedo_lr) -> +bay/order #3=magazine:tube.1,magazine:tube.2: What these cost together is unknown, because two of them load the same rounds. Order one of them alone, or all the work."
+  },
+  {
+   "name": "away from port nobody is paid",
+   "row": {
+    "hull_id": "#77",
+    "hull_name": "Phoenix",
+    "mark": "RIG-01",
+    "unit": "tacsim.unit.line_tank",
+    "class": "rig",
+    "docked": false,
+    "port": null,
+    "venue": null,
+    "port_name": null,
+    "standing": "title",
+    "right": {
+     "kind": "title",
+     "text": "title (everything)"
+    },
+    "facility": {
+     "facility_id": "#9",
+     "class": "carrier bay",
+     "away": true,
+     "multiplier_permille": 1000
+    },
+    "facility_blocked_text": null,
+    "condition": "operational",
+    "needs_repair": true,
+    "structure_damage": null,
+    "sections": [],
+    "components": [],
+    "magazines": [],
+    "held_for": null,
+    "under_sale": false,
+    "scrapped_ic": null,
+    "scrapped_kg": 0,
+    "bale": null,
+    "berthed": null,
+    "last_order": {
+     "seq": 2,
+     "status": "open",
+     "facility_class": "carrier bay",
+     "facility_id": "#9",
+     "fee_minor": 0,
+     "fee_text": "0.00cr",
+     "started_ic": 0,
+     "due_ic": 10,
+     "remaining_ic_secs": 5400,
+     "paused_remaining_ic_secs": 5400,
+     "closed_ic": null,
+     "note": null,
+     "right": "title",
+     "job_count": 1,
+     "jobs": [
+      {
+       "text": "unjam turret.cannon"
+      }
+     ],
+     "settling": false
+    },
+    "shop_bale": null,
+    "orders_total": 0,
+    "repaired_kg": 0,
+    "loaded_kg": 0,
+    "settling": false,
+    "record_unreadable": false,
+    "quote": {
+     "jobs": [
+      {
+       "job": {
+        "kind": "unjam",
+        "component": "turret.cannon"
+       },
+       "text": "unjam turret.cannon",
+       "selector": "unjam:turret.cannon",
+       "target": "turret.cannon",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 3600,
+       "cost_minor": null,
+       "cost_text": null,
+       "part_minor": null,
+       "part_text": null,
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": null
+      },
+      {
+       "job": {
+        "kind": "replace",
+        "component": "turret.radar"
+       },
+       "text": "replace turret.radar",
+       "selector": "replace:turret.radar",
+       "target": "turret.radar",
+       "needs_facility": "workshop",
+       "points": 0,
+       "duration_ic_secs": 14400,
+       "cost_minor": null,
+       "cost_text": null,
+       "part_minor": null,
+       "part_text": null,
+       "can_order": false,
+       "order_blocked_text": "replace turret.radar needs a workshop: the nearest is at Ceres Freeport.",
+       "fits": {
+        "rows": [],
+        "total": 0,
+        "truncated": false
+       }
+      }
+     ],
+     "total": {
+      "fee_minor": null,
+      "fee_text": null,
+      "duration_ic_secs": 3600,
+      "can_order": true,
+      "order_blocked_text": null
+     },
+     "draws": [],
+     "bale_after": null,
+     "berth_cost_minor": null,
+     "berth_cost_text": null
+    },
+    "can_order": true,
+    "order_blocked_text": null,
+    "can_cancel": true,
+    "cancel_blocked_text": null,
+    "can_berth": false,
+    "berth_blocked_text": "That hull is in the workshop already.",
+    "scrap": {
+     "can_scrap": false,
+     "scrap_blocked_text": "That needs a port's workshop.",
+     "credit_minor": null,
+     "credit_text": null
+    },
+    "bale_return": {
+     "can_return": false,
+     "return_blocked_text": "That needs a port's workshop.",
+     "credit_minor": null,
+     "credit_text": null
+    },
+    "stow_targets": null
+   },
+   "picked": [
+    "unjam:turret.cannon"
+   ],
+   "words": [
+    "Phoenix (#77)",
+    "== Her state",
+    "Condition: operational, needs repair.",
+    "She stands in a carrier bay away from port, where her crew does the work for no fee.",
+    "Your right: title (everything).",
+    "== Her last order",
+    "Order 2 in a carrier bay for no fee: waiting under a field with 1h30 left. The work: unjam turret.cannon.",
+    "  Cancel order 2 -> +bay/cancel #77",
+    "== Work",
+    "unjam turret.cannon: no fee, 1h00",
+    "  Order unjam turret.cannon for no fee, in 1h00 IC time -> +bay/order #77=unjam:turret.cannon",
+    "replace turret.radar: only in a workshop, 4h00",
+    "  off: Order replace turret.radar -> +bay/order #77=replace:turret.radar: replace turret.radar needs a workshop: the nearest is at Ceres Freeport.",
+    "All the work: no fee, 1h00",
+    "  Order all the work for no fee, in 1h00 IC time -> +bay/order #77=all",
+    "== Berth and scrap",
+    "Her berth: a workshop takes her out of her carrier's bay",
+    "  off: Berth her in the workshop -> +bay/berth #77 (one press): That hull is in the workshop already.",
+    "Her bale: the workshop pays nothing now",
+    "  off: Sell what is left of her bale -> +bay/return #77: That needs a port's workshop.",
+    "Her hull: the workshop pays nothing now",
+    "  off: Break her up for good -> +bay/scrap #77: That needs a port's workshop."
+   ],
+   "together": "Order unjam turret.cannon for no fee, in 1h00 IC time -> +bay/order #77=unjam:turret.cannon"
+  },
+  {
+   "name": "somebody who only stands by",
+   "row": {
+    "hull_id": "#77",
+    "hull_name": "Phoenix",
+    "mark": "RIG-01",
+    "unit": "tacsim.unit.line_tank",
+    "class": "rig",
+    "docked": false,
+    "port": "ceres_port",
+    "venue": "ceres",
+    "port_name": "Ceres Freeport",
+    "standing": null,
+    "right": null,
+    "facility": null,
+    "facility_blocked_text": null,
+    "condition": "operational",
+    "needs_repair": true,
+    "structure_damage": null,
+    "sections": [
+     {
+      "section": "hull",
+      "condition": "intact",
+      "points": 400,
+      "points_max": 400
+     },
+     {
+      "section": "turret",
+      "condition": "intact",
+      "points": 120,
+      "points_max": 200
+     }
+    ],
+    "components": [
+     {
+      "component": "turret.cannon",
+      "section": "turret",
+      "condition": "jammed",
+      "rounds": 30,
+      "rounds_max": 40,
+      "part": null,
+      "can_strip": null,
+      "strip_blocked_text": null
+     },
+     {
+      "component": "turret.radar",
+      "section": "turret",
+      "condition": "destroyed",
+      "rounds": null,
+      "rounds_max": null,
+      "part": null,
+      "can_strip": null,
+      "strip_blocked_text": null
+     },
+     {
+      "component": "hull.power",
+      "section": "hull",
+      "condition": "intact",
+      "rounds": null,
+      "rounds_max": null,
+      "part": null,
+      "can_strip": null,
+      "strip_blocked_text": null
+     }
+    ],
+    "magazines": null,
+    "held_for": null,
+    "under_sale": null,
+    "scrapped_ic": null,
+    "scrapped_kg": 0,
+    "bale": null,
+    "berthed": {
+     "workshop_id": "#4",
+     "workshop_name": "Refit Hall",
+     "carrier_id": null,
+     "bay_room_id": null,
+     "at_ic": null
+    },
+    "last_order": null,
+    "shop_bale": null,
+    "orders_total": 0,
+    "repaired_kg": 0,
+    "loaded_kg": 0,
+    "settling": false,
+    "record_unreadable": false,
+    "quote": null,
+    "can_order": null,
+    "order_blocked_text": null,
+    "can_cancel": null,
+    "cancel_blocked_text": null,
+    "can_berth": null,
+    "berth_blocked_text": null,
+    "scrap": null,
+    "bale_return": null,
+    "stow_targets": null
+   },
+   "picked": [],
+   "words": [
+    "Phoenix (#77)",
+    "== Her state",
+    "Condition: operational, needs repair.",
+    "Where she would be worked on is not told to you.",
+    "Berthed in Refit Hall.",
+    "You hold no right to have this hull worked on.",
+    "== Work",
+    "What her work costs is not told to you.",
+    "== Sections",
+    "hull: intact, 400/400 points",
+    "turret: intact, 120/200 points",
+    "== Parts",
+    "turret.cannon on turret: jammed, 30/40 rounds",
+    "turret.radar on turret: destroyed",
+    "hull.power on hull: intact"
+   ],
+   "together": null
+  },
+  {
+   "name": "what the server did not send is unknown",
+   "row": {
+    "hull_id": "#5",
+    "hull_name": "Dunnage"
+   },
+   "picked": [],
+   "words": [
+    "Dunnage (#5)",
+    "== Her state",
+    "Condition: unknown, whether she needs repair is unknown.",
+    "Where she would be worked on is unknown.",
+    "Your right over her is unknown.",
+    "== Her last order",
+    "Her last order is unknown.",
+    "== Work",
+    "What her work costs is unknown.",
+    "== Sections",
+    "Her sections are unknown.",
+    "== Parts",
+    "Her parts are unknown.",
+    "== Magazines",
+    "Her magazines are unknown.",
+    "== Berth and scrap",
+    "Her berth: a workshop takes her out of her carrier's bay",
+    "  off: Berth her in the workshop -> +bay/berth #5 (one press): The server did not say whether you can.",
+    "Which carriers can take her is unknown.",
+    "Her bale: the workshop pays unknown",
+    "  off: Sell what is left of her bale -> +bay/return #5: The server did not say whether you can.",
+    "Her hull: the workshop pays unknown",
+    "  off: Break her up for good -> +bay/scrap #5: The server did not say whether you can."
+   ],
+   "together": null
+  },
+  {
+   "name": "an act without its price is off",
+   "row": {
+    "hull_id": "#77",
+    "hull_name": "Phoenix",
+    "mark": "RIG-01",
+    "unit": "tacsim.unit.line_tank",
+    "class": "rig",
+    "docked": false,
+    "port": "ceres_port",
+    "venue": "ceres",
+    "port_name": "Ceres Freeport",
+    "standing": "title",
+    "right": {
+     "kind": "title",
+     "text": "title (everything)"
+    },
+    "facility": {
+     "facility_id": "#4",
+     "class": "workshop",
+     "away": false,
+     "multiplier_permille": 1250
+    },
+    "facility_blocked_text": null,
+    "condition": "operational",
+    "needs_repair": true,
+    "structure_damage": null,
+    "sections": [
+     {
+      "section": "hull",
+      "condition": "intact",
+      "points": 400,
+      "points_max": 400
+     },
+     {
+      "section": "turret",
+      "condition": "intact",
+      "points": 120,
+      "points_max": 200
+     }
+    ],
+    "components": [
+     {
+      "component": "turret.cannon",
+      "section": "turret",
+      "condition": "jammed",
+      "rounds": 30,
+      "rounds_max": 40,
+      "part": {
+       "good": "tacsim.part.weapon.cannon_105",
+       "good_label": "105 mm cannon",
+       "price_minor": 900000,
+       "price_text": "9000.00cr"
+      },
+      "can_strip": true,
+      "strip_blocked_text": null
+     },
+     {
+      "component": "turret.radar",
+      "section": "turret",
+      "condition": "destroyed",
+      "rounds": null,
+      "rounds_max": null,
+      "part": {
+       "good": "tacsim.part.sensor.radar_mk1",
+       "good_label": "radar, mark 1",
+       "price_minor": 20000,
+       "price_text": "200.00cr"
+      },
+      "can_strip": false,
+      "strip_blocked_text": "There is no part in that slot."
+     },
+     {
+      "component": "hull.power",
+      "section": "hull",
+      "condition": "intact",
+      "rounds": null,
+      "rounds_max": null,
+      "part": null,
+      "can_strip": true,
+      "strip_blocked_text": null
+     }
+    ],
+    "magazines": [],
+    "held_for": null,
+    "under_sale": false,
+    "scrapped_ic": null,
+    "scrapped_kg": 0,
+    "bale": {
+     "alloys_kg": 450,
+     "fittings_kg": 220
+    },
+    "berthed": {
+     "workshop_id": "#4",
+     "workshop_name": "Refit Hall",
+     "carrier_id": "#3",
+     "bay_room_id": "#9",
+     "at_ic": 100
+    },
+    "last_order": null,
+    "shop_bale": null,
+    "orders_total": 0,
+    "repaired_kg": 0,
+    "loaded_kg": 0,
+    "settling": false,
+    "record_unreadable": false,
+    "quote": {
+     "jobs": [
+      {
+       "job": {
+        "kind": "armor",
+        "section": "turret"
+       },
+       "text": "armor turret",
+       "selector": "armor:turret",
+       "target": "turret",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 7200,
+       "cost_minor": 12000,
+       "cost_text": "120.00cr",
+       "part_minor": 0,
+       "part_text": "0.00cr",
+       "order_blocked_text": null,
+       "fits": null
+      },
+      {
+       "job": {
+        "kind": "unjam",
+        "component": "turret.cannon"
+       },
+       "text": "unjam turret.cannon",
+       "selector": "unjam:turret.cannon",
+       "target": "turret.cannon",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 1800,
+       "part_minor": 0,
+       "part_text": "0.00cr",
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": null
+      }
+     ],
+     "total": {
+      "fee_text": "765.00cr",
+      "duration_ic_secs": 25200,
+      "can_order": true,
+      "order_blocked_text": "The work draws 10 ammo_he_105 from the carrier's hold, which carries 4."
+     },
+     "draws": [
+      {
+       "good": "structural_alloys",
+       "good_label": "structural alloy stock",
+       "units": 1,
+       "source": "hold"
+      },
+      {
+       "good": "ammo_he_105",
+       "good_label": "105 mm HE",
+       "units": 10,
+       "source": "hold"
+      }
+     ],
+     "bale_after": {
+      "alloys_kg": 1290,
+      "fittings_kg": 180
+     },
+     "berth_cost_minor": 18000,
+     "berth_cost_text": "180.00cr"
+    },
+    "can_order": true,
+    "order_blocked_text": null,
+    "can_cancel": false,
+    "cancel_blocked_text": "That hull has no open order.",
+    "can_berth": false,
+    "berth_blocked_text": "That hull is in the workshop already.",
+    "scrap": {
+     "can_scrap": true,
+     "scrap_blocked_text": null,
+     "credit_text": "12345.00cr"
+    },
+    "bale_return": {
+     "can_return": true,
+     "return_blocked_text": null,
+     "credit_minor": 21000,
+     "credit_text": "210.00cr"
+    },
+    "stow_targets": [
+     {
+      "hull_id": "#3",
+      "hull_name": "Salt Moth",
+      "can_stow": true,
+      "stow_blocked_text": null
+     },
+     {
+      "hull_id": "#12",
+      "hull_name": "Dunnage",
+      "can_stow": false,
+      "stow_blocked_text": "Her bay will not take her: every slot is taken."
+     }
+    ]
+   },
+   "picked": [
+    "unjam:turret.cannon"
+   ],
+   "words": [
+    "Phoenix (#77)",
+    "== Her state",
+    "Condition: operational, needs repair.",
+    "She stands in a workshop, where labor is at 1.25 times the base rate.",
+    "Berthed in Refit Hall.",
+    "Your right: title (everything).",
+    "Her bale: 450 kg of alloys and 220 kg of fittings.",
+    "== Work",
+    "armor turret: 120.00cr, 2h00",
+    "  off: Order armor turret -> +bay/order #77=armor:turret: The server did not say whether you can.",
+    "unjam turret.cannon: unknown, 0h30",
+    "  off: Order unjam turret.cannon -> +bay/order #77=unjam:turret.cannon: The server did not say how much it is.",
+    "All the work: unknown, 7h00",
+    "  off: Order all the work -> +bay/order #77=all: The server did not say how much it is.",
+    "It takes 1 of structural alloy stock from the hold.",
+    "It takes 10 of 105 mm HE from the hold.",
+    "Her bale after it: 1290 kg of alloys and 180 kg of fittings.",
+    "The berth itself costs the workshop 180.00cr.",
+    "== Sections",
+    "hull: intact, 400/400 points",
+    "turret: intact, 120/200 points",
+    "== Parts",
+    "turret.cannon on turret: jammed, 30/40 rounds. A new one is 105 mm cannon, 9000.00cr",
+    "  Take turret.cannon off her into the hold -> +bay/strip #77=turret.cannon",
+    "turret.radar on turret: destroyed. A new one is radar, mark 1, 200.00cr",
+    "  off: Take turret.radar off her into the hold -> +bay/strip #77=turret.radar: There is no part in that slot.",
+    "hull.power on hull: intact",
+    "  Take hull.power off her into the hold -> +bay/strip #77=hull.power",
+    "== Berth and scrap",
+    "Her berth: a workshop takes her out of her carrier's bay",
+    "  off: Berth her in the workshop -> +bay/berth #77 (one press): That hull is in the workshop already.",
+    "A carrier for her: Salt Moth (#3)",
+    "  Stow her in Salt Moth (#3) -> +bay/stow #77=#3 (one press)",
+    "A carrier for her: Dunnage (#12)",
+    "  off: Stow her in Dunnage (#12) -> +bay/stow #77=#12 (one press): Her bay will not take her: every slot is taken.",
+    "Her bale: the workshop pays 210.00cr",
+    "  Sell what is left of her bale, and get 210.00cr -> +bay/return #77",
+    "Her hull: the workshop pays unknown",
+    "  off: Break her up for good -> +bay/scrap #77: The server did not say how much it is."
+   ],
+   "together": "off: Order unjam turret.cannon -> +bay/order #77=unjam:turret.cannon: The server did not say how much it is."
+  },
+  {
+   "name": "the server's own sample: an open order",
+   "row": null,
+   "picked": [],
+   "words": [
+    "Salt Moth (#3)",
+    "== Her state",
+    "Condition: unknown, whether she needs repair is unknown.",
+    "That hull is in no bay and no workshop.",
+    "Berthed in Refit Hall.",
+    "Your right: title (everything).",
+    "Her bale: 450 kg of alloys and 220 kg of fittings.",
+    "== Her last order",
+    "Order 1 in a workshop for 95000: open, done in 1h58 IC time. The work: armor bow, fit drive from lot#0000000000000009.",
+    "  Cancel order 1 and get back its fee, 95000 -> +bay/cancel #3",
+    "== Work",
+    "That hull is held for work in progress; +bay/cancel it first.",
+    "== Sections",
+    "Her sections are unknown.",
+    "== Parts",
+    "Her parts are unknown.",
+    "== Berth and scrap",
+    "Her berth: a workshop takes her out of her carrier's bay",
+    "  off: Berth her in the workshop -> +bay/berth #3 (one press): That hull is held for work in progress; +bay/cancel it first.",
+    "Her bale: the workshop pays nothing now",
+    "  off: Sell what is left of her bale -> +bay/return #3: That hull is held for work in progress; +bay/cancel it first.",
+    "Her hull: the workshop pays nothing now",
+    "  off: Break her up for good -> +bay/scrap #3: That hull is held for work in progress; +bay/cancel it first."
+   ],
+   "together": null
+  }
+ ]
+}

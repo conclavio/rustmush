@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
-import { heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
+import { bayRow, heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import {
@@ -57,7 +57,6 @@ function makeApp(
       coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
-      bayReportLines: [],
       coreDeskLines: [],
       accountStandingLines: [],
       pilotConditionLines: [],
@@ -4721,20 +4720,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave J: renders Ship Bay & Ordnance panel, Governed Core Shop cards, and Credit/License standing badges", async () => {
+  it("Wave J: renders Governed Core Shop cards, and Credit/License standing badges", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const onSilentCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    app.tacsim.bayReportLines = [
-      "Salt Moth (#99) stands in a workshop.\n" +
-        "  Condition: operational.\n" +
-        "    hull_front                   damaged       40/100\n" +
-        "      autocannon_30mm            nominal 120/200 rounds\n" +
-        "  armor hull_front                    120.00cr  4h00\n" +
-        "  all                                 120.00cr  4h00\n" +
-        "  Order 5: workshop for 120.00cr, open, done in 3h30.",
-    ];
     app.tacsim.coreDeskLines = [
       "The Stickney Fitting Shop stands at Berth Gallery.\n" +
         "In your hands: Governed Core #412, a governed Class II core.\n" +
@@ -4745,18 +4735,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
     ];
 
-    // 1. Works & Yard tab renders Bay & Ordnance panel + Governed Core Shop cards with 1-click commands
+    // 1. Works & Yard tab renders Governed Core Shop cards with 1-click commands
     const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-
-    const bayPanel = screen.getByLabelText("ship bay and ordnance status");
-    expect(bayPanel.textContent).toContain("Salt Moth");
-    expect(bayPanel.textContent).toContain("hull_front");
-    expect(bayPanel.textContent).toContain("120/200 rds");
-    await fireEvent.click(within(bayPanel).getByRole("button", { name: "Repair Armor" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/order #99=armor");
-    await fireEvent.click(within(bayPanel).getByRole("button", { name: "Cancel Bay Order" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/cancel #99");
 
     const corePanel = screen.getByLabelText("governed core shop");
     expect(corePanel.textContent).toContain("Stickney Fitting Shop");
@@ -8095,7 +8076,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r.unmount();
   });
 
-  it("Wave NW: Bay Workbench parses full +bay quotes/bale/rights, composes selective repair orders, exposes berth/stow/fit/strip/scrap/return, and adds permanent Co-op Dray <-> Dray-P Drydock", async () => {
+  it("Wave NW: the permanent Co-op Dray <-> Dray-P Drydock", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade", {
@@ -8114,82 +8095,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     app.tacsim.trade.hullId = "#10";
     app.tacsim.trade.hullClass = "dray_p";
     app.tacsim.trade.hullDocked = true;
-    app.tacsim.bayReportLines = [
-      "At your risk: the claim on her is open, and a failed claim repays nothing.",
-      "Salt Moth (#99) stands in a workshop.",
-      "Condition: operational.",
-      "  hull           damaged   42/100",
-      "      laser_mount  broken",
-      "      torpedo_bay  nominal   2/6 rounds",
-      "      drive        intact",
-      "  armor hull                           120.00cr  2h30",
-      "  replace laser_mount                  600.00cr  4h00",
-      "    the part                           320.00cr  from the workshop's stores",
-      "  rearm torpedo_bay (4 rounds, 2 torpedo)  30.00cr  0h30",
-      "  all                                  750.00cr  7h00",
-      "  floor                                210.00cr  the berth's cost, before margin",
-      "  From the carrier's hold, all of it: 1 structural_alloys, 1 industrial_parts.",
-      "  Rounds from her hold: 2 torpedo.",
-      "  Her bale after it: 450 kg of alloys and 600 kg of fittings left.",
-      "  Your right: title (everything).",
-      "  Berthed in this workshop; +bay/stow returns her to her carrier.",
-    ];
+    hold(app, { "port.industry/bay": list(bayRow({ hull_id: "#10", needs_repair: true })) });
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
 
-    const bayPanel = screen.getByLabelText("ship bay and ordnance status");
-    expect(bayPanel.textContent).toContain("At your risk: salvage claim on this hull is open");
-    expect(bayPanel.textContent).toContain("Berth floor: 210.00cr");
-    expect(bayPanel.textContent).toContain("Bale after: 450 kg alloys · 600 kg fittings");
-    expect(bayPanel.textContent).toContain("Part in stores: 320.00cr");
-    // B-034: the server calls a sound component intact.
-    expect([...bayPanel.querySelectorAll(".bay-comp-chip")].map((c) => c.classList.contains("warn"))).toEqual([true, true, false]);
-
-    // 1. Selective work order via quoted job checkboxes
-    const jobsBox = screen.getByLabelText("bay quoted jobs");
-    const cbs = jobsBox.querySelectorAll("input[type='checkbox']");
-    expect(cbs.length).toBe(3);
-    await fireEvent.click(cbs[0]!);
-    await fireEvent.click(cbs[2]!);
-    onCmd.mockClear();
-    await fireEvent.click(within(jobsBox).getByRole("button", { name: "Order Selected (2)" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/order #99=hull,torpedo_bay");
-
-    // 2. Drydock & fitting controls: Stow, Return Bale, Fit Part, 2-click Strip, 2-click Scrap
-    const drydockBar = screen.getByLabelText("bay drydock and fitting controls");
-    onCmd.mockClear();
-    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Stow to Carrier" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/stow #99");
-
-    onCmd.mockClear();
-    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Return Bale" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/return #99");
-
-    await fireEvent.input(screen.getByLabelText("bay fit slot"), { target: { value: "laser_mount" } });
-    await fireEvent.input(screen.getByLabelText("bay fit part or lot"), {
-      target: { value: "tacsim.part.weapon.laser_mk1" },
-    });
-    onCmd.mockClear();
-    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Fit Part" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/fit #99=laser_mount tacsim.part.weapon.laser_mk1");
-
-    // 2-click armed Strip on component
-    onCmd.mockClear();
-    const stripBtns = within(bayPanel).getAllByRole("button", { name: "Strip" });
-    await fireEvent.click(stripBtns[0]!);
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(within(bayPanel).getByRole("button", { name: "Confirm Strip?" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/strip #99=laser_mount");
-
-    // 2-click armed Scrap Hull
-    onCmd.mockClear();
-    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Scrap Hull" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(within(drydockBar).getByRole("button", { name: "Confirm Scrap?" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/scrap #99");
-
-    // 3. Permanent Co-op Drydock blocks refit while bayReport hasDamage, unlocks when nominal -> emits +coop/refit standard
+    // The Co-op Drydock blocks a refit while she needs repair, and unlocks when she does not -> emits +coop/refit standard
     const coopDrydock = screen.getByLabelText("coop drydock refit");
     expect(coopDrydock.textContent).toContain("Current: Dray-P Prospector");
     expect(
@@ -8201,12 +8112,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // A sound hull with stores aboard -> the drydock unlocks Refit to Standard Dray (B-033, B-034)
     app.tacsim.trade.stowage!.provisionsCrewDays = 30;
     app.tacsim.trade.stowage!.cargoLines = [];
-    app.tacsim.bayReportLines = [
-      "Salt Moth (#10) stands in a workshop.",
-      "  Condition: operational.",
-      "    hull                         intact       100/100",
-      "  Nothing needs doing.",
-    ];
+    hold(app, { "port.industry/bay": list(bayRow({ hull_id: "#10" })) });
     const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
     const coopDrydock2 = screen.getByLabelText("coop drydock refit");

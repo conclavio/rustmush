@@ -12,7 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 import Game from "../../components/Game.svelte";
 // The deck fetches its windows when one first opens: here they are loaded with the file.
 import "../../components/TacsimPortModals.svelte";
-import { debtsOf, historyOf, list, listingsOf } from "../fixtures/heldFeeds";
+import { bayJob, bayOf, debtsOf, historyOf, list, listingsOf } from "../fixtures/heldFeeds";
+import type { BayFacts } from "./bayDesk";
 import { GameApp } from "../game.svelte";
 import { depthBook } from "./tradeFeeds";
 import type { Envelope, OutputEvent } from "../proto";
@@ -134,12 +135,10 @@ import {
   parseCampaignForcesAndOpsLines,
   analyzeRefiningMargins,
   buildActiveContractPortfolioAdvisor,
-  buildBayTriagePlan,
   buildBidVsAskNetProceedsAdvisor,
   buildEmergencyReachPremiumAdvisor,
   buildExportFaucetDemandSinkAdvisor,
   buildFacilityUpkeepOwnershipAdvisor,
-  buildHullResaleReadinessAdvisor,
   buildLandingTwrAndThrottleOptimizer,
   buildNpcHaulerCompetitionAdvisor,
   buildOrbitalClusterMiningPlanner,
@@ -168,7 +167,6 @@ import {
   buildTwoStageRelayChainPlanner,
   buildPolityCustomsDutyAdvisor,
   buildSurfaceRaiderThreatAdvisor,
-  buildWorkshopLaborScheduleAdvisor,
   buildPortServicesAndReleaseFeeAdvisor,
   buildPowerPlantWorksAdvisor,
   buildProcessMillFeedstockAdvisor,
@@ -188,7 +186,6 @@ import {
   buildCoreUpgradePlanner,
   buildCrewPayrollBurnAdvisor,
   buildFieldRepairBalePlanner,
-  buildFleetBayReadinessAdvisor,
   buildFuelBunkeringAdvisor,
   buildHistoryPriceSignalAdvisor,
   buildHullSelfSmeltAdvisor,
@@ -200,14 +197,12 @@ import {
   buildModuleCraftVsBuyAdvisor,
   buildNetWorthAllocationAdvisor,
   buildPersonalOrderBookAdvisor,
-  buildRefitCashflowSequencer,
   buildRelayManufacturingAdvisor,
   buildRigBatteryEndurancePlanner,
   buildRigLeaseVsBuildAdvisor,
   buildSupplyChainBottleneckAdvisor,
   buildTreasuryLiquidityAdvisor,
   buildTriangleTradeLoopPlan,
-  buildWorkshopTariffAuditor,
   buildWorkshopThroughputOptimizer,
   buildWreckRecoveryLogisticsAdvisor,
   rankCorridorTradeOpportunities,
@@ -274,8 +269,6 @@ import {
   foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
-  foldBayLines,
-  buildBayBulkOrder,
   foldCoopStatementLines,
   foldCoreLines,
   foldInventoryLotsLines,
@@ -293,7 +286,6 @@ import {
   parseAccountStandingLines,
   parseActiveContractsLines,
   parseActiveRosterLines,
-  parseBayLines,
   parseCoopStatementLines,
   parseCoreLines,
   parseIndustryOrderLines,
@@ -316,7 +308,6 @@ import {
   buildYardFundCommand,
   buildYardOrderCommand,
   buildBayRefitPartsPlan,
-  buildBayStripVsRepairPlan,
   buildCargoLiquidationPlan,
   buildCoopBuyoutForecast,
   buildDebtSolvencyPlan,
@@ -594,13 +585,13 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     await fireEvent.click(screen.getByRole("button", { name: /Post Escort \(Salt Moth/ }));
     expect(socket.sent.some((raw) => raw.includes("+escort/post #99 to=stickney fee=250 go"))).toBe(true);
 
-    // 3. Switch to Works & Yard tab & verify Works / Yard / Rearm dispatch with `#99`
+    // 3. Switch to Works & Yard tab & verify that the Works are read, and the bay from its feed (CL.35)
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+works"))).toBe(true);
 
-    await fireEvent.click(screen.getByRole("button", { name: "Rearm Magazines" }));
-    expect(socket.sent.some((raw) => raw.includes("+bay/order #99=rearm"))).toBe(true);
+    await vi.waitFor(() => expect(socket.sent.some((raw) => raw.includes('"feed":"port.industry"'))).toBe(true));
+    expect(socket.sent.some((raw) => raw.includes("+bay"))).toBe(false);
 
     // 4. W3D-M7: Pressing Escape on window closes the modal even when body (not modal) has focus
     (document.body as HTMLElement).focus();
@@ -836,37 +827,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     ]);
   });
 
-  it("Wave J: parses verbatim +bay, +core, +core/offers, and +license server outputs", () => {
-    // 1. +bay report with sections, magazines, full-service quote, and active bay order
-    let bayLines: string[] = [];
-    for (const raw of [
-      "Salt Moth (#99) stands in a workshop.",
-      "  Condition: operational.",
-      "    hull_front                   damaged       40/100",
-      "      autocannon_30mm            nominal 120/200 rounds",
-      "      drive_core                 damaged",
-      "  all                                 120.00cr  4h00",
-      "  Your right: title (everything).",
-      "  Order 5: workshop for 120.00cr, open, done in 3h30.",
-    ]) {
-      bayLines = foldBayLines(bayLines, raw) ?? bayLines;
-    }
-    const bay = parseBayLines(bayLines);
-    expect(bay.hasReport).toBe(true);
-    expect(bay.hullName).toBe("Salt Moth");
-    expect(bay.hullRef).toBe("#99");
-    expect(bay.conditionState).toBe("operational");
-    expect(bay.sections).toHaveLength(1);
-    expect(bay.sections[0]?.pct).toBe(40);
-    expect(bay.components).toHaveLength(2);
-    expect(bay.components[0]?.ammoCurrent).toBe(120);
-    expect(bay.components[0]?.ammoMax).toBe(200);
-    expect(bay.hasDamage).toBe(true);
-    expect(bay.hasShortAmmo).toBe(true);
-    expect(bay.allQuoteCost).toBe("120.00cr");
-    expect(bay.activeOrderSeq).toBe(5);
-    expect(bay.activeOrderStatus).toBe("open");
-
+  it("Wave J: parses verbatim +core, +core/offers, and +license server outputs", () => {
     // 2. +core & +core/offers
     let coreLines: string[] = [];
     for (const raw of [
@@ -952,7 +913,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portfolio.registryOpenSummary).toBe("12 open · 2 commons");
   });
 
-  it("Review PR 2: real server formats for escort <hull>, sailing plan, and bay headers", () => {
+  it("Review PR 2: real server formats for escort <hull> and sailing plan", () => {
     // B-14: Escort take command substitutes active hull and never emits unresolved `<hull>`
     expect(resolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99")).toBe(
       "+escort/accept 42 with=#99",
@@ -983,18 +944,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     sLines = foldSailingOrderLines(sLines, "No sailing plan is filed for the Salt Moth.") ?? sLines;
     expect(parseSailingPlanLines(sLines).orders).toHaveLength(0);
     expect(parseSailingPlanLines(sLines).planState).toBe("empty");
-
-    // B-42: `+sortie/crew` header must not overwrite active `+bay` report
-    let bayLines: string[] = [];
-    for (const raw of [
-      "Salt Moth (#99) stands in a workshop.",
-      "  Condition: operational.",
-      "    hull_front damaged 40/100",
-    ]) {
-      bayLines = foldBayLines(bayLines, raw) ?? bayLines;
-    }
-    expect(foldBayLines(bayLines, "Salt Moth (#99) — crew slot 1: Pilot")).toBeNull();
-    expect(parseBayLines(bayLines).sections).toHaveLength(1);
 
     // B-55: Exhausted remote bid (`bidQty: 0`) is never treated as unlimited arbitrage; `creditsMinor === 0` caps buy qty to 0
     const askRow = {
@@ -2440,83 +2389,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(opps[0]?.inspectCorridorCommand).toBe("@corridor/rules ceres_stickney");
     expect(opps[0]?.plotRouteCommand).toBe("+ship/plan stickney");
 
-    const bayReport = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "armor hull  400.00cr  2h00",
-      "mend reactor  650.00cr  3h30",
-      "unjam autocannon  150.00cr  0h30",
-      "rearm pdc  200.00cr  1h00",
-      "replace sight  500.00cr  2h00",
-      "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
-      "all  10,900.00cr  9h00",
-    ]);
-    const triage = buildBayTriagePlan(bayReport, 100_000, ["hull", "reactor"]);
-    expect(triage.fullOverhaul.jobCount).toBe(4);
-    expect(triage.fullOverhaul.leftOut).toBe("1 without a part in the stores");
-    expect(triage.fullOverhaul.missingStorePartsCount).toBe(1);
-    // The server's own total, with the sight at its list price.
-    expect(buildBayStripVsRepairPlan(bayReport, null).totalRepairCostMinor).toBe(1_090_000);
-    expect(triage.selected.jobCount).toBe(2);
-    expect(triage.selected.estimatedCostMinor).toBe(105_000);
-    expect(triage.selected.affordable).toBe(false);
-    expect(triage.selected.shortfallMinor).toBe(5_000);
-    expect(triage.selected.estimatedTimeText).toBe("5h30");
-    expect(triage.selected.orderCommand).toBe("+bay/order #77=hull,reactor");
-  });
-
-  it("reads the server's own words for a part the stores lack, and orders one store part at a time (B-091)", () => {
-    const source = readFileSync(resolve(process.cwd(), "../crates/tacsim/src/port/bay_work/mod.rs"), "utf8");
-    const noPart = /NO_PART: &str =\s*"([^"]+)"/.exec(source)?.[1]?.replace("{part}", "visual sight, mark 1") ?? "";
-    const noStores = /stores_of\(ctx\.w, facility\)\.ok_or\("([^"]+)"\)/.exec(source)?.[1] ?? "";
-    expect(noPart).toContain("The workshop has no visual sight");
-    expect(noStores).toContain("keeps no stores");
-
-    // As `show` in `bay_work/command.rs` prints a job and the line of its part.
-    const quote = (sightLine: string): ReturnType<typeof parseBayLines> =>
-      parseBayLines([
-        "Phoenix (#77) stands in a workshop.",
-        "  replace sight                          400.00cr  4h00",
-        `    ${sightLine}`,
-        "  replace radar                          400.00cr  4h00",
-        "    the part                         9,000.00cr  from the workshop's stores",
-        "  replace pdc                            400.00cr  4h00",
-        "    the part                         7,000.00cr  from the workshop's stores",
-        "  unjam autocannon                       150.00cr  0h30",
-      ]);
-    for (const sentence of [noPart, noStores]) {
-      const bay = quote(sentence);
-      expect(bay.quotedJobs.map((j) => j.storePartUnavailable)).toEqual([sentence, null, null, null]);
-      expect(foldBayLines(["Phoenix (#77) stands in a workshop."], `    ${sentence}`)).toHaveLength(2);
-
-      // The server refuses an order with the missing part, and one with two parts from its stores.
-      const plan = buildBayTriagePlan(bay, 5_000_000, ["sight", "radar", "pdc"]);
-      expect(plan.fullOverhaul.orderCommand).toBe("+bay/order #77=radar,autocannon");
-      expect(plan.fullOverhaul.jobCount).toBe(2);
-      expect(plan.fullOverhaul.estimatedCostMinor).toBe(40_000 + 900_000 + 15_000);
-      expect(plan.fullOverhaul.leftOut).toBe("1 without a part in the stores, 1 for a later order");
-      expect(buildBayBulkOrder(bay, "phoenix").command).toBe("+bay/order phoenix=radar,autocannon");
-      expect(buildBayBulkOrder(bay, "#77", ["rebuild", "replace"]).command).toBe("+bay/order #77=radar");
-      expect(buildBayBulkOrder(bay, "#78")).toEqual({ command: "+bay/order #78=all", leftOut: "" });
-      expect(plan.selected.missingStorePartsCount).toBe(1);
-      expect(plan.selected.laterStorePartsCount).toBe(1);
-
-      const steps = buildRefitCashflowSequencer(bay, 5_000_000, "#77");
-      expect(steps.maxAffordableOrderCommand).toBe("+bay/order #77=autocannon,pdc");
-      expect(steps.blockedByPartCount).toBe(2);
-
-      // The refusal of an order is the same sentence, with no job above it and no indent.
-      const lines = [
-        "Phoenix (#77) stands in a workshop.",
-        "  replace sight                          400.00cr  4h00",
-        `    ${sentence}`,
-        "  rearm pdc                              150.00cr  0h30",
-      ];
-      expect(foldBayLines(lines, sentence)).toBeNull();
-      const refused = parseBayLines([...lines, sentence]);
-      expect(refused.quotedJobs.map((j) => j.storePartUnavailable)).toEqual([sentence, null]);
-      expect(buildBayTriagePlan(refused, 0).fullOverhaul.orderCommand).toBe("+bay/order #77=pdc");
-    }
   });
 
   it("Wave OR: computes multi-stage ore haul compression pipelines and shipyard/refit BOM procurement plans", () => {
@@ -2702,26 +2574,18 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(readyForecast.buyoutCommand).toBe("+coop/buyout");
   });
 
-  it("Wave OT: computes refit parts sourcing matrix (stowed vs buy vs craft) and bay strip-vs-repair appraisal", () => {
+  it("Wave OT: computes refit parts sourcing matrix (stowed vs buy vs craft)", () => {
     expect(SHIPPED_REFIT_PARTS.length).toBe(16);
     for (const part of SHIPPED_REFIT_PARTS) {
       expect(WORKS_RECIPES.some((r) => r.id === part.worksRecipeId), part.partId).toBe(true);
     }
 
-    const bayReport = parseBayLines([
-      "Vanguard (#88) stands in a workshop.",
-      "Condition: wreck.",
-      "hull  damaged  120/400",
-      "      laser  destroyed",
-      "      thermal_sensor  intact",
-      "      cannon  intact",
-      "      ecm_pod  destroyed",
-      "rebuild hull  45,000.00cr  18h00",
-      "replace thermal_sensor  15,000.00cr  4h00",
-      "The workshop has no thermal sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
-      "all  78,000.00cr  22h00",
-      "Her bale after it: 2000 kg of alloys and 1000 kg of fittings left.",
-    ]);
+    const slot = (component: string, part: string) => ({ component, part: { good: `tacsim.part.${part}` } });
+    const bay = bayOf(
+      { components: [slot("laser", "weapon.laser_mk1"), slot("thermal_sensor", "sensor.thermal_mk1"), slot("cannon", "weapon.cannon_105")] },
+      bayJob("replace:laser", 400),
+      bayJob("replace:thermal_sensor", 400, { can_order: false, order_blocked_text: "The workshop has no thermal sight, mark 1 in its stores." }),
+    );
 
     const trade = {
       venueId: "stickney", clearedVenues: CLEARED.stickney,
@@ -2748,13 +2612,13 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const refitParts = buildBayRefitPartsPlan(trade, bayReport, "#88", 16);
-    // The destroyed laser and ecm_pod and the thermal sight that the quote replaces are all needed.
+    const refitParts = buildBayRefitPartsPlan(trade, bay, 16);
+    // The laser and the thermal sight that the quote replaces are needed.
     const laserRow = refitParts.find((p) => p.partId === "tacsim.part.weapon.laser_mk1");
     expect(laserRow).toBeDefined();
     expect(laserRow?.neededByCurrentBay).toBe(true);
     expect(laserRow?.verdict).toBe("stowed");
-    expect(laserRow?.fitCommand).toBe("+bay/fit #88=laser tacsim.part.weapon.laser_mk1");
+    expect(laserRow?.matchingBaySlot).toBe("laser");
 
     const thermalRow = refitParts.find((p) => p.partId === "tacsim.part.sensor.thermal_mk1");
     expect(thermalRow?.neededByCurrentBay).toBe(true);
@@ -2766,30 +2630,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(cannonRow?.verdict).toBe("ask_fee");
     expect(cannonRow?.marketQuoteCommand).toBe("+market/quote 901=1");
     expect(cannonRow?.worksQuoteCommand).toBe("+works/quote mount_105");
-
-    // Strip vs Repair appraisal: crippled hull with 78,000cr repair vs 46,000cr of intact parts -> strip_first!
-    const stripPlan = buildBayStripVsRepairPlan(bayReport, trade, "#88");
-    expect(stripPlan.verdict).toBe("strip_first");
-    expect(stripPlan.strippableCount).toBe(2); // thermal_sensor and cannon; laser and ecm_pod are destroyed
-    expect(stripPlan.totalRepairCostMinor).toBe(7_800_000);
-    expect(stripPlan.totalIntactPartsValueMinor).toBe(4_600_000); // 18,000cr + 28,000cr
-    const cannonStrip = stripPlan.parts.find((p) => p.componentName === "cannon");
-    expect(cannonStrip?.stripCommand).toBe("+bay/strip #88=cannon");
-    const ecmStrip = stripPlan.parts.find((p) => p.componentName === "ecm_pod");
-    expect(ecmStrip?.strippable).toBe(false);
-    expect(ecmStrip?.stripCommand).toBeNull();
-
-    // Lightly damaged hull -> repair worthwhile!
-    const lightBay = parseBayLines([
-      "Vanguard (#88) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  360/400",
-      "      cannon  intact",
-      "armor hull  500.00cr  1h00",
-      "all  500.00cr  1h00",
-    ]);
-    const lightPlan = buildBayStripVsRepairPlan(lightBay, trade, "#88");
-    expect(lightPlan.verdict).toBe("repair");
   });
 
   it("Wave OU: computes mining full-hold ore yield rankings, claim urgency, and Bay munitions restock plans", () => {
@@ -2848,17 +2688,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mining.claimsUrgency.workFloorRemainingTonnes).toBe(15);
     expect(mining.refreshClaimsCommand).toBe("+claim/list");
 
-    const bayReport = parseBayLines([
-      "Vanguard (#88) stands in a workshop.",
-      "Condition: operational.",
-      "hull  intact  400/400",
-      "      cannon_105  intact  15/40 rounds",
-      "      coax_mg  intact  1250/2000 rounds",
-      "rearm cannon_105 (25 rounds, 25 ammo_he_105)  6.25cr  0h30",
-    ]);
-    const munPlan = buildMunitionsRestockPlan(trade, bayReport, "#88");
-    expect(munPlan.hasAnyBayAmmoShortage).toBe(true);
-    expect(munPlan.bayRearmCommand).toBe("+bay/order #88=rearm");
+    const bay = bayOf(
+      {},
+      bayJob("rearm:cannon_105", 6.25, { job: { kind: "rearm", good: "ammo_he_105", rounds: 25, units: 25 } }),
+      bayJob("rearm:coax_mg", 100, { job: { kind: "rearm", good: "ammo_ball_762", rounds: 750, units: 8 } }),
+    );
+    const munPlan = buildMunitionsRestockPlan(trade, bay);
 
     // 105mm: missing 25 rounds (1 rd/unit) -> needs 25, stowed 10 -> shortfall 15
     const he105 = munPlan.rows.find((r) => r.goodId === "ammo_he_105");
@@ -3101,22 +2936,14 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
     };
 
-    const bayReport = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  300/400",
-      "      cannon_105  intact  10/40 rounds",
-      "armor hull  400.00cr  2h00",
-      "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30",
-    ]);
+    const bay = bayOf({ needs_repair: true, components: [{ component: "cannon", rounds: 10, rounds_max: 40 }] });
 
-    const preflight = buildVoyagePreflightChecklist(trade, "stickney", bayReport, "#77");
+    const preflight = buildVoyagePreflightChecklist(trade, "stickney", bay);
     expect(preflight.status).toBe("needs_repair");
     expect(preflight.havePropellantTonnes).toBe(10);
     expect(preflight.haveProvisionsDays).toBe(20);
     expect(preflight.hullDamaged).toBe(true);
     expect(preflight.ordnanceShort).toBe(true);
-    expect(preflight.rearmBayCommand).toBe("+bay/order #77=rearm");
     expect(preflight.plotRouteCommand).toBe("+ship/plan stickney");
     expect(preflight.advisoryNote).toContain("Run +ship/plan stickney");
 
@@ -3124,8 +2951,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const fueled = buildVoyagePreflightChecklist(
       { ...trade, stowage: { ...trade.stowage, propellantKg: 80_000, provisionsCrewDays: 120 } },
       "stickney",
-      null,
-      "#77",
     );
     expect(fueled.status).toBe("plan_required");
     expect(fueled.statusLabel).toBe("Run +ship/plan");
@@ -3427,29 +3252,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "#88 Hauler B — player [Active] FROZEN",
       "#501 Ceres Locker — owner player [Active]",
     ]);
-    const bayReport = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  300/400",
-      "      cannon_105  intact  10/40 rounds",
-      "armor hull  400.00cr  2h00",
-      "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30",
-    ]);
-    const wrkDesk = parseWreckAndLedgerLines([
-      "Sentinel is sealed aboard the Phoenix under license 12, at Class II.",
-    ]);
-
-    const readiness = buildFleetBayReadinessAdvisor(custodyDesk, bayReport, wrkDesk, "#77");
-    expect(readiness.totalAssets).toBe(2);
-    expect(readiness.frozenAssetCount).toBe(1);
-    expect(readiness.activeVaultCount).toBe(1);
-    expect(readiness.hullDamaged).toBe(true);
-    expect(readiness.ordnanceShort).toBe(true);
-    expect(readiness.shipMindSealed).toBe(true);
-    expect(readiness.verdict).toBe("asset_frozen");
-    expect(readiness.readinessScorePct).toBe(0);
-    expect(readiness.unsealMindConfirmCommand).toBe("+ship/mind off go");
-    expect(readiness.rearmBayCommand).toBe("+bay/order #77=rearm");
   });
 
   it("Wave PD: flags undercut/outbid personal listings and plans field repair bale return or spares restock", () => {
@@ -3494,30 +3296,20 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(bidRow?.suggestedPriceMinor).toBe(11_100);
 
     // No bale and 0 stowed spares -> stock_bale with quote commands for 2t alloys & 1t parts!
-    const cleanBay = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "Nothing needs doing.",
-    ]);
-    const stockPlan = buildFieldRepairBalePlanner(cleanBay, trade, "#77");
+    const stockPlan = buildFieldRepairBalePlanner(bayOf(), trade);
     expect(stockPlan.status).toBe("stock_bale");
     expect(stockPlan.missingAlloysTonnes).toBe(2);
     expect(stockPlan.missingPartsTonnes).toBe(1);
     expect(stockPlan.quoteAlloysCommand).toBe("+market/quote 2101=2");
     expect(stockPlan.quotePartsCommand).toBe("+market/quote 2102=1");
 
-    // Intact ship with an opened unused bale -> return_bale with +bay/return #77!
-    const baleBay = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "Her bale after it: 1500 kg of alloys and 500 kg of fittings left.",
-    ]);
-    const returnPlan = buildFieldRepairBalePlanner(baleBay, trade, "#77");
-    expect(returnPlan.hasBale).toBe(true);
-    expect(returnPlan.status).toBe("return_bale");
-    expect(returnPlan.baleAlloysKg).toBe(1500);
-    expect(returnPlan.baleFittingsKg).toBe(500);
-    expect(returnPlan.returnBaleCommand).toBe("+bay/return #77");
+    // A sound ship with a bale that the workshop takes back.
+    const bale = { bale: { alloys_kg: 1_500, fittings_kg: 500 }, bale_return: { can_return: true, credit_minor: 81_000, credit_text: "810.00cr" } };
+    const returnPlan = buildFieldRepairBalePlanner(bayOf(bale), trade);
+    expect(returnPlan).toMatchObject({ hasBale: true, status: "return_bale" });
+    expect(returnPlan.baleText).toBe("1500 kg of alloys and 500 kg of fittings, for which the workshop pays 810.00cr");
+    // Nobody knows what a hull needs that the bay does not tell of.
+    expect(buildFieldRepairBalePlanner(null, trade).status).toBe("ready");
   });
 
   it("Wave PE: tracks mind license renewal urgency/escrows and counts active contracts", () => {
@@ -3607,30 +3399,23 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrkPlan.topWreckListLotsCommand).toBe("@inv/lots 810");
   });
 
-  it("reads the server's report of a sound hull as sound, and lets the yard refit her (B-034)", () => {
-    // The lines of `bay_work/command.rs` for a hull that needs nothing.
-    const bay = parseBayLines([
-      "Salt Moth (#99) stands in a workshop.",
-      "  Condition: operational.",
-      "    hull                         intact       100/100",
-      "      drive                      intact",
-      "  Nothing needs doing.",
-      "  Your right: title (everything).",
-    ]);
-    expect(bay.hasDamage).toBe(false);
-    const refit = (bayReport: ReturnType<typeof parseBayLines>) =>
+  it("lets the yard refit a ship that the bay calls sound, and none of which it does not say so (B-034)", () => {
+    const refit = (bay: BayFacts | null) =>
       evaluateCoopDrydockReadiness({
         hullClass: "dray",
         hullDocked: true,
         voyageUnderWay: false,
         hold: { cargoEmpty: true, cargoKg: 0 },
-        bayReport,
-      }).canRefitProspector;
-    expect(refit(bay)).toBe(true);
-    // A damaged section stops the refit, whatever the condition word says.
-    const hurt = parseBayLines(["  Condition: operational.", "    hull                         damaged       40/100"]);
-    expect(hurt.hasDamage).toBe(true);
-    expect(refit(hurt)).toBe(false);
+        bay,
+      });
+    expect(refit(bayOf()).canRefitProspector).toBe(true);
+    const details = [{ needs_repair: true }, { last_order: { status: "open" } }, { needs_repair: null }].map((over) => refit(bayOf(over)));
+    expect([...details, refit(null)].map((plan) => [plan.canRefitProspector, plan.checks[2]?.detail])).toEqual([
+      [false, "Repair hull damage before refit"],
+      [false, "Open bay order in progress"],
+      [false, "Whether she has open bay work or damage is unknown"],
+      [false, "Whether she has open bay work or damage is unknown"],
+    ]);
   });
 
   it("Wave PG: evaluates Dray <-> Prospector variant refit gates/ROI and carrier journey departure preflight", () => {
@@ -3640,7 +3425,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       hullDocked: true,
       voyageUnderWay: false,
       hold: { cargoEmpty: true, cargoKg: 0 },
-      bayReport: null,
+      bay: bayOf(),
     });
     const mockMining = {
       bestOreGood: "strategic_ore",
@@ -3651,7 +3436,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       ores: [],
       refreshClaimsCommand: "+claim/list",
     };
-    const refitPlan = buildHullVariantRefitAdvisor(drydock, mockMining, "#77");
+    const refitPlan = buildHullVariantRefitAdvisor(drydock, mockMining);
     expect(refitPlan.currentVariant).toBe("standard");
     expect(refitPlan.allDrydockChecksGreen).toBe(true);
     expect(refitPlan.canRefitProspector).toBe(true);
@@ -3755,12 +3540,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       commissionedHull: null,
       privateAskNotice: null,
     };
-    const bay = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  60/100",
-      "Her bale after it: 0 kg of alloys and 500 kg of fittings left.",
-    ]);
+    const draws = [{ good: "structural_alloys", units: 1, source: "hold" }, { good: "torpedo_lr", units: 2, source: "stores" }];
+    const bay = bayOf({ quote: { jobs: [], draws } });
     const supply = buildSupplyChainBottleneckAdvisor(trade, industryBoard, bay);
     expect(supply.totalMaterialsCount).toBe(5);
     expect(supply.coveredCount).toBe(1);
@@ -3916,58 +3697,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(nw.idleCapitalPct).toBe(48); // round(1000/2100*100) = 48% >= 40%
     expect(nw.status).toBe("capital_trapped");
 
-    // Bay repairs that fit the cash: cheapest first, without the jobs whose part is missing
-    const bay = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  60/100",
-      "rebuild hull  400.00cr  2h00",
-      "mend drive  300.00cr  1h30",
-      "rearm autocannon  250.00cr  0h30",
-      "replace radar  500.00cr  1h00",
-      "The workshop has no radar, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
-      "mend paint  150.00cr  0h30",
-    ]);
-    // Cash 800.00cr (80,000 minor):
-    //  1. mend paint (150cr) -> cum 150cr (FUNDED)
-    //  2. rearm autocannon (250cr) -> cum 400cr (FUNDED)
-    //  3. mend drive (300cr) -> cum 700cr (FUNDED)
-    //  4. rebuild hull (400cr) -> cum 1,100cr > 800cr (CASH BREAK!)
-    //  5. replace radar (500cr, BLOCKED by missing store part)
-    const seq = buildRefitCashflowSequencer(bay, 80_000, "#77");
-    expect(seq.totalJobCount).toBe(5);
-    expect(seq.affordableJobCount).toBe(3);
-    expect(seq.blockedByPartCount).toBe(1);
-    expect(seq.unaffordableJobCount).toBe(1);
-    expect(seq.affordableBatchCostMinor).toBe(70_000);
-    expect(seq.remainingCashAfterAffordableMinor).toBe(10_000);
-    expect(seq.status).toBe("partial_funded");
-    expect(seq.firstLiquidityBreakJob).toContain("hull");
-    expect(seq.maxAffordableOrderCommand).toBe("+bay/order #77=paint,autocannon,drive");
   });
 
-  it("Wave PK: benchmarks bay quotes against workshop_tariff.json 0.5x-2.0x schedule and computes order-book VWAP slippage", () => {
-    // 40 missing hull points (40*100 = 4,000 minor) + 1 damaged component (20,000 minor) = 24,000 minor (240.00cr) 1.0x baseline
-    // Workshop quotes 420.00cr (42,000 minor) => 1.75x (1750 permille) High Markup!
-    const highMarkupBay = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "Condition: operational.",
-      "hull  damaged  60/100",
-      "      thruster  damaged",
-      "mend hull  120.00cr  1h00",
-      "mend thruster  300.00cr  2h00",
-    ]);
-    const audit = buildWorkshopTariffAuditor(highMarkupBay, { venueId: "ceres", clearedVenues: CLEARED.ceres }, "#77");
-    expect(audit.structuralPointsMissing).toBe(40);
-    expect(audit.damagedComponentsCount).toBe(1);
-    expect(audit.baselineTariffMinor).toBe(24_000);
-    expect(audit.minBandMinor).toBe(12_000);
-    expect(audit.maxBandMinor).toBe(48_000);
-    expect(audit.actualQuotedLaborMinor).toBe(42_000);
-    expect(audit.impliedMultiplierPermille).toBe(1750);
-    expect(audit.verdict).toBe("markup");
-    expect(audit.altWorkshopPlanCommand).toBe("+ship/plan stickney");
-
+  it("Wave PK: computes order-book VWAP slippage", () => {
     // Order-book VWAP slippage: 60t hold for metals (400 L/t -> 60t mass cap)
     // Levels: 10t @ 180cr, 15t @ 183cr (+1.67% <= +2%), 40t @ 215cr (+19.4% wall!)
     // Filling 60t: 10*18000 + 15*18300 + 35*21500 = 180,000 + 274,500 + 752,500 = 1,207,000 => VWAP = 20,117 minor (+11.76% = 1176 bps!)
@@ -4473,49 +4205,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(starter.recommendedSite?.portWord).toBe("rheasilvia");
     expect(starter.recommendedPlanCommand).toBe("+ship/plan rheasilvia");
 
-    // 2. Hull Resale Readiness Checklist
-    const coop = parseCoopStatementLines([
-      "The Slack Water (FPC-D-04-01).",
-      "Charter: in force.",
-      "Terms: stake 25,000.00cr; 250‰ of trading margin; buyout 90,000.00cr.",
-    ]);
-    const bay = parseBayLines(["Phoenix (#77) stands in a workshop.", "Condition: operational."]);
-    const blocked = buildHullResaleReadinessAdvisor(
-      {
-        venueId: "ceres", clearedVenues: CLEARED.ceres,
-        hullId: "#77",
-        stowage: {
-          propellantKg: 40_000,
-          provisionsCrewDays: 50,
-          cargoLines: [{ good: "metals", qty: 5 }],
-        },
-        asks: [
-          { listingId: 1, goodId: "propellant", unitPriceMinor: 4_000, quantity: 100 },
-          { listingId: 2, goodId: "provisions", unitPriceMinor: 1_000, quantity: 100 },
-        ],
-      },
-      bay,
-      coop,
-    );
-    expect(blocked.status).toBe("blocked");
-    expect(blocked.blockerCount).toBe(3); // charter + hold laden + workshop bay
-    expect(blocked.isCharterLocked).toBe(true);
-    expect(blocked.inWorkshopBay).toBe(true);
-    expect(blocked.nonConsumableCargoUnits).toBe(5);
-    expect(blocked.fuelAndStoresForfeitMinor).toBe(210_000); // 40*4k + 50*1k
-
-    const ready = buildHullResaleReadinessAdvisor(
-      {
-        venueId: "ceres", clearedVenues: CLEARED.ceres,
-        hullId: "#77",
-        stowage: { propellantKg: 20_000, provisionsCrewDays: 10, cargoLines: [] },
-      },
-      null,
-      null,
-    );
-    expect(ready.status).toBe("ready_to_price");
-    expect(ready.blockerCount).toBe(0);
-    expect(ready.fuelAndStoresForfeitMinor).toBe(90_000); // 20*4k + 10*1k
   });
 
   it("Wave PU: tracks the system's export faucet sinks and computes exact Dray surface landing throttle floors + 250‰ eco fuel savings", () => {
@@ -4653,18 +4342,14 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // 2. Port Release Fee, Locker Arrears & Workshop Tariff Comparison
     // At Ceres (1.20x workshop) with a 1,200cr repair quote -> Stickney (1.00x) saves exactly 200cr!
-    const ceresBayReport = parseBayLines([
-      "Salt Moth (#12) stands in a workshop.",
-      "  mend reactor                         1,200.00cr  6h00",
-      "  all                                  1,200.00cr  6h00",
-    ]);
+    const ceresBay = bayOf({}, bayJob("mend:reactor", 1_200));
     const ceresDivert = buildPortServicesAndReleaseFeeAdvisor(
       {
         venueId: "ceres", clearedVenues: CLEARED.ceres,
         creditsMinor: 500_000,
         locker: { open: true, massKg: 3_500, rateMinor: 400, arrearsMinor: 0 },
       },
-      ceresBayReport,
+      ceresBay,
     );
     expect(ceresDivert.lockerDailyRentMinor).toBe(400);
     expect(ceresDivert.lockerRent7dMinor).toBe(2_800);
@@ -4725,7 +4410,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         stowage: { propellantKg: 50_000, provisionsCrewDays: 30, cargoLines: [] },
       },
       activeCoop,
-      null,
+      bayOf(),
     );
     expect(highForfeit.blockerCount).toBe(0);
     expect(highForfeit.forfeitValueMinor).toBe(230_000); // 50*4,000 + 30*1,000
@@ -4739,11 +4424,17 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         stowage: { propellantKg: 10_000, provisionsCrewDays: 5, cargoLines: [{ good: "metals", qty: 10 }] },
       },
       activeCoop,
-      null,
+      bayOf(),
     );
     expect(blockedAway.status).toBe("release_blocked");
     expect(blockedAway.blockerCount).toBe(2);
     expect(blockedAway.planCeresCommand).toBe("+ship/plan ceres");
+
+    // Whether she has open work is not known until the bay has said it.
+    const gate = (bay: BayFacts | null) => buildCoopDormancyAndReleaseGuard({ venueId: "ceres" }, activeCoop, bay).gates[2];
+    expect(gate(null)).toMatchObject({ passed: false, detail: "Whether there is open bay work is unknown" });
+    expect(gate(bayOf({ last_order: { status: "open" } }))).toMatchObject({ passed: false, detail: expect.stringContaining("must finish") });
+    expect(gate(bayOf({ last_order: { status: "done" } }))?.passed).toBe(true);
 
     // Bought out -> graduated_or_owned (dormancy immune)
     const graduatedCoop = parseCoopStatementLines([
@@ -4852,29 +4543,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(recPlan.status).toBe("wrecker_lease_funded");
   });
 
-  it("Wave QA: bills workshop labor tariff schedule from bay damage and computes governed core integration & die quotas", () => {
-    // 1. Workshop Labor Tariff Schedule Estimator
-    const damagedBay = parseBayLines([
-      "Line Tank (#44) stands in a workshop.",
-      "  hull      damaged    100/200",
-      "  turret    destroyed  0/100",
-      "      cannon    damaged  20/40 rounds",
-      "      sensor    destroyed",
-    ]);
-    // Missing pts = 100 + 100 = 200 (20k); 1 shell rebuild (80k); 1 comp repair (20k); 1 comp replace (40k); 20 rds rearm (500)
-    // Total base = 160,500 minor; at Ceres 1.20x = 192,600 minor -> Stickney saves 32,100 minor!
-    const labor = buildWorkshopLaborScheduleAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres }, damagedBay);
-    expect(labor.missingStructuralPoints).toBe(200);
-    expect(labor.destroyedSectionsCount).toBe(1);
-    expect(labor.damagedComponentsCount).toBe(1);
-    expect(labor.destroyedComponentsCount).toBe(1);
-    expect(labor.missingAmmoRounds).toBe(20);
-    expect(labor.estimatedBaseLaborMinor).toBe(160_500);
-    expect(labor.estimatedLocalLaborMinor).toBe(192_600);
-    expect(labor.estimatedStickneySavingsMinor).toBe(32_100);
-    expect(labor.status).toBe("active_damage_billed");
-    expect(labor.planWorkshopCommand).toBe("+ship/plan stickney");
-
+  it("Wave QA: computes governed core integration & die quotas", () => {
     // 2. Governed Hardware Core Integration & Monthly Die Quota
     const cores = buildGovernedCoreDieChainAdvisor({
       venueId: "ceres", clearedVenues: CLEARED.ceres,

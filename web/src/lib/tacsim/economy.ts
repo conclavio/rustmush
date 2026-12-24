@@ -76,7 +76,8 @@ import {
 import type { PassageHere, PassagesInView } from "./trade";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
-import { UNKNOWN } from "./worldFeeds";
+import type { BayFacts } from "./bayDesk";
+import { asRow, listOf, numberIn, said, UNKNOWN } from "./worldFeeds";
 import {
   AUTONOMY_BAY_ACCESS_RE,
   AUTONOMY_CAPTIVE_ROW_RE,
@@ -91,28 +92,6 @@ import {
   AUTONOMY_RIG_RELAYED_RE,
   AUTONOMY_SHIP_HOLD_RE,
   AUTONOMY_SHIP_STATUS_LINE_RE,
-  BAY_ACTION_NOTICE_RE,
-  BAY_ALL_QUOTE_RE,
-  BAY_AT_RISK_RE,
-  BAY_BALE_AFTER_RE,
-  BAY_COMP_INDENT_RE,
-  BAY_COMP_ROUNDS_RE,
-  BAY_CONDITION_RE,
-  BAY_ELSEWHERE_RE,
-  BAY_FLOOR_QUOTE_RE,
-  BAY_HELD_FOR_RE,
-  BAY_HOLD_DRAW_RE,
-  BAY_JOB_QUOTE_RE,
-  BAY_MAG_SPLIT_RE,
-  BAY_NO_RIGHT_RE,
-  BAY_ORDER_ROW_RE,
-  BAY_ORDER_TAKEN_RE,
-  BAY_RIGHT_RE,
-  BAY_SECTION_COMPACT_RE,
-  BAY_SECTION_RE,
-  BAY_STANDS_RE,
-  BAY_STORE_PART_NONE_RE,
-  BAY_STORE_PART_PRICE_RE,
   CAMPAIGN_FORCES_OPS_NOTICE_RE,
   cleanSingleLineToken,
   COOP_CASH_RE,
@@ -190,7 +169,6 @@ import {
   isValidHullDbref,
   JOB_LINE_RE,
   JOB_TAKE_RE,
-  matchBayReasonHead,
   MIND_CHARTER_ACCEPT_HOW_RE,
   MIND_CHARTER_OFFER_RE,
   MIND_DETAIL_RE,
@@ -2941,70 +2919,6 @@ export function buildArbitrageLoopCommands(opts: {
 
 // ── Wave J: Visual Ship Bay & Ordnance (`+bay`), Core Shop (`+core`), Credit & License (`+credit`, `+license`) ──
 
-export interface ParsedBaySection {
-  name: string;
-  condition: string;
-  current: number;
-  max: number;
-  pct: number;
-}
-
-export interface ParsedBayComponent {
-  section: string | null;
-  name: string;
-  condition: string;
-  ammoCurrent: number | null;
-  ammoMax: number | null;
-  ammoPct: number | null;
-}
-
-export interface ParsedBayQuotedJob {
-  description: string;
-  kind: string;
-  target: string;
-  orderToken: string;
-  costText: string;
-  hoursText: string;
-  storePartCostText: string | null;
-  storePartUnavailable: string | null;
-}
-
-export interface ParsedBayReport {
-  hasReport: boolean;
-  hullName: string | null;
-  hullRef: string | null;
-  facilitySummary: string | null;
-  inWorkshop: boolean;
-  inCarrierBay: boolean;
-  awayFromPort: boolean;
-  conditionState: string | null;
-  nothingNeedsDoing: boolean;
-  allQuoteCost: string | null;
-  allQuoteHours: string | null;
-  floorCostText: string | null;
-  holdDrawSummary: string | null;
-  magazineSplitSummary: string | null;
-  baleAlloysKg: number | null;
-  baleFittingsKg: number | null;
-  salvorAtRisk: boolean;
-  heldForOwner: string | null;
-  berthState: "none" | "workshop" | "yard_floor";
-  isScrapped: boolean;
-  isSettling: boolean;
-  rightSummary: string | null;
-  hasTitleRight: boolean;
-  activeOrderSeq: number | null;
-  activeOrderStatus: "open" | "done" | "canceled" | null;
-  activeOrderSummary: string | null;
-  sections: ParsedBaySection[];
-  components: ParsedBayComponent[];
-  quotedJobs: ParsedBayQuotedJob[];
-  elsewhereNotices: string[];
-  actionNotice: string | null;
-  hasDamage: boolean;
-  hasShortAmmo: boolean;
-}
-
 export interface CoopDrydockCheck {
   label: string;
   ok: boolean;
@@ -3018,60 +2932,6 @@ export interface CoopDrydockReadiness {
   allChecksGreen: boolean;
   checks: CoopDrydockCheck[];
 }
-/** `SHORT_OF_ROUNDS` in `port/bay_work/magazines.rs`, which `show` prints in the place of the line above. */
-const BAY_ROUNDS_SHORT_RE = /^The\s+rearm\s+needs\s+.+?:\s+her\s+hold\s+carries\s/i;
-
-function sanitizeBayWord(raw: string): string {
-  return raw.trim().replace(/[\r\n;=]+/g, "").trim();
-}
-
-export function buildBaySelectiveOrderCommand(hullRef: string, workTokens: readonly string[]): string | null {
-  const safeHull = sanitizeBayWord(hullRef);
-  if (!safeHull) return null;
-  const clean: string[] = [];
-  const seen = new Set<string>();
-  for (const tok of workTokens) {
-    const safe = tok.trim().replace(/[^A-Za-z0-9_.:-]/g, "");
-    if (!safe) continue;
-    const key = safe.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    clean.push(safe);
-  }
-  if (clean.length === 0) return null;
-  return `+bay/order ${safeHull}=${clean.join(",")}`;
-}
-
-export function buildBayBerthCommand(hullRef: string): string | null {
-  const safeHull = sanitizeBayWord(hullRef);
-  return safeHull ? `+bay/berth ${safeHull}` : null;
-}
-
-export function buildBayFitCommand(hullRef: string, slot: string, partOrLot: string): string | null {
-  const safeHull = sanitizeBayWord(hullRef);
-  const safeSlot = slot.trim().replace(/[^A-Za-z0-9_.:-]/g, "");
-  const safePart = partOrLot.trim().replace(/[^A-Za-z0-9_.:#-]/g, "");
-  if (!safeHull || !safeSlot || !safePart) return null;
-  return `+bay/fit ${safeHull}=${safeSlot} ${safePart}`;
-}
-
-export function buildBayStripCommand(hullRef: string, part: string): string | null {
-  const safeHull = sanitizeBayWord(hullRef);
-  const safePart = part.trim().replace(/[^A-Za-z0-9_.:-]/g, "");
-  if (!safeHull || !safePart) return null;
-  return `+bay/strip ${safeHull}=${safePart}`;
-}
-
-export function buildBayScrapCommand(hullRef: string): string | null {
-  const safeHull = sanitizeBayWord(hullRef);
-  return safeHull ? `+bay/scrap ${safeHull}` : null;
-}
-
-export function buildBayReturnBaleCommand(hullRef: string): string | null {
-  const safeHull = sanitizeBayWord(hullRef);
-  return safeHull ? `+bay/return ${safeHull}` : null;
-}
-
 export function buildCoopRefitCommand(variant: "prospector" | "standard"): string {
   return `+coop/refit ${variant}`;
 }
@@ -3087,7 +2947,7 @@ export function evaluateCoopDrydockReadiness(params: {
   voyageUnderWay: boolean;
   /** The quest strip's own reading of the hold. */
   hold: Pick<QuestRefitHoldReadiness, "cargoEmpty" | "cargoKg"> | null;
-  bayReport?: ParsedBayReport | null;
+  bay: BayFacts | null;
 }): CoopDrydockReadiness {
   const cls = `${params.hullClass ?? ""} ${params.hullUnit ?? ""}`.trim().toLowerCase();
   let currentVariant: CoopDrydockReadiness["currentVariant"] = "unknown";
@@ -3101,8 +2961,8 @@ export function evaluateCoopDrydockReadiness(params: {
 
   const dockedOk = params.hullDocked && !params.voyageUnderWay;
   const cargoOk = params.hold?.cargoEmpty ?? true;
-  const noOpenOrder = params.bayReport?.activeOrderStatus !== "open";
-  const undamaged = !params.bayReport?.hasDamage;
+  const { bay } = params;
+  const bayOk = bay?.hasOpenOrder === false && bay.needsRepair === false;
   const checks: CoopDrydockCheck[] = [
     {
       label: "Docked at Co-op Port",
@@ -3116,12 +2976,14 @@ export function evaluateCoopDrydockReadiness(params: {
     },
     {
       label: "Bay Clear & Sound",
-      ok: noOpenOrder && undamaged,
-      detail: !noOpenOrder
-        ? "Open bay order in progress"
-        : !undamaged
-          ? "Repair hull damage before refit"
-          : "No open bay work or damage",
+      ok: bayOk,
+      detail: bayOk
+        ? "No open bay work or damage"
+        : bay?.hasOpenOrder
+          ? "Open bay order in progress"
+          : bay?.needsRepair
+            ? "Repair hull damage before refit"
+            : "Whether she has open bay work or damage is unknown",
     },
   ];
   const allChecksGreen = checks.every((c) => c.ok) && currentVariant !== "other";
@@ -3132,314 +2994,6 @@ export function evaluateCoopDrydockReadiness(params: {
     allChecksGreen,
     checks,
   };
-}
-
-/** The server calls a sound section or component `intact`. */
-export function isSoundCondition(condition: string): boolean {
-  return condition === "intact" || condition === "nominal";
-}
-
-/**
- * Wave J + Wave NW: Parses verbatim `+bay` output from `crates/tacsim/src/port/bay_work/command.rs`.
- */
-export function parseBayLines(lines: readonly string[]): ParsedBayReport {
-  const rep: ParsedBayReport = {
-    hasReport: false,
-    hullName: null,
-    hullRef: null,
-    facilitySummary: null,
-    inWorkshop: false,
-    inCarrierBay: false,
-    awayFromPort: false,
-    conditionState: null,
-    nothingNeedsDoing: false,
-    allQuoteCost: null,
-    allQuoteHours: null,
-    floorCostText: null,
-    holdDrawSummary: null,
-    magazineSplitSummary: null,
-    baleAlloysKg: null,
-    baleFittingsKg: null,
-    salvorAtRisk: false,
-    heldForOwner: null,
-    berthState: "none",
-    isScrapped: false,
-    isSettling: false,
-    rightSummary: null,
-    hasTitleRight: false,
-    activeOrderSeq: null,
-    activeOrderStatus: null,
-    activeOrderSummary: null,
-    sections: [],
-    components: [],
-    quotedJobs: [],
-    elsewhereNotices: [],
-    actionNotice: null,
-    hasDamage: false,
-    hasShortAmmo: false,
-  };
-  let lastSection: string | null = null;
-  // The replace job of the line above: `show` prints its part's line directly under it.
-  let partLineOf: ParsedBayQuotedJob | null = null;
-
-  for (const rawBlock of lines) {
-    const block = rawBlock.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    for (const [at, raw] of block.entries()) {
-      const line = raw.trim();
-      const lineAbove: ParsedBayQuotedJob | null = partLineOf;
-      partLineOf = null;
-
-      if (BAY_AT_RISK_RE.test(line)) {
-        rep.hasReport = true;
-        rep.salvorAtRisk = true;
-        continue;
-      }
-
-      const heldM = BAY_HELD_FOR_RE.exec(line);
-      if (heldM && heldM[2]) {
-        rep.hasReport = true;
-        rep.heldForOwner = heldM[2].trim();
-        continue;
-      }
-
-      if (BAY_ACTION_NOTICE_RE.test(line)) {
-        rep.hasReport = true;
-        rep.actionNotice = line;
-        if (/berthed\s+in\s+the\s+workshop/i.test(line)) rep.berthState = "workshop";
-        else if (/stowed\s+(?:back\s+)?in/i.test(line)) rep.berthState = "none";
-        else if (/is\s+broken\s+up:/i.test(line)) rep.isScrapped = true;
-        continue;
-      }
-
-      const sm = BAY_STANDS_RE.exec(line);
-      if (sm && sm[1] && sm[2] && sm[3]) {
-        rep.hasReport = true;
-        rep.hullName = sm[1].trim();
-        rep.hullRef = sm[2].trim();
-        rep.facilitySummary = sm[3].trim();
-        // The words after a carrier bay compare its time with a workshop's, so only the first word counts.
-        const fLow = rep.facilitySummary.toLowerCase();
-        rep.inWorkshop = fLow.startsWith("workshop");
-        rep.inCarrierBay = fLow.startsWith("carrier bay");
-        rep.awayFromPort = fLow.includes("away from port");
-        continue;
-      }
-
-      const om = matchBayReasonHead(line, block[at + 1]);
-      if (om && om[1] && om[2] && om[3]) {
-        rep.hasReport = true;
-        rep.hullName = om[1].trim();
-        rep.hullRef = om[2].trim();
-        rep.facilitySummary = om[3].trim();
-        continue;
-      }
-
-      const cm = BAY_CONDITION_RE.exec(line);
-      if (cm && cm[1]) {
-        rep.hasReport = true;
-        rep.conditionState = cm[1].trim().toLowerCase();
-        continue;
-      }
-
-      if (/^Nothing\s+needs\s+doing\.?$/i.test(line)) {
-        rep.hasReport = true;
-        rep.nothingNeedsDoing = true;
-        continue;
-      }
-
-      const am = BAY_ALL_QUOTE_RE.exec(line);
-      if (am && am[1] && am[2]) {
-        rep.hasReport = true;
-        rep.allQuoteCost = am[1].trim();
-        rep.allQuoteHours = am[2].trim();
-        continue;
-      }
-
-      const fm = BAY_FLOOR_QUOTE_RE.exec(line);
-      if (fm && fm[1]) {
-        rep.hasReport = true;
-        rep.floorCostText = fm[1].trim();
-        continue;
-      }
-
-      const jm = BAY_JOB_QUOTE_RE.exec(line);
-      if (jm && jm[1] && jm[2] && jm[3] && jm[4]) {
-        rep.hasReport = true;
-        const kind = jm[1].trim().toLowerCase();
-        const targetRaw = jm[2].trim();
-        const targetWord = targetRaw.split(/\s+/)[0] ?? targetRaw;
-        rep.quotedJobs.push({
-          description: `${kind} ${targetRaw}`,
-          kind,
-          target: targetWord,
-          // The word `rearm` picks every reload on the hull; the part's own id picks this one.
-          orderToken: targetWord,
-          costText: jm[3].trim(),
-          hoursText: jm[4].trim(),
-          storePartCostText: null,
-          storePartUnavailable: null,
-        });
-        if (kind === "replace") partLineOf = rep.quotedJobs[rep.quotedJobs.length - 1]!;
-        continue;
-      }
-
-      const spm = BAY_STORE_PART_PRICE_RE.exec(line);
-      if (spm && spm[1] && rep.quotedJobs.length > 0) {
-        rep.quotedJobs[rep.quotedJobs.length - 1]!.storePartCostText = spm[1].trim();
-        continue;
-      }
-      // An order that is refused for the same part says the same sentence.
-      if (BAY_STORE_PART_NONE_RE.test(line)) {
-        if (lineAbove) lineAbove.storePartUnavailable = line;
-        continue;
-      }
-
-      const hdm = BAY_HOLD_DRAW_RE.exec(line);
-      if (hdm && hdm[1]) {
-        rep.hasReport = true;
-        rep.holdDrawSummary = hdm[1].trim();
-        continue;
-      }
-
-      if (BAY_MAG_SPLIT_RE.test(line) || BAY_ROUNDS_SHORT_RE.test(line)) {
-        rep.hasReport = true;
-        rep.magazineSplitSummary = line;
-        continue;
-      }
-
-      const baleM = BAY_BALE_AFTER_RE.exec(line);
-      if (baleM && baleM[1] && baleM[2]) {
-        rep.hasReport = true;
-        rep.baleAlloysKg = Number.parseInt(baleM[1], 10) || 0;
-        rep.baleFittingsKg = Number.parseInt(baleM[2], 10) || 0;
-        continue;
-      }
-
-      if (BAY_ELSEWHERE_RE.test(line)) {
-        rep.hasReport = true;
-        rep.elsewhereNotices.push(line);
-        continue;
-      }
-
-      if (/^Built\s+on\s+this\s+floor;/i.test(line)) {
-        rep.hasReport = true;
-        rep.berthState = "yard_floor";
-        continue;
-      }
-      if (/^Berthed\s+in\s+this\s+workshop;/i.test(line)) {
-        rep.hasReport = true;
-        rep.berthState = "workshop";
-        continue;
-      }
-      if (/^Scrapped:/i.test(line)) {
-        rep.hasReport = true;
-        rep.isScrapped = true;
-        continue;
-      }
-      if (/^The\s+bay's\s+stores\s+are\s+still\s+settling/i.test(line)) {
-        rep.hasReport = true;
-        rep.isSettling = true;
-        continue;
-      }
-
-      const rm = BAY_RIGHT_RE.exec(line);
-      if (rm && rm[1]) {
-        rep.hasReport = true;
-        rep.rightSummary = rm[1].trim();
-        rep.hasTitleRight = rep.rightSummary.toLowerCase().startsWith("title");
-        continue;
-      }
-      if (BAY_NO_RIGHT_RE.test(line)) {
-        rep.hasReport = true;
-        rep.rightSummary = "No bay right";
-        rep.hasTitleRight = false;
-        continue;
-      }
-
-      const ordM = BAY_ORDER_ROW_RE.exec(line);
-      if (ordM && ordM[1] && ordM[2] && ordM[3] && ordM[4]) {
-        rep.hasReport = true;
-        rep.activeOrderSeq = Number.parseInt(ordM[1], 10) || null;
-        const stTxt = ordM[4].trim();
-        const lowSt = stTxt.toLowerCase();
-        rep.activeOrderStatus = lowSt.startsWith("open")
-          ? "open"
-          : lowSt.startsWith("done")
-            ? "done"
-            : lowSt.startsWith("cancel")
-              ? "canceled"
-              : null;
-        rep.activeOrderSummary = `Order #${ordM[1]} (${ordM[2].trim()}, ${ordM[3].trim()}): ${stTxt}`;
-        continue;
-      }
-
-      const takenM = BAY_ORDER_TAKEN_RE.exec(line);
-      if (takenM && takenM[1] && takenM[2] && takenM[3]) {
-        rep.hasReport = true;
-        rep.activeOrderSeq = Number.parseInt(takenM[1], 10) || null;
-        rep.activeOrderStatus = "open";
-        rep.activeOrderSummary = `Order #${takenM[1]} (${takenM[2].trim()}): ${takenM[3].trim()}`;
-        continue;
-      }
-
-      const compRoundsM = BAY_COMP_ROUNDS_RE.exec(line);
-      if (compRoundsM && compRoundsM[1] && compRoundsM[2] && compRoundsM[3] && compRoundsM[4]) {
-        rep.hasReport = true;
-        const cur = Number.parseInt(compRoundsM[3], 10) || 0;
-        const max = Math.max(1, Number.parseInt(compRoundsM[4], 10) || 1);
-        const pct = Math.max(0, Math.min(100, Math.round((cur * 100) / max)));
-        rep.components.push({
-          section: lastSection,
-          name: compRoundsM[1].trim(),
-          condition: compRoundsM[2].trim().toLowerCase(),
-          ammoCurrent: cur,
-          ammoMax: max,
-          ammoPct: pct,
-        });
-        continue;
-      }
-
-      const secM = BAY_SECTION_RE.exec(line) ?? BAY_SECTION_COMPACT_RE.exec(line);
-      if (secM && secM[1] && secM[2] && secM[3] && secM[4]) {
-        rep.hasReport = true;
-        const name = secM[1].trim();
-        const cond = secM[2].trim().toLowerCase();
-        const cur = Number.parseInt(secM[3], 10) || 0;
-        const max = Math.max(1, Number.parseInt(secM[4], 10) || 1);
-        const pct = Math.max(0, Math.min(100, Math.round((cur * 100) / max)));
-        lastSection = name;
-        rep.sections.push({ name, condition: cond, current: cur, max, pct });
-        continue;
-      }
-
-      const compIndM = BAY_COMP_INDENT_RE.exec(raw);
-      if (compIndM && compIndM[1] && compIndM[2]) {
-        rep.hasReport = true;
-        const cur = compIndM[3] ? Number.parseInt(compIndM[3], 10) : null;
-        const max = compIndM[4] ? Math.max(1, Number.parseInt(compIndM[4], 10)) : null;
-        const pct =
-          cur !== null && max !== null ? Math.max(0, Math.min(100, Math.round((cur * 100) / max))) : null;
-        rep.components.push({
-          section: lastSection,
-          name: compIndM[1].trim(),
-          condition: compIndM[2].trim().toLowerCase(),
-          ammoCurrent: cur,
-          ammoMax: max,
-          ammoPct: pct,
-        });
-      }
-    }
-  }
-
-  // The refit's own test reads sections, parts and repairs. The condition word says what the hull can do.
-  rep.hasDamage =
-    rep.sections.some((s) => s.current < s.max || !isSoundCondition(s.condition)) ||
-    rep.components.some((c) => !isSoundCondition(c.condition)) ||
-    rep.quotedJobs.some((j) => j.kind !== "rearm" && j.kind !== "recharge");
-  rep.hasShortAmmo =
-    rep.components.some((c) => c.ammoCurrent !== null && c.ammoMax !== null && c.ammoCurrent < c.ammoMax) ||
-    rep.quotedJobs.some((j) => j.kind === "rearm" || j.kind === "recharge");
-  return rep;
 }
 
 export interface CoreCatalogueTier {
@@ -7681,33 +7235,8 @@ export function analyzeRefiningMargins(
   return rows;
 }
 
-export interface BayTriageBucketSummary {
-  kind: "full_overhaul" | "selected";
-  label: string;
-  tokens: string[];
-  jobCount: number;
-  estimatedCostMinor: number;
-  estimatedCostText: string;
-  estimatedMinutes: number;
-  estimatedTimeText: string;
-  missingStorePartsCount: number;
-  /** Parts in the stores that wait for a later order: an order fits one. */
-  laterStorePartsCount: number;
-  /** What an order for all the work leaves out, in words. Empty for the player's own selection. */
-  leftOut: string;
-  affordable: boolean;
-  shortfallMinor: number;
-  orderCommand: string | null;
-}
 
-export interface BayTriagePlan {
-  hullRef: string | null;
-  fullOverhaul: BayTriageBucketSummary;
-  selected: BayTriageBucketSummary;
-}
-
-
-export function parseBayQuoteCreditsMinor(costText: string | null | undefined): number {
+export function creditsTextMinor(costText: string | null | undefined): number {
   const s = (costText ?? "").trim().toLowerCase();
   if (!s || s === "no fee" || s === "free") return 0;
   const m = s.match(/([0-9][0-9,]*(?:\.[0-9]{1,2})?)/);
@@ -7715,132 +7244,6 @@ export function parseBayQuoteCreditsMinor(costText: string | null | undefined): 
   const cleaned = m[1]!.replace(/,/g, "");
   const val = Number.parseFloat(cleaned);
   return Number.isFinite(val) && val > 0 ? Math.round(val * 100) : 0;
-}
-
-export function parseBayQuoteMinutes(hoursText: string | null | undefined): number {
-  const s = (hoursText ?? "").trim().toLowerCase();
-  const m = s.match(/(\d+)\s*h\s*(\d{1,2})/);
-  if (m) {
-    return (Number.parseInt(m[1]!, 10) || 0) * 60 + (Number.parseInt(m[2]!, 10) || 0);
-  }
-  const hOnly = s.match(/(\d+)\s*h/);
-  if (hOnly) return (Number.parseInt(hOnly[1]!, 10) || 0) * 60;
-  return 0;
-}
-
-function formatBayMinutes(mins: number): string {
-  const m = Math.max(0, Math.trunc(mins));
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  return `${h}h${String(rem).padStart(2, "0")}`;
-}
-
-/**
- * The jobs that one order can take: not a part that the stores lack, and one part from them an order
- * (`ONE_STORE_PART` in `port/bay_work/mod.rs`).
- */
-function jobsOneOrderTakes(jobs: readonly ParsedBayQuotedJob[]): ParsedBayQuotedJob[] {
-  const firstPart = jobs.find((job) => job.storePartCostText);
-  return jobs.filter((job) => !job.storePartUnavailable && (!job.storePartCostText || job === firstPart));
-}
-
-/** The labor of a job, and its part from the stores. */
-function bayJobCostMinor(job: ParsedBayQuotedJob): number {
-  return parseBayQuoteCreditsMinor(job.costText) + parseBayQuoteCreditsMinor(job.storePartCostText);
-}
-
-function summarizeBayBucket(
-  kind: BayTriageBucketSummary["kind"],
-  label: string,
-  jobs: readonly ParsedBayQuotedJob[],
-  hullRef: string | null,
-  creditsMinor: number,
-): BayTriageBucketSummary {
-  const tokens: string[] = [];
-  let costMinor = 0;
-  let minutes = 0;
-  const missingParts = jobs.filter((job) => job.storePartUnavailable).length;
-  const laterParts = Math.max(0, jobs.filter((job) => job.storePartCostText).length - 1);
-  // An order for all the work picks, counts and prices what one order can take. The player's own selection stays as it is,
-  // with a warning.
-  const inOrder = kind === "selected" ? jobs : jobsOneOrderTakes(jobs);
-  const leftOut: string[] = [];
-  if (kind !== "selected" && missingParts > 0) leftOut.push(`${missingParts} without a part in the stores`);
-  if (kind !== "selected" && laterParts > 0) leftOut.push(`${laterParts} for a later order`);
-  for (const job of inOrder) {
-    if (!tokens.includes(job.orderToken)) tokens.push(job.orderToken);
-    costMinor += bayJobCostMinor(job);
-    minutes += parseBayQuoteMinutes(job.hoursText);
-  }
-  const safeCredits = Math.max(0, Math.trunc(creditsMinor || 0));
-  const shortfall = Math.max(0, costMinor - safeCredits);
-  return {
-    kind,
-    label,
-    tokens,
-    jobCount: inOrder.length,
-    estimatedCostMinor: costMinor,
-    estimatedCostText: formatMinorCreditsCompact(costMinor),
-    estimatedMinutes: minutes,
-    estimatedTimeText: formatBayMinutes(minutes),
-    missingStorePartsCount: missingParts,
-    laterStorePartsCount: laterParts,
-    leftOut: leftOut.join(", "),
-    affordable: shortfall === 0,
-    shortfallMinor: shortfall,
-    orderCommand: hullRef && tokens.length > 0 ? buildBaySelectiveOrderCommand(hullRef, tokens) : null,
-  };
-}
-
-export function buildBayTriagePlan(
-  bay: ParsedBayReport,
-  creditsMinor: number,
-  selectedTokens: readonly string[] = [],
-  fallbackHullRef?: string | null,
-): BayTriagePlan {
-  const hullRef = bay.hullRef || fallbackHullRef || null;
-  const jobs = bay.quotedJobs ?? [];
-
-  const selSet = new Set(selectedTokens.map((t) => t.toLowerCase()));
-  const selectedJobs = jobs.filter((j) => selSet.has(j.orderToken.toLowerCase()));
-
-  return {
-    hullRef,
-    fullOverhaul: summarizeBayBucket("full_overhaul", "All Work", jobs, hullRef, creditsMinor),
-    selected: summarizeBayBucket("selected", "Selected", selectedJobs, hullRef, creditsMinor),
-  };
-}
-
-export interface BayBulkOrder {
-  /** Null when the stores lack the part of every job, or the quote has no job of the kinds asked for, or no job. */
-  command: string | null;
-  /** What waits, in words. Empty when the order takes everything. */
-  leftOut: string;
-}
-
-/**
- * The order for all the work on `target`, or for the job kinds in `kinds`. The server refuses a word that
- * covers a missing part or a second store part, so when the quote shows one the order names its jobs. It also
- * refuses an order with a word that picks no job, so the order holds only the kinds that the quote has. A
- * recharge is a reload to the server, and the word for both is `rearm`.
- */
-export function buildBayBulkOrder(bay: ParsedBayReport, target: string, kinds?: readonly string[]): BayBulkOrder {
-  const named = target.trim().toLowerCase();
-  const quoted = [bay.hullRef, bay.hullName].some((word) => word?.toLowerCase() === named);
-  const kindOf = (job: ParsedBayQuotedJob) => (job.kind === "recharge" ? "rearm" : job.kind);
-  const jobs = quoted ? bay.quotedJobs.filter((job) => !kinds || kinds.includes(kindOf(job))) : [];
-  const { leftOut, orderCommand } = summarizeBayBucket("full_overhaul", "All Work", jobs, target, 0);
-  if (leftOut) return { command: orderCommand, leftOut };
-  const words = (kinds ?? ["all"]).filter((word) => !quoted || jobs.some((job) => word === "all" || kindOf(job) === word));
-  return { command: words.length > 0 ? `+bay/order ${target}=${words.join(",")}` : null, leftOut };
-}
-
-/**
- * The order for the jobs of these kinds, or for all the work, in the report's own quote. Null when it has none. A
- * mount that is short by less than one unit of its good gets no job, and the reply to an order or a berth names no hull.
- */
-export function buildQuotedBayOrder(bay: ParsedBayReport | null | undefined, kinds?: readonly string[]): string | null {
-  return bay?.hullRef ? buildBayBulkOrder(bay, bay.hullRef, kinds).command : null;
 }
 
 export type CorridorRiskTier = "low" | "moderate" | "high";
@@ -8842,22 +8245,7 @@ export interface ShippedRefitPartDef {
   massKg: number;
   volumeL: number;
   referenceMinor: number;
-  /** The slot it goes into, as the hulls in `crates/tacsim/content/units` name theirs. */
-  slot: string;
 }
-
-/** The slot that each part goes into, as the hulls name theirs. A plant's is `power` and a core's `core`. */
-const PART_SLOTS: Readonly<Record<string, string>> = {
-  cannon_105: "cannon",
-  autocannon_30: "autocannon",
-  laser_mk1: "laser",
-  missile_lr: "missiles",
-  mg_coax: "machine_gun",
-  visual_mk1: "visual_sensor",
-  thermal_mk1: "thermal_sensor",
-  ecm_mk1: "ecm_pod",
-  eccm_mk1: "eccm_pod",
-};
 
 /** All the parts that a workshop fits. */
 export const SHIPPED_REFIT_PARTS: readonly ShippedRefitPartDef[] = (Object.keys(RECIPES) as RecipeId[])
@@ -8875,7 +8263,6 @@ export const SHIPPED_REFIT_PARTS: readonly ShippedRefitPartDef[] = (Object.keys(
       massKg,
       volumeL,
       referenceMinor,
-      slot: PART_SLOTS[name] ?? (family === "plant" ? "power" : "core"),
     };
   });
 
@@ -8906,67 +8293,38 @@ export interface BayRefitPartRow {
   worksEstimatedCostMinor: number | null;
   verdict: RefitPartSourcingVerdict;
   verdictLabel: string;
-  fitCommand: string | null;
   marketQuoteCommand: string | null;
   worksQuoteCommand: string;
-}
-
-/**
- * The part that goes into `slot` of the hull in the report. A power or core slot takes one of several parts, by the
- * hull's design, which the report does not give. `words` is what the workshop said of the slot, and its `NO_PART` names
- * the part. Without it only the player's own ship is known. Null when nothing names the part.
- */
-function partForSlot(
-  slot: string,
-  words: string | null,
-  bay: Pick<ParsedBayReport, "hullRef">,
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-): ShippedRefitPartDef | null {
-  const fits = SHIPPED_REFIT_PARTS.filter((p) => p.slot === slot.slice(slot.lastIndexOf(".") + 1));
-  if (fits.length === 1) return fits[0]!;
-  const said = (words ?? "").toLowerCase();
-  const named = fits.find((p) => said.includes(p.label.toLowerCase()));
-  if (named) return named;
-  const ownShip = bay.hullRef !== null && normalizeNumericIdToken(trade?.hullId) === normalizeNumericIdToken(bay.hullRef);
-  return ownShip && shipUnitKey(trade).startsWith("dray") ? (fits.find((p) => p.shortSlug === "hauler_mk1") ?? null) : null;
 }
 
 export interface BayPartsNeeded {
   /** The slot that each part goes into, by part id. */
   slots: Map<string, string>;
-  /** Slots that need a part which nothing in the report names. */
+  /** Slots whose part the workshop does not name. */
   unnamed: string[];
 }
 
-/** A slot takes a part only when its own is destroyed or missing (`BayJob::Replace`). A damaged part is mended. */
-export function bayPartsNeeded(
-  bay: ParsedBayReport | null | undefined,
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-): BayPartsNeeded {
+/** The parts that the quote would replace. The row names what the workshop stocks for each slot. */
+export function bayPartsNeeded(bay: BayFacts | null): BayPartsNeeded {
   const needed: BayPartsNeeded = { slots: new Map(), unnamed: [] };
-  if (!bay?.hasReport) return needed;
-  const wordsBySlot = new Map<string, string | null>();
-  for (const comp of bay.components)
-    if (comp.condition === "destroyed" || comp.condition === "missing") wordsBySlot.set(comp.name, null);
-  for (const job of bay.quotedJobs) if (job.kind === "replace") wordsBySlot.set(job.target, job.storePartUnavailable);
-  for (const [slot, words] of wordsBySlot) {
-    const part = partForSlot(slot, words, bay, trade);
-    if (!part) needed.unnamed.push(slot);
-    else if (!needed.slots.has(part.partId)) needed.slots.set(part.partId, slot);
+  const components = listOf(bay?.row["components"]) ?? [];
+  for (const job of bay?.jobs ?? []) {
+    if (asRow(job["job"])["kind"] !== "replace") continue;
+    const slot = said(job["target"]);
+    const good = asRow(components.find((part) => part["component"] === slot)?.["part"])["good"];
+    if (typeof good !== "string") needed.unnamed.push(slot);
+    else if (!needed.slots.has(good)) needed.slots.set(good, slot);
   }
   return needed;
 }
 
 export function buildBayRefitPartsPlan(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  bay?: ParsedBayReport | null,
-  fallbackHullRef?: string | null,
+  bay: BayFacts | null = null,
   maxRows = 16,
 ): BayRefitPartRow[] {
   const stowed = collectStowedQuantities(trade);
-  const hullRef = bay?.hullRef || fallbackHullRef || null;
-
-  const neededPartIds = bayPartsNeeded(bay, trade).slots;
+  const neededPartIds = bayPartsNeeded(bay).slots;
 
   const rows: BayRefitPartRow[] = [];
   for (const def of SHIPPED_REFIT_PARTS) {
@@ -9016,10 +8374,6 @@ export function buildBayRefitPartsPlan(
 
     const neededByCurrentBay = neededPartIds.has(def.partId);
     const matchingBaySlot = neededPartIds.get(def.partId) ?? null;
-    const fitCommand =
-      stowedQty > 0 && hullRef && matchingBaySlot
-        ? buildBayFitCommand(hullRef, matchingBaySlot, def.partId)
-        : null;
     const marketQuoteCommand = localAskListingId !== null ? `+market/quote ${localAskListingId}=1` : null;
     const worksQuoteCommand = `+works/quote ${def.worksRecipeId}`;
 
@@ -9042,7 +8396,6 @@ export function buildBayRefitPartsPlan(
       worksEstimatedCostMinor,
       verdict,
       verdictLabel,
-      fitCommand,
       marketQuoteCommand,
       worksQuoteCommand,
     });
@@ -9060,158 +8413,6 @@ export function buildBayRefitPartsPlan(
   });
 
   return rows.slice(0, Math.max(1, maxRows));
-}
-
-export interface BayStrippablePartRow {
-  componentName: string;
-  section: string | null;
-  condition: string;
-  matchedPartId: string | null;
-  matchedPartLabel: string;
-  massKg: number;
-  estimatedValueMinor: number;
-  strippable: boolean;
-  stripCommand: string | null;
-}
-
-/** `unknown` when the report does not give what the verdict needs. */
-export type BayStripVsRepairVerdict = "clean" | "repair" | "strip_first" | "unknown";
-
-export interface BayStripVsRepairPlan {
-  hasReport: boolean;
-  hullRef: string | null;
-  hullName: string | null;
-  /** The report's own price for all the work that it prices. */
-  totalRepairCostMinor: number;
-  /** Every part that is not destroyed, in any facility, less those that the report does not name. */
-  totalIntactPartsValueMinor: number;
-  totalBaleMetalsValueMinor: number;
-  strippableCount: number;
-  verdict: BayStripVsRepairVerdict;
-  verdictLabel: string;
-  verdictNote: string;
-  parts: BayStrippablePartRow[];
-}
-
-/**
- * The work in the report that its `all` price leaves out. That price counts a part that the stores lack, at its list
- * price (`quote_here` in `port/bay_work/mod.rs`). It does not count a part that has no list price (`NO_PART` then names
- * the slot), rounds that nobody here holds, or work that only a workshop does.
- */
-function bayWorkWithNoPrice(bay: ParsedBayReport): string[] {
-  return [
-    ...bay.quotedJobs
-      .filter((job) => job.storePartUnavailable?.includes(` no ${job.target} in its stores`))
-      .map((job) => `the part for ${job.target}`),
-    ...(BAY_ROUNDS_SHORT_RE.test(bay.magazineSplitSummary ?? "") ? ["the rounds that are short"] : []),
-    ...bay.elsewhereNotices.map((line) => BAY_ELSEWHERE_RE.exec(line)?.[1] ?? line),
-  ];
-}
-
-export function buildBayStripVsRepairPlan(
-  bay: ParsedBayReport,
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-  fallbackHullRef?: string | null,
-): BayStripVsRepairPlan {
-  const hullRef = bay.hullRef || fallbackHullRef || null;
-  const totalRepairCostMinor = parseBayQuoteCreditsMinor(bay.allQuoteCost);
-  const noPrice = bayWorkWithNoPrice(bay);
-
-  const parts: BayStrippablePartRow[] = [];
-  let totalIntactPartsValueMinor = 0;
-  let strippableCount = 0;
-  const leftOut: string[] = [];
-
-  for (const comp of bay.components ?? []) {
-    const condLower = (comp.condition ?? "").trim().toLowerCase();
-    const isDestroyedOrMissing =
-      condLower.includes("destroy") || condLower.includes("missing") || condLower.includes("empty") || condLower.includes("gone");
-    const isDamaged =
-      isDestroyedOrMissing || condLower.includes("damag") || condLower.includes("jam") || condLower.includes("crippl");
-    const matched = partForSlot(comp.name, null, bay, trade);
-    let estValueMinor = 0;
-    if (matched) {
-      const liveBid = bestSaleForGood(trade, matched.partId, 1);
-      const baseVal = liveBid ? liveBid.unitMinor : matched.referenceMinor;
-      estValueMinor = isDestroyedOrMissing ? 0 : isDamaged ? Math.round(baseVal * 0.4) : baseVal;
-    }
-    const intact = !isDestroyedOrMissing && !bay.isScrapped;
-    if (intact) {
-      totalIntactPartsValueMinor += estValueMinor;
-      if (!matched) leftOut.push(comp.name);
-    }
-    const strippable = intact && bay.inWorkshop;
-    if (strippable) strippableCount += 1;
-    const stripCommand = strippable && hullRef ? buildBayStripCommand(hullRef, comp.name) : null;
-    parts.push({
-      componentName: comp.name,
-      section: comp.section,
-      condition: comp.condition,
-      matchedPartId: matched?.partId ?? null,
-      matchedPartLabel: matched?.label ?? comp.name,
-      massKg: matched?.massKg ?? 0,
-      estimatedValueMinor: estValueMinor,
-      strippable,
-      stripCommand,
-    });
-  }
-
-  parts.sort((a, b) => b.estimatedValueMinor - a.estimatedValueMinor);
-
-  let totalBaleMetalsValueMinor = 0;
-  if ((bay.baleAlloysKg ?? 0) > 0) {
-    const alloyUnit = bestSaleForGood(trade, "structural_alloys", 1)?.unitMinor ?? GOODS.structural_alloys.reference_minor;
-    totalBaleMetalsValueMinor += Math.round(((bay.baleAlloysKg ?? 0) / 1000) * alloyUnit);
-  }
-  if ((bay.baleFittingsKg ?? 0) > 0) {
-    const fitUnit = bestSaleForGood(trade, "industrial_parts", 1)?.unitMinor ?? GOODS.industrial_parts.reference_minor;
-    totalBaleMetalsValueMinor += Math.round(((bay.baleFittingsKg ?? 0) / 1000) * fitUnit);
-  }
-
-  let verdict: BayStripVsRepairVerdict = "clean";
-  let verdictLabel = "No Damage";
-  let verdictNote = "Hull is intact — no strip or major repair required.";
-
-  if (bay.hasReport && !bay.nothingNeedsDoing && totalRepairCostMinor > 0) {
-    const repairText = `Repair est. (${formatMinorCreditsCompact(totalRepairCostMinor)})`;
-    const hardwareText = formatMinorCreditsCompact(totalIntactPartsValueMinor);
-    // Work with no price makes the repair dearer, so it can turn the first verdict and not the second. A part that is
-    // left out makes the hardware dearer, so it can turn the second and not the first.
-    const cheap = totalRepairCostMinor < Math.round(totalIntactPartsValueMinor * 0.8);
-    if (cheap && noPrice.length === 0) {
-      verdict = "repair";
-      verdictLabel = "Repair Worthwhile";
-      verdictNote = `${repairText} is economical relative to installed hardware (${hardwareText}).`;
-    } else if (!cheap && totalIntactPartsValueMinor > 0 && leftOut.length === 0) {
-      verdict = "strip_first";
-      verdictLabel = "Strip Parts First";
-      verdictNote = `${repairText} approaches or exceeds salvageable hardware (${hardwareText}) — strip intact parts before scrapping.${bay.inWorkshop ? "" : " Parts come off only in a workshop."}`;
-    } else {
-      verdict = "unknown";
-      verdictNote = `${repairText} against ${hardwareText} of known hardware.`;
-    }
-    if (noPrice.length > 0) verdictNote += ` The repair price leaves out ${noPrice.join(", ")}: the report has no price for that.`;
-  } else if (bay.hasDamage && !bay.nothingNeedsDoing) {
-    verdict = "unknown";
-    verdictNote = "The report has no price for the damage.";
-  }
-  if (verdict === "unknown") verdictLabel = "No Verdict";
-  if (leftOut.length > 0)
-    verdictNote += ` The parts total leaves out ${leftOut.join(", ")}: the report does not say which part is there.`;
-
-  return {
-    hasReport: bay.hasReport,
-    hullRef,
-    hullName: bay.hullName,
-    totalRepairCostMinor,
-    totalIntactPartsValueMinor,
-    totalBaleMetalsValueMinor,
-    strippableCount,
-    verdict,
-    verdictLabel,
-    verdictNote,
-    parts,
-  };
 }
 
 // ── Wave OU: Mining Haul & Deposit Yield Advisor + Bay Ordnance & Munitions Restock Planner ──
@@ -9388,21 +8589,12 @@ export interface ShippedMunitionDef {
   referenceMinor: number;
   worksRecipeId: string;
   worksOutputUnits: number;
-  matchKeywords: readonly string[];
 }
 
-/** The seven munitions goods, and the words by which a magazine names its rounds. */
+/** The seven munitions goods. */
 export const SHIPPED_MUNITIONS: readonly ShippedMunitionDef[] = (
-  [
-    ["ap_30", ["30", "autocannon", "ap_30"]],
-    ["ball_762", ["coax", "mg", "762", "machine"]],
-    ["he_105", ["105", "cannon", "main_gun", "he_105"]],
-    ["missile", ["missile", "rack", "launcher", "atgm"]],
-    ["pd_box", ["pdc", "pd_", "point_defense", "rotary"]],
-    ["spinal_round", ["spinal", "rail"]],
-    ["torpedo", ["torp", "torpedo"]],
-  ] as const
-).map(([worksRecipeId, matchKeywords]) => {
+  ["ap_30", "ball_762", "he_105", "missile", "pd_box", "spinal_round", "torpedo"] as const
+).map((worksRecipeId) => {
   const { label, output, output_qty } = RECIPES[worksRecipeId];
   const good = GOODS[output as GoodId];
   return {
@@ -9415,7 +8607,6 @@ export const SHIPPED_MUNITIONS: readonly ShippedMunitionDef[] = (
     referenceMinor: good.reference_minor,
     worksRecipeId,
     worksOutputUnits: output_qty,
-    matchKeywords,
   };
 });
 
@@ -9445,56 +8636,32 @@ export interface MunitionsRestockRow {
 }
 
 export interface MunitionsRestockPlan {
-  hullRef: string | null;
-  hasAnyBayAmmoShortage: boolean;
   totalShortfallUnits: number;
   totalEstimatedBuyCostMinor: number;
-  bayRearmCommand: string | null;
   rows: MunitionsRestockRow[];
-}
-
-function matchMunitionDef(rawComponentName: string | null | undefined): ShippedMunitionDef | null {
-  const s = (rawComponentName ?? "").trim().toLowerCase();
-  if (!s) return null;
-  for (const m of SHIPPED_MUNITIONS) {
-    if (m.goodId === s || m.worksRecipeId === s) return m;
-  }
-  for (const m of SHIPPED_MUNITIONS) {
-    if (m.matchKeywords.some((kw) => s.includes(kw))) return m;
-  }
-  return null;
 }
 
 export function buildMunitionsRestockPlan(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  bay?: ParsedBayReport | null,
-  fallbackHullRef?: string | null,
+  bay: BayFacts | null = null,
 ): MunitionsRestockPlan {
   const stowed = collectStowedQuantities(trade);
-  const hullRef = bay?.hullRef || fallbackHullRef || null;
 
-  const missingRoundsByGood = new Map<string, number>();
-  let hasAnyBayAmmoShortage = Boolean(bay?.hasShortAmmo);
-  if (bay?.hasReport) {
-    for (const comp of bay.components ?? []) {
-      if (comp.ammoCurrent === null || comp.ammoMax === null || comp.ammoMax <= comp.ammoCurrent) continue;
-      hasAnyBayAmmoShortage = true;
-      const matched = matchMunitionDef(comp.name);
-      if (matched) {
-        const missing = comp.ammoMax - comp.ammoCurrent;
-        missingRoundsByGood.set(matched.goodId, (missingRoundsByGood.get(matched.goodId) ?? 0) + missing);
-      }
-    }
+  /** What the jobs of the quote load, by good. */
+  const loads = new Map<string, { rounds: number; units: number }>();
+  for (const { job } of bay?.jobs ?? []) {
+    const { good, rounds, units } = asRow(job);
+    if (typeof good !== "string" || typeof rounds !== "number" || typeof units !== "number") continue;
+    const slug = normalizeGoodSlug(good);
+    const before = loads.get(slug) ?? { rounds: 0, units: 0 };
+    loads.set(slug, { rounds: before.rounds + rounds, units: before.units + units });
   }
-
   const rows: MunitionsRestockRow[] = [];
   let totalShortfallUnits = 0;
   let totalEstimatedBuyCostMinor = 0;
 
   for (const def of SHIPPED_MUNITIONS) {
-    const missingRounds = missingRoundsByGood.get(def.goodId) ?? 0;
-    const unitsNeededForBay =
-      missingRounds > 0 ? Math.ceil(missingRounds / Math.max(1, def.roundsPerUnit)) : 0;
+    const { rounds: missingRounds, units: unitsNeededForBay } = loads.get(def.goodId) ?? { rounds: 0, units: 0 };
     const stowedUnits = stowed.get(def.goodId) ?? 0;
     const shortfallUnits = Math.max(0, unitsNeededForBay - stowedUnits);
     totalShortfallUnits += shortfallUnits;
@@ -9584,11 +8751,8 @@ export function buildMunitionsRestockPlan(
   });
 
   return {
-    hullRef,
-    hasAnyBayAmmoShortage,
     totalShortfallUnits,
     totalEstimatedBuyCostMinor,
-    bayRearmCommand: buildQuotedBayOrder(bay, ["rearm"]),
     rows,
   };
 }
@@ -10294,8 +9458,6 @@ export interface VoyagePreflightChecklist {
   statusLabel: string;
   advisoryNote: string;
   plotRouteCommand: string | null;
-  inspectBayCommand: string | null;
-  rearmBayCommand: string | null;
 }
 
 export interface DebtPaydownItem {
@@ -10336,17 +9498,15 @@ export interface DebtSolvencyPlan {
 export function buildVoyagePreflightChecklist(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   destPortId: string | null | undefined,
-  bay?: ParsedBayReport | null,
-  fallbackHullRef?: string | null,
+  bay: BayFacts | null = null,
 ): VoyagePreflightChecklist {
   const originHub = normalizeCorridorHubId(trade?.venueId || trade?.portName) || "ceres";
   const rawDest = normalizeCorridorHubId(destPortId);
   const destHub = rawDest && rawDest !== originHub ? rawDest : originHub === "ceres" ? "stickney" : "ceres";
   const plotRouteCommand = planTo(trade, destHub) || null;
 
-  const hullDamaged = Boolean(bay?.hasReport && bay.hasDamage);
-  const ordnanceShort = Boolean(bay?.hasReport && bay.hasShortAmmo);
-  const hullRef = bay?.hullRef || fallbackHullRef || null;
+  const hullDamaged = bay?.needsRepair === true;
+  const ordnanceShort = bay?.shortOfRounds === true;
   const needsRepair = hullDamaged || ordnanceShort;
 
   return {
@@ -10363,8 +9523,6 @@ export function buildVoyagePreflightChecklist(
     statusLabel: needsRepair ? "Repair Recommended" : "Run +ship/plan",
     advisoryNote: `Fuel and stores for this passage are not checked here. Run ${plotRouteCommand ?? "+ship/plan"} for the true burn.`,
     plotRouteCommand,
-    inspectBayCommand: hullDamaged && hullRef ? `+bay ${hullRef}` : null,
-    rearmBayCommand: buildQuotedBayOrder(bay, ["rearm"]),
   };
 }
 
@@ -10762,8 +9920,8 @@ export function buildJobAndTradeStackPlan(
   for (let i = 0; i < (jobs ?? []).length; i++) {
     const j = jobs![i]!;
     if (!jobMatchesDestinationHub(j.subject, destHub)) continue;
-    const payMinor = parseBayQuoteCreditsMinor(j.payText);
-    const bondMinor = j.bondText ? parseBayQuoteCreditsMinor(j.bondText) : 0;
+    const payMinor = creditsTextMinor(j.payText);
+    const bondMinor = j.bondText ? creditsTextMinor(j.bondText) : 0;
     const load = j.kind.toLowerCase() === "haul" ? haulHoldLoad(j.subject, goodsById) : { massKg: 0, volumeL: 0 };
     if (!load) continue;
     matching.push({
@@ -10943,7 +10101,7 @@ export function buildSalvagePortfolioAdvisor(
   const forSaleDeals: RestoredHullDealRow[] = [];
 
   for (const h of rawSales) {
-    const priceMinor = parseBayQuoteCreditsMinor(h.priceText);
+    const priceMinor = creditsTextMinor(h.priceText);
     const affordableNow = priceMinor > 0 && creditsMinor >= priceMinor;
     if (affordableNow) affordableDealCount += 1;
 
@@ -11546,7 +10704,7 @@ export interface CrewPayrollBurnPlan {
 function parseDailyCrewWageMinor(wageSummary: string | null | undefined): number {
   const s = (wageSummary ?? "").trim();
   if (!s || /no\s+wage/i.test(s)) return 0;
-  const raw = parseBayQuoteCreditsMinor(s);
+  const raw = creditsTextMinor(s);
   if (raw <= 0) return 0;
   if (/(?:\/\s*w(?:ee)?k|per\s+(?:ic\s+)?week)/i.test(s)) return Math.round(raw / 7);
   if (/(?:\/\s*h(?:ou)?r|per\s+(?:ic\s+)?hour)/i.test(s)) return raw * 24;
@@ -11573,7 +10731,7 @@ export function buildCrewPayrollBurnAdvisor(
   for (const p of passengers) {
     if (p.phase === "delivered" || p.phase === "canceled") continue;
     activePassengerCount += 1;
-    pendingPassengerFareMinor += parseBayQuoteCreditsMinor(p.fareText);
+    pendingPassengerFareMinor += creditsTextMinor(p.fareText);
     if (p.canBoard && p.boardCommand) {
       readyToBoardPassengerCount += 1;
       if (!boardNextPassengerCommand) boardNextPassengerCommand = p.boardCommand;
@@ -11715,7 +10873,7 @@ export function buildCoreUpgradePlanner(
   }
 
   const sellQuote = coreDesk?.sellQuote ?? null;
-  const buyBackQuoteMinor = sellQuote ? parseBayQuoteCreditsMinor(sellQuote.priceText) : 0;
+  const buyBackQuoteMinor = sellQuote ? creditsTextMinor(sellQuote.priceText) : 0;
   const buyBackConfirmCommand = sellQuote?.confirmCommand ?? null;
   const quoteTradeInCommand =
     !sellQuote && firstHand ? `+core/sell ${firstHand.coreRef}` : null;
@@ -11729,7 +10887,7 @@ export function buildCoreUpgradePlanner(
     const blockedByEndUser = tier.requiresEndUser && !endUserRegistered;
     const isQuoted =
       buyPreview !== null && buyPreview.coreClass.toUpperCase() === tier.coreClass;
-    const quotedPriceMinor = isQuoted ? parseBayQuoteCreditsMinor(buyPreview!.priceText) : null;
+    const quotedPriceMinor = isQuoted ? creditsTextMinor(buyPreview!.priceText) : null;
     const netOutlayAfterBuyBackMinor =
       quotedPriceMinor !== null ? Math.max(0, quotedPriceMinor - buyBackQuoteMinor) : null;
     const shortfallMinor =
@@ -11895,122 +11053,6 @@ export function buildMiningRigCyclePlanner(
   };
 }
 
-export type FleetBayReadinessVerdict =
-  | "not_inspected"
-  | "fleet_ready"
-  | "needs_maintenance"
-  | "refit_locked"
-  | "asset_frozen";
-
-export interface FleetBayReadinessPlan {
-  hullRef: string;
-  totalAssets: number;
-  frozenAssetCount: number;
-  activeVaultCount: number;
-  activeGrantCount: number;
-  bayInspected: boolean;
-  hullDamaged: boolean;
-  ordnanceShort: boolean;
-  pendingBayJobCount: number;
-  shipMindSealed: boolean;
-  shipMindSummary: string;
-  /** Null until a bay report is read: a hull that nobody inspected is not a ready one (53a B-098). */
-  readinessScorePct: number | null;
-  verdict: FleetBayReadinessVerdict;
-  verdictLabel: string;
-  blockers: string[];
-  refreshAssetsCommand: string;
-  inspectBayCommand: string;
-  checkMindCommand: string;
-  unsealMindPreviewCommand: string | null;
-  unsealMindConfirmCommand: string | null;
-  rearmBayCommand: string | null;
-}
-
-export function buildFleetBayReadinessAdvisor(
-  custodyDesk: ParsedFleetCustodyDesk | null | undefined,
-  bayReport: ParsedBayReport | null | undefined,
-  wreckDesk: ParsedWreckAndLedgerDesk | null | undefined,
-  fallbackHullRef = "ship",
-): FleetBayReadinessPlan {
-  const hullRef = bayReport?.hullRef?.trim() || (fallbackHullRef ?? "").trim() || "ship";
-  const assets = custodyDesk?.assets ?? [];
-  const vaults = custodyDesk?.vaults ?? [];
-  const grants = custodyDesk?.unitGrants ?? [];
-
-  const totalAssets = assets.length;
-  const frozenAssetCount = assets.filter((a) => a.frozen).length;
-  const activeVaultCount = vaults.filter((v) => v.isActive).length;
-  const activeGrantCount = grants.filter((g) => g.isActive).length;
-
-  const bayInspected = Boolean(bayReport?.hasReport);
-  const hullDamaged = Boolean(bayReport?.hasReport && bayReport?.hasDamage);
-  const ordnanceShort = Boolean(bayReport?.hasReport && bayReport?.hasShortAmmo);
-  const pendingBayJobCount = bayReport?.quotedJobs?.length ?? 0;
-
-  const shipMind = wreckDesk?.shipMind ?? null;
-  const shipMindSealed = Boolean(shipMind?.refitBlocked);
-  const shipMindSummary =
-    shipMind && shipMind.state !== "unknown" ? shipMind.summaryText : "Mind berth not checked";
-
-  let score = 100;
-  const blockers: string[] = [];
-  if (frozenAssetCount > 0) {
-    score -= 20;
-    blockers.push(`${frozenAssetCount} frozen fleet asset(s)`);
-  }
-  if (shipMindSealed) {
-    score -= 25;
-    blockers.push("Ship mind sealed (blocks hull refit)");
-  }
-  if (hullDamaged) {
-    score -= 35;
-    blockers.push("Hull/system battle damage in bay");
-  }
-  if (ordnanceShort) {
-    score -= 20;
-    blockers.push("Bay ordnance magazines below full load");
-  }
-  const readinessScorePct = bayInspected ? Math.max(0, Math.min(100, score)) : null;
-
-  let verdict: FleetBayReadinessVerdict = bayInspected ? "fleet_ready" : "not_inspected";
-  let verdictLabel = bayInspected ? "Fleet Ready" : "Bay Not Inspected";
-  if (frozenAssetCount > 0) {
-    verdict = "asset_frozen";
-    verdictLabel = "Asset Frozen";
-  } else if (shipMindSealed) {
-    verdict = "refit_locked";
-    verdictLabel = "Refit Lock";
-  } else if (hullDamaged || ordnanceShort) {
-    verdict = "needs_maintenance";
-    verdictLabel = "Bay Work Needed";
-  }
-
-  return {
-    hullRef,
-    totalAssets,
-    frozenAssetCount,
-    activeVaultCount,
-    activeGrantCount,
-    bayInspected,
-    hullDamaged,
-    ordnanceShort,
-    pendingBayJobCount,
-    shipMindSealed,
-    shipMindSummary,
-    readinessScorePct,
-    verdict,
-    verdictLabel,
-    blockers,
-    refreshAssetsCommand: "@asset/list",
-    inspectBayCommand: `+bay ${hullRef}`,
-    checkMindCommand: "+ship/mind",
-    unsealMindPreviewCommand: shipMindSealed ? "+ship/mind off" : null,
-    unsealMindConfirmCommand: shipMindSealed ? "+ship/mind off go" : null,
-    rearmBayCommand: buildQuotedBayOrder(bayReport, ["rearm"]),
-  };
-}
-
 // ── Wave PD: Personal Order Book Competitiveness Auditor & Field Repair Bale Logistics Planner ──
 
 export type PersonalListingCompStatus = "competitive" | "undercut" | "outbid" | "not_compared";
@@ -12153,26 +11195,16 @@ export function buildPersonalOrderBookAdvisor(
 export type FieldBaleLogisticsStatus = "return_bale" | "take_berth" | "stock_bale" | "ready";
 
 export interface FieldRepairBalePlan {
-  hullRef: string;
   hasBale: boolean;
-  baleAlloysKg: number;
-  baleFittingsKg: number;
-  baleTotalKg: number;
-  baleLiquidationMinor: number;
+  /** What is left in her bale, and what the workshop pays for it, in the words of the game. */
+  baleText: string;
   stowedAlloysTonnes: number;
   stowedPartsTonnes: number;
   missingAlloysTonnes: number;
   missingPartsTonnes: number;
-  hullDamaged: boolean;
-  inWorkshop: boolean;
-  awayFromPort: boolean;
-  totalRepairCostMinor: number;
   status: FieldBaleLogisticsStatus;
   statusLabel: string;
   advisoryNote: string;
-  inspectBayCommand: string;
-  takeBerthCommand: string | null;
-  returnBaleCommand: string | null;
   quoteAlloysCommand: string | null;
   quotePartsCommand: string | null;
   craftAlloysCommand: string;
@@ -12180,31 +11212,23 @@ export interface FieldRepairBalePlan {
 }
 
 export function buildFieldRepairBalePlanner(
-  bayReport: ParsedBayReport | null | undefined,
+  bay: BayFacts | null,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  fallbackHullRef = "ship",
 ): FieldRepairBalePlan {
-  const hullRef = bayReport?.hullRef?.trim() || (fallbackHullRef ?? "").trim() || "ship";
-  const baleAlloysKg = Math.max(0, Math.trunc(bayReport?.baleAlloysKg ?? 0));
-  const baleFittingsKg = Math.max(0, Math.trunc(bayReport?.baleFittingsKg ?? 0));
-  const baleTotalKg = baleAlloysKg + baleFittingsKg;
-  const hasBale =
-    baleTotalKg > 0 ||
-    (bayReport?.baleAlloysKg !== null && bayReport?.baleAlloysKg !== undefined) ||
-    (bayReport?.baleFittingsKg !== null && bayReport?.baleFittingsKg !== undefined);
-
-  const alloyBid = bestSaleForGood(trade, "structural_alloys", 1)?.unitMinor ?? GOODS.structural_alloys.reference_minor;
-  const partsBid = bestSaleForGood(trade, "industrial_parts", 1)?.unitMinor ?? GOODS.industrial_parts.reference_minor;
-  const baleLiquidationMinor =
-    Math.round((baleAlloysKg / 1_000) * alloyBid) +
-    Math.round((baleFittingsKg / 1_000) * partsBid);
+  const hasBale = Boolean(bay?.row["bale"]);
+  const bale = asRow(bay?.row["bale"]);
+  const sale = asRow(bay?.row["bale_return"]);
+  const sells = sale["can_return"] === true;
+  const baleText =
+    `${said(bale["alloys_kg"])} kg of alloys and ${said(bale["fittings_kg"])} kg of fittings` +
+    (sells ? `, for which the workshop pays ${said(sale["credit_text"])}` : "");
 
   const stowed = collectStowedQuantities(trade);
   const stowedAlloysTonnes = stowed.get("structural_alloys") ?? 0;
   const stowedPartsTonnes = stowed.get("industrial_parts") ?? 0;
 
-  const missingAlloysTonnes = Math.max(0, 2 - stowedAlloysTonnes - Math.floor(baleAlloysKg / 1_000));
-  const missingPartsTonnes = Math.max(0, 1 - stowedPartsTonnes - Math.floor(baleFittingsKg / 1_000));
+  const missingAlloysTonnes = Math.max(0, 2 - stowedAlloysTonnes - Math.floor((numberIn(bale["alloys_kg"]) ?? 0) / 1_000));
+  const missingPartsTonnes = Math.max(0, 1 - stowedPartsTonnes - Math.floor((numberIn(bale["fittings_kg"]) ?? 0) / 1_000));
 
   const findBestAskQuote = (slug: string, qty: number): string | null => {
     if (qty <= 0 || !trade?.asks?.length) return null;
@@ -12224,55 +11248,34 @@ export function buildFieldRepairBalePlanner(
     return `+market/quote ${bestId}=${Math.min(qty, bestAvail)}`;
   };
 
-  const hullDamaged = Boolean(bayReport?.hasReport && bayReport?.hasDamage);
-  const inWorkshop = Boolean(bayReport?.inWorkshop);
-  const inCarrierBay = Boolean(bayReport?.inCarrierBay);
-  const awayFromPort = Boolean(bayReport?.awayFromPort);
-
-  let totalRepairCostMinor = 0;
-  for (const j of bayReport?.quotedJobs ?? []) {
-    totalRepairCostMinor += parseBayQuoteCreditsMinor(j.costText);
-  }
-
   let status: FieldBaleLogisticsStatus = "ready";
   let statusLabel = "Spares Ready";
   let advisoryNote = `Hold carries ${stowedAlloysTonnes}t alloys + ${stowedPartsTonnes}t parts for field patching.`;
 
-  if (hasBale && !hullDamaged && baleTotalKg > 0) {
+  if (sells && bay?.needsRepair === false) {
     status = "return_bale";
     statusLabel = "Return Unused Bale";
-    advisoryNote = `Opened bale holds ${baleAlloysKg} kg alloys + ${baleFittingsKg} kg fittings (${formatMinorCreditsCompact(baleLiquidationMinor)}) — return to hold before departure.`;
-  } else if (hullDamaged && !inWorkshop && !inCarrierBay && !awayFromPort) {
+    advisoryNote = `She needs no more work, and her bale has ${baleText}.`;
+  } else if (bay?.needsRepair && bay.row["can_berth"] === true) {
     status = "take_berth";
     statusLabel = "Berth Required";
-    advisoryNote = `Hull shows damage (${formatMinorCreditsCompact(totalRepairCostMinor)} quoted) — claim a workshop berth for repairs.`;
-  } else if (!hasBale && (missingAlloysTonnes > 0 || missingPartsTonnes > 0)) {
+    advisoryNote = "She needs repair, and the workshop here can take her out of her carrier's bay.";
+  } else if (bay && !hasBale && (missingAlloysTonnes > 0 || missingPartsTonnes > 0)) {
     status = "stock_bale";
     statusLabel = "Stock Field Spares";
     advisoryNote = `Recommended 2t alloys / 1t parts field kit short by ${missingAlloysTonnes}t alloys and ${missingPartsTonnes}t parts.`;
   }
 
   return {
-    hullRef,
     hasBale,
-    baleAlloysKg,
-    baleFittingsKg,
-    baleTotalKg,
-    baleLiquidationMinor,
+    baleText,
     stowedAlloysTonnes,
     stowedPartsTonnes,
     missingAlloysTonnes,
     missingPartsTonnes,
-    hullDamaged,
-    inWorkshop,
-    awayFromPort,
-    totalRepairCostMinor,
     status,
     statusLabel,
     advisoryNote,
-    inspectBayCommand: `+bay ${hullRef}`,
-    takeBerthCommand: hullDamaged && !inWorkshop && !inCarrierBay && !awayFromPort ? `+bay/berth ${hullRef}` : null,
-    returnBaleCommand: hasBale && baleTotalKg > 0 ? `+bay/return ${hullRef}` : null,
     quoteAlloysCommand: findBestAskQuote("structural_alloys", missingAlloysTonnes),
     quotePartsCommand: findBestAskQuote("industrial_parts", missingPartsTonnes),
     craftAlloysCommand: "+works/quote structural_alloys 1",
@@ -12322,7 +11325,7 @@ export function buildMindLicenseEconomicsAdvisor(
   const renewal = mindDesk?.renewalOffer ?? null;
   const shipMindSealed = Boolean(wreckDesk?.shipMind?.refitBlocked);
 
-  const renewalCostMinor = renewal ? parseBayQuoteCreditsMinor(renewal.priceText) : 0;
+  const renewalCostMinor = renewal ? creditsTextMinor(renewal.priceText) : 0;
   const renewalAffordable = renewal !== null && creditsMinor >= renewalCostMinor;
   const renewalHoursLeft = renewal ? renewal.hoursLeft : null;
 
@@ -12494,7 +11497,7 @@ export function buildTreasuryLiquidityAdvisor(
 
   let totalTreasuryBalanceMinor = 0;
   for (const acc of accounts) {
-    totalTreasuryBalanceMinor += parseBayQuoteCreditsMinor(acc.balanceText);
+    totalTreasuryBalanceMinor += creditsTextMinor(acc.balanceText);
   }
 
   let activeHoldCount = 0;
@@ -12502,7 +11505,7 @@ export function buildTreasuryLiquidityAdvisor(
   for (const h of holds) {
     if (!h.isActive) continue;
     activeHoldCount += 1;
-    totalHeldCapitalMinor += parseBayQuoteCreditsMinor(h.amountText);
+    totalHeldCapitalMinor += creditsTextMinor(h.amountText);
   }
   const freeLiquidCapitalMinor = Math.max(0, totalTreasuryBalanceMinor - totalHeldCapitalMinor);
 
@@ -12668,7 +11671,6 @@ export function buildWreckRecoveryLogisticsAdvisor(
 // ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
 
 export interface HullVariantRefitAdvisorPlan {
-  hullRef: string;
   currentVariant: CoopDrydockReadiness["currentVariant"];
   allDrydockChecksGreen: boolean;
   passedCheckCount: number;
@@ -12681,15 +11683,12 @@ export interface HullVariantRefitAdvisorPlan {
   canRefitStandard: boolean;
   refitProspectorCommand: string | null;
   refitStandardCommand: string | null;
-  inspectBayCommand: string;
 }
 
 export function buildHullVariantRefitAdvisor(
   drydock: CoopDrydockReadiness | null | undefined,
   miningYield?: MiningYieldAdvisorPlan | null,
-  fallbackHullRef = "ship",
 ): HullVariantRefitAdvisorPlan {
-  const hullRef = (fallbackHullRef ?? "").trim() || "ship";
   const currentVariant = drydock?.currentVariant ?? "unknown";
   const checks = drydock?.checks ?? [];
   const failedCheckLabels = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`);
@@ -12712,7 +11711,6 @@ export function buildHullVariantRefitAdvisor(
   }
 
   return {
-    hullRef,
     currentVariant,
     allDrydockChecksGreen,
     passedCheckCount,
@@ -12725,7 +11723,6 @@ export function buildHullVariantRefitAdvisor(
     canRefitStandard,
     refitProspectorCommand: canRefitProspector ? "+coop/refit prospector" : null,
     refitStandardCommand: canRefitStandard ? "+coop/refit standard" : null,
-    inspectBayCommand: `+bay ${hullRef}`,
   };
 }
 
@@ -13079,7 +12076,7 @@ export interface SupplyChainBottleneckPlan {
 export function buildSupplyChainBottleneckAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   industryBoard: ParsedIndustryBoard | null | undefined,
-  bayReport?: ParsedBayReport | null,
+  bay: BayFacts | null = null,
 ): SupplyChainBottleneckPlan {
   const demandMap = new Map<string, { requiredQty: number; sources: string[] }>();
   const addDemand = (rawSlug: string, qty: number, source: string) => {
@@ -13116,14 +12113,7 @@ export function buildSupplyChainBottleneckAdvisor(
       }
     }
   }
-  if (bayReport?.hasReport && bayReport.hasDamage) {
-    if (bayReport.baleAlloysKg === null || bayReport.baleAlloysKg <= 0) {
-      addDemand("structural_alloys", 1, "Bay repair spares");
-    }
-    if (bayReport.baleFittingsKg === null || bayReport.baleFittingsKg <= 0) {
-      addDemand("industrial_parts", 1, "Bay fitting spares");
-    }
-  }
+  for (const draw of bay?.fromHold ?? []) addDemand(draw.good, draw.units, "Bay work");
 
   const holdMap = new Map<string, number>();
   for (const c of trade?.stowage?.cargoLines ?? []) {
@@ -13642,7 +12632,7 @@ export function buildLoopAutopilotSequencer(
   };
 }
 
-// ── Wave PJ: Portfolio Net Worth & Working Capital Ledger + Bay Repair & Refit Cashflow Sequencer ──
+// ── Wave PJ: Portfolio Net Worth & Working Capital Ledger ──
 
 export type NetWorthAllocationStatus =
   | "distressed"
@@ -13767,176 +12757,7 @@ export function buildNetWorthAllocationAdvisor(
   };
 }
 
-export interface RefitCashflowStep {
-  orderToken: string;
-  description: string;
-  kind: string;
-  jobCostMinor: number;
-  minutes: number;
-  cumulativeCostMinor: number;
-  cashAfterMinor: number;
-  fundedByCash: boolean;
-  blockedByPart: boolean;
-  missingPartNotice: string | null;
-  singleOrderCommand: string | null;
-}
-
-export type RefitCashflowStatus =
-  | "all_funded"
-  | "partial_funded"
-  | "parts_blocked"
-  | "cash_blocked"
-  | "no_quotes";
-
-export interface RefitCashflowSequencePlan {
-  hullRef: string;
-  steps: RefitCashflowStep[];
-  totalJobCount: number;
-  affordableJobCount: number;
-  blockedByPartCount: number;
-  unaffordableJobCount: number;
-  totalSequenceCostMinor: number;
-  affordableBatchCostMinor: number;
-  cashMinor: number;
-  remainingCashAfterAffordableMinor: number;
-  totalShortfallMinor: number;
-  firstLiquidityBreakJob: string | null;
-  status: RefitCashflowStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  inspectBayCommand: string;
-  maxAffordableOrderCommand: string | null;
-}
-
-export function buildRefitCashflowSequencer(
-  bayReport: ParsedBayReport | null | undefined,
-  creditsMinor: number,
-  fallbackHullRef?: string | null,
-): RefitCashflowSequencePlan {
-  const hullRef = (bayReport?.hullRef || fallbackHullRef || "ship").trim() || "ship";
-  const cashMinor = Math.max(0, Math.trunc(creditsMinor || 0));
-  const rawJobs = bayReport?.quotedJobs ?? [];
-
-  const decorated = rawJobs.map((j) => {
-    const cost =
-      parseBayQuoteCreditsMinor(j.costText) +
-      (j.storePartCostText ? parseBayQuoteCreditsMinor(j.storePartCostText) : 0);
-    const mins = parseBayQuoteMinutes(j.hoursText);
-    const blocked = Boolean(j.storePartUnavailable);
-    return { job: j, cost, mins, blocked };
-  });
-
-  // What waits for a part comes last, and the cheapest job comes first.
-  decorated.sort((a, b) => {
-    if (a.blocked !== b.blocked) return a.blocked ? 1 : -1;
-    if (a.cost !== b.cost) return a.cost - b.cost;
-    return a.job.orderToken.localeCompare(b.job.orderToken);
-  });
-
-  const steps: RefitCashflowStep[] = [];
-  const affordableTokens: string[] = [];
-  let runningAffordableSpend = 0;
-  let totalSequenceCostMinor = 0;
-  let affordableJobCount = 0;
-  let blockedByPartCount = 0;
-  let unaffordableJobCount = 0;
-  let firstLiquidityBreakJob: string | null = null;
-
-  let storePartOrdered = false;
-  for (const d of decorated) {
-    const waitsForPart = d.blocked || (storePartOrdered && Boolean(d.job.storePartCostText));
-    totalSequenceCostMinor += d.cost;
-    let fundedByCash = false;
-    let cumulativeForRow = runningAffordableSpend + d.cost;
-
-    if (waitsForPart) {
-      blockedByPartCount += 1;
-      fundedByCash = runningAffordableSpend + d.cost <= cashMinor;
-    } else if (runningAffordableSpend + d.cost <= cashMinor) {
-      runningAffordableSpend += d.cost;
-      cumulativeForRow = runningAffordableSpend;
-      fundedByCash = true;
-      affordableJobCount += 1;
-      if (d.job.storePartCostText) storePartOrdered = true;
-      if (d.job.orderToken && !affordableTokens.includes(d.job.orderToken)) {
-        affordableTokens.push(d.job.orderToken);
-      }
-    } else {
-      unaffordableJobCount += 1;
-      if (!firstLiquidityBreakJob) firstLiquidityBreakJob = d.job.description;
-    }
-
-    steps.push({
-      orderToken: d.job.orderToken,
-      description: d.job.description,
-      kind: d.job.kind,
-      jobCostMinor: d.cost,
-      minutes: d.mins,
-      cumulativeCostMinor: cumulativeForRow,
-      cashAfterMinor: cashMinor - cumulativeForRow,
-      fundedByCash,
-      blockedByPart: waitsForPart,
-      missingPartNotice: d.job.storePartUnavailable ?? (waitsForPart ? "An order fits one part from the stores." : null),
-      singleOrderCommand:
-        !d.blocked && d.job.orderToken
-          ? buildBaySelectiveOrderCommand(hullRef, [d.job.orderToken])
-          : null,
-    });
-  }
-
-  const totalJobCount = steps.length;
-  const affordableBatchCostMinor = runningAffordableSpend;
-  const remainingCashAfterAffordableMinor = Math.max(0, cashMinor - affordableBatchCostMinor);
-  const totalShortfallMinor = Math.max(0, totalSequenceCostMinor - cashMinor);
-  const maxAffordableOrderCommand =
-    affordableTokens.length > 0 ? buildBaySelectiveOrderCommand(hullRef, affordableTokens) : null;
-
-  let status: RefitCashflowStatus = "no_quotes";
-  let statusLabel = "No Quoted Repairs";
-  let advisoryNote = `Run +bay ${hullRef} in a workshop or carrier bay to sequence repair jobs against cashflow.`;
-
-  if (totalJobCount > 0) {
-    if (affordableJobCount === totalJobCount) {
-      status = "all_funded";
-      statusLabel = `All ${totalJobCount} Funded`;
-      advisoryNote = `All ${totalJobCount} quoted repair job(s) (${formatMinorCreditsCompact(affordableBatchCostMinor)}) fit inside liquid cash with ${formatMinorCreditsCompact(remainingCashAfterAffordableMinor)} left over.`;
-    } else if (affordableJobCount > 0) {
-      status = "partial_funded";
-      statusLabel = `Fund ${affordableJobCount}/${totalJobCount} Now`;
-      advisoryNote = `${affordableJobCount} repair(s) fit now, cheapest first (${formatMinorCreditsCompact(affordableBatchCostMinor)})${blockedByPartCount > 0 ? `; ${blockedByPartCount} waiting for a workshop part` : ""}${firstLiquidityBreakJob ? `; cash breaks at "${firstLiquidityBreakJob}"` : ""}.`;
-    } else if (blockedByPartCount === totalJobCount) {
-      status = "parts_blocked";
-      statusLabel = "Missing Parts";
-      advisoryNote = `All ${totalJobCount} quoted repair job(s) require parts missing from workshop stores — source spares first.`;
-    } else {
-      status = "cash_blocked";
-      statusLabel = `Short ${formatMinorCreditsCompact(totalShortfallMinor)}`;
-      advisoryNote = `Cash (${formatMinorCreditsCompact(cashMinor)}) cannot cover even the cheapest repair${firstLiquidityBreakJob ? ` ("${firstLiquidityBreakJob}")` : ""} — short ${formatMinorCreditsCompact(totalShortfallMinor)} overall.`;
-    }
-  }
-
-  return {
-    hullRef,
-    steps,
-    totalJobCount,
-    affordableJobCount,
-    blockedByPartCount,
-    unaffordableJobCount,
-    totalSequenceCostMinor,
-    affordableBatchCostMinor,
-    cashMinor,
-    remainingCashAfterAffordableMinor,
-    totalShortfallMinor,
-    firstLiquidityBreakJob,
-    status,
-    statusLabel,
-    advisoryNote,
-    inspectBayCommand: `+bay ${hullRef}`,
-    maxAffordableOrderCommand,
-  };
-}
-
-// ── Wave PK: Bay Workshop Tariff Multiplier Auditor & Order-Book Depth VWAP Slippage Calculator ──
+// ── Wave PK: The base tariff of a bay & Order-Book Depth VWAP Slippage Calculator ──
 
 /** The base tariff of a bay: what each job costs before the operator's rate, and how long it takes. */
 export const WORKSHOP_TARIFF_STRUCTURAL_PT_MINOR = TARIFF.cost_per_structural_point_repair;
@@ -13955,165 +12776,6 @@ export const WORKSHOP_TARIFF_MAX_MULT_PERMILLE = TARIFF.max_multiplier_permille;
 const tariffHours = (secs: number): string => `${secs / 3600}h`;
 /** What the bay asks for an hour of work at the base rate. */
 const TARIFF_HOUR_CR = (WORKSHOP_TARIFF_REPAIR_COMP_MINOR * 36) / WORKSHOP_TARIFF_REPAIR_COMP_IC_SECS;
-
-export type WorkshopTariffVerdict =
-  | "bargain"
-  | "standard"
-  | "markup"
-  | "estimate_only"
-  | "undamaged";
-
-export interface WorkshopTariffAuditPlan {
-  hullRef: string;
-  structuralPointsMissing: number;
-  destroyedSectionsCount: number;
-  damagedComponentsCount: number;
-  destroyedComponentsCount: number;
-  missingAmmoRounds: number;
-  baselineTariffMinor: number;
-  minBandMinor: number;
-  maxBandMinor: number;
-  estBaselineIcMinutes: number;
-  actualQuotedLaborMinor: number | null;
-  impliedMultiplierPermille: number | null;
-  impliedMultiplierLabel: string;
-  verdict: WorkshopTariffVerdict;
-  verdictLabel: string;
-  advisoryNote: string;
-  inspectBayCommand: string;
-  altWorkshopPlanCommand: string | null;
-}
-
-/**
- * The labor of the quoted jobs. Each job's own line is its labor, and the line for all the work has the parts and the
- * rounds in it too. A workshop's rate is on labor alone (53a B-077).
- */
-function bayLaborMinor(bay: ParsedBayReport | null | undefined): number {
-  return (bay?.quotedJobs ?? []).reduce((sum, job) => sum + parseBayQuoteCreditsMinor(job.costText), 0);
-}
-
-/** What the workshop tariff bills for a part in this condition (53a B-239). The server's words are damaged, jammed, destroyed and missing. */
-function componentWork(condition: string | null | undefined): "replace" | "repair" | null {
-  const cond = (condition ?? "").toLowerCase();
-  if (/destroy|wreck|ruin|missing/.test(cond)) return "replace";
-  return /damag|degrad|impair|jam|fault/.test(cond) ? "repair" : null;
-}
-
-export function buildWorkshopTariffAuditor(
-  bayReport: ParsedBayReport | null | undefined,
-  trade?: TradeAnalyzerSnapshotLike | null,
-  fallbackHullRef?: string | null,
-): WorkshopTariffAuditPlan {
-  const hullRef = (bayReport?.hullRef || fallbackHullRef || "ship").trim() || "ship";
-  const curPort = normalizeSpreadPortKey(trade?.venueId, null);
-  const altPort = curPort === "ceres" ? "stickney" : "ceres";
-
-  let structuralPointsMissing = 0;
-  let destroyedSectionsCount = 0;
-  let damagedComponentsCount = 0;
-  let destroyedComponentsCount = 0;
-  let missingAmmoRounds = 0;
-  let rearmCompCount = 0;
-
-  if (bayReport?.hasReport) {
-    for (const sec of bayReport.sections ?? []) {
-      const missing = Math.max(0, sec.max - sec.current);
-      structuralPointsMissing += missing;
-      const cond = (sec.condition || "").toLowerCase();
-      if (sec.current <= 0 || cond.includes("destroy") || cond.includes("wreck") || cond.includes("shell")) {
-        destroyedSectionsCount += 1;
-      }
-    }
-    for (const comp of bayReport.components ?? []) {
-      const work = componentWork(comp.condition);
-      if (work === "replace") destroyedComponentsCount += 1;
-      else if (work === "repair") damagedComponentsCount += 1;
-      if (comp.ammoCurrent !== null && comp.ammoMax !== null && comp.ammoMax > comp.ammoCurrent) {
-        missingAmmoRounds += comp.ammoMax - comp.ammoCurrent;
-        rearmCompCount += 1;
-      }
-    }
-  }
-
-  const baselineTariffMinor =
-    structuralPointsMissing * WORKSHOP_TARIFF_STRUCTURAL_PT_MINOR +
-    destroyedSectionsCount * WORKSHOP_TARIFF_RECONSTRUCT_MINOR +
-    damagedComponentsCount * WORKSHOP_TARIFF_REPAIR_COMP_MINOR +
-    destroyedComponentsCount * WORKSHOP_TARIFF_REPLACE_COMP_MINOR +
-    missingAmmoRounds * WORKSHOP_TARIFF_AMMO_ROUND_MINOR;
-
-  const estIcSecs =
-    structuralPointsMissing * WORKSHOP_TARIFF_STRUCTURAL_PT_IC_SECS +
-    destroyedSectionsCount * WORKSHOP_TARIFF_RECONSTRUCT_IC_SECS +
-    damagedComponentsCount * WORKSHOP_TARIFF_REPAIR_COMP_IC_SECS +
-    destroyedComponentsCount * WORKSHOP_TARIFF_REPLACE_COMP_IC_SECS +
-    rearmCompCount * WORKSHOP_TARIFF_REARM_IC_SECS;
-  const estBaselineIcMinutes = Math.round(estIcSecs / 60);
-
-  const minBandMinor = Math.round((baselineTariffMinor * WORKSHOP_TARIFF_MIN_MULT_PERMILLE) / 1000);
-  const maxBandMinor = Math.round((baselineTariffMinor * WORKSHOP_TARIFF_MAX_MULT_PERMILLE) / 1000);
-
-  let actualQuotedLaborMinor: number | null = null;
-  if (bayReport?.hasReport) actualQuotedLaborMinor = bayLaborMinor(bayReport) || null;
-
-  let impliedMultiplierPermille: number | null = null;
-  if (actualQuotedLaborMinor !== null && baselineTariffMinor > 0) {
-    impliedMultiplierPermille = Math.round((actualQuotedLaborMinor * 1000) / baselineTariffMinor);
-  }
-  const impliedMultiplierLabel =
-    impliedMultiplierPermille !== null
-      ? `${(impliedMultiplierPermille / 1000).toFixed(2)}x`
-      : "1.00x est";
-
-  let verdict: WorkshopTariffVerdict = "undamaged";
-  let verdictLabel = "No Repair Needed";
-  let advisoryNote = `Run +bay ${hullRef} to benchmark local workshop pricing against the ${(WORKSHOP_TARIFF_MIN_MULT_PERMILLE / 1000).toFixed(2)}x–${(WORKSHOP_TARIFF_MAX_MULT_PERMILLE / 1000).toFixed(2)}x standard tariff.`;
-  let altWorkshopPlanCommand: string | null = null;
-
-  if (baselineTariffMinor > 0 || actualQuotedLaborMinor !== null) {
-    if (impliedMultiplierPermille !== null) {
-      if (impliedMultiplierPermille <= 850) {
-        verdict = "bargain";
-        verdictLabel = `Bargain (${impliedMultiplierLabel})`;
-        advisoryNote = `Quoted labor ${formatMinorCreditsCompact(actualQuotedLaborMinor!)} beats 1.00x baseline (${formatMinorCreditsCompact(baselineTariffMinor)}) — great workshop rate to repair now.`;
-      } else if (impliedMultiplierPermille <= 1250) {
-        verdict = "standard";
-        verdictLabel = `Fair Tariff (${impliedMultiplierLabel})`;
-        advisoryNote = `Quoted labor ${formatMinorCreditsCompact(actualQuotedLaborMinor!)} tracks standard 1.00x schedule (${formatMinorCreditsCompact(baselineTariffMinor)}, ~${Math.round(estBaselineIcMinutes / 60)}h IC).`;
-      } else {
-        verdict = "markup";
-        verdictLabel = `High Markup (${impliedMultiplierLabel})`;
-        altWorkshopPlanCommand = planTo(trade, altPort) || null;
-        advisoryNote = `Quoted labor ${formatMinorCreditsCompact(actualQuotedLaborMinor!)} is ${impliedMultiplierLabel} of baseline (${formatMinorCreditsCompact(baselineTariffMinor)}) — consider limping to ${altPort} if flight-safe.`;
-      }
-    } else {
-      verdict = "estimate_only";
-      verdictLabel = `Est ${formatMinorCreditsCompact(baselineTariffMinor)}`;
-      advisoryNote = `Pre-quote tariff band: ${formatMinorCreditsCompact(minBandMinor)} (${WORKSHOP_TARIFF_MIN_MULT_PERMILLE / 1000}x) – ${formatMinorCreditsCompact(maxBandMinor)} (${WORKSHOP_TARIFF_MAX_MULT_PERMILLE / 1000}x), baseline ${formatMinorCreditsCompact(baselineTariffMinor)} (~${estBaselineIcMinutes}m IC).`;
-    }
-  }
-
-  return {
-    hullRef,
-    structuralPointsMissing,
-    destroyedSectionsCount,
-    damagedComponentsCount,
-    destroyedComponentsCount,
-    missingAmmoRounds,
-    baselineTariffMinor,
-    minBandMinor,
-    maxBandMinor,
-    estBaselineIcMinutes,
-    actualQuotedLaborMinor,
-    impliedMultiplierPermille,
-    impliedMultiplierLabel,
-    verdict,
-    verdictLabel,
-    advisoryNote,
-    inspectBayCommand: `+bay ${hullRef}`,
-    altWorkshopPlanCommand,
-  };
-}
 
 export type MarketDepthLiquidityGrade = "deep" | "moderate" | "thin_slippage" | "no_depth";
 
@@ -16349,7 +15011,6 @@ export interface SpaceOrdnanceReadinessPlan {
   status: "reload_ready" | "restock_needed" | "hauler_screen_warn";
   statusLabel: string;
   advisoryNote: string;
-  inspectBayCommand: string;
   topBuyPreviewCommand: string;
   topCraftQuoteCommand: string;
 }
@@ -16453,7 +15114,6 @@ export function buildSpaceOrdnanceReadinessAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    inspectBayCommand: "+bay ship",
     topBuyPreviewCommand: topMissing ? topMissing.buyPreviewCommand : "",
     topCraftQuoteCommand: topCraftLine ? topCraftLine.worksQuoteCommand : "+works/quote pd_box",
   };
@@ -16724,7 +15384,6 @@ export interface RefitPlantAndCoreBudgetPlan {
   statusLabel: string;
   advisoryNote: string;
   coreShopCommand: string;
-  inspectBayCommand: string;
   topPlantQuoteCommand: string;
 }
 
@@ -16805,7 +15464,6 @@ export function buildRefitPlantAndCoreBudgetAdvisor(
     statusLabel,
     advisoryNote,
     coreShopCommand: "+core",
-    inspectBayCommand: "+bay ship",
     topPlantQuoteCommand: topPlantCraftRow ? topPlantCraftRow.worksQuoteCommand : "+works/quote plant_light",
   };
 }
@@ -17325,129 +15983,6 @@ export function buildSurfaceMiningSiteDirectoryAdvisor(
     checkClaimsCommand: "+claim",
     checkLicenseCommand: "+license",
     recommendedPlanCommand: recommendedSite ? recommendedSite.planCommand : "",
-  };
-}
-
-export interface HullResaleGateRow {
-  gateId: string;
-  label: string;
-  passed: boolean;
-  detail: string;
-}
-
-export interface HullResaleReadinessPlan {
-  hullId: string;
-  gates: HullResaleGateRow[];
-  blockerCount: number;
-  isCharterLocked: boolean;
-  inWorkshopBay: boolean;
-  nonConsumableCargoUnits: number;
-  fuelTonnesAboard: number;
-  provisionsDaysAboard: number;
-  fuelAndStoresForfeitMinor: number;
-  status: "ready_to_price" | "blocked";
-  statusLabel: string;
-  advisoryNote: string;
-  listAssetsCommand: string;
-  inspectBayCommand: string;
-  checkCoreCommand: string;
-}
-
-export function buildHullResaleReadinessAdvisor(
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-  bayReport?: ParsedBayReport | null,
-  coopStatement?: ParsedCoopStatement | null,
-): HullResaleReadinessPlan {
-  const hullId = (trade?.hullId || bayReport?.hullRef || "").trim();
-  const isCharterLocked = Boolean(
-    coopStatement && coopStatement.hasStatement && coopStatement.charterStatus === "in_force",
-  );
-  const inWorkshopBay = Boolean(bayReport && bayReport.hasReport && bayReport.inWorkshop);
-
-  let nonConsumableCargoUnits = 0;
-  for (const c of trade?.stowage?.cargoLines ?? []) {
-    const s = (c.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    const q = Math.max(0, Math.trunc(c.qty || 0));
-    if (s && s !== "propellant" && s !== "provisions" && q > 0) nonConsumableCargoUnits += q;
-  }
-
-  let fuelTonnesAboard = Math.max(0, Math.floor((trade?.stowage?.propellantKg ?? 0) / 1000));
-  let provisionsDaysAboard = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
-  for (const sLine of trade?.stowage?.supplyLines ?? []) {
-    const s = (sLine.good || "").trim().toLowerCase().replace(/^tacsim:/, "");
-    const q = Math.max(0, Math.trunc(sLine.qty || 0));
-    if (s === "propellant" && fuelTonnesAboard === 0) fuelTonnesAboard = q;
-    if (s === "provisions" && provisionsDaysAboard === 0) provisionsDaysAboard = q;
-  }
-
-  const fuelAndStoresForfeitMinor =
-    costOfNeed(trade, "propellant", fuelTonnesAboard) + costOfNeed(trade, "provisions", provisionsDaysAboard);
-
-  const gates: HullResaleGateRow[] = [
-    {
-      gateId: "hull_known",
-      label: "Your Ship Is Here",
-      passed: hullId !== "",
-      detail: hullId !== "" ? `Hull ${hullId}.` : "No ship of yours is here.",
-    },
-    {
-      gateId: "title_unencumbered",
-      label: "Private Title (No Co-op Charter)",
-      passed: !isCharterLocked,
-      detail: isCharterLocked
-        ? "Chartered Co-op Dray is owned by the Trust — complete +coop/buyout before listing."
-        : "No active Co-op charter lock detected.",
-    },
-    {
-      gateId: "empty_hold",
-      label: "Empty Non-Consumable Hold",
-      passed: nonConsumableCargoUnits === 0,
-      detail:
-        nonConsumableCargoUnits > 0
-          ? `${nonConsumableCargoUnits}u non-store cargo still in hold — unload first (hold transfers to buyer).`
-          : "Cargo hold is empty of trade/ore goods.",
-    },
-    {
-      gateId: "not_in_bay",
-      label: "Stowed Out of Workshop Bay",
-      passed: !inWorkshopBay,
-      detail: inWorkshopBay
-        ? "Hull is currently in a workshop bay — stow her out of the bay before posting."
-        : "Not standing in a workshop bay.",
-    },
-  ];
-
-  const blockerCount = gates.filter((g) => !g.passed).length;
-  const status: HullResaleReadinessPlan["status"] = blockerCount > 0 ? "blocked" : "ready_to_price";
-  const statusLabel = blockerCount > 0 ? `${blockerCount} Resale Blocker(s)` : "Ready to List";
-  const forfeitText =
-    fuelAndStoresForfeitMinor > 0
-      ? ` Include ${formatMinorCreditsCompact(fuelAndStoresForfeitMinor)} of onboard fuel/stores (${fuelTonnesAboard}t + ${provisionsDaysAboard}d transfer with hull) in your price.`
-      : "";
-  const advisoryNote =
-    blockerCount > 0
-      ? `Cannot list on +market/post yet: ${gates
-          .filter((g) => !g.passed)
-          .map((g) => g.label)
-          .join(", ")}. Remember: hulls with a governed core sell only via private +core/offer.`
-      : `Hold, bay, and title gates clear for +market/post ${hullId} price=<n> (ensure no governed core fitted, no leased rig aboard, and clear occupants ashore; cored hulls use +core/offer).${forfeitText}`;
-
-  return {
-    hullId,
-    gates,
-    blockerCount,
-    isCharterLocked,
-    inWorkshopBay,
-    nonConsumableCargoUnits,
-    fuelTonnesAboard,
-    provisionsDaysAboard,
-    fuelAndStoresForfeitMinor,
-    status,
-    statusLabel,
-    advisoryNote,
-    listAssetsCommand: "@asset/list",
-    inspectBayCommand: "+bay ship",
-    checkCoreCommand: "+core",
   };
 }
 
@@ -18232,13 +16767,12 @@ export interface PortServicesAndReleaseFeePlan {
   status: "arrears_or_reserve_short" | "divert_stickney_saves" | "no_local_workshop" | "services_covered";
   statusLabel: string;
   advisoryNote: string;
-  checkBayCommand: string;
   planWorkshopPortCommand: string;
 }
 
 export function buildPortServicesAndReleaseFeeAdvisor(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  bayReport?: ParsedBayReport | null,
+  bay: BayFacts | null = null,
 ): PortServicesAndReleaseFeePlan {
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName) || "ceres";
   const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
@@ -18263,7 +16797,7 @@ export function buildPortServicesAndReleaseFeeAdvisor(
   }));
   const localSpec = rows.find((r) => r.isCurrentPort) ?? rows[0]!;
 
-  const laborQuoteMinor = bayLaborMinor(bayReport);
+  const laborQuoteMinor = bay?.laborMinor ?? 0;
   const stickneyLaborMinor = Math.round((laborQuoteMinor * workshopMultiplierAt("stickney")) / Math.max(workshopMultiplierAt("stickney"), localSpec.isCurrentPort ? localSpec.workshopMultiplierPermille : 0));
   const stickneyLaborSavingsMinor = laborQuoteMinor - stickneyLaborMinor;
 
@@ -18317,7 +16851,6 @@ export function buildPortServicesAndReleaseFeeAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    checkBayCommand: "+bay ship",
     planWorkshopPortCommand: planTo(trade, "stickney", "ceres"),
   };
 }
@@ -18415,7 +16948,6 @@ export interface GroundMunitionsRefitPlan {
   advisoryNote: string;
   quoteWorksCommand: string;
   checkMarketCommand: string;
-  checkBayCommand: string;
 }
 
 export function buildGroundMunitionsRefitAdvisor(
@@ -18532,7 +17064,6 @@ export function buildGroundMunitionsRefitAdvisor(
     advisoryNote,
     quoteWorksCommand: `+works/quote ${bestCraftAmmo.worksRecipeId}`,
     checkMarketCommand: "+market",
-    checkBayCommand: "+bay ship",
   };
 }
 
@@ -18554,7 +17085,7 @@ export interface CoopDormancyAndReleaseGuardPlan {
   charterStatus: string;
   isAtCeres: boolean;
   nonConsumableCargoUnits: number;
-  hasOpenBayOrder: boolean;
+  hasOpenBayOrder: boolean | null;
   propellantTonnesAboard: number;
   provisionsDaysAboard: number;
   forfeitValueMinor: number;
@@ -18576,7 +17107,7 @@ export interface CoopDormancyAndReleaseGuardPlan {
 export function buildCoopDormancyAndReleaseGuard(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
   coop?: ParsedCoopStatement | null,
-  bayReport?: ParsedBayReport | null,
+  bay: BayFacts | null = null,
 ): CoopDormancyAndReleaseGuardPlan {
   const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
   const isAtCeres = localPortId === "ceres";
@@ -18591,7 +17122,8 @@ export function buildCoopDormancyAndReleaseGuard(
     }
   }
 
-  const hasOpenBayOrder = Boolean(bayReport?.hasReport && bayReport.activeOrderStatus === "open");
+  /** Null when nobody has said. */
+  const hasOpenBayOrder = bay?.hasOpenOrder ?? null;
 
   const propellantTonnesAboard = Math.floor(Math.max(0, Math.trunc(trade?.stowage?.propellantKg ?? 0)) / 1_000);
   let provisionsDaysAboard = Math.max(0, Math.trunc(trade?.stowage?.provisionsCrewDays ?? 0));
@@ -18626,10 +17158,12 @@ export function buildCoopDormancyAndReleaseGuard(
     {
       gateId: "bay_clear",
       label: "No Open Bay Work",
-      passed: !hasOpenBayOrder,
-      detail: hasOpenBayOrder
-        ? "Open bay work order must finish or be canceled first"
-        : "No open bay work order (return any leased bay rigs before +coop/release)",
+      passed: hasOpenBayOrder === false,
+      detail: hasOpenBayOrder === null
+        ? "Whether there is open bay work is unknown"
+        : hasOpenBayOrder
+          ? "Open bay work order must finish or be canceled first"
+          : "No open bay work order (return any leased bay rigs before +coop/release)",
     },
   ];
   const blockerCount = gates.filter((g) => !g.passed).length;
@@ -18947,7 +17481,6 @@ export interface SensorEwRefitPlan {
   statusLabel: string;
   advisoryNote: string;
   quoteTopPodCommand: string;
-  checkBayCommand: string;
   checkVendorsCommand: string;
 }
 
@@ -19026,7 +17559,6 @@ export function buildSensorEwRefitAdvisor(
     statusLabel,
     advisoryNote,
     quoteTopPodCommand: `+works/quote ${topCraftPod.worksRecipeId}`,
-    checkBayCommand: "+bay ship",
     checkVendorsCommand: "+market/vendors",
   };
 }
@@ -19357,168 +17889,6 @@ export interface WorkshopLaborRateRow {
   baseCostMinor: number;
   localCostMinor: number;
   durationIcMinutes: number;
-}
-
-export interface WorkshopLaborSchedulePlan {
-  localPortId: string;
-  localMultiplierPermille: number;
-  missingStructuralPoints: number;
-  destroyedSectionsCount: number;
-  damagedComponentsCount: number;
-  destroyedComponentsCount: number;
-  missingAmmoRounds: number;
-  estimatedBaseLaborMinor: number;
-  estimatedLocalLaborMinor: number;
-  estimatedStickneyLaborMinor: number;
-  estimatedStickneySavingsMinor: number;
-  estimatedTurnaroundIcMinutes: number;
-  rateRows: WorkshopLaborRateRow[];
-  status: "active_damage_billed" | "tariff_reference_ready" | "no_workshop";
-  statusLabel: string;
-  advisoryNote: string;
-  inspectBayCommand: string;
-  quoteBayCommand: string;
-  planWorkshopCommand: string;
-}
-
-export function buildWorkshopLaborScheduleAdvisor(
-  trade: TradeAnalyzerSnapshotLike | null | undefined,
-  bayReport?: ParsedBayReport | null,
-): WorkshopLaborSchedulePlan {
-  const localPortId = normalizeSpreadPortKey(trade?.venueId, trade?.portName);
-  const localMultiplierPermille = workshopMultiplierAt(localPortId);
-  const hasWorkshop = localMultiplierPermille > 0;
-
-  const scaleLocal = (baseMinor: number): number =>
-    Math.round((baseMinor * localMultiplierPermille) / 1_000);
-
-  let missingStructuralPoints = 0;
-  let destroyedSectionsCount = 0;
-  let damagedComponentsCount = 0;
-  let destroyedComponentsCount = 0;
-  let missingAmmoRounds = 0;
-  let rearmComponentCount = 0;
-
-  if (bayReport?.hasReport) {
-    for (const sec of bayReport.sections ?? []) {
-      const missing = Math.max(0, Math.trunc((sec.max || 0) - (sec.current || 0)));
-      missingStructuralPoints += missing;
-      const cond = (sec.condition || "").toLowerCase();
-      if (cond.includes("destroyed") || cond.includes("wreck") || (sec.max > 0 && sec.current <= 0)) {
-        destroyedSectionsCount++;
-      }
-    }
-    for (const comp of bayReport.components ?? []) {
-      const work = componentWork(comp.condition);
-      if (work === "replace") destroyedComponentsCount++;
-      else if (work === "repair") damagedComponentsCount++;
-      if (comp.ammoMax && comp.ammoMax > 0 && comp.ammoCurrent !== null && comp.ammoCurrent < comp.ammoMax) {
-        missingAmmoRounds += comp.ammoMax - Math.max(0, comp.ammoCurrent);
-        rearmComponentCount++;
-      }
-    }
-  }
-
-  const estimatedBaseLaborMinor =
-    missingStructuralPoints * WORKSHOP_TARIFF_STRUCTURAL_PT_MINOR +
-    destroyedSectionsCount * WORKSHOP_TARIFF_RECONSTRUCT_MINOR +
-    damagedComponentsCount * WORKSHOP_TARIFF_REPAIR_COMP_MINOR +
-    destroyedComponentsCount * WORKSHOP_TARIFF_REPLACE_COMP_MINOR +
-    missingAmmoRounds * WORKSHOP_TARIFF_AMMO_ROUND_MINOR;
-
-  const estimatedLocalLaborMinor = scaleLocal(estimatedBaseLaborMinor);
-  const estimatedStickneyLaborMinor = estimatedBaseLaborMinor;
-  const estimatedStickneySavingsMinor = Math.max(0, estimatedLocalLaborMinor - estimatedStickneyLaborMinor);
-
-  const totalSec =
-    missingStructuralPoints * WORKSHOP_TARIFF_STRUCTURAL_PT_IC_SECS +
-    destroyedSectionsCount * WORKSHOP_TARIFF_RECONSTRUCT_IC_SECS +
-    damagedComponentsCount * WORKSHOP_TARIFF_REPAIR_COMP_IC_SECS +
-    destroyedComponentsCount * WORKSHOP_TARIFF_REPLACE_COMP_IC_SECS +
-    rearmComponentCount * WORKSHOP_TARIFF_REARM_IC_SECS;
-  const estimatedTurnaroundIcMinutes = Math.ceil(totalSec / 60);
-
-  const rateRows: WorkshopLaborRateRow[] = [
-    {
-      opId: "structural_100pts",
-      label: `100 Structural Pts (${tariffHours(100 * WORKSHOP_TARIFF_STRUCTURAL_PT_IC_SECS)})`,
-      baseCostMinor: 100 * WORKSHOP_TARIFF_STRUCTURAL_PT_MINOR,
-      localCostMinor: scaleLocal(100 * WORKSHOP_TARIFF_STRUCTURAL_PT_MINOR),
-      durationIcMinutes: (100 * WORKSHOP_TARIFF_STRUCTURAL_PT_IC_SECS) / 60,
-    },
-    {
-      opId: "repair_component",
-      label: `Component Repair (${tariffHours(WORKSHOP_TARIFF_REPAIR_COMP_IC_SECS)})`,
-      baseCostMinor: WORKSHOP_TARIFF_REPAIR_COMP_MINOR,
-      localCostMinor: scaleLocal(WORKSHOP_TARIFF_REPAIR_COMP_MINOR),
-      durationIcMinutes: WORKSHOP_TARIFF_REPAIR_COMP_IC_SECS / 60,
-    },
-    {
-      opId: "replace_component",
-      label: `Component Replace / Refit (${tariffHours(WORKSHOP_TARIFF_REPLACE_COMP_IC_SECS)})`,
-      baseCostMinor: WORKSHOP_TARIFF_REPLACE_COMP_MINOR,
-      localCostMinor: scaleLocal(WORKSHOP_TARIFF_REPLACE_COMP_MINOR),
-      durationIcMinutes: WORKSHOP_TARIFF_REPLACE_COMP_IC_SECS / 60,
-    },
-    {
-      opId: "reconstruct_section",
-      label: `Section Shell Rebuild (${tariffHours(WORKSHOP_TARIFF_RECONSTRUCT_IC_SECS)})`,
-      baseCostMinor: WORKSHOP_TARIFF_RECONSTRUCT_MINOR,
-      localCostMinor: scaleLocal(WORKSHOP_TARIFF_RECONSTRUCT_MINOR),
-      durationIcMinutes: WORKSHOP_TARIFF_RECONSTRUCT_IC_SECS / 60,
-    },
-    {
-      opId: "rearm_40rds",
-      label: `Rearm 40 Rounds (${WORKSHOP_TARIFF_REARM_IC_SECS / 60}m)`,
-      baseCostMinor: 40 * WORKSHOP_TARIFF_AMMO_ROUND_MINOR,
-      localCostMinor: scaleLocal(40 * WORKSHOP_TARIFF_AMMO_ROUND_MINOR),
-      durationIcMinutes: WORKSHOP_TARIFF_REARM_IC_SECS / 60,
-    },
-  ];
-
-  const hasDamage = estimatedBaseLaborMinor > 0;
-  const status: WorkshopLaborSchedulePlan["status"] = !hasWorkshop
-    ? "no_workshop"
-    : hasDamage
-      ? "active_damage_billed"
-      : "tariff_reference_ready";
-  const multStr = `${(localMultiplierPermille / 1000).toFixed(2)}x`;
-  const statusLabel = !hasWorkshop
-    ? localPortId ? "No Workshop Here" : NO_PORT_HERE
-    : hasDamage
-      ? `Est. Labor ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)}h)`
-      : `Tariff ${multStr} (${TARIFF_HOUR_CR}cr/h Base)`;
-  const savingsHint =
-    estimatedStickneySavingsMinor > 0
-      ? ` Stickney (${rateAt("stickney")}) saves ${formatMinorCreditsCompact(estimatedStickneySavingsMinor)}.`
-      : "";
-  const advisoryNote = !hasWorkshop
-    ? `${NO_WORKSHOP_HERE}${hasDamage ? ` The labor on the hull damage is about ${formatMinorCreditsCompact(estimatedStickneyLaborMinor)} at Stickney.` : ""}`
-    : hasDamage
-      ? `Parsed hull damage (${missingStructuralPoints} pts, ${destroyedSectionsCount} shell rebuild, ${damagedComponentsCount} comp repair, ${destroyedComponentsCount} replace, ${missingAmmoRounds} rds rearm): est. ${formatMinorCreditsCompact(estimatedLocalLaborMinor)} labor @ ${multStr} (${(estimatedTurnaroundIcMinutes / 60).toFixed(1)} IC hrs).${savingsHint}`
-      : `Workshop schedule (${multStr}): ${rateRows.map((r) => `${r.label} ${formatMinorCreditsCompact(r.localCostMinor)}`).join(", ")}.`;
-
-  return {
-    localPortId,
-    localMultiplierPermille,
-    missingStructuralPoints,
-    destroyedSectionsCount,
-    damagedComponentsCount,
-    destroyedComponentsCount,
-    missingAmmoRounds,
-    estimatedBaseLaborMinor,
-    estimatedLocalLaborMinor,
-    estimatedStickneyLaborMinor,
-    estimatedStickneySavingsMinor,
-    estimatedTurnaroundIcMinutes,
-    rateRows,
-    status,
-    statusLabel,
-    advisoryNote,
-    inspectBayCommand: "+bay ship",
-    quoteBayCommand: "+bay/quote ship",
-    planWorkshopCommand: planTo(trade, "stickney", "ceres"),
-  };
 }
 
 interface GovernedCoreClassSpec {
@@ -20320,7 +18690,6 @@ export interface GroundWeaponMountCraftPlan {
   advisoryNote: string;
   quoteTopMarginCommand: string;
   quoteLaserMountCommand: string;
-  checkBayCommand: string;
 }
 
 export function buildGroundWeaponMountCraftAdvisor(
@@ -20373,7 +18742,6 @@ export function buildGroundWeaponMountCraftAdvisor(
     advisoryNote: `Best Works yield: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.bomCostMinor)} BOM -> ${formatMinorCreditsCompact(bestWu.batchBuybackMinor)} buyback: ${formatMinorCreditsCompact(bestWu.batchOverInputsMinor)} / ${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE}; a port buys up to ${PART_BUYBACK_CAP}, refills 1 per IC day). Highest batch: ${bestNet.label} (${formatMinorCreditsCompact(bestNet.batchOverInputsMinor)} ${BEFORE_WORKS_FEE}). Beam refit rule: Mk1 laser deals ${CONSTANTS.beam_armor_permille / 10}% dmg to armor (${(WEAPONS.laser_mk1.round_damage * CONSTANTS.beam_armor_permille) / 1000}) vs 100% (${WEAPONS.laser_mk1.round_damage}) to internals (${WEAPONS.laser_mk1.heat_per_shot} heat/60 cap) — pair with 105 mm cannon for armor.`,
     quoteTopMarginCommand: `+works/quote ${bestWu.recipeId}`,
     quoteLaserMountCommand: "+works/quote mount_laser",
-    checkBayCommand: "+bay ship",
   };
 }
 
@@ -20614,7 +18982,6 @@ export interface PowerPlantWorksEconomicsPlan {
   advisoryNote: string;
   quoteTopPlantCommand: string;
   quoteVehiclePlantCommand: string;
-  checkBayCommand: string;
 }
 
 export function buildPowerPlantWorksAdvisor(
@@ -20659,7 +19026,6 @@ export function buildPowerPlantWorksAdvisor(
     advisoryNote: `Top Works plant: ${bestWu.label} (${formatMinorCreditsCompact(bestWu.bomCostMinor)} BOM -> ${formatMinorCreditsCompact(bestWu.batchBuybackMinor)} buyback = ${formatMinorCreditsCompact(bestWu.batchOverInputsMinor)} / ${formatMinorCreditsCompact(bestWu.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE}; a port buys up to ${PART_BUYBACK_CAP}, refills 1 per IC day). Hauler plant (${haulerRow.massKg / 1_000}t, ${haulerRow.workUnits / FACILITY_WORK_UNITS_PER_DAY}d) comes to only ${formatMinorCreditsCompact(haulerRow.overInputsPerWuMinor)}/WU ${BEFORE_WORKS_FEE} — build for refit only. Capital (60t) & Station (8t) plants are non-buildable.`,
     quoteTopPlantCommand: `+works/quote ${bestWu.recipeId}`,
     quoteVehiclePlantCommand: "+works/quote plant_vehicle",
-    checkBayCommand: "+bay ship",
   };
 }
 
@@ -20740,7 +19106,6 @@ export interface SpaceOrdnanceWorksPlan {
   advisoryNote: string;
   quotePdBoxCommand: string;
   quoteTorpedoCommand: string;
-  checkBayCommand: string;
 }
 
 export function buildSpaceOrdnanceWorksEstimator(
@@ -20802,7 +19167,6 @@ export function buildSpaceOrdnanceWorksEstimator(
     advisoryNote: `All 3 space ordnance batches share a ${formatMinorCreditsCompact(sharedBatchBomMinor)} BOM (1 alloy + 1 carbon_ore + 1 volatile) ${BEFORE_WORKS_FEE}: pd_box makes ${pdRow.outputQty} boxes (${formatMinorCreditsCompact(pdRow.batchRefValueMinor)} ref, ${Math.floor(pdRow.outputQty / pdRow.drayReloadUnits)} full Dray reloads), spinal_round makes ${spinalRow.outputQty} (${formatMinorCreditsCompact(spinalRow.batchRefValueMinor)} ref), torpedo makes ${torpRow.outputQty} (${formatMinorCreditsCompact(torpRow.batchRefValueMinor)} ref). Dray full PD rearm: ${formatMinorCreditsCompact(drayFullPdVendorMinor)} vendor vs ${formatMinorCreditsCompact(drayFullPdCraftedMinor)} of inputs. The quote has the fee.`,
     quotePdBoxCommand: "+works/quote pd_box",
     quoteTorpedoCommand: "+works/quote torpedo",
-    checkBayCommand: "+bay ship",
   };
 }
 
@@ -21757,7 +20121,6 @@ export interface ShipInteriorAndStowagePlan {
   readonly statusLabel: string;
   readonly advisoryNote: string;
   readonly checkShipCommand: string;
-  readonly checkBayCommand: string;
   readonly checkPassageCommand: string;
 }
 
@@ -21812,7 +20175,6 @@ export function buildShipInteriorAndStowageAtlas(
     statusLabel: `${activeEntry.label} · ${activeEntry.cargoMassT}t / ${activeEntry.cargoVolumeM3}m3 · ${activeEntry.berths} Berths`,
     advisoryNote: `${activeEntry.label}: ${activeEntry.layoutNote} A Dray-P trades ${tonnes(UNITS.dray.cargo_kg - UNITS.dray_p.cargo_kg)} t / ${(UNITS.dray.cargo_l - UNITS.dray_p.cargo_l) / 1000} m3 of hold for its bay.`,
     checkShipCommand: "+ship",
-    checkBayCommand: "+bay ship",
     checkPassageCommand: "+passage",
   };
 }
@@ -21841,8 +20203,6 @@ export interface WorkshopLaborTariffPlan {
   readonly status: "base_rate_workshop" | "premium_rate_workshop" | "no_workshop";
   readonly statusLabel: string;
   readonly advisoryNote: string;
-  readonly checkBayCommand: string;
-  readonly quoteBayCommand: string;
   readonly checkMarketCommand: string;
 }
 
@@ -21891,8 +20251,6 @@ export function buildWorkshopLaborTariffSchedule(
     advisoryNote: !hasWorkshop
       ? NO_WORKSHOP_HERE
       : `Workshop tariff basis is ${TARIFF_HOUR_CR} cr/IC-hr bay labor (${WORKSHOP_TARIFF_MIN_MULT_PERMILLE / 1000}x-${WORKSHOP_TARIFF_MAX_MULT_PERMILLE / 1000}x operator range, ${formatWholeCredits(CONSTANTS.bay_max_fee_minor)} refit fee cap): ${operations.map((op) => `${op.label} ${op.baseCostCr} cr`).join(", ")}. Stickney works at ${rateAt("stickney")} and Ceres at ${rateAt("ceres")}.`,
-    checkBayCommand: "+bay ship",
-    quoteBayCommand: "+bay/quote ship",
     checkMarketCommand: "+market",
   };
 }
@@ -22007,7 +20365,6 @@ export interface SpaceRcsAndMagazinePlan {
   readonly statusLabel: string;
   readonly advisoryNote: string;
   readonly checkShipCommand: string;
-  readonly checkBayCommand: string;
   readonly checkMarketCommand: string;
 }
 
@@ -22065,7 +20422,6 @@ export function buildSpaceRcsAndMagazineAtlas(
     statusLabel: `${activeEntry.label} · ${activeEntry.transMmpsPerFrame} mm/s RCS · ${activeEntry.decoys} Decoys / ${activeEntry.pdRoundsTotal} PD`,
     advisoryNote: `${activeEntry.label}: ${activeEntry.fitNote} Fleet comparison: ${agile.label} leads agility (${agile.transMmpsPerFrame} mm/s trans, ${agile.attitudeMdegPerFrame} mdeg/s att).`,
     checkShipCommand: "+ship",
-    checkBayCommand: "+bay ship",
     checkMarketCommand: "+market",
   };
 }

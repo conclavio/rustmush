@@ -184,7 +184,6 @@ describe("the desk that a reply feeds", () => {
     journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
     campaignForcesOps: ["@op", "@op/full op1"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
-    bayReport: ["+bay", "+bay/order #1=all"],
     coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
     accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],

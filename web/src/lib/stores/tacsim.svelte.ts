@@ -30,7 +30,6 @@ import {
   foldAccountStandingLines,
   foldActiveContractsLines,
   foldActiveRosterLines,
-  foldBayLines,
   foldCoopStatementLines,
   foldCoreLines,
   foldIndustryOrderLines,
@@ -209,7 +208,6 @@ export type PendingSysParserFamily =
   | "journeyWorkshop"
   | "campaignForcesOps"
   | "inventoryLots"
-  | "bayReport"
   | "coreDesk"
   | "accountStanding"
   | "pilotCondition"
@@ -393,7 +391,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   }
   else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
   else if (head === "+bay" || head.startsWith("+bay/")) {
-    out.push("bayReport");
     out.push("wreckAndLedger");
   }
   else if (
@@ -526,8 +523,6 @@ export class TacsimPortStore {
 
   /** Wave NX: Latest `@inv/lots` & `@inv/lot` lines for the Lot Inspector & Operations drawer. */
   inventoryLotsLines = $state<string[]>([]);
-  /** Wave J: Latest `+bay` / `+bay/order` lines for Visual Ship Bay & Ordnance panel. */
-  bayReportLines = $state<string[]>([]);
   /** Wave J: Latest `+core` & `+core/offers` lines for Governed Core Shop cards. */
   coreDeskLines = $state<string[]>([]);
   /** Wave J: Latest `+license` lines for the license badge. */
@@ -697,7 +692,7 @@ export class TacsimPortStore {
     return this.ambient.dockedHulls;
   }
 
-  /** Active hull `#<dbref>` required by `+escort/post` (`C-21`) and supported by `+bay`. */
+  /** Active hull `#<dbref>` required by `+escort/post` (`C-21`). */
   get activeHullRef(): string | null {
     const candidates = [
       this.ambient.hullId,
@@ -822,7 +817,6 @@ export class TacsimPortStore {
     this.campaignForcesOpsLines = [];
     this.inventoryLotsLines = [];
     this.batchDispatcher.clear();
-    this.bayReportLines = [];
     this.coreDeskLines = [];
     this.accountStandingLines = [];
     this.pilotConditionLines = [];
@@ -1446,14 +1440,6 @@ export class TacsimPortStore {
       if (invLots !== null) {
         this.inventoryLotsLines = invLots;
         markConsumed(pLots);
-      }
-    }
-    const pBay = pending("bayReport");
-    if (pBay) {
-      const bay = foldBayLines(this.bayReportLines, line);
-      if (bay !== null) {
-        this.bayReportLines = bay;
-        markConsumed(pBay);
       }
     }
     const pCore = pending("coreDesk");

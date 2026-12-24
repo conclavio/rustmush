@@ -1,161 +1,197 @@
 // @vitest-environment jsdom
-// The bay desk offers only orders that the workshop takes. An order with a part that the stores lack, or with
-// two parts from the stores, is refused whole (NO_PART and ONE_STORE_PART in port/bay_work/mod.rs) (B-091).
+// The bay desk on the Works & Yard tab against a recorded server (doc 53 unit CL.35). What its lines say is in
+// `bayDesk.test.ts`. This holds what a press does.
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
-import { flushSync } from "svelte";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
-import { GameApp } from "$lib/game.svelte";
+import { bayJob, bayRow, list } from "$lib/fixtures/heldFeeds";
+import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
+import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
 
-const NO_PART = "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.";
-const HEAD = "Phoenix (#77) stands in a workshop.\n  Condition: damaged.";
-const NO_SIGHT = `  replace turret.sight                   400.00cr  4h00\n    ${NO_PART}`;
-const ALL = "  all                                    950.00cr  9h00";
+type Frame = Record<string, unknown>;
 
-async function openDesk(quote: string[]) {
-  const app = new GameApp();
-  const onCmd = vi.fn();
-  app.tacsim.activeModal = "trade";
-  app.tacsim.bayReportLines = quote;
-  render(TacsimPortModals, { props: { app, onCmd } });
-  await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-  await fireEvent.input(screen.getByLabelText("bay hull target"), { target: { value: "#77" } });
-  return { app, onCmd };
+const UNJAM = bayJob("unjam:turret.cannon", 15);
+const REARM = bayJob("rearm:turret.cannon", 30);
+const names = (what: string, price: string): string => `Confirm: Order ${what} for ${price}, in 0h30 IC time`;
+
+let server: RecordedServer;
+
+const pass = async (): Promise<void> => {
+  await tick();
+  vi.advanceTimersByTime(GATHER_MS + LATENCY_MS);
+  await tick();
+};
+
+/** The rows that the server answers with. A request for one hull gets hers alone. */
+function rows(...hulls: Frame[]): void {
+  server.frames["port.industry"]!["bay"] = list(...hulls);
+  server.named["hull_id"] = { ...server.frames["port.industry"]!, bay: list(hulls[1] ?? hulls[0]!) };
 }
 
-const button = (name: string | RegExp): HTMLButtonElement => screen.getByRole("button", { name });
+async function openDesk(...hulls: Frame[]): Promise<HTMLElement> {
+  if (hulls.length > 0) rows(...hulls);
+  server.app.tacsim.openModal("trade");
+  render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+  await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
+  await pass();
+  server.commands.length = 0;
+  server.asked.length = 0;
+  return screen.getByLabelText("ship bay and ordnance");
+}
 
-afterEach(cleanup);
+const lineWith = (desk: HTMLElement, text: string): HTMLElement =>
+  [...desk.querySelectorAll<HTMLElement>(".bay-job-row")].find((row) => row.textContent?.includes(text))!;
+const button = (at: HTMLElement, name: string | RegExp = /./): HTMLButtonElement => within(at).getByRole("button", { name });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  server = new RecordedServer();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("the bay desk", () => {
-  it("orders what one order can take, and says what it leaves out", async () => {
-    const { onCmd } = await openDesk([
-      HEAD,
-      NO_SIGHT,
-      "  replace radar                          400.00cr  4h00",
-      "    the part                             200.00cr  from the workshop's stores",
-      "  rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30",
-      ALL,
-    ]);
-    for (const [name, command] of [
-      ["Full Repair", "+bay/order #77=radar,hull.cannon"],
-      [/^Full Service \(.*leaves out 1 without a part in the stores\)$/, "+bay/order #77=radar,hull.cannon"],
-      ["Rebuild & Replace", "+bay/order #77=radar"],
-    ] as const) {
-      onCmd.mockClear();
-      await fireEvent.click(button(name));
-      expect(onCmd.mock.calls, String(name)).toEqual([[command]]);
+  // B-529: `damage_summary` told of the inner structure alone.
+  it("calls a ship with whole structure, no armor and a jammed mount damaged", async () => {
+    const desk = await openDesk(
+      bayRow(
+        {
+          sections: [{ section: "hull", condition: "intact", points: 40, points_max: 100 }],
+          components: [{ component: "turret.cannon", section: "hull", condition: "jammed", rounds: null, rounds_max: null, part: null, can_strip: true }],
+        },
+        UNJAM,
+      ),
+    );
+    expect(desk.textContent).toContain("Condition: operational, needs repair.");
+    expect(lineWith(desk, "hull: intact, 40/100 points").querySelector(".warn-txt")).not.toBeNull();
+    expect(lineWith(desk, "turret.cannon on hull: jammed").querySelector(".warn-txt")).not.toBeNull();
+    expect(server.commands).toEqual([]);
+  });
+
+  it("orders one of two jobs on one mount, after a second press that names its price, and once", async () => {
+    const desk = await openDesk(bayRow({}, UNJAM, REARM));
+    const order = button(lineWith(desk, "unjam turret.cannon"));
+    await fireEvent.click(order);
+    expect(server.commands).toEqual([]);
+    expect(order.textContent?.trim()).toBe(names("unjam turret.cannon", "15.00cr"));
+    await fireEvent.click(order);
+    expect(server.commands).toEqual(["+bay/order #77=unjam:turret.cannon"]);
+    // Nothing more goes out until the bay was read again, whatever is pressed.
+    expect(order.textContent?.trim()).toBe("Sent — waiting for the game");
+    for (const act of within(desk).getAllByRole<HTMLButtonElement>("button", { name: /^Sent/ })) {
+      expect(act.disabled).toBe(true);
+      await fireEvent.click(act);
+      await fireEvent.click(act);
     }
-    expect(button(/^All \(2 .*leaves out 1 without a part in the stores\)$/).disabled).toBe(false);
+    expect(server.commands).toHaveLength(1);
+    await pass();
+    expect(server.asked).toEqual([{ feed: "port.industry", params: { sections: ["bay"] } }]);
+    expect(order.textContent?.trim()).toBe("Order");
   });
 
-  // `BayQuote::select` in port/bay_work/jobs.rs refuses an order with a word that picks no job.
-  it("orders only the kinds of work that the quote has", async () => {
-    const replace = "  replace radar                          400.00cr  4h00\n    the part                             200.00cr  from the workshop's stores";
-    const rebuild = "  rebuild left_arm                       800.00cr  8h00";
-    for (const [jobs, command] of [
-      [[replace], "+bay/order #77=replace"],
-      [[rebuild], "+bay/order #77=rebuild"],
-      [[replace, rebuild], "+bay/order #77=rebuild,replace"],
-      [["  mend reactor                           650.00cr  3h30"], null],
-    ] as const) {
-      const { onCmd } = await openDesk([HEAD, ...jobs, ALL]);
-      expect(button("Rebuild & Replace").disabled, String(command)).toBe(command === null);
-      onCmd.mockClear();
-      await fireEvent.click(button("Rebuild & Replace"));
-      expect(onCmd.mock.calls).toEqual(command === null ? [] : [[command]]);
-      cleanup();
-    }
+  it("asks anew when the price has changed under the first press", async () => {
+    const desk = await openDesk(bayRow({}, UNJAM));
+    const order = button(lineWith(desk, "unjam turret.cannon"));
+    await fireEvent.click(order);
+    rows(bayRow({}, bayJob("unjam:turret.cannon", 900)));
+    server.change("port.industry/bay");
+    await pass();
+    expect(order.textContent?.trim()).toBe("Order");
+    await fireEvent.click(order);
+    expect(server.commands).toEqual([]);
+    expect(order.textContent?.trim()).toBe(names("unjam turret.cannon", "900.00cr"));
   });
 
-  it("offers no order and no preset when every part is missing", async () => {
-    await openDesk([HEAD, NO_SIGHT, ALL]);
-    for (const name of ["Full Repair", /^Full Service/, "Rebuild & Replace", /^All \(0 ·/])
-      expect(button(name).disabled, String(name)).toBe(true);
+  it("puts the picked jobs into one order", async () => {
+    const desk = await openDesk(bayRow({}, UNJAM, REARM, bayJob("armor:hull", 120)));
+    const work = screen.getByRole("group", { name: "Work" });
+    await fireEvent.click(within(work).getByRole("checkbox", { name: /^Pick unjam/ }));
+    await fireEvent.click(within(work).getByRole("checkbox", { name: /^Pick armor/ }));
+    const order = button(work, "Order the picked (2)");
+    await fireEvent.click(order);
+    await fireEvent.click(order);
+    expect(server.commands).toEqual(["+bay/order #77=unjam:turret.cannon,armor:hull"]);
+    await pass();
+    expect(within(desk).queryByRole("button", { name: /picked/ })).toBeNull();
   });
 
-  it("offers a kind of work only when the quote has it, and orders those kinds alone (B-071)", async () => {
-    const { onCmd } = await openDesk([HEAD, "  unjam machine_gun                       15.00cr  0h30", ALL]);
-    onCmd.mockClear();
-    for (const name of ["Repair Armor", /^Rearm \(/]) expect(screen.queryByRole("button", { name }), String(name)).toBeNull();
-    expect(button("Rearm Magazines").disabled).toBe(true);
-    await fireEvent.click(button("Mend & Unjam"));
-    expect(onCmd.mock.calls).toEqual([["+bay/order #77=unjam"]]);
+  it("shows what the workshop pays for a hull before she is broken up", async () => {
+    const desk = await openDesk(bayRow({ scrap: { can_scrap: true, scrap_blocked_text: null, credit_minor: 1_234_500, credit_text: "12345.00cr" } }));
+    const scrap = lineWith(desk, "Her hull: the workshop pays 12345.00cr");
+    await fireEvent.click(button(scrap));
+    expect(server.commands).toEqual([]);
+    expect(button(scrap).textContent?.trim()).toBe("Confirm: Break her up for good, and get 12345.00cr");
+    await fireEvent.click(button(scrap));
+    expect(server.commands).toEqual(["+bay/scrap #77"]);
   });
 
-  it("says nothing of what the player can pay before a balance is read (B-271)", async () => {
-    const { app } = await openDesk([HEAD, "  unjam machine_gun                       15.00cr  0h30", ALL]);
-    await fireEvent.click(button(/^All \(1 /));
-    const summary = screen.getByLabelText("selected repair budget summary");
-    expect(app.tacsim.trade.hasCreditBalance).toBe(false);
-    expect(summary.textContent).toContain("1 job(s)");
-    expect(summary.textContent).not.toMatch(/Short|Fits credits/);
-    expect(summary.classList.contains("warn")).toBe(false);
-    app.tacsim.trade = { ...app.tacsim.trade, creditsMinor: 1_000, hasCreditBalance: true };
-    flushSync();
-    expect(summary.textContent).toContain("Short 5cr");
+  it("takes her out of a bay and puts her back on one press", async () => {
+    const target = { hull_id: "#3", hull_name: "Salt Moth", can_stow: true, stow_blocked_text: null };
+    const desk = await openDesk(bayRow({ can_berth: true, berth_blocked_text: null, stow_targets: [target] }));
+    await fireEvent.click(button(lineWith(desk, "Her berth")));
+    await pass();
+    await fireEvent.click(button(lineWith(desk, "A carrier for her: Salt Moth (#3)")));
+    expect(server.commands).toEqual(["+bay/berth #77", "+bay/stow #77=#3"]);
   });
 
-  it("offers no kind of work from a reply that has no quote (B-071)", async () => {
-    for (const reply of ["Phoenix is towed out of her carrier's bay and berthed in the workshop.", "Order 5 taken in the workshop: armor hull. 120.00cr is held until the work is done, in 4h00 IC time."]) {
-      await openDesk([reply]);
-      expect(screen.getByLabelText("ship bay and ordnance status")).toBeTruthy();
-      // No button in the card acts on the default hull in its place.
-      for (const name of ["Repair Armor", /^Rearm \(/, "Mend & Unjam", "Cancel Bay Order", "Stow to Carrier"])
-        expect(screen.queryByRole("button", { name }), `${reply}: ${name}`).toBeNull();
-      expect(button("Full Service").disabled, reply).toBe(true);
-      expect(button("Full Service").title).toContain("names no hull");
-      expect(document.querySelector(".bay-panel h3")?.textContent, reply).not.toContain("#77");
-      // No quote is read yet, so the server decides.
-      expect(button("Rearm Magazines").disabled).toBe(false);
-      cleanup();
-    }
+  it("is off with the words of the command where the gate is shut", async () => {
+    const why = "The work draws 10 ammo_he_105 from the carrier's hold, which carries 4.";
+    const desk = await openDesk(bayRow({}, { ...REARM, can_order: false, order_blocked_text: why }));
+    const line = lineWith(desk, "rearm turret.cannon");
+    expect(button(line).disabled).toBe(true);
+    expect(line.textContent).toContain(why);
+    expect(within(line).queryByRole("checkbox")).toBeNull();
   });
 
-  it("says that a dead order button on the top row comes from the last report, and how to read a new one (B-071)", async () => {
-    const quote = "  Condition: operational.\n  rearm cannon (10 rounds, 10 ammo_he_105)   30.00cr  0h30\n  all                                    30.00cr  0h30";
-    const { app } = await openDesk(["Phoenix (#77) stands in a workshop.\n  Condition: operational.\n  Nothing needs doing."]);
-    for (const name of ["Rearm Magazines", "Full Repair"]) {
-      expect(button(name).disabled, name).toBe(true);
-      expect(button(name).title, name).toContain("in the last bay report. Read Bay & Magazines again.");
-    }
-    app.tacsim.bayReportLines = [`Phoenix (#77) stands in a workshop.\n${quote}`];
-    flushSync();
-    for (const name of ["Rearm Magazines", "Full Repair"]) {
-      expect(button(name).disabled, name).toBe(false);
-      expect(button(name).title, name).not.toContain("last bay report");
-    }
+  it("asks for the whole row of another hull by her number, and says when the list was cut", async () => {
+    const other = bayRow({ hull_id: "#12", hull_name: "Dunnage", mark: "RIG-02" }, UNJAM);
+    rows(bayRow(), other);
+    server.frames["port.industry"]!["bay"] = { ...list(bayRow(), { ...other, quote: null }), total: 5, truncated: true };
+    const desk = await openDesk();
+    expect(desk.textContent).toContain("3 more not shown.");
+    await fireEvent.click(button(desk, "Dunnage (#12)"));
+    await pass();
+    expect(server.asked).toContainEqual({ feed: "port.industry", params: { sections: ["bay"], hull_id: "#12" } });
+    expect(within(desk).getByRole("heading", { level: 3 }).textContent).toContain("Dunnage (#12)");
+    await fireEvent.click(button(lineWith(desk, "unjam turret.cannon")));
+    await fireEvent.click(button(lineWith(desk, "unjam turret.cannon")));
+    expect(server.commands).toEqual(["+bay/order #12=unjam:turret.cannon"]);
+
+    const box = screen.getByLabelText("bay hull target");
+    await fireEvent.change(box, { target: { value: "rig-02" } });
+    await pass();
+    expect(within(desk).getByRole("heading", { level: 3 }).textContent).toContain("Dunnage (#12)");
+    await fireEvent.change(box, { target: { value: "Nobody" } });
+    expect(desk.textContent).toContain("No hull here has that name. Write her number, as #77.");
   });
 
-  it("shows the hull that was asked for, and a workshop's buttons only in a workshop (B-058, B-059)", async () => {
-    const doll = "  Condition: operational.\n    hull                         intact       100/100\n      cannon                     intact\n  Your right: title (everything).";
-    const { app } = await openDesk([`Phoenix (#77) stands in a workshop.\n${doll}`]);
-    expect(button("Scrap Hull").disabled).toBe(false);
-    for (const head of [
-      "Salt Moth (#99): That hull is in no bay and no workshop.",
-      "Salt Moth (#99) stands in a carrier bay (at 2x the workshop's time).",
-      "Salt Moth (#99) stands in a carrier bay away from port (at 2x the workshop's time, from her hold; no fee).",
-    ]) {
-      app.tacsim.recordOutboundCommand("+bay #99");
-      app.tacsim.observeSys(`${head}\n${doll}`, false);
-      flushSync();
-      const panel = screen.getByLabelText("ship bay and ordnance status");
-      expect(panel.querySelector("h3")?.textContent, head).toContain("Salt Moth (#99)");
-      expect(panel.textContent, head).not.toContain("#77");
-      for (const name of [/Strip/, "Return Bale", "Scrap Hull"])
-        expect(screen.queryByRole("button", { name }), `${head}: ${name}`).toBeNull();
-    }
+  it("shows no empty bay for a lost answer, and says when there is no hull", async () => {
+    server.refusal = "You're doing that too fast.";
+    const desk = await openDesk();
+    expect(desk.textContent).toContain("You're doing that too fast.");
+    expect(desk.textContent).not.toContain("No ship and no rig");
+    server.refusal = null;
+    server.frames["port.industry"]!["bay"] = list();
+    await fireEvent.click(button(desk, "Refresh Bay"));
+    await pass();
+    expect(desk.textContent).toContain("No ship and no rig of yours is here.");
+    delete (server.frames["port.industry"]!["bay"] as Frame)["rows"];
+    await fireEvent.click(button(desk, "Refresh Bay"));
+    await pass();
+    expect(desk.textContent).toContain("What is in this list is unknown.");
   });
 
-  it("keeps the quote as it was when an order is refused", async () => {
-    const { app } = await openDesk([HEAD, NO_SIGHT, "  rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30", ALL]);
-    app.tacsim.recordOutboundCommand("+bay/order #77=all");
-    app.tacsim.observeSys(NO_PART, true);
-    flushSync();
-    expect(document.querySelectorAll(".bay-job-row .works-pill.neg")).toHaveLength(1);
-    expect(button(/^Full Service/).textContent).toContain("30");
-    expect(document.body.textContent?.split(NO_PART).length, "the refusal is shown once").toBe(2);
+  it("takes a key that is held down for one press", async () => {
+    const desk = await openDesk(bayRow({}, UNJAM));
+    const order = button(lineWith(desk, "unjam turret.cannon"));
+    // A browser clicks the button for each of these that nobody stops.
+    expect(await fireEvent.keyDown(order, { key: "Enter" })).toBe(true);
+    expect(await fireEvent.keyDown(order, { key: "Enter", repeat: true })).toBe(false);
+    expect(await fireEvent.keyDown(screen.getByLabelText("bay hull target"), { key: "Enter", repeat: true })).toBe(true);
   });
 });

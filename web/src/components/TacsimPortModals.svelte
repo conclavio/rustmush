@@ -47,15 +47,7 @@
     deskStockLines,
     shipDockedHere,
     buildArbitrageLoopCommands,
-    buildBayBerthCommand,
-    buildBayFitCommand,
-    buildBayReturnBaleCommand,
-    buildBayScrapCommand,
-    buildBayBulkOrder,
-    buildQuotedBayOrder,
-    buildBaySelectiveOrderCommand,
     buildBayStowCommand,
-    buildBayStripCommand,
     buildCoopRefitCommand,
     buildIndustryBuyShortfallCommand,
     buildPriceChartGeometry,
@@ -238,8 +230,6 @@
     buildActiveContractPortfolioAdvisor,
     bayPartsNeeded,
     buildBayRefitPartsPlan,
-    buildBayStripVsRepairPlan,
-    buildBayTriagePlan,
     buildBidVsAskNetProceedsAdvisor,
     buildCargoDensityCubeOutOptimizer,
     buildCargoLiquidationPlan,
@@ -256,7 +246,6 @@
     buildDrayPBayPairingPlanner,
     buildFieldRepairBalePlanner,
     buildFivePortPriceAtlas,
-    buildFleetBayReadinessAdvisor,
     buildEmergencyReachPremiumAdvisor,
     buildExportFaucetDemandSinkAdvisor,
     buildFacilityUpkeepOwnershipAdvisor,
@@ -266,7 +255,6 @@
     buildGroundWeaponMountCraftAdvisor,
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
-    buildHullResaleReadinessAdvisor,
     buildHullSelfSmeltAdvisor,
     buildHullVariantRefitAdvisor,
     buildIndustryQueueTracker,
@@ -304,7 +292,6 @@
     buildPowerPlantWorksAdvisor,
     buildProcessMillFeedstockAdvisor,
     buildRecipeProcurementPlan,
-    buildRefitCashflowSequencer,
     buildRefitPlantAndCoreBudgetAdvisor,
     buildRelayManufacturingAdvisor,
     buildRelayServiceTariffAdvisor,
@@ -322,12 +309,10 @@
     buildSurfaceMiningSiteDirectoryAdvisor,
     buildSurfaceRaiderThreatAdvisor,
     buildTreasuryLiquidityAdvisor,
-    buildWorkshopLaborScheduleAdvisor,
     buildTriangleTradeLoopPlan,
     buildTwoStageRelayChainPlanner,
     buildVendorOreIntakeSaturationAdvisor,
     buildVoyagePreflightChecklist,
-    buildWorkshopTariffAuditor,
     buildWorkshopThroughputOptimizer,
     buildWreckRecoveryLogisticsAdvisor,
     formatMinorCreditsCompact,
@@ -336,8 +321,6 @@
     rankProcurementReadyRecipes,
     parseActiveContractsLines,
     parseActiveRosterLines,
-    isSoundCondition,
-    parseBayLines,
     parseCoopStatementLines,
     parseCoreLines,
     parseIndustryOrderLines,
@@ -480,9 +463,23 @@
     envelopeCards,
     EVERY_ENVELOPE,
     FINANCE_FEED,
+    listOf,
     MORE_DEBTS,
     NETWORK_FEED,
+    said,
   } from "$lib/tacsim/worldFeeds";
+  import {
+    type BayAct,
+    bayCondition,
+    bayDesk,
+    bayFacts,
+    type BayLine,
+    bayTitle,
+    INDUSTRY_FEED,
+    ofHull,
+    orderPicked,
+    repairBudget,
+  } from "$lib/tacsim/bayDesk";
 
   let {
     app,
@@ -772,10 +769,9 @@
   let worksBatchQtyDraft = $state<number>(1);
   let industryOrgDraft = $state<string>("");
   // Wave NW: Bay Workbench multi-hull target, selective jobs, part fitting & permanent Co-op drydock
-  let bayTargetOverrideDraft = $state<string>("");
-  let selectedBayWorkTokens = $state<string[]>([]);
-  let bayFitSlotDraft = $state<string>("");
-  let bayFitPartDraft = $state<string>("");
+  /** The hull that the bay desk is on, "" for the ship that the player acts from. */
+  let bayHullDraft = $state<string>("");
+  let bayPicked = $state<string[]>([]);
   let sailViaKirkwood = $state<boolean>(false);
   let selectedSimTourDrill = $state<string>("all");
   let selectedSimTourScope = $state<TournamentBoardScope>("all");
@@ -948,6 +944,10 @@
   });
 
   function onWindowKeyDown(ev: KeyboardEvent): void {
+    // A key that is held down on a button presses it again and again: that is no second press.
+    if (app.tacsim.activeModal !== null && ev.repeat && (ev.key === "Enter" || ev.key === " ") && ev.target instanceof HTMLButtonElement) {
+      ev.preventDefault();
+    }
     if (app.tacsim.activeModal !== null && ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
@@ -966,6 +966,7 @@
   const showsHistory = $derived(onHistory || onAdvisor);
   const showsDepth = $derived((onHistory && depthOpen && historyDepthVenue === "") || onAdvisor);
   const showsMine = $derived(onBook || onAdvisor);
+  const onIndustry = $derived(app.tacsim.activeModal === "trade" && tradeSubView === "industry");
   const board = $derived(app.tacsim.tradePage ?? null);
   $effect(() => (atMarket ? app.portFeeds.show(PORT_TRADE_FEED, TRADE_DESK) : undefined));
   $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
@@ -1256,23 +1257,47 @@
     accepting.send(order.acceptCommand, () => {});
   }
   const orderNames = (order: MyOrder): string => `pays ${formatMinorCredits(order.totalMinor ?? 0)} for ${order.summary}`;
-  const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
   const parsedSalvageDesk = $derived(parseSalvageDeskLines(app.tacsim.salvageDeskLines ?? []));
-  const holdTracedPartSlugs = $derived.by(() => {
-    const out: string[] = [];
-    const seen = new Set<string>();
-    for (const line of app.tacsim.trade.stowage?.cargoLines ?? []) {
-      if (!line || line.qty <= 0) continue;
-      const g = (line.good ?? "").trim().replace(/^tacsim:/i, "");
-      if (!g.toLowerCase().includes("part.")) continue;
-      if (!seen.has(g.toLowerCase())) {
-        seen.add(g.toLowerCase());
-        out.push(g);
-      }
-    }
-    return out;
+  // ---- The bay desk (doc 53 unit CL.35) ----
+  const bayListView = $derived(app.portFeeds.view(INDUSTRY_FEED, "bay"));
+  const bayRows = $derived(readSection(bayListView, listOf) ?? []);
+  /** The hull that the player named: her number, "" for the first of the list, or null when nobody here has that name. */
+  const bayHullId = $derived.by((): string | null => {
+    const named = bayHullDraft.trim().toLowerCase();
+    if (/^#?\d+$/.test(named)) return `#${named.replace("#", "")}`;
+    if (named === "") return "";
+    const row = bayRows.find((hull) => [hull["hull_name"], hull["mark"]].some((name) => said(name).toLowerCase() === named));
+    return row ? said(row["hull_id"]) : null;
   });
+  /** Only the first row of a list is whole, so another hull is asked for by her number. */
+  const bayAsked = $derived(bayHullId && bayHullId !== said(bayRows[0]?.["hull_id"]) ? bayHullId : null);
+  const bayView = $derived(bayAsked ? app.portFeeds.view(INDUSTRY_FEED, "bay", ofHull(bayAsked)) : bayListView);
+  $effect(() => (onIndustry ? app.portFeeds.show(INDUSTRY_FEED, ["bay"]) : undefined));
+  $effect(() => (onIndustry && bayAsked ? app.portFeeds.show(INDUSTRY_FEED, ["bay"], ofHull(bayAsked)) : undefined));
+  const deskRow = $derived(readSection(bayView, listOf)?.[0] ?? null);
+  const deskBay = $derived(bayFacts(deskRow));
+  /** The ship that the player acts from comes first. Without one the first is a rig. */
+  const shipBay = $derived(said(bayRows[0]?.["hull_id"]) === app.tacsim.trade.hullId ? bayFacts(bayRows[0]) : null);
+  const askBay = (): void => app.portFeeds.refresh(INDUSTRY_FEED, ["bay"]);
+  const bayWaits = sentWords(() => bayView, () => []);
+  /** An act that spends or ends something goes out on the second press, and none goes out while the last one is on its way. */
+  function pressBay(act: BayAct): void {
+    if (act.gate.disabled || bayWaits.out || (act.twice && !twice.press(act.command, act.names))) return;
+    onCmd(act.command);
+    askBay();
+    bayWaits.send(act.command, () => {});
+    bayPicked = [];
+  }
+  let bayDeskCard = $state<HTMLElement | null>(null);
+  /** Shows the bay desk on this hull, for the cards that point to it. */
+  function showBay(hull = ""): void {
+    bayHullDraft = hull;
+    bayPicked = [];
+    askBay();
+    bayDeskCard?.scrollIntoView?.({ block: "start" });
+  }
+  const showShipBay = (): void => showBay();
   const coopDrydockReadiness = $derived(
     evaluateCoopDrydockReadiness({
       hullClass: app.tacsim.trade.hullClass,
@@ -1280,18 +1305,9 @@
       hullDocked: Boolean(app.tacsim.trade.hullDocked || app.tacsim.ambient?.docked),
       voyageUnderWay: Boolean(app.tacsim.trade.voyage?.status === "under_way"),
       hold: evaluateRefitHoldReadiness(app.tacsim.trade.stowage),
-      bayReport: parsedBayReport.hasReport ? parsedBayReport : null,
+      bay: shipBay,
     }),
   );
-  function toggleBayWorkToken(token: string): void {
-    const clean = token.trim();
-    if (!clean) return;
-    if (selectedBayWorkTokens.includes(clean)) {
-      selectedBayWorkTokens = selectedBayWorkTokens.filter((t) => t !== clean);
-    } else {
-      selectedBayWorkTokens = [...selectedBayWorkTokens, clean];
-    }
-  }
   const oreRefiningChains = $derived(
     evaluateOreRefiningChains(app.tacsim.trade, app.tacsim.trade.stowage),
   );
@@ -1483,17 +1499,6 @@
   const liveCorridorTradeOpps = $derived(
     rankCorridorTradeOpportunities(app.tacsim.trade, 6, app.tacsim.goodsById),
   );
-  const leavesOut = (order: { leftOut: string }): string => (order.leftOut ? ` · leaves out ${order.leftOut}` : "");
-  /** Until a balance is read, the triage says nothing of what the player can pay (53a B-271). */
-  const bayBalanceKnown = $derived(app.tacsim.trade.hasCreditBalance !== false);
-  const liveBayTriagePlan = $derived(
-    buildBayTriagePlan(
-      parsedBayReport,
-      app.tacsim.trade.creditsMinor ?? 0,
-      selectedBayWorkTokens,
-      app.tacsim.trade.hullId || "ship",
-    ),
-  );
   const liveOreHaulPipelines = $derived(buildOreHaulPipelinePlan(app.tacsim.trade));
   const liveTopProcurementPlans = $derived(rankProcurementReadyRecipes(app.tacsim.trade, "all", 5));
   const liveBomProcurementPlan = $derived(
@@ -1516,21 +1521,9 @@
     buildCoopBuyoutForecast(parsedCoopStatement, app.tacsim.trade),
   );
   const liveBayRefitParts = $derived(
-    buildBayRefitPartsPlan(
-      app.tacsim.trade,
-      parsedBayReport,
-      app.tacsim.trade.hullId || "ship",
-      8,
-    ),
+    buildBayRefitPartsPlan(app.tacsim.trade, deskBay, 8),
   );
-  const bayPartsUnnamed = $derived(bayPartsNeeded(parsedBayReport, app.tacsim.trade).unnamed);
-  const liveBayStripVsRepair = $derived(
-    buildBayStripVsRepairPlan(
-      parsedBayReport,
-      app.tacsim.trade,
-      app.tacsim.trade.hullId || "ship",
-    ),
-  );
+  const bayPartsUnnamed = $derived(bayPartsNeeded(deskBay).unnamed);
   const parsedMiningClaims = $derived(
     parseMiningClaimsLines(app.tacsim.miningClaimLines ?? []),
   );
@@ -1538,11 +1531,7 @@
     buildMiningYieldAdvisor(app.tacsim.trade, parsedMiningClaims),
   );
   const liveMunitionsRestock = $derived(
-    buildMunitionsRestockPlan(
-      app.tacsim.trade,
-      parsedBayReport,
-      app.tacsim.trade.hullId || "ship",
-    ),
+    buildMunitionsRestockPlan(app.tacsim.trade, deskBay),
   );
   const liveCargoLiquidation = $derived(buildCargoLiquidationPlan(app.tacsim.trade));
   const liveLockerEconomics = $derived(
@@ -1558,8 +1547,7 @@
     buildVoyagePreflightChecklist(
       app.tacsim.trade,
       preflightDestDraft || liveRoundTripCircuits[0]?.destPortId || "stickney",
-      parsedBayReport,
-      app.tacsim.trade.hullId || "ship",
+      shipBay,
     ),
   );
   const liveDebtSolvency = $derived(
@@ -1609,19 +1597,11 @@
   const liveMiningRigCycles = $derived(
     buildMiningRigCyclePlanner(app.tacsim.trade, parsedAutonomyDesk),
   );
-  const liveFleetBayReadiness = $derived(
-    buildFleetBayReadinessAdvisor(
-      parsedFleetCustody,
-      parsedBayReport,
-      parsedWreckAndLedger,
-      app.tacsim.trade.hullId || "ship",
-    ),
-  );
   const livePersonalOrderBook = $derived(
     buildPersonalOrderBookAdvisor(ownListings, ownOrders, app.tacsim.trade),
   );
   const liveFieldRepairBale = $derived(
-    buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
+    buildFieldRepairBalePlanner(deskBay, app.tacsim.trade),
   );
   const liveMindLicenseAdvisor = $derived(
     buildMindLicenseEconomicsAdvisor(parsedMindMarket, app.tacsim.trade, parsedWreckAndLedger),
@@ -1639,7 +1619,6 @@
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
       liveMiningYieldAdvisor,
-      app.tacsim.trade.hullId || "ship",
     ),
   );
   const liveCarrierJourneyAdvisor = $derived(
@@ -1649,7 +1628,7 @@
     buildCommoditySpreadMatrixAdvisor(app.tacsim.trade),
   );
   const liveSupplyChainBottleneck = $derived(
-    buildSupplyChainBottleneckAdvisor(app.tacsim.trade, parsedIndustryBoard, parsedBayReport),
+    buildSupplyChainBottleneckAdvisor(app.tacsim.trade, parsedIndustryBoard, deskBay),
   );
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
@@ -2420,13 +2399,8 @@
       app.tacsim.ambient.hullName ||
       "ship",
   );
-  const effectiveBayInspectTarget = $derived(
-    bayTargetOverrideDraft.trim() || bayHullTarget,
-  );
-  const fullRepair = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget));
-  const rearmMagazines = $derived(buildBayBulkOrder(parsedBayReport, effectiveBayInspectTarget, ["rearm"]).command);
   const effectiveCoreFitTarget = $derived(
-    coreFitTargetDraft.trim() || effectiveBayInspectTarget,
+    coreFitTargetDraft.trim() || bayHullDraft.trim() || bayHullTarget,
   );
   const coreOfferDraftPriceNum = $derived(Number.parseFloat(coreOfferPriceCreditsDraft));
   const coreOfferDraftCommand = $derived(
@@ -2509,19 +2483,8 @@
       liveCoopBuyoutForecast,
     ),
   );
-  const liveRefitCashflowSequence = $derived(
-    buildRefitCashflowSequencer(
-      parsedBayReport,
-      app.tacsim.trade.creditsMinor ?? 0,
-      app.tacsim.trade.hullId || "ship",
-    ),
-  );
-  const liveWorkshopTariffAudit = $derived(
-    buildWorkshopTariffAuditor(
-      parsedBayReport,
-      app.tacsim.trade,
-      app.tacsim.trade.hullId || "ship",
-    ),
+  const liveRepairBudget = $derived(
+    repairBudget(deskBay, app.tacsim.trade.hasCreditBalance === false ? null : (app.tacsim.trade.creditsMinor ?? null)),
   );
   const liveMarketDepthSlippage = $derived(
     buildMarketDepthSlippageAdvisor(depthHere, app.tacsim.trade),
@@ -2584,9 +2547,6 @@
       parsedAccountStanding.license?.state ?? null,
     ),
   );
-  const liveHullResaleReadiness = $derived(
-    buildHullResaleReadinessAdvisor(app.tacsim.trade, parsedBayReport, parsedCoopStatement),
-  );
   const liveExportFaucetSinks = $derived(
     buildExportFaucetDemandSinkAdvisor(app.tacsim.trade),
   );
@@ -2603,13 +2563,13 @@
     buildSortieCrewAndSupportAdvisor(app.tacsim.trade),
   );
   const livePortServicesRelease = $derived(
-    buildPortServicesAndReleaseFeeAdvisor(app.tacsim.trade, parsedBayReport),
+    buildPortServicesAndReleaseFeeAdvisor(app.tacsim.trade, deskBay),
   );
   const liveGroundMunitionsRefit = $derived(
     buildGroundMunitionsRefitAdvisor(app.tacsim.trade),
   );
   const liveCoopDormancyGuard = $derived(
-    buildCoopDormancyAndReleaseGuard(app.tacsim.trade, parsedCoopStatement, parsedBayReport),
+    buildCoopDormancyAndReleaseGuard(app.tacsim.trade, parsedCoopStatement, shipBay),
   );
   const liveProcessMillFeedstock = $derived(
     buildProcessMillFeedstockAdvisor(app.tacsim.trade),
@@ -2622,9 +2582,6 @@
   );
   const liveHeavyRecoveryFleet = $derived(
     buildHeavyRecoveryFleetAdvisor(app.tacsim.trade),
-  );
-  const liveWorkshopLaborSchedule = $derived(
-    buildWorkshopLaborScheduleAdvisor(app.tacsim.trade, parsedBayReport),
   );
   const liveGovernedCoreDieChain = $derived(
     buildGovernedCoreDieChainAdvisor(app.tacsim.trade),
@@ -3096,6 +3053,42 @@
   /** Keeps the newest line of the answers in view. */</script>
 
 <svelte:window onkeydown={onWindowKeyDown} />
+
+{#snippet bayButton(act: BayAct)}
+  {@const armed = act.twice && twice.armed(act.command, act.names)}
+  <button
+    type="button"
+    class={armed ? "sellbtn sm" : "buybtn sm"}
+    disabled={act.gate.disabled || bayWaits.out}
+    title={act.gate.reason ?? `${act.names} (${act.command})`}
+    onclick={() => pressBay(act)}
+  >
+    {bayWaits.out ? SENT : armed ? `Confirm: ${act.names}` : act.label}
+  </button>
+{/snippet}
+
+{#snippet bayAct(act: BayAct)}
+  <div class="act-row">
+    {@render bayButton(act)}
+    {#if act.gate.reason}<span class="muted">{act.gate.reason}</span>{/if}
+  </div>
+{/snippet}
+
+{#snippet bayLine(item: BayLine)}
+  {@const picks = item.pick !== null && bayPicked.includes(item.pick)}
+  <div class="bay-job-row" class:selected={picks}>
+    {#if item.pick !== null}
+      <input
+        type="checkbox"
+        aria-label={`Pick ${item.text}`}
+        checked={picks}
+        onchange={() => (bayPicked = picks ? bayPicked.filter((word) => word !== item.pick) : [...bayPicked, item.pick!])}
+      />
+    {/if}
+    <span class:warn-txt={item.warn}>{item.text}</span>
+    {#if item.act}{@render bayAct(item.act)}{/if}
+  </div>
+{/snippet}
 
 {#snippet notShown(count: number | undefined)}
   {#if count}<p class="muted">{count} more not shown.</p>{/if}
@@ -6910,45 +6903,7 @@
                 class="ghost sm"
                 onclick={() => runQuery("+yard")}
               >Shipyard Status</button>
-              <input
-                type="text"
-                class="mini-input bay-target-mini"
-                aria-label="bay hull target"
-                placeholder={`Hull (${bayHullTarget})`}
-                bind:value={bayTargetOverrideDraft}
-              />
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
-                  selectedBayWorkTokens = [];
-                  runQuery(`+bay ${effectiveBayInspectTarget}`);
-                }}
-              >
-                Bay &amp; Magazines
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                disabled={!rearmMagazines}
-                title={rearmMagazines ? "Order every reload" : "No reload to order in the last bay report. Read Bay & Magazines again."}
-                onclick={() => rearmMagazines && onCmd(rearmMagazines)}
-              >
-                Rearm Magazines
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                disabled={!fullRepair.command}
-                title={fullRepair.leftOut
-                  ? `Leaves out ${fullRepair.leftOut}`
-                  : fullRepair.command
-                    ? "Order all the work"
-                    : "No work to order in the last bay report. Read Bay & Magazines again."}
-                onclick={() => fullRepair.command && onCmd(fullRepair.command)}
-              >
-                Full Repair
-              </button>
+              <button type="button" class="ghost sm" onclick={showShipBay}>Ship Bay</button>
               <button
                 type="button"
                 class="ghost sm"
@@ -9239,7 +9194,7 @@
                 </div>
                 {#if bayPartsUnnamed.length > 0}
                   <p class="muted" style="margin: 0.25rem 0;">
-                    The hull in the bay also needs a part for: {bayPartsUnnamed.join(", ")}. The report does not say which one fits.
+                    The hull in the bay also needs a part for: {bayPartsUnnamed.join(", ")}. The workshop does not say which one fits.
                   </p>
                 {/if}
                 <div class="order-cards" aria-label="refit hardware sourcing matrix">
@@ -9263,9 +9218,9 @@
                           {/if}
                           {" "}· Works {rp.worksBomReadinessPct}% BOM ({rp.worksWorkUnits} WU{#if rp.worksEstimatedCostMinor !== null}, {formatMinorCreditsCompact(rp.worksEstimatedCostMinor)} buy-in {BEFORE_WORKS_FEE}{/if})
                         </span>
-                        {#if rp.fitCommand}
-                          <button type="button" class="buybtn sm" onclick={() => onCmd(rp.fitCommand!)}>
-                            Fit to {rp.matchingBaySlot}
+                        {#if rp.stowedQty > 0 && rp.matchingBaySlot}
+                          <button type="button" class="buybtn sm" onclick={() => showBay(bayHullDraft)}>
+                            Fits {rp.matchingBaySlot}: Ship Bay
                           </button>
                         {/if}
                         {#if rp.marketQuoteCommand}
@@ -9345,11 +9300,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Ordnance &amp; Munitions Restock Planner</h4>
-                  {#if liveMunitionsRestock.bayRearmCommand}
-                    <button type="button" class="buybtn sm" onclick={() => onCmd(liveMunitionsRestock.bayRearmCommand!)}>
-                      Order Bay Rearm
-                    </button>
-                  {/if}
+                  <button type="button" class="ghost sm" onclick={() => showBay(bayHullDraft)}>Ship Bay</button>
                 </div>
                 <div class="order-cards" aria-label="munitions restock planner">
                   {#each liveMunitionsRestock.rows as mun (`munrestock-${mun.goodId}`)}
@@ -9645,15 +9596,8 @@
                       Fuel aboard {liveVoyagePreflight.havePropellantTonnes}/{liveVoyagePreflight.maxPropellantTonnes}t ·
                       Stores aboard {liveVoyagePreflight.haveProvisionsDays}/{liveVoyagePreflight.maxProvisionsDays}d
                     </span>
-                    {#if liveVoyagePreflight.inspectBayCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVoyagePreflight.inspectBayCommand!)}>
-                        Inspect Bay
-                      </button>
-                    {/if}
-                    {#if liveVoyagePreflight.rearmBayCommand}
-                      <button type="button" class="ghost sm" onclick={() => onCmd(liveVoyagePreflight.rearmBayCommand!)}>
-                        Rearm
-                      </button>
+                    {#if liveVoyagePreflight.status === "needs_repair"}
+                      <button type="button" class="ghost sm" onclick={showShipBay}>Ship Bay</button>
                     {/if}
                     {#if liveVoyagePreflight.plotRouteCommand}
                       <button type="button" class="buybtn sm" onclick={() => onCmd(liveVoyagePreflight.plotRouteCommand!)}>
@@ -10168,63 +10112,6 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Fleet Custody &amp; Carrier Bay Readiness</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.refreshAssetsCommand)}>
-                      Fleet Assets
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.checkMindCommand)}>
-                      Ship Mind
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="fleet custody and carrier bay readiness">
-                  <div class="order-card-head">
-                    <strong>
-                      {liveFleetBayReadiness.readinessScorePct === null ? "Readiness not known" : `Readiness ${liveFleetBayReadiness.readinessScorePct}%`}
-                    </strong>
-                    <span
-                      class="badge"
-                      data-tone={liveFleetBayReadiness.verdict === "fleet_ready" ? "ok" : "warn"}
-                    >
-                      {liveFleetBayReadiness.verdictLabel}
-                    </span>
-                    <span class="muted">
-                      Assets {liveFleetBayReadiness.totalAssets} ({liveFleetBayReadiness.frozenAssetCount} frozen) · Vaults {liveFleetBayReadiness.activeVaultCount} · Grants {liveFleetBayReadiness.activeGrantCount} · {liveFleetBayReadiness.shipMindSummary}
-                    </span>
-                  </div>
-                  {#if liveFleetBayReadiness.blockers.length > 0}
-                    <p class="muted" style="margin: 0.25rem 0 0;">
-                      Blockers: {liveFleetBayReadiness.blockers.join(" · ")}
-                    </p>
-                  {/if}
-                  <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveFleetBayReadiness.rearmBayCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFleetBayReadiness.rearmBayCommand!)}>
-                        Rearm Bay
-                      </button>
-                    {/if}
-                    {#if liveFleetBayReadiness.unsealMindPreviewCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveFleetBayReadiness.unsealMindPreviewCommand!)}>
-                        Preview Unseal
-                      </button>
-                    {/if}
-                    {#if liveFleetBayReadiness.unsealMindConfirmCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveFleetBayReadiness.unsealMindConfirmCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveFleetBayReadiness.unsealMindConfirmCommand)}
-                      >
-                        {twice.armed(liveFleetBayReadiness.unsealMindConfirmCommand) ? "Confirm Unseal Mind" : "Unseal Mind"}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Personal Order Book Competitiveness Auditor</h4>
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={showMine}>
@@ -10291,7 +10178,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Field Repair Bale &amp; Workshop Spares Planner</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.craftAlloysCommand)}>
@@ -10304,7 +10191,7 @@
                 </div>
                 <div class="order-card" aria-label="field repair bale and workshop spares planner">
                   <div class="order-card-head">
-                    <strong>Field Spares ({liveFieldRepairBale.hullRef})</strong>
+                    <strong>Field Spares</strong>
                     <span
                       class="badge"
                       data-tone={liveFieldRepairBale.status === "ready" ? "ok" : "warn"}
@@ -10314,22 +10201,12 @@
                     <span class="muted">
                       Stowed {liveFieldRepairBale.stowedAlloysTonnes}t alloys / {liveFieldRepairBale.stowedPartsTonnes}t parts
                       {#if liveFieldRepairBale.hasBale}
-                        {" "}· Open Bale {liveFieldRepairBale.baleAlloysKg}kg/{liveFieldRepairBale.baleFittingsKg}kg ({formatMinorCreditsCompact(liveFieldRepairBale.baleLiquidationMinor)})
+                        {" "}· Her bale: {liveFieldRepairBale.baleText}
                       {/if}
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveFieldRepairBale.advisoryNote}</p>
                   <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveFieldRepairBale.takeBerthCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRepairBale.takeBerthCommand!)}>
-                        Take Workshop Berth
-                      </button>
-                    {/if}
-                    {#if liveFieldRepairBale.returnBaleCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveFieldRepairBale.returnBaleCommand!)}>
-                        Return Bale to Hold
-                      </button>
-                    {/if}
                     {#if liveFieldRepairBale.quoteAlloysCommand}
                       <button type="button" class="ghost sm" onclick={() => runQuery(liveFieldRepairBale.quoteAlloysCommand!)}>
                         Quote Alloys (+{liveFieldRepairBale.missingAlloysTonnes}t)
@@ -10511,7 +10388,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Dray ↔ Prospector Variant Refit Economics</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullVariantRefit.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                   </div>
@@ -10855,71 +10732,20 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Bay Repair &amp; Refit Cashflow Sequencer</h4>
+                  <h4>Bay Repair Budget</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitCashflowSequence.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    {#if liveRefitCashflowSequence.maxAffordableOrderCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveRefitCashflowSequence.maxAffordableOrderCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveRefitCashflowSequence.maxAffordableOrderCommand)}
-                      >
-                        {twice.armed(liveRefitCashflowSequence.maxAffordableOrderCommand)
-                          ? `Confirm Order (${liveRefitCashflowSequence.affordableJobCount})`
-                          : `Order Funded (${liveRefitCashflowSequence.affordableJobCount})`}
-                      </button>
+                    <button type="button" class="ghost sm" onclick={() => showBay(bayHullDraft)}>Ship Bay</button>
+                    {#if liveRepairBudget.order}
+                      {@render bayButton(liveRepairBudget.order)}
                     {/if}
                   </div>
                 </div>
-                <div class="order-card" aria-label="bay repair and refit cashflow sequencer">
+                <div class="order-card" aria-label="bay repair budget">
                   <div class="order-card-head">
-                    <strong>Repair Budget ({liveRefitCashflowSequence.affordableJobCount}/{liveRefitCashflowSequence.totalJobCount})</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveRefitCashflowSequence.status === "all_funded" ? "ok" : liveRefitCashflowSequence.status === "no_quotes" ? "neutral" : "warn"}
-                    >
-                      {liveRefitCashflowSequence.statusLabel}
-                    </span>
-                    {#if liveRefitCashflowSequence.totalJobCount > 0}
-                      <span class="muted">
-                        Funded {formatMinorCreditsCompact(liveRefitCashflowSequence.affordableBatchCostMinor)} / Total {formatMinorCreditsCompact(liveRefitCashflowSequence.totalSequenceCostMinor)} · Left {formatMinorCreditsCompact(liveRefitCashflowSequence.remainingCashAfterAffordableMinor)}
-                      </span>
-                    {/if}
+                    <strong>Repair Budget</strong>
+                    <span class="badge" data-tone={liveRepairBudget.tone}>{liveRepairBudget.label}</span>
                   </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRefitCashflowSequence.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Workshop Tariff Multiplier Audit</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopTariffAudit.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    {#if liveWorkshopTariffAudit.altWorkshopPlanCommand}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopTariffAudit.altWorkshopPlanCommand!)}>
-                        Plan Alt Workshop
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="order-card" aria-label="workshop tariff multiplier auditor">
-                  <div class="order-card-head">
-                    <strong>Tariff Audit: {liveWorkshopTariffAudit.impliedMultiplierLabel}</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveWorkshopTariffAudit.verdict === "bargain" || liveWorkshopTariffAudit.verdict === "standard" ? "ok" : liveWorkshopTariffAudit.verdict === "undamaged" ? "neutral" : "warn"}
-                    >
-                      {liveWorkshopTariffAudit.verdictLabel}
-                    </span>
-                    {#if liveWorkshopTariffAudit.baselineTariffMinor > 0}
-                      <span class="muted">
-                        1.0x Base {formatMinorCreditsCompact(liveWorkshopTariffAudit.baselineTariffMinor)} (Band {formatMinorCreditsCompact(liveWorkshopTariffAudit.minBandMinor)}–{formatMinorCreditsCompact(liveWorkshopTariffAudit.maxBandMinor)})
-                      </span>
-                    {/if}
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopTariffAudit.advisoryNote}</p>
+                  <p class="muted" style="margin: 0.25rem 0 0;">{liveRepairBudget.note}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -11261,7 +11087,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Space Hull Ordnance &amp; Defensive Screen Readiness</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceReadiness.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Bay Ship
                     </button>
                     {#if liveSpaceOrdnanceReadiness.topBuyPreviewCommand}
@@ -11320,7 +11146,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitPlantAndCore.coreShopCommand)}>
                       Core Shop
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveRefitPlantAndCore.inspectBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Bay Ship
                     </button>
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveRefitPlantAndCore.topPlantQuoteCommand)}>
@@ -11418,33 +11244,6 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveSurfaceMiningSites.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Player-to-Player Hull Resale Admission Checklist</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullResaleReadiness.listAssetsCommand)}>
-                      Assets
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveHullResaleReadiness.inspectBayCommand)}>
-                      Bay Ship
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveHullResaleReadiness.checkCoreCommand)}>
-                      Core Check
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="player to player hull resale readiness checklist">
-                  <div class="order-card-head">
-                    <strong>Hull Resale Gates</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveHullResaleReadiness.status === "ready_to_price" ? "ok" : "danger"}
-                    >
-                      {liveHullResaleReadiness.statusLabel}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullResaleReadiness.advisoryNote}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -11590,7 +11389,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Port Release Reserve, Locker Arrears &amp; Workshop Tariffs</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={showLocker}>
@@ -11625,7 +11424,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundMunitionsRefit.checkMarketCommand)}>
                       Ammo Market
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundMunitionsRefit.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                   </div>
@@ -11707,7 +11506,7 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSensorEwRefit.quoteTopPodCommand)}>
                       Quote Top Pod
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwRefit.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Inspect Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSensorEwRefit.checkVendorsCommand)}>
@@ -11780,35 +11579,6 @@
                     </span>
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHeavyRecoveryFleet.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Workshop Labor Tariff Schedule &amp; Rebuild Estimator</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.inspectBayCommand)}>
-                      Inspect Bay
-                    </button>
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborSchedule.quoteBayCommand)}>
-                      Quote Work
-                    </button>
-                    {#if liveWorkshopLaborSchedule.planWorkshopCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborSchedule.planWorkshopCommand)}>
-                        {planLabel(liveWorkshopLaborSchedule.planWorkshopCommand)}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="order-card" aria-label="workshop labor tariff schedule and rebuild estimator">
-                  <div class="order-card-head">
-                    <strong>Workshop Labor Schedule</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveWorkshopLaborSchedule.status === "tariff_reference_ready" ? "ok" : "warn"}
-                    >
-                      {liveWorkshopLaborSchedule.statusLabel}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWorkshopLaborSchedule.advisoryNote}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -11958,7 +11728,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponMountCraft.quoteLaserMountCommand)}>
                       Quote Laser
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveGroundWeaponMountCraft.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Check Bay
                     </button>
                   </div>
@@ -12035,7 +11805,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(livePowerPlantWorks.quoteVehiclePlantCommand)}>
                       Quote Vehicle
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(livePowerPlantWorks.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Check Bay
                     </button>
                   </div>
@@ -12059,7 +11829,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceWorks.quoteTorpedoCommand)}>
                       Quote Torpedoes
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceOrdnanceWorks.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Check Bay
                     </button>
                   </div>
@@ -12297,7 +12067,7 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkShipCommand)}>
                       Ship
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Ship Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveShipInteriorAndStowage.checkPassageCommand)}>
@@ -12318,11 +12088,8 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Bay Workshop Labor Tariff &amp; Repair/Refit Schedule</h4>
                   <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveWorkshopLaborTariff.checkBayCommand)}>
+                    <button type="button" class="buybtn sm" onclick={showShipBay}>
                       Ship Bay
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborTariff.quoteBayCommand)}>
-                      Bay Quote
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveWorkshopLaborTariff.checkMarketCommand)}>
                       Market
@@ -12369,7 +12136,7 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkShipCommand)}>
                       Ship
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkBayCommand)}>
+                    <button type="button" class="ghost sm" onclick={showShipBay}>
                       Ship Bay
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveSpaceRcsAndMagazines.checkMarketCommand)}>
@@ -12390,437 +12157,69 @@
               </section>
             {/if}
 
-            {#if parsedBayReport.hasReport}
-              <!-- The reply to an order or a berth names no hull, and then no button here acts on the default one. -->
-              {@const bayTarget = parsedBayReport.hullRef ?? ""}
-              {@const selectiveBayCmd = buildBaySelectiveOrderCommand(bayTarget, selectedBayWorkTokens)}
-              {@const fullService = buildBayBulkOrder(parsedBayReport, bayTarget)}
-              {@const fullServiceCmd = buildQuotedBayOrder(parsedBayReport)}
-              {@const rebuildReplace = buildBayBulkOrder(parsedBayReport, bayTarget, ["rebuild", "replace"])}
-              {@const rearm = buildQuotedBayOrder(parsedBayReport, ["rearm"])}
-              {@const repairArmor = buildQuotedBayOrder(parsedBayReport, ["armor"])}
-              {@const mendUnjam = buildQuotedBayOrder(parsedBayReport, ["mend", "unjam"])}
-              {@const bayBerthCmd = buildBayBerthCommand(bayTarget)}
-              {@const bayStowCmd = buildBayStowCommand(
-                bayTarget,
-                parsedBayReport.berthState === "yard_floor" ? app.tacsim.trade.hullId : null,
-              )}
-              {@const bayReturnCmd = buildBayReturnBaleCommand(bayTarget)}
-              {@const bayScrapCmd = buildBayScrapCommand(bayTarget)}
-              {@const bayFitCmd = buildBayFitCommand(bayTarget, bayFitSlotDraft, bayFitPartDraft)}
-              <section class="card-section bay-panel" aria-label="ship bay and ordnance status">
-                <div class="card-section-head">
-                  <h3>
-                    Ship Bay &amp; Ordnance{#if bayTarget}{" "}— {parsedBayReport.hullName ?? bayTarget} ({bayTarget}){/if}
-                  </h3>
-                  <div class="act-row">
-                    {#if parsedBayReport.conditionState}
-                      <span
-                        class="bay-cond-pill"
-                        class:nominal={!parsedBayReport.hasDamage}
-                        class:warn={parsedBayReport.hasDamage}
-                      >
-                        {parsedBayReport.conditionState}
-                      </span>
-                    {/if}
-                    {#if parsedBayReport.facilitySummary}
-                      <span class="pill-info">{parsedBayReport.facilitySummary}</span>
-                    {/if}
-                    {#if parsedBayReport.berthState === "yard_floor"}
-                      <span class="works-pill batch">Built on Yard Floor</span>
-                    {:else if parsedBayReport.berthState === "workshop"}
-                      <span class="works-pill batch">Berthed in Workshop</span>
-                    {/if}
-                  </div>
+            <section class="card-section bay-panel" aria-label="ship bay and ordnance" bind:this={bayDeskCard}>
+              <div class="card-section-head">
+                <h3>Ship Bay &amp; Ordnance{#if deskRow}{" "}— {bayTitle(deskRow)}{/if}</h3>
+                <div class="act-row">
+                  <input
+                    type="text"
+                    class="mini-input bay-target-mini"
+                    aria-label="bay hull target"
+                    placeholder="Hull (#77)"
+                    value={bayHullDraft}
+                    onchange={(ev) => showBay(ev.currentTarget.value)}
+                  />
+                  <button type="button" class="ghost sm" onclick={askBay}>Refresh Bay</button>
                 </div>
-
-                {#if parsedBayReport.salvorAtRisk}
-                  <div class="bay-alert warn-txt" role="alert">
-                    At your risk: salvage claim on this hull is open — failed claim repays nothing.
-                  </div>
-                {/if}
-                {#if parsedBayReport.heldForOwner}
-                  <div class="bay-alert muted">Held for {parsedBayReport.heldForOwner}.</div>
-                {/if}
-                {#if parsedBayReport.isScrapped}
-                  <div class="bay-alert warn-txt">Scrapped: irrecoverable shell.</div>
-                {/if}
-                {#if parsedBayReport.isSettling}
-                  <div class="bay-alert muted">Bay stores are still settling previous work.</div>
-                {/if}
-                {#if parsedBayReport.actionNotice}
-                  <div class="bay-alert ready-txt">{parsedBayReport.actionNotice}</div>
-                {/if}
-
-                {#if parsedBayReport.activeOrderSummary}
-                  <div class="bay-order-strip">
-                    <span>{parsedBayReport.activeOrderSummary}</span>
-                    {#if bayTarget && parsedBayReport.activeOrderStatus === "open"}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() => {
-                          onCmd(`+bay/cancel ${bayTarget}`);
-                          runQuery(`+bay ${bayTarget}`);
-                        }}
-                      >
-                        Cancel Bay Order
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.sections.length > 0}
-                  <div class="bay-sections-grid">
-                    {#each parsedBayReport.sections as sec (sec.name)}
-                      {@const secSelected = selectedBayWorkTokens.includes(sec.name)}
-                      <button
-                        type="button"
-                        class="bay-sec-card bay-sec-btn"
-                        class:bay-sec-selected={secSelected}
-                        title={`Toggle ${sec.name} in selective bay repair order`}
-                        onclick={() => toggleBayWorkToken(sec.name)}
-                      >
-                        <div class="bay-sec-head">
-                          <strong>{sec.name}</strong>
-                          <span class="muted">{sec.condition} · {sec.current}/{sec.max} ({sec.pct}%)</span>
-                        </div>
-                        <div class="bay-meter">
-                          <div
-                            class="bay-meter-fill"
-                            class:low={sec.pct < 50}
-                            class:mid={sec.pct >= 50 && sec.pct < 95}
-                            style={`width: ${sec.pct}%`}
-                          ></div>
-                        </div>
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.components.length > 0}
-                  <div class="bay-comp-list">
-                    {#each parsedBayReport.components as comp (`${comp.section ?? "hull"}-${comp.name}`)}
-                      {@const compStripCmd = buildBayStripCommand(bayTarget, comp.name)}
-                      <div class="bay-comp-chip" class:warn={!isSoundCondition(comp.condition) || (comp.ammoPct !== null && comp.ammoPct < 100)}>
-                        <strong>{comp.name}</strong>
-                        <span class="muted">{comp.condition}</span>
-                        {#if comp.ammoCurrent !== null && comp.ammoMax !== null}
-                          <span class="bay-ammo-badge">{comp.ammoCurrent}/{comp.ammoMax} rds</span>
-                        {/if}
-                        {#if parsedBayReport.inWorkshop && !parsedBayReport.isScrapped && compStripCmd}
-                          <button
-                            type="button"
-                            class={twice.armed(compStripCmd) ? "sellbtn sm" : "ghost sm"}
-                            title={twice.armed(compStripCmd) ? `Confirm strip ${comp.name} (${compStripCmd})` : `Strip ${comp.name} to carrier hold`}
-                            onclick={() => {
-                              sendTwice(compStripCmd);
-                            }}
-                          >
-                            {twice.armed(compStripCmd) ? "Confirm Strip?" : "Strip"}
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.quotedJobs.length > 0}
-                  <div class="bay-jobs-box" aria-label="bay quoted jobs">
-                    <div class="bay-jobs-head">
-                      <strong>Itemized Work Quote ({parsedBayReport.quotedJobs.length})</strong>
-                      <div class="act-row" aria-label="bay work selection">
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          disabled={liveBayTriagePlan.fullOverhaul.jobCount === 0}
-                          onclick={() => (selectedBayWorkTokens = [...liveBayTriagePlan.fullOverhaul.tokens])}
-                        >
-                          All ({liveBayTriagePlan.fullOverhaul.jobCount} · {liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(liveBayTriagePlan.fullOverhaul)})
-                        </button>
-                        {#if selectedBayWorkTokens.length > 0}
-                          <button type="button" class="ghost sm" onclick={() => (selectedBayWorkTokens = [])}>
-                            Clear
-                          </button>
-                        {/if}
-                        {#if selectiveBayCmd}
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            title={selectiveBayCmd}
-                            onclick={() => {
-                              onCmd(selectiveBayCmd);
-                              selectedBayWorkTokens = [];
-                            }}
-                          >
-                            Order Selected ({selectedBayWorkTokens.length})
-                          </button>
-                        {/if}
-                      </div>
-                    </div>
-                    {#if liveBayTriagePlan.selected.jobCount > 0}
-                      <div
-                        class="bay-alert"
-                        class:warn={(bayBalanceKnown && !liveBayTriagePlan.selected.affordable) || liveBayTriagePlan.selected.missingStorePartsCount > 0 || liveBayTriagePlan.selected.laterStorePartsCount > 0}
-                        aria-label="selected repair budget summary"
-                      >
-                        <strong>Selected Triage:</strong> {liveBayTriagePlan.selected.jobCount} job(s) · Est.{" "}
-                        {liveBayTriagePlan.selected.estimatedCostText} · {liveBayTriagePlan.selected.estimatedTimeText}
-                        {#if bayBalanceKnown && liveBayTriagePlan.selected.affordable}
-                          {" "}· Fits credits
-                        {:else if bayBalanceKnown}
-                          {" "}· Short {formatMinorCreditsCompact(liveBayTriagePlan.selected.shortfallMinor)}
-                        {/if}
-                        {#if liveBayTriagePlan.selected.missingStorePartsCount > 0}
-                          {" "}· {liveBayTriagePlan.selected.missingStorePartsCount} job(s) missing store part
-                        {/if}
-                        {#if liveBayTriagePlan.selected.laterStorePartsCount > 0}
-                          {" "}· one store part an order: order the other {liveBayTriagePlan.selected.laterStorePartsCount} after it
-                        {/if}
-                      </div>
-                    {/if}
-                    <div class="bay-jobs-list">
-                      {#each parsedBayReport.quotedJobs as job (`${job.kind}-${job.target}-${job.description}`)}
-                        {@const checked = selectedBayWorkTokens.includes(job.orderToken)}
-                        <label class="bay-job-row" class:selected={checked}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onchange={() => toggleBayWorkToken(job.orderToken)}
-                          />
-                          <span class="bay-job-desc">{job.description}</span>
-                          <span class="works-pill batch">{job.costText} · {job.hoursText}</span>
-                          {#if job.storePartCostText}
-                            <span class="works-pill ready">Part in stores: {job.storePartCostText}</span>
-                          {:else if job.storePartUnavailable}
-                            <span class="works-pill neg">NO_PART in stores</span>
-                          {/if}
-                        </label>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.elsewhereNotices.length > 0}
-                  <div class="bay-elsewhere-box" aria-label="workshop only jobs">
-                    <span class="warn-txt">Requires port workshop: {parsedBayReport.elsewhereNotices.join(" · ")}</span>
-                    {#if bayBerthCmd && parsedBayReport.inCarrierBay && !parsedBayReport.awayFromPort}
-                      <button type="button" class="buybtn sm" onclick={() => onCmd(bayBerthCmd)}>
-                        Berth in Workshop
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedBayReport.floorCostText || parsedBayReport.holdDrawSummary || parsedBayReport.magazineSplitSummary || parsedBayReport.baleAlloysKg !== null}
-                  <div class="bay-telemetry-strip" aria-label="bay bale and materials">
-                    {#if parsedBayReport.floorCostText}
-                      <span class="muted">Berth floor: {parsedBayReport.floorCostText}</span>
-                    {/if}
-                    {#if parsedBayReport.holdDrawSummary}
-                      <span class="muted">Hold draw: {parsedBayReport.holdDrawSummary}</span>
-                    {/if}
-                    {#if parsedBayReport.magazineSplitSummary}
-                      <span class="muted">{parsedBayReport.magazineSplitSummary}</span>
-                    {/if}
-                    {#if parsedBayReport.baleAlloysKg !== null && parsedBayReport.baleFittingsKg !== null}
-                      <span class="works-pill ready">
-                        Bale after: {parsedBayReport.baleAlloysKg} kg alloys · {parsedBayReport.baleFittingsKg} kg fittings
-                      </span>
-                    {/if}
-                  </div>
-                {/if}
-
-                <div class="bay-drydock-bar" aria-label="bay drydock and fitting controls">
-                  <div class="ind-ctrl-group">
-                    {#if bayBerthCmd && parsedBayReport.inCarrierBay && !parsedBayReport.awayFromPort}
-                      <button type="button" class="ghost sm" onclick={() => onCmd(bayBerthCmd)}>
-                        Berth in Workshop
-                      </button>
-                    {/if}
-                    {#if bayStowCmd && (parsedBayReport.berthState === "workshop" || parsedBayReport.berthState === "yard_floor")}
-                      <button type="button" class="buybtn sm" title={bayStowCmd} onclick={() => onCmd(bayStowCmd)}>
-                        Stow to Carrier
-                      </button>
-                    {/if}
-                    {#if bayReturnCmd && parsedBayReport.inWorkshop && !parsedBayReport.isScrapped}
-                      <button type="button" class="ghost sm" title={bayReturnCmd} onclick={() => onCmd(bayReturnCmd)}>
-                        Return Bale
-                      </button>
-                    {/if}
-                    {#if bayScrapCmd && parsedBayReport.inWorkshop && parsedBayReport.hasTitleRight && !parsedBayReport.isScrapped}
-                      {@const bayScrapNames = `breaks up ${bayTarget} for good`}
-                      <button
-                        type="button"
-                        class={twice.armed(bayScrapCmd, bayScrapNames) ? "sellbtn sm" : "ghost sm"}
-                        title={twice.armed(bayScrapCmd, bayScrapNames) ? `Click again to permanently scrap ${bayTarget} (${bayScrapCmd})` : `Break up ${bayTarget} into alloys & parts`}
-                        onclick={() => {
-                          sendTwice(bayScrapCmd, bayScrapNames);
-                        }}
-                      >
-                        {twice.armed(bayScrapCmd, bayScrapNames) ? "Confirm Scrap?" : "Scrap Hull"}
-                      </button>
-                    {/if}
-                  </div>
-                  {#if (parsedBayReport.inWorkshop || parsedBayReport.awayFromPort) && !parsedBayReport.isScrapped}
-                    <div class="ind-ctrl-group">
-                      <input
-                        type="text"
-                        class="mini-input slot-mini"
-                        aria-label="bay fit slot"
-                        placeholder="Slot (e.g. plant)"
-                        list="bay-slot-options"
-                        bind:value={bayFitSlotDraft}
-                      />
-                      <datalist id="bay-slot-options">
-                        {#each parsedBayReport.components as c (c.name)}
-                          <option value={c.name}></option>
-                        {/each}
-                      </datalist>
-                      <input
-                        type="text"
-                        class="mini-input part-mini"
-                        aria-label="bay fit part or lot"
-                        placeholder="Part or lot#..."
-                        list="bay-part-options"
-                        bind:value={bayFitPartDraft}
-                      />
-                      <datalist id="bay-part-options">
-                        {#each holdTracedPartSlugs as slug (slug)}
-                          <option value={slug}></option>
-                        {/each}
-                      </datalist>
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        disabled={!bayFitCmd}
-                        title={bayFitCmd ?? "Enter slot and traced part/lot from hold"}
-                        onclick={() => {
-                          if (!bayFitCmd) return;
-                          onCmd(bayFitCmd);
-                        }}
-                      >
-                        Fit Part
-                      </button>
-                    </div>
-                  {/if}
+              </div>
+              {#if bayRows.length > 1 || cutLine(readSection(bayListView, (section) => section))}
+                <div class="act-row" role="group" aria-label="hulls in the bays">
+                  {#each bayRows as hull, at (`bayhull-${at}`)}
+                    <button
+                      type="button"
+                      class={hull["hull_id"] === deskRow?.["hull_id"] ? "buybtn sm" : "ghost sm"}
+                      title={bayCondition(hull)}
+                      onclick={() => showBay(at === 0 ? "" : said(hull["hull_id"]))}
+                    >
+                      {bayTitle(hull)}
+                    </button>
+                  {/each}
+                  <span class="muted">{cutLine(readSection(bayListView, (section) => section))}</span>
                 </div>
-
-                {#if liveBayStripVsRepair.parts.length > 0 || liveBayStripVsRepair.totalBaleMetalsValueMinor > 0}
-                  <div class="order-card" style="margin-top: 0.45rem;" aria-label="bay strip versus repair hardware appraisal">
-                    <div class="order-card-head">
-                      <strong>Strip vs Repair Hardware Appraisal</strong>
-                      <span
-                        class="badge"
-                        data-tone={liveBayStripVsRepair.verdict === "strip_first" ? "warn" : liveBayStripVsRepair.verdict === "unknown" ? "neutral" : "ok"}
-                      >
-                        {liveBayStripVsRepair.verdictLabel}
-                      </span>
-                      <span class="muted">
-                        Repair Est. {formatMinorCreditsCompact(liveBayStripVsRepair.totalRepairCostMinor)} · Intact Parts ~{formatMinorCreditsCompact(liveBayStripVsRepair.totalIntactPartsValueMinor)}
-                        {#if liveBayStripVsRepair.totalBaleMetalsValueMinor > 0}
-                          {" "}· Bale Metal ~{formatMinorCreditsCompact(liveBayStripVsRepair.totalBaleMetalsValueMinor)}
-                        {/if}
-                      </span>
-                    </div>
-                    <p class="muted" style="margin: 0.2rem 0 0.35rem;">{liveBayStripVsRepair.verdictNote}</p>
-                    <div class="order-cards">
-                      {#each liveBayStripVsRepair.parts as sp (`baystrip-${sp.componentName}`)}
-                        <div class="act-row muted">
-                          <strong>{sp.componentName}</strong> ({sp.condition})
-                          {#if sp.estimatedValueMinor > 0}
-                            <span>· Est. ~{formatMinorCreditsCompact(sp.estimatedValueMinor)} ({sp.massKg.toLocaleString("en-US")} kg)</span>
-                          {/if}
-                          {#if sp.stripCommand}
-                            <button
-                              type="button"
-                              class={twice.armed(sp.stripCommand) ? "sellbtn sm" : "ghost sm"}
-                              onclick={() => sendTwice(sp.stripCommand)}
-                            >
-                              {twice.armed(sp.stripCommand) ? `Confirm Strip ${sp.componentName}` : `Strip ${sp.componentName}`}
-                            </button>
-                          {/if}
+              {/if}
+              {#if bayHullId === null}
+                <p class="muted">No hull here has that name. Write her number, as #77.</p>
+              {:else}
+                <PortSection view={bayView} onRefresh={askBay}>
+                  {#snippet children(section)}
+                    {#if deskRow}
+                      {@const picked = orderPicked(deskRow, bayPicked)}
+                      {#each bayDesk(deskRow) as group (group.title)}
+                        <div class="bay-jobs-box" role="group" aria-label={group.title}>
+                          <div class="bay-jobs-head"><strong>{group.title}</strong></div>
+                          <div class="bay-jobs-list">
+                            {#each group.lines as item, at (`${group.title}-${at}`)}
+                              {@render bayLine(item)}
+                            {/each}
+                            {#if group.title === "Work" && picked.act}
+                              {@render bayAct(picked.act)}
+                            {/if}
+                          </div>
                         </div>
                       {/each}
-                    </div>
-                  </div>
-                {/if}
-
-                <div class="bay-footer-row">
-                  <span class="muted">
-                    {#if parsedBayReport.nothingNeedsDoing}
-                      Hull &amp; magazines nominal — nothing needs doing.
-                    {:else if parsedBayReport.allQuoteCost}
-                      Full service quote: <strong>{parsedBayReport.allQuoteCost}</strong> ({parsedBayReport.allQuoteHours ?? "—"})
-                    {:else if parsedBayReport.rightSummary}
-                      Right: {parsedBayReport.rightSummary}
                     {:else}
-                      Bay inspection active
+                      <p class="muted">
+                        {listOf(section) === null
+                          ? "What is in this list is unknown."
+                          : bayAsked
+                            ? "The bay tells you nothing of that hull."
+                            : "No ship and no rig of yours is here."}
+                      </p>
                     {/if}
-                  </span>
-                  <div class="act-row">
-                    {#if rearm}
-                      <button
-                        type="button"
-                        class="qbtn-gold"
-                        onclick={() => onCmd(rearm)}
-                      >
-                        Rearm ({bayTarget})
-                      </button>
-                    {/if}
-                    {#if repairArmor}
-                      <button
-                        type="button"
-                        class="buybtn sm"
-                        onclick={() => onCmd(repairArmor)}
-                      >
-                        Repair Armor
-                      </button>
-                    {/if}
-                    {#if mendUnjam}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => onCmd(mendUnjam)}
-                      >
-                        Mend &amp; Unjam
-                      </button>
-                    {/if}
-                    {#if parsedBayReport.hasDamage && parsedBayReport.inWorkshop}
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        disabled={!rebuildReplace.command}
-                        title={rebuildReplace.leftOut ? `Leaves out ${rebuildReplace.leftOut}` : "Order the rebuilds and the replacements"}
-                        onclick={() => rebuildReplace.command && onCmd(rebuildReplace.command)}
-                      >
-                        Rebuild &amp; Replace
-                      </button>
-                    {/if}
-                    <button
-                      type="button"
-                      class="buybtn sm"
-                      disabled={!fullServiceCmd}
-                      title={bayTarget ? "Order all the work" : "The last reply names no hull. Read Bay & Magazines again."}
-                      onclick={() => fullServiceCmd && onCmd(fullServiceCmd)}
-                    >
-                      {#if fullService.leftOut}
-                        Full Service ({liveBayTriagePlan.fullOverhaul.estimatedCostText}{leavesOut(fullService)})
-                      {:else}
-                        {parsedBayReport.allQuoteCost ? `Full Service (${parsedBayReport.allQuoteCost})` : "Full Service"}
-                      {/if}
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => runQuery(`+bay ${bayTarget || effectiveBayInspectTarget}`)}
-                    >
-                      Refresh Bay
-                    </button>
-                  </div>
-                </div>
-              </section>
-            {/if}
+                  {/snippet}
+                </PortSection>
+              {/if}
+            </section>
 
             <section class="card-section coop-drydock-card" aria-label="coop drydock refit">
               <div class="card-section-head">
@@ -13036,7 +12435,7 @@
                       type="text"
                       class="mini-input bay-target-mini"
                       aria-label="core fit target hull"
-                      placeholder={`Hull (${effectiveBayInspectTarget})`}
+                      placeholder={`Hull (${bayHullDraft.trim() || bayHullTarget})`}
                       bind:value={coreFitTargetDraft}
                     />
                   </div>
@@ -13221,7 +12620,7 @@
                     <button
                       type="button"
                       class="ghost sm"
-                      onclick={() => onCmd(`+bay ${comm.mark}`)}
+                      onclick={() => showBay(comm.mark)}
                     >
                       Inspect in Bay
                     </button>
@@ -20407,26 +19806,6 @@
     width: 7.5rem;
   }
 
-  .slot-mini {
-    width: 7.5rem;
-  }
-
-  .part-mini {
-    width: 11rem;
-  }
-
-  .bay-sec-btn {
-    text-align: left;
-    cursor: pointer;
-    color: inherit;
-    width: 100%;
-  }
-
-  .bay-sec-btn.bay-sec-selected {
-    border-color: rgba(56, 189, 248, 0.85);
-    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
-  }
-
   .bay-alert {
     font-size: 0.78rem;
     padding: 0.25rem 0.45rem;
@@ -20476,13 +19855,6 @@
     background: rgba(14, 74, 110, 0.45);
   }
 
-  .bay-job-desc {
-    font-family: var(--font-mono);
-  }
-
-  .bay-elsewhere-box,
-  .bay-telemetry-strip,
-  .bay-drydock-bar,
   .drydock-checks {
     display: flex;
     align-items: center;
@@ -21259,7 +20631,6 @@
   }
 
   /* Wave J: Ship Bay & Ordnance, Governed Core Shop, and Credit/License Badges */
-  .bay-cond-pill,
   .lic-pill {
     display: inline-flex;
     align-items: center;
@@ -21273,13 +20644,11 @@
     color: #cbd5e1;
   }
 
-  .bay-cond-pill.nominal,
   .lic-pill.active {
     background: rgba(20, 83, 45, 0.72);
     color: #86efac;
   }
 
-  .bay-cond-pill.warn,
   .lic-pill.warn {
     background: rgba(120, 53, 15, 0.72);
     color: #fde68a;
@@ -21306,88 +20675,6 @@
   .bay-order-strip.ready {
     border-color: rgba(52, 211, 153, 0.5);
     background: rgba(10, 44, 34, 0.86);
-  }
-
-  .bay-sections-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-    gap: 0.4rem;
-  }
-
-  .bay-sec-card {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    padding: 0.38rem 0.5rem;
-    border-radius: 4px;
-    border: 1px solid rgba(71, 85, 105, 0.55);
-    background: rgba(9, 20, 34, 0.88);
-    font-size: 0.77rem;
-  }
-
-  .bay-sec-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.35rem;
-  }
-
-  .bay-meter {
-    height: 6px;
-    border-radius: 999px;
-    background: rgba(30, 41, 59, 0.9);
-    overflow: hidden;
-  }
-
-  .bay-meter-fill {
-    height: 100%;
-    background: #34d399;
-  }
-
-  .bay-meter-fill.mid {
-    background: #f59e0b;
-  }
-
-  .bay-meter-fill.low {
-    background: #ef4444;
-  }
-
-  .bay-comp-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.35rem;
-  }
-
-  .bay-comp-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.22rem 0.5rem;
-    border-radius: 4px;
-    border: 1px solid rgba(56, 189, 248, 0.28);
-    background: rgba(12, 24, 38, 0.9);
-    font-size: 0.75rem;
-  }
-
-  .bay-comp-chip.warn {
-    border-color: rgba(245, 158, 11, 0.58);
-    background: rgba(66, 36, 10, 0.55);
-  }
-
-  .bay-ammo-badge {
-    padding: 0.06rem 0.32rem;
-    border-radius: 3px;
-    background: rgba(30, 64, 175, 0.45);
-    color: #bae6fd;
-    font-weight: 700;
-  }
-
-  .bay-footer-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-    font-size: 0.78rem;
   }
 
   .core-tier-grid {

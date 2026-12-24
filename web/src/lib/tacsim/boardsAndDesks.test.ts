@@ -9,7 +9,6 @@ import { parseChartFrame } from "../chart";
 import { TacsimPortStore } from "../stores/tacsim.svelte";
 import {
   buildCoopDormancyAndReleaseGuard,
-  buildFleetBayReadinessAdvisor,
   buildFuelBunkeringAdvisor,
   buildGovernedCoreDieChainAdvisor,
   buildHistoryPriceSignalAdvisor,
@@ -20,7 +19,6 @@ import {
   buildRelayServiceTariffAdvisor,
   buildRoundTripCircuitPlan,
   buildVendorOreIntakeSaturationAdvisor,
-  parseBayLines,
   PASSAGE_NOT_KNOWN,
   rankCorridorTradeOpportunities,
   salvageAuthorityEnd,
@@ -32,8 +30,6 @@ import {
   buildShipyardHullCommissionScheduler,
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
-  buildWorkshopLaborScheduleAdvisor,
-  buildWorkshopTariffAuditor,
   evaluateAndRankJobBoardCards,
   formatStationReleaseCommand,
   parseActiveContractsLines,
@@ -48,7 +44,7 @@ import {
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
-import { historyOf, listingsOf } from "../fixtures/heldFeeds";
+import { bayJob, bayOf, historyOf, listingsOf } from "../fixtures/heldFeeds";
 import { CORRIDOR_DESTINATIONS, parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
@@ -170,7 +166,6 @@ describe("a plan button", () => {
     const landing = buildLandingTwrAndThrottleOptimizer(trade);
     return [
       buildPortServicesAndReleaseFeeAdvisor(trade).planWorkshopPortCommand,
-      buildWorkshopLaborScheduleAdvisor(trade, null).planWorkshopCommand,
       buildCoopDormancyAndReleaseGuard(trade).planCeresCommand,
       buildSurfaceRaiderThreatAdvisor(trade).planSafeSiteCommand,
       buildSpaceInterdictionThreatAdvisor(trade).planDirectCommand,
@@ -575,16 +570,10 @@ describe("what a card says of a price", () => {
   });
 
   it("counts the labor of a bay quote alone in the saving at another port (B-077)", () => {
-    const bay = parseBayLines([
-      "Phoenix (#77) stands in a workshop.",
-      "  replace radar                          480.00cr  4h00",
-      "    the part                             2500.00cr  from the workshop's stores",
-      "  all                                    2980.00cr  4h00",
-    ]);
+    const bay = bayOf({}, bayJob("replace:radar", 480, { part_minor: 250_000, part_text: "2500.00cr" }));
     const card = buildPortServicesAndReleaseFeeAdvisor({ venueId: "ceres", creditsMinor: 10_000_000 }, bay);
     expect(card).toMatchObject({ laborQuoteMinor: 48_000, stickneyLaborMinor: 40_000, stickneyLaborSavingsMinor: 8_000 });
     expect(card.statusLabel).toBe("Save 80cr @ Stickney");
-    expect(buildWorkshopTariffAuditor(bay, { venueId: "ceres" }, "#77").actualQuotedLaborMinor).toBe(48_000);
     // A site has no workshop of its own, so there is no rate to compare.
     expect(buildPortServicesAndReleaseFeeAdvisor({ venueId: "kerwan", creditsMinor: 10_000_000 }, bay).stickneyLaborSavingsMinor).toBe(0);
   });
@@ -625,13 +614,6 @@ describe("what a card says of a price", () => {
     expect(card({ latest_ask_minor: null, latest_bid_minor: null }, [])).toMatchObject({
       liveAskVsAvgPct: null, liveBidVsAvgPct: null, askBandPositionPct: null, verdict: "fair_band",
     });
-  });
-
-  it("calls no hull ready before its bay report is read (B-098)", () => {
-    const card = (bay: ReturnType<typeof parseBayLines> | null) => buildFleetBayReadinessAdvisor(null, bay, null);
-    expect(card(null)).toMatchObject({ readinessScorePct: null, verdict: "not_inspected", verdictLabel: "Bay Not Inspected" });
-    const sound = parseBayLines(["Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."]);
-    expect(card(sound)).toMatchObject({ readinessScorePct: 100, verdict: "fleet_ready" });
   });
 });
 
