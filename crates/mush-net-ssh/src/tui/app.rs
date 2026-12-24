@@ -2876,8 +2876,9 @@ impl TuiApp {
                                 )
                             } else if needs_rig_recovery {
                                 format!(
-                                    "[QUEST]{step_tag} Recover Rig here: {} (+tv/1 recover go)",
-                                    sanitize(&view.name)
+                                    "[QUEST]{step_tag} Recover Rig here: {} ({})",
+                                    sanitize(&view.name),
+                                    self.quests_snap.recover_command()
                                 )
                             } else {
                                 format!(
@@ -2919,8 +2920,9 @@ impl TuiApp {
                                 }))
                     {
                         let notice = format!(
-                            "[QUEST]{step_tag} Recover Rig here: {} (+tv/1 recover go)",
-                            sanitize(&view.name)
+                            "[QUEST]{step_tag} Recover Rig here: {} ({})",
+                            sanitize(&view.name),
+                            self.quests_snap.recover_command()
                         );
                         self.push_local_line(&notice);
                         self.sounds.play("power_online", Instant::now());
@@ -2956,11 +2958,11 @@ impl TuiApp {
                 }
                 if feed.as_str() == QUESTS_FEED {
                     if *kind == PanelFrameKind::Keyframe {
-                        let rig_out = self.quests_snap.rig_out;
+                        let rigs_out = std::mem::take(&mut self.quests_snap.rigs_out);
                         let marks = std::mem::take(&mut self.quests_snap.room_markers);
                         self.quests_snap = parse_quests_frame(data);
                         self.quests_snap.room_markers = marks;
-                        self.quests_snap.set_rig_out(rig_out);
+                        self.quests_snap.set_rigs_out(rigs_out);
                         self.quests_overlay.clamp_selection(&self.quests_snap);
                         self.quests_overlay.sync_tracked_for(&self.quests_snap);
                         self.sync_port_walk_quest_state();
@@ -5259,7 +5261,15 @@ impl TuiApp {
             context: Some(context),
             dest_port,
             dest_label,
-            rig_slot: self.quarry_rig().unwrap_or(1),
+            // On the ground the player picks a rig. Elsewhere it is the one to bring home.
+            rig_slot: self
+                .quests_snap
+                .rigs_out
+                .first()
+                .copied()
+                .filter(|_| needs_rig_recovery && context != ActionBarContext::SurfaceRig)
+                .or_else(|| self.quarry_rig())
+                .unwrap_or(1),
             under_way,
             needs_rig_recovery,
             ore_stowed,
@@ -6480,6 +6490,8 @@ impl TuiApp {
                 .as_ref()
                 .and_then(|s| s.active_coop_action(tracked)),
         );
+        self.port_walk
+            .observe_rig_out(self.quests_snap.rigs_out.first().copied());
         self.port_walk.observe_quest_mining_status(
             tracked_snap
                 .as_ref()
@@ -6685,8 +6697,8 @@ impl TuiApp {
             let (quick_key, quick_label, quick_cmd, rank) = if recover_rig {
                 (
                     Some('f'),
-                    "f:Recover Rig (+tv/1 recover go)".to_string(),
-                    "+tv/1 recover go".to_string(),
+                    format!("f:Recover Rig ({})", self.quests_snap.recover_command()),
+                    self.quests_snap.recover_command().to_string(),
                     0,
                 )
             } else if q.can_finish_now && !q.finish_cmd.is_empty() {
@@ -6930,8 +6942,9 @@ impl TuiApp {
         });
 
         // 1. Surface immediate 1-click Complete / Verify actions across ALL active quests (turn-in first),
-        // guarding Step 6 when mined ore is still unrecovered (0t stowed) -> surface +tv/1 recover go instead.
+        // guarding Step 6 when mined ore is still unrecovered (0t stowed) -> surface the recover command instead.
         let mut pushed_recover_rig_cmd = false;
+        let recover = self.quests_snap.recover_command();
         for &idx in &active_indices {
             let q = &self.quests_snap.active[idx];
             let step_badge = guided_step_badge(&q.key);
@@ -6947,14 +6960,14 @@ impl TuiApp {
                         );
                     let label = format!("[!] Recover Rig First [RECOVER RIG FIRST]{step_badge}");
                     let detail = format!(
-                        "+tv/1 recover go — Stow mined {ore_label} in ship hold before turning in"
+                        "{recover} — Stow mined {ore_label} in ship hold before turning in"
                     );
                     let search = format!(
-                        "recover rig first {ore_label} +tv/1 recover go mined ore {} quest",
+                        "recover rig first {ore_label} {recover} mined ore {} quest",
                         q.title
                     );
                     consider(&search, &|| PaletteEntry {
-                        insert: "+tv/1 recover go".to_string(),
+                        insert: recover.to_string(),
                         label: label.clone(),
                         detail: detail.clone(),
                         quest_action: Some(PaletteQuestAction::PrefillCommand),
@@ -7085,7 +7098,7 @@ impl TuiApp {
                     && tq.finish_cmd.trim().eq_ignore_ascii_case(&sug_lower);
                 let dup_check =
                     tq.can_check_now && tq.check_cmd.trim().eq_ignore_ascii_case(&sug_lower);
-                let dup_recover = pushed_recover_rig_cmd && sug_lower == "+tv/1 recover go";
+                let dup_recover = pushed_recover_rig_cmd && sug_lower == recover;
                 if !dup_route && !dup_finish && !dup_check && !dup_recover {
                     pushed_suggested_cmd = sug_lower;
                     let detail = if tq.next_step.is_empty() {
@@ -7140,19 +7153,18 @@ impl TuiApp {
                         .as_ref()
                         .is_some_and(|(line, _)| line.starts_with("[RECOVER RIG FIRST]"))
                     {
-                        if !pushed_recover_rig_cmd && pushed_suggested_cmd != "+tv/1 recover go" {
+                        if !pushed_recover_rig_cmd && pushed_suggested_cmd != recover {
                             let ore_label = mining.target_ore_slug.replace('_', " ");
                             let label = format!(
                                 "[!] Recover Rig First [RECOVER RIG FIRST]{tracked_step_badge}"
                             );
                             let detail = format!(
-                                "+tv/1 recover go — Stow mined {ore_label} in ship hold before returning to port"
+                                "{recover} — Stow mined {ore_label} in ship hold before returning to port"
                             );
-                            let search = format!(
-                                "recover rig first {ore_label} +tv/1 recover go mined ore quest"
-                            );
+                            let search =
+                                format!("recover rig first {ore_label} {recover} mined ore quest");
                             consider(&search, &|| PaletteEntry {
-                                insert: "+tv/1 recover go".to_string(),
+                                insert: recover.to_string(),
                                 label: label.clone(),
                                 detail: detail.clone(),
                                 quest_action: Some(PaletteQuestAction::PrefillCommand),
@@ -8558,6 +8570,8 @@ impl TuiApp {
                 Style::default().fg(Color::Cyan),
             ));
             let show_prep_hint = !qm.mine_done || (qm.recover_rig && ore_qty_opt.is_none());
+            let recover_hint =
+                format!("Next: Recover Rig ({})", self.quests_snap.recover_command());
             let next_key_hint = if !qm.scan_done {
                 "Next: s(scan)  |  "
             } else if !qm.sound_done {
@@ -8565,13 +8579,13 @@ impl TuiApp {
             } else if !qm.mine_done {
                 "Next: m(mine)  |  "
             } else if qm.recover_rig && ore_qty_opt == Some(0) {
-                "Next: Recover Rig (+tv/1 recover go)"
+                recover_hint.as_str()
             } else {
                 ""
             };
             if !next_key_hint.is_empty() {
                 spans.push(Span::styled(
-                    next_key_hint,
+                    next_key_hint.to_owned(),
                     Style::default()
                         .fg(if qm.mine_done && ore_qty_opt == Some(0) {
                             Color::LightRed
@@ -8797,7 +8811,7 @@ impl TuiApp {
                         Style::default().fg(Color::Gray),
                     ));
                     spans.push(Span::styled(
-                        "(+tv/1 recover go)",
+                        format!("({})", self.quests_snap.recover_command()),
                         Style::default()
                             .fg(Color::LightRed)
                             .add_modifier(Modifier::BOLD),
@@ -8945,7 +8959,8 @@ impl TuiApp {
                                     .unwrap_or((None, false));
                                 let restock_cue = if let Some(ore_lbl) = sell_only_missing {
                                     format!(
-                                        "  |  Stow/mine {ore_lbl} (+tv/1 recover go | +chart/ground)"
+                                        "  |  Stow/mine {ore_lbl} ({} | +chart/ground)",
+                                        self.quests_snap.recover_command()
                                     )
                                 } else if self.port_walk.settled_pad() {
                                     "  |  Surface pad (no market) — restock at station".to_string()
@@ -9239,7 +9254,8 @@ impl TuiApp {
                 let (text, col) = if step6_ore_held == Some(0) && !self.pixel.docking_active() {
                     (
                         format!(
-                            "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_badge}"
+                            "  |  [RECOVER RIG FIRST] Recover Rig ({}){step_badge}",
+                            self.quests_snap.recover_command()
                         ),
                         Color::LightRed,
                     )
@@ -9389,7 +9405,8 @@ impl TuiApp {
                     if ore_held == Some(0) && !self.pixel.docking_active() {
                         (
                             format!(
-                                "  |  [RECOVER RIG FIRST] Recover Rig (+tv/1 recover go){step_badge}"
+                                "  |  [RECOVER RIG FIRST] Recover Rig ({}){step_badge}",
+                                self.quests_snap.recover_command()
                             ),
                             Color::LightRed,
                         )
@@ -11276,6 +11293,7 @@ mod tests {
     mod bars_and_desks;
     mod chat_chips;
     mod picture_clicks;
+    mod recover_rig;
     mod sticky_prefill;
 
     use std::sync::atomic::{AtomicI64, Ordering};
@@ -20692,10 +20710,17 @@ mod tests {
         assert_eq!(app.port_walk.quest_mining_ore_stowed(), None);
         assert!(!offers(&mut app).contains(&recover));
 
-        // Rig 2 is not the rig that the command names. Rig 1 is.
+        // The command names the rig that is out, and of several the lowest number (53a B-469).
         frame(&mut app, TV_STATUS_FEED, rig(2, "out"));
-        assert_eq!(app.port_walk.quest_mining_ore_stowed(), None);
+        assert_eq!(app.port_walk.quest_mining_ore_stowed(), Some(false));
+        assert!(offers(&mut app).contains(&"+tv/2 recover go".to_string()));
+        assert_eq!(
+            app.port_walk.walk_quest_quick_action_label().as_deref(),
+            Some("[!] f:Recover Rig (+tv/2 recover go)")
+        );
         frame(&mut app, TV_STATUS_FEED, rig(1, "out"));
+        assert!(offers(&mut app).contains(&recover));
+        frame(&mut app, TV_STATUS_FEED, rig(2, "bay"));
         assert_eq!(app.port_walk.quest_mining_ore_stowed(), Some(false));
         assert!(offers(&mut app).contains(&recover));
 
@@ -20705,7 +20730,7 @@ mod tests {
         assert!(here.contains(&"+quest/finish #31".to_string()), "{here:?}");
         assert!(!here.contains(&recover), "{here:?}");
         assert_eq!(
-            app.port_walk.walk_quest_quick_action_label(),
+            app.port_walk.walk_quest_quick_action_label().as_deref(),
             Some("[?] f:Turn In Quest")
         );
 
