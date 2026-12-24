@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.40a", "CL.55b"]
+landed = ["CL.30", "CL.40a", "CL.40b", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -86,10 +86,10 @@ wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "C
 worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
 
 [readers."web/src/lib/tacsim/complianceAndTickets.ts"]
-complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.40b"] }
+complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/squadAndLog.ts"]
-squadAndLog = { functions = ["foldSquadAndLogOutput"], units = ["CL.38a", "CL.40b"] }
+squadAndLog = { functions = ["foldSquadAndLogOutput"], units = ["CL.38a"] }
 
 [readers."web/src/lib/tacsim/quartersAndRelay.ts"]
 quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.38a", "CL.56"] }
@@ -163,7 +163,6 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.40b" = ["+law", "+notes"]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
@@ -222,10 +221,10 @@ marketHistory = { functions = ["Ingest", "ParseMarketHistoryLines"], units = ["C
 worldAffairs = { functions = ["IngestOutput"], units = ["CL.60"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
-complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.40b"] }
+complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.36"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimSquadAndLogParser.cs"]
-squadAndLog = { functions = ["IngestOutput"], units = ["CL.38a", "CL.40b"] }
+squadAndLog = { functions = ["IngestOutput"], units = ["CL.38a"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuartersAndRelayParser.cs"]
 quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.38a", "CL.56"] }
@@ -320,7 +319,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.40b" = ["+law", "+notes"]
 "CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
@@ -347,7 +345,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 "the drawer's log" = { functions = ["observe_sys"], units = ["CL.52"] }
 
 [readers."crates/mush-net-ssh/src/tui/desk.rs"]
-"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.38a", "CL.40b", "CL.56", "CL.57a", "CL.58", "CL.59", "CL.61", "CL.62"] }
+"the panes of the World and Squad desks" = { functions = ["observe_sys_line"], units = ["CL.38a", "CL.56", "CL.57a", "CL.58", "CL.59", "CL.61", "CL.62"] }
 
 [readers."crates/mush-net-ssh/src/tui/space_tactics.rs"]
 "the space log" = { functions = ["observe_sys"], units = ["CL.8"] }
