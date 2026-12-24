@@ -107,7 +107,7 @@ namespace TacSim.UI
             return left > 0 ? $"runs out in {Span(left)}" : "has run out";
         }
 
-        private static string Span(long seconds) => TacSimFeedWords.Ago(JsonNode.FromLong(0), seconds);
+        internal static string Span(long seconds) => TacSimFeedWords.Ago(JsonNode.FromLong(0), seconds);
 
         public static List<TacSimActCard> InvitationCards(PortSectionView view)
         {

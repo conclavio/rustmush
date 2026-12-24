@@ -64,7 +64,6 @@ namespace TacSim.UI
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":
-                case "+travel/status":
                 case "+seat/list":
                 case "+crewcall/list":
                 case "+muster":
@@ -110,7 +109,6 @@ namespace TacSim.UI
                 case "+survey":
                 case "+passage":
                 case "+travel":
-                case "+stakeout":
                 case "+relaypair":
                 case "+relayfleet":
                 case "+build":

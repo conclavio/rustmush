@@ -14,12 +14,6 @@ namespace TacSim.UI
         public bool IsStrandedEnd;
     }
 
-    public sealed class AtlasCheckpointEntry
-    {
-        public string Name = string.Empty;
-        public string Way = string.Empty;
-    }
-
     public sealed class ProxySeatOfferEntry
     {
         public string SeatId = string.Empty;
@@ -31,25 +25,9 @@ namespace TacSim.UI
 
     public sealed class TravelSeatsOrdersSnapshot
     {
-        // Travel & Stakeout
-        public bool HasTravelStatus;
-        public bool IsTraveling;
-        public bool IsAboardCarrier;
-        public bool IsStranded;
-        public bool IsHeld;
-        public string TravelStatusText = string.Empty;
-        public string StandingVehicle = string.Empty;
+        // The roads out of here
         public string TravelNotice = string.Empty;
         public readonly List<AtlasTravelRouteEntry> Routes = new List<AtlasTravelRouteEntry>();
-
-        public string ActiveWatchCheckpoint = string.Empty;
-        public string ActiveWatchWay = string.Empty;
-        public string WatchNotice = string.Empty;
-        public readonly List<AtlasCheckpointEntry> Checkpoints = new List<AtlasCheckpointEntry>();
-
-        public string HeldTarget = string.Empty;
-        public string PendingInterceptTarget = string.Empty;
-        public string InterceptNotice = string.Empty;
 
         // Proxy Seats
         public bool HasSeatsData;
@@ -62,9 +40,10 @@ namespace TacSim.UI
 
     /// <summary>
     /// Wave S pure parser, stateful line folder, and safe command builder for:
-    /// - Atlas Travel, Checkpoint Watch & Interception (+travel, +travel/status, +stakeout, +intercept)
+    /// - The roads out of here (+travel)
     /// - Proxy Seats & Crew Call (+seat/list, +seat/accept, +seat/decline, +seat/activate, +seat/leave)
-    /// The orders beside the seats are a section of `port.network`. Their commands are here (+orders/ack, +order).
+    /// The commands of a journey, a watch and an order to wait are here too, which `atlas.travel` shows (`TacSimTravelFeeds.cs`),
+    /// and those of the orders beside the seats (+orders/ack, +order), which are a section of `port.network`.
     /// </summary>
     public sealed class TacSimTravelSeatsOrdersState
     {
@@ -73,13 +52,8 @@ namespace TacSim.UI
             None = 0,
             TravelRoutes = 1,
             TravelStranded = 2,
-            StakeoutList = 3,
-            SeatsList = 4
+            SeatsList = 3
         }
-
-        private static readonly Regex StandingVehicleRx = new Regex(
-            @"^The\s+(.+?)\s+stands here;\s*board it and it will take you\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex RouteRowRx = new Regex(
             @"^(.+?)\s+by\s+(\S+)\s+via the\s+(.+?)\s+(moments|about\s+\d+\s+(?:seconds?|minutes?))(?:\s+\(leaves from\s+(.+?)\))?$",
@@ -87,50 +61,6 @@ namespace TacSim.UI
 
         private static readonly Regex StrandedRowRx = new Regex(
             @"^(.+?)\s+(moments|about\s+\d+\s+(?:seconds?|minutes?))$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex AboardCarrierRx = new Regex(
-            @"^You are aboard the\s+(.+?),\s*under way:\s*leg\s+(\d+)\s+of\s+(\d+),\s*bound for\s+(.+?);\s*it arrives in\s+(.+?)\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex AboardVehicleRx = new Regex(
-            @"^You are aboard the\s+(.+?):\s*(.+)$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex StrandedStatusRx = new Regex(
-            @"^You are stopped on the\s+(.+?),\s*(\d+)\s+checkpoints?\s+along;",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex OnRoadStatusRx = new Regex(
-            @"^(?:On the\s+.+?,\s*past\s+.+?;|At the end of the\s+.+\.)",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex HeldStatusRx = new Regex(
-            @"^(.+?)\s+is stopped at\s+(.+?)\s+by\s+(.+?)\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex CheckpointRowRx = new Regex(
-            @"^(.+?)\s+on the\s+(.+)$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex SettleWatchRx = new Regex(
-            @"^You settle in at\s+(.+?)\.\s*Anything that comes along the\s+(.+?)\s+stops in front of you;",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex HoldTargetRx = new Regex(
-            @"^You hold the\s+(.+?)\s+here\s+\(\+intercept/release lets it go\)\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex WaitTargetRx = new Regex(
-            @"^You wait for the\s+(.+?):\s*if it comes this way,\s*you stop it\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex ReleaseHoldRx = new Regex(
-            @"^You (?:let the|release the hold on the)\s+(.+?)\s*(?:go on\.|go\.|\.)$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex StopWaitingRx = new Regex(
-            @"^You stop waiting for the\s+(.+?)\.$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex SeatRowRx = new Regex(
@@ -158,24 +88,8 @@ namespace TacSim.UI
 
         public void Reset()
         {
-            Snapshot.HasTravelStatus = false;
-            Snapshot.IsTraveling = false;
-            Snapshot.IsAboardCarrier = false;
-            Snapshot.IsStranded = false;
-            Snapshot.IsHeld = false;
-            Snapshot.TravelStatusText = string.Empty;
-            Snapshot.StandingVehicle = string.Empty;
             Snapshot.TravelNotice = string.Empty;
             Snapshot.Routes.Clear();
-
-            Snapshot.ActiveWatchCheckpoint = string.Empty;
-            Snapshot.ActiveWatchWay = string.Empty;
-            Snapshot.WatchNotice = string.Empty;
-            Snapshot.Checkpoints.Clear();
-
-            Snapshot.HeldTarget = string.Empty;
-            Snapshot.PendingInterceptTarget = string.Empty;
-            Snapshot.InterceptNotice = string.Empty;
 
             Snapshot.HasSeatsData = false;
             Snapshot.SeatsNotice = string.Empty;
@@ -199,9 +113,10 @@ namespace TacSim.UI
 
         public static string BuildTravelCancelCommand() => "+travel/cancel";
 
+        /// <summary>With the whole name: `+stakeout` takes that before a part of another's.</summary>
         public static string BuildStakeoutStartCommand(string checkpoint)
         {
-            string clean = SanitizeToken(checkpoint, 64);
+            string clean = SanitizeToken(checkpoint, int.MaxValue);
             return string.IsNullOrEmpty(clean) ? null : "+stakeout " + clean;
         }
 
@@ -293,24 +208,14 @@ namespace TacSim.UI
             if (trimmed == "You know no road out of here.")
             {
                 Snapshot.Routes.Clear();
-                Snapshot.StandingVehicle = string.Empty;
                 Snapshot.TravelNotice = trimmed;
                 _stream = StreamMode.None;
-                return true;
-            }
-
-            Match sv = StandingVehicleRx.Match(trimmed);
-            if (sv.Success)
-            {
-                Snapshot.StandingVehicle = sv.Groups[1].Value.Trim();
-                Snapshot.TravelNotice = trimmed;
                 return true;
             }
 
             if (trimmed == "From here you can travel to:")
             {
                 Snapshot.Routes.Clear();
-                Snapshot.StandingVehicle = string.Empty;
                 Snapshot.TravelNotice = string.Empty;
                 _stream = StreamMode.TravelRoutes;
                 return true;
@@ -319,7 +224,6 @@ namespace TacSim.UI
             if (trimmed == "From here on the road you can go to:")
             {
                 Snapshot.Routes.Clear();
-                Snapshot.StandingVehicle = string.Empty;
                 Snapshot.TravelNotice = "Stranded on the road — pick an end to continue.";
                 _stream = StreamMode.TravelStranded;
                 return true;
@@ -364,168 +268,6 @@ namespace TacSim.UI
                     });
                     return true;
                 }
-            }
-
-            // ---- Travel Status (+travel/status) ----
-            if (trimmed == "You are not traveling.")
-            {
-                Snapshot.HasTravelStatus = true;
-                Snapshot.IsTraveling = false;
-                Snapshot.IsAboardCarrier = false;
-                Snapshot.IsStranded = false;
-                Snapshot.IsHeld = false;
-                Snapshot.TravelStatusText = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (AboardCarrierRx.IsMatch(trimmed))
-            {
-                Snapshot.HasTravelStatus = true;
-                Snapshot.IsTraveling = true;
-                Snapshot.IsAboardCarrier = true;
-                Snapshot.IsStranded = false;
-                Snapshot.IsHeld = false;
-                Snapshot.TravelStatusText = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (AboardVehicleRx.IsMatch(trimmed))
-            {
-                Snapshot.HasTravelStatus = true;
-                Snapshot.IsTraveling = true;
-                Snapshot.IsAboardCarrier = false;
-                Snapshot.IsStranded = false;
-                Snapshot.IsHeld = trimmed.Contains("is stopped at");
-                Snapshot.TravelStatusText = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (StrandedStatusRx.IsMatch(trimmed))
-            {
-                Snapshot.HasTravelStatus = true;
-                Snapshot.IsTraveling = false;
-                Snapshot.IsAboardCarrier = false;
-                Snapshot.IsStranded = true;
-                Snapshot.IsHeld = false;
-                Snapshot.TravelStatusText = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (OnRoadStatusRx.IsMatch(trimmed))
-            {
-                Snapshot.HasTravelStatus = true;
-                Snapshot.IsTraveling = true;
-                Snapshot.IsAboardCarrier = false;
-                Snapshot.IsStranded = false;
-                Snapshot.IsHeld = false;
-                Snapshot.TravelStatusText = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (HeldStatusRx.IsMatch(trimmed))
-            {
-                Snapshot.HasTravelStatus = true;
-                Snapshot.IsTraveling = true;
-                Snapshot.IsAboardCarrier = false;
-                Snapshot.IsStranded = false;
-                Snapshot.IsHeld = true;
-                Snapshot.TravelStatusText = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            // ---- Checkpoint Watch (+stakeout) ----
-            if (trimmed == "No road out of here has a checkpoint you could watch.")
-            {
-                Snapshot.Checkpoints.Clear();
-                Snapshot.WatchNotice = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (trimmed == "Checkpoints you could watch from here:")
-            {
-                Snapshot.Checkpoints.Clear();
-                Snapshot.WatchNotice = string.Empty;
-                _stream = StreamMode.StakeoutList;
-                return true;
-            }
-
-            if (trimmed.StartsWith("+stakeout <checkpoint>", StringComparison.Ordinal))
-            {
-                if (_stream == StreamMode.StakeoutList) _stream = StreamMode.None;
-                return true;
-            }
-
-            if (indented && _stream == StreamMode.StakeoutList)
-            {
-                Match cm = CheckpointRowRx.Match(trimmed);
-                if (cm.Success)
-                {
-                    Snapshot.Checkpoints.Add(new AtlasCheckpointEntry
-                    {
-                        Name = cm.Groups[1].Value.Trim(),
-                        Way = cm.Groups[2].Value.Trim()
-                    });
-                    return true;
-                }
-            }
-
-            Match sw = SettleWatchRx.Match(trimmed);
-            if (sw.Success)
-            {
-                Snapshot.ActiveWatchCheckpoint = sw.Groups[1].Value.Trim();
-                Snapshot.ActiveWatchWay = sw.Groups[2].Value.Trim();
-                Snapshot.WatchNotice = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (trimmed == "You give up the watch.")
-            {
-                Snapshot.ActiveWatchCheckpoint = string.Empty;
-                Snapshot.ActiveWatchWay = string.Empty;
-                Snapshot.WatchNotice = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            // ---- Intercept (+intercept) ----
-            Match ht = HoldTargetRx.Match(trimmed);
-            if (ht.Success)
-            {
-                Snapshot.HeldTarget = ht.Groups[1].Value.Trim();
-                Snapshot.InterceptNotice = trimmed;
-                return true;
-            }
-
-            Match wt = WaitTargetRx.Match(trimmed);
-            if (wt.Success)
-            {
-                Snapshot.PendingInterceptTarget = wt.Groups[1].Value.Trim();
-                Snapshot.InterceptNotice = trimmed;
-                return true;
-            }
-
-            Match rh = ReleaseHoldRx.Match(trimmed);
-            if (rh.Success)
-            {
-                Snapshot.HeldTarget = string.Empty;
-                Snapshot.InterceptNotice = trimmed;
-                return true;
-            }
-
-            Match stw = StopWaitingRx.Match(trimmed);
-            if (stw.Success)
-            {
-                Snapshot.PendingInterceptTarget = string.Empty;
-                Snapshot.InterceptNotice = trimmed;
-                return true;
             }
 
             // ---- Proxy Seats (+seat/*) ----

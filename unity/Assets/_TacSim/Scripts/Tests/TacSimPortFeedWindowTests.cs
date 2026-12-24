@@ -118,6 +118,8 @@ namespace TacSim.Tests
         [TestCase(SocialModalTab.PartySquad, "", @"party {""sections"":[""parties"",""invitations""]}")]
         [TestCase(SocialModalTab.QuartersRelay, "", @"home {""sections"":[""homes"",""guest_of""]}|port.network {""sections"":[""relays""]}|port.operations {""sections"":[""stations""]}")]
         [TestCase(SocialModalTab.LogAndLaw, "", @"port.network {""sections"":[""law_receipts""]}|port.operations {""sections"":[""notes""]}")]
+        // The roads out of here still ask with a command (CL.57b).
+        [TestCase(SocialModalTab.TravelWatch, "+travel", @"atlas.travel {""sections"":[""journey"",""watch""]}")]
         [TestCase(SocialModalTab.SeatsOrders, "+seat/list", @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}")]
         public void ASquadTabAsksOnceWhenItOpens_AndSendsNoCommand(SocialModalTab tab, string stillText, string asks)
         {
@@ -133,6 +135,7 @@ namespace TacSim.Tests
             Feeds.Refresh("port.operations", "notes", "stations");
             Feeds.Refresh("party", "parties", "invitations");
             Feeds.Refresh("home", "homes", "guest_of");
+            Feeds.Refresh("atlas.travel", "journey", "watch");
             _server.Pass(AnsweredMs);
             CollectionAssert.IsEmpty(_server.Asked, "a window that closed asks for nothing");
         }
