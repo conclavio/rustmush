@@ -20,8 +20,7 @@ const LISTS: [(&str, &str, bool); 7] = [
 ];
 
 /// The packs whose version the code compares with that of a running world.
-const VERSIONS: [(&str, &str); 3] = [
-    ("hardware/governed_hardware.json", "HARDWARE_VERSION"),
+const VERSIONS: [(&str, &str); 2] = [
     ("lane/ceres_phobos.json", "LANE_VERSION"),
     ("industry/recipes-v2.json", "INDUSTRY_RECIPES_VERSION"),
 ];

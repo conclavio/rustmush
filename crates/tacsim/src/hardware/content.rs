@@ -4,7 +4,7 @@ use mush_economy::core_integration::CoreClass;
 use serde::{Deserialize, Serialize};
 
 pub const PACK: &str = "tacsim.pack.governed_hardware";
-pub const VERSION: u32 = crate::definitions::content::shipped::HARDWARE_VERSION;
+pub const VERSION: u32 = 1;
 pub const CATALOGUE: &str = "tacsim.hardware.catalogue";
 pub const INTEGRATE: &str = "core_integrate";
 pub const REFIT: &str = "core_refit";

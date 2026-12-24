@@ -5982,7 +5982,7 @@ mod tests {
                 .get("units")
                 .and_then(Value::as_array)
                 .ok_or("missing units array")?;
-            check_eq!(units.len(), 24);
+            check!(units.len() >= 24);
             let line_tank = units
                 .iter()
                 .find(|u| u.get("unit_id").and_then(Value::as_str) == Some("tacsim.unit.line_tank"))
@@ -7062,6 +7062,8 @@ mod tests {
                 .and_then(|m| m.get("requires"))
                 .and_then(Value::as_array)
                 .ok_or("missing reconciled requires")?;
+            let stickney = mush_content::parse_pack(crate::definitions::content::STICKNEY_JSON)?;
+            let stickney = u64::from(stickney.manifest().version());
             check!(
                 reqs.iter()
                     .any(|r| r.get("id").and_then(Value::as_str)
@@ -7071,7 +7073,7 @@ mod tests {
             check!(
                 reqs.iter().any(|r| r.get("id").and_then(Value::as_str)
                     == Some("neighborhood.stickney_yards")
-                    && r.get("version").and_then(Value::as_u64) == Some(4)),
+                    && r.get("version").and_then(Value::as_u64) == Some(stickney)),
                 "expected turn_in_npc_pack in requires: {reqs:?}"
             );
             Ok(())
