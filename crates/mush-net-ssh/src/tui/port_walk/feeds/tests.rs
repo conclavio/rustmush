@@ -1,5 +1,7 @@
 //! The port drawer and the walk view against the recorded server (doc 53 unit CL.31).
 
+#![cfg(test)]
+
 use super::super::super::recorded_server::{ANSWERED, RecordedServer};
 use super::*;
 
@@ -185,6 +187,16 @@ fn another_room_asks_again_for_what_is_on_the_screen() {
     assert_eq!(asked(&mut server).len(), 1);
     hides(&mut server, &["strategic ore"]);
     shows(&mut server, &["No asks loaded"]);
+}
+
+/// The quarry names the port that pays the most for the ore in the hold.
+#[test]
+fn the_quarry_asks_for_the_hold_and_the_bulletins() {
+    let mut server = RecordedServer::new();
+    server.press(b"\x1bq");
+    server.pass(ANSWERED);
+    let hold = json!({ "sections": ["ship", "market_bulletins"] });
+    assert_eq!(asked(&mut server), [hold]);
 }
 
 // ---- what is not known ----

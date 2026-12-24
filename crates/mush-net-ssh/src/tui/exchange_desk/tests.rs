@@ -1,5 +1,7 @@
 //! The Exchange desk against the recorded server (doc 53 unit CL.31).
 
+#![cfg(test)]
+
 use mush_proto::{OutputEvent, RichText};
 use serde_json::json;
 
@@ -139,6 +141,30 @@ fn away_from_a_port_the_lists_of_the_port_say_so() {
         }
         desk(&mut server, number);
         shows(&mut server, &["You are not at a market here."]);
+    }
+}
+
+/// The order book is that of the port where one stands, and what is the player's own is not.
+#[test]
+fn another_room_asks_again_for_the_lists_of_the_port() {
+    let room = |id: &str| {
+        OutputEvent::Room(mush_proto::RoomView {
+            id: id.into(),
+            name: "Exchange Hall".to_owned(),
+            zone: None,
+            desc: "The trading floor.".into(),
+            contents: Vec::new(),
+            exits: Vec::new(),
+            ambient: std::collections::BTreeMap::new(),
+        })
+    };
+    for (number, asks) in [(b"1", 1), (b"2", 1), (b"3", 0)] {
+        let mut server = RecordedServer::new();
+        desk(&mut server, number);
+        server.deliver(&room("#1"));
+        server.deliver(&room("#2"));
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server).len(), asks);
     }
 }
 
