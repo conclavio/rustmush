@@ -5305,13 +5305,8 @@ fn tac_decoy(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         let Some(ship) = active.bubble.ships.get(&ship_id) else {
             return Err(CmdError::msg("Ship not found in active space bubble."));
         };
-        if ship.status != HullStatus::Operational {
-            return Err(CmdError::msg(
-                "Cannot deploy decoys while hull is disabled.",
-            ));
-        }
-        if ship.decoys_remaining == 0 {
-            return Err(CmdError::msg("No ECM decoy canisters remaining."));
+        if let Some(refusal) = ship.decoy_refusal() {
+            return Err(CmdError::msg(refusal));
         }
         ship_id
     };
@@ -7503,7 +7498,7 @@ fn helm_repair(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             let waiting = ship
                 .crits
                 .iter()
-                .find(|crit| !patch_in_hand(ship, **crit))
+                .find(|crit| !ship.patch_in_hand(**crit))
                 .or_else(|| ship.crits.first());
             let Some(&next) = waiting else {
                 return Err(CmdError::msg(
@@ -7529,7 +7524,7 @@ fn helm_repair(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             }
             parsed
         };
-        (ship_id, target, patch_in_hand(ship, target))
+        (ship_id, target, ship.patch_in_hand(target))
     };
 
     if !ordered {
@@ -7578,11 +7573,6 @@ pub(crate) fn patch_news(event: &super::bubble::SpaceCombatEvent) -> Option<(&st
         )),
         _ => None,
     }
-}
-
-/// Whether damage control has a patch on `crit` in hand or waiting its turn.
-fn patch_in_hand(ship: &SpaceShipState, crit: SubsystemCrit) -> bool {
-    ship.patches.iter().any(|p| p.crit == crit && p.in_hand())
 }
 
 /// How the patch on `crit` stands, for the crew member who asked: the seconds left, or the work
@@ -9097,9 +9087,29 @@ mod space_engineering_tests {
             check_eq!(ship.decoys_remaining, 1);
             check_eq!(ship.active_decoy_ms, 15_000);
         }
+        // Review 53a B-423: a second press while that one is up says why and spends nothing.
+        let again = tw.run(ew, "+tac/decoy");
+        check!(has_cmd_error(&again));
+        check!(sys_contains(&again, "already up for another 15 s"));
+        let ship = |tw: &mut mush_testkit::TestWorld| -> Result<SpaceShipState, &'static str> {
+            tw.world_mut()
+                .module_state_mut::<SpaceBubbleBook>()
+                .and_then(|b| b.active_for_hull_mut(hull))
+                .and_then(|a| {
+                    let _ = a
+                        .bubble
+                        .step_wall_ms_at(super::super::bubble::DECOY_ACTIVE_MS, 1_000);
+                    a.bubble.ships.get("hull.dray").cloned()
+                })
+                .ok_or("missing bubble")
+        };
+        let later = ship(&mut tw)?;
+        check_eq!((later.decoys_remaining, later.active_decoy_ms), (1, 0));
         let out2 = tw.exec_ok(ew, "+tac/decoy");
         check!(sys_contains(&out2, "0 remaining"));
-        check!(has_cmd_error(&tw.run(ew, "+tac/decoy")));
+        let _ = ship(&mut tw)?;
+        let empty = tw.run(ew, "+tac/decoy");
+        check!(sys_contains(&empty, "No ECM decoy canisters remaining."));
         Ok(())
     }
 
