@@ -1166,6 +1166,43 @@ when somebody asks for its replay. Ask for the section again after a refusal, an
 No change of this section is told. Ask when the player opens the list, and give them a way to refresh.
 The samples are `port_trade_matches.json` and `port_trade_ship_runs.json`, beside those of the other feeds.
 
+## The score of a match
+
+The server counts shots, hits and kills, and it puts them in words. A client prints those words and
+counts nothing: not from the notices, and not from the rows of a replay. The code is
+`crates/tacsim/src/arena/score.rs`.
+
+- A **shot** counts when its round comes down. One still in the air does not count yet.
+- A **hit** is a round that landed on the other side.
+- A **kill** counts for the one unit whose round destroyed a unit of the other side.
+
+**During a match**, `arena.cockpit` has `score` for the pilot's own unit alone: `shots`, `hits`,
+`kills` and `text`, such as `5/9 shots hit (55%), 2 kills`. It is null until a round of theirs has come
+down. One frame is enough, so it survives a reload and a restart of the server.
+
+It says no more than the pilot's notices did. `Hit.` and `Target destroyed.` are told whether or not the
+sensors hold the target, but whose side it is on is not. So a round on the pilot's own side is left out
+only while their own platform reads that contact as friendly. On any other target it counts, since a count
+that stood still after `Hit.` would give the friend away.
+
+**After a match**, `arena.replay` has the whole count, wherever the playback stands and even when shots or
+keyframes were cut from the replay. Every round on one's own side is left out here.
+
+| Key | Value |
+| --- | --- |
+| `score` | `[shots, hits, kills]` of each unit, in the order of `roster` |
+| `score_text.units` | The same in words, a line for each unit |
+| `score_text.red`, `score_text.blue` | The score of each side, such as `Red: 6/11 shots hit (54%), 2 kills` |
+| `score_text.best`, `best_unit` | The unit with the best score, in words and as an index of `roster`. Three points for a kill and one for a hit. Null when nobody hit anything |
+| `score_text.report` | A report of the match to copy |
+
+A match kept from before the score has none in the store. The server then counts the rows that it kept, so
+a client gets the same keys. If shots had been cut from that replay, they are missing from its score.
+So is what a lost page of the tape held (`cut` has `page`).
+
+The sample is `web/src/lib/fixtures/replay/replay_score.json`. Its rows do not add up to its score, so a
+client that counts for itself fails the test. All three clients are held to it.
+
 ## The bridge in space.cockpit
 
 `space.cockpit` goes to everybody aboard a ship: at once when one of these keys changes, once a second

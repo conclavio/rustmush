@@ -491,6 +491,9 @@ export interface CockpitFrame {
    * cut G.12a; decoded by G.12c): `true` free, `false` hold, `null` from a
    * server that does not send it — which reads as free, the default. */
   weapons_free: boolean | null;
+  /** The pilot's own shots, hits and kills, as the server counted and worded them (doc 53 unit
+   * CL.16): `5/9 shots hit (55%), 2 kills`. `null` until a round of theirs has come down. */
+  score: string | null;
   /** The `SPEED` ceilings, kph (doc 21 cut G.12a): the top speed forward and
    * the reverse ceiling as a positive number, so a client steps and clamps
    * without a round trip; `null` from a server that does not send them. */
@@ -1160,6 +1163,7 @@ export function decodeCockpitFrame(data: unknown): CockpitFrame | null {
     unit_type: optStr(data.unit_type, 64),
     // Doc 21 cut G.12a's keys, read by the picture's `f`, `w` and `s` (G.12c).
     weapons_free: typeof data.weapons_free === "boolean" ? data.weapons_free : null,
+    score: isObj(data.score) ? optStr(data.score.text, 80) : null,
     max_speed_kph: optInt(data.max_speed_kph),
     reverse_kph: optInt(data.reverse_kph),
     campaign: decodeCampaign(data.campaign),

@@ -4563,20 +4563,13 @@ impl TuiApp {
             let next_hl = doc.adjacent_highlight_ms(t, 1);
             let prev_wreck = doc.adjacent_wreck_ms(t, -1);
             let next_wreck = doc.adjacent_wreck_ms(t, 1);
-            let top_gun_idx = doc.scorecard().top_gun.map(|(i, _, _, _)| i);
-            let aar = doc.format_after_action_report();
+            let best = doc.best_unit();
+            let report = doc.report();
             (
-                times,
-                end_ms,
-                prev_hl,
-                next_hl,
-                prev_wreck,
-                next_wreck,
-                top_gun_idx,
-                aar,
+                times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, best, report,
             )
         });
-        let Some((times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, top_gun_idx, aar)) =
+        let Some((times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, best, report)) =
             doc_meta
         else {
             return false;
@@ -4634,16 +4627,20 @@ impl TuiApp {
                 }
             }
             Key::Char('g' | 'G') => {
-                if let Some(idx) = top_gun_idx
-                    && let Ok(f) = u16::try_from(idx)
+                if let Some(best) = best
                     && let Some(p) = self.picture.as_mut()
                 {
-                    p.focus = f;
+                    p.focus = best;
                     self.pixel.invalidate_last_sent();
                 }
             }
             Key::Char('C') => {
-                self.queue_osc52_copy(&aar, "Copied replay After-Action Report to clipboard.");
+                if let Some(report) = report {
+                    self.queue_osc52_copy(
+                        &report,
+                        "Copied replay After-Action Report to clipboard.",
+                    );
+                }
             }
             Key::Char('u') | Key::Tab => self.local_action(LocalAction::PictureFocus, r),
             Key::Char('x') => self.local_action(LocalAction::PictureClose, r),
@@ -7594,7 +7591,7 @@ impl TuiApp {
                 let end_ms = doc.end_ms();
                 let has_hl = !doc.combat_highlight_times_ms().is_empty();
                 let has_wrecks = !doc.destroyed().is_empty();
-                let has_top = doc.scorecard().top_gun.is_some();
+                let has_top = doc.best_unit().is_some();
                 if end_ms > 0 {
                     consider("replay play pause", &|| PaletteEntry {
                         insert: String::new(),
@@ -9421,7 +9418,7 @@ impl TuiApp {
             };
             let (status, shots, wrecks) = (
                 pane(super::replay::status_rows),
-                pane(super::replay::weapons_rows),
+                pane(super::replay::picture_shots_rows),
                 pane(super::replay::damage_rows),
             );
             cockpit_text::draw_replay_panel(
@@ -15257,6 +15254,39 @@ mod tests {
         bare.apply_event(&replay_ground());
         bare.apply_event(&cockpit_cleared());
         assert!(bare.panels().get(ARENA_MAP_FEED).is_none());
+    }
+
+    /// Doc 53 unit CL.16: under the picture on a small terminal the score takes the place of
+    /// neither the shots nor the line that says that the match was cut.
+    #[test]
+    fn cl16_the_score_leaves_the_cut_and_the_shots_under_a_small_picture() {
+        let mut data = arena_json(include_str!(
+            "../../../../web/src/lib/fixtures/replay/replay_score.json"
+        ));
+        data["schema"] = serde_json::json!({ "id": REPLAY_FEED, "version": 1, "shape": "replay" });
+        data["shots"] = (6..=9)
+            .flat_map(|s| [[s * 1_000, 0], [s * 1_000 + 500, 1]])
+            .map(|[t, shooter]| serde_json::json!([t, shooter, 2, "miss"]))
+            .collect();
+        let mut app = picture_app();
+        app.pixel.probe_sent(Instant::now());
+        app.pixel.graphics_reply(true);
+        app.apply_event(&arena_keyframe(REPLAY_FEED, data));
+        app.handle_key(Key::Ctrl('g'), &mut InputResult::default());
+        assert_eq!(app.pixel_kind(), PictureKind::Replay);
+        app.handle_key(Key::Char('.'), &mut InputResult::default());
+        let small = super::super::frame_text(&mut app, 120, 34);
+        assert!(small.contains("Cut: shots to 0:09 kept."), "{small}");
+        assert!(small.contains("5/9 shots hit (55%), 1 kill"), "{small}");
+        let shots = small.matches(" at BA: miss").count();
+        assert_eq!(shots, 8, "every row of the pane is a shot:\n{small}");
+        // With room for both, the score stands under the shots.
+        let tall = super::super::frame_text(&mut app, 160, 60);
+        assert_eq!(tall.matches(" at BA: miss").count(), 8, "{tall}");
+        assert!(
+            tall.contains("Red: 6/11 shots hit (54%), 2 kills"),
+            "{tall}"
+        );
     }
 
     /// **`available: false` closes the picture** (16b cut I.2): the viewer left

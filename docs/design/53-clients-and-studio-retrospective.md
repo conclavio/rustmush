@@ -1642,7 +1642,8 @@ lead would have built if nothing were said. Numbers are provisional.
 - **Alternative:** each client counts from the rows, and one shared fixture holds all three to the same answer.
 - **Why:** the document now names the killer. The web and Unity use that, and the terminal still guesses, so it
   credits one wreck to several units (B-144). The browser's own tally starts again at zero on a reload.
-- **Ruled 2026-12-21: at the default.**
+- **Ruled 2026-12-21: at the default.** Built as CL.16. The rule of the count is in
+  `docs/interface/08-panel-feeds.md`, "The score of a match".
 
 ### Content Studio
 

@@ -43,16 +43,16 @@
   } from "$lib/cockpit";
   import {
     composeReplayWindow,
-    computeReplayScorecard,
     findAdjacentReplayHighlightMs,
     findAdjacentReplayWreckMs,
-    formatReplayAfterActionReport,
     formatReplayFocusUnitBadge,
     frameAt,
     listReplayShotRows,
     listReplayWreckRows,
     liveView,
+    replayPins,
     replayView,
+    sidesStanding,
     WAITING_FOR_THE_REPLAY,
     type ReplayShotFilter,
   } from "$lib/replay";
@@ -262,7 +262,7 @@
   let copiedAar = $state(false);
 
   async function copyReplayAar(): Promise<void> {
-    if (!doc || !(await copyText(formatReplayAfterActionReport(doc)))) return;
+    if (!doc?.score || !(await copyText(doc.score.report))) return;
     copiedAar = true;
     setTimeout(() => {
       copiedAar = false;
@@ -287,9 +287,11 @@
         ? replayView(doc, frame, win, app.replay.cursorMs)
         : null,
   );
-  const scorecard = $derived(
-    !live && doc !== null ? computeReplayScorecard(doc, app.replay.cursorMs) : null,
-  );
+  // The score is the server's and the whole match's. Who still stands is the picture's, at the
+  // cursor.
+  const score = $derived(live ? null : (doc?.score ?? null));
+  const standing = $derived(!live && doc !== null ? sidesStanding(doc, app.replay.cursorMs) : null);
+  const pins = $derived(!live && doc !== null ? replayPins(doc) : []);
   const liveTeamTally = $derived.by(() => {
     if (!live || observer === null) return null;
     let redAlive = 0;
@@ -318,15 +320,11 @@
     return `Focus: ${u.callsign} (#${u.id} ${kind} · ${status})`;
   });
   const focusUnitBadge = $derived(
-    !live && doc !== null && scorecard !== null
-      ? formatReplayFocusUnitBadge(doc, scorecard, app.replay.focus, app.replay.cursorMs)
+    !live && doc !== null
+      ? formatReplayFocusUnitBadge(doc, app.replay.focus, app.replay.cursorMs)
       : null,
   );
-  const topGunFocusIdx = $derived.by(() => {
-    if (live || doc === null || !scorecard?.topGun) return null;
-    const idx = doc.roster.findIndex((r) => r.callsign === scorecard.topGun!.callsign);
-    return idx >= 0 ? idx : null;
-  });
+  const topGunFocusIdx = $derived(score?.best?.unit ?? null);
   const focusCallsign = $derived(doc?.roster[app.replay.focus]?.callsign ?? null);
   const prevHighlightMs = $derived(
     !live && doc !== null && doc.end_ms > 0
@@ -370,8 +368,8 @@
     return { all: units.length, red, blue } as const;
   });
   const teamLeadBadge = $derived.by(() => {
-    if (!scorecard) return null;
-    const diff = scorecard.redAlive - scorecard.blueAlive;
+    if (!standing) return null;
+    const diff = standing.red.alive - standing.blue.alive;
     if (diff > 0) return { tone: "red", label: `Red +${diff}` };
     if (diff < 0) return { tone: "blue", label: `Blue +${Math.abs(diff)}` };
     return { tone: "even", label: "Tied" };
@@ -871,9 +869,9 @@
             <span><kbd>q</kbd>/<kbd>e</kbd>/<kbd>c</kbd> FP Look</span>
           </div>
         {/if}
-        {#if scorecard && doc.end_ms > 0 && scorecard.pins.length > 0}
+        {#if doc.end_ms > 0 && pins.length > 0}
           <div class="pin-track" aria-label="combat timeline markers">
-            {#each scorecard.pins as pin, pIdx (pIdx)}
+            {#each pins as pin, pIdx (pIdx)}
               {@const pinActive = Math.abs(app.replay.cursorMs - pin.tMs) <= 250}
               <button
                 type="button"
@@ -889,23 +887,23 @@
             {/each}
           </div>
         {/if}
-        {#if scorecard}
+        {#if standing}
           <div class="scorecard-strip" aria-label="replay combat scorecard">
             <span class="sc-red"
-              >Red {scorecard.redAlive}/{scorecard.redTotal} ({scorecard.redAccuracyPct}% acc)</span
+              >Red {standing.red.alive}/{standing.red.total}</span
             >
             <span class="sc-blue"
-              >Blue {scorecard.blueAlive}/{scorecard.blueTotal} ({scorecard.blueAccuracyPct}% acc)</span
+              >Blue {standing.blue.alive}/{standing.blue.total}</span
             >
             {#if teamLeadBadge}
               <span class="sc-lead" data-lead={teamLeadBadge.tone} aria-label="replay team lead"
                 >{teamLeadBadge.label}</span
               >
             {/if}
-            <span class="sc-meta"
-              >{scorecard.totalShots} shots · {scorecard.totalHits} hits ({scorecard.overallAccuracyPct}%) · {scorecard.totalWrecks} wrecks</span
-            >
-            {#if scorecard.topGun}
+            {#if score}
+              <span class="sc-meta" aria-label="match score">{score.red} · {score.blue}</span>
+            {/if}
+            {#if score?.best}
               <button
                 type="button"
                 class="sc-topgun"
@@ -921,7 +919,7 @@
                     app.replay.focus = topGunFocusIdx;
                     localReplay?.forget();
                   }
-                }}>Top Gun: {scorecard.topGun.callsign} ({scorecard.topGun.hits}H / {scorecard.topGun.kills}K)</button
+                }}>{score.best.text}</button
               >
             {/if}
             {#if focusUnitBadge}
@@ -965,7 +963,7 @@
         </div>
         {#each view.units as row, i (i)}
           {#if teamFilter === "all" || row.side === teamFilter}
-            {@const uStat = scorecard?.unitStats[i]}
+            {@const unitScore = score?.units[i]}
             <p class="line">
               <button
                 type="button"
@@ -978,8 +976,8 @@
                 }}>{row.callsign}</button
               >
               <span class="side" data-side={row.side}>{row.side}</span>
-              {#if uStat && uStat.shots > 0}
-                <span class="ustat">{uStat.hits}H/{uStat.shots}S{uStat.kills > 0 ? ` ${uStat.kills}K` : ""}</span>
+              {#if unitScore}
+                <span class="ustat">{unitScore}</span>
               {/if}
               <span class="where">{row.where}</span>
             </p>

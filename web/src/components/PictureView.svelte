@@ -152,7 +152,7 @@
     autoShow?: boolean;
     /** Optional caller-supplied status text shown while awaiting the first rendered frame. */
     waitingNote?: string;
-    /** Optional live match combat tally (`1K · 1/2H`) passed from CockpitScreen. */
+    /** The server's words for the pilot's score, passed from CockpitScreen. */
     combatTally?: string | null;
     /** Optional own terrain cover label (`Woods`, `Rubble`, etc.) passed from CockpitScreen. */
     terrainCover?: string | null;

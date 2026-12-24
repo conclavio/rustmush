@@ -40,35 +40,33 @@ namespace TacSim.Arena
     {
         public readonly long TimeMs;
         public readonly int RosterIndex;
-        /// <summary>Review B-192: Authoritative killer roster index (`-1` when unattributed or legacy 2-element row).</summary>
-        public readonly int KillerIndex;
-        /// <summary>True when wire row carried the 3rd authoritative killer field (`[t_ms, victim_idx, killer_or_null]`).</summary>
-        public readonly bool HasAuthoritativeKiller;
 
         public ArenaReplayWreck(long timeMs, int rosterIndex)
-            : this(timeMs, rosterIndex, -1, false)
-        {
-        }
-
-        public ArenaReplayWreck(long timeMs, int rosterIndex, int killerIndex, bool hasAuthoritativeKiller)
         {
             TimeMs = timeMs;
             RosterIndex = rosterIndex;
-            KillerIndex = killerIndex;
-            HasAuthoritativeKiller = hasAuthoritativeKiller;
         }
     }
 
-    public struct ArenaReplayTeamSummary
+    /// <summary>The score of the match, as the server counted and worded it (doc 53 unit CL.16). It is the
+    /// whole match's, wherever the playback stands. This client prints the words and counts nothing. A
+    /// server that sends none leaves them empty.</summary>
+    public sealed class ArenaReplayScore
     {
-        public int RedTotal;
-        public int BlueTotal;
-        public int RedShots;
-        public int RedHits;
-        public int RedAccuracyPct;
-        public int BlueShots;
-        public int BlueHits;
-        public int BlueAccuracyPct;
+        /// <summary>One line for each roster entry.</summary>
+        public readonly List<string> Units = new List<string>();
+        public string Red = string.Empty;
+        public string Blue = string.Empty;
+        public string Best = string.Empty;
+        /// <summary>The roster index that <see cref="Best"/> names, or -1 when nobody hit anything.</summary>
+        public int BestUnit = -1;
+        /// <summary>The report that COPY AAR copies.</summary>
+        public string Report = string.Empty;
+
+        public string OfUnit(int rosterIndex)
+        {
+            return rosterIndex >= 0 && rosterIndex < Units.Count ? Units[rosterIndex] : string.Empty;
+        }
     }
 
     public sealed class ArenaReplayDocument
@@ -88,11 +86,11 @@ namespace TacSim.Arena
         public int HoldRadiusCells;
         public bool Truncated;
         public readonly List<string> Cut = new List<string>();
-        public bool ShotsTruncated => Cut.Contains("shots");
         public readonly List<ArenaReplayRosterEntry> Roster = new List<ArenaReplayRosterEntry>();
         public readonly List<ArenaReplayKeyframe> Keyframes = new List<ArenaReplayKeyframe>();
         public readonly List<ArenaReplayShot> Shots = new List<ArenaReplayShot>();
         public readonly List<ArenaReplayWreck> Destroyed = new List<ArenaReplayWreck>();
+        public readonly ArenaReplayScore Score = new ArenaReplayScore();
     }
 
     public sealed class ArenaObserverUnit
@@ -312,17 +310,22 @@ namespace TacSim.Arena
                     long tMs = d[0].AsLong(-1);
                     int idx = d[1].AsInt(-1);
                     if (tMs < 0 || idx < 0 || idx >= n) continue;
-                    if (d.Count >= 3)
-                    {
-                        int killer = d[2].IsNull ? -1 : d[2].AsInt(-1);
-                        if (killer < 0 || killer >= n) killer = -1;
-                        doc.Destroyed.Add(new ArenaReplayWreck(tMs, idx, killer, hasAuthoritativeKiller: true));
-                    }
-                    else
-                    {
-                        doc.Destroyed.Add(new ArenaReplayWreck(tMs, idx));
-                    }
+                    doc.Destroyed.Add(new ArenaReplayWreck(tMs, idx));
                 }
+            }
+
+            var score = data["score_text"];
+            if (score.IsObject)
+            {
+                doc.Score.Red = CleanWord(score.Str("red", string.Empty), string.Empty, 80);
+                doc.Score.Blue = CleanWord(score.Str("blue", string.Empty), string.Empty, 80);
+                doc.Score.Best = CleanWord(score.Str("best", string.Empty), string.Empty, 80);
+                doc.Score.Report = CleanWord(score.Str("report", string.Empty), string.Empty, 600);
+                var units = score["units"].AsArray();
+                for (int i = 0; units != null && i < Math.Min(units.Count, n); i++)
+                    doc.Score.Units.Add(CleanWord(units[i].AsString(string.Empty), string.Empty, 80));
+                int best = data["best_unit"].IsNull ? -1 : data.Int("best_unit", -1);
+                doc.Score.BestUnit = best < n ? best : -1;
             }
 
             var cutArr = data["cut"].AsArray();
@@ -670,149 +673,6 @@ namespace TacSim.Arena
             if (frame.BetweenKeyframes)
                 return $"Between keyframes {frame.BeforeKeyframeIndex + 1} and {frame.AfterKeyframeIndex + 1}: interpolated smoothly (drawn, not recorded).";
             return $"Keyframe {frame.BeforeKeyframeIndex + 1} of {doc.Keyframes.Count} ({kfClock}): authoritative arena positions.";
-        }
-
-        /// <summary>
-        /// Review B-192 / B-209: Single authoritative replay scorecard shared across HUD, Brackets, Overview, and AAR.
-        /// Excludes unresolved `"flying"` shots and friendly fire from hits/kills/Top Gun; uses authoritative `by`
-        /// killer index when present and guards legacy fallback against `cut: ["shots"]`.
-        /// </summary>
-        public static void ComputeUnitScorecard(
-            ArenaReplayDocument doc,
-            float cursorMs,
-            out int[] unitShots,
-            out int[] unitHits,
-            out int[] unitKills,
-            out int topGunIdx)
-        {
-            topGunIdx = -1;
-            int n = doc != null && doc.Roster != null ? doc.Roster.Count : 0;
-            unitShots = n > 0 ? new int[n] : Array.Empty<int>();
-            unitHits = n > 0 ? new int[n] : Array.Empty<int>();
-            unitKills = n > 0 ? new int[n] : Array.Empty<int>();
-            if (n <= 0) return;
-
-            for (int i = 0; i < doc.Shots.Count; i++)
-            {
-                var s = doc.Shots[i];
-                if (s.TimeMs > cursorMs) continue;
-                if (string.Equals(s.Outcome, "flying", StringComparison.OrdinalIgnoreCase)) continue;
-                if (s.ShooterIndex < 0 || s.ShooterIndex >= n) continue;
-                unitShots[s.ShooterIndex]++;
-                bool friendlyFire = s.ShooterIndex == s.TargetIndex ||
-                    (s.TargetIndex >= 0 && s.TargetIndex < n &&
-                     doc.Roster[s.ShooterIndex].IsBlue == doc.Roster[s.TargetIndex].IsBlue);
-                if (!friendlyFire && string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase))
-                    unitHits[s.ShooterIndex]++;
-            }
-
-            bool shotsTruncated = doc.ShotsTruncated;
-            for (int i = 0; i < doc.Destroyed.Count; i++)
-            {
-                var w = doc.Destroyed[i];
-                if (w.TimeMs > cursorMs || w.RosterIndex < 0 || w.RosterIndex >= n) continue;
-                bool victimIsBlue = doc.Roster[w.RosterIndex].IsBlue;
-                int killer = -1;
-                if (w.HasAuthoritativeKiller)
-                {
-                    if (w.KillerIndex >= 0 && w.KillerIndex < n &&
-                        w.KillerIndex != w.RosterIndex &&
-                        doc.Roster[w.KillerIndex].IsBlue != victimIsBlue)
-                    {
-                        killer = w.KillerIndex;
-                    }
-                }
-                else if (!shotsTruncated)
-                {
-                    long bestHitTime = -1;
-                    for (int sIdx = 0; sIdx < doc.Shots.Count; sIdx++)
-                    {
-                        var s = doc.Shots[sIdx];
-                        if (s.TimeMs > w.TimeMs) continue;
-                        if (s.TargetIndex == w.RosterIndex &&
-                            string.Equals(s.Outcome, "hit", StringComparison.OrdinalIgnoreCase) &&
-                            s.ShooterIndex >= 0 && s.ShooterIndex < n &&
-                            s.ShooterIndex != w.RosterIndex &&
-                            doc.Roster[s.ShooterIndex].IsBlue != victimIsBlue &&
-                            s.TimeMs >= bestHitTime)
-                        {
-                            bestHitTime = s.TimeMs;
-                            killer = s.ShooterIndex;
-                        }
-                    }
-                }
-                if (killer >= 0) unitKills[killer]++;
-            }
-
-            int bestScore = 0;
-            for (int i = 0; i < n; i++)
-            {
-                int score = unitKills[i] * 100 + unitHits[i] * 10;
-                if (score > bestScore)
-                {
-                    bestScore = score;
-                    topGunIdx = i;
-                }
-            }
-        }
-
-        public static int FindTopGunUnitIndex(ArenaReplayDocument doc, float cursorMs)
-        {
-            ComputeUnitScorecard(doc, cursorMs, out _, out _, out _, out int topGunIdx);
-            return topGunIdx;
-        }
-
-        public static ArenaReplayTeamSummary ComputeTeamReplaySummary(ArenaReplayDocument doc, float cursorMs)
-        {
-            var summary = new ArenaReplayTeamSummary();
-            if (doc == null) return summary;
-            int n = doc.Roster.Count;
-            ComputeUnitScorecard(doc, cursorMs, out int[] unitShots, out int[] unitHits, out _, out _);
-            for (int i = 0; i < n; i++)
-            {
-                if (doc.Roster[i].IsBlue)
-                {
-                    summary.BlueTotal++;
-                    summary.BlueShots += unitShots[i];
-                    summary.BlueHits += unitHits[i];
-                }
-                else
-                {
-                    summary.RedTotal++;
-                    summary.RedShots += unitShots[i];
-                    summary.RedHits += unitHits[i];
-                }
-            }
-            summary.RedAccuracyPct = summary.RedShots > 0 ? Mathf.RoundToInt((summary.RedHits * 100f) / summary.RedShots) : 0;
-            summary.BlueAccuracyPct = summary.BlueShots > 0 ? Mathf.RoundToInt((summary.BlueHits * 100f) / summary.BlueShots) : 0;
-            return summary;
-        }
-
-        public static string FormatReplayAfterActionReport(
-            ArenaReplayDocument doc,
-            ArenaReplaySampledFrame frame,
-            ArenaReplayTeamSummary teamStats,
-            string topGunSummary = null)
-        {
-            if (doc == null) return string.Empty;
-            string modeTag = !string.IsNullOrEmpty(doc.Mode) && !string.Equals(doc.Mode, "skirmish", StringComparison.OrdinalIgnoreCase)
-                ? $" [{doc.Mode}]"
-                : string.Empty;
-            string outcomeTxt = FormatOutcomeWords(doc.Outcome, doc.Reason);
-            int redAlive = frame != null ? frame.RedAliveCount : teamStats.RedTotal;
-            int blueAlive = frame != null ? frame.BlueAliveCount : teamStats.BlueTotal;
-            int totalShots = teamStats.RedShots + teamStats.BlueShots;
-            int totalHits = teamStats.RedHits + teamStats.BlueHits;
-            int overallAcc = totalShots > 0 ? Mathf.RoundToInt((totalHits * 100f) / totalShots) : 0;
-            int wrecks = (teamStats.RedTotal - redAlive) + (teamStats.BlueTotal - blueAlive);
-            if (wrecks < 0) wrecks = 0;
-            var sb = new System.Text.StringBuilder(180);
-            sb.Append($"Match #{doc.MatchId}{modeTag} — {outcomeTxt} | ");
-            sb.Append($"Red {redAlive}/{teamStats.RedTotal} ({teamStats.RedAccuracyPct}% acc) vs Blue {blueAlive}/{teamStats.BlueTotal} ({teamStats.BlueAccuracyPct}% acc) | ");
-            sb.Append($"{totalHits}/{totalShots} hits ({overallAcc}%) · {wrecks} wrecks");
-            if (!string.IsNullOrWhiteSpace(topGunSummary))
-                sb.Append($" | {topGunSummary.Trim()}");
-            return sb.ToString();
         }
 
         private static string CleanWord(string raw, string fallback, int maxLen)

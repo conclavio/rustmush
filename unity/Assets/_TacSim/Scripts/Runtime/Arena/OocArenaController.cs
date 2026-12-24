@@ -390,9 +390,11 @@ namespace TacSim.Arena
         public int DriveWaypointCellX;
         public int DriveWaypointCellY;
         public string DriveWaypointLabel = string.Empty;
-        public int MatchKills;
-        public int MatchHits;
-        public int MatchMisses;
+        /// <summary>The pilot's own shots, hits and kills, as the server counted and worded them (doc 53
+        /// unit CL.16). Empty until a round of theirs has come down.</summary>
+        public string ScoreText = string.Empty;
+        /// <summary>The kills of that score, for the words of a streak.</summary>
+        public int ScoreKills;
 
         // Wave 197: Onboard Ship Engineering Simulator drill & transit telemetry (from `arena.cockpit` `ship_sim`)
         public bool IsShipSimPod;
@@ -2397,13 +2399,12 @@ namespace TacSim.Arena
             ulong matchId = (ulong)Math.Max(0L, d.Long("match", 0));
             if (matchId != 0 && prevMatchId != 0 && matchId != prevMatchId)
             {
-                State.MatchKills = 0;
-                State.MatchHits = 0;
-                State.MatchMisses = 0;
                 State.ArenaClockMs = 0L;
                 State.RecentNotices.Clear();
             }
             State.MatchId = matchId;
+            State.ScoreText = d["score"].IsObject ? TacSim.Net.MushProtocol.EscapeUnityRichText(d["score"].Str("text", string.Empty)) : string.Empty;
+            State.ScoreKills = d["score"].IsObject ? Math.Max(0, d["score"].Int("kills", 0)) : 0;
             if (TerrainGrid == null)
             {
                 BuildArenaTerrain(Catalog, TacSimTerrainDecoder.LoadStaticArena("proving_ground"));
@@ -3083,10 +3084,7 @@ namespace TacSim.Arena
                         SyncArenaTacticalVisuals();
                     }
 
-                    if (kind == "hit") State.MatchHits++;
-                    else if (kind == "miss") State.MatchMisses++;
-                    else if (kind == "kill") State.MatchKills++;
-                    else if (kind == "drive_arrived" || kind == "drive_no_route")
+                    if (kind == "drive_arrived" || kind == "drive_no_route")
                     {
                         State.HasDriveWaypoint = false;
                         SyncArenaTacticalVisuals();
@@ -3669,7 +3667,7 @@ namespace TacSim.Arena
         {
             if (!IsReplayModeActive || ActiveReplayDoc == null || ActiveReplayDoc.EndMs <= 0)
                 return false;
-            int topIdx = TacSimArenaReplayModel.FindTopGunUnitIndex(ActiveReplayDoc, ReplayCursorMs);
+            int topIdx = ActiveReplayDoc.Score.BestUnit;
             if (topIdx < 0 || topIdx >= ActiveReplayDoc.Roster.Count || topIdx == ReplayFocusUnitIndex)
                 return false;
             SelectReplayFocusUnit(topIdx);
