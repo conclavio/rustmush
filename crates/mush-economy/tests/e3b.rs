@@ -162,6 +162,15 @@ impl CustodyProvider for Stub {
     fn holds(&self, _w: &World, backing: &CustodyRef, _obj: ObjId) -> Option<bool> {
         self.handles(backing).then_some(true)
     }
+    fn check_move_into(
+        &self,
+        _r: &HookReadContext<'_>,
+        _a: ObjId,
+        _o: ObjId,
+        _b: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        Err(CustodyError::Refused("the stub provider refuses".into()))
+    }
     fn move_into(
         &self,
         _c: &mut mush_core::Ctx<'_>,

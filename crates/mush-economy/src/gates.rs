@@ -3,16 +3,18 @@
 
 use mush_core::{CmdError, Ctx, HookReadContext, ObjId, World};
 use mush_org::PrincipalId;
+use smol_str::SmolStr;
 
 use crate::amount::Amount;
 use crate::api::{self, WorldAuth};
 use crate::commands::{self, note_refusal};
 use crate::contract::{EconomicContract, TypedCondition};
 use crate::contract_live;
-use crate::engine::{AuthEval, counting_approvals, required_approvals};
+use crate::custody::WorldCustody;
+use crate::engine::{AuthEval, CustodyEval, counting_approvals, required_approvals};
 use crate::ids::{AccountId, ApprovalRequestId, ContractId, HoldId, ObligationId, VaultId};
 use crate::module::EconomyStore;
-use crate::plan::{CustodyOp, EconomyError, HoldOp, NamedResource};
+use crate::plan::{AssetOp, CustodyOp, EconomyError, HoldOp, NamedResource};
 use crate::record::{AccountStatus, ApprovalRequest, Hold, HoldPurpose, Vault, Verdict};
 
 /// **Who asks, in the world as it is**: all that a check or a line reads. A command's [`Ctx`] is
@@ -244,17 +246,75 @@ pub fn may_withdraw(
     object: ObjId,
     id: VaultId,
 ) -> Result<(), String> {
-    let w = read.world();
-    let ctx = &Asker { w, who };
-    let op = CustodyOp::Withdraw {
-        object,
-        vault: id,
-        to: who,
+    let (vault, to) = (id, who);
+    may_move(read, who, CustodyOp::Withdraw { object, vault, to })
+}
+
+/// **Whether `who` could put `object` into some vault**, as `@vault/deposit` has it: they carry it, or it
+/// lies beside them and is theirs. Which vault takes it is [`may_deposit`].
+#[must_use]
+pub fn may_put_in(w: &World, who: ObjId, object: ObjId) -> bool {
+    let Some(store) = w.module_state::<EconomyStore>() else {
+        return false;
     };
+    let providers = store.providers();
+    WorldCustody { w, providers }.may_deposit(object, &PrincipalId::Object(who))
+}
+
+/// **Whether `@vault/deposit` would put `object` into vault `id` for `who`**, and what it would say if
+/// not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_deposit(
+    read: &HookReadContext<'_>,
+    who: ObjId,
+    object: ObjId,
+    id: VaultId,
+) -> Result<(), String> {
+    may_move(read, who, CustodyOp::Deposit { object, vault: id })
+}
+
+fn may_move(read: &HookReadContext<'_>, who: ObjId, op: CustodyOp) -> Result<(), String> {
+    let ctx = &Asker {
+        w: read.world(),
+        who,
+    };
+    let vault = NamedResource::Vault(op.vault());
     let answer = api::would_post(ctx, &commands::custody_plan(ctx, 0, op));
-    let answer = answer.and_then(|()| api::would_move_out(read, who, object, id));
-    let refusal = |e| commands::refusal(ctx, NamedResource::Vault(id), &[], &e).line;
-    answer.map_err(refusal)
+    let answer = answer.and_then(|()| api::would_move(read, who, &op));
+    answer.map_err(|e| commands::refusal(ctx, vault, &[], &e).line)
+}
+
+/// What can be done with an asset for another to use it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssetAct {
+    /// `@asset/assign`, to anybody but its owner.
+    Assign,
+    /// `@asset/unassign`.
+    Unassign,
+}
+
+/// **Whether the command would do `act` for `who`**, and what it would say if not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_act_on_asset(w: &World, who: ObjId, object: ObjId, act: AssetAct) -> Result<(), String> {
+    let ctx = &Asker { w, who };
+    let op = match act {
+        AssetAct::Assign => AssetOp::Assign {
+            object,
+            // Limbo owns nothing, so it is somebody other than the owner.
+            to: PrincipalId::Object(mush_core::LIMBO),
+            purpose: SmolStr::default(),
+            valid_until: None,
+        },
+        AssetAct::Unassign => AssetOp::Unassign { object },
+    };
+    let answer = api::would_post(ctx, &commands::asset_plan(ctx, 0, vec![op]));
+    answer.map_err(|e| commands::refusal(ctx, NamedResource::Asset(object), &[], &e).line)
 }
 
 /// **What lies in `vault`, as `@vault/show` lists it**: the things in it, and not the goods. `None` when

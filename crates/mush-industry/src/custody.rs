@@ -91,6 +91,18 @@ impl CustodyProvider for IndustryCustodyProvider {
         deposit_of(backing).map(|_| false)
     }
 
+    fn check_move_into(
+        &self,
+        _read: &HookReadContext<'_>,
+        _actor: ObjId,
+        _obj: ObjId,
+        _backing: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        Err(CustodyError::Refused(
+            "an ore body holds quantity, not objects".to_owned(),
+        ))
+    }
+
     fn move_into(
         &self,
         _ctx: &mut Ctx<'_>,
