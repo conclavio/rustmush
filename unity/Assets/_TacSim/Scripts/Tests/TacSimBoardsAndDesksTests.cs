@@ -263,59 +263,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheNextPortAsksForTheSkyChartAgain()
-        {
-            _root = new GameObject("ChartRoot");
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var ws = (TacSim.Net.MushWsClient)typeof(TacSimGameCoordinator)
-                .GetField("_ws", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).GetValue(coord);
-            int seq = 0;
-            void Panel(string feed, string data)
-            {
-                ws.InjectSyntheticEnvelope(TacSim.Net.MushProtocol.ParseEnvelope(
-                    $@"{{""seq"":{++seq},""ts"":1,""t"":""panel"",""d"":{{""feed"":""{feed}"",""kind"":""keyframe"",""data"":{data}}}}}"));
-                ws.PumpMainThread();
-            }
-            int Asked()
-            {
-                int asked = 0;
-                while (ws.TryDequeueOutbound(out string raw)) if (raw.Contains("\"panel_subscribe\"") && raw.Contains("\"sky.chart\"")) asked++;
-                return asked;
-            }
-            string Docked(string venue) => $@"{{""enabled"":true,""venue"":""{venue}"",""listings"":[],""ship"":{{""hull_id"":""#77"",""docked"":true,""port"":""{ShippedLane.Ports[venue].Entry}""}}}}";
-            string ChartOf(string venue) => $@"{{""chart"":{{""bodies"":[],""vantage"":{{""port"":""{ShippedLane.Ports[venue].Name}""}},""routes"":[{string.Join(",",
-                ShippedLane.Ports[venue].Clears.Select(to => $@"{{""to"":""{ShippedLane.Ports[to].Name}"",""venue"":""{to}""}}"))}]}}}}";
-            ws.InjectSyntheticEnvelope(TacSim.Net.MushProtocol.ParseEnvelope(
-                @"{""seq"":0,""ts"":1,""t"":""hello"",""d"":{""proto"":1,""server"":""dev1"",""features"":[""tacsim""],""panels"":[""sky.chart"",""port.trade""]}}"));
-            ws.PumpMainThread();
-            Panel("sky.chart", ChartOf("ceres"));
-            Panel("port.trade", Docked("ceres"));
-            Asked();
-            Assert.IsTrue(coord.TradeState.ClearsFor("stickney"));
-            Panel("port.trade", Docked("luna"));
-            Assert.IsFalse(coord.TradeState.ClearsFor("stickney"), "B-063");
-            Assert.AreEqual(1, Asked(), "B-063");
-            Panel("port.trade", Docked("luna"));
-            Assert.AreEqual(0, Asked(), "one question for each port and room");
-            // That question was lost. Another room asks again.
-            ws.InjectSyntheticEnvelope(TacSim.Net.MushProtocol.ParseEnvelope(
-                $@"{{""seq"":{++seq},""ts"":1,""t"":""room"",""d"":{{""id"":""#900"",""name"":""Berth Gallery"",""desc"":"""",""exits"":[],""contents"":[]}}}}"));
-            ws.PumpMainThread();
-            Asked();
-            Panel("port.trade", Docked("luna"));
-            Panel("port.trade", Docked("luna"));
-            Assert.AreEqual(1, Asked(), "B-063");
-            Panel("sky.chart", ChartOf("luna"));
-            Assert.IsTrue(coord.TradeState.ClearsFor("titan"), "B-063");
-
-            // The question tells the venue of a history, and the coordinator notes each one that is sent.
-            coord.RecordOutboundPendingParsers("+market/history tacsim:metals market=stickney", isSilent: false);
-            coord.Hud.EconomyPanels.HistoryReply.Ingest(Heading("metal concentrate"));
-            Assert.AreEqual("stickney", coord.Hud.EconomyPanels.HistoryReply.VenueId, "B-097");
-        }
-
-        [Test]
         public void TheOreOfAnotherPortIsJudgedByNoCeresBuyer()
         {
             string ore = Quote("ceres", "bid", 7000L, 240) + "," + Quote("stickney", "bid", 6000L, 40);
@@ -419,43 +366,25 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EachShippedGoodIsKnownByItsPrintedName()
+        public void AListingIsWeighedByItsGoodAndAgainstTheBoardHereAlone()
         {
             var trade = At("ceres", listings: Ask(5, "metals", 20, 18000L) + "," + Ask(9, "metals", 50, 16000L));
-            Assert.Greater(trade.GoodsCatalog.Count, 50);
-            foreach (var good in trade.GoodsCatalog) Assert.AreEqual(good.Id, trade.GoodCodeNamed(good.Label), $"B-083: {good.Label}");
-            Assert.IsNull(trade.GoodCodeNamed("Slack Water"));
-            Assert.IsNull(trade.GoodCodeNamed("water"), "the first word of a name is no name");
-
-            var book = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "Your listings:", "#5 metal concentrate — 20 × 180.00cr [ceres]", "#6 Slack Water — 1 × 9,000.00cr [ceres]"
-            }), trade);
+            var book = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(Desk(
+                BookFeed.Listing(5, "ask", "metals", "metal concentrate", 20, 18000), BookFeed.Listing(6, "ask", null, "Slack Water", 1, 900000)), trade);
             var metals = book.Rows.Find(row => row.ListingId == "5");
             Assert.AreEqual(("undercut", "+market/depth tacsim:metals"), (metals.Status, metals.DepthCommand), "B-083");
             Assert.AreEqual("+market/show 6", book.Rows.Find(row => row.ListingId == "6").DepthCommand, "B-083");
 
             // The list has the player's listings at every port. Another port's is not weighed against the board here.
-            var away = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "Your listings:", "#5 metal concentrate — 20 × 200.00cr [stickney]"
-            }), trade);
+            var away = TacSimEconomyParsers.BuildPersonalOrderBookAdvisor(Desk(
+                BookFeed.Listing(5, "ask", "metals", "metal concentrate", 20, 20000, "stickney", "Stickney Yards")), trade);
             Assert.AreEqual((0, 1), (away.UndercutCount, away.NotComparedCount), "B-083");
             Assert.AreEqual(("Not Compared", (long?)null, "+market/depth tacsim:metals market=stickney"),
                 (away.Rows[0].StatusLabel, away.Rows[0].SuggestedPriceMinor, away.Rows[0].DepthCommand), "B-083");
         }
 
-        private static string Heading(string good) => One(History, @"HISTORY_HEAD: &str = ""([^""]+)""").Replace("{good}", good).Replace("{n}", "2");
-
-        private static void Answer(TacSimHudController hud, string command, string good)
-        {
-            var panels = hud.EconomyPanels;
-            string row = One(History, @"HISTORY_ROW: &str = ""([^""]+)""").Replace("{ask}", "200.00cr").Replace("{bid}", "180.00cr");
-            panels.HistoryReply.Ask(command, "ceres");
-            foreach (string line in new[] { Heading(good), row.Replace("{when}", "this IC week"), row.Replace("{when}", "last IC week") })
-                panels.HistoryReply.Ingest(line);
-            panels.IngestTabEchoLines(TradeTerminalTab.History, panels.HistoryReply.Lines);
-        }
+        private static ParsedPersonalMarketDesk Desk(params JsonNode[] listings) =>
+            new ParsedPersonalMarketDesk { Listings = TacSimMarketBooks.ListingsOf(BookFeed.List(listings)) };
 
         [Test]
         public void AHistoryIsWeighedAgainstThePricesHereOnlyWhenItIsOfThisPort()
@@ -464,40 +393,17 @@ namespace TacSim.Tests
             var hud = Hud(new List<string>(), trade);
             var panels = hud.EconomyPanels;
             panels.SelectHistoryGoodForTests("metals");
-            Answer(hud, "+market/history tacsim:metals", "metal concentrate");
+            var metals = BookFeed.List(BookFeed.Weeks("metals", "metal concentrate", 15000, null, (20000, 18000), (20000, 18000)));
+            BookFeed.Give(panels, TradeTerminalTab.History, ("market_history", metals));
             StringAssert.Contains("-25% vs 24w", panels.HistoryLiveSummarySnapshot);
+            StringAssert.Contains("metal concentrate at Ceres Freeport", panels.HistorySparkSummarySnapshot);
             var signal = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(panels.LatestHistory, trade);
             Assert.AreEqual(("buy_dip", "+market/depth tacsim:metals"), (signal.Verdict, signal.DepthCommand), "B-083");
 
-            Answer(hud, "+market/history tacsim:metals market=stickney", "metal concentrate");
-            StringAssert.DoesNotContain("vs 24w", panels.HistoryLiveSummarySnapshot, "B-097");
-            StringAssert.Contains("metal concentrate at Stickney Yards", panels.HistorySparkSummarySnapshot, "B-097");
-            signal = TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(panels.LatestHistory, trade);
-            Assert.AreEqual(("other_port", "", "+market/history tacsim:metals"),
-                (signal.Verdict, signal.BuyDipQuoteCommand, signal.RefreshHistoryCommand), "B-097");
-
             // Another good's average is not this one's.
-            Answer(hud, "+market/history tacsim:metals", "metal concentrate");
             panels.SelectHistoryGoodForTests("volatiles");
             StringAssert.Contains("Ask <b>50.00cr</b>", panels.HistoryLiveSummarySnapshot);
             StringAssert.DoesNotContain("vs 24w", panels.HistoryLiveSummarySnapshot, "B-097");
-
-            // A port that keeps no history of a good says so, and that question is not left for the next answer.
-            panels.HistoryReply.Ask("+market/history tacsim:metals", "ceres");
-            panels.HistoryReply.Ask("+market/history tacsim:metals market=stickney", "ceres");
-            panels.HistoryReply.Ingest(One(History, @"HISTORY_NONE: &str = ""([^""]+)""").Replace("{good}", "metal concentrate"));
-            panels.HistoryReply.Ingest(Heading("metal concentrate"));
-            Assert.AreEqual("stickney", panels.HistoryReply.VenueId, "B-097");
-            panels.HistoryReply.Ingest(Heading("water ice"));
-            Assert.IsNull(panels.HistoryReply.VenueId, "B-097: an answer to no question names no venue");
-
-            // A player gets another port's bulletin in place of its history, and the next answer is of the port here.
-            panels.HistoryReply.Ask("+market/history tacsim:metals market=stickney", "ceres");
-            panels.HistoryReply.Ask("+market/history tacsim:metals", "ceres");
-            string bulletin = One(Bulletin, @"""(\{\}, from the daily bulletin, [^""]+)""");
-            panels.HistoryReply.Ingest(bulletin.Replace("{}, from", "Stickney Yards, from").Replace("{}", "5"));
-            panels.HistoryReply.Ingest(Heading("metal concentrate"));
-            Assert.AreEqual("ceres", panels.HistoryReply.VenueId, "Q-53-10");
         }
 
         [Test]

@@ -163,6 +163,7 @@ namespace TacSim.UI
         private Button _pfFixBtn;
         private Text _pfFixBtnLbl;
         private List<string> _inlineTurnaroundCmds = new List<string>();
+        private string _inlineTurnaroundTotal = string.Empty;
         private bool _inlineFixOpensExchange;
         private bool _inlineFixStepsAshore;
 
@@ -1626,7 +1627,8 @@ namespace TacSim.UI
             }
             if (_inlineTurnaroundCmds.Count > 0)
             {
-                OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
+                if (_twice.PressToPay(string.Join("\n", _inlineTurnaroundCmds), _inlineTurnaroundTotal, _pfFixBtnLbl))
+                    OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
                 return true;
             }
             if (_inlineFixStepsAshore)
@@ -1738,14 +1740,14 @@ namespace TacSim.UI
             if (_inlineTurnaroundCmds.Count > 0)
             {
                 if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(true);
+                bool both = _inlineTurnaroundCmds.Count == 2;
+                bool fuel = !both && !PreflightFuelReady && plan.HasFuelBuy;
+                _inlineTurnaroundTotal = $"{(both ? plan.TotalCostMinor : fuel ? plan.FuelBuy.CostMinor : plan.StoresBuy.CostMinor) / 100.0:0.00}cr";
                 if (_pfFixBtnLbl != null)
                 {
-                    if (_inlineTurnaroundCmds.Count == 2)
-                        _pfFixBtnLbl.text = $"TOP UP FUEL & STORES ({plan.TotalCostMinor / 100.0:0.00}cr)";
-                    else if (!PreflightFuelReady && plan.HasFuelBuy)
-                        _pfFixBtnLbl.text = $"TOP UP FUEL +{plan.FuelBuy.BuyQuantity}t ({plan.FuelBuy.CostMinor / 100.0:0.00}cr)";
-                    else
-                        _pfFixBtnLbl.text = $"TOP UP STORES +{plan.StoresBuy.BuyQuantity}d ({plan.StoresBuy.CostMinor / 100.0:0.00}cr)";
+                    string what = both ? "FUEL & STORES" : fuel ? $"FUEL +{plan.FuelBuy.BuyQuantity}t" : $"STORES +{plan.StoresBuy.BuyQuantity}d";
+                    _pfFixBtnLbl.text = $"TOP UP {what} ({_inlineTurnaroundTotal})";
+                    _twice.RedrawnToPay(string.Join("\n", _inlineTurnaroundCmds), _inlineTurnaroundTotal, _pfFixBtnLbl);
                 }
             }
             else if (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint))

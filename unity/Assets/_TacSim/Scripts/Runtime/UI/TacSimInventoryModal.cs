@@ -876,10 +876,10 @@ namespace TacSim.UI
                     $"<color=#88EEFF><b>{MushProtocol.EscapeUnityRichText(hullLabel)}</b></color>  ·  {MushProtocol.EscapeUnityRichText(portPart)}   |   <color=#FFDD77>{MushProtocol.EscapeUnityRichText(_trade.FormatBulletinAgeSummary())}</color>";
             }
 
-            SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, _trade.HoldMassLimitTonnes, $"{_trade.HoldMassTonnes} / {_trade.HoldMassLimitTonnes} t");
-            SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, _trade.HoldVolumeLimitM3, $"{_trade.HoldVolumeM3:0.0} / {_trade.HoldVolumeLimitM3:0} m³");
-            SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, _trade.TankLimitTonnes, $"{_trade.TankTonnes} / {_trade.TankLimitTonnes} t");
-            SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, _trade.StoresLimitCrewDays, $"{_trade.StoresCrewDays} / {_trade.StoresLimitCrewDays} d");
+            SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, _trade.HoldMassLimitTonnes, _trade.HoldMassText);
+            SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, _trade.HoldVolumeLimitM3, _trade.HoldVolumeText);
+            SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, _trade.TankLimitTonnes, _trade.TankText);
+            SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, _trade.StoresLimitCrewDays, _trade.StoresText);
 
             RefreshHoldBayCrateBar();
             RefreshTurnaroundBar();
@@ -1261,14 +1261,30 @@ namespace TacSim.UI
             return true;
         }
 
+        private readonly TacSimSecondPress _twice = new TacSimSecondPress();
+
+        private static List<string> Buys(params string[] commands) => new List<string>(Array.FindAll(commands, command => !string.IsNullOrEmpty(command)));
+        private List<string> FuelBuys => Buys(_lastTurnaroundPlan.HasFuelBuy ? _lastTurnaroundPlan.FuelBuyCommand : null);
+        private List<string> StoresBuys => Buys(_lastTurnaroundPlan.HasStoresBuy ? _lastTurnaroundPlan.StoresBuyCommand : null);
+        private List<string> AllBuys => Buys(
+            _lastTurnaroundPlan.HasFuelBuy ? _lastTurnaroundPlan.FuelBuyCommand : null,
+            _lastTurnaroundPlan.HasStoresBuy ? _lastTurnaroundPlan.StoresBuyCommand : null);
+
+        /// <summary>The first press shows the total, and the second one buys (Q-53-7).</summary>
+        private bool BuySupplies(List<string> buys, long totalMinor, Text label)
+        {
+            if (_twice.PressToPay(string.Join("\n", buys), FormatCredits(totalMinor), label)) OnTurnaroundCommandsRequested?.Invoke(buys);
+            return true;
+        }
+
+        private void DrawSupplies(List<string> buys, long totalMinor, Text label) =>
+            _twice.RedrawnToPay(string.Join("\n", buys), FormatCredits(totalMinor), label);
+
         public bool TriggerTurnaroundFuel()
         {
             if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
             if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
-            {
-                OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.FuelBuyCommand });
-                return true;
-            }
+                return BuySupplies(FuelBuys, _lastTurnaroundPlan.FuelBuy.CostMinor, _turnaroundFuelBtnLbl);
             if (_lastTurnaroundPlan.FuelMissingTonnes > 0)
             {
                 SetOpen(false);
@@ -1282,10 +1298,7 @@ namespace TacSim.UI
         {
             if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
             if (_lastTurnaroundPlan.HasStoresBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.StoresBuyCommand))
-            {
-                OnTurnaroundCommandsRequested?.Invoke(new[] { _lastTurnaroundPlan.StoresBuyCommand });
-                return true;
-            }
+                return BuySupplies(StoresBuys, _lastTurnaroundPlan.StoresBuy.CostMinor, _turnaroundStoresBtnLbl);
             if (_lastTurnaroundPlan.StoresMissingDays > 0)
             {
                 SetOpen(false);
@@ -1298,16 +1311,7 @@ namespace TacSim.UI
         public bool TriggerTurnaroundAll()
         {
             if (IsTurnaroundBlocked || !_hasTurnaroundPlan) return false;
-            var cmds = new List<string>(2);
-            if (_lastTurnaroundPlan.HasFuelBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.FuelBuyCommand))
-                cmds.Add(_lastTurnaroundPlan.FuelBuyCommand);
-            if (_lastTurnaroundPlan.HasStoresBuy && !string.IsNullOrEmpty(_lastTurnaroundPlan.StoresBuyCommand))
-                cmds.Add(_lastTurnaroundPlan.StoresBuyCommand);
-            if (cmds.Count > 0)
-            {
-                OnTurnaroundCommandsRequested?.Invoke(cmds);
-                return true;
-            }
+            if (AllBuys.Count > 0) return BuySupplies(AllBuys, _lastTurnaroundPlan.TotalCostMinor, _turnaroundAllBtnLbl);
             if (!_lastTurnaroundPlan.BothSuppliesReady)
             {
                 SetOpen(false);
@@ -1466,6 +1470,7 @@ namespace TacSim.UI
                     _turnaroundFuelBtnLbl.text = p.HasFuelBuy
                         ? $"FUEL +{p.FuelBuy.BuyQuantity}t ({FormatCredits(p.FuelBuy.CostMinor)})"
                         : $"FUEL (-{p.FuelMissingTonnes}t · EXCHANGE)";
+                    DrawSupplies(FuelBuys, p.FuelBuy.CostMinor, _turnaroundFuelBtnLbl);
                 }
             }
 
@@ -1478,6 +1483,7 @@ namespace TacSim.UI
                     _turnaroundStoresBtnLbl.text = p.HasStoresBuy
                         ? $"STORES +{p.StoresBuy.BuyQuantity}d ({FormatCredits(p.StoresBuy.CostMinor)})"
                         : $"STORES (-{p.StoresMissingDays}d · EXCHANGE)";
+                    DrawSupplies(StoresBuys, p.StoresBuy.CostMinor, _turnaroundStoresBtnLbl);
                 }
             }
 
@@ -1488,6 +1494,7 @@ namespace TacSim.UI
                 if (showAll && _turnaroundAllBtnLbl != null)
                 {
                     _turnaroundAllBtnLbl.text = $"TURNAROUND ALL ({FormatCredits(p.TotalCostMinor)})";
+                    DrawSupplies(AllBuys, p.TotalCostMinor, _turnaroundAllBtnLbl);
                 }
             }
         }

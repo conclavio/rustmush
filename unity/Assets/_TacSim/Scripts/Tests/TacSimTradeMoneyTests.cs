@@ -227,7 +227,7 @@ namespace TacSim.Tests
 
         private static HistoryPriceSignalPlan Signal(TacSimTradeAndShipState trade)
         {
-            var history = new ParsedPriceHistorySummary { GoodLabel = "metals", BidAverageMajor = 100.0 };
+            var history = new ParsedPriceHistorySummary { GoodId = "metals", GoodLabel = "metals", BidAverageMajor = 100.0 };
             for (int i = 0; i < 2; i++) history.RowsNewestFirst.Add(new ParsedPriceHistoryRow { BidMajor = 1.0 });
             return TacSimEconomyParsers.BuildHistoryPriceSignalAdvisor(history, trade);
         }
@@ -493,9 +493,12 @@ namespace TacSim.Tests
         public void TheDebtListAlreadyHoldsTheLockersRent()
         {
             var trade = Trade(balance: @"""balance_minor"": 30000, ""balance_text"": ""300.00cr"",", arrears: 20000L);
-            var debts = new[] { new ParsedDebtCard { Id = "L", AmountText = "200.00cr", Creditor = "Ceres port locker" } };
+            var debts = new[] { new ParsedDebtCard { Id = "L", AmountMinor = 20000L, AmountText = "200.00cr", Creditor = "Ceres port locker" } };
             Assert.AreEqual(20000L, TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade).TotalObligationsMinor);
             Assert.AreEqual(20000L, TacSimEconomyParsers.BuildDebtSolvencyPlan(null, trade).TotalObligationsMinor);
+            // A list that was not read is not an empty one.
+            Assert.AreEqual(("unknown", "Debts Unknown"), (TacSimEconomyParsers.BuildDebtSolvencyPlan(null, Trade()).Status, TacSimEconomyParsers.BuildDebtSolvencyPlan(null, Trade()).StatusLabel));
+            Assert.AreEqual("Debt Free", TacSimEconomyParsers.BuildDebtSolvencyPlan(new ParsedDebtCard[0], Trade()).StatusLabel);
         }
 
         [Test]
@@ -581,14 +584,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void APurchaseAsksForThePortsFrame()
-        {
-            // The coordinator runs the follow-up only for a line that changed something.
-            Assert.IsTrue(Trade().IngestServerLine("Agreed. Contract #12 carries it; your payment is escrowed and the goods arrive in a moment.", 1f, out var next));
-            CollectionAssert.AreEqual(new[] { "ui:refresh_trade" }, next);
-        }
-
-        [Test]
         public void ABuyBidReceivesIntoTheLockerAlone()
         {
             var sent = new List<string>();
@@ -599,10 +594,7 @@ namespace TacSim.Tests
             StringAssert.Contains("Open a Port Locker here first", panels.BidEscrowHintSnapshot);
             Assert.IsFalse(panels.TriggerPersonalBidSubmitForTests());
 
-            // The locker opens while the bid is on the screen. The server says so and pushes no frame, so
-            // the client asks for one.
-            Assert.IsTrue(trade.IngestServerLine("Your locker at ceres is open. Goods you buy here with no hold docked go into it.", 1f, out var next));
-            CollectionAssert.AreEqual(new[] { "ui:refresh_trade" }, next);
+            // The locker opens while the bid is on the screen. A hint brings its frame.
             trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""port_name"": ""Ceres Freeport"",
                 ""balance_minor"": 2500000, ""balance_text"": ""25000.00cr"", ""listings"": [],
                 ""locker"": { ""open"": true, ""venue"": ""ceres"", ""vault_id"": 77, ""items"": [] } }"));

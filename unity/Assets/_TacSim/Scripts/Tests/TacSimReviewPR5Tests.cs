@@ -68,9 +68,6 @@ namespace TacSim.Tests
             var ask = tradeState.Listings.Single(l => l.ListingId == 63);
             Assert.AreEqual(("metals", 4000, 20_000L, false, true), (ask.GoodCode, ask.Quantity, ask.UnitPriceMinor, ask.IsWantedBid, ask.IsFunded));
             Assert.IsTrue(tradeState.Listings.Single(l => l.ListingId == 18).IsWantedBid);
-            var quotes = (HashSet<ulong>)typeof(TacSimTradeAndShipState)
-                .GetField("_knownOpenQuoteIds", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(tradeState);
-            CollectionAssert.AreEqual(new[] { 1UL }, quotes);
             Assert.AreEqual(11, tradeState.BerthDockedHulls.Count);
             Assert.AreEqual("#411 FPC-D-0401 Salt Moth", $"{tradeState.BerthDockedHulls[0].Id} {tradeState.BerthDockedHulls[0].Mark} {tradeState.BerthDockedHulls[0].Name}");
 

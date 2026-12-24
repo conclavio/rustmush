@@ -209,72 +209,36 @@ namespace TacSim.Tests
             // Metal concentrate (400 L/t) weighs out at 100 t before 120 m³ volume!
             Assert.AreEqual(100, state.ComputeMaxAdditionalUnitsForHold("metals"));
 
-            // Parse canonical crates/mush-market listing_line() ask & standing-bid strings
-            state.NotifyMarketRefreshRequested();
-            Assert.IsTrue(state.IngestServerLine("#4 water ice — 120 × 100.00cr [ceres] at Occator Water", 1f, out _));
-            Assert.IsTrue(state.IngestServerLine("#9 structural alloy stock — wanted 80 × 410.00cr [ceres] by Freeport Works", 1f, out _));
-            Assert.IsTrue(state.IngestServerLine("#11 yard fittings, crated — wanted 40 × 395.00cr [ceres] by Freeport Works — not buying", 1f, out _));
-
+            // What is for sale and what is wanted, as `port.trade` sends them
+            state.ApplyPortTradeFeed(JsonNode.Parse(@"{""enabled"":true,""venue"":""ceres"",""balance_minor"":37500,""balance_text"":""375.00cr"",""listings"":[
+                {""id"":4,""side"":""ask"",""good"":""volatiles"",""good_label"":""water ice"",""available_qty"":120,""unit_price_minor"":10000,""price_text"":""100.00cr"",""vendor_name"":""Occator Water"",""funded"":true},
+                {""id"":9,""side"":""bid"",""good"":""structural_alloys"",""good_label"":""structural alloy stock"",""available_qty"":80,""unit_price_minor"":41000,""price_text"":""410.00cr"",""vendor_name"":""Freeport Works"",""funded"":true},
+                {""id"":11,""side"":""bid"",""good"":""industrial_parts"",""good_label"":""yard fittings, crated"",""available_qty"":0,""unit_price_minor"":39500,""price_text"":""395.00cr"",""vendor_name"":""Freeport Works"",""funded"":false}]}"));
             Assert.AreEqual(3, state.Listings.Count);
-            Assert.AreEqual(4UL, state.Listings[0].ListingId);
-            Assert.AreEqual("volatiles", state.Listings[0].GoodCode);
-            Assert.IsFalse(state.Listings[0].IsWantedBid);
             Assert.AreEqual("Occator Water", state.Listings[0].VendorName);
+            Assert.IsTrue(state.Listings[1].IsWantedBid && state.Listings[1].IsFunded);
+            Assert.IsFalse(state.Listings[2].IsFunded);
+            Assert.AreEqual("375.00cr", state.CreditsText);
+            Assert.AreEqual("+market/buy #4=15 go max=150000", state.FormatOneClickAtomicBuyCommand(4UL, 15, 10000));
 
-            Assert.AreEqual(9UL, state.Listings[1].ListingId);
-            Assert.AreEqual("structural_alloys", state.Listings[1].GoodCode);
-            Assert.IsTrue(state.Listings[1].IsWantedBid);
-            Assert.IsTrue(state.Listings[1].IsFunded);
-
-            Assert.IsTrue(state.Listings[2].IsWantedBid);
-            Assert.IsFalse(state.Listings[2].IsFunded, "Standing bid with '— not buying' must mark IsFunded=false");
+            // A line that looks like any of it changes nothing.
+            foreach (string line in new[]
+            {
+                "#5 water ice — 120 × 1.00cr [ceres] at Occator Water", "Nothing is for sale.",
+                "Hold: cargo 29/100 t · 11.6/120 m³ · tank 42/80 t · locker 20/120 crew-days.",
+                "Credit: 500.00cr posted, 125.00cr held, 9999.00cr available.", "Agreed. Contract #12 carries it; your payment is escrowed and the goods arrive in a moment."
+            })
+                Assert.IsFalse(state.IngestServerLine(line), line);
+            Assert.AreEqual((3, "375.00cr", 0), (state.Listings.Count, state.CreditsText, state.TankTonnes));
 
             // Standing-bid sell MUST omit '#' prefix per lot_sell_args()
             Assert.AreEqual("+market/sell 9=25", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: false));
             Assert.AreEqual("+market/sell 9=all", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: true));
 
-            // Correlated 1-click buy Quote -> Accept verification (never blind text-scraping!)
-            // `mush-market` reads quantity from the `=` right-hand side (`+market/quote #<id>=<qty>`)
-            string quoteCmd = state.BeginOneClickBuy(4UL, 15, currentTimeS: 10f, displayedUnitPriceMinor: 10000);
-            Assert.AreEqual("+market/quote #4=15", quoteCmd);
-
-            // Unrelated text quote MUST NOT trigger blind auto-accept
-            Assert.IsFalse(state.IngestServerLine("Quote #987: 999 × 500.00cr = 499500.00cr — good until 2026-11-17T03:00:00Z.", 11f, out var unrelatedFollowUps));
-            Assert.IsNull(unrelatedFollowUps);
-
-            // Unrelated open_quotes row in port.trade MUST NOT match pending intent (#4, qty 15)
-            var unrelatedFeed = JsonNode.Parse(@"{""enabled"":true,""open_quotes"":[{""quote_id"":987,""listing_id"":99,""quantity"":999,""total_minor"":49950000}]}");
-            Assert.IsFalse(state.TryResolvePendingQuoteFromFeed(unrelatedFeed, 11f, out string badAccept, out _));
-            Assert.IsNull(badAccept);
-
-            // Price move upward above displayed max total MUST hold auto-accept and warn pilot
-            var movedPriceFeed = JsonNode.Parse(@"{""enabled"":true,""open_quotes"":[{""quote_id"":26,""listing_id"":4,""quantity"":15,""total_minor"":165000,""total_text"":""1650.00cr""}]}");
-            Assert.IsTrue(state.TryResolvePendingQuoteFromFeed(movedPriceFeed, 11f, out string heldAccept, out string priceWarn));
-            Assert.IsNull(heldAccept);
-            Assert.IsNotNull(priceWarn);
-
-            // Exact correlated quote within displayed price emits `+market/accept #27`
-            state.BeginOneClickBuy(4UL, 15, currentTimeS: 12f, displayedUnitPriceMinor: 10000);
-            var validQuoteFeed = JsonNode.Parse(@"{""enabled"":true,""open_quotes"":[{""quote_id"":27,""listing_id"":4,""quantity"":15,""total_minor"":150000,""total_text"":""1500.00cr""}]}");
-            Assert.IsTrue(state.TryResolvePendingQuoteFromFeed(validQuoteFeed, 13f, out string goodAccept, out string noWarn));
-            Assert.AreEqual("+market/accept #27", goodAccept);
-            Assert.IsNull(noWarn);
-
-            // Parse canonical crates/tacsim/src/port/gauges.rs +ship & +credit lines
-            Assert.IsTrue(state.IngestServerLine("Hold: cargo 29/100 t · 11.6/120 m³ · tank 42/80 t · locker 20/120 crew-days.", 12f, out _));
-            Assert.AreEqual(29, state.HoldMassTonnes);
-            Assert.AreEqual(11.6f, state.HoldVolumeM3, 0.01f);
-            Assert.AreEqual(42, state.TankTonnes);
-            Assert.AreEqual(20, state.StoresCrewDays);
-
-            // Must parse AVAILABLE balance (375.00cr), not POSTED balance (500.00cr)!
-            Assert.IsTrue(state.IngestServerLine("Credit: 500.00cr posted, 125.00cr held, 375.00cr available.", 12f, out _));
-            Assert.AreEqual("375.00cr", state.CreditsText);
-
             // Canonical sailing plan clear phrase ("The sailing plan is cleared.")
-            Assert.IsTrue(state.IngestServerLine("Order 1 filed: buy volatiles 10. The sailing plan is at revision 1.", 12f, out _));
+            Assert.IsTrue(state.IngestServerLine("Order 1 filed: buy volatiles 10. The sailing plan is at revision 1."));
             Assert.AreEqual(1, state.SailingOrderLines.Count);
-            Assert.IsTrue(state.IngestServerLine("The sailing plan is cleared.", 13f, out _));
+            Assert.IsTrue(state.IngestServerLine("The sailing plan is cleared."));
             Assert.AreEqual(0, state.SailingOrderLines.Count);
         }
 
@@ -1059,23 +1023,23 @@ namespace TacSim.Tests
             Assert.IsFalse(outsideHasMining);
             Assert.AreEqual(string.Empty, outsideMatched);
 
-            // 10. Zero/unknown buy price refuses to arm auto-accept; sailing-plan header reset, `struck`, & `No sailing plan`
+            // 10. A price that is not known buys nothing; sailing-plan header reset, `struck`, & `No sailing plan`
             var ts = new TacSimTradeAndShipState();
-            Assert.IsNull(ts.BeginOneClickBuy(99UL, 5, 1.0f, displayedUnitPriceMinor: 0), "Zero displayed price must never arm an unbounded auto-accept");
-            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 3: running.", 1f, out _));
-            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next", 1f, out _));
-            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending", 1f, out _));
+            Assert.IsNull(ts.FormatOneClickAtomicBuyCommand(99UL, 5, displayedUnitPriceMinor: 0), "a purchase needs a price that it may not go over");
+            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 3: running."));
+            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next"));
+            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending"));
             Assert.AreEqual(2, ts.SailingOrderLines.Count);
             // New listing header resets previous rows instead of duplicating
-            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 4: running.", 2f, out _));
+            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 4: running."));
             Assert.AreEqual(0, ts.SailingOrderLines.Count);
-            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next", 2f, out _));
-            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending", 2f, out _));
+            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next"));
+            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending"));
             // Striking order 2 removes only order 2
-            Assert.IsTrue(ts.IngestServerLine("Order 2 is struck from the sailing plan.", 3f, out _));
+            Assert.IsTrue(ts.IngestServerLine("Order 2 is struck from the sailing plan."));
             Assert.AreEqual(1, ts.SailingOrderLines.Count);
             // "No sailing plan" clears remaining rows
-            Assert.IsTrue(ts.IngestServerLine("No sailing plan is filed for the Salt Moth.", 4f, out _));
+            Assert.IsTrue(ts.IngestServerLine("No sailing plan is filed for the Salt Moth."));
             Assert.AreEqual(0, ts.SailingOrderLines.Count);
         }
 
@@ -3060,11 +3024,10 @@ namespace TacSim.Tests
             var rootGo = new UnityEngine.GameObject("TestSpaceDockSurface");
             try
             {
-                // U-H12: Trade state berth.docked_hulls, stale quote exclusion, full-hold == 0
+                // U-H12: Trade state berth.docked_hulls, full-hold == 0
                 var trade = new TacSimTradeAndShipState();
                 var berthFeed = JsonNode.Parse(@"{
                     ""enabled"": true,
-                    ""open_quotes"": [{""quote_id"": 10, ""listing_id"": 4, ""quantity"": 5, ""total_minor"": 50000}],
                     ""berth"": {
                         ""docked_hulls"": [{""id"":""#301"",""name"":""Copper Lantern"",""mark"":""FPC-D-0411"",""unit"":""dray""}]
                     },
@@ -3075,11 +3038,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, trade.BerthDockedHulls.Count);
                 Assert.AreEqual("Copper Lantern", trade.BerthDockedHulls[0].Name);
                 Assert.AreEqual(0, trade.ComputeMaxAdditionalUnitsForHold("volatiles"), "Full hold must return 0 max buy units");
-
-                // Pre-existing open quote #10 must NOT auto-accept for a newly started BeginOneClickBuy!
-                trade.BeginOneClickBuy(4UL, 5, currentTimeS: 20f, displayedUnitPriceMinor: 10000);
-                Assert.IsFalse(trade.TryResolvePendingQuoteFromFeed(berthFeed, 21f, out string staleAccept, out _));
-                Assert.IsNull(staleAccept);
 
                 // U-H12: 0 docked hulls hides all placeholder cradles
                 var stationGo = new UnityEngine.GameObject("BerthStation");
@@ -13906,7 +13864,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("metals", hud.EconomyPanels.SelectedHistoryGood);
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryQuestBannerVisible);
                 StringAssert.Contains("24-WEEK TREND: METALS", hud.EconomyPanels.HistoryQuestBannerTextForTests);
-                CollectionAssert.Contains(emitted, "+market/history tacsim:metals");
+                CollectionAssert.IsEmpty(emitted);
 
                 // 2. Step 7 mined carbon_ore -> History queries exact tacsim:carbon_ore
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -13925,7 +13883,7 @@ namespace TacSim.Tests
                 emitted.Clear();
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: true);
                 Assert.AreEqual("carbon_ore", hud.EconomyPanels.SelectedHistoryGood);
-                CollectionAssert.Contains(emitted, "+market/history tacsim:carbon_ore");
+                CollectionAssert.IsEmpty(emitted);
 
                 // 3. Step 5 Dray-P Refit -> Industry (Works & Yard) shows refit banner + live hold check + 1-click refit
                 hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
@@ -19204,7 +19162,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("CLEAR HOLD AT EXCHANGE", hud.EconomyPanels.IndustryQuestButtonLabelForTests);
                 Assert.IsTrue(hud.EconomyPanels.TriggerIndustryQuestActionForTests());
                 Assert.AreEqual(TacSim.UI.TradeTerminalTab.Exchange, hud.ActiveTradeTab);
-                Assert.IsTrue(emitted.Contains("+market/list"), "Expected +market/list on CLEAR HOLD AT EXCHANGE");
+                Assert.IsFalse(emitted.Contains("+market/list"), "the board asks its feed");
                 Assert.IsFalse(emitted.Contains("+coop/refit prospector"), "Must not emit refit while hold has cargo/stores");
 
                 // Registry quick actions highlight [Q] Clear Hold (Exchange) while blocked
@@ -22866,9 +22824,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("17:04 UTC today", coord.TradeState.FormatCompactVoyageEta());
 
                 // Also verify text-line fallback clears on dock and parses `+ship` under way line
-                coord.TradeState.IngestServerLine("phoenix (Dray): docked Ceres Freeport, Berth Gallery.", 1f, out _);
+                coord.TradeState.IngestServerLine("phoenix (Dray): docked Ceres Freeport, Berth Gallery.");
                 Assert.IsFalse(coord.TradeState.HasActiveVoyage, "Docking line must clear active voyage ETA");
-                coord.TradeState.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 2f, out _);
+                coord.TradeState.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 Assert.IsTrue(coord.TradeState.IsVoyageUnderWay);
                 Assert.AreEqual("11.4", coord.TradeState.VoyageEtaIcDays);
                 Assert.AreEqual("19:20 UTC today", coord.TradeState.VoyageEtaUtc);
@@ -24044,6 +24002,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("LOAD 20 METALS (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeProfitLoadForTests());
+                CollectionAssert.IsEmpty(emitted);
+                Assert.AreEqual("CONFIRM (4000.00cr)", coord.Hud.ExchangeProfitLoadButtonLabelSnapshot);
+                Assert.IsTrue(coord.Hud.TriggerExchangeProfitLoadForTests());
                 CollectionAssert.AreEqual(new[] { "+market/buy #201=20 go max=400000" }, emitted);
 
                 // 2. Step 5 Refit Dray-P suppresses [CORRIDOR CARGO] so players emptying their hold are never tempted to buy cargo
@@ -24410,6 +24371,9 @@ namespace TacSim.Tests
                     "[SELL CARGO] must sit cleanly above [CORRIDOR CARGO] without overlap");
 
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
+                CollectionAssert.IsEmpty(emitted);
+                Assert.AreEqual("CONFIRM (1630.00cr)", coord.Hud.ExchangeRouteTopUpAllLabelSnapshot);
+                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpAll());
                 // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
                 coord.SimulateServerSystemLineForTests("Queued.");
@@ -24444,6 +24408,7 @@ namespace TacSim.Tests
                 }"));
                 Assert.IsTrue(coord.Hud.IsExchangeRouteTopUpVisible);
                 Assert.IsFalse(coord.Hud.IsExchangeRouteTopUpAllVisible, "Top Up All must hide when combined cost exceeds liquid credits");
+                Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpFuel());
                 Assert.IsTrue(coord.Hud.TriggerExchangeRouteTopUpFuel());
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
 
@@ -24565,6 +24530,8 @@ namespace TacSim.Tests
                 }
 
                 OpenVendorModal("#31", "Rosalind Qureshi-Mbeki");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[QUEST + ROUTE] 40"));
+                CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
                     coord.Hud.TriggerDetailModalButtonContaining("[QUEST + ROUTE] 40"),
                     "Rosalind must boost Step 2 10t fuel quest to cover the 50t Stickney route (+40t)");
@@ -24576,6 +24543,8 @@ namespace TacSim.Tests
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(
                     @"{ ""schema"": 1, ""active"": [], ""available"": [], ""completed"": [] }")));
                 OpenVendorModal("#32", "Margit Søndergaard");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[BUY] 20 METALS · fuel reserved (4000.00cr)"));
+                CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
                     coord.Hud.TriggerDetailModalButtonContaining("[BUY] 20 METALS · fuel reserved (4000.00cr)"),
                     "Margit commercial cargo quick-buy must reserve 1600cr for missing route fuel");
@@ -24607,6 +24576,8 @@ namespace TacSim.Tests
                     }
                 }"));
                 OpenVendorModal("#44", "Jonas Achterberg-Nkemelu");
+                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("[SELL] 30 METAL CONCENTRATE (+8400.00cr)"));
+                CollectionAssert.IsEmpty(emitted, "the first press asks again");
                 Assert.IsTrue(
                     coord.Hud.TriggerDetailModalButtonContaining("[SELL] 30 METAL CONCENTRATE (+8400.00cr)"),
                     "Vendor quick-sell must skip unfunded higher bid #500 and select funded 280cr bid #501");
@@ -24963,6 +24934,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Top Up All (1630.00cr)", coord.Hud.SailingQuickTopUpLabelSnapshot);
                 StringAssert.Contains("1-click top-up ready:", coord.Hud.SailingOutputSnapshot);
 
+                Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
+                CollectionAssert.IsEmpty(emitted);
                 Assert.IsTrue(coord.Hud.TriggerSailingQuickTopUpForTests());
                 // Review B-154 / B-150: Fuel dispatches first; Stores waits for "Queued." -> "Done."
                 CollectionAssert.AreEqual(new[] { "+market/buy #42=40 go max=160000" }, emitted);
@@ -27774,25 +27747,25 @@ namespace TacSim.Tests
         {
             // 1. Arrival text parsing covers ARRIVAL_NOTICE, STATUS_DOCKED, SHIP_DOCKED, and ignores refusal lines.
             var ts = new TacSimTradeAndShipState();
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days, about 07:55 UTC today.", 1f, out _);
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days, about 07:55 UTC today.");
             Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.", 2f, out _);
+            ts.IngestServerLine("07:55 UTC Phoenix docked at Stickney Yards, Berth Gallery.");
             Assert.IsFalse(ts.HasActiveVoyage, "ARRIVAL_NOTICE must clear stale under-way voyage");
             Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
 
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.", 3f, out _);
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.");
             Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.", 4f, out _);
+            ts.IngestServerLine("Aboard the Phoenix (FPC-D-0401), docked at Stickney Yards.");
             Assert.IsFalse(ts.HasActiveVoyage, "STATUS_DOCKED must clear stale under-way voyage");
             Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
 
-            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.", 5f, out _);
+            ts.IngestServerLine("Phoenix (Dray): under way for Stickney Yards, leg 2 of 2; arrives in 1.2 IC days.");
             Assert.IsTrue(ts.IsVoyageUnderWay);
-            ts.IngestServerLine("Phoenix (Dray): docked Stickney Yards, Berth Gallery.", 6f, out _);
+            ts.IngestServerLine("Phoenix (Dray): docked Stickney Yards, Berth Gallery.");
             Assert.IsFalse(ts.HasActiveVoyage, "SHIP_DOCKED must clear stale under-way voyage");
             Assert.AreEqual("Stickney Yards", ts.RecentArrivalPort);
 
-            ts.IngestServerLine("The Phoenix cannot be cleared for Stickney Yards right now. Nothing was burned.", 7f, out _);
+            ts.IngestServerLine("The Phoenix cannot be cleared for Stickney Yards right now. Nothing was burned.");
             Assert.IsFalse(ts.HasActiveVoyage, "Departure refusal must never set IsVoyageDeparting");
 
             // 2. Full coordinator verification: docked room sync, stairs walk, StandFromHelm, +ship/leave auto-walk,
@@ -27909,7 +27882,7 @@ namespace TacSim.Tests
 
                 // Even if a fresh departing clearance is active while docked, walking bridge -> passage must NEVER re-fire
                 // BERTH CLAMPS RELEASED or yank the player back into the helm seat / orbital camera.
-                coord.TradeState.IngestServerLine("Phoenix (Dray): cleared for Ceres Freeport; the lock is sealing.", 301f, out _);
+                coord.TradeState.IngestServerLine("Phoenix (Dray): cleared for Ceres Freeport; the lock is sealing.");
                 Assert.IsTrue(coord.TradeState.IsVoyageDeparting);
                 coord.Hud.FloatingCallouts.ResetSessionState();
 #if !UNITY_5_3_OR_NEWER
@@ -40639,7 +40612,7 @@ namespace TacSim.Tests
 
                 // 1. Intact underway transit bar with locked derelict labels HULK (not LOCK) & keeps BRIDGE VIEW
                 hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 2f, out _);
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""pdc_range_km"": 15, ""lock"": ""hulk_jv"",
                     ""contacts"": [
@@ -40803,7 +40776,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // 3. Under way disables SolarMap QUEUE DEPART and Sailing Plan Clear & Undock
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 7f, out _);
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 hud.SolarMap.RefreshQuestGuidance();
                 Assert.IsFalse(hud.SolarMap.IsDepartButtonInteractable);
                 Assert.AreEqual("UNDER WAY", hud.SolarMap.DepartButtonLabelSnapshot);
@@ -41060,7 +41033,7 @@ namespace TacSim.Tests
                 space.StopDockingSession();
 
                 // 3. Under way disables Undock & Queue Depart
-                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.", 5f, out _);
+                trade.IngestServerLine("phoenix (Dray): under way for Stickney Yards, leg 1 of 2; arrives in 11.4 IC days, about 19:20 UTC today.");
                 gc.SelectSite("ahuna", "A");
                 Assert.IsFalse(gc.IsUndockSiteButtonInteractable);
                 Assert.AreEqual("Under Way", gc.UndockSiteLabelSnapshot);
@@ -42774,6 +42747,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(inv.IsTurnaroundFuelButtonVisible);
                 Assert.IsTrue(inv.IsTurnaroundStoresButtonVisible);
                 Assert.IsTrue(inv.IsTurnaroundAllButtonVisible);
+                Assert.IsTrue(inv.TriggerTurnaroundAll());
                 Assert.IsTrue(inv.TriggerTurnaroundAll());
                 Assert.AreEqual(2, turnaroundCmds.Count);
 
@@ -46287,8 +46261,7 @@ namespace TacSim.Tests
                     Assert.AreEqual(1, CardCount(card), card);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.History, autoQuery: false);
                 foreach (string line in forged) coord.SimulateServerSystemLineForTests(line);
-                Assert.AreEqual(1, CardCount("OpenQuoteCard_"));
-                Assert.AreEqual(1, CardCount("DebtCard_"));
+                Assert.AreEqual(0, CardCount("OpenQuoteCard_") + CardCount("DebtCard_"), "the books come from the feed alone, whoever prints the line");
                 Assert.AreEqual(1, hud.SocialModal.SquadState.Invitations.Count);
                 hud.SwitchTradeTerminalTab(TacSim.UI.TradeTerminalTab.Jobs, autoQuery: false);
 
@@ -46362,20 +46335,13 @@ namespace TacSim.Tests
         /// from a server that does not set it: the pattern alone must refuse them.
         /// </summary>
         [Test]
-        public void CL0_PartyNamedLikeAServerLine_MakesNoDebtCardAndMovesNoHull()
+        public void CL0_PartyNamedLikeAServerLine_MovesNoHull()
         {
             string[] Lines(string name) => new[]
             {
                 $"Griefer invited you to {name} (party 3). +party/accept 3 or +party/decline 3.",
                 $"You joined {name} (party 3)."
             };
-            foreach (string fine in new[]
-            {
-                "fine #12 of 5.00 cr, due (+debts/pay 12)",
-                "A: b, proven by c IC; fine #12 of 5.00 cr, due (+debts/pay 12)."
-            })
-                Assert.AreEqual(0, TacSim.UI.TacSimEconomyParsers.ParseDebtLines(Lines(fine), out _).Count, fine);
-
             const string underWay = "Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
             var ts = new TacSimTradeAndShipState();
             foreach (string name in new[]
@@ -46386,10 +46352,10 @@ namespace TacSim.Tests
                 "Kestrel (Dray): cleared for Ceres Halo (ceres_halo)"
             })
             {
-                foreach (string line in Lines(name)) ts.IngestServerLine(line, 1f, out _);
+                foreach (string line in Lines(name)) ts.IngestServerLine(line);
                 Assert.IsFalse(ts.HasActiveVoyage, name);
             }
-            ts.IngestServerLine(underWay, 2f, out _);
+            ts.IngestServerLine(underWay);
             Assert.IsTrue(ts.HasActiveVoyage);
             string[] arrivals =
             {
@@ -46403,13 +46369,13 @@ namespace TacSim.Tests
             {
                 foreach (string line in Lines(name))
                 {
-                    ts.IngestServerLine(line, 3f, out _);
+                    ts.IngestServerLine(line);
                     Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line), line);
                 }
             }
             Assert.IsTrue(ts.HasActiveVoyage);
             foreach (string line in arrivals) Assert.IsTrue(TacSimTradeAndShipState.IsHullAtPortLine(line), line);
-            ts.IngestServerLine(arrivals[3], 4f, out _);
+            ts.IngestServerLine(arrivals[3]);
             Assert.IsFalse(ts.HasActiveVoyage);
             StringAssert.StartsWith("Ceres", ts.RecentArrivalPort);
 
@@ -46443,7 +46409,7 @@ namespace TacSim.Tests
             })
             {
                 var ts = new TacSimTradeAndShipState();
-                ts.IngestServerLine(line, 1f, out _);
+                ts.IngestServerLine(line);
                 Assert.IsTrue(ts.HasActiveVoyage, line);
                 Assert.AreEqual("Ceres Halo (ceres_halo)", ts.VoyageDestination, line);
             }

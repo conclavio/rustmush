@@ -26,6 +26,8 @@ namespace TacSim.World
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
         public bool SoldWhole;
+        /// <summary>The server did not say how much there is. That is not "sold out".</summary>
+        public bool QuantityUnknown;
     }
 
     [Serializable]
@@ -243,42 +245,11 @@ namespace TacSim.World
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
     /// Consumes structured `port.trade` panel keyframes (with post-spread pricing, pagination,
-    /// and correlated `open_quotes` verification before `+market/accept`), with safe fallback
-    /// line parsing for older servers.
+    /// hold, locker and berth). The voyage, the sailing plan, the statement, the license, the pilot's condition and the
+    /// claims still come from the text of a line, until their own units move them.
     /// </summary>
     public sealed class TacSimTradeAndShipState
     {
-        private static readonly Regex ListingRegex = new Regex(
-            @"^#(\d+)\s+(.+?)\s+[—\-]+\s+(wanted\s+)?(\d+)\s+[×x]\s+([^\s\[]+)\s+\[([^\]]+)\](?:\s+(?:at|by)\s+(.+?))?(\s+[—\-]+\s+not buying)?(\s+\(hidden\))?\s*$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-        private static readonly Regex ShipHoldSummaryRegex = new Regex(
-            @"cargo\s+(\d+)\s*/\s*(\d+)\s*t\s*[·|]\s*([\d.]+)\s*/\s*(\d+)\s*m(?:³|3)",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex TankPairRegex = new Regex(
-            @"(?:tank|TANKAGE)\s+(\d+)\s*/\s*(\d+)\s*t|reaction mass,\s*(\d+)\s+of\s+(\d+)\s*t",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex LockerPairRegex = new Regex(
-            @"(?:locker|STORES)\s+(\d+)\s*/\s*(\d+)\s*crew-days|voyage provisions,\s*(\d+)\s+of\s+(\d+)\s*crew-days",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex LoadCellTotalRegex = new Regex(
-            @"^\s*TOTAL:\s*(\d+)\s*t\s*[·|]\s*([\d.]+)\s*m(?:³|3)",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex LoadCellLimitRegex = new Regex(
-            @"^\s*LIMIT:\s*(\d+)\s*t\s*[·|]\s*(\d+)\s*m(?:³|3)",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex AvailableCreditRegex = new Regex(
-            @"(\d[\d,]*\.\d{2}\s*cr|\d[\d,]*\s*cr)\s+available\b",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex CreditAmountRegex = new Regex(
-            @"(\d[\d,]*\.\d{2}\s*cr|\d[\d,]*\s*cr)\b",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         // The server's own lines on a hull, each from its first word to its last (`tacsim/src/port/ship.rs`,
         // `voyage.rs`). A name, a note or an invitation that only holds such words moves no hull.
@@ -410,7 +381,8 @@ namespace TacSim.World
         /// At a port the server sends a locker, open or not. It sends null there only when the goods in
         /// the locker do not read, so null does not mean that there is none (B-432).
         /// </summary>
-        public bool PortLockerUnread => !HasPortLocker && !string.IsNullOrEmpty(ActiveVenue);
+        public bool PortLockerUnread => _lockerSentAsNull && !string.IsNullOrEmpty(ActiveVenue);
+        private bool _lockerSentAsNull;
         public const string LockerUnreadText = "Your port locker cannot be read right now.";
         public bool PortLockerOpen { get; private set; }
         public string PortLockerVenue { get; private set; } = string.Empty;
@@ -617,6 +589,16 @@ namespace TacSim.World
         public bool HasAuthoritativeStowage { get; private set; }
         /// <summary>The last frame had no ship, so there is no hold and no tank (53a B-276). Before a frame the limits are a Dray's.</summary>
         public bool HasNoShip => !HasAuthoritativeStowage && string.IsNullOrEmpty(ShipHullId) && HoldMassLimitTonnes == 0 && TankLimitTonnes == 0;
+        // The words of the four gauges. What the server did not say is unknown, and never an empty hold.
+        private bool _knowsHoldMass;
+        private bool _knowsHoldVolume;
+        private bool _knowsTank;
+        private bool _knowsStores;
+        private string Gauge(bool known, string text) => known ? text : HasNoShip ? "no ship" : TacSim.UI.TacSimFeedWords.Unknown;
+        public string HoldMassText => Gauge(_knowsHoldMass, $"{HoldMassTonnes} / {HoldMassLimitTonnes} t");
+        public string HoldVolumeText => Gauge(_knowsHoldVolume, $"{HoldVolumeM3:0.0} / {HoldVolumeLimitM3:0} m³");
+        public string TankText => Gauge(_knowsTank, $"{TankTonnes} / {TankLimitTonnes} t");
+        public string StoresText => Gauge(_knowsStores, $"{StoresCrewDays} / {StoresLimitCrewDays} d");
         public long HoldMassKg { get; private set; }
         public long HoldMassLimitKg { get; private set; }
         public long HoldVolumeL { get; private set; }
@@ -4499,7 +4481,7 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Wave NJ: Audits an active player-posted personal listing (`+market/mine`) against
+        /// Wave NJ: Audits an active player-posted personal listing (`my_listings` of `port.finance`) against
         /// competing live book orders (excluding the player's own listing ID) or remote port
         /// Daily Port Bulletins to flag Top of Book, Tied, Undercut, or Outbid status and suggest
         /// an exact competitive undercut reprice.
@@ -4508,7 +4490,7 @@ namespace TacSim.World
             string listingIdText,
             bool isBid,
             string itemName,
-            string unitPriceText,
+            long myPriceMinor,
             string venue,
             out PersonalListingBookAudit audit)
         {
@@ -4518,9 +4500,7 @@ namespace TacSim.World
             if (string.IsNullOrEmpty(slug)) slug = NormalizeGoodSlug(itemName);
             if (string.IsNullOrEmpty(slug)) return false;
 
-            decimal parsedMajor = ParseDecimalMoney(unitPriceText);
-            if (parsedMajor <= 0m) return false;
-            long myPriceMinor = RoundHalfUp(parsedMajor * 100m);
+            if (myPriceMinor <= 0L) return false;
             string cleanListingId = (listingIdText ?? string.Empty).Trim().TrimStart('#');
             ulong.TryParse(cleanListingId, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong myId);
 
@@ -5833,15 +5813,21 @@ namespace TacSim.World
             return true;
         }
 
-        // Pending correlated 1-click buy intent (matched strictly against structured open_quotes)
-        private ulong? _pendingBuyListingId;
-        private int _pendingBuyQuantity;
-        private long _pendingBuyMaxTotalMinor;
-        private float _pendingBuyExpiresAt;
-        private bool _clearListingsOnNextRow;
-        private readonly HashSet<ulong> _knownOpenQuoteIds = new HashSet<ulong>();
-        private readonly HashSet<ulong> _excludedQuoteIdsForPendingBuy = new HashSet<ulong>();
         private bool _hasHydratedPortTradeBaseline;
+        private bool _hasShipBaseline;
+
+        // The bars at the top and the buttons of a room show the money, the hold, and what a cargo brings here and at the
+        // port that the ship is bound for. They are on every screen.
+        private readonly PortFeedPane _barFeed = new PortFeedPane("port.trade", PortFeedStore.Balance, "ship", "listings", "market_bulletins");
+        /// <summary>For the windows that compare prices or show the locker. The prices are asked for anew when one of them opens.</summary>
+        private readonly PortFeedPane _deskFeed = new PortFeedPane("port.trade", "listings", "market_bulletins", "locker");
+        private readonly PortFeedPane _berthFeed = new PortFeedPane("port.trade", "berth");
+        /// <summary>The further pages of the board, each with the listing that it starts after.</summary>
+        private readonly List<(ulong After, PortFeedPane Feed)> _pages = new List<(ulong, PortFeedPane)>();
+        /// <summary>What was last read of each section.</summary>
+        private readonly Dictionary<string, PortSectionView> _feedRead = new Dictionary<string, PortSectionView>(StringComparer.Ordinal);
+        private List<JsonNode> _boardRead = new List<JsonNode>();
+        private PortFeedStore _feedStore;
         private readonly List<TradeStateDelta> _lastTradeDeltas = new List<TradeStateDelta>();
 
         public IReadOnlyList<TradeStateDelta> LastTradeDeltas => _lastTradeDeltas;
@@ -5862,6 +5848,7 @@ namespace TacSim.World
             ShipHoldVaultId = 0;
             ShipHoldCharterLocked = false;
             HasPortLocker = false;
+            _lockerSentAsNull = false;
             PortLockerOpen = false;
             PortLockerVenue = string.Empty;
             PortLockerVaultId = 0;
@@ -5921,23 +5908,131 @@ namespace TacSim.World
             ShipUnitId = string.Empty;
             RecentArrivalPort = string.Empty;
             ClearVoyageState();
-            _clearListingsOnNextRow = false;
-            _knownOpenQuoteIds.Clear();
             _hasHydratedPortTradeBaseline = false;
+            _hasShipBaseline = false;
             _lastTradeDeltas.Clear();
-            CancelPendingBuy();
+            _feedRead.Clear();
+            _boardRead.Clear();
+            _knowsHoldMass = _knowsHoldVolume = _knowsTank = _knowsStores = false;
             OnStateChanged?.Invoke();
         }
+
+        /// <summary>
+        /// Asks for the parts of `port.trade` that are on the screen, and stops asking for the others. It may run in every frame.
+        /// </summary>
+        /// <param name="desks">A window is open that compares prices or shows the locker.</param>
+        /// <param name="gallery">The player stands where the hulls in their cradles are drawn.</param>
+        public void FollowFeed(PortFeedStore store, bool desks, bool gallery)
+        {
+            _feedStore = store;
+            _barFeed.Follow(true, store);
+            _deskFeed.Follow(desks, store);
+            _berthFeed.Follow(gallery, store);
+            if (desks) return;
+            foreach (var page in _pages) page.Feed.Close();
+            _pages.Clear();
+        }
+
+        /// <summary>Asks again for what is on the screen: after the player's own act, after a walk to another place, and for a Refresh button.</summary>
+        public void RefreshFeed()
+        {
+            _barFeed.Refresh();
+            _deskFeed.Refresh();
+            _berthFeed.Refresh();
+        }
+
+        /// <summary>Asks for the page of the board after this listing, or for the same page again.</summary>
+        public void AskFurtherPage(ulong afterListingId)
+        {
+            if (_feedStore == null || !_deskFeed.IsShown) return;
+            var page = _pages.Find(held => held.After == afterListingId).Feed;
+            if (page == null) _pages.Add((afterListingId, page = new PortFeedPane("port.trade", "listings")));
+            var from = JsonNode.NewObject();
+            from["after"] = JsonNode.FromLong((long)afterListingId);
+            page.Show(_feedStore, from);
+        }
+
+        public PortSectionView BoardView => _barFeed.View("listings");
+        /// <summary>What a desk shows in place of the board, or above one that may be out of date. Null when there is nothing to say.</summary>
+        public string BoardNotice => _feedStore == null ? null : BoardView.Notice;
+        public PortSectionView ShipView => _barFeed.View("ship");
+
+        /// <summary>Takes in what the feed has brought since the last call. False when there is nothing new.</summary>
+        public bool ReadFeed()
+        {
+            var fresh = new List<(JsonNode Frame, HashSet<string> Sections)>();
+            var gone = new List<string>();
+            void See(PortFeedPane feed, string section)
+            {
+                var view = feed.View(section);
+                _feedRead.TryGetValue(section, out var last);
+                if (view.State == PortSectionState.NotHere)
+                {
+                    if (last == null || last.State != PortSectionState.NotHere) gone.Add(section);
+                }
+                else if (view.State != PortSectionState.Data || ReferenceEquals(view.Frame, last?.Frame))
+                {
+                    return;
+                }
+                else
+                {
+                    var frame = fresh.Find(held => ReferenceEquals(held.Frame, view.Frame));
+                    if (frame.Frame == null) fresh.Add(frame = (view.Frame, new HashSet<string>(StringComparer.Ordinal)));
+                    frame.Sections.Add(section);
+                }
+                _feedRead[section] = view;
+            }
+            See(_barFeed, PortFeedStore.Balance);
+            See(_barFeed, "ship");
+            See(_barFeed, "market_bulletins");
+            See(_deskFeed, "locker");
+            See(_berthFeed, "berth");
+            foreach (var (frame, sections) in fresh) Apply(frame, false, sections);
+            foreach (string section in gone)
+            {
+                var none = JsonNode.NewObject();
+                none[section] = JsonNode.Null;
+                Apply(none, false, new[] { section });
+            }
+            bool board = ReadBoard();
+            return board || fresh.Count > 0 || gone.Count > 0;
+        }
+
+        /// <summary>
+        /// The board is its first page and the further ones under it. A page holds only when it starts where the one before it
+        /// ends. So after a change of the board the pages behind it go, and the player asks for them again.
+        /// </summary>
+        private bool ReadBoard()
+        {
+            var first = _barFeed.View("listings");
+            if (first.State != PortSectionState.Data) return false;
+            var frames = new List<JsonNode> { first.Frame };
+            ulong next = NextPageOf(first.Frame);
+            int held = 0;
+            for (; held < _pages.Count && _pages[held].After == next; held++)
+            {
+                var page = _pages[held].Feed.View("listings");
+                if (page.State != PortSectionState.Data) break;
+                frames.Add(page.Frame);
+                next = NextPageOf(page.Frame);
+            }
+            if (held < _pages.Count && _pages[held].After != next)
+            {
+                for (int i = held; i < _pages.Count; i++) _pages[i].Feed.Close();
+                _pages.RemoveRange(held, _pages.Count - held);
+            }
+            if (frames.Count == _boardRead.Count && frames.TrueForAll(frame => ReferenceEquals(frame, _boardRead[frames.IndexOf(frame)]))) return false;
+            _boardRead = frames;
+            for (int i = 0; i < frames.Count; i++) Apply(frames[i], i > 0, new[] { "listings" });
+            return true;
+        }
+
+        private static ulong NextPageOf(JsonNode frame) => (ulong)Math.Max(0L, frame.Long("next_after"));
 
         public void ReloadGoodsCatalog()
         {
             GoodsCatalog = TacSimContentLoader.LoadGoodsTable();
             OnStateChanged?.Invoke();
-        }
-
-        public void NotifyMarketRefreshRequested()
-        {
-            _clearListingsOnNextRow = true;
         }
 
         /// <summary>
@@ -5971,119 +6066,6 @@ namespace TacSim.World
                 maxTotal = long.MaxValue;
             }
             return $"+market/buy #{listingId}={safeQty} go max={maxTotal}";
-        }
-
-        public string BeginOneClickBuy(ulong listingId, int quantity, float currentTimeS, long displayedUnitPriceMinor = 0)
-        {
-            int safeQty = Mathf.Max(1, quantity);
-            if (displayedUnitPriceMinor <= 0)
-            {
-                var found = Listings.Find(r => r.ListingId == listingId);
-                if (found != null)
-                {
-                    displayedUnitPriceMinor = found.UnitPriceMinor > 0
-                        ? found.UnitPriceMinor
-                        : (long)Math.Round(found.UnitPriceMajor * 100m);
-                }
-            }
-
-            // Never arm an unbounded auto-accept without a positive displayed price ceiling!
-            if (displayedUnitPriceMinor <= 0)
-            {
-                CancelPendingBuy();
-                return null;
-            }
-
-            _pendingBuyListingId = listingId;
-            _pendingBuyQuantity = safeQty;
-            try
-            {
-                _pendingBuyMaxTotalMinor = checked(displayedUnitPriceMinor * safeQty);
-            }
-            catch (OverflowException)
-            {
-                _pendingBuyMaxTotalMinor = long.MaxValue;
-            }
-            _pendingBuyExpiresAt = currentTimeS + 8.0f;
-            // Snapshot already-open quote IDs so an unrelated pre-existing open quote is NEVER auto-accepted!
-            _excludedQuoteIdsForPendingBuy.Clear();
-            foreach (ulong qid in _knownOpenQuoteIds)
-                _excludedQuoteIdsForPendingBuy.Add(qid);
-
-            // `mush-market` reads quantity from the `=` right-hand side (`+market/quote #<id>=<qty>`)
-            return $"+market/quote #{listingId}={safeQty}";
-        }
-
-        public void CancelPendingBuy()
-        {
-            _pendingBuyListingId = null;
-            _pendingBuyQuantity = 0;
-            _pendingBuyMaxTotalMinor = 0;
-            _excludedQuoteIdsForPendingBuy.Clear();
-        }
-
-        /// <summary>
-        /// Correlates a pending 1-click buy against structured `open_quotes` in `port.trade`.
-        /// Only emits `+market/accept #&lt;quote_id&gt;` when `listing_id`, `quantity`, AND
-        /// `total_minor &lt;= expectedMaxTotalMinor` all agree. If the seller's price moved up,
-        /// cancels auto-accept and returns a warning so the player explicitly decides.
-        /// </summary>
-        public bool TryResolvePendingQuoteFromFeed(
-            JsonNode data,
-            float currentTimeS,
-            out string acceptCommand,
-            out string priceMovedWarning)
-        {
-            acceptCommand = null;
-            priceMovedWarning = null;
-
-            if (!_pendingBuyListingId.HasValue)
-                return false;
-
-            if (currentTimeS > _pendingBuyExpiresAt)
-            {
-                CancelPendingBuy();
-                return false;
-            }
-
-            if (data == null || !data.IsObject)
-                return false;
-
-            var quotes = data["open_quotes"].AsArray();
-            if (quotes == null || quotes.Count == 0)
-                return false;
-
-            ulong wantedListing = _pendingBuyListingId.Value;
-            int wantedQty = _pendingBuyQuantity;
-            long maxTotal = _pendingBuyMaxTotalMinor;
-
-            // Scan newest quote first, skipping any quote_id that already existed before BeginOneClickBuy.
-            for (int i = quotes.Count - 1; i >= 0; i--)
-            {
-                var q = quotes[i];
-                if (!q.IsObject) continue;
-                ulong qid = q.ULong("quote_id", 0);
-                ulong lid = q.ULong("listing_id", 0);
-                int qty = q.Int("quantity", 0);
-                long totalMinor = q.Long("total_minor", -1);
-                if (qid == 0 || lid != wantedListing || qty != wantedQty || totalMinor < 0)
-                    continue;
-                if (_excludedQuoteIdsForPendingBuy.Contains(qid))
-                    continue;
-
-                CancelPendingBuy();
-                if (maxTotal <= 0 || totalMinor > maxTotal)
-                {
-                    string totalTxt = q.Str("total_text", $"{(totalMinor / 100.0):0.00}cr");
-                    priceMovedWarning =
-                        $"Quote #{qid} for listing #{lid} ({qty} units) priced at {totalTxt}, above displayed {(Math.Max(0L, maxTotal) / 100.0):0.00}cr — auto-accept held. Run `+market/accept #{qid}` to confirm.";
-                    return true;
-                }
-
-                acceptCommand = $"+market/accept #{qid}";
-                return true;
-            }
-            return false;
         }
 
         /// <summary>
@@ -6143,6 +6125,13 @@ namespace TacSim.World
             fullLineCostMinor = total;
         }
 
+        public static string SellCommandFor(MarketListingRow row, int quantity, bool sellAll)
+        {
+            // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
+            bool part = IsPartGood(row.GoodCode);
+            return FormatOneClickSellCommand(row.ListingId, part ? 1 : quantity, sellAll && !part);
+        }
+
         public static string FormatOneClickSellCommand(ulong listingId, int quantity, bool sellAll, ulong fromVaultId = 0UL)
         {
             string cmd = sellAll
@@ -6154,14 +6143,22 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Hydrates credits, paginated market asks/bids, and own-ship stowage from structured `port.trade` JSON.
+        /// Takes in a frame of `port.trade`. A section that is not in it was not asked for, and stays as it is.
         /// </summary>
         public void ApplyPortTradeFeed(JsonNode data, bool appendPage = false)
         {
             if (data == null || !data.IsObject || !data.Bool("enabled", false))
                 return;
+            Apply(data, appendPage, null);
+        }
+
+        /// <summary>The same for these sections of it alone, or for all that it has.</summary>
+        private void Apply(JsonNode data, bool appendPage, ICollection<string> sections)
+        {
+            bool Has(string section) => sections == null ? data.ContainsKey(section) : sections.Contains(section);
 
             bool trackDeltas = _hasHydratedPortTradeBaseline && !appendPage;
+            bool trackShip = _hasShipBaseline;
             long prevCreditsMinor = CreditsMinor;
             int prevTankTonnes = TankTonnes;
             int prevStoresDays = StoresCrewDays;
@@ -6185,40 +6182,14 @@ namespace TacSim.World
                 }
             }
 
-            string balTxt = data.Str("balance_text", string.Empty);
-            if (string.IsNullOrEmpty(balTxt))
-                balTxt = data.Str("credits_text", string.Empty);
-            if (!string.IsNullOrEmpty(balTxt))
-                CreditsText = balTxt;
-            long rawMinor = data.Long("credits_minor", data.Long("balance_minor", -1));
-            if (rawMinor >= 0)
-            {
-                CreditsMinor = rawMinor;
-                _hasExplicitCredits = true;
-            }
-            else if (!string.IsNullOrEmpty(balTxt))
-            {
-                decimal parsedCr = ParseDecimalMoney(balTxt);
-                CreditsMinor = RoundHalfUp(parsedCr * 100m);
-                _hasExplicitCredits = true;
-            }
-
-            ActiveVenue = data.Str("venue", string.Empty);
-            _portName = data.Str("port_name", string.Empty);
-            AboardDockedPortHint = data.Str("aboard_docked_port", string.Empty);
-
-            var nextNode = data["next_after"];
-            NextAfterListingId = (nextNode != null && !nextNode.IsNull && nextNode.AsLong(0) > 0)
-                ? (ulong?)((ulong)nextNode.AsLong(0))
-                : null;
-
-            var listArr = data["listings"].AsArray();
+            if (sections == null || sections.Contains(PortFeedStore.Balance)) ReadHeader(data);
+            var listArr = Has("listings") ? data["listings"].AsArray() : null;
             if (listArr != null)
             {
+                ulong next = NextPageOf(data);
+                NextAfterListingId = next > 0UL ? next : (ulong?)null;
                 if (!appendPage)
                     Listings.Clear();
-                _clearListingsOnNextRow = false;
-
                 for (int i = 0; i < listArr.Count; i++)
                 {
                     var l = listArr[i];
@@ -6230,7 +6201,7 @@ namespace TacSim.World
                     string goodLabel = l.Str("good_label", goodCode);
                     int qty = l.Int("available_qty", 0);
                     long priceMinor = l.Long("unit_price_minor", 0);
-                    string priceTxt = l.Str("price_text", "0.00cr");
+                    string priceTxt = l.Str("price_text", TacSim.UI.TacSimFeedWords.Unknown);
                     string vendor = l.Str("vendor_name", string.Empty);
                     bool isBid = string.Equals(side, "bid", StringComparison.OrdinalIgnoreCase);
                     bool funded = l.ContainsKey("funded") ? l.Bool("funded", qty > 0) : qty > 0;
@@ -6243,13 +6214,14 @@ namespace TacSim.World
                         Quantity = qty,
                         UnitPriceMinor = priceMinor,
                         UnitPriceText = priceTxt,
-                        UnitPriceMajor = priceMinor > 0 ? priceMinor / 100m : ParseDecimalMoney(priceTxt),
-                        Venue = ActiveVenue,
+                        UnitPriceMajor = priceMinor / 100m,
+                        Venue = data.Str("venue", ActiveVenue),
                         VendorName = vendor,
                         IsPersonal = l.Bool("is_personal", false),
                         IsWantedBid = isBid,
                         IsFunded = funded,
-                        SoldWhole = l.Bool("is_exact_lot", false)
+                        SoldWhole = l.Bool("is_exact_lot", false),
+                        QuantityUnknown = !l["available_qty"].IsNumber
                     };
 
                     int existing = Listings.FindIndex(r => r.ListingId == id);
@@ -6258,20 +6230,7 @@ namespace TacSim.World
                 }
             }
 
-            var openQuotesArr = data["open_quotes"].AsArray();
-            if (openQuotesArr != null)
-            {
-                _knownOpenQuoteIds.Clear();
-                for (int i = 0; i < openQuotesArr.Count; i++)
-                {
-                    var q = openQuotesArr[i];
-                    if (!q.IsObject) continue;
-                    ulong qid = q.ULong("quote_id", 0);
-                    if (qid > 0) _knownOpenQuoteIds.Add(qid);
-                }
-            }
-
-            var bulletinObj = data["market_bulletins"];
+            var bulletinObj = Has("market_bulletins") ? data["market_bulletins"] : JsonNode.Null;
             if (bulletinObj.IsObject)
             {
                 BulletinPublishedIcDay = bulletinObj.Long("published_ic_day", 0);
@@ -6323,7 +6282,7 @@ namespace TacSim.World
                 }
             }
 
-            var berthObj = data["berth"];
+            var berthObj = Has("berth") ? data["berth"] : JsonNode.Null;
             if (berthObj.IsObject)
             {
                 HasAuthoritativeBerthFeed = true;
@@ -6346,7 +6305,158 @@ namespace TacSim.World
                 }
             }
 
-            var shipObj = data["ship"];
+            if (Has("ship")) ReadShip(data["ship"]);
+
+            if (Has("locker")) _lockerSentAsNull = data["locker"].IsNull;
+            var lockerObj = Has("locker") ? data["locker"] : JsonNode.Null;
+            if (lockerObj.IsObject)
+            {
+                HasPortLocker = true;
+                PortLockerOpen = lockerObj.Bool("open", false);
+                PortLockerVenue = lockerObj.Str("venue", ActiveVenue);
+                long lkVault = lockerObj.Long("vault_id", 0);
+                PortLockerVaultId = lkVault > 0 ? (ulong)lkVault : 0UL;
+                PortLockerMassKg = Math.Max(0L, lockerObj.Long("mass_kg", 0));
+                PortLockerMassLimitKg = Math.Max(1L, lockerObj.Long("mass_limit_kg", PortLockerMaxKg));
+                PortLockerVolumeL = Math.Max(0L, lockerObj.Long("volume_l", 0));
+                PortLockerVolumeLimitL = Math.Max(1L, lockerObj.Long("volume_limit_l", PortLockerMaxL));
+                PortLockerRateText = lockerObj.Str("rate_text", "0.00cr");
+                PortLockerRateMinor = Math.Max(0L, lockerObj.Long("rate_minor", 0));
+                PortLockerArrearsText = lockerObj.Str("arrears_text", "0.00cr");
+                PortLockerArrearsMinor = Math.Max(0L, lockerObj.Long("arrears_minor", 0));
+                PortLockerItems.Clear();
+                var lkItems = lockerObj["items"].AsArray();
+                if (lkItems != null)
+                {
+                    for (int i = 0; i < lkItems.Count; i++)
+                    {
+                        var lot = ParseHoldLot(lkItems[i], isSupply: false);
+                        if (lot != null) PortLockerItems.Add(lot);
+                    }
+                }
+            }
+            else if (Has("locker") && lockerObj.IsNull)
+            {
+                HasPortLocker = false;
+                PortLockerOpen = false;
+                PortLockerVaultId = 0;
+                PortLockerItems.Clear();
+            }
+
+            if (trackDeltas)
+            {
+                _lastTradeDeltas.Clear();
+                if (CreditsMinor != prevCreditsMinor)
+                {
+                    long diff = CreditsMinor - prevCreditsMinor;
+                    string sign = diff > 0 ? "+" : "-";
+                    double cr = Math.Abs(diff) / 100.0;
+                    _lastTradeDeltas.Add(new TradeStateDelta(
+                        TradeStateDeltaKind.Credits,
+                        "Credits",
+                        diff,
+                        $"{sign}{cr:N2}cr"));
+                }
+                if (trackShip && TankTonnes != prevTankTonnes)
+                {
+                    int diff = TankTonnes - prevTankTonnes;
+                    string sign = diff > 0 ? "+" : "-";
+                    _lastTradeDeltas.Add(new TradeStateDelta(
+                        TradeStateDeltaKind.Propellant,
+                        "Propellant",
+                        diff,
+                        $"{sign}{Math.Abs(diff)}t Propellant"));
+                }
+                if (trackShip && StoresCrewDays != prevStoresDays)
+                {
+                    int diff = StoresCrewDays - prevStoresDays;
+                    string sign = diff > 0 ? "+" : "-";
+                    _lastTradeDeltas.Add(new TradeStateDelta(
+                        TradeStateDeltaKind.Provisions,
+                        "Provisions",
+                        diff,
+                        $"{sign}{Math.Abs(diff)}d Provisions"));
+                }
+                var nowCargo = new Dictionary<string, (int qty, string label, string unit)>(StringComparer.Ordinal);
+                for (int i = 0; i < CargoLots.Count; i++)
+                {
+                    var lot = CargoLots[i];
+                    if (lot == null || lot.Quantity <= 0) continue;
+                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
+                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
+                    if (string.IsNullOrEmpty(slug)) continue;
+                    string lbl = !string.IsNullOrEmpty(lot.Label) ? lot.Label : lot.GoodId;
+                    string unit = !string.IsNullOrEmpty(lot.Unit) ? lot.Unit : "t";
+                    if (nowCargo.TryGetValue(slug, out var cur))
+                        nowCargo[slug] = (cur.qty + lot.Quantity, cur.label, cur.unit);
+                    else
+                        nowCargo[slug] = (lot.Quantity, lbl, unit);
+                }
+                if (!trackShip) nowCargo.Clear();
+                foreach (var kv in nowCargo)
+                {
+                    int prevQty = prevCargo != null && prevCargo.TryGetValue(kv.Key, out var prevInfo) ? prevInfo.qty : 0;
+                    int diff = kv.Value.qty - prevQty;
+                    if (diff != 0)
+                    {
+                        string sign = diff > 0 ? "+" : "-";
+                        _lastTradeDeltas.Add(new TradeStateDelta(
+                            TradeStateDeltaKind.Cargo,
+                            kv.Value.label,
+                            diff,
+                            $"{sign}{Math.Abs(diff)}{kv.Value.unit} {kv.Value.label}"));
+                    }
+                }
+                if (trackShip && prevCargo != null)
+                {
+                    foreach (var kv in prevCargo)
+                    {
+                        if (nowCargo.ContainsKey(kv.Key) || kv.Value.qty <= 0) continue;
+                        _lastTradeDeltas.Add(new TradeStateDelta(
+                            TradeStateDeltaKind.Cargo,
+                            kv.Value.label,
+                            -kv.Value.qty,
+                            $"-{kv.Value.qty}{kv.Value.unit} {kv.Value.label}"));
+                    }
+                }
+                if (_lastTradeDeltas.Count > 0)
+                    OnTradeDeltasDetected?.Invoke(_lastTradeDeltas);
+            }
+            if (!appendPage)
+                _hasHydratedPortTradeBaseline = true;
+            if (Has("ship")) _hasShipBaseline = true;
+
+            OnStateChanged?.Invoke();
+        }
+
+        /// <summary>The player's money, and where they stand.</summary>
+        private void ReadHeader(JsonNode data)
+        {
+            string balTxt = data.Str("balance_text", string.Empty);
+            if (string.IsNullOrEmpty(balTxt))
+                balTxt = data.Str("credits_text", string.Empty);
+            if (!string.IsNullOrEmpty(balTxt))
+                CreditsText = balTxt;
+            long rawMinor = data.Long("credits_minor", data.Long("balance_minor", -1));
+            if (rawMinor >= 0)
+            {
+                CreditsMinor = rawMinor;
+                _hasExplicitCredits = true;
+            }
+            else if (!string.IsNullOrEmpty(balTxt))
+            {
+                decimal parsedCr = ParseDecimalMoney(balTxt);
+                CreditsMinor = RoundHalfUp(parsedCr * 100m);
+                _hasExplicitCredits = true;
+            }
+
+            ActiveVenue = data.Str("venue", string.Empty);
+            _portName = data.Str("port_name", string.Empty);
+            AboardDockedPortHint = data.Str("aboard_docked_port", string.Empty);
+        }
+
+        private void ReadShip(JsonNode shipObj)
+        {
             bool prevActiveVoyage = HasActiveVoyage;
             string prevVoyageDest = VoyageDestination;
             ShipHullId = shipObj.IsObject ? NormalizeHullRef(shipObj.Str("hull_id", string.Empty)) : string.Empty;
@@ -6407,6 +6517,11 @@ namespace TacSim.World
                 long rawHoldVault = st.Long("vault_id", 0);
                 ShipHoldVaultId = rawHoldVault > 0 ? (ulong)rawHoldVault : 0UL;
                 ShipHoldCharterLocked = st.Bool("charter_locked", false);
+                bool Told(string used, string limit) => st[used].IsNumber && st[limit].IsNumber;
+                _knowsHoldMass = Told("cargo_kg", "cargo_limit_kg");
+                _knowsHoldVolume = Told("cargo_l", "cargo_limit_l");
+                _knowsTank = Told("tank_kg", "tank_limit_kg");
+                _knowsStores = Told("stores_days", "stores_limit_days");
                 ApplyRawStowageNumbers(
                     st.Long("cargo_kg", 0),
                     st.Long("cargo_limit_kg", 100000),
@@ -6439,13 +6554,14 @@ namespace TacSim.World
                     }
                 }
             }
-            else if (data.ContainsKey("ship") && (!shipObj.IsObject || (shipObj.ContainsKey("stowage") && shipObj["stowage"].IsNull)))
+            else if (!shipObj.IsObject || (shipObj.ContainsKey("stowage") && shipObj["stowage"].IsNull))
             {
                 CargoLots.Clear();
                 SupplyLots.Clear();
                 ShipHoldVaultId = 0;
                 ShipHoldCharterLocked = false;
                 HasAuthoritativeStowage = false;
+                _knowsHoldMass = _knowsHoldVolume = _knowsTank = _knowsStores = false;
                 HoldMassKg = 0L;
                 HoldMassLimitKg = 0L;
                 HoldVolumeL = 0L;
@@ -6459,124 +6575,6 @@ namespace TacSim.World
                 StoresCrewDays = 0;
                 StoresLimitCrewDays = 0;
             }
-
-            var lockerObj = data["locker"];
-            if (lockerObj.IsObject)
-            {
-                HasPortLocker = true;
-                PortLockerOpen = lockerObj.Bool("open", false);
-                PortLockerVenue = lockerObj.Str("venue", ActiveVenue);
-                long lkVault = lockerObj.Long("vault_id", 0);
-                PortLockerVaultId = lkVault > 0 ? (ulong)lkVault : 0UL;
-                PortLockerMassKg = Math.Max(0L, lockerObj.Long("mass_kg", 0));
-                PortLockerMassLimitKg = Math.Max(1L, lockerObj.Long("mass_limit_kg", PortLockerMaxKg));
-                PortLockerVolumeL = Math.Max(0L, lockerObj.Long("volume_l", 0));
-                PortLockerVolumeLimitL = Math.Max(1L, lockerObj.Long("volume_limit_l", PortLockerMaxL));
-                PortLockerRateText = lockerObj.Str("rate_text", "0.00cr");
-                PortLockerRateMinor = Math.Max(0L, lockerObj.Long("rate_minor", 0));
-                PortLockerArrearsText = lockerObj.Str("arrears_text", "0.00cr");
-                PortLockerArrearsMinor = Math.Max(0L, lockerObj.Long("arrears_minor", 0));
-                PortLockerItems.Clear();
-                var lkItems = lockerObj["items"].AsArray();
-                if (lkItems != null)
-                {
-                    for (int i = 0; i < lkItems.Count; i++)
-                    {
-                        var lot = ParseHoldLot(lkItems[i], isSupply: false);
-                        if (lot != null) PortLockerItems.Add(lot);
-                    }
-                }
-            }
-            else if (data.ContainsKey("locker") && lockerObj.IsNull)
-            {
-                HasPortLocker = false;
-                PortLockerOpen = false;
-                PortLockerVaultId = 0;
-                PortLockerItems.Clear();
-            }
-
-            if (trackDeltas)
-            {
-                _lastTradeDeltas.Clear();
-                if (CreditsMinor != prevCreditsMinor)
-                {
-                    long diff = CreditsMinor - prevCreditsMinor;
-                    string sign = diff > 0 ? "+" : "-";
-                    double cr = Math.Abs(diff) / 100.0;
-                    _lastTradeDeltas.Add(new TradeStateDelta(
-                        TradeStateDeltaKind.Credits,
-                        "Credits",
-                        diff,
-                        $"{sign}{cr:N2}cr"));
-                }
-                if (TankTonnes != prevTankTonnes)
-                {
-                    int diff = TankTonnes - prevTankTonnes;
-                    string sign = diff > 0 ? "+" : "-";
-                    _lastTradeDeltas.Add(new TradeStateDelta(
-                        TradeStateDeltaKind.Propellant,
-                        "Propellant",
-                        diff,
-                        $"{sign}{Math.Abs(diff)}t Propellant"));
-                }
-                if (StoresCrewDays != prevStoresDays)
-                {
-                    int diff = StoresCrewDays - prevStoresDays;
-                    string sign = diff > 0 ? "+" : "-";
-                    _lastTradeDeltas.Add(new TradeStateDelta(
-                        TradeStateDeltaKind.Provisions,
-                        "Provisions",
-                        diff,
-                        $"{sign}{Math.Abs(diff)}d Provisions"));
-                }
-                var nowCargo = new Dictionary<string, (int qty, string label, string unit)>(StringComparer.Ordinal);
-                for (int i = 0; i < CargoLots.Count; i++)
-                {
-                    var lot = CargoLots[i];
-                    if (lot == null || lot.Quantity <= 0) continue;
-                    string slug = CanonicalCargoGoodSlug(lot.GoodId);
-                    if (string.IsNullOrEmpty(slug)) slug = CanonicalCargoGoodSlug(lot.Label);
-                    if (string.IsNullOrEmpty(slug)) continue;
-                    string lbl = !string.IsNullOrEmpty(lot.Label) ? lot.Label : lot.GoodId;
-                    string unit = !string.IsNullOrEmpty(lot.Unit) ? lot.Unit : "t";
-                    if (nowCargo.TryGetValue(slug, out var cur))
-                        nowCargo[slug] = (cur.qty + lot.Quantity, cur.label, cur.unit);
-                    else
-                        nowCargo[slug] = (lot.Quantity, lbl, unit);
-                }
-                foreach (var kv in nowCargo)
-                {
-                    int prevQty = prevCargo != null && prevCargo.TryGetValue(kv.Key, out var prevInfo) ? prevInfo.qty : 0;
-                    int diff = kv.Value.qty - prevQty;
-                    if (diff != 0)
-                    {
-                        string sign = diff > 0 ? "+" : "-";
-                        _lastTradeDeltas.Add(new TradeStateDelta(
-                            TradeStateDeltaKind.Cargo,
-                            kv.Value.label,
-                            diff,
-                            $"{sign}{Math.Abs(diff)}{kv.Value.unit} {kv.Value.label}"));
-                    }
-                }
-                if (prevCargo != null)
-                {
-                    foreach (var kv in prevCargo)
-                    {
-                        if (nowCargo.ContainsKey(kv.Key) || kv.Value.qty <= 0) continue;
-                        _lastTradeDeltas.Add(new TradeStateDelta(
-                            TradeStateDeltaKind.Cargo,
-                            kv.Value.label,
-                            -kv.Value.qty,
-                            $"-{kv.Value.qty}{kv.Value.unit} {kv.Value.label}"));
-                    }
-                }
-                if (_lastTradeDeltas.Count > 0)
-                    OnTradeDeltasDetected?.Invoke(_lastTradeDeltas);
-            }
-            if (!appendPage)
-                _hasHydratedPortTradeBaseline = true;
-
-            OnStateChanged?.Invoke();
         }
 
         private HoldCargoLot ParseHoldLot(JsonNode it, bool isSupply)
@@ -6705,6 +6703,7 @@ namespace TacSim.World
         public void ApplyStowageAmbient(TacSimStowageAmbient st)
         {
             if (st == null) return;
+            _knowsHoldMass = _knowsHoldVolume = _knowsTank = _knowsStores = true;
             ApplyRawStowageNumbers(
                 st.CargoKg,
                 st.CargoLimitKg,
@@ -6740,26 +6739,6 @@ namespace TacSim.World
 
             if (notify)
                 OnStateChanged?.Invoke();
-        }
-
-        /// <summary>
-        /// The code of the good that the server prints as <paramref name="name"/>, or null when no good is known by it. The
-        /// server prints a good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
-        /// </summary>
-        public string GoodCodeNamed(string name)
-        {
-            string key = (name ?? string.Empty).Trim();
-            if (key.StartsWith("tacsim:", StringComparison.OrdinalIgnoreCase)) key = key.Substring(7);
-            if (key.Length == 0) return null;
-            foreach (var good in GoodsCatalog ?? new List<GoodItemDef>())
-            {
-                if (string.Equals(good.Id, key, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(good.Label.Trim(), key, StringComparison.OrdinalIgnoreCase))
-                    return good.Id;
-            }
-            // Until the whole table arrives, the bulk goods are known by their names.
-            string bulk = CanonicalCargoGoodSlug(key);
-            return bulk != Regex.Replace(key.ToLowerInvariant().Split(',')[0].Trim(), @"[\s-]+", "_") ? bulk : null;
         }
 
         public GoodItemDef FindGoodByNameOrCode(string nameOrCode)
@@ -6917,38 +6896,30 @@ namespace TacSim.World
             return Mathf.Max(0, qty);
         }
 
-        public bool IngestServerLine(string rawLine, float currentTimeS, out List<string> followUpCommands)
+        public bool IngestServerLine(string rawLine)
         {
             return IngestServerLineScoped(
-                rawLine, currentTimeS,
-                allowMarket: true,
+                rawLine,
                 allowShipAndSailing: true,
                 allowCoopCredit: true,
                 allowMiningClaims: true,
-                out followUpCommands,
-                out _, out _, out _, out _);
+                out _, out _, out _);
         }
 
         /// <summary>
-        /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven trade, sailing-plan,
-        /// credit/co-op, and mining/claims text parsers to active outbound reply windows while
+        /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven sailing-plan,
+        /// co-op and license, and mining/claims text parsers to active outbound reply windows while
         /// always admitting unsolicited server voyage, docking, contract, and condition pushes.
         /// </summary>
         public bool IngestServerLineScoped(
             string rawLine,
-            float currentTimeS,
-            bool allowMarket,
             bool allowShipAndSailing,
             bool allowCoopCredit,
             bool allowMiningClaims,
-            out List<string> followUpCommands,
-            out bool consumedMarket,
             out bool consumedShipAndSailing,
             out bool consumedCoopCredit,
             out bool consumedMiningClaims)
         {
-            followUpCommands = null;
-            consumedMarket = false;
             consumedShipAndSailing = false;
             consumedCoopCredit = false;
             consumedMiningClaims = false;
@@ -6957,78 +6928,6 @@ namespace TacSim.World
 
             string line = rawLine.Trim();
             bool mutated = false;
-
-            if (allowMarket && string.Equals(line, "Nothing is for sale.", StringComparison.OrdinalIgnoreCase))
-            {
-                Listings.Clear();
-                _clearListingsOnNextRow = false;
-                consumedMarket = true;
-                OnStateChanged?.Invoke();
-                return true;
-            }
-
-            Match lm = allowMarket ? ListingRegex.Match(line) : Match.Empty;
-            if (lm.Success && ulong.TryParse(lm.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong lid))
-            {
-                if (_clearListingsOnNextRow)
-                {
-                    Listings.Clear();
-                    _clearListingsOnNextRow = false;
-                }
-
-                string itemName = lm.Groups[2].Value.Trim();
-                bool isWanted = !string.IsNullOrWhiteSpace(lm.Groups[3].Value);
-                int.TryParse(lm.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int qty);
-                string priceTxt = lm.Groups[5].Value.Trim();
-                string venue = lm.Groups[6].Value.Trim();
-                string vendor = lm.Groups[7].Success ? lm.Groups[7].Value.Trim() : string.Empty;
-                bool notBuying = lm.Groups[8].Success && !string.IsNullOrWhiteSpace(lm.Groups[8].Value);
-
-                var good = FindGoodByNameOrCode(itemName);
-                decimal decPrice = ParseDecimalMoney(priceTxt);
-                var row = new MarketListingRow
-                {
-                    ListingId = lid,
-                    ItemName = itemName,
-                    GoodCode = good != null ? good.Id : itemName,
-                    Quantity = qty,
-                    UnitPriceMinor = (long)Math.Round(decPrice * 100m),
-                    UnitPriceText = priceTxt,
-                    UnitPriceMajor = decPrice,
-                    Venue = venue,
-                    VendorName = vendor,
-                    IsWantedBid = isWanted,
-                    IsFunded = !notBuying && qty > 0
-                };
-
-                int existing = Listings.FindIndex(r => r.ListingId == lid);
-                if (existing >= 0) Listings[existing] = row;
-                else Listings.Add(row);
-
-                consumedMarket = true;
-                OnStateChanged?.Invoke();
-                return true;
-            }
-
-            // Note: Blind text-scraped auto-accept is intentionally omitted — purchase confirmation
-            // correlates structured `open_quotes` via `TryResolvePendingQuoteFromFeed` so an
-            // unrelated quote or moved price is never accepted blindly.
-
-            if (line.StartsWith("Agreed. Contract #", StringComparison.OrdinalIgnoreCase) ||
-                line.IndexOf("your payment is escrowed", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                line.IndexOf("reaches you once the goods have moved", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                _clearListingsOnNextRow = true;
-                followUpCommands = new List<string> { "ui:refresh_trade" };
-                mutated = true;
-            }
-            // B-096: no feed is pushed when a locker opens, so ask for the frame that names its vault.
-            else if (line.StartsWith("Your locker at ", StringComparison.Ordinal) &&
-                (line.Contains(" is open.") || line.Contains(" is already open.")))
-            {
-                followUpCommands = new List<string> { "ui:refresh_trade" };
-                mutated = true;
-            }
 
             Match uwm = ShipUnderWayRegex.Match(line);
             if (IsOfHull(uwm, ShipHullName))
@@ -7055,9 +6954,6 @@ namespace TacSim.World
                 VoyageEtaIcDays = cgm.Groups[2].Value.Trim();
                 VoyageSummary = $"→ {VoyageDestination} · ETA {VoyageEtaIcDays}d";
                 mutated = true;
-                if (followUpCommands == null) followUpCommands = new List<string>();
-                if (!followUpCommands.Contains("ui:refresh_trade"))
-                    followUpCommands.Add("ui:refresh_trade");
             }
             else if (IsOfHull(ShipClearedRegex.Match(line), ShipHullName))
             {
@@ -7083,94 +6979,6 @@ namespace TacSim.World
                 }
                 ClearVoyageState();
                 mutated = true;
-            }
-
-            if (allowShipAndSailing)
-            {
-                Match hm = ShipHoldSummaryRegex.Match(line);
-                if (hm.Success)
-                {
-                    HasAuthoritativeStowage = true;
-                    HoldMassTonnes = ParseIntSafe(hm.Groups[1].Value, HoldMassTonnes);
-                    HoldMassLimitTonnes = Mathf.Max(1, ParseIntSafe(hm.Groups[2].Value, HoldMassLimitTonnes));
-                    HoldVolumeM3 = ParseFloatSafe(hm.Groups[3].Value, HoldVolumeM3);
-                    HoldVolumeLimitM3 = Mathf.Max(1f, ParseFloatSafe(hm.Groups[4].Value, HoldVolumeLimitM3));
-                    HoldMassKg = (long)Math.Max(0, HoldMassTonnes) * 1000L;
-                    HoldMassLimitKg = (long)Math.Max(1, HoldMassLimitTonnes) * 1000L;
-                    HoldVolumeL = Math.Max(0L, RoundHalfUp(HoldVolumeM3 * 1000.0));
-                    HoldVolumeLimitL = Math.Max(1000L, RoundHalfUp(HoldVolumeLimitM3 * 1000.0));
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-
-                Match tm = TankPairRegex.Match(line);
-                if (tm.Success)
-                {
-                    string a = tm.Groups[1].Success && tm.Groups[1].Length > 0 ? tm.Groups[1].Value : tm.Groups[3].Value;
-                    string b = tm.Groups[2].Success && tm.Groups[2].Length > 0 ? tm.Groups[2].Value : tm.Groups[4].Value;
-                    TankTonnes = ParseIntSafe(a, TankTonnes);
-                    TankLimitTonnes = Mathf.Max(1, ParseIntSafe(b, TankLimitTonnes));
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-
-                Match sm = LockerPairRegex.Match(line);
-                if (sm.Success)
-                {
-                    string a = sm.Groups[1].Success && sm.Groups[1].Length > 0 ? sm.Groups[1].Value : sm.Groups[3].Value;
-                    string b = sm.Groups[2].Success && sm.Groups[2].Length > 0 ? sm.Groups[2].Value : sm.Groups[4].Value;
-                    StoresCrewDays = ParseIntSafe(a, StoresCrewDays);
-                    StoresLimitCrewDays = Mathf.Max(1, ParseIntSafe(b, StoresLimitCrewDays));
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-
-                Match totM = LoadCellTotalRegex.Match(line);
-                if (totM.Success)
-                {
-                    HasAuthoritativeStowage = true;
-                    HoldMassTonnes = ParseIntSafe(totM.Groups[1].Value, HoldMassTonnes);
-                    HoldVolumeM3 = ParseFloatSafe(totM.Groups[2].Value, HoldVolumeM3);
-                    HoldMassKg = (long)Math.Max(0, HoldMassTonnes) * 1000L;
-                    HoldVolumeL = Math.Max(0L, RoundHalfUp(HoldVolumeM3 * 1000.0));
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-
-                Match limM = LoadCellLimitRegex.Match(line);
-                if (limM.Success)
-                {
-                    HasAuthoritativeStowage = true;
-                    HoldMassLimitTonnes = Mathf.Max(1, ParseIntSafe(limM.Groups[1].Value, HoldMassLimitTonnes));
-                    HoldVolumeLimitM3 = Mathf.Max(1f, ParseFloatSafe(limM.Groups[2].Value, HoldVolumeLimitM3));
-                    HoldMassLimitKg = (long)Math.Max(1, HoldMassLimitTonnes) * 1000L;
-                    HoldVolumeLimitL = Math.Max(1000L, RoundHalfUp(HoldVolumeLimitM3 * 1000.0));
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-            }
-
-            if (allowCoopCredit && !lm.Success)
-            {
-                // Prefer `{available} available` in `+credit` ("Credit: 100.00cr posted, 30.00cr held, 70.00cr available.")
-                Match availM = AvailableCreditRegex.Match(line);
-                if (availM.Success)
-                {
-                    CreditsText = availM.Groups[1].Value.Replace(" ", "");
-                    consumedCoopCredit = true;
-                    mutated = true;
-                }
-                else if (line.StartsWith("Cash:", StringComparison.OrdinalIgnoreCase) ||
-                         line.IndexOf("balance", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    Match cm = CreditAmountRegex.Match(line);
-                    if (cm.Success)
-                    {
-                        CreditsText = cm.Groups[1].Value.Replace(" ", "");
-                        consumedCoopCredit = true;
-                        mutated = true;
-                    }
-                }
             }
 
             if (allowShipAndSailing)
@@ -7268,9 +7076,6 @@ namespace TacSim.World
                     mutated = true;
                 }
 
-                bool isCreditLine =
-                    line.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
-                    line.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase);
                 bool isLicenseLine =
                     line.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
                     line.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
@@ -7278,17 +7083,9 @@ namespace TacSim.World
                     line.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     line.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
                     line.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (isCreditLine || isLicenseLine)
+                if (isLicenseLine)
                 {
-                    AccountStandingLines.RemoveAll(existing =>
-                        (isCreditLine && (existing.StartsWith("Credit:", StringComparison.OrdinalIgnoreCase) ||
-                                          existing.Equals("No credit account is open in your name.", StringComparison.OrdinalIgnoreCase))) ||
-                        (isLicenseLine && (existing.StartsWith("You hold no prospecting license.", StringComparison.OrdinalIgnoreCase) ||
-                                           existing.StartsWith("Your prospecting license from the ", StringComparison.OrdinalIgnoreCase) ||
-                                           existing.StartsWith("Your license lapsed at ", StringComparison.OrdinalIgnoreCase) ||
-                                           existing.IndexOf("has suspended your prospecting license", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                           existing.IndexOf("licenses you to prospect at its sites", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                           existing.IndexOf("extends your license", StringComparison.OrdinalIgnoreCase) >= 0)));
+                    AccountStandingLines.Clear();
                     AccountStandingLines.Add(line);
                     consumedCoopCredit = true;
                     mutated = true;
@@ -7731,10 +7528,11 @@ namespace TacSim.World
             return decimal.TryParse(cleaned, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal d) ? d : 0m;
         }
 
+        private static float ParseFloatSafe(string s, float fallback) =>
+            float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : fallback;
+
         private static int ParseIntSafe(string s, int fallback) =>
             int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
 
-        private static float ParseFloatSafe(string s, float fallback) =>
-            float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : fallback;
     }
 }

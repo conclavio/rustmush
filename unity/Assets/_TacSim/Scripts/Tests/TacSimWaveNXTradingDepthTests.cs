@@ -132,7 +132,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Parsers_DecodeInventoryLotsLineage_MarketShowAndVendors_AndPersonalMetadata()
+        public void Readers_DecodeInventoryLotsLineage_AndPersonalMetadata()
         {
             var lotsView = TacSimEconomyParsers.ParseInventoryLotsLines(new[]
             {
@@ -153,29 +153,16 @@ namespace TacSim.Tests
             Assert.AreEqual(2, lotsView.InspectedDetail.LineageDepth);
             Assert.AreEqual(1, lotsView.InspectedDetail.LineageLines.Count);
 
-            var dirView = TacSimEconomyParsers.ParseMarketDirectoryLines(new[]
-            {
-                "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
-                "  supply: a standing bid, escrowed; the bidder buys this",
-            });
-            Assert.IsNotNull(dirView.ListingDetail);
-            Assert.IsTrue(dirView.ListingDetail.IsBid);
-            Assert.IsTrue(dirView.ListingDetail.IsPrivate);
-            Assert.AreEqual("Occator Smelter", dirView.ListingDetail.ShopName);
-            Assert.AreEqual("a standing bid, escrowed; the bidder buys this", dirView.ListingDetail.SupplyText);
-
-            var desk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "Your listings:",
-                "#901 Refined Metals — 10 × 250.00cr [ceres] (private offer)",
-                "You hold 1 of the 8 listings a seller may.",
-                "Listed as House Kestrel:",
-                "#902 Structural Alloys — 5 × 420.00cr [stickney]",
-            });
-            Assert.AreEqual(2, desk.Listings.Count);
-            Assert.IsTrue(desk.Listings[0].IsPrivate);
-            Assert.AreEqual("+market/show 901", desk.Listings[0].InspectCommand);
-            Assert.AreEqual("House Kestrel", desk.Listings[1].OrgLabel);
+            var secret = BookFeed.Listing(901, "ask", "metals", "Refined Metals", 10, 25000);
+            secret["private_to"] = JsonNode.Parse(@"{""id"":""#9"",""name"":""Vex""}");
+            var theirs = BookFeed.Listing(902, "ask", "structural_alloys", "Structural Alloys", 5, 42000, "stickney", "Stickney Yards");
+            theirs["organization_name"] = JsonNode.FromString("House Kestrel");
+            var listings = TacSimMarketBooks.ListingsOf(BookFeed.List(secret, theirs));
+            Assert.AreEqual(2, listings.Count);
+            Assert.IsTrue(listings[0].IsPrivate);
+            Assert.IsFalse(listings[1].IsPrivate);
+            Assert.AreEqual("+market/show 901", listings[0].InspectCommand);
+            Assert.AreEqual("House Kestrel", listings[1].OrgLabel);
         }
 
         [Test]
@@ -241,15 +228,8 @@ namespace TacSim.Tests
             Assert.IsTrue(_panels.TriggerDissolveLotForTests("lot#0123456789abcdef"));
             Assert.AreEqual("@inv/dissolve lot#0123456789abcdef", _dispatched[0]);
 
-            // 3. Listing Detail (`+market/show`)
-            _panels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-            {
-                "Your listings:",
-                "#901 Refined Metals — 10 × 250.00cr [ceres]",
-                "#901 Refined Metals — 10 × 250.00cr [ceres] (private offer)",
-                "  supply: held stock, reserved for this listing",
-            });
-            StringAssert.Contains("held stock, reserved for this listing", _panels.MarketDirectorySnapshot);
+            // 3. A listing's own words (`+market/show`)
+            BookFeed.Give(_panels, TradeTerminalTab.History, ("my_listings", BookFeed.List(BookFeed.Listing(901, "ask", "metals", "Refined Metals", 10, 25000))));
             _dispatched.Clear();
             Assert.IsTrue(_panels.TriggerListingShowForTests("901"));
             Assert.AreEqual("+market/show 901", _dispatched[0]);
