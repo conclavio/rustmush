@@ -27,6 +27,7 @@
     findSecondaryReadyTurnIn,
     formatQuestHoldReadinessSummary,
     inferStationPortFromRoomEntry,
+    isQuestMark,
     formatTradeNeedVenueHint,
     matchesQuestTradeRow,
     normalizeGoodSlug,
@@ -15552,10 +15553,11 @@
       {:else if modal === "npc" && app.tacsim.focusedNpc}
         {@const npc = app.tacsim.focusedNpc}
         {@const npcNameLow = npc.name.trim().toLowerCase()}
-        {@const npcQuestMarker =
-          app.quests.prioritizedRoomMarkers.find(
-            (m) => m.npcId === npc.id || m.npcName.trim().toLowerCase() === npcNameLow,
-          ) ?? null}
+        {@const npcMarks = app.quests.prioritizedRoomMarkers.filter(
+          (m) => m.npcId === npc.id || m.npcName.trim().toLowerCase() === npcNameLow,
+        )}
+        {@const npcQuestMarker = npcMarks.find(isQuestMark) ?? null}
+        {@const npcServiceMark = npcMarks.find((m) => !isQuestMark(m)) ?? null}
         {@const npcOffer =
           app.quests.available.find(
             (q) => q.giverId === npc.id || q.giverName.trim().toLowerCase() === npcNameLow,
@@ -15572,8 +15574,8 @@
           npcMatchingActives[0] ??
           null}
         {@const npcDistinctQuestKeys = new Set([
-          ...app.quests.roomMarkers
-            .filter((m) => m.npcId === npc.id || m.npcName.trim().toLowerCase() === npcNameLow)
+          ...npcMarks
+            .filter(isQuestMark)
             .map((m) => m.questKey || `${m.marker}:${m.questTitle}`),
           ...app.quests.available
             .filter((q) => q.giverId === npc.id || q.giverName.trim().toLowerCase() === npcNameLow)
@@ -15952,15 +15954,16 @@
             </div>
           {/if}
         {/if}
-        {#if npcQuestMarker?.marker === "passenger"}
+        {#if npcServiceMark}
+          <p class="muted">[{npcServiceMark.symbol}] {npcServiceMark.questTitle}</p>
           <div class="act-row">
-            <!-- A quote books nothing and spends nothing, so one press sends it. -->
+            <!-- A quote or the crew terms book nothing and spend nothing, so one press sends it. -->
             <button
               type="button"
               class="buybtn"
-              onclick={() => onCmd(npcQuestMarker.command)}
+              onclick={() => onCmd(npcServiceMark.command)}
             >
-              [$] Ask for a fare
+              [{npcServiceMark.symbol}] {npcServiceMark.marker === "passenger" ? "Ask for a fare" : "Crew terms"}
             </button>
           </div>
         {/if}

@@ -1556,6 +1556,25 @@ namespace TacSim.Core
                 if (Hud.QuestJournal != null)
                     Hud.QuestJournal.TryGetNpcRoomQuestMarker(wi.actorId, rawName, out qm, out extraQuestCount);
 
+                if (qm != null && !qm.IsQuestMarker)
+                {
+                    // A passenger or a person for hire: the server's line, and no quest.
+                    Hud.UnitFrames.SetTarget(
+                        $"[{qm.Symbol}]",
+                        qm.IsPassenger ? new Color(0.14f, 0.58f, 0.34f, 0.98f) : new Color(0.12f, 0.46f, 0.62f, 0.98f),
+                        rawName,
+                        qm.QuestTitle,
+                        inRange ? 1f : rangeFrac,
+                        inRange ? $"{distM:0.0}m — [E] TALK" : $"{distM:0.0}m — WALK CLOSER",
+                        qm.IsPassenger ? new Color(0.22f, 0.84f, 0.48f, 0.95f) : new Color(0.32f, 0.78f, 0.94f, 0.95f),
+                        "TALK",
+                        () => OpenNpcConversationModal(wi),
+                        qm.IsPassenger ? "ASK FARE" : "CREW TERMS",
+                        () => Hud.SendServiceMark(qm),
+                        "LOOK",
+                        () => ExecutePlayerCommand(lookCmd));
+                    return;
+                }
                 if (qm != null)
                 {
                     string openNpcId = !string.IsNullOrEmpty(qm.NpcId) ? qm.NpcId : wi.actorId;

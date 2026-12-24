@@ -230,6 +230,8 @@ namespace TacSim.Net
             string.Equals(Marker, "turn_in", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Marker, "available", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(Marker, "in_progress", StringComparison.OrdinalIgnoreCase);
+
+        public bool IsPassenger => string.Equals(Marker, "passenger", StringComparison.OrdinalIgnoreCase);
     }
 
     public sealed class MushQuestCheckpoint

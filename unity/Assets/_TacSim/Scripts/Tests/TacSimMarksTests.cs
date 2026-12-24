@@ -89,6 +89,21 @@ namespace TacSim.Tests
                     Assert.AreEqual(mark.Command, sent.Last());
                 }
 
+                // Their card has the server's line and the act of the mark, and no quest (B-569).
+                foreach (var (mark, act) in new[] { (hire, "CREW TERMS"), (traveler, "ASK FARE") })
+                {
+                    coord.SyncTargetFrameForInteractableForTests(
+                        coord.StationWorld.GetActiveRoomTargetables().Single(w => w.actorId == mark.NpcId));
+                    var card = coord.Hud.UnitFrames;
+                    Assert.AreEqual($"[{mark.Symbol}]", card.TargetCrestText);
+                    Assert.AreEqual(mark.QuestTitle, card.TargetSubtitleText);
+                    Assert.AreEqual(("TALK", act, "LOOK"),
+                        (card.TargetAction1Label, card.TargetAction2Label, card.TargetAction3Label));
+                    sent.Clear();
+                    card.TriggerTargetAction(1);
+                    CollectionAssert.AreEqual(new[] { mark.Command }, sent);
+                }
+
                 // The marks of one room never go with another.
                 coord.SimulateServerRoomViewForTests(View("#7"));
                 Assert.AreEqual(0, coord.Hud.QuestJournal.RoomMarkers.Count);

@@ -19,6 +19,7 @@
     formatQuestHoldReadinessSummary,
     guidedStepNumber,
     inferStationPortFromRoomEntry,
+    isQuestMark,
     needsOriginPortProcurement,
     needsSurfaceExpeditionBoarding,
     resolveQuestShipTargetCompartment,
@@ -50,8 +51,6 @@
   }
 
   const band = $derived(roomBand(app.roomView, app.screens.exits));
-  /** A passenger or a hand for hire is marked too, and is no quest. */
-  const QUEST_MARKERS: ReadonlySet<string> = new Set(["turn_in", "available", "in_progress"]);
 
   const roomNpcAddress = $derived.by(() =>
     extractActiveRoomNpcChips(
@@ -242,7 +241,7 @@
         data-marker={qm.marker}
         title={`${qm.npcName} — ${qm.questTitle}${stepNo !== null ? ` [Step ${stepNo}/${GUIDED_TOUR_KEYS.length}]` : ""}${qm.questCount > 1 ? ` (+${qm.questCount - 1} more)` : ""}`}
         onclick={() => {
-          if (QUEST_MARKERS.has(qm.marker)) {
+          if (isQuestMark(qm)) {
             app.quests?.openNpcDialog(qm.npcId);
           } else {
             onCmd(qm.command);
@@ -267,7 +266,7 @@
         {/if}
       </button>
     {/each}
-    {#if !sortedRoomMarkers.some((m) => QUEST_MARKERS.has(m.marker)) && (app.quests?.active?.length ?? 0) === 0}
+    {#if !sortedRoomMarkers.some(isQuestMark) && (app.quests?.active?.length ?? 0) === 0}
       {#if app.quests?.nextGuidedOffer}
         {@const nextOffer = app.quests.nextGuidedOffer}
         <button

@@ -1853,6 +1853,11 @@ function asNum(v: unknown, fallback = 0): number {
   return typeof v === "number" && Number.isFinite(v) ? v : fallback;
 }
 
+/** Whether a mark is a quest's. A passenger or a person for hire is marked too, and is no quest. */
+export function isQuestMark(mark: NpcQuestMarker): boolean {
+  return mark.marker !== "passenger" && mark.marker !== "crew_hire";
+}
+
 export function parseQuestMarkers(raw: unknown): NpcQuestMarker[] {
   if (!Array.isArray(raw)) return [];
   const out: NpcQuestMarker[] = [];

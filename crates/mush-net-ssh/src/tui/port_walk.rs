@@ -2013,12 +2013,13 @@ impl PortWalkState {
         None
     }
 
-    /// The passage mark of the person selected in the Talk drawer.
-    fn selected_npc_passage_marker(&self) -> Option<&QuestMarker> {
+    /// The mark of the person selected in the Talk drawer, when they want passage or are for hire.
+    fn selected_npc_service_mark(&self) -> Option<&QuestMarker> {
         let selected = self.selected_npc_name.trim();
-        self.quest_markers
-            .iter()
-            .find(|m| m.marker == "passenger" && m.npc_name.trim().eq_ignore_ascii_case(selected))
+        self.quest_markers.iter().find(|m| {
+            matches!(m.marker.as_str(), "passenger" | "crew_hire")
+                && m.npc_name.trim().eq_ignore_ascii_case(selected)
+        })
     }
 
     /// Count distinct quests on the currently selected NPC in the Talk drawer.
@@ -6916,9 +6917,9 @@ impl PortWalkState {
                         }
                     }
                 }
-                // A quote books nothing and spends nothing, so one press sends it.
+                // A quote or the crew terms book nothing and spend nothing, so one press sends it.
                 Key::Char('p' | 'P') => {
-                    if let Some(m) = self.selected_npc_passage_marker() {
+                    if let Some(m) = self.selected_npc_service_mark() {
                         let cmd = m.command.clone();
                         self.push_drawer_log(format!("> {cmd}"));
                         out.commands.push(cmd);
@@ -10309,15 +10310,18 @@ impl PortWalkState {
                         Style::default().fg(quick_col).add_modifier(Modifier::BOLD),
                     )));
                 }
-                if let Some(m) = self.selected_npc_passage_marker() {
+                if let Some(m) = self.selected_npc_service_mark() {
+                    let (act, col) = match m.marker.as_str() {
+                        "passenger" => ("Ask for a fare", Color::Green),
+                        _ => ("Crew terms", Color::Cyan),
+                    };
+                    // The key comes first: the terms of a hand can be longer than the row.
                     lines.push(Line::from(Span::styled(
                         truncate_str(
-                            &format!("[$] {} (p: ask for a fare)", m.quest_title),
+                            &format!("[{}] {act} (p): {}", m.symbol, m.quest_title),
                             inner_w,
                         ),
-                        Style::default()
-                            .fg(Color::Green)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
                 }
                 if let Some(b) = npc_brief
@@ -14943,7 +14947,7 @@ mod tests {
     }
 
     #[test]
-    fn talk_drawer_asks_a_marked_traveler_for_a_fare() {
+    fn a_traveler_and_a_hand_for_hire_have_their_own_act_and_no_quest() {
         let mut st = PortWalkState::new();
         let marked =
             |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str, command: &str| {
@@ -14951,7 +14955,7 @@ mod tests {
                     npc_id: npc_id.into(),
                     npc_name: npc_name.into(),
                     marker: marker.into(),
-                    symbol: "$".into(),
+                    symbol: if marker == "passenger" { "$" } else { "#" }.into(),
                     quest_key: String::new(),
                     quest_title: quest_title.into(),
                     category: "service".into(),
@@ -14974,12 +14978,24 @@ mod tests {
                 "+sortie/crew",
             ),
         ]);
-        let line = "[$] Seeks passage (p: ask for a fare)";
-        for (person, asks) in [
-            ("Nadia Okafor-Sato", true),
-            ("Tomas Lindholm", false),
-            ("", false),
+        for (id, person, label, line, command) in [
+            (
+                "#805",
+                "Nadia Okafor-Sato",
+                "[$] Nadia Okafor-Sato — Seeking Passage",
+                "[$] Ask for a fare (p): Seeks passage",
+                "+passage/offer #805",
+            ),
+            (
+                "#806",
+                "Tomas Lindholm",
+                "[#] Tomas Lindholm — Crew for Hire",
+                "[#] Crew terms (p): Available for crew",
+                "+sortie/crew",
+            ),
+            ("", "", "Talk to ", "(p): ", ""),
         ] {
+            assert_eq!(st.format_npc_interact_label(id, person, true), label);
             st.selected_npc_name = person.into();
             st.drawer = Some(PortDrawerKind::Npc);
             let backend = ratatui::backend::TestBackend::new(120, 20);
@@ -14989,15 +15005,12 @@ mod tests {
                 .expect("render npc drawer");
             let cells = &terminal.backend().buffer().content;
             let drawn: String = cells.iter().map(ratatui::buffer::Cell::symbol).collect();
-            assert_eq!(drawn.contains(line), asks, "{person}: {drawn}");
+            assert_eq!(drawn.contains(line), !id.is_empty(), "{person}: {drawn}");
+            assert!(!drawn.contains("quest dialog"), "{person}: {drawn}");
             let sent = st.handle_drawer_key(Key::Char('p'), &[], Instant::now());
             assert_eq!(
                 sent.commands,
-                if asks {
-                    vec!["+passage/offer #805"]
-                } else {
-                    vec![]
-                },
+                Vec::from_iter((!id.is_empty()).then_some(command)),
                 "{person}"
             );
         }

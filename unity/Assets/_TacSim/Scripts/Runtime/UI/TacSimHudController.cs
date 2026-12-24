@@ -11255,6 +11255,14 @@ namespace TacSim.UI
             return 2;
         }
 
+        /// <summary>Sends what the mark over a passenger or a person for hire leads to.</summary>
+        public void SendServiceMark(MushNpcQuestMarker mark)
+        {
+            // A quote names only the id. With the name known, its Accept button shows in their talk window.
+            if (mark.IsPassenger) RememberOfferActor(mark.NpcId, mark.NpcName);
+            OnCommandSubmitted?.Invoke(mark.Command);
+        }
+
         private void TryAddNpcQuestModalButtons(string npcName)
         {
             var qp = QuestJournal.LatestPanel;
@@ -11278,17 +11286,9 @@ namespace TacSim.UI
 
             if (serviceMarker != null && !string.IsNullOrEmpty(serviceMarker.Command))
             {
-                bool passenger = string.Equals(serviceMarker.Marker, "passenger", StringComparison.OrdinalIgnoreCase);
-                string personId = serviceMarker.NpcId;
-                string personName = serviceMarker.NpcName;
-                string serviceCommand = serviceMarker.Command;
-                CreateButton(_modalButtonsRoot, passenger ? "[$] Ask for a fare" : "[#] Crew terms",
-                    passenger ? new Color(0.16f, 0.56f, 0.34f) : new Color(0.12f, 0.36f, 0.48f), () =>
-                {
-                    // A quote names only the id. With the name known, its Accept button shows in this window.
-                    if (passenger) RememberOfferActor(personId, personName);
-                    OnCommandSubmitted?.Invoke(serviceCommand);
-                });
+                CreateButton(_modalButtonsRoot, serviceMarker.IsPassenger ? "[$] Ask for a fare" : "[#] Crew terms",
+                    serviceMarker.IsPassenger ? new Color(0.16f, 0.56f, 0.34f) : new Color(0.12f, 0.36f, 0.48f),
+                    () => SendServiceMark(serviceMarker));
             }
 
             MushAvailableQuest offer = null;

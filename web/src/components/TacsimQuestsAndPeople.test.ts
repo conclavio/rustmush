@@ -40,6 +40,22 @@ describe("a traveler with a passage mark is asked for a fare with the id of the 
     expect(onCmd.mock.calls).toEqual([["+passage/offer #805"]]);
   });
 
+  it("and neither a traveler nor a hand for hire has a quest in their window (B-569)", async () => {
+    const { app, onCmd } = port();
+    render(TacsimPortModals, { props: { app, onCmd } });
+    for (const [id, name, line, act] of [
+      ["#805", "Nadia Okafor-Sato", "[$] Seeking paid passage", "[$] Ask for a fare"],
+      ["#806", "Tomas Lindholm", "[#] Available for crew", "[#] Crew terms"],
+    ] as const) {
+      app.tacsim.openNpcModal({ id, name, bio: "", isNpc: true });
+      flushSync();
+      expect(screen.getByText(line)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /Quest/ })).toBeNull();
+      await fireEvent.click(screen.getByRole("button", { name: act }));
+    }
+    expect(onCmd.mock.calls).toEqual([["+passage/offer #805"], ["+sortie/crew"]]);
+  });
+
   it("on the chip of the room band", async () => {
     const { app, onCmd } = port();
     app.roomView = { name: "The Slack Line", id: "#2", desc: [], contents: [], exits: [], zone: null } as RoomView;
