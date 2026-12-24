@@ -112,13 +112,7 @@ namespace TacSim.UI
         private SurfaceMiningController _surface;
         private OocArenaController _arena;
         private TacSimQuestJournal _questJournal;
-        private TacSimSolarSystemMap _solarMap;
         private MushRoomView _lastRoomView;
-
-        public void BindSolarMap(TacSimSolarSystemMap map)
-        {
-            _solarMap = map;
-        }
         private TacSimActiveStage _activeStage = TacSimActiveStage.StationWalk;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
@@ -1440,63 +1434,10 @@ namespace TacSim.UI
                             MushProtocol.EscapeUnityRichText(localSell.ItemSummary),
                             localSell.EstimatedGrossMinor / 100);
                     }
-                    string destCode = !string.IsNullOrWhiteSpace(_trade.SelectedDestinationPort) ? _trade.SelectedDestinationPort : "stickney";
-                    if (_questJournal != null &&
-                        _questJournal.TryGetActiveDestinationPort(out var qDest) &&
-                        !string.IsNullOrEmpty(qDest.PortId))
-                    {
-                        destCode = qDest.PortId;
-                    }
-                    if (!string.IsNullOrEmpty(curPort) &&
-                        string.Equals(destCode, curPort, StringComparison.OrdinalIgnoreCase))
-                    {
-                        destCode = string.Equals(curPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
-                    }
-                    var route = _solarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-                    var passage = route != null ? (route.Loaded ?? route.Empty) : null;
-                    if (passage != null && (passage.BurnTonnes > 0.0 || passage.CrewDays > 0.0))
-                    {
-                        string destLabel = !string.IsNullOrWhiteSpace(route.To)
-                            ? route.To
-                            : TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
-                        int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-                        int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
-                        bool lowFuel = needFuelT > 0 && _trade.TankTonnes < needFuelT;
-                        bool lowStores = needStoresD > 0 && _trade.StoresCrewDays < needStoresD;
-                        string realEta = passage.TotalSeconds > 0.0
-                            ? TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds)
-                            : string.Empty;
-                        string etaPart = passage.TotalSeconds > 0.0
-                            ? (!string.IsNullOrEmpty(realEta)
-                                ? $" · {realEta} (~{passage.TotalSeconds / 86400.0:0.0}d)"
-                                : $" · ~{passage.TotalSeconds / 86400.0:0.0}d")
-                            : string.Empty;
-                        string cargoPart = _trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout)
-                            ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
-                            : string.Empty;
-                        if (lowFuel || lowStores)
-                        {
-                            var defs = new List<string>(2);
-                            if (lowFuel) defs.Add($"Low fuel {_trade.TankTonnes}/{needFuelT}t (+{needFuelT - _trade.TankTonnes}t)");
-                            if (lowStores) defs.Add($"Low stores {_trade.StoresCrewDays}/{needStoresD}d (+{needStoresD - _trade.StoresCrewDays}d)");
-                            sb.AppendFormat("• <color=#FFBB44><b>Check Supplies → {0}:</b></color> {1}{2}{3}\n",
-                                MushProtocol.EscapeUnityRichText(destLabel),
-                                string.Join(" · ", defs),
-                                etaPart,
-                                cargoPart);
-                        }
-                        else
-                        {
-                            sb.AppendFormat($"• <color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)} → {{0}}:</b></color> Empty hull: Fuel {{1}}/{{2}}t · Stores {{3}}/{{4}}d{{5}}{{6}}\n",
-                                MushProtocol.EscapeUnityRichText(destLabel),
-                                _trade.TankTonnes,
-                                needFuelT,
-                                _trade.StoresCrewDays,
-                                needStoresD,
-                                etaPart,
-                                cargoPart);
-                        }
-                    }
+                    string dest = null;
+                    if (_questJournal != null && _questJournal.TryGetActiveDestinationPort(out var qDest)) dest = qDest.PortId;
+                    string departure = TacSimQuestJournal.DepartureMarkup(_trade, _trade.Passages.Bound(dest));
+                    if (departure.Length > 0) sb.Append("• ").AppendLine(departure);
                 }
             }
             foreach (string line in _sailingPlan.Lines(6)) sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(line));

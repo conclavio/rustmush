@@ -177,7 +177,8 @@ namespace TacSim.UI
             CharacterSheet?.FollowFeeds(feeds);
             Overlays?.FollowFeeds(feeds);
             // The loops of the other tabs go behind the filed plan too.
-            bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || TacSimFeatureSwitches.TradeLoops);
+            bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
+            PlanDraft.Tick();
             _hullsFeed.Follow(trades || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false), feeds);
             if (Time.unscaledTime < _askForecastsAt) return;
             _askForecastsAt = float.MaxValue;
@@ -196,6 +197,13 @@ namespace TacSim.UI
         }
 
         private readonly PortFeedPane _hullsFeed = new PortFeedPane(TacSimSailingPlan.Feed, "hulls");
+        /// <summary>The windows that do not follow the state of the ship by themselves.</summary>
+        internal void DrawPassages()
+        {
+            if (CharacterSheet != null && CharacterSheet.IsOpen) CharacterSheet.RefreshContents();
+            CommandPalette?.Redraw();
+        }
+
         private PortSectionView _hullsView = PortSectionView.Loading;
         /// <summary>When a player who asked too often gets the forecasts of the plan again.</summary>
         private float _askForecastsAt = float.MaxValue;
@@ -220,6 +228,39 @@ namespace TacSim.UI
             OnCommandSubmitted?.Invoke(command);
             _hullsFeed.Refresh();
         }
+
+        private TacSimPlanDraft _planDraft;
+        /// <summary>The run of sailing orders that the player is about to file whole.</summary>
+        public TacSimPlanDraft PlanDraft => _planDraft ??= new TacSimPlanDraft(ActOnPlan, () => Time.unscaledTime, DrawSailingPlan);
+
+        /// <summary>
+        /// Puts a run of sailing orders on the desk where it is checked and filed whole (Q-53-8): the player sees its price limits
+        /// there, and the second press is there too.
+        /// </summary>
+        private bool DraftRun(string label, List<string> commands)
+        {
+            if (!HasRoomForRun(commands.Count)) return false;
+            _twice.Disarm();
+            if (ActiveTradeTab != TradeTerminalTab.Sailing) SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+            PlanDraft.Start(label, commands);
+            return true;
+        }
+
+        /// <summary>Where she is bound: the quest's port, or the one picked, else the first that she can clear for. Null while nobody has said.</summary>
+        internal string BoundPort
+        {
+            get
+            {
+                string quest = QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var dest) ? dest.PortId : null;
+                return _boundTradeState?.Passages.Bound(quest);
+            }
+        }
+
+        /// <summary>The port that the sailing desk is on: the one picked, when she can clear for it, else the first. Null while nobody has said.</summary>
+        private string SailTo => _boundTradeState?.Passages.Next(_boundTradeState.SelectedDestinationPort);
+        private string SailVia => _boundTradeState?.Passages.Via(SailTo);
+        /// <summary>The voyage as it is on the sailing desk.</summary>
+        private TacSimPassage SailPassage => _boundTradeState.Passages.To(SailTo, SailVia, _boundTradeState.Passages.Throttle);
 
         /// <summary>Files one more step, or says why it cannot be filed now.</summary>
         private bool FileStep(string command)
@@ -712,26 +753,10 @@ namespace TacSim.UI
         public bool TriggerQueueBulletinRoundTripForTests() => TriggerQueueBulletinRoundTrip();
         public InputField ChatInputForTests => _chatInput;
 
-        /// <summary>
-        /// The Ceres-Phobos lane's 12 venue words (crates/tacsim/content/lane/ceres_phobos.json),
-        /// labelled with the port name and its body. These are the only words `+ship/plan`,
-        /// `+ship/order depart`, `+ship/undock` and `+helm/dock` accept as a destination.
-        /// </summary>
-        public static readonly (string code, string label)[] CorridorDestinations =
-        {
-            ("ceres", "Ceres Freeport (Ceres)"),
-            ("stickney", "Stickney Yards (Phobos)"),
-            ("luna", "Aitken Highport (Luna)"),
-            ("deimos", "Voltaire Anchorage (Deimos)"),
-            ("titan", "Ligeia Terminal (Titan)"),
-            ("commons", "Freeport Commons (Ceres)"),
-            ("kerwan", "Kerwan Floor (Ceres)"),
-            ("ahuna", "Ahuna Flank (Ceres)"),
-            ("juling", "Juling Shadow (Ceres)"),
-            ("occator", "Occator Rim (Ceres)"),
-            ("rheasilvia", "Rheasilvia Commons (Vesta)"),
-            ("urvara", "Urvara Reach (Ceres)")
-        };
+        /// <summary>The most ports that the strip of the sailing desk has room for.</summary>
+        private const int MostPortButtons = 16;
+        /// <summary>The ports on the strip, from the left. None while nobody has said which she can clear for.</summary>
+        public IReadOnlyList<TacSimDestination> SailingPorts { get; private set; } = new List<TacSimDestination>();
 
         private Text _sailingPlanOutputText;
         // Wave E: Interactive Sailing Plan Order Cards + Bulletin Arbitrage Plot button
@@ -774,12 +799,12 @@ namespace TacSim.UI
             int priceLimitMajor = 0,
             string shortPolicy = "partial",
             string destPortId = null,
-            bool viaKirkwood = false,
+            string via = null,
             int awaitRigSlot = 0,
             int awaitUntilIcHours = 0)
         {
             string cmd = TacSimEconomyParsers.FormatSailingOrderLegCommand(
-                action, goodSlug, qty, qtyMode, priceLimitMajor, shortPolicy, destPortId, viaKirkwood, awaitRigSlot, awaitUntilIcHours);
+                action, goodSlug, qty, qtyMode, priceLimitMajor, shortPolicy, destPortId, via, awaitRigSlot, awaitUntilIcHours);
             return !string.IsNullOrEmpty(cmd) && FileStep(cmd);
         }
         private const int MaxTabEchoLines = 64;
@@ -941,7 +966,9 @@ namespace TacSim.UI
         private string _sailingDepartAtCustom = string.Empty;
         private string _sailingDepartUntilCustom = string.Empty;
         private string _sailingDepartDestOverride = string.Empty;
-        private bool _sailingDepartViaOverride;
+        private string _sailingDepartViaOverride;
+        private Button _sailingThrottleBtn;
+        private Text _sailingThrottleLbl;
         private int _sailingLegGoodIndex;
         private string _sailingLegQtyMode = "count";
         private int _sailingLegClampQty;
@@ -959,7 +986,6 @@ namespace TacSim.UI
         private Button _sailingViaToggleBtn;
         private Text _sailingViaToggleLbl;
         private Button _sailingPlanBtn;
-        private Text _sailingPlanBtnLbl;
         private Button _sailingUndockBtn;
         private Text _sailingUndockBtnLbl;
         private Button _sailingDepartBtn;
@@ -1019,12 +1045,10 @@ namespace TacSim.UI
         public string SailingOutputSnapshot => _sailingPlanOutputText != null ? _sailingPlanOutputText.text : string.Empty;
         public bool IsSailingViaToggleVisible => _sailingViaToggleBtn != null && _sailingViaToggleBtn.gameObject.activeSelf;
         public string SailingViaToggleLabelSnapshot => _sailingViaToggleLbl != null ? _sailingViaToggleLbl.text : string.Empty;
-        public void ToggleSailingViaModeForTests() => ToggleSailingViaKirkwood();
-        public void TriggerSailingPlanForTests() => InvokeSailingCorridorCommand("+ship/plan");
-        public void TriggerSailingUndockForTests() => InvokeSailingCorridorCommand("+ship/undock");
-        public void TriggerSailingQueueDepartForTests() => InvokeSailingCorridorCommand("+ship/order depart");
-        public bool IsSailingPlanInteractable => _sailingPlanBtn != null && _sailingPlanBtn.interactable;
-        public string SailingPlanLabelSnapshot => _sailingPlanBtnLbl != null ? _sailingPlanBtnLbl.text : string.Empty;
+        public void ToggleSailingViaModeForTests() => NextSailingWay();
+        public void TriggerSailingThrottleForTests() => NextSailingThrottle();
+        public void TriggerSailingUndockForTests() => _sailingUndockBtn.onClick.Invoke();
+        public void TriggerSailingQueueDepartForTests() => _sailingDepartBtn.onClick.Invoke();
         public bool IsSailingUndockInteractable => _sailingUndockBtn != null && _sailingUndockBtn.interactable;
         public string SailingUndockLabelSnapshot => _sailingUndockBtnLbl != null ? _sailingUndockBtnLbl.text : string.Empty;
         public bool IsSailingQueueDepartInteractable => _sailingDepartBtn != null && _sailingDepartBtn.interactable;
@@ -1056,14 +1080,14 @@ namespace TacSim.UI
             string departAt = "",
             string departUntil = "",
             int? throttlePermille = null,
-            bool viaKirkwood = false)
+            string via = null)
         {
             _sailingLegAction = "depart";
             _sailingLegIsBuy = false;
             _sailingDepartDestOverride = (destPort ?? string.Empty).Trim().ToLowerInvariant();
             _sailingDepartAtCustom = (departAt ?? string.Empty).Trim();
             _sailingDepartUntilCustom = (departUntil ?? string.Empty).Trim();
-            _sailingDepartViaOverride = viaKirkwood;
+            _sailingDepartViaOverride = via;
             int tIdx = Array.IndexOf(TacSimEconomyParsers.DepartThrottlePresets, throttlePermille);
             _sailingDepartThrottleIndex = tIdx >= 0 ? tIdx : 0;
             if (_sailingLegQtyInput != null) _sailingLegQtyInput.text = _sailingDepartAtCustom;
@@ -1123,16 +1147,10 @@ namespace TacSim.UI
                 ? _sailingQuestActionBtn.GetComponent<Image>().color
                 : Color.clear;
         public int HighlightedQuestPortIndex { get; private set; } = -1;
-        public int CurrentVenuePortIndex { get; private set; } = -1;
         public string QuestHighlightedPortLabelSnapshot =>
             HighlightedQuestPortIndex >= 0 && HighlightedQuestPortIndex < _destPortTexts.Count && _destPortTexts[HighlightedQuestPortIndex] != null
                 ? _destPortTexts[HighlightedQuestPortIndex].text
                 : string.Empty;
-        public string CurrentVenuePortLabelSnapshot =>
-            CurrentVenuePortIndex >= 0 && CurrentVenuePortIndex < _destPortTexts.Count && _destPortTexts[CurrentVenuePortIndex] != null
-                ? _destPortTexts[CurrentVenuePortIndex].text
-                : string.Empty;
-
         // Modal dialog
         private GameObject _modalPanel;
         private Text _modalHeaderText;
@@ -1484,11 +1502,8 @@ namespace TacSim.UI
             Overlays?.BindQuestJournal(QuestJournal);
             GroundChart?.BindQuestJournal(QuestJournal);
             SolarMap?.BindQuestJournal(QuestJournal);
-            QuestJournal?.BindSolarMap(SolarMap);
             OpsDirectory?.BindQuestJournal(QuestJournal);
-            OpsDirectory?.BindSolarMap(SolarMap);
             CharacterSheet?.BindQuestJournal(QuestJournal);
-            CharacterSheet?.BindSolarMap(SolarMap);
             QuestJournal.OnQuestsPanelUpdated += () =>
             {
                 _lastListingsSignature = null;
@@ -1519,7 +1534,6 @@ namespace TacSim.UI
             CommandPalette = gameObject.GetComponent<TacSimCommandPalette>() ?? gameObject.AddComponent<TacSimCommandPalette>();
             CommandPalette.BuildModal(_hudRoot.transform, _uiFont);
             CommandPalette.BindQuestJournal(QuestJournal);
-            CommandPalette.BindSolarMap(SolarMap);
 
             DisplayOptions = gameObject.GetComponent<TacSimDisplayOptions>() ?? gameObject.AddComponent<TacSimDisplayOptions>();
             DisplayOptions.BuildModal(canvasGo.transform, _uiFont);
@@ -2333,23 +2347,11 @@ namespace TacSim.UI
             else
             {
                 bool hasRecentArrival = trade != null && !string.IsNullOrEmpty(trade.RecentArrivalPort);
-                string destCode = trade != null && !string.IsNullOrEmpty(trade.SelectedDestinationPort)
-                    ? trade.SelectedDestinationPort
-                    : "stickney";
-                if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
-                    destCode = qDest.PortId;
-                string destShort = destCode.ToUpperInvariant();
-
-                SolarChartPassage routePassage = null;
-                var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-                if (route != null)
-                    routePassage = route.Loaded ?? route.Empty;
-
-                int needFuelT = routePassage != null && routePassage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)routePassage.BurnTonnes) : 0;
-                int needStoresD = routePassage != null && routePassage.CrewDays > 0.0 ? Mathf.CeilToInt((float)routePassage.CrewDays) : 0;
-                bool lowFuel = trade != null && needFuelT > 0 && trade.TankTonnes < needFuelT;
-                bool lowStores = trade != null && needStoresD > 0 && trade.StoresCrewDays < needStoresD;
-                IsHelmPreflightLowFuelWarning = !hasRecentArrival && (lowFuel || lowStores);
+                string destCode = hasRecentArrival || trade == null || trade.HasActiveVoyage ? null : BoundPort;
+                string destShort = (destCode ?? trade?.SelectedDestinationPort ?? "a port").ToUpperInvariant();
+                var voyage = destCode != null ? trade.Passages.To(destCode) : new TacSimPassage();
+                IsHelmPreflightLowFuelWarning = voyage.IsShort;
+                bool refused = voyage.CanDepart == false;
 
                 if (_helmPrimarySummaryText != null)
                 {
@@ -2368,35 +2370,9 @@ namespace TacSim.UI
                             : "Step ashore to trade or turn in";
                         _helmPrimarySummaryText.text = $"<color=#55FFAA><b>ARRIVED</b></color>  ·  Docked at {MushProtocol.EscapeUnityRichText(trade.RecentArrivalPort)}  ·  {arrivalSub}";
                     }
-                    else if (trade != null && (lowFuel || lowStores))
+                    else if (destCode != null)
                     {
-                        var missingParts = new List<string>(2);
-                        if (lowFuel)
-                            missingParts.Add($"FUEL {trade.TankTonnes}/{needFuelT}t (need +{needFuelT - trade.TankTonnes}t)");
-                        if (lowStores)
-                            missingParts.Add($"STORES {trade.StoresCrewDays}/{needStoresD}d (need +{needStoresD - trade.StoresCrewDays}d)");
-                        _helmPrimarySummaryText.text = $"<color=#FFAA44>CHECK SUPPLIES → {destShort}</color>  ·  {string.Join(" · ", missingParts)}";
-                    }
-                    else if (trade != null && needFuelT > 0)
-                    {
-                        string realEta = routePassage != null && routePassage.TotalSeconds > 0.0
-                            ? TacSimTradeAndShipState.FormatRealTransitDuration(routePassage.TotalSeconds)
-                            : string.Empty;
-                        string transitNote = routePassage != null && routePassage.TotalSeconds > 0.0
-                            ? (!string.IsNullOrEmpty(realEta)
-                                ? $" · {realEta} (~{routePassage.TotalSeconds / 86400.0:0.0}d)"
-                                : $" · ~{routePassage.TotalSeconds / 86400.0:0.0}d")
-                            : string.Empty;
-                        bool hasCargoPayout = trade.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout);
-                        bool isEmptyCorridorHold = !hasCargoPayout && trade.HoldMassTonnes <= 0 &&
-                            (string.Equals(destCode, "stickney", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(destCode, "ceres", StringComparison.OrdinalIgnoreCase)) &&
-                            !(QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var qmEmpty) && !qmEmpty.MineDone) &&
-                            !(QuestJournal != null && QuestJournal.TryGetRefitHoldReadiness(trade, out _));
-                        string cargoNote = hasCargoPayout
-                            ? $" · <color=#FFEE88>Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr</color>"
-                            : (isEmptyCorridorHold ? " · <color=#BBD4E6>Hold empty</color>" : string.Empty);
-                        _helmPrimarySummaryText.text = $"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}>{TacSimQuestJournal.PreflightTag(true)} → {destShort}</color>  ·  Empty hull: FUEL {trade.TankTonnes}/{needFuelT}t · STORES {trade.StoresCrewDays}/{needStoresD}d{transitNote}{cargoNote}";
+                        _helmPrimarySummaryText.text = TacSimQuestJournal.DepartureMarkup(trade, destCode);
                     }
                     else
                     {
@@ -2417,7 +2393,7 @@ namespace TacSim.UI
                 if (_helmDepartPrimaryBtn != null)
                 {
                     _helmDepartPrimaryBtn.gameObject.SetActive(true);
-                    _helmDepartPrimaryBtn.interactable = !spaceWrecked && !dockingActive;
+                    _helmDepartPrimaryBtn.interactable = !spaceWrecked && !dockingActive && !refused;
                     var departImg = _helmDepartPrimaryBtn.GetComponent<Image>();
                     if (departImg != null)
                     {
@@ -2425,7 +2401,7 @@ namespace TacSim.UI
                             ? new Color(0.46f, 0.14f, 0.14f)
                             : (dockingActive
                                 ? new Color(0.18f, 0.34f, 0.44f)
-                                : (IsHelmPreflightLowFuelWarning
+                                : (refused
                                     ? new Color(0.58f, 0.34f, 0.08f)
                                     : new Color(0.20f, 0.40f, 0.58f)));
                     }
@@ -2436,8 +2412,8 @@ namespace TacSim.UI
                         ? "HULL WRECKED"
                         : (dockingActive
                             ? "DOCKING ACTIVE"
-                            : (IsHelmPreflightLowFuelWarning
-                                ? (lowFuel ? $"Low fuel -> {destShort}".ToUpperInvariant() : $"Low stores -> {destShort}".ToUpperInvariant())
+                            : (refused
+                                ? $"{voyage.Tag} -> {destShort}"
                                 : $"Depart -> {destShort}".ToUpperInvariant()));
                 }
                 if (_helmCameraToggleBtn != null) _helmCameraToggleBtn.gameObject.SetActive(false);
@@ -2831,18 +2807,15 @@ namespace TacSim.UI
             var pLbl = CreateText(portStrip.transform, "CORRIDOR PORT:", 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.75f, 0.88f, 0.96f));
             SetRect(pLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(12f, 0f), new Vector2(142f, 0f));
 
-            // 12 venues share the strip right of the label: each button takes 1/12 of it, and its
-            // text shrinks to fit (best fit) instead of overflowing.
+            // The ports that she can clear for share the strip right of the label, and a text shrinks to fit (best fit)
+            // instead of overflowing.
             var portButtons = CreatePanel(portStrip.transform, "CorridorPortButtons", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(148f, 4f), new Vector2(-4f, -4f), Color.clear);
-            var ports = CorridorDestinations;
-            for (int i = 0; i < ports.Length; i++)
+            var portRow = portButtons.AddComponent<HorizontalLayoutGroup>();
+            portRow.spacing = 4f; portRow.childControlWidth = true; portRow.childControlHeight = true; portRow.childForceExpandWidth = true;
+            for (int i = 0; i < MostPortButtons; i++)
             {
                 int idx = i;
-                string pCode = ports[i].code;
-                float a0 = (float)i / ports.Length;
-                float a1 = (float)(i + 1) / ports.Length;
-                var pb = CreateButton(portButtons.transform, ports[i].label, new Color(0.14f, 0.26f, 0.38f), () => SelectDestinationPort(idx, pCode));
-                SetRect(pb.GetComponent<RectTransform>(), new Vector2(a0, 0f), new Vector2(a1, 1f), new Vector2(2f, 0f), new Vector2(-2f, 0f));
+                var pb = CreateButton(portButtons.transform, string.Empty, new Color(0.14f, 0.26f, 0.38f), () => SelectDestinationPort(SailingPorts[idx].Venue));
                 var pbText = pb.GetComponentInChildren<Text>();
                 if (pbText != null)
                 {
@@ -2853,6 +2826,7 @@ namespace TacSim.UI
                 }
                 _destPortImages.Add(pb.GetComponent<Image>());
                 _destPortTexts.Add(pbText);
+                pb.gameObject.SetActive(false);
             }
 
             // Golden active quest corridor destination banner (shown only when a quest targets a corridor port)
@@ -2879,11 +2853,11 @@ namespace TacSim.UI
             var r1Hlg = row1.AddComponent<HorizontalLayoutGroup>();
             r1Hlg.spacing = 8f; r1Hlg.childControlWidth = true; r1Hlg.childControlHeight = true; r1Hlg.childForceExpandWidth = true;
 
-            _sailingPlanBtn = CreateButton(row1.transform, "Preview Route", new Color(0.14f, 0.42f, 0.54f), () =>
-                InvokeSailingCorridorCommand("+ship/plan"));
-            _sailingPlanBtnLbl = _sailingPlanBtn.GetComponentInChildren<Text>();
+            _sailingPlanBtn = CreateButton(row1.transform, "Check Again", new Color(0.14f, 0.42f, 0.54f), () => _boundTradeState?.Passages.Refresh());
             _sailingUndockBtn = CreateButton(row1.transform, "Clear & Undock", new Color(0.14f, 0.54f, 0.34f), () =>
-                InvokeSailingCorridorCommand("+ship/undock"));
+            {
+                if (SailTo != null && !IsSailingUndockBlocked(out _) && SailPassage.CanDepart == true) OnCommandSubmitted?.Invoke(SailingCommand("+ship/undock"));
+            });
             _sailingUndockBtnLbl = _sailingUndockBtn.GetComponentInChildren<Text>();
             _sailingQuickTopUpBtn = CreateButton(row1.transform, "Top Up Supplies", new Color(0.14f, 0.48f, 0.64f), () =>
                 TriggerSailingQuickTopUp());
@@ -2899,15 +2873,17 @@ namespace TacSim.UI
             var r2Hlg = row2.AddComponent<HorizontalLayoutGroup>();
             r2Hlg.spacing = 8f; r2Hlg.childControlWidth = true; r2Hlg.childControlHeight = true; r2Hlg.childForceExpandWidth = true;
 
-            _sailingViaToggleBtn = CreateButton(row2.transform, "Route: Direct", new Color(0.16f, 0.36f, 0.52f), () => ToggleSailingViaKirkwood());
+            _sailingViaToggleBtn = CreateButton(row2.transform, "Route: The fastest", new Color(0.16f, 0.36f, 0.52f), () => NextSailingWay());
             _sailingViaToggleLbl = _sailingViaToggleBtn.GetComponentInChildren<Text>();
             _sailingViaToggleBtn.gameObject.SetActive(false);
             CreateButton(row2.transform, "+ Sell Volatiles (all)", new Color(0.46f, 0.34f, 0.14f), () => FileStep("+ship/order sell volatiles all"));
             CreateButton(row2.transform, "+ Sell Alloys (all)", new Color(0.46f, 0.34f, 0.14f), () => FileStep("+ship/order sell structural_alloys all"));
-            _sailingDepartBtn = CreateButton(row2.transform, "+ Queue Depart", new Color(0.16f, 0.50f, 0.42f), () =>
+            _sailingThrottleBtn = CreateButton(row2.transform, "Throttle 1000", new Color(0.16f, 0.36f, 0.52f), () => NextSailingThrottle());
+            _sailingThrottleLbl = _sailingThrottleBtn.GetComponentInChildren<Text>();
+            _sailingDepartBtn = CreateButton(row2.transform, "File Sailing Plan", new Color(0.16f, 0.50f, 0.42f), () =>
             {
-                _twice.Disarm();
-                InvokeSailingCorridorCommand("+ship/order depart");
+                if (SailTo == null || IsSailingPlanBlocked(out _)) return;
+                DraftRun($"Depart for {TacSimTradeAndShipState.FormatArrivalPortDisplayName(SailTo)}", new List<string> { SailingCommand("+ship/order depart") });
             });
             _sailingDepartBtnLbl = _sailingDepartBtn.GetComponentInChildren<Text>();
             _sailingTopLoopBtn = CreateButton(row2.transform, "Queue Top Loop", new Color(0.14f, 0.54f, 0.36f), () => TriggerQueueTopBulletinLoop());
@@ -3100,7 +3076,8 @@ namespace TacSim.UI
                 at => CreatePanel(at, "SailingOrderCard", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.05f, 0.11f, 0.18f, 0.94f)),
                 at => CreateText(at, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, Color.white),
                 (at, press) => CreateButton(at, string.Empty, new Color(0.14f, 0.38f, 0.48f), press),
-                _twice, ActOnPlan, () => _hullsView);
+                _twice, ActOnPlan, () => _hullsView,
+                at => CreateInputField(at, string.Empty, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero));
             _sailingOrdersCardsPanel.SetActive(false);
 
             var sailTextViewport = CreatePanel(sailViewport.transform, "SailingTextScrollViewport", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);
@@ -3164,6 +3141,8 @@ namespace TacSim.UI
             {
                 JumpFromHistoryToExchange(goodCode, preferSellBids);
             };
+            EconomyPanels.OnPassageRequested += port => PlotCorridorPortFromExchange(port);
+            EconomyPanels.OnDraftRequested += (label, commands) => DraftRun(label, commands);
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
 
             _sailingTabBody.SetActive(false);
@@ -5875,23 +5854,9 @@ namespace TacSim.UI
                 return;
             }
 
-            string destCode = !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                ? _boundTradeState.SelectedDestinationPort
-                : "stickney";
-            if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
-                destCode = qDest.PortId;
-            if (string.Equals(destCode, dockedPort, StringComparison.OrdinalIgnoreCase))
-                destCode = string.Equals(dockedPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
-
-            var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-            var passage = route != null ? (route.Loaded ?? route.Empty) : null;
-            if (passage == null) return;
-            int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-            int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
-            if (needFuelT > 0 && _boundTradeState.TankTonnes < needFuelT)
-                routeFuelAdd = needFuelT - _boundTradeState.TankTonnes;
-            else if (needStoresD > 0 && _boundTradeState.StoresCrewDays < needStoresD)
-                routeStoresAdd = needStoresD - _boundTradeState.StoresCrewDays;
+            var passage = _boundTradeState.Passages.To(BoundPort);
+            if (passage.TankShortT > 0) routeFuelAdd = passage.TankShortT.Value;
+            else if (passage.StoresShortDays > 0) routeStoresAdd = passage.StoresShortDays.Value;
         }
 
         public string BerthBoardingSummarySnapshot { get; private set; } = string.Empty;
@@ -5929,67 +5894,16 @@ namespace TacSim.UI
             {
                 return;
             }
-            string curPort = TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey);
-            string destCode = !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                ? _boundTradeState.SelectedDestinationPort
-                : "stickney";
-            string destLabel = string.Empty;
-            if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
-            {
-                destCode = qDest.PortId;
-                destLabel = qDest.PortLabel;
-            }
-            if (!string.IsNullOrEmpty(curPort) &&
-                string.Equals(destCode, curPort, StringComparison.OrdinalIgnoreCase))
-            {
-                destCode = string.Equals(curPort, "stickney", StringComparison.OrdinalIgnoreCase) ? "ceres" : "stickney";
-                destLabel = string.Empty;
-            }
-            var chartRoute = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-            var passage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
-            if (passage == null || (passage.BurnTonnes <= 0.0 && passage.CrewDays <= 0.0))
-                return;
-            if (chartRoute != null && !string.IsNullOrWhiteSpace(chartRoute.To))
-                destLabel = chartRoute.To;
-            if (string.IsNullOrWhiteSpace(destLabel))
-                destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
-
-            int needFuelT = passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-            int needStoresD = passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
-            int haveFuelT = _boundTradeState.TankTonnes;
-            int haveStoresD = _boundTradeState.StoresCrewDays;
-            lowFuel = needFuelT > 0 && haveFuelT < needFuelT;
-            bool lowStores = needStoresD > 0 && haveStoresD < needStoresD;
-            lowSupplies = lowFuel || lowStores;
+            string bound = BoundPort;
+            if (bound == null) return;
+            var passage = _boundTradeState.Passages.To(bound);
+            lowFuel = passage.TankShortT > 0;
+            lowSupplies = passage.IsShort;
             ready = !lowSupplies;
-
-            if (lowSupplies)
-            {
-                var missing = new List<string>(2);
-                if (lowFuel)
-                    missing.Add($"Low fuel {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)");
-                if (lowStores)
-                    missing.Add($"Low stores {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)");
-                summary = $"Berth Check → {destLabel}: {string.Join(" · ", missing)}";
-            }
-            else
-            {
-                string realEta = passage.TotalSeconds > 0.0
-                    ? TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds)
-                    : string.Empty;
-                string etaPart = passage.TotalSeconds > 0.0
-                    ? (!string.IsNullOrEmpty(realEta)
-                        ? $" · {realEta} (~{passage.TotalSeconds / 86400.0:0.0}d)"
-                        : $" · ~{passage.TotalSeconds / 86400.0:0.0}d")
-                    : string.Empty;
-                bool hasCargo = _boundTradeState.TryEstimateDestinationCargoPayout(destCode, out var cargoPayout);
-                bool isEmptyCorridorHold = !hasCargo && _boundTradeState.HoldMassTonnes <= 0 &&
-                    !(QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var qm) && !qm.MineDone);
-                string cargoPart = hasCargo
-                    ? $" · Cargo ~{cargoPayout.EstimatedGrossMinor / 100}cr"
-                    : (isEmptyCorridorHold ? " · Hold empty" : string.Empty);
-                summary = $"{TacSimQuestJournal.PreflightTag(true)} → {destLabel}: Empty hull: Fuel {haveFuelT}/{needFuelT}t · Stores {haveStoresD}/{needStoresD}d{etaPart}{cargoPart}";
-            }
+            summary = TacSimQuestJournal.DepartureLine(_boundTradeState, bound);
+            bool isEmptyHold = !_boundTradeState.TryEstimateDestinationCargoPayout(bound, out _) && _boundTradeState.HoldMassTonnes <= 0 &&
+                !(QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var qm) && !qm.MineDone);
+            if (isEmptyHold) summary += " · Hold empty";
         }
 
         private bool ComputeRegistryRefitHoldBlocked()
@@ -6927,7 +6841,7 @@ namespace TacSim.UI
                 _boundTradeState.OnTradeDeltasDetected += HandleBoundTradeDeltasDetected;
             }
             SelectTradeQuantityPreset(0, 1);
-            SelectDestinationPort(CorridorDestinationIndex("stickney"), "stickney");
+            SelectDestinationPort(state?.SelectedDestinationPort);
         }
 
         public void BindSpaceStage(SpaceFlightController space)
@@ -7199,9 +7113,8 @@ namespace TacSim.UI
             {
                 if (TryResolveSailingQuestDestination(out var sailingHint))
                 {
-                    int qIdx = CorridorDestinationIndex(sailingHint.PortId);
-                    if (qIdx >= 0)
-                        SelectDestinationPort(qIdx, CorridorDestinations[qIdx].code);
+                    if (_boundTradeState != null && _boundTradeState.Passages.CanClearFor(sailingHint.PortId))
+                        SelectDestinationPort(sailingHint.PortId);
                 }
                 RefreshSailingQuestGuidance();
                 RefreshSailingOutputBox();
@@ -7434,11 +7347,8 @@ namespace TacSim.UI
             if (IsSailingPlanBlocked(out _)) return false;
             if (!MushProtocol.TryValidateSafeCommandToken(portId, out string safePort, maxLen: 48))
                 return false;
-            int idx = CorridorDestinationIndex(safePort);
-            if (idx >= 0) SelectDestinationPort(idx, CorridorDestinations[idx].code);
-            else if (_boundTradeState != null) _boundTradeState.SelectedDestinationPort = safePort;
+            SelectDestinationPort(safePort);
             SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            OnCommandSubmitted?.Invoke($"+ship/plan {safePort}");
             return true;
         }
 
@@ -7536,14 +7446,11 @@ namespace TacSim.UI
                 RebuildListingCards();
         }
 
-        /// <summary>Index of a venue word in <see cref="CorridorDestinations"/>, or -1.</summary>
-        public static int CorridorDestinationIndex(string portCode)
+        /// <summary>The place of a port on the strip, or -1.</summary>
+        public int SailingPortIndex(string port)
         {
-            for (int i = 0; i < CorridorDestinations.Length; i++)
-            {
-                if (string.Equals(CorridorDestinations[i].code, portCode, StringComparison.OrdinalIgnoreCase))
-                    return i;
-            }
+            for (int i = 0; i < SailingPorts.Count; i++)
+                if (string.Equals(SailingPorts[i].Venue, port, StringComparison.OrdinalIgnoreCase)) return i;
             return -1;
         }
 
@@ -7556,94 +7463,56 @@ namespace TacSim.UI
             return SolarMap?.CurrentFrame?.Vantage?.Port ?? string.Empty;
         }
 
-        private void ToggleSailingViaKirkwood()
+        /// <summary>The next place on the way that a route to the port can take, and after the last one the fastest route again.</summary>
+        private void NextSailingWay()
         {
-            if (_boundTradeState == null) return;
-            string origin = ResolveCurrentOriginPortForSailing();
-            if (!TacSimTradeAndShipState.SupportsKirkwoodViaOption(origin, _boundTradeState.SelectedDestinationPort))
-            {
-                _boundTradeState.PreferViaKirkwood = false;
-            }
-            else
-            {
-                _boundTradeState.PreferViaKirkwood = !_boundTradeState.PreferViaKirkwood;
-            }
+            var ways = _boundTradeState?.Passages.Ports?.Find(port => port.Venue == SailTo)?.Via;
+            if (ways == null) return;
+            int now = ways.FindIndex(way => way.Id == SailVia);
+            _boundTradeState.PreferredVia = now + 1 < ways.Count ? ways[now + 1].Id : null;
             RefreshSailingOutputBox();
         }
 
-        private void InvokeSailingCorridorCommand(string verb)
+        /// <summary>One press asks for one passage. The throttle that is enough for what is aboard comes first, when the server names one.</summary>
+        private void NextSailingThrottle()
         {
-            if ((string.Equals(verb, "+ship/undock", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(verb, "+ship/order depart", StringComparison.OrdinalIgnoreCase)) &&
-                IsSailingUndockBlocked(out _))
-                return;
-            if (string.Equals(verb, "+ship/plan", StringComparison.OrdinalIgnoreCase) &&
-                IsSailingPlanBlocked(out _))
-                return;
-            string dest = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                ? _boundTradeState.SelectedDestinationPort
-                : "stickney";
-            bool via = _boundTradeState != null && _boundTradeState.PreferViaKirkwood;
-            string origin = ResolveCurrentOriginPortForSailing();
-            string command = TacSimTradeAndShipState.FormatCorridorSailCommand(verb, dest, via, origin);
-            if (verb == "+ship/order depart") FileStep(command);
-            else OnCommandSubmitted?.Invoke(command);
+            if (_boundTradeState == null) return;
+            var passages = _boundTradeState.Passages;
+            var presets = TacSimEconomyParsers.DepartThrottlePresets;
+            int at = Array.IndexOf(presets, passages.Throttle);
+            passages.Throttle = SailPassage.ThrottleThatFits ?? presets[(at + 1) % presets.Length];
+            RefreshSailingOutputBox();
         }
 
-        private void SelectDestinationPort(int index, string portCode)
+        private string SailingCommand(string verb) =>
+            TacSimTradeAndShipState.FormatCorridorSailCommand(verb, SailTo, SailVia, _boundTradeState.Passages.Throttle);
+
+        private void SelectDestinationPort(string portCode)
         {
             if (_boundTradeState != null)
             {
                 _boundTradeState.SelectedDestinationPort = portCode;
-                if (!TacSimTradeAndShipState.SupportsKirkwoodViaOption(ResolveCurrentOriginPortForSailing(), portCode))
-                    _boundTradeState.PreferViaKirkwood = false;
+                _boundTradeState.PreferredVia = null;
             }
-            RefreshDestinationPortButtons(index);
+            RefreshDestinationPortButtons();
             RefreshSailingOutputBox();
             EconomyPanels?.RefreshJobsHaulReadiness(_boundTradeState);
         }
 
-        private int ResolveCurrentVenuePortIndex()
+        private void RefreshDestinationPortButtons()
         {
-            string curPort = !string.IsNullOrEmpty(_boundTradeState?.ActiveVenue)
-                ? _boundTradeState.ActiveVenue
-                : (!string.IsNullOrEmpty(_boundTradeState?.AboardDockedPortHint)
-                    ? _boundTradeState.AboardDockedPortHint
-                    : SolarMap?.CurrentFrame?.Vantage?.Port);
-            if (string.IsNullOrWhiteSpace(curPort)) return -1;
-            string low = curPort.Trim().ToLowerInvariant();
-            for (int i = 0; i < CorridorDestinations.Length; i++)
-            {
-                if (low == CorridorDestinations[i].code ||
-                    low.Contains(CorridorDestinations[i].code, StringComparison.Ordinal) ||
-                    CorridorDestinations[i].label.ToLowerInvariant().Contains(low, StringComparison.Ordinal))
-                {
-                    return i;
-                }
-            }
-            return -1;
-        }
-
-        private void RefreshDestinationPortButtons(int selectedIdx)
-        {
-            CurrentVenuePortIndex = ResolveCurrentVenuePortIndex();
+            SailingPorts = _boundTradeState?.Passages.Ports ?? new List<TacSimDestination>();
+            int selected = SailingPortIndex(SailTo);
+            HighlightedQuestPortIndex = TryResolveSailingQuestDestination(out var quest) ? SailingPortIndex(quest.PortId) : -1;
             for (int i = 0; i < _destPortImages.Count; i++)
             {
-                if (i == selectedIdx)
-                    _destPortImages[i].color = new Color(0.22f, 0.66f, 0.88f, 1f);
-                else if (i == HighlightedQuestPortIndex)
-                    _destPortImages[i].color = new Color(0.58f, 0.42f, 0.12f, 1f);
-                else if (i == CurrentVenuePortIndex)
-                    _destPortImages[i].color = new Color(0.16f, 0.36f, 0.46f, 0.96f);
-                else
-                    _destPortImages[i].color = new Color(0.13f, 0.24f, 0.35f, 0.92f);
-
-                if (i < _destPortTexts.Count && _destPortTexts[i] != null && i < CorridorDestinations.Length)
-                {
-                    string qPrefix = i == HighlightedQuestPortIndex ? "[Q] " : string.Empty;
-                    string hereSuffix = i == CurrentVenuePortIndex ? " [HERE]" : string.Empty;
-                    _destPortTexts[i].text = qPrefix + CorridorDestinations[i].label + hereSuffix;
-                }
+                bool shown = i < SailingPorts.Count;
+                _destPortImages[i].gameObject.SetActive(shown);
+                if (!shown) continue;
+                _destPortImages[i].color = i == selected ? new Color(0.22f, 0.66f, 0.88f, 1f)
+                    : i == HighlightedQuestPortIndex ? new Color(0.58f, 0.42f, 0.12f, 1f)
+                    : new Color(0.13f, 0.24f, 0.35f, 0.92f);
+                _destPortTexts[i].text = (i == HighlightedQuestPortIndex ? "[Q] " : string.Empty) + SailingPorts[i].Name;
             }
         }
 
@@ -7686,9 +7555,7 @@ namespace TacSim.UI
         {
             if (!TryResolveSailingQuestDestination(out var hint))
                 return false;
-            int idx = CorridorDestinationIndex(hint.PortId);
-            if (idx < 0) return false;
-            SelectDestinationPort(idx, CorridorDestinations[idx].code);
+            SelectDestinationPort(hint.PortId);
             RefreshSailingQuestGuidance();
             return true;
         }
@@ -7767,9 +7634,8 @@ namespace TacSim.UI
                 : (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
                     ? _boundTradeState.AboardDockedPortHint
                     : _activePortHint);
-            int curIdx = CorridorDestinationIndex(curPort);
-            int destIdx = CorridorDestinationIndex(haulDest.PortId);
-            return curIdx >= 0 && destIdx >= 0 && curIdx != destIdx;
+            string here = TacSimTradeAndShipState.ResolveCanonicalVenuePortId(curPort);
+            return !string.IsNullOrEmpty(here) && here != haulDest.PortId;
         }
 
         public bool JumpFromExchangeToQuestSailing()
@@ -7861,14 +7727,13 @@ namespace TacSim.UI
         {
             QuestDestinationHint hint = default;
             bool hasDest = TryResolveSailingQuestDestination(out hint);
-            HighlightedQuestPortIndex = hasDest ? CorridorDestinationIndex(hint.PortId) : -1;
+            HighlightedQuestPortIndex = hasDest ? SailingPortIndex(hint.PortId) : -1;
 
             string curPort = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ActiveVenue)
                 ? _boundTradeState.ActiveVenue
                 : (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
                     ? _boundTradeState.AboardDockedPortHint
                     : _activePortHint);
-            int curPortIdx = CorridorDestinationIndex(curPort);
             bool isAboardDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint);
             string aboardAshoreBlockedLabel = string.Empty;
             bool aboardAshoreBlocked = isAboardDocked && IsSailingUndockBlocked(out aboardAshoreBlockedLabel);
@@ -7880,7 +7745,7 @@ namespace TacSim.UI
                 QuestJournal.TryGetQuestHoldReadinessSummary(tracked, out holdSummary, out _);
             bool needsRigRecovery = hasHoldSummary && holdSummary.StartsWith("[RECOVER RIG FIRST]", StringComparison.Ordinal);
             bool oreHoldReady = hasHoldSummary && holdSummary.StartsWith("[ORE HOLD READY]", StringComparison.Ordinal);
-            bool arrivedAtDest = hasDest && curPortIdx >= 0 && curPortIdx == HighlightedQuestPortIndex && !miningPending && !needsRigRecovery && !aboardAshoreBlocked;
+            bool arrivedAtDest = hasDest && TacSimTradeAndShipState.ResolveCanonicalVenuePortId(curPort) == hint.PortId && !miningPending && !needsRigRecovery && !aboardAshoreBlocked;
 
             _sailingActionMode = SailingQuestActionMode.SelectPort;
             _sailingTurnInCmd = string.Empty;
@@ -8068,8 +7933,7 @@ namespace TacSim.UI
             }
             LayOutSailingOutput();
 
-            int selIdx = _boundTradeState != null ? CorridorDestinationIndex(_boundTradeState.SelectedDestinationPort) : -1;
-            RefreshDestinationPortButtons(selIdx);
+            RefreshDestinationPortButtons();
         }
 
         private int GetOrderTradeQty()
@@ -8307,17 +8171,14 @@ namespace TacSim.UI
             string destId = !string.IsNullOrEmpty(_exchangeProfitLoadPlan.DestinationPortId)
                 ? _exchangeProfitLoadPlan.DestinationPortId
                 : "stickney";
-            int idx = CorridorDestinationIndex(destId);
-            if (idx >= 0) SelectDestinationPort(idx, CorridorDestinations[idx].code);
-            else _boundTradeState.SelectedDestinationPort = destId;
+            SelectDestinationPort(destId);
             SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            OnCommandSubmitted?.Invoke($"+ship/plan {destId}");
             return true;
         }
 
         private bool TriggerExchangeProfitLoadQueueLoop(bool includeConsumableFill)
         {
-            if (!TacSimFeatureSwitches.TradeLoops || !_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null)
+            if (!_hasExchangeProfitLoadPlan || _boundTradeState == null || _exchangeProfitLoadPlan.Ask == null)
                 return false;
             string destId = !string.IsNullOrEmpty(_exchangeProfitLoadPlan.DestinationPortId)
                 ? _exchangeProfitLoadPlan.DestinationPortId
@@ -8330,14 +8191,10 @@ namespace TacSim.UI
                 destId,
                 _exchangeProfitLoadPlan.RemoteUnitBidMinor,
                 includeConsumableFill: includeConsumableFill,
-                viaKirkwood: false,
                 preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(SailingPlan, here, here));
             if (!HasRoomForRun(cmds.Count)) return false;
-            int idx = CorridorDestinationIndex(destId);
-            if (idx >= 0) SelectDestinationPort(idx, CorridorDestinations[idx].code);
-            else _boundTradeState.SelectedDestinationPort = destId;
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            return FileSailingOrders(cmds);
+            SelectDestinationPort(destId);
+            return DraftRun($"{_exchangeProfitLoadPlan.Ask.ItemName} → {TacSimTradeAndShipState.FormatArrivalPortDisplayName(destId)}", cmds);
         }
 
         /// <summary>Whether a run of this many orders can be filed now. It says why when it cannot.</summary>
@@ -8354,23 +8211,6 @@ namespace TacSim.UI
             string why = SailingPlan.WhyNotFiled(orders);
             if (why != null) ShowTradeNote($"Not filed. {why}");
             return why == null;
-        }
-
-        /// <summary>
-        /// Files the orders of one press. Each waits until the server has filed the one before it, and a
-        /// refusal stops the rest.
-        /// </summary>
-        private bool FileSailingOrders(List<string> commands)
-        {
-            if (!HasRoomForRun(commands.Count)) return false;
-            BatchQueue.Enqueue(commands, cmd => OnCommandSubmitted?.Invoke(cmd),
-                onComplete: _hullsFeed.Refresh,
-                onAbort: (reason, dropped) =>
-                {
-                    ShowTradeNote($"Stopped: {reason} Not sent: {dropped}.");
-                    _hullsFeed.Refresh();
-                });
-            return true;
         }
 
         /// <summary>The second press of an entry in the detail window. Closing the window drops it.</summary>
@@ -8450,27 +8290,11 @@ namespace TacSim.UI
             out int needFuelT,
             out int needStoresD)
         {
-            destCode = _boundTradeState != null && !string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                ? _boundTradeState.SelectedDestinationPort
-                : "stickney";
-            destLabel = string.Empty;
-            if (QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var qDest) && !string.IsNullOrEmpty(qDest.PortId))
-            {
-                destCode = qDest.PortId;
-                destLabel = qDest.PortLabel;
-            }
-            var chartRoute = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-            var chartPassage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
-            if (chartRoute != null && !string.IsNullOrWhiteSpace(chartRoute.To))
-                destLabel = chartRoute.To;
-            if (string.IsNullOrWhiteSpace(destLabel))
-                destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
-            needFuelT = chartPassage != null && chartPassage.BurnTonnes > 0.0
-                ? Mathf.CeilToInt((float)chartPassage.BurnTonnes)
-                : 0;
-            needStoresD = chartPassage != null && chartPassage.CrewDays > 0.0
-                ? Mathf.CeilToInt((float)chartPassage.CrewDays)
-                : 0;
+            destCode = BoundPort ?? string.Empty;
+            destLabel = TacSimTradeAndShipState.FormatArrivalPortDisplayName(destCode);
+            var passage = _boundTradeState?.Passages.To(destCode);
+            needFuelT = passage?.TankNeededT ?? 0;
+            needStoresD = passage?.StoresNeededDays ?? 0;
         }
 
         public bool TriggerExchangeSellCargo()
@@ -8538,15 +8362,6 @@ namespace TacSim.UI
             return true;
         }
 
-        private void ShowRoundTripWaits(bool waits)
-        {
-            long totalCr = (long)Math.Round(_boundBulletinRoundTrip.CombinedProfitMinor / 100.0, MidpointRounding.AwayFromZero);
-            if (_bulletinRoundTripBtnLbl != null)
-                _bulletinRoundTripBtnLbl.text = $"{(waits ? "CONFIRM" : "QUEUE")} ROUND-TRIP (+{totalCr}cr)";
-            if (_bulletinRoundTripBtnBg != null)
-                _bulletinRoundTripBtnBg.color = waits ? new Color(0.72f, 0.28f, 0.14f) : new Color(0.56f, 0.42f, 0.10f);
-        }
-
         public bool TriggerQueueBulletinRoundTrip()
         {
             if (!_hasBulletinRoundTrip || !IsBulletinRoundTripVisible || !IsBulletinRoundTripInteractable)
@@ -8560,9 +8375,7 @@ namespace TacSim.UI
 
             var commands = RoundTripCommands();
             if (!HasRoomForRun(commands.Count)) return false;
-            if (!_twice.Press(string.Join("\n", commands), string.Empty, ShowRoundTripWaits)) return true;
-            SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-            return FileSailingOrders(commands);
+            return DraftRun($"{lp.PortAName} → {lp.PortBName} → {lp.PortAName}", commands);
         }
 
         /// <summary>Both legs, or nothing when one of them cannot be ordered.</summary>
@@ -9670,7 +9483,7 @@ namespace TacSim.UI
             if (_exchangeProfitLoadBanner != null)
                 _exchangeProfitLoadBanner.SetActive(_hasExchangeProfitLoadPlan);
             if (_exchangeProfitLoopBtn != null)
-                _exchangeProfitLoopBtn.gameObject.SetActive(TacSimFeatureSwitches.TradeLoops);
+                _exchangeProfitLoopBtn.gameObject.SetActive(_hasExchangeProfitLoadPlan && _boundTradeState.Passages.CanClearFor(_exchangeProfitLoadPlan.DestinationPortId));
 
             if (_listingsViewportRect != null)
             {
@@ -9697,22 +9510,11 @@ namespace TacSim.UI
                 if (_boundTradeState.Listings[i].IsWantedBid) bidListingCount++;
                 else askListingCount++;
             }
-            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = (originPort, destPort) =>
-            {
-                string curOrigin = (_boundTradeState.ActiveVenue ?? string.Empty).Trim().ToLowerInvariant();
-                if (string.IsNullOrEmpty(curOrigin) || !string.Equals(curOrigin, originPort, StringComparison.OrdinalIgnoreCase))
-                    return null;
-                var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destPort);
-                var passage = route != null ? (route.Loaded ?? route.Empty) : null;
-                return passage != null && passage.CrewDays > 0.0
-                    ? ((double days, double burnTonnes)?)(passage.CrewDays, passage.BurnTonnes)
-                    : null;
-            };
+            _boundTradeState.ReadPassagesOfRuns(_exchangeListingFilter == ExchangeListingFilter.Spreads);
             var allBulletinSpreads = _boundTradeState.ComputeBulletinSpreadMatrix(
                 searchQuery: null,
                 onlyFromCurrentPort: false,
-                sortByNetPerDay: _exchangeSpreadSortByNetPerDay,
-                liveChartLookup: liveChartLookup);
+                sortByNetPerDay: _exchangeSpreadSortByNetPerDay);
             UpdateExchangeFilterCounts(totalListingCount, askListingCount, bidListingCount, allBulletinSpreads.Count);
 
             var contentRt = _listingsContentRoot.GetComponent<RectTransform>();
@@ -9723,7 +9525,7 @@ namespace TacSim.UI
                 _loadMoreListingsRow.SetActive(false);
 
                 var visibleSpreads = (!string.IsNullOrEmpty(_exchangeSearchQuery) || _exchangeSpreadsFromHereOnly)
-                    ? _boundTradeState.ComputeBulletinSpreadMatrix(_exchangeSearchQuery, _exchangeSpreadsFromHereOnly, _exchangeSpreadSortByNetPerDay, liveChartLookup)
+                    ? _boundTradeState.ComputeBulletinSpreadMatrix(_exchangeSearchQuery, _exchangeSpreadsFromHereOnly, _exchangeSpreadSortByNetPerDay)
                     : allBulletinSpreads;
                 VisibleBulletinSpreadCardCount = visibleSpreads.Count;
 
@@ -9752,10 +9554,10 @@ namespace TacSim.UI
                 _hasBulletinRoundTrip = false;
                 _boundBulletinRoundTrip = default;
                 BulletinRoundTripSummarySnapshot = string.Empty;
-                var rtLoops = TacSimFeatureSwitches.TradeLoops
-                    ? _boundTradeState.ComputeBestRoundTripBulletinLoops(_exchangeSpreadsFromHereOnly)
-                    : null;
-                bool showRtBanner = rtLoops != null && rtLoops.Count > 0;
+                // Which ports the others clear for, only the check of the whole plan says.
+                var rtLoops = _boundTradeState.ComputeBestRoundTripBulletinLoops(_exchangeSpreadsFromHereOnly)
+                    .FindAll(loop => !loop.StartsAtCurrentPort || _boundTradeState.Passages.CanClearFor(loop.PortBId));
+                bool showRtBanner = rtLoops.Count > 0;
                 if (showRtBanner && _bulletinRoundTripBanner != null)
                 {
                     var lp = rtLoops[0];
@@ -9789,8 +9591,6 @@ namespace TacSim.UI
                                 ? new Color(0.24f, 0.24f, 0.28f)
                                 : new Color(0.56f, 0.42f, 0.10f);
                         }
-                        if (canQueueHere)
-                            _twice.Redrawn(string.Join("\n", RoundTripCommands()), string.Empty, ShowRoundTripWaits);
                     }
                     _bulletinRoundTripBanner.SetActive(true);
                 }
@@ -9831,7 +9631,7 @@ namespace TacSim.UI
                         FirstBulletinSpreadSummarySnapshot = $"{sp.GoodLabel} | Buy {sp.BuyPortName} @ {sp.BuyAskMinor / 100}cr -> Sell {sp.SellPortName} @ {sp.SellBidMinor / 100}cr | +{sp.UnitSpreadMinor / 100}cr/t (+{sp.RoiPercent:0}%) | Hold {sp.HoldLoadQty}t -> +{sp.EstLoadProfitMinor / 100}cr{(sp.NetProfitPerDayMinor.HasValue ? $" | Net {(sp.NetProfitPerDayMinor >= 0 ? "+" : string.Empty)}{sp.NetProfitPerDayMinor / 100}cr/d" : string.Empty)}";
 
                     var capturedSp = sp;
-                    bool showLoadPlan = TacSimFeatureSwitches.TradeLoops && sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0;
+                    bool showLoadPlan = sp.IsBuyAtCurrentPort && sp.HoldLoadQty > 0 && _boundTradeState.Passages.CanClearFor(sp.SellPortId);
                     if (slot.LoadPlanButton != null)
                     {
                         slot.LoadPlanButton.gameObject.SetActive(showLoadPlan);
@@ -9846,28 +9646,12 @@ namespace TacSim.UI
                                 capturedSp.SellBidMinor,
                                 includeConsumableFill: false,
                                 preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(SailingPlan, capturedSp.BuyPortId, capturedSp.BuyPortId));
-                            Action<bool> show = waits =>
-                            {
-                                if (slot.LoadPlanButtonLabel == null) return;
-                                slot.LoadPlanButtonLabel.text = waits ? "CONFIRM PLAN" : "LOAD PLAN";
-                                ApplyButtonNormalColor(slot.LoadPlanButton, waits ? new Color(0.72f, 0.28f, 0.14f) : new Color(0.18f, 0.48f, 0.42f));
-                            };
                             slot.LoadPlanButton.interactable = !planBlocked;
-                            show(false);
-                            if (planBlocked)
-                            {
-                                slot.LoadPlanButtonLabel.text = planBlockedLabel;
-                                ApplyButtonNormalColor(slot.LoadPlanButton, new Color(0.24f, 0.24f, 0.28f));
-                            }
-                            else
-                            {
-                                _twice.Redrawn(string.Join("\n", run()), string.Empty, show);
-                            }
+                            if (slot.LoadPlanButtonLabel != null) slot.LoadPlanButtonLabel.text = planBlocked ? planBlockedLabel : "LOAD PLAN";
+                            ApplyButtonNormalColor(slot.LoadPlanButton, planBlocked ? new Color(0.24f, 0.24f, 0.28f) : new Color(0.18f, 0.48f, 0.42f));
                             slot.OnLoadPlanClick = planBlocked ? null : (Action)(() =>
                             {
-                                var commands = run();
-                                if (HasRoomForRun(commands.Count) && _twice.Press(string.Join("\n", commands), string.Empty, show))
-                                    FileSailingOrders(commands);
+                                DraftRun($"{capturedSp.GoodLabel} → {capturedSp.SellPortName}", run());
                             });
                         }
                         else
@@ -10332,8 +10116,8 @@ namespace TacSim.UI
                 string destPort = !string.IsNullOrEmpty(_sailingDepartDestOverride)
                     ? _sailingDepartDestOverride
                     : (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.SelectedDestinationPort)
-                        ? _boundTradeState.SelectedDestinationPort
-                        : "stickney");
+                        ? SailTo
+                        : null);
                 string atTok = _sailingLegQtyInput != null && !string.IsNullOrWhiteSpace(_sailingLegQtyInput.text)
                     ? _sailingLegQtyInput.text.Trim()
                     : _sailingDepartAtCustom;
@@ -10341,7 +10125,7 @@ namespace TacSim.UI
                     ? _sailingLegLimitInput.text.Trim()
                     : _sailingDepartUntilCustom;
                 int th = TacSimEconomyParsers.DepartThrottlePresets[Mathf.Clamp(_sailingDepartThrottleIndex, 0, TacSimEconomyParsers.DepartThrottlePresets.Length - 1)];
-                bool viaK = _sailingDepartViaOverride || (_boundTradeState != null && _boundTradeState.PreferViaKirkwood);
+                string way = _sailingDepartViaOverride ?? SailVia;
                 if (_sailingLegActionBtnLbl != null)
                     _sailingLegActionBtnLbl.text = "LEG: DEPART";
                 if (_sailingLegGoodBtnLbl != null)
@@ -10351,7 +10135,7 @@ namespace TacSim.UI
                 _sailingLegPreviewCmd = TacSimEconomyParsers.FormatSailingOrderLegCommand(
                     "depart",
                     destPortId: destPort,
-                    viaKirkwood: viaK,
+                    via: way,
                     departAt: atTok,
                     departUntil: untilTok,
                     throttlePermille: th);
@@ -10438,9 +10222,7 @@ namespace TacSim.UI
                 return;
             }
 
-            string destCode = string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                ? "stickney"
-                : _boundTradeState.SelectedDestinationPort.Trim();
+            string destCode = SailTo ?? _boundTradeState.SelectedDestinationPort;
             if (!_boundTradeState.TryEvaluateSailingOrderLegPreview(_sailingLegIsBuy, good, _sailingLegQtyMode, qty, limitCr, destCode, out var p))
             {
                 _sailingLegClampQty = 0;
@@ -10475,75 +10257,45 @@ namespace TacSim.UI
         {
             RefreshSailingLegPreview();
             if (_sailingPlanOutputText == null || _boundTradeState == null) return;
-            string origin = ResolveCurrentOriginPortForSailing();
-            string destCode = string.IsNullOrWhiteSpace(_boundTradeState.SelectedDestinationPort)
-                ? "stickney"
-                : _boundTradeState.SelectedDestinationPort.Trim();
-            bool allowsKirkwood = TacSimTradeAndShipState.SupportsKirkwoodViaOption(origin, destCode);
-            bool viaKirkwood = allowsKirkwood && _boundTradeState.PreferViaKirkwood;
-            if (!allowsKirkwood && _boundTradeState.PreferViaKirkwood)
-                _boundTradeState.PreferViaKirkwood = false;
-
+            RefreshDestinationPortButtons();
+            string destCode = SailTo;
+            var passage = SailPassage;
+            var port = _boundTradeState.Passages.Ports?.Find(at => at.Venue == destCode);
             if (_sailingViaToggleBtn != null)
             {
-                _sailingViaToggleBtn.gameObject.SetActive(allowsKirkwood);
+                _sailingViaToggleBtn.gameObject.SetActive(port != null && port.Via.Count > 0);
                 if (_sailingViaToggleLbl != null)
-                    _sailingViaToggleLbl.text = viaKirkwood ? "Route: Via Kirkwood" : "Route: Direct Torch";
-                var img = _sailingViaToggleBtn.GetComponent<Image>();
-                if (img != null)
-                    img.color = viaKirkwood ? new Color(0.50f, 0.36f, 0.12f) : new Color(0.16f, 0.38f, 0.54f);
+                    _sailingViaToggleLbl.text = $"Route: {port?.Via.Find(way => way.Id == SailVia).Label ?? "The fastest"}";
             }
+            int throttle = _boundTradeState.Passages.Throttle;
+            if (_sailingThrottleLbl != null)
+                _sailingThrottleLbl.text = passage.ThrottleThatFits is int fits ? $"Throttle {throttle}, take {fits}" : $"Throttle {throttle}";
 
             var sb = new StringBuilder(640);
-            string safeDest = MushProtocol.EscapeUnityRichText(destCode.ToUpperInvariant());
-            string modeBadge = allowsKirkwood
-                ? (viaKirkwood ? "VIA KIRKWOOD DEPOT (2 legs · customs picket)" : "DIRECT TORCH (1 leg · faster)")
-                : "STANDARD CORRIDOR";
-            sb.AppendFormat("<color=#66DDFF><b>SELECTED CORRIDOR DESTINATION:</b></color> {0}  <color=#88CCEE>[{1}]</color>\n", safeDest, modeBadge);
-
-            var route = SolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destCode);
-            var passage = route != null ? (route.Loaded ?? route.Empty) : null;
-            bool sailingLowFuel = false;
-            bool sailingLowStores = false;
-            int sailingNeedFuel = 0;
-            int sailingNeedStores = 0;
-            if (passage != null && (passage.TotalSeconds > 0.0 || passage.BurnTonnes > 0.0))
+            if (destCode == null)
             {
-                string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(passage.TotalSeconds);
-                double icDays = passage.TotalSeconds / 86400.0;
-                sailingNeedFuel = Mathf.CeilToInt((float)passage.BurnTonnes);
-                sailingNeedStores = Mathf.CeilToInt((float)passage.CrewDays);
-                bool fuelOk = sailingNeedFuel <= 0 || _boundTradeState.TankTonnes >= sailingNeedFuel;
-                bool storesOk = sailingNeedStores <= 0 || _boundTradeState.StoresCrewDays >= sailingNeedStores;
-                sailingLowFuel = !fuelOk;
-                sailingLowStores = !storesOk;
-                string fuelTag = fuelOk
-                    ? $"FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t"
-                    : $"<color=#FFAA44>FUEL {_boundTradeState.TankTonnes}/{sailingNeedFuel}t [LOW +{sailingNeedFuel - _boundTradeState.TankTonnes}t]</color>";
-                string storesTag = storesOk
-                    ? $"STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d"
-                    : $"<color=#FFAA44>STORES {_boundTradeState.StoresCrewDays}/{sailingNeedStores}d [LOW +{sailingNeedStores - _boundTradeState.StoresCrewDays}d]</color>";
-                sb.AppendFormat("<color=#FFEE88><b>LIVE ROUTE PREVIEW:</b></color> {0} ({1:0.0}d IC)  ·  Empty hull: {2}  ·  {3}\n",
-                    MushProtocol.EscapeUnityRichText(realEta), icDays, fuelTag, storesTag);
-                if (fuelOk && storesOk)
-                    sb.AppendLine($"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)}</b></color>");
+                sb.AppendLine(_boundTradeState.Passages.Ports == null ? "The ports that she can clear for are unknown." : "She can clear for no port from here.");
+            }
+            else
+            {
+                sb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, destCode, passage));
+                if (passage.DutyText.Length > 0) sb.AppendLine($"Duty about {MushProtocol.EscapeUnityRichText(passage.DutyText)}");
             }
 
             // Wave 180: Guard Clear & Undock when route fuel/stores are short & surface 1-click inline top-up / step-ashore button
-            bool sailingLowSupplies = sailingLowFuel || sailingLowStores;
+            bool sailingLowSupplies = passage.IsShort;
             bool sailingPlanBlocked = IsSailingPlanBlocked(out string sailingPlanBlockedLabel);
             bool sailingUndockBlocked = IsSailingUndockBlocked(out string sailingUndockBlockedLabel);
             if (_sailingPlanBtn != null)
-                _sailingPlanBtn.interactable = !sailingPlanBlocked;
-            if (_sailingPlanBtnLbl != null)
-                _sailingPlanBtnLbl.text = sailingPlanBlocked ? sailingPlanBlockedLabel : "Preview Route";
+                _sailingPlanBtn.interactable = destCode != null;
             if (_sailingDepartBtn != null)
-                _sailingDepartBtn.interactable = !sailingUndockBlocked;
+                _sailingDepartBtn.interactable = !sailingPlanBlocked && destCode != null;
             if (_sailingDepartBtnLbl != null)
-                _sailingDepartBtnLbl.text = sailingUndockBlocked ? sailingUndockBlockedLabel : "+ Queue Depart";
+                _sailingDepartBtnLbl.text = sailingPlanBlocked ? sailingPlanBlockedLabel : "File Sailing Plan";
             if (_sailingUndockBtn != null)
             {
-                _sailingUndockBtn.interactable = !sailingUndockBlocked;
+                // Off until the server says that she can leave. Its reason stands in the text below.
+                _sailingUndockBtn.interactable = !sailingUndockBlocked && passage.CanDepart == true;
                 var uImg = _sailingUndockBtn.GetComponent<Image>();
                 if (uImg != null)
                 {
@@ -10558,9 +10310,7 @@ namespace TacSim.UI
             {
                 _sailingUndockBtnLbl.text = sailingUndockBlocked
                     ? sailingUndockBlockedLabel
-                    : (sailingLowSupplies
-                        ? (sailingLowFuel ? "Low Fuel — Undock" : "Low Stores — Undock")
-                        : "Clear & Undock");
+                    : (sailingLowSupplies ? $"{passage.Tag} Undock" : "Clear & Undock");
             }
 
             _sailingQuickTopUpIsStepAshore = false;
@@ -10587,7 +10337,7 @@ namespace TacSim.UI
                             MushProtocol.EscapeUnityRichText(sailingUndockBlockedLabel));
                     }
                 }
-                else if (_boundTradeState.TryComputeRouteSupplyTopUps(sailingNeedFuel, sailingNeedStores, destCode, out var sailTopUp))
+                else if (_boundTradeState.TryComputeRouteSupplyTopUps(passage.TankNeededT ?? 0, passage.StoresNeededDays ?? 0, destCode, out var sailTopUp))
                 {
                     _hasSailingQuickTopUpPlan = true;
                     _sailingQuickTopUpPlan = sailTopUp;
@@ -10613,13 +10363,8 @@ namespace TacSim.UI
             if (_sailingQuickTopUpBtn != null)
                 _sailingQuickTopUpBtn.gameObject.SetActive(showQuickTopUp);
 
-            // Wave MB: Round-trip fuel reserve check, fuel/stores burn-adjusted trip margin, and empty-hold outbound trade tip
-            var tripEcon = _boundTradeState.EvaluateSailingTripEconomics(destCode, sailingNeedFuel, sailingNeedStores);
-            if (sailingNeedFuel > 0 && !sailingLowFuel && !tripEcon.RoundTripFuelReady)
-            {
-                sb.AppendFormat("<color=#FFCC66><b>ROUND-TRIP RESERVE:</b></color> Round trip short ({0}/{1}t — refuel +{2}t at destination)\n",
-                    _boundTradeState.TankTonnes, tripEcon.RoundTripFuelTonnes, tripEcon.RoundTripFuelDeficit);
-            }
+            // Wave MB: Fuel/stores burn-adjusted trip margin, and empty-hold outbound trade tip
+            var tripEcon = _boundTradeState.EvaluateSailingTripEconomics(destCode, passage.BurnT ?? 0, passage.CrewDays ?? 0);
 
             if (tripEcon.HasCargoPayout)
             {
@@ -10666,7 +10411,7 @@ namespace TacSim.UI
                         emptyArb.UnitSpreadMinor / 100,
                         qtyHint);
                 }
-                else if (allowsKirkwood)
+                else if (destCode != null)
                 {
                     sb.AppendFormat("<color=#AABBCC><b>CARGO HOLD:</b></color> Empty (0/{0}t) — consider loading corridor cargo at Exchange before departing.\n",
                         _boundTradeState.HoldMassLimitTonnes);
@@ -10679,8 +10424,7 @@ namespace TacSim.UI
             if (_boundTradeState.TryEvaluateDestinationBackhaulBrief(destCode, out var destBrief))
             {
                 _cachedDestBackhaul = destBrief;
-                // The bids stand on their own; the run back has no route behind it.
-                _hasDestBackhaul = TacSimFeatureSwitches.TradeLoops && destBrief.HasBackhaul;
+                _hasDestBackhaul = destBrief.HasBackhaul;
                 var bhSb = new System.Text.StringBuilder(192);
                 if (!string.IsNullOrEmpty(destBrief.TopBidsSummary))
                 {
@@ -10712,8 +10456,6 @@ namespace TacSim.UI
                             ? blockedLbl
                             : $"Queue Backhaul (+{Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero):0}cr)";
                     }
-                    if (!blocked)
-                        _twice.Redrawn(string.Join("\n", BackhaulCommands()), string.Empty, ShowBackhaulWaits);
                 }
             }
             var sailingLines = _tabEchoLines[TradeTerminalTab.Sailing];
@@ -10742,10 +10484,8 @@ namespace TacSim.UI
                 s.SellPortId,
                 s.SellBidMinor,
                 includeConsumableFill: false,
-                viaKirkwood: false,
                 preDepartPortId: TacSimEconomyParsers.DepartureToBuyPort(SailingPlan, s.BuyPortId, s.BuyPortId));
-            _twice.Disarm();
-            return FileSailingOrders(cmds);
+            return DraftRun($"{s.GoodLabel} → {s.SellPortName}", cmds);
         }
 
         private bool TriggerQueueDestinationBackhaul()
@@ -10755,31 +10495,16 @@ namespace TacSim.UI
             var b = _cachedDestBackhaul;
             if (b.LoadableQty <= 0 || string.IsNullOrEmpty(b.GoodSlug) || string.IsNullOrEmpty(b.SellPortId))
                 return false;
-            var commands = BackhaulCommands();
-            if (!HasRoomForRun(commands.Count)) return false;
-            if (!_twice.Press(string.Join("\n", commands), string.Empty, ShowBackhaulWaits)) return true;
-            return FileSailingOrders(commands);
+            return DraftRun($"{b.GoodLabel} → {b.SellPortName}", BackhaulCommands());
         }
 
         private bool BackhaulNeedsDeparture => TacSimEconomyParsers.DepartureToBuyPort(
             SailingPlan, ResolveCurrentOriginPortForSailing(), _cachedDestBackhaul.DestPortId) != null;
 
-        private void ShowBackhaulWaits(bool waits)
-        {
-            if (_sailingBackhaulBtnLbl == null) return;
-            long cr = (long)Math.Round(_cachedDestBackhaul.EstProfitMinor / 100.0, MidpointRounding.AwayFromZero);
-            string what = waits && BackhaulNeedsDeparture ? "Depart + Backhaul" : "Backhaul";
-            _sailingBackhaulBtnLbl.text = $"{(waits ? "Confirm" : "Queue")} {what} (+{cr}cr)";
-        }
-
         private List<string> BackhaulCommands()
         {
             var b = _cachedDestBackhaul;
-            string originPort = ResolveCurrentOriginPortForSailing();
             bool needsPreDepart = BackhaulNeedsDeparture;
-            bool viaKirkwood = needsPreDepart &&
-                TacSimTradeAndShipState.SupportsKirkwoodViaOption(originPort, b.DestPortId) &&
-                _boundTradeState.PreferViaKirkwood;
             return TacSimEconomyParsers.BuildArbitrageLoopCommands(
                 b.GoodSlug,
                 b.LoadableQty,
@@ -10787,9 +10512,8 @@ namespace TacSim.UI
                 b.SellPortId,
                 b.SellBidMinor,
                 includeConsumableFill: false,
-                viaKirkwood: false,
                 preDepartPortId: needsPreDepart ? b.DestPortId : null,
-                preDepartViaKirkwood: viaKirkwood);
+                preDepartVia: needsPreDepart ? SailVia : null);
         }
 
         private void RefreshSailingOrderCards()
@@ -10798,12 +10522,10 @@ namespace TacSim.UI
             _hasTopSailingLoop = false;
             if (_sailingTopLoopBtn != null)
             {
-                var spreads = TacSimFeatureSwitches.TradeLoops
-                    ? _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true)
-                    : new List<TacSimTradeAndShipState.BulletinCommoditySpreadRow>();
+                var spreads = _boundTradeState.ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true);
                 for (int i = 0; i < spreads.Count; i++)
                 {
-                    if (spreads[i].HoldLoadQty > 0 && spreads[i].EstLoadProfitMinor > 0)
+                    if (spreads[i].HoldLoadQty > 0 && spreads[i].EstLoadProfitMinor > 0 && _boundTradeState.Passages.CanClearFor(spreads[i].SellPortId))
                     {
                         _cachedTopSailingLoop = spreads[i];
                         _hasTopSailingLoop = true;
@@ -10834,9 +10556,11 @@ namespace TacSim.UI
 
         private void DrawSailingPlan()
         {
+            if (_sailingOrdersCardsPanel == null || _boundTradeState == null) return;
             _boundTradeState.TryPlanProfit(SailingPlan.Steps, out _, out _, out string profit);
             var cards = _hullsView.State == PortSectionState.Data ? SailingPlan.Cards(profit) : new List<TacSimActCard> { new TacSimActCard("Filed sailing plan") };
             cards[0].Acts.Add(new TacSimAct { Label = "Refresh", Local = _hullsFeed.Refresh });
+            cards.InsertRange(0, PlanDraft.Cards());
             _sailingPlanRows.Draw(cards, _hullsView.Notice);
             _sailingOrdersCardsPanel.SetActive(true);
         }

@@ -2174,7 +2174,7 @@ namespace TacSim.UI
             int priceLimitMajor = 0,
             string shortPolicy = "partial",
             string destPortId = null,
-            bool viaKirkwood = false,
+            string via = null,
             int awaitRigSlot = 0,
             int awaitUntilIcHours = 0,
             string departAt = null,
@@ -2206,7 +2206,7 @@ namespace TacSim.UI
                 dsb.Append("+ship/order depart ").Append(port);
                 if (!string.IsNullOrEmpty(atTok)) dsb.Append(" at=").Append(atTok);
                 if (!string.IsNullOrEmpty(untilTok)) dsb.Append(" until=").Append(untilTok);
-                if (viaKirkwood) dsb.Append(" via=kirkwood");
+                if (!string.IsNullOrEmpty(via)) dsb.Append(" via=").Append(via);
                 if (throttle < MaxDepartThrottlePermille) dsb.Append(" throttle=").Append(throttle);
                 return dsb.ToString();
             }
@@ -2292,9 +2292,8 @@ namespace TacSim.UI
             string destPortId,
             long remoteUnitBidMinor,
             bool includeConsumableFill = false,
-            bool viaKirkwood = false,
             string preDepartPortId = null,
-            bool preDepartViaKirkwood = false)
+            string preDepartVia = null)
         {
             var cmds = new List<string>(6);
             string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
@@ -2309,7 +2308,7 @@ namespace TacSim.UI
             string preDepart = (preDepartPortId ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(preDepart))
             {
-                string preCmd = FormatSailingOrderLegCommand("depart", destPortId: preDepart, viaKirkwood: preDepartViaKirkwood);
+                string preCmd = FormatSailingOrderLegCommand("depart", destPortId: preDepart, via: preDepartVia);
                 if (!string.IsNullOrEmpty(preCmd)) cmds.Add(preCmd);
             }
             // Review B-171: Use `short=hold` on buy legs so a 0-fill buy safely pauses the plan
@@ -2321,7 +2320,7 @@ namespace TacSim.UI
                 cmds.Add("+ship/order buy propellant fill short=partial");
                 cmds.Add("+ship/order buy provisions fill short=partial");
             }
-            string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest, viaKirkwood: viaKirkwood);
+            string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest);
             if (!string.IsNullOrEmpty(depCmd)) cmds.Add(depCmd);
             string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "all", minMajor, "partial");
             if (!string.IsNullOrEmpty(sellCmd)) cmds.Add(sellCmd);
@@ -10874,54 +10873,9 @@ namespace TacSim.UI
             return rows;
         }
 
-        // ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
+        // ── Wave OX: Debt Solvency Paydown Planner ──
 
         private static string PortNameOr(string id) => Ref.HasPort(id) ? Ref.PortName(id) : id;
-
-        /// <summary>
-        /// What the ship carries and what the bay reports. The client holds no true burn for a
-        /// passage, so this never says a ship is ready to leave: `+ship/plan` prints the server's
-        /// figures (53a B-027).
-        /// </summary>
-        public static VoyagePreflightChecklist BuildVoyagePreflightChecklist(
-            TacSimTradeAndShipState trade,
-            string destPortId,
-            ParsedBayReport bay = null,
-            string fallbackHullRef = null)
-        {
-            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
-            if (string.IsNullOrEmpty(originHub)) originHub = "ceres";
-            string rawDest = NormalizeCorridorHubId(destPortId);
-            string destHub = (!string.IsNullOrEmpty(rawDest) && rawDest != originHub)
-                ? rawDest
-                : (originHub == "ceres" ? "stickney" : "ceres");
-            string destName = PortNameOr(destHub);
-            string planCmd = PlanTo(trade, destHub);
-
-            bool hullDamaged = bay != null && bay.HasReport && bay.HasDamage;
-            bool ordnanceShort = bay != null && bay.HasReport && bay.HasShortAmmo;
-            string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
-            bool needsRepair = hullDamaged || ordnanceShort;
-
-            return new VoyagePreflightChecklist
-            {
-                OriginPortId = originHub,
-                DestPortId = destHub,
-                DestPortName = destName,
-                HavePropellantTonnes = trade != null ? Math.Max(0, trade.TankTonnes) : 0,
-                MaxPropellantTonnes = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : Ref.HullTonnes("dray", "propellant_kg"),
-                HaveProvisionsDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0,
-                MaxProvisionsDays = (trade != null && trade.StoresLimitCrewDays > 0) ? trade.StoresLimitCrewDays : Ref.LockerCrewDays("dray"),
-                HullDamaged = hullDamaged,
-                OrdnanceShort = ordnanceShort,
-                Status = needsRepair ? "needs_repair" : "plan_required",
-                StatusLabel = needsRepair ? "Repair Recommended" : "Run +ship/plan",
-                AdvisoryNote = $"Run {(planCmd.Length > 0 ? planCmd : "+ship/plan")} for the true burn",
-                PlotRouteCommand = planCmd,
-                InspectBayCommand = (hullDamaged && !string.IsNullOrEmpty(hullRef)) ? $"+bay {hullRef}" : string.Empty,
-                RearmBayCommand = BuildQuotedBayRearm(bay)
-            };
-        }
 
         /// <param name="debts">What the player pays by hand, or null while no list has been read. The list holds the
         /// rent of every locker too, so the open locker's own arrears count only without one.</param>
@@ -19530,7 +19484,7 @@ namespace TacSim.UI
                 PlanCoreLegCommand = PlanTo(trade, "stickney", "ceres")
             };
             string stores = $"Stores: {storesDays}d / {drayMaxDays}d locker";
-            if (trade == null || trade.Passages.Count == 0)
+            if (trade == null || trade.ChartTimes.Count == 0)
             {
                 plan.Status = "passages_unknown";
                 plan.StatusLabel = $"Stores {storesDays}d · No Passage In View";
@@ -19538,7 +19492,7 @@ namespace TacSim.UI
                 return plan;
             }
 
-            foreach (var passage in trade.Passages)
+            foreach (var passage in trade.ChartTimes)
             {
                 int soloDays = passage.Value.SoloDays;
                 plan.Rows.Add(new InterplanetaryCorridorRow
@@ -21546,25 +21500,6 @@ namespace TacSim.UI
         public string TierLabel = "Tight Spread";
         public string DepthCommand = string.Empty;
         public string HistoryCommand = string.Empty;
-    }
-
-    public sealed class VoyagePreflightChecklist
-    {
-        public string OriginPortId = string.Empty;
-        public string DestPortId = string.Empty;
-        public string DestPortName = string.Empty;
-        public int HavePropellantTonnes;
-        public int MaxPropellantTonnes;
-        public int HaveProvisionsDays;
-        public int MaxProvisionsDays;
-        public bool HullDamaged;
-        public bool OrdnanceShort;
-        public string Status = "plan_required";
-        public string StatusLabel = "Run +ship/plan";
-        public string AdvisoryNote = string.Empty;
-        public string PlotRouteCommand = string.Empty;
-        public string InspectBayCommand = string.Empty;
-        public string RearmBayCommand = string.Empty;
     }
 
     public sealed class DebtPaydownItem

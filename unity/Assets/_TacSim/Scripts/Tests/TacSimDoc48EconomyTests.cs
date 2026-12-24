@@ -16,9 +16,6 @@ namespace TacSim.Tests
 {
     public sealed class TacSimDoc48EconomyTests
     {
-        [TearDown]
-        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
-
         private static Transform FindPath(Transform root, string slashPath)
         {
             var cur = root;
@@ -119,13 +116,13 @@ namespace TacSim.Tests
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += emitted.Add;
 
-                // 1. Verify all 12 canonical lane venue words (`ceres_phobos.json`, G7) — NO `"aitken"` code (`48d H-40`).
+                // 1. The ports on the strip are those that the server clears her for, by their venue words (`48d H-40`).
                 var portButtons = FindPath(rootGo.transform, "TacSimCanvas/GameplayHud/TradeAndSailingTerminal/SailingTabBody/CorridorPortBar/CorridorPortButtons");
                 Assert.IsNotNull(portButtons);
-                Assert.AreEqual(TacSimHudController.CorridorDestinations.Length, portButtons.childCount);
-                Assert.AreEqual(-1, TacSimHudController.CorridorDestinationIndex("aitken"));
+                hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
+                Assert.AreEqual(-1, hud.SailingPortIndex("aitken"));
 
-                var lunaBtn = FindButton(portButtons, "Aitken Highport (Luna)");
+                var lunaBtn = FindButton(portButtons, "Aitken Highport");
                 Assert.IsNotNull(lunaBtn);
                 lunaBtn.onClick.Invoke();
                 Assert.AreEqual("luna", tradeState.SelectedDestinationPort);
@@ -562,25 +559,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void G7_CorridorDestinations_AreExactlyTheLanesTwelveVenueWords()
-        {
-            var expected = new[]
-            {
-                "ceres", "stickney", "luna", "deimos", "titan", "commons",
-                "kerwan", "ahuna", "juling", "occator", "rheasilvia", "urvara",
-            };
-            var ports = TacSimHudController.CorridorDestinations;
-            Assert.AreEqual(expected.Length, ports.Length);
-            for (int i = 0; i < expected.Length; i++)
-            {
-                Assert.AreEqual(expected[i], ports[i].code);
-                Assert.IsFalse(string.IsNullOrWhiteSpace(ports[i].label));
-            }
-            Assert.AreEqual("Aitken Highport (Luna)", ports[TacSimHudController.CorridorDestinationIndex("luna")].label);
-            Assert.AreEqual(-1, TacSimHudController.CorridorDestinationIndex("aitken"));
-        }
-
-        [Test]
         public void G6_SurveyAcceptCommand_RefusesEmptyId_AndAppendsGoOnConfirm()
         {
             Assert.IsNull(TacSimEconomyPanels.BuildSurveyAcceptCommand(null, confirm: false));
@@ -908,6 +886,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveC_ShipDossierHoldCrateBar_DockedTurnaround_AndSolarMapPreflightDrawer()
         {
+            PassageFeed.Need("stickney", 50, 5, 356_451);
             var rootGo = new UnityEngine.GameObject("WaveCShipDossierAndMapPreflightTest");
             try
             {
@@ -1196,7 +1175,7 @@ namespace TacSim.Tests
                 // Exchange banner surfaces the #1 bulletin run and 1-click Plot -> Luna switches to Sailing Plan + plans route
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
-                CollectionAssert.Contains(emitted, "+ship/plan luna");
+                Assert.AreEqual((TradeTerminalTab.Sailing, "luna"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
 
             }
             finally
@@ -1451,7 +1430,6 @@ namespace TacSim.Tests
         [Test]
         public void WaveI_StandingOrderLegBuilder_AndMultiLegArbitrageLoop()
         {
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new UnityEngine.GameObject("WaveIOrderBuilderTest");
             try
             {
@@ -1469,8 +1447,8 @@ namespace TacSim.Tests
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("buy", "metals", 1, "fill", 0, "partial"));
                 Assert.AreEqual("+ship/order sell metals all min=260 short=hold",
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("sell", "metals", 10, "all", 260, "hold"));
-                Assert.AreEqual("+ship/order depart stickney via=kirkwood",
-                    TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", viaKirkwood: true));
+                Assert.AreEqual("+ship/order depart stickney via=kirkwood_depot",
+                    TacSimEconomyParsers.FormatSailingOrderLegCommand("depart", destPortId: "stickney", via: "kirkwood_depot"));
                 Assert.AreEqual("+ship/order stop",
                     TacSimEconomyParsers.FormatSailingOrderLegCommand("stop"));
 
@@ -1502,13 +1480,12 @@ namespace TacSim.Tests
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
-                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 // Review B-171: Buy leg uses `short=hold` so 0-fill buys pause instead of sailing empty.
-                CollectionAssert.Contains(emitted, "+ship/order buy volatiles 20 max=95 short=hold");
-                CollectionAssert.Contains(emitted, "+ship/order buy propellant fill short=partial");
-                CollectionAssert.Contains(emitted, "+ship/order buy provisions fill short=partial");
-                CollectionAssert.Contains(emitted, "+ship/order depart luna");
-                CollectionAssert.Contains(emitted, "+ship/order sell volatiles all min=162 short=partial");
+                CollectionAssert.AreEqual(new[]
+                {
+                    "+ship/order buy volatiles 20 short=hold max=95", "+ship/order buy propellant fill short=partial", "+ship/order buy provisions fill short=partial",
+                    "+ship/order depart luna", "+ship/order sell volatiles all short=partial min=162"
+                }, PassageFeed.Checked(emitted));
             }
             finally
             {
@@ -2298,17 +2275,15 @@ namespace TacSim.Tests
                 StringAssert.Contains("Ligeia Terminal", chart.WashMarketSummaryForTests);
                 StringAssert.Contains("Free Hold (90t) ≈ <b>9900cr</b>", chart.WashMarketSummaryForTests);
 
-                // 2. Round-trip fuel check: 10t fuel vs 8t 1-way burn -> warns Est. Unladen RT Short
+                // 2. The server counts the leg home, so 10 t is not enough for a site that is 8 t away.
+                PassageFeed.Need("ahuna", 16, 1);
+                PassageFeed.Need("kerwan", 8, 1);
                 chart.SelectSite("ahuna", "A");
-                Assert.IsFalse(chart.IsSelectedSiteLowSupplies);
-                Assert.IsTrue(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("Est. Unladen RT Short (10/16t — +6t+ to return)", chart.DossierTextSnapshot);
-
-                // Selecting Kerwan (4t 1-way burn, 8t unladen est <= 10t fuel) shows the estimate and clears neither way
+                Assert.IsTrue(chart.IsSelectedSiteLowSupplies);
+                StringAssert.Contains("[FUEL SHORT] Fuel 10/16 t (6 t short)", chart.DossierTextSnapshot);
                 chart.SelectSite("kerwan", "C");
-                Assert.IsFalse(chart.IsSelectedSiteRoundTripShort);
-                StringAssert.Contains("Est. ~8t+ RT; laden return higher", chart.DossierTextSnapshot);
-                StringAssert.DoesNotContain("Way OK", chart.DossierTextSnapshot);
+                Assert.IsFalse(chart.IsSelectedSiteLowSupplies);
+                StringAssert.Contains("[READY TO LEAVE] Fuel 10/8 t", chart.DossierTextSnapshot);
 
                 // 3. Site filters: ALL (3), OPEN (2: ahuna + kerwan), RICH (1: ahuna)
                 Assert.AreEqual(3, chart.VisibleSiteRowCountForTests);
@@ -2487,7 +2462,7 @@ namespace TacSim.Tests
 
                 // 3. Plot Sell button on remote corridor switches to Sailing & emits +ship/plan ceres
                 Assert.IsTrue(hud.TriggerBulletinSpreadActionForTests(0, sellPort: true));
-                CollectionAssert.Contains(emitted, "+ship/plan ceres");
+                Assert.AreEqual((TradeTerminalTab.Sailing, "ceres"), (hud.ActiveTradeTab, trade.SelectedDestinationPort));
 
                 // 4. Reopen Spreads + toggle Buy From Here -> isolates Metals (buy at Ceres), and clicking FILTER BUY jumps to BuyAsks filtered to Metal Concentrate
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: false);
@@ -2521,6 +2496,7 @@ namespace TacSim.Tests
         [Test]
         public void WaveMB_SailingPlanBurnAdjustedTripMarginRoundTripReserveAndEmptyHoldTip()
         {
+            PassageFeed.Need("stickney", 50, 5, 356_451);
             var rootGo = new GameObject("WaveMBSailingMarginTestRoot");
             try
             {
@@ -2579,20 +2555,16 @@ namespace TacSim.Tests
                 trade.SelectedDestinationPort = "stickney";
                 hud.OpenTradeAndSailingModal("FREEPORT EXCHANGE", openSailingTab: true);
 
-                // 1. Round-trip reserve check shows Round trip short (+40t at destination), Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
-                StringAssert.Contains("Round trip short (60/100t — refuel +40t at destination)", hud.SailingOutputSnapshot);
+                // 1. The voyage alone: Cargo Net +1000cr, Burn ~600cr -> Net Trip +400cr
                 StringAssert.Contains("+1000cr net", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Burn ~600cr (50t fuel + 5d stores)", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Net Trip +400cr", hud.SailingOutputSnapshot);
 
-                // 2. Fueling to 100t clears nothing, and empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
+                // 2. An empty hold surfaces EMPTY HOLD TIP for Metal Concentrate
                 trade.CargoLots.Clear();
                 trade.ApplyStowageAmbient(new TacSimStowageAmbient { CargoKg = 0, CargoLimitKg = 100000, CargoL = 0, CargoLimitL = 120000, TankKg = 100000, TankLimitKg = 120000, StoresDays = 20, StoresLimitDays = 120 });
                 hud.RefreshTradeTerminal();
-                StringAssert.Contains("[RUN +SHIP/PLAN]", hud.SailingOutputSnapshot);
-                StringAssert.Contains("Empty hull: FUEL 100/50t", hud.SailingOutputSnapshot);
-                StringAssert.DoesNotContain("[OK]", hud.SailingOutputSnapshot);
-                StringAssert.DoesNotContain("ROUND-TRIP", hud.SailingOutputSnapshot);
+                StringAssert.Contains("[READY TO LEAVE] Fuel 100/50 t", hud.SailingOutputSnapshot);
                 StringAssert.Contains("EMPTY HOLD TIP:", hud.SailingOutputSnapshot);
                 StringAssert.Contains("Metal Concentrate @ 200cr", hud.SailingOutputSnapshot);
                 StringAssert.Contains("+100cr/t, est. +500cr for 5t", hud.SailingOutputSnapshot);
@@ -3288,7 +3260,6 @@ namespace TacSim.Tests
         [Test]
         public void WaveML_FiledSailingPlanPnlForecastAndLiveBulletinLoopQueuer()
         {
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new GameObject("WaveMLSailingPlanPnlTestRoot");
             try
             {
@@ -3335,13 +3306,12 @@ namespace TacSim.Tests
                 StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
                 emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueTopBulletinLoopForTests());
-                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
                 // B-133: the filed plan ends at Stickney, so the run sails back before it buys here.
-                Assert.AreEqual("+ship/order depart ceres", emitted[0]);
-                Assert.IsTrue(emitted[1].StartsWith("+ship/order buy metals 25"));
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/order depart stickney");
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
+                var run = PassageFeed.Checked(emitted);
+                Assert.AreEqual("+ship/order depart ceres", run[0]);
+                StringAssert.StartsWith("+ship/order buy metals 25", run[1]);
+                Assert.AreEqual("+ship/order depart stickney", run[2]);
+                StringAssert.StartsWith("+ship/order sell metals all", run[3]);
 
                 // 3. Wrecked hull disables Queue Top Loop button
                 var spaceGo = new GameObject("WaveMLSpaceStage");
@@ -3663,8 +3633,6 @@ namespace TacSim.Tests
         public void WaveMP_MultiPortBulletinTwoLegRoundTripTradeLoopFinderAndQueuer()
         {
             var rootGo = new GameObject("WaveMPRoundTripLoopTestRoot");
-            // Trade loops ship switched off (53a B-002); this keeps the finder working for unit CL.7.
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
@@ -3714,18 +3682,16 @@ namespace TacSim.Tests
                 Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
 
                 TacSimSecondPressTests.ReadEmptyPlan(hud);
-                // 2. Two-click confirm on Queue Round-Trip: first click arms without submitting, second click emits legs
+                // 2. The whole round trip goes to the sailing desk in one check
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
-                Assert.AreEqual(0, emitted.Count);
-                Assert.AreEqual("CONFIRM ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
-                Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
-                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/order depart stickney");
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy industrial_parts 20", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/order depart ceres");
-                Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell industrial_parts all", System.StringComparison.Ordinal)));
+                var run = PassageFeed.Checked(emitted);
+                Assert.AreEqual((1, 6), (emitted.Count, run.Count));
+                StringAssert.StartsWith("+ship/order buy metals 25", run[0]);
+                Assert.AreEqual("+ship/order depart stickney", run[1]);
+                StringAssert.StartsWith("+ship/order sell metals all", run[2]);
+                StringAssert.StartsWith("+ship/order buy industrial_parts 20", run[3]);
+                Assert.AreEqual("+ship/order depart ceres", run[4]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[5]);
 
                 // 3. Wrecked hull disables Queue Round-Trip button
                 var spaceGo = new GameObject("WaveMPSpaceStage");
@@ -3741,7 +3707,6 @@ namespace TacSim.Tests
             }
             finally
             {
-                TacSimFeatureSwitches.SetTradeLoopsForTests(false);
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
         }
@@ -4278,7 +4243,6 @@ namespace TacSim.Tests
         [Test]
         public void WaveMV_SailingDestinationMarketBriefAndGuardedBackhaulQueuer()
         {
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var rootGo = new GameObject("WaveMVRoot");
             try
             {
@@ -4326,18 +4290,15 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.IsSailingBackhaulButtonInteractable);
                 Assert.AreEqual("Queue Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
 
-                // 2. Two-click confirm on Queue Backhaul (Review B-64): first click arms, second click prepends depart stickney before buy industrial_parts
+                // 2. Queue Backhaul (Review B-64) puts depart stickney before buy industrial_parts, in one check
                 submitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
-                Assert.AreEqual(0, submitted.Count);
-                Assert.AreEqual("Confirm Depart + Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
-                Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
-                TacSimSecondPressTests.FileOrders(hud.BatchQueue);
-                Assert.GreaterOrEqual(submitted.Count, 4);
-                Assert.AreEqual("+ship/order depart stickney", submitted[0]);
-                Assert.IsTrue(submitted[1].StartsWith("+ship/order buy industrial_parts 100"));
-                Assert.AreEqual("+ship/order depart ceres", submitted[2]);
-                Assert.IsTrue(submitted[3].StartsWith("+ship/order sell industrial_parts all"));
+                var run = PassageFeed.Checked(submitted);
+                Assert.AreEqual((1, 4), (submitted.Count, run.Count));
+                Assert.AreEqual("+ship/order depart stickney", run[0]);
+                StringAssert.StartsWith("+ship/order buy industrial_parts 100", run[1]);
+                Assert.AreEqual("+ship/order depart ceres", run[2]);
+                StringAssert.StartsWith("+ship/order sell industrial_parts all", run[3]);
 
                 // 3. Hull wrecked disables Queue Backhaul
                 var spaceGo = new GameObject("WaveMVSpace");
@@ -6442,7 +6403,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.part.weapon.cannon_105", 2, 10000, "stickney", 20000).Count);
             Assert.AreEqual(0, TacSimEconomyParsers.BuildArbitrageLoopCommands("tacsim.hull_kit.dray", 1, 100000, "stickney", 200000).Count);
             var rootGo = new GameObject("ReviewB64Root");
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             try
             {
                 var hud = rootGo.AddComponent<TacSimHudController>();
@@ -6477,7 +6437,6 @@ namespace TacSim.Tests
             }
             finally
             {
-                TacSimFeatureSwitches.SetTradeLoopsForTests(false);
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
 

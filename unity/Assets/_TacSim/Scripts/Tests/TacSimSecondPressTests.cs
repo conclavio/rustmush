@@ -25,7 +25,6 @@ namespace TacSim.Tests
         public void PutBack()
         {
             TacSimSecondPress.DropWaiting();
-            TacSimFeatureSwitches.SetTradeLoopsForTests(false);
             Time.unscaledTime = 0f;
         }
 
@@ -203,9 +202,8 @@ namespace TacSim.Tests
         }");
 
         [Test]
-        public void LoadPlan_ShowsThatItWaits_StartsWhereTheFiledPlanEnds_AndDoesNotOutliveTheWindow()
+        public void LoadPlan_WaitsForTheFiledPlan_AndStartsWhereThatEnds()
         {
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var root = new GameObject("LoadPlanRoot");
             try
             {
@@ -216,48 +214,29 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
                 trade.ApplyPortTradeFeed(PortFeed());
-                void OpenSpreads()
+                void LoadPlan()
                 {
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
                     sent.Clear();
+                    hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 }
 
                 // Nobody read the plan since login: it can end at another port, so the run waits for it.
-                OpenSpreads();
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
+                LoadPlan();
                 CollectionAssert.IsEmpty(sent, "B-133");
-                Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
                 ReadEmptyPlan(hud);
 
-                OpenSpreads();
-                Assert.IsTrue(hud.TriggerBulletinSpreadLoadPlanForTests(0));
-                Assert.IsTrue(Shows(root, "CONFIRM PLAN"), "B-132");
-                Click(root, "CLOSE [ESC]");
-                OpenSpreads();
-                Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
-                Assert.IsTrue(hud.TriggerBulletinSpreadLoadPlanForTests(0));
-                Assert.AreEqual(0, sent.Count, "B-132: the first press ended with the window");
-                Time.unscaledTime += TacSimSecondPress.WindowSeconds + 0.1f;
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                Assert.AreEqual(0, sent.Count, "B-132: the first press ended with its time");
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                CollectionAssert.AreEqual(new[] { "+ship/order buy metals 25 max=210 short=hold" }, sent, "B-032: one order at a time");
+                LoadPlan();
+                CollectionAssert.AreEqual(new[] { "+ship/order check buy metals 25 short=hold max=210; depart stickney; sell metals all short=partial min=270" }, sent);
 
-                // A second run waits until the first is filed, and then buys where that one ends.
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                Assert.AreEqual(1, sent.Count);
-                FileOrders(hud.BatchQueue);
+                // A second run buys where the filed plan ends.
                 hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,
                     HullsFeed.Step(1, "", HullsFeed.Buy("metals", 25), "ceres"), HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(3, "", HullsFeed.Sell("metals"), "stickney"))));
-                sent.Clear();
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                FileOrders(hud.BatchQueue);
-                Assert.AreEqual("+ship/order depart ceres", sent[0], "B-133");
-                Assert.AreEqual("+ship/order buy metals 25 max=210 short=hold", sent[1]);
+                hud.PlanDraft.Close();
+                LoadPlan();
+                Assert.AreEqual("+ship/order depart ceres", PassageFeed.Checked(sent)[0], "B-133");
+                Assert.AreEqual("+ship/order buy metals 25 short=hold max=210", PassageFeed.Checked(sent)[1]);
             }
             finally
             {

@@ -17,7 +17,6 @@ namespace TacSim.Tests
         [SetUp]
         public void SetUp()
         {
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             _dispatched.Clear();
             _root = new GameObject("WaveNYTestRoot");
             _trade = new TacSimTradeAndShipState();
@@ -132,29 +131,25 @@ namespace TacSim.Tests
             Assert.AreEqual("structural_alloys", bySpread[0].RefinedProductSlug);
             Assert.Greater(bySpread[0].RefinedExtraPerInputMinor, 0L);
 
-            // Sort by Net cr/day puts 1.0d Stickney->Deimos Industrial Parts ahead of 11.5d Ceres->Stickney Metals!
-            (double, double)? Chart(string from, string to) => from == "ceres" ? (11.5, 18.0) : (1.0, 2.0);
-            var byNetDay = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true, liveChartLookup: Chart);
-            Assert.AreEqual("industrial_parts", byNetDay[0].GoodSlug);
-            Assert.AreEqual(180000L - 2L * 4000L - 1000L, byNetDay[0].NetProfitPerDayMinor);
-            Assert.AreEqual(18L * 4000L + 12L * 1000L, byNetDay[1].EstTripCostMinor);
+            // The list asks for the passages of the runs from here, and only while it is on the screen.
+            PassageFeed.Need("stickney", 18, 12);
+            _trade.ReadPassagesOfRuns(onScreen: true);
+            var byNetDay = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true);
+            Assert.AreEqual("metals", byNetDay[0].GoodSlug);
+            Assert.AreEqual(18L * 4000L + 12L * 1000L, byNetDay[0].EstTripCostMinor);
+            Assert.IsFalse(byNetDay[1].EstTripCostMinor.HasValue, "it starts at another port");
+            _trade.ReadPassagesOfRuns(onScreen: false);
+            Assert.IsFalse(_trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true)[0].EstTripCostMinor.HasValue);
 
-            // A run that the chart does not show comes after every run that it does.
-            (double, double)? ChartFromCeres(string from, string to) => from == "ceres" ? (11.5, 18.0) : ((double, double)?)null;
-            Assert.AreEqual("metals", _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true, liveChartLookup: ChartFromCeres)[0].GoodSlug);
-
-            // HUD Spread tab: toggle sort & trigger 2-click armed Load Plan on Ceres->Stickney Metals
+            // HUD Spread tab: the time of the run is there, and Load Plan sends the run of Ceres->Stickney Metals to be checked
             _hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
             _hud.SetExchangeSpreadSortByNetPerDayForTests(false);
-            StringAssert.DoesNotContain("cr/d", _hud.FirstBulletinSpreadSummarySnapshot);
+            StringAssert.Contains("cr/d", _hud.FirstBulletinSpreadSummarySnapshot);
 
             TacSimSecondPressTests.ReadEmptyPlan(_hud);
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
-            Assert.AreEqual(0, _dispatched.Count, "First click arms 2-click confirmation");
-            Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
-            Assert.AreEqual(1, _dispatched.Count, "Batch queue paces first authoritative leg");
-            Assert.AreEqual("+ship/order buy metals 20 max=210 short=hold", _dispatched[0]);
+            Assert.AreEqual("+ship/order buy metals 20 short=hold max=210", PassageFeed.Checked(_dispatched)[0]);
         }
     }
 }

@@ -1147,6 +1147,7 @@ namespace TacSim.Core
             _ws.OnSystemLineWithMarkupReceived += HandleServerSystemLine;
             _ws.OnPanelUpdated += HandleServerPanelUpdated;
             _ws.PortFeeds.OnViewsChanged += HandlePortFeedViews;
+            _ws.OnPlanAnswered += frame => Hud?.PlanDraft.Observe(frame);
             _ws.OnServerRequestReceived += req => { if (Hud != null) Hud.ShowServerRequestModal(req); };
             _ws.OnConnectionStatusChanged += status =>
             {
@@ -4134,30 +4135,16 @@ namespace TacSim.Core
                             if (!candidateGoods.Contains(vendorGoods[g]))
                                 candidateGoods.Add(vendorGoods[g]);
                         }
-                        // Wave 175: Resolve live sky.chart route fuel/stores needs once so both quest fuel/stores
+                        // Wave 175: Resolve what the next voyage takes once so both quest fuel/stores
                         // top-ups AND fuel-safe commercial cargo buys protect the pilot's corridor burn!
                         int routeNeedFuelT = 0;
                         int routeNeedStoresD = 0;
-                        if (Hud?.SolarMap?.CurrentFrame != null)
+                        if (Hud != null)
                         {
-                            string targetPort = !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
-                                ? TradeState.SelectedDestinationPort
-                                : "stickney";
-                            if (Hud.QuestJournal != null &&
-                                Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) &&
-                                !string.IsNullOrEmpty(qDestForVendor.PortId))
-                            {
-                                targetPort = qDestForVendor.PortId;
-                            }
-                            var rChart = Hud.SolarMap.CurrentFrame.FindRouteForBodyOrPort(targetPort);
-                            var rPass = rChart?.Loaded ?? rChart?.Empty;
-                            if (rPass != null)
-                            {
-                                if (rPass.BurnTonnes > 0)
-                                    routeNeedFuelT = Mathf.CeilToInt((float)rPass.BurnTonnes);
-                                if (rPass.CrewDays > 0)
-                                    routeNeedStoresD = Mathf.CeilToInt((float)rPass.CrewDays);
-                            }
+                            string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) ? qDestForVendor.PortId : null;
+                            var voyage = TradeState.Passages.To(TradeState.Passages.Bound(questPort));
+                            routeNeedFuelT = voyage.TankNeededT ?? 0;
+                            routeNeedStoresD = voyage.StoresNeededDays ?? 0;
                         }
                         long vendorFuelReserveMinor = TradeState.EstimateRouteSupplyReserveMinor(routeNeedFuelT, routeNeedStoresD);
 
@@ -5362,10 +5349,8 @@ namespace TacSim.Core
             }
             if (cmd == "action:undock_selected")
             {
-                string dest = TradeState != null && !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
-                    ? TradeState.SelectedDestinationPort
-                    : "stickney";
-                ExecutePlayerCommand($"+ship/undock {dest}");
+                string dest = Hud?.BoundPort ?? TradeState?.SelectedDestinationPort;
+                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand($"+ship/undock {dest}");
                 return;
             }
             if (cmd == "action:start_docking")
@@ -6405,6 +6390,7 @@ namespace TacSim.Core
         {
             _coordinatorBatchQueue.Clear();
             Hud?.BatchQueue.Clear();
+            Hud?.PlanDraft.Close();
             Hud?.EconomyPanels?.BatchQueue.Clear();
             Hud?.GroundChart?.BatchQueue.Clear();
             Hud?.InventoryModal?.BatchQueue.Clear();
@@ -6761,6 +6747,7 @@ namespace TacSim.Core
             if (Hud != null) SettleTrades();
             ReadSimulatorFeed();
             Hud?.ReadPortFeeds(read);
+            if (TradeState.ReadPassages()) Hud?.DrawPassages();
             if (!read) return;
             if (_ws.HasAdvertisedPanel("sky.chart") && TradeState.WantsSkyChart(_lastRoomView?.Id))
                 _ws.SendPanelSubscribe("sky.chart");

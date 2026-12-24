@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using TacSim.Core;
@@ -94,21 +95,19 @@ namespace TacSim.Tests
             return found;
         }
 
-        [TearDown]
-        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
-
+        /// <summary>A run is offered only when she can clear for its first port (53a B-002).</summary>
         [Test]
-        public void TradeLoops_AreHiddenAsShipped_AndTheSamePortDataShowsThemWhenSwitchedOn()
+        public void TradeLoops_ShowOnlyForThePortsThatSheCanClearFor()
         {
-            // The constant, not the live value: another test's teardown may already have reset that.
-            Assert.IsFalse(TacSimFeatureSwitches.TradeLoopsAsShipped);
             foreach (bool on in new[] { false, true })
             {
-                TacSimFeatureSwitches.SetTradeLoopsForTests(on);
+                PassageFeed.Reset();
+                if (!on) PassageFeed.ClearsOnlyFor("titan");
                 var root = new GameObject("AdvisorSafetyLoops");
                 try
                 {
-                    var hud = OpenAdvisor(root, new List<string>());
+                    var emitted = new List<string>();
+                    var hud = OpenAdvisor(root, emitted);
                     var panels = hud.EconomyPanels;
                     var cards = LoopCards(root);
                     Assert.AreEqual(on, cards.Contains("RoundTripCircuitCard"));
@@ -116,14 +115,18 @@ namespace TacSim.Tests
                     Assert.AreEqual(on, cards.Contains("LoopAutopilotSequencerCard"));
                     Assert.AreEqual(on, panels.LatestLoopAutopilotSequence != null);
                     Assert.AreEqual(on, panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
+                    Assert.AreEqual(on, hud.PlanDraft.IsOpen);
+                    Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ") && !c.StartsWith("+ship/order check ")));
 
                     // The refit is permanent, so it is not advised against freight nobody priced.
                     Assert.AreEqual("Not Compared", panels.LatestHullVariantRefit.RecommendationLabel);
 
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
                     hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                    Assert.AreEqual(on, hud.IsBulletinRoundTripVisible);
+                    Assert.AreEqual(on, hud.IsBulletinRoundTripInteractable);
+                    Assert.AreEqual(on, ButtonIsShown(root, "LOAD PLAN"));
                     if (!on) Assert.IsFalse(hud.TriggerQueueBulletinRoundTripForTests());
+                    if (!on) Assert.IsFalse(hud.TriggerBulletinSpreadLoadPlanForTests(0));
                 }
                 finally
                 {
@@ -133,53 +136,50 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TradeRuns_AreQueuedFromNoTab_AndTheSamePortDataQueuesThemWhenSwitchedOn()
+        public void TradeRuns_GoToTheDeskWhereTheyAreCheckedAndFiledWhole()
         {
-            foreach (bool on in new[] { false, true })
+            var root = new GameObject("AdvisorSafetyRuns");
+            try
             {
-                TacSimFeatureSwitches.SetTradeLoopsForTests(on);
-                var root = new GameObject("AdvisorSafetyRuns");
-                try
+                var emitted = new List<string>();
+                var hud = root.AddComponent<TacSimHudController>();
+                hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
+                hud.BuildHud();
+                var trade = BuildTrade();
+                // The brief prefers a sale back at Ceres.
+                trade.SelectedDestinationPort = "luna";
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
+                hud.BindTradeState(trade);
+
+                void Sends(bool pressed)
                 {
-                    var emitted = new List<string>();
-                    var hud = root.AddComponent<TacSimHudController>();
-                    hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-                    hud.BuildHud();
-                    var trade = BuildTrade();
-                    // Luna has no route to Ceres, and the brief prefers a sale back at Ceres.
-                    trade.SelectedDestinationPort = "luna";
-                    TacSimSecondPressTests.ReadEmptyPlan(hud);
-                    hud.BindTradeState(trade);
-
-                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
-                    StringAssert.Contains("TOP BIDS", hud.SailingBackhaulSummarySnapshot);
-                    Assert.AreEqual(on, hud.SailingBackhaulSummarySnapshot.Contains("BACKHAUL"));
-                    Assert.AreEqual(on, hud.IsSailingBackhaulButtonVisible);
-                    Assert.AreEqual(on, hud.IsTopBulletinLoopInteractable);
+                    Assert.IsTrue(pressed);
+                    Assert.Greater(PassageFeed.Checked(emitted).Count, 2);
+                    Assert.IsFalse(emitted.Exists(c => c.StartsWith("+ship/order ") && !c.StartsWith("+ship/order check ")));
+                    Assert.AreEqual(TradeTerminalTab.Sailing, hud.ActiveTradeTab);
+                    hud.PlanDraft.Close();
                     emitted.Clear();
-                    Assert.AreEqual(on, hud.TriggerQueueDestinationBackhaulForTests());
-                    Assert.AreEqual(on, hud.TriggerQueueTopBulletinLoopForTests());
-                    TacSimSecondPressTests.FileOrders(hud.BatchQueue);
-                    Assert.AreEqual(on, emitted.Exists(c => c.StartsWith("+ship/order")));
-
-                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                    Assert.AreEqual(on, ButtonIsShown(root, "QUEUE LOOP"));
-                    // The run can still be plotted, which lets the server answer about the route.
-                    Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
-                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                    emitted.Clear();
-                    Assert.AreEqual(on, hud.TriggerExchangeProfitLoadQueueLoopForTests());
-                    Assert.AreEqual(on, emitted.Exists(c => c.StartsWith("+ship/order ")));
-
-                    hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-                    hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
-                    Assert.AreEqual(on, ButtonIsShown(root, "LOAD PLAN"));
-                    if (!on) Assert.IsFalse(hud.TriggerBulletinSpreadLoadPlanForTests(0));
                 }
-                finally
-                {
-                    Object.DestroyImmediate(root);
-                }
+
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);
+                StringAssert.Contains("BACKHAUL", hud.SailingBackhaulSummarySnapshot);
+                Assert.IsTrue(hud.IsSailingBackhaulButtonVisible);
+                Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
+                emitted.Clear();
+                Sends(hud.TriggerQueueDestinationBackhaulForTests());
+                Sends(hud.TriggerQueueTopBulletinLoopForTests());
+
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                Assert.IsTrue(ButtonIsShown(root, "QUEUE LOOP"));
+                Sends(hud.TriggerExchangeProfitLoadQueueLoopForTests());
+
+                hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
+                hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
+                Sends(Enumerable.Range(0, 4).Any(hud.TriggerBulletinSpreadLoadPlanForTests));
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
             }
         }
 
@@ -196,16 +196,16 @@ namespace TacSim.Tests
         [Test]
         public void DepartureChecks_ClearNothingOnAnyScreen()
         {
-            Assert.AreEqual("[RUN +SHIP/PLAN]", TacSimQuestJournal.PreflightTag(true));
-            Assert.AreEqual("[CHECK BEFORE UNDOCK]", TacSimQuestJournal.PreflightTag(false));
-            Assert.AreEqual("#FFD166", TacSimQuestJournal.PreflightColorHex("[RUN +SHIP/PLAN] Fuel 80t"));
+            Assert.AreEqual("#FFD166", TacSimQuestJournal.PreflightColorHex("[NOT READY] Fuel 80/50 t"));
+            Assert.AreEqual("#55EE99", TacSimQuestJournal.PreflightColorHex("[READY TO LEAVE] Fuel 80/50 t"));
             Assert.AreEqual("#55EE99", TacSimQuestJournal.PreflightColorHex("[IN TRANSIT] → Stickney Yards"));
 
             string runtime = System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(ScriptPath("Runtime/UI/TacSimQuestJournal.cs")));
             var files = System.IO.Directory.GetFiles(runtime, "*.cs", System.IO.SearchOption.AllDirectories);
             Assert.Greater(files.Length, 50);
             var clearing = new List<string>();
-            // The chart plans the port's empty hull (`port/chart.rs`), so no screen may tick its figures off.
+            // The chart plans the port's empty hull (`port/chart.rs`), so no screen may tick its figures off. Only the server's
+            // `can_depart` clears a ship.
             const string Clears = "(?i:PRE-FLIGHT OK|Cleared to Depart|Pad Return Ready)|SHIP READY|Ready to Board →|Corridor Ready|" +
                 "Ready →|READY →|Round-Trip Fuel OK|One-Way Only|Ready to Hop|1-Way OK|Board Ship \\(Ready\\)|✓ (?:FUEL|STORES) \\{|(?:Need|need)(?:Fuel|Stores)[A-Z]?\\}[td] \\[OK\\]|" +
                 "Preflight(?:Fuel|Stores)Ready \\? okBg";
@@ -216,7 +216,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Preflight_PointsAFullySuppliedShipAtShipPlanAndShowsNoGreenCard()
+        public void Preflight_ShowsTheServersPassageAndOpensTheSailingDesk()
         {
             var root = new GameObject("AdvisorSafetyPreflight");
             try
@@ -229,14 +229,13 @@ namespace TacSim.Tests
                 Assert.IsNotNull(card);
 
                 string text = card.GetComponentInChildren<Text>().text;
-                StringAssert.Contains("[PREFLIGHT: Run +ship/plan]", text);
-                StringAssert.Contains("Run +ship/plan stickney for the true burn", text);
-                StringAssert.DoesNotContain("Cleared", text);
+                StringAssert.Contains("[READY TO LEAVE] Fuel 80/1 t · Provisions 120/1 d", text);
                 var color = card.GetComponent<Image>().color;
                 Assert.Greater(color.r, color.g, "The card must not be green.");
 
                 Assert.IsTrue(hud.EconomyPanels.TriggerProfitAdvisorActionForTests("preflight_plot", string.Empty));
-                CollectionAssert.AreEqual(new[] { "+ship/plan stickney" }, emitted);
+                CollectionAssert.IsEmpty(emitted);
+                Assert.AreEqual(TradeTerminalTab.Sailing, hud.ActiveTradeTab);
             }
             finally
             {

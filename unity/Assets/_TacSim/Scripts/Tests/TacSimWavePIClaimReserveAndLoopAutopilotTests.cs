@@ -13,13 +13,6 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimWavePIClaimReserveAndLoopAutopilotTests
     {
-        // Trade loops ship switched off (53a B-002); these tests keep the finders working for unit CL.7.
-        [SetUp]
-        public void TurnTradeLoopsOn() => TacSimFeatureSwitches.SetTradeLoopsForTests(true);
-
-        [TearDown]
-        public void TurnTradeLoopsOff() => TacSimFeatureSwitches.SetTradeLoopsForTests(false);
-
         private static TacSimTradeAndShipState BuildWavePITradeFixture(long creditsMinor = 2000000L)
         {
             var trade = new TacSimTradeAndShipState();
@@ -129,7 +122,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void EconomyPanels_WavePIClaimRenewAndLoopQueueUseTwoClickConfirmGuards()
+        public void EconomyPanels_WavePIClaimRenewAndLoopQueueAskFirst()
         {
             var root = new GameObject("WavePIRoot");
             try
@@ -159,14 +152,11 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("claim_reserve_renew", string.Empty));
                 Assert.AreEqual("+claim/renew ahuna_mons A go", emitted[emitted.Count - 1]);
 
-                // 2-click confirm guard on queueing multi-leg sailing autopilot loop
+                // The loop goes to the sailing desk, where it is checked and filed whole
                 int beforeQueue = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
-                Assert.AreEqual(beforeQueue, emitted.Count, "First click on QUEUE must arm confirm only.");
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("loop_autopilot_queue", string.Empty));
-                Assert.AreEqual(beforeQueue + 1, emitted.Count, "B-032: one order at a time.");
-                TacSimSecondPressTests.FileOrders(panels.BatchQueue);
-                Assert.AreEqual(beforeQueue + 8, emitted.Count, "Second click must emit all 8 compiled +ship/order steps.");
+                Assert.AreEqual(beforeQueue + 1, emitted.Count);
+                Assert.AreEqual(8, PassageFeed.Checked(emitted).Count);
             }
             finally
             {

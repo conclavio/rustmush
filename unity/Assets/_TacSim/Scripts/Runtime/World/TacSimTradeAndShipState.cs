@@ -27,6 +27,8 @@ namespace TacSim.World
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
         public bool SoldWhole;
+        /// <summary>What a unit sold into a bid is worth to the seller, after the port's part and a duty, but before the Co-op's share.</summary>
+        public long? NetUnitMinor;
         /// <summary>The server did not say how much there is. That is not "sold out".</summary>
         public bool QuantityUnknown;
     }
@@ -380,7 +382,12 @@ namespace TacSim.World
         public int SelectedTradeQuantity { get; set; } = 1;
         public bool SelectedSellAll { get; set; }
         public string SelectedDestinationPort { get; set; } = "stickney";
-        public bool PreferViaKirkwood { get; set; }
+        /// <summary>A place on the way that the player picked, from `via_options` of `port.passage`. It holds where a route calls there.</summary>
+        public string PreferredVia { get; set; }
+
+        private TacSimPassages _passages;
+        /// <summary>What a voyage takes for her as she is, and the ports that she can clear for.</summary>
+        public TacSimPassages Passages => _passages ??= new TacSimPassages(this);
 
         /// <summary>`CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`.</summary>
 
@@ -859,20 +866,17 @@ namespace TacSim.World
 
             grossMinor = unitMinor * sellQty;
             long refMinor = ResolveGoodReferencePriceMinor(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName, unitMinor);
-            var proceeds = ComputeSaleNetProceeds(
-                unitMinor,
-                sellQty,
-                referenceMinor: refMinor,
-                charterLocked: ShipHoldCharterLocked,
-                isPersonal: row.IsPersonal);
+            long coopShare = ComputeSaleNetProceeds(unitMinor, sellQty, referenceMinor: refMinor, charterLocked: ShipHoldCharterLocked).CoopShareMinor;
+            // What the port and a duty take is the server's to say (53a B-336). An answer without it shows the price as it is.
+            long netProceeds = Math.Max(0L, (row.NetUnitMinor ?? unitMinor) * sellQty - coopShare);
             if (TryGetHoldCostBasis(row.GoodCode, out long avgBasis, out string src) ||
                 TryGetHoldCostBasis(row.ItemName, out avgBasis, out src))
             {
                 hasBasis = true;
                 costSource = src;
                 netProfitMinor = string.Equals(src, "mined", StringComparison.OrdinalIgnoreCase)
-                    ? proceeds.NetProceedsMinor
-                    : proceeds.NetProceedsMinor - avgBasis * sellQty;
+                    ? netProceeds
+                    : netProceeds - avgBasis * sellQty;
             }
             return true;
         }
@@ -968,33 +972,9 @@ namespace TacSim.World
                 : $"→ {name} (~{bid / 100L}cr bid ref)";
         }
 
-        /// <summary>
-        /// Wave 170: True when planning between Ceres and Stickney, where players may choose
-        /// either the default Wave 168 direct torch corridor or the regulated Kirkwood Depot route.
-        /// </summary>
-        public static bool SupportsKirkwoodViaOption(string originPort, string destPort)
-        {
-            if (string.IsNullOrWhiteSpace(destPort)) return false;
-            string dest = destPort.Trim().ToLowerInvariant();
-            string origin = (originPort ?? string.Empty).Trim().ToLowerInvariant();
-            bool destStickney = dest == "stickney" || dest.Contains("stickney") || dest == "phobos";
-            bool destCeres = dest == "ceres" || dest.Contains("ceres") || dest.Contains("freeport");
-            if (string.IsNullOrEmpty(origin)) return destStickney || destCeres;
-            bool origCeres = origin == "ceres" || origin.Contains("ceres") || origin.Contains("freeport");
-            bool origStickney = origin == "stickney" || origin.Contains("stickney") || origin == "phobos";
-            return (origCeres && destStickney) || (origStickney && destCeres);
-        }
-
-        /// <summary>
-        /// Wave 170: Formats `+ship/plan`, `+ship/undock`, or `+ship/order depart` with optional
-        /// `via=kirkwood` when enabled for an eligible Ceres &lt;-&gt; Stickney corridor pair.
-        /// </summary>
-        public static string FormatCorridorSailCommand(string verb, string destPort, bool viaKirkwood, string originPort)
-        {
-            string cleanDest = string.IsNullOrWhiteSpace(destPort) ? "stickney" : destPort.Trim();
-            string suffix = viaKirkwood && SupportsKirkwoodViaOption(originPort, cleanDest) ? " via=kirkwood" : string.Empty;
-            return $"{verb} {cleanDest}{suffix}";
-        }
+        /// <summary>`+ship/undock ceres via=kirkwood_depot throttle=520`: the voyage as it is on the sailing desk.</summary>
+        public static string FormatCorridorSailCommand(string verb, string destPort, string via = null, int throttle = 1000) =>
+            $"{verb} {destPort.Trim()}{(string.IsNullOrEmpty(via) ? string.Empty : $" via={via}")}{(throttle < 1000 ? $" throttle={throttle}" : string.Empty)}";
 
         /// <summary>
         /// Wave 170: Formats IC transit seconds into compact wall-clock duration at the given IC ratio (default 24:1).
@@ -1356,13 +1336,13 @@ namespace TacSim.World
         /// The passages of the sky chart in view, by venue: how long each takes, and the days of stores for each person aboard.
         /// None while the chart is of another port.
         /// </summary>
-        public IReadOnlyDictionary<string, (double Seconds, int SoloDays)> Passages =>
+        public IReadOnlyDictionary<string, (double Seconds, int SoloDays)> ChartTimes =>
             _chartPort.Length > 0 && _chartPort == PlanningPort ? _chartPassages : NoPassages;
         private static readonly Dictionary<string, (double Seconds, int SoloDays)> NoPassages = new Dictionary<string, (double Seconds, int SoloDays)>();
 
         /// <summary>The passage from one port to another, or null where the chart in view does not show it: only the server knows how long one takes.</summary>
         public (double Seconds, int SoloDays)? PassageInView(string from, string to) =>
-            _chartPort == from && Passages.TryGetValue(to, out var passage) ? passage : ((double Seconds, int SoloDays)?)null;
+            _chartPort == from && ChartTimes.TryGetValue(to, out var passage) ? passage : ((double Seconds, int SoloDays)?)null;
 
         /// <summary>Reads the port that the sky chart is of, the ports that one clears for, and the passages there.</summary>
         public void ObserveSkyChart(TacSim.Space.TacSimSolarChartFrame chart)
@@ -2367,7 +2347,7 @@ namespace TacSim.World
             public int HoldLoadQty;
             public long EstLoadProfitMinor;
             // Wave NY: Route & refining-adjusted arbitrage metrics
-            // Null when the chart in view does not have the route.
+            // Null when no passage of the run was asked for.
             public double? RouteDays;
             public double? EstBurnTonnes;
             public long? EstTripCostMinor;
@@ -2389,18 +2369,29 @@ namespace TacSim.World
             }
         }
 
-        /// <summary>What the chart in view says of the passage, or null: a passage's time and fuel change with the day, and the client has no other source of them.</summary>
-        public static (double days, double burnTonnes)? EstimateCorridorTransitEconomics(
-            string buyPortId,
-            string sellPortId,
-            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = null)
+        /// <summary>The time and the burn of a run from the port where she lies, or null for one that starts elsewhere.</summary>
+        private (int days, int burnTonnes)? CorridorTransit(string buyPortId, string sellPortId)
         {
-            string a = (buyPortId ?? string.Empty).Trim().ToLowerInvariant();
-            string b = (sellPortId ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b) || a == b || liveChartLookup == null) return null;
-            var live = liveChartLookup(a, b);
-            if (!live.HasValue || live.Value.days <= 0.0) return null;
-            return (Math.Max(0.5, live.Value.days), Math.Max(0.0, live.Value.burnTonnes));
+            if (!string.Equals(Passages.From, buyPortId, StringComparison.OrdinalIgnoreCase) || !_spreadPorts.Contains(sellPortId)) return null;
+            var passage = Passages.To(sellPortId);
+            return passage.BurnT.HasValue && passage.CrewDays.HasValue ? (passage.CrewDays.Value, passage.BurnT.Value) : ((int, int)?)null;
+        }
+
+        /// <summary>
+        /// The ports whose passages the list of runs reads. A player gets eight passages at once, so no more than four, and it
+        /// asks for none before the list is on the screen.
+        /// </summary>
+        private readonly HashSet<string> _spreadPorts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Which ports the runs from here go to, for the list of runs. Call it before the list is worked out.</summary>
+        public void ReadPassagesOfRuns(bool onScreen)
+        {
+            _spreadPorts.Clear();
+            if (!onScreen) return;
+            foreach (var run in ComputeBulletinSpreadMatrix(onlyFromCurrentPort: true))
+            {
+                if (_spreadPorts.Count < 4 && Passages.CanClearFor(run.SellPortId)) _spreadPorts.Add(run.SellPortId);
+            }
         }
 
         private long LookupBulletinConsumableMinor(string slug, string portId)
@@ -2446,8 +2437,7 @@ namespace TacSim.World
         public List<BulletinCommoditySpreadRow> ComputeBulletinSpreadMatrix(
             string searchQuery = null,
             bool onlyFromCurrentPort = false,
-            bool sortByNetPerDay = false,
-            Func<string, string, (double days, double burnTonnes)?> liveChartLookup = null)
+            bool sortByNetPerDay = false)
         {
             var results = new List<BulletinCommoditySpreadRow>();
             if (BulletinByGood == null || BulletinByGood.Count == 0)
@@ -2512,11 +2502,11 @@ namespace TacSim.World
                         float roi = RoundHalfUpInt(spreadMinor * 100.0 / askMinor);
                         string normBuy = buyPortId.Trim().ToLowerInvariant();
                         string normSell = sellPortId.Trim().ToLowerInvariant();
-                        var transit = EstimateCorridorTransitEconomics(normBuy, normSell, liveChartLookup);
+                        var transit = CorridorTransit(normBuy, normSell);
                         long fuelPriceMinor = LookupBulletinConsumableMinor("propellant", normBuy);
                         long storesPriceMinor = LookupBulletinConsumableMinor("provisions", normBuy);
                         long? estTripCostMinor = transit.HasValue
-                            ? (long)Math.Ceiling(transit.Value.burnTonnes) * fuelPriceMinor + (long)Math.Ceiling(transit.Value.days) * storesPriceMinor
+                            ? (long)transit.Value.burnTonnes * fuelPriceMinor + (long)transit.Value.days * storesPriceMinor
                             : (long?)null;
                         long? estNetLoadProfitMinor = estProfit - estTripCostMinor;
                         long? netPerDayMinor = transit.HasValue
@@ -3083,9 +3073,6 @@ namespace TacSim.World
         {
             public int NeedFuelTonnes;
             public int NeedStoresDays;
-            public int RoundTripFuelTonnes;
-            public bool RoundTripFuelReady;
-            public int RoundTripFuelDeficit;
             public long FuelBurnCostMinor;
             public long StoresBurnCostMinor;
             public long TotalBurnCostMinor;
@@ -3130,15 +3117,13 @@ namespace TacSim.World
 
         /// <summary>
         /// Wave MB: Evaluates fuel &amp; provisions trip burn cost (using local asks, bulletin asks, or
-        /// corridor reference rates), round-trip fuel reserve sufficiency, and burn-adjusted net trip
+        /// corridor reference rates), and burn-adjusted net trip
         /// profit for a planned passage to <paramref name="destPort"/>.
         /// </summary>
         public SailingTripEconomics EvaluateSailingTripEconomics(string destPort, int needFuelTonnes, int needStoresDays)
         {
             int safeFuel = Math.Max(0, needFuelTonnes);
             int safeStores = Math.Max(0, needStoresDays);
-            int rtFuel = safeFuel * 2;
-            int haveFuel = Math.Max(0, TankTonnes);
             long fuelUnitMinor = safeFuel > 0 ? ResolveBestConsumableAskUnitMinor("propellant", Ref.GoodPrice("propellant")) : 0L;
             long storesUnitMinor = safeStores > 0 ? ResolveBestConsumableAskUnitMinor("provisions", Ref.GoodPrice("provisions")) : 0L;
             long fuelCost = safeFuel * fuelUnitMinor;
@@ -3154,9 +3139,6 @@ namespace TacSim.World
             {
                 NeedFuelTonnes = safeFuel,
                 NeedStoresDays = safeStores,
-                RoundTripFuelTonnes = rtFuel,
-                RoundTripFuelReady = safeFuel <= 0 || haveFuel >= rtFuel,
-                RoundTripFuelDeficit = Math.Max(0, rtFuel - haveFuel),
                 FuelBurnCostMinor = fuelCost,
                 StoresBurnCostMinor = storesCost,
                 TotalBurnCostMinor = totalBurn,
@@ -5757,6 +5739,7 @@ namespace TacSim.World
             _barFeed.Follow(true, store);
             _deskFeed.Follow(desks, store);
             _berthFeed.Follow(gallery, store);
+            Passages.Follow(store);
             // Nothing tells that something on the way holds her. So when the time of her arrival has passed, she is asked for once.
             if (!_askedAtArrival && IsOnPassage && VoyageEtaRealSeconds > 0 &&
                 Time.unscaledTime > VoyageCapturedAtUnscaledTime + VoyageEtaRealSeconds + 1f)
@@ -5775,6 +5758,14 @@ namespace TacSim.World
             _barFeed.Refresh();
             _deskFeed.Refresh();
             _berthFeed.Refresh();
+        }
+
+        /// <summary>Has every window drawn again when an answer about a passage has come.</summary>
+        public bool ReadPassages()
+        {
+            if (!Passages.TakeNews()) return false;
+            OnStateChanged?.Invoke();
+            return true;
         }
 
         /// <summary>No hint tells of a locker that was opened.</summary>
@@ -6077,6 +6068,7 @@ namespace TacSim.World
                         Venue = data.Str("venue", ActiveVenue),
                         VendorName = vendor,
                         IsPersonal = l.Bool("is_personal", false),
+                        NetUnitMinor = l["net_unit_minor"].IsNumber ? l.Long("net_unit_minor") : (long?)null,
                         IsWantedBid = isBid,
                         IsFunded = funded,
                         SoldWhole = l.Bool("is_exact_lot", false),
