@@ -116,7 +116,7 @@ impl PortWalkState {
 
     fn place_in_room(&self, port: Option<&str>) -> ShipPlace {
         let named = port.map(sanitize).map(|port| {
-            let known = CORRIDORS
+            let known = super::super::quests::KNOWN_DESTINATIONS
                 .iter()
                 .find(|(venue, ..)| port.to_ascii_lowercase().contains(venue));
             known.map_or(port, |(_, name, _)| (*name).to_owned())

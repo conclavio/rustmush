@@ -155,7 +155,9 @@ confirm with Enter. The exceptions:
   the price has not gone up. A buy from the arbitrage list shows the most that it may
   cost. `u` on the Trade tab and `w` on the Sailing tab fill the tank and the stores
   at the port's price. None of them buys again until the game has answered. Undocking
-  and clearing a sailing plan ask for a second press too;
+  and clearing a sailing plan ask for a second press too. The Sailing tab lists the ports
+  that your ship can clear for. For the one that you are on it says whether she can leave
+  now, what the voyage takes of her fuel and provisions, and why she cannot;
 - the station picture (Ctrl-G on the scene screen): walking moves you from room to
   room, `e` uses what is in front of you (it can take the helm or leave the ship),
   and `f` does the quest action shown at the bottom;

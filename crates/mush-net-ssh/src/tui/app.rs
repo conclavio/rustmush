@@ -62,6 +62,7 @@ use super::panels::{
     ARENA_MAP_FEED, COCKPIT_FEED, ChanMsg, NOTICE_SENTENCE_TAG, OBSERVER_FEED, PanelOutcome,
     PanelStore, QuarryMode, REPLAY_FEED, UNIT_FEED,
 };
+use super::passage::{bar_words, departure_style, tag_in};
 use super::pixel::{KeyUse, PictureKind, PixelView};
 use super::port_feeds::{
     PANEL_CHANGED_FEED, PortFeedStore, PortRequest, PortSections, is_port_ask,
@@ -70,10 +71,10 @@ use super::port_walk::{
     PORT_TRADE_FEED, PortWalkState, TACSIM_CONTENT_FEED, TRADE_SECTIONS, WalkKeyOutcome,
 };
 use super::quests::{
-    MARKS_FEED, PREFLIGHT_STYLE, QUESTS_FEED, QuestMarker, QuestMilestoneKind,
-    QuestMilestoneTracker, QuestOverlayAction, QuestOverlayState, QuestTab, QuestsSnapshot,
-    guided_step_badge, is_guided_quest, parse_frame as parse_quests_frame, preflight_tag,
-    render_quest_overlay_full, render_quest_sheet_lines_full, render_quest_tracker_lines_full,
+    MARKS_FEED, QUESTS_FEED, QuestMarker, QuestMilestoneKind, QuestMilestoneTracker,
+    QuestOverlayAction, QuestOverlayState, QuestTab, QuestsSnapshot, guided_step_badge,
+    is_guided_quest, parse_frame as parse_quests_frame, render_quest_overlay_full,
+    render_quest_sheet_lines_full, render_quest_tracker_lines_full,
 };
 use super::render::{
     BODY_GROUND_FEED, CHART_FEED, ChartQuestContext, Entry, GUTTER_W, PaneRow, PaneRows,
@@ -2633,6 +2634,9 @@ impl TuiApp {
                 .show("Drawer", self.port_walk.drawer_shows());
             self.port_feeds
                 .show("Voyage", self.port_walk.voyage_shows());
+            let ports = self.passage_ports();
+            self.port_feeds
+                .show("Passage", self.port_walk.passages_shown(&ports));
         }
         let utc = self.now();
         self.void_offer.tick(&mut self.port_feeds, utc);
@@ -2650,6 +2654,19 @@ impl TuiApp {
         let counts = self.follow_voyage(now);
         let (requests, lost) = self.port_feeds.tick(now);
         (requests, lost || counts || !over.is_empty())
+    }
+
+    #[cfg(test)]
+    pub fn passages_from_the_server(&mut self) {
+        self.port_walk.hops = false;
+    }
+
+    /// The ports whose passages the quest cards, the bars and the Sailing tab read.
+    fn passage_ports(&self) -> Vec<String> {
+        let here = self.port_walk.docked_port_slug();
+        let here = here.or_else(|| self.port_walk.current_port_slug());
+        let offer = self.quests_snap.next_guided_offer_destination(here);
+        self.port_walk.passage_ports(offer.map(|dest| dest.port_id))
     }
 
     /// Another character, or perhaps one: nothing that is held is theirs.
@@ -6875,26 +6892,27 @@ impl TuiApp {
                 .docked_port_slug()
                 .or_else(|| self.port_walk.current_port_slug())
         };
-        let quest_readiness_tag = |q: &super::quests::ActiveQuest| -> Option<&'static str> {
+        let quest_readiness_tag = |q: &super::quests::ActiveQuest| -> Option<String> {
             let st = stowage.as_ref()?;
             if let Some((hold_line, _)) = QuestsSnapshot::hold_readiness_line_for(q, st) {
                 if hold_line.starts_with("[RECOVER RIG FIRST]") {
-                    return Some("[RECOVER RIG FIRST]");
+                    return Some("[RECOVER RIG FIRST]".to_owned());
                 }
                 if q.can_finish_now {
                     return None;
                 }
                 if hold_line.starts_with("[ORE HOLD READY]") {
-                    return Some("[ORE HOLD READY]");
+                    return Some("[ORE HOLD READY]".to_owned());
                 }
             }
             if q.can_finish_now {
                 return None;
             }
-            if let Some((_, stocked)) =
+            if let Some((line, _)) =
                 QuestsSnapshot::preflight_readiness_line_for_port(q, st, palette_port)
             {
-                return Some(preflight_tag(stocked));
+                // Before the answer has come there is nothing to say of her.
+                return Some(tag_in(&line).to_owned()).filter(|tag| tag != "[UNKNOWN]");
             }
             QuestsSnapshot::hold_readiness_line_for(q, st).and_then(|(line, _)| {
                 if line.starts_with("[HOLD READY]") {
@@ -6910,6 +6928,7 @@ impl TuiApp {
                 } else {
                     None
                 }
+                .map(str::to_owned)
             })
         };
 
@@ -7187,23 +7206,26 @@ impl TuiApp {
                     .and_then(|st| {
                         self.quests_snap
                             .next_guided_offer_preflight_line(&st, cur_port)
-                            .map(|(_, stocked)| {
-                                if !stocked && let Some(r) = cur_port.and_then(|p| {
-                                    self.quests_snap.next_guided_offer_restock_need(&st, p)
-                                }) {
+                            .map(|(line, stocked)| {
+                                let tag = tag_in(&line).trim_end_matches(']');
+                                if !stocked
+                                    && let Some(r) = cur_port.and_then(|p| {
+                                        self.quests_snap.next_guided_offer_restock_need(&st, p)
+                                    })
+                                {
                                     if self.port_walk.is_aboard_ship() {
                                         format!(
-                                            "[CHECK BEFORE UNDOCK — Step ashore (+ship/leave) -> {}] ",
+                                            "{tag} — Step ashore (+ship/leave) -> {}] ",
                                             r.room_name
                                         )
                                     } else {
                                         format!(
-                                            "[CHECK BEFORE UNDOCK — Restock {} at {}] ",
+                                            "{tag} — Restock {} at {}] ",
                                             r.commodity_slug, r.room_name
                                         )
                                     }
                                 } else {
-                                    format!("{} ", preflight_tag(stocked))
+                                    format!("{tag}] ")
                                 }
                             })
                     })
@@ -8354,6 +8376,8 @@ impl TuiApp {
     /// Paint one frame into `frame`.
     pub fn draw(&mut self, frame: &mut Frame<'_>) {
         self.port_walk.observe_trade_views(&self.port_feeds);
+        let ports = self.passage_ports();
+        self.port_walk.observe_passages(&self.port_feeds, &ports);
         // A click acts only on what this paint draws, so what the last one drew is forgotten first.
         self.last_tab_hits = None;
         self.last_offer_bar_hits = None;
@@ -8611,45 +8635,33 @@ impl TuiApp {
                         .fg(Color::Green)
                         .add_modifier(Modifier::BOLD),
                 ));
-                if let Some(st) = self.port_walk.quest_stowage_telemetry() {
-                    let fuel_t = st.propellant_kg.max(0) / 1000;
-                    let prov_d = st.provisions_days.max(0);
-                    let pf_tag = preflight_tag(fuel_t > 0 && prov_d > 0);
-                    spans.push(Span::styled(
-                        format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
-                        PREFLIGHT_STYLE,
-                    ));
+                if self.port_walk.quest_stowage_telemetry().is_some() {
+                    let line = self.port_walk.departure_to(&ret_id, &ret_label);
+                    let line = bar_words(&line);
+                    let style = departure_style(line);
+                    spans.push(Span::styled(format!("  |  {line}"), style));
                 }
             } else if !qm.mine_done {
                 if !self.port_walk.settled_pad()
-                    && let Some(st) = self.port_walk.quest_stowage_telemetry()
+                    && self.port_walk.quest_stowage_telemetry().is_some()
                 {
-                    let fuel_t = st.propellant_kg.max(0) / 1000;
-                    let prov_d = st.provisions_days.max(0);
                     if let Some((slug, _, desk_name)) = self.port_walk.origin_port_restock_desk() {
-                        let pf_tag = preflight_tag(false);
+                        let line = self.port_walk.departure_to("commons", "Freeport Commons");
+                        let line = bar_words(&line);
                         let cue = if self.port_walk.is_aboard_ship() {
-                            format!(
-                                "{pf_tag} Fuel {fuel_t}t | Stores {prov_d}d -> Step ashore (+ship/leave) -> {desk_name}  |  "
-                            )
+                            format!("{line}  |  Step ashore (+ship/leave) -> {desk_name}  |  ")
                         } else {
-                            format!(
-                                "{pf_tag} Fuel {fuel_t}t | Stores {prov_d}d -> Restock {slug} at {desk_name} (+market/list)  |  "
-                            )
+                            format!("{line}  |  Restock {slug} at {desk_name} (+market/list)  |  ")
                         };
-                        spans.push(Span::styled(cue, PREFLIGHT_STYLE));
+                        let style = departure_style(&cue);
+                        spans.push(Span::styled(cue, style));
                     } else if self.panels.get(BODY_GROUND_FEED).is_some()
                         && self.panels.get(SITE_MAP_FEED).is_none()
-                        && fuel_t > 0
-                        && prov_d > 0
                     {
-                        spans.push(Span::styled(
-                            format!(
-                                "{} Fuel {fuel_t}t | Stores {prov_d}d  |  ",
-                                preflight_tag(true)
-                            ),
-                            PREFLIGHT_STYLE,
-                        ));
+                        let line = self.port_walk.departure_to("commons", "Freeport Commons");
+                        let line = bar_words(&line);
+                        let style = departure_style(line);
+                        spans.push(Span::styled(format!("{line}  |  "), style));
                     }
                 }
                 if let Some(site_rec) = self
@@ -8903,7 +8915,9 @@ impl TuiApp {
                                 }
                             });
                         if let Some((pf_line, pf_ok, restock_opt)) = pf_and_restock {
-                            spans.push(Span::styled(format!("  |  {pf_line}"), PREFLIGHT_STYLE));
+                            let pf_line = bar_words(&pf_line);
+                            let style = departure_style(pf_line);
+                            spans.push(Span::styled(format!("  |  {pf_line}"), style));
                             if !pf_ok {
                                 let (sell_only_missing, buy_cargo_missing) = tracked_quest
                                     .and_then(|q| {
@@ -8979,15 +8993,11 @@ impl TuiApp {
                         && let Some(q) = tracked_quest
                         && let Some(st) = self.port_walk.quest_stowage_telemetry()
                     {
-                        let fuel_t = st.propellant_kg.max(0) / 1000;
-                        let prov_d = st.provisions_days.max(0);
-                        let stocked = fuel_t > 0 && prov_d > 0;
-                        let pf_tag = preflight_tag(stocked);
-                        spans.push(Span::styled(
-                            format!("  |  {pf_tag} Fuel {fuel_t}t | Stores {prov_d}d"),
-                            PREFLIGHT_STYLE,
-                        ));
-                        if !stocked {
+                        let line = self.port_walk.departure_to("commons", "Freeport Commons");
+                        let line = bar_words(&line);
+                        let style = departure_style(line);
+                        spans.push(Span::styled(format!("  |  {line}"), style));
+                        if st.has_for(&st.passages.to("commons")) != (true, true) {
                             let port_hint = vantage_port.or(cur_port);
                             let restock_opt = port_hint.and_then(|p| {
                                 super::quests::QuestsSnapshot::origin_port_restock_need(q, &st, p)
@@ -9300,14 +9310,7 @@ impl TuiApp {
                                 self.quests_snap.next_guided_offer_preflight_line(st, ph)
                             }
                         })
-                        .map(|(_, stocked)| {
-                            let tag = if stocked {
-                                preflight_tag(true)
-                            } else {
-                                "[CHECK HOLD]"
-                            };
-                            format!(" {tag}")
-                        })
+                        .map(|(line, _)| format!(" {}", tag_in(&line)))
                         .unwrap_or_default();
                     (
                         format!(
@@ -11256,7 +11259,7 @@ mod tests {
 
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use super::super::quests::assert_preflight_never_green;
+    use super::super::quests::assert_ready_to_leave;
     use super::super::screen::COCKPIT_ROWS;
     use super::*;
     use mush_proto::{
@@ -18178,7 +18181,7 @@ mod tests {
     fn palette_cosurfaces_stowage_next_step_alongside_route_with_step_and_readiness_tags() {
         let mut app = app();
         // Default PortWalkState is at Ceres Freeport (room.c03_arrivals); Step 3 with 5/5t metals stowed
-        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 3/7] & [RUN +SHIP/PLAN].
+        // routes toward Boarding / Berth Gallery AND must co-surface +ship/plan stickney with [Step 3/7] & [READY TO LEAVE].
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static("port.trade"),
             kind: PanelFrameKind::Keyframe,
@@ -18237,8 +18240,8 @@ mod tests {
             route_row.label
         );
         assert!(
-            route_row.detail.contains("[RUN +SHIP/PLAN]"),
-            "expected [RUN +SHIP/PLAN] on route detail: {}",
+            route_row.detail.contains("[READY TO LEAVE]"),
+            "expected [READY TO LEAVE] on route detail: {}",
             route_row.detail
         );
         let next_row = entries
@@ -18253,8 +18256,8 @@ mod tests {
             next_row.label
         );
         assert!(
-            next_row.detail.contains("[RUN +SHIP/PLAN]"),
-            "expected [RUN +SHIP/PLAN] on co-surfaced Next detail: {}",
+            next_row.detail.contains("[READY TO LEAVE]"),
+            "expected [READY TO LEAVE] on co-surfaced Next detail: {}",
             next_row.detail
         );
 
@@ -19512,11 +19515,11 @@ mod tests {
             "{text1}"
         );
         assert!(
-            !text1.contains("[RUN +SHIP/PLAN]") && !text1.contains("[CHECK BEFORE UNDOCK]"),
+            !text1.contains("[READY TO LEAVE]") && !text1.contains("SHORT]"),
             "must not show return pre-flight before rig recovery:\n{text1}"
         );
 
-        // 2. Rig recovered -> 1t carbon_ore in ship hold, 0 fuel/stores -> [ORE HOLD READY] + [CHECK BEFORE UNDOCK]
+        // 2. Rig recovered -> 1t carbon_ore in ship hold, 0 fuel/stores -> [ORE HOLD READY] + [FUEL AND PROVISIONS SHORT]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19535,11 +19538,11 @@ mod tests {
         assert!(text2.contains("[ORE HOLD READY]"), "{text2}");
         assert!(!text2.contains("[RECOVER RIG FIRST]"), "{text2}");
         assert!(
-            text2.contains("[CHECK BEFORE UNDOCK] Fuel 0t | Stores 0d"),
-            "expected [CHECK BEFORE UNDOCK] when fuel/stores empty:\n{text2}"
+            text2.contains("[FUEL AND PROVISIONS SHORT] Fuel 0/1 t (1 t short)"),
+            "expected the shortage when fuel/stores empty:\n{text2}"
         );
 
-        // 3. Fuel + provisions stocked -> [RUN +SHIP/PLAN] Fuel 10t | Stores 10d
+        // 3. Fuel + provisions stocked -> [READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19555,12 +19558,12 @@ mod tests {
             }),
         });
         let buf3 = painted(&mut app, 260, 32);
-        assert_preflight_never_green(&buf3);
+        assert_ready_to_leave(&buf3);
         let text3 = dump(&buf3);
         assert!(text3.contains("[ORE HOLD READY]"), "{text3}");
         assert!(
-            text3.contains("[RUN +SHIP/PLAN] Fuel 10t | Stores 10d"),
-            "expected [RUN +SHIP/PLAN] once fuel & stores ready:\n{text3}"
+            text3.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
+            "expected [READY TO LEAVE] once fuel & stores ready:\n{text3}"
         );
     }
 
@@ -19625,10 +19628,10 @@ mod tests {
         });
         app.active = CHART_SCREEN;
 
-        // 1. Origin port with 0 fuel/stores -> Destination + [CHECK BEFORE UNDOCK]
+        // 1. Origin port with 0 fuel/stores -> Destination + the shortage
         let txt1 = dump(&painted(&mut app, 240, 28));
         assert!(txt1.contains("Destination: Stickney Yards"), "{txt1}");
-        assert!(txt1.contains("[CHECK BEFORE UNDOCK]"), "{txt1}");
+        assert!(txt1.contains("[FUEL AND PROVISIONS SHORT]"), "{txt1}");
 
         // 2. Arrived at Stickney Yards -> [QUEST ARRIVED] At Stickney Yards
         app.apply_event(&OutputEvent::Panel {
@@ -19645,7 +19648,7 @@ mod tests {
         let txt2 = dump(&painted(&mut app, 240, 28));
         assert!(txt2.contains("[QUEST ARRIVED]"), "{txt2}");
         assert!(txt2.contains("At Stickney Yards"), "{txt2}");
-        assert!(!txt2.contains("[CHECK BEFORE UNDOCK]"), "{txt2}");
+        assert!(!txt2.contains("SHORT]"), "{txt2}");
 
         let find_fg = |b: &ratatui::buffer::Buffer, needle: &str| -> Option<Color> {
             for y in 0..b.area.height {
@@ -19743,7 +19746,7 @@ mod tests {
         assert!(txt4.contains("[ORE HOLD READY]"), "{txt4}");
         assert!(txt4.contains("Return: Ceres Freeport"), "{txt4}");
         assert!(txt4.contains("(+ship/plan ceres)"), "{txt4}");
-        assert_preflight_never_green(&buf4);
+        assert_ready_to_leave(&buf4);
         assert_eq!(
             find_fg(&buf4, "[ORE HOLD READY]"),
             Some(Color::Green),
@@ -19794,7 +19797,7 @@ mod tests {
         let _ = app.feed_input(b"v");
         assert_eq!(app.pixel.kind(), PictureKind::SpaceCockpit);
 
-        // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [RUN +SHIP/PLAN]
+        // 1. Step 3 with 0t metals at Ceres -> [CHECK HOLD]; 5t metals -> [READY TO LEAVE]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -19829,7 +19832,7 @@ mod tests {
         let s3_missing = dump(&painted(&mut app, 220, 28));
         assert!(
             s3_missing
-                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [CHECK HOLD]"),
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [CARGO MISSING]"),
             "{s3_missing}"
         );
 
@@ -19851,11 +19854,11 @@ mod tests {
             }),
         });
         let s3_buf = painted(&mut app, 220, 28);
-        assert_preflight_never_green(&s3_buf);
+        assert_ready_to_leave(&s3_buf);
         let s3_ok = dump(&s3_buf);
         assert!(
             s3_ok
-                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [RUN +SHIP/PLAN]"),
+                .contains("Dest: Stickney Yards (+ship/plan stickney) [Step 3/7] [READY TO LEAVE]"),
             "{s3_ok}"
         );
 
@@ -19970,7 +19973,7 @@ mod tests {
     fn command_palette_surfaces_stowage_preflight_tags_and_step6_rig_recovery_guard() {
         let mut app = app();
         app.quests_snap.set_rig_out(true);
-        // 1. Step 3 with 0/5 metals -> Buy Cargo (+market/list) with [CHECK BEFORE UNDOCK]
+        // 1. Step 3 with 0/5 metals -> Buy Cargo (+market/list) with [CARGO MISSING]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20009,11 +20012,11 @@ mod tests {
             .find(|e| e.insert == "+market/list")
             .expect("expected Buy Cargo entry");
         assert!(buy.label.contains("Buy Cargo (+market/list)"), "{buy:?}");
-        assert!(buy.detail.contains("[CHECK BEFORE UNDOCK]"), "{buy:?}");
+        assert!(buy.detail.contains("[CARGO MISSING]"), "{buy:?}");
         app.feed_input(b"\x1b");
         app.line.clear();
 
-        // 2. Load 5t metals -> Plan Stickney Yards (+ship/plan stickney) with [RUN +SHIP/PLAN]
+        // 2. Load 5t metals -> Plan Stickney Yards (+ship/plan stickney) with [READY TO LEAVE]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -20038,7 +20041,7 @@ mod tests {
             .find(|e| e.insert == "+ship/plan stickney")
             .unwrap_or_else(|| panic!("expected Plan Stickney Yards entry, got: {entries2:?}"));
         assert!(sail.label.contains("Plan Stickney Yards"), "{sail:?}");
-        assert!(sail.detail.contains("[RUN +SHIP/PLAN]"), "{sail:?}");
+        assert!(sail.detail.contains("[READY TO LEAVE]"), "{sail:?}");
         app.feed_input(b"\x1b");
         app.line.clear();
 
@@ -20972,9 +20975,8 @@ mod tests {
         // 1. Ashore at Ceres with 0d provisions -> Restock provisions at Co-op Chandlery (+market/list)
         let ashore_txt = dump(&painted(&mut app, 340, 28));
         assert!(
-            ashore_txt.contains(
-                "[CHECK BEFORE UNDOCK] Fuel 12t | Stores 0d -> Restock provisions at Co-op Chandlery (+market/list)"
-            ),
+            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)")
+                && ashore_txt.contains("Restock provisions at Co-op Chandlery (+market/list)"),
             "expected Step 6 pre-expedition restock cue on Quarry Ground Chart:\n{ashore_txt}"
         );
 
@@ -21002,7 +21004,7 @@ mod tests {
             "expected Step 6 aboard-ship restock cue on Quarry Ground Chart:\n{aboard_txt}"
         );
 
-        // 3. Provisions stocked -> flips cleanly to [RUN +SHIP/PLAN]
+        // 3. Provisions stocked -> flips cleanly to [READY TO LEAVE]
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -21024,11 +21026,11 @@ mod tests {
             }),
         });
         let ready_buf = painted(&mut app, 340, 28);
-        assert_preflight_never_green(&ready_buf);
+        assert_ready_to_leave(&ready_buf);
         let ready_txt = dump(&ready_buf);
         assert!(
-            ready_txt.contains("[RUN +SHIP/PLAN] Fuel 12t | Stores 10d"),
-            "expected [RUN +SHIP/PLAN] once restocked:\n{ready_txt}"
+            ready_txt.contains("[READY TO LEAVE] Fuel 12/1 t · Provisions 10/1 d"),
+            "expected [READY TO LEAVE] once restocked:\n{ready_txt}"
         );
     }
 
@@ -21101,7 +21103,7 @@ mod tests {
 
         let ashore_txt = dump(&painted(&mut app, 320, 28));
         assert!(
-            ashore_txt.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Stores 0d"),
+            ashore_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
             "expected Step 6 preflight on Sky Chart:\n{ashore_txt}"
         );
         assert!(
@@ -21230,7 +21232,7 @@ mod tests {
             .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let dry_txt = draw_npc(&mut app.port_walk);
         assert!(
-            dry_txt.contains("[CHECK BEFORE UNDOCK]")
+            dry_txt.contains("[PROVISIONS SHORT]")
                 && dry_txt.contains("Restock provisions at Co-op Chandlery"),
             "expected Step 6 preflight restock line in NPC Talk drawer:\n{dry_txt}"
         );
@@ -21243,7 +21245,7 @@ mod tests {
             .handle_key(Key::Char('f'), false, false, &[], now);
         assert_eq!(out.commands, vec!["+market/list"]);
 
-        // Stock provisions -> flips cleanly to [RUN +SHIP/PLAN] and drops restock quick action
+        // Stock provisions -> flips cleanly to [READY TO LEAVE] and drops restock quick action
         app.apply_event(&OutputEvent::Panel {
             feed: SmolStr::new_static(PORT_TRADE_FEED),
             kind: PanelFrameKind::Keyframe,
@@ -21265,8 +21267,8 @@ mod tests {
             .open_drawer(PortDrawerKind::Npc, &[], &mut queries);
         let ok_txt = draw_npc(&mut app.port_walk);
         assert!(
-            ok_txt.contains("[RUN +SHIP/PLAN]"),
-            "expected [RUN +SHIP/PLAN] in NPC Talk drawer once stocked:\n{ok_txt}"
+            ok_txt.contains("[READY TO LEAVE]"),
+            "expected [READY TO LEAVE] in NPC Talk drawer once stocked:\n{ok_txt}"
         );
         assert!(
             !ok_txt.contains("f:Restock provisions"),
@@ -21317,7 +21319,7 @@ mod tests {
             .expect("draw npc");
         let hold_txt = draw_npc(&mut app.port_walk);
         assert!(hold_txt.contains("[HOLD READY]"), "{hold_txt}");
-        assert_preflight_never_green(term.backend().buffer());
+        assert_ready_to_leave(term.backend().buffer());
     }
 
     #[test]
@@ -21889,7 +21891,7 @@ mod tests {
             vec!["+ship/plan stickney"]
         );
 
-        // 3. Arrived at Stickney Yards talking to Jonas with 5t metals -> [f:Sell at Exchange (+market/list)] (no stale [CHECK BEFORE UNDOCK])
+        // 3. Arrived at Stickney Yards talking to Jonas with 5t metals -> [f:Sell at Exchange (+market/list)] (no stale [PROVISIONS SHORT])
         app.apply_event(&OutputEvent::Room(RoomView {
             id: "#40".into(),
             name: "Receiving Counter".into(),
@@ -21968,7 +21970,7 @@ mod tests {
         let sell_txt = draw_npc(&mut app.port_walk);
         assert!(
             sell_txt.contains("[f:Sell at Exchange (+market/list)]")
-                && !sell_txt.contains("[CHECK BEFORE UNDOCK]"),
+                && !sell_txt.contains("SHORT]"),
             "expected Step 3 Sell at Exchange without stale undock warning at destination:\n{sell_txt}"
         );
     }

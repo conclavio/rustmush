@@ -5378,10 +5378,8 @@ pub fn render_chart_table_rows_with_quest_context(
                 ),
             ])));
             if let Some(ref pf_line) = qc.preflight_line {
-                rows.push(PaneRow::plain(Line::from(Span::styled(
-                    clean(pf_line),
-                    super::quests::PREFLIGHT_STYLE,
-                ))));
+                let style = super::passage::departure_style(pf_line);
+                rows.push(PaneRow::plain(Line::styled(clean(pf_line), style)));
             }
         }
     } else if qc.ore_stowed == Some(true) {
@@ -9903,7 +9901,7 @@ mod tests {
                 quest_dest: Some(&stickney),
                 step_badge: " [Step 3/7]",
                 preflight_line: Some(
-                    "[CHECK BEFORE UNDOCK] Fuel 10t | Provisions 10d | metals 0/5! -> Stickney Yards"
+                    "[CARGO MISSING] Fuel 10/5 t · Provisions 10/3 d · ✗ metals 0/5 → Stickney Yards"
                         .into(),
                 ),
                 ..Default::default()
@@ -9913,8 +9911,8 @@ mod tests {
             pf_rows[0],
             "[QUEST] Dest: Stickney Yards (+ship/plan stickney) — Metals Down the Corridor [Step 3/7]"
         );
-        assert!(pf_rows[1].contains("[CHECK BEFORE UNDOCK]"), "{pf_rows:?}");
-        assert!(pf_rows[1].contains("metals 0/5!"), "{pf_rows:?}");
+        assert!(pf_rows[1].contains("[CARGO MISSING]"), "{pf_rows:?}");
+        assert!(pf_rows[1].contains("metals 0/5"), "{pf_rows:?}");
 
         // 2. Arrived aboard ship -> [QUEST ARRIVED] Step ashore (+ship/leave)
         let arr_rows = row_texts(render_chart_table_rows_with_quest_context(

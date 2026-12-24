@@ -22,6 +22,7 @@ use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use serde_json::{Map, Value, json};
 
+use super::passage::{PASSAGE_FEED, PASSAGE_GOES_BY};
 use super::port_walk::PORT_TRADE_FEED;
 use super::render::{clean, dim_span_owned};
 
@@ -153,6 +154,9 @@ struct Slot {
     ask: Option<u64>,
     /// The section's number in `panel.changed` when the answer was made.
     revision: u64,
+    /// How long a player who asked too often waits, and when that is over.
+    waits: Option<Duration>,
+    asks_again_at: Option<Instant>,
 }
 
 impl Slot {
@@ -179,12 +183,36 @@ impl Slot {
             let told = told.or_else(|| revisions.get(section));
             told.and_then(Value::as_u64).unwrap_or(0)
         };
+        if self.feed == PASSAGE_FEED {
+            let told = PASSAGE_GOES_BY
+                .iter()
+                .filter_map(|key| revisions[*key].as_u64());
+            return told.sum();
+        }
         // The balance is in the header of `port.trade` and no section of its own. A window that shows
         // the wallet shows the ship's gauges with it. Both numbers only go up, and so does their sum.
         if self.feed == PORT_TRADE_FEED && self.section == "ship" {
             number("ship") + number("balance")
         } else {
             number(self.section)
+        }
+    }
+
+    /// Who asks for passages too often gets none until `ask_again_utc`. Then it is asked for once more, and what
+    /// is held stays on the screen, marked old.
+    fn told_to_wait(&mut self, frame: &Value) -> bool {
+        let time = |key: &str| frame[key].as_i64();
+        let Some((again, now)) = time("ask_again_utc").zip(time("now_utc")) else {
+            return false;
+        };
+        let secs = u64::try_from(again - now).unwrap_or(0).max(1);
+        self.waits = Some(Duration::from_secs(secs));
+        match &mut self.view {
+            SectionView::Data(section) if !section.data().is_null() => {
+                section.old = true;
+                true
+            }
+            _ => false,
         }
     }
 }
@@ -205,7 +233,9 @@ struct Ask {
 impl Ask {
     fn request(&self) -> PortRequest {
         let mut params = self.params.clone();
-        params.insert("sections".to_owned(), json!(self.sections));
+        if self.feed != PASSAGE_FEED {
+            params.insert("sections".to_owned(), json!(self.sections));
+        }
         PortRequest {
             id: self.id,
             feed: self.feed,
@@ -311,16 +341,22 @@ impl PortFeedStore {
         }
         let ask = self.asks.remove(at);
         let frame = Arc::new(frame.clone());
-        let revisions = Some(&frame["revisions"]).filter(|told| told.is_object());
+        let passage = ask.feed == PASSAGE_FEED;
+        // Nothing counts a passage, so the numbers in its header are none.
+        let revisions = Some(&frame["revisions"]).filter(|told| told.is_object() && !passage);
         let revisions = revisions.unwrap_or(&ask.revisions);
         for slot in self.slots.iter_mut().filter(|slot| ask.asks_for(slot)) {
             if slot.ask == Some(id) {
                 slot.ask = None;
             }
             slot.revision = slot.number_in(revisions);
+            if !off && passage && slot.told_to_wait(&frame) {
+                continue;
+            }
             slot.view = match frame.get(slot.section) {
                 _ if off => SectionView::NotHere,
-                Some(Value::Null) => SectionView::NotHere,
+                // Without a passage the header still says why, and lists the ports.
+                Some(Value::Null) if !passage => SectionView::NotHere,
                 // An answer without a section that was asked for does not say that it is empty.
                 None => SectionView::Failed(Trouble::NoAnswer),
                 Some(_) => SectionView::Data(Section {
@@ -396,6 +432,15 @@ impl PortFeedStore {
     #[must_use]
     pub fn tick(&mut self, now: Instant) -> (Vec<PortRequest>, bool) {
         let mut requests = Vec::new();
+        for slot in &mut self.slots {
+            if let Some(waits) = slot.waits.take() {
+                slot.asks_again_at = Some(now + waits);
+            }
+            if slot.asks_again_at.is_some_and(|at| at <= now) {
+                slot.asks_again_at = None;
+                slot.want();
+            }
+        }
         if self.slots.iter().any(|slot| slot.due)
             && *self.asks_at.get_or_insert(now + GATHER) <= now
         {
@@ -488,6 +533,8 @@ impl PortFeedStore {
                 due: false,
                 ask: None,
                 revision: 0,
+                waits: None,
+                asks_again_at: None,
             });
             self.slots.len() - 1
         });
@@ -670,7 +717,8 @@ mod tests {
     #[test]
     fn it_reads_every_section_of_every_sample() {
         let mut server = RecordedServer::new();
-        let of_ports = |(feed, _): &(String, Value)| feed.starts_with("port.");
+        let of_ports =
+            |(feed, _): &(String, Value)| feed.starts_with("port.") && feed != PASSAGE_FEED;
         for (feed, frame) in server.frames.clone().into_iter().filter(of_ports) {
             let names: Vec<String> =
                 serde_json::from_value(frame["params"]["sections"].clone()).unwrap();
