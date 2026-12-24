@@ -62,15 +62,22 @@ namespace TacSim.UI
         private Text _zoomToggleLabel;
         private int _customizerSubTab;
         private readonly List<Image> _subTabImages = new List<Image>();
-        private readonly GameObject[] _subTabBodies = new GameObject[3];
+        private readonly GameObject[] _subTabBodies = new GameObject[4];
         private Text _faceValueText;
         private Text _hairValueText;
         private Text _bangsValueText;
         private Text _eyesValueText;
         private Text _outfitValueText;
         private Text _avatarSyncStatusText;
+        // What people read when they look at the player: the game's line about the saved look, and the player's own text.
+        private Text _lookLineText;
+        private InputField _descriptionInput;
+        private Button _saveDescriptionBtn;
+        private string _ownDescription = string.Empty;
         private readonly List<Image> _hairColorSwatches = new List<Image>();
         private readonly List<Image> _hairTipSwatches = new List<Image>();
+        private GameObject _hairTipLabel;
+        private GameObject _hairTipRow;
         private readonly List<Image> _primarySwatches = new List<Image>();
         private readonly List<Image> _accentSwatches = new List<Image>();
         private readonly Dictionary<AvatarGearFlags, Button> _gearToggleButtons = new Dictionary<AvatarGearFlags, Button>();
@@ -366,7 +373,7 @@ namespace TacSim.UI
             var subTabRow = CreatePanel(rightPane.transform, "CustomizerSubTabs", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(10f, -136f), new Vector2(-10f, -106f), Color.clear);
             var subHlg = subTabRow.AddComponent<HorizontalLayoutGroup>();
             subHlg.spacing = 6f; subHlg.childControlWidth = true; subHlg.childControlHeight = true; subHlg.childForceExpandWidth = true;
-            string[] subNames = { "HAIR & FACE", "GEAR & OUTFIT", "SUIT COLORS" };
+            string[] subNames = { "HAIR & FACE", "GEAR & OUTFIT", "SUIT COLORS", "WHAT PEOPLE READ" };
             for (int i = 0; i < subNames.Length; i++)
             {
                 int captured = i;
@@ -377,6 +384,7 @@ namespace TacSim.UI
             BuildCustomizerHairFaceSubTab(rightPane.transform);
             BuildCustomizerGearOutfitSubTab(rightPane.transform);
             BuildCustomizerSuitColorsSubTab(rightPane.transform);
+            BuildCustomizerWordsSubTab(rightPane.transform);
             SelectCustomizerSubTab(0);
 
             // Sync footer bar inside right pane
@@ -397,7 +405,7 @@ namespace TacSim.UI
             actHlg.childControlHeight = true;
             actHlg.childForceExpandWidth = true;
 
-            CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => OnCommandRequested?.Invoke("+credit"));
+            CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => _creditFeed.Refresh());
             _licenseCheckBtn = CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
             _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () =>
                 // The first press asks the server for its price, and the sheet shows the answer.
@@ -459,8 +467,10 @@ namespace TacSim.UI
 
             var htLbl = CreateText(pane.transform, "HAIR TIP / OMBRE TINT (MATCH ROOT OR PICK ACCENT)", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
             SetRect(htLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -214f), new Vector2(-4f, -194f));
+            _hairTipLabel = htLbl.gameObject;
 
             var htRow = CreatePanel(pane.transform, "HairTipSwatches", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -244f), new Vector2(-4f, -216f), Color.clear);
+            _hairTipRow = htRow;
             var htHlg = htRow.AddComponent<HorizontalLayoutGroup>();
             htHlg.spacing = 4f; htHlg.childControlWidth = true; htHlg.childControlHeight = true; htHlg.childForceExpandWidth = true;
             var matchBtn = CreateButton(htRow.transform, "MATCH", new Color(0.18f, 0.28f, 0.38f), () => SetHairTipColor(0));
@@ -546,6 +556,43 @@ namespace TacSim.UI
             }
         }
 
+        private void BuildCustomizerWordsSubTab(Transform parent)
+        {
+            var pane = CreatePanel(parent, "SubTabWords", Vector2.zero, Vector2.one, new Vector2(10f, 52f), new Vector2(-10f, -142f), Color.clear);
+            _subTabBodies[3] = pane;
+            var label = new Color(0.68f, 0.86f, 0.96f);
+
+            var lineLbl = CreateText(pane.transform, "FIRST, THE GAME'S LINE ABOUT YOUR SAVED LOOK", 11, FontStyle.Bold, TextAnchor.MiddleLeft, label);
+            SetRect(lineLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -22f), new Vector2(-4f, -2f));
+            _lookLineText = CreateText(pane.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
+            _lookLineText.supportRichText = false;
+            SetRect(_lookLineText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -88f), new Vector2(-4f, -24f));
+
+            var ownLbl = CreateText(pane.transform, "BELOW IT, YOUR OWN DESCRIPTION", 11, FontStyle.Bold, TextAnchor.MiddleLeft, label);
+            SetRect(ownLbl.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -112f), new Vector2(-4f, -92f));
+
+            var go = new GameObject("DescriptionInput", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(pane.transform, false);
+            SetRect(go.GetComponent<RectTransform>(), Vector2.zero, Vector2.one, new Vector2(4f, 36f), new Vector2(-4f, -114f));
+            TacSimUiTheme.ApplyInputChrome(go.GetComponent<Image>(), new Color(0.02f, 0.05f, 0.09f, 0.98f));
+            var none = CreateText(go.transform, "You have written none.", 12, FontStyle.Italic, TextAnchor.UpperLeft, new Color(0.50f, 0.62f, 0.72f));
+            SetRect(none.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
+            var text = CreateText(go.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.UpperLeft, Color.white);
+            text.supportRichText = false;
+            SetRect(text.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-8f, -6f));
+            _descriptionInput = TacSimTextFields.AddTo(go);
+            _descriptionInput.targetGraphic = go.GetComponent<Image>();
+            _descriptionInput.textComponent = text;
+            _descriptionInput.placeholder = none;
+            _descriptionInput.lineType = InputField.LineType.MultiLineNewline;
+            _descriptionInput.characterLimit = 8000;
+            _descriptionInput.onValueChanged.AddListener(_ => RefreshDescriptionButton());
+
+            _saveDescriptionBtn = CreateButton(pane.transform, "SAVE DESCRIPTION", new Color(0.14f, 0.52f, 0.38f), SaveDescription);
+            SetRect(_saveDescriptionBtn.GetComponent<RectTransform>(), new Vector2(0.60f, 0f), new Vector2(1f, 0f), new Vector2(0f, 4f), new Vector2(-4f, 32f));
+            ClearLookParts();
+        }
+
         private Text BuildCycleRow(Transform parent, string label, int rowIndex, Action onPrev, Action onNext)
         {
             float top = -4f - rowIndex * 33f;
@@ -581,6 +628,50 @@ namespace TacSim.UI
             _assetCatalog = catalog;
             if (_previewStudio != null && IsOpen && ActiveTab == CharacterSheetTab.Pilot)
                 _previewStudio.ApplyProfile(_assetCatalog, _draftAvatar);
+        }
+
+        /// <summary>The game's line about the saved look, or null when none is saved.</summary>
+        public void SetLookLine(string line)
+        {
+            if (_lookLineText != null)
+                _lookLineText.text = string.IsNullOrEmpty(line) ? "None, as you have no saved look." : line;
+        }
+
+        /// <summary>The player's own description as the server holds it. An edit that is not saved stays in the box.</summary>
+        public void SetOwnDescription(string own)
+        {
+            if (_descriptionInput == null) return;
+            bool edited = TypedDescription != _ownDescription;
+            _ownDescription = own ?? string.Empty;
+            if (!edited) _descriptionInput.text = _ownDescription;
+            RefreshDescriptionButton();
+        }
+
+        /// <summary>The next character on this connection starts with neither part.</summary>
+        public void ClearLookParts()
+        {
+            SetLookLine(null);
+            if (_descriptionInput != null) _descriptionInput.text = string.Empty;
+            _ownDescription = string.Empty;
+            RefreshDescriptionButton();
+        }
+
+        // A command is one line, so a line break in the box is a space in the description.
+        private string TypedDescription =>
+            _descriptionInput.text == _ownDescription
+                ? _ownDescription
+                : System.Text.RegularExpressions.Regex.Replace(_descriptionInput.text, @"\s*[\r\n]+\s*", " ").Trim();
+
+        public void SaveDescription()
+        {
+            if (TypedDescription != _ownDescription)
+                OnCommandRequested?.Invoke("@desc me=" + TypedDescription);
+        }
+
+        private void RefreshDescriptionButton()
+        {
+            if (_saveDescriptionBtn != null)
+                _saveDescriptionBtn.interactable = TypedDescription != _ownDescription;
         }
 
         public void SelectCustomizerSubTab(int index)
@@ -764,6 +855,9 @@ namespace TacSim.UI
 
             for (int i = 0; i < _hairColorSwatches.Count; i++)
                 _hairColorSwatches[i].rectTransform.localScale = i == _draftAvatar.HairColor ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
+            bool tips = TacSimAvatarProfile.HasHairTips(_draftAvatar.Archetype);
+            if (_hairTipLabel != null) _hairTipLabel.SetActive(tips);
+            if (_hairTipRow != null) _hairTipRow.SetActive(tips);
             for (int i = 0; i < _hairTipSwatches.Count; i++)
                 _hairTipSwatches[i].rectTransform.localScale = i == _draftAvatar.HairTip ? new Vector3(1.06f, 1.18f, 1f) : Vector3.one;
             for (int i = 0; i < _primarySwatches.Count; i++)
@@ -1172,6 +1266,7 @@ namespace TacSim.UI
             LiveSheet = null;
             LiveUnitChassis = null;
             LiveVitals.Clear();
+            ClearLookParts();
             SetOpen(false);
         }
 
@@ -1246,6 +1341,11 @@ namespace TacSim.UI
             RefreshRulesetAndUnitTab();
         }
 
+        private readonly PortFeedPane _creditFeed = new PortFeedPane(TacSimMarketBooks.Feed, "credit");
+
+        /// <summary>Asks for the credit line while the sheet is open.</summary>
+        public void FollowFeeds(PortFeedStore feeds) => _creditFeed.Follow(IsOpen, feeds);
+
         private void RefreshPilotTab()
         {
             if (_pilotSummaryText == null) return;
@@ -1265,20 +1365,7 @@ namespace TacSim.UI
                 ? TacSimEconomyParsers.ParseAccountStandingLines(_trade.AccountStandingLines)
                 : new ParsedAccountStanding();
             _lastAccountStanding = standing;
-            if (standing.HasCredit)
-            {
-                if (standing.HasCreditAccount)
-                {
-                    sb.AppendFormat("<color=#88E5B8><b>CREDIT LINE:</b></color> Posted {0} · Held {1} · Available <b>{2}</b>\n",
-                        MushProtocol.EscapeUnityRichText(standing.PostedText),
-                        MushProtocol.EscapeUnityRichText(standing.HeldText),
-                        MushProtocol.EscapeUnityRichText(standing.AvailableText));
-                }
-                else
-                {
-                    sb.Append("<color=#FFAA66><b>CREDIT LINE:</b></color> No credit account open\n");
-                }
-            }
+            if (_creditFeed.IsShown) sb.Append(TacSimMarketBooks.CreditLine(_creditFeed.View("credit"))).Append('\n');
             if (standing.HasLicense)
             {
                 string licHex = standing.LicenseState == "active" ? "#55EE99"
@@ -1554,10 +1641,10 @@ namespace TacSim.UI
 
             if (_trade != null)
             {
-                SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, Mathf.Max(1, _trade.HoldMassLimitTonnes), $"{_trade.HoldMassTonnes} / {_trade.HoldMassLimitTonnes} t");
-                SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, Mathf.Max(1f, _trade.HoldVolumeLimitM3), $"{_trade.HoldVolumeM3:0.0} / {_trade.HoldVolumeLimitM3:0} m³");
-                SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, Mathf.Max(1, _trade.TankLimitTonnes), $"{_trade.TankTonnes} / {_trade.TankLimitTonnes} t");
-                SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, Mathf.Max(1, _trade.StoresLimitCrewDays), $"{_trade.StoresCrewDays} / {_trade.StoresLimitCrewDays} d");
+                SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, Mathf.Max(1, _trade.HoldMassLimitTonnes), _trade.HoldMassText);
+                SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, Mathf.Max(1f, _trade.HoldVolumeLimitM3), _trade.HoldVolumeText);
+                SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, Mathf.Max(1, _trade.TankLimitTonnes), _trade.TankText);
+                SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, Mathf.Max(1, _trade.StoresLimitCrewDays), _trade.StoresText);
             }
 
             // Wave F: Refresh Co-op Charter & Buyout Progress Meter

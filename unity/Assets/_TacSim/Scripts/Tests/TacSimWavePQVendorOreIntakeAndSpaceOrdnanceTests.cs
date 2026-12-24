@@ -127,7 +127,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_ord_craft", string.Empty));
 
                 Assert.Contains("+market/vendors", emitted);
-                Assert.Contains("+market/depth tacsim:metal_ore", emitted);
+                BookFeed.AssertShows(hud, emitted, "metal_ore");
                 Assert.Contains("+works/quote metals", emitted);
                 Assert.Contains("+bay ship", emitted);
                 Assert.Contains("+market/buy pd_box 5", emitted);

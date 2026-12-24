@@ -50,7 +50,7 @@ note = "S1 (14-spatial-implementation-plan 3.1): the atlas views -- the viewer's
 name = "+avatar"
 category = "legacy-post-image"
 family = "tacsim.avatar"
-note = "Wave N character customizer (+avatar, +avatar/set <v1:...>, +avatar/reset): strictly validated bounded whole-document cosmetic avatar string (<=160 bytes, 6 playable PC archetypes, bounded part indices and hex colors) stored on the actor's own tacsim.avatar attribute and pushed to connected perceiving observers on the tacsim.avatar panel feed; zero mechanical effect, zero authority or action-legality participation."
+note = "Wave N character customizer (+avatar, +avatar/set <v1:...>, +avatar/reset): strictly validated bounded whole-document cosmetic avatar string (<=160 bytes, 6 playable PC archetypes, bounded part indices and hex colors) stored on the actor's own tacsim:avatar attribute and pushed to connected perceiving observers on the tacsim.avatar panel feed. Bare +avatar reads back both parts of what people read: the game's line about the look and the player's own description. Zero mechanical effect, zero authority or action-legality participation."
 
 [[handler]]
 name = "+bay"
@@ -579,7 +579,7 @@ note = "E7 cut 3 (10b 3.3): the ore body -- @deposit/open|access (staff mutation
 name = "@desc"
 category = "legacy-post-image"
 family = "core.attrs"
-note = "Object description setter (@desc): sets or clears the desc attribute on a controlled world object via the core object snapshot lane."
+note = "Object description setter (@desc): sets or clears the desc attribute on a controlled world object via the core object snapshot lane, and signals AttrSet as @set does. For a player with a saved look it also prints the game's line that stays above the text (Q-53-18)."
 
 [[handler]]
 name = "@design"
@@ -1170,7 +1170,7 @@ note = "16b cut K.2 (doc 16 section 3.7 Verbs; 16b section 8 cut K, K3). One of 
 [[handler]]
 name = "look"
 category = "read-only"
-note = "Room, object, and detail inspection (look): renders room descriptions, visible contents/exits, object descriptions, or detail:<keyword> attributes; no durable mutation."
+note = "Room, object, and detail inspection (look): renders room descriptions, visible contents/exits, object descriptions, the game's line about a player's saved look above their own description, or detail:<keyword> attributes; no durable mutation."
 
 [[handler]]
 name = "mind"

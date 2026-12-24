@@ -117,6 +117,7 @@ namespace TacSim.Tests
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mill_feed_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mill_feed_depth", string.Empty));
+                BookFeed.AssertShows(hud, emitted, "strategic_ore");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mill_feed_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sensor_ew_quote", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sensor_ew_bay", string.Empty));
@@ -126,7 +127,6 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+ship/plan stickney",
-                        "+market/depth tacsim:strategic_ore",
                         "+market",
                         "+works/quote pod_ecm",
                         "+bay ship",

@@ -2567,7 +2567,8 @@ namespace TacSim.World
 
             // Sync visible NPCs & remote players in the room `rv` actually describes (filtering out disabled/dormant placeholders)
             SyncRoomOccupants(rv, selfActorId, matched ? resolvedEntry : ActiveRoomEntryId);
-            ApplyQuestMarkers(rv.QuestMarkers, _step6RigRecoveryBlocked);
+            // The people are new; the marks over them come in a frame of their own.
+            ApplyQuestMarkers(_lastQuestMarkers, _step6RigRecoveryBlocked);
         }
 
         public void RefreshQuestMarkersForRecoveryState(bool step6RigRecoveryBlocked)
@@ -3101,7 +3102,7 @@ namespace TacSim.World
                                   (rv.TacSim != null && rv.TacSim.Mode == "berth_gallery");
 
             var dockedHullIds = new HashSet<string>(StringComparer.Ordinal);
-            var dockedHullNames = ExtractBerthBoardHullNames(rv);
+            var dockedHullNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var mooredLabelsForCradles = new List<string>();
 
             if (rv.TacSim != null)
@@ -3326,40 +3327,6 @@ namespace TacSim.World
                 }
             }
             return result;
-        }
-
-        private static HashSet<string> ExtractBerthBoardHullNames(MushRoomView rv)
-        {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (rv == null || string.IsNullOrEmpty(rv.Desc)) return names;
-
-            string[] lines = rv.Desc.Split('\n');
-            bool inBoard = false;
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string ln = lines[i].Trim();
-                if (ln.StartsWith("Berth board:", StringComparison.OrdinalIgnoreCase) ||
-                    ln.StartsWith("Departures board:", StringComparison.OrdinalIgnoreCase))
-                {
-                    inBoard = true;
-                    continue;
-                }
-                if (inBoard)
-                {
-                    int slash = ln.IndexOf('/');
-                    if (slash > 0)
-                    {
-                        string hullName = ln.Substring(0, slash).Trim();
-                        if (!string.IsNullOrEmpty(hullName))
-                            names.Add(hullName);
-                    }
-                    else if (string.IsNullOrEmpty(ln))
-                    {
-                        inBoard = false;
-                    }
-                }
-            }
-            return names;
         }
 
         private static bool LooksLikeShipOrVehicleThing(string name)

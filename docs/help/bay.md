@@ -24,7 +24,7 @@ the workshop floor, and `+bay/stow` puts it back.
 
 A port's workshop does everything. A carrier's vehicle bay patches armor, mends,
 unjams and rearms, and takes 2 times as long. A destroyed section, or a missing
-part from the stores, needs a workshop.
+part from the stores, needs a workshop, and so do a ship's decoy canisters.
 
 Docked at a port with a workshop, you pay its labor, and the catalog price of any
 part from its stores. The stores supply only that part, and a ship's space munitions
