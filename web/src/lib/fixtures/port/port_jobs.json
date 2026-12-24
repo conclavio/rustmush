@@ -10,6 +10,7 @@
         "bond_minor": 15000,
         "bond_text": "150.00cr",
         "can_take": true,
+        "for_operation": null,
         "haul": {
           "from": {
             "port": "ceres_port",
@@ -50,6 +51,7 @@
         "bond_minor": 400000,
         "bond_text": "4000.00cr",
         "can_take": true,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "#585",
         "kind": "retrieval",
@@ -114,6 +116,7 @@
             }
           ]
         },
+        "for_operation": null,
         "is_negotiable": false,
         "job": "20",
         "kind": "escort",
@@ -158,6 +161,7 @@
             }
           ]
         },
+        "for_operation": null,
         "is_negotiable": false,
         "job": "17",
         "kind": "escort",
@@ -191,6 +195,7 @@
           },
           "rank": "rating"
         },
+        "for_operation": null,
         "is_negotiable": true,
         "job": "#836",
         "kind": "crew",
@@ -212,6 +217,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": false,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "kerwan-f",
         "kind": "survey",
@@ -240,6 +246,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": false,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "juling-k",
         "kind": "survey",
@@ -268,6 +275,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": false,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "occator-p",
         "kind": "survey",
@@ -296,6 +304,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": false,
+        "for_operation": null,
         "is_negotiable": true,
         "job": "#805",
         "kind": "passage",

@@ -72,7 +72,8 @@ use crate::port::ship::{
     self, Berth, HullView, SHIP_CLEARED, SHIP_UNDER_WAY, STATUS_CLEARED, STATUS_UNDER_WAY,
     berth_of, hold_vault, hull_view,
 };
-use crate::port_tick::{PortTickState, Step, gone, notify, queue_notice};
+use crate::port::site_map::SurfaceReads;
+use crate::port_tick::{PortTickState, Reads, Step, gone, notify, queue_notice};
 use crate::sky::Sky;
 use crate::store::{TacsimStore, put_voyage};
 
@@ -322,6 +323,14 @@ pub fn pending_of(w: &World, hull: ObjId) -> Option<&PendingVoyage> {
     }
 }
 
+/// **Where `hull` is bound by a clearance that no step of a plan filed** (`+ship/undock`). The port runs
+/// no step of her plan until she has docked there, though she still lies at her berth.
+pub(crate) fn cleared_for(w: &World, hull: ObjId) -> Option<&CanonicalId> {
+    pending_of(w, hull)
+        .filter(|pending| pending.order.is_none())
+        .map(|pending| &pending.to_venue)
+}
+
 // ---- the texts ---------------------------------------------------------------------
 
 /// The crew hear the launch (doc 18 §2 step 11): `{name}`.
@@ -395,22 +404,24 @@ pub const TANK_SHORT: &str = "The plan for {port} burns {burn} t of reaction mas
 pub const STORES_SHORT: &str = "The passage to {port} needs {days} crew-days of stores; the locker holds {have}. Nothing was burned.";
 /// **`+ship/plan`'s `Throttle:` line** (doc 19 cut A.8, D-19-22): the highest
 /// throttle that fits the tank and the locker with both filled to capacity, printed
-/// only when the plan at the asked throttle does not — the line never starts with
+/// when the plan at the asked throttle does not — the line never starts with
 /// `Burn ` or `Stores `, so every reader of those lines stands.
 pub const THROTTLE_FITS: &str = "Throttle: with the tank and locker full, throttle={throttle} fits: burn {burn} t, {days} crew-days, {passage} IC days.";
 /// The same line when no throttle in the band fits.
 pub const THROTTLE_NONE: &str =
     "Throttle: no throttle from {min} permille fits this load even with the tank and locker full.";
-/// **The `Throttle:` line on a site's pad** (doc 20 cut SM.2, decision 7): nothing is
-/// sold on a pad, so the line reads the tank and the locker aboard, never filled — the
+/// **The `Throttle:` line for what is aboard**: at a port when full ones would do as asked
+/// (B-575), and on a site's pad (doc 20 cut SM.2, decision 7), where nothing is sold — the
 /// throttle the filing held the leg home back at (`SITE_HOME`) is one that fits.
-pub const THROTTLE_FITS_PAD: &str = "Throttle: with the tank and locker as they stand, throttle={throttle} fits: burn {burn} t, {days} crew-days, {passage} IC days.";
-/// The same line on a pad when no throttle from the landing floor fits.
-pub const THROTTLE_NONE_PAD: &str = "Throttle: no throttle from {min} permille fits this load with the tank and locker as they stand.";
+pub const THROTTLE_FITS_ABOARD: &str = "Throttle: with the tank and locker as they stand, throttle={throttle} fits: burn {burn} t, {days} crew-days, {passage} IC days.";
+/// The same line when no throttle from the landing floor fits: `{what}` (`this load`, or
+/// `the passage and the leg home` to a site), and at the throttle that comes nearest,
+/// `{throttle}`, what is `{missing}` (tonnes, crew-days, or both).
+pub const THROTTLE_NONE_ABOARD: &str = "Throttle: no throttle from {min} permille fits {what} with the tank and locker as they stand; at throttle={throttle} she is {missing} short.";
 /// **The `Throttle:` line for a site destination** (doc 20 cut SM.2, the lead's
 /// pre-commit item 2): the departure holds back the leg home (`SITE_HOME`), so the line
 /// names the highest throttle from the destination's landing floor at which the passage
-/// out and the leg home together fit: `{pools}` (`full`, or `as they stand` on a pad),
+/// out and the leg home together fit: `{pools}` (`full`, or `as they stand`),
 /// `{throttle}`, `{burn}` and `{home}` (tonnes out and held back), `{days}` and
 /// `{home_days}` (crew-days out and held back), `{passage}` (IC days).
 pub const THROTTLE_FITS_SITE: &str = "Throttle: with the tank and locker {pools}, throttle={throttle} fits the passage and the leg home: burn {burn} t and {home} t held back, {days} and {home_days} crew-days, {passage} IC days.";
@@ -683,7 +694,10 @@ pub(crate) fn lane_ports(w: &World) -> Vec<(&PortDef, Option<&PortMap>)> {
 }
 
 /// The port whose venue is `venue`: its name and its map.
-fn port_of_venue<'a>(w: &'a World, venue: &CanonicalId) -> Option<(String, Option<&'a PortMap>)> {
+pub(crate) fn port_of_venue<'a>(
+    w: &'a World,
+    venue: &CanonicalId,
+) -> Option<(String, Option<&'a PortMap>)> {
     lane_ports(w)
         .into_iter()
         .find(|(def, _)| def.venue == *venue)
@@ -701,6 +715,27 @@ fn port_at_host(w: &World, host: ObjId) -> Option<(&PortDef, &PortMap)> {
 /// [`port_at_host`], by its name.
 fn port_of_host(w: &World, host: ObjId) -> Option<(String, &PortMap)> {
     port_at_host(w, host).map(|(def, map)| (port_name(def), map))
+}
+
+/// How a passage names the `host` that it starts from or ends at: by the port there, else by its own
+/// name.
+fn endpoint_name(w: &World, host: ObjId) -> String {
+    port_of_host(w, host).map_or_else(|| name_of(w, host), |(name, _)| name)
+}
+
+/// How the line of a passage names the end of each leg of `journey`: the port at the last, else
+/// [`waypoint_short`].
+pub(crate) fn leg_names(w: &World, journey: &mush_sim::CarrierJourney) -> Vec<String> {
+    let destination = journey.route().endpoints().1;
+    let legs = journey.route().legs().iter();
+    legs.map(|leg| {
+        if leg.to() == destination {
+            endpoint_name(w, destination)
+        } else {
+            waypoint_short(w, leg.to())
+        }
+    })
+    .collect()
 }
 
 /// The venue of the lane port `hull`'s journey ends at. [`passage_of`] has the port's name.
@@ -762,9 +797,7 @@ pub(crate) fn passage_of(w: &World, hull: ObjId) -> Option<Passage> {
         let m = legs.len();
         let cursor = usize::try_from(journey.cursor()).unwrap_or(usize::MAX);
         let n = cursor.saturating_add(1).min(m);
-        let destination = journey.route().endpoints().1;
-        let port =
-            port_of_host(w, destination).map_or_else(|| name_of(w, destination), |(name, _)| name);
+        let port = endpoint_name(w, journey.route().endpoints().1);
         let astern = cursor
             .checked_sub(1)
             .and_then(|last| legs.get(last))
@@ -817,6 +850,8 @@ pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json:
             "status": "departing",
             "destination": port,
             "progress_permille": 0,
+            "arrival_ic": serde_json::Value::Null,
+            "is_held": launch_held(w, hull),
             "summary": format!("Cleared for {port} — departing"),
         })),
         Passage::UnderWay {
@@ -840,9 +875,7 @@ pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json:
                 .and_then(|book| book.get(hull))
                 .filter(|j| j.state().is_under_way())
                 .map_or((None, 0_u32), |journey| {
-                    let origin_id = journey.route().endpoints().0;
-                    let origin_name = port_of_host(w, origin_id)
-                        .map_or_else(|| name_of(w, origin_id), |(name, _)| name);
+                    let origin_name = endpoint_name(w, journey.route().endpoints().0);
                     let depart_ic = journey.departed().at;
                     let prog = match arrival_at {
                         Some(arr) if arr > depart_ic => {
@@ -869,6 +902,9 @@ pub(crate) fn passage_summary_json(w: &World, hull: ObjId) -> Option<serde_json:
                 "eta_ic_days": ic_days_text,
                 "eta_real_seconds": eta_real_seconds,
                 "eta_utc": eta_utc,
+                // Off the lanes her journey is paused, and its arrival moves back with the clock.
+                "arrival_ic": arrival_at.filter(|_| !ship::off_the_lanes(w, hull)),
+                "is_held": false,
                 "progress_permille": progress_permille,
                 "astern": astern,
                 "summary": summary,
@@ -1572,10 +1608,10 @@ pub(crate) struct Basis {
 ///
 /// A rig that cannot be described, or a hopper that will not read.
 pub(crate) fn carried_of(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     view: &HullView<'_>,
 ) -> Result<(Vec<crate::port::passage::CarriedRig>, u64), String> {
-    carried_of_with(ctx.w, view, &|endpoint, good| {
+    carried_of_with(ctx.world(), view, &|endpoint, good| {
         // Doc 48e (48c #6): the planner weighs what the hold holds, lots and all.
         crate::port_tick::read_held(ctx, endpoint, good)
     })
@@ -1614,8 +1650,12 @@ pub(crate) fn carried_of_with(
 /// refitted hull) is planned, and the payload adds the rigs in its bay
 /// ([`carried_of`]). A hull whose unit record boot held plans nothing
 /// (`PlanError::Unreadable`; reviewer F6).
-pub(crate) fn basis(ctx: &Ctx<'_>, view: &HullView<'_>, occupants: u32) -> Result<Basis, String> {
-    basis_with(ctx.w, view, occupants, &|endpoint, good| {
+pub(crate) fn basis(
+    ctx: &impl Reads,
+    view: &HullView<'_>,
+    occupants: u32,
+) -> Result<Basis, String> {
+    basis_with(ctx.world(), view, occupants, &|endpoint, good| {
         // Doc 48e (48c #6): the planner weighs what the hold holds, lots and all.
         crate::port_tick::read_held(ctx, endpoint, good)
     })
@@ -2019,35 +2059,31 @@ pub(crate) fn site_reserve_on(
 }
 
 /// **The leg home with the hold full of ore** (doc 20b RK-1; SM.8's owed "the planner's
-/// cargo mass"): [`site_reserve_on`] over the plan's window with the hold's unreserved ore room
-/// aboard ([`ship::hold_unreserved_kg`], by mass: volume binds first for bulky ore, so this is
-/// the most any fill weighs), as [`SITE_HOME_LADEN`], or [`SITE_HOME_LADEN_GROUNDED`] when no
-/// route lifts that load. The stores need no such line (a pad stay's charge stops at the leg
+/// cargo mass"): the tonnes of ore she can still take, and [`site_reserve_on`] over the plan's window
+/// with them aboard ([`ship::hold_unreserved_kg`], by mass: volume binds first for bulky ore, so this is
+/// the most any fill weighs). The stores need no such figure (a pad stay's charge stops at the leg
 /// home's crew-days, `crate::port::site::landed_charge`), but the propellant does: from
 /// Rheasilvia a Dray-P's full hold (86 t) burns 49 t home against the 37 t the filing holds
 /// back. Advice only: the filing still holds back [`SITE_HOME`]'s reserve (SM.2's decision 7).
-/// `None` for a hold that takes no ore or under a tonne of room, or when a read or the plan
-/// fails (logged).
-fn laden_home_line(
-    ctx: &Ctx<'_>,
+/// `None` for a hold that takes no ore or under a tonne of room, or when a read fails.
+pub(crate) fn laden_home(
+    ctx: &(impl Reads + SurfaceReads),
     view: &HullView<'_>,
     basis: &Basis,
     out: &PassagePlan,
     site: &PortDef,
     from_venue: &CanonicalId,
-    port: &str,
-) -> Option<String> {
-    let w: &World = ctx.w;
+) -> Option<(u64, Result<Reserve, PlanError>)> {
+    let w = ctx.world();
     let read = |endpoint: EndpointRef, good: &CanonicalId| {
         crate::port_tick::read_held(ctx, endpoint, good)
     };
-    let read_rig = |tv: ObjId| crate::port::site_map::SurfaceReads::rig(ctx, tv);
+    let read_rig = |tv: ObjId| ctx.rig(tv);
     let rigs: Vec<ObjId> = crate::port::tv::live_on_hull(w, view.hull())
         .iter()
         .map(|lease| lease.tv)
         .collect();
     let cargo_kg = ship::hold_unreserved_kg(w, view, &rigs, &read, &read_rig)?;
-    let cargo = (cargo_kg / 1_000).to_string();
     if cargo_kg < 1_000 {
         return None;
     }
@@ -2062,6 +2098,22 @@ fn laden_home_line(
         PLAN_WINDOW_DAYS,
         cargo_kg,
     );
+    Some((cargo_kg / 1_000, reserve))
+}
+
+/// [`laden_home`] as [`SITE_HOME_LADEN`], or [`SITE_HOME_LADEN_GROUNDED`] when no route lifts that load.
+/// `None` when the plan fails too (logged).
+fn laden_home_line(
+    ctx: &Ctx<'_>,
+    view: &HullView<'_>,
+    basis: &Basis,
+    out: &PassagePlan,
+    site: &PortDef,
+    from_venue: &CanonicalId,
+    port: &str,
+) -> Option<String> {
+    let (cargo_t, reserve) = laden_home(ctx, view, basis, out, site, from_venue)?;
+    let cargo = cargo_t.to_string();
     match reserve {
         Ok(reserve) => Some(
             SITE_HOME_LADEN
@@ -2074,7 +2126,7 @@ fn laden_home_line(
         Err(PlanError::Landing { .. }) => Some(
             SITE_HOME_LADEN_GROUNDED
                 .replace("{cargo}", &cargo)
-                .replace("{name}", &name_of(w, view.hull()))
+                .replace("{name}", &name_of(ctx.w, view.hull()))
                 .replace("{port}", port),
         ),
         Err(error) => {
@@ -2172,6 +2224,25 @@ pub(crate) fn settled_stores_line(ctx: &Ctx<'_>, view: &HullView<'_>) -> Option<
     )
 }
 
+/// **The places that `via=` takes for `routes`**: those that a listed route calls at before its end.
+pub(crate) fn via_options(w: &World, routes: &[CanonicalId]) -> Vec<CanonicalId> {
+    let pack = w
+        .module_state::<TacsimStore>()
+        .and_then(|store| report_ports(store, w).0);
+    let mut places: Vec<CanonicalId> = pack
+        .into_iter()
+        .flat_map(|pack| {
+            routes
+                .iter()
+                .flat_map(|route| crate::port::passage::waypoints_of(pack, route))
+        })
+        .cloned()
+        .collect();
+    places.sort();
+    places.dedup();
+    places
+}
+
 /// The display names of a plan's intermediate places (the lane's location
 /// labels), joined `, `.
 fn waypoints(w: &World, plan: &PassagePlan) -> Option<String> {
@@ -2231,16 +2302,44 @@ fn slack_line(
     Ok(format!("{label}: {measures}{tail}."))
 }
 
+/// **The units of `good` that still fit in the hull, and the measures that stop more**, by the market
+/// gate's own functions (`capacity::compartment_for` + `max_more`). `None` for a good she does not carry.
+pub(crate) fn room_for(
+    goods: &crate::definitions::GoodsTable,
+    readings: &[gauges::Reading],
+    good: &CanonicalId,
+) -> Result<Option<(u64, Vec<CanonicalId>)>, capacity::CapacityError> {
+    let comps: Vec<Compartment> = readings.iter().map(|(_, comp, _)| comp.clone()).collect();
+    let Some(comp) = capacity::compartment_for(goods, &comps, good) else {
+        return Ok(None);
+    };
+    let contents = readings
+        .iter()
+        .find(|(id, _, _)| *id == comp.id)
+        .map(|(_, _, contents)| contents.clone())
+        .unwrap_or_default();
+    capacity::max_more(goods, &comp, &contents, good).map(Some)
+}
+
+/// The words of the measures that stop a load.
+pub(crate) fn measure_words(
+    goods: &crate::definitions::GoodsTable,
+    measures: &[CanonicalId],
+) -> String {
+    let words: Vec<String> = measures
+        .iter()
+        .map(|measure| gauges::measure_word(goods, measure))
+        .collect();
+    words.join(" and ")
+}
+
 /// `+ship/plan`'s line 3: every good this port's vendors ask, authored order,
-/// that the hull accepts, with the units that still fit and the binding measures
-/// (`capacity::compartment_for` + `max_more`, the market gate's own functions).
-/// `None` when the board asks nothing the hull carries.
+/// that the hull accepts, with [`room_for`] it. `None` when the board asks nothing the hull carries.
 fn room_line(
     goods: &crate::definitions::GoodsTable,
     def: &PortDef,
     readings: &[gauges::Reading],
 ) -> Result<Option<String>, capacity::CapacityError> {
-    let comps: Vec<Compartment> = readings.iter().map(|(_, comp, _)| comp.clone()).collect();
     let mut asked: Vec<&CanonicalId> = Vec::new();
     for ask in def.vendors.iter().flat_map(|vendor| vendor.asks.iter()) {
         if !asked.contains(&&ask.good) {
@@ -2249,27 +2348,15 @@ fn room_line(
     }
     let mut parts: Vec<String> = Vec::new();
     for good in asked {
-        let Some(comp) = capacity::compartment_for(goods, &comps, good) else {
+        let (Some(def), Some((more, bound))) = (goods.good(good), room_for(goods, readings, good)?)
+        else {
             continue;
         };
-        let Some(def) = goods.good(good) else {
-            continue;
-        };
-        let contents = readings
-            .iter()
-            .find(|(id, _, _)| *id == comp.id)
-            .map(|(_, _, contents)| contents.clone())
-            .unwrap_or_default();
-        let (more, bound) = capacity::max_more(goods, &comp, &contents, good)?;
-        let words: Vec<String> = bound
-            .iter()
-            .map(|measure| gauges::measure_word(goods, measure))
-            .collect();
         parts.push(format!(
             "{} {more} {} ({})",
             def.label,
             gauges::unit_word(def),
-            words.join(" and ")
+            measure_words(goods, &bound)
         ));
     }
     Ok((!parts.is_empty()).then(|| format!("Room on this board: {}.", parts.join(", "))))
@@ -2380,6 +2467,29 @@ fn plan_dark(name: &str) -> String {
         .replace(NOTHING_BURNED, "")
 }
 
+/// **Whether `+ship/plan` works out a passage to `dest` at all**, and the site that `dest` is, if it
+/// is one: a site whose pad is not ready plans nothing (doc 20 cut SM.2, lead override 3), nor does a
+/// ship with a rig out or a loaded hopper (doc 20 cut SM.3b, lead ruling 7), nor one that the filing
+/// refuses by the carrier's loss table (doc 36 cut GC.3) or for the bay's mass and volume (GC.4; doc
+/// 36a lane 3, P2-6). `port.passage` asks it too.
+///
+/// # Errors
+///
+/// The line that says why not.
+pub(crate) fn plan_gate<'w>(
+    ctx: &'w impl Reads,
+    view: &HullView<'_>,
+    dest: &Destination,
+) -> Result<Option<(CanonicalId, &'w PortDef)>, String> {
+    let w = ctx.world();
+    let name = name_of(w, view.hull());
+    let site_dest = site_gate(w, dest).map_err(|closed| closed.line)?;
+    bay_gate(ctx, view, &name).map_err(|refused| refused.line)?;
+    crate::carrier_damage::lift_refusal(w, view.hull())
+        .or_else(|| crate::surface::tow::bay_over_line(w, view.hull(), &name))
+        .map_or(Ok(site_dest), Err)
+}
+
 /// One destination's block of `+ship/plan` (lines 1–7).
 fn plan_block(
     ctx: &Ctx<'_>,
@@ -2393,22 +2503,10 @@ fn plan_block(
         .module_state::<TacsimStore>()
         .and_then(TacsimStore::goods)
         .ok_or_else(|| "the goods table is not loaded".to_owned())?;
-    // Doc 20 cut SM.2 (lead override 3): a site whose pad is not ready plans nothing.
-    let site_dest = match site_gate(w, dest) {
+    let site_dest = match plan_gate(ctx, view, dest) {
         Ok(site_dest) => site_dest,
-        Err(closed) => return Ok(vec![format!("Plan for {}:", dest.port), closed.line]),
+        Err(line) => return Ok(vec![format!("Plan for {}:", dest.port), line]),
     };
-    // Doc 20 cut SM.3b (lead ruling 7): a rig out or a loaded hopper plans nothing either.
-    if let Err(refused) = bay_gate(ctx, view, &name_of(w, view.hull())) {
-        return Ok(vec![format!("Plan for {}:", dest.port), refused.line]);
-    }
-    // Doc 36a lane 3 (P2-6): the dry run reads the filing's own refusals — the carrier's loss
-    // table (doc 36 cut GC.3) and the bay's mass and volume (GC.4) — where it read a plan.
-    if let Some(line) = crate::carrier_damage::lift_refusal(w, view.hull())
-        .or_else(|| crate::surface::tow::bay_over_line(w, view.hull(), &name_of(w, view.hull())))
-    {
-        return Ok(vec![format!("Plan for {}:", dest.port), line]);
-    }
     let mut plan = plan_on(w, basis, &dest.routes);
     // Doc 20 cut SM.2 (Q-20-7): at a site berth the plan carries the stay's charge the
     // filing would make.
@@ -2513,8 +2611,8 @@ fn plan_block(
         "Stores {} crew-days (locker {}; {locker}).",
         plan.crew_days, basis.locker
     ));
-    // Doc 19 cut A.8 (D-19-22): the throttle that would fit, when the asked one
-    // does not even with the tank and the locker full.
+    // Doc 19 cut A.8 (D-19-22), B-575: the throttle that would fit, when the asked one
+    // does not, with the tank and the locker full or else as they stand.
     // Doc 20 cut SM.2 (decision 7): on a site's pad the hint reads the pools aboard.
     let on_pad =
         matches!(berth_of(w, view.hull()), Berth::Docked { def, .. } if def.site.is_some());
@@ -2601,7 +2699,8 @@ fn plan_block(
     Ok(lines)
 }
 
-/// **The `Throttle:` line** ([`THROTTLE_FITS`], [`THROTTLE_NONE`]; doc 19 cut A.8,
+/// **The `Throttle:` line of `+ship/plan`, and of a live departure that is refused for a short
+/// tank or locker** ([`THROTTLE_FITS`], [`THROTTLE_NONE`]; doc 19 cut A.8,
 /// D-19-22): the plan is re-based with the tank and the locker filled to their
 /// capacities (today's pools swapped for the compartments' limits); when the plan
 /// at the asked throttle still burns more than the tank holds or needs more
@@ -2612,9 +2711,13 @@ fn plan_block(
 /// throttle's passage outlasts the locker). `None` when the plan fits as asked,
 /// or when nothing can be read.
 ///
+/// **B-575**: when full ones would do as asked and what is aboard does not, the line is of
+/// what is aboard ([`THROTTLE_FITS_ABOARD`], or [`THROTTLE_NONE_ABOARD`] with what is
+/// missing), for a captain with no money for fuel. No later day is looked for then: at a port
+/// she can bunker.
+///
 /// **Doc 20 cut SM.2** (decision 7): `on_pad` — the berth is a site's pad, where
-/// nothing is sold — reads the tank and the locker aboard instead of their capacities
-/// ([`THROTTLE_FITS_PAD`], [`THROTTLE_NONE_PAD`]), so a lift whose leg home overruns
+/// nothing is sold — reads the tank and the locker aboard alone, so a lift whose leg home overruns
 /// the tank at the asked throttle names the one that fits what she carries (the
 /// filing held that leg home back at its landing floor).
 ///
@@ -2640,6 +2743,101 @@ pub(crate) fn throttle_hint(
     on_pad: bool,
     site: Option<(&PortDef, &CanonicalId)>,
 ) -> Option<String> {
+    use crate::port::chart::WINDOW_DAYS;
+    let fit = |aboard: bool, later: bool| {
+        throttle_fit(w, goods, basis, readings, routes, aboard, site, later)
+    };
+    let full = if on_pad { None } else { fit(false, true) };
+    let aboard = full.is_none();
+    let fit = match full {
+        Some(fit) => fit,
+        None => fit(true, on_pad)?,
+    };
+    let pools = if aboard { "as they stand" } else { "full" };
+    let line = match fit {
+        ThrottleFit::Today(throttle, (plan, None)) => if aboard {
+            THROTTLE_FITS_ABOARD
+        } else {
+            THROTTLE_FITS
+        }
+        .replace("{throttle}", &throttle.to_string())
+        .replace("{burn}", &plan.burn_t.to_string())
+        .replace("{days}", &plan.crew_days.to_string())
+        .replace("{passage}", &ic_days(plan.total_s)),
+        ThrottleFit::Today(throttle, (plan, Some(reserve))) => THROTTLE_FITS_SITE
+            .replace("{pools}", pools)
+            .replace("{throttle}", &throttle.to_string())
+            .replace("{burn}", &plan.burn_t.to_string())
+            .replace("{home}", &reserve.burn_t.to_string())
+            .replace("{days}", &plan.crew_days.to_string())
+            .replace("{home_days}", &reserve.crew_days.to_string())
+            .replace("{passage}", &ic_days(plan.total_s)),
+        ThrottleFit::Later(least, offset, day) => THROTTLE_LATER_SITE
+            .replace("{min}", &least.to_string())
+            .replace("{pools}", pools)
+            .replace("{date}", &crate::sky::epoch_date(day))
+            .replace("{offset}", &offset.to_string()),
+        // On a pad the days of the window were looked at too, so the line for a site says so.
+        ThrottleFit::Never(least, nearest) => match site {
+            Some(_) if on_pad || !aboard => THROTTLE_NONE_SITE.to_owned(),
+            None if !aboard => THROTTLE_NONE.to_owned(),
+            Some(_) | None => none_aboard(basis, site.is_some(), &nearest),
+        }
+        .replace("{min}", &least.to_string())
+        .replace("{pools}", pools)
+        .replace("{window}", &WINDOW_DAYS.to_string()),
+    };
+    Some(line)
+}
+
+/// [`THROTTLE_NONE_ABOARD`] but for its `{min}`: what the `nearest` reading needs and `basis` lacks.
+fn none_aboard(basis: &Basis, site: bool, (throttle, reading): &(u32, HintReading)) -> String {
+    let (burn, days) = reading_needs(reading);
+    let short = [
+        (burn.saturating_sub(basis.tank), "t of reaction mass"),
+        (days.saturating_sub(basis.locker), "crew-days of stores"),
+    ];
+    let missing: Vec<String> = short
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, unit)| format!("{n} {unit}"))
+        .collect();
+    let what = if site {
+        "the passage and the leg home"
+    } else {
+        "this load"
+    };
+    THROTTLE_NONE_ABOARD
+        .replace("{what}", what)
+        .replace("{throttle}", &throttle.to_string())
+        .replace("{missing}", &missing.join(" and "))
+}
+
+/// What [`throttle_fit`] found for a passage that does not fit as asked.
+#[derive(Clone, Debug)]
+pub(crate) enum ThrottleFit {
+    /// This throttle fits now: the passage at it, with a site's leg home.
+    Today(u32, HintReading),
+    /// None fits now. This one does so many IC days from now, at that IC moment.
+    Later(u32, i64, i64),
+    /// None fits, from this one up. The one that comes nearest, with the passage at it: the
+    /// fastest that the tank is enough for, or else the slowest, which burns least.
+    Never(u32, (u32, HintReading)),
+}
+
+/// **What [`throttle_hint`] says, as values**, by its rule. `port.passage` asks for the tank and the
+/// locker `aboard`, and not for full ones. A later day is looked for only with `later`: it is up to a year of plans.
+#[allow(clippy::too_many_arguments)] // the hint's whole context
+pub(crate) fn throttle_fit(
+    w: &World,
+    goods: &crate::definitions::GoodsTable,
+    basis: &Basis,
+    readings: &[gauges::Reading],
+    routes: &[CanonicalId],
+    aboard: bool,
+    site: Option<(&PortDef, &CanonicalId)>,
+    later: bool,
+) -> Option<ThrottleFit> {
     use crate::port::chart::{WINDOW_DAYS, first_day};
     use crate::port::passage::{DAY_SECS, MAX_THROTTLE_PERMILLE};
     let mass = CanonicalId::new(MASS_KG).ok()?;
@@ -2661,8 +2859,8 @@ pub(crate) fn throttle_hint(
             })
             .min()
     };
-    let (tank_cap, locker_cap, payload) = if on_pad {
-        // On a pad: the pools as they stand, the payload as it is.
+    let (tank_cap, locker_cap, payload) = if aboard {
+        // The pools as they stand, the payload as it is.
         (basis.tank, basis.locker, basis.payload)
     } else {
         let tank_cap = capacity(compartment(&tank_row.stowage)?, tank_row)?;
@@ -2678,7 +2876,6 @@ pub(crate) fn throttle_hint(
             .checked_add(locker_cap.checked_mul(locker_kg)?)?;
         (tank_cap, locker_cap, payload)
     };
-    let pools = if on_pad { "as they stand" } else { "full" };
     // The basis the hint plans on: the pools at what the line assumes (the site reserve
     // reads them for the home payload).
     let mut full = basis.clone();
@@ -2691,8 +2888,9 @@ pub(crate) fn throttle_hint(
     let lane = (&sky, pack);
     // One reading at `throttle`, `offset` IC days on: the passage out and, for a site, the
     // leg home it holds back — none when the passage out alone overruns the tank (the sum
-    // does then too, and the reserve's plans are spared).
-    let at = |throttle: u32, offset: i64| -> Option<HintReading> {
+    // does then too, and the reserve's plans are spared). `whole` spares nothing, for a reading
+    // whose figures are printed though it does not fit.
+    let read = |throttle: u32, offset: i64, whole: bool| -> Option<HintReading> {
         let mut b = full.clone();
         b.spec.drive.throttle_permille = throttle;
         b.depart_ic = offset
@@ -2700,11 +2898,11 @@ pub(crate) fn throttle_hint(
             .and_then(|secs| basis.depart_ic.checked_add(secs))?;
         let plan = plan_on_sky(lane, &b, routes).ok()?;
         let reserve = match site {
-            Some((def, from)) if plan.burn_t <= tank_cap => {
+            Some((def, from)) if whole || plan.burn_t <= tank_cap => {
                 // The arrival day's leg home first: the window's worst is at least it, so
                 // a reading that overruns on it is refused without the window's plans.
                 let first = site_reserve_on(w, lane, &b, &plan, def, from, 0, 0).ok()?;
-                if plan.burn_t.saturating_add(first.burn_t) > tank_cap {
+                if !whole && plan.burn_t.saturating_add(first.burn_t) > tank_cap {
                     Some(first)
                 } else {
                     Some(site_reserve_on(w, lane, &b, &plan, def, from, PLAN_WINDOW_DAYS, 0).ok()?)
@@ -2714,6 +2912,7 @@ pub(crate) fn throttle_hint(
         };
         Some((plan, reserve))
     };
+    let at = |throttle: u32, offset: i64| read(throttle, offset, false);
     let burn_fits = |reading: &HintReading| reading_needs(reading).0 <= tank_cap;
     let fits = |reading: &HintReading| {
         let (burn, days) = reading_needs(reading);
@@ -2732,77 +2931,43 @@ pub(crate) fn throttle_hint(
     let found = highest_fitting(lo, MAX_THROTTLE_PERMILLE, |t| {
         at(t, 0).is_some_and(|reading| burn_fits(&reading))
     })
-    .and_then(|throttle| Some((throttle, at(throttle, 0)?)))
-    .filter(|(_, reading)| fits(reading));
-    let line = match (found, site) {
-        (Some((throttle, (plan, _))), None) => if on_pad {
-            THROTTLE_FITS_PAD
-        } else {
-            THROTTLE_FITS
+    .and_then(|throttle| Some((throttle, at(throttle, 0)?)));
+    let nearest = match found {
+        Some((throttle, reading)) if fits(&reading) => {
+            return Some(ThrottleFit::Today(throttle, reading));
         }
-        .replace("{throttle}", &throttle.to_string())
-        .replace("{burn}", &plan.burn_t.to_string())
-        .replace("{days}", &plan.crew_days.to_string())
-        .replace("{passage}", &ic_days(plan.total_s)),
-        (None, None) => if on_pad {
-            THROTTLE_NONE_PAD
-        } else {
-            THROTTLE_NONE
-        }
-        .replace("{min}", &lo.to_string()),
-        (Some((throttle, (plan, reserve))), Some(_)) => {
-            let reserve = reserve?;
-            THROTTLE_FITS_SITE
-                .replace("{pools}", pools)
-                .replace("{throttle}", &throttle.to_string())
-                .replace("{burn}", &plan.burn_t.to_string())
-                .replace("{home}", &reserve.burn_t.to_string())
-                .replace("{days}", &plan.crew_days.to_string())
-                .replace("{home_days}", &reserve.crew_days.to_string())
-                .replace("{passage}", &ic_days(plan.total_s))
-        }
-        (None, Some(_)) => {
-            // Nothing fits today: the floor on each later day of `+chart`'s window (the IC
-            // year), when the sky moves (under a constant sky every day reads as today).
-            let moving = w
-                .module_state::<TacsimStore>()
-                .is_some_and(|store| store.config().time.ephemeris.rate != 0);
-            let later = if moving {
-                first_day(WINDOW_DAYS, |offset| {
-                    at(lo, offset).is_some_and(|reading| fits(&reading))
-                })
-            } else {
-                None
-            };
-            match later {
-                Some(offset) => {
-                    let day = offset
-                        .checked_mul(i64::from(DAY_SECS))
-                        .and_then(|secs| basis.depart_ic.checked_add(secs))?;
-                    THROTTLE_LATER_SITE
-                        .replace("{min}", &lo.to_string())
-                        .replace("{pools}", pools)
-                        .replace("{date}", &crate::sky::epoch_date(day))
-                        .replace("{offset}", &offset.to_string())
-                }
-                None => THROTTLE_NONE_SITE
-                    .replace("{min}", &lo.to_string())
-                    .replace("{pools}", pools)
-                    .replace("{window}", &WINDOW_DAYS.to_string()),
-            }
-        }
+        Some(tank_fits) => tank_fits,
+        None => (lo, read(lo, 0, true)?),
     };
-    Some(line)
+    // Nothing fits today: for a site, the floor on each later day of `+chart`'s window (the IC
+    // year), when the sky moves (under a constant sky every day reads as today).
+    let moving = w
+        .module_state::<TacsimStore>()
+        .is_some_and(|store| store.config().time.ephemeris.rate != 0);
+    let day = (later && moving && site.is_some())
+        .then(|| {
+            first_day(WINDOW_DAYS, |offset| {
+                at(lo, offset).is_some_and(|reading| fits(&reading))
+            })
+        })
+        .flatten();
+    let Some(offset) = day else {
+        return Some(ThrottleFit::Never(lo, nearest));
+    };
+    let day = offset
+        .checked_mul(i64::from(DAY_SECS))
+        .and_then(|secs| basis.depart_ic.checked_add(secs))?;
+    Some(ThrottleFit::Later(lo, offset, day))
 }
 
 /// One reading of [`throttle_hint`]: the passage out and, for a site destination, the leg
 /// home it holds back.
-type HintReading = (PassagePlan, Option<Reserve>);
+pub(crate) type HintReading = (PassagePlan, Option<Reserve>);
 
 /// The tonnes and crew-days a [`HintReading`] needs: the passage's, plus the leg home's (a site
 /// reading with no reserve overran the tank on the passage out alone, so its sum overruns
 /// too).
-fn reading_needs((plan, reserve): &HintReading) -> (u64, u64) {
+pub(crate) fn reading_needs((plan, reserve): &HintReading) -> (u64, u64) {
     let (home_t, home_days) = reserve.map_or((0, 0), |r| (r.burn_t, r.crew_days));
     (
         plan.burn_t.saturating_add(home_t),
@@ -3025,7 +3190,7 @@ pub(crate) fn site_gate<'w>(
 /// [`DepartRefusalKind::TvOut`], [`DepartRefusalKind::HopperLoaded`] or
 /// [`DepartRefusalKind::PlanDark`].
 pub(crate) fn bay_gate(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     view: &HullView<'_>,
     name: &str,
 ) -> Result<(), DepartRefusal> {
@@ -3055,7 +3220,7 @@ pub(crate) enum RigSkip {
 ///
 /// As [`bay_gate`].
 pub(crate) fn bay_gate_with(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     view: &HullView<'_>,
     name: &str,
     skip: RigSkip,
@@ -3113,17 +3278,17 @@ impl LeaveBehind {
 /// **The detachment's units out from `hull`** (doc 32 cut CF.5; Q-H10): every open DT flight the
 /// hull launched that is not one of its rigs, with its phase.
 fn detachment_out(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     hull: ObjId,
     rigs: &[(u8, ObjId)],
 ) -> Result<Vec<(ObjId, crate::detachment::sortie::Phase, CanonicalId)>, ()> {
     let Some(h) = ctx
-        .w
+        .world()
         .module_state::<crate::detachment::sortie::SortieHandles>()
     else {
         return Ok(Vec::new());
     };
-    let Some(index) = ctx.action_state(&h.index, &()).map_err(|_| ())? else {
+    let Some(index) = ctx.record(&h.index, &()).map_err(|_| ())? else {
         return Ok(Vec::new());
     };
     let mut out = Vec::new();
@@ -3131,10 +3296,10 @@ fn detachment_out(
         if rigs.iter().any(|(_, tv)| tv == unit) {
             continue;
         }
-        let Some(head) = ctx.action_state(&h.heads, unit).map_err(|_| ())? else {
+        let Some(head) = ctx.record(&h.heads, unit).map_err(|_| ())? else {
             continue;
         };
-        let Some(flight) = ctx.action_state(&h.flights, &head.flight).map_err(|_| ())? else {
+        let Some(flight) = ctx.record(&h.flights, &head.flight).map_err(|_| ())? else {
             continue;
         };
         if flight.carrier == hull && flight.phase.open() && flight.key.unit == *unit {
@@ -3156,7 +3321,7 @@ fn detachment_out(
 /// As [`bay_gate`].
 #[allow(clippy::too_many_lines)] // one ordered walk of the rigs, then the hoppers
 pub(crate) fn bay_gate_leaving(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     view: &HullView<'_>,
     name: &str,
     skip: RigSkip,
@@ -3167,7 +3332,7 @@ pub(crate) fn bay_gate_leaving(
         Where, doing_words, drilling_words, ramp_label, site_name, site_of_domain, where_is,
     };
     use DepartRefusalKind as K;
-    let w: &World = ctx.w;
+    let w = ctx.world();
     let hull = view.hull();
     let dark = || refusal(K::PlanDark, PLAN_DARK.replace("{name}", name));
     let mut left: Vec<ObjId> = Vec::new();
@@ -3688,6 +3853,76 @@ pub(crate) fn clearance_open<'w>(
     })
 }
 
+/// **Where a departure is bound.**
+#[derive(Clone, Debug)]
+pub(crate) struct Bound {
+    /// The port, or the orbital cluster or body in open space.
+    pub(crate) dest: Destination,
+    /// In open space: the body that she is flown to.
+    pub(crate) body: Option<CanonicalId>,
+}
+
+/// **Where `word` takes a live departure from `def`**: a port that `def` clears for, else an orbital
+/// cluster or a body. `+ship/undock` and `port.passage` ask it.
+///
+/// # Errors
+///
+/// [`DepartRefusalKind::NoRoute`].
+pub(crate) fn bound_for(w: &World, def: &PortDef, word: &str) -> Result<Bound, DepartRefusal> {
+    let dests = destinations(w, def);
+    if let Some(dest) = match_destination(&dests, word) {
+        return Ok(Bound {
+            dest: dest.clone(),
+            body: None,
+        });
+    }
+    let Some((venue, port, body)) = resolve_space_undock_destination(w, word) else {
+        let line = no_route(&port_name(def), &dests);
+        return Err(refusal(DepartRefusalKind::NoRoute, line));
+    };
+    let routes = def.routes.values().next().cloned().unwrap_or_default();
+    Ok(Bound {
+        dest: Destination {
+            venue,
+            port,
+            routes,
+        },
+        body: Some(body),
+    })
+}
+
+/// **The passage to `bound` from `def`**, on `basis` with the captain's options applied.
+///
+/// # Errors
+///
+/// [`plan_refusal`]'s, or [`DepartRefusalKind::PlanDark`] (logged).
+pub(crate) fn plan_bound(
+    w: &World,
+    hull: ObjId,
+    basis: &Basis,
+    def: &PortDef,
+    bound: &Bound,
+) -> Result<PassagePlan, DepartRefusal> {
+    let routes = &bound.dest.routes;
+    let plan = match &bound.body {
+        Some(body) => {
+            let asked = basis.spec.drive.throttle_permille != DEFAULT_THROTTLE_PERMILLE;
+            plan_space_undock_on(w, basis, &def.location, body, routes, asked)
+        }
+        None => plan_on(w, basis, routes),
+    };
+    plan.map_err(|error| {
+        let name = name_of(w, hull);
+        plan_refusal(w, &name, error).unwrap_or_else(|error| {
+            tracing::warn!(hull = hull.0, %error, "tacsim: a departure could not plan the passage");
+            refusal(
+                DepartRefusalKind::PlanDark,
+                PLAN_DARK.replace("{name}", &name),
+            )
+        })
+    })
+}
+
 /// **Every check before a departure is filed, then the filing** (doc 18 cut IC9's
 /// `+ship/undock` body, factored for IC11's depart step; lead rulings L4, L13, L14,
 /// L21, L28 of IC9, L8 of IC11): exactly the undock's refusals in its order — the
@@ -3702,7 +3937,7 @@ pub(crate) fn clearance_open<'w>(
 /// [`DepartRefusal`], typed.
 #[allow(clippy::too_many_lines)] // one ordered refusal list
 pub(crate) fn prepare_departure(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     pilot: ObjId,
     hull: ObjId,
     dest_word: &str,
@@ -3710,7 +3945,7 @@ pub(crate) fn prepare_departure(
     queued: Queued,
 ) -> Result<DepartFiling, DepartRefusal> {
     use DepartRefusalKind as K;
-    let w: &World = ctx.w;
+    let w = ctx.world();
     let Berthed {
         burn,
         last_seq,
@@ -3722,38 +3957,28 @@ pub(crate) fn prepare_departure(
     } = clearance_open(w, pilot, hull, || crate::port::passenger::store::list(ctx))?;
     let name = name_of(w, hull);
     let dark = || refusal(K::PlanDark, PLAN_DARK.replace("{name}", &name));
-    let here = port_name(def);
-    let dests = destinations(w, def);
     // Doc 18 cut IC14 row 25: a queued depart resolves its stored venue word exactly;
     // the live `+ship/undock` keeps the prefix matcher.
-    let found = match queued {
-        Queued::Live => match_destination(&dests, dest_word),
-        Queued::Order { .. } => match_destination_exact(&dests, dest_word),
-    };
-    let space_dest = if found.is_none() && queued == Queued::Live {
-        resolve_space_undock_destination(w, dest_word)
-    } else {
-        None
-    };
-    let (dest_venue, port, dest_routes, site_dest) = match (found, space_dest.as_ref()) {
-        (Some(dest), _) => {
-            let dest = dest.clone();
-            let port = dest.port.to_string();
-            // Doc 20 cut SM.2 (lead override 3): a site whose pad is not ready takes no
-            // departure (its lines never gate the desk, so they gate the passage here).
-            let site_dest = site_gate(w, &dest)?;
-            (dest.venue, port, dest.routes, site_dest)
-        }
-        (None, Some((venue_cid, port_label, _))) => (
-            venue_cid.clone(),
-            port_label.clone(),
-            def.routes.values().next().cloned().unwrap_or_default(),
-            None,
-        ),
-        (None, None) => {
-            return Err(refusal(K::NoRoute, no_route(&here, &dests)));
+    let bound = match queued {
+        Queued::Live => bound_for(w, def, dest_word)?,
+        Queued::Order { .. } => {
+            let dests = destinations(w, def);
+            let found = match_destination_exact(&dests, dest_word);
+            let dest =
+                found.ok_or_else(|| refusal(K::NoRoute, no_route(&port_name(def), &dests)))?;
+            Bound {
+                dest: dest.clone(),
+                body: None,
+            }
         }
     };
+    // Doc 20 cut SM.2 (lead override 3): a site whose pad is not ready takes no
+    // departure (its lines never gate the desk, so they gate the passage here).
+    let site_dest = match bound.body {
+        None => site_gate(w, &bound.dest)?,
+        Some(_) => None,
+    };
+    let port = bound.dest.port.clone();
     // Doc 32 cut CF.3 (Q-H10): a carrier in a field is the field's until it settles. Doc 32 F-6
     // (cut CF.7): a live departure may take it out of the field, on the bay gate's confirmation
     // below; a queued one never presumes it.
@@ -3784,44 +4009,22 @@ pub(crate) fn prepare_departure(
         tracing::warn!(hull = hull.0, %error, "tacsim: a departure could not read the passage's basis");
         dark()
     })?;
-    let explicit_throttle = options.throttle_permille != DEFAULT_THROTTLE_PERMILLE;
     let basis = apply_options(basis, options);
-    let mut plan = if let Some((_, _, anchor_body)) = &space_dest {
-        plan_space_undock_on(
-            w,
-            &basis,
-            &def.location,
-            anchor_body,
-            &dest_routes,
-            explicit_throttle,
-        )
-        .map_err(|error| {
-            plan_refusal(w, &name, error).unwrap_or_else(|error| {
-                tracing::warn!(hull = hull.0, %error, "tacsim: a departure could not plan the space passage");
-                dark()
-            })
-        })?
-    } else {
-        plan_on(w, &basis, &dest_routes).map_err(|error| {
-            plan_refusal(w, &name, error).unwrap_or_else(|error| {
-                tracing::warn!(hull = hull.0, %error, "tacsim: a departure could not plan the passage");
-                dark()
-            })
-        })?
-    };
+    let mut plan = plan_bound(w, hull, &basis, def, &bound)?;
     // Doc 20 cut SM.2: the stay's charge, the leg home a site holds back, the tank and the
     // locker — the checks the queue's dry run reads through the same function.
     let site = site_dest.as_ref().map(|(_, site)| *site);
     let arrival = match hold_back(w, hull, &name, &basis, &port, def, site, &mut plan) {
         Ok(arrival) => arrival,
         Err(mut refused) => {
-            // The SM.2 fixer (the lead's item 2): a live departure for a site whose tank or
-            // locker cannot hold the leg home back names the throttle (or the day) that
-            // would. A queued depart's waiting note keeps the bare sentence: the hint moves
-            // with the sky, and a note is re-told whenever its text changes.
+            // The SM.2 fixer (the lead's item 2) and B-575: a live departure whose tank or
+            // locker is short names the throttle (or, for a site, the day) that would do, as
+            // `+ship/plan` does; none for a body in open space, where the server chooses it. A
+            // queued depart's waiting note keeps the bare sentence: the hint moves with the sky,
+            // and a note is re-told whenever its text changes.
             if queued == Queued::Live
                 && matches!(refused.kind, K::TankShort | K::StoresShort)
-                && let Some(site) = site
+                && bound.body.is_none()
                 && let Some(goods) = w.module_state::<TacsimStore>().and_then(TacsimStore::goods)
                 && let Ok(readings) = ship::readings_of(ctx, &view)
                 && let Some(hint) = throttle_hint(
@@ -3829,9 +4032,9 @@ pub(crate) fn prepare_departure(
                     goods,
                     &basis,
                     &readings,
-                    &dest_routes,
+                    &bound.dest.routes,
                     def.site.is_some(),
-                    Some((site, &def.venue)),
+                    site.map(|site| (site, &def.venue)),
                 )
             {
                 refused.line = format!("{}\n{hint}", refused.line);
@@ -3862,9 +4065,9 @@ pub(crate) fn prepare_departure(
     // and the post-exit filing/launch itself all run strict `mush_sim::depart_ineligible`.
     let live_field_exit = queued == Queued::Live && crate::field::field_of_unit(w, hull).is_some();
     let launch_refusal = if live_field_exit {
-        mush_sim::depart_ineligible_after_field_exit(ctx, hull, &def_route)
+        mush_sim::depart_ineligible_after_field_exit(w, hull, &def_route)
     } else {
-        mush_sim::depart_ineligible(ctx, hull, &def_route)
+        mush_sim::depart_ineligible(w, hull, &def_route)
     };
     if let Some(why) = launch_refusal {
         tracing::info!(hull = hull.0, %why, "tacsim: a departure: the launch dry run refused");
@@ -3890,7 +4093,7 @@ pub(crate) fn prepare_departure(
     let pending = PendingVoyage {
         seq,
         pilot,
-        to_venue: dest_venue,
+        to_venue: bound.dest.venue,
         vault: basis.vault.0,
         occupants: basis.occupants,
         payload_kg: basis.payload,
@@ -4469,15 +4672,30 @@ pub(crate) fn launch_hold(
                        clearance down",
             "tacsim: a burned launch is held"
         );
-        let line = LAUNCH_HELD
-            .replace("{name}", &name_of(ctx.w, hull))
-            .replace("{port}", &venue_name(ctx.w, &pending.to_venue));
+        let line = held_line(ctx.w, hull, pending);
         notify(ctx, pending.pilot, &line);
+        // No record says it. What ends the hold is written in her voyage.
+        crate::panel_marks::voyage_changed(ctx.w, hull);
     }
     state.launch_backoff.insert(hull.0, state.fires);
     // Doc 18 cut IC14 row 20 (lead ruling L16): already paged, so a held step — never
     // the walk's generic refusal warning, which re-fired every backoff cycle.
     Step::Held
+}
+
+/// [`LAUNCH_HELD`] for `hull`'s `pending` passage.
+pub(crate) fn held_line(w: &World, hull: ObjId, pending: &PendingVoyage) -> String {
+    LAUNCH_HELD
+        .replace("{name}", &name_of(w, hull))
+        .replace("{port}", &venue_name(w, &pending.to_venue))
+}
+
+/// **Whether `hull`'s clearance is held** ([`launch_hold`]): from the page until she launches or the
+/// clearance is stood down. A restart forgets it, and the first fire that holds her again says so.
+pub(crate) fn launch_held(w: &World, hull: ObjId) -> bool {
+    pending_of(w, hull).is_some()
+        && w.module_state::<PortTickState>()
+            .is_some_and(|state| state.launch_warned.contains(&hull.0))
 }
 
 /// **The launch's pull verification** (top of every fire; no swap): a launch
@@ -4586,8 +4804,7 @@ pub(crate) fn launch_retell(ctx: &mut Ctx<'_>, state: &PortTickState) {
 
 /// **Stand a hull's clearance down** (staff): the pending passage cleared with its
 /// sequence kept, the pilot told [`CLEARANCE_STOOD_DOWN`]; a burned ticket is
-/// kept as the record and nothing is refunded (lead ruling L30). Touches no tick
-/// RAM: the next fire's [`launch_prune`] drops it.
+/// kept as the record and nothing is refunded (lead ruling L30).
 ///
 /// # Errors
 ///
@@ -4608,6 +4825,11 @@ pub(crate) fn clear_cmd(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<String, CmdErr
         )));
     }
     clear_pending(ctx, hull, pending.seq);
+    // That this one was held says nothing of the next, which the pilot may file before the next fire.
+    if let Some(state) = ctx.w.module_state_mut::<PortTickState>() {
+        state.launch_warned.remove(&hull.0);
+        state.launch_backoff.remove(&hull.0);
+    }
     let port = venue_name(ctx.w, &pending.to_venue);
     let line = CLEARANCE_STOOD_DOWN
         .replace("{name}", &name_of(ctx.w, hull))

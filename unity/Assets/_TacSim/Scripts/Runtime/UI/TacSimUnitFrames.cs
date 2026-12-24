@@ -1,4 +1,6 @@
 using System;
+using TacSim.Net;
+using TacSim.Space;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -207,9 +209,21 @@ namespace TacSim.UI
             ConfigureTargetActionPill(_targetAct3Btn, _targetAct3Label, show3, action3Label, (show1 ? 1 : 0) + (show2 ? 1 : 0), visCount, action3Interactable);
         }
 
+        /// <summary>
+        /// Draws the actions of the card from the rows of their orders (Q-53-1), in the order of the actions. `also` is
+        /// false when the order would change nothing.
+        /// </summary>
+        public void ShowTargetOrders(SpaceFlightController space, params (PortGateButton gate, bool also)[] orders)
+        {
+            var buttons = new[] { _targetAct1Btn, _targetAct2Btn, _targetAct3Btn };
+            for (int i = 0; i < orders.Length; i++)
+                TacSimOrderButton.Show(buttons[i], space, orders[i].gate, orders[i].also, keepPlace: true);
+        }
+
         private static void ConfigureTargetActionPill(Button btn, Text lbl, bool visible, string text, int slotIdx, int totalVisible, bool interactable)
         {
             if (btn == null) return;
+            TacSimOrderButton.Clear(btn);
             btn.gameObject.SetActive(visible);
             btn.interactable = visible && interactable;
             if (!visible) return;

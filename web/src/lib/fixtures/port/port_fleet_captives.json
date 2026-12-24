@@ -69,6 +69,7 @@
   "commanded_hull_id": "#411",
   "enabled": true,
   "hull_refused_text": null,
+  "no_ship_text": null,
   "now_ic": 285971,
   "now_utc": 285971,
   "params": {

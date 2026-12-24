@@ -14,7 +14,7 @@ type Frame = Record<string, unknown>;
 /** How long an answer takes, unless a test makes it longer. */
 export const LATENCY_MS = 20;
 const STARTED_UTC = 1_797_967_200;
-const TRADE_SECTIONS = ["listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator"];
+const TRADE_SECTIONS = ["listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator", "simulator_history"];
 
 /** One sample file, such as `port_fleet.json`. */
 export function sample(file: string): Frame {
@@ -44,8 +44,14 @@ export class RecordedServer implements WebSocketLike {
         sample(`port_${name}.json`),
       ]),
     ),
-    // This sample answers a request that named no section, so it does not say which it has.
-    "port.trade": { ...sample("port_trade.json"), params: { sections: TRADE_SECTIONS } },
+    // This sample answers a request that named no section, so it does not say which it has. The last matches
+    // come only when they are named, and have a sample of their own.
+    "port.trade": {
+      ...sample("port_trade.json"),
+      simulator_history: sample("port_trade_matches.json")["simulator_history"],
+      params: { sections: TRADE_SECTIONS },
+    },
+    party: sample("party.json"),
     scenes: sample("scenes.json"),
     intel: sample("intel.json"),
     "tactics.contacts": sample("tactics_contacts.json"),

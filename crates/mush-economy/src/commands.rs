@@ -428,7 +428,7 @@ pub fn resolve_org_visible(ctx: &Ctx<'_>, s: &str) -> Option<mush_org::OrgId> {
     let id = resolve_org_any(ctx, s)?;
     let store = ctx.w.module_state::<mush_org::OrgStore>()?;
     let hidden = store.state().org(id).is_some_and(|o| o.hidden);
-    if hidden && !may_see_org(ctx, id) {
+    if hidden && !may_see_org(ctx.w, ctx.actor, id) {
         return None;
     }
     Some(id)
@@ -526,7 +526,7 @@ pub fn render_principal(ctx: &impl Asks, p: &PrincipalId) -> String {
             let Some(org) = state.org(*o) else {
                 return format!("org:{o}");
             };
-            if org.hidden && !may_see_org(ctx, *o) {
+            if org.hidden && !may_see_org(ctx.world(), ctx.asker(), *o) {
                 return "an organization".to_string();
             }
             format!("org:{} (#{o})", org.name)
@@ -539,16 +539,16 @@ pub fn render_principal(ctx: &impl Asks, p: &PrincipalId) -> String {
 /// member, or a grantee — the same two rosters
 /// [`crate::principal_holders`] walks, without the capability filter, because
 /// "may know it exists" is a wider question than "may spend its money".
-pub(crate) fn may_see_org(ctx: &impl Asks, org: mush_org::OrgId) -> bool {
-    if api::is_staff(ctx.world(), ctx.asker()) {
+pub(crate) fn may_see_org(w: &World, actor: ObjId, org: mush_org::OrgId) -> bool {
+    if api::is_staff(w, actor) {
         return true;
     }
-    let Some(store) = ctx.world().module_state::<mush_org::OrgStore>() else {
+    let Some(store) = w.module_state::<mush_org::OrgStore>() else {
         return false;
     };
     let state = store.state();
-    state.members_in(org).any(|m| m.member == ctx.asker())
-        || state.grants_in(org).any(|g| g.grantee == ctx.asker())
+    state.members_in(org).any(|m| m.member == actor)
+        || state.grants_in(org).any(|g| g.grantee == actor)
 }
 
 /// §4.5 view standing over an asset: staff, its title owner, its assignee, or a
@@ -688,12 +688,12 @@ pub fn render_org_listed(ctx: &Ctx<'_>, org: mush_org::OrgId) -> String {
 /// behind [`render_org_listed`], made public in E6b so a ruleset can omit a hidden
 /// vendor's listings rather than refuse them (G3, scenario 12).
 #[must_use]
-pub fn may_list_org(ctx: &Ctx<'_>, org: mush_org::OrgId) -> bool {
-    let Some(store) = ctx.w.module_state::<mush_org::OrgStore>() else {
+pub fn may_list_org(w: &World, actor: ObjId, org: mush_org::OrgId) -> bool {
+    let Some(store) = w.module_state::<mush_org::OrgStore>() else {
         return false;
     };
     let hidden = store.state().org(org).is_some_and(|o| o.hidden);
-    !hidden || may_see_org(ctx, org)
+    !hidden || may_see_org(w, actor, org)
 }
 
 /// The account half of the existence-hiding rule (§4.5): a refusal touching an

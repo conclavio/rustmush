@@ -2,34 +2,11 @@
 //! passage is a `Wanted` passage on that venue's board. The fare is the traveller's opening
 //! figure, negotiated by `+passage/offer`; the passage pays on arrival.
 
-use mush_core::{ObjId, ObjKind, World};
+use mush_core::{ObjKind, World};
 use mush_economy::Amount;
 use mush_org::PrincipalId;
 
 use super::store::{self, Phase};
-
-/// Concise summary when `npc` is an authored traveller standing at their origin port, funded and
-/// unbooked, ready to negotiate paid passage (`$` overhead marker).
-#[must_use]
-pub(crate) fn awaiting_passage_summary(w: &World, npc: ObjId) -> Option<String> {
-    if !w.get(npc).is_some_and(|o| o.kind == ObjKind::Npc) {
-        return None;
-    }
-    let def = super::traveller(w, npc)?;
-    if !super::at_station(w, npc, &def.origin) || !super::economy::may_accept(w, npc) {
-        return None;
-    }
-    // Until the bookings are ready the traveller may be booked already, as for [`services`].
-    if !store::projection_ready(w)
-        || store::list_world(w)
-            .into_iter()
-            .any(|row| row.npc == npc && matches!(row.phase, Phase::Booked | Phase::Aboard))
-    {
-        return None;
-    }
-    let dest = crate::port::passenger::port_title(w, &def.destination);
-    Some(format!("Seeking paid passage to {dest}"))
-}
 
 /// **The travellers waiting for passage on `venue`'s board**: each authored traveller standing in
 /// the port with a funded purse and no passage booked or under way. A traveller already

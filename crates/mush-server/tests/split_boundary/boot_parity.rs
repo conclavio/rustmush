@@ -284,16 +284,24 @@ fn expected_panels() -> Vec<&'static str> {
         "tactics.unit",
         "tactics.vitals",
         "tactics.contacts",
+        // Doc 53 unit CL.45a: the declared operations that the reader may know, a pulled feed.
+        "campaign",
         "mail",
+        // Doc 53 unit CL.43: the reader's homes and invitations, a pulled feed.
+        "home",
         // S1/S4 + CRIT-17: the atlas composes after `mush-housing` (after every
         // deny-only `MoveAttempt` hook) and before `mush-weather`, and the map
         // frame is the feed it publishes.
         "atlas.map",
+        // Doc 53c, unit CL.44: the reader's journey, watch and holds, a pulled feed.
+        "atlas.travel",
         "weather",
         // Doc 53 unit CL.27: the reader's parties and invitations, a pulled feed.
         "party",
         "worldgen.draft",
         "llm.dashboard",
+        // Doc 53 unit CL.46: the reader's own proposals and standing, a pulled feed.
+        "build",
         "npc.thinking",
         "intel",
     ];
@@ -304,8 +312,10 @@ fn expected_panels() -> Vec<&'static str> {
     // and no `.vitals` feed — doc 16 §3.3 leaves M32's `TacticalUnit` cells the
     // one damage authority, so the sheet declares no health track to publish.
     panels.push("tacsim.sheet");
-    // Structured quest markers, dialog offers, tracker, and completed history.
+    // Structured dialog offers, tracker, and completed history.
     panels.push("tacsim.quests");
+    // Doc 53 unit CL.14b: the pushed marks over people, registered right after the quests.
+    panels.push("tacsim.marks");
     // Doc 19 cut A.3b: the sky chart's feed, registered by the tacsim layer with
     // its port verbs — before `arena_bridge::register` and so before the arena's.
     panels.push("sky.chart");
@@ -333,6 +343,9 @@ fn expected_panels() -> Vec<&'static str> {
     panels.push("port.fleet");
     panels.push("port.operations");
     panels.push("port.network");
+    // Doc 53c CL.7: a voyage before it is filed, and the pushed answer to a plan filed whole.
+    panels.push("port.passage");
+    panels.push("port.plan");
     panels.push("port.jobs");
     // 16b cut T.2: the arena's cockpit frame feed, registered by the TacSim LAYER
     // (module `tacsim`) rather than by the sheet (module `pilot`) — hence after

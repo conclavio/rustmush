@@ -1,0 +1,238 @@
+{
+  "aboard_docked_port_name": "Stickney Yards",
+  "active_hull_id": "#449",
+  "commanded_hull_id": "#449",
+  "enabled": true,
+  "hull_refused_text": null,
+  "hulls": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "aboard": true,
+        "berth_arrears": {
+          "debts": [],
+          "total_minor": 0,
+          "total_text": "0.00cr"
+        },
+        "berth_state": "docked",
+        "board_blocked_text": "You are already aboard.",
+        "can_board": false,
+        "can_leave": true,
+        "can_order": true,
+        "can_seal": false,
+        "can_undock": true,
+        "can_unseal": false,
+        "class": "Dray",
+        "damage_summary": null,
+        "hull_id": "#449",
+        "hull_name": "Passenger Moth",
+        "is_active": true,
+        "is_commanded": true,
+        "leave_blocked_text": null,
+        "mark": "FPC-D-0403",
+        "may_set_posture": true,
+        "may_trade_hold": true,
+        "mind": {
+          "holds_hull": false,
+          "license_id": null,
+          "name": null,
+          "record_unreadable": false,
+          "state": "none"
+        },
+        "order_blocked_text": null,
+        "orders_plan": {
+          "author_id": "#895",
+          "can_pause": true,
+          "can_resume": false,
+          "cursor_step_id": 1,
+          "departs_utc": null,
+          "forecasts_from_utc": null,
+          "hold": null,
+          "inflight": null,
+          "max_step_count": 16,
+          "next_due": {
+            "due_utc": null,
+            "state": "next_tick",
+            "step_id": 1,
+            "text": "order 1 on the next tick.",
+            "waits_for": null
+          },
+          "next_step_id": 4,
+          "pause_blocked_text": null,
+          "recent_log": {
+            "rows": [],
+            "total": 0,
+            "truncated": false
+          },
+          "record_unreadable": false,
+          "resume_blocked_text": "The sailing plan is running; there is nothing to resume.",
+          "rev": 3,
+          "state": "running",
+          "steps": {
+            "rows": [
+              {
+                "attempt": 1,
+                "awaited_ic": null,
+                "can_move": true,
+                "can_skip": true,
+                "can_strike": true,
+                "forecast": {
+                  "cut_by_text": null,
+                  "unit_price_minor": 45000,
+                  "unit_price_text": "450.00cr",
+                  "units": 2,
+                  "vendor_name": "Kasei Metals"
+                },
+                "id": 1,
+                "move_blocked_text": null,
+                "move_max": 3,
+                "move_min": 1,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "position": 1,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": null,
+                "state": "pending",
+                "strike_blocked_text": null,
+                "summary": "buy structural alloy stock, 2 t, not over 500.00cr/t",
+                "venue": "stickney",
+                "what": {
+                  "good": "structural_alloys",
+                  "good_label": "structural alloy stock",
+                  "kind": "buy",
+                  "max_unit_price_minor": 50000,
+                  "on_short": "partial",
+                  "qty": 2
+                }
+              },
+              {
+                "attempt": 1,
+                "awaited_ic": null,
+                "can_move": true,
+                "can_skip": true,
+                "can_strike": true,
+                "forecast": {
+                  "cut_by_text": "it would be passed over: no house here buys instrument boards, crated.",
+                  "unit_price_minor": null,
+                  "unit_price_text": null,
+                  "units": 0,
+                  "vendor_name": null
+                },
+                "id": 2,
+                "move_blocked_text": null,
+                "move_max": 3,
+                "move_min": 1,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "position": 2,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": null,
+                "state": "pending",
+                "strike_blocked_text": null,
+                "summary": "sell instrument boards, crated, all",
+                "venue": "stickney",
+                "what": {
+                  "good": "instrument_boards",
+                  "good_label": "instrument boards, crated",
+                  "kind": "sell",
+                  "min_unit_price_minor": null,
+                  "on_short": "partial",
+                  "qty": "all"
+                }
+              },
+              {
+                "attempt": 1,
+                "awaited_ic": null,
+                "can_move": true,
+                "can_skip": true,
+                "can_strike": true,
+                "forecast": null,
+                "id": 3,
+                "move_blocked_text": null,
+                "move_max": 3,
+                "move_min": 1,
+                "port": "stickney_port",
+                "port_name": "Stickney Yards",
+                "position": 3,
+                "refusals": 0,
+                "retry_utc": null,
+                "skip_blocked_text": null,
+                "state": "pending",
+                "strike_blocked_text": null,
+                "summary": "depart for Ceres Freeport at 11:23 UTC today, via Kirkwood Depot",
+                "venue": "stickney",
+                "what": {
+                  "crew_ids": [
+                    "#801"
+                  ],
+                  "daily_utc_secs": null,
+                  "daily_utc_text": null,
+                  "kind": "depart",
+                  "not_before_utc": 300197,
+                  "on_fail": "hold",
+                  "throttle_permille": null,
+                  "to": {
+                    "port": "ceres_port",
+                    "port_name": "Ceres Freeport",
+                    "venue": "ceres"
+                  },
+                  "via": "kirkwood_depot",
+                  "via_label": "Kirkwood Depot",
+                  "when": "at",
+                  "window_utc_secs": null
+                }
+              }
+            ],
+            "total": 3,
+            "truncated": false
+          },
+          "total_step_count": 3,
+          "unfinished_step_count": 3
+        },
+        "port": "stickney_port",
+        "port_name": "Stickney Yards",
+        "posture": "return",
+        "seal_blocked_text": "The Passenger Moth carries no core; her drive ROM flies a filed plan and decides nothing.",
+        "set_posture_blocked_text": null,
+        "standing": "charter",
+        "status_line": "Passenger Moth (Dray): docked Stickney Yards, Visiting Berth Gallery.",
+        "undock_blocked_text": null,
+        "unit": "tacsim.unit.dray",
+        "unseal_blocked_text": "The Passenger Moth has no mind sealed aboard to unseal.",
+        "venue": "stickney",
+        "voyage": {
+          "departed": null,
+          "last_seq": 1,
+          "legs": [],
+          "passage": null,
+          "pending": null,
+          "record_unreadable": false,
+          "stopped_text": null
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "no_ship_text": null,
+  "now_ic": 292997,
+  "now_utc": 292997,
+  "params": {
+    "sections": [
+      "hulls"
+    ]
+  },
+  "port": null,
+  "port_name": null,
+  "revisions": {
+    "port.fleet/hulls": 7
+  },
+  "schema": {
+    "id": "port.fleet",
+    "version": 1
+  },
+  "started_utc": 5122,
+  "venue": null
+}

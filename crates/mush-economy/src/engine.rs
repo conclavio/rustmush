@@ -726,6 +726,55 @@ pub(crate) fn leaves_enough(
     Err(EconomyError::InsufficientAvailable(account.id))
 }
 
+/// Whether `account` has `amount` left to promise.
+pub(crate) fn covers_placement(account: &Account, amount: Amount) -> Result<(), EconomyError> {
+    let left = account
+        .available()
+        .and_then(|available| available.checked_sub(amount))
+        .ok_or(EconomyError::Overflow)?;
+    leaves_enough(account, left, true)
+}
+
+/// **What a placement of `amount` asks of its account, apart from the money**: that it is open, has
+/// a floor and room for a hold beside the `placed` that the same plan puts there, and is
+/// `actor`'s to spend from.
+pub(crate) fn placeable<'s>(
+    snapshot: &'s EconomySnapshot,
+    auth: &dyn AuthEval,
+    actor: &PrincipalId,
+    account: AccountId,
+    amount: Amount,
+    placed: usize,
+) -> Result<&'s Account, EconomyError> {
+    if amount.is_negative() || amount.is_zero() {
+        return Err(EconomyError::HoldAmountNotPositive);
+    }
+    let acct = snapshot
+        .account(account)
+        .ok_or(EconomyError::NoSuchAccount(account))?;
+    if acct.status != AccountStatus::Active {
+        return Err(EconomyError::InactiveAccount(account));
+    }
+    // Invariant 23: `CreditPolicy::permits` is vacuous on an unbounded
+    // floor, so a reservation there would reserve nothing at all - the
+    // account would still fund every debit that ignored it.
+    if acct.credit.floor.is_none() {
+        return Err(EconomyError::HoldOnUnboundedAccount(account));
+    }
+    if snapshot.active_holds_on(account) + placed >= MAX_ACTIVE_HOLDS_PER_ACCOUNT {
+        return Err(EconomyError::TooLarge(
+            "too many active holds on one account",
+        ));
+    }
+    // Invariant 25: a reservation is a PROMISE TO PAY, so it needs debit
+    // authority - asked as the negative probe, because crediting is free.
+    let probe = amount.checked_neg().ok_or(EconomyError::Overflow)?;
+    if !auth.authorize(actor, acct, probe) {
+        return Err(EconomyError::Unauthorized);
+    }
+    Ok(acct)
+}
+
 fn validate_inner(
     plan: &EconomyPlan,
     snapshot: &EconomySnapshot,
@@ -1621,34 +1670,9 @@ fn resolve_hold_ops(
                 purpose,
                 expires,
             } => {
-                if amount.is_negative() || amount.is_zero() {
-                    return Err(EconomyError::HoldAmountNotPositive);
-                }
-                let acct = snapshot
-                    .account(*account)
-                    .ok_or(EconomyError::NoSuchAccount(*account))?;
-                if acct.status != AccountStatus::Active {
-                    return Err(EconomyError::InactiveAccount(*account));
-                }
-                // Invariant 23: `CreditPolicy::permits` is vacuous on an unbounded
-                // floor, so a reservation there would reserve nothing at all - the
-                // account would still fund every debit that ignored it.
-                if acct.credit.floor.is_none() {
-                    return Err(EconomyError::HoldOnUnboundedAccount(*account));
-                }
                 let mine = placed_count.entry(*account).or_insert(0);
+                placeable(snapshot, env.auth, actor, *account, *amount, *mine)?;
                 *mine += 1;
-                if snapshot.active_holds_on(*account) + *mine > MAX_ACTIVE_HOLDS_PER_ACCOUNT {
-                    return Err(EconomyError::TooLarge(
-                        "too many active holds on one account",
-                    ));
-                }
-                // Invariant 25: a reservation is a PROMISE TO PAY, so it needs debit
-                // authority - asked as the negative probe, because crediting is free.
-                let probe = amount.checked_neg().ok_or(EconomyError::Overflow)?;
-                if !env.auth.authorize(actor, acct, probe) {
-                    return Err(EconomyError::Unauthorized);
-                }
                 let id = HoldId(
                     env.next_hold_id
                         .checked_add(minted)

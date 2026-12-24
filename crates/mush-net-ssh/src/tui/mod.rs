@@ -26,6 +26,7 @@ pub mod chat_offers;
 mod cockpit_text;
 pub mod desk;
 mod detachment;
+pub mod exchange_desk;
 pub mod ground_tactics;
 pub mod helm;
 pub mod keys;
@@ -45,9 +46,11 @@ pub mod replay;
 pub mod screen;
 pub mod sheet;
 pub mod sound;
+pub mod space_orders;
 pub mod space_tactics;
 pub mod squad_desk;
 pub mod trade_desk;
+pub mod void_offer;
 pub mod world_desk;
 
 pub use app::{

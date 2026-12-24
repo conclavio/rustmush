@@ -1010,6 +1010,31 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     }
     assert_eq!(granted, 1, "CLEARANCE_GRANTED is told once");
 
+    // Her captain has no seat on the bridge, so `@journey` tells them nothing. The feed has every leg.
+    let listed = run(&mut rig.tw, pilot, "@journey");
+    assert_eq!(listed.trim(), "No carrier journeys.");
+    let depart = t.plan.depart_ic;
+    let first_due = depart + 72_927;
+    let leg = |to: &str, secs: i64, due: Option<i64>| {
+        serde_json::json!({
+            "to_name": to, "ic_secs": secs, "due_ic": due, "is_done": due.is_none(),
+        })
+    };
+    let sent = feed_voyage(&mut rig, pilot);
+    let legs = [
+        leg("Kirkwood", 72_927, Some(first_due)),
+        leg("Stickney Yards", 284_926, Some(depart + 357_853)),
+    ];
+    assert_eq!(sent["legs"], serde_json::json!(legs));
+    assert_eq!(sent["stopped_text"], serde_json::Value::Null);
+    // A guest aboard reads the voyage as before, and none of its legs.
+    let guest = guest_aboard(&mut rig, &row);
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot);
+    let theirs = trade_ship(&mut rig, guest)["voyage"].clone();
+    for key in ["stopped_text", "due_ic", "to_name"] {
+        assert!(!theirs.to_string().contains(key), "{theirs}");
+    }
+
     // The under-way renders.
     let ship = run(&mut rig.tw, pilot, "+ship");
     assert!(
@@ -1029,6 +1054,27 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         travel.contains("You are aboard the Salt Moth, under way: leg 1 of 2, bound for Stickney Yards; it arrives in "),
         "{travel}"
     );
+    // CL.44: the feed of travel has her kind and her name, and leaves her passage to `port.trade`.
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        pilot,
+        "atlas.travel",
+        serde_json::json!({ "sections": ["journey"] }),
+    );
+    let aboard = serde_json::json!({
+        "kind": "ship",
+        "vehicle": "Salt Moth",
+        "way": null,
+        "at": null,
+        "next": null,
+        "arrival_ic": null,
+        "held": null,
+        "destination": null,
+        "can_cancel": false,
+        "cancel_blocked_text": "You are not traveling.",
+        "turns_back": false,
+    });
+    assert_eq!(frame["journey"], aboard);
     let report = status(&mut rig.tw);
     assert!(report.contains(", 1 under way."), "{report}");
 
@@ -1076,6 +1122,14 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     let arrival = journey(&rig.tw, hull)
         .and_then(|j| j.arrival_at())
         .expect("resumed arrival instant");
+    // The picket held her, so she comes later, and nobody knows from the journey when she passed it.
+    assert!(arrival > depart + 357_853);
+    let legs = [
+        leg("Kirkwood", 72_927, None),
+        leg("Stickney Yards", 284_926, Some(arrival)),
+    ];
+    let sent = feed_voyage(&mut rig, pilot);
+    assert_eq!(sent["legs"], serde_json::json!(legs));
     let events = to_ic(&mut rig, arrival - 3_600);
     assert!(!said(&rig.tw, &events, pilot).contains("docks at"));
     let events = to_ic(&mut rig, arrival);
@@ -1095,6 +1149,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         Some(gallery),
         "the hull projects into P01"
     );
+    assert_eq!(feed_voyage(&mut rig, pilot)["legs"], serde_json::json!([]));
     match tacsim::port::ship::berth_of(rig.tw.world(), hull) {
         tacsim::port::ship::Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "stickney"),
         other => panic!("the hull is not docked at Stickney: {other:?}"),
@@ -1208,12 +1263,17 @@ fn ic9_undock_refusals_move_nothing() {
         out.contains("Plan for Stickney Yards, by way of Kirkwood Depot:"),
         "{out}"
     );
-    // Doc 19 cut A.8 (D-19-22): 52 t against today's 50 t is short, but the plan
-    // fits the tank and the locker filled to capacity, so no `Throttle:` line.
+    // B-575: 52 t against today's 50 t is short. A full tank would do as asked, so the
+    // `Throttle:` line is of the 50 t aboard.
     assert!(out.contains("(tank 50 t; 2 t short)"), "{out}");
+    let hint = throttle_lines(&out);
+    let [hint] = hint[..] else {
+        panic!("one Throttle: line: {out}");
+    };
+    let hint = hint.to_owned();
     assert!(
-        !out.lines().any(|l| l.starts_with("Throttle:")),
-        "a full tank fits: {out}"
+        hint.starts_with("Throttle: with the tank and locker as they stand, throttle="),
+        "{hint}"
     );
     let out = run(&mut rig.tw, pilot, "+ship/plan stickney throttle=100");
     assert!(out.contains("throttle= is 250 to 1000 permille"), "{out}");
@@ -1238,6 +1298,7 @@ fn ic9_undock_refusals_move_nothing() {
         ),
         "{out}"
     );
+    assert_eq!(throttle_lines(&out), [hint], "the plan's own line: {out}");
     assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
     // No route.
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock pallas");
@@ -1354,172 +1415,6 @@ fn ic9_undock_refusals_move_nothing() {
 }
 
 // ---------------------------------------------------------------------------
-// The held launch and its terminal
-// ---------------------------------------------------------------------------
-
-/// **A held launch pages and recovers** (reviewer F2/F10; L29, L31): a paused
-/// destination holds the burned launch (told once, no journey, the pending kept),
-/// a resumed one launches the frozen plan at its own `depart_ic`; a revoked lease
-/// holds it too, and staff stand it down with `@tacsim/port clear`.
-#[test]
-#[allow(clippy::too_many_lines)]
-fn ic9_a_held_launch_pages_and_recovers() {
-    let (mut rig, pilot, row) = aboard_with_load(1, 53, 19);
-    let hull = ObjId(row.hull);
-    let vault = hold_vault(&rig.tw, &row);
-    let pending = undock_and_burn(&mut rig, pilot, hull);
-    let stickney = domain_of(&rig.tw, "stickney_port");
-    let _ = run(&mut rig.tw, GOD, &format!("@domain/pause {stickney}"));
-    let held = LAUNCH_HELD
-        .replace("{name}", "Salt Moth")
-        .replace("{port}", "Stickney Yards");
-    let mut told = 0;
-    for _ in 0..30 {
-        let events = fire_quietly(&mut rig);
-        told += said(&rig.tw, &events, pilot).matches(&held).count();
-    }
-    assert_eq!(told, 1, "the pilot is told once");
-    assert!(journey(&rig.tw, hull).is_none(), "no journey while held");
-    assert_eq!(
-        voyage(&rig.tw, hull).and_then(|v| v.pending),
-        Some(pending.clone()),
-        "the pending is kept"
-    );
-    assert_eq!(pool(&mut rig.tw, vault, "propellant"), 1, "debited once");
-    let _ = run(&mut rig.tw, GOD, &format!("@domain/resume {stickney}"));
-    let mut granted = 0;
-    for _ in 0..(LAUNCH_GRACE_FIRES + 4) {
-        let events = fire_quietly(&mut rig);
-        granted += said(&rig.tw, &events, pilot)
-            .matches("Clearance granted.")
-            .count();
-    }
-    let j = journey(&rig.tw, hull).expect("launched after the resume");
-    assert_eq!(
-        j.departed().at,
-        pending.plan.depart_ic,
-        "the frozen plan's own instant"
-    );
-    assert_eq!(granted, 1, "CLEARANCE_GRANTED is told once");
-    assert_eq!(
-        pool(&mut rig.tw, vault, "propellant"),
-        1,
-        "still debited once"
-    );
-
-    // A revoked lease holds the launch; staff stand it down.
-    let (mut rig, pilot, row) = aboard_with_load(1, 53, 19);
-    let hull = ObjId(row.hull);
-    let pending = undock_and_burn(&mut rig, pilot, hull);
-    let lease = tacsim::port::live_charter(rig.tw.world(), pilot)
-        .expect("a live charter")
-        .contract;
-    let _ = run(&mut rig.tw, GOD, &format!("@contract/cancel #{}", lease.0));
-    assert!(tacsim::port::live_charter(rig.tw.world(), pilot).is_none());
-    let events = fire_quietly(&mut rig);
-    assert!(
-        said(&rig.tw, &events, pilot).contains(&held),
-        "the pilot is told"
-    );
-    assert!(
-        journey(&rig.tw, hull).is_none(),
-        "a revoked lease never flies"
-    );
-    // A non-staff clear is refused; a clear stands the clearance down.
-    let refused = run(
-        &mut rig.tw,
-        pilot,
-        &format!("@tacsim/port clear #{}", hull.0),
-    );
-    assert!(
-        voyage(&rig.tw, hull).and_then(|v| v.pending).is_some(),
-        "{refused}"
-    );
-    let events = rig.tw.run(GOD, &format!("@tacsim/port clear #{}", hull.0));
-    let staff = said(&rig.tw, &events, GOD);
-    assert!(
-        staff.contains(&format!(
-            "Clearance {} for #{} stood down; the ticket, if burned, is kept as the record and \
-             nothing is refunded.",
-            pending.seq, hull.0
-        )),
-        "{staff}"
-    );
-    assert!(
-        said(&rig.tw, &events, pilot).contains(
-            "The Salt Moth's clearance for Stickney Yards was stood down by the port. Nothing \
-             burned is returned."
-        ),
-        "the pilot is told"
-    );
-    let v = voyage(&rig.tw, hull).expect("the voyage");
-    assert!(v.pending.is_none());
-    assert_eq!(v.last_seq, pending.seq, "the sequence is kept");
-    assert!(
-        ticket(&mut rig.tw, hull, pending.seq).is_some(),
-        "the ticket is the record"
-    );
-    let out = run(&mut rig.tw, GOD, &format!("@tacsim/port clear #{}", hull.0));
-    assert!(
-        out.contains(&format!("#{} has no clearance on file.", hull.0)),
-        "{out}"
-    );
-    let out = run(&mut rig.tw, pilot, "+ship/leave");
-    assert!(!out.contains("has clearance"), "{out}");
-}
-
-/// **A burned launch never flies with its pilot ashore** (L14 at the executed
-/// step; reviewer F1): staff take the pilot off the docked hull after the burn
-/// lands; the launch holds (told once, no journey, the pending kept) until the
-/// pilot is placed back aboard, then flies the frozen plan at its own `depart_ic`.
-#[test]
-fn ic9_a_pilot_moved_ashore_holds_the_launch() {
-    let (mut rig, pilot, row) = aboard_with_load(1, 53, 19);
-    let hull = ObjId(row.hull);
-    let pending = undock_and_burn(&mut rig, pilot, hull);
-    support::with_ctx(&mut rig.tw, |ctx| {
-        mush_sim::unplace(ctx, pilot, "staff took the pilot ashore").expect("unplaces")
-    });
-    let gallery = c01(&rig.tw);
-    teleport(&mut rig.tw, pilot, gallery);
-    let held = LAUNCH_HELD
-        .replace("{name}", "Salt Moth")
-        .replace("{port}", "Stickney Yards");
-    let mut told = 0;
-    for _ in 0..(LAUNCH_GRACE_FIRES + 4) {
-        let events = fire_quietly(&mut rig);
-        told += said(&rig.tw, &events, pilot).matches(&held).count();
-    }
-    assert_eq!(told, 1, "the pilot is told once");
-    assert!(
-        journey(&rig.tw, hull).is_none(),
-        "the hull never flies without its pilot"
-    );
-    assert_eq!(
-        voyage(&rig.tw, hull).and_then(|v| v.pending),
-        Some(pending.clone()),
-        "the pending is kept"
-    );
-    // Staff put the pilot back aboard: the next backoff expiry launches.
-    let out = run(
-        &mut rig.tw,
-        GOD,
-        &format!(
-            "@spatial/place/interior #{}=#{},berths",
-            pilot.0,
-            room_of(&row, "airlock").0
-        ),
-    );
-    assert!(out.contains("Placed"), "{out}");
-    for _ in 0..(LAUNCH_GRACE_FIRES + 2) {
-        let _ = fire_quietly(&mut rig);
-    }
-    let j = journey(&rig.tw, hull).expect("launched once the pilot is aboard");
-    assert_eq!(j.departed().at, pending.plan.depart_ic);
-    assert!(voyage(&rig.tw, hull).and_then(|v| v.pending).is_none());
-}
-
-// ---------------------------------------------------------------------------
 // An unreadable sailing plan
 // ---------------------------------------------------------------------------
 
@@ -1626,8 +1521,38 @@ fn feed_undock_refusal(rig: &mut Rig, who: ObjId) -> Option<String> {
     why
 }
 
+/// The ship that `port.trade` shows `who`: the one they are aboard.
+fn trade_ship(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let feed = tacsim::client_sync::PORT_TRADE_FEED;
+    let asked = serde_json::json!({ "sections": ["ship"] });
+    support::pull_feed(&mut rig.tw, who, feed, asked)["ship"].clone()
+}
+
+/// A guest who stands aboard `row`'s ship.
+fn guest_aboard(rig: &mut Rig, row: &HullRow) -> ObjId {
+    let guest = rig.tw.spawn_player("Guest");
+    teleport(&mut rig.tw, guest, room_of(row, "airlock"));
+    guest
+}
+
+/// A guest aboard reads where the ship is and how her passage stands, just as her pilot does in the
+/// same feed, and `port.fleet` has no row of hers for them.
+fn assert_the_guest_reads_the_voyage(rig: &mut Rig, guest: ObjId, pilot: ObjId) {
+    let (theirs, pilots) = (trade_ship(rig, guest), trade_ship(rig, pilot));
+    for key in ["hull_id", "berth_state", "port", "port_name", "voyage"] {
+        assert_eq!(theirs[key], pilots[key], "{key}");
+    }
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let fleet = support::pull_feed(&mut rig.tw, guest, feed, asked);
+    assert_eq!(fleet["hulls"]["total"], 0, "{fleet}");
+}
+
 /// B-540: where `port.fleet` says the reader's one ship is, and whether it shows a passage. Its line
 /// for people names one only then, and so does the line of the room that the reader stands in, aboard.
+/// `port.trade` has the same place, and the moment of her arrival while she is on the lanes, and
+/// `+travel/status` names where she is bound for only then. Whoever answers for the travel interface
+/// says the same.
 fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let frame = support::pull_feed(
         &mut rig.tw,
@@ -1636,15 +1561,50 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
         serde_json::json!({ "sections": ["hulls"] }),
     );
     let row = &frame["hulls"]["rows"][0];
-    let berth = row["berth"].as_str().expect("a word").to_owned();
+    let berth = row["berth_state"].as_str().expect("a word").to_owned();
     let passage = row["voyage"]["passage"].is_object();
+    let ship = trade_ship(rig, who);
+    for key in ["berth_state", "port", "port_name"] {
+        assert_eq!(ship[key], row[key], "{key}");
+    }
+    let arrival = &ship["voyage"]["arrival_ic"];
+    assert_eq!(arrival.is_i64(), passage, "{ship}");
+    assert_eq!(*arrival, row["voyage"]["passage"]["arrival_ic"]);
+    // The legs are those of the passage, and the last ends where and when it does.
+    let legs = row["voyage"]["legs"].as_array().expect("the legs");
+    let end = legs.last().map(|leg| [&leg["to_name"], &leg["due_ic"]]);
+    let bound = [&row["voyage"]["passage"]["to_port_name"], arrival];
+    assert_eq!(end, passage.then_some(bound), "{row}");
     let line = row["status_line"].as_str().expect("a line");
     assert_eq!(line.contains(", leg "), passage, "{row}");
     let look = run(&mut rig.tw, who, "look");
     let mut status = look.lines().filter(|line| line.starts_with("Aboard the "));
     let line = status.next().expect("the line of a room aboard");
     assert_eq!(line.contains(", leg "), passage, "{line}");
+    let status = run(&mut rig.tw, who, "+travel/status");
+    assert_eq!(status.contains(", bound for "), passage, "{status}");
+    let aboard = status.starts_with("You are aboard the ");
+    assert_eq!(aboard, berth != "docked", "{status}");
+    let provider = rig.tw.engine().registry.interface_provider("travel");
+    let provider = provider.expect("the travel interface");
+    let asked = mush_core::AbilityCall {
+        npc: GOD,
+        asker: who,
+    };
+    let none = serde_json::json!({});
+    let told = support::with_ctx(&mut rig.tw, |ctx| {
+        provider.invoke(ctx, asked, "travel.status", &none)
+    });
+    assert_eq!(told.expect("an answer").text, status.trim());
     (berth, passage)
+}
+
+/// The `voyage` of the reader's one ship in `port.fleet`.
+fn feed_voyage(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let frame = support::pull_feed(&mut rig.tw, who, feed, asked);
+    frame["hulls"]["rows"][0]["voyage"].clone()
 }
 
 /// B-541: the port where each step of the reader's plan will run, as `port.fleet` has it.
@@ -3233,8 +3193,8 @@ fn throttle_fits(line: &str) -> (u32, u64, u64, String) {
 /// and, the tank and the locker being full, the `Burn `, `Stores ` and `Passage `
 /// lines read the hint's own burn, crew-days and IC days. (The shipped epoch
 /// Ceres to Stickney plan printing none is asserted in
-/// `ic9_undock_flies_the_lane_and_docks_at_stickney`, and a plan short of today's
-/// tank but fitting a full one in `ic9_undock_refusals_move_nothing`.)
+/// `ic9_undock_flies_the_lane_and_docks_at_stickney`, and the line of a plan short of
+/// today's tank but fitting a full one in `ic9_undock_refusals_move_nothing`.)
 #[test]
 #[allow(clippy::too_many_lines)]
 fn a8_the_plan_names_the_throttle_that_fits() {
@@ -4587,6 +4547,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
 
     // Advance 6 IC hours into the first leg.
     let _ = to_ic(&mut rig, depart_ic + 21_600);
+    let guest = guest_aboard(&mut rig, &row);
 
     let tank_before_decouple = pool(&mut rig.tw, vault_id, "propellant");
     assert!(
@@ -4611,6 +4572,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_berth(&mut rig, pilot_actor),
         ("under_way".to_owned(), true)
     );
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot_actor);
     let (stickney, ceres) = ("stickney_port".to_owned(), "ceres_port".to_owned());
     assert_eq!(
         feed_step_ports(&mut rig, pilot_actor),
@@ -4632,6 +4594,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_berth(&mut rig, pilot_actor),
         ("free_flight".to_owned(), false)
     );
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot_actor);
     // She may dock at any port now, so the plan names none before its next departure.
     assert_eq!(
         feed_step_ports(&mut rig, pilot_actor),
@@ -4774,6 +4737,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_berth(&mut rig, pilot_actor),
         ("docked".to_owned(), false)
     );
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot_actor);
     let ship_after = run(&mut rig.tw, pilot_actor, "+ship");
     assert!(
         ship_after.contains("Stickney Yards"),
@@ -4818,9 +4782,11 @@ fn told_that_she_is_lost(rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig)) 
     });
 }
 
-/// The stories of doc 53 units CL.8a and CL.8b.
+/// The stories of doc 53 unit CL.8.
 #[path = "voyage_bridge.rs"]
 mod bridge;
+#[path = "voyage_orders.rs"]
+mod orders;
 
 /// The matter census line's terms, by name (doc 48 cut EX.0).
 fn matter_terms(tw: &mut TestWorld) -> BTreeMap<String, i128> {
@@ -6739,6 +6705,47 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         "disabled derelict carrier's JourneyState must be Failed, got {:?}",
         j3.state()
     );
+    // Her captain reads why she stopped, without the commands that staff are told, and where.
+    assert!(j3.anomaly().is_some_and(|note| note.contains("@journey")));
+    let frame = support::pull_feed(
+        &mut rig3.tw,
+        pilot3,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["hulls"] }),
+    );
+    let shown = [
+        "/hulls/rows/0/voyage/legs",
+        "/hulls/rows/0/voyage/stopped_text",
+    ];
+    crate::knowing::port_feed_samples::port_sample::hold_sample(
+        "port_fleet_stopped.json",
+        &frame,
+        &shown,
+    )
+    .expect("the sample");
+    let sent = &frame["hulls"]["rows"][0]["voyage"];
+    assert_eq!(sent["passage"], serde_json::Value::Null);
+    let why = "carrier hull disabled into an open-epoch derelict";
+    assert_eq!(sent["stopped_text"], serde_json::json!(why));
+    let legs = sent["legs"].as_array().expect("the legs");
+    let done: Vec<_> = legs.iter().map(|leg| &leg["is_done"]).collect();
+    assert_eq!(done, [true, false], "{sent}");
+    assert!(legs.iter().all(|leg| leg["due_ic"].is_null()), "{sent}");
+    let guest = guest_aboard(&mut rig3, &row3);
+    assert_the_guest_reads_the_voyage(&mut rig3, guest, pilot3);
+    let theirs = trade_ship(&mut rig3, guest).to_string();
+    assert!(!theirs.contains(why), "{theirs}");
+    // Once she lies at a port there is nothing to say of it, though the record stays.
+    let ceres = domain_of(&rig3.tw, "ceres_port");
+    let placed = run(
+        &mut rig3.tw,
+        GOD,
+        &format!("@spatial/place/domain #{}={ceres}", hull3.0),
+    );
+    assert!(placed.contains("Placed"), "{placed}");
+    let sent = feed_voyage(&mut rig3, pilot3);
+    assert_eq!(sent["stopped_text"], serde_json::Value::Null, "{sent}");
+    assert_eq!(sent["legs"], serde_json::json!([]), "{sent}");
     // And `+helm/decouple`, `+helm/burn`, `+helm/autopilot`, and `+helm/dock` are all refused:
     for cmd in [
         "+helm/decouple",
@@ -9829,6 +9836,44 @@ struct TwoTugs {
     frame_b: Option<serde_json::Value>,
 }
 
+/// Staff `@unit/damage` puts `hull`'s drive at its floor, while she is not deployed.
+fn put_drive_down(rig: &mut Rig, hull: ObjId) {
+    let drive = mush_tactics::CellAddr::Section {
+        section: mush_tactics::SectionId::new("drive").expect("the drive section"),
+        cell: mush_tactics::CellId::new(tacsim::definitions::unit::INTERNALS_CELL)
+            .expect("the internals cell"),
+    };
+    let unit = mush_tactics::module::unit_of(rig.tw.world(), hull)
+        .expect("her unit")
+        .clone();
+    let floor = unit.cell(&drive).expect("the drive's internals").min;
+    let plan = mush_tactics::UnitMutationPlan::new(
+        vec![mush_tactics::UnitMutationOp::SetCell {
+            addr: drive.clone(),
+            value: floor,
+        }],
+        Some(unit.revision()),
+        Some("fixture: her drive down".into()),
+    )
+    .expect("the plan");
+    let damaged = run(
+        &mut rig.tw,
+        GOD,
+        &format!(
+            "@unit/damage #{}={}",
+            hull.0,
+            serde_json::to_string(&plan).expect("the plan's JSON")
+        ),
+    );
+    assert_eq!(
+        mush_tactics::module::unit_of(rig.tw.world(), hull)
+            .and_then(|u| u.cell(&drive))
+            .map(|c| c.current),
+        Some(floor),
+        "{damaged}"
+    );
+}
+
 #[allow(clippy::too_many_lines)]
 fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
     let mut rig = stocked();
@@ -9866,40 +9911,7 @@ fn two_tugs_into_kirkwood(drive_down_b: bool) -> TwoTugs {
     let pending_b = undock_and_burn(&mut rig, pilot_b, hull_b);
     let _ = fire_quietly(&mut rig);
     if drive_down_b {
-        let drive = mush_tactics::CellAddr::Section {
-            section: mush_tactics::SectionId::new("drive").expect("the drive section"),
-            cell: mush_tactics::CellId::new(tacsim::definitions::unit::INTERNALS_CELL)
-                .expect("the internals cell"),
-        };
-        let unit = mush_tactics::module::unit_of(rig.tw.world(), hull_b)
-            .expect("SalvorB's unit")
-            .clone();
-        let floor = unit.cell(&drive).expect("the drive's internals").min;
-        let plan = mush_tactics::UnitMutationPlan::new(
-            vec![mush_tactics::UnitMutationOp::SetCell {
-                addr: drive.clone(),
-                value: floor,
-            }],
-            Some(unit.revision()),
-            Some("CR.6 fixture: SalvorB's drive down".into()),
-        )
-        .expect("the plan");
-        let damaged = run(
-            &mut rig.tw,
-            GOD,
-            &format!(
-                "@unit/damage #{}={}",
-                hull_b.0,
-                serde_json::to_string(&plan).expect("the plan's JSON")
-            ),
-        );
-        assert_eq!(
-            mush_tactics::module::unit_of(rig.tw.world(), hull_b)
-                .and_then(|u| u.cell(&drive))
-                .map(|c| c.current),
-            Some(floor),
-            "{damaged}"
-        );
+        put_drive_down(&mut rig, hull_b);
     }
     let flying: Vec<ObjId> = if drive_down_b {
         vec![pilot_a]
@@ -12153,6 +12165,11 @@ fn sfr23_mining_and_sensing_remainders() {
             .is_some(),
         "the emptying draw marks Block A worked out"
     );
+    // Doc 53 unit CL.8d: so the rows of both ways to mine it say that nothing is left.
+    for order in ["+mine/laser", "+mine/drones"] {
+        let line = orders::hold(&mut rig, pilot_1, order).expect("nothing is left");
+        assert!(line.contains("deposit is exhausted"), "{line}");
+    }
 
     // 5. Disconnect `pilot_2` (`Inbound::ConnDown` with `DisconnectKind::Lost`) while `hull_2` is in
     //    `kirkwood_gap_3_1` and verify `execute_linkdead_return_journey` launches `hull_2` back to
@@ -15994,6 +16011,11 @@ fn publish_revision(rig: &mut Rig, who: ObjId, name: &str, source: &str) -> (u64
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         if let Some(found) = saved(rig) {
+            // The space tick runs each second and the port's each fifth, so the count of the turns
+            // also says which of the two is due first in the step after them. With the port's first,
+            // one step of six hours launched a ship and brought her to a cluster near the port. A
+            // [`fire`] has both due, and then each begins its period anew.
+            let _ = fire_quietly(rig);
             return found;
         }
         assert!(
@@ -17519,7 +17541,7 @@ fn with_ctx_keeping<T>(
 
 /// **Doc 49 unit CC.7 (Q-49-12): a hull's magazines persist across check-in, a full engine
 /// restart and check-out.** A chartered Dray is checked out into a bubble's custody, her point
-/// defence fires 300 rounds, and she is checked in. After a restart her unit still holds what she
+/// defence fires 300 rounds and she launches a decoy (doc 53 Q-53-13), and she is checked in. After a restart her unit still holds what she
 /// left, and the next check-out loads it: every round is conserved, and nothing refilled her.
 #[test]
 fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
@@ -17528,9 +17550,11 @@ fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
     let (_pilot, row) = chartered(&mut rig, "Pilot", 1);
     let hull = ObjId(row.hull);
     let rounds = |ship: &tacsim::space::bubble::SpaceShipState| -> Vec<(String, u32)> {
-        ship.pdcs
-            .iter()
+        let rotaries = ship.pdcs.iter();
+        let decoys = ("decoys".to_owned(), u32::from(ship.decoys_remaining));
+        rotaries
             .map(|pd| (pd.id.clone(), pd.ammo_remaining))
+            .chain([decoys])
             .collect()
     };
     let at_ic = rig.tw.world().world_ic_now().at;
@@ -17557,18 +17581,21 @@ fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
             "the Dray carries point defense: {full:?}"
         );
         ship.pdcs[0].ammo_remaining -= 300;
+        ship.decoys_remaining -= 1;
         tacsim::space::check_in_space_unit(ctx, hull, &ship, at_ic).expect("she checks in");
         (full, rounds(&ship))
     });
     let (full, spent) = full;
     assert_eq!(spent[0].1, full[0].1 - 300);
-    let kept = BTreeMap::from([(spent[0].0.clone(), spent[0].1)]);
+    let decoys = spent.last().cloned().expect("her decoys");
+    assert_eq!(decoys.1 + 1, full.last().expect("her decoys").1);
+    let kept = BTreeMap::from([spent[0].clone(), decoys]);
     assert_eq!(
         tacsim::space::custody::kept_magazines(
             mush_tactics::module::unit_of(rig.tw.world(), hull).expect("her unit")
         ),
         kept,
-        "check-in keeps the one magazine short of her fit"
+        "check-in keeps the magazine and the canisters short of her fit"
     );
     // The world's own writes first (the charter's unit document among them), then the check-in's,
     // which are newer.
@@ -19597,3 +19624,11 @@ fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
     verify_or_bless_space_fixture("space_cluster_holotank.json", &cluster_holo);
     verify_or_bless_space_fixture("space_docking.json", &docking_panel);
 }
+
+/// The held launch and its terminal.
+#[path = "voyage_held_launch.rs"]
+mod held_launch;
+
+/// The stories of doc 53 unit CL.7.
+#[path = "voyage_passage_feed.rs"]
+mod passage_feed;

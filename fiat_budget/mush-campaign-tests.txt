@@ -4,6 +4,7 @@
 # Regenerate with:
 #   FIAT_BUDGET_BLESS=1 cargo test -p mush-contract-tests --test ci_policy fiat_budget::
 # A raise names the as-built section that allows the seed.
-1 1 tests/common/mod.rs
-4 4 tests/e7c10.rs
+# raised tests/common/mod.rs to 2: the restart moved here from e7c10.rs, which is one lower (doc 53c §3.16, CL.45b)
+2 1 tests/common/mod.rs
+3 3 tests/e7c10.rs
 3 3 tests/e7r2.rs

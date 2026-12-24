@@ -14,9 +14,6 @@ namespace TacSim.Tests
     /// <summary>The second press for an act that spends or ends something (ruling Q-53-7).</summary>
     public sealed class TacSimSecondPressTests
     {
-        private const string VoidOffer =
-            "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.";
-
         [SetUp]
         public void Rest()
         {
@@ -42,7 +39,7 @@ namespace TacSim.Tests
 
         /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
         internal static void ReadEmptyPlan(TacSimTradeAndShipState trade) =>
-            trade.IngestServerLine("No sailing plan is filed for the Starling.", 1f, out _);
+            trade.IngestServerLine("No sailing plan is filed for the Starling.");
 
         [Test]
         public void SendsOnlyTheCommandThatWaited_WithTheWordsItWasShownWith()
@@ -170,34 +167,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void OpenFire_AsksAgainForAnotherBearing()
-        {
-            var root = new GameObject("FieldFireRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                hud.SceneIntelModal.SetOpen(true);
-                hud.SceneIntelModal.SelectTab(SceneIntelTab.FieldRigs);
-                var sent = new List<string>();
-                hud.SceneIntelModal.OnCommandRequested += sent.Add;
-                var fire = hud.SceneIntelModal.FieldOpenFireButtonForTests;
-                fire.onClick.Invoke();
-                foreach (var row in root.GetComponentsInChildren<Transform>(true))
-                    if (row.gameObject.name == "BearingRow") Click(row.gameObject, "E");
-                fire.onClick.Invoke();
-                Assert.AreEqual(0, sent.Count);
-                Assert.IsTrue(Shows(root, "CONFIRM FIRE E"));
-                fire.onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+field/fire e" }, sent);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
         public void AnOrderIsFiledOnlyWhenTheServerSaysSo_AndItsErrorMarkStopsTheRest()
         {
             var sent = new List<string>();
@@ -261,7 +230,7 @@ namespace TacSim.Tests
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 CollectionAssert.AreEqual(new[] { "+ship/orders", "+ship/orders" }, sent, "B-133");
                 Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
-                trade.IngestServerLine("The sailing plan from order 2, as it stands now:", 1f, out _);
+                trade.IngestServerLine("The sailing plan from order 2, as it stands now:");
                 Assert.IsFalse(trade.SailingPlanRead, "this header leaves out the orders before it");
                 ReadEmptyPlan(trade);
                 Assert.IsTrue(trade.SailingPlanRead);
@@ -288,7 +257,7 @@ namespace TacSim.Tests
                 for (int i = 0; i < filed.Length; i++)
                 {
                     string line = $"Order {i + 1} filed: {filed[i]}.";
-                    trade.IngestServerLine(line, 1f, out _);
+                    trade.IngestServerLine(line);
                     hud.BatchQueue.ObserveServerLine(line);
                 }
                 sent.Clear();
@@ -316,53 +285,6 @@ namespace TacSim.Tests
             Assert.AreEqual("ceres", TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "ceres"));
             Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "stickney"));
             Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(new ParsedSailingPlan(), "ceres", "ceres"));
-        }
-
-        [Test]
-        public void AVoidOffer_HoldsTheClientsOwnQueries_UntilACommandOrItsTimeEndsIt()
-        {
-            var root = new GameObject("VoidOfferRoot");
-            try
-            {
-                var coord = root.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var sent = new List<string>();
-                coord.OnCommandDispatched += sent.Add;
-                void Offer() => coord.Hud.SceneIntelModal.IngestServerOutput(VoidOffer);
-
-                Offer();
-                coord.Hud.SocialModal.SetOpen(true, SocialModalTab.PartySquad);
-                coord.ExecutePlayerCommand("+party");
-                CollectionAssert.IsEmpty(sent, "B-037");
-                coord.ExecutePlayerCommand("+field/void");
-                coord.ExecutePlayerCommand("+party");
-                CollectionAssert.AreEqual(new[] { "+field/void", "+party" }, sent);
-
-                // The trade window asks the server for its own rows when it opens.
-                typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", Private).SetValue(coord, true);
-                var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", Private).GetValue(coord);
-                var wire = new List<string>();
-                ws.OnLineSent += wire.Add;
-                var open = typeof(TacSimGameCoordinator).GetMethod("OpenVisualTradeTerminal", Private);
-                Offer();
-                open.Invoke(coord, new object[] { "SAILING PLAN", true });
-                open.Invoke(coord, new object[] { "EXCHANGE", false });
-                CollectionAssert.IsEmpty(wire, "B-037");
-                Assert.IsTrue(coord.Hud.SceneIntelModal.HoldsVoidOffer);
-                coord.Hud.SceneIntelModal.CloseVoidOffer();
-                open.Invoke(coord, new object[] { "SAILING PLAN", true });
-                CollectionAssert.AreEqual(new[] { "+credit", "+ship", "+ship/orders" }, wire);
-
-                Offer();
-                Time.unscaledTime += 26f;
-                coord.ExecutePlayerCommand("+party");
-                Assert.AreEqual(3, sent.Count);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
         }
 
         [Test]
@@ -477,7 +399,7 @@ namespace TacSim.Tests
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(PortFeed("Kestrel"));
-            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.", 1f, out _);
+            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.");
             Assert.IsTrue(trade.HasActiveVoyage);
             foreach (string line in new[]
             {
@@ -490,12 +412,12 @@ namespace TacSim.Tests
                 "Lark (Dray): cleared for Stickney; the lock is sealing."
             })
             {
-                trade.IngestServerLine(line, 2f, out _);
+                trade.IngestServerLine(line);
                 Assert.AreEqual("Ceres", trade.VoyageDestination, line);
                 Assert.AreEqual("3.0", trade.VoyageEtaIcDays, line);
                 Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line, trade.ShipHullName), line);
             }
-            trade.IngestServerLine("Kestrel docks at Ceres.", 3f, out _);
+            trade.IngestServerLine("Kestrel docks at Ceres.");
             Assert.IsFalse(trade.HasActiveVoyage);
         }
 

@@ -10,13 +10,15 @@ pub(crate) mod panel;
 pub(crate) mod registration;
 pub(crate) mod store;
 
-use mush_core::{AttrFlags, Ctx, Flags, GOD, ObjId, ObjKind, World};
+use mush_core::{AttrFlags, Ctx, Flags, GOD, HookReadContext, ObjId, ObjKind, World};
 
 use crate::port::passenger::{economy, store as passengers};
+use crate::port_tick::Reads;
+use crate::surface::survey::{SurveyKey, SurveyRecord};
 use model::{Checkpoint, ClosureKind, Objective, Prerequisite, QuestDef, QuestRecord};
 
 pub const DEFINITION_ATTR: &str = "quest:definition";
-pub(crate) use commands::register;
+pub(crate) use commands::{journal_of, mark_over, register};
 
 pub(crate) fn definitions(w: &World, npc: ObjId) -> Vec<QuestDef> {
     let Some(object) = w.get(npc) else {
@@ -60,10 +62,63 @@ fn close_world(w: &World, npc: ObjId, actor: ObjId) -> bool {
         })
 }
 
-fn close(ctx: &Ctx<'_>, npc: ObjId) -> bool {
-    close_world(ctx.w, npc, ctx.actor)
-        && ctx.can_perceive(ctx.actor, npc)
-        && ctx.can_perceive(npc, ctx.actor)
+/// **What the quest service reads through**: a command's context, or the one that a panel feed is
+/// pulled with. A check written over it is the command's own, and a mark over a person is its answer.
+pub(crate) trait QuestReads: Reads {
+    /// Every passage agreement.
+    ///
+    /// # Errors
+    ///
+    /// The books do not read.
+    fn bookings(&self) -> Result<Vec<passengers::Booking>, String>;
+    /// Every record of the survey board.
+    ///
+    /// # Errors
+    ///
+    /// The board does not read.
+    fn commissions(&self) -> Result<Vec<SurveyRecord>, String>;
+}
+
+impl QuestReads for Ctx<'_> {
+    fn bookings(&self) -> Result<Vec<passengers::Booking>, String> {
+        passengers::list(self)
+    }
+
+    fn commissions(&self) -> Result<Vec<SurveyRecord>, String> {
+        crate::port::survey::records(self)
+    }
+}
+
+impl QuestReads for HookReadContext<'_> {
+    fn bookings(&self) -> Result<Vec<passengers::Booking>, String> {
+        passengers::list(self)
+    }
+
+    fn commissions(&self) -> Result<Vec<SurveyRecord>, String> {
+        const UNREADABLE: &str = "survey board unreadable";
+        let handles = self
+            .world()
+            .module_state::<crate::port::families::PortHandles>()
+            .ok_or(UNREADABLE)?;
+        let mut rows = Vec::new();
+        for offer in crate::port::survey::offers() {
+            let key = SurveyKey::parse(offer.id).ok_or(UNREADABLE)?;
+            if let Some(row) = self
+                .action_state(&handles.families.surveys, &key)
+                .map_err(|_| UNREADABLE)?
+            {
+                if row.check().is_err() || row.offer != key {
+                    return Err(UNREADABLE.into());
+                }
+                rows.push(row.clone());
+            }
+        }
+        Ok(rows)
+    }
+}
+
+fn close(ctx: &impl Reads, actor: ObjId, npc: ObjId) -> bool {
+    close_world(ctx.world(), npc, actor) && ctx.perceives(actor, npc) && ctx.perceives(npc, actor)
 }
 
 /// Whether `+quest/check` takes this objective beside the person who takes the quest in, or who

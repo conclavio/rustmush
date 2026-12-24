@@ -423,6 +423,8 @@ impl GameModule for AtlasModule {
         let map_feed = reg.panel_feed(crate::frame::MAP_FEED)?;
         reg.state(crate::frame::MapFeed(Some(map_feed)));
         reg.query_handler(crate::frame::MAP_FEED, Arc::new(MapQuery))?;
+        // Doc 53c, CL.44: the `atlas.travel` feed, which is asked for.
+        crate::travel_panel::register(reg)?;
         // S6: the receptionist's and the bus-watcher's interfaces (doc 14 §4.6).
         reg.interface_provider(
             crate::interface::ATLAS_INTERFACE,

@@ -321,6 +321,27 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         !sold.contains("Sold ") && sold.contains("Name the inventory endpoint"),
         "a pilot without office is offered no House hold to sell from: {sold}"
     );
+    // `port.fleet` says who may trade her hold, and `+ship/order` has it so.
+    let line = format!("@org/grant #{}=Meridiani economy.account.post", officer.0);
+    let out = run(&mut rig.tw, GOD, &line);
+    assert!(out.contains("Granted "), "{out}");
+    teleport(&mut rig.tw, officer, berth.expect("the berth gallery"));
+    for (who, may) in [(flyer, false), (officer, true)] {
+        let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+        let asked = serde_json::json!({ "sections": ["hulls"], "hull_id": dray.to_string() });
+        let fleet = crate::support::pull_feed(&mut rig.tw, who, feed, asked);
+        assert_eq!(fleet["hulls"]["rows"][0]["may_trade_hold"], may, "{fleet}");
+        // A plan that is filed whole asks the same of each of its orders.
+        let said = run(&mut rig.tw, who, "+ship/order check stop; sell metals 1");
+        let refused = said.contains("Order 2 of these: You may fly the ");
+        assert_eq!(refused, !may, "{said}");
+        let said = run(&mut rig.tw, who, "+ship/order sell metals 1");
+        let taken = [
+            said.contains(" filed: "),
+            said.contains("not trade her hold"),
+        ];
+        assert_eq!(taken, [may, !may], "{said}");
+    }
 
     // ---- (6) Nothing a player owns changed ----
     assert_eq!(

@@ -13,6 +13,7 @@
   // vitest pins; nothing here decides a figure.
   import type { GameApp } from "$lib/game.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import {
     bodyLines,
     bodyPoints,
@@ -51,6 +52,8 @@
     findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
     formatCargoNetPnl,
+    formatMinorCredits,
+    PORT_TRADE_FEED,
   } from "$lib/tacsim/trade";
 
   let { app }: { app: GameApp } = $props();
@@ -187,6 +190,14 @@
     isSpaceDockingActive(app.picture?.spaceMode, app.picture?.spaceDockingData),
   );
   const chartUnderWay = $derived(Boolean(app.tacsim?.trade?.voyage));
+  /** The autopilot to a cluster is an order of the bridge, so its row says whether it is on (Q-53-1). */
+  const clusterOrder = $derived.by(() => {
+    const gate = app.tacsim.spaceOrder("+helm/autopilot");
+    if (gate.offered) return { ...gate, label: null };
+    return isShipDockedAtBerth
+      ? { ...gate, label: "Undock First", reason: "Undock first (+ship/undock) before engaging cluster autopilot" }
+      : { ...gate, label: "Under Way" };
+  });
   const chartPlanBlocked = $derived(chartHullWrecked || chartDockingActive);
   const chartAshoreBlocked = $derived(chartPlanBlocked || chartUnderWay);
   const chartDepartBlock = $derived.by((): { label: string; reason: string } | null => {
@@ -459,6 +470,22 @@
   const LICENSE_BUY = "+license/buy go";
   const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
 
+  // The offers of the drawer need the board of this port, the bulletin and the ship's hold.
+  const hasChart = $derived(chart !== null);
+  $effect(() =>
+    hasChart ? app.portFeeds?.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined,
+  );
+  const buying = sentWords(() => app.portFeeds?.view(PORT_TRADE_FEED, "listings") ?? { state: "not_here" }, () => []);
+  /** Nothing more is bought while a purchase is on its way, or a run of commands that go out one by one. */
+  const buyOut = $derived(buying.out || app.tacsim?.batchOut);
+  /** Buys on the second press (Q-53-7), and asks again for the board, which nothing tells of. */
+  function buyFromChart(cmd: string, cost: string): void {
+    if (buyOut || !twice.press(cmd, `spends ${cost}`)) return;
+    dispatchMapCommand(cmd);
+    app.tacsim.requestPortTrade?.();
+    buying.send(cmd, () => {});
+  }
+
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
     if (typeof app.submit === "function") {
@@ -549,6 +576,21 @@
     app.focusComposer?.("+chart/ground");
   }
 </script>
+
+<!-- A purchase from the drawer. The board says when the next one may go out. -->
+{#snippet buyButton(cmd: string, cost: string, look: string, label: string, act = label)}
+  {@const armed = twice.armed(cmd, `spends ${cost}`)}
+  <button
+    type="button"
+    class="drawer-fix-btn {look}"
+    class:armed
+    disabled={buyOut}
+    title={armed ? `Confirm spending ${cost} (${cmd})` : `Click twice to confirm spending ${cost} (${cmd})`}
+    onclick={() => buyFromChart(cmd, cost)}
+  >
+    {buying.words === cmd ? SENT : armed ? `Confirm ${act}` : label}
+  </button>
+{/snippet}
 
 <div class="chart">
   {#if !chart}
@@ -856,23 +898,8 @@
                   Outbound Trade: Buy <strong>{arb.itemLabel}</strong> @ {Math.floor(arb.askUnitMinor / 100)}cr → Sell {arb.destLabel} @ {Math.floor(arb.destBidMinor / 100)}cr (+{Math.floor(arb.unitSpreadMinor / 100)}cr/t{#if arb.loadableQty > 0}, est. +{Math.floor(arb.estTotalProfitMinor / 100)}cr for {arb.loadableQty}t{/if})
                 </span>
                 {#if arb.buyCommand && arb.loadableQty > 0}
-                  {@const arbNames = `spends ${Math.floor(arb.totalCostMinor / 100)}cr`}
-                  {@const arbArmed = twice.armed(arb.buyCommand, arbNames)}
-                  <button
-                    type="button"
-                    class="drawer-fix-btn arb"
-                    class:armed={arbArmed}
-                    title={arbArmed
-                      ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
-                      : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
-                    onclick={() => {
-                      if (twice.press(arb.buyCommand, arbNames)) dispatchMapCommand(arb.buyCommand!);
-                    }}
-                  >
-                    {arbArmed
-                      ? `Confirm Buy ${arb.loadableQty}t (${Math.floor(arb.totalCostMinor / 100)}cr)`
-                      : `Load ${arb.loadableQty}t ${arb.itemLabel}`}
-                  </button>
+                  {@const cost = formatMinorCredits(arb.totalCostMinor)}
+                  {@render buyButton(arb.buyCommand, cost, "arb", `Load ${arb.loadableQty}t ${arb.itemLabel}`, `Buy ${arb.loadableQty}t (${cost})`)}
                 {/if}
               </div>
             {/if}
@@ -880,22 +907,12 @@
             {#if pf.turnaround && (pf.turnaround.fuel.buyCommand || pf.turnaround.stores.buyCommand)}
               <div class="drawer-inline-fixes" aria-label="inline route turnaround">
                 {#if !pf.fuelOk && pf.turnaround.fuel.buyCommand}
-                  <button
-                    type="button"
-                    class="drawer-fix-btn fuel"
-                    onclick={() => dispatchMapCommand(pf.turnaround!.fuel.buyCommand!)}
-                  >
-                    Top Up Fuel (+{pf.turnaround.fuel.buyQty}t · {pf.turnaround.fuel.costText})
-                  </button>
+                  {@const { buyCommand, buyQty, costText } = pf.turnaround.fuel}
+                  {@render buyButton(buyCommand, costText, "fuel", `Top Up Fuel (+${buyQty}t · ${costText})`)}
                 {/if}
                 {#if !pf.storesOk && pf.turnaround.stores.buyCommand}
-                  <button
-                    type="button"
-                    class="drawer-fix-btn stores"
-                    onclick={() => dispatchMapCommand(pf.turnaround!.stores.buyCommand!)}
-                  >
-                    Top Up Stores (+{pf.turnaround.stores.buyQty}d · {pf.turnaround.stores.costText})
-                  </button>
+                  {@const { buyCommand, buyQty, costText } = pf.turnaround.stores}
+                  {@render buyButton(buyCommand, costText, "stores", `Top Up Stores (+${buyQty}d · ${costText})`)}
                 {/if}
               </div>
             {/if}
@@ -965,25 +982,11 @@
                   type="button"
                   class="cluster-ap-btn bb-btn"
                   aria-label={`Autopilot Best (${bestOrbitalBelt.label})`}
-                  disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
-                  title={chartPlanBlocked
-                    ? chartDepartBlock?.reason
-                    : chartUnderWay
-                      ? "Finish current port voyage before engaging cluster autopilot"
-                      : isShipDockedAtBerth
-                        ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                        : bestOrbitalBelt.autopilotCommand}
-                  onclick={() => {
-                    if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
-                      dispatchMapCommand(bestOrbitalBelt.autopilotCommand);
-                    }
-                  }}
+                  disabled={clusterOrder.disabled}
+                  title={clusterOrder.reason ?? bestOrbitalBelt.autopilotCommand}
+                  onclick={() => dispatchMapCommand(bestOrbitalBelt.autopilotCommand)}
                 >
-                  {chartUnderWay && !chartPlanBlocked
-                    ? "Under Way"
-                    : isShipDockedAtBerth && !chartPlanBlocked
-                      ? "Undock First"
-                      : `Autopilot Best (${bestOrbitalBelt.label})`}
+                  {clusterOrder.label ?? `Autopilot Best (${bestOrbitalBelt.label})`}
                 </button>
               </div>
             {/if}
@@ -1040,25 +1043,11 @@
                     type="button"
                     class="cluster-ap-btn"
                     aria-label={`Autopilot to ${cl.label}`}
-                    disabled={chartPlanBlocked || isShipDockedAtBerth || chartUnderWay}
-                    title={chartPlanBlocked
-                      ? chartDepartBlock?.reason
-                      : chartUnderWay
-                        ? "Finish current port voyage before engaging cluster autopilot"
-                        : isShipDockedAtBerth
-                          ? "Undock first (+ship/undock) before engaging cluster autopilot"
-                          : cl.autopilotCommand}
-                    onclick={() => {
-                      if (!chartPlanBlocked && !isShipDockedAtBerth && !chartUnderWay) {
-                        dispatchMapCommand(cl.autopilotCommand);
-                      }
-                    }}
+                    disabled={clusterOrder.disabled}
+                    title={clusterOrder.reason ?? cl.autopilotCommand}
+                    onclick={() => dispatchMapCommand(cl.autopilotCommand)}
                   >
-                    {chartUnderWay && !chartPlanBlocked
-                      ? "Under Way"
-                      : isShipDockedAtBerth && !chartPlanBlocked
-                        ? "Undock First"
-                        : "Autopilot"}
+                    {clusterOrder.label ?? "Autopilot"}
                   </button>
                 </li>
               {/each}
@@ -1519,6 +1508,10 @@
     font-weight: 700;
     cursor: pointer;
     color: #f8fafc;
+  }
+  .drawer-fix-btn:disabled {
+    cursor: default;
+    opacity: 0.6;
   }
   .drawer-fix-btn.fuel {
     background: rgba(180, 83, 9, 0.85);

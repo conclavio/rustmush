@@ -11,6 +11,7 @@
 // extracted, matching ws.test.ts's convention — a shared file is premature
 // until a second consumer wants one.
 
+import { noOrders, withOrders } from "./fixtures/bridgeOrders";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -273,6 +274,9 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+/** The guns are refused, each with a line of the server's. */
+const HOLD_FIRE = { "+tac/beam": "Held.", "+tac/torp": "Held.", "+tac/railgun": "Held." };
 
 describe("the hello pass", () => {
   it("declares caps, hydrates the manifest, and registers the unit screen once", () => {
@@ -3835,17 +3839,17 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
   it("names a message by its id, and closes a void offer with every mail line (B-457)", () => {
     const { app, ws } = boot();
-    const offer = () => {
-      app.tacsim.fieldAndRigs = { ...app.tacsim.fieldAndRigs, friendlyFireVoidPending: true };
-    };
+    let open = false;
+    vi.spyOn(app.voidOffer, "commandSent").mockImplementation(() => void (open = false));
+    const offer = () => void (open = true);
     ws.sent.length = 0;
     offer();
     app.mailOpen(42);
     expect(ws.sent.some((raw) => raw.includes('"@mail id:42"'))).toBe(true);
-    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+    expect(open).toBe(false);
     offer();
     app.mailSwitchFolder("sent");
-    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+    expect(open).toBe(false);
   });
 
   it("tells the quests where the server puts rig 1 (B-456)", () => {
@@ -4011,7 +4015,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       stowage: null,
     } as unknown as typeof app.tacsim.ambient;
     app.tacsim.seatedAtBridgeHelm = true;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 0,
       emcon: "combat",
@@ -4025,7 +4029,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_1", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
         ],
       },
-    });
+    }, { ...HOLD_FIRE, "+helm/approach": "Her tank is dry." }));
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [
@@ -4045,7 +4049,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(dryCmds).not.toContain("+helm/match raider_gc");
 
     // Ready mounts + positive dV restore Space weapon & maneuver entries
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 250,
       emcon: "combat",
@@ -4058,7 +4062,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 4 },
         ],
       },
-    });
+    }));
     app.paletteQuery("/");
     const readyCmds = app.paletteEntries.map((e) => e.insert);
     expect(readyCmds).toContain("+tac/beam raider_gc");
@@ -4222,7 +4226,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       stowage: null,
     } as unknown as typeof app.tacsim.ambient;
     app.tacsim.seatedAtBridgeHelm = true;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 240,
       speed_mps: 120,
@@ -4234,7 +4238,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         lock: { id: "hulk_gf", label: "Hulk", range_m: 8_000, facet: "front" },
         mounts: [],
       },
-    });
+    }));
     app.paletteQuery("/");
     const preClampCmds = app.paletteEntries.map((e) => e.insert);
     expect(preClampCmds).toContain("+helm/dock hulk_gf");
@@ -4313,7 +4317,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "raider_hv", label: "Corsair", kind: "ship", relation: "hostile", x_km: 60, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 200,
       emcon: "combat",
@@ -4326,7 +4330,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_hv", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, HOLD_FIRE));
     app.paletteQuery("/");
     const allySpaceCmds = app.paletteEntries.map((e) => e.insert);
     expect(allySpaceCmds).not.toContain("+tac/beam ally_hv");
@@ -4342,7 +4346,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "raider_hv", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 60, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 200,
       emcon: "combat",
@@ -4355,7 +4359,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "tube_hv", family: "tubes", state: "past_reach", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, { "+tac/railgun": "Past reach.", "+tac/torp": "Past reach." }));
     app.paletteQuery("/");
     const farSpaceCmds = app.paletteEntries.map((e) => e.insert);
     expect(farSpaceCmds).toContain("+tac/beam raider_hv");
@@ -4425,6 +4429,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
   it("Wave HY: Docking command palette promotes Emergency Closure Brake on over-speed and reports live dampener state", () => {
     const { app } = boot();
+    app.tacsim.observeSpaceCockpit(withOrders({ seated: true }));
     app.picture.observeSpaceDocking({
       active: true,
       session_id: "dock.hy.pal",
@@ -4486,7 +4491,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "hulk_in", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -18, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 240,
       emcon: "combat",
@@ -4495,7 +4500,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         lock: { id: "raider_in", label: "Corsair", range_m: 12_000, facet: "front" },
         mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
       },
-    });
+    }));
     app.paletteQuery("/");
     const hostileCmds = app.paletteEntries.map((e) => e.insert);
     expect(hostileCmds).not.toContain("+helm/tow raider_in");
@@ -4505,7 +4510,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
     // Switching lock to clamped derelict restores Attach Salvage Tow (requires Command/Helm seat for movement),
     // while holding tactical exposes Vacate and omits self-claim
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 240,
       emcon: "combat",
@@ -4515,7 +4520,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         mounts: [{ id: "laser_1", family: "laser", mode: "defense", state: "ready" }],
       },
       bridge: { seat: "command", assigned: true, guidance: null, autopilot: null },
-    });
+    }));
     app.tacsim.spaceClampedDerelict = "hulk_in";
     app.paletteQuery("/");
     const hulkCmds = app.paletteEntries.map((e) => e.insert);
@@ -4629,14 +4634,14 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "hulk_ix", label: "Crippled Foe", kind: "ship", relation: "hostile", disabled: true, x_km: 10, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({ seated: true, delta_v_mps: 200, emcon: "combat", fire: { mounts: [] } });
+    app.tacsim.observeSpaceCockpit(withOrders({ seated: true, delta_v_mps: 200, emcon: "combat", fire: { mounts: [] } }));
     app.paletteQuery("/");
     const hulkRow = app.paletteEntries.find((e) => e.insert === "+tac/lock hulk_ix");
     expect(hulkRow?.detail).toContain("derelict");
     expect(hulkRow?.detail).not.toContain("hostile");
 
     app.picture.spaceHolotankData = null;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       delta_v_mps: 200,
       emcon: "combat",
@@ -4649,7 +4654,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_ix", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, { ...HOLD_FIRE, "+helm/tow": "Nothing is clamped." }));
     app.paletteQuery("/");
     const allyCmds = app.paletteEntries.map((e) => e.insert);
     expect(allyCmds).not.toContain("+tac/beam wing_ix");
@@ -4691,7 +4696,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "raider_jp", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 300,
@@ -4704,7 +4709,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_jp", family: "spinal", state: "ready", rounds: 4, rounds_max: 6 },
         ],
       },
-    });
+    }, "This ship is disabled."));
     app.paletteQuery("/");
     const cmds = app.paletteEntries.map((e) => e.insert);
     expect(cmds).not.toContain("+tac/beam raider_jp");
@@ -4714,7 +4719,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(cmds).not.toContain("+helm/match raider_jp");
   });
 
-  it("Wave JX + B-115: Command Palette asks once before it fires on a neutral, guards wrecked 6-DOF docking RCS, and keeps Vacate Bridge Station on wrecked hull", () => {
+  it("Wave JX + B-115: Command Palette asks once before it fires on a neutral, and lists no order that the server refuses", () => {
     const { app, ws } = boot();
 
     // 1. Ground Arena: the first run on a locked neutral names the relation, and the next one fires
@@ -4801,24 +4806,22 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     expect(run("fire")).toEqual([{ t: "line", d: "fire" }]);
     expect(app.cockpit.notices).toHaveLength(1);
 
-    // 2. Wrecked ship during active 6-DOF docking: omits brake/dampener RCS commands, keeps Abort 6-DOF Docking
+    // 2. One row stands for a docking session, so its pulses and its end are on or off together
     app.cockpit.frame = null;
     app.tacsim.seatedAtBridgeHelm = true;
     app.tacsim.ambient = { ...app.tacsim.ambient, docked: false, settledPad: false };
-    app.tacsim.observeSpaceCockpit({ seated: true, hull_pct: 0, delta_v_mps: 200, fire: { mounts: [] } });
+    app.tacsim.observeSpaceCockpit(noOrders({ seated: true, bridge: { seat: "tactical", assigned: true }, fire: { mounts: [] } }, "Her drive is down."));
     app.picture.spaceMode = "docking";
     app.picture.spaceDockingData = { active: true, dz_mm: 800, vz_mmps: 1050, dampeners_on: true };
     app.paletteQuery("/");
     const dockCmds = app.paletteEntries.map((e) => e.insert);
     expect(dockCmds).not.toContain("+helm/dock DOCK CLOSURE REVERSE");
     expect(dockCmds).not.toContain("+helm/dock DOCK DAMPENERS TOGGLE");
-    expect(dockCmds).toContain("+helm/dock abort");
+    expect(dockCmds).not.toContain("+helm/dock abort");
 
-    // 3. Wrecked ship at orbital helm holding a bridge station: keeps Vacate Bridge Station while suppressing Claim/combat
+    // 3. Whoever holds a station can leave it, whatever else is refused
     app.picture.spaceMode = null;
     app.picture.spaceDockingData = null;
-    app.tacsim.spaceBridgeSeat = "tactical";
-    app.tacsim.spaceSeatAssigned = true;
     app.paletteQuery("/");
     const seatCmds = app.paletteEntries.map((e) => e.insert);
     expect(seatCmds).not.toContain("+helm/station helm");
@@ -4839,7 +4842,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
         { id: "hulk_kk", label: "Drifter", kind: "derelict", relation: "neutral", x_km: -14, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 200,
@@ -4852,7 +4855,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_kk", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 55 },
         ],
       },
-    });
+    }));
 
     // 1. Active 6-DOF docking stays in docking palette even when player peeks at space_cockpit view
     app.picture.observeSpaceDocking({ active: true, dz_mm: 900, vz_mmps: 450, dampeners_on: true });
@@ -4887,7 +4890,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
     ]);
 
     // Switching lock to derelict omits Alpha Strike while preserving Clear Target Lock
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 200,
@@ -4900,7 +4903,7 @@ describe("quest command palette route, step and cycle shortcuts", () => {
           { id: "rail_kk", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, damage: 55 },
         ],
       },
-    });
+    }, HOLD_FIRE));
     app.paletteQuery("/");
     expect(app.paletteEntries.some((e) => e.label.startsWith("Alpha Strike"))).toBe(false);
     expect(app.paletteEntries.map((e) => e.insert)).toContain("+tac/lock off");

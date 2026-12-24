@@ -16,7 +16,7 @@
         "issuer_name": null,
         "kind": "order",
         "player_text": "Load the passengers first.",
-        "recipient_id": "#893",
+        "recipient_id": "#895",
         "recipient_name": "Captain",
         "revision": 1,
         "standing": true,
@@ -35,7 +35,7 @@
         "issuer_name": null,
         "kind": "report",
         "player_text": null,
-        "recipient_id": "#893",
+        "recipient_id": "#895",
         "recipient_name": "Captain",
         "revision": 1,
         "standing": false,
@@ -50,7 +50,7 @@
         "id": 1,
         "is_terminal": false,
         "issued_ic": 292517,
-        "issuer_id": "#893",
+        "issuer_id": "#895",
         "issuer_name": "Captain",
         "kind": "order",
         "player_text": "Hold the berth.",
@@ -364,6 +364,49 @@
     "total": 15,
     "truncated": false
   },
+  "isidis_operation": {
+    "bid": null,
+    "clocks": [
+      {
+        "filled": 2,
+        "segments": 6,
+        "side": "republic",
+        "title": "The Concession Review"
+      },
+      {
+        "filled": 3,
+        "segments": 6,
+        "side": "freeport",
+        "title": "Hold the Concession"
+      }
+    ],
+    "holder": {
+      "name": "Freeport",
+      "side": "freeport",
+      "since_ic": 0,
+      "terms_text": "Cargo sold at Isidis pays no import duty."
+    },
+    "operation": null,
+    "past": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "stake_text": null,
+    "tank_farm": {
+      "good": "propellant",
+      "good_label": "reaction mass",
+      "level_t": 2998,
+      "read_ic_day": 3,
+      "target_t": 2905
+    },
+    "work": {
+      "record_unreadable": false,
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    }
+  },
   "law_receipts": {
     "rows": [],
     "total": 0,
@@ -397,7 +440,8 @@
       "stances",
       "law_receipts",
       "relay_foundry",
-      "relay_fleet"
+      "relay_fleet",
+      "isidis_operation"
     ]
   },
   "port": "stickney_port",
@@ -790,7 +834,7 @@
         {
           "pair": "luna_ceres",
           "principal": {
-            "id": "#893",
+            "id": "#895",
             "kind": "object",
             "name": "Captain"
           },
@@ -802,7 +846,7 @@
         {
           "pair": "luna_mercury",
           "principal": {
-            "id": "#893",
+            "id": "#895",
             "kind": "object",
             "name": "Captain"
           },
@@ -828,6 +872,7 @@
   "revisions": {
     "port.network/envelopes": 0,
     "port.network/factions": 0,
+    "port.network/isidis_operation": 0,
     "port.network/law_receipts": 0,
     "port.network/my_memberships": 0,
     "port.network/regions": 0,

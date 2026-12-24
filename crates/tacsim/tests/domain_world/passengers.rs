@@ -311,26 +311,77 @@ fn passenger_negotiation_requires_exact_unexpired_captain_acceptance() {
     no_refused_writes(&rig.tw);
 }
 
-/// **B-424**: right after a restart, before the bookings are read again, a traveler who is booked is
-/// not marked as one who seeks passage.
+/// **The `$` is `+passage/offer`'s own answer** (doc 53 unit CL.14b): the commit of one captain's
+/// booking takes it from the other captains in the room, and it stays away after a restart.
 #[test]
-fn a_booked_traveler_has_no_passage_mark_after_a_restart() {
+fn a_booked_traveler_has_no_mark_for_anybody_also_after_a_restart() {
+    let mut rig = stocked();
+    let (captain, _) = charter(&mut rig, "Captain", 201, "Passenger Moth");
+    let (other, _) = charter(&mut rig, "OtherCaptain", 202, "Second Moth");
+    let npc = mush_atlas::travel::latched_object(
+        rig.tw.world(),
+        &mush_atlas::RecordKey::new(cid("tacsim.passengers.ceres"), cid("npc.nadia_okafor_sato")),
+    )
+    .unwrap();
+    for reader in [other, captain] {
+        super::onboarding_quests::visit(&mut rig, reader, npc);
+        let mark = support::mark_over(&mut rig.tw, reader, npc).expect("she wants passage");
+        assert_eq!(mark["marker"], "passenger", "{mark}");
+        let (quote, _) = command(&mut rig, reader, mark["command"].as_str().unwrap());
+        assert!(quote.contains("I can pay"), "{quote}");
+    }
+
+    let (quote, _) = command(&mut rig, captain, &format!("+passage/offer #{}", npc.0));
+    let (out, queued) = command(&mut rig, captain, &acceptance(&quote));
+    assert_eq!(queued.len(), 1, "one accepted booking: {out}");
+    let events = land_announcing(&mut rig, &queued[0]).expect("the booking commits");
+    for reader in [captain, other] {
+        let frames = super::marks::pushed(&events, reader);
+        let frame = frames.last().expect("the commit sends the marks");
+        let mut marks = frame["marks"].as_array().unwrap().iter();
+        assert!(
+            !marks.any(|mark| mark["npc_id"] == npc.to_string()),
+            "{frame}"
+        );
+    }
+    for restarted in [false, true] {
+        if restarted {
+            rig = reboot(rig, &[captain, other]);
+        }
+        for reader in [captain, other] {
+            assert_eq!(support::mark_over(&mut rig.tw, reader, npc), None);
+            let (said, _) = command(&mut rig, reader, &format!("+passage/offer #{}", npc.0));
+            assert!(said.contains("already have a passage"), "{said}");
+        }
+    }
+}
+
+/// **No `$` where `+passage/offer` refuses** (doc 53 unit CL.14b): for a player without a ship, for a
+/// captain whose ship is at another port, and for everybody when staff have disabled the traveler.
+#[test]
+fn a_traveler_has_no_mark_for_a_reader_whom_the_command_refuses() {
     let (mut rig, captain, _, npc) = at_stickney();
-    let mark = |rig: &mut Rig| {
-        let seen = rig.tw.run(captain, "look");
-        let marks = seen.iter().find_map(|(_, event)| match event {
-            OutputEvent::Room(room) => room.ambient.get("quest_markers").cloned(),
-            _ => None,
-        })?;
-        let id = format!("#{}", npc.0);
-        let one = marks.as_array()?.iter().find(|one| one["npc_id"] == id)?;
-        Some(one["symbol"].clone())
+    let walker = pilot(&mut rig, "Walker", 202);
+    let (away, _) = charter(&mut rig, "AwayCaptain", 203, "Distant Moth");
+    let bar = rig.tw.world().get(npc).unwrap().location.unwrap();
+    let asked = |rig: &mut Rig, reader| {
+        let mark = support::mark_over(&mut rig.tw, reader, npc);
+        let (said, _) = command(rig, reader, &format!("+passage/offer #{}", npc.0));
+        (mark.is_some(), said)
     };
-    assert_eq!(mark(&mut rig), Some(json!("$")));
-    let _ = book(&mut rig, captain, npc, "350.00");
-    assert_eq!(mark(&mut rig), None);
-    rig = reboot(rig, &[captain]);
-    assert_eq!(mark(&mut rig), None);
+    for (reader, answer) in [
+        (walker, "commands a ship"),
+        (away, "must be alongside here"),
+    ] {
+        teleport(&mut rig.tw, reader, bar);
+        let (marked, said) = asked(&mut rig, reader);
+        assert!(!marked && said.contains(answer), "{marked}: {said}");
+    }
+    for (switch, open) in [("disable", false), ("enable", true)] {
+        let _ = run(&mut rig.tw, GOD, &format!("@agent/{switch} #{}", npc.0));
+        let (marked, said) = asked(&mut rig, captain);
+        assert_eq!((marked, said.contains("I can pay")), (open, open), "{said}");
+    }
 }
 
 #[test]
@@ -967,9 +1018,10 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
 
     // Docked at Stickney after a flight from Ceres.
     let (own, frame) = fleet_row(&mut rig, captain, hull);
-    assert_eq!(own["berth"], "docked");
+    assert_eq!(own["berth_state"], "docked");
     assert_eq!(own["voyage"]["departed"], Value::Null, "she has arrived");
     assert_eq!(own["orders_plan"]["author_id"], json!(captain.to_string()));
+    assert_eq!(own["posture"], "return");
     assert_eq!(
         own["orders_plan"]["steps"]["rows"].as_array().map(Vec::len),
         Some(1)
@@ -990,6 +1042,9 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     let (seen, frame) = fleet_row(&mut rig, mate, hull);
     assert_eq!(seen["voyage"]["departed"], Value::Null, "nor for the mate");
     assert_eq!(seen["orders_plan"], Value::Null, "the plan is its author's");
+    // `+ship/posture` tells it of the ship that it sets, and the mate sets none.
+    assert_eq!(seen["posture"], Value::Null);
+    assert_eq!(seen["may_set_posture"], false);
     assert_eq!(
         frame["passengers"],
         json!({ "rows": [], "total": 0, "truncated": false, "record_unreadable": false }),
@@ -1034,7 +1089,7 @@ fn a_mate_reads_neither_the_captains_plan_nor_the_fares_nor_an_ended_passage() {
     land_quietly(&mut rig, &queued);
     for reader in [captain, mate] {
         let (row, _) = fleet_row(&mut rig, reader, hull);
-        assert_eq!(row["berth"], "under_way");
+        assert_eq!(row["berth_state"], "under_way");
         let departed = &row["voyage"]["departed"];
         assert_eq!(departed["pilot_id"], json!(captain.to_string()));
         assert_eq!(departed["depart_ic"], json!(ticket.plan.depart_ic));
@@ -1251,11 +1306,16 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
             .iter()
             .map(|step| json!(ports.map(|key| step[key].clone())))
             .collect();
-        assert_eq!(steps[1]["due_utc"], Value::Null, "only the next departure");
-        (steps[0]["due_utc"].as_i64(), ports, plan)
+        let next = &plan["next_due"];
+        assert_eq!(next["step_id"], steps[0]["id"], "{next}");
+        (next["due_utc"].as_i64(), ports, plan)
     };
+
     let (due, ports, sent) = plan(&mut rig);
     let due = due.expect("the next departure is due");
+    // The hour is ahead, and she leaves no port before she docks.
+    assert_eq!(sent["next_due"]["state"], "waiting", "{sent}");
+    assert_eq!(sent["next_due"]["waits_for"], "docking", "{sent}");
     let now = rig.tw.world().now();
     assert_eq!(due.rem_euclid(86_400), 14 * 3_600);
     assert!(due > now && due <= now + 86_400, "{due} at {now}");
@@ -1268,10 +1328,9 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
         ]
     );
     let out = run(&mut rig.tw, captain, "+ship/orders");
-    assert!(
-        out.contains("Next due: order 1, departure for Stickney Yards, 14:00 UTC"),
-        "{out}"
-    );
+    let line =
+        "Next due: order 1 when the Passenger Moth docks at Ceres Freeport, not before 14:00 UTC";
+    assert!(out.contains(line), "{out}");
     for at in ["— next, at Ceres Freeport", "— pending, at Stickney Yards"] {
         assert!(out.contains(at), "{out}");
     }
@@ -1281,4 +1340,27 @@ fn the_plan_says_when_the_next_departure_is_due_and_where_each_step_runs() {
     assert_eq!(plan(&mut rig).0, None);
     let out = run(&mut rig.tw, captain, "+ship/orders");
     assert!(out.contains("Next due: nothing while"), "{out}");
+
+    // Without the departure the sale is next, and it waits until she docks. So does a departure that
+    // has no hour.
+    for (edits, step) in [(["del 1", "resume"], 2), (["del 2", "depart stickney"], 3)] {
+        for edit in edits {
+            let _ = run(&mut rig.tw, captain, &format!("+ship/order {edit}"));
+        }
+        let (row, _) = fleet_row(&mut rig, captain, hull);
+        let next = &row["orders_plan"]["next_due"];
+        let text = format!("order {step} when the Passenger Moth docks at Ceres Freeport.");
+        assert_eq!(
+            *next,
+            json!({
+                "step_id": step,
+                "state": "waiting",
+                "due_utc": null,
+                "waits_for": "docking",
+                "text": text,
+            })
+        );
+        let out = run(&mut rig.tw, captain, "+ship/orders");
+        assert!(out.contains(&text), "{out}");
+    }
 }

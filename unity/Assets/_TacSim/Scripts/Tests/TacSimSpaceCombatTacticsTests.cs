@@ -53,30 +53,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TryParseSpaceCombatEvent_ClassifiesPdcRefusalsAndLocks()
-        {
-            // Q-53-16: what a shot did comes with the frame's rows, so its line makes no second event.
-            Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "[COMBAT] A laser shot from your ship hit Raider.", out _));
-            Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "[COMBAT] Your ship launched 2 torpedoes at Raider.", out _));
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "No laser fired: cycling, ready in 3 s.", out var held));
-            Assert.AreEqual("warning", held.Kind);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "PDC auto-intercept enabled.", out var pdc));
-            Assert.AreEqual("pdc", pdc.Kind);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(
-                "No torpedo left her tubes: cycling.", out var warn));
-            Assert.AreEqual("warning", warn.Kind);
-
-            Assert.IsFalse(TacSimSpaceCombatTactics.TryParseSpaceCombatEvent("Docking pad 4 open.", out _));
-        }
-
-        [Test]
         public void BuildManeuverAndSalvageCommands_ClampRollBurnAndFormatTow()
         {
             Assert.AreEqual("+helm/roll -90", TacSimSpaceCombatTactics.BuildRollManeuverCommand(-90));

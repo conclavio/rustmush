@@ -44,7 +44,7 @@
         },
         "facility_blocked_text": null,
         "held_for": null,
-        "hull_id": "#430",
+        "hull_id": "#449",
         "hull_name": "Passenger Moth",
         "last_order": null,
         "loaded_kg": 0,
@@ -62,9 +62,16 @@
             "mount": "pdc_ventral",
             "rounds": 2000,
             "rounds_max": 2000
+          },
+          {
+            "good": null,
+            "good_label": null,
+            "mount": "decoys",
+            "rounds": 4,
+            "rounds_max": 4
           }
         ],
-        "mark": "FPC-D-0402",
+        "mark": "FPC-D-0403",
         "needs_repair": false,
         "order_blocked_text": null,
         "orders_total": 0,
@@ -188,13 +195,13 @@
       {
         "at_current_port": true,
         "beneficiary": {
-          "id": "#893",
+          "id": "#895",
           "kind": "object",
           "name": "Captain"
         },
         "bill": [
           {
-            "buy_blocked_text": "Order 169's bill is covered.",
+            "buy_blocked_text": "Order 170's bill is covered.",
             "can_buy": false,
             "deliverable_units": null,
             "delivered": 5,
@@ -239,7 +246,7 @@
         "closed": null,
         "collect_blocked_text": "That order has nothing to collect yet.",
         "commission": null,
-        "deliver_blocked_text": "That hold carries none of order 169's short bill goods.",
+        "deliver_blocked_text": "That hold carries none of order 170's short bill goods.",
         "delivered_ic": null,
         "facility_id": "#153",
         "facility_name": "Yard Maintenance Spine",
@@ -247,7 +254,7 @@
         "first_storage_charge_ic": null,
         "front": "works",
         "ic_days": 1,
-        "id": 169,
+        "id": 170,
         "is_house": false,
         "is_requester": true,
         "live_fee_minor": 26500,
@@ -262,7 +269,7 @@
         "recipe": "fittings",
         "record_unreadable": false,
         "requester": {
-          "id": "#893",
+          "id": "#895",
           "kind": "object",
           "name": "Captain"
         },

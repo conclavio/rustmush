@@ -10,6 +10,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": true,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "ahuna-a",
         "kind": "survey",
@@ -38,6 +39,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": true,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "kerwan-f",
         "kind": "survey",
@@ -66,6 +68,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": true,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "juling-k",
         "kind": "survey",
@@ -94,6 +97,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": true,
+        "for_operation": null,
         "is_negotiable": false,
         "job": "occator-p",
         "kind": "survey",
@@ -122,6 +126,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": true,
+        "for_operation": null,
         "is_negotiable": true,
         "job": "#805",
         "kind": "passage",
@@ -172,7 +177,7 @@
           "mining",
           "recovery"
         ],
-        "hired_ic": 372,
+        "hired_ic": 516,
         "hired_in": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",
@@ -249,8 +254,8 @@
     "truncated": false
   },
   "enabled": true,
-  "now_ic": 1908,
-  "now_utc": 436,
+  "now_ic": 2052,
+  "now_utc": 442,
   "params": {
     "sections": [
       "board",

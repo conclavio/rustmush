@@ -163,6 +163,7 @@ namespace TacSim.UI
         private Button _pfFixBtn;
         private Text _pfFixBtnLbl;
         private List<string> _inlineTurnaroundCmds = new List<string>();
+        private string _inlineTurnaroundTotal = string.Empty;
         private bool _inlineFixOpensExchange;
         private bool _inlineFixStepsAshore;
 
@@ -655,6 +656,7 @@ namespace TacSim.UI
             else
             {
                 _overlay.SetActive(false);
+                _twice.Disarm();
             }
         }
 
@@ -1231,12 +1233,12 @@ namespace TacSim.UI
             bool hullWrecked = _boundSpaceStage != null && _boundSpaceStage.IsHullWrecked;
             bool dockingActive = _boundSpaceStage != null && _boundSpaceStage.IsDockingActive;
             bool docked = IsShipDockedForClusterAutopilot();
-            // Review B-144: Disable Belt Autopilot while the ship is already on an active port voyage.
             bool underway = _boundTradeState != null && _boundTradeState.HasActiveVoyage;
-            bool canAutopilot = !hullWrecked && !dockingActive && !docked && !underway;
+            // The server takes no autopilot from a berth or on a passage to a port (B-144): its row says so.
+            TacSimOrderButton.Show(_clusterAutopilotBtn, _boundSpaceStage, target.AutopilotCommand, keepPlace: true);
+            bool canAutopilot = _clusterAutopilotBtn.interactable;
             _activeClusterAutopilotCmd = canAutopilot ? target.AutopilotCommand : string.Empty;
             _clusterAutopilotBtn.gameObject.SetActive(true);
-            _clusterAutopilotBtn.interactable = canAutopilot;
             if (_clusterAutopilotBtnLbl != null)
             {
                 _clusterAutopilotBtnLbl.text = hullWrecked
@@ -1626,7 +1628,12 @@ namespace TacSim.UI
             }
             if (_inlineTurnaroundCmds.Count > 0)
             {
+                string sends = string.Join("\n", _inlineTurnaroundCmds);
+                if (_boundTradeState.IsTradeOut(sends)) return false;
+                if (!_twice.PressToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl)) return true;
                 OnTurnaroundCommandsRequested?.Invoke(new List<string>(_inlineTurnaroundCmds));
+                _boundTradeState.NoteTradeSent(sends);
+                DrawInlineFixAsSent(sends);
                 return true;
             }
             if (_inlineFixStepsAshore)
@@ -1643,6 +1650,14 @@ namespace TacSim.UI
             return false;
         }
 
+        private bool DrawInlineFixAsSent(string sends)
+        {
+            bool isOut = _boundTradeState.IsTradeOut(sends);
+            if (isOut && _pfFixBtnLbl != null) _pfFixBtnLbl.text = TacSimHudController.SentLabel;
+            if (_pfFixBtn != null) _pfFixBtn.interactable = !isOut;
+            return isOut;
+        }
+
         private void RefreshPreflightDrawer(SolarChartRoute route)
         {
             _inlineTurnaroundCmds.Clear();
@@ -1652,6 +1667,7 @@ namespace TacSim.UI
             PreflightStoresReady = true;
 
             if (_preflightDrawerBar == null) return;
+            if (_pfFixBtn != null) _pfFixBtn.interactable = true;
 
             Color okBg = new Color(0.08f, 0.32f, 0.22f, 0.95f);
             Color warnBg = new Color(0.46f, 0.20f, 0.12f, 0.96f);
@@ -1738,14 +1754,15 @@ namespace TacSim.UI
             if (_inlineTurnaroundCmds.Count > 0)
             {
                 if (_pfFixBtn != null) _pfFixBtn.gameObject.SetActive(true);
+                bool both = _inlineTurnaroundCmds.Count == 2;
+                bool fuel = !both && !PreflightFuelReady && plan.HasFuelBuy;
+                _inlineTurnaroundTotal = $"{(both ? plan.TotalCostMinor : fuel ? plan.FuelBuy.CostMinor : plan.StoresBuy.CostMinor) / 100.0:0.00}cr";
                 if (_pfFixBtnLbl != null)
                 {
-                    if (_inlineTurnaroundCmds.Count == 2)
-                        _pfFixBtnLbl.text = $"TOP UP FUEL & STORES ({plan.TotalCostMinor / 100.0:0.00}cr)";
-                    else if (!PreflightFuelReady && plan.HasFuelBuy)
-                        _pfFixBtnLbl.text = $"TOP UP FUEL +{plan.FuelBuy.BuyQuantity}t ({plan.FuelBuy.CostMinor / 100.0:0.00}cr)";
-                    else
-                        _pfFixBtnLbl.text = $"TOP UP STORES +{plan.StoresBuy.BuyQuantity}d ({plan.StoresBuy.CostMinor / 100.0:0.00}cr)";
+                    string what = both ? "FUEL & STORES" : fuel ? $"FUEL +{plan.FuelBuy.BuyQuantity}t" : $"STORES +{plan.StoresBuy.BuyQuantity}d";
+                    _pfFixBtnLbl.text = $"TOP UP {what} ({_inlineTurnaroundTotal})";
+                    string sends = string.Join("\n", _inlineTurnaroundCmds);
+                    if (!DrawInlineFixAsSent(sends)) _twice.RedrawnToPay(sends, _inlineTurnaroundTotal, _pfFixBtnLbl);
                 }
             }
             else if (!string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint))

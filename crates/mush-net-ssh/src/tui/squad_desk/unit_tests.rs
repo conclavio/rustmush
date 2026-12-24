@@ -1,0 +1,677 @@
+//! The parties, the billets, the fields and the rigs of the Squad desk against the recorded server (doc 53
+//! unit CL.38a).
+
+#![cfg(test)]
+
+use mush_proto::{OutputEvent, RichText};
+use serde_json::json;
+
+use super::super::recorded_server::{ANSWERED, RecordedServer, sample};
+use super::*;
+
+/// The desk on tab `number` at the time of `party.json`, with every answer there and nothing noted yet.
+fn desk(server: &mut RecordedServer, number: &[u8]) {
+    server.app.set_clock(|| 1_000);
+    server.press(b"\x02");
+    server.press(number);
+    server.pass(ANSWERED);
+    server.commands.clear();
+    server.asked.clear();
+}
+
+fn asked(server: &mut RecordedServer) -> Vec<(&'static str, Value)> {
+    let requests = server.asked.drain(..);
+    requests
+        .map(|r| (r.feed, r.params["sections"].clone()))
+        .collect()
+}
+
+fn shows(server: &mut RecordedServer, texts: &[&str]) {
+    let screen = server.screen();
+    for text in texts {
+        assert!(screen.contains(text), "{text:?} is not on\n{screen}");
+    }
+}
+
+fn hides(server: &mut RecordedServer, texts: &[&str]) {
+    let screen = server.screen();
+    for text in texts {
+        assert!(!screen.contains(text), "{text:?} is on\n{screen}");
+    }
+}
+
+/// Down until the cursor stands on a row that has `text`.
+fn go_to(server: &mut RecordedServer, text: &str) {
+    for _ in 0..60 {
+        let screen = server.screen();
+        // The border of the desk stands before the cursor.
+        let at = |line: &str| line.contains("│> ");
+        if screen.lines().any(|line| at(line) && line.contains(text)) {
+            return;
+        }
+        server.press(b"j");
+    }
+    panic!("no row has {text:?}\n{}", server.screen());
+}
+
+/// The list as text, however long it is.
+fn list(server: &RecordedServer, tab: SquadDeskTab) -> String {
+    let feeds = DeskFeeds {
+        port: &server.app.port_feeds,
+        panels: &super::super::panels::PanelStore::new(),
+        void_offer: None,
+        now: 1_000,
+    };
+    let lines = tab.lines(feeds, None).into_iter().map(|line| match line {
+        DeskLine::Heading(text) => text.into_owned(),
+        DeskLine::Note(note) => note.to_string(),
+        DeskLine::Row(row) => row.label,
+        DeskLine::Action(action) => action.label.to_owned(),
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn frame<'a>(server: &'a mut RecordedServer, feed: &str) -> &'a mut Value {
+    server.frames.get_mut(feed).unwrap()
+}
+
+/// Takes sections from another sample of `port.operations`.
+fn holds(server: &mut RecordedServer, file: &str, sections: &[&str]) {
+    let other = sample(file);
+    for section in sections {
+        frame(server, OPERATIONS)[section] = other[section].clone();
+    }
+}
+
+fn without(row: &mut Value, key: &str) {
+    row.as_object_mut().unwrap().remove(key);
+}
+
+#[test]
+fn the_tabs_send_no_command() {
+    let mut server = RecordedServer::new();
+    server.app.set_clock(|| 1_000);
+    server.press(b"\x02");
+    server.pass(ANSWERED);
+    assert_eq!(
+        asked(&mut server),
+        [(PARTY, json!(["parties", "invitations"]))]
+    );
+    server.press(b"6");
+    server.pass(ANSWERED);
+    let field = json!(["active_fields", "open_fields", "rigs"]);
+    assert_eq!(asked(&mut server), [(OPERATIONS, field)]);
+    assert_eq!(server.commands, [""; 0]);
+}
+
+#[test]
+fn a_party_shows_its_people_and_each_act_from_its_gate() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"1");
+    let text = list(&server, SquadDeskTab::Party);
+    for line in [
+        "#2 Long Haul, from Eve, runs out in 7d",
+        "forming          led by Ann",
+        "    Bob [face]",
+        "    invited: Cid, runs out in 7d",
+        "locked to a job  led by Dee",
+        "Form a party",
+    ] {
+        assert!(text.contains(line), "{line:?} is not in\n{text}");
+    }
+    go_to(&mut server, "Accept the invitation to party #2");
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0]);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+party/accept 2"]);
+    // It goes out once, until the lists have been read again.
+    shows(&mut server, &["Sent, waiting for the game."]);
+    server.press(b"\r\r\r\r");
+    assert_eq!(server.commands.len(), 1);
+    server.pass(ANSWERED);
+    hides(&mut server, &["Sent, waiting for the game."]);
+
+    server.commands.clear();
+    for (row, reason) in [
+        (
+            "Accept the invitation to party #3",
+            "That party is full (8 members).",
+        ),
+        (
+            "    Ann  ",
+            "You lead that party; use +party/disband to end it.",
+        ),
+        ("Leave party #1", "That party is locked to a job;"),
+        ("Disband party #1", "You do not lead that party."),
+    ] {
+        go_to(&mut server, row);
+        shows(&mut server, &[reason]);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0], "{row}");
+    }
+    for (row, sends) in [
+        ("Bob [face]", "+party/kick 0 #3"),
+        ("invited: Cid", "+party/uninvite 0 #4"),
+        ("Leave party #0", "+party/leave 0"),
+        ("Disband party #0", "+party/disband 0"),
+    ] {
+        go_to(&mut server, row);
+        server.press(b"\r");
+        assert_eq!(server.commands, [""; 0], "{row}");
+        shows(&mut server, &[&format!("({sends})")]);
+        server.press(b"\r");
+        assert_eq!(server.commands, [sends]);
+        server.pass(ANSWERED);
+        server.commands.clear();
+    }
+    go_to(&mut server, "Invite somebody to party #0");
+    server.press(b"\r");
+    server.press(b"Gil\r");
+    assert_eq!(server.commands, ["+party/invite 0 Gil"]);
+}
+
+/// 53c §5.11: the voice of a party member is shown and is no act. What the server left out is unknown.
+#[test]
+fn words_make_no_act_and_what_is_not_there_is_unknown() {
+    let mut server = RecordedServer::new();
+    let party = &mut frame(&mut server, PARTY)["parties"]["rows"][0];
+    party["name"] = json!("+core/accept #99=go\x1b[2J");
+    party["members"][1]["role"] = json!("+party/kick 0 #2");
+    desk(&mut server, b"1");
+    go_to(&mut server, "+core/accept #99=go");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [""; 0]);
+    assert_eq!(server.app.chat_offers().len(), 0);
+    hides(&mut server, &["\x1b", "Press Enter again"]);
+
+    let mut server = RecordedServer::new();
+    let data = frame(&mut server, PARTY);
+    data["parties"]["rows"] = json!([{ "members": [{}] }]);
+    data["invitations"] = json!({});
+    without(data, "can_create");
+    desk(&mut server, b"1");
+    let text = list(&server, SquadDeskTab::Party);
+    for line in [
+        "What is in this list is unknown.",
+        "#unk",
+        "led by unknown",
+        "invited: unknown",
+    ] {
+        assert!(text.contains(line), "{line:?} is not in\n{text}");
+    }
+    for row in ["Leave party", "Invite somebody", "Form a party"] {
+        go_to(&mut server, row);
+        shows(&mut server, &["The server did not say whether you can."]);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0], "{row}");
+        shows(&mut server, &["Squad & Ops"]);
+    }
+
+    // The gate is open, and nobody knows of which party.
+    let mut server = RecordedServer::new();
+    without(&mut frame(&mut server, PARTY)["parties"]["rows"][0], "id");
+    desk(&mut server, b"1");
+    go_to(&mut server, "Leave party #unknown");
+    shows(&mut server, &["The server did not say which one it is."]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [""; 0]);
+}
+
+/// The hint comes a minute after an invitation has run out, so the desk asks once by itself.
+#[test]
+fn an_invitation_that_runs_out_on_the_screen_is_asked_for_once() {
+    let mut server = RecordedServer::new();
+    let list = &mut frame(&mut server, PARTY)["invitations"];
+    list["rows"][0]["expires_utc"] = json!(1_010);
+    desk(&mut server, b"1");
+    server.app.set_clock(|| 1_010);
+    for _ in 0..3 {
+        server.pass(ANSWERED);
+    }
+    assert_eq!(asked(&mut server).len(), 1);
+}
+
+#[test]
+fn a_field_shows_the_marks_to_its_leader_and_opens_no_other() {
+    let mut server = RecordedServer::new();
+    holds(
+        &mut server,
+        "port_operations_field.json",
+        &["active_fields"],
+    );
+    desk(&mut server, b"6");
+    go_to(&mut server, "Field #1");
+    shows(
+        &mut server,
+        &[
+            "Field #1 is open on Occator Rim: your party is A; 2 parties are on the ground.",
+            "Salt Moth (you are aboard)",
+            "Party B: hostile",
+        ],
+    );
+    for row in ["Mark a contact hostile", "Open fire on a contact"] {
+        go_to(&mut server, row);
+        shows(&mut server, &["you are in one: mark a party of it"]);
+        server.press(b"\r");
+        shows(&mut server, &["Squad & Ops"]);
+    }
+    let text = list(&server, SquadDeskTab::FieldRigs);
+    assert!(text.contains("Occator Rim (field #1)"), "{text}");
+    go_to(&mut server, "Party B: hostile");
+    server.press(b"\r");
+    server.press(b"clear\r");
+    assert_eq!(server.commands, ["+field/mark B=clear"]);
+
+    let field = |change: fn(&mut Value)| {
+        let mut server = RecordedServer::new();
+        holds(
+            &mut server,
+            "port_operations_field.json",
+            &["active_fields"],
+        );
+        change(&mut frame(&mut server, OPERATIONS)["active_fields"]);
+        desk(&mut server, b"6");
+        list(&server, SquadDeskTab::FieldRigs)
+    };
+    let text = field(|fields| fields["rows"][0]["parties"] = Value::Null);
+    assert!(
+        text.contains("The leader of your party marks the others."),
+        "{text}"
+    );
+    let text = field(|fields| without(&mut fields["rows"][0], "parties"));
+    assert!(text.contains("The other parties: unknown"), "{text}");
+    let text = field(|fields| fields["rows"][0]["parties"][1]["mark"] = Value::Null);
+    assert!(text.contains("Party B: no mark"), "{text}");
+    let text = field(|fields| {
+        fields["rows"] = json!([]);
+        fields["record_unreadable"] = json!(true);
+    });
+    assert!(
+        text.contains("A record cannot be read, so there can be more."),
+        "{text}"
+    );
+    assert!(!text.contains("No field holds a party of yours."), "{text}");
+}
+
+/// Outside a field both commands open one, and nobody knows it while the list is not there.
+#[test]
+fn a_contact_is_marked_only_when_no_field_is_known_to_hold_the_player() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"6");
+    go_to(&mut server, "Open fire on a contact");
+    server.press(b"\r");
+    server.press(b"n\r");
+    assert_eq!(server.commands, ["+field/fire n"]);
+    for change in [(|fields| *fields = json!({})) as fn(&mut Value), |fields| {
+        fields["record_unreadable"] = json!(true)
+    }] {
+        let mut server = RecordedServer::new();
+        change(&mut frame(&mut server, OPERATIONS)["active_fields"]);
+        desk(&mut server, b"6");
+        go_to(&mut server, "Open fire on a contact");
+        shows(&mut server, &["It is not known whether you are in a field"]);
+    }
+}
+
+#[test]
+fn a_void_offer_says_what_it_cancels() {
+    let mut server = RecordedServer::new();
+    server.app.set_clock(|| 0);
+    let fields = ["active_fields", "now_ic", "now_utc"];
+    holds(&mut server, "port_operations_field.json", &fields);
+    server.press(b"\x026");
+    server.pass(ANSWERED);
+    shows(
+        &mut server,
+        &[
+            "Void the friendly fire",
+            "A void cancels 1 change of standing. Yours:",
+            "Field #1 on Occator Rim, party B: Skulk Syndicate -4",
+            "Your next command ends this offer, whatever it is.",
+        ],
+    );
+}
+
+fn rig(server: &mut RecordedServer) -> &mut Value {
+    &mut frame(server, OPERATIONS)["rigs"]["rows"][0]
+}
+
+#[test]
+fn a_rig_is_handed_back_when_the_server_said_what_that_costs() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"6");
+    let text = list(&server, SquadDeskTab::FieldRigs);
+    for line in [
+        "The bay of the Salt Moth: 1 OWP-TV-01, yours; 2 empty.",
+        "Rig 1: OWP-TV-01, of the Salt Moth 100% charge leased for 167d more (IC)",
+    ] {
+        assert!(text.contains(line), "{line:?} is not in\n{text}");
+    }
+    go_to(&mut server, "Rig 1: OWP-TV-01");
+    shows(
+        &mut server,
+        &["on the ground at the stern ramp on Ahuna Flank, hopper 0 of 12 t, posture: return"],
+    );
+    go_to(&mut server, "Board the cab of rig 1");
+    shows(
+        &mut server,
+        &["Unit must be in the selected carrier's actual vehicle bay."],
+    );
+    hides(&mut server, &["Leave the cab"]);
+
+    let terms = json!({
+        "is_write_off": false, "restoration_minor": 12_000, "restoration_text": "120.00cr",
+        "deposit_released_minor": 488_000, "deposit_released_text": "4880.00cr", "debt_minor": 0,
+        "debt_text": "0.00cr",
+    });
+    let mut server = RecordedServer::new();
+    rig(&mut server)["can_return"] = json!(true);
+    rig(&mut server)["return_terms"] = terms.clone();
+    desk(&mut server, b"6");
+    go_to(&mut server, "Hand rig 1 (OWP-TV-01) back to Occator");
+    let costs = "Its damage costs 120.00cr. 4880.00cr of the deposit comes back.";
+    shows(&mut server, &[costs]);
+    // The first press asks for the game's own words, and the second one signs.
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+tv/1 lease return"]);
+    server.press(b"\r");
+    server.press(b"\r\r");
+    assert_eq!(
+        server.commands,
+        ["+tv/1 lease return", "+tv/1 lease return go"]
+    );
+
+    let says = |key: &str, value: Value| {
+        let mut terms = terms.clone();
+        terms[key] = value;
+        return_words(&terms)
+    };
+    let past = says("restoration_minor", Value::Null);
+    assert_eq!(
+        past.unwrap(),
+        "It is past repair: Occator keeps the deposit."
+    );
+    assert!(
+        says("is_write_off", json!(true))
+            .unwrap()
+            .starts_with("It is a wreck")
+    );
+    assert!(
+        says("debt_minor", json!(5))
+            .unwrap()
+            .ends_with("You still owe 0.00cr.")
+    );
+    for gone in [
+        "is_write_off",
+        "restoration_minor",
+        "deposit_released_text",
+        "debt_minor",
+    ] {
+        let mut terms = terms.clone();
+        without(&mut terms, gone);
+        assert_eq!(return_words(&terms), None, "{gone}");
+        let mut server = RecordedServer::new();
+        rig(&mut server)["can_return"] = json!(true);
+        rig(&mut server)["return_terms"] = terms;
+        desk(&mut server, b"6");
+        go_to(&mut server, "Hand rig 1");
+        shows(
+            &mut server,
+            &["The server did not say what the return costs."],
+        );
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0], "{gone}");
+    }
+}
+
+fn return_words(terms: &Value) -> Option<String> {
+    super::rigs::return_terms(terms)
+}
+
+#[test]
+fn a_lease_is_never_guessed() {
+    let says = |change: fn(&mut Value)| {
+        let mut server = RecordedServer::new();
+        change(rig(&mut server));
+        desk(&mut server, b"6");
+        list(&server, SquadDeskTab::FieldRigs)
+    };
+    for (change, line) in [
+        (
+            (|rig| rig["standing"] = json!("title")) as fn(&mut Value),
+            "yours by title, no lease",
+        ),
+        (
+            |rig| rig["lease_ended"] = json!(true),
+            "its lease has ended: hand it back",
+        ),
+        (
+            |rig| rig["status"] = json!("forfeit"),
+            "its deposit is forfeit: hand it back",
+        ),
+        (
+            |rig| rig["past_term"] = json!(true),
+            "past its term: you owe 0.00cr",
+        ),
+        (|rig| without(rig, "past_term"), "lease: unknown"),
+        (
+            |rig| without(rig, "remaining_term_ic_secs"),
+            "lease: unknown",
+        ),
+        (|rig| without(rig, "charge_pct"), "unknown% charge"),
+    ] {
+        let text = says(change);
+        assert!(text.contains(line), "{line:?} is not in\n{text}");
+    }
+}
+
+#[test]
+fn a_lease_names_its_whole_price_and_goes_out_once() {
+    let lease = |change: fn(&mut Value)| {
+        let mut server = RecordedServer::new();
+        let offer = &mut frame(&mut server, OPERATIONS)["rigs"]["lease_offers"][1];
+        offer["can_lease"] = json!(true);
+        change(offer);
+        desk(&mut server, b"6");
+        go_to(&mut server, "escort");
+        server
+    };
+    let mut server = lease(|_| {});
+    let price = "2500.00cr for 168 IC days, and 15000.00cr held as a deposit";
+    shows(
+        &mut server,
+        &[&format!("Enter: Lease it for 17500cr: {price}")],
+    );
+    server.press(b"\r\r\r\r");
+    assert_eq!(server.commands, ["+tv/lease escort", "+tv/lease escort go"]);
+    for change in [
+        (|offer| without(offer, "fee_minor")) as fn(&mut Value),
+        |offer| without(offer, "deposit_minor"),
+        |offer| without(offer, "design"),
+        |offer| offer["design"] = json!("escort go; x"),
+    ] {
+        let mut server = lease(change);
+        shows(&mut server, &["The server did not say how much it is."]);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0]);
+    }
+}
+
+#[test]
+fn what_is_owed_for_late_rigs_stands_in_a_lease_and_a_return() {
+    let opened = |row: &str, change: fn(&mut Value)| {
+        let mut server = RecordedServer::new();
+        let list = &mut frame(&mut server, OPERATIONS)["rigs"];
+        let mut second = list["rows"][0].clone();
+        for (key, value) in [
+            ("tv_id", json!("#565")),
+            ("slot", json!(2)),
+            ("mark", json!("OWP-TV-02")),
+            ("can_return", json!(true)),
+            (
+                "return_terms",
+                json!({
+                    "is_write_off": false, "restoration_minor": 0, "restoration_text": "0.00cr",
+                    "deposit_released_text": "5000.00cr", "debt_minor": 0, "debt_text": "0.00cr",
+                }),
+            ),
+        ] {
+            second[key] = value;
+        }
+        // A rig held by title has no term.
+        let mut titled = second.clone();
+        titled["tv_id"] = json!("#566");
+        titled["standing"] = json!("title");
+        titled["past_term"] = Value::Null;
+        let late = &mut list["rows"][0];
+        late["past_term"] = json!(true);
+        late["owed_minor"] = json!(140_000);
+        late["owed_text"] = json!("1400.00cr");
+        list["rows"]
+            .as_array_mut()
+            .unwrap()
+            .extend([second, titled]);
+        list["lease_offers"][1]["can_lease"] = json!(true);
+        change(list);
+        desk(&mut server, b"6");
+        go_to(&mut server, row);
+        server
+    };
+    let settles = [
+        "First Occator takes what you owe for rigs past their term: 1400.00cr for rig 1 (OWP-TV-01).",
+        "It keeps the deposit",
+    ];
+    let (lease, back) = ("escort", "Hand rig 2 (OWP-TV-02) back to Occator");
+    let mut server = opened(lease, |_| {});
+    // Without the 1400.00cr: the server takes the deposit when the account cannot pay them.
+    shows(&mut server, &["Enter: Lease it for 17500cr: 2500.00cr"]);
+    shows(&mut server, &settles);
+    let mut server = opened(back, |_| {});
+    shows(&mut server, &["5000.00cr of the deposit comes back."]);
+    shows(&mut server, &settles);
+    for change in [
+        (|list| without(&mut list["rows"][0], "owed_text")) as fn(&mut Value),
+        |list| without(&mut list["rows"][0], "past_term"),
+        |list| list["truncated"] = json!(true),
+        |list| list["record_unreadable"] = json!(true),
+    ] {
+        for row in [lease, back] {
+            let mut server = opened(row, change);
+            shows(
+                &mut server,
+                &["It is not known what Occator takes first for rigs past their term."],
+            );
+            server.press(b"\r\r");
+            assert_eq!(server.commands, [""; 0]);
+        }
+    }
+}
+
+#[test]
+fn soundings_are_turned_off_and_on_by_what_the_server_says() {
+    for (quiet, row, sends) in [
+        (json!(false), "Mute the soundings", "+tv/quiet on"),
+        (json!(true), "Hear the soundings", "+tv/quiet off"),
+    ] {
+        let mut server = RecordedServer::new();
+        frame(&mut server, OPERATIONS)["rigs"]["quiet_soundings"] = quiet;
+        desk(&mut server, b"6");
+        go_to(&mut server, row);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [sends]);
+    }
+}
+
+#[test]
+fn a_station_is_taken_handed_off_and_given_up_from_its_gates() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"3");
+    let text = list(&server, SquadDeskTab::QuartersRelay);
+    assert!(
+        text.contains("Control Billets\nSalt Moth, mate: role: mate"),
+        "{text}"
+    );
+    // The server knows these two only for the station that the player drives.
+    for act in ["Request a handoff", "Give up your control"] {
+        assert!(!text.contains(act), "{text}");
+    }
+    go_to(&mut server, "Take control");
+    shows(
+        &mut server,
+        &["You are not at Salt Moth's console; move there first."],
+    );
+
+    let mut server = RecordedServer::new();
+    holds(&mut server, "port_operations_cab.json", &["stations"]);
+    desk(&mut server, b"3");
+    let text = list(&server, SquadDeskTab::QuartersRelay);
+    assert!(
+        text.contains("OWP-TV-01, pilot: role: pilot [focused]"),
+        "{text}"
+    );
+    for (row, sends) in [
+        ("Release the focus", "+focus/release"),
+        ("Request a handoff", "@station/handoff #564/pilot"),
+        (
+            "Give up your control of the station",
+            "@station/release #564/pilot",
+        ),
+    ] {
+        go_to(&mut server, row);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [sends]);
+        server.commands.clear();
+        server.pass(ANSWERED);
+    }
+
+    let mut server = RecordedServer::new();
+    let seat = &mut frame(&mut server, OPERATIONS)["stations"]["rows"][0];
+    seat["directs_id"] = json!("#9");
+    seat["directs_name"] = json!("Mitya");
+    desk(&mut server, b"3");
+    let text = list(&server, SquadDeskTab::QuartersRelay);
+    assert!(text.contains("Salt Moth, mate: you direct Mitya"), "{text}");
+    assert!(!text.contains("Take control"), "{text}");
+    go_to(&mut server, "Leave the seat");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+seat/leave"]);
+}
+
+/// No hint says that the player came to another counter, cab or console.
+#[test]
+fn another_room_asks_again_for_the_rigs_and_the_billets() {
+    let mut server = RecordedServer::new();
+    let room = |id: &str| {
+        let room = json!({ "id": id, "name": "Dock", "desc": [], "exits": [], "contents": [], "ambient": {} });
+        OutputEvent::Room(serde_json::from_value(room).unwrap())
+    };
+    server.deliver(&room("#50"));
+    for (tab, section) in [(b"3", "stations"), (b"6", "rigs")] {
+        desk(&mut server, tab);
+        server.deliver(&room("#50"));
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), []);
+        server.deliver(&room("#51"));
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), [(OPERATIONS, json!([section]))]);
+        server.deliver(&room("#50"));
+        server.press(b"\x1b");
+    }
+}
+
+/// A refusal is a line of the game, and the desk lets the act go out again.
+#[test]
+fn a_refused_act_can_go_out_again() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"1");
+    go_to(&mut server, "Leave party #0");
+    server.press(b"\r\r");
+    let refusal = "Too many actions are committing right now.";
+    server.deliver(&OutputEvent::Sys(RichText::plain(refusal)));
+    shows(&mut server, &[refusal]);
+    // Nobody answers the read either.
+    server.silent = true;
+    server.pass(ANSWERED + super::super::port_feeds::ANSWER * 2);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["+party/leave 0", "+party/leave 0"]);
+}

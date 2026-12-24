@@ -200,6 +200,13 @@ owner = "faction"
 reason = "Q-53-2 port.network in-source test: seeds a public and a hidden faction, a covert membership, a region and its control records in a test world, to pin which rows an outsider, a member and staff may read. The feed itself only reads; production factions are written only by the faction module."
 
 [[site]]
+path = "crates/tacsim/src/port_network_feed/mod.rs"
+accessor = "World::module_state_mut"
+slot = "NpcHostState"
+owner = "npc"
+reason = "CL.21 port.network in-source test: files one record in the pool of each of two factions, to pin that +intel prints those of the faction whose can_read_intel is true and no other. The feed never reads the pools; production records are written only by the npc module."
+
+[[site]]
 path = "crates/tacsim/src/port_network_feed/factions.rs"
 accessor = "World::module_state_mut"
 slot = "FactionState"
@@ -521,18 +528,18 @@ owner = "sim"
 reason = "Shared campaign harness: wires the sim's account oracle so `+focus` resolves."
 
 [[site]]
+module = "mush-campaign/tests::common"
+accessor = "World::module_state_mut"
+slot = "FocusState"
+owner = "sim"
+reason = "Shared campaign harness: a restart forgets who drives what, which is a RAM slot of the sim."
+
+[[site]]
 module = "mush-campaign/tests::e7c10"
 accessor = "World::module_state_mut"
 slot = "ControlLeaseView"
 owner = "sim"
 reason = "E7 cut 10: drives the sim's control-lease view to set up a seat case."
-
-[[site]]
-module = "mush-campaign/tests::e7c10"
-accessor = "World::module_state_mut"
-slot = "FocusState"
-owner = "sim"
-reason = "E7 cut 10: sets the sim's focus state a campaign command then reads."
 
 [[site]]
 module = "mush-campaign/tests::e7r2"

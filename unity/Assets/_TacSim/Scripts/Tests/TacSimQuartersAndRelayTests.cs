@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimQuartersAndRelayTests
     {
         [Test]
-        public void QuartersAndRelayParser_ParsesHomeBilletsAndEnforcesCommandHygiene()
+        public void QuartersAndRelayParser_ParsesHomeAndEnforcesCommandHygiene()
         {
             var state = new TacSimQuartersAndRelayState();
             state.PrepareFreshHomeQuery();
@@ -25,28 +25,16 @@ namespace TacSim.Tests
             Assert.AreEqual("Rent due in 2 days.", state.Snapshot.Tenancies[0].PendingNotice);
             Assert.IsTrue(state.Snapshot.Tenancies[1].IsGuestOnly);
 
-            Assert.IsTrue(state.IngestOutput(
-                "Your billets:\n" +
-                "  Phoenix (#77) — `helm` (pilot) [FOCUSED]\n" +
-                "  Rig 1 (#88) — `drill` (operator)\n" +
-                "  Escort 2 — `gunnery` (seat: you are directing Mitya) [FOCUSED]"));
-            Assert.AreEqual(3, state.Snapshot.Billets.Count);
-            Assert.IsTrue(state.Snapshot.Billets[0].IsFocused);
-            Assert.IsFalse(state.Snapshot.Billets[1].IsFocused);
-            Assert.IsTrue(state.Snapshot.Billets[2].IsProxySeat);
-
             // Command validation & silent query classification
             Assert.AreEqual("+guest add Ilse home=#14", TacSimQuartersAndRelayState.BuildGuestAddCommand("Ilse", "14"));
             Assert.AreEqual(string.Empty, TacSimQuartersAndRelayState.BuildGuestAddCommand("Bad\n@shutdown", "14"));
-            Assert.AreEqual("+focus #88/drill", TacSimEconomyParsers.FormatStationFocusCommand(state.Snapshot.Billets[1].UnitName, "drill"), "B-080");
+            Assert.AreEqual("+focus #88/drill", TacSimEconomyParsers.FormatStationFocusCommand("Rig 1 (#88)", "drill"), "B-080");
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatStationFocusCommand("Rig 1", "drill"), "B-080: a name alone finds nothing from inside the unit");
-            Assert.AreEqual("+focus/release", TacSimQuartersAndRelayState.BuildReleaseFocusCommand(false));
-            Assert.AreEqual("+seat/leave", TacSimQuartersAndRelayState.BuildReleaseFocusCommand(true));
 
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+home"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+guest"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+stations"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+focus"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+focus"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay/receipts"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+home/leave #14"));
@@ -56,7 +44,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SocialModal_QuartersRelayTab_HydratesHomeBilletsAndArmsMoveOutConfirmation()
+        public void SocialModal_QuartersRelayTab_HydratesHomeAndArmsMoveOutConfirmation()
         {
             var rootGo = new GameObject("WaveQSocialQuartersRelayRoot");
             try
@@ -68,22 +56,13 @@ namespace TacSim.Tests
                 hud.SocialModal.OnCommandRequested += c => sent.Add(c);
 
                 hud.SocialModal.SetOpen(true, SocialModalTab.QuartersRelay);
-                CollectionAssert.AreEqual(new[] { "+home", "+stations" }, sent, "the relay board is a feed, and its receipts wait for a press");
+                CollectionAssert.AreEqual(new[] { "+home" }, sent, "the billets and the relay board are feeds, and the receipts wait for a press");
 
                 hud.SocialModal.IngestMailReadOutput(
-                    "Tenancy #14 — Berth Suite 4B (property #3) · active\n  tenants: Nadia\n  guests: Leila\n" +
-                    "Your billets:\n  Phoenix (#77) — `helm` (pilot) [FOCUSED]\n  Rig 1 (#88) — `drill` (operator)",
+                    "Tenancy #14 — Berth Suite 4B (property #3) · active\n  tenants: Nadia\n  guests: Leila",
                     string.Empty);
 
                 StringAssert.Contains("Berth Suite 4B", hud.SocialModal.HomeSummarySnapshot);
-                Assert.AreEqual(2, hud.SocialModal.VisibleBilletRowCount);
-
-                // Click focus on unfocused billet & release on focused billet
-                sent.Clear();
-                Assert.IsTrue(hud.SocialModal.ClickBilletActionForTests(0));
-                Assert.IsTrue(hud.SocialModal.ClickBilletActionForTests(1));
-                CollectionAssert.Contains(sent, "+focus/release");
-                CollectionAssert.Contains(sent, "+focus #88/drill");
 
                 // Move Out requires 2-step armed confirmation
                 sent.Clear();

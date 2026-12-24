@@ -312,7 +312,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
     app.handle_key(Key::Ctrl('b'), &mut r_squad);
     assert!(app.squad_desk.open);
     assert!(!app.pixel_active());
-    assert!(r_squad.submit.contains(&"+party".to_string()));
+    assert_eq!(r_squad.submit, [""; 0]);
     app.handle_key(Key::Esc, &mut r_squad);
     assert!(!app.squad_desk.open);
     assert!(app.pixel_active());
@@ -324,9 +324,9 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
         data: serde_json::json!({
             "schema_version": 1,
             "self_id": "#42",
-            "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c",
+            "self_avatar": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=5;g=16;p=a8323c;x=f0b83c",
             "avatars": {
-                "#42": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=0;g=16;p=a8323c;x=f0b83c"
+                "#42": "v1:a=astra;f=0;h=1;b=0;hc=2;ht=0;e=1;o=5;g=16;p=a8323c;x=f0b83c"
             }
         }),
     });

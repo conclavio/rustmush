@@ -50,6 +50,8 @@
 //!   `+law/report` asks too.
 //! - The pairs of the lunar foundry are the reader's own, and how many there are goes to its officials
 //!   there. `relay_foundry.rs` has the rules. No section says a word about the other half of a pair.
+//! - The Isidis operation is what `+operation` prints for everybody. What the reader may do for it is
+//!   the answer of the commands that take a job or sell into a bid.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -57,6 +59,7 @@
 
 mod envelopes;
 mod factions;
+mod isidis_operation;
 pub(crate) mod law_receipts;
 mod my_memberships;
 mod regions;
@@ -76,6 +79,7 @@ use serde_json::Value;
 
 use self::envelopes::build_envelopes_json;
 use self::factions::build_factions_json;
+use self::isidis_operation::build_isidis_operation_json;
 use self::law_receipts::build_law_receipts_json;
 use self::my_memberships::build_memberships_section;
 use self::regions::build_regions_json;
@@ -95,7 +99,7 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 9] = [
+pub(crate) const SECTIONS: [&str; 10] = [
     "relays",
     "envelopes",
     "factions",
@@ -105,6 +109,7 @@ pub(crate) const SECTIONS: [&str; 9] = [
     "law_receipts",
     "relay_foundry",
     "relay_fleet",
+    "isidis_operation",
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -218,6 +223,10 @@ fn build_port_network_frame(
     frame.section("law_receipts", || build_law_receipts_json(w, actor));
     frame.section("relay_foundry", || build_relay_foundry_json(ctx, w, actor));
     frame.section("relay_fleet", || build_relay_fleet_json(w, actor));
+    let detached = HookReadContext::without_typed_state(w, crate::NS);
+    frame.section("isidis_operation", || {
+        build_isidis_operation_json(ctx.unwrap_or(&detached), actor)
+    });
     frame.finish()
 }
 
@@ -252,6 +261,7 @@ mod tests {
             Box::new(FactionModule::new()),
             Box::new(mush_sim::SimulationModule::new()),
             Box::new(PropagationModule::new()),
+            Box::new(mush_npc::NpcModule::new()),
             Box::new(crate::TacsimRuleset::with_config(cfg)),
         ])
     }
@@ -601,6 +611,25 @@ mod tests {
             reads,
             [json!(["House 01", false]), json!(["House 02", true])]
         );
+        // `+intel` prints what the second has on file, and not that the first has anything.
+        let host = tw.world_mut().module_state_mut::<mush_npc::NpcHostState>();
+        let intel = &mut host.ok_or("the npc module is composed")?.intel;
+        for id in 1..=2 {
+            intel.file(mush_npc::IntelRecord {
+                informant: ObjId(1),
+                principal: mush_faction::Principal::faction(FactionId(id)),
+                subject: ObjId(1),
+                subject_name: "A trader".to_owned(),
+                kind: mush_npc::IntelKind::Arrived,
+                detail: format!("seen by House {id:02}"),
+                room_name: String::new(),
+                provenance: "seen".to_owned(),
+                ts: 0,
+            })?;
+        }
+        let said = format!("{:?}", tw.run(alice, "+intel"));
+        check!(said.contains("seen by House 02"), "{said}");
+        check!(!said.contains("House 01"), "{said}");
         Ok(())
     }
 

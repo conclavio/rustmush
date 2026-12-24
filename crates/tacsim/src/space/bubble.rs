@@ -313,6 +313,9 @@ impl SubsystemCrit {
     }
 }
 
+/// How long a decoy draws torpedoes, real milliseconds (`SF.15`, `D-35-8`).
+pub const DECOY_ACTIVE_MS: u32 = 15_000;
+
 /// How long damage control works to patch one subsystem, real milliseconds (Q-53-12).
 /// Provisional.
 pub const PATCH_WORK_MS: u32 = 30_000;
@@ -801,6 +804,37 @@ impl SpaceShipState {
             }
         }
         crits
+    }
+
+    /// Whether damage control has a patch on `crit` in hand or waiting its turn.
+    #[must_use]
+    pub fn patch_in_hand(&self, crit: SubsystemCrit) -> bool {
+        self.patches.iter().any(|p| p.crit == crit && p.in_hand())
+    }
+
+    /// Whether every burn from here on would go into her return reserve.
+    #[must_use]
+    pub const fn at_return_reserve(&self) -> bool {
+        self.delta_v_mps <= self.return_reserve_dv_mps
+    }
+
+    /// **Why she can launch no decoy now** (Q-53-13; review 53a B-423), `None` when she can. One
+    /// is up at a time: a second would spend a canister and add nothing.
+    #[must_use]
+    pub fn decoy_refusal(&self) -> Option<String> {
+        if self.status != HullStatus::Operational {
+            return Some("Cannot deploy decoys while hull is disabled.".to_owned());
+        }
+        if self.active_decoy_ms > 0 {
+            return Some(format!(
+                "A decoy is already up for another {} s. Launch the next one when it is gone.",
+                self.active_decoy_ms.div_ceil(1_000)
+            ));
+        }
+        (self.decoys_remaining == 0).then(|| {
+            "No ECM decoy canisters remaining. A port's workshop loads more: +bay/order <ship>=rearm."
+                .to_owned()
+        })
     }
 
     /// [`Self::recorded_crits`] as the `space.cockpit` feed names them.
@@ -2201,19 +2235,17 @@ impl LocalSpaceBubble {
 
     /// Deploy an active thermal/radar ECM decoy canister (`+tac/decoy`, `SF.15`, `D-35-8`).
     ///
-    /// Returns `Ok(decoys_remaining)` when a canister is launched (active for 15 wall seconds).
-    pub fn launch_decoy(&mut self, ship_id: &str) -> Result<u8, &'static str> {
+    /// Returns `Ok(decoys_remaining)` when a canister is launched ([`DECOY_ACTIVE_MS`]), or
+    /// [`SpaceShipState::decoy_refusal`] with nothing spent.
+    pub fn launch_decoy(&mut self, ship_id: &str) -> Result<u8, String> {
         let Some(ship) = self.ships.get_mut(ship_id) else {
-            return Err("ship not found in bubble");
+            return Err("ship not found in bubble".to_owned());
         };
-        if ship.status != HullStatus::Operational {
-            return Err("hull disabled");
-        }
-        if ship.decoys_remaining == 0 {
-            return Err("no decoy canisters remaining");
+        if let Some(refusal) = ship.decoy_refusal() {
+            return Err(refusal);
         }
         ship.decoys_remaining -= 1;
-        ship.active_decoy_ms = 15_000;
+        ship.active_decoy_ms = DECOY_ACTIVE_MS;
         Ok(ship.decoys_remaining)
     }
 
@@ -2244,7 +2276,7 @@ impl LocalSpaceBubble {
         if !ship.crits.contains(&crit) {
             return Err("subsystem is not damaged");
         }
-        if !ship.patches.iter().any(|p| p.crit == crit && p.in_hand()) {
+        if !ship.patch_in_hand(crit) {
             ship.patches.push(CritPatch {
                 crit,
                 remaining_ms: PATCH_WORK_MS,
@@ -2383,10 +2415,7 @@ impl LocalSpaceBubble {
             ship.thrust_mmps2 = [0, 0, 0];
             return Ok([0, 0, 0]);
         }
-        if requested_mag_mmps2 > 0
-            && !force_into_reserve
-            && ship.delta_v_mps <= ship.return_reserve_dv_mps
-        {
+        if requested_mag_mmps2 > 0 && !force_into_reserve && ship.at_return_reserve() {
             return Err(SpaceCombatEvent::TankReserveWarning {
                 ship_id: ship.id.clone(),
                 remaining_dv_mps: ship.delta_v_mps,
@@ -3725,6 +3754,7 @@ impl LocalSpaceBubble {
             mode: FlightMode::Bubble,
             bubble_active: true,
             bridge: None,
+            orders: super::orders::OrderList::default(),
             tow: None,
             clamp: None,
             yaw_deg,

@@ -78,37 +78,6 @@ fn short_actor_name(full_name: Option<&str>) -> String {
     first.trim_end_matches([',', ':', ';']).to_string()
 }
 
-/// Reject mail bodies, `+recap` emits, and `+help`/`Usage:` text inside `Sys` blocks
-/// so quoted combat words never reach the space engagement log (B-145).
-#[must_use]
-pub fn looks_like_untrusted_sys_block(raw_text: &str) -> bool {
-    let mut non_empty = 0usize;
-    for raw_line in raw_text.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        non_empty += 1;
-        let low = line.to_ascii_lowercase();
-        if low.starts_with("from:")
-            || low.starts_with("subject:")
-            || low.starts_with("mail #")
-            || low.starts_with("--- mail")
-            || low.starts_with("== mail")
-            || low.starts_with("recap:")
-            || low.starts_with("scene recap")
-            || low.starts_with("--- recap")
-            || low.starts_with("== recap")
-            || low.starts_with("usage:")
-            || low.starts_with("help:")
-            || (non_empty == 1 && (low.contains("mail from ") || low.contains("recap of ")))
-        {
-            return true;
-        }
-    }
-    false
-}
-
 /// The total on the server's own quote line,
 /// `Quote #42: 5 × 10.00 cr = 50.00 cr — good until …`, or on its price
 /// refusal, `Price moved: quote #42 priced at 50.00 cr (above your …`.
@@ -715,29 +684,20 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
 const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+market/jobs",
-    "+market/history",
-    "+market/depth",
-    "+market/mine",
-    "+market/orders",
-    "+market/list",
     "+works",
     "+yard",
     "+core",
     "+core/offers",
     "+bay",
-    "+debts",
     "+ship/orders",
     "+ship/hold",
-    "+credit",
     "+license",
     "+salvage/jobs",
     "+sortie/crew",
     "+sortie/contract",
     "+sortie/condition",
     "+coop/statement",
-    "+locker",
     "+operation",
-    "+stations",
     "+enduser",
     "+enduser/show",
     "+travel/status",
@@ -755,15 +715,11 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+escort",
     "+survey",
     "+passage",
-    "+party",
     "+home",
     "+guest",
-    "+focus",
     "+travel",
     "+stakeout",
     "+relayfleet",
-    "+field",
-    "+tv",
     "+build",
     "+avatar",
 ];
@@ -934,9 +890,14 @@ mod tests {
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
         assert!(is_background_ui_query("+works"));
-        assert!(is_background_ui_query("+market/history tacsim:metals"));
-        assert!(is_background_ui_query("+party"));
-        assert!(!is_background_ui_query("+party/create Red Wing"));
+        assert!(is_background_ui_query("+market/jobs haul"));
+        assert!(!is_background_ui_query("+market/history tacsim:metals"));
+        assert!(is_background_ui_query("+home"));
+        assert!(!is_background_ui_query("+home/leave #14"));
+        // Their desks read feeds, so who types one reads the answer in the log.
+        for typed in ["+party", "+field", "+tv", "+stations", "+focus"] {
+            assert!(!is_background_ui_query(typed), "{typed}");
+        }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
         assert!(!is_background_ui_query("+market/buy #5=1 go"));
 

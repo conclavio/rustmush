@@ -670,7 +670,7 @@ mod tests {
             (
                 "port.network",
                 "relays envelopes factions my_memberships regions stances law_receipts relay_foundry \
-                 relay_fleet",
+                 relay_fleet isidis_operation",
             ),
             ("port.jobs", "board work crew_for_hire crew"),
         ] {
