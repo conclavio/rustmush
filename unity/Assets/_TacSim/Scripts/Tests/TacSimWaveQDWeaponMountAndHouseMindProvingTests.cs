@@ -43,10 +43,6 @@ namespace TacSim.Tests
             Assert.AreEqual(5, mounts.Rows.Count);
             Assert.AreEqual("mount_mg", mounts.TopPerWuRecipeId);
             Assert.AreEqual("mount_laser", mounts.TopBatchRecipeId);
-            Assert.AreEqual(20, mounts.BeamArmorMultiplierPct);
-            Assert.AreEqual(100, mounts.BeamInternalMultiplierPct);
-            Assert.AreEqual(20, mounts.LaserHeatPerShot);
-            Assert.AreEqual(60, mounts.LaserHeatCeiling);
 
             var mg = mounts.Rows.Find(r => r.RecipeId == "mount_mg");
             Assert.IsNotNull(mg);
@@ -63,8 +59,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1910000L, laser.BatchOverInputsMinor);
 
             Assert.AreEqual("+works/quote mount_mg", mounts.QuoteTopMarginCommand);
-            Assert.AreEqual("+works/quote mount_laser", mounts.QuoteLaserMountCommand);
-            Assert.AreEqual("+bay ship", mounts.CheckBayCommand);
         }
 
         [Test]

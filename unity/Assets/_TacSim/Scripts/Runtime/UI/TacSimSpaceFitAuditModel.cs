@@ -298,56 +298,6 @@ namespace TacSim.UI
             return next;
         }
 
-        /// <summary>
-        /// Mend what the loader refuses in one space fit, and nothing else (Q-53-21): slot ids, laser modes,
-        /// magazines and thruster rates out of bounds. Screening, decoys, thin magazines and damping are
-        /// design, so the audit reports them and this leaves them alone.
-        /// </summary>
-        public static JsonNode RepairSpaceFit(JsonNode doc, string entryId, out int fixedCount, GunCatalog guns = null)
-        {
-            fixedCount = 0;
-            if (doc == null || !doc.IsObject) return doc;
-            var next = doc.Clone();
-            var def = next["entries"].IsObject && next["entries"][entryId].IsObject ? next["entries"][entryId]["def"] : null;
-            if (def == null || !def.IsObject) return doc;
-
-            var mounts = def["mounts"].AsArray();
-            if (mounts != null)
-            {
-                var allIds = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < mounts.Count; i++)
-                {
-                    if (!mounts[i].IsObject) mounts[i] = JsonNode.NewObject();
-                    allIds.Add(mounts[i].Str("id", string.Empty));
-                }
-                var earlier = new HashSet<string>(StringComparer.Ordinal);
-                for (int i = 0; i < mounts.Count; i++)
-                {
-                    var m = mounts[i];
-                    bool repeated = earlier.Contains(m.Str("id", string.Empty).Trim());
-                    var mended = TacSimComponentStudioModel.SanitizeSpaceFitMount(m, repeated ? allIds : earlier, guns);
-                    foreach (string key in new[] { "id", "mount", "magazine", "modes", "mode" })
-                    {
-                        if (m.ContainsKey(key) != mended.ContainsKey(key) || m[key].ToJson() != mended[key].ToJson())
-                            fixedCount++;
-                    }
-                    earlier.Add(mended.Str("id"));
-                    allIds.Add(mended.Str("id"));
-                    mounts[i] = mended;
-                }
-            }
-
-            var rcs = def["rcs"];
-            for (int i = 0; rcs.IsObject && i < RcsFields.Length; i++)
-            {
-                if (!RcsFieldRefused(rcs, RcsFields[i])) continue;
-                double val = rcs[RcsFields[i]].IsNumber ? rcs[RcsFields[i]].AsDouble() : 1.0;
-                rcs[RcsFields[i]] = JsonNode.FromLong((long)Math.Max(1.0, Math.Min(MaxRcs, val)));
-                fixedCount++;
-            }
-            return fixedCount > 0 ? next : doc;
-        }
-
         // =========================================================================
         // Space Fit Role Loadout Presets & Salvo Interception Simulator (PR 154)
         // =========================================================================
@@ -402,6 +352,8 @@ namespace TacSim.UI
             m["magazine"] = JsonNode.FromLong(mag);
             return m;
         }
+
+        public static readonly string[] FitPresetIds = { "corvette_escort", "raider_heavy", "halcyon_cruiser" };
 
         public static JsonNode ApplySpaceFitPreset(JsonNode doc, string entryId, string presetId)
         {
@@ -474,7 +426,7 @@ namespace TacSim.UI
 
             def["mounts"] = mounts;
             if (!string.IsNullOrEmpty(note)) def["note"] = JsonNode.FromString(note);
-            next["entries"][entryId]["def"] = def;
+            next["entries"][entryId]["def"] = TacSimContentStudioModel.LaidOver(oldDef, def);
             return next;
         }
 
@@ -541,20 +493,6 @@ namespace TacSim.UI
             public string NextPriorityAction = string.Empty;
         }
 
-        public sealed class StudioSpaceFitPackHealResult
-        {
-            public JsonNode Doc;
-            public bool Changed;
-            public int RepairedMountRefs;
-            public int RepairedUnitRefs;
-            public int RepairedFitFields;
-            public int PinnedManifestRequires;
-            public int TotalActions;
-            public int ScoreBefore;
-            public int ScoreAfter;
-            public string Summary = string.Empty;
-        }
-
         public static bool IsSpaceFitEligibleShipUnit(StudioUnitCatalogEntry unit)
         {
             if (unit == null || !unit.IsShip) return false;
@@ -583,69 +521,6 @@ namespace TacSim.UI
                     return true;
             }
             return false;
-        }
-
-        private static string InferCanonicalSpaceMountRef(string mountId, string rawRef)
-        {
-            string hay = $"{mountId} {rawRef}".ToLowerInvariant();
-            if (hay.IndexOf("laser", StringComparison.Ordinal) >= 0 ||
-                hay.IndexOf("beam", StringComparison.Ordinal) >= 0 ||
-                hay.IndexOf("turret", StringComparison.Ordinal) >= 0)
-            {
-                return hay.IndexOf("short", StringComparison.Ordinal) >= 0
-                    ? "tacsim.space_mount.turret_laser_short"
-                    : "tacsim.space_mount.turret_laser";
-            }
-            if (hay.IndexOf("torp", StringComparison.Ordinal) >= 0 ||
-                hay.IndexOf("tube", StringComparison.Ordinal) >= 0 ||
-                hay.IndexOf("missile", StringComparison.Ordinal) >= 0)
-            {
-                return "tacsim.space_mount.twin_tubes";
-            }
-            if (hay.IndexOf("spinal", StringComparison.Ordinal) >= 0 ||
-                hay.IndexOf("rail", StringComparison.Ordinal) >= 0 ||
-                hay.IndexOf("coil", StringComparison.Ordinal) >= 0)
-            {
-                return hay.IndexOf("slow", StringComparison.Ordinal) >= 0
-                    ? "tacsim.space_mount.spinal_gun_slow"
-                    : "tacsim.space_mount.spinal_gun";
-            }
-            return "tacsim.space_mount.rotary_pd";
-        }
-
-        private static string ResolveCanonicalShipUnitId(
-            string fitId,
-            HashSet<string> knownUnits,
-            List<string> sortedKnownUnits,
-            List<string> eligibleShipUnitIds)
-        {
-            const string prefix = "tacsim.space_fit.";
-            string suffix = fitId.StartsWith(prefix, StringComparison.Ordinal) ? fitId.Substring(prefix.Length) : fitId;
-            string lower = suffix.ToLowerInvariant();
-            if (knownUnits.Count > 0)
-            {
-                string direct = "tacsim.unit." + suffix;
-                if (knownUnits.Contains(direct)) return direct;
-                string[] keywords = { "halcyon", "raider", "corvette", "dray_p", "dray" };
-                for (int k = 0; k < keywords.Length; k++)
-                {
-                    string kw = keywords[k];
-                    if (lower.IndexOf(kw, StringComparison.Ordinal) < 0) continue;
-                    for (int i = 0; i < eligibleShipUnitIds.Count; i++)
-                        if (eligibleShipUnitIds[i].ToLowerInvariant().IndexOf(kw, StringComparison.Ordinal) >= 0)
-                            return eligibleShipUnitIds[i];
-                    for (int i = 0; i < sortedKnownUnits.Count; i++)
-                        if (sortedKnownUnits[i].ToLowerInvariant().IndexOf(kw, StringComparison.Ordinal) >= 0)
-                            return sortedKnownUnits[i];
-                }
-                if (eligibleShipUnitIds.Count > 0) return eligibleShipUnitIds[0];
-                return sortedKnownUnits[0];
-            }
-            if (lower.IndexOf("halcyon", StringComparison.Ordinal) >= 0) return "tacsim.unit.halcyon";
-            if (lower.IndexOf("raider", StringComparison.Ordinal) >= 0) return "tacsim.unit.raider_heavy";
-            if (lower.IndexOf("corvette", StringComparison.Ordinal) >= 0) return "tacsim.unit.corvette";
-            if (lower.IndexOf("dray_p", StringComparison.Ordinal) >= 0) return "tacsim.unit.dray_p";
-            return "tacsim.unit.dray";
         }
 
         // `knownUnits` are the server's; without them no hull is called unknown.
@@ -798,170 +673,6 @@ namespace TacSim.UI
                 rep.NextPriorityAction = $"All {rep.FitCount} space fit(s) pass Doc 49 salvo screen, RCS damping, and catalog checks.";
 
             return rep;
-        }
-
-        /// <summary>
-        /// Mend what the loader refuses in a pack of space fits, and nothing else (Q-53-21): mount refs that no
-        /// known pack declares, empty or unknown unit refs, <see cref="RepairSpaceFit"/> on every fit, and the
-        /// tacsim.pack.space_mounts pin in manifest.requires when it is missing.
-        /// </summary>
-        public static StudioSpaceFitPackHealResult HealPack(
-            JsonNode doc,
-            IReadOnlyList<StudioUnitCatalogEntry> unitsCatalog = null,
-            GunCatalog guns = null)
-        {
-            guns = guns ?? TacSimGunCatalogModel.Shipped;
-            var before = AnalyzePackReadiness(doc, unitsCatalog, guns);
-            if (doc == null || !doc.IsObject)
-            {
-                return new StudioSpaceFitPackHealResult
-                {
-                    Doc = doc,
-                    Changed = false,
-                    ScoreBefore = before.ReadinessScore,
-                    ScoreAfter = before.ReadinessScore,
-                    Summary = "No space-fit document available to heal.",
-                };
-            }
-
-            bool mayMiss = TacSimGunCatalogModel.MayMissReferences(doc, guns);
-
-            var knownUnits = new HashSet<string>(StringComparer.Ordinal);
-            var eligibleMap = new Dictionary<string, StudioUnitCatalogEntry>(StringComparer.Ordinal);
-            if (unitsCatalog != null)
-            {
-                for (int i = 0; i < unitsCatalog.Count; i++)
-                {
-                    var u = unitsCatalog[i];
-                    if (u == null) continue;
-                    string uid = (u.UnitId ?? string.Empty).Trim();
-                    if (string.IsNullOrEmpty(uid)) continue;
-                    knownUnits.Add(uid);
-                    if (IsSpaceFitEligibleShipUnit(u) && !eligibleMap.ContainsKey(uid))
-                        eligibleMap[uid] = u;
-                }
-            }
-            var sortedKnownUnits = new List<string>(knownUnits);
-            sortedKnownUnits.Sort(StringComparer.Ordinal);
-            var eligibleShipUnitIds = new List<string>(eligibleMap.Keys);
-            eligibleShipUnitIds.Sort(StringComparer.Ordinal);
-
-            var workingDoc = doc.Clone();
-            if (!workingDoc["entries"].IsObject) workingDoc["entries"] = JsonNode.NewObject();
-            var entriesObj = workingDoc["entries"].AsObject();
-
-            var existingFitIds = new List<string>();
-            foreach (var kv in entriesObj)
-            {
-                if (kv.Value != null && kv.Value.IsObject && kv.Value.Str("kind", string.Empty) == "space_fit")
-                    existingFitIds.Add(kv.Key);
-            }
-            existingFitIds.Sort(StringComparer.Ordinal);
-
-            int repairedMountRefs = 0;
-            int repairedUnitRefs = 0;
-            int repairedFitFields = 0;
-            int pinnedManifestRequires = 0;
-
-            // Stage 1: Repair dangling mounts[*].mount refs
-            for (int i = 0; i < existingFitIds.Count; i++)
-            {
-                string fitId = existingFitIds[i];
-                var def = workingDoc["entries"][fitId]["def"];
-                if (def == null || !def.IsObject) continue;
-                var mounts = def["mounts"].AsArray();
-                if (mounts == null) continue;
-                for (int mIdx = 0; mIdx < mounts.Count; mIdx++)
-                {
-                    var m = mounts[mIdx];
-                    if (!m.IsObject) continue;
-                    string mId = m.Str("id", string.Empty);
-                    string mRef = m.Str("mount", string.Empty).Trim();
-                    if (string.IsNullOrEmpty(mRef) || (!mayMiss && !guns.Mounts.ContainsKey(mRef)))
-                    {
-                        m["mount"] = JsonNode.FromString(InferCanonicalSpaceMountRef(mId, mRef));
-                        repairedMountRefs++;
-                    }
-                }
-            }
-
-            // Stage 2: Repair empty or unknown def.unit refs
-            for (int i = 0; i < existingFitIds.Count; i++)
-            {
-                string fitId = existingFitIds[i];
-                var entry = workingDoc["entries"][fitId];
-                if (!entry["def"].IsObject) entry["def"] = JsonNode.NewObject();
-                var def = entry["def"];
-                string unitRef = def.Str("unit", string.Empty).Trim();
-                if (IsUnknownUnitRef(unitRef, knownUnits, guns, mayMiss))
-                {
-                    string resolved = ResolveCanonicalShipUnitId(fitId, knownUnits, sortedKnownUnits, eligibleShipUnitIds);
-                    def["unit"] = JsonNode.FromString(resolved);
-                    repairedUnitRefs++;
-                }
-            }
-
-            // Stage 3: Run RepairSpaceFit on every existing space_fit
-            for (int i = 0; i < existingFitIds.Count; i++)
-            {
-                string fitId = existingFitIds[i];
-                workingDoc = RepairSpaceFit(workingDoc, fitId, out int fixedCount, guns);
-                repairedFitFields += fixedCount;
-            }
-
-            // Stage 4: Pin tacsim.pack.space_mounts in manifest.requires if missing
-            if (workingDoc["manifest"].IsObject && workingDoc["manifest"].AsObject().Count > 0 && !DocHasSpaceMountsRequire(workingDoc))
-            {
-                bool usesCanonicalMounts = false;
-                foreach (var kv in workingDoc["entries"].AsObject())
-                {
-                    if (kv.Value == null || !kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "space_fit") continue;
-                    var mounts = kv.Value["def"].IsObject ? kv.Value["def"]["mounts"].AsArray() : null;
-                    if (mounts == null) continue;
-                    for (int mIdx = 0; mIdx < mounts.Count; mIdx++)
-                    {
-                        string mRef = mounts[mIdx].IsObject ? mounts[mIdx].Str("mount", string.Empty).Trim() : string.Empty;
-                        if (mRef.StartsWith("tacsim.space_mount.", StringComparison.Ordinal))
-                        {
-                            usesCanonicalMounts = true;
-                            break;
-                        }
-                    }
-                    if (usesCanonicalMounts) break;
-                }
-                if (usesCanonicalMounts)
-                {
-                    if (!workingDoc["manifest"]["requires"].IsArray)
-                        workingDoc["manifest"]["requires"] = JsonNode.NewArray();
-                    var req = JsonNode.NewObject();
-                    req["id"] = JsonNode.FromString(CanonicalSpaceMountsPackId);
-                    req["version"] = JsonNode.FromLong(1L);
-                    workingDoc["manifest"]["requires"].AsArray().Add(req);
-                    pinnedManifestRequires = 1;
-                }
-            }
-
-            int totalActions = repairedMountRefs + repairedUnitRefs + repairedFitFields + pinnedManifestRequires;
-            bool changed = totalActions > 0;
-            var outDoc = changed ? workingDoc : doc;
-            var after = AnalyzePackReadiness(outDoc, unitsCatalog, guns);
-            string summary = changed
-                ? $"Healed space fit fleet pack ({totalActions} action(s): {repairedMountRefs} mount ref(s), {repairedUnitRefs} unit ref(s), {repairedFitFields} fit field(s), {pinnedManifestRequires} manifest pin(s); advice score {before.ReadinessScore}% -> {after.ReadinessScore}%)."
-                : $"Space fit fleet pack already clean (advice score {after.ReadinessScore}%).";
-
-            return new StudioSpaceFitPackHealResult
-            {
-                Doc = outDoc,
-                Changed = changed,
-                RepairedMountRefs = repairedMountRefs,
-                RepairedUnitRefs = repairedUnitRefs,
-                RepairedFitFields = repairedFitFields,
-                PinnedManifestRequires = pinnedManifestRequires,
-                TotalActions = totalActions,
-                ScoreBefore = before.ReadinessScore,
-                ScoreAfter = after.ReadinessScore,
-                Summary = summary,
-            };
         }
 
         // =========================================================================

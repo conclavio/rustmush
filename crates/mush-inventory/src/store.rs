@@ -40,7 +40,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mush_core::{Ctx, IdempotencyKeyText, SubjectKey};
+use mush_core::{Ctx, SubjectKey};
 use smol_str::SmolStr;
 
 use crate::pool::InventoryFamilies;
@@ -468,12 +468,12 @@ pub fn endpoint_of(subject: SubjectKey) -> Option<EndpointRef> {
     if owner != crate::record::owner() || class.as_str() != crate::record::ENDPOINT_CLASS {
         return None;
     }
-    parse_endpoint_text(&id)
+    parse_endpoint_text(id.as_str())
 }
 
-fn parse_endpoint_text(id: &IdempotencyKeyText) -> Option<EndpointRef> {
-    id.as_str()
-        .strip_prefix('v')
+/// The endpoint whose [`EndpointRef::key_text`] `text` is.
+pub(crate) fn parse_endpoint_text(text: &str) -> Option<EndpointRef> {
+    text.strip_prefix('v')
         .and_then(|rest| rest.parse::<u64>().ok())
         .map(|vault| EndpointRef(mush_economy::VaultId(vault)))
 }

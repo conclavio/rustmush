@@ -274,8 +274,18 @@ namespace TacSim.Space
         /// <summary>Whether `+helm/tow` can put this contact on the line now.</summary>
         public bool CanTowContact(string contactId) =>
             ClampedContactId.Length > 0 && ClampedContactId == contactId && ActiveTowTargetId.Length == 0;
-        /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty out of free flight.</summary>
+        /// <summary>The guidance mode, by the word `+helm/guidance` takes. Empty where no mode is taken.</summary>
         public string GuidanceMode { get; private set; } = string.Empty;
+        /// <summary>Whether `+helm/thrust 0` ends anything: a burn, or an order that steers her against her lock, also
+        /// while she coasts.</summary>
+        public bool CanCutThrust => ThrottlePermille > 0f
+            || (FlightMode == "bubble" && (GuidanceMode == "intercept" || GuidanceMode == "match"));
+        /// <summary>Whether `+helm/guidance intercept` works for the player now, by the frame alone.</summary>
+        public bool CanIntercept { get; private set; }
+        /// <summary>The line with which the server would refuse it. Empty when it would not.</summary>
+        public string InterceptBlockedText { get; private set; } = string.Empty;
+        /// <summary>Whether `+helm/guidance match` works for the player now, by the frame alone.</summary>
+        public bool CanMatch { get; private set; }
         /// <summary>The place the ship flies to by itself.</summary>
         public string AutopilotDestination { get; private set; } = string.Empty;
         /// <summary>The player's own station, `none` without one. Empty before a frame.</summary>
@@ -1088,15 +1098,13 @@ namespace TacSim.Space
                 StationWorldController.BuildSculptedDrayExterior(PlayerShipTransform, OrbitalStageOrigin, hullMat, trimMat, "PlayerOrbitalHullMesh");
             }
 
-            var plumeGo = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            plumeGo.name = "FusionDrivePlume";
+            var plumeGo = new GameObject("FusionDrivePlume");
             plumeGo.transform.SetParent(PlayerShipTransform, false);
-            plumeGo.transform.localPosition = new Vector3(0f, 0f, -13.5f);
+            plumeGo.transform.localPosition = new Vector3(0f, 0f, -12.5f); // just inside the stern of the 26 m hull
             plumeGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
             plumeGo.transform.localScale = new Vector3(1.6f, 3.6f, 1.6f);
-            var pCol = plumeGo.GetComponent<Collider>();
-            if (pCol != null) { if (Application.isPlaying) Destroy(pCol); else DestroyImmediate(pCol); }
-            plumeGo.GetComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetHologramUnlit("DrivePlume", new Color(0.35f, 0.78f, 1.0f, 0.62f));
+            plumeGo.AddComponent<MeshFilter>().sharedMesh = GetDrivePlumeMesh();
+            plumeGo.AddComponent<MeshRenderer>().sharedMaterial = UrpMaterialFactory.GetDrivePlume(new Color(0.35f, 0.78f, 1.0f, 0.62f));
             _mainDrivePlume = plumeGo.transform;
             _mainDrivePlume.gameObject.SetActive(false);
 
@@ -3839,6 +3847,9 @@ namespace TacSim.Space
                 : string.Empty;
             BridgeSeatAssigned = seated && bridge.Bool("assigned", false);
             GuidanceMode = seated ? bridge.Str("guidance", string.Empty) : string.Empty;
+            CanIntercept = seated && bridge.Bool("can_intercept", false);
+            InterceptBlockedText = seated ? bridge.Str("intercept_blocked_text", string.Empty) : string.Empty;
+            CanMatch = seated && bridge.Bool("can_match", false);
             AutopilotDestination = seated ? bridge.Str("autopilot", string.Empty) : string.Empty;
             string HullWord(string key, string word)
             {
@@ -4477,6 +4488,37 @@ namespace TacSim.Space
             if (PlayerShipTransform != null)
                 PlayerShipTransform.rotation = ComputePlayerShipRotation(ShipYawDeg, ShipPitchDeg, ShipRollDeg);
             UpdateDrivePlume();
+        }
+
+        private static Mesh _drivePlumeMesh;
+
+        /// <summary>
+        /// The drive flame: an open cone, wide at the nozzles (y = 0, v = 0), with its tip at y = -2 (v = 1). It is as
+        /// long as the engine's own cylinder, and it grows away from the hull when the throttle scales it.
+        /// </summary>
+        private static Mesh GetDrivePlumeMesh()
+        {
+            if (_drivePlumeMesh != null) return _drivePlumeMesh;
+            const int Sides = 20;
+            const float NozzleRadius = 0.8f;
+            var verts = new List<Vector3>(Sides + 2);
+            var uvs = new List<Vector2>(Sides + 2);
+            var tris = new List<int>(Sides * 3);
+            verts.Add(new Vector3(0f, -2f, 0f));
+            uvs.Add(new Vector2(0.5f, 1f));
+            for (int i = 0; i <= Sides; i++)
+            {
+                float ang = i / (float)Sides * Mathf.PI * 2f;
+                verts.Add(new Vector3(Mathf.Cos(ang) * NozzleRadius, 0f, Mathf.Sin(ang) * NozzleRadius));
+                uvs.Add(new Vector2(i / (float)Sides, 0f));
+                if (i < Sides) tris.AddRange(new[] { i + 1, i + 2, 0 });
+            }
+            _drivePlumeMesh = new Mesh { name = "DrivePlumeCone" };
+            _drivePlumeMesh.SetVertices(verts);
+            _drivePlumeMesh.SetUVs(0, uvs);
+            _drivePlumeMesh.SetTriangles(tris, 0);
+            _drivePlumeMesh.RecalculateBounds();
+            return _drivePlumeMesh;
         }
 
         private void UpdateDrivePlume()

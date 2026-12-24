@@ -141,6 +141,11 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.operations/active_fields": 0,
+    "port.operations/claims": 0,
+    "port.operations/rigs": 0
+  },
   "rigs": {
     "bay": null,
     "bay_blocked_text": "The Brine Lark has no vehicle bay; +coop/refit prospector at the neighborhood.ceres_freeport.room.c05_registry in Ceres Freeport fits one.",
@@ -396,5 +401,6 @@
     "id": "port.operations",
     "version": 1
   },
+  "started_utc": 0,
   "venue": null
 }

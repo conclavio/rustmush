@@ -247,9 +247,6 @@ namespace TacSim.Tests
         [Test]
         public void StationLayout_NormalizesRoomsGuardsDzMIncludesFeatureBoundsAndStripsOnlyLeadingRoomPrefix()
         {
-            Assert.AreEqual(0f, TacSimStationLayoutModel.SnapToGrid(float.NaN, 5f));
-            Assert.AreEqual(15f, TacSimStationLayoutModel.SnapToGrid(12.5f, 5f), 0.001f);
-
             var doc = SampleStationDoc();
             // Non-numeric dz_m parses as null rather than 0f
             doc["entries"]["exit.c01_c03"]["def"]["portal"]["dz_m"] = JsonNode.FromString("bad");

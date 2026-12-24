@@ -262,10 +262,17 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.jobs/board": 0,
+    "port.jobs/crew": 2,
+    "port.jobs/crew_for_hire": 0,
+    "port.jobs/work": 0
+  },
   "schema": {
     "id": "port.jobs",
     "version": 1
   },
+  "started_utc": 372,
   "venue": null,
   "work": {
     "record_unreadable": false,

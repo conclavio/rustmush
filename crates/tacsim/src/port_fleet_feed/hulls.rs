@@ -427,12 +427,6 @@ fn build_orders_plan_json(
     }))
 }
 
-/// Whether the reader may see `hull`. A captive sees the ships that are theirs, as `+ship` has it,
-/// and not one they had a station on (B-504).
-pub(super) fn may_see(w: &World, sails: &Sails, hull: ObjId) -> bool {
-    sails.operates(hull) || sails.may_view_stowage(w, hull)
-}
-
 /// The hulls the reader sails, the active one first, then the one their commands go to, then their
 /// own (chartered, assigned or titled to them), then those they hold title to for an organization.
 /// Each group goes by number.
@@ -464,7 +458,7 @@ pub(super) fn hulls_in_view<'w>(
         Some(hull) => vec![hull],
         None => hulls_of(w, sails, active),
     };
-    hulls.retain(|hull| may_see(w, sails, *hull));
+    hulls.retain(|hull| sails.may_see(w, *hull));
     hulls
         .into_iter()
         .filter_map(|hull| Some((hull, hull_view(w, hull)?)))
@@ -492,13 +486,14 @@ fn build_berth_arrears_json(w: &World, actor: ObjId, hull: ObjId) -> Option<Valu
         .flatten()
         .fold(0_i64, |sum, debt| sum.saturating_add(debt.amount.minor()));
     // `+debts/pay` finds the reader's own debts alone, and these are all of one debtor.
-    let is_own = debtor == PrincipalId::Object(actor);
+    let me = PrincipalId::Object(actor);
+    let is_own = debtor == me;
     let rows: Vec<Value> = by_port
         .iter()
         .flat_map(|(port, debts)| debts.iter().map(move |debt| (port, debts, debt)))
         .map(|(port, debts, debt)| {
             let own: &[_] = if is_own { debts } else { &[] };
-            let blocked = payable(w, own, debt.id.0).err();
+            let blocked = payable(w, &me, own, debt.id.0).err();
             let row = json!({
                 "debt_id": debt.id.0,
                 "can_pay": blocked.is_none(),

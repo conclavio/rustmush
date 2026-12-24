@@ -127,9 +127,11 @@
   "port": "ceres_port",
   "port_name": "Ceres Freeport",
   "refused_text": null,
+  "revisions": {},
   "schema": {
     "id": "port.passage",
     "version": 1
   },
+  "started_utc": 5122,
   "venue": "ceres"
 }

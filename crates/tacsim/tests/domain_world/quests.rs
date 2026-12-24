@@ -82,7 +82,7 @@ fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, booking: u64) -> (String, Val
     (source, row)
 }
 
-fn reply(
+pub(super) fn reply(
     rig: &mut Rig,
     npc: ObjId,
     asker: ObjId,
@@ -182,11 +182,11 @@ fn passenger_v1_paid_journey_survives_explicit_quest_pack_upgrade() {
         &format!("@atlas/pack apply {fingerprint}"),
     );
     assert!(
-        applied.contains(&format!("Applied {PACK}@2:")),
+        applied.contains(&format!("Applied {PACK}@3:")),
         "{plan}\n{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!(version(&rig), 2);
+    assert_eq!(version(&rig), 3);
     assert_eq!(
         mush_atlas::travel::latched_object(
             rig.tw.world(),

@@ -4,10 +4,11 @@
 # Regenerate with:
 #   FIAT_BUDGET_BLESS=1 cargo test -p mush-contract-tests --test ci_policy fiat_budget::
 # A raise names the as-built section that allows the seed.
+# raised tests/domain_arena/cockpit.rs to 27: docs/interface/08-panel-feeds.md § The last matches (53c CL.49): a match from before replays and one on another ground, which no verb can make
 # raised tests/domain_economy/in3_order_contract.rs to 3: docs/interface/08-panel-feeds.md § Null, absent and unreadable (53a B-552): a record that does not read, which no verb can make
 # raised tests/domain_economy/port_feed_rules.rs to 1: docs/interface/08-panel-feeds.md § Lists (53a B-553): a book and a price history longer than the feed's caps, which no story could trade up in its run
 # raised tests/domain_world/port_feed_samples.rs to 1: docs/interface/08-panel-feeds.md § Null, absent and unreadable (53a B-557): an order caught in flight, a state that no verb leaves standing
-26 26 tests/domain_arena/cockpit.rs
+27 26 tests/domain_arena/cockpit.rs
 1 1 tests/domain_arena/definitions.rs
 5 5 tests/domain_arena/deliberation.rs
 6 6 tests/domain_arena/match_lifecycle.rs

@@ -81,7 +81,6 @@ namespace TacSim.Tests
         [Test]
         public void Formatters_SupportMultiVenueHistoryAndJobs_CrewFilter_AndRemoteQuote()
         {
-            Assert.AreEqual("+market/history tacsim:metal_ore market=stickney", TacSimEconomyParsers.FormatMarketHistoryCommand("metal_ore", "stickney"));
             Assert.AreEqual("+market/history tacsim:torpedo", TacSimEconomyParsers.FormatMarketHistoryCommand("torpedo"));
             Assert.AreEqual("+market/jobs crew market=luna", TacSimEconomyParsers.FormatMarketJobsCommand("crew", "luna"));
             Assert.AreEqual("+market/jobs market=stickney", TacSimEconomyParsers.FormatMarketJobsCommand("all", "stickney"));
@@ -96,15 +95,18 @@ namespace TacSim.Tests
             var panels = _hud.EconomyPanels;
             Assert.AreEqual(19, panels.HistoryGoodsCountForTests);
 
-            // Multi-venue History with raw ore & munitions
+            // History with raw ore & munitions. The venue is of the depth alone (Q-53-10).
             panels.SetDepthVenueForTests("stickney");
             _dispatched.Clear();
             Assert.IsTrue(panels.TriggerHistoryTrendQueryForTests("metal_ore"));
-            Assert.AreEqual("+market/history tacsim:metal_ore market=stickney", _dispatched[0]);
+            Assert.AreEqual("+market/history tacsim:metal_ore", _dispatched[0]);
+            _dispatched.Clear();
+            panels.TriggerPublicDepthQueryForTests();
+            Assert.AreEqual("+market/depth tacsim:metal_ore market=stickney", _dispatched[0]);
 
             _dispatched.Clear();
             Assert.IsTrue(panels.TriggerHistoryTrendQueryForTests("torpedo"));
-            Assert.AreEqual("+market/history tacsim:torpedo market=stickney", _dispatched[0]);
+            Assert.AreEqual("+market/history tacsim:torpedo", _dispatched[0]);
 
             // Remote quote dispatch
             _dispatched.Clear();
@@ -128,20 +130,28 @@ namespace TacSim.Tests
             var bySpread = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: false);
             Assert.AreEqual(2, bySpread.Count);
             Assert.AreEqual("metals", bySpread[0].GoodSlug);
-            Assert.Greater(bySpread[0].RouteDays, 10.0);
-            Assert.Greater(bySpread[0].EstTripCostMinor, 0L);
+            // Without a chart of the route the client knows neither its time nor its cost.
+            Assert.IsFalse(bySpread[0].RouteDays.HasValue);
+            Assert.IsFalse(bySpread[0].EstTripCostMinor.HasValue);
+            Assert.IsFalse(bySpread[0].NetProfitPerDayMinor.HasValue);
             Assert.AreEqual("structural_alloys", bySpread[0].RefinedProductSlug);
             Assert.Greater(bySpread[0].RefinedExtraPerInputMinor, 0L);
 
             // Sort by Net cr/day puts 1.0d Stickney->Deimos Industrial Parts ahead of 11.5d Ceres->Stickney Metals!
-            var byNetDay = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true);
+            (double, double)? Chart(string from, string to) => from == "ceres" ? (11.5, 18.0) : (1.0, 2.0);
+            var byNetDay = _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true, liveChartLookup: Chart);
             Assert.AreEqual("industrial_parts", byNetDay[0].GoodSlug);
-            Assert.Greater(byNetDay[0].NetProfitPerDayMinor, byNetDay[1].NetProfitPerDayMinor);
+            Assert.AreEqual(180000L - 2L * 4000L - 1000L, byNetDay[0].NetProfitPerDayMinor);
+            Assert.AreEqual(18L * 4000L + 12L * 1000L, byNetDay[1].EstTripCostMinor);
+
+            // A run that the chart does not show comes after every run that it does.
+            (double, double)? ChartFromCeres(string from, string to) => from == "ceres" ? (11.5, 18.0) : ((double, double)?)null;
+            Assert.AreEqual("metals", _trade.ComputeBulletinSpreadMatrix(sortByNetPerDay: true, liveChartLookup: ChartFromCeres)[0].GoodSlug);
 
             // HUD Spread tab: toggle sort & trigger 2-click armed Load Plan on Ceres->Stickney Metals
             _hud.SelectExchangeListingFilter(TacSimHudController.ExchangeListingFilter.Spreads);
             _hud.SetExchangeSpreadSortByNetPerDayForTests(false);
-            StringAssert.Contains("cr/d", _hud.FirstBulletinSpreadSummarySnapshot);
+            StringAssert.DoesNotContain("cr/d", _hud.FirstBulletinSpreadSummarySnapshot);
 
             TacSimSecondPressTests.ReadEmptyPlan(_trade);
             _dispatched.Clear();

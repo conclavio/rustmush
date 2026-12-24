@@ -221,7 +221,7 @@
     }
   },
   "manifest": {
-    "digest": "c186a5bc336ed6572d54e6caf47d471b0bb7081c745152fb270b55137d220b70",
+    "digest": "49c6f4a6a0c7fabc26ac864b5f971b03ec24f0d253fa4eba8b11c51f18a57f6b",
     "id": "neighborhood.phobos_exchange",
     "kind": "neighborhood",
     "requires": [
@@ -231,9 +231,9 @@
       },
       {
         "id": "neighborhood.stickney_yards",
-        "version": 4
+        "version": 5
       }
     ],
-    "version": 1
+    "version": 2
   }
 }

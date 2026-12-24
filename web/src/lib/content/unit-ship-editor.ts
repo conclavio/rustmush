@@ -201,6 +201,14 @@ function findPrimaryUnitEntry(
   return null;
 }
 
+/** The unit that a pack holds, or null for any other document. The studio edits the first one. */
+export function unitEntryOf(
+  doc: JsonValue | null,
+): { unitId: string; def: Record<string, unknown> } | null {
+  const root = asObj(doc);
+  return root ? findPrimaryUnitEntry(root) : null;
+}
+
 /**
  * The class the server reads: the authored one, else walker if the unit's first mobility mode is
  * legged, else armour (`UnitSpec::class_of` and `MobilityDef::modes` in
@@ -473,6 +481,7 @@ export function unitCatalogRow(
     entries: { [unitId]: { kind: "unit", def } },
   });
   if (!model) return null;
+  const weaponSlots = model.components.filter((c) => c.roleKind === "weapon").map((c) => c.id);
   return {
     pack_id: packId,
     repo_path: repoPath,
@@ -483,7 +492,10 @@ export function unitCatalogRow(
     total_armor: model.totalArmor,
     total_internals: model.totalInternals,
     section_count: model.sections.length,
-    weapon_count: model.components.filter((c) => c.roleKind === "weapon").length,
+    sections: model.sections.map((s) => s.id),
+    section_facets: Object.fromEntries(model.sections.map((s) => [s.id, s.facets.map((f) => f.id)])),
+    weapon_count: weaponSlots.length,
+    weapon_slots: weaponSlots,
     interior_room_count: model.interiorRooms.length,
     dry_mass_t: model.dryMassT,
   };
@@ -1028,17 +1040,56 @@ export function addUnitComponent(
   });
   found.def.components = comps;
 
-  // Auto-ensure thermal sink if mounting a laser weapon
-  if (params.roleKind === "weapon" && params.refId === "tacsim.weapon.laser_mk1") {
-    if (typeof found.def.heat_max !== "number" || found.def.heat_max <= 0) found.def.heat_max = 100;
-    if (
-      typeof found.def.heat_dissipation_per_s !== "number" ||
-      found.def.heat_dissipation_per_s <= 0
-    ) {
-      found.def.heat_dissipation_per_s = 10;
-    }
-  }
+  if (params.roleKind === "weapon") ensureHeatSink(found.def, params.refId);
 
+  return next as JsonValue;
+}
+
+/** A laser needs a heat ceiling and cooling: the loader refuses a unit that has one without them. */
+function ensureHeatSink(def: Record<string, unknown>, gun: string): void {
+  if (gun !== "tacsim.weapon.laser_mk1") return;
+  if (typeof def.heat_max !== "number" || def.heat_max <= 0) def.heat_max = 100;
+  if (typeof def.heat_dissipation_per_s !== "number" || def.heat_dissipation_per_s <= 0) {
+    def.heat_dissipation_per_s = 10;
+  }
+}
+
+/** The field of a component's role that names its part. */
+const PART_FIELDS: Readonly<Record<UnitComponentRoleKind, string>> = {
+  weapon: "weapon",
+  sensor: "sensor",
+  ecm: "sensor",
+  eccm: "sensor",
+  core: "core",
+  power: "plant",
+};
+
+/** Put another part in a component's place. Its id, its section and the rest of its role stay. */
+export function refitUnitComponent(doc: JsonValue, index: number, part: string): JsonValue {
+  const next = cloneDoc(doc);
+  const found = findPrimaryUnitEntry(next);
+  const comps = found?.def.components;
+  const comp = asObj(Array.isArray(comps) ? comps[index] : null);
+  const role = asObj(comp?.role);
+  const kind = asStr(role?.kind) as UnitComponentRoleKind;
+  const field = PART_FIELDS[kind];
+  if (!found || !comp || !role || !field || !part || role[field] === part) return doc;
+  role[field] = part;
+  if (kind === "sensor") {
+    // The thermal channel comes and goes with the sight (B-176).
+    delete role.thermal;
+    Object.assign(role, sensorRole(part));
+  }
+  if (kind === "weapon") ensureHeatSink(found.def, part);
+  return next as JsonValue;
+}
+
+/** Set the version of a pack. A published design never changes, so a change to it needs the next one. */
+export function setPackVersion(doc: JsonValue, version: number): JsonValue {
+  const next = cloneDoc(doc);
+  const manifest = asObj(next.manifest);
+  if (!manifest || !Number.isFinite(version)) return doc;
+  manifest.version = Math.max(1, Math.round(version));
   return next as JsonValue;
 }
 

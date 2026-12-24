@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Visual Ship & Combat Unit Designer inside Content Studio (PR 5):
-  // Orthographic silhouettes, armor heatmap paper-doll, hardpoint component rack,
-  // ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual interior graph.
+  // The one editor of unit files (doc 53, Q-53-24): orthographic silhouettes, armor heatmap paper-doll,
+  // hardpoint component rack, ground mobility, ship drive/Tsiolkovsky delta-v calculator, and visual
+  // interior graph. A design for the world's registry (doc 31 D-31-9) starts here from the open unit.
   import { untrack } from "svelte";
   import type { JsonValue } from "$lib/proto";
   import type { ContentStudioRpc } from "$lib/content/rpc";
@@ -31,9 +31,11 @@
     extractUnitShipModel,
     mirrorSymmetricArmor,
     nextUniqueComponentId,
+    refitUnitComponent,
     removeShipInteriorRoom,
     removeUnitComponent,
     scaleUnitArmor,
+    setPackVersion,
     takesGroundLoadout,
     updateSectionArmor,
     updateSectionInternals,
@@ -103,6 +105,7 @@
     type UnitCatalogPackInput,
     type UnitReleaseGateReport,
   } from "$lib/content/unit-release-gate";
+  import { designOf } from "$lib/designer/unit-design";
   import { copyText } from "./copyText";
   import HealButton from "./HealButton.svelte";
   import UnitVulnerabilityPanel from "./UnitVulnerabilityPanel.svelte";
@@ -124,6 +127,7 @@
     rpc = null,
     onChange,
     onStatus,
+    onNewDesign,
   }: {
     documentJson: JsonValue | null;
     catalog?: CatalogData | null;
@@ -131,7 +135,12 @@
     rpc?: ContentStudioRpc | null;
     onChange: (nextDoc: JsonValue) => void;
     onStatus?: (msg: string) => void;
+    /** Start a design under this name from the open unit. */
+    onNewDesign?: (name: string) => void;
   } = $props();
+
+  let designName = $state<string>("");
+  const design = $derived(designOf(documentJson));
 
   function acceptHeal(next: JsonValue, note: string): void {
     onChange(next);
@@ -398,13 +407,14 @@
     return secId === selectedSection?.id ? "#fbbf24" : "#38bdf8";
   }
 
-  function refOptionsForRole(role: UnitComponentRoleKind): readonly string[] {
-    if (role === "weapon") return KNOWN_WEAPONS;
+  function refOptionsForRole(role: string): readonly string[] {
+    // A gun of the server's or a staged pack can be mounted too.
+    if (role === "weapon") return [...new Set([...KNOWN_WEAPONS, ...gunCatalog.guns.keys()])];
     if (role === "sensor") return KNOWN_SENSORS;
     if (role === "ecm") return KNOWN_ECM_PODS;
     if (role === "eccm") return KNOWN_ECCM_FILTERS;
     if (role === "core") return KNOWN_CORES;
-    return KNOWN_PLANTS;
+    return role === "power" ? KNOWN_PLANTS : [];
   }
 
   function handleRoleSelect(role: UnitComponentRoleKind): void {
@@ -537,6 +547,38 @@
         <span class="role-badge" class:ship={model.isShip}>
           {model.isShip ? "Spacecraft" : "Combat Unit"}
         </span>
+        {#if design && documentJson}
+          <label class="field compact">
+            <span>Design Version</span>
+            <input
+              type="number"
+              min="1"
+              title="A published version never changes. Raise it to publish a changed design."
+              value={design.version}
+              onchange={(e) =>
+                documentJson &&
+                onChange(setPackVersion(documentJson, Number((e.currentTarget as HTMLInputElement).value) || 1))}
+            />
+          </label>
+        {/if}
+        {#if onNewDesign}
+          <label class="field">
+            <span>New Design Name</span>
+            <input type="text" placeholder="e.g. Line Tank Mk2" bind:value={designName} />
+          </label>
+          <button
+            type="button"
+            class="primary-btn align-end"
+            title="Copies this unit and its look under a new id. The world can field a published design after a restart, without a new build."
+            disabled={!designName.trim()}
+            onclick={() => {
+              onNewDesign(designName.trim());
+              designName = "";
+            }}
+          >
+            New Design from This Unit
+          </button>
+        {/if}
       </div>
       <div class="metric-chips">
         <span class="chip">Armor: <strong>{model.totalArmor}</strong></span>
@@ -864,7 +906,22 @@
             {#each model.components as comp (comp.index)}
               <div class="list-row">
                 <span>
-                  <strong>{comp.id}</strong> [{comp.roleKind}] on <code>{comp.section}</code> -> <code>{comp.refId}</code>
+                  <strong>{comp.id}</strong> [{comp.roleKind}] on <code>{comp.section}</code> ->
+                  {#if refOptionsForRole(comp.roleKind).length > 0}
+                    <select
+                      aria-label="{comp.id} part"
+                      value={comp.refId}
+                      onchange={(e) =>
+                        documentJson &&
+                        onChange(refitUnitComponent(documentJson, comp.index, (e.currentTarget as HTMLSelectElement).value))}
+                    >
+                      {#each new Set([comp.refId, ...refOptionsForRole(comp.roleKind)]) as part (part)}
+                        <option value={part}>{part}</option>
+                      {/each}
+                    </select>
+                  {:else}
+                    <code>{comp.refId}</code>
+                  {/if}
                   {comp.coaxial ? " (coax)" : ""}
                 </span>
                 <button

@@ -8086,6 +8086,8 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
                 "coop",
                 "obligations",
                 "contracts",
+                "my_listings",
+                "my_orders",
                 "market_history",
                 "order_depth",
             ],

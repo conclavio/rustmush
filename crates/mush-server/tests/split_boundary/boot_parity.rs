@@ -737,8 +737,9 @@ async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
                 continue;
             };
             answered += 1;
-            let party_only = ["revisions", "can_create", "create_blocked_text"];
+            let party_only = ["can_create", "create_blocked_text"];
             let port_only = [
+                "started_utc",
                 "port",
                 "venue",
                 "port_name",
@@ -752,7 +753,7 @@ async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
             assert_eq!(keys, shared(&theirs, port_sections, &port_only), "{what}");
             for key in keys
                 .iter()
-                .filter(|key| !["schema", "params"].contains(&key.as_str()))
+                .filter(|key| !["schema", "params", "revisions"].contains(&key.as_str()))
             {
                 assert!(!ours[key].is_null(), "{what}: {key}");
                 assert_eq!(ours[key], theirs[key], "{what}: {key}");
@@ -772,6 +773,16 @@ async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
             };
             for name in sections {
                 assert_eq!(ours.get(name).is_some(), asks(&party, name), "{what}");
+            }
+            for (feed, frame, sections) in [
+                ("party", &ours, sections),
+                ("port.fleet", &theirs, port_sections),
+            ] {
+                let sent = sections.iter().filter(|name| frame.get(**name).is_some());
+                let numbers: serde_json::Map<String, Value> = sent
+                    .map(|name| (format!("{feed}/{name}"), json!(0)))
+                    .collect();
+                assert_eq!(frame["revisions"], Value::Object(numbers), "{what}");
             }
         }
     }
@@ -1211,10 +1222,11 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
     // Doc 18 cut IC12: `neighborhood.ceres_freeport` ships at version 2 and
     // `neighborhood.stickney_yards` at 3 (the five 18a details; Stickney was 2 from
     // cut IC8's P11 fittings card), the two region packs at 1; doc 18 cut IC14
-    // re-published Stickney at 4 (three verb meta-text clauses struck).
+    // re-published Stickney at 4 (three verb meta-text clauses struck), and B-570 at 5 (the
+    // windows of the observation gallery).
     let station_version = |pack: &str| match pack {
         CERES_PACK => 4,
-        STICKNEY_PACK => 4,
+        STICKNEY_PACK => 5,
         _ => 1,
     };
     for (pack, _) in STATION_SOURCES {
@@ -1248,8 +1260,8 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
     // Doc 39 cut IN.11: relay v23, lane v32; the IN.11 house-restock ruling: relay v24, lane v33.
     // Doc 47 unit CO.10: relay v25, lane v34; doc 48 unit PL.1: relay v26, lane v35.
     // Doc 48 unit PL.2: relay v27, lane v36; doc 48 unit PL.3: relay v28, lane v37.
-    // Doc 48 unit EX.3: relay v29, lane v38.
-    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(46));
+    // Doc 48 unit EX.3: relay v29, lane v38. B-570: relay v47, Stickney v5.
+    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(47));
     assert!(after.contains_key(tacsim::port::passenger::content::PACK));
     assert_eq!(
         after.len(),

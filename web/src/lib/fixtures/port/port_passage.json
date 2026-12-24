@@ -30,14 +30,14 @@
   },
   "hull_id": "#449",
   "hull_name": "Passenger Moth",
-  "now_ic": 292613,
-  "now_utc": 292613,
+  "now_ic": 292649,
+  "now_utc": 292649,
   "params": {
     "to": "ceres",
     "via": "kirkwood"
   },
   "passage": {
-    "arrival_ic": 639187,
+    "arrival_ic": 639693,
     "burn_t": 50,
     "can_depart": true,
     "crew_days": 10,
@@ -46,32 +46,32 @@
     "duty_estimate_text": null,
     "home_leg": null,
     "max_payload_kg": 181000,
-    "payload_kg": 128784,
+    "payload_kg": 129784,
     "plan_blocked_text": null,
     "room": [
       {
         "cut_by_text": "mass",
         "good": "ammo_ap_30",
         "good_label": "30 mm AP rounds",
-        "units": 80000
+        "units": 79000
       },
       {
         "cut_by_text": "mass",
         "good": "ammo_ball_762",
         "good_label": "7.62 mm ball, boxed",
-        "units": 26666
+        "units": 26333
       },
       {
-        "cut_by_text": "packed volume",
+        "cut_by_text": "mass",
         "good": "ammo_he_105",
         "good_label": "105 mm HE rounds",
-        "units": 3800
+        "units": 3761
       },
       {
         "cut_by_text": "packed volume",
         "good": "ammo_missile",
         "good_label": "anti-armor missiles, canistered",
-        "units": 1140
+        "units": 1137
       },
       {
         "cut_by_text": "packed volume",
@@ -83,7 +83,7 @@
         "cut_by_text": "mass",
         "good": "metals",
         "good_label": "metal concentrate",
-        "units": 80
+        "units": 79
       },
       {
         "cut_by_text": "mass",
@@ -101,7 +101,7 @@
         "cut_by_text": "mass",
         "good": "structural_alloys",
         "good_label": "structural alloy stock",
-        "units": 80
+        "units": 79
       },
       {
         "cut_by_text": "mass",
@@ -113,79 +113,79 @@
         "cut_by_text": "mass",
         "good": "tacsim.part.plant.light_mk1",
         "good_label": "light power plant",
-        "units": 266
+        "units": 263
       },
       {
         "cut_by_text": "mass",
         "good": "tacsim.part.plant.vehicle_mk1",
         "good_label": "vehicle power plant",
-        "units": 44
+        "units": 43
       },
       {
         "cut_by_text": "mass",
         "good": "tacsim.part.plant.walker_mk1",
         "good_label": "walker power plant",
-        "units": 32
+        "units": 31
       },
       {
         "cut_by_text": "packed volume",
         "good": "tacsim.part.sensor.eccm_mk1",
         "good_label": "counter-jamming pod, mark 1",
-        "units": 475
+        "units": 473
       },
       {
         "cut_by_text": "packed volume",
         "good": "tacsim.part.sensor.ecm_mk1",
         "good_label": "jamming pod, mark 1",
-        "units": 356
+        "units": 355
       },
       {
         "cut_by_text": "packed volume",
         "good": "tacsim.part.sensor.thermal_mk1",
         "good_label": "thermal sight, mark 1",
-        "units": 438
+        "units": 437
       },
       {
         "cut_by_text": "packed volume",
         "good": "tacsim.part.sensor.visual_mk1",
         "good_label": "visual sight, mark 1",
-        "units": 633
+        "units": 631
       },
       {
         "cut_by_text": "mass",
         "good": "tacsim.part.weapon.autocannon_30",
         "good_label": "30 mm autocannon mount",
-        "units": 160
+        "units": 158
       },
       {
         "cut_by_text": "mass",
         "good": "tacsim.part.weapon.cannon_105",
         "good_label": "105 mm cannon mount",
-        "units": 33
+        "units": 32
       },
       {
         "cut_by_text": "mass",
         "good": "tacsim.part.weapon.laser_mk1",
         "good_label": "laser mount, mark 1",
-        "units": 66
+        "units": 65
       },
       {
         "cut_by_text": "mass",
         "good": "tacsim.part.weapon.mg_coax",
         "good_label": "coaxial machine gun",
-        "units": 2000
+        "units": 1975
       },
       {
         "cut_by_text": "mass",
         "good": "tacsim.part.weapon.missile_lr",
         "good_label": "long-range missile rack",
-        "units": 100
+        "units": 98
       },
       {
         "cut_by_text": "mass",
         "good": "volatiles",
         "good_label": "water ice",
-        "units": 80
+        "units": 79
       }
     ],
     "route": "stickney_ceres",
@@ -202,7 +202,7 @@
       "port_name": "Ceres Freeport",
       "venue": "ceres"
     },
-    "total_ic_secs": 346574,
+    "total_ic_secs": 347044,
     "waypoints": [
       {
         "via": "kirkwood_depot",
@@ -213,9 +213,11 @@
   "port": null,
   "port_name": null,
   "refused_text": null,
+  "revisions": {},
   "schema": {
     "id": "port.passage",
     "version": 1
   },
+  "started_utc": 5122,
   "venue": null
 }

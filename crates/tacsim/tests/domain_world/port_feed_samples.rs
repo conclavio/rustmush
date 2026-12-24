@@ -259,6 +259,28 @@ fn plan_frame(rig: &mut Rig, who: ObjId, line: &str) -> Value {
     frame.unwrap_or_else(|| panic!("an answer to {line}"))
 }
 
+/// A unit of a house's goods that the captain bought at Stickney, and the price of another that they
+/// asked and can still take.
+fn orders(rig: &mut Rig, captain: ObjId) {
+    let market = rig.tw.world().module_state::<mush_market::MarketStore>();
+    let mut listings = market.expect("the market").live_listings();
+    let ask = listings.find(|l| {
+        l.market.as_str() == "stickney" && matches!(l.source, mush_market::Supply::Stock { .. })
+    });
+    let ask = ask.expect("a house's ask").id;
+    drop(listings);
+    let quote = format!("+market/quote {ask}=1");
+    let asked = say(rig, captain, &quote);
+    let id = asked
+        .split_once("Quote #")
+        .and_then(|(_, rest)| rest.split_once(':'));
+    let (id, _) = id.unwrap_or_else(|| panic!("a price: {asked}"));
+    let out = say(rig, captain, &format!("+market/accept {id}"));
+    assert!(out.contains("Agreed. Contract #"), "{out}");
+    let asked = say(rig, captain, &quote);
+    assert!(asked.contains("Quote #"), "{asked}");
+}
+
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
     let row = frame.pointer(&format!("{path}/rows/0"));
@@ -425,6 +447,7 @@ fn port_feed_samples_match_the_live_frames() {
         tacsim::port_network_feed::PORT_NETWORK_FEED,
         json!({ "sections": ["factions"], "faction": "guild" }),
     );
+    orders(&mut rig, captain);
     // A region says where it lies as `+territory` does, and the prices of the relays are the board's.
     let at = &first(&network, "/regions")["footprint"];
     let word = |key: &str| at[key].as_str().expect("a word").to_owned();
@@ -455,8 +478,8 @@ fn port_feed_samples_match_the_live_frames() {
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
-            "credit", "accounts", "coop", "obligations", "contracts", "market_history",
-            "order_depth",
+            "credit", "accounts", "coop", "obligations", "contracts", "my_listings", "my_orders",
+            "market_history", "order_depth",
         ] }),
     );
     let _ = say(&mut rig, captain, &withdraw);
@@ -468,10 +491,22 @@ fn port_feed_samples_match_the_live_frames() {
     let _ = first(&industry, "/recipes/works");
     let _ = first(&industry, "/bay");
 
-    for list in ["accounts", "obligations", "contracts", "market_history"] {
+    for list in [
+        "accounts",
+        "obligations",
+        "contracts",
+        "my_listings",
+        "my_orders",
+        "market_history",
+    ] {
         let _ = first(&finance, &format!("/{list}"));
     }
     assert_eq!(finance["coop"]["status"], "active");
+    assert_eq!(finance["coop"]["in_force"], true);
+    let states = finance["my_orders"]["rows"].as_array().expect("the orders");
+    let states: Vec<&Value> = states.iter().map(|order| &order["state"]).collect();
+    assert_eq!(states[0], "open", "{states:?}");
+    assert_eq!(states.len(), 2, "{states:?}");
     let debt = first(&finance, "/obligations");
     assert!(debt["counterparty"].is_object() && debt["due"].is_object());
     let book = finance["order_depth"]["rows"].as_array().expect("the book");

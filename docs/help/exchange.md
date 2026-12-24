@@ -218,7 +218,9 @@ days.
 
 Shows a house's ask and bid for a good at this venue, an IC week a row, newest
 first, for the last 24 IC weeks (about a real week). A good reads as
-tacsim:<good>, for example +market/history tacsim:metals.
+tacsim:<good>, for example +market/history tacsim:metals. For another port it
+shows that port's daily bulletin instead: past prices are read only where they
+were posted.
 
 ## What the houses use up
 

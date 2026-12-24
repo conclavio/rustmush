@@ -170,7 +170,7 @@ pub use module::{
     AssetSale, AvailabilityProvider, CapacityPlan, CapacityProvider, CapacityReadError,
     CapacityRefusal, CatalogSource, DeliveryOrder, DeliveryProvider, DrawReceipts,
     MAX_CAPACITY_PLAN_BYTES, MAX_PROCEEDS_MEMO_BYTES, MAX_SALE_LINE_BYTES, MarketModule,
-    MarketObserver, Presence, PrivateSale, Proceeds, ProceedsPolicy, ProceedsRefusal,
+    MarketObserver, MarketWatch, Presence, PrivateSale, Proceeds, ProceedsPolicy, ProceedsRefusal,
     SWEEP_PERIOD_SECS, SWEEP_TAG, SaleTerms, SettledPurchase, SettledSale, VenueCut, VenueGate,
     VenueRefusal, asset_sale, draw_receipts, lot_supply, venue_gate,
 };
@@ -231,7 +231,7 @@ pub use trade::{
     SELL_PREVIEW_NONE, SELL_QUEUE_FULL, SELL_REMEDY, SELL_SHORT, SELL_USAGE, SELLS_NOT_BUYS,
     SOLD_GENERIC, SOURCE_UNREADABLE, STALE_QUOTE, SaleDisputeGuard, UNFUNDED, UNSETTLEABLE,
     WANTED_IS_A_BID, accept, accept_at, accept_into, artefact_stamp, bid_take, bid_units,
-    is_current, quote, restage_deliver, restage_draw, sell, sell_into_bid,
+    is_current, quote, restage_deliver, restage_draw, sell, sell_into_bid, terms_stand,
 };
 pub use trade::{WHOLE_LOT, sells_quantity};
 // Doc 48e (exchange G2): whether a hold-backed listing's sale is in force.

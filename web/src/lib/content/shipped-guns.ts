@@ -151,7 +151,7 @@ export function spaceMountRow(mountId: string, catalog: GunCatalog = SHIPPED_GUN
   };
 }
 
-// The unit and gun packs are the copies the unit designer already bundles.
+// The unit and gun packs are copies that `scripts/build-wasm.mjs` makes.
 const SHIPPED_DOCS: Record<string, JsonValue> = {
   ...import.meta.glob<JsonValue>("../designer/content/units/*.json", { eager: true, import: "default" }),
   ...import.meta.glob<JsonValue>("../designer/content/weapons/*.json", { eager: true, import: "default" }),

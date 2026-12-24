@@ -208,10 +208,10 @@ mod tests {
     fn shipped_traveller_pack_is_signed_and_uses_the_shared_template() {
         let pack = packs().unwrap().remove(0);
         assert_eq!(pack.manifest().id().as_str(), PACK);
-        assert_eq!(pack.manifest().version(), 2);
+        assert_eq!(pack.manifest().version(), 3);
         assert_eq!(
             pack.manifest().digest().to_hex(),
-            "417b0d61dd460e746cb9b0b75be1f7460610f81e6c0c152cb665cbc569095561"
+            "e967190526f8050b4327f14f4aa767b3e7182749812b61c6ecce3bc01bfa32dd"
         );
         let (npc, def) = definition(
             &pack,
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(original.manifest().id(), current.manifest().id());
         assert_eq!(
             original.manifest().digest().to_hex(),
-            "332f285b34febcba999c33b6502cbfeef5911d09ec19c190fd9036d21d2bfff7"
+            "ede7e96d6a17f79240eb32f16df23e5ffc62fa7708730d66a5804d7da74417b2"
         );
         let role = id("passenger.leila");
         assert_eq!(

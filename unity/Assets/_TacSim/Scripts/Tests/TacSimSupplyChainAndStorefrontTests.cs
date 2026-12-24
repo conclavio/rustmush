@@ -191,7 +191,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SupplyChainResilienceAuditor_DetectsCyclesChokepointsAndFormatsLfMarkdown()
+        public void SupplyChainResilienceAuditor_DetectsCyclesAndChokepoints()
         {
             var goods = new System.Collections.Generic.List<StudioGoodEntry>
             {
@@ -216,10 +216,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, rep.ChokepointCommodityIds.Count);
             Assert.AreEqual("refined_alloy", rep.ChokepointCommodityIds[0]);
             Assert.AreEqual(93, rep.ResilienceScore);
-
-            string md = TacSimSupplyChainModel.FormatResilienceMarkdown(rep);
-            Assert.IsTrue(md.Contains("SINGLE_SOURCE_CHOKEPOINT"));
-            Assert.IsFalse(md.Contains("\r\n"));
 
             var emptyNet = TacSimSupplyChainModel.AuditCatalogEconomyNetwork(
                 new System.Collections.Generic.List<TacSimSupplyChainModel.StudioEconomyNetworkPackInput>());

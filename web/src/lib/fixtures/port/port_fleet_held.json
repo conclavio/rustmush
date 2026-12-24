@@ -449,9 +449,16 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.fleet/captives": 0,
+    "port.fleet/crew_status": 0,
+    "port.fleet/hulls": 0,
+    "port.fleet/passengers": 0
+  },
   "schema": {
     "id": "port.fleet",
     "version": 1
   },
+  "started_utc": 0,
   "venue": null
 }

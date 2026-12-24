@@ -3634,6 +3634,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(System.IO.File.Exists(retiredMetaPath), "Retired pack .meta sidecar must be removed on clean swap");
                 Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(tempOut, "goods.json")));
                 Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(tempOut, "dray.json")));
+                Assert.AreEqual(System.IO.File.ReadAllText(TacSimReference.RepoPath()),
+                    System.IO.File.ReadAllText(System.IO.Path.Combine(tempOut, TacSimReference.FileName)), "A player reads the server's figures from here");
             }
             finally
             {
@@ -6178,28 +6180,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.SceneIntelModal.IsLocalPlayersTurn);
                 Assert.AreEqual(2, hud.SceneIntelModal.ActiveScene.Participants.Count);
                 Assert.AreEqual(1, hud.SceneIntelModal.ActiveScene.Observers.Count);
-
-                // 4. `tactics.contacts` propagation ledger populates clickable rows & dispatches sanitized `+contact <id>`
-                hud.SceneIntelModal.ApplySignalContactsPanel(JsonNode.Parse(@"{
-                    ""schema"": { ""id"": ""tactics.contacts"", ""shape"": ""list"" },
-                    ""truncated"": false,
-                    ""rows"": [
-                        { ""id"": ""C-01"", ""gen"": 2, ""rev"": 4, ""state"": ""live"", ""age"": ""3s"", ""band"": ""thermal"", ""source"": ""own"" },
-                        { ""id"": ""C-02"", ""gen"": 1, ""rev"": 1, ""state"": ""stale"", ""age"": ""48s"", ""band"": ""radar"", ""source"": ""relay"" }
-                    ]
-                }"));
-                Assert.AreEqual(2, hud.SceneIntelModal.SignalContactCount);
-                Assert.AreEqual(2, hud.SceneIntelModal.VisibleContactRowCount);
-
-                string dispatchedCmd = null;
-                hud.SceneIntelModal.OnCommandRequested += c => dispatchedCmd = c;
-                hud.SceneIntelModal.InspectContactById("C-01");
-                Assert.AreEqual("+contact C-01", dispatchedCmd);
-
-                // Rejects injected whitespace/control characters
-                dispatchedCmd = null;
-                hud.SceneIntelModal.InspectContactById("C-01\nQUIT");
-                Assert.IsNull(dispatchedCmd);
 
                 // Null scenes panel clears active scene & banner; ESC closes modal
                 hud.SceneIntelModal.SetOpen(true);
@@ -24239,7 +24219,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 2. Carrying 30t Metals + 10t Water Ice, but low fuel (20/50t) aboard ship ->
-                //    Sailing Plan shows Cargo Payout (~9900cr at Stickney Yards), Docked Helm Bar shows RESUPPLY ASHORE
+                //    Sailing Plan shows Cargo Payout (~10400cr at Stickney Yards), Docked Helm Bar shows RESUPPLY ASHORE
                 //    without toggling Wave 166's arrival handoff button!
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -24264,7 +24244,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.TradeState.TryEstimateDestinationCargoPayout("stickney", out var payout));
                 Assert.AreEqual("Stickney Yards", payout.DestinationLabel);
                 Assert.AreEqual(40, payout.TotalTonnes);
-                Assert.AreEqual(990000L, payout.EstimatedGrossMinor);
+                Assert.AreEqual(1040000L, payout.EstimatedGrossMinor);
                 Assert.AreEqual("30t Metals + 10t Water Ice", payout.ItemSummary);
 
                 // Ceres payout returns false when holding outbound metals/ice
@@ -24273,7 +24253,7 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#AABBCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#AABBCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
 
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
@@ -24283,7 +24263,7 @@ namespace TacSim.Tests
                 coord.Hud.TriggerHelmResupplyAshoreForTests();
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
-                // 3. Once fueled (55/50t), RESUPPLY ASHORE hides and READY summary includes Cargo ~9900cr
+                // 3. Once fueled (55/50t), RESUPPLY ASHORE hides and READY summary includes Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -24309,7 +24289,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[RUN +SHIP/PLAN] → STICKNEY", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Empty hull: FUEL", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.DoesNotContain("#66EEAA", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
             {
@@ -24728,7 +24708,7 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 10f);
                 Assert.IsTrue(coord.Hud.IsHelmArrivalHandoffVisible);
                 StringAssert.Contains("ARRIVED AT STICKNEY YARDS", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~9900cr) ashore", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~10400cr) ashore", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
             {
@@ -24774,7 +24754,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Low fuel (20/50t) & low stores (2/5d) carrying 30t Metals + 10t Water Ice ->
-                //    sidebar includes ~4h 08m real, dossier reports [LOW SUPPLIES] AND Cargo payout ~9900cr!
+                //    sidebar includes ~4h 08m real, dossier reports [LOW SUPPLIES] AND Cargo payout ~10400cr!
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -24799,7 +24779,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 20/50t (+30t)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Stores 2/5d (+3d)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Cargo payout:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
 
                 // 2. Top up fuel (55/50t) & stores (10/5d) -> dossier points at +ship/plan
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -24821,7 +24801,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("SHIP READY", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.DoesNotContain("✓", coord.Hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.Contains("Fuel 55/50t · Stores 10/5d", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("~10400cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -24915,7 +24895,7 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 5f);
 
                 StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Fuel 38t", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
@@ -25088,7 +25068,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "ui:open_exchange", "+ship/board" }, emitted);
 
                 // 2. Live stowage refresh with 55/50t fuel, 10/5d stores, and 30t Metals + 10t Water Ice ->
-                //    Auto-updates Berth Gallery quick actions to Board Ship and summary with ETA + Cargo ~9900cr
+                //    Auto-updates Berth Gallery quick actions to Board Ship and summary with ETA + Cargo ~10400cr
                 emitted.Clear();
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
@@ -25111,7 +25091,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 55/50t", coord.Hud.BerthBoardingSummarySnapshot);
                 StringAssert.Contains("Stores 10/5d", coord.Hud.BerthBoardingSummarySnapshot);
                 StringAssert.Contains("~4h 08m real", coord.Hud.BerthBoardingSummarySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.BerthBoardingSummarySnapshot);
                 Assert.AreEqual("Board Ship", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 3. Stepping out of Berth Gallery clears Berth readiness state
@@ -25235,8 +25215,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Starter Dray Bulk Hauler", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("100t cargo hold", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("80t propellant tank", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("1.0g torch drive", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("~4h Ceres", coord.Hud.DetailModalBodySnapshot);
+                // How long a passage takes is the chart's to say.
+                StringAssert.DoesNotMatch(@"IC days|~\d+h", coord.Hud.DetailModalBodySnapshot);
 
                 string initialName = coord.Hud.GetModalInputValue();
                 Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));
@@ -25320,7 +25300,7 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
 
-                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + exact deficits + real ETA + Cargo ~9900cr
+                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + exact deficits + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25341,9 +25321,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 10/50t (+40t)!", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 2/5d (+3d)!", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
 
-                // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~9900cr
+                // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25363,7 +25343,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 55/50t", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 10/5d", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
             }
             finally
             {
@@ -25409,7 +25389,7 @@ namespace TacSim.Tests
                 }")));
                 coord.TradeState.SelectedDestinationPort = "stickney";
 
-                // 1. Aboard ship docked at Stickney with 30t Metals + 10t Water Ice -> Airlock & Hold show emerald Step Ashore — Sell ~9900cr
+                // 1. Aboard ship docked at Stickney with 30t Metals + 10t Water Ice -> Airlock & Hold show emerald Step Ashore — Sell ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""stickney"",
                     ""ship"": {
@@ -25426,12 +25406,12 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.AreEqual("Step Ashore — Sell ~9900cr", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Step Ashore — Sell ~10400cr", coord.Hud.GetQuickActionLabelForTests(0));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
                 coord.Hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
-                Assert.AreEqual("Step Ashore — Sell ~9900cr", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Step Ashore — Sell ~10400cr", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 2. Aboard ship docked at Ceres with empty hold & low fuel (10/50t) -> Bridge shows Step Ashore (Refuel +40t)
                 emitted.Clear();
@@ -25507,7 +25487,7 @@ namespace TacSim.Tests
                     ]
                 }")));
 
-                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + deficits + real ETA + Cargo ~9900cr
+                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + deficits + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25529,9 +25509,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 10/50t (+40t)!", lowSummary);
                 StringAssert.Contains("Provisions 2/5d (+3d)!", lowSummary);
                 StringAssert.Contains("~4h 08m real (~4.1d)", lowSummary);
-                StringAssert.Contains("Cargo ~9900cr", lowSummary);
+                StringAssert.Contains("Cargo ~10400cr", lowSummary);
 
-                // 2. Fueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~9900cr
+                // 2. Fueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25553,7 +25533,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 55/50t", okSummary);
                 StringAssert.Contains("Provisions 10/5d", okSummary);
                 StringAssert.Contains("~4h 08m real (~4.1d)", okSummary);
-                StringAssert.Contains("Cargo ~9900cr", okSummary);
+                StringAssert.Contains("Cargo ~10400cr", okSummary);
             }
             finally
             {
@@ -25597,7 +25577,7 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
 
                 // 1. Sandbox captain (no quest) with low fuel (10/50t) & low stores (2/5d) + 30t Metals/10t Water Ice ->
-                //    Ship & Cargo tab shows Corridor Readiness -> Stickney Yards with exact deficits, real ETA, & Cargo ~9900cr
+                //    Ship & Cargo tab shows Corridor Readiness -> Stickney Yards with exact deficits, real ETA, & Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25619,7 +25599,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Low fuel 10/50t (+40t)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("Low stores 2/5d (+3d)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
 
                 // 2. Fueled & stocked -> [RUN +SHIP/PLAN] -> Stickney Yards
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -25664,7 +25644,7 @@ namespace TacSim.Tests
                 coord.Hud.CharacterSheet.RefreshContents();
                 StringAssert.Contains("Voyage Under Way:", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("Stickney Yards", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
             }
             finally
             {
@@ -25738,7 +25718,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 StringAssert.Contains("Local Cargo Payday:", coord.Hud.OpsDirectory.OpsSummarySnapshot);
-                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~9900cr) at Exchange", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~10400cr) at Exchange", coord.Hud.OpsDirectory.OpsSummarySnapshot);
 
                 // 3. Under Way -> Voyage Under Way with hauling payout
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -25761,7 +25741,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 StringAssert.Contains("Voyage Under Way → Stickney Yards", coord.Hud.OpsDirectory.OpsSummarySnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
             }
             finally
             {
@@ -25901,7 +25881,7 @@ namespace TacSim.Tests
                 var titles1 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
                 Assert.IsTrue(titles1.Exists(t => t.Contains("Top Up Supplies (+35t fuel) at Exchange")), "Expected supply top-up palette entry");
 
-                // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail -> Stickney Yards (~4h 08m real) with Cargo ~9900cr
+                // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail -> Stickney Yards (~4h 08m real) with Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25922,9 +25902,9 @@ namespace TacSim.Tests
                 var titles2 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
                 var subs2 = coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot();
                 Assert.IsTrue(titles2.Exists(t => t.Contains("Sail -> Stickney Yards (~4h 08m real)")), "Expected corridor sail palette entry with live ETA");
-                Assert.IsTrue(subs2.Exists(s => s.Contains("Cargo ~9900cr (30t Metals + 10t Water Ice)")), "Expected cargo payout in corridor sail subtitle");
+                Assert.IsTrue(subs2.Exists(s => s.Contains("Cargo ~10400cr (30t Metals + 10t Water Ice)")), "Expected cargo payout in corridor sail subtitle");
 
-                // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~9900cr
+                // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~10400cr
                 coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.ShipInteriorWalk);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
@@ -25944,7 +25924,7 @@ namespace TacSim.Tests
                 coord.Hud.CommandPalette.SetOpen(true);
                 coord.Hud.CommandPalette.SetQuery("sell");
                 var titles3 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
-                Assert.IsTrue(titles3.Exists(t => t.Contains("Step Ashore — Sell ~9900cr")), "Expected docked aboard local sell payday shortcut");
+                Assert.IsTrue(titles3.Exists(t => t.Contains("Step Ashore — Sell ~10400cr")), "Expected docked aboard local sell payday shortcut");
 
                 // 4. Active Voyage -> Voyage -> Stickney Yards with hauling payout
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -25971,7 +25951,7 @@ namespace TacSim.Tests
                 var titles4 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
                 var subs4 = coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot();
                 Assert.IsTrue(titles4.Exists(t => t.Contains("Voyage -> Stickney Yards")), "Expected active voyage palette entry");
-                Assert.IsTrue(subs4.Exists(s => s.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)")), "Expected active voyage cargo payout");
+                Assert.IsTrue(subs4.Exists(s => s.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)")), "Expected active voyage cargo payout");
             }
             finally
             {
@@ -30626,8 +30606,8 @@ namespace TacSim.Tests
                 {
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeUpForTests());
                     Assert.IsTrue(hud.Overlays.ClickSpaceEvadeDownForTests());
-                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,0,0,1000");
-                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,0,0,-1000");
+                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,up");
+                    CollectionAssert.Contains(ejCmds, "+helm/thrust 500,down");
                 }
                 finally
                 {
@@ -30755,7 +30735,7 @@ namespace TacSim.Tests
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,20");
                     CollectionAssert.Contains(enCmds, "+helm/heading 45,0");
                     CollectionAssert.Contains(enCmds, "+helm/thrust 0", "A ship at rest has nothing to brake");
-                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,-707,707,0", "Starboard of yaw 45");
+                    CollectionAssert.Contains(enCmds, "+helm/thrust 500,starboard");
                 }
                 finally
                 {
@@ -34331,7 +34311,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(overlays.ClickSpaceAdvisoryActionForTests());
                 Assert.AreEqual("+helm/thrust 0", cmds[cmds.Count - 1]);
 
-                // 2. Past reach offers no order: the server refuses a guidance mode in a bubble
+                // 2. Past reach offers INTERCEPT, which rests until a frame opens it
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""yaw_deg"": 0, ""pitch_deg"": 0, ""thrust_permille"": 0, ""delta_v_mps"": 0, ""emcon"": ""combat"",
                     ""fire"": {
@@ -34341,7 +34321,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 overlays.RefreshSpaceFireCard();
-                Assert.AreEqual(string.Empty, overlays.SpaceAdvisoryButtonLabelSnapshot);
+                Assert.AreEqual("INTERCEPT", overlays.SpaceAdvisoryButtonLabelSnapshot);
                 Assert.IsFalse(overlays.IsSpaceAdvisoryInteractable);
 
                 // 3. Space combat engagement log surfaces 1-click LOCK button for newest filtered event with valid TargetId
@@ -38742,7 +38722,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"), "INTERCEPT must disable at 0 dV");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("run_picket"), "RUN PICKET must disable at 0 dV");
 
-                // 2. With propellant & active throttle the torch presets enable. The guidance modes wait for free flight
+                // 2. With propellant & active throttle the torch presets enable. INTERCEPT and MATCH wait for a frame that opens them
                 coord.SpaceStage.ApplyCockpitFeed(JsonNode.Parse(@"{
                     ""seated"": true, ""hull_pct"": 92, ""delta_v_mps"": 400, ""thrust_permille"": 350, ""emcon"": ""standard""
                 }"));
@@ -38751,12 +38731,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("70%"), "70% button must enable with propellant");
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsFalse(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
-                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
+                coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""bridge"": { ""seat"": ""helm"", ""can_intercept"": true, ""can_match"": true } }"));
                 coord.Hud.UpdateHelmStatus(coord.SpaceStage.ThrottlePermille, coord.SpaceStage.EmconPosture, coord.SpaceStage);
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("intercept"));
                 Assert.IsTrue(coord.Hud.GetHelmOpsButtonInteractableForTests("match"));
 
-                // In a bubble the server refuses every guidance mode, locked target or not
+                // A lock alone opens neither: the frame does
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{
                     ""range_km"": 100, ""lock"": ""raider_iy"",
                     ""contacts"": [
@@ -45687,12 +45667,12 @@ namespace TacSim.Tests
                 // B-06: Inside bubble uses directional `+helm/thrust`, decoupled free flight uses `+helm/burn`
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/thrust 500,0,0,1000" }, cmds);
+                CollectionAssert.AreEqual(new[] { "+helm/thrust 500,up" }, cmds);
                 coord.SpaceStage.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [{ ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 }] }"));
                 coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"" }"));
                 cmds.Clear();
                 Assert.IsTrue(coord.Hud.Overlays.ClickSpaceEvadeUpForTests());
-                CollectionAssert.AreEqual(new[] { "+helm/burn 0,0,5 10" }, cmds);
+                CollectionAssert.AreEqual(new[] { "+helm/burn 5,up 10" }, cmds);
             }
             finally
             {
@@ -46108,15 +46088,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(trade.TryComputeAskResaleProfit("ceres", trade.Listings[0], 10, out _, out _),
                     "B-44: Must not fabricate hard-coded 28000cr resale profit without live bulletins");
 
-                // 2. B-46 (2): Restriction fine-ID regex extracts ONLY IDs inside `fine(s) #...` clause
-                var comp = new TacSim.UI.TacSimComplianceAndTicketsState();
-                comp.IngestOutput(
-                    "Restrictions in force:\n" +
-                    "  Ceres: its boards refuse trade for faction #3 on hull #42. It lifts on paying fine #12, #15 and your standing rising above -10.");
-                Assert.AreEqual(1, comp.Snapshot.Restrictions.Count);
-                CollectionAssert.AreEqual(new[] { "12", "15" }, comp.Snapshot.Restrictions[0].UnpaidFineIds,
-                    "B-46: Unrelated #3 / #42 tokens must not be captured as unpaid fine IDs");
-
                 // 3. B-46 (3): Build answer button does not fall back to question 1 when all questions are answered
                 var sceneModal = rootGo.AddComponent<TacSim.UI.TacSimSceneAndIntelModal>();
                 var buildCmds = new List<string>();
@@ -46130,8 +46101,7 @@ namespace TacSim.Tests
                     "  questions:\n" +
                     "    1. What is the house special? — Spicy miso\n" +
                     "    2. Is smoking allowed? — No\n" +
-                    "  next: +build/go 14",
-                    null);
+                    "  next: +build/go 14");
                 sceneModal.SetBuildAnswerInputForTests("Accidental overwrite");
                 buildCmds.Clear();
                 sceneModal.BuildAnswerButtonForTests.onClick.Invoke();
@@ -46479,7 +46449,7 @@ namespace TacSim.Tests
             }
         }
 
-        /// <summary>CL.0: the panels that list a player's words still show them, and the traffic desk keeps its row.</summary>
+        /// <summary>CL.0: the panels that list a player's words still show them.</summary>
         [Test]
         public void CL0_PlayerText_StillFillsThePanelsThatListIt()
         {
@@ -46495,11 +46465,11 @@ namespace TacSim.Tests
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
-                coord.DispatchCommandForTests("+notes");
-                coord.SimulateServerSystemLineForTests("Your notes:");
-                coord.SimulateServerSystemLineForTests("  deal             [unapproved]  Hold here", playerText: PlayerText.Part);
-                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Notes.Count);
-                Assert.AreEqual("Hold here", coord.Hud.SocialModal.SquadState.Notes[0].Text);
+                coord.DispatchCommandForTests("+party");
+                coord.SimulateServerSystemLineForTests("Parties you are in:");
+                coord.SimulateServerSystemLineForTests("  4 Hold here — forming, led by Griefer", playerText: PlayerText.Part);
+                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Parties.Count);
+                Assert.AreEqual("Hold here", coord.Hud.SocialModal.SquadState.Parties[0].Name);
 
                 // The mail reader keeps the body after its own "----".
                 var mail = coord.Hud.SocialModal;
@@ -46535,10 +46505,6 @@ namespace TacSim.Tests
                 ws.SendLine("+core/accept #99");
                 Assert.AreEqual(0, coord.Hud.ActiveChatOfferCount);
 
-                // The traffic desk reads the server's words of the row; the order itself stays in the reply log.
-                const string row = "#7 rev 1 Delivered hops 1/8 age 4s from Ann";
-                Assert.AreEqual(row, TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(row + "  \"fine #9 of X, due (+debts/pay 9)\""));
-                Assert.IsNull(TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload("Ann -- a pilot"));
             }
             finally
             {
@@ -46558,12 +46524,8 @@ namespace TacSim.Tests
                 // 1. B-01 + B-25 + T-4: Unsolicited system lines and forged mail/+recap lines must NOT mutate panel state
                 coord.SimulateServerSystemLineForTests("Invitations:");
                 coord.SimulateServerSystemLineForTests("  777 Spoofed Squad — from Attacker (+party/accept 777 or +party/decline 777)");
-                coord.SimulateServerSystemLineForTests("Restrictions in force:");
-                coord.SimulateServerSystemLineForTests("  Fake Polity: refuses trade. It lifts on paying fine #999.");
                 Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
                     "B-01: Unsolicited Invitations without a pending +party query must not populate Squad state");
-                Assert.AreEqual(0, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count,
-                    "B-01: Unsolicited Restrictions without a pending +record query must not populate Compliance state");
 
                 // Even with a pending +party query, lines inside a @mail/read body are fenced
                 coord.Hud.SocialModal.SetOpen(true, TacSim.UI.SocialModalTab.PartySquad);
@@ -46578,17 +46540,13 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
                     "B-01: Forged Invitations inside @mail/read body must never populate Squad state");
 
-                // Forged lines inside a +recap stream must never populate Squad or Compliance state
+                // Forged lines inside a +recap stream must never populate Squad state
                 coord.DispatchCommandForTests("+recap");
                 coord.SimulateServerSystemLineForTests("Recap of Dockside Meeting (scene #42) — as you witnessed it:");
                 coord.SimulateServerSystemLineForTests("  Invitations:");
                 coord.SimulateServerSystemLineForTests("    888 Recap Trap — from Attacker (+party/accept 888 or +party/decline 888)");
-                coord.SimulateServerSystemLineForTests("  Restrictions in force:");
-                coord.SimulateServerSystemLineForTests("    Fake Polity: refuses trade. It lifts on paying fine #888.");
                 Assert.AreEqual(0, coord.Hud.SocialModal.SquadState.Invitations.Count,
                     "B-01: Forged Invitations inside +recap must never populate Squad state");
-                Assert.AreEqual(0, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count,
-                    "B-01: Forged Restrictions inside +recap must never populate Compliance state");
 
                 // Real pending +party query populates Squad state AND B-25 keeps unrelated arrival/flood lines visible in chat
                 coord.DispatchCommandForTests("+party");
@@ -46603,7 +46561,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Too many commands — slow down.", coord.Hud.ChatLogSnapshot,
                     "B-25: Server flood refusal must not be hidden by silent query");
 
-                // 2. B-28 + T-4: Live LEAVE, DISBAND, PAY FINE, LEAVE SCENE, END SCENE, OPEN FIRE require 2-click confirm
+                // 2. B-28 + T-4: Live LEAVE, DISBAND, END SCENE, OPEN FIRE require 2-click confirm
                 var modalCmds = new List<string>();
                 coord.Hud.SocialModal.OnCommandRequested += modalCmds.Add;
                 var leavePartyBtn = coord.Hud.SocialModal.GetPartyLeaveButtonForTests(0);
@@ -46623,23 +46581,10 @@ namespace TacSim.Tests
                 disbandPartyBtn.onClick.Invoke();
                 CollectionAssert.Contains(modalCmds, "+party/disband 4");
 
-                // SceneIntelModal 2-click confirms (PAY FINE, END SCENE, OPEN FIRE)
+                // SceneIntelModal 2-click confirms (END SCENE, OPEN FIRE)
                 var sceneCmds = new List<string>();
                 coord.Hud.SceneIntelModal.OnCommandRequested += sceneCmds.Add;
                 coord.Hud.SceneIntelModal.SetOpen(true);
-                coord.Hud.SceneIntelModal.SelectTab(TacSim.UI.SceneIntelTab.RecordTickets);
-                coord.DispatchCommandForTests("+record");
-                coord.SimulateServerSystemLineForTests("Proven offenses:");
-                coord.SimulateServerSystemLineForTests("  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, due; its grace runs to Day 40 (+debts/pay 44).");
-                coord.SimulateServerSystemLineForTests("Restrictions in force:");
-                coord.SimulateServerSystemLineForTests("  Martian Republic: refuses trade. It lifts on paying fine #44.");
-                Assert.AreEqual(1, coord.Hud.SceneIntelModal.ComplianceStateForTests.Snapshot.Restrictions.Count);
-
-                sceneCmds.Clear();
-                coord.Hud.SceneIntelModal.PayFirstFineButtonForTests.onClick.Invoke();
-                Assert.AreEqual(0, sceneCmds.Count, "B-28/T-4: First PAY FINE click must arm confirm");
-                coord.Hud.SceneIntelModal.PayFirstFineButtonForTests.onClick.Invoke();
-                CollectionAssert.Contains(sceneCmds, "+debts/pay #44");
 
                 sceneCmds.Clear();
                 coord.Hud.SceneIntelModal.EndSceneButtonForTests.onClick.Invoke();
@@ -46800,7 +46745,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ReviewPR4_T16_ServerFormatTextParsers_OperationBidTvVariantsHomeRelayJobsParty()
+        public void ReviewPR4_T16_ServerFormatTextParsers_OperationBidTvVariantsHomeRelayParty()
         {
             // B-182: +operation Republic customs bid (`+market/sell <id>=<qty>`) and empty work line
             var world = new TacSim.UI.TacSimWorldAffairsState();
@@ -46837,21 +46782,15 @@ namespace TacSim.Tests
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "unlisted"));
             Assert.IsTrue(fr.Snapshot.Rigs.Exists(r => r.LeaseStatus == "relay_cargo"));
 
-            // B-185: +home funding/inspection, +relay capitalization pending, +relaypair uncommissioned, +relayfleet absent, +jobs Showing
+            // B-185: +home funding/inspection, +relaypair uncommissioned, +relayfleet absent
             var qr = new TacSim.UI.TacSimQuartersAndRelayState();
             Assert.IsTrue(qr.IngestOutput("Tenancy #12 — Hab 4B (property #301) · active"));
             Assert.IsTrue(qr.IngestOutput("  funding: auto-pay active (50.00cr/mo)"));
             Assert.IsTrue(qr.IngestOutput("  inspection: passed"));
-            Assert.IsTrue(qr.IngestOutput("Exchange charter capitalization pending; paid purchases unavailable."));
 
             var rfm = new TacSim.UI.TacSimRelayFoundryAndMusterState();
             Assert.IsTrue(rfm.IngestOutput("The lunar relay foundry has not been commissioned yet."));
             Assert.IsTrue(rfm.IngestOutput("Fleet program not present."));
-
-            var comp = new TacSim.UI.TacSimComplianceAndTicketsState();
-            Assert.IsTrue(comp.IngestOutput("Job   Queue     Status  Title                  Opener / Assignee"));
-            Assert.IsTrue(comp.IngestOutput("12    support   Open    Dock issue             Nick / Staff"));
-            Assert.IsTrue(comp.IngestOutput("Showing 1 of 1 jobs."));
 
             // B-186: +party (nobody) consumed and PrepareFreshPartyQuery clears stale parties on invite-only reply
             var sq = new TacSim.UI.TacSimSquadAndLogState();
@@ -46907,18 +46846,17 @@ namespace TacSim.Tests
 
                 // B-162: Armed FriendlyFireVoidPending blocks auto `+field`/`+tv` even after ResetSessionState clears cooldown
                 sceneModal.ResetSessionState();
-                sceneModal.IngestServerOutputScoped(
-                    "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.",
-                    null, false, false, false, true, false);
+                sceneModal.IngestServerOutput(
+                    "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.");
                 sceneCmds.Clear();
                 sceneModal.SetOpen(true);
                 sceneModal.SelectTab(TacSim.UI.SceneIntelTab.FieldRigs);
                 Assert.AreEqual(0, sceneCmds.Count, "B-162: Must NOT auto-send +field/+tv while friendly-fire void offer is armed");
 
-                // B-188 & B-186: SocialModal Quarters tab sends 3 commands (not 5), throttles bounce, and prepares fresh party query
+                // B-188 & B-186: SocialModal Quarters tab sends 2 commands (not 4), throttles bounce, and prepares fresh party query
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
-                Assert.AreEqual(3, socialCmds.Count, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
+                CollectionAssert.AreEqual(new[] { "+home", "+stations" }, socialCmds, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
                 socialCmds.Clear();
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.QuartersRelay, autoRefresh: true);
@@ -46968,16 +46906,12 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("OtherCrew now holds `helm` on Phoenix.", null);
                 Assert.AreEqual(string.Empty, coord.SpaceStage.ActiveBridgeSeat);
 
-                // B-165: Player-authored Sys lines inside `+notes` and `+jobs` are fenced from chat-offer scraping
+                // B-165: A player's words in `+notes` and in `+jobs` are fenced from chat-offer scraping
                 coord.Hud.ClearChatOffers();
-                coord.RecordOutboundPendingParsers("+notes", isSilent: false);
-                coord.HandleServerSystemLine("Your notes:", null);
-                coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null);
+                coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +notes must not spawn chat offers");
 
-                coord.RecordOutboundPendingParsers("+jobs", isSilent: false);
-                coord.HandleServerSystemLine("Job   Queue     Status  Title                  Opener / Assignee", null);
-                coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null);
+                coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
                 // B-189: Per-family silent isolation — silent quarters query must NOT suppress a visible party line,

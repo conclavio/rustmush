@@ -1233,8 +1233,8 @@ async fn mw21_a_bought_mind_flies_its_buyers_ship_and_her_first_command_wins() {
     let at_the_reconnect = books(&mut world);
     let events = world.rig.tw.connect(buyer);
     let heard = said(&world.rig.tw, &events, buyer);
-    let restored = "[SPACE] Bridge link restored; the backup mind stands down; manual helm and \
-                    tactical authority resumed.";
+    let restored = "[SPACE] Bridge link restored; the backup mind stands down; helm and tactical \
+                    authority resumed.";
     assert!(heard.contains(restored), "{heard}");
     fits(restored);
     let handed_back = watch.read(&world.rig, hull).expect("she is at the picket");

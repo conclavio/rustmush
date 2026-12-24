@@ -32,8 +32,6 @@ import {
   relaxEditorSlopes,
   removeEditorRoom,
   routeEditorMap,
-  setHoldObjective,
-  setTankHeadingDeg,
   stampRoomOnGrid,
   TERRAIN_PALETTE,
   updateEditorRoom,
@@ -350,7 +348,7 @@ describe("map-editor WG.4 (ground.draft.v1 & parity with tacsim::ground)", () =>
     }
   });
 
-  it("edits 12-slot tank roster (autoMusterTanks, moveTankSlot, setTankHeadingDeg) and Hold objective with Rust TankDef parity", () => {
+  it("musters and moves the 12-slot tank roster (autoMusterTanks, moveTankSlot) with Rust TankDef parity", () => {
     const state = createEditorMap(128, 128, "temperate", 3);
     expect(state.tanks).toHaveLength(12);
     expect(state.tanks[0]).toMatchObject({
@@ -364,34 +362,12 @@ describe("map-editor WG.4 (ground.draft.v1 & parity with tacsim::ground)", () =>
     expect(state.tanks[0]!.x).toBe(10);
     expect(state.tanks[0]!.y).toBe(60);
 
-    setTankHeadingDeg(state, 0, 135);
-    expect(state.tanks[0]!.heading_mdeg).toBe(135_000);
-
     autoMusterTanks(state);
     const redZone = state.entryZones.find((z) => z.team === "red")!;
     expect(state.tanks[0]!.x).toBeGreaterThanOrEqual(redZone.x0);
     expect(state.tanks[0]!.x).toBeLessThanOrEqual(redZone.x1);
 
-    const hold0 = getHoldObjective(state);
-    expect(hold0).not.toBeNull();
-    expect(hold0?.spot).toBe("Crossroads");
-
-    setHoldObjective(state, {
-      enabled: true,
-      spot: "North Bridge",
-      radius_cells: 9,
-      hold_ms: 180_000,
-    });
-    const hold1 = getHoldObjective(state);
-    expect(hold1).toEqual({
-      mode: "hold",
-      spot: "North Bridge",
-      radius_cells: 9,
-      hold_ms: 180_000,
-    });
-
-    setHoldObjective(state, { enabled: false });
-    expect(getHoldObjective(state)).toBeNull();
+    expect(getHoldObjective(state)?.spot).toBe("Crossroads");
   });
 
   it("stamps MUSH rooms and base hangars onto the grid, checks wheeled doorway reachability, routes room doors, and round-trips ground.draft.v1 JSON", () => {

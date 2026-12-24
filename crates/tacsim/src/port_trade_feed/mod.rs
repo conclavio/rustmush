@@ -21,6 +21,7 @@ mod market_bulletins;
 mod open_quotes;
 mod ship;
 mod simulator;
+mod simulator_history;
 
 use std::sync::Arc;
 
@@ -40,6 +41,7 @@ use self::market_bulletins::build_bulletins_section;
 use self::open_quotes::build_open_quotes_json;
 use self::ship::build_ship_json;
 use self::simulator::build_simulator_section;
+use self::simulator_history::build_simulator_history_section;
 use crate::client_sync::{SCHEMA_VERSION, check_keyframe_size, decode_closed_params};
 use crate::economy::CREDIT;
 use crate::port::board::money;
@@ -64,8 +66,8 @@ struct PortTradeParams {
     sections: Sections,
 }
 
-/// The sections of `port.trade` a client may ask for by name.
-const TRADE_SECTIONS: [&str; 7] = [
+/// The sections that a request without a list gets, for the clients that are older than the list.
+pub(crate) const TRADE_SECTIONS: [&str; 7] = [
     "listings",
     "open_quotes",
     "market_bulletins",
@@ -74,6 +76,10 @@ const TRADE_SECTIONS: [&str; 7] = [
     "berth",
     "simulator",
 ];
+
+/// The sections that are sent only to a client that names them, so that they make no older request
+/// dearer.
+pub(crate) const NAMED_SECTIONS: [&str; 1] = ["simulator_history"];
 
 /// Register the `port.trade` pulled panel feed and query handler.
 ///
@@ -164,6 +170,7 @@ fn build_port_trade_frame(
     frame.put("enabled", json!(true));
     if named {
         frame.put("params", params.clone());
+        frame.put_revisions(w, actor, PORT_TRADE_FEED, Some("balance"));
     }
     frame.put("venue", json!(venue_word));
     frame.put("port_name", json!(port_label));
@@ -194,6 +201,9 @@ fn build_port_trade_frame(
     frame.section("simulator", || {
         build_simulator_section(w, actor, actor_room)
     });
+    frame.section("simulator_history", || {
+        build_simulator_history_section(w, actor)
+    });
     frame.finish()
 }
 
@@ -205,7 +215,9 @@ fn answer_port_trade(
 ) -> Result<OutputEvent, RichText> {
     const BAD_QUERY: &str = "Invalid port trade query.";
     let asked: PortTradeParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-    asked.sections.check(&TRADE_SECTIONS, BAD_QUERY)?;
+    asked
+        .sections
+        .check(&[&TRADE_SECTIONS[..], &NAMED_SECTIONS].concat(), BAD_QUERY)?;
     let data = build_port_trade_frame(ctx, w, actor, params, asked);
     check_keyframe_size(
         &data,

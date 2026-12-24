@@ -1036,7 +1036,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     let boundary = t.plan.depart_ic + 72_927;
     let events = to_ic(&mut rig, boundary - 3_600);
     assert!(!said(&rig.tw, &events, pilot).contains("slides past"));
-    let events = to_ic(&mut rig, boundary);
+    let events = told_of_her_voyage(&mut rig, pilot, |rig| to_ic(rig, boundary));
     let heard = said(&rig.tw, &events, pilot);
     assert!(
         heard.contains(
@@ -3799,17 +3799,20 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
     let mut heave_ticks = 0_u64;
     let mut clear_heard = String::new();
     let mut last_frame = None;
-    while heave_ticks < 120 {
-        heave_ticks += 1;
-        let next_real = rig.tw.world().now() + 1;
-        rig.tw.set_now(next_real);
-        let clear_events = rig.tw.fire_due(next_real * 1_000);
-        clear_heard = said(&rig.tw, &clear_events, pilot);
-        last_frame = last_cockpit_frame(&clear_events, pilot);
-        if clear_heard.contains("[SPACE] Interdiction contact cleared") {
-            break;
+    // The hours in the bubble moved her arrival.
+    told_of_her_voyage(&mut rig, pilot, |rig| {
+        while heave_ticks < 120 {
+            heave_ticks += 1;
+            let next_real = rig.tw.world().now() + 1;
+            rig.tw.set_now(next_real);
+            let clear_events = rig.tw.fire_due(next_real * 1_000);
+            clear_heard = said(&rig.tw, &clear_events, pilot);
+            last_frame = last_cockpit_frame(&clear_events, pilot);
+            if clear_heard.contains("[SPACE] Interdiction contact cleared") {
+                break;
+            }
         }
-    }
+    });
     let resume_ic = ic_now(&rig.tw);
     assert!(
         clear_heard.contains(
@@ -4681,7 +4684,9 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_step_ports(&mut rig, pilot_actor),
         [Some(stickney.clone()), Some(stickney), Some(ceres.clone())]
     );
-    let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
+    let dec_events = told_of_her_voyage(&mut rig, pilot_actor, |rig| {
+        rig.tw.run(pilot_actor, "+helm/decouple")
+    });
     let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
         dec_out.contains("Decoupled from corridor leg")
@@ -4860,7 +4865,18 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
 }
 
-/// The stories of doc 53 unit CL.8a.
+/// `act` changes the voyage of the ship that `who` sails, and their client is told to ask for her row
+/// again (doc 53, unit CL.19b).
+fn told_of_her_voyage<T>(rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig) -> T) -> T {
+    let number =
+        |rig: &Rig| mush_core::panel_changes::revision(rig.tw.world(), who, "port.fleet/hulls");
+    let before = number(rig);
+    let done = act(rig);
+    assert!(number(rig) > before, "nobody told #{} of it", who.0);
+    done
+}
+
+/// The stories of doc 53 units CL.8a and CL.8b.
 #[path = "voyage_bridge.rs"]
 mod bridge;
 
@@ -6750,19 +6766,21 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         &mut rig3,
         pending3.plan.depart_ic + i64::from(pending3.plan.legs[0].secs),
     );
-    for _ in 0..120 {
-        let next_real = rig3.tw.world().now() + 1;
-        rig3.tw.set_now(next_real);
-        let _ = rig3.tw.fire_due(next_real * 1_000);
-        if rig3
-            .tw
-            .world()
-            .module_state::<tacsim::space::SpaceBubbleBook>()
-            .is_some_and(|b| b.derelicts.contains_key(&hull3))
-        {
-            break;
+    told_of_her_voyage(&mut rig3, pilot3, |rig3| {
+        for _ in 0..120 {
+            let next_real = rig3.tw.world().now() + 1;
+            rig3.tw.set_now(next_real);
+            let _ = rig3.tw.fire_due(next_real * 1_000);
+            if rig3
+                .tw
+                .world()
+                .module_state::<tacsim::space::SpaceBubbleBook>()
+                .is_some_and(|b| b.derelicts.contains_key(&hull3))
+            {
+                break;
+            }
         }
-    }
+    });
     // Verify the disabled carrier's `CarrierJourney` is `Failed` (`35b` §3 #4):
     let j3 = journey(&rig3.tw, hull3).expect("disabled carrier journey record");
     assert!(
@@ -9717,22 +9735,24 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
     // Step the bubble until the Raider disables the escort (`*Escort Hawk*`) into `SpaceBubbleBook::derelicts`
     // (`JourneyState::Failed`) and the Corvette disables the Raider so `*Salt Moth*` resumes (`Cruising`):
     let mut escort_frame = None;
-    for _ in 0..60 {
-        let next_r = rig.tw.world().now() + 1;
-        rig.tw.set_now(next_r);
-        let events = rig.tw.fire_due(next_r * 1_000);
-        escort_frame = last_cockpit_frame(&events, pilot_escort).or(escort_frame);
-        let sub = drain_space_and_industry(&mut rig.tw);
-        land_quietly(&mut rig, &sub);
-        let bubble_closed = rig
-            .tw
-            .world()
-            .module_state::<tacsim::space::SpaceBubbleBook>()
-            .is_some_and(|b| b.by_domain.is_empty());
-        if bubble_closed {
-            break;
+    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
+        for _ in 0..60 {
+            let next_r = rig.tw.world().now() + 1;
+            rig.tw.set_now(next_r);
+            let events = rig.tw.fire_due(next_r * 1_000);
+            escort_frame = last_cockpit_frame(&events, pilot_escort).or(escort_frame.take());
+            let sub = drain_space_and_industry(&mut rig.tw);
+            land_quietly(rig, &sub);
+            let bubble_closed = rig
+                .tw
+                .world()
+                .module_state::<tacsim::space::SpaceBubbleBook>()
+                .is_some_and(|b| b.by_domain.is_empty());
+            if bubble_closed {
+                break;
+            }
         }
-    }
+    });
     assert_frame_of_a_wreck(escort_frame);
 
     // 4. Verify the escort became a derelict (`JourneyState::Failed`), the miner resumed (`JourneyState::Cruising`),
@@ -12745,8 +12765,8 @@ pub(crate) fn drop_link(rig: &mut Rig, who: ObjId) -> Vec<u64> {
 }
 
 /// Bring `who` back on `conn` from linkdead (`Inbound::ConnUp`), so the presence hook reads the
-/// player connected again.
-fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
+/// player connected again. Answers what is told as they come.
+fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) -> Vec<(Audience, OutputEvent)> {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     rig.tw.engine_mut().step(
@@ -12759,6 +12779,7 @@ fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
         &mut out,
         &mut fx,
     );
+    out.take()
 }
 
 /// A Dray-P chartered at Ceres, loaded with `tank` tonnes and 90 crew-days, her pilot aboard, at
@@ -15865,16 +15886,18 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
 
     // The escort takes up her passage; the runner is still in the bubble.
     let mut resumed = false;
-    for _ in 0..5 {
-        let (_, submitted) = one_second(&mut rig, pilot_escort);
-        land_quietly(&mut rig, &submitted);
-        if journey(&rig.tw, hull_escort)
-            .is_some_and(|j| *j.state() == mush_sim::JourneyState::Cruising)
-        {
-            resumed = true;
-            break;
+    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
+        for _ in 0..5 {
+            let (_, submitted) = one_second(rig, pilot_escort);
+            land_quietly(rig, &submitted);
+            if journey(&rig.tw, hull_escort)
+                .is_some_and(|j| *j.state() == mush_sim::JourneyState::Cruising)
+            {
+                resumed = true;
+                break;
+            }
         }
-    }
+    });
     assert!(resumed, "the escort's journey resumes");
     assert!(
         matches!(

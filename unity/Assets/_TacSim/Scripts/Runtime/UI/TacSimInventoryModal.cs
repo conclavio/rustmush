@@ -1058,7 +1058,7 @@ namespace TacSim.UI
                 }
                 else
                 {
-                    _lockerStatusText.text = "<color=#FFDD66><b>PORT LOCKER NOT OPEN</b></color> — 20 t / 40 m³ port vault (1.00cr/t per IC day)";
+                    _lockerStatusText.text = $"<color=#FFDD66><b>PORT LOCKER NOT OPEN</b></color> — {TacSimReference.Constant("locker_kg") / 1000} t / {TacSimReference.Constant("locker_l") / 1000} m³ port vault ({(TacSimReference.Constant("locker_minor_per_t_day") / 100.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}cr/t per IC day)";
                 }
             }
 

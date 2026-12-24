@@ -117,9 +117,11 @@
     summarizeTorpedoInventory,
     type OrbitalContactFilter,
     type OrbitalContactSort,
+    type SpaceLockGuidance,
     type SpaceManeuver,
     type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
+  import { LICENSE_FEE } from "$lib/tacsim/reference";
   import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     bulletinSaleValueMinor,
@@ -1552,13 +1554,14 @@
   let minimapRadarZoomIdx = $state<number>(1);
   const inActiveSpaceBubble = $derived(app.tacsim.spaceFlightMode === "bubble");
   const inDecoupledFreeFlight = $derived(app.tacsim.spaceFlightMode === "free_flight");
+  /** `+helm/thrust 0` has nothing to end: the drive rests and no order steers her against her lock. */
+  const spaceCutIdle = $derived(
+    app.tacsim.spaceFire.thrustPermille !== null &&
+      app.tacsim.spaceFire.thrustPermille <= 0 &&
+      !app.tacsim.spaceLockGuided,
+  );
   function maneuverCmd(maneuver: SpaceManeuver): string {
-    return buildSpaceManeuverCommand(
-      maneuver,
-      inDecoupledFreeFlight,
-      app.tacsim.spaceFire,
-      app.picture?.spaceHolotankData,
-    );
+    return buildSpaceManeuverCommand(maneuver, inDecoupledFreeFlight, app.picture?.spaceHolotankData);
   }
   // In a bubble the push is a standing order at half thrust until Cut Thrust. Only free flight takes
   // a short burn.
@@ -1887,7 +1890,7 @@
   );
   const twice = secondPress(() => app);
   const LICENSE_BUY = "+license/buy go";
-  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
+  const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
   $effect(() => {
     if (spaceHullWrecked || dockingActive) twice.disarm();
   });
@@ -2138,7 +2141,7 @@
     }
     return {
       tone: "bad" as const,
-      pillLabel: `${lic.badgeLabel || "No License"} (2,500cr)`,
+      pillLabel: `${lic.badgeLabel || "No License"} (${LICENSE_FEE})`,
       buttonLabel: "Buy License",
       command: "+license/buy go",
       disabled: false,
@@ -2459,6 +2462,19 @@
 </script>
 
 <svelte:window onkeydown={onSceneWindowKeyDown} />
+
+{#snippet lockGuidanceButton(order: SpaceLockGuidance, label: string)}
+  {@const gate = app.tacsim.spaceGuidanceGates[order]}
+  <button
+    type="button"
+    class="qbtn"
+    class:active={app.tacsim.spaceGuidanceMode === order}
+    aria-pressed={app.tacsim.spaceGuidanceMode === order}
+    disabled={!gate.can}
+    title={gate.can ? `+helm/guidance ${order}` : (gate.why ?? "")}
+    onclick={() => onCmd(`+helm/guidance ${order}`)}>{label}</button
+  >
+{/snippet}
 
 {#snippet damagePill(fault: SpaceSubsystemDamageItem)}
   <span
@@ -2928,6 +2944,7 @@
                     {@const isActiveFam = selectedMineFamily
                       ? selectedMineFamily === fOpt.familyToken
                       : fOpt.isPrimaryDefault}
+                    {@const bid = fOpt.bestBidMinor > 0 ? `${Math.floor(fOpt.bestBidMinor / 100)}cr/t` : "no bid now"}
                     <button
                       type="button"
                       class="oc-fam-chip"
@@ -2935,14 +2952,14 @@
                       class:top={fOpt.isTopValue}
                       aria-pressed={isActiveFam}
                       disabled={spaceHullWrecked || dockingActive}
-                      title={`Target ${fOpt.oreLabel} (${Math.floor(fOpt.bestBidMinor / 100)}cr/t @ ${fOpt.bestPortLabel})`}
+                      title={`Target ${fOpt.oreLabel} (${bid}${fOpt.bestPortLabel && ` @ ${fOpt.bestPortLabel}`})`}
                       onclick={() => {
                         if (!spaceHullWrecked && !dockingActive) {
                           selectedMineFamily = fOpt.familyToken;
                         }
                       }}
                     >
-                      {fOpt.oreLabel} ({Math.floor(fOpt.bestBidMinor / 100)}cr/t){#if fOpt.isTopValue}{" "}★{/if}
+                      {fOpt.oreLabel} ({bid}){#if fOpt.isTopValue}{" "}★{/if}
                     </button>
                   {/each}
                 </div>
@@ -3128,8 +3145,8 @@
                   disabled={orbitalLicenseReadiness.disabled}
                   title={isPaidLicense
                     ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                        ? "Confirm spending 2,500cr (+license/buy go)"
-                        : "Click twice to confirm spending 2,500cr (+license/buy go)")
+                        ? `Confirm spending ${LICENSE_FEE} (+license/buy go)`
+                        : `Click twice to confirm spending ${LICENSE_FEE} (+license/buy go)`)
                     : (orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry")}
                   onclick={() => {
                     if (orbitalLicenseReadiness.disabled || !orbitalLicenseReadiness.command) return;
@@ -3138,7 +3155,7 @@
                   }}
                 >
                   {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (2,500cr)`
+                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (${LICENSE_FEE})`
                     : orbitalLicenseReadiness.buttonLabel}
                 </button>
               {/if}
@@ -3428,8 +3445,7 @@
                     class:active={!spaceHullWrecked && app.tacsim.spaceFire.thrustPermille === 0}
                     disabled={spaceHullWrecked ||
                       !spaceCanMove ||
-                      (app.tacsim.spaceFire.thrustPermille !== null &&
-                        app.tacsim.spaceFire.thrustPermille <= 0)}
+                      spaceCutIdle}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
                       : !spaceCanMove
@@ -3768,19 +3784,18 @@
                     class:warn={!spaceHullWrecked && !dockingActive && spaceBurnEndurance.low}
                     aria-label="ship burn endurance">{spaceBurnEndurance.label}</span
                   >
-                  {@const burnCutIdle =
-                    app.tacsim.spaceFire.thrustPermille !== null &&
-                    app.tacsim.spaceFire.thrustPermille <= 0}
+                {/if}
+                {#if spaceBurnEndurance || app.tacsim.spaceLockGuided}
                   <button
                     type="button"
                     class="qbtn"
                     aria-label="cut burn thrust to zero"
-                    disabled={spaceHullWrecked || burnCutIdle || !spaceCanMove}
+                    disabled={spaceHullWrecked || spaceCutIdle || !spaceCanMove}
                     title={spaceHullWrecked
                       ? "Hull wrecked — drive offline"
                       : !spaceCanMove
                         ? "Requires Command or Helm bridge station"
-                        : burnCutIdle
+                        : spaceCutIdle
                           ? "Throttle already at 0%"
                           : "+helm/thrust 0"}
                     onclick={() => {
@@ -3953,9 +3968,7 @@
                     <span>{alert.detail}</span>
                     {#if alert.actionLabel && alert.actionCommand}
                       {@const alertCutIdle =
-                        alert.actionCommand === "+helm/thrust 0" &&
-                        app.tacsim.spaceFire.thrustPermille !== null &&
-                        app.tacsim.spaceFire.thrustPermille <= 0}
+                        alert.actionCommand === "+helm/thrust 0" && spaceCutIdle}
                       {@const alertDockBlocked =
                         dockingActive &&
                         alert.actionCommand.startsWith("+helm/") &&
@@ -4029,9 +4042,7 @@
                     spaceFireSolution.actionCommand.startsWith("+helm/approach") ||
                     spaceFireSolution.actionCommand.startsWith("+helm/match")}
                   {@const solCutIdle =
-                    spaceFireSolution.actionCommand === "+helm/thrust 0" &&
-                    app.tacsim.spaceFire.thrustPermille !== null &&
-                    app.tacsim.spaceFire.thrustPermille <= 0}
+                    spaceFireSolution.actionCommand === "+helm/thrust 0" && spaceCutIdle}
                   {@const solSeatBlocked = !spaceSeatMaySend(
                     app.tacsim.spaceBridgeSeat,
                     spaceFireSolution.actionCommand,
@@ -4056,6 +4067,9 @@
                     >{spaceFireSolution.actionLabel}</button
                   >
                 {/if}
+                {#if spaceFireSolution.order}
+                  {@render lockGuidanceButton(spaceFireSolution.order, "Close Intercept")}
+                {/if}
               {/if}
               {#if spaceInterceptAdvisory}
                 <span
@@ -4063,6 +4077,12 @@
                   data-kind={spaceInterceptAdvisory.kind}
                   aria-label="space intercept maneuver advisory">{spaceInterceptAdvisory.label}</span
                 >
+                {#if spaceInterceptAdvisory.order}
+                  {@render lockGuidanceButton(
+                    spaceInterceptAdvisory.order,
+                    spaceInterceptAdvisory.order === "match" ? "Match Velocity" : "Chase Intercept",
+                  )}
+                {/if}
               {/if}
               {#if app.tacsim.spaceFire.mounts.length > 0}
                 <span class="readiness-pill" aria-label="space weapon readiness summary"
@@ -4563,7 +4583,7 @@
               </div>
               <div class="bridge-group">
                 <span class="bridge-lbl">Guidance</span>
-                {#each ["prograde", "retrograde", "intercept", "match"] as gmode (gmode)}
+                {#each ["prograde", "retrograde"] as gmode (gmode)}
                   {@const guidDisabled = spaceHullWrecked || dockingActive || !spaceCanMove || !inDecoupledFreeFlight || spaceBurnDry}
                   <button
                     type="button"
@@ -4579,7 +4599,7 @@
                         : !spaceCanMove
                           ? "Requires Command or Helm bridge station"
                           : !inDecoupledFreeFlight
-                            ? "Guidance modes work only in free flight. On a passage to a port, press Decouple first"
+                            ? "Prograde and retrograde work only in free flight. On a passage to a port, press Decouple first"
                             : spaceBurnDry
                               ? "Out of propellant (0 m/s dV)"
                               : `+helm/guidance ${gmode}`}
@@ -4587,6 +4607,8 @@
                     >{gmode.charAt(0).toUpperCase() + gmode.slice(1)}</button
                   >
                 {/each}
+                {@render lockGuidanceButton("intercept", "Intercept")}
+                {@render lockGuidanceButton("match", "Match")}
                 <button
                   type="button"
                   class="qbtn"

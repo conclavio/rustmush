@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 
 use self::captives::build_captives_section;
 use self::crew_status::build_crew_status_section;
-use self::hulls::{ForecastLimiter, build_hulls_section, hulls_in_view, may_see};
+use self::hulls::{ForecastLimiter, build_hulls_section, hulls_in_view};
 pub(crate) use self::passengers::FareObserver;
 use self::passengers::build_passengers_json;
 use crate::client_sync::decode_closed_params;
@@ -188,7 +188,7 @@ fn build_port_fleet_frame(
     let active = sails
         .active(w, actor_room, frame.venue.as_ref())
         .map(|resolved| resolved.hull)
-        .filter(|hull| may_see(w, &sails, *hull))
+        .filter(|hull| sails.may_see(w, *hull))
         .or(commanded);
     frame.put("active_hull_id", json!(active.map(|h| h.to_string())));
     frame.put("commanded_hull_id", json!(commanded.map(|h| h.to_string())));

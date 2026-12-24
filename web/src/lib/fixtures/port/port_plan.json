@@ -12,8 +12,8 @@
   "hull_name": "Passenger Moth",
   "most_minor": 100000,
   "most_text": "1000.00cr",
-  "now_ic": 292613,
-  "now_utc": 292613,
+  "now_ic": 292649,
+  "now_utc": 292649,
   "orders": [
     {
       "forecast": {
@@ -70,14 +70,14 @@
       "most_text": null,
       "number": 3,
       "refused_text": null,
-      "summary": "depart for Ceres Freeport at 11:16 UTC today, via Kirkwood Depot",
+      "summary": "depart for Ceres Freeport at 11:17 UTC today, via Kirkwood Depot",
       "typed_text": "depart ceres at=+2h via=kirkwood",
       "what": {
         "crew_ids": [],
         "daily_utc_secs": null,
         "daily_utc_text": null,
         "kind": "depart",
-        "not_before_utc": 299813,
+        "not_before_utc": 299849,
         "on_fail": "hold",
         "throttle_permille": null,
         "to": {

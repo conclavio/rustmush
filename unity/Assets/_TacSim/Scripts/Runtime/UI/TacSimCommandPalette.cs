@@ -976,7 +976,7 @@ namespace TacSim.UI
                 string emconCmd = $"+helm/emcon {nextEmcon}";
                 if (canSensors)
                     _allEntries.Add(new PaletteEntry("SPACE", $"Cycle EMCON to {nextEmcon.ToUpperInvariant()}", emconCmd, () => OnCommandRequested?.Invoke(emconCmd), $"emcon stealth radar {nextEmcon}"));
-                if (canMove && _space.ThrottlePermille > 0)
+                if (canMove && _space.CanCutThrust)
                 {
                     _allEntries.Add(new PaletteEntry("SPACE HELM", "Cut Torch Thrust (0%)", "+helm/thrust 0", () => OnCommandRequested?.Invoke("+helm/thrust 0"), "cut stop thrust brake zero"));
                 }

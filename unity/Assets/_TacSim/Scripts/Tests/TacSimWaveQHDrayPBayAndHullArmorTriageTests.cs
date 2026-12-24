@@ -38,9 +38,6 @@ namespace TacSim.Tests
             var drayP = TacSimEconomyParsers.BuildDrayPBayPairingPlanner(BuildWaveQHTradeFixture("dray_p"));
             Assert.IsTrue(drayP.IsDrayP);
             Assert.AreEqual("bay_equipped", drayP.Status);
-            Assert.AreEqual(86, drayP.DrayPHoldTonnes);
-            Assert.AreEqual(20, drayP.BayMassLimitTonnes);
-            Assert.AreEqual(70, drayP.BayVolumeLimitM3);
             Assert.AreEqual(2320, drayP.DrayPRailHeadroomKg);
             Assert.AreEqual(7, drayP.Pairings.Count);
             Assert.AreEqual(6, drayP.ValidPairingCount);
@@ -58,9 +55,6 @@ namespace TacSim.Tests
             Assert.AreEqual(-4, twoWreckers.MassMarginTonnes);
             Assert.AreEqual(-2, twoWreckers.VolumeMarginM3);
 
-            Assert.AreEqual("+tv", drayP.CheckTvCommand);
-            Assert.AreEqual("+ship", drayP.CheckShipCommand);
-            Assert.AreEqual("+coop", drayP.CheckCoopCommand);
         }
 
         [Test]

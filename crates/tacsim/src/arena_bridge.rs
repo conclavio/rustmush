@@ -4864,6 +4864,7 @@ impl mush_core::QueryHandler for MapQuery {
                     kind: mush_proto::PanelFrameKind::Keyframe,
                     data: serde_json::json!({
                         "schema": crate::ground::DRAFT_SCHEMA,
+                        "id": draft_id,
                         "error": "Permission denied.",
                     }),
                 });
@@ -4876,6 +4877,7 @@ impl mush_core::QueryHandler for MapQuery {
                 .unwrap_or_else(|e| {
                     serde_json::json!({
                         "schema": crate::ground::DRAFT_SCHEMA,
+                        "id": draft_id,
                         "error": e.to_string(),
                     })
                 });
@@ -7299,5 +7301,19 @@ mod bulk_commit_tests {
         };
         assert_eq!(allowed["schema"], "ground.draft.v1");
         assert_eq!(allowed["id"], "proving_ground");
+
+        // A client that asked for more than one draft must know which of them there is not.
+        let unknown = serde_json::json!({ "draft": "nowhere" });
+        let mush_proto::OutputEvent::Panel { data: refused, .. } =
+            MapQuery.query(tw.world(), GOD, &unknown).expect("query")
+        else {
+            panic!("expected Panel");
+        };
+        assert_eq!(refused["id"], "nowhere");
+        assert!(
+            refused["error"]
+                .as_str()
+                .is_some_and(|why| why.contains("not loaded"))
+        );
     }
 }

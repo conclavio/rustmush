@@ -29,26 +29,6 @@ namespace TacSim.UI
         public bool IsAcceptedByMe;
     }
 
-    public sealed class OrderEnvelopeEntry
-    {
-        public string Id = string.Empty;
-        public bool IsOutbound;
-        public int Revision;
-        public string State = string.Empty;
-        public string Hops = string.Empty;
-        public string Age = string.Empty;
-        public string Source = string.Empty;
-        public string Payload = string.Empty;
-        public bool CanAcknowledge => !IsOutbound && string.Equals(State, "Delivered", StringComparison.OrdinalIgnoreCase);
-    }
-
-    public sealed class StandingOrderEntry
-    {
-        public int Revision;
-        public string Payload = string.Empty;
-        public string Source = string.Empty;
-    }
-
     public sealed class TravelSeatsOrdersSnapshot
     {
         // Travel & Stakeout
@@ -78,19 +58,13 @@ namespace TacSim.UI
         public string ActiveSeatNpc = string.Empty;
         public string ActiveSeatStation = string.Empty;
         public readonly List<ProxySeatOfferEntry> Seats = new List<ProxySeatOfferEntry>();
-
-        // Standing Orders & Envelopes
-        public bool HasOrdersData;
-        public string OrdersNotice = string.Empty;
-        public readonly List<StandingOrderEntry> StandingOrders = new List<StandingOrderEntry>();
-        public readonly List<OrderEnvelopeEntry> Envelopes = new List<OrderEnvelopeEntry>();
     }
 
     /// <summary>
     /// Wave S pure parser, stateful line folder, and safe command builder for:
     /// - Atlas Travel, Checkpoint Watch & Interception (+travel, +travel/status, +stakeout, +intercept)
     /// - Proxy Seats & Crew Call (+seat/list, +seat/accept, +seat/decline, +seat/activate, +seat/leave)
-    /// - Standing Orders & Command Envelopes (+orders, +orders/ack, +order)
+    /// The orders beside the seats are a section of `port.network`. Their commands are here (+orders/ack, +order).
     /// </summary>
     public sealed class TacSimTravelSeatsOrdersState
     {
@@ -100,8 +74,7 @@ namespace TacSim.UI
             TravelRoutes = 1,
             TravelStranded = 2,
             StakeoutList = 3,
-            SeatsList = 4,
-            OrdersList = 5
+            SeatsList = 4
         }
 
         private static readonly Regex StandingVehicleRx = new Regex(
@@ -176,31 +149,10 @@ namespace TacSim.UI
             @"^You take seat\s+([A-Za-z0-9#_-]+):\s*you now direct\s+(.+?)\s+at\s+`([^`]+)`\.",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-        private static readonly Regex OutboundEnvelopeRx = new Regex(
-            @"^->\s+#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)\s+age\s+(\S+)\s+from\s+(.+?)\s{2,}""(.*)""$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-        private static readonly Regex InboundEnvelopeRx = new Regex(
-            @"^<-\s+#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)\s+hops\s+(\d+/\d+)\s+age\s+(\S+)\s+from\s+(.+?)\s{2,}""(.*)""$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-        private static readonly Regex StandingOrderRx = new Regex(
-            @"^Standing order:\s*revision\s+(\d+)\s+[—-]+\s+""(.*)""\s+\(from\s+(.+?)\)$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-        private static readonly Regex OrderQueuedRx = new Regex(
-            @"^Queued revision\s+(\d+)\s+to\s+(.+?)\s+as envelope\s+#(\d+)\.",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex AckQueuedRx = new Regex(
-            @"^(?:Acknowledgement queued as|Already acknowledged;)\s+envelope\s+#(\d+)",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
         private static readonly Regex NumericRx = new Regex(@"(\d+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         public TravelSeatsOrdersSnapshot Snapshot { get; } = new TravelSeatsOrdersSnapshot();
         private StreamMode _stream = StreamMode.None;
-        private bool _freshOrdersPending;
         // The seats this player held when a new list began. The server's list says "(taken)", not by whom.
         private readonly HashSet<string> _acceptedSeats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -232,19 +184,7 @@ namespace TacSim.UI
             Snapshot.ActiveSeatStation = string.Empty;
             Snapshot.Seats.Clear();
 
-            Snapshot.HasOrdersData = false;
-            Snapshot.OrdersNotice = string.Empty;
-            Snapshot.StandingOrders.Clear();
-            Snapshot.Envelopes.Clear();
-
             _stream = StreamMode.None;
-            _freshOrdersPending = false;
-        }
-
-        public void PrepareFreshOrdersQuery()
-        {
-            _freshOrdersPending = true;
-            _stream = StreamMode.OrdersList;
         }
 
         public static string BuildTravelDepartCommand(string place, string mode = null)
@@ -695,120 +635,12 @@ namespace TacSim.UI
                 return true;
             }
 
-            // ---- Standing Orders & Envelopes (+orders / +order) ----
-            if (trimmed == "No traffic.")
-            {
-                Snapshot.HasOrdersData = true;
-                Snapshot.Envelopes.Clear();
-                Snapshot.StandingOrders.Clear();
-                Snapshot.OrdersNotice = trimmed;
-                _freshOrdersPending = false;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            Match outEnv = OutboundEnvelopeRx.Match(trimmed);
-            if (outEnv.Success)
-            {
-                FlushPendingOrdersIfNeeded();
-                Snapshot.HasOrdersData = true;
-                Snapshot.OrdersNotice = string.Empty;
-                UpsertEnvelope(new OrderEnvelopeEntry
-                {
-                    Id = outEnv.Groups[1].Value,
-                    IsOutbound = true,
-                    Revision = ParseIntSafe(outEnv.Groups[2].Value),
-                    State = outEnv.Groups[3].Value,
-                    Age = outEnv.Groups[4].Value,
-                    Source = outEnv.Groups[5].Value.Trim(),
-                    Payload = outEnv.Groups[6].Value
-                });
-                return true;
-            }
-
-            Match inEnv = InboundEnvelopeRx.Match(trimmed);
-            if (inEnv.Success)
-            {
-                FlushPendingOrdersIfNeeded();
-                Snapshot.HasOrdersData = true;
-                Snapshot.OrdersNotice = string.Empty;
-                UpsertEnvelope(new OrderEnvelopeEntry
-                {
-                    Id = inEnv.Groups[1].Value,
-                    IsOutbound = false,
-                    Revision = ParseIntSafe(inEnv.Groups[2].Value),
-                    State = inEnv.Groups[3].Value,
-                    Hops = inEnv.Groups[4].Value,
-                    Age = inEnv.Groups[5].Value,
-                    Source = inEnv.Groups[6].Value.Trim(),
-                    Payload = inEnv.Groups[7].Value
-                });
-                return true;
-            }
-
-            Match so = StandingOrderRx.Match(trimmed);
-            if (so.Success)
-            {
-                FlushPendingOrdersIfNeeded();
-                Snapshot.HasOrdersData = true;
-                Snapshot.OrdersNotice = string.Empty;
-                UpsertStandingOrder(new StandingOrderEntry
-                {
-                    Revision = ParseIntSafe(so.Groups[1].Value),
-                    Payload = so.Groups[2].Value,
-                    Source = so.Groups[3].Value.Trim()
-                });
-                return true;
-            }
-
-            if (OrderQueuedRx.IsMatch(trimmed) || AckQueuedRx.IsMatch(trimmed))
-            {
-                Snapshot.OrdersNotice = trimmed;
-                return true;
-            }
-
             if (!indented)
             {
                 _stream = StreamMode.None;
             }
             return false;
         }
-
-        private void FlushPendingOrdersIfNeeded()
-        {
-            if (!_freshOrdersPending) return;
-            _freshOrdersPending = false;
-            Snapshot.Envelopes.Clear();
-            Snapshot.StandingOrders.Clear();
-        }
-
-        private void UpsertEnvelope(OrderEnvelopeEntry entry)
-        {
-            for (int i = 0; i < Snapshot.Envelopes.Count; i++)
-            {
-                if (Snapshot.Envelopes[i].Id == entry.Id)
-                {
-                    Snapshot.Envelopes[i] = entry;
-                    return;
-                }
-            }
-            Snapshot.Envelopes.Add(entry);
-        }
-
-        private void UpsertStandingOrder(StandingOrderEntry entry)
-        {
-            for (int i = 0; i < Snapshot.StandingOrders.Count; i++)
-            {
-                if (string.Equals(Snapshot.StandingOrders[i].Source, entry.Source, StringComparison.OrdinalIgnoreCase))
-                {
-                    Snapshot.StandingOrders[i] = entry;
-                    return;
-                }
-            }
-            Snapshot.StandingOrders.Add(entry);
-        }
-
-        private static int ParseIntSafe(string s) => int.TryParse(s, out int v) ? v : 0;
 
         private static string SanitizeToken(string raw, int maxLen)
         {

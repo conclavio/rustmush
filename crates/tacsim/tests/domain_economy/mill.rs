@@ -2871,20 +2871,27 @@ fn in1_the_receipt_kinds_a_mint_may_carry_are_closed() {
         .split_whitespace()
         .collect();
     let strip = strip.as_str();
-    let whys: Vec<&str> = ["owe_mint(ctx,record,act_no,vault.0,\"", "(act_no,\""]
-        .into_iter()
-        .flat_map(|needle| {
-            strip.match_indices(needle).map(|(at, needle)| {
-                let rest = &strip[at + needle.len()..];
-                &rest[..rest.find('"').expect("a closed literal")]
-            })
+    let whys: Vec<&str> = [
+        "owe_mint(ctx,record,act_no,vault.0,\"",
+        "settle_or_owe(ctx,buying,\"",
+    ]
+    .into_iter()
+    .flat_map(|needle| {
+        strip.match_indices(needle).map(|(at, needle)| {
+            let rest = &strip[at + needle.len()..];
+            &rest[..rest.find('"').expect("a closed literal")]
         })
-        .collect();
+    })
+    .collect();
     assert_eq!(whys, ["strip", "scrap", "return"]);
-    assert_eq!(
-        occurrences(&files, "owe_mint("),
-        vec![("tacsim/src/port/bay_work/strip.rs".to_owned(), 3)]
-    );
+    // Each is defined once and called from two places, all of them named above but the one between them.
+    for function in ["owe_mint(", "settle_or_owe("] {
+        assert_eq!(
+            occurrences(&files, function),
+            vec![("tacsim/src/port/bay_work/strip.rs".to_owned(), 3)],
+            "{function}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------

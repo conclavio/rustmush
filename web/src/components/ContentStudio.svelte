@@ -3,12 +3,28 @@
   // Sub-tabs for NPCs & Cast, Quests, Components & Goods, and Corridor & Relays;
   // live catalog hydration, server-authoritative Check & Sign, Publish to Running
   // World, and Download for Repo (with historical `-vN` preservation and new-pack
-  // Rust registration snippet).
+  // Rust registration snippet). An arena opens in the Terrain & Arena Studio, mounted here on the staged
+  // file, so that every kind of file has one editor (doc 53, Q-53-24).
   import { onMount } from "svelte";
   import type { GameApp } from "$lib/game.svelte";
   import type { JsonValue } from "$lib/proto";
   import { ContentStudioRpc, readForEdit } from "$lib/content/rpc";
   import { readServerGunPacks } from "$lib/content/shipped-guns";
+  import { UnitDesignRpc } from "$lib/designer/rpc";
+  import {
+    designOf,
+    drawsUnit,
+    filesOfOldDraft,
+    newDesignFrom,
+    OLD_DRAFT_KEY,
+    type UnitDesign,
+  } from "$lib/designer/unit-design";
+  import { checkLookAgainstUnits } from "$lib/content/look-editor";
+  import { localCapable, pixelModule } from "$lib/pixel/local";
+  import { unitEntryOf } from "$lib/content/unit-ship-editor";
+  import { packKinds } from "$lib/content/arena-studio";
+  import { hullUnitsCatalog } from "$lib/content/staged-catalog-overlay";
+  import LazyPanel from "./LazyPanel.svelte";
   import CatalogStudio from "./CatalogStudio.svelte";
   import CorridorStudio from "./CorridorStudio.svelte";
   import NpcStudio from "./NpcStudio.svelte";
@@ -437,6 +453,17 @@
   let canRedo = $state<boolean>(false);
 
   let rpc = $state<ContentStudioRpc | null>(null);
+  let designRpc: UnitDesignRpc | null = null;
+
+  // The registry takes no design that the server ships: once merged, a design is a unit like any other.
+  const openDesign = $derived(
+    catalog.packs.some((p) => p.id === selectedPackId && !p.live_only) ? null : designOf(documentJson),
+  );
+  const openKinds = $derived(packKinds(documentJson));
+  // A look is judged against the units that it draws, also those that are only staged.
+  const lookCatalog = $derived(
+    subTab === "looks" ? { ...catalog, units: hullUnitsCatalog(stagedFiles, catalog) } : catalog,
+  );
 
   const pickerDocuments = $derived<StudioPickerDocument[]>(
     buildTabDocumentPickerList(catalog.packs, stagedFiles, subTab),
@@ -507,6 +534,34 @@
     }
     if (res.status === "error" && res.code === "not_found") return absent;
     return { ...absent, failure: res.status === "error" ? res.message : "the server sent no document" };
+  }
+
+  /** The look that draws a unit: the author's staged text, else the server's. `null` when none does. */
+  async function lookDrawing(
+    unitId: string,
+  ): Promise<{ look: { id: string; doc: JsonValue } | null } | { failure: string }> {
+    const staged = workspace.list().find((f) => drawsUnit(f.currentDoc, unitId));
+    if (staged) return { look: { id: staged.id, doc: staged.currentDoc } };
+    const row = catalog.looks.find((l) => l.units.includes(unitId) && !workspace.get(l.id));
+    if (!row) return { look: null };
+    const read = await resolveExistingDocForPatch(row.id);
+    return read.currentDoc === null
+      ? { failure: `The look ${row.id} could not be read (${read.failure ?? "the server has no such look"}).` }
+      : { look: { id: row.id, doc: read.currentDoc } };
+  }
+
+  /** Start a design from the open unit and the look that draws it. */
+  async function startDesign(name: string): Promise<void> {
+    const source = documentJson;
+    const unitId = unitEntryOf(source)?.unitId;
+    if (!source || !unitId || refuseUnparsedRawText()) return;
+    const found = await lookDrawing(unitId);
+    if ("failure" in found) {
+      errorMessage = found.failure;
+      return;
+    }
+    const files = newDesignFrom(source, found.look?.doc ?? null, name);
+    if (files) handleWizardGenerate(files);
   }
 
   async function handleStorefrontBundleSubmit(spec: StorefrontBundleSpec): Promise<void> {
@@ -661,6 +716,22 @@
     }
   }
 
+  /** Take over the design that the old Unit Designer kept in this browser. */
+  function takeOldDraft(): void {
+    const files = filesOfOldDraft(readStorage(OLD_DRAFT_KEY) ?? "");
+    // Without the catalog nobody can say whether the files are new.
+    if (!files || catalog.packs.length === 0) return;
+    const before = errorMessage;
+    if (!handleWizardGenerate(files)) {
+      // The design is staged or merged already, so the old text just stays where it is.
+      errorMessage = before;
+      return;
+    }
+    if (!readStorage(WORKSPACE_AUTOSAVE_KEY)?.includes(files.primary.id)) return;
+    globalThis.localStorage?.removeItem(OLD_DRAFT_KEY);
+    globalThis.localStorage?.removeItem("mush.unitDesigner.submissions");
+  }
+
   /** Offer saved work that was set aside, in this visit or an earlier one, until it is discarded. */
   function offerKeptAutosave(): void {
     if (keptAutosave) return;
@@ -752,10 +823,13 @@
     restoreAutosavedWorkspace();
     offerKeptAutosave();
     rpc = new ContentStudioRpc(app.client);
-    void refreshCatalogAndLoad("tacsim.crew.ceres");
+    designRpc = new UnitDesignRpc(app.client);
+    void refreshCatalogAndLoad("tacsim.crew.ceres").then(takeOldDraft);
     return () => {
       rpc?.close();
       rpc = null;
+      designRpc?.close();
+      designRpc = null;
     };
   });
 
@@ -1150,9 +1224,8 @@
     if (res.pack !== null) {
       documentJson = res.pack;
       rawEditorText = JSON.stringify(res.pack, null, 2);
-      statusMessage = res.digest
-        ? `Signed ${res.repo_path} (digest ${res.digest.slice(0, 12)}…)`
-        : `Validated ${res.repo_path}`;
+      const path = workspace.get(targetId)?.repoPath ?? res.repo_path;
+      statusMessage = res.digest ? `Signed ${path} (digest ${res.digest.slice(0, 12)}…)` : `Validated ${path}`;
     }
     showActiveStagedCopy();
     const staged = workspace.get(targetId);
@@ -1277,8 +1350,62 @@
     statusMessage = "Cleared all staged workspace files.";
   }
 
+  /**
+   * Publish the open design to the world's registry (doc 31 D-31-9). The registry checks the rules, and
+   * keeps the look for good as it is sent, so the look is checked first, also against its units.
+   */
+  async function publishDesign(design: UnitDesign): Promise<void> {
+    const targetId = selectedPackId;
+    const sentRevision = workspace.revisionOf(targetId);
+    publishing = true;
+    errorMessage = "";
+    statusMessage = "";
+    refusals = [];
+    const outcome = await sendDesign(design);
+    publishing = false;
+    if (selectedPackId !== targetId) return;
+    errorMessage = outcome.error ?? "";
+    refusals = outcome.refusals ?? [];
+    if (errorMessage || refusals.length > 0) return;
+    const later =
+      workspace.revisionOf(targetId) === sentRevision
+        ? ""
+        : " Your later edits are kept and are not published yet.";
+    statusMessage = `Published ${design.id}@${design.version}: the game fields it after the next restart.${later}${outcome.note ?? ""}`;
+  }
+
+  async function sendDesign(design: UnitDesign): Promise<{ error?: string; refusals?: string[]; note?: string }> {
+    if (!rpc || !designRpc) return { error: "Not connected to the server." };
+    const found = await lookDrawing(design.id);
+    if ("failure" in found) return { error: found.failure };
+    const look = found.look;
+    if (!look) {
+      return { error: `No look draws ${design.id}. Bind the unit to a look in Looks & Dolls first.` };
+    }
+    const checked = await rpc.request({ op: "check", id: look.id, content: look.doc, live_check: false });
+    if (checked.status === "error") return { error: checked.message };
+    if (checked.status === "checked" && checked.refusals.length > 0) return { refusals: checked.refusals };
+    const picture = localCapable() ? await pixelModule().catch(() => null) : null;
+    const { refusals: unfit } = picture
+      ? checkLookAgainstUnits(look.doc, hullUnitsCatalog(stagedFiles, catalog), (l, rules) =>
+          picture.checkLook(l, rules),
+        )
+      : { refusals: [] };
+    if (unfit.length > 0) return { refusals: unfit.map((line) => `look: ${line}`) };
+    const answer = await designRpc.request({ op: "publish", ...design, look: look.doc });
+    if (answer.status === "error") return { error: answer.message };
+    return {
+      refusals: answer.refusals,
+      note: picture ? "" : " The picture module is not here, so the look was not checked against its units.",
+    };
+  }
+
   async function publishToWorld(): Promise<void> {
     if (!rpc || !documentJson || refuseUnparsedRawText()) return;
+    if (openDesign) {
+      await publishDesign(openDesign);
+      return;
+    }
     const targetId = selectedPackId;
     const sentRevision = workspace.revisionOf(targetId);
     publishing = true;
@@ -1527,7 +1654,7 @@
           onclick={() => void publishToWorld()}
           disabled={publishing || loading}
         >
-          {publishing ? "Publishing…" : "Publish to Running World"}
+          {publishing ? "Publishing…" : openDesign ? "Publish Design to World Registry" : "Publish to Running World"}
         </button>
         <button type="button" onclick={() => void downloadForRepo()} disabled={checking || loading}>
           Download for Repo ({repoPath})
@@ -1880,16 +2007,28 @@
           {rpc}
           onChange={applyStructuredEdit}
           onStatus={(msg) => (statusMessage = msg)}
+          onNewDesign={(name) => void startDesign(name)}
         />
       {:else if subTab === "looks"}
         <LookStudio
           {documentJson}
-          {catalog}
+          catalog={lookCatalog}
           onChange={applyStructuredEdit}
           onStatus={(msg) => (statusMessage = msg)}
         />
       {:else if subTab === "components"}
-        <CatalogStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
+        {#if openKinds.has("arena")}
+          <div class="arena-map">
+            <LazyPanel
+              name="the Terrain & Arena Studio"
+              load={() => import("./MapEditorStudio.svelte")}
+              props={{ app, arenaDoc: documentJson, onArenaChange: applyStructuredEdit, catalog, stagedFiles }}
+            />
+          </div>
+        {/if}
+        {#if !openKinds.has("arena") || openKinds.size > 1}
+          <CatalogStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
+        {/if}
       {:else if subTab === "corridor"}
         <CorridorStudio {documentJson} {catalog} {stagedFiles} onChange={applyStructuredEdit} />
       {/if}
@@ -1923,6 +2062,12 @@
     min-height: 0;
     color: var(--fg, #d8dee9);
     font-size: 12px;
+  }
+
+  /* The map studio fills the height that it is given. */
+  .arena-map {
+    height: min(56rem, 82vh);
+    border: 1px solid var(--border, #2a2f3a);
   }
 
   .studio-header {

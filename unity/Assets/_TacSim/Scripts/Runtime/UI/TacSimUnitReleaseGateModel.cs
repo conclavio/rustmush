@@ -44,22 +44,6 @@ namespace TacSim.UI
         public TacSimShipLogisticsRailAuditModel.StudioShipFlightReadinessReport Flight;
     }
 
-    public sealed class StudioUnitReleaseGateHealResult
-    {
-        public JsonNode Doc;
-        public bool Healed;
-        public int LoadoutFixes;
-        public int SurvivabilityFixes;
-        public int FlightFixes;
-        public int InteriorFixes;
-        public int TotalActions;
-        public int ScoreBefore;
-        public int ScoreAfter;
-        public StudioUnitReleaseGateReport ReportBefore;
-        public StudioUnitReleaseGateReport ReportAfter;
-        public string Summary = string.Empty;
-    }
-
     public static class TacSimUnitReleaseGateModel
     {
         /// <summary>The pillar that already reports a unit validator's error. The gate reports the rest itself.</summary>
@@ -366,112 +350,6 @@ namespace TacSim.UI
             };
             rep.Findings.AddRange(findings);
             return rep;
-        }
-
-        /// <summary>Mend what the loader refuses in a unit, and nothing else (Q-53-21).</summary>
-        public static StudioUnitReleaseGateHealResult HealUnitFull(
-            JsonNode doc,
-            string missionTargetId = "inner_corridor")
-        {
-            var reportBefore = AnalyzeReleaseGate(doc, missionTargetId);
-            if (!reportBefore.HasUnit)
-            {
-                return new StudioUnitReleaseGateHealResult
-                {
-                    Doc = doc,
-                    Healed = false,
-                    ScoreBefore = reportBefore.ReadinessScore,
-                    ScoreAfter = reportBefore.ReadinessScore,
-                    ReportBefore = reportBefore,
-                    ReportAfter = reportBefore,
-                    Summary = "No valid combat unit or spacecraft definition found to heal.",
-                };
-            }
-
-            var curDoc = doc;
-            int loadoutFixes = 0;
-            int survivabilityFixes = 0;
-            int flightFixes = 0;
-            int interiorFixes = 0;
-
-            // Stage 1: Hardpoint & thermal loadout
-            var nextLoad = TacSimUnitHardpointAuditModel.HealLoadout(curDoc, out var loadRes);
-            if (loadRes != null && loadRes.Healed && loadRes.TotalFixes > 0)
-            {
-                curDoc = nextLoad;
-                loadoutFixes = loadRes.TotalFixes;
-            }
-
-            // Stage 2: Armor & vulnerability integrity
-            var nextSurv = TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(curDoc, out var survRes);
-            if (survRes != null && survRes.Healed && survRes.TotalFixes > 0)
-            {
-                curDoc = nextSurv;
-                survivabilityFixes = survRes.TotalFixes;
-            }
-
-            // Stage 3: Ship flight logistics
-            var midFlight = TacSimShipLogisticsRailAuditModel.AnalyzeFlightReadiness(curDoc, missionTargetId);
-            if (midFlight.HasLogistics && midFlight.AutoFixableCount > 0)
-            {
-                var flightRes = TacSimShipLogisticsRailAuditModel.HealFlightLogistics(curDoc, missionTargetId);
-                if (flightRes != null && flightRes.Changed && flightRes.TotalActions > 0)
-                {
-                    curDoc = flightRes.Doc;
-                    flightFixes = flightRes.TotalActions;
-                }
-            }
-
-            // Stage 4: Ship interior resilience & payload ceiling sync
-            var midInterior = TacSimShipInteriorAuditModel.AnalyzeResilience(curDoc);
-            if (midInterior.NeedsHealing)
-            {
-                var nextInt = TacSimShipInteriorAuditModel.HealInteriorFull(curDoc, out var intRes);
-                if (intRes != null && intRes.Healed && intRes.TotalFixes > 0)
-                {
-                    curDoc = nextInt;
-                    interiorFixes = intRes.TotalFixes;
-                }
-            }
-
-            int totalActions = loadoutFixes + survivabilityFixes + flightFixes + interiorFixes;
-            var reportAfter = totalActions > 0 ? AnalyzeReleaseGate(curDoc, missionTargetId) : reportBefore;
-
-            if (totalActions == 0)
-            {
-                return new StudioUnitReleaseGateHealResult
-                {
-                    Doc = doc,
-                    Healed = false,
-                    ScoreBefore = reportBefore.ReadinessScore,
-                    ScoreAfter = reportBefore.ReadinessScore,
-                    ReportBefore = reportBefore,
-                    ReportAfter = reportAfter,
-                    Summary = $"Nothing in unit \"{reportBefore.UnitLabel}\" can be mended here (advice score {reportBefore.ReadinessScore}%).",
-                };
-            }
-
-            var parts = new List<string>();
-            if (loadoutFixes > 0) parts.Add($"{loadoutFixes} loadout fix(es)");
-            if (survivabilityFixes > 0) parts.Add($"{survivabilityFixes} survivability fix(es)");
-            if (flightFixes > 0) parts.Add($"{flightFixes} flight logistics fix(es)");
-            if (interiorFixes > 0) parts.Add($"{interiorFixes} interior fix(es)");
-
-            return new StudioUnitReleaseGateHealResult
-            {
-                Doc = curDoc,
-                Healed = true,
-                LoadoutFixes = loadoutFixes,
-                SurvivabilityFixes = survivabilityFixes,
-                FlightFixes = flightFixes,
-                InteriorFixes = interiorFixes,
-                TotalActions = totalActions,
-                ScoreBefore = reportBefore.ReadinessScore,
-                ScoreAfter = reportAfter.ReadinessScore,
-                ReportBefore = reportBefore,
-                ReportAfter = reportAfter,
-                Summary = $"Healed unit \"{reportAfter.UnitLabel}\" ({totalActions} action(s): {string.Join(", ", parts)}) — advice score {reportBefore.ReadinessScore}% -> {reportAfter.ReadinessScore}%.",
-            };
         }
 
         // =========================================================================

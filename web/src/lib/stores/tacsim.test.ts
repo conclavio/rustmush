@@ -175,23 +175,21 @@ describe("the desk that a reply feeds", () => {
     mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
     stations: ["@station/show", "+stations"],
     journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
-    contactsAndTraffic: ["+contacts", "+order/report", "@prop/envelopes"],
     campaignForcesOps: ["@op", "@op/full op1"],
     personalMarket: ["+market/mine", "+market/quote 1", "+market/orders"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
     marketDirectory: ["+market/show 1"],
     bayReport: ["+bay", "+bay/order #1=all"],
     coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
-    accountStanding: ["+credit", "+license", "+license/buy", "+standing"],
+    accountStanding: ["+credit", "+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
     orbitalAssay: ["+mine/status"],
-    worldAffairs: ["+factions", "+standing", "+territory", "+operation"],
-    squadAndLog: ["+party", "+law", "+notes", "+note/del 1"],
-    quartersAndRelay: ["+home", "+guest", "+stations", "+focus", "+relay"],
-    complianceAndTickets: ["+record", "+jobs", "+job/show 1", "+request", "+enduser", "+enduser/apply"],
-    travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+orders", "+order", "+crewcall"],
-    sceneAndNpcIntel: ["+scene", "+intel", "+timestop"],
+    worldAffairs: ["+operation"],
+    squadAndLog: ["+party", "+party/leave 4"],
+    quartersAndRelay: ["+home", "+guest", "+stations", "+focus"],
+    complianceAndTickets: ["+enduser", "+enduser/apply"],
+    travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+crewcall"],
     relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
     fieldAndRigs: ["+field", "+tv", "+tv/1"],
     worldgenBuilder: ["+build"],
@@ -203,11 +201,14 @@ describe("the desk that a reply feeds", () => {
       for (const verb of verbs) expect(classifyPendingParserFamilies(verb), verb).toContain(family);
   });
 
-  it("has no reader for what is only read, nor for a desk that is gone", () => {
+  it("has no reader for what is only read, for a desk that is gone, nor for one that reads a feed", () => {
     for (const verb of [
       "+clocks", "+chronicle", "+chronicle/archive 0", "+recap", "+npc/lore Ilse=charter", "+hull/box #91 24", "+relay/receipts",
       "@corridor/show ceres_stickney", "@tacsim/time show", "@tacsim/pack list", "@mind/doctrine Line",
       "@facility/list", "@wo/list", "@deposit/list", "@license/show", "@recovery/status", "+market/vendors",
+      "+factions", "+faction Concord", "+standing", "+territory", "+relay", "+orders", "+orders/ack #1", "+order Ann=Go",
+      "+record", "+jobs", "+job #1", "+request Lamp=Out", "+scene", "+timestop", "+intel", "+contacts", "+contact a1b2",
+      "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);

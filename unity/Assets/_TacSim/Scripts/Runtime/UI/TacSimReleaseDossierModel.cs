@@ -381,13 +381,6 @@ namespace TacSim.UI
         }
 
         public static StudioReleaseDossierDiffReport CompareReleaseDossiers(
-            StudioWorkspaceReleaseDossier baseline,
-            StudioWorkspaceReleaseDossier candidate)
-        {
-            return CompareReleaseDossiers(ToSnapshot(baseline), ToSnapshot(candidate));
-        }
-
-        public static StudioReleaseDossierDiffReport CompareReleaseDossiers(
             StudioReleaseDossierSnapshot baseline,
             StudioReleaseDossierSnapshot candidate)
         {

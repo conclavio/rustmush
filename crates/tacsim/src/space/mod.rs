@@ -19,6 +19,7 @@ pub mod custody;
 pub mod customs;
 pub mod docking;
 pub mod duty;
+pub mod guidance;
 pub mod mining;
 pub mod op_sides;
 pub mod picket;
@@ -861,6 +862,7 @@ mod tests {
                 op_foes: Vec::new(),
                 apart_since_wall_s: None,
                 broken_off: false,
+                guidance: FreeFlightGuidanceMode::Manual,
                 last_synced_propellant_kg: 12_000,
             },
         );

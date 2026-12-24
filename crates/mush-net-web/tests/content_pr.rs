@@ -1046,25 +1046,6 @@ async fn content_pr_refuses_a_stale_or_missing_baseline_instead_of_reverting_the
         "a refused submission leaves no branch"
     );
 
-    // One request offers every text that the author has sent before; one of them is merged.
-    let merged_hash: String = Sha256::digest(b"{\"rows\":[\"ore\",\"water\"]}")
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let other_hash = "0".repeat(64);
-    for (accepted, status) in [
-        (json!([other_hash, merged_hash]), StatusCode::OK),
-        (json!([other_hash]), StatusCode::CONFLICT),
-    ] {
-        let resp = submit(
-            json!({ "path": path, "accepted_sha256": accepted, "content": edited }),
-            true,
-        )
-        .await
-        .expect("accepted submit");
-        assert_eq!(resp.status(), status, "{accepted}");
-    }
-
     // From the current text the same edit goes through, and a new file needs no baseline.
     let fresh = submit(
         json!({ "path": path, "baseline_content": on_main, "content": edited }),
@@ -2033,8 +2014,7 @@ fn an_offline_bundle_is_refused_by_file_name_when_the_checkout_moved_on() {
     );
 }
 
-/// The paths and packs of a bundle are held to the rules of `/pr`, and a text that was only sent before is
-/// no sign that the file was ever merged.
+/// The paths and packs of a bundle are held to the rules of `/pr`.
 #[test]
 fn an_offline_bundle_keeps_to_the_content_folders() {
     let repo = TempGitRepo::create();
@@ -2056,24 +2036,16 @@ fn an_offline_bundle_keeps_to_the_content_folders() {
     }
     assert_eq!(std::fs::read_dir(&outside).expect("outside").count(), 0);
 
-    let design = json!([{
-        "path": "units/design_x.json", "accepted_sha256": ["0".repeat(64)], "content": "{}\n"
-    }]);
+    let design = json!([{ "path": "units/design_x.json", "content": "{}\n" }]);
     let elsewhere = apply_content_bundle(&bundle_text(&design), &outside).expect_err("no checkout");
     assert!(
         elsewhere.contains("not the root of a checkout"),
         "{elsewhere}"
     );
-    let applied = apply_bundle(&repo, &design).expect("a design that is not merged yet");
-    let design_path = "crates/tacsim/content/units/design_x.json";
-    assert_eq!(applied.written, [design_path]);
-    // Nor is it a sign that the file was never there.
-    let [note] = applied.notes.as_slice() else {
-        panic!("one note: {:?}", applied.notes);
-    };
-    assert!(
-        note.contains(design_path) && note.contains("deleted or renamed"),
-        "{note}"
+    let applied = apply_bundle(&repo, &design).expect("a new file");
+    assert_eq!(
+        applied.written,
+        ["crates/tacsim/content/units/design_x.json"]
     );
 }
 

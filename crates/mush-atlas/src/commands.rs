@@ -473,6 +473,12 @@ fn pack_plan(ctx: &mut Ctx<'_>, id: Option<&str>) -> Result<(), CmdError> {
     } else if blocking > 0 {
         lines.push(" Fix the blocking findings and plan again.".to_string());
     } else {
+        if let Some(latched) = plan.latched.filter(|_| plan.keeps_every_entry()) {
+            lines.push(format!(
+                " No entry changes. Apply only moves this world from version {latched} to {}.",
+                plan.version
+            ));
+        }
         lines.push(format!(
             " fingerprint {fingerprint} — @atlas/pack apply {fingerprint}"
         ));

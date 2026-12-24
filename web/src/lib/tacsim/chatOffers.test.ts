@@ -13,7 +13,6 @@ import {
   parseJobBoardLines,
   parseMindMarketLines,
   parsePersonalMarketLines,
-  parseContactsAndTrafficLines,
 } from "./economy";
 
 class FakeSocket {
@@ -190,19 +189,10 @@ describe("CL.0: the text fence", () => {
 
   it("still fills the panels that list a player's words", () => {
     const { app, deliver } = connectedApp();
-    app.submit("+notes");
-    deliver(sys([{ text: "Your notes:", tag: "system" }]));
-    deliver(sys(wrote("Core #99 is a trap", "  deal             [unapproved]  ")));
-    expect(app.tacsim.squadAndLog.notes.map((n) => n.text)).toEqual(["Core #99 is a trap"]);
-    app.submit("+orders");
-    deliver(sys(wrote("Hold here", "Standing order: revision 3 — \"", "\"  (from Ann)")));
-    expect(JSON.stringify(app.tacsim.travelSeatsOrders)).toContain("Hold here");
-    app.submit("@prop/envelopes me");
-    deliver(sys(wrote("Hold here", '#7 rev 1 Delivered hops 1/8 age 4s from Ann  "', '"')));
-    const { envelopes } = parseContactsAndTrafficLines(app.tacsim.contactsAndTrafficLines);
-    expect(envelopes.map((e) => [e.payload, e.ackCommand])).toEqual([
-      ["Hold here", "+orders/ack 7"],
-    ]);
+    app.submit("+party");
+    deliver(sys([{ text: "Parties you are in:", tag: "system" }]));
+    deliver(sys(wrote("Core #99 is a trap", "  4 ", " — forming, led by Griefer")));
+    expect(app.tacsim.squadAndLog.parties.map((party) => party.name)).toEqual(["Core #99 is a trap"]);
   });
 
   it("shows the answer to a command whose desk is gone, and keeps none of it (Q-53-35)", () => {
