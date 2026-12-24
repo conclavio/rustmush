@@ -7,8 +7,8 @@
 //! sends, is made here, so that the page stays true of them all.
 
 pub(crate) use mush_core::panel_wire::{
-    FeedFrame, NO_CAP, Sections, capped, decode_closed_params, disabled_frame, marked, merged,
-    panel_reply, preview,
+    FeedFrame, NO_CAP, Sections, capped, decode_closed_params, disabled_frame, gate_json, marked,
+    merged, panel_reply, preview,
 };
 use mush_core::{CanonicalId, ObjId, World};
 use mush_economy::{EconomicClock, EconomicDeadline};
@@ -206,6 +206,37 @@ pub(crate) fn deadline_json(deadline: EconomicDeadline) -> Value {
         EconomicClock::Cadence(_) => "cadence",
     };
     json!({ "clock": clock, "at": deadline.at })
+}
+
+/// The organization's own name, which `@contract/show` gives to a party of its contract.
+pub(crate) fn organization_name(w: &World, id: OrgId) -> String {
+    w.module_state::<OrgStore>()
+        .and_then(|orgs| orgs.state().org(id))
+        .map_or_else(
+            || principal_name(w, &PrincipalId::Organization(id)),
+            |org| org.name.to_string(),
+        )
+}
+
+/// [`principal_json`] with an organization's own name, as the economy's commands give it. Of one that is
+/// hidden from `reader` it has neither the name nor the number.
+pub(crate) fn known_principal_json(w: &World, reader: ObjId, who: &PrincipalId) -> Value {
+    if hides_org(w, reader, who) {
+        return json!({ "kind": "organization", "id": Value::Null, "name": Value::Null });
+    }
+    let known = principal_json(w, who);
+    match who {
+        PrincipalId::Organization(id) => {
+            merged(known, json!({ "name": organization_name(w, *id) }))
+        }
+        PrincipalId::Object(_) | PrincipalId::System(_) => known,
+    }
+}
+
+/// Whether `who` is an organization that must not be named to `reader`.
+pub(crate) fn hides_org(w: &World, reader: ObjId, who: &PrincipalId) -> bool {
+    matches!(who, PrincipalId::Organization(id) if mush_market::is_hidden_org(w, *id)
+        && !mush_economy::may_know_org(w, reader, *id))
 }
 
 /// **A person, an organization or the game itself**, where a field can hold any of them. An
@@ -626,7 +657,7 @@ mod tests {
             ("port.industry", "facilities recipes orders bay core_shop"),
             (
                 "port.finance",
-                "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
+                "credit accounts approvals holds lots coop coop_offer obligations contracts my_listings my_orders market_history order_depth",
             ),
             (
                 "port.fleet",
