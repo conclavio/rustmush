@@ -219,10 +219,15 @@ namespace TacSim.UI
             _changed();
         }
 
+        private readonly Dictionary<TacSimActCard, TacSimCardBox> _boxes = new Dictionary<TacSimActCard, TacSimCardBox>();
+        /// <summary>The price limit of an order's card, or null.</summary>
+        internal TacSimCardBox BoxOf(TacSimActCard card) => _boxes.TryGetValue(card, out var box) ? box : null;
+
         /// <summary>A card for the run, and one for each of its orders. Rich text.</summary>
         internal List<TacSimActCard> Cards()
         {
             var cards = new List<TacSimActCard>();
+            _boxes.Clear();
             if (!IsOpen) return cards;
             var head = new TacSimActCard($"<color=#FFDF9E><b>TO FILE: {Esc(Label)}</b></color>\n{Esc(Words)}");
             if (CanFile) head.Acts.Add(new TacSimAct { Label = $"File All {Orders.Count}", Local = File });
@@ -239,9 +244,12 @@ namespace TacSim.UI
                 var card = new TacSimActCard($"<color={color}>{Esc(answered ? Answer.Rows[i].Head : $"{i + 1}. {order.Text}")}</color>{note}");
                 if (order.LimitWord.Length > 0 && !IsBusy && State != Stage.Filed)
                 {
-                    card.InputLabel = order.LimitWord == "max" ? "Pay at most (cr), empty for no limit" : "Take at least (cr), empty for no limit";
-                    card.Input = order.Limit;
-                    card.OnInput = limit => SetLimit(at, limit);
+                    _boxes[card] = new TacSimCardBox
+                    {
+                        Label = order.LimitWord == "max" ? "Pay at most (cr), empty for no limit" : "Take at least (cr), empty for no limit",
+                        Text = order.Limit,
+                        OnTyped = limit => SetLimit(at, limit)
+                    };
                 }
                 cards.Add(card);
             }

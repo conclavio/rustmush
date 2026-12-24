@@ -3077,7 +3077,7 @@ namespace TacSim.UI
                 at => CreateText(at, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, Color.white),
                 (at, press) => CreateButton(at, string.Empty, new Color(0.14f, 0.38f, 0.48f), press),
                 _twice, ActOnPlan, () => _hullsView,
-                at => CreateInputField(at, string.Empty, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero));
+                at => CreateInputField(at, string.Empty, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero), card => PlanDraft.BoxOf(card));
             _sailingOrdersCardsPanel.SetActive(false);
 
             var sailTextViewport = CreatePanel(sailViewport.transform, "SailingTextScrollViewport", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.clear);

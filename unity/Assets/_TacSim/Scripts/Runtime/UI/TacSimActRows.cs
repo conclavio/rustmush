@@ -9,6 +9,15 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
+    /// <summary>A box in a row, for a number that the player can change.</summary>
+    internal sealed class TacSimCardBox
+    {
+        public string Label;
+        public string Text;
+        /// <summary>Takes what was typed, when the player leaves the box.</summary>
+        public Action<string> OnTyped;
+    }
+
     /// <summary>
     /// A scrolling list of <see cref="TacSimActCard"/>: each row has its words, why its buttons are off, and below them its
     /// buttons. An act that ends or spends something takes a second press, which says what it does, and goes out once: it
@@ -30,7 +39,7 @@ namespace TacSim.UI
             public string Words = string.Empty;
             public readonly List<Slot> Slots = new List<Slot>();
             public InputField Box;
-            public TacSimActCard Card;
+            public TacSimCardBox Holds;
         }
 
         private sealed class Slot
@@ -51,6 +60,7 @@ namespace TacSim.UI
         private readonly Action<string> _send;
         private readonly Func<PortSectionView> _view;
         private readonly Func<Transform, InputField> _newBox;
+        private readonly Func<TacSimActCard, TacSimCardBox> _boxOf;
         private readonly TacSimSentWords _sent = new TacSimSentWords((_, _) => new List<string>());
         private string _sentCommand;
         private IReadOnlyList<TacSimActCard> _cards = new List<TacSimActCard>();
@@ -62,12 +72,14 @@ namespace TacSim.UI
         /// <param name="send">Sends a command and asks again for what it changes.</param>
         /// <param name="view">The list that an act waits for.</param>
         /// <param name="newBox">For a list with cards that take a number.</param>
+        /// <param name="boxOf">The box of a card, or null for one without.</param>
         public TacSimActRows(
             RectTransform rows, Text listLine, int across,
             Func<Transform, GameObject> newPanel, Func<Transform, Text> newText, Func<Transform, Action, Button> newButton,
-            TacSimSecondPress twice, Action<string> send, Func<PortSectionView> view, Func<Transform, InputField> newBox = null)
+            TacSimSecondPress twice, Action<string> send, Func<PortSectionView> view, Func<Transform, InputField> newBox = null, Func<TacSimActCard, TacSimCardBox> boxOf = null)
         {
             _newBox = newBox;
+            _boxOf = boxOf;
             _rows = rows;
             _listLine = listLine;
             _across = across;
@@ -132,8 +144,8 @@ namespace TacSim.UI
 
         private void DrawBox(Row row, TacSimActCard card)
         {
-            row.Card = card;
-            if (card.Input == null || _newBox == null)
+            row.Holds = _boxOf?.Invoke(card);
+            if (row.Holds == null)
             {
                 if (row.Box != null) row.Box.gameObject.SetActive(false);
                 return;
@@ -141,11 +153,11 @@ namespace TacSim.UI
             if (row.Box == null)
             {
                 row.Box = _newBox(row.Strip);
-                row.Box.onEndEdit.AddListener(typed => row.Card.OnInput?.Invoke(typed));
+                row.Box.onEndEdit.AddListener(typed => row.Holds?.OnTyped(typed));
             }
             row.Box.gameObject.SetActive(true);
-            if (row.Box.placeholder is Text label) label.text = card.InputLabel;
-            if (row.Box.text != card.Input) row.Box.text = card.Input;
+            if (row.Box.placeholder is Text label) label.text = row.Holds.Label;
+            if (row.Box.text != row.Holds.Text) row.Box.text = row.Holds.Text;
         }
 
         private void Press(Slot slot)
