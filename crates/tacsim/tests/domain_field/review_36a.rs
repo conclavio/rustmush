@@ -1020,6 +1020,11 @@ fn p2_tsw_1_stale_unattached_contract_replaced_and_claim_mail_deferred() {
         !blocked.contains("You file a salvage claim"),
         "pending authoritative submission must block claim_cmd upfront: {blocked}"
     );
+    // In the engine's own words, which say to try again (`docs/flaky-tests.md` row 38).
+    assert!(
+        blocked.contains(mush_core::engine::EARLIER_ACTION_COMMITTING),
+        "{blocked}"
+    );
     // Drain the inspect submission without landing it so `o` is idle again.
     let drained = crate::driving_rig::drain(&mut stage.rig.tw);
     assert_eq!(

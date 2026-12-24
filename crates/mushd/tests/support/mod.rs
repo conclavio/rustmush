@@ -15,6 +15,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures::StreamExt;
+use mush_proto::Envelope;
+use mush_storykit::wait_for;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
 // Doc 51 cut FL.1: the one wait loop and the one step limit are the story
 // kit's. This rig re-exports them, so a story's `use support::{STEP_TIMEOUT,
 // wait_until}` reads the shared copy and there is no second definition here.
@@ -340,6 +347,42 @@ pub fn scratch_dir(tag: &str) -> PathBuf {
 // `settled(&mut term)` and `ask_whole(&mut term, line)` take it as they are.
 #[allow(unused_imports)]
 pub use mush_storykit::{AcceptAll, TICK_MARK, Term, after_ticks, ask_whole, strip_ansi};
+
+/// A web client's socket.
+pub type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// **A web socket the server has let in, with its first envelope** (doc 51
+/// §3.5, rule P). A connection that waits too long behind a commit is closed
+/// before its hello, with 1013 (`server busy; try again`) or 1012 (`game
+/// restarting; reconnect shortly`). The web client connects again on both
+/// (`web/src/lib/ws.ts`), and so does this, under the one step limit. Any other
+/// close fails the story at once (`docs/flaky-tests.md` row 37).
+pub async fn admitted_ws(connect: impl AsyncFn() -> Result<Ws, WsError>) -> (Ws, Envelope) {
+    wait_for(STEP_TIMEOUT, "the web socket to be let in", async || {
+        let mut ws = connect().await.expect("the web socket connects");
+        loop {
+            match ws
+                .next()
+                .await
+                .expect("the stream ended")
+                .expect("a ws error")
+            {
+                Message::Text(text) => {
+                    let first = serde_json::from_str(text.as_str()).expect("an envelope");
+                    return Ok((ws, first));
+                }
+                Message::Close(Some(frame))
+                    if matches!(frame.code, CloseCode::Again | CloseCode::Restart) =>
+                {
+                    return Err(format!("closed: {frame:?}"));
+                }
+                Message::Close(frame) => panic!("unexpected close: {frame:?}"),
+                _ => {}
+            }
+        }
+    })
+    .await
+}
 
 /// Lines of room [`room_for`] keeps beyond what it was asked for: lines that
 /// left here spaced can reach a busy server bunched, and five lines is half a
