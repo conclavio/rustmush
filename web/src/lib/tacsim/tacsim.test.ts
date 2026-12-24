@@ -58,7 +58,6 @@ import {
 } from "./spatial";
 import {
   applyNpcAddressPrefill,
-  beginOneClickBuy,
   classifyFlipBurnPhase,
   classifyInventoryCategory,
   computeCorridorLightLagSeconds,
@@ -87,7 +86,6 @@ import {
   pickBestFundedVendorBid,
   pickCheapestVendorAsk,
   PORT_TRADE_FEED,
-  resolvePendingQuoteFromFeed,
   resolveUnambiguousNpcAddressName,
   supportsKirkwoodViaOption,
   TACSIM_CONTENT_FEED,
@@ -402,7 +400,7 @@ describe("Corridor destinations (48e L8, clients:G7)", () => {
 });
 
 describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
-  it("C-19 & W3D-H4 & H-40: decodes LIVE client_sync.rs port.trade schema (berth, open_quotes, stowage.items, next_after)", () => {
+  it("C-19 & W3D-H4 & H-40: decodes LIVE client_sync.rs port.trade schema (berth, stowage.items, next_after)", () => {
     const goods = parseGoodsJson(readRepoContent("market/goods.json"));
     expect(goods.size).toBeGreaterThanOrEqual(6);
 
@@ -444,7 +442,6 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
           },
         ],
         next_after: 52,
-        open_quotes: [],
         ship: {
           hull_id: "#99",
           hull_name: "Salt Moth",
@@ -523,44 +520,9 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     // 500 Cr / 100 Cr per t = 5 t affordable
     expect(computeMaxFitQuantity(ask, goods, feed1.stowage, feed1.creditsMinor)).toBe(5);
 
-    const started = beginOneClickBuy(ask, 4, 1_000)!;
-    expect(started.quoteCommand).toBe("+market/quote 41=4");
-
-    // Live `open_quotes` key with `quote_id` & `quantity` auto-accepts when <= maxUnitPriceMinor
-    const withGoodQuote = decodePortTradeFeed(
-      {
-        open_quotes: [
-          {
-            quote_id: 901,
-            listing_id: 41,
-            good: "volatiles",
-            market: "ceres",
-            quantity: 4,
-            unit_price_minor: 10_000,
-            total_minor: 40_000,
-          },
-        ],
-      },
-      goods,
-      feed1,
-    );
-    const okRes = resolvePendingQuoteFromFeed(withGoodQuote, started.latch, 1_500);
-    expect(okRes.acceptCommand).toBe("+market/accept 901");
-    expect(okRes.priceWarning).toBeNull();
-
-    // Quote whose price moved above maxUnitPriceMinor refuses auto-accept and warns
-    const withMovedQuote = decodePortTradeFeed(
-      {
-        open_quotes: [
-          { quote_id: 902, listing_id: 41, quantity: 4, unit_price_minor: 13_500, total_minor: 54_000 },
-        ],
-      },
-      goods,
-      feed1,
-    );
-    const warnRes = resolvePendingQuoteFromFeed(withMovedQuote, started.latch, 1_500);
-    expect(warnRes.acceptCommand).toBeNull();
-    expect(warnRes.priceWarning).toContain("Quote #902 moved");
+    // An answer with other sections leaves the board and its pages as they were.
+    const berthOnly = decodePortTradeFeed({ venue: "ceres", port_name: "Ceres Freeport", berth: null }, goods, feed1);
+    expect(berthOnly).toMatchObject({ asks: feed1.asks, hasMore: true, nextAfterId: 52, berth: null });
 
     // H-40 & 48e L8 (clients:G7): all 13 canonical corridor venue IDs (doc 50 cut OP.1 adds
     // isidis) and dynamic dock target
@@ -588,7 +550,7 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     expect(helmActions.some((a) => a.action === "+helm/dock stickney")).toBe(true);
   });
 
-  it("decodes a real port.trade frame, computes MAX FIT, and guards 1-click Quote-to-Accept", () => {
+  it("decodes a real port.trade frame and computes MAX FIT", () => {
     const goods = parseGoodsJson(readRepoContent("market/goods.json"));
     expect(goods.size).toBeGreaterThanOrEqual(6);
 
@@ -613,9 +575,6 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     expect(ask.itemName).toBe(askRow.good_label);
     expect(ask.vendorName).toBe(askRow.vendor_name);
     expect(feed1.bids.find((b) => b.listingId === bidRow.id)?.quantity).toBe(bidRow.available_qty);
-    expect(feed1.quotes.map((q) => q.quoteId)).toEqual(
-      (frame.open_quotes as Array<Record<string, any>>).map((q) => q.quote_id),
-    );
     expect(feed1.hullName).toBe(frame.ship.hull_name);
     expect(feed1.hullId).toBe(frame.ship.hull_id);
     expect(feed1.stowage.cargoMaxKg).toBe(Math.max(1, stow.cargo_limit_kg));
@@ -636,26 +595,6 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     expect(computeMaxFitQuantity(ask, goods, feed1.stowage, feed1.creditsMinor)).toBeLessThanOrEqual(
       expectFit,
     );
-
-    const started = beginOneClickBuy(ask, 4, 1_000, feed1.quotes)!;
-    expect(started.quoteCommand).toBe(`+market/quote ${ask.listingId}=4`);
-
-    // Matching quote at <= maxUnitPriceMinor auto-accepts
-    const quoteRow = (price: number, id: number) => ({
-      open_quotes: [
-        { quote_id: id, listing_id: ask.listingId, quantity: 4, unit_price_minor: price, total_minor: price * 4 },
-      ],
-    });
-    const withGoodQuote = decodePortTradeFeed(quoteRow(ask.unitPriceMinor, 901), goods, feed1);
-    const okRes = resolvePendingQuoteFromFeed(withGoodQuote, started.latch, 1_500);
-    expect(okRes.acceptCommand).toBe("+market/accept 901");
-    expect(okRes.priceWarning).toBeNull();
-
-    // Quote whose price moved above maxUnitPriceMinor refuses auto-accept and warns
-    const withMovedQuote = decodePortTradeFeed(quoteRow(ask.unitPriceMinor + 3_500, 902), goods, feed1);
-    const warnRes = resolvePendingQuoteFromFeed(withMovedQuote, started.latch, 1_500);
-    expect(warnRes.acceptCommand).toBeNull();
-    expect(warnRes.priceWarning).toContain("Quote #902 moved");
   });
 
   it("mounts TacsimSceneDeck & Port Exchange modal inside Game without breaking the single command box", async () => {
@@ -1259,104 +1198,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     dispose: () => {},
     toneMapping: 0 as unknown as import("three").ToneMapping,
     toneMappingExposure: 1,
-  });
-
-  it("Item 1 [P1]: rejects pre-existing or larger quotes and auto-accepts only a fresh exact quote within authorized max total", () => {
-    const sentCommands: string[] = [];
-    const store = new TacsimPortStore({
-      hasPanel: () => true,
-      subscribePanel: () => true,
-      sendCommand: (line) => sentCommands.push(line),
-      selfCharacterId: () => "#10",
-    });
-
-    // Existing open quote #2 for 100 units of listing #41 at 100.00 Cr/t (10,000 Cr total)
-    store.observePortTrade({
-      venue: "ceres",
-      balance_minor: 5_000_000,
-      listings: [
-        {
-          id: 41,
-          side: "ask",
-          good: "volatiles",
-          good_label: "water ice",
-          vendor_name: "Occator Ice",
-          unit_price_minor: 10_000,
-          available_qty: 200,
-        },
-      ],
-      open_quotes: [
-        {
-          quote_id: 2,
-          listing_id: 41,
-          quantity: 100,
-          unit_price_minor: 10_000,
-          total_minor: 1_000_000,
-        },
-      ],
-    });
-    const ask = store.trade.asks[0]!;
-    expect(store.trade.quotes).toHaveLength(1);
-
-    // User clicks Buy 1 unit on listing #41
-    store.buyListing(ask, 1);
-    expect(sentCommands).toEqual(["+market/quote 41=1"]);
-
-    // Feed arrives still carrying only old 100-unit quote #2 -> MUST NOT accept #2!
-    store.observePortTrade({
-      open_quotes: [
-        {
-          quote_id: 2,
-          listing_id: 41,
-          quantity: 100,
-          unit_price_minor: 10_000,
-          total_minor: 1_000_000,
-        },
-      ],
-    });
-    expect(sentCommands).toEqual(["+market/quote 41=1"]);
-
-    // Even if a pre-existing quote has the exact same listingId & quantity, it must NOT be accepted
-    const preSameQtyLatch = beginOneClickBuy(ask, 1, 1_000, [{ quoteId: 2 }])!.latch;
-    const staleSameQtySnap = decodePortTradeFeed(
-      {
-        open_quotes: [
-          { quote_id: 2, listing_id: 41, quantity: 1, unit_price_minor: 10_000, total_minor: 10_000 },
-        ],
-      },
-      store.goodsById,
-      store.trade,
-    );
-    expect(resolvePendingQuoteFromFeed(staleSameQtySnap, preSameQtyLatch, 1_200)).toEqual({
-      acceptCommand: null,
-      priceWarning: null,
-      clearLatch: false,
-    });
-
-    // Fresh quote #3 with inflated total_minor (> authorizedMaxTotal) must warn and NOT accept
-    const inflatedSnap = decodePortTradeFeed(
-      {
-        open_quotes: [
-          { quote_id: 2, listing_id: 41, quantity: 100, unit_price_minor: 10_000, total_minor: 1_000_000 },
-          { quote_id: 3, listing_id: 41, quantity: 1, unit_price_minor: 10_000, total_minor: 15_000 },
-        ],
-      },
-      store.goodsById,
-      store.trade,
-    );
-    const inflatedRes = resolvePendingQuoteFromFeed(inflatedSnap, preSameQtyLatch, 1_200);
-    expect(inflatedRes.acceptCommand).toBeNull();
-    expect(inflatedRes.priceWarning).toContain("Quote #3 moved");
-    expect(inflatedRes.clearLatch).toBe(true);
-
-    // Fresh quote #4 for 1 unit at 10,000 minor total arrives alongside old quote #2 -> accepts ONLY #4!
-    store.observePortTrade({
-      open_quotes: [
-        { quote_id: 2, listing_id: 41, quantity: 100, unit_price_minor: 10_000, total_minor: 1_000_000 },
-        { quote_id: 4, listing_id: 41, quantity: 1, unit_price_minor: 10_000, total_minor: 10_000 },
-      ],
-    });
-    expect(sentCommands).toEqual(["+market/quote 41=1", "+market/accept 4"]);
   });
 
   it("Item 2 [P2]: cold web port immediately swaps Ceres fallback to Stickney Yards when Stickney pack arrives", () => {
@@ -4587,6 +4428,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const directBuyBtn = screen.getByRole("button", { name: /Buy 70 reaction mass \(2800\.00cr\)/i });
     expect(screen.getByRole("button", { name: /Open Shop \(Buy & Sell\)/i })).toBeTruthy();
     await fireEvent.click(directBuyBtn);
+    await fireEvent.click(directBuyBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=70 go max=280000"))).toBe(true);
     app.tacsim.closeModal();
@@ -5015,6 +4857,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     );
     app.chart.applyKeyframe(realSkyChart);
 
+    // The next purchase waits for the board after this one, so every question is answered at once here.
+    vi.spyOn(app.portFeeds, "view").mockReturnValue({ state: "data", data: {}, frame: {}, old: false, trouble: null });
     // 1. Rosalind vendor modal with 20/80t fuel offers Top Up +50 (NOT overflowing 70t!)
     app.tacsim.openNpcModal({
       id: "npc.rosalind",
@@ -5026,6 +4870,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await vi.dynamicImportSettled();
     const topUpBtn = screen.getByRole("button", { name: /Top Up \+50 Reaction Mass \(2000\.00cr\)/i });
     await fireEvent.click(topUpBtn);
+    await fireEvent.click(topUpBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=50 go max=200000"))).toBe(true);
 
@@ -5034,7 +4879,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     const banner = screen.getByRole("status", { name: "route supply top-up" });
     expect(banner.textContent).toContain("Top Up +30t Fuel");
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up \+30t Fuel/i }));
+    for (const press of [1, 2]) {
+      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+30t Fuel/i }));
+      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=30"))).toBe(press === 2);
+    }
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=30 go max=120000"))).toBe(true);
 
@@ -5932,6 +5780,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const loadBtn = screen.getByRole("button", { name: /Load 20 Metals \(4000\.00cr\)/i });
     await fireEvent.click(loadBtn);
+    await fireEvent.click(loadBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
 
@@ -6563,6 +6412,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const beforeCount = socket.sent.length;
     const buyAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
     await fireEvent.click(buyAllBtn);
+    await fireEvent.click(buyAllBtn);
     await tick();
     // Review B-154 / B-150: Fuel dispatches first; Stores waits for server "Queued." -> "Done."
     let afterSent = socket.sent.slice(beforeCount);
@@ -6847,8 +6697,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
     await vi.dynamicImportSettled();
 
+    // The next purchase waits for the board after this one, so every question is answered at once here.
+    vi.spyOn(app.portFeeds, "view").mockReturnValue({ state: "data", data: {}, frame: {}, old: false, trouble: null });
     const rosalindBefore = socket.sent.length;
     const rosalindBtn = screen.getByRole("button", { name: /Top Up \+40 Reaction Mass · Route-Ready \(1600\.00cr\)/i });
+    await fireEvent.click(rosalindBtn);
     await fireEvent.click(rosalindBtn);
     await tick();
     expect(socket.sent.slice(rosalindBefore).some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
@@ -6865,6 +6718,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const margitBefore = socket.sent.length;
     const margitBtn = screen.getByRole("button", { name: /Buy 20 Metals · fuel reserved \(4000\.00cr\)/i });
+    await fireEvent.click(margitBtn);
     await fireEvent.click(margitBtn);
     await tick();
     expect(socket.sent.slice(margitBefore).some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
@@ -7188,6 +7042,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const beforeBuy = socket.sent.length;
     const buyRowBtn = screen.getByRole("button", { name: /^Buy 10 t$/i });
     await fireEvent.click(buyRowBtn);
+    // Spending names the total and asks again (Q-53-7).
+    expect(socket.sent.length).toBe(beforeBuy);
+    expect(document.body.textContent).toContain("Press again to send: pays 400.00 Cr");
+    await fireEvent.click(buyRowBtn);
     await tick();
     const afterBuy = socket.sent.slice(beforeBuy);
     expect(afterBuy.some((raw) => raw.includes("+market/buy #42=10 go max=40000"))).toBe(true);
@@ -7374,6 +7232,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & paces both atomic buys (B-154)
     const before = socket.sent.length;
     const topUpAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    await fireEvent.click(topUpAllBtn);
     await fireEvent.click(topUpAllBtn);
     await tick();
     let after = socket.sent.slice(before);
@@ -9548,9 +9407,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   it("Wave A: classifies silent background UI queries and strips raw HMAC tokens from NPC chat prose", () => {
     expect(isBackgroundUiQuery("+works")).toBe(true);
     expect(isBackgroundUiQuery("+market/jobs haul")).toBe(true);
-    expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(true);
     expect(isBackgroundUiQuery("+ship/orders")).toBe(true);
-    expect(isBackgroundUiQuery("+debts")).toBe(true);
+    // No window sends these by itself any more (CL.31).
+    expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(false);
+    expect(isBackgroundUiQuery("+debts")).toBe(false);
     expect(isBackgroundUiQuery("+works/buy 1")).toBe(false);
     expect(isBackgroundUiQuery("+debts/pay 1")).toBe(false);
     expect(isBackgroundUiQuery("+ship/undock stickney")).toBe(false);

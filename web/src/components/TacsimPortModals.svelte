@@ -7,7 +7,7 @@
   import { untrack } from "svelte";
 
   import type { GameApp } from "$lib/game.svelte";
-  import { WHOLE, type Shown } from "$lib/stores/portFeeds.svelte";
+  import { WHOLE, type SectionView, type Shown } from "$lib/stores/portFeeds.svelte";
   import { copyText } from "./copyText";
   import TacsimAvatarModal from "./TacsimAvatarModal.svelte";
   import PortSection from "./PortSection.svelte";
@@ -15,6 +15,7 @@
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { sentWords } from "$lib/tacsim/sentWords.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
@@ -93,8 +94,6 @@
     formatInvMergeCommand,
     formatInvSplitCommand,
     formatJobCommand,
-    formatMarketDepthCommand,
-    formatMarketHistoryCommand,
     formatMarketJobsCommand,
     formatMarketQuoteCommand,
     formatPersonalBidCommand,
@@ -203,19 +202,18 @@
     formatMindDoctrineCommand,
     formatMindFileCommand,
     formatMindForgetCommand,
+    type DebtPaydownItem,
+    type SupplyChainMaterialRow,
     formatMindInfoCommand,
     formatMindLaunchCommand,
     formatMindListCommand,
     formatMindLocalcopyCommand,
     formatMindNewCommand,
     formatMindProveCommand,
-    formatMindProvesCommand,
-    formatMindProvingCommand,
     formatMindPruneCommand,
     formatMindRateCommand,
     formatMindRemoveCommand,
     formatMindRenameCommand,
-    formatMindReportCommand,
     formatMindSaveCommand,
     formatMindUpdateCommand,
     formatMindWithdrawCommand,
@@ -341,14 +339,9 @@
     parseBayLines,
     parseCoopStatementLines,
     parseCoreLines,
-    parseDebtLines,
     parseIndustryOrderLines,
     parseInventoryLotsLines,
     parseJobBoardLines,
-    parseMarketDepthLines,
-    parseMarketDirectoryLines,
-    parseMarketHistoryLines,
-    parsePersonalMarketLines,
     parsePilotConditionLines,
     parseSailingPlanLines,
     parseSalvageDeskLines,
@@ -415,6 +408,7 @@
     formatCorridorPlanCommand,
     formatMassKg,
     formatMinorCredits,
+    formatOneClickAtomicBuyCommand,
     formatOneClickSellCommand,
     formatRealTransitDuration,
     formatShipSimRunReceipt,
@@ -449,10 +443,29 @@
     type ExchangeQuickFilter,
     type InventoryCategory,
     type InventorySortMode,
+    PORT_TRADE_FEED,
     type PortListingRow,
     type TournamentBoardScope,
   } from "$lib/tacsim/tradePlans";
   import { buildOrderAckCommand } from "$lib/tacsim/travelSeatsOrders";
+  import {
+    bulletinBook,
+    creditLine,
+    debtCards,
+    type DebtCard,
+    type DepthBook,
+    type MyOrder,
+    depthBook,
+    isEveryDebt,
+    listingPlaces,
+    myListings,
+    myOrders,
+    nextExpiry,
+    ofGood,
+    priceHistory,
+    readSection,
+    TRADE_DESK,
+  } from "$lib/tacsim/tradeFeeds";
   import {
     contactCards,
     CONTACTS_FEED,
@@ -460,6 +473,8 @@
     emptyLine,
     envelopeCards,
     EVERY_ENVELOPE,
+    FINANCE_FEED,
+    MORE_DEBTS,
     NETWORK_FEED,
   } from "$lib/tacsim/worldFeeds";
 
@@ -499,7 +514,7 @@
   }
 
   // Q-53-7: an act that spends or ends something asks again through this one. Unit CL.11 gives the
-  // act list and brings in those that still go on one press: single buys and sells at the Exchange,
+  // act list and brings in those that still go on one press: single sales at the Exchange,
   // bookings, bills and orders of the Works, the Yard and the bay, job posts and takes, the crew's
   // discharge, canceled passages and jobs, and the rest of the quick actions.
   const twice = secondPress(() => app);
@@ -519,6 +534,21 @@
   const ABORT_NAMES = "calls the match off for everyone in it";
   const buyLicense = (): void => sendTwice(LICENSE_BUY, "", "+license/buy");
   const leaseRig = (): void => sendTwice(RIG_LEASE, "", "+tv/lease");
+  /** Spends on the second press, with the total on the first (Q-53-7). It goes out once, and waits for the board. */
+  function buy(ask: PortListingRow, qty: number): void {
+    const cmd = formatOneClickAtomicBuyCommand(ask, qty);
+    if (cmd === null || buying.out || !twice.press(cmd, buyNames(ask, qty))) return;
+    app.tacsim.buyListingAtomic(ask, qty);
+    buying.send(cmd, () => {});
+  }
+  const buyNames = (ask: PortListingRow, qty: number): string => `pays ${formatMinorCredits(ask.unitPriceMinor * qty)}`;
+  function buyAll(items: readonly { ask: PortListingRow; qty: number }[]): void {
+    const cmds = items.map((item) => formatOneClickAtomicBuyCommand(item.ask, item.qty) ?? "");
+    const total = items.reduce((sum, item) => sum + item.ask.unitPriceMinor * item.qty, 0);
+    if (buying.out || !twice.press(cmds, `pays ${formatMinorCredits(total)}`)) return;
+    app.tacsim.buyListingsAtomicBatch(items);
+  }
+  const buying = sentWords(() => app.portFeeds.view(PORT_TRADE_FEED, "listings"), () => []);
   /** A page waits in the input line for its words. */
   function writePage(cmd: string): void {
     app.tacsim.closeModal();
@@ -542,6 +572,10 @@
   let tradeSubView = $state<TradeSubView>("book");
   let historyGood = $state<string>("volatiles");
   let historyDepthVenue = $state<string>("");
+  let depthOpen = $state(false);
+  /** The player asked for their listings and orders, so the desk shows also when there are none. */
+  let deskOpen = $state(false);
+  let wantsLocker = false;
   let jobsVenueFilter = $state<string>("");
   let activeJobFilter = $state<string>("all");
   let jobIdDraft = $state<string>("");
@@ -637,6 +671,18 @@
   let mindProveScenarioDraft = $state<MindProvingScenario>("MUSTER");
   let mindProveSizeDraft = $state<number>(1);
   let mindProveSeedDraft = $state<string>("");
+  // The bench reads `mind.bulk`, as the mind editor does. Nothing tells of a run that ends, so "Proving Runs" asks again.
+  const proving = $derived(app.minds.proving);
+  function readRuns(run: number | null = null, page: number | null = null): void {
+    twice.disarm();
+    app.minds.readProving(run, page);
+  }
+  /** Queues, cancels or forgets a run on the second press, and reads the runs again. */
+  function sendProving(cmd: string | null): void {
+    if (!twice.press(cmd)) return;
+    onCmd(cmd!);
+    readRuns();
+  }
   // The contact ledger reads `tactics.contacts`, and its orders and reports `port.network` (doc 53 unit CL.40a).
   const CONTACT_LEDGER: readonly Shown[] = [
     [CONTACTS_FEED, [WHOLE]],
@@ -849,7 +895,8 @@
         invCategory = "all";
         invSearchQuery = "";
         invSortMode = "default";
-        invSubView = "hold";
+        invSubView = wantsLocker ? "locker" : "hold";
+        wantsLocker = false;
         lockerSearchQuery = "";
       }
       wantedTradeView = null;
@@ -884,8 +931,76 @@
     }
   }
 
-  const parsedHistory = $derived(parseMarketHistoryLines(app.tacsim.marketHistoryLines ?? []));
-  const parsedDepth = $derived(parseMarketDepthLines(app.tacsim.marketDepthLines ?? []));
+  // What the open tab shows of the feeds (doc 53 unit CL.31). Each line asks when it begins to be on the screen, and
+  // the store asks again when the server says that a section has changed.
+  const atMarket = $derived(
+    ["trade", "sailing", "inventory", "coop", "npc"].includes(app.tacsim.activeModal ?? ""),
+  );
+  const onBook = $derived(app.tacsim.activeModal === "trade" && tradeSubView === "book");
+  const onHistory = $derived(app.tacsim.activeModal === "trade" && tradeSubView === "history");
+  const onAdvisor = $derived(app.tacsim.activeModal === "trade" && tradeSubView === "industry" && profitAdvisorOpen);
+  const showsHistory = $derived(onHistory || onAdvisor);
+  const showsDepth = $derived((onHistory && depthOpen && historyDepthVenue === "") || onAdvisor);
+  const showsMine = $derived(onBook || onAdvisor);
+  const board = $derived(app.tacsim.tradePage ?? null);
+  $effect(() => (atMarket ? app.portFeeds.show(PORT_TRADE_FEED, TRADE_DESK) : undefined));
+  $effect(() => (atMarket && board !== null ? app.portFeeds.show(PORT_TRADE_FEED, ["listings"], { after: board }) : undefined));
+  $effect(() => (app.tacsim.activeModal === "sim" ? app.portFeeds.show(PORT_TRADE_FEED, ["simulator"]) : undefined));
+  $effect(() => (app.tacsim.activeModal === "coop" ? app.portFeeds.show(FINANCE_FEED, ["credit"]) : undefined));
+  $effect(() => (showsMine ? app.portFeeds.show(FINANCE_FEED, ["my_listings", "my_orders"]) : undefined));
+  $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["obligations"]) : undefined));
+  $effect(() => (showsHistory ? app.portFeeds.show(FINANCE_FEED, ["market_history"], ofGood(historyGood)) : undefined));
+  $effect(() => (showsDepth ? app.portFeeds.show(FINANCE_FEED, ["order_depth"], ofGood(historyGood)) : undefined));
+
+  const historyView = $derived(app.portFeeds.view(FINANCE_FEED, "market_history", ofGood(historyGood)));
+  const history = $derived(readSection(historyView, (section, frame) => priceHistory(section, frame, historyGood)));
+  const depthView = $derived(app.portFeeds.view(FINANCE_FEED, "order_depth", ofGood(historyGood)));
+  const depthHere = $derived(readSection(depthView, (section, frame) => depthBook(section, frame, historyGood)));
+  /** Why the last try to read the exchange failed, or null. */
+  const tradeTrouble = $derived.by((): SectionView | null => {
+    if (!atMarket) return null;
+    const views = TRADE_DESK.map((section) => app.portFeeds.view(PORT_TRADE_FEED, section));
+    if (board !== null) views.push(app.portFeeds.view(PORT_TRADE_FEED, "listings", { after: board }));
+    return (
+      views.find((view) => view.state === "no_answer" || view.state === "refused") ??
+      views.find((view) => view.state === "data" && view.trouble !== null) ??
+      null
+    );
+  });
+  /** What the gauges say while there is no hold to show: it was not read, or there is none, and that is not zero. */
+  const noHold = $derived.by((): string | null => {
+    const { trade: now, ambient } = app.tacsim;
+    if (now.hasAuthoritativeStowage !== false || ambient?.stowage || ambient?.ownStowage) return null;
+    return app.portFeeds.view(PORT_TRADE_FEED, "ship").state === "not_here" ? "no ship" : "unknown";
+  });
+  /** Whether the board was read. An empty one is no answer until then. */
+  const boardRead = $derived(app.portFeeds.view(PORT_TRADE_FEED, "listings").state === "data");
+  /** Asks again for these, whatever the good. */
+  const askFinance = (...sections: string[]): void => app.portFeeds.refresh(FINANCE_FEED, sections);
+  function showHistory(good: string): void {
+    historyGood = good;
+    openTrade("history");
+  }
+  function showDepth(good: string, venue = ""): void {
+    historyDepthVenue = venue;
+    depthOpen = true;
+    showHistory(good);
+  }
+  function showMine(): void {
+    deskOpen = true;
+    openTrade();
+  }
+  /** The next step for a material that a build is short of. */
+  function getMaterial(mat: SupplyChainMaterialRow): void {
+    if (mat.actionOpens === "depth") showDepth(mat.goodSlug);
+    else if (mat.actionOpens === "locker") showLocker();
+    else sendNow(mat.actionCommand);
+  }
+  /** Opens the locker in the window of the hold. */
+  function showLocker(): void {
+    openItemInInventory("");
+    wantsLocker = true;
+  }
   // Review B-84: Canonical commercial port venues (`crates/tacsim/content/lane/ceres_phobos.json`).
   const DEPTH_VENUES: readonly { id: string; label: string }[] = [
     { id: "", label: "Here" },
@@ -896,24 +1011,18 @@
     { id: "isidis", label: "Isidis" },
     { id: "titan", label: "Ligeia (Titan)" },
   ];
-  const priceChartGeo = $derived(buildPriceChartGeometry(parsedHistory));
-  // An average is weighed against the prices here only when it is of this port and this good.
-  const historyIsOfHere = $derived(
-    parsedHistory.rowsNewestFirst.length > 0 &&
-      app.tacsim.marketHistorySource?.goodId === historyGood &&
-      app.tacsim.marketHistorySource.venueId === app.tacsim.trade.venueId,
-  );
+  const priceChartGeo = $derived(buildPriceChartGeometry(history));
+  // An average is weighed against the prices here only when it is of this port.
+  const historyIsOfHere = $derived(history !== null && history.venueId === app.tacsim.trade.venueId);
   const historyTitle = $derived(
-    (parsedHistory.goodLabel ?? historyGood) +
-      (app.tacsim.marketHistorySource && app.tacsim.marketHistorySource.venueId !== app.tacsim.trade.venueId
-        ? ` at ${venueNamed(app.tacsim.marketHistorySource.venueId)?.label ?? app.tacsim.marketHistorySource.venueId}`
-        : ""),
+    (history?.goodLabel ?? historyGood) +
+      (history === null || historyIsOfHere ? "" : ` at ${venueNamed(history.venueId)?.label ?? history.venueId}`),
   );
   const historyLiveCtx = $derived(
     evaluateHistoryLiveBookContext(
       historyGood,
-      historyIsOfHere ? parsedHistory.askAvgMajor : null,
-      historyIsOfHere ? parsedHistory.bidAvgMajor : null,
+      historyIsOfHere ? history!.askAvgMajor : null,
+      historyIsOfHere ? history!.bidAvgMajor : null,
       app.tacsim.trade,
       app.tacsim.trade.stowage,
     ),
@@ -930,7 +1039,7 @@
       app.tacsim.trade.hasCreditBalance ||
         app.tacsim.trade.creditsMinor > 0 ||
         (app.tacsim.trade.creditsText &&
-          app.tacsim.trade.creditsText !== "0.00 Cr" &&
+          app.tacsim.trade.creditsText !== "unknown" &&
           app.tacsim.trade.creditsText !== "— cr" &&
           app.tacsim.trade.creditsText !== "-- cr"),
     ),
@@ -981,24 +1090,58 @@
     jobsTakeableOnly ? rankedJobBoard.cards.filter((c) => c.economics.isTakeable) : rankedJobBoard.cards,
   );
   const parsedIndustryBoard = $derived(parseIndustryOrderLines(app.tacsim.industryOrderLines ?? []));
-  const parsedDebtLedger = $derived(parseDebtLines(app.tacsim.debtLines ?? []));
-  function debtNames(id: string): string {
-    const debt = parsedDebtLedger.debts.find((row) => row.id === id.trim());
-    return debt ? `pays ${debt.amountText}` : "pays the whole debt";
+  const creditView = $derived(app.portFeeds.view(FINANCE_FEED, "credit"));
+  const debtsView = $derived(app.portFeeds.view(FINANCE_FEED, "obligations"));
+  const debts = $derived(readSection(debtsView, debtCards));
+  const paying = sentWords(() => debtsView, () => []);
+  const debtNames = (debt: Pick<DebtCard, "amountText"> | null): string =>
+    debt ? `pays ${debt.amountText}` : "pays the whole debt";
+  /** Pays on the second press. It goes out once, and waits for the list. */
+  function payDebt(cmd: string, debt: Pick<DebtCard, "amountText"> | null): void {
+    if (paying.out || !twice.press(cmd, debtNames(debt))) return;
+    onCmd(cmd);
+    askFinance("obligations");
+    paying.send(cmd, () => {});
   }
+  /** The debt whose number is in the box, or null when it is none of the reader's. */
+  const debtInBox = $derived(debts?.find((debt) => debt.id === debtIdDraft.trim()) ?? null);
   const parsedCoopStatement = $derived(parseCoopStatementLines(app.tacsim.coopStatementLines ?? []));
   const parsedActiveRoster = $derived(parseActiveRosterLines(app.tacsim.activeRosterLines ?? []));
   const parsedActiveContracts = $derived(parseActiveContractsLines(app.tacsim.activeContractLines ?? []));
-  const parsedPersonalMarket = $derived(parsePersonalMarketLines(app.tacsim.personalMarketLines ?? []));
+  const listingsView = $derived(app.portFeeds.view(FINANCE_FEED, "my_listings"));
+  const ordersView = $derived(app.portFeeds.view(FINANCE_FEED, "my_orders"));
+  const ownListings = $derived(readSection(listingsView, myListings));
+  const ownOrders = $derived(readSection(ordersView, myOrders));
+  const showsDesk = $derived(
+    deskOpen ||
+      (ownListings ?? []).length > 0 ||
+      (ownOrders ?? []).some((order) => !order.isSettled) ||
+      [listingsView, ordersView].some((view) => view.state === "no_answer" || view.state === "refused"),
+  );
+  // An offer that runs out while it is on the screen is asked for again, once.
+  $effect(() => {
+    if (!showsMine || listingsView.state !== "data" || ordersView.state !== "data") return;
+    // The newer of the two answers has the clock of now.
+    const [one, other] = [listingsView.frame, ordersView.frame];
+    const left = nextExpiry(
+      [...(ownListings ?? []), ...(ownOrders ?? [])],
+      Number(one["now_utc"]) > Number(other["now_utc"]) ? one : other,
+    );
+    if (left === null || left > 86_400) return;
+    const timer = setTimeout(() => askFinance("my_listings", "my_orders"), (left + 1) * 1_000);
+    return () => clearTimeout(timer);
+  });
   const personalListingAudits = $derived.by(() => {
     const out = new Map<string, ReturnType<typeof evaluatePersonalListingBookAudit>>();
-    for (const item of parsedPersonalMarket.listings) {
+    for (const item of ownListings ?? []) {
       out.set(item.listingId, evaluatePersonalListingBookAudit(item, app.tacsim.trade));
     }
     return out;
   });
   const stalePersonalListings = $derived(
-    parsedPersonalMarket.listings.filter((item) => Boolean(personalListingAudits.get(item.listingId)?.isStale)),
+    (ownListings ?? []).filter(
+      (item) => !item.withdraw.disabled && Boolean(personalListingAudits.get(item.listingId)?.isStale),
+    ),
   );
   function clearBatches(): void {
     app.tacsim.logStoppedBatch("The window closed.", app.tacsim.batchDispatcher.clear());
@@ -1023,29 +1166,30 @@
     });
   }
   const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
+  /** On a button whose command is on its way, until the list has been read again. */
+  const SENT = "Sent — waiting for the game";
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
+  const withdrawing = sentWords(() => listingsView, () => []);
   function handleWithdrawSingleListing(withdrawCmd: string): void {
-    if (!twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
+    if (withdrawing.out || !twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
     onCmd(withdrawCmd);
-    fillTab("+market/mine");
+    askFinance("my_listings");
+    withdrawing.send(withdrawCmd, () => {});
   }
   const withdrawAllStaleCmds = $derived(stalePersonalListings.map((item) => item.withdrawCommand));
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
     if (!twice.press(withdrawAllStaleCmds, FORFEITS_LISTING_FEE)) return;
     // Review B-86: Pace multi-command withdrawals one per server receipt (server holds 1 pending action per actor).
-    dispatchPacedBatch(withdrawAllStaleCmds, () => fillTab("+market/mine"));
+    dispatchPacedBatch(withdrawAllStaleCmds, () => askFinance("my_listings"));
   }
   const openQuotesAudit = $derived.by(() => {
-    const openQuotes = parsedPersonalMarket.quotes.filter((q) => q.isOpen);
+    // A price that the server did not tell cannot be taken up.
+    const openQuotes = (ownOrders ?? []).filter((q) => q.isOpen && q.totalMinor !== null);
     let totalMinor = 0;
-    for (const q of openQuotes) totalMinor += q.totalMinor;
+    for (const q of openQuotes) totalMinor += q.totalMinor!;
     // Review B-140: 0 credits is broke (unaffordable), NOT unknown.
-    const hasBalance =
-      typeof app.tacsim.trade.creditsMinor === "number" &&
-      Number.isFinite(app.tacsim.trade.creditsMinor) &&
-      app.tacsim.trade.creditsMinor >= 0;
-    const availCreditsMinor = hasBalance ? app.tacsim.trade.creditsMinor : null;
+    const availCreditsMinor = app.tacsim.trade.hasCreditBalance === false ? null : app.tacsim.trade.creditsMinor;
     const allAffordable = availCreditsMinor === null || totalMinor <= availCreditsMinor;
     const shortMinor =
       availCreditsMinor !== null && totalMinor > availCreditsMinor ? totalMinor - availCreditsMinor : 0;
@@ -1067,12 +1211,18 @@
     if (!twice.press(acceptAllQuotesCmds, acceptAllQuotesNames)) return;
     dispatchPacedBatch(
       acceptAllQuotesCmds,
-      () => {
-        fillTab("+market/orders");
-        app.tacsim.requestPortTrade();
-      },
+      () => app.tacsim.requestPortTrade(),
     );
   }
+  const accepting = sentWords(() => ordersView, () => []);
+  /** Takes up a price on the second press. The order stays on the desk until its goods are in. */
+  function acceptOrder(order: MyOrder): void {
+    if (accepting.out || !twice.press(order.acceptCommand, orderNames(order))) return;
+    onCmd(order.acceptCommand);
+    app.tacsim.requestPortTrade();
+    accepting.send(order.acceptCommand, () => {});
+  }
+  const orderNames = (order: MyOrder): string => `pays ${formatMinorCredits(order.totalMinor ?? 0)} for ${order.summary}`;
   const parsedBayReport = $derived(parseBayLines(app.tacsim.bayReportLines ?? []));
   const parsedCoreDesk = $derived(parseCoreLines(app.tacsim.coreDeskLines ?? []));
   const parsedSalvageDesk = $derived(parseSalvageDeskLines(app.tacsim.salvageDeskLines ?? []));
@@ -1381,7 +1531,7 @@
   );
   const liveDebtSolvency = $derived(
     buildDebtSolvencyPlan(
-      parsedDebtLedger.settledEmpty || parsedDebtLedger.debts.length > 0 ? parsedDebtLedger.debts : null,
+      debts,
       app.tacsim.trade,
     ),
   );
@@ -1413,10 +1563,8 @@
   );
   const liveHistoryPriceSignal = $derived(
     buildHistoryPriceSignalAdvisor(
-      parsedHistory,
+      history,
       app.tacsim.trade,
-      app.tacsim.marketHistorySource,
-      app.tacsim.goodsById,
     ),
   );
   const liveCrewPayrollBurn = $derived(
@@ -1437,7 +1585,7 @@
     ),
   );
   const livePersonalOrderBook = $derived(
-    buildPersonalOrderBookAdvisor(parsedPersonalMarket, app.tacsim.trade, app.tacsim.goodsById),
+    buildPersonalOrderBookAdvisor(ownListings, ownOrders, app.tacsim.trade),
   );
   const liveFieldRepairBale = $derived(
     buildFieldRepairBalePlanner(parsedBayReport, app.tacsim.trade, app.tacsim.trade.hullId || "ship"),
@@ -1590,9 +1738,9 @@
     !hiddenLines.has(app.tacsim.inventoryLotsLines) &&
       Boolean(parsedInventoryLots.lots.length > 0 || parsedInventoryLots.inspectedDetail || parsedInventoryLots.empty || parsedInventoryLots.notice),
   );
-  const parsedMarketDirectory = $derived(
-    parseMarketDirectoryLines(app.tacsim.marketDirectoryLines ?? []),
-  );
+  /** The bid that the player looks at. */
+  let inspectedBid = $state<number | null>(null);
+  const bidDetail = $derived(app.tacsim.trade.bids.find((row) => row.listingId === inspectedBid) ?? null);
   // A bid for bulk goods receives into a vault, never into a hold, and every good in the list is bulk.
   const bidLockerVaultId = $derived(trade.locker?.open ? (trade.locker.vaultId ?? null) : null);
   const lockerUnread = $derived(isLockerUnread(trade));
@@ -2325,7 +2473,7 @@
     ),
   );
   const liveMarketDepthSlippage = $derived(
-    buildMarketDepthSlippageAdvisor(parsedDepth, app.tacsim.trade),
+    buildMarketDepthSlippageAdvisor(depthHere, app.tacsim.trade),
   );
   const liveHullSelfSmelt = $derived(
     buildHullSelfSmeltAdvisor(app.tacsim.trade),
@@ -2903,6 +3051,22 @@
 {/snippet}
 
 <!-- What the server answered. Every dialog draws it, since it covers the scrollback. -->
+{#snippet payButton(debt: DebtCard | DebtPaydownItem, label: string)}
+  {#if debt.pay.offered}
+    {@const armed = twice.armed(debt.payCommand, debtNames(debt))}
+    <button
+      type="button"
+      class="sellbtn sm"
+      class:armed
+      title={debt.pay.reason ?? undefined}
+      disabled={debt.pay.disabled || paying.out}
+      onclick={() => payDebt(debt.payCommand, debt)}
+    >
+      {paying.words === debt.payCommand ? SENT : `${armed ? "Confirm Pay" : label} (${debt.amountText})`}
+    </button>
+  {/if}
+{/snippet}
+
 {#snippet serverLines()}
   {#if app.tacsim.modalLog.length > 0}
     <div class="modal-log" aria-label="terminal output" use:followTail={app.tacsim.modalLog}>
@@ -3008,7 +3172,6 @@
                 if (questHistoryCode) {
                   historyGood = questHistoryCode;
                 }
-                fillTab(formatMarketHistoryCommand(historyGood));
               }}
             >
               24-Week History
@@ -3071,6 +3234,11 @@
             <pre>{app.tacsim.helpPage.body}</pre>
           </section>
         {/if}
+        {#if tradeTrouble}
+          <PortSection view={tradeTrouble} onRefresh={() => app.tacsim.requestPortTrade()}>
+            {#snippet children()}{/snippet}
+          </PortSection>
+        {/if}
 
         <div class="gauges">
           <div
@@ -3082,12 +3250,12 @@
               <span>
                 {#if stowageReadiness?.gaugeKind === "cargo"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{/if}Hold Mass
               </span>
-              <span>{(st.cargoKg / 1000).toFixed(1)} / {(st.cargoMaxKg / 1000).toFixed(0)} t</span>
+              <span>{noHold ?? `${(st.cargoKg / 1000).toFixed(1)} / ${(st.cargoMaxKg / 1000).toFixed(0)} t`}</span>
             </div>
             <div class="gbar"><div class="gfill mass" style="width: {massPct}%"></div></div>
           </div>
           <div class="gauge">
-            <div class="gtop"><span>Packed Vol</span><span>{(st.cargoL / 1000).toFixed(1)} / {(st.cargoMaxL / 1000).toFixed(0)} m³</span></div>
+            <div class="gtop"><span>Packed Vol</span><span>{noHold ?? `${(st.cargoL / 1000).toFixed(1)} / ${(st.cargoMaxL / 1000).toFixed(0)} m³`}</span></div>
             <div class="gbar"><div class="gfill vol" style="width: {volPct}%"></div></div>
           </div>
           <div
@@ -3099,7 +3267,7 @@
               <span>
                 {#if stowageReadiness?.gaugeKind === "propellant"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockPropellant}<span class="qtag">[RESTOCK]</span>{" "}{/if}Reaction Tank
               </span>
-              <span>{(st.propellantKg / 1000).toFixed(1)} / {(st.propellantMaxKg / 1000).toFixed(0)} t</span>
+              <span>{noHold ?? `${(st.propellantKg / 1000).toFixed(1)} / ${(st.propellantMaxKg / 1000).toFixed(0)} t`}</span>
             </div>
             <div class="gbar"><div class="gfill tank" style="width: {tankPct}%"></div></div>
           </div>
@@ -3112,7 +3280,7 @@
               <span>
                 {#if stowageReadiness?.gaugeKind === "provisions"}<span class="qtag">{stowageReadiness.ready ? "[READY]" : "[QUEST]"}</span>{" "}{:else if needsRestockProvisions}<span class="qtag">[RESTOCK]</span>{" "}{/if}Crew Stores
               </span>
-              <span>{st.provisionsCrewDays} / {st.provisionsMaxCrewDays} d</span>
+              <span>{noHold ?? `${st.provisionsCrewDays} / ${st.provisionsMaxCrewDays} d`}</span>
             </div>
             <div class="gbar"><div class="gfill stores" style="width: {storesPct}%"></div></div>
           </div>
@@ -3400,7 +3568,7 @@
                     class="qbtn-gold"
                     onclick={() => {
                       // Review B-154: Pace Fuel + Stores Top Up All buys sequentially on server commit.
-                      app.tacsim.buyListingsAtomicBatch(routeSupplyTopUpPlan.items);
+                      buyAll(routeSupplyTopUpPlan.items);
                     }}
                   >
                     Top Up All ({routeSupplyTopUpPlan.totalCostText})
@@ -3410,7 +3578,7 @@
                   <button
                     type="button"
                     class="buybtn"
-                    onclick={() => app.tacsim.buyListingAtomic(tu.ask, tu.qty)}
+                    onclick={() => buy(tu.ask, tu.qty)}
                   >
                     {tu.label} ({tu.costText})
                   </button>
@@ -3529,10 +3697,7 @@
                     type="button"
                     class="buybtn"
                     onclick={() =>
-                      app.tacsim.buyListingAtomic(
-                        profitableCorridorLoad.ask,
-                        profitableCorridorLoad.qty,
-                      )}
+                      buy(profitableCorridorLoad.ask, profitableCorridorLoad.qty)}
                   >
                     Load {profitableCorridorLoad.qty} {profitableCorridorLoad.ask.itemName} ({(profitableCorridorLoad.totalCostMinor / 100).toFixed(2)}cr)
                   </button>
@@ -3591,7 +3756,7 @@
                         <button
                           type="button"
                           class="buybtn sm"
-                          onclick={() => app.tacsim.buyListingAtomic(alt.ask, alt.qty)}
+                          onclick={() => buy(alt.ask, alt.qty)}
                         >
                           Buy {alt.qty} ({(alt.totalCostMinor / 100).toFixed(0)}cr)
                         </button>
@@ -3634,8 +3799,8 @@
               </button>
             {/each}
             <div class="book-acct-btns">
-              <button type="button" class="ghost sm" onclick={() => runQuery("+market/mine")}>My Listings</button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+market/orders")}>Open Quotes</button>
+              <button type="button" class="ghost sm" onclick={showMine}>My Listings</button>
+              <button type="button" class="ghost sm" onclick={showMine}>Open Quotes</button>
               <button
                 type="button"
                 class="ghost sm"
@@ -3671,17 +3836,17 @@
               >
                 {lotInspectorOpen ? "Hide Lots" : "Inspect Lots"}
               </button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+locker")}>Check Locker</button>
+              <button type="button" class="ghost sm" onclick={showLocker}>Check Locker</button>
               <button type="button" class="ghost sm" onclick={() => onCmd("+locker/open")}>Open Locker</button>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+debts")}>Arrears & Debts</button>
+              <button type="button" class="ghost sm" onclick={() => openTrade("history")}>Arrears & Debts</button>
             </div>
           </div>
 
-          {#if postListingOpen || postBidOpen || lotInspectorOpen || parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0 || parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders || parsedPersonalMarket.notice || showsLots || parsedMarketDirectory.listingDetail || parsedMarketDirectory.notice}
+          {#if postListingOpen || postBidOpen || lotInspectorOpen || showsDesk || showsLots || bidDetail}
             <section class="personal-desk" aria-label="my listings and open quotes">
               <div class="card-section-head">
                 <h3>
-                  My Market Desk{#if parsedPersonalMarket.slotSummary}{" "}({parsedPersonalMarket.slotSummary}){/if}
+                  My Market Desk{#if listingsView.state === "data"}{" "}({listingPlaces(listingsView.data)}){/if}
                 </h3>
                 <div class="act-row">
                   {#if stalePersonalListings.length >= 2}
@@ -3696,19 +3861,14 @@
                         : `Withdraw All Undercut (${stalePersonalListings.length})`}
                     </button>
                   {/if}
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+market/mine")}>
+                  <button type="button" class="ghost sm" onclick={() => askFinance("my_listings")}>
                     Refresh Listings
                   </button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery("+market/orders")}>
+                  <button type="button" class="ghost sm" onclick={() => askFinance("my_orders")}>
                     Refresh Quotes
                   </button>
                 </div>
               </div>
-              {#if parsedPersonalMarket.notice}
-                <div class="ppa-row" role="alert" aria-label="personal market server notice">
-                  <span class="ppa-pill high">{parsedPersonalMarket.notice}</span>
-                </div>
-              {/if}
               {#if postListingOpen}
                 {@const postPricing = evaluatePersonalPostPricing(
                   postPricingGoodRef || postTargetDraft,
@@ -3756,7 +3916,7 @@
                     onclick={() => {
                       if (personalPostPreviewCmd) {
                         onCmd(personalPostPreviewCmd);
-                        runQuery("+market/mine");
+                        askFinance("my_listings");
                       }
                     }}
                   >
@@ -4008,7 +4168,7 @@
                       onclick={() => {
                         if (personalBidPreviewCmd && personalBidAffordable) {
                           onCmd(personalBidPreviewCmd);
-                          runQuery("+market/mine");
+                          askFinance("my_listings");
                         }
                       }}
                     >
@@ -4273,21 +4433,18 @@
                   {/if}
                 </div>
               {/if}
-              {#if parsedMarketDirectory.listingDetail || parsedMarketDirectory.notice}
+              {#if bidDetail}
                 <div class="post-pricing-assistant" aria-label="listing details">
-                  {#if parsedMarketDirectory.notice}
-                    <div class="ppa-row"><span class="ppa-pill high">{parsedMarketDirectory.notice}</span></div>
-                  {/if}
-                  {#if parsedMarketDirectory.listingDetail}
-                    {@const ld = parsedMarketDirectory.listingDetail}
-                    <div class="ppa-row" aria-label="listing supply detail">
-                      <span class="kind-pill">{ld.side === "bid" ? "Bid" : "Ask"} #{ld.listingId}</span>
-                      <strong>{ld.itemName}</strong>
-                      <span class="muted">{ld.quantityText} × {ld.unitPriceText} [{ld.venue}]{ld.shopName ? ` at ${ld.shopName}` : ""}</span>
-                      {#if ld.isPrivate}<span class="qtag">PRIVATE OTC</span>{/if}
-                      <span class="ppa-pill">Supply: {ld.supplyText}</span>
-                    </div>
-                  {/if}
+                  <div class="ppa-row" aria-label="listing supply detail">
+                    <span class="kind-pill">Bid #{bidDetail.listingId}</span>
+                    <strong>{bidDetail.itemName}</strong>
+                    <span class="muted">{bidDetail.wantedQuantity ?? bidDetail.quantity} × {bidDetail.unitPriceText} [{trade.venueId}] at {bidDetail.vendorName}</span>
+                    {#if bidDetail.isPrivate}<span class="qtag">PRIVATE OTC</span>{/if}
+                    <span class="ppa-pill">
+                      Supply: {bidDetail.isPersonal ? "a standing bid, escrowed; the bidder buys this" : "a standing bid; the house buys this"}
+                    </span>
+                    <button type="button" class="ghost sm" onclick={() => (inspectedBid = null)}>Hide</button>
+                  </div>
                 </div>
               {/if}
               {#if openQuotesAudit.count > 0}
@@ -4324,113 +4481,118 @@
                   {/if}
                 </div>
               {/if}
-              {#if parsedPersonalMarket.listings.length > 0 || parsedPersonalMarket.quotes.length > 0}
-                <div class="action-cards">
-                  {#each parsedPersonalMarket.listings as item (item.listingId)}
-                    {@const audit = personalListingAudits.get(item.listingId) ?? null}
-                    <div
-                      class="action-card"
-                      class:warn-card={Boolean(audit?.isStale)}
-                    >
-                      <div class="ac-main">
-                        <div class="ac-top">
-                          <span class="kind-pill">{item.side === "bid" ? "My Bid" : "My Ask"} #{item.listingId}</span>
-                          <strong>{item.itemName}</strong>
-                          <span class="muted">[{item.venue}]</span>
-                          {#if item.isPrivate}
-                            <span class="qtag">PRIVATE</span>
-                          {/if}
-                          {#if item.orgLabel}
-                            <span class="kind-pill">Org: {item.orgLabel}</span>
-                          {/if}
-                          {#if audit}
-                            <span
-                              class="listing-audit-pill"
-                              class:top={audit.statusKind === "top"}
-                              class:tied={audit.statusKind === "tied"}
-                              class:stale={audit.isStale}
-                            >
-                              {audit.badgeText}
+              {#if showsDesk}
+                <PortSection view={listingsView} onRefresh={() => askFinance("my_listings")}>
+                  {#snippet children(section)}
+                    <div class="action-cards" aria-label="my listings">
+                      {#each ownListings ?? [] as item, i (i)}
+                        {@const audit = personalListingAudits.get(item.listingId) ?? null}
+                        <div class="action-card" class:warn-card={Boolean(audit?.isStale)}>
+                          <div class="ac-main">
+                            <div class="ac-top">
+                              <span class="kind-pill">{item.side === "bid" ? "My Bid" : "My Ask"} #{item.listingId}</span>
+                              <strong>{item.itemName}</strong>
+                              <span class="muted">[{item.portName}]</span>
+                              {#if item.privateTo}
+                                <span class="qtag">PRIVATE</span>
+                                <span class="muted">to {item.privateTo}</span>
+                              {/if}
+                              {#if item.orgLabel}
+                                <span class="kind-pill">Org: {item.orgLabel}</span>
+                              {/if}
+                              {#if audit}
+                                <span
+                                  class="listing-audit-pill"
+                                  class:top={audit.statusKind === "top"}
+                                  class:tied={audit.statusKind === "tied"}
+                                  class:stale={audit.isStale}
+                                >
+                                  {audit.badgeText}
+                                </span>
+                              {/if}
+                            </div>
+                            <span class="muted">
+                              {item.quantity ?? "unknown"} × <strong class="cr">{item.unitPriceText}</strong> · {item.standing}
                             </span>
+                            {#if item.withdraw.reason}<span class="muted">{item.withdraw.reason}</span>{/if}
+                          </div>
+                          <div class="ac-btns">
+                            {#if audit && audit.isStale && item.side === "ask" && audit.suggestedRepriceCr > 0}
+                              <span class="muted" title="Suggested competitive undercut if reposting by 16-hex lot ID">
+                                Target ~{audit.suggestedRepriceCr}cr
+                              </span>
+                            {/if}
+                            {#if item.withdraw.offered}
+                              <button
+                                type="button"
+                                class="sellbtn sm"
+                                class:armed={twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE)}
+                                title="Withdrawing cancels the listing and forfeits the listing fee — click twice to confirm"
+                                disabled={item.withdraw.disabled || withdrawing.out}
+                                onclick={() => handleWithdrawSingleListing(item.withdrawCommand)}
+                              >
+                                {withdrawing.words === item.withdrawCommand
+                                  ? SENT
+                                  : twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE)
+                                    ? "Confirm Withdraw"
+                                    : "Withdraw"}
+                              </button>
+                            {/if}
+                          </div>
+                        </div>
+                      {:else}
+                        <p class="muted sailing-empty-hint">{emptyLine(section, "You have nothing listed.")}</p>
+                      {/each}
+                    </div>
+                    {#if cutLine(section)}<p class="muted">{cutLine(section)}</p>{/if}
+                  {/snippet}
+                </PortSection>
+                <PortSection view={ordersView} onRefresh={() => askFinance("my_orders")}>
+                  {#snippet children(section)}
+                    <div class="action-cards" aria-label="my orders">
+                      {#each ownOrders ?? [] as q, i (i)}
+                        {@const avail = openQuotesAudit.availCreditsMinor}
+                        {@const shortMinor = q.isOpen && avail !== null && q.totalMinor !== null ? Math.max(0, q.totalMinor - avail) : 0}
+                        <div class="action-card" class:warn-card={shortMinor > 0}>
+                          <div class="ac-main">
+                            <div class="ac-top">
+                              <span class="kind-pill">Quote #{q.quoteId}</span>
+                              <strong>{q.summary}</strong>
+                              {#if q.isOpen && avail !== null && q.totalMinor !== null}
+                                <span class="quote-afford-pill" class:short={shortMinor > 0}>
+                                  {shortMinor > 0 ? `Short ${formatMinorCredits(shortMinor)}` : "Affordable"}
+                                </span>
+                              {/if}
+                            </div>
+                            <span class="muted">{q.stateText}</span>
+                          </div>
+                          {#if q.isOpen}
+                            <div class="ac-btns">
+                              <button
+                                type="button"
+                                class="buybtn sm"
+                                disabled={shortMinor > 0 || q.totalMinor === null || accepting.out}
+                                title={shortMinor > 0 ? "Insufficient credits for this quote" : q.acceptCommand}
+                                onclick={() => acceptOrder(q)}
+                              >
+                                {accepting.words === q.acceptCommand
+                                  ? SENT
+                                  : shortMinor > 0
+                                    ? "Short Credits"
+                                    : twice.armed(q.acceptCommand, orderNames(q))
+                                      ? `Confirm Accept (${formatMinorCredits(q.totalMinor ?? 0)})`
+                                      : "Accept Quote"}
+                              </button>
+                            </div>
                           {/if}
                         </div>
-                        <span class="muted">
-                          {item.quantityText} × <strong class="cr">{item.unitPriceText}</strong>
-                        </span>
-                      </div>
-                      <div class="ac-btns">
-                        {#if audit && audit.isStale && item.side === "ask" && audit.suggestedRepriceCr > 0}
-                          <span class="muted" title="Suggested competitive undercut if reposting by 16-hex lot ID">
-                            Target ~{audit.suggestedRepriceCr}cr
-                          </span>
-                        {/if}
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          title={`Inspect supply backing (+market/show ${item.listingId})`}
-                          onclick={() => runQuery(item.inspectCommand)}
-                        >
-                          Info
-                        </button>
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          class:armed={twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE)}
-                          title="Withdrawing cancels the listing and forfeits the listing fee — click twice to confirm"
-                          onclick={() => handleWithdrawSingleListing(item.withdrawCommand)}
-                        >
-                          {twice.armed(item.withdrawCommand, FORFEITS_LISTING_FEE) ? "Confirm Withdraw" : "Withdraw"}
-                        </button>
-                      </div>
+                      {:else}
+                        <p class="muted sailing-empty-hint">{emptyLine(section, "You have no orders.")}</p>
+                      {/each}
                     </div>
-                  {/each}
-                  {#each parsedPersonalMarket.quotes as q (q.quoteId)}
-                    {@const quoteNames = `pays ${formatMinorCredits(q.totalMinor)} for ${q.summary}`}
-                    {@const quoteShort =
-                      q.isOpen &&
-                      openQuotesAudit.availCreditsMinor !== null &&
-                      q.totalMinor > openQuotesAudit.availCreditsMinor}
-                    <div class="action-card" class:warn-card={quoteShort}>
-                      <div class="ac-main">
-                        <div class="ac-top">
-                          <span class="kind-pill">Quote #{q.quoteId}</span>
-                          <strong>{q.summary}</strong>
-                          {#if q.isOpen && openQuotesAudit.availCreditsMinor !== null && q.totalMinor > 0}
-                            <span class="quote-afford-pill" class:short={quoteShort}>
-                              {quoteShort
-                                ? `Short ${formatMinorCredits(q.totalMinor - openQuotesAudit.availCreditsMinor)}`
-                                : "Affordable"}
-                            </span>
-                          {/if}
-                        </div>
-                        <span class="muted">{q.stateText}</span>
-                      </div>
-                      {#if q.isOpen}
-                        <div class="ac-btns">
-                          <button
-                            type="button"
-                            class="buybtn sm"
-                            disabled={quoteShort}
-                            title={quoteShort ? "Insufficient credits for this quote" : q.acceptCommand}
-                            onclick={() => {
-                              if (!quoteShort) sendTwice(q.acceptCommand, quoteNames);
-                            }}
-                          >
-                            {quoteShort
-                              ? "Short Credits"
-                              : twice.armed(q.acceptCommand, quoteNames)
-                                ? `Confirm Accept (${formatMinorCredits(q.totalMinor)})`
-                                : "Accept Quote"}
-                          </button>
-                        </div>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
-              {:else if parsedPersonalMarket.emptyListings || parsedPersonalMarket.emptyOrders}
-                <p class="muted sailing-empty-hint">
-                  No personal listings or open quotes active right now.
-                </p>
+                    {#if cutLine(section)}<p class="muted">{cutLine(section)}</p>{/if}
+                  {/snippet}
+                </PortSection>
               {/if}
             </section>
           {/if}
@@ -4710,7 +4872,7 @@
                       </button>
                     </p>
                   {:else}
-                    <p class="muted">No active vendor asks at this port venue.</p>
+                    <p class="muted">{boardRead ? "No active vendor asks at this port venue." : "The board has not been read yet."}</p>
                   {/if}
                 {:else}
                   <div class="rows">
@@ -4738,6 +4900,8 @@
                       )}
                       {@const fitsNow = askPreview.fitsNow}
                       {@const lineTotalMinor = askPreview.lineTotalMinor}
+                      {@const buyCmd = formatOneClickAtomicBuyCommand(row, qty)}
+                      {@const buyArmed = twice.armed(buyCmd, buyNames(row, qty))}
                       <div class="lrow" class:quest-match={isQuestMatch}>
                         <div class="lrow-head">
                           <span class="item-badge" data-tone={badge.tone} title={badge.tag} aria-hidden="true">
@@ -4830,7 +4994,7 @@
                               type="button"
                               class="buybtn"
                               title="One-click atomic purchase for your active quest"
-                              onclick={() => app.tacsim.buyListingAtomic(row, questRemQty)}
+                              onclick={() => buy(row, questRemQty)}
                             >
                               Buy {questRemQty} {row.unit} (Quest)
                             </button>
@@ -4838,11 +5002,16 @@
                           <button
                             type="button"
                             class="buybtn"
-                            disabled={qty <= 0 || row.quantity <= 0}
+                            class:armed={buyArmed}
+                            disabled={qty <= 0 || row.quantity <= 0 || buying.out}
                             title={lineTotalMinor > 0 ? `Buy ${qty} ${row.unit} for ${formatMinorCredits(lineTotalMinor)}` : "One-click atomic purchase"}
-                            onclick={() => app.tacsim.buyListingAtomic(row, qty)}
+                            onclick={() => buy(row, qty)}
                           >
-                            Buy {qty} {row.unit}
+                            {buying.words !== null && buying.words === buyCmd
+                              ? SENT
+                              : buyArmed
+                                ? `Confirm Buy (${formatMinorCredits(lineTotalMinor)})`
+                                : `Buy ${qty} ${row.unit}`}
                           </button>
                           <button
                             type="button"
@@ -4908,7 +5077,7 @@
                       </button>
                     </p>
                   {:else}
-                    <p class="muted">No standing buyer bids at this port venue.</p>
+                    <p class="muted">{boardRead ? "No standing buyer bids at this port venue." : "The board has not been read yet."}</p>
                   {/if}
                 {:else}
                   <div class="rows">
@@ -5013,8 +5182,8 @@
                           <button
                             type="button"
                             class="ghost sm"
-                            title={`Inspect listing #${row.listingId} supply (+market/show ${row.listingId})`}
-                            onclick={() => runQuery(`+market/show ${row.listingId}`)}
+                            title={`Inspect listing #${row.listingId} supply`}
+                            onclick={() => (inspectedBid = row.listingId)}
                           >
                             ?
                           </button>
@@ -5125,7 +5294,7 @@
               <button
                 type="button"
                 class="ghost"
-                onclick={() => app.tacsim.requestPortTrade(trade.nextAfterId ?? undefined)}
+                onclick={() => app.tacsim.loadMoreListings()}
               >
                 Load More Listings
               </button>
@@ -5146,7 +5315,6 @@
                   class="qbtn-gold"
                   onclick={() => {
                     historyGood = questTradeNeed.commoditySlug;
-                    onCmd(formatMarketHistoryCommand(questTradeNeed.commoditySlug));
                   }}
                 >
                   Load Quest Trend ({questTradeNeed.commoditySlug})
@@ -5164,7 +5332,6 @@
                   class:quest-match={isQuestGood}
                   onclick={() => {
                     historyGood = g.code;
-                    runQuery(formatMarketHistoryCommand(g.code));
                   }}
                 >
                   {isQuestGood ? `[Q] ${g.label}` : g.label}
@@ -5176,14 +5343,17 @@
               <button
                 type="button"
                 class="buybtn"
-                onclick={() => runQuery(formatMarketHistoryCommand(historyGood))}
+                onclick={() => askFinance("market_history")}
               >
                 Load 24-Week Trend
               </button>
               <button
                 type="button"
                 class="ghost"
-                onclick={() => runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue))}
+                onclick={() => {
+                  depthOpen = true;
+                  askFinance("order_depth");
+                }}
               >
                 Public Depth
               </button>
@@ -5191,51 +5361,65 @@
                 class="mini-input"
                 aria-label="public depth venue"
                 bind:value={historyDepthVenue}
-                onchange={() => runQuery(formatMarketDepthCommand(historyGood, historyDepthVenue))}
+                onchange={() => (depthOpen = true)}
               >
                 {#each DEPTH_VENUES as dv (dv.id)}
                   <option value={dv.id}>Depth: {dv.label}</option>
                 {/each}
               </select>
-              <button type="button" class="ghost" onclick={() => runQuery("+debts")}>
+              <button type="button" class="ghost" onclick={() => askFinance("obligations")}>
                 Check Debts
               </button>
             </div>
 
-            {#if parsedDepth.hasData}
+            {#snippet depthCard(book: DepthBook | null)}
               <div class="depth-ladder-card" role="region" aria-label="public market depth ladder">
                 <div class="depth-head">
                   <strong>
-                    Public Depth — {parsedDepth.goodCode} @ {parsedDepth.venue}
+                    Public Depth — {historyGood} @ {book?.venue ?? historyDepthVenue}
                   </strong>
-                  <div class="depth-tape">
-                    <span>Last: <strong>{parsedDepth.lastTradeText}</strong></span>
-                    <span>{parsedDepth.windowDays}d Band: {parsedDepth.bandLoText}–{parsedDepth.bandHiText}</span>
-                    <span>{parsedDepth.windowDays}d Vol: <strong>{parsedDepth.volumeText}</strong></span>
-                    {#if parsedDepth.totalDepthQty > 0 && parsedDepth.weightedAvgMinor > 0}
-                      <span class="depth-vwap">
-                        Depth: {parsedDepth.totalDepthQty} units · VWAP {formatMinorCredits(parsedDepth.weightedAvgMinor)}
-                      </span>
-                    {/if}
-                  </div>
+                  {#if book && !book.fromBulletin}
+                    <div class="depth-tape">
+                      <span>Last: <strong>{book.lastTradeText}</strong></span>
+                      <span>{book.windowDays}d Band: {book.bandLoText}–{book.bandHiText}</span>
+                      <span>{book.windowDays}d Vol: <strong>{book.volumeText}</strong></span>
+                      {#if book.totalDepthQty > 0 && book.weightedAvgMinor > 0}
+                        <span class="depth-vwap">
+                          Depth: {book.totalDepthQty} units · VWAP {formatMinorCredits(book.weightedAvgMinor)}
+                        </span>
+                      {/if}
+                    </div>
+                  {:else if book}
+                    <div class="depth-tape"><span>{bulletinAgeText}</span></div>
+                  {/if}
                 </div>
-                {#if parsedDepth.levels.length > 0}
+                {#if book === null}
+                  <p class="muted depth-empty">What is on this venue book is unknown.</p>
+                {:else if book.levels.length > 0}
                   <div class="depth-levels">
-                    {#each parsedDepth.levels as lv, li (li)}
+                    {#each book.levels as lv, li (li)}
                       <div class="depth-row">
                         <span class="depth-price">{lv.priceText}</span>
                         <div class="depth-bar-track">
                           <div class="depth-bar-fill" style={`width: ${lv.sharePct}%`}></div>
                         </div>
                         <span class="depth-qty">×{lv.quantity}</span>
-                        <span class="depth-cum muted">cum {lv.cumulativeQty}</span>
+                        <span class="depth-cum muted">{lv.cumulativeQty === null ? "sold whole" : `cum ${lv.cumulativeQty}`}</span>
                       </div>
                     {/each}
                   </div>
+                  {#if book.cut}<p class="muted">{book.cut}</p>{/if}
                 {:else}
                   <p class="muted depth-empty">No open public asks on this venue book.</p>
                 {/if}
               </div>
+            {/snippet}
+            {#if depthOpen && historyDepthVenue === ""}
+              <PortSection view={depthView} onRefresh={() => askFinance("order_depth")}>
+                {#snippet children()}{@render depthCard(depthHere)}{/snippet}
+              </PortSection>
+            {:else if depthOpen}
+              {@render depthCard(bulletinBook(trade.marketBulletins, historyGood, historyDepthVenue))}
             {/if}
 
             {#if historyLiveCtx}
@@ -5315,42 +5499,36 @@
               </div>
             {/if}
 
-            {#if parsedDebtLedger.debts.length > 0 || parsedDebtLedger.settledEmpty}
-              <div class="card-section" aria-label="open debts cards">
-                <div class="card-section-head">
-                  <h3>Open Debts &amp; Arrears</h3>
-                  {#if parsedDebtLedger.settledEmpty}
-                    <span class="pill-ok">All Clear — No Open Debts</span>
-                  {:else}
-                    <span class="muted">{parsedDebtLedger.debts.length} open</span>
-                  {/if}
-                </div>
-                {#if parsedDebtLedger.debts.length > 0}
+            <div class="card-section" aria-label="open debts cards">
+              <div class="card-section-head">
+                <h3>Open Debts &amp; Arrears</h3>
+                {#if debts && debts.length > 0}
+                  <span class="muted">{debts.length} open</span>
+                {:else if debtsView.state === "data" && isEveryDebt(debtsView.data)}
+                  <span class="pill-ok">All Clear — No Open Debts</span>
+                {/if}
+              </div>
+              <PortSection view={debtsView} onRefresh={() => askFinance("obligations")}>
+                {#snippet children(section)}
                   <div class="action-cards">
-                    {#each parsedDebtLedger.debts as d (d.id)}
+                    {#each debts ?? [] as d, i (i)}
                       <div class="action-card" class:warn-card={d.state === "delinquent"}>
                         <div class="ac-main">
                           <div class="ac-top">
-                            <span class="kind-pill" class:danger={d.state === "delinquent"}>
-                              {d.state === "delinquent" ? "DELINQUENT" : "DUE"}
-                            </span>
+                            <span class="kind-pill" class:danger={d.state === "delinquent"}>{d.state.toUpperCase()}</span>
                             <strong>Debt #{d.id} · {d.amountText}</strong>
                           </div>
                           <span class="muted">Creditor: {d.creditor}</span>
+                          {#if d.pay.reason}<span class="muted">{d.pay.reason}</span>{/if}
                         </div>
-                        <button
-                          type="button"
-                          class="sellbtn sm"
-                          onclick={() => sendTwice(d.payCommand, debtNames(d.id))}
-                        >
-                          {twice.armed(d.payCommand, debtNames(d.id)) ? "Confirm Pay" : "Pay Now"} ({d.amountText})
-                        </button>
+                        {@render payButton(d, "Pay Now")}
                       </div>
                     {/each}
                   </div>
-                {/if}
-              </div>
-            {/if}
+                  {#if !isEveryDebt(section)}<p class="muted">{emptyLine(section, MORE_DEBTS)}</p>{/if}
+                {/snippet}
+              </PortSection>
+            </div>
 
             <details class="manual-fallback">
               <summary class="muted">Manual debt ID fallback</summary>
@@ -5365,39 +5543,40 @@
                 <button
                   type="button"
                   class="sellbtn sm"
-                  class:armed={twice.armed(`+debts/pay ${debtIdDraft.trim()}`, debtNames(debtIdDraft))}
-                  disabled={!/^\d+$/.test(debtIdDraft.trim())}
+                  class:armed={twice.armed(`+debts/pay ${debtIdDraft.trim()}`, debtNames(debtInBox))}
+                  disabled={!/^\d+$/.test(debtIdDraft.trim()) || (debtInBox?.pay.disabled ?? false) || paying.out}
                   onclick={() => {
                     const id = debtIdDraft.trim();
-                    if (!/^\d+$/.test(id)) return;
-                    sendTwice(`+debts/pay ${id}`, debtNames(id));
+                    if (/^\d+$/.test(id)) payDebt(`+debts/pay ${id}`, debtInBox);
                   }}
                 >
-                  {twice.armed(`+debts/pay ${debtIdDraft.trim()}`, debtNames(debtIdDraft))
+                  {twice.armed(`+debts/pay ${debtIdDraft.trim()}`, debtNames(debtInBox))
                     ? `Confirm Pay #${debtIdDraft.trim()}`
                     : "Pay Debt"}
                 </button>
               </div>
             </details>
 
-            {#if parsedHistory.rowsNewestFirst.length > 0}
+            <PortSection view={historyView} onRefresh={() => askFinance("market_history")}>
+            {#snippet children(section, frame)}
+            {#if history}
               {#if priceChartGeo}
                 <div class="chart-card" aria-label="24-week graphical price chart">
                   <div class="chart-head">
                     <div class="chart-title-group">
                       <strong>{historyTitle} — 24-Week Price Curve</strong>
-                      {#if parsedHistory.signalLabel}
+                      {#if history.signalLabel}
                         <span
-                          class="hist-signal {parsedHistory.signalKind}"
+                          class="hist-signal {history.signalKind}"
                           aria-label="24-week market price signal"
                         >
-                          {parsedHistory.signalLabel}
+                          {history.signalLabel}
                         </span>
                       {/if}
                     </div>
                     <div class="chart-legend">
-                      <span class="leg ask">● Ask ({parsedHistory.latestAsk})</span>
-                      <span class="leg bid">● Bid ({parsedHistory.latestBid})</span>
+                      <span class="leg ask">● Ask ({history.latestAsk})</span>
+                      <span class="leg bid">● Bid ({history.latestBid})</span>
                     </div>
                   </div>
                   <svg
@@ -5436,33 +5615,33 @@
               <div class="spark-grid">
                 <div class="spark-card">
                   <span class="muted">House Ask Trend ({historyTitle})</span>
-                  <div class="spark-line ask">{parsedHistory.askSparkline}</div>
+                  <div class="spark-line ask">{history.askSparkline}</div>
                   <span class="muted">
-                    Latest: <strong>{parsedHistory.latestAsk}</strong> · Band: {parsedHistory.askRange}
-                    {#if parsedHistory.askAvgMajor !== null}
-                      · 24w Avg: <strong>{parsedHistory.askAvgMajor.toFixed(2)} cr</strong>
-                      {#if parsedHistory.askVsAvgPct !== null}
-                        ({parsedHistory.askVsAvgPct >= 0 ? "+" : ""}{Math.round(parsedHistory.askVsAvgPct)}%)
+                    Latest: <strong>{history.latestAsk}</strong> · Band: {history.askRange}
+                    {#if history.askAvgMajor !== null}
+                      · 24w Avg: <strong>{history.askAvgMajor.toFixed(2)} cr</strong>
+                      {#if history.askVsAvgPct !== null}
+                        ({history.askVsAvgPct >= 0 ? "+" : ""}{Math.round(history.askVsAvgPct)}%)
                       {/if}
                     {/if}
                   </span>
                 </div>
                 <div class="spark-card">
                   <span class="muted">House Bid Trend ({historyTitle})</span>
-                  <div class="spark-line bid">{parsedHistory.bidSparkline}</div>
+                  <div class="spark-line bid">{history.bidSparkline}</div>
                   <span class="muted">
-                    Latest: <strong>{parsedHistory.latestBid}</strong> · Band: {parsedHistory.bidRange}
-                    {#if parsedHistory.bidAvgMajor !== null}
-                      · 24w Avg: <strong>{parsedHistory.bidAvgMajor.toFixed(2)} cr</strong>
-                      {#if parsedHistory.bidVsAvgPct !== null}
-                        ({parsedHistory.bidVsAvgPct >= 0 ? "+" : ""}{Math.round(parsedHistory.bidVsAvgPct)}%)
+                    Latest: <strong>{history.latestBid}</strong> · Band: {history.bidRange}
+                    {#if history.bidAvgMajor !== null}
+                      · 24w Avg: <strong>{history.bidAvgMajor.toFixed(2)} cr</strong>
+                      {#if history.bidVsAvgPct !== null}
+                        ({history.bidVsAvgPct >= 0 ? "+" : ""}{Math.round(history.bidVsAvgPct)}%)
                       {/if}
                     {/if}
                   </span>
                 </div>
               </div>
               <div class="rows">
-                {#each parsedHistory.rowsNewestFirst as hr, i (i)}
+                {#each history.rowsNewestFirst as hr, i (i)}
                   <div class="lrow">
                     <span class="muted">{hr.when}</span>
                     <div class="lact">
@@ -5474,9 +5653,13 @@
               </div>
             {:else}
               <p class="muted">
-                Select a commodity above to query the venue's 24 IC-week house ask and bid series.
+                {frame["venue"] === null
+                  ? "You are not at a market here, so there are no past prices to show."
+                  : emptyLine(section, `No price history is kept here for ${HISTORY_GOODS.find((g) => g.code === historyGood)?.label ?? historyGood} yet.`)}
               </p>
             {/if}
+            {/snippet}
+            </PortSection>
           </div>
 
         {:else if modal === "trade" && tradeSubView === "jobs"}
@@ -6595,7 +6778,6 @@
                       class="qbtn-gold"
                       onclick={() => {
                         tradeSubView = "book";
-                        onCmd("+market/list");
                       }}
                     >
                       Clear Hold at Exchange
@@ -6806,7 +6988,7 @@
                   journeyWorkshopOpen = true;
                   runQuery(formatJourneyListCommand());
                   runQuery(formatMindListCommand());
-                  runQuery(formatMindProvesCommand());
+                  readRuns();
                 }}
               >
                 Journeys &amp; Mind Bench
@@ -7783,7 +7965,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatMindListCommand())}>
                       Mind Library
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatMindProvesCommand())}>
+                    <button type="button" class="ghost sm" onclick={() => readRuns()}>
                       Proving Runs
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatMindDoctrineCommand())}>
@@ -8225,7 +8407,7 @@
                       mindProveSeedDraft,
                     )}
                     onclick={() =>
-                      sendTwice(formatMindProveCommand( effectiveMindDraft, mindProveOpponentDraft, mindProveGamesDraft, mindProveScenarioDraft, mindProveSizeDraft, mindProveSeedDraft, ))}
+                      sendProving(formatMindProveCommand( effectiveMindDraft, mindProveOpponentDraft, mindProveGamesDraft, mindProveScenarioDraft, mindProveSizeDraft, mindProveSeedDraft, ))}
                   >
                     {twice.armed(formatMindProveCommand( effectiveMindDraft, mindProveOpponentDraft, mindProveGamesDraft, mindProveScenarioDraft, mindProveSizeDraft, mindProveSeedDraft, ))
                       ? "Confirm Queue Proving"
@@ -8233,66 +8415,65 @@
                   </button>
                 </div>
 
-                {#if parsedJourneyWorkshop.provingRuns.length > 0}
+                {#if !proving && app.minds.error}
+                  <p class="muted" role="alert">{app.minds.error}</p>
+                {/if}
+                {#if !proving}
+                  <p class="muted">Your proving runs have not been read yet.</p>
+                {:else if proving.runs.length === 0}
+                  <p class="muted">No retained proving runs.</p>
+                {:else}
                   <div class="order-cards" aria-label="retained proving runs">
-                    {#each parsedJourneyWorkshop.provingRuns as run (`run-${run.id}`)}
+                    {#each proving.runs as run (run.run)}
+                      {@const cancel = formatMindCancelCommand(run.run)}
+                      {@const forget = formatMindForgetCommand(run.run)}
                       <div class="order-card">
                         <div class="order-card-head">
-                          <strong>Run #{run.id}</strong>
-                          <span class="badge">{run.status}</span>
-                          <span class="muted">{run.games} games · {run.unitMinutes} unit-min</span>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(run.provingCommand)}>
+                          <strong>Run #{run.run}</strong>
+                          <span class="badge">{run.state.replaceAll("_", " ")}</span>
+                          <span class="muted">{run.games} games · {(run.charged / 60_000).toFixed(3)} unit-min</span>
+                          <button type="button" class="ghost sm" onclick={() => readRuns()}>
                             Status
                           </button>
-                          {#if run.reportCommand}
-                            <button type="button" class="buybtn sm" onclick={() => runQuery(run.reportCommand!)}>
+                          {#if run.state === "complete"}
+                            <button type="button" class="buybtn sm" onclick={() => readRuns(run.run, 1)}>
                               Report
                             </button>
                           {/if}
-                          {#if run.cancelCommand}
-                            <button
-                              type="button"
-                              class="sellbtn sm"
-                              onclick={() =>
-                                sendTwice(run.cancelCommand)}
-                            >
-                              {twice.armed(run.cancelCommand) ? "Confirm Cancel" : "Cancel"}
+                          {#if run.canCancel}
+                            <button type="button" class="sellbtn sm" onclick={() => sendProving(cancel)}>
+                              {twice.armed(cancel) ? "Confirm Cancel" : "Cancel"}
                             </button>
                           {/if}
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() =>
-                              sendTwice(run.forgetCommand)}
-                          >
-                            {twice.armed(run.forgetCommand) ? "Confirm Forget" : "Forget"}
-                          </button>
+                          {#if run.canForget}
+                            <button type="button" class="ghost sm" onclick={() => sendProving(forget)}>
+                              {twice.armed(forget) ? "Confirm Forget" : "Forget"}
+                            </button>
+                          {/if}
                         </div>
                       </div>
                     {/each}
                   </div>
-                {:else if parsedJourneyWorkshop.provingRunsEmpty}
-                  <p class="muted">No retained proving runs.</p>
                 {/if}
 
-                {#if parsedJourneyWorkshop.provingReport}
-                  {@const pr = parsedJourneyWorkshop.provingReport}
+                {#if proving?.report}
+                  {@const pr = proving.report}
                   <div class="order-card" aria-label="proving run report">
                     <div class="order-card-head">
-                      <strong>Run #{pr.runId} Report</strong>
-                      <span class="badge">Page {pr.page}/{pr.totalPages}</span>
-                      {#if pr.prevCommand}
-                        <button type="button" class="ghost sm" onclick={() => runQuery(pr.prevCommand!)}>
+                      <strong>Run #{pr.run} Report</strong>
+                      <span class="badge">Page {pr.page}/{pr.pages}</span>
+                      {#if pr.page > 1}
+                        <button type="button" class="ghost sm" onclick={() => readRuns(pr.run, pr.page - 1)}>
                           Prev Page
                         </button>
                       {/if}
-                      {#if pr.nextCommand}
-                        <button type="button" class="ghost sm" onclick={() => runQuery(pr.nextCommand!)}>
+                      {#if pr.page < pr.pages}
+                        <button type="button" class="ghost sm" onclick={() => readRuns(pr.run, pr.page + 1)}>
                           Next Page
                         </button>
                       {/if}
                     </div>
-                    {#each pr.lines as rline, rIdx (`rl-${rIdx}`)}
+                    {#each pr.lines as rline, rIdx (rIdx)}
                       <div class="muted">{rline}</div>
                     {/each}
                   </div>
@@ -9260,7 +9441,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Port Locker Rent &amp; Break-Even Advisor</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveLockerEconomics.checkLockerCommand)}>
+                    <button type="button" class="ghost sm" onclick={showLocker}>
                       Check Locker
                     </button>
                     {#if liveLockerEconomics.openLockerCommand}
@@ -9268,8 +9449,8 @@
                         Open Locker
                       </button>
                     {/if}
-                    {#if liveLockerEconomics.checkDebtsCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveLockerEconomics.checkDebtsCommand!)}>
+                    {#if liveLockerEconomics.arrearsMinor > 0}
+                      <button type="button" class="ghost sm" onclick={() => openTrade("history")}>
                         Check Debts
                       </button>
                     {/if}
@@ -9388,10 +9569,10 @@
                               {" "}· {mm.stowedQty} stowed
                             {/if}
                           </span>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(mm.depthCommand)}>
+                          <button type="button" class="ghost sm" onclick={() => showDepth(mm.goodId)}>
                             Depth
                           </button>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(mm.historyCommand)}>
+                          <button type="button" class="ghost sm" onclick={() => showHistory(mm.goodId)}>
                             History
                           </button>
                         </div>
@@ -9450,7 +9631,7 @@
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Debt &amp; Credit Solvency Paydown Planner</h4>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(liveDebtSolvency.refreshDebtsCommand)}>
+                  <button type="button" class="ghost sm" onclick={() => askFinance("obligations")}>
                     Refresh Debts
                   </button>
                 </div>
@@ -9476,15 +9657,7 @@
                       {/if}
                     </span>
                     {#if liveDebtSolvency.priorityDebt}
-                      <button
-                        type="button"
-                        class={twice.armed(liveDebtSolvency.priorityDebt.payCommand, `pays ${liveDebtSolvency.priorityDebt!.amountText}`) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveDebtSolvency.priorityDebt!.payCommand, `pays ${liveDebtSolvency.priorityDebt!.amountText}`)}
-                      >
-                        {twice.armed(liveDebtSolvency.priorityDebt.payCommand, `pays ${liveDebtSolvency.priorityDebt!.amountText}`)
-                          ? `Confirm Pay #${liveDebtSolvency.priorityDebt.id}`
-                          : `Pay Priority #${liveDebtSolvency.priorityDebt.id} (${liveDebtSolvency.priorityDebt.amountText})`}
-                      </button>
+                      {@render payButton(liveDebtSolvency.priorityDebt, `Pay Priority #${liveDebtSolvency.priorityDebt.id}`)}
                     {/if}
                   </div>
                 </div>
@@ -9684,7 +9857,7 @@
                   <h4>24-Week Mean-Reversion Price Signal</h4>
                   <div class="act-row">
                     {#each liveHistoryPriceSignal.quickScanGoods as qg (`hscan-${qg.goodId}`)}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(qg.historyCommand)}>
+                      <button type="button" class="ghost sm" onclick={() => (historyGood = qg.goodId)}>
                         Scan {qg.label}
                       </button>
                     {/each}
@@ -9719,13 +9892,11 @@
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveHistoryPriceSignal.advisoryNote}</p>
                   <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveHistoryPriceSignal.refreshHistoryCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveHistoryPriceSignal.refreshHistoryCommand!)}>
-                        Refresh History
-                      </button>
-                    {/if}
-                    {#if liveHistoryPriceSignal.depthCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveHistoryPriceSignal.depthCommand!)}>
+                    <button type="button" class="ghost sm" onclick={() => askFinance("market_history")}>
+                      Refresh History
+                    </button>
+                    {#if liveHistoryPriceSignal.hasHistory}
+                      <button type="button" class="ghost sm" onclick={() => showDepth(historyGood)}>
                         Order Depth
                       </button>
                     {/if}
@@ -10021,10 +10192,10 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Personal Order Book Competitiveness Auditor</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(livePersonalOrderBook.refreshMineCommand)}>
+                    <button type="button" class="ghost sm" onclick={showMine}>
                       My Listings
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(livePersonalOrderBook.refreshOrdersCommand)}>
+                    <button type="button" class="ghost sm" onclick={showMine}>
                       Open Quotes ({livePersonalOrderBook.openQuoteCount})
                     </button>
                   </div>
@@ -10060,16 +10231,22 @@
                               {" "}· Beat @ {formatMinorCreditsCompact(pl.suggestedPriceMinor)}
                             {/if}
                           </span>
-                          <button type="button" class="ghost sm" onclick={() => runQuery(pl.depthCommand)}>
-                            Depth
-                          </button>
-                          <button
-                            type="button"
-                            class={twice.armed(pl.withdrawCommand) ? "sellbtn sm" : "ghost sm"}
-                            onclick={() => sendTwice(pl.withdrawCommand)}
-                          >
-                            {twice.armed(pl.withdrawCommand) ? `Confirm Withdraw #${pl.listingId}` : "Withdraw"}
-                          </button>
+                          {#if pl.goodId}
+                            <button type="button" class="ghost sm" onclick={() => showDepth(pl.goodId!, pl.depthVenue)}>
+                              Depth
+                            </button>
+                          {/if}
+                          {#if pl.withdraw.offered}
+                            <button
+                              type="button"
+                              class={twice.armed(pl.withdrawCommand, FORFEITS_LISTING_FEE) ? "sellbtn sm" : "ghost sm"}
+                              title={pl.withdraw.reason ?? undefined}
+                              disabled={pl.withdraw.disabled || withdrawing.out}
+                              onclick={() => handleWithdrawSingleListing(pl.withdrawCommand)}
+                            >
+                              {twice.armed(pl.withdrawCommand, FORFEITS_LISTING_FEE) ? `Confirm Withdraw #${pl.listingId}` : "Withdraw"}
+                            </button>
+                          {/if}
                         </div>
                       {/each}
                     </div>
@@ -10383,7 +10560,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>System Commodity Spread Matrix &amp; Sourcing</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCommoditySpreadMatrix.refreshBulletinCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => app.tacsim.requestPortTrade()}>
                       Refresh Board
                     </button>
                   </div>
@@ -10424,7 +10601,7 @@
                             {/if}
                           </span>
                           <div class="act-row">
-                            <button type="button" class="ghost sm" onclick={() => runQuery(row.depthCommand)}>
+                            <button type="button" class="ghost sm" onclick={() => showDepth(row.goodSlug)}>
                               Depth
                             </button>
                             {#if row.plotSourceCommand}
@@ -10447,9 +10624,10 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Industrial Supply-Chain &amp; Refit Material Audit</h4>
                   <div class="act-row">
-                    {#if liveSupplyChainBottleneck.topActionCommand && liveSupplyChainBottleneck.topActionLabel}
-                      <button type="button" class="buybtn sm" onclick={() => onCmd(liveSupplyChainBottleneck.topActionCommand!)}>
-                        {liveSupplyChainBottleneck.topActionLabel}
+                    {#if liveSupplyChainBottleneck.topAction}
+                      {@const top = liveSupplyChainBottleneck.topAction}
+                      <button type="button" class="buybtn sm" onclick={() => getMaterial(top)}>
+                        {top.actionLabel}
                       </button>
                     {/if}
                   </div>
@@ -10483,8 +10661,8 @@
                               {" "}· ~{formatMinorCreditsCompact(mat.estLocalFillCostMinor)}
                             {/if}
                           </span>
-                          {#if mat.actionCommand && mat.actionLabel}
-                            <button type="button" class="ghost sm" onclick={() => onCmd(mat.actionCommand!)}>
+                          {#if mat.actionCommand || mat.actionOpens}
+                            <button type="button" class="ghost sm" onclick={() => getMaterial(mat)}>
                               {mat.actionLabel}
                             </button>
                           {/if}
@@ -10611,13 +10789,13 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Portfolio Net Worth &amp; Capital Allocation</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkDebtsCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => openTrade("history")}>
                       Debts
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkLockerCommand)}>
+                    <button type="button" class="ghost sm" onclick={showLocker}>
                       Locker
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkMineCommand)}>
+                    <button type="button" class="ghost sm" onclick={showMine}>
                       Listings
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveNetWorthAllocation.checkAccountsCommand)}>
@@ -10712,7 +10890,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Order-Book Depth VWAP &amp; Slippage Calculator</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveMarketDepthSlippage.refreshDepthCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => askFinance("order_depth")}>
                       Scan Depth
                     </button>
                     {#if liveMarketDepthSlippage.safeBuyQuoteCommand}
@@ -10879,7 +11057,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Relay Entanglement Manufacturing Chain</h4>
                   <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveRelayManufacturing.relayBlankDepthCommand)}>
+                    <button type="button" class="buybtn sm" onclick={() => showDepth("relay_blank")}>
                       Blank Depth
                     </button>
                   </div>
@@ -10926,11 +11104,11 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Instant Bid vs Personal Ask Break-Even (5% Fee + Co-op)</h4>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveBidVsAskProceeds.checkMineCommand)}>
+                    <button type="button" class="ghost sm" onclick={showMine}>
                       My Listings
                     </button>
                     {#if liveBidVsAskProceeds.topPostAskRow}
-                      <button type="button" class="buybtn sm" onclick={() => runQuery(liveBidVsAskProceeds.topPostAskRow!.depthCommand)}>
+                      <button type="button" class="buybtn sm" onclick={() => showDepth(liveBidVsAskProceeds.topPostAskRow!.goodSlug)}>
                         Depth ({liveBidVsAskProceeds.topPostAskRow.goodSlug})
                       </button>
                     {/if}
@@ -10987,7 +11165,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveEmergencyReachPremium.checkChartCommand)}>
                       Sky Chart
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveEmergencyReachPremium.refreshBulletinCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => app.tacsim.requestPortTrade()}>
                       Bulletins
                     </button>
                     {#if liveEmergencyReachPremium.topOpportunity?.planRouteCommand}
@@ -11021,7 +11199,7 @@
                       Vendors
                     </button>
                     {#if liveVendorOreIntake.topAttentionRow}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveVendorOreIntake.topAttentionRow!.depthCommand)}>
+                      <button type="button" class="ghost sm" onclick={() => showDepth(liveVendorOreIntake.topAttentionRow!.oreSlug, liveVendorOreIntake.topAttentionRow!.depthVenue)}>
                         Depth ({liveVendorOreIntake.topAttentionRow.oreSlug})
                       </button>
                       {#if liveVendorOreIntake.topAttentionRow.worksQuoteCommand}
@@ -11380,7 +11558,7 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkBayCommand)}>
                       Inspect Bay
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(livePortServicesRelease.checkLockerCommand)}>
+                    <button type="button" class="ghost sm" onclick={showLocker}>
                       Locker Rent
                     </button>
                     {#if livePortServicesRelease.planWorkshopPortCommand}
@@ -11467,7 +11645,7 @@
                         Plan Mill Run
                       </button>
                     {/if}
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveProcessMillFeedstock.checkDepthCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => showDepth(liveProcessMillFeedstock.depthGood)}>
                       Feedstock Depth
                     </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveProcessMillFeedstock.checkMarketCommand)}>
@@ -11713,7 +11891,7 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveShipyardHullCommission.quoteBestHullCommand)}>
                       Quote Hull
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveShipyardHullCommission.checkAlloysDepthCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => showDepth("structural_alloys")}>
                       Alloys Book
                     </button>
                     {#if liveShipyardHullCommission.planHeavyYardCommand}
@@ -11922,7 +12100,7 @@
                         {planLabel(liveOuterSystemArbitrage.planTopRunCommand)}
                       </button>
                     {/if}
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveOuterSystemArbitrage.checkDepthBoardsCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => showDepth("instrument_boards")}>
                       Boards Depth
                     </button>
                   </div>
@@ -11943,10 +12121,10 @@
                     <button type="button" class="buybtn sm" onclick={() => runQuery(liveFivePortPriceAtlas.checkMarketVendorsCommand)}>
                       Port Vendors
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFivePortPriceAtlas.checkPropellantDepthCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => showDepth("propellant")}>
                       Fuel Depth
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveFivePortPriceAtlas.checkProvisionsDepthCommand)}>
+                    <button type="button" class="ghost sm" onclick={() => showDepth("provisions")}>
                       Stores Depth
                     </button>
                   </div>
@@ -13980,7 +14158,6 @@
                         class="ghost sm"
                         onclick={() => {
                           openTrade();
-                          onCmd("+market/list");
                         }}
                       >
                         Open Exchange
@@ -14012,7 +14189,7 @@
                           class="buybtn"
                           onclick={() => {
                             // Review B-154: Pace Fuel + Stores Top Up All buys sequentially on server commit.
-                            app.tacsim.buyListingsAtomicBatch(selectedRouteTopUpPlan.items);
+                            buyAll(selectedRouteTopUpPlan.items);
                           }}
                         >
                           Top Up All ({selectedRouteTopUpPlan.totalCostText})
@@ -14022,7 +14199,7 @@
                           <button
                             type="button"
                             class="buybtn"
-                            onclick={() => app.tacsim.buyListingAtomic(tu.ask, tu.qty)}
+                            onclick={() => buy(tu.ask, tu.qty)}
                           >
                             {tu.label} ({tu.costText})
                           </button>
@@ -14034,7 +14211,6 @@
                       class="qbtn-gold"
                       onclick={() => {
                         openTrade();
-                        onCmd("+market/list");
                       }}
                     >
                       Open Exchange (Top Up)
@@ -14624,7 +14800,6 @@
                   class="qbtn-gold"
                   onclick={() => {
                     openTrade();
-                    onCmd("+market/list");
                   }}
                 >
                   Open Exchange to Clear Hold
@@ -14736,7 +14911,6 @@
                 class="buybtn"
                 onclick={() => {
                   openTrade();
-                  app.tacsim.requestPortTrade?.();
                 }}
               >
                 Open Exchange (Fuel &amp; Cargo)
@@ -14783,24 +14957,22 @@
           <div class="standing-card">
             <div class="standing-head">
               <strong>Credit Line</strong>
-              <button type="button" class="ghost sm" onclick={() => runQuery("+credit")}>Refresh</button>
+              <button type="button" class="ghost sm" onclick={() => askFinance("credit")}>Refresh</button>
             </div>
-            {#if parsedAccountStanding.credit}
-              {#if parsedAccountStanding.credit.hasAccount}
-                <div class="standing-body">
-                  <span class="cr">{parsedAccountStanding.credit.availableText} available</span>
-                  <span class="muted">
-                    Posted {parsedAccountStanding.credit.postedText} · Held {parsedAccountStanding.credit.heldText}
-                  </span>
-                </div>
-              {:else}
-                <span class="muted">No credit account open yet — enroll to open Ceres Clearing credit.</span>
-              {/if}
+            {#if creditView.state === "not_here"}
+              <span class="muted">No credit account open yet — enroll to open Ceres Clearing credit.</span>
             {:else}
-              <div class="standing-body">
-                <span class="cr">{trade.creditsText}</span>
-                <span class="muted">Click Refresh for posted / escrowed breakdown</span>
-              </div>
+              <PortSection view={creditView} onRefresh={() => askFinance("credit")}>
+                {#snippet children(section)}
+                  {@const credit = creditLine(section)}
+                  <div class="standing-body">
+                    <span class="cr">{credit.available} available</span>
+                    <span class="muted">
+                      Posted {credit.posted} · Held {credit.held}
+                    </span>
+                  </div>
+                {/snippet}
+              </PortSection>
             {/if}
           </div>
 
@@ -15748,7 +15920,7 @@
                 <button
                   type="button"
                   class="buybtn"
-                  onclick={() => app.tacsim.buyListingAtomic(vendorQuickAsk, vPlan.qty)}
+                  onclick={() => buy(vendorQuickAsk, vPlan.qty)}
                 >
                   {vPlan.buttonLabel}
                 </button>
@@ -16934,28 +17106,28 @@
           <div class="gauge">
             <div class="gtop">
               <span>Hold Mass</span>
-              <span>{(st.cargoKg / 1000).toFixed(1)} / {(st.cargoMaxKg / 1000).toFixed(0)} t</span>
+              <span>{noHold ?? `${(st.cargoKg / 1000).toFixed(1)} / ${(st.cargoMaxKg / 1000).toFixed(0)} t`}</span>
             </div>
             <div class="gbar"><div class="gfill mass" style="width: {massPct}%"></div></div>
           </div>
           <div class="gauge">
             <div class="gtop">
               <span>Packed Vol</span>
-              <span>{(st.cargoL / 1000).toFixed(1)} / {(st.cargoMaxL / 1000).toFixed(0)} m³</span>
+              <span>{noHold ?? `${(st.cargoL / 1000).toFixed(1)} / ${(st.cargoMaxL / 1000).toFixed(0)} m³`}</span>
             </div>
             <div class="gbar"><div class="gfill vol" style="width: {volPct}%"></div></div>
           </div>
           <div class="gauge">
             <div class="gtop">
               <span>Reaction Tank</span>
-              <span>{(st.propellantKg / 1000).toFixed(1)} / {(st.propellantMaxKg / 1000).toFixed(0)} t</span>
+              <span>{noHold ?? `${(st.propellantKg / 1000).toFixed(1)} / ${(st.propellantMaxKg / 1000).toFixed(0)} t`}</span>
             </div>
             <div class="gbar"><div class="gfill tank" style="width: {tankPct}%"></div></div>
           </div>
           <div class="gauge">
             <div class="gtop">
               <span>Crew Stores</span>
-              <span>{st.provisionsCrewDays} / {st.provisionsMaxCrewDays} d</span>
+              <span>{noHold ?? `${st.provisionsCrewDays} / ${st.provisionsMaxCrewDays} d`}</span>
             </div>
             <div class="gbar"><div class="gfill stores" style="width: {storesPct}%"></div></div>
           </div>
@@ -17213,9 +17385,9 @@
                     <button
                       type="button"
                       class="sellbtn sm"
-                      onclick={() => onCmd("+debts")}
+                      onclick={() => openTrade("history")}
                     >
-                      Check Debts (+debts)
+                      Check Debts
                     </button>
                   {/if}
                 </div>

@@ -4,209 +4,6 @@
 
 import { isValidSurfacePlanAddress } from "../quarry";
 
-export interface PriceHistoryRow {
-  when: string;
-  askText: string;
-  bidText: string;
-  askMajor: number | null;
-  bidMajor: number | null;
-}
-
-export interface ParsedPriceHistory {
-  goodLabel: string | null;
-  rowsNewestFirst: PriceHistoryRow[];
-  askSparkline: string;
-  bidSparkline: string;
-  latestAsk: string;
-  latestBid: string;
-  askRange: string;
-  bidRange: string;
-  askAvgMajor: number | null;
-  bidAvgMajor: number | null;
-  askVsAvgPct: number | null;
-  bidVsAvgPct: number | null;
-  signalKind: "buy" | "sell" | "fair" | "none";
-  signalLabel: string | null;
-}
-
-const SPARK_BLOCKS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as const;
-
-function parseMajorNumber(priceText: string): number | null {
-  const trimmed = priceText.trim();
-  if (!trimmed || trimmed.toLowerCase() === "none") return null;
-  const m = trimmed.replace(/,/g, "").match(/(-?\d+(?:\.\d+)?)/);
-  if (!m) return null;
-  const val = Number.parseFloat(m[1]!);
-  return Number.isFinite(val) ? val : null;
-}
-
-export function buildSparkline(valuesOldestFirst: readonly (number | null)[]): string {
-  const nums = valuesOldestFirst.filter((v): v is number => v !== null);
-  if (nums.length === 0) return "—";
-  const min = Math.min(...nums);
-  const max = Math.max(...nums);
-  const span = max - min;
-  return valuesOldestFirst
-    .map((v) => {
-      if (v === null) return "·";
-      if (span <= 0.0001) return SPARK_BLOCKS[4];
-      const idx = Math.max(
-        0,
-        Math.min(7, Math.round(((v - min) / span) * 7)),
-      );
-      return SPARK_BLOCKS[idx];
-    })
-    .join("");
-}
-
-/**
- * Parses canonical `mushd` `+market/history tacsim:<good>` lines:
- *   `House prices of Volatiles here, by IC week, newest first (4):`
- *   `  this IC week: ask 108.00 cr, bid 90.00 cr`
- *   `  last IC week: ask 102.00 cr, bid 86.00 cr`
- */
-const HISTORY_HEAD_RE = /House prices of (.+?) here, by IC week, newest first \((\d+)\):/i;
-const HISTORY_ROW_RE =
-  /^\s*(this IC week|last IC week|\d+\s+IC weeks ago):\s*ask\s+([^,]+),\s*bid\s+(.+)$/i;
-
-/**
- * Folds one server line into the `+market/history` reply accumulator (48e L8,
- * clients:G5). A heading starts a fresh reply; a week row joins the reply under
- * way until the heading's count is reached. Any other line leaves it alone, so
- * the reply is whole however long the series and whatever else the log shows.
- * Returns the new accumulator, or `null` when the line is not part of a reply.
- */
-export function foldMarketHistoryLine(acc: readonly string[], line: string): string[] | null {
-  if (HISTORY_HEAD_RE.test(line)) return [line];
-  if (acc.length === 0 || !HISTORY_ROW_RE.test(line)) return null;
-  const head = acc[0]!.match(HISTORY_HEAD_RE);
-  const want = head ? Number(head[2]) : 0;
-  if (acc.length - 1 >= want) return null;
-  return [...acc, line];
-}
-
-export function parseMarketHistoryLines(lines: readonly string[]): ParsedPriceHistory {
-  let goodLabel: string | null = null;
-  const rows: PriceHistoryRow[] = [];
-
-  for (const raw of lines) {
-    const headMatch = raw.match(HISTORY_HEAD_RE);
-    if (headMatch) {
-      goodLabel = headMatch[1]!.trim();
-      rows.length = 0;
-      continue;
-    }
-
-    const rowMatch = raw.match(HISTORY_ROW_RE);
-    if (rowMatch) {
-      const when = rowMatch[1]!.trim();
-      const askText = rowMatch[2]!.trim();
-      const bidText = rowMatch[3]!.trim();
-      rows.push({
-        when,
-        askText,
-        bidText,
-        askMajor: parseMajorNumber(askText),
-        bidMajor: parseMajorNumber(bidText),
-      });
-    }
-  }
-
-  const oldestFirst = rows.slice().reverse();
-  const askValues = oldestFirst.map((r) => r.askMajor);
-  const bidValues = oldestFirst.map((r) => r.bidMajor);
-
-  const validAsks = askValues.filter((v): v is number => v !== null);
-  const validBids = bidValues.filter((v): v is number => v !== null);
-
-  const askAvgMajor =
-    validAsks.length > 0 ? validAsks.reduce((acc, v) => acc + v, 0) / validAsks.length : null;
-  const bidAvgMajor =
-    validBids.length > 0 ? validBids.reduce((acc, v) => acc + v, 0) / validBids.length : null;
-  const latestAskMajor = rows[0]?.askMajor ?? null;
-  const latestBidMajor = rows[0]?.bidMajor ?? null;
-  const askVsAvgPct =
-    askAvgMajor !== null && askAvgMajor > 0.0001 && latestAskMajor !== null
-      ? ((latestAskMajor - askAvgMajor) / askAvgMajor) * 100
-      : null;
-  const bidVsAvgPct =
-    bidAvgMajor !== null && bidAvgMajor > 0.0001 && latestBidMajor !== null
-      ? ((latestBidMajor - bidAvgMajor) / bidAvgMajor) * 100
-      : null;
-
-  const buyTrigger = validAsks.length >= 2 && askVsAvgPct !== null && askVsAvgPct <= -5;
-  const sellTrigger = validBids.length >= 2 && bidVsAvgPct !== null && bidVsAvgPct >= 5;
-  // Review B-139: Label averages with actual sampled week span (`Nw avg`) instead of hardcoded `24w avg`.
-  const askSpanW = validAsks.length;
-  const bidSpanW = validBids.length;
-  const anySpanW = Math.max(askSpanW, bidSpanW);
-  let signalKind: "buy" | "sell" | "fair" | "none" = "none";
-  let signalLabel: string | null = null;
-  if (buyTrigger && (!sellTrigger || Math.abs(askVsAvgPct!) >= Math.abs(bidVsAvgPct!))) {
-    signalKind = "buy";
-    signalLabel = `Buy Signal (${Math.round(askVsAvgPct!)}% vs ${askSpanW}w avg)`;
-  } else if (sellTrigger) {
-    signalKind = "sell";
-    signalLabel = `Sell Signal (+${Math.round(bidVsAvgPct!)}% vs ${bidSpanW}w avg)`;
-  } else if (validAsks.length >= 2 || validBids.length >= 2) {
-    signalKind = "fair";
-    signalLabel = `Near ${anySpanW}w Avg`;
-  }
-
-  return {
-    goodLabel,
-    rowsNewestFirst: rows,
-    askSparkline: buildSparkline(askValues),
-    bidSparkline: buildSparkline(bidValues),
-    latestAsk: rows[0]?.askText ?? "—",
-    latestBid: rows[0]?.bidText ?? "—",
-    askRange:
-      validAsks.length > 0
-        ? `${Math.min(...validAsks).toFixed(2)} – ${Math.max(...validAsks).toFixed(2)}`
-        : "—",
-    bidRange:
-      validBids.length > 0
-        ? `${Math.min(...validBids).toFixed(2)} – ${Math.max(...validBids).toFixed(2)}`
-        : "—",
-    askAvgMajor,
-    bidAvgMajor,
-    askVsAvgPct,
-    bidVsAvgPct,
-    signalKind,
-    signalLabel,
-  };
-}
-
-export const DEPTH_HEAD_RE = /^([a-z0-9_]+):([a-z0-9_]+)\s+in\s+([a-z0-9_-]+)$/i;
-export const DEPTH_TAPE_RE =
-  /^last\s+trade:\s*(.+?)\s{2,}band:\s*(.+?)\.\.(.+?)\s{2,}volume\s*\((\d+)\s*d\):\s*(.+)$/i;
-export const DEPTH_LINE_RE = /^depth:\s*(.+)$/i;
-
-/**
- * Wave NL: Folds `+market/depth` multi-line server replies into a dedicated store buffer.
- */
-export function foldMarketDepthLines(acc: readonly string[], rawBlock: string): string[] | null {
-  const lines = rawBlock
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-  if (lines.length === 0) return null;
-
-  let next = [...acc];
-  let changed = false;
-  for (const line of lines) {
-    if (DEPTH_HEAD_RE.test(line)) {
-      next = [line];
-      changed = true;
-    } else if (next.length > 0 && (DEPTH_TAPE_RE.test(line) || DEPTH_LINE_RE.test(line))) {
-      next.push(line);
-      changed = true;
-    }
-  }
-  return changed ? next : null;
-}
-
 export function isValidHullDbref(hullRef: string | null | undefined): boolean {
   return typeof hullRef === "string" && /^#\d+$/.test(hullRef.trim());
 }
@@ -235,13 +32,6 @@ export const YARD_COMMISSION_RE =
 // `{seller} lists you {qty} {good} at {price} each for order {n}; buy again to take it.`
 export const PRIVATE_ASK_LISTED_RE =
   /^(.+?)\s+lists\s+you\s+(\d+)\s+([A-Za-z0-9_.:-]+)\s+at\s+(.+?)\s+each\s+for\s+order\s+(\d+);/i;
-
-export const DEBT_ROW_RE =
-  /^\s*#(\d+)\s+(.+?)\s+to\s+(.+?)\s+\((due|delinquent)\)\s*(?:—|--|-)?\s*\+debts\/pay\s+\d+\s*$/i;
-// The Registry's own line on `+record`, from its first word to its last (`tacsim/src/port/record.rs`).
-// A name or a note that only holds the words `fine #12 of …` is not one.
-export const FINE_ROW_RE =
-  /^\s*[^:]+: .+?, proven by .+? IC; fine #(\d+) of (.+?), (past its grace|due)\b.*?\(\+debts\/pay \1\)\.$/;
 
 /**
  * Rolling line accumulator for `+market/jobs` & `+sortie/crew` replies. A line that names the
@@ -307,30 +97,6 @@ export function foldIndustryOrderLines(current: readonly string[], rawLine: stri
   ) {
     const next = [...current, trimmed];
     if (next.length > 64) next.splice(0, next.length - 64);
-    return next;
-  }
-  return null;
-}
-
-/**
- * Rolling line accumulator for `+debts` and `+debts/pay` confirmations.
- */
-export function foldDebtLines(current: readonly string[], rawLine: string): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/);
-  if (sublines.some((l) => /^Your debts:?$/i.test(l.trim()) || /^You owe nothing\.?$/i.test(l.trim()))) {
-    return [trimmed];
-  }
-  const paidMatch = /^Debt #(\d+) paid:/i.exec(trimmed);
-  if (paidMatch && paidMatch[1]) {
-    const paidId = paidMatch[1];
-    const filtered = current.filter((ln) => !new RegExp(`#${paidId}\\b`).test(ln));
-    return filtered.length === 0 ? ["You owe nothing."] : filtered;
-  }
-  if (sublines.some((l) => DEBT_ROW_RE.test(l.trim()) || FINE_ROW_RE.test(l.trim()))) {
-    const next = [...current, trimmed];
-    if (next.length > 48) next.splice(0, next.length - 48);
     return next;
   }
   return null;
@@ -606,14 +372,6 @@ export function foldActiveContractsLines(
   return next;
 }
 
-export const MINE_BID_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+wanted\s+(\d+)\s+[×x]\s+(.+?)\s+\[([^\]]+)\](.*)$/i;
-export const MINE_ASK_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+(\d+)\s+[×x]\s+(.+?)\s+\[([^\]]+)\](.*)$/i;
-export const MINE_COUNT_RE = /^You\s+hold\s+(\d+)\s+of\s+the\s+(\d+)\s+listings/i;
-export const OPEN_QUOTE_ROW_RE = /^#(\d+)\s+(\d+\s+[×x]\s+.+?\s+=\s+[^—]+?)\s+[—-]\s+(.+)$/i;
-const LISTING_WITHDRAWN_RE = /^(?:Withdrew\s+(?:bid\s+)?#(\d+)|Bid\s+#(\d+)\s+withdrawn)/i;
-export const PERSONAL_MARKET_NOTICE_RE =
-  /^(?:Usage:\s*\+market\/(?:post|bid)\b|No such (?:lot|vault|player|listing)\.|That lot is held\b|You do not act for\b|Listed for sale as #\d+|Put the .+ up for sale as #\d+|Bid #\d+:)/i;
-
 export const INV_LOTS_HEAD_RE = /^Lots\s+at\s+(vault#(\d+)|[^:]+):$/i;
 export const INV_LOT_ROW_RE =
   /^(lot#[0-9a-f]{16})\s+[—-]\s+(\d+)\s+(\S+)\s+\(grade\s+(\d+)\)$/i;
@@ -650,120 +408,6 @@ export function foldInventoryLotsLines(
   const next = [...current, trimmed];
   if (next.length > 80) next.splice(0, next.length - 80);
   return next;
-}
-
-export const MARKET_SHOW_SUPPLY_RE = /^supply:\s*(.+)$/i;
-
-export function foldMarketDirectoryLines(
-  current: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  const hasShow = sublines.some(
-    (l) =>
-      MARKET_SHOW_SUPPLY_RE.test(l) ||
-      MINE_ASK_ROW_RE.test(l) ||
-      MINE_BID_ROW_RE.test(l) ||
-      /^No such listing\.?$/i.test(l),
-  );
-  if (!hasShow) return null;
-
-  const next = [...current, trimmed];
-  if (next.length > 64) next.splice(0, next.length - 64);
-  return next;
-}
-
-/** More than the longest reply has, since a row without its header is not the player's own. */
-const PERSONAL_MARKET_LINES = 512;
-
-/**
- * Wave G: Rolling accumulator for `+market/mine` & `+market/orders` replies.
- */
-export function foldPersonalMarketLines(
-  current: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  const wm = LISTING_WITHDRAWN_RE.exec(trimmed);
-  if (wm && (wm[1] || wm[2])) {
-    const id = (wm[1] || wm[2])!;
-    const dropRe = new RegExp(`^#${id}\\b`);
-    // Review B-55: only prune matching listing rows (ask/bid), never an open quote with the same `#id`.
-    return current.filter(
-      (blk) =>
-        !blk.split(/\r?\n/).some((raw) => {
-          const l = raw.trim();
-          return dropRe.test(l) && (MINE_ASK_ROW_RE.test(l) || MINE_BID_ROW_RE.test(l));
-        }),
-    );
-  }
-
-  if (sublines.some((l) => /^You have nothing listed\.?$/i.test(l))) {
-    const ordersOnly = current.filter((blk) =>
-      blk.split(/\r?\n/).some((l) => OPEN_QUOTE_ROW_RE.test(l.trim())),
-    );
-    return [...ordersOnly, "You have nothing listed."];
-  }
-  if (sublines.some((l) => /^You have no orders\.?$/i.test(l))) {
-    const listingsOnly = current.filter((blk) =>
-      blk.split(/\r?\n/).some(
-        (l) =>
-          /^Your listings:?$/i.test(l.trim()) ||
-          /^Listed as\s+.+:$/i.test(l.trim()) ||
-          MINE_ASK_ROW_RE.test(l.trim()) ||
-          MINE_BID_ROW_RE.test(l.trim()) ||
-          MINE_COUNT_RE.test(l.trim()),
-      ),
-    );
-    return [...listingsOnly, "You have no orders."];
-  }
-  if (sublines.some((l) => /^Your listings:?$/i.test(l))) {
-    const ordersOnly = current.filter((blk) =>
-      blk.split(/\r?\n/).some((l) => OPEN_QUOTE_ROW_RE.test(l.trim())),
-    );
-    return [...ordersOnly, trimmed];
-  }
-  if (sublines.some((l) => /^Listed as\s+.+:$/i.test(l))) {
-    return [...current, trimmed].slice(-PERSONAL_MARKET_LINES);
-  }
-
-  // Review B-20: Accept listing rows ONLY while inside an active `"Your listings:"` or
-  // `"Listed as <org>:"` block so `+market/list` rows from other sellers never enter My Market Desk.
-  const lastBlock = current.length > 0 ? current[current.length - 1] ?? "" : "";
-  const lastLines = lastBlock
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const lastLine = lastLines.length > 0 ? lastLines[lastLines.length - 1] ?? "" : "";
-  const inPersonalListingsBlock =
-    /^Your listings:?$/i.test(lastLine) ||
-    /^Listed as\s+.+:$/i.test(lastLine) ||
-    MINE_ASK_ROW_RE.test(lastLine) ||
-    MINE_BID_ROW_RE.test(lastLine);
-
-  const isCountOrQuote = sublines.some(
-    (l) => MINE_COUNT_RE.test(l) || OPEN_QUOTE_ROW_RE.test(l) || PERSONAL_MARKET_NOTICE_RE.test(l),
-  );
-  const isListingRow =
-    inPersonalListingsBlock &&
-    sublines.every(
-      (l) =>
-        MINE_BID_ROW_RE.test(l) ||
-        MINE_ASK_ROW_RE.test(l) ||
-        MINE_COUNT_RE.test(l) ||
-        /^Listed as\s+.+:$/i.test(l),
-    );
-  if (!isCountOrQuote && !isListingRow) return null;
-
-  return [...current, trimmed].slice(-PERSONAL_MARKET_LINES);
 }
 
 export const BAY_STANDS_RE = /^(.+?)\s*\((#\d+)\)\s+stands\s+in\s+a\s+(.+?)\.?$/i;
@@ -958,14 +602,6 @@ export function foldCoreLines(current: readonly string[], rawLine: string): stri
   return null;
 }
 
-export interface ParsedCreditSummary {
-  hasAccount: boolean;
-  postedText: string;
-  heldText: string;
-  availableText: string;
-  heldMinor: number;
-}
-
 export type LicenseBadgeState = "none" | "active" | "grace" | "lapsed" | "suspended" | "preview";
 
 export interface ParsedLicenseStatus {
@@ -980,12 +616,9 @@ export interface ParsedLicenseStatus {
 }
 
 export interface ParsedAccountStanding {
-  credit: ParsedCreditSummary | null;
   license: ParsedLicenseStatus | null;
 }
 
-const CREDIT_LINE_RE = /^Credit:\s*([^,]+?)\s+posted,\s*([^,]+?)\s+held,\s*(.+?)\s+available\.?$/i;
-const CREDIT_NONE_RE = /^No\s+credit\s+account\s+is\s+open\s+in\s+your\s+name\.?$/i;
 const LIC_NONE_RE = /^You\s+hold\s+no\s+prospecting\s+license\.\s*(.+)$/i;
 const LIC_ACTIVE_RE =
   /^Your\s+prospecting\s+license\s+from\s+the\s+([^,]+),\s*account\s+#([^:]+):\s*in\s+force\s+until\s+([^(]+?)\s*\((\d+)\s+IC\s+days\s+left\)/i;
@@ -1000,7 +633,7 @@ const LIC_BOUGHT_RE =
   /^The\s+(.+?)\s+(?:licenses\s+you\s+to\s+prospect\s+at\s+its\s+sites\s+until|extends\s+your\s+license\s+to)\s+(.+?):\s*([\d.,]+\s*cr)\s+paid/i;
 
 /**
- * Wave J: Rolling accumulator for `+credit` and `+license` status lines.
+ * Wave J: Rolling accumulator for `+license` status lines.
  */
 export function foldAccountStandingLines(
   current: readonly string[],
@@ -1011,7 +644,6 @@ export function foldAccountStandingLines(
   const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (sublines.length === 0) return null;
 
-  const isCredit = sublines.some((l) => CREDIT_LINE_RE.test(l) || CREDIT_NONE_RE.test(l));
   const isLicense = sublines.some(
     (l) =>
       LIC_NONE_RE.test(l) ||
@@ -1022,15 +654,11 @@ export function foldAccountStandingLines(
       LIC_PREVIEW_RE.test(l) ||
       LIC_BOUGHT_RE.test(l),
   );
-  if (!isCredit && !isLicense) return null;
+  if (!isLicense) return null;
 
   const filtered = current.filter((existing) => {
     const subs = existing.split(/\r?\n/).map((l) => l.trim());
-    if (isCredit && subs.some((l) => CREDIT_LINE_RE.test(l) || CREDIT_NONE_RE.test(l))) {
-      return false;
-    }
     if (
-      isLicense &&
       subs.some(
         (l) =>
           LIC_NONE_RE.test(l) ||
@@ -1051,39 +679,15 @@ export function foldAccountStandingLines(
 }
 
 /**
- * Wave J: Parses verbatim `+credit` & `+license` lines into compact visual account standing badges.
+ * Wave J: Parses verbatim `+license` lines into a compact visual badge.
  */
 export function parseAccountStandingLines(lines: readonly string[]): ParsedAccountStanding {
-  let credit: ParsedCreditSummary | null = null;
   let license: ParsedLicenseStatus | null = null;
 
   for (const rawBlock of lines) {
     for (const rawLine of rawBlock.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line) continue;
-
-      const cm = CREDIT_LINE_RE.exec(line);
-      if (cm && cm[1] && cm[2] && cm[3]) {
-        credit = {
-          hasAccount: true,
-          postedText: cm[1].trim(),
-          heldText: cm[2].trim(),
-          availableText: cm[3].trim(),
-          heldMinor: parseCreditsMinor(cm[2]),
-        };
-        continue;
-      }
-
-      if (CREDIT_NONE_RE.test(line)) {
-        credit = {
-          hasAccount: false,
-          postedText: "0.00cr",
-          heldText: "0.00cr",
-          availableText: "0.00cr",
-          heldMinor: 0,
-        };
-        continue;
-      }
 
       const am = LIC_ACTIVE_RE.exec(line);
       if (am && am[1] && am[2] && am[3] && am[4]) {
@@ -1195,7 +799,7 @@ export function parseAccountStandingLines(lines: readonly string[]): ParsedAccou
     }
   }
 
-  return { credit, license };
+  return { license };
 }
 
 export const CREW_FIT_CLEAR_RE = /^Crew:\s*fit;\s*the\s+field\s+has\s+nothing\s+on\s+you\.?$/i;
@@ -2341,27 +1945,6 @@ export interface ParsedMindCheckReport {
   fault: string;
 }
 
-export interface ParsedMindProvingRun {
-  id: string;
-  status: string;
-  games: number;
-  unitMinutes: string;
-  isDetailed: boolean;
-  provingCommand: string;
-  reportCommand: string | null;
-  cancelCommand: string | null;
-  forgetCommand: string;
-}
-
-export interface ParsedMindProvingReport {
-  runId: string;
-  page: number;
-  totalPages: number;
-  lines: string[];
-  prevCommand: string | null;
-  nextCommand: string | null;
-}
-
 export interface ParsedJourneyAndMindWorkshopDesk {
   journeys: ParsedCarrierJourneyRow[];
   journeysEmpty: boolean;
@@ -2371,9 +1954,6 @@ export interface ParsedJourneyAndMindWorkshopDesk {
   draftInfo: ParsedMindDraftInfo | null;
   checkReports: ParsedMindCheckReport[];
   pendingReserveFileCommand: string | null;
-  provingRuns: ParsedMindProvingRun[];
-  provingRunsEmpty: boolean;
-  provingReport: ParsedMindProvingReport | null;
   latestNotice: string | null;
   hasData: boolean;
 }
@@ -2413,33 +1993,11 @@ const MIND_CHECK_REPORT_RE =
   /^(\S+)\s+(armed|unarmed):\s+ops\s+(\d+);\s+fees\s+(\d+);\s+(\d+)\s+intents;\s+fault\s+(.+?)\.?$/i;
 const MIND_RESERVE_FILE_RE =
   /^Reserving a charter for this filing first\. Once that is confirmed, type\s+(@mind\/file\s+.+?)\s+again\.$/i;
-const MIND_PROVE_RUN_RE =
-  /^Run\s+(\d+):\s+([A-Za-z0-9_-]+);\s+(\d+)\s+(paired\s+)?games;\s+([0-9.]+)\s+unit-minutes(?:\s+charged)?\.$/i;
-const MIND_REPORT_HEAD_RE = /^Run\s+(\d+)\s+report,\s+page\s+(\d+)\/(\d+)\.$/i;
 const MIND_LIST_LINE_RE =
   /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?(?:,\s*[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?)*$/;
 
 const JOURNEY_MIND_NOTICE_RE =
-  /^(?:No carrier journeys\.|No journey\.|Nothing was written\.|Carrier journeys:|No authored minds\.|Mind draft created\.|Owned draft copied\.|Working library entry removed\.|Draft removal requested\.|Library lifecycle change saved\.|Pruned \d+ unreferenced owned revisions|Launch draft imported\.|Authoring job \d+ queued\.|Reserving a charter for this filing first\.|Filing .+? as .+\.|Filing .+? on the line of filed mind \d+\.|Withdrawing filed revision \d+\.|Your claim is filed\.|The Registry is already working|The owned Registry computation is unavailable\.|You have no saved revision |.+? has no finished Registry rating\.|You own no filed mind \d+\.|No retained proving runs\.|Proving preparation queued\.|Cancellation recorded;|Proving run forgotten\.)/i;
-
-function isInsideOpenReport(prev: readonly string[]): boolean {
-  for (let i = prev.length - 1; i >= 0; i -= 1) {
-    const line = (prev[i] ?? "").trim();
-    if (!line) continue;
-    if (MIND_REPORT_HEAD_RE.test(line)) {
-      return prev.length - 1 - i < 15;
-    }
-    if (
-      JOURNEY_DETAIL_HEAD_RE.test(line) ||
-      MIND_PROVE_RUN_RE.test(line) ||
-      MIND_INFO_RE.test(line) ||
-      /^Carrier journeys:$/i.test(line)
-    ) {
-      return false;
-    }
-  }
-  return false;
-}
+  /^(?:No carrier journeys\.|No journey\.|Nothing was written\.|Carrier journeys:|No authored minds\.|Mind draft created\.|Owned draft copied\.|Working library entry removed\.|Draft removal requested\.|Library lifecycle change saved\.|Pruned \d+ unreferenced owned revisions|Launch draft imported\.|Authoring job \d+ queued\.|Reserving a charter for this filing first\.|Filing .+? as .+\.|Filing .+? on the line of filed mind \d+\.|Withdrawing filed revision \d+\.|Your claim is filed\.|The Registry is already working|The owned Registry computation is unavailable\.|You have no saved revision |.+? has no finished Registry rating\.|You own no filed mind \d+\.)/i;
 
 export function foldJourneyAndMindWorkshopLines(
   prev: readonly string[],
@@ -2460,18 +2018,14 @@ export function foldJourneyAndMindWorkshopLines(
     MIND_SAVED_RE.test(s) ||
     MIND_CHECK_REPORT_RE.test(s) ||
     MIND_RESERVE_FILE_RE.test(s) ||
-    MIND_PROVE_RUN_RE.test(s) ||
-    MIND_REPORT_HEAD_RE.test(s) ||
     JOURNEY_MIND_NOTICE_RE.test(s);
 
-  const inReport = isInsideOpenReport(prev);
   const looksLikeDraftList =
     !isKnownStructured &&
-    !inReport &&
     MIND_LIST_LINE_RE.test(s) &&
     !/^(?:Queued|Done|OK|Yes|No|None)$/i.test(s);
 
-  if (!isKnownStructured && !looksLikeDraftList && !inReport) return null;
+  if (!isKnownStructured && !looksLikeDraftList) return null;
 
   const next = prev.slice(-119);
   next.push(rawLine);
@@ -2489,10 +2043,6 @@ export function parseJourneyAndMindWorkshopLines(
   let draftInfo: ParsedMindDraftInfo | null = null;
   const checkReports: ParsedMindCheckReport[] = [];
   let pendingReserveFileCommand: string | null = null;
-  const runMap = new Map<string, ParsedMindProvingRun>();
-  let provingRunsEmpty = false;
-  let provingReport: ParsedMindProvingReport | null = null;
-  let activeReportLinesRemaining = 0;
   let latestNotice: string | null = null;
 
   for (const raw of lines) {
@@ -2503,26 +2053,22 @@ export function parseJourneyAndMindWorkshopLines(
       journeyMap.clear();
       journeysEmpty = true;
       latestNotice = s;
-      activeReportLinesRemaining = 0;
       continue;
     }
     if (/^No journey\.$/i.test(s)) {
       journeyDetail = null;
       latestNotice = s;
-      activeReportLinesRemaining = 0;
       continue;
     }
     if (/^Carrier journeys:$/i.test(s)) {
       journeyMap.clear();
       journeysEmpty = false;
-      activeReportLinesRemaining = 0;
       continue;
     }
 
     const mJRow = s.match(JOURNEY_LIST_ROW_RE);
     if (mJRow) {
       journeysEmpty = false;
-      activeReportLinesRemaining = 0;
       const carrier = mJRow[2]!.trim();
       const id = mJRow[1]!;
       journeyMap.set(id, {
@@ -2539,7 +2085,6 @@ export function parseJourneyAndMindWorkshopLines(
 
     const mJDet = s.match(JOURNEY_DETAIL_HEAD_RE);
     if (mJDet) {
-      activeReportLinesRemaining = 0;
       journeyDetail = {
         isPlanned: mJDet[1]!.toLowerCase() === "planned",
         id: mJDet[2]!,
@@ -2597,13 +2142,11 @@ export function parseJourneyAndMindWorkshopLines(
       draftNames = [];
       draftsEmpty = true;
       latestNotice = s;
-      activeReportLinesRemaining = 0;
       continue;
     }
 
     const mInfo = s.match(MIND_INFO_RE);
     if (mInfo) {
-      activeReportLinesRemaining = 0;
       draftsEmpty = false;
       const name = mInfo[1]!.trim();
       draftInfo = {
@@ -2627,7 +2170,6 @@ export function parseJourneyAndMindWorkshopLines(
 
     const mCheck = s.match(MIND_CHECK_REPORT_RE);
     if (mCheck) {
-      activeReportLinesRemaining = 0;
       checkReports.push({
         picture: mCheck[1]!,
         armed: mCheck[2]!.toLowerCase() === "armed",
@@ -2659,62 +2201,7 @@ export function parseJourneyAndMindWorkshopLines(
       continue;
     }
 
-    if (/^No retained proving runs\.$/i.test(s)) {
-      runMap.clear();
-      provingRunsEmpty = true;
-      latestNotice = s;
-      activeReportLinesRemaining = 0;
-      continue;
-    }
-
-    const mRun = s.match(MIND_PROVE_RUN_RE);
-    if (mRun) {
-      provingRunsEmpty = false;
-      activeReportLinesRemaining = 0;
-      const id = mRun[1]!;
-      const status = mRun[2]!;
-      const isComplete = /^complete$/i.test(status);
-      // `terminal` in `crates/tacsim/src/minds/bulk/model.rs`; a run that is being canceled takes no second cancel.
-      const canCancel = !/^(?:complete|failed|cancelled|interrupted|cancelrequested)$/i.test(status);
-      runMap.set(id, {
-        id,
-        status,
-        games: Number.parseInt(mRun[3]!, 10) || 0,
-        unitMinutes: mRun[5]!,
-        isDetailed: Boolean(mRun[4]),
-        provingCommand: `@mind/proving ${id}`,
-        reportCommand: isComplete ? `@mind/report ${id}` : null,
-        cancelCommand: canCancel ? `@mind/cancel ${id}` : null,
-        forgetCommand: `@mind/forget ${id}`,
-      });
-      continue;
-    }
-
-    const mRepHead = s.match(MIND_REPORT_HEAD_RE);
-    if (mRepHead) {
-      const runId = mRepHead[1]!;
-      const page = Number.parseInt(mRepHead[2]!, 10) || 1;
-      const totalPages = Number.parseInt(mRepHead[3]!, 10) || 1;
-      provingReport = {
-        runId,
-        page,
-        totalPages,
-        lines: [],
-        prevCommand: page > 1 ? `@mind/report ${runId} ${page - 1}` : null,
-        nextCommand: page < totalPages ? `@mind/report ${runId} ${page + 1}` : null,
-      };
-      activeReportLinesRemaining = 15;
-      continue;
-    }
-
-    if (activeReportLinesRemaining > 0 && provingReport && !JOURNEY_MIND_NOTICE_RE.test(s)) {
-      provingReport.lines.push(s);
-      activeReportLinesRemaining -= 1;
-      continue;
-    }
-
     if (JOURNEY_MIND_NOTICE_RE.test(s)) {
-      activeReportLinesRemaining = 0;
       latestNotice = s;
       continue;
     }
@@ -2732,7 +2219,6 @@ export function parseJourneyAndMindWorkshopLines(
   }
 
   const journeys = [...journeyMap.values()];
-  const provingRuns = [...runMap.values()];
   const hasData =
     journeys.length > 0 ||
     journeysEmpty ||
@@ -2742,9 +2228,6 @@ export function parseJourneyAndMindWorkshopLines(
     draftInfo !== null ||
     checkReports.length > 0 ||
     pendingReserveFileCommand !== null ||
-    provingRuns.length > 0 ||
-    provingRunsEmpty ||
-    provingReport !== null ||
     latestNotice !== null;
 
   return {
@@ -2756,9 +2239,6 @@ export function parseJourneyAndMindWorkshopLines(
     draftInfo,
     checkReports,
     pendingReserveFileCommand,
-    provingRuns,
-    provingRunsEmpty,
-    provingReport,
     latestNotice,
     hasData,
   };
@@ -2816,7 +2296,6 @@ const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegEx
   { desk: "treasuryDesk", command: "@hold/list", rows: [TREASURY_HOLD_ROW_RE, /^No holds\.$/i] },
   { desk: "treasuryDesk", command: "@obligation/list", rows: [TREASURY_OBLIGATION_ROW_RE, /^No obligations\.$/i] },
   { desk: "treasuryDesk", command: "@contract/list", rows: [TREASURY_CONTRACT_ROW_RE, /^No contracts\.$/i] },
-  { desk: "personalMarket", command: "+market/orders", rows: [OPEN_QUOTE_ROW_RE, /^You have no orders\.$/i] },
   { desk: "fleetCustody", command: "@asset/list", rows: [FLEET_ASSET_ROW_RE, /^No assets\.$/i], more: FLEET_ASSET_MORE_RE },
   { desk: "fleetCustody", command: "@vault/list", rows: [FLEET_VAULT_ROW_RE, /^No vaults\.$/i] },
   { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
@@ -2862,23 +2341,3 @@ export function startDeskList(
   return lines;
 }
 
-/** The answer when the server keeps no history of a good at that port (`HISTORY_NONE`). */
-export const MARKET_HISTORY_NONE_RE = /^No price history is kept here for (.+) yet\.$/;
-
-/** The first line of another port's daily bulletin, which a player gets there in place of its history (Q-53-10). */
-export const BULLETIN_HEAD_RE = /, from the daily bulletin, \d+ IC hours old\. /;
-
-/** What a loaded history is of: the good's code, and the venue that it was asked of. */
-export interface MarketHistorySource {
-  goodId: string;
-  venueId: string;
-}
-
-/**
- * What `+market/history` asks for, or null when the line is no such question. With no market named the server
- * answers for the port here. Its heading says "here" for any port, so only the question tells the venue (53a B-097).
- */
-export function marketHistoryAsked(rawCmd: string, venueHere: string): MarketHistorySource | null {
-  const asked = /^\+market\/history\s+(?:tacsim:)?(\S+)(?:\s+market=(\S+))?$/i.exec((rawCmd ?? "").trim());
-  return asked ? { goodId: asked[1]!, venueId: (asked[2] ?? venueHere).toLowerCase() } : null;
-}
