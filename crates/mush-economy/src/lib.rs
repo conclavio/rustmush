@@ -340,7 +340,7 @@ pub use api::{
 };
 pub use commands::{
     ASSET_PAGE_VISIT, may_view_account, may_view_account_by_right, may_view_asset, may_view_hold,
-    may_view_obligation, may_view_vault,
+    may_view_obligation, may_view_vault, may_view_vault_by_right,
 };
 pub use obligation::{Arrears, PLAYER_OWED_MIN_GRACE};
 // E6a step 1 (E5b-D36/D37): the parsing and existence-hiding helpers a ruleset

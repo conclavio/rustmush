@@ -1,5 +1,6 @@
 //! **Which lots lie where** (doc 53c CL.18): the index by place gives what a walk of every lot
 //! finds, after moves, deletes and a restart, and a reader is never told less because it is behind.
+//! Whoever listens is told of each place whose lots a commit changed (CL.28d).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use mush_core::{
 use mush_economy::{ExternalRef, VaultId};
 use mush_inventory::{
     EndpointRef, Grade, InventoryError, InventoryFamilies, InventoryHandleCell, InventoryModule,
-    InventoryStore, Lineage, Lot, LotCensus, LotId, indexed_lots_at, lots_at,
+    InventoryStore, Lineage, Lot, LotCensus, LotId, LotWatch, indexed_lots_at, lots_at,
 };
 use mush_testkit::TestWorld;
 use serde_json::Value;
@@ -52,7 +53,19 @@ impl GameModule for Asker {
     }
 }
 
+/// Keeps each place that it is told of.
+#[derive(Clone, Debug, Default)]
+struct Ear(Arc<Mutex<Vec<u64>>>);
+
+impl LotWatch for Ear {
+    fn lots_changed(&self, _: &mut mush_core::World, endpoint: EndpointRef) {
+        let mut heard = self.0.lock().expect("nobody panicked");
+        heard.push(endpoint.vault().0);
+    }
+}
+
 struct Rig {
+    ear: Ear,
     tw: TestWorld,
     families: InventoryFamilies,
     told: Arc<Mutex<BTreeMap<u64, Vec<u64>>>>,
@@ -63,7 +76,9 @@ struct Rig {
 fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
     let cell = InventoryHandleCell::default();
     let told = Arc::default();
+    let ear = Ear::default();
     let inventory = InventoryModule::new()
+        .with_lot_watch(Arc::new(ear.clone()))
         .with_handle_cell(Arc::clone(&cell))
         .with_quantity_delegates(["asker"]);
     let asker = Asker {
@@ -79,6 +94,7 @@ fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
         .expect("the records load");
     tw.modules_loaded(HashMap::new());
     Rig {
+        ear,
         tw,
         families: cell.get().expect("registered").clone(),
         told,
@@ -206,6 +222,43 @@ fn a_lot(id: u64, vault: u64) -> Lot {
         0,
     )
     .expect("a lot")
+}
+
+/// **Each place that a commit touched is told of once** (doc 53c §4): the one that a lot left and the
+/// one that it came to, and where a lot begins or ceases to be held. A change of a pool alone is
+/// none.
+#[test]
+fn a_change_of_lots_is_told_with_the_places_that_it_touched() {
+    let mut rig = boot(BTreeMap::new());
+    let heard = |rig: &Rig| std::mem::take(&mut *rig.ear.0.lock().expect("nobody panicked"));
+    rig.make(true, 1, [5, 3]);
+    rig.make(true, 2, [4]);
+    assert_eq!(heard(&rig), [1, 2]);
+    rig.commit(true, |families, txn| {
+        families
+            .relocate_lots(txn, &[LotId(3), LotId(5)], at(1), at(3))
+            .map(drop)
+    });
+    assert_eq!(heard(&rig), [1, 3]);
+    rig.commit(true, |families, txn| {
+        families
+            .hold_lot(txn, at(3), LotId(5), "listing/7")
+            .map(drop)
+    });
+    assert_eq!(heard(&rig), [3]);
+    rig.commit(true, |families, txn| {
+        families.release_lot(txn, LotId(5), "listing/7")
+    });
+    assert_eq!(heard(&rig), [3]);
+    rig.commit(true, |families, txn| {
+        families.dissolve(txn, at(3), LotId(3)).map(drop)
+    });
+    assert_eq!(heard(&rig), [3]);
+    rig.commit(true, |families, txn| {
+        let metals = CanonicalId::new("metals").expect("a good");
+        families.transfer(txn, at(3), at(4), &metals, 2).map(drop)
+    });
+    assert_eq!(heard(&rig), [0; 0]);
 }
 
 #[test]

@@ -898,9 +898,13 @@ pub(crate) fn refusal_named(
 /// question instead of keeping a second, disagreeing copy of it.
 #[must_use]
 pub fn may_view_vault(w: &World, actor: ObjId, id: VaultId) -> bool {
-    if api::is_staff(w, actor) {
-        return true;
-    }
+    api::is_staff(w, actor) || may_view_vault_by_right(w, actor, id)
+}
+
+/// [`may_view_vault`] without what staff may read for being staff: whether what lies in the vault is
+/// `actor`'s own to follow, for a list of it.
+#[must_use]
+pub fn may_view_vault_by_right(w: &World, actor: ObjId, id: VaultId) -> bool {
     let Some(store) = w.module_state::<EconomyStore>() else {
         return false;
     };
