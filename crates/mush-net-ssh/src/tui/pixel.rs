@@ -906,6 +906,30 @@ impl PixelView {
         )
     }
 
+    /// The locked contact, when `+helm/approach` takes it.
+    fn approachable_lock(&self) -> Option<&str> {
+        self.space_snap.lock_id.as_deref().filter(|lid| {
+            self.space_contacts
+                .iter()
+                .any(|c| c.id.eq_ignore_ascii_case(lid) && c.can_helm_approach())
+        })
+    }
+
+    /// Order `match` or `intercept` against the lock, or say why the server refuses it now.
+    fn order_guidance(&mut self, mode: &str) {
+        let bridge = &self.space_snap.bridge;
+        let gate = if mode == "match" {
+            &bridge.match_lock
+        } else {
+            &bridge.intercept
+        };
+        if gate.can {
+            self.orders.push(format!("+helm/guidance {mode}"));
+        } else if let Some(why) = &gate.why {
+            self.notices.push(why.clone());
+        }
+    }
+
     /// Choose the next (`dir` 1) or previous rock of the cluster, by name.
     fn choose_rock(&mut self, dir: i8) {
         let mut rocks: Vec<&str> = self
@@ -2165,10 +2189,12 @@ impl PixelView {
                     self.orders.push("+helm/decouple".to_string());
                 }
                 Key::Char('o' | 'O' | 'b' | 'B')
-                    if !wrecked && !docking && self.space_snap.bridge.takes_no_guidance() =>
+                    if !wrecked
+                        && !docking
+                        && self.space_snap.bridge.takes_no_course_guidance() =>
                 {
                     self.notices.push(
-                        "Guidance modes work only in free flight. On a passage to a port, press u to decouple first."
+                        "Prograde and retrograde work only in free flight. On a passage to a port, press u to decouple first."
                             .to_string(),
                     );
                 }
@@ -2177,6 +2203,17 @@ impl PixelView {
                 }
                 Key::Char('b' | 'B') if !wrecked && !docking && !zero_dv => {
                     self.orders.push("+helm/guidance retrograde".to_string());
+                }
+                // Q-53-15: in an encounter `h` matches the lock and `y` intercepts it. A derelict that is
+                // locked is approached, as below.
+                Key::Char('h' | 'H') if self.space_snap.bridge.in_encounter() => {
+                    self.order_guidance("match");
+                }
+                Key::Char('y' | 'Y')
+                    if self.space_snap.bridge.in_encounter()
+                        && self.approachable_lock().is_none() =>
+                {
+                    self.order_guidance("intercept");
                 }
                 // B-09: `+helm/match` only accepts cluster asteroid pockets (`A|B|C`), never ships.
                 Key::Char('h' | 'H') if !wrecked && !docking && !zero_dv => {
@@ -2187,13 +2224,9 @@ impl PixelView {
                 }
                 // B-30: `+helm/approach` only accepts disabled derelicts or cluster pockets (`A|B|C`).
                 Key::Char('y' | 'Y') if !wrecked && !docking && !zero_dv => {
-                    let locked = self.space_snap.lock_id.as_deref().filter(|lid| {
-                        self.space_contacts
-                            .iter()
-                            .any(|c| c.id.eq_ignore_ascii_case(lid) && c.can_helm_approach())
-                    });
-                    let to =
-                        locked.or_else(|| self.target_rock(&self.space_contacts, &self.space_snap));
+                    let to = self
+                        .approachable_lock()
+                        .or_else(|| self.target_rock(&self.space_contacts, &self.space_snap));
                     if let Some(order) = to.map(|id| format!("+helm/approach {id}")) {
                         self.orders.push(order);
                     }
@@ -3029,13 +3062,19 @@ impl PixelView {
                 "lock"
             };
             let rock = rock.map(|id| format!(" {id}")).unwrap_or_default();
+            let approach =
+                if self.space_snap.bridge.in_encounter() && self.approachable_lock().is_none() {
+                    "intercept"
+                } else {
+                    "appr"
+                };
             if let Some(hud) = match self.kind {
                 PictureKind::SpaceCockpit => Some((
                     format!(
                         "Bridge Canopy{reticle_suffix}  |  {probe}, drawing {drawing}  {w}x{h} {clock}{slow}"
                     ),
                     format!(
-                        "Tab:{tab}  h/y:match/appr{rock}  z/F1:beam  x/F2:torp(x{salvo})  c/F3:rail  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  o/b:pro/retro  m:salvo  L:copy  v:view"
+                        "Tab:{tab}  h/y:match/{approach}{rock}  z/F1:beam  x/F2:torp(x{salvo})  c/F3:rail  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  o/b:pro/retro  m:salvo  L:copy  v:view"
                     ),
                 )),
                 PictureKind::Holotank => Some((
@@ -3044,7 +3083,7 @@ impl PixelView {
                         self.look_mdeg() / 1_000
                     ),
                     format!(
-                        ",/.:rot  =/-:zoom  Tab:{tab}  h/y:match/appr{rock}  z/x/c:fire(x{salvo})  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  L:copy  v:view"
+                        ",/.:rot  =/-:zoom  Tab:{tab}  h/y:match/{approach}{rock}  z/x/c:fire(x{salvo})  g:alpha  r:scan  P:PDC  k:EMCON  X:cut  L:copy  v:view"
                     ),
                 )),
                 PictureKind::Docking => {
@@ -5345,6 +5384,56 @@ mod tests {
             let said = v.take_notices();
             assert_eq!(said.len(), 2 - sent.len(), "{said:?}");
             assert!(said.iter().all(|line| line.contains("only in free flight")));
+        }
+    }
+
+    /// Q-53-15: in an encounter `h` and `y` order `match` and `intercept` against the lock when the
+    /// frame opens them, and say the server's reason when it does not. A locked derelict is approached.
+    #[test]
+    fn cl8b_the_match_and_approach_keys_steer_against_the_lock() {
+        let t0 = Instant::now();
+        let mut v = PixelView::new();
+        v.probe_sent(t0);
+        v.graphics_reply(true);
+        assert!(v.toggle_for(PictureKind::SpaceCockpit, t0));
+        let why = "Guidance needs a locked contact that your sensors hold.";
+        let frame = |can: bool, kind: &str| {
+            let blocked = if can { None } else { Some(why) };
+            serde_json::json!({
+                "hull_pct": 100, "delta_v_mps": 500.0, "mode": "bubble",
+                "bridge": {
+                    "seat": "helm", "assigned": true, "guidance": "manual", "autopilot": null,
+                    "can_intercept": can, "intercept_blocked_text": blocked,
+                    "can_match": can, "match_blocked_text": blocked
+                },
+                "contacts": [{ "id": "corsair-1", "kind": kind, "relation": "hostile", "locked": true }],
+                "fire": { "lock_id": "corsair-1", "mounts": [] }
+            })
+        };
+        for (can, kind, orders) in [
+            (
+                true,
+                "ship",
+                vec!["+helm/guidance match", "+helm/guidance intercept"],
+            ),
+            (
+                true,
+                "derelict",
+                vec!["+helm/guidance match", "+helm/approach corsair-1"],
+            ),
+            (false, "ship", vec![]),
+        ] {
+            v.observe_space(Some(&frame(can, kind)), None);
+            let _ = v.key(Key::Char('h'), t0);
+            let _ = v.key(Key::Char('y'), t0);
+            assert_eq!(v.take_orders(), orders, "{kind}");
+            assert_eq!(v.take_notices(), vec![why; 2 - orders.len()]);
+            let hint = v.hud(None, t0).1;
+            assert_eq!(
+                hint.contains("h/y:match/intercept"),
+                kind == "ship",
+                "{hint}"
+            );
         }
     }
 

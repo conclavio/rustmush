@@ -2111,9 +2111,9 @@ namespace TacSim.UI
             _helmEmconCombatBtn = AddOpsCtrlBtn(controlsRowTop.transform, "COMBAT", new Color(0.48f, 0.22f, 0.18f), () => OnCommandSubmitted?.Invoke("+helm/emcon combat"), 0.94f);
             _helmProgradeBtn = AddOpsCtrlBtn(controlsRowTop.transform, "PROGRADE", new Color(0.16f, 0.36f, 0.46f), () => OnCommandSubmitted?.Invoke("+helm/guidance prograde"), 1.04f);
             _helmRetroBtn = AddOpsCtrlBtn(controlsRowTop.transform, "RETRO", new Color(0.20f, 0.32f, 0.44f), () => OnCommandSubmitted?.Invoke("+helm/guidance retrograde"), 0.82f);
-            _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke("+helm/guidance intercept"), 1.04f);
+            _helmInterceptBtn = AddOpsCtrlBtn(controlsRowTop.transform, "INTERCEPT", new Color(0.38f, 0.28f, 0.16f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.InterceptCommand), 1.04f);
 
-            _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke("+helm/guidance match"), 0.82f);
+            _helmMatchBtn = AddOpsCtrlBtn(controlsRowBot.transform, "MATCH", new Color(0.18f, 0.38f, 0.42f), () => OnCommandSubmitted?.Invoke(TacSimSpaceCombatTactics.MatchCommand), 0.82f);
             AddOpsCtrlBtn(controlsRowBot.transform, "BATTLE", new Color(0.56f, 0.20f, 0.18f), () =>
             {
                 foreach (var cmd in TacSimSpaceCombatTactics.BuildSpaceDoctrinePresetCommands("combat_ready"))
@@ -5907,6 +5907,9 @@ namespace TacSim.UI
 
         private enum QuickActionTone { Default, Quest, Ready, Warn, Recover }
 
+        /// <summary>The color of an act that a quest asks for, in the action bar and in a talk window.</summary>
+        private static readonly Color QuestActionColor = new Color(0.42f, 0.30f, 0.08f, 0.98f);
+
         private string _lastQuickActionKey;
         private bool? _lastQuickActionSeated;
         private bool? _lastQuickActionUnderWay;
@@ -6197,6 +6200,20 @@ namespace TacSim.UI
         public string QuestExitBreadcrumbCommand => _questBreadcrumbCommand;
         public int HighlightedQuestQuickActionCount { get; private set; }
 
+        /// <summary>
+        /// The station room whose own buttons in the action bar carry a [Q] now, or empty. The way to another room
+        /// is no act at this one's desk.
+        /// </summary>
+        public string QuestDeskRoom { get; private set; } = string.Empty;
+        public event Action<string> OnQuestDeskRoomChanged;
+
+        private void SetQuestDeskRoom(string roomEntryId)
+        {
+            if (string.Equals(QuestDeskRoom, roomEntryId, StringComparison.Ordinal)) return;
+            QuestDeskRoom = roomEntryId;
+            OnQuestDeskRoomChanged?.Invoke(roomEntryId);
+        }
+
         public void SetQuestExitBreadcrumb(string nextRoomName, string command, int hops)
         {
             string trimmedCmd = !string.IsNullOrWhiteSpace(command) ? command.Trim() : string.Empty;
@@ -6474,11 +6491,17 @@ namespace TacSim.UI
             bool questWantsRefit = hasSuggested && suggestedCmd.StartsWith("+coop/refit", StringComparison.OrdinalIgnoreCase);
             bool questWantsLease = hasSuggested && suggestedCmd.StartsWith("+tv/lease", StringComparison.OrdinalIgnoreCase);
             bool questWantsTrade = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryResolveContextualTradeNeed(_boundTradeState, out _, out _);
-            bool questWantsSailing = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out _);
+            // A captain who stands in the port that the quest names does not sail for it, unless they have
+            // still to fetch the goods that they sell there.
+            bool questWantsSailing = !needsRigRecoveryNow && QuestJournal != null && QuestJournal.TryGetActiveDestinationPort(out var questPort) &&
+                (!string.Equals(questPort.PortId, TacSimQuestJournal.InferStationPortFromRoomEntry(roomOrModeKey), StringComparison.OrdinalIgnoreCase) ||
+                 (QuestJournal.TryGetActiveTradeNeed(out var questGoods) && questGoods.WantsSell && questGoods.QuestTitle == questPort.QuestTitle &&
+                  (_boundTradeState?.GetHoldCommodityQuantity(questGoods.CommoditySlug) ?? 0) < questGoods.TargetQuantity));
             bool questWantsMining = QuestJournal != null && QuestJournal.TryGetActiveSurfaceMiningStatus(out var activeMining) && !activeMining.MineDone;
 
             if (isSeatedAtHelm)
             {
+                SetQuestDeskRoom(string.Empty);
                 if (_interactBanner != null)
                     _interactBanner.SetActive(false);
                 RefreshArrivalWelcomeCard();
@@ -6535,6 +6558,7 @@ namespace TacSim.UI
             bool crumbIsBay = string.Equals(_questBreadcrumbCommand, "+tv/bay in", StringComparison.OrdinalIgnoreCase) ||
                               string.Equals(_questBreadcrumbCommand, "+tv/bay", StringComparison.OrdinalIgnoreCase);
 
+            int firstRoomSlot = _quickSlotLabels.Count;
             switch (roomOrModeKey)
             {
                 case "room.welcome_hall":
@@ -6609,6 +6633,7 @@ namespace TacSim.UI
                     AddQuickBtn("Ship Hold", () => OnCommandSubmitted?.Invoke("+ship/hold"));
                     break;
                 case "room.c08_chandlery":
+                case "room.p07_receiving":
                 case "room.p08_exchange":
                 case "room.p09_commissary":
                 case "room.l07_exchange":
@@ -6818,6 +6843,9 @@ namespace TacSim.UI
                     AddQuickBtn("OOC Portal (ooc)", () => OnCommandSubmitted?.Invoke("ooc"));
                     break;
             }
+            bool questAtDesk = !isShipDeck &&
+                _quickSlotLabels.FindIndex(firstRoomSlot, l => l.StartsWith("[Q]", StringComparison.Ordinal)) >= 0;
+            SetQuestDeskRoom(questAtDesk ? roomOrModeKey : string.Empty);
             RefreshArrivalWelcomeCard();
         }
 
@@ -6835,9 +6863,10 @@ namespace TacSim.UI
             bool isDryDv = sp != null && sp.HasDeltaV && sp.DeltaVMps <= 0;
             string drySuffix = isDryDv ? " | 0 dV" : string.Empty;
             bool isDocked = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipDockedPort) && !_boundTradeState.HasActiveVoyage;
-            // The server takes a guidance mode in free flight only, so the four guidance buttons rest elsewhere.
+            // PROGRADE and RETRO work in free flight only. INTERCEPT and MATCH follow the frame's own gates, and in
+            // a bubble the label gives the server's reason against INTERCEPT.
             string flightMode = sp != null ? sp.FlightMode : string.Empty;
-            string noGuidance = flightMode == "bubble" ? "NO GUIDANCE IN BUBBLE"
+            string noGuidance = flightMode == "bubble" ? MushProtocol.EscapeUnityRichText(sp.InterceptBlockedText)
                 : flightMode == "cluster" ? "NO GUIDANCE AT CLUSTER"
                 : flightMode == "passage" ? "DECOUPLE FOR GUIDANCE"
                 : string.Empty;
@@ -6854,14 +6883,14 @@ namespace TacSim.UI
             bool helmMotionBlocked = isWrecked || isDocking || isDocked || !seatCanMove;
             bool canGuide = !helmMotionBlocked && !isDryDv && flightMode == "free_flight";
 
-            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && pct > 0;
+            if (_helmThrust0Btn != null) _helmThrust0Btn.interactable = !helmMotionBlocked && (pct > 0 || (sp != null && sp.CanCutThrust));
             if (_helmThrust35Btn != null) _helmThrust35Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust70Btn != null) _helmThrust70Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmThrust100Btn != null) _helmThrust100Btn.interactable = !helmMotionBlocked && !isDryDv;
             if (_helmProgradeBtn != null) _helmProgradeBtn.interactable = canGuide;
             if (_helmRetroBtn != null) _helmRetroBtn.interactable = canGuide;
-            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = canGuide;
-            if (_helmMatchBtn != null) _helmMatchBtn.interactable = canGuide;
+            if (_helmInterceptBtn != null) _helmInterceptBtn.interactable = sp != null && sp.CanIntercept;
+            if (_helmMatchBtn != null) _helmMatchBtn.interactable = sp != null && sp.CanMatch;
             if (_helmAutopilotBtn != null) _helmAutopilotBtn.interactable = !helmMotionBlocked && !isDryDv && flightMode != "bubble";
             if (_helmRunPicketBtn != null)
             {
@@ -11112,7 +11141,7 @@ namespace TacSim.UI
                     badgeColor = new Color(1f, 0.84f, 0.44f, 0.98f);
                     break;
                 case QuickActionTone.Quest:
-                    bg = new Color(0.42f, 0.30f, 0.08f, 0.98f);
+                    bg = QuestActionColor;
                     badgeColor = new Color(1f, 0.92f, 0.48f, 0.98f);
                     break;
                 default:
@@ -11193,7 +11222,16 @@ namespace TacSim.UI
                 foreach (var item in actions)
                 {
                     var act = item.action;
-                    CreateButton(_modalButtonsRoot, item.label, new Color(0.14f, 0.38f, 0.48f), () => act?.Invoke());
+                    string label = item.label ?? string.Empty;
+                    bool quest = label.StartsWith("[Q]", StringComparison.Ordinal) || label.StartsWith("[QUEST", StringComparison.Ordinal);
+                    bool questTrade = quest && !label.StartsWith("[Q]", StringComparison.Ordinal);
+                    Button btn = null;
+                    btn = CreateButton(_modalButtonsRoot, label, quest ? QuestActionColor : new Color(0.14f, 0.38f, 0.48f), () =>
+                    {
+                        // What the quest asked for is bought or sold once. The window opens again with what is left.
+                        if (questTrade) btn.gameObject.SetActive(false);
+                        act?.Invoke();
+                    });
                 }
             }
             RefreshModalOfferRow();
@@ -11243,6 +11281,19 @@ namespace TacSim.UI
                 CreateButton(_modalButtonsRoot, "[#] Crew Terms (+sortie/crew)", new Color(0.12f, 0.36f, 0.48f), () =>
                 {
                     OnCommandSubmitted?.Invoke("+sortie/crew");
+                });
+            }
+
+            if (serviceMarker != null && !string.IsNullOrEmpty(serviceMarker.NpcId) &&
+                string.Equals(serviceMarker.Marker, "passenger", StringComparison.OrdinalIgnoreCase))
+            {
+                string travelerId = serviceMarker.NpcId;
+                string travelerName = serviceMarker.NpcName;
+                CreateButton(_modalButtonsRoot, "[$] Ask for a fare", new Color(0.16f, 0.56f, 0.34f), () =>
+                {
+                    // The quote names only the id. With the name known, its Accept button shows in this window.
+                    RememberOfferActor(travelerId, travelerName);
+                    OnCommandSubmitted?.Invoke($"+passage/offer {travelerId}");
                 });
             }
 
@@ -11406,6 +11457,7 @@ namespace TacSim.UI
             for (int i = 0; i < _modalButtonsRoot.childCount; i++)
             {
                 var ch = _modalButtonsRoot.GetChild(i);
+                if (!ch.gameObject.activeSelf) continue;
                 var lbl = ch.GetComponentInChildren<Text>();
                 var btn = ch.GetComponent<Button>();
                 if (lbl != null && btn != null &&
@@ -11518,7 +11570,9 @@ namespace TacSim.UI
             if (resetPreviousResponses)
                 _modalResponseLines.Clear();
 
-            if (!string.IsNullOrWhiteSpace(richLine))
+            // The answer to a look at a thing is often the text that the window opened with.
+            if (!string.IsNullOrWhiteSpace(richLine) &&
+                !string.Equals(StripUnityRichTextTags(richLine).Trim(), StripUnityRichTextTags(_modalBaseIntro).Trim(), StringComparison.Ordinal))
             {
                 if (_modalNpcThinking && !string.IsNullOrWhiteSpace(_activeNpcTargetName) &&
                     richLine.IndexOf(_activeNpcTargetName, StringComparison.OrdinalIgnoreCase) >= 0)

@@ -1161,7 +1161,9 @@ and none should set them.
 | `bridge` | The reader's own bridge, or null for a person who holds no station |
 | `bridge.seat` | Their station, by the word that `+helm/station` takes |
 | `bridge.assigned` | `false` for a captain who has the command only because nobody else holds it. `+helm/station off` then has nothing to vacate |
-| `bridge.guidance` | The guidance mode, by the word that `+helm/guidance` takes. Null out of free flight, where no mode is taken |
+| `bridge.guidance` | The guidance mode, by the word that `+helm/guidance` takes, in free flight and in a bubble. `manual` when only the crew steers her. Null elsewhere, where no mode is taken |
+| `bridge.can_intercept`, `bridge.can_match` | Whether `+helm/guidance intercept` and `+helm/guidance match` work for the reader now. In a bubble they steer against the lock |
+| `bridge.intercept_blocked_text`, `bridge.match_blocked_text` | The line with which the command would refuse, or null when it would not |
 | `bridge.autopilot` | The name of the place where the ship flies by herself: the port of a passage, or the cluster or body of a free flight. Null when only the crew flies her |
 | `tow` | The derelict on the tow line: `{ "hull_id": "#42", "name": "Drifter", "contact_id": "picket.14.1" }`, or null |
 | `tow.contact_id` | Her `id` among the `contacts` of this frame and of `space.holotank`, which is another word than `hull_id`. Null when no contact is hers, as out of a bubble |
