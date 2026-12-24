@@ -356,18 +356,24 @@ pub(crate) fn observe_activations(ctx: &mut mush_core::Ctx<'_>, budget: usize) -
     observe_activations_with(ctx, budget, holds_the_controls)
 }
 
+/// Whether the seat of `grant` is driven by whoever took it. Somebody else may direct the same NPC,
+/// by another seat that was offered for it.
+fn is_driven(w: &World, grant: &SeatGrant, offer: &SeatOffer) -> bool {
+    focus_on(w, grant).is_some_and(|focus| {
+        is_drive_of(focus, grant, offer) && audit_is(w, grant.driver.0.as_str(), focus.account)
+    })
+}
+
 /// Whether the seat of `grant` is driven by whoever took it, and its NPC has the lease. **The lease
 /// alone says neither**: it outlives a restart and every driver, and an NPC has it under AI control.
 fn holds_the_controls(w: &World, grant: &SeatGrant, offer: &SeatOffer) -> bool {
     let scope = &offer.scope;
-    let is_driven = focus_on(w, grant).is_some_and(|focus| {
-        is_drive_of(focus, grant, offer) && audit_is(w, grant.driver.0.as_str(), focus.account)
-    });
     let channel = scope.channels.iter().next();
     let holder = channel
         .and_then(|name| mush_core::ChannelId::new(name.as_str()))
         .and_then(|channel| mush_sim::channel_lease_holder(w, scope.unit.0, &channel));
-    is_driven && holder == Some(mush_core::PrincipalId::Object { id: grant.actor.0 })
+    is_driven(w, grant, offer)
+        && holder == Some(mush_core::PrincipalId::Object { id: grant.actor.0 })
 }
 
 fn observe_activations_with(
@@ -507,7 +513,7 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
             if chosen.len() >= budget {
                 break;
             }
-            if seat_is_live(ctx, grant) {
+            if seat_is_live(ctx.w, grant) {
                 let resolved_unit = target
                     .as_ref()
                     .map(|(u, _)| *u)
@@ -538,7 +544,7 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
     let mut stood_down: std::collections::BTreeSet<ObjId> = std::collections::BTreeSet::new();
     for (grant, target) in stale {
         let seats = crate::panel::seats_read(ctx.w, grant.operation);
-        if seat_is_live(ctx, &grant) {
+        if seat_is_live(ctx.w, &grant) {
             // One staged submit per actor per drain: a second live seat on the
             // same NPC waits for the next fire rather than voiding this one.
             if !stood_down.insert(grant.actor.0) {
@@ -559,11 +565,24 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
     expired
 }
 
-/// Whether a grant is somebody's live seat right now: `Active`, or its NPC
-/// carries a proxy focus (an `Active` grant across a restart has the billet and
-/// the narrowing but no focus, and must still be stood down).
-fn seat_is_live(ctx: &mush_core::Ctx<'_>, grant: &crate::seat::SeatGrant) -> bool {
-    matches!(grant.state, GrantState::Active { .. }) || focus_on(ctx.w, grant).is_some()
+/// Whether `mush-sim` has something of this grant to stand down: the grant is driven, or nobody
+/// drives its NPC and it is `Active` with the NPC still at the station (an `Active` grant across a
+/// restart has the billet and the narrowing but no focus). **Not when somebody directs the NPC by
+/// another seat**: to stand this one down would end theirs.
+pub(crate) fn seat_is_live(w: &World, grant: &SeatGrant) -> bool {
+    let is_active = matches!(grant.state, GrantState::Active { .. });
+    let offer = w
+        .module_state::<CampaignStore>()
+        .and_then(|store| store.seat_offer(grant.operation, grant.offer));
+    match (offer, focus_on(w, grant)) {
+        // Nobody can say which seat it is.
+        (None, focus) => is_active || focus.is_some(),
+        (Some(offer), Some(_)) => is_driven(w, grant, offer),
+        (Some(offer), None) => {
+            let scope = &offer.scope;
+            is_active && seat_holder(w, scope.unit.0, &scope.station) == Some(grant.actor.0)
+        }
+    }
 }
 
 /// Stand one expiring seat down through the ONE seam. `false` = the revoke

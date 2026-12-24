@@ -906,20 +906,23 @@ fn active_grant_of(w: &World, who: ObjId) -> Option<&SeatGrant> {
 
 /// The shared stand-down: `mush-sim` clears the narrowing, bumps the epoch and
 /// fires the declared fallback at a safe boundary; the grant becomes terminal
-/// and its audit row is forgotten.
+/// and its audit row is forgotten. Of a seat that was only accepted there is nothing to clear, and
+/// its NPC may be anywhere, or directed by another seat.
 fn stand_down(ctx: &mut Ctx<'_>, grant: &SeatGrant, offer: &SeatOffer) -> Result<(), CmdError> {
-    custody_gate(ctx.w, offer)?;
-    let station = mush_sim::StationId::new(offer.scope.station.as_str()).ok_or_else(no_seat)?;
     let seats = crate::panel::seats_read(ctx.w, grant.operation);
-    mush_sim::request_seat_activation(
-        ctx,
-        &SeatRequest::Revoke {
-            unit: offer.scope.unit.0,
-            station,
-            npc: grant.actor.0,
-        },
-    )
-    .map_err(render_seat_error)?;
+    if crate::seatstate::seat_is_live(ctx.w, grant) {
+        custody_gate(ctx.w, offer)?;
+        let station = mush_sim::StationId::new(offer.scope.station.as_str()).ok_or_else(no_seat)?;
+        mush_sim::request_seat_activation(
+            ctx,
+            &SeatRequest::Revoke {
+                unit: offer.scope.unit.0,
+                station,
+                npc: grant.actor.0,
+            },
+        )
+        .map_err(render_seat_error)?;
+    }
     let mut done = grant.clone();
     done.state = GrantState::Revoked;
     crate::seatstate::audit_forget(ctx, done.driver.0.as_str());

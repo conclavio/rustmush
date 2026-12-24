@@ -3647,6 +3647,70 @@ fn a_seat_is_told_from_another_at_its_station_by_its_npc() {
     assert_eq!(report.slots[0].seat, Some(SeatOfferId(2)));
 }
 
+/// **To revoke a seat ends that seat.** One that was accepted and never driven can be revoked, also
+/// when its NPC is not at the station, and whoever directs the same NPC by another seat goes on. The
+/// tick ends one in the same way.
+#[test]
+fn to_revoke_an_idle_seat_ends_nobodys_drive() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let [op, other] = [fx.atlas, fx.locust].map(|unit| {
+        let op = operation_bare(&mut tw, &fx);
+        ok(&mut tw, fx.commander, &format!("@op/join {}={unit}", op.0));
+        op
+    });
+    let line = |verb: &str, id: u64| format!("+seat/{verb} {}/{id}", op.0);
+    let revoke = |id: u64| format!("@seat/revoke {}/{id}", op.0);
+
+    // Duce sits on the Locust, and not on the Atlas.
+    offer(&mut tw, &fx, op, fx.atlas, fx.duce, "movement");
+    ok(&mut tw, fx.driver, &line("accept", 1));
+    ok(&mut tw, fx.commander, &revoke(1));
+    assert_eq!(
+        grant_state(&tw, op, SeatOfferId(1)),
+        Some(GrantState::Revoked)
+    );
+
+    for _ in 0..3 {
+        offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    }
+    for id in [2, 4] {
+        ok(&mut tw, fx.commander, &line("accept", id));
+    }
+    ok(&mut tw, fx.driver, &line("accept", 3));
+    ok(&mut tw, fx.driver, &line("activate", 3));
+    drain(&mut tw);
+    let drives = |tw: &TestWorld| {
+        let focus = tw.world().module_state::<mush_sim::FocusState>();
+        focus
+            .and_then(|state| state.focus_of_actor(fx.ace))
+            .map(|f| f.driver)
+    };
+    ok(&mut tw, fx.commander, &revoke(2));
+    assert_eq!(drives(&tw), Some(fx.driver));
+    assert_eq!(
+        stands(&seat_row_of(&mut tw, fx.driver, 3)),
+        ("driving", [false, false, true])
+    );
+
+    offer(&mut tw, &fx, other, fx.locust, fx.ace, "movement");
+    ok(
+        &mut tw,
+        fx.commander,
+        &format!("+seat/accept {}/1", other.0),
+    );
+    ok(&mut tw, GOD, &format!("@op/resolve {}=abort", other.0));
+    for _ in 0..4 {
+        fire(&mut tw);
+        drain(&mut tw);
+    }
+    let theirs = grant_state(&tw, other, SeatOfferId(1));
+    assert_eq!(theirs, Some(GrantState::Expired));
+    assert_eq!(drives(&tw), Some(fx.driver));
+
+    ok(&mut tw, fx.commander, &revoke(3));
+    assert_eq!(drives(&tw), None);
+}
+
 /// **After a restart nobody takes two seats of a locked roster**: the other one is left for whoever
 /// drove it.
 #[test]
