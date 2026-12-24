@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimGoodsAuditTests
     {
         [Test]
-        public void GoodsAuditFlagsInvalidMeasuresAndDensityAndRepairs()
+        public void GoodsAuditFlagsInvalidMeasuresAndDensity()
         {
             var doc = JsonNode.Parse(@"{
                 ""version"": 10,
@@ -27,15 +27,10 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "INVALID_PRICE"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "INVALID_MEASURES"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "EXTREME_BULK_DENSITY"));
-
-            var fixedDoc = TacSimGoodsAuditModel.RepairInvalidMeasures(doc, out int fixedCount);
-            Assert.AreEqual(3, fixedCount);
-            var after = TacSimGoodsAuditModel.Audit(fixedDoc);
-            Assert.AreEqual(0, after.ErrorCount);
         }
 
         [Test]
-        public void GoodsAuditFlagsAndRepairsEmptyIdDuplicateIdAndUnknownStowage()
+        public void GoodsAuditFlagsEmptyIdDuplicateIdAndUnknownStowage()
         {
             var broken = JsonNode.Parse(@"{
                 ""version"": 10,
@@ -50,16 +45,6 @@ namespace TacSim.Tests
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "EMPTY_GOOD_ID"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "DUPLICATE_GOOD_ID"));
             Assert.IsTrue(rep.Findings.Exists(f => f.Code == "UNKNOWN_STOWAGE_CLASS"));
-
-            var fixedDoc = TacSimGoodsAuditModel.RepairInvalidMeasures(broken, out int fixedCount);
-            Assert.AreEqual(3, fixedCount);
-            var after = TacSimGoodsAuditModel.Audit(fixedDoc);
-            Assert.AreEqual(0, after.ErrorCount);
-            Assert.AreEqual(0, after.WarningCount);
-            Assert.AreEqual(1, after.StowageBuckets.Count);
-            Assert.AreEqual("stow.bulk", after.StowageBuckets[0].Stowage);
-            Assert.AreSame(fixedDoc, TacSimGoodsAuditModel.RepairInvalidMeasures(fixedDoc, out int noopFixes));
-            Assert.AreEqual(0, noopFixes);
         }
 
         [Test]

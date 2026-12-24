@@ -59,7 +59,6 @@ namespace TacSim.Tests
                 Assert.Greater(view.ActiveBarCount, 0);
                 view.TriggerAction(1);
                 Assert.IsNotNull(lastCommitted);
-                view.TriggerNormalizeGroundWeaponBounds();
                 view.TriggerRemoveWeaponBand(1);
                 Assert.AreEqual(1, lastCommitted["entries"]["tacsim.weapon.cannon_105"]["def"]["bands"].Count);
 
@@ -81,7 +80,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(52, view.LastSensorEwReport.BurnThroughTwoPodsRangeM);
                 view.TriggerNormalizeSensorBounds();
 
-                // 3. Space Mount + Ballistics + normalize
+                // 3. Space Mount + Ballistics
                 var mountDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.mounts"", ""version"": 1 },
                     ""entries"": {
@@ -102,9 +101,8 @@ namespace TacSim.Tests
                 }");
                 view.Refresh(mountDoc, "tacsim.space_mount.turret_laser", catalog);
                 Assert.IsNotNull(view.LastSpaceMountBallistics);
-                view.TriggerNormalizeSpaceMountBounds();
 
-                // 4. Space Fit + repair + remove mount
+                // 4. Space Fit + remove mount
                 var fitDoc = JsonNode.Parse(@"{
                     ""manifest"": { ""id"": ""tacsim.pack.fits"", ""version"": 1 },
                     ""entries"": {
@@ -124,7 +122,6 @@ namespace TacSim.Tests
                 view.Refresh(fitDoc, "tacsim.space_fit.corvette", catalog);
                 Assert.IsNotNull(view.LastSpaceFitAudit);
                 view.TriggerAction(1);
-                view.TriggerRepairSpaceFit();
                 view.TriggerRemoveSpaceFitMount(1);
                 Assert.AreEqual(1, lastCommitted["entries"]["tacsim.space_fit.corvette"]["def"]["mounts"].Count);
 

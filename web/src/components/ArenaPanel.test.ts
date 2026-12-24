@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import type { JsonValue } from "$lib/proto";
 import { emptyCatalog } from "$lib/content/store";
-import CatalogStudio from "./CatalogStudio.svelte";
+import ArenaPanel from "./ArenaPanel.svelte";
 
 function makeArenaDoc(): JsonValue {
   return {
@@ -48,19 +48,18 @@ function makeArenaDoc(): JsonValue {
   };
 }
 
-describe("CatalogStudio ArenaStudio view", () => {
-  it("renders tactical battlefield SVG, objective distance symmetry, and mirrors Red to Blue spawns", async () => {
+describe("ArenaPanel, the arena beside the map studio's map", () => {
+  it("renders the hold objective with its distance symmetry, and mirrors Red to Blue spawns", async () => {
     const onChange = vi.fn();
-    const { getByRole, getByText } = render(CatalogStudio, {
+    const { getByRole, getByText } = render(ArenaPanel, {
       props: {
-        documentJson: makeArenaDoc(),
+        doc: makeArenaDoc(),
         catalog: emptyCatalog(),
         onChange,
       },
     });
 
-    expect(getByText(/Tactical Arena Map — The Proving Ground/i)).toBeTruthy();
-    expect(getByText(/Objective Distance Symmetry/i)).toBeTruthy();
+    expect(getByText(/Hold Objective & Distance Symmetry/i)).toBeTruthy();
 
     await fireEvent.click(
       getByRole("button", { name: /Mirror Red to Blue Spawns/i }),
@@ -77,23 +76,22 @@ describe("CatalogStudio ArenaStudio view", () => {
 
   it("adds/removes key spots, waypoints, hold modes, and team spawns with canonical safety guards", async () => {
     const onChange = vi.fn();
-    const { getByRole, rerender } = render(CatalogStudio, {
+    const { getByRole, rerender } = render(ArenaPanel, {
       props: {
-        documentJson: makeArenaDoc(),
+        doc: makeArenaDoc(),
         catalog: emptyCatalog(),
         onChange,
       },
     });
 
-    // Cannot remove the only key spot referenced by an active mode or the only hold mode or the only blue tank
+    // Cannot remove the only key spot referenced by an active mode or the only blue tank
     expect((getByRole("button", { name: /Remove key spot The Crossroads/i }) as HTMLButtonElement).disabled).toBe(true);
-    expect((getByRole("button", { name: /Remove hold mode 1/i }) as HTMLButtonElement).disabled).toBe(true);
     expect((getByRole("button", { name: /Remove spawn blue_1/i }) as HTMLButtonElement).disabled).toBe(true);
 
     // Add a new key spot ("North Ridge")
     await fireEvent.click(getByRole("button", { name: "Add Spot" }));
     const withSpot = onChange.mock.calls[0]![0] as JsonValue;
-    await rerender({ documentJson: withSpot, catalog: emptyCatalog(), onChange });
+    await rerender({ doc: withSpot, catalog: emptyCatalog(), onChange });
     expect((getByRole("button", { name: /Remove key spot North Ridge/i }) as HTMLButtonElement).disabled).toBe(false);
 
     // Remove the unreferenced key spot
@@ -132,9 +130,9 @@ describe("CatalogStudio ArenaStudio view", () => {
 
   it("applies symmetric arena tactical scenario presets in one click", async () => {
     const onChange = vi.fn();
-    const { getByLabelText, getByRole } = render(CatalogStudio, {
+    const { getByLabelText, getByRole } = render(ArenaPanel, {
       props: {
-        documentJson: makeArenaDoc(),
+        doc: makeArenaDoc(),
         catalog: emptyCatalog(),
         onChange,
       },
@@ -166,9 +164,9 @@ describe("CatalogStudio ArenaStudio view", () => {
 
   it("displays Match Fairness contestation windows and auto-balances skewed team spawns & hold duration", async () => {
     const onChange = vi.fn();
-    const { getByRole, getByTestId } = render(CatalogStudio, {
+    const { getByRole, getByTestId } = render(ArenaPanel, {
       props: {
-        documentJson: makeArenaDoc(),
+        doc: makeArenaDoc(),
         catalog: emptyCatalog(),
         onChange,
       },
@@ -193,9 +191,9 @@ describe("CatalogStudio ArenaStudio view", () => {
 
   it("renders the Arena Readiness bar and offers no full heal", async () => {
     let arenaDoc: JsonValue = makeArenaDoc();
-    const { getByTestId, queryByTestId } = render(CatalogStudio, {
+    const { getByTestId, queryByTestId } = render(ArenaPanel, {
       props: {
-        documentJson: arenaDoc,
+        doc: arenaDoc,
         catalog: emptyCatalog(),
         onChange: (next: JsonValue) => {
           arenaDoc = next;
@@ -249,9 +247,9 @@ describe("CatalogStudio ArenaStudio view", () => {
       },
     };
 
-    const { getByTestId } = render(CatalogStudio, {
+    const { getByTestId } = render(ArenaPanel, {
       props: {
-        documentJson: makeArenaDoc(),
+        doc: makeArenaDoc(),
         catalog: emptyCatalog(),
         stagedFiles: [
           {
@@ -280,5 +278,99 @@ describe("CatalogStudio ArenaStudio view", () => {
 
     await fireEvent.click(getByTestId("copy-arena-suite-md-btn"));
     expect(getByTestId("arena-suite-copy-note").textContent).toContain("Playlist Benchmark (.md)");
+  });
+
+  it("renames a key spot with the hold there, and says why a name is not taken", async () => {
+    const onChange = vi.fn();
+    render(ArenaPanel, { props: { doc: makeArenaDoc(), onChange } });
+    const name = screen.getByLabelText("Name of spot The Crossroads") as HTMLInputElement;
+    await fireEvent.change(name, { target: { value: "RA" } });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toContain("designator");
+    expect(name.value).toBe("The Crossroads");
+    await fireEvent.change(name, { target: { value: "Old Gate" } });
+    const text = JSON.stringify(onChange.mock.calls[0]![0]);
+    expect(text).not.toContain("The Crossroads");
+    expect(text).toContain('"spot":"Old Gate"');
+  });
+
+  it("takes every unit that ships, and the hold off the ground", async () => {
+    const onChange = vi.fn();
+    render(ArenaPanel, { props: { doc: makeArenaDoc(), onChange } });
+    await fireEvent.change(screen.getByLabelText("Spawn red_1 unit"), { target: { value: "tacsim.unit.heavy_mk1" } });
+    expect(JSON.stringify(onChange.mock.calls[0]![0])).toContain("tacsim.unit.heavy_mk1");
+    await fireEvent.click(screen.getByRole("button", { name: "Remove hold mode 1" }));
+    expect(JSON.stringify(onChange.mock.calls[1]![0])).not.toContain('"modes"');
+  });
+
+  it("opens a file that names two spots and two spawns alike", () => {
+    const doc = JSON.parse(JSON.stringify(makeArenaDoc()).replace('"red_2"', '"red_1"')) as any;
+    const def = doc.entries["tacsim.arena.proving_ground"].def;
+    def.key_spots.push({ ...def.key_spots[0] });
+    render(ArenaPanel, { props: { doc, onChange: vi.fn() } });
+    expect(screen.getAllByLabelText("Name of spot The Crossroads")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Spawn red_1 unit")).toHaveLength(2);
+  });
+});
+
+describe("ArenaPanel road timing and graph healer", () => {
+  it("renders road timing diagnostics and heals split waypoint graph + out-of-zone spawn", async () => {
+    const doc: JsonValue = {
+      manifest: { id: "tacsim.pack.mars_canyon", version: 1 },
+      entries: {
+        "tacsim.arena.mars_canyon": {
+          kind: "arena",
+          def: {
+            label: "Mars Canyon",
+            cols: 256,
+            rows: 256,
+            cell_cm: 1000,
+            entry_zones: [
+              { team: "red", x0: 0, y0: 0, x1: 15, y1: 255 },
+              { team: "blue", x0: 240, y0: 0, x1: 255, y1: 255 },
+            ],
+            key_spots: [{ name: "The Crossroads", x: 128, y: 100 }],
+            waypoints: {
+              nodes: [
+                { id: "muster_red", x: 8, y: 100 },
+                { id: "xroads", x: 128, y: 100 },
+                { id: "muster_blue", x: 248, y: 100 },
+              ],
+              edges: [
+                ["muster_red", "xroads"],
+                ["xroads", "ghost"],
+              ],
+            },
+            modes: [{ mode: "hold", spot: "The Crossroads", radius_cells: 6, hold_ms: 120000 }],
+            tanks: [
+              { id: "red_1", name: "Red 1", team: "red", x: 55, y: 100, heading_mdeg: 90000, unit: "tacsim.unit.line_tank" },
+              { id: "blue_1", name: "Blue 1", team: "blue", x: 248, y: 100, heading_mdeg: 270000, unit: "tacsim.unit.line_tank" },
+            ],
+          },
+        },
+      },
+    };
+    const onChange = vi.fn();
+
+    render(ArenaPanel, { props: { doc, onChange } });
+
+    const box = screen.getByTestId("arena-route-audit");
+    expect(box.textContent).toContain("DANGLING_WAYPOINT_EDGE");
+    expect(box.textContent).toContain("DISCONNECTED_WAYPOINT_COMPONENT");
+    expect(box.textContent).toContain("SPAWN_OUTSIDE_ENTRY_ZONE");
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Heal Waypoint Graph & Spawns/i }),
+    );
+    await fireEvent.click(document.querySelector('[data-testid="heal-accept-btn"]')!);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const updated = onChange.mock.calls[0]?.[0] as Record<string, Record<string, Record<string, Record<string, unknown>>>>;
+    const def = updated.entries?.["tacsim.arena.mars_canyon"]?.def;
+    const tanks = def?.tanks as Array<Record<string, number>>;
+    expect(tanks[0]?.x).toBe(15);
+    const wp = def?.waypoints as Record<string, unknown>;
+    const edges = wp?.edges as Array<[string, string]>;
+    // No road is invented, and the edge to an unknown waypoint is for the author.
+    expect(edges).toEqual([["muster_red", "xroads"], ["xroads", "ghost"]]);
   });
 });

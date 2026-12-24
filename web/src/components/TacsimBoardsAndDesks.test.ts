@@ -104,10 +104,9 @@ describe("a button whose answer is in another tab", () => {
 
 it("logs the answer of each read that a card asks for, also one that the scrollback leaves out (B-088)", () => {
   const { app } = open("trade");
-  // The words of `NO_RECEIPTS` in crates/tacsim/src/port/law_report.rs, and lines that other desks fold.
   for (const [asked, answered] of [
     ["+law", "You hold no receipts of private sales of restricted goods."],
-    ["+notes", "You have no notes."],
+    ["+party", "You are not in a party."],
     ["+core", "You hold no cores."],
   ] as const) {
     app.tacsim.modalLog = [];

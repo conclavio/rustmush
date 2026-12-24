@@ -46431,11 +46431,11 @@ namespace TacSim.Tests
             {
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
-                coord.DispatchCommandForTests("+notes");
-                coord.SimulateServerSystemLineForTests("Your notes:");
-                coord.SimulateServerSystemLineForTests("  deal             [unapproved]  Hold here", playerText: PlayerText.Part);
-                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Notes.Count);
-                Assert.AreEqual("Hold here", coord.Hud.SocialModal.SquadState.Notes[0].Text);
+                coord.DispatchCommandForTests("+party");
+                coord.SimulateServerSystemLineForTests("Parties you are in:");
+                coord.SimulateServerSystemLineForTests("  4 Hold here — forming, led by Griefer", playerText: PlayerText.Part);
+                Assert.AreEqual(1, coord.Hud.SocialModal.SquadState.Parties.Count);
+                Assert.AreEqual("Hold here", coord.Hud.SocialModal.SquadState.Parties[0].Name);
 
                 // The mail reader keeps the body after its own "----".
                 var mail = coord.Hud.SocialModal;
@@ -46872,11 +46872,9 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("OtherCrew now holds `helm` on Phoenix.", null);
                 Assert.AreEqual(string.Empty, coord.SpaceStage.ActiveBridgeSeat);
 
-                // B-165: Player-authored Sys lines inside `+notes`, and a player's words in `+jobs`, are fenced from chat-offer scraping
+                // B-165: A player's words in `+notes` and in `+jobs` are fenced from chat-offer scraping
                 coord.Hud.ClearChatOffers();
-                coord.RecordOutboundPendingParsers("+notes", isSilent: false);
-                coord.HandleServerSystemLine("Your notes:", null);
-                coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null);
+                coord.HandleServerSystemLine("  memo [approved] +market/accept 4444 go and +core/accept #55=go", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +notes must not spawn chat offers");
 
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);

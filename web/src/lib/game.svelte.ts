@@ -2248,8 +2248,8 @@ export class GameApp {
   }
 
   /** Pull a `ground.draft.v1` document from `arena.map` for the Terrain Studio (`D-30-8`). */
-  requestGroundDraft(id = "proving_ground"): void {
-    this.#req(
+  requestGroundDraft(id = "proving_ground"): boolean {
+    return this.#req(
       { kind: "arena.map" },
       {
         t: "panel_subscribe",

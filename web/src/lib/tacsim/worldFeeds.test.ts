@@ -1,4 +1,4 @@
-// The words that the World and the Squad window make of the feeds (doc 53 unit CL.40a), read from the
+// The words that the World and the Squad window make of the feeds (doc 53 unit CL.40), read from the
 // server's own samples. The windows themselves are tested in `TacsimWorldModal.test.ts` and
 // `TacsimSquadModal.test.ts`.
 import { describe, expect, it } from "vitest";
@@ -15,9 +15,11 @@ import {
   finesNote,
   holdingLines,
   intelCards,
+  noteCards,
   canLeaveScene,
   regionCards,
   relayCards,
+  saleCards,
   sceneCard,
   sceneIsOver,
   speaksForLine,
@@ -180,6 +182,38 @@ it("gives an age by the clock of the answer, and acknowledges only what came in 
   expect(cards({}).acknowledge).toEqual({ offered: true, disabled: false, reason: null });
   expect(cards({ state: "acknowledged" }).acknowledge).toBeNull();
   expect(cards({ direction: "outgoing" }).acknowledge).toBeNull();
+});
+
+describe("receipts and notes", () => {
+  const law = sample("port_network_law.json");
+  const sale = (values: Row): ReturnType<typeof saleCards>[number] => saleCards(one(law["law_receipts"], values), law)[0]!;
+
+  it("tells a seller of no goods to hand over", () => {
+    expect(sale({ role: "seller", hands_over_goods: false })).toMatchObject({
+      title: "Sale #2 — Sold 2 strategic ore",
+      report: { disabled: false },
+      names: "reports Smuggler for sale #2.",
+    });
+  });
+
+  it("files no report whose price is not known", () => {
+    const why = "The server did not say what the report does.";
+    for (const gone of ["hands_over_goods", "counterparty"]) {
+      expect(sale({ [gone]: undefined }).report, gone).toEqual({ offered: true, disabled: true, reason: why });
+    }
+    expect(sale({ can_report: undefined, counterparty: null }).report.reason).toBe("The server did not say whether you can.");
+    expect(sale({ role: undefined, quantity: undefined, port_name: undefined, at_ic: undefined })).toMatchObject({
+      title: "Sale #2 — Unknown unknown strategic ore",
+      detail: "At unknown · Age unknown",
+    });
+  });
+
+  it("writes over no note that it cannot read", () => {
+    const notes = sample("port_operations.json")["notes"];
+    const card = noteCards(one(notes, { text: undefined, is_approved: undefined }))[0]!;
+    expect(card).toMatchObject({ approval: "Approval unknown", text: "unknown", erase: { disabled: false } });
+    expect(card.edit).toEqual({ offered: true, disabled: true, reason: "The server did not say what is in it." });
+  });
 });
 
 describe("tickets", () => {

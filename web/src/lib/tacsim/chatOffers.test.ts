@@ -183,10 +183,10 @@ describe("CL.0: the text fence", () => {
 
   it("still fills the panels that list a player's words", () => {
     const { app, deliver } = connectedApp();
-    app.submit("+notes");
-    deliver(sys([{ text: "Your notes:", tag: "system" }]));
-    deliver(sys(wrote("Core #99 is a trap", "  deal             [unapproved]  ")));
-    expect(app.tacsim.squadAndLog.notes.map((n) => n.text)).toEqual(["Core #99 is a trap"]);
+    app.submit("+party");
+    deliver(sys([{ text: "Parties you are in:", tag: "system" }]));
+    deliver(sys(wrote("Core #99 is a trap", "  4 ", " — forming, led by Griefer")));
+    expect(app.tacsim.squadAndLog.parties.map((party) => party.name)).toEqual(["Core #99 is a trap"]);
   });
 
   it("shows the answer to a command whose desk is gone, and keeps none of it (Q-53-35)", () => {

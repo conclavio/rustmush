@@ -1296,7 +1296,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+party" || head.StartsWith("+party/") || head == "+law" || head.StartsWith("+law/") || head == "+notes" || head == "+note" || head.StartsWith("+note/"))
+            if (head == "+party" || head.StartsWith("+party/"))
                 Arm("squadAndLog");
             else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/"))
                 Arm("quartersAndRelay");
@@ -5723,6 +5723,7 @@ namespace TacSim.Core
                 Hud.SceneIntelModal.ApplyRoomSceneGlance(rv.Scene);
             }
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
+            Hud?.SocialModal?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -6553,7 +6554,7 @@ namespace TacSim.Core
             bool isUnsolicitedFieldPush = serverLine && TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
 
             // A line the server opens and a person's words close still fills the panels that list such words
-            // (notes, ship orders); their rows are told by those opening words.
+            // (parties, ship orders); their rows are told by those opening words.
             if (!serverLine)
                 allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowSimHist = allowQuests = false;
 
@@ -6595,7 +6596,7 @@ namespace TacSim.Core
                 if (shConsumed && silentSimHist) consumedBySilentQuery = true;
             }
 
-            // Review B-165: Player-authored Sys lines, and those consumed by `+notes` or `+party`,
+            // Review B-165: Player-authored Sys lines, and those consumed by `+party`,
             // must never feed batch queues, or space/trade regexes.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
             {

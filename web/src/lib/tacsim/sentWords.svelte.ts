@@ -24,6 +24,8 @@ export class SentWords {
     private view: () => SectionView,
     /** The numbers of the rows that have these words. */
     private rowsWith: (words: string, data: unknown, frame: Record<string, unknown>) => readonly string[],
+    /** The words name their row, as a note's category does. One that has them already is what was asked for. */
+    private nameTheirRow = false,
   ) {}
 
   /** Whether they are still on the way. The button is off until then, so that they go out once. */
@@ -41,7 +43,7 @@ export class SentWords {
     const view = this.view();
     // Without the list nobody can tell. The words stay, and the server's line is in the log.
     if (view.state === "not_here") return;
-    this.#before = new Set(view.state === "data" ? this.rowsWith(words, view.data, view.frame) : []);
+    this.#before = new Set(view.state === "data" && !this.nameTheirRow ? this.rowsWith(words, view.data, view.frame) : []);
     this.#trouble = troubleOf(view);
     this.#taken = taken;
     this.#words = words;
