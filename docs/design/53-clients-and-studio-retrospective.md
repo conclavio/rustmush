@@ -812,7 +812,7 @@ Studio is not in the terminal.
 | Hold/Locker and Arbitrage panes | `trade_desk.rs:653` | partly: buys, does not depart or sell | nowhere |
 | Quarry pipeline line, ore colors | `trade_desk.rs:1195`, `:1228` | advisory only; the color can name the wrong reading | nowhere |
 | Avatar customizer | `avatar_modal.rs:322` | working by reading | nowhere |
-| Mouse (`/mouse on`) | `app.rs:5737`, `:9682` | off by default; a click in a fight picture locks the client's pick, not the thing clicked | nowhere; D-21-13 says "mouse later" |
+| Mouse (`/mouse on`) | `app.rs:5737`, `:9682` | off by default; a click in a fight picture locked the client's pick, not the thing clicked (mended: B-357) | nowhere; D-21-13 says "mouse later" |
 | Feed list from the server for SSH | `crates/mush-net-ssh/src/server.rs:2855` | working; read once, so a hot restart leaves it old | nowhere |
 
 **Shape of the code.** `app.rs` is 21,869 lines and `port_walk.rs` 18,543, tests included. There is no
