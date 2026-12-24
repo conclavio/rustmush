@@ -7,7 +7,7 @@ any client reads printed text (CL.42 to CL.62).
 
 Read at `e93adf7f1`. `port.operations` and `port.network` were read at `70769acb8` (branch
 `claude/w2-feeds-fleet`), where they are still being mended, so line numbers for those two feeds are from there.
-Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3) and CL.55b (§5.17) are built.**
+Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3), CL.54 (§5.16) and CL.55b (§5.17) are built.**
 **The small desks were read later, at `8341ef88d`,** so the line numbers in the units CL.42 to CL.62 and in rows 71 to 92
 of the map are from there.
 
@@ -242,9 +242,9 @@ client reads its text any more.
 | 80 | The Isidis operation | — | — | — | `port.network` `isidis_operation` | section | CL.60, built |
 | 81 | Relay foundry | `relayFoundryAndMuster.ts:156-162` | `TacSimRelayFoundryAndMusterParser.cs:75-87` | raw | `port.network` `relay_foundry` | section | CL.59 |
 | 82 | The relief cruiser's program (`+relayfleet`) | `relayFoundryAndMuster.ts:163` | `TacSimRelayFoundryAndMusterParser.cs:91` | raw | `port.network` `relay_fleet` | section | CL.59 |
-| 83 | Assets | `economyLines.ts:2087-2092` | `U:6874-6894` | — | `port.finance` `assets` | section | CL.54b |
+| 83 | Assets | — | — | — | `port.finance` `assets` | section | CL.54b, built |
 | 84 | Vaults, with those of a lost ship | — | — | — | `port.finance` `vaults`, `lots` | section | CL.54a, built |
-| 85 | Unit grants | `economy.ts:6458` | `U:7106` | — | `port.fleet` `unit_grants` | section | CL.54b |
+| 85 | Unit grants | — | — | — | `port.fleet` `unit_grants` | section | CL.54b, built |
 | 86 | Pool ledger and reservations of a vault | — | — | — | the reply itself | text | CL.54a, built |
 | 87 | Carrier journeys | `economyLines.ts:2688-2697` | `U:10504-10522` | — | `port.fleet` `hulls` | fields | CL.53 |
 | 88 | Simulator history | — | — | — | `port.trade` `simulator_history` | section | CL.52, built |
@@ -2075,7 +2075,7 @@ against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaul
 - **The clients ask again when the player comes to another room,** on each client by the id of the room.
 - **The pool ledger and the reservations** are a press on the row of the vault, and their answer shows in the log, a further
   page too: the server's line names the command for it. The five commands are hidden no more.
-- **The lists to choose from** are two: the vault of Deposit, and what an ask on the exchange sells. The second has the lots
+- **The list to choose from** is what an ask on the exchange sells. A second one, the vault of Deposit, went with part b. It has the lots
   that no listing holds, and from `assets` the ships and the facilities, because `+market/post` takes those by title. What
   is only lent to the player, given up or frozen is not offered.
 - **What an ask sells says who sells it.** A lot or a ship of an organization goes out with `as=` and its number, so the
@@ -2083,11 +2083,35 @@ against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaul
   those to whom the server names the claims on it. The first press names the thing and whose it is.
 - **A choice that is gone** from its list is no choice any more. The field no longer begins with the number of the player's
   ship, so nobody offers her by mistake.
-- **Deposit has the vaults that the player may look into** until part b. One of the other party of a contract is not among
-  them, so that takes the typed command till then.
 - **The family `wreckAndLedger` stays,** with what `+ship/mind` prints and nothing else. It is of CL.36 alone now. The card
   about the readiness of a ship no longer counts vaults. It goes with CL.35.
 - **Left to CL.35:** the bay's field for a part or a lot to fit. It belongs to the desk of the bay.
+
+**Part b is built, with these differences.** The words are the same on the web and in Unity, and both have the same tests
+against `port_finance_assets.json` and `port_fleet_grants.json`. They stand in `assets.ts` and `TacSimAssets.cs`.
+- **There are two desks, Assets and Unit Grants.** On the web they stand below the vaults, in Unity behind the button Assets
+  of the History tab, which was Custody. The button for the vaults stands there still.
+- **An asset has Assign, Unassign and one button for each vault of `deposit_into`.** On the web the two boxes for who is to
+  have it and what for stand on its row. In Unity they stand once above the rows, and each vault has a row of its own,
+  because the buttons of one row do not wrap there.
+- **What takes a second press:** Unassign, Assign of a thing that somebody has already, because they lose it, and a thing that
+  goes into the vault of the other party of a contract. That vault is named by its contract. One's own vault takes one press.
+- **A state that the server does not tell is never called good.** No row says that a thing is free of claims or not reported
+  stolen, because a covert report is not told to everybody.
+- **The assets are asked for again** when the player comes to another room, and when `vaults` or `contracts` changes. So the
+  desk holds those two sections while it is open.
+- **A loan is made from `can_lend`:** the player chooses the unit, with the grant that it rests on, and then the right. The
+  number of that grant goes with the command, and the second press says when the loan ends. The person is still typed by
+  number. "May bring it back after the end" is offered only where the server takes it.
+- **After Lend and Revoke the list is asked for twice,** at once and two seconds later, because no hint tells of a grant. It is
+  asked for again when a grant on the screen has ended.
+- **Check Access has a list of the ships and rigs** of `assets`, `hulls` and the grants. A rig of an organization that is in
+  none of them takes the typed command. It no longer asks whether the right may be lent on, because `can_lend` says that.
+  Its answer shows in the log.
+- **The typed lists `@asset/list`, `@asset/show`, `@unitgrant/list` and `@unitgrant/check`** are hidden no more. No window
+  sends the first three. The buttons for them on the two cards about a ship's readiness and her sale are gone, and the first
+  card no longer counts assets and grants. Both go with CL.35.
+- **`startDeskList` keeps no page of a list any more.** Only the assets and the grants had pages.
 
 ### 5.17 CL.55 — declared operations, and what goes with them
 
