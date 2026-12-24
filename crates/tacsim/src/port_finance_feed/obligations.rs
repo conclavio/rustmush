@@ -5,14 +5,16 @@ use std::cmp::Reverse;
 use mush_core::{ObjId, World};
 use mush_economy::{
     AccountId, EconomicClock, EconomicDeadline, EconomySnapshot, EconomyStore, InstrumentId,
-    Obligation, ObligationCause, ObligationStatus,
+    Obligation, ObligationAct, ObligationCause, ObligationStatus,
 };
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
 use super::whose_json;
 use crate::economy::CREDIT;
-use crate::port_feed_wire::{Reader, Share, capped, deadline_json, merged, principal_json};
+use crate::port_feed_wire::{
+    Reader, Share, capped, deadline_json, gate_json, merged, principal_json,
+};
 use crate::port_trade_feed::format_price;
 use crate::surface::retrieval::{owed, payable};
 
@@ -196,7 +198,15 @@ pub(super) fn build_obligations_json(w: &World, reader: Reader) -> Value {
             "can_pay": blocked.is_none(),
             "pay_blocked_text": blocked,
         });
-        merged(debt, whose_json(w, row.party))
+        let may = |act| Some(mush_economy::may_act_on_obligation(w, actor, o.id, act));
+        [
+            gate_json("advance", may(ObligationAct::Advance)),
+            gate_json("reinstate", may(ObligationAct::Reinstate)),
+            gate_json("cancel", may(ObligationAct::Cancel)),
+            whose_json(w, row.party),
+        ]
+        .into_iter()
+        .fold(debt, merged)
     })
 }
 

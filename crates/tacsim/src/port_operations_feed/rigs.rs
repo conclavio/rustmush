@@ -275,8 +275,8 @@ fn no_acts() -> Value {
     let keys = ["is_reached_by_tv", "return_terms", "loans", "cab"];
     let none = keys.map(|key| (key.to_owned(), Value::Null));
     let acts = Value::Object(none.into_iter().collect());
-    let acts = merged(acts, gate_json("return", None));
-    merged(acts, gate_json("sign_loans", None))
+    let acts = merged(acts, gate_json::<String>("return", None));
+    merged(acts, gate_json::<String>("sign_loans", None))
 }
 
 /// One rig of the reader's. A rig they own comes as a view in the shape of a lease with no fee and an

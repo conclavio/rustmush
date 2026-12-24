@@ -663,7 +663,9 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 25] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 27] = [
+    ("port.finance/credit/may_spend", TREASURY, SPENDS),
+    ("port.finance/accounts/may_spend", TREASURY, SPENDS),
     ("port.industry/facilities/works/may_order", WORKS, PRECHECKS),
     ("port.industry/facilities/yard/may_order", WORKS, PRECHECKS),
     (
@@ -726,6 +728,8 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 25] = [
     ("party/invitations/can_accept", PARTY, PARTY_GATES),
     ("party/invitations/can_decline", PARTY, PARTY_GATES),
 ];
+const TREASURY: &str = "mush-economy/tests/e4b2.rs";
+const SPENDS: &str = "cl28c_who_may_spend_from_an_account_is_who_may_pay_from_it";
 const WORKS: &str = "tacsim/tests/domain_economy/security_t1b_port.rs";
 const PRECHECKS: &str =
     "high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders";

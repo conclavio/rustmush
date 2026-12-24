@@ -20,13 +20,37 @@ use crate::driving_rig::{
 use crate::ex1b_venue::{locker_vault, with_account};
 use crate::in5_production::mint;
 
-/// Every gate of these sections: its section, its act, and the command that asks the same.
-pub(crate) const GATES: [(&str, &str, &str); 2] = [
+/// Every gate of these sections: where it is, its act, and the command that asks the same. An `{id}`
+/// is the row's, and a `{number}` that of a condition in it. A capture is into the account `{own}` of
+/// the one who asks, and a dispute is agreed to end in a payment.
+pub(crate) const GATES: [(&str, &str, &str); 14] = [
     ("my_listings", "withdraw", "+market/withdraw {id}"),
     ("obligations", "pay", "+debts/pay {id}"),
+    ("obligations", "advance", "@obligation/advance {id}"),
+    ("obligations", "reinstate", "@obligation/reinstate {id}"),
+    ("obligations", "cancel", "@obligation/cancel {id}"),
+    ("contracts", "accept", "@contract/accept {id}"),
+    ("contracts", "dispute", "@contract/dispute {id}"),
+    ("contracts", "agree", "@contract/agree {id}=settle"),
+    ("contracts", "cancel", "@contract/cancel {id}"),
+    (CONDITIONS, "attest", "@contract/attest {id}={number}"),
+    ("approvals", "approve", "@econ/approve {id}"),
+    ("approvals", "deny", "@econ/deny {id}"),
+    ("holds", "release", "@hold/release {id}"),
+    ("holds", "capture", "@hold/capture {id}={own} 1"),
 ];
+const CONDITIONS: &str = "contracts/conditions";
 
-const SECTIONS: [&str; 3] = ["my_listings", "my_orders", "obligations"];
+const SECTIONS: [&str; 6] = [
+    "my_listings",
+    "my_orders",
+    "obligations",
+    "contracts",
+    "approvals",
+    "holds",
+];
+/// Those of the exchange and the debts, whose hints the stories of CL.28a read.
+const OF_THE_EXCHANGE: [&str; 3] = ["my_listings", "my_orders", "obligations"];
 
 fn finance(rig: &mut Rig, who: ObjId, sections: &[&str]) -> Value {
     let asked = json!({ "sections": sections });
@@ -50,17 +74,44 @@ fn only<'a>(frame: &'a Value, section: &str) -> &'a Value {
 /// beside it**, and none of the refusals changes the feed.
 fn agree(rig: &mut Rig, who: ObjId) -> Value {
     let shown = finance(rig, who, &SECTIONS);
+    let own = tacsim::port::credit::own_account(rig.tw.world(), who).map_or(0, |a| a.id.0);
     for (section, act, command) in GATES {
-        for row in rows(&shown, section) {
-            let can = row[format!("can_{act}")].as_bool().expect("a gate");
+        let mut gates = Vec::new();
+        for row in rows(&shown, section.split('/').next().expect("a section")) {
+            let id = &row["id"];
+            if section == CONDITIONS {
+                let conditions = row["conditions"].as_array().expect("the conditions");
+                gates.extend(conditions.iter().map(|condition| (id, condition)));
+            } else {
+                gates.push((id, row));
+            }
+        }
+        for (id, row) in gates {
             let blocked = row[format!("{act}_blocked_text")].as_str();
+            let Some(can) = row[format!("can_{act}")].as_bool() else {
+                // Nobody attests a fact or a time.
+                assert!(
+                    section == CONDITIONS && blocked.is_none(),
+                    "{section}: {row}"
+                );
+                continue;
+            };
             assert_eq!(can, blocked.is_none(), "{section} {act}: {row}");
             let Some(blocked) = blocked else {
                 continue;
             };
-            let command = command.replace("{id}", &row["id"].to_string());
+            let command = command
+                .replace("{id}", &id.to_string())
+                .replace("{number}", &row["number"].to_string())
+                .replace("{own}", &own.to_string());
             let events = rig.tw.run(who, &command);
             let said = rig.tw.seen_by(&events, who).join("\n");
+            let blocked = if blocked == "unauthorized" && row["account_id"] == own {
+                // They have no other account to name, and the command says that first.
+                "An account cannot pay itself."
+            } else {
+                blocked
+            };
             assert_eq!(said.trim(), blocked, "{command}");
         }
     }
@@ -106,8 +157,15 @@ fn settle(rig: &mut Rig) {
 struct Heard(BTreeMap<(ObjId, String), u64>);
 
 impl Heard {
-    /// Who is told of a change in which section of `port.finance` since the last time.
+    /// Who is told of a change of the exchange or of a debt since the last time.
     fn news(&mut self, rig: &mut Rig) -> Vec<(ObjId, String)> {
+        let mut news = self.all(rig);
+        news.retain(|(_, section)| OF_THE_EXCHANGE.contains(&section.as_str()));
+        news
+    }
+
+    /// Who is told of a change in which section of `port.finance` since the last time.
+    fn all(&mut self, rig: &mut Rig) -> Vec<(ObjId, String)> {
         let now = rig.tw.world().now().saturating_add(2);
         rig.tw.set_now(now);
         let mut out = mush_core::Outbox::new();
@@ -522,14 +580,38 @@ async fn a_debt_is_in_debts_or_says_why_not() {
     assert!(out.contains(" paid: 7.00cr to "), "{out}");
     assert_eq!(heard.news(&mut rig), both);
 
-    // The locker's rent, by the day.
+    // The locker's rent, by the day. It is told each time that it is taken, and when its rate goes up.
     seed_pool(&mut rig, locker, "metals", 3, LotId(0xe285));
     crate::in10_pools::days_on(&mut rig, 2);
+    let rent_of = |seen: &Value| {
+        let rows = rows(seen, "obligations").iter();
+        let mut rents = rows.filter(|row| row["cause"] == "locker");
+        rents
+            .next()
+            .cloned()
+            .unwrap_or_else(|| panic!("the rent: {seen}"))
+    };
+    let before = rent_of(&agree(&mut rig, debtor));
+    let of_the_debtor = (debtor, "obligations".to_owned());
+    let _ = heard.news(&mut rig);
+    crate::in10_pools::days_on(&mut rig, 1);
+    let after = rent_of(&agree(&mut rig, debtor));
+    assert_eq!(after["status"], "active", "{after}");
+    assert!(after["due"]["at"].as_i64() > before["due"]["at"].as_i64());
+    assert!(
+        heard.news(&mut rig).contains(&of_the_debtor),
+        "it was taken"
+    );
+    seed_pool(&mut rig, locker, "metals", 900, LotId(0xe286));
+    crate::in10_pools::days_on(&mut rig, 1);
+    let dearer = rent_of(&agree(&mut rig, debtor));
+    assert!(dearer["amount_minor"].as_i64() > after["amount_minor"].as_i64());
+    assert!(
+        heard.news(&mut rig).contains(&of_the_debtor),
+        "it is dearer"
+    );
     let seen = agree(&mut rig, debtor);
-    let rent = rows(&seen, "obligations")
-        .iter()
-        .find(|row| row["cause"] == "locker");
-    let rent = rent.unwrap_or_else(|| panic!("the rent: {seen}"));
+    let rent = rent_of(&seen);
     assert_eq!(
         (&rent["repeats"], &rent["in_debts"]),
         (&json!(true), &json!(false))
@@ -543,5 +625,266 @@ async fn a_debt_is_in_debts_or_says_why_not() {
     for row in rows(&seen, "obligations") {
         let is_listed = debts.contains(&format!("#{} ", row["id"]));
         assert_eq!(row["in_debts"], is_listed, "{row}: {debts}");
+    }
+}
+
+/// **A payment that waits for two signatures is told to those who sign** (doc 53c §3.11, part c): how
+/// much, to whom, how many have signed and how many must. Nobody else reads of it, the one who asked
+/// neither. The money that is set aside is told to both sides of it, and a contract to its parties
+/// when one of them accepts, though its state stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)] // one story, in order
+async fn a_treasury_tells_those_who_sign_for_it() {
+    let mut rig = stocked();
+    let mut heard = Heard::default();
+    let [purser, first, second, payee, stranger] = [
+        ("Purser", 61),
+        ("First", 62),
+        ("Second", 63),
+        ("Payee", 64),
+        ("Stranger", 65),
+    ]
+    .map(|(name, seed)| with_account(&mut rig, name, seed));
+    mint(&mut rig, stranger);
+    let own = |rig: &Rig, who| {
+        let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+        account.expect("an account").id
+    };
+    let staff = |rig: &mut Rig, line: &str| {
+        let out = run(&mut rig.tw, GOD, line);
+        assert!(
+            !out.contains("Permission denied") && !out.contains("Usage"),
+            "{line}: {out}"
+        );
+    };
+    staff(&mut rig, "@org/create Lark");
+    for (who, right) in [
+        (purser, "economy.account.post"),
+        (purser, "economy.account.view"),
+        (first, "economy.account.approve"),
+        (second, "economy.account.approve"),
+    ] {
+        staff(&mut rig, &format!("@org/grant #{}=Lark {right}", who.0));
+    }
+    staff(
+        &mut rig,
+        &format!("@account/open org:Lark={}", tacsim::CREDIT),
+    );
+    let lark = {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let accounts = economy.expect("the economy").snapshot().accounts();
+        let of_orgs =
+            accounts.filter(|a| matches!(a.owner, mush_org::PrincipalId::Organization(_)));
+        of_orgs.map(|a| a.id).max().expect("Lark's account")
+    };
+    let treasury = crate::driving_rig::port_map(&rig.tw, "ceres_port").treasury;
+    let mint = format!("@econ/mint {}={} 100000", treasury.expect("one"), lark.0);
+    staff(&mut rig, &mint);
+    staff(
+        &mut rig,
+        &format!("@account/approval {}=10000 threshold:2", lark.0),
+    );
+    let _ = heard.all(&mut rig);
+
+    // ---- (1) Asked for ----
+    let to = own(&rig, payee);
+    let pay = format!("@econ/pay {}={} 40000", lark.0, to.0);
+    let out = run(&mut rig.tw, purser, &pay);
+    assert!(out.contains("Approval required"), "{out}");
+    let signers = [
+        (first, "accounts"),
+        (first, "approvals"),
+        (second, "accounts"),
+        (second, "approvals"),
+    ];
+    assert_eq!(heard.all(&mut rig), told(&signers));
+    let waits = only(&agree(&mut rig, first), "approvals").clone();
+    let name =
+        |who: ObjId, name: &str| json!({ "kind": "object", "id": who.to_string(), "name": name });
+    for (key, value) in [
+        ("requested_by", name(purser, "Purser")),
+        ("requested_by_you", json!(false)),
+        ("approved_by_you", json!(false)),
+        ("is_personal", json!(false)),
+        ("organization_name", json!("Lark")),
+        // The one who asked gave a number, and nobody here may know whose it is.
+        (
+            "payees",
+            json!([{ "kind": "account", "id": to.0, "name": null }]),
+        ),
+        (
+            "accounts",
+            json!([{
+                "id": lark.0, "amount_minor": 40_000, "amount_text": "400.00cr",
+                "approved_count": 0, "needed_count": 2,
+            }]),
+        ),
+        ("can_approve", json!(true)),
+        ("can_deny", json!(true)),
+    ] {
+        assert_eq!(waits[key], value, "{key}: {waits}");
+    }
+    assert!(waits["expires_utc"].as_i64() > waits["requested_utc"].as_i64());
+    for other in [purser, payee, stranger, GOD] {
+        let theirs = finance(&mut rig, other, &["approvals"]);
+        assert_eq!(theirs["approvals"]["total"], 0, "#{}", other.0);
+    }
+    let every = json!({ "sections": ["approvals"], "include_every_organization": true });
+    let all = crate::support::pull_feed(&mut rig.tw, GOD, PORT_FINANCE_FEED, every);
+    assert_eq!(all["approvals"]["total"], 1);
+
+    // ---- (2) Signed by one and by the other, and paid ----
+    let _ = press(&mut rig, first, &waits, "approve");
+    assert_eq!(heard.all(&mut rig), told(&signers));
+    let seen = agree(&mut rig, first);
+    let mine = only(&seen, "approvals");
+    assert_eq!(
+        (&mine["approved_by_you"], &mine["can_approve"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(mine["accounts"][0]["approved_count"], 1, "{mine}");
+    let theirs = only(&agree(&mut rig, second), "approvals").clone();
+    let _ = press(&mut rig, second, &theirs, "approve");
+    let _ = heard.all(&mut rig);
+    let out = run(&mut rig.tw, purser, &pay);
+    assert!(out.contains("Paid: transaction"), "{out}");
+    let news = heard.all(&mut rig);
+    let mut paid = signers.to_vec();
+    paid.extend([(purser, "accounts"), (payee, "accounts"), (payee, "credit")]);
+    assert_eq!(news, told(&paid));
+    assert_eq!(
+        finance(&mut rig, first, &["approvals"])["approvals"]["total"],
+        0
+    );
+
+    // ---- (3) Set aside, and taken by the one it is for ----
+    let place = format!(
+        "@hold/place {}=5000 for=#{} the pilot's fee",
+        lark.0, payee.0
+    );
+    let out = run(&mut rig.tw, purser, &place);
+    assert!(out.contains("Reserved: hold #"), "{out}");
+    let both = [(purser, "accounts"), (purser, "holds"), (payee, "holds")];
+    assert_eq!(heard.all(&mut rig), told(&both));
+    let lies = only(&agree(&mut rig, purser), "holds").clone();
+    let comes = only(&agree(&mut rig, payee), "holds").clone();
+    for (row, told) in [
+        (
+            &lies,
+            [
+                json!("payer"),
+                json!(lark.0),
+                json!("Lark"),
+                json!(true),
+                json!(false),
+            ],
+        ),
+        (
+            &comes,
+            [
+                json!("payee"),
+                Value::Null,
+                Value::Null,
+                json!(true),
+                json!(true),
+            ],
+        ),
+    ] {
+        let keys = [
+            "role",
+            "account_id",
+            "organization_name",
+            "can_release",
+            "can_capture",
+        ];
+        assert_eq!(keys.map(|key| row[key].clone()), told, "{row}");
+        assert_eq!(
+            (&row["purpose"], &row["reason"]),
+            (&json!("manual"), &json!("the pilot's fee"))
+        );
+        assert_eq!(row["beneficiary"], name(payee, "Payee"));
+        assert_eq!(
+            (&row["amount_minor"], &row["contract_id"]),
+            (&json!(5_000), &Value::Null)
+        );
+    }
+    let take = format!("@hold/capture {}={} 5000", comes["id"], to.0);
+    let out = run(&mut rig.tw, payee, &take);
+    assert!(out.contains("Captured"), "{out}");
+    let mut taken = both.to_vec();
+    taken.extend([(payee, "accounts"), (payee, "credit")]);
+    assert_eq!(heard.all(&mut rig), told(&taken));
+    assert_eq!(agree(&mut rig, payee)["holds"]["total"], 0);
+
+    // ---- (4) A contract, with a condition that one of its parties attests ----
+    let from = own(&rig, stranger);
+    let out = run(&mut rig.tw, stranger, "@contract/draft Errand");
+    let id = out.split_once('#').map(|(_, rest)| rest);
+    let id = id.map(|rest| {
+        rest.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+    });
+    let id = id.unwrap_or_else(|| panic!("the contract: {out}"));
+    for line in [
+        format!("@contract/party {id}=#{}", payee.0),
+        format!("@contract/pay {id}={} 300", from.0),
+        format!("@contract/remainder {id}={}", to.0),
+        format!("@contract/condition {id}=attest party:#{}", stranger.0),
+        format!("@contract/condition {id}=before 86400"),
+        format!("@contract/offer {id}"),
+    ] {
+        let out = run(&mut rig.tw, stranger, &line);
+        assert!(
+            !out.contains("Usage") && !out.contains("No such"),
+            "{line}: {out}"
+        );
+    }
+    let _ = heard.all(&mut rig);
+    let offer = only(&agree(&mut rig, payee), "contracts").clone();
+    assert_eq!(
+        offer["conditions"][0]["text"],
+        format!("attested by Stranger (#{})", stranger.0)
+    );
+    let read = |row: &Value, n: usize| {
+        let keys = ["number", "is_met", "can_attest"];
+        keys.map(|key| row["conditions"][n][key].clone())
+    };
+    assert_eq!(read(&offer, 0), [json!(0), json!(false), json!(false)]);
+    assert_eq!(
+        read(&offer, 1),
+        [json!(1), json!(false), Value::Null],
+        "a time is not attested"
+    );
+    let _ = press(&mut rig, payee, &offer, "accept");
+    let parties = [(payee, "contracts"), (stranger, "contracts")];
+    assert_eq!(
+        heard.all(&mut rig),
+        told(&parties),
+        "one of two has accepted"
+    );
+    let theirs = only(&agree(&mut rig, stranger), "contracts").clone();
+    let _ = press(&mut rig, stranger, &theirs, "accept");
+    let theirs = only(&agree(&mut rig, stranger), "contracts").clone();
+    assert_eq!(read(&theirs, 0), [json!(0), json!(false), json!(true)]);
+    let escrow = only(&agree(&mut rig, stranger), "holds").clone();
+    assert_eq!(
+        (&escrow["purpose"], &escrow["can_release"]),
+        (&json!("contract"), &json!(false))
+    );
+    assert_eq!(escrow["contract_id"], theirs["id"]);
+    let out = run(&mut rig.tw, stranger, &format!("@contract/attest {id}=0"));
+    assert!(out.contains("condition 0 attested"), "{out}");
+    let news = heard.all(&mut rig);
+    assert!(
+        told(&parties).iter().all(|news_of| news.contains(news_of)),
+        "{news:?}"
+    );
+    for who in [payee, stranger] {
+        assert_eq!(
+            agree(&mut rig, who)["contracts"]["total"],
+            0,
+            "it is settled"
+        );
     }
 }

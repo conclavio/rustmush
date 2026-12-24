@@ -350,6 +350,19 @@ fn measure(v: &Value, at: &mut String, longest: &mut Option<(usize, String)>) ->
     }
 }
 
+/// `can_<act>` and `<act>_blocked_text`, from the answer of the act's own check. Both are null for an
+/// act that there is no command for, or that is not the reader's to do there.
+pub(crate) fn gate_json<E: std::fmt::Display>(act: &str, answer: Option<Result<(), E>>) -> Value {
+    let blocked = match &answer {
+        Some(Err(refusal)) => Some(refusal.to_string()),
+        Some(Ok(())) | None => None,
+    };
+    json!({
+        format!("can_{act}"): answer.map(|answer| answer.is_ok()),
+        format!("{act}_blocked_text"): blocked,
+    })
+}
+
 /// `base` with the fields of `more`.
 pub(crate) fn merged(mut base: Value, more: Value) -> Value {
     if let (Value::Object(base), Value::Object(more)) = (&mut base, more) {
@@ -412,6 +425,20 @@ pub(crate) fn deadline_json(deadline: EconomicDeadline) -> Value {
         EconomicClock::Cadence(_) => "cadence",
     };
     json!({ "clock": clock, "at": deadline.at })
+}
+
+/// [`principal_json`], without the number and the name of an organization that is hidden from `reader`.
+pub(crate) fn known_principal_json(w: &World, reader: ObjId, who: &PrincipalId) -> Value {
+    if hides_org(w, reader, who) {
+        return json!({ "kind": "organization", "id": Value::Null, "name": Value::Null });
+    }
+    principal_json(w, who)
+}
+
+/// Whether `who` is an organization that must not be named to `reader`.
+pub(crate) fn hides_org(w: &World, reader: ObjId, who: &PrincipalId) -> bool {
+    matches!(who, PrincipalId::Organization(id) if mush_market::is_hidden_org(w, *id)
+        && !mush_economy::may_know_org(w, reader, *id))
 }
 
 /// **A person, an organization or the game itself**, where a field can hold any of them. An
@@ -900,7 +927,7 @@ mod tests {
             ("port.industry", "facilities recipes orders bay"),
             (
                 "port.finance",
-                "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
+                "credit accounts approvals holds coop obligations contracts my_listings my_orders market_history order_depth",
             ),
             ("port.fleet", "hulls passengers captives crew_status"),
             (
