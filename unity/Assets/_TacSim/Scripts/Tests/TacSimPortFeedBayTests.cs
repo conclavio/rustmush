@@ -172,6 +172,7 @@ namespace TacSim.Tests
             Follow();
             Assert.AreEqual("Work Unknown", Desk.LatestRepairBudget.Label);
             Assert.IsNull(Desk.LatestRepairBudget.Order);
+            Assert.AreEqual("Bale Unknown", Desk.LatestFieldRepairBale.StatusLabel);
         }
 
         [Test]

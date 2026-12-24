@@ -9715,7 +9715,7 @@ namespace TacSim.UI
                 LatestFieldRepairBale = TacSimEconomyParsers.BuildFieldRepairBalePlanner(deskBay, tradeForIndustry);
                 var frb = LatestFieldRepairBale;
                 string baleTxt = frb.HasBale ? $" · Her bale: {MushProtocol.EscapeUnityRichText(frb.BaleText)}" : string.Empty;
-                var frbc = CreateCardRow(_industryOrderCardsRoot, "FieldRepairBaleCard", frb.Status == "ready" ? new Color(0.08f, 0.26f, 0.22f, 0.96f) : new Color(0.28f, 0.20f, 0.14f, 0.96f), 40f);
+                var frbc = CreateCardRow(_industryOrderCardsRoot, "FieldRepairBaleCard", frb.Status == "ready" ? new Color(0.08f, 0.26f, 0.22f, 0.96f) : frb.Status == "unknown" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.20f, 0.14f, 0.96f), 40f);
                 var frbl = CreateText(frbc.transform, $"[SPARES: {frb.StatusLabel}] {frb.StowedAlloysTonnes}t alloys / {frb.StowedPartsTonnes}t parts{baleTxt}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(frbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-384f, -2f));
                 string bCAllCmd = frb.CraftAlloysCommand;

@@ -11628,6 +11628,7 @@ namespace TacSim.UI
         {
             var bale = bay?.Row["bale"] ?? JsonNode.Null;
             var sale = bay?.Row["bale_return"] ?? JsonNode.Null;
+            bool baleKnown = bay != null && bay.Row.ContainsKey("bale");
             bool hasBale = bale.IsObject;
             bool sells = sale.Bool("can_return");
             string baleText = $"{TacSimBayDesk.Said(bale, "alloys_kg")} kg of alloys and {TacSimBayDesk.Said(bale, "fittings_kg")} kg of fittings" +
@@ -11642,7 +11643,7 @@ namespace TacSim.UI
 
             string FindAskQuote(string slug, int qty)
             {
-                if (qty <= 0 || trade?.Listings == null) return string.Empty;
+                if (!baleKnown || qty <= 0 || trade?.Listings == null) return string.Empty;
                 ulong? bestId = null;
                 long bestPrice = long.MaxValue;
                 int bestAvail = 0;
@@ -11677,7 +11678,13 @@ namespace TacSim.UI
                 statusLabel = "Berth Required";
                 note = "She needs repair, and the workshop here can take her out of her carrier's bay.";
             }
-            else if (bay != null && !hasBale && (missAlloys > 0 || missParts > 0))
+            else if (!baleKnown)
+            {
+                status = "unknown";
+                statusLabel = "Bale Unknown";
+                note = "What is in her bale is unknown, and so is what the hold is short of.";
+            }
+            else if (!hasBale && (missAlloys > 0 || missParts > 0))
             {
                 status = "stock_bale";
                 statusLabel = "Stock Field Spares";

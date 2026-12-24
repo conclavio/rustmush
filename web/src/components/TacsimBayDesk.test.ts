@@ -180,6 +180,9 @@ describe("the bay desk", () => {
     await fireEvent.change(screen.getByLabelText("bay hull target"), { target: { value: "Nobody" } });
     expect(budget.textContent).toContain("What her work costs is unknown.");
     expect(screen.queryByRole("button", { name: "Order the picked (1)" })).toBeNull();
+    const spares = screen.getByLabelText("field repair bale and workshop spares planner");
+    expect(spares.querySelector(".badge")?.textContent).toContain("Bale Unknown");
+    expect(spares.querySelector(".badge")?.getAttribute("data-tone")).toBe("neutral");
   });
 
   it("shows no empty bay for a lost answer, and says when there is no hull", async () => {

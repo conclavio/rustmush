@@ -3303,8 +3303,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const returnPlan = buildFieldRepairBalePlanner(bayOf(bale), trade);
     expect(returnPlan).toMatchObject({ hasBale: true, status: "return_bale" });
     expect(returnPlan.baleText).toBe("1500 kg of alloys and 500 kg of fittings, for which the workshop pays 810.00cr");
-    // Nobody knows what a hull needs that the bay does not tell of.
-    expect(buildFieldRepairBalePlanner(null, trade).status).toBe("ready");
+    // A bale that the bay does not tell of is no empty one: what is short is unknown, and nothing is asked for.
+    const unread = { status: "unknown", statusLabel: "Bale Unknown", quoteAlloysCommand: null, quotePartsCommand: null };
+    expect(buildFieldRepairBalePlanner(null, trade)).toMatchObject(unread);
+    expect(buildFieldRepairBalePlanner(bayOf({ bale: undefined }), trade)).toMatchObject(unread);
   });
 
   it("Wave PE: tracks mind license renewal urgency/escrows and counts active contracts", () => {

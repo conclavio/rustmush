@@ -11192,7 +11192,7 @@ export function buildPersonalOrderBookAdvisor(
   };
 }
 
-export type FieldBaleLogisticsStatus = "return_bale" | "take_berth" | "stock_bale" | "ready";
+export type FieldBaleLogisticsStatus = "return_bale" | "take_berth" | "stock_bale" | "ready" | "unknown";
 
 export interface FieldRepairBalePlan {
   hasBale: boolean;
@@ -11215,6 +11215,7 @@ export function buildFieldRepairBalePlanner(
   bay: BayFacts | null,
   trade: TradeAnalyzerSnapshotLike | null | undefined,
 ): FieldRepairBalePlan {
+  const baleKnown = bay?.row["bale"] !== undefined;
   const hasBale = Boolean(bay?.row["bale"]);
   const bale = asRow(bay?.row["bale"]);
   const sale = asRow(bay?.row["bale_return"]);
@@ -11231,7 +11232,7 @@ export function buildFieldRepairBalePlanner(
   const missingPartsTonnes = Math.max(0, 1 - stowedPartsTonnes - Math.floor((numberIn(bale["fittings_kg"]) ?? 0) / 1_000));
 
   const findBestAskQuote = (slug: string, qty: number): string | null => {
-    if (qty <= 0 || !trade?.asks?.length) return null;
+    if (!baleKnown || qty <= 0 || !trade?.asks?.length) return null;
     let bestId: number | null = null;
     let bestPrice = Number.MAX_SAFE_INTEGER;
     let bestAvail = 0;
@@ -11260,7 +11261,11 @@ export function buildFieldRepairBalePlanner(
     status = "take_berth";
     statusLabel = "Berth Required";
     advisoryNote = "She needs repair, and the workshop here can take her out of her carrier's bay.";
-  } else if (bay && !hasBale && (missingAlloysTonnes > 0 || missingPartsTonnes > 0)) {
+  } else if (!baleKnown) {
+    status = "unknown";
+    statusLabel = "Bale Unknown";
+    advisoryNote = "What is in her bale is unknown, and so is what the hold is short of.";
+  } else if (!hasBale && (missingAlloysTonnes > 0 || missingPartsTonnes > 0)) {
     status = "stock_bale";
     statusLabel = "Stock Field Spares";
     advisoryNote = `Recommended 2t alloys / 1t parts field kit short by ${missingAlloysTonnes}t alloys and ${missingPartsTonnes}t parts.`;

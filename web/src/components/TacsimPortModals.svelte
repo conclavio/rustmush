@@ -10195,7 +10195,7 @@
                     <strong>Field Spares</strong>
                     <span
                       class="badge"
-                      data-tone={liveFieldRepairBale.status === "ready" ? "ok" : "warn"}
+                      data-tone={liveFieldRepairBale.status === "ready" ? "ok" : liveFieldRepairBale.status === "unknown" ? "neutral" : "warn"}
                     >
                       {liveFieldRepairBale.statusLabel}
                     </span>

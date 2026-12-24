@@ -1626,6 +1626,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - Gone too, on the web and in Unity: the strip or repair card, the tariff audit and the labor schedule. The repair
   budget puts into one order what the balance pays for, the cheapest job first, and names the hull. The cards for
   parts, rounds, spares, materials and a release read the feed. Their buttons show the desk and send no `+bay`.
+  A bale that was not read is unknown: the card for spares then calls nothing ready or short.
 - What the bay can do depends on what is in the hold, and no hint tells the bay of that. So the clients ask for it
   again after the player's own trades and in another room, and there is a Refresh button.
 - `parseBayQuoteCreditsMinor` had readers that belong to CL.36, CL.37 and CL.39. It stays with them as

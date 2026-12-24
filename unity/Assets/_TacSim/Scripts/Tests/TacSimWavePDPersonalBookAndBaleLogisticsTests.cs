@@ -84,8 +84,14 @@ namespace TacSim.Tests
             Assert.IsTrue(returnPlan.HasBale);
             Assert.AreEqual("return_bale", returnPlan.Status);
             Assert.AreEqual("1500 kg of alloys and 500 kg of fittings, for which the workshop pays 810.00cr", returnPlan.BaleText);
-            // Nobody knows what a hull needs that the bay does not tell of.
-            Assert.AreEqual("ready", TacSimEconomyParsers.BuildFieldRepairBalePlanner(null, trade).Status);
+            // A bale that the bay does not tell of is no empty one: what is short is unknown, and nothing is asked for.
+            foreach (var bay in new[] { null, TacSimBayDesk.FactsOf(JsonNode.NewObject()) })
+            {
+                var unread = TacSimEconomyParsers.BuildFieldRepairBalePlanner(bay, trade);
+                Assert.AreEqual("unknown", unread.Status);
+                Assert.AreEqual("Bale Unknown", unread.StatusLabel);
+                Assert.AreEqual(string.Empty, unread.QuoteAlloysCommand + unread.QuotePartsCommand);
+            }
         }
 
         [Test]
