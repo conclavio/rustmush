@@ -214,7 +214,8 @@ fn may_sell_as(w: &World, actor: ObjId, seller: &PrincipalId) -> bool {
 
 /// **Whether what lies at `endpoint` is `seller`'s own to sell**: goods belong to the owner of
 /// the vault they lie in, and the proceeds are theirs. That somebody may take from a vault
-/// (`mush_inventory::may_take`) does not make its goods theirs.
+/// (`mush_inventory::may_take`) does not make its goods theirs. A sale into a bid out of a hull's
+/// hold does not ask this: whoever may trade the hold is paid.
 pub(crate) fn owns_goods_at(
     w: &World,
     seller: &PrincipalId,

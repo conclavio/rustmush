@@ -2049,6 +2049,7 @@ fn ex1a_every_new_sentence_fits_120_columns() {
         s::BIDDER_NOT_BUYING.to_owned(),
         s::SELLER_GONE.to_owned(),
         s::BID_NEEDS_APPROVAL.to_owned(),
+        mush_market::NOT_SELLERS_GOODS.to_owned(),
     ];
     for line in filled {
         assert!(
@@ -2356,6 +2357,46 @@ fn a_lot_is_sold_only_by_the_owner_of_its_vault() {
         let listing = market(&r.tw).listing(id).expect("it is listed");
         assert_eq!(listing.seller, seller, "{line}");
     }
+}
+
+/// **Only one's own goods are sold into a bid**, for the seller is paid. Sal may draw on Ares'
+/// vault; a sale out of it into Bea's bid is refused, by number and by `=all`, with the way out,
+/// and nothing is written. Before the fix Sal was paid for Ares' goods. Cy may not take from
+/// the vault, and reads no more than that there is no such listing. Sal's own goods sell.
+#[test]
+fn only_ones_own_goods_are_sold_into_a_bid() {
+    use mush_market::NOT_SELLERS_GOODS;
+    let mut r = rig();
+    let (sal, bea, cy) = (r.sal, r.bea, r.cy);
+    let ares = officer_of_ares(&mut r.tw, sal.who);
+    seed_pool(&mut r.tw, &r.families, ares, "iron", 10, LotId(0xe4));
+    seed_pool(&mut r.tw, &r.families, sal.vault, "iron", 4, LotId(0xe5));
+    let bid = format!(
+        "+market/bid ex1a:iron qty=10 price=500 into={} market=luna",
+        bea.vault.vault().0
+    );
+    let bid = listed_id(&ok(&mut r.tw, bea.who, &bid), "Bid #");
+    let sell =
+        |qty: &str, from: EndpointRef| format!("+market/sell {bid}={qty} from={}", from.vault().0);
+    let contracts = economy(&r.tw).snapshot().contracts().count();
+
+    for (who, qty, says) in [
+        (sal.who, "4", NOT_SELLERS_GOODS),
+        (sal.who, "all", NOT_SELLERS_GOODS),
+        (cy.who, "4", NO_SUCH_LISTING),
+        (cy.who, "all", NO_SUCH_LISTING),
+    ] {
+        let refused = err(&mut r.tw, who, &sell(qty, ares));
+        assert_eq!(refused.trim(), says, "={qty}");
+    }
+    assert_eq!(economy(&r.tw).snapshot().contracts().count(), contracts);
+    assert!(
+        r.tw.engine_mut().take_authoritative_submit().is_none(),
+        "no goods move"
+    );
+
+    let sold = ok(&mut r.tw, sal.who, &sell("all", sal.vault));
+    assert!(sold.contains("Sold 4 "), "{sold}");
 }
 
 /// **Doc 48e, exchange G29 (48d H-27): `+market/mine` shows what the actor listed for an
