@@ -2,6 +2,9 @@ import { untrack } from "svelte";
 
 import type { SectionView } from "$lib/stores/portFeeds.svelte";
 
+/** On a button whose command is on its way, until the list has been read again. */
+export const SENT = "Sent — waiting for the game";
+
 /** The words of a command that is `+name what=words`, as they went out. */
 export const wordsOf = (cmd: string): string => cmd.slice(cmd.indexOf("=") + 1);
 

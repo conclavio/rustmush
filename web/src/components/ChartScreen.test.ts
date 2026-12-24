@@ -886,14 +886,18 @@ describe("ChartScreen quest destination guidance", () => {
     // Uses live daily bulletin bid (310cr/t * 10t = 3100cr)
     expect(drawer.textContent).toContain("Est. Cargo ~3100cr");
 
-    // 1-click inline turnaround buys exact route deficit directly from the map
+    // The inline turnaround buys the exact route deficit from the map, on the second press
     const requestPortTrade = vi.fn();
     Object.assign(app.tacsim, { requestPortTrade });
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up Fuel \(\+30t/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Fuel \(\+30t/ }));
+    expect(submit).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Fuel (+30t · 360.00cr)" }));
     expect(submit).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
     expect(requestPortTrade).toHaveBeenCalledTimes(1);
 
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up Stores \(\+3d/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Stores \(\+3d/ }));
+    expect(submit).toHaveBeenCalledTimes(1);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Stores (+3d · 45.00cr)" }));
     expect(submit).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");
 
     // Plot Route & Undock & Depart actions work cleanly

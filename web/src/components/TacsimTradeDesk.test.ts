@@ -401,3 +401,28 @@ it("reads the board of the port for the sky chart, and keeps none of another por
     { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship"] } },
   ]);
 });
+
+it("buys from the sky chart on the second press and once, until the board was read again", async () => {
+  server.app.chart.applyKeyframe(JSON.parse(readFileSync("src/lib/fixtures/chart/sky_chart.json", "utf8")));
+  server.app.tacsim.selectedDestination = "stickney";
+  render(ChartScreen, { props: { app: server.app } });
+  await pass();
+  const buttons = () => within(screen.getByLabelText("inline route turnaround")).getAllByRole<HTMLButtonElement>("button");
+  const names = () => buttons().map((node) => node.textContent!.trim());
+  const [fuel, stores] = names();
+  expect(fuel).toMatch(/^Top Up Fuel \(\+\d+t · \d+\.\d\dcr\)$/);
+  expect(stores).toMatch(/^Top Up Stores/);
+  await press(fuel!);
+  expect(server.commands).toEqual([]);
+  await press(`Confirm ${fuel}`);
+  expect(server.commands).toHaveLength(1);
+  expect(names()[0]).toBe("Sent — waiting for the game");
+  expect(buttons().map((node) => node.disabled)).toEqual([true, true]);
+  // The board is on its way, and the one on the screen is from before the purchase.
+  await pass(GATHER_MS);
+  expect(buttons().map((node) => node.disabled)).toEqual([true, true]);
+  await pass(LATENCY_MS);
+  expect(names()).toEqual([fuel, stores]);
+  expect(buttons().map((node) => node.disabled)).toEqual([false, false]);
+  expect(server.commands).toHaveLength(1);
+});

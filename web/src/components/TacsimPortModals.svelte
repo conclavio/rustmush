@@ -15,7 +15,7 @@
   import TacsimSquadModal from "./TacsimSquadModal.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
-  import { sentWords } from "$lib/tacsim/sentWords.svelte";
+  import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
   import {
     GUIDED_TOUR_KEYS,
@@ -1194,8 +1194,6 @@
     });
   }
   const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
-  /** On a button whose command is on its way, until the list has been read again. */
-  const SENT = "Sent — waiting for the game";
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
   const withdrawing = sentWords(() => listingsView, () => []);
   function handleWithdrawSingleListing(withdrawCmd: string): void {
