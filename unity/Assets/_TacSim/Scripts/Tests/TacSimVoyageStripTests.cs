@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
+using TacSim.Space;
 using TacSim.World;
 using UnityEngine;
 
@@ -102,10 +103,11 @@ namespace TacSim.Tests
                 string own = ShipOf("cleared").Str("hull_id");
                 coord.TradeState.StandAboard(own, docked: true, settledPad: false, port: "ceres_port");
                 bool Outside() => coord.CameraRig.Mode == TacSim.Character.CameraRigMode.OrbitalExterior;
-                void Turns(string name)
+                void Turns(string name, int permille = -1)
                 {
                     bool was = (bool)docked.GetValue(coord);
                     var ship = ShipOf(name);
+                    if (permille >= 0) ship["voyage"]["progress_permille"] = JsonNode.FromLong(permille);
                     ship["hull_id"] = JsonNode.FromString(own);
                     Says(coord.TradeState, ship);
                     docked.SetValue(coord, coord.TradeState.AtBerth);
@@ -121,6 +123,26 @@ namespace TacSim.Tests
                 Turns("on the first leg");
                 Assert.IsTrue(Outside());
 
+                // She stops short of the port. The view stays outside, and the picture of the passage ends.
+                var space = coord.SpaceStage;
+                (bool, bool, OrbitalBurnPhase) Passage() =>
+                    (space.IsInOrbitalCruiseMode, space.IsDestinationApproachActive, space.CurrentOrbitalBurnPhase);
+                void Frame() => typeof(TacSimGameCoordinator).GetMethod("SyncMmorpgHudFramesAndMinimap", Private)
+                    .Invoke(coord, new object[] { TacSimActiveStage.ShipHelmSeated });
+                Turns("on the second leg", 950);
+                space.StepDepartureAndCruise(11f);
+                Frame();
+                Assert.AreEqual((true, true, OrbitalBurnPhase.FinalApproach), Passage());
+                Turns("stopped on the way");
+                Frame();
+                Assert.AreEqual((false, false, OrbitalBurnPhase.Idle), Passage());
+                Assert.IsTrue(Outside());
+                typeof(TacSimGameCoordinator).GetMethod("SitAtBridgeHelm", Private).Invoke(coord, null);
+                Assert.IsFalse(space.IsInOrbitalCruiseMode, "to take the helm of a ship that stopped starts no burn");
+                Turns("on the second leg");
+                Frame();
+                Assert.IsTrue(space.IsInOrbitalCruiseMode);
+
                 coord.SpaceStage.ApplyBridgeState(JsonNode.Parse(@"{ ""mode"": ""free_flight"", ""clamp"": { ""contact_id"": ""D-1"" },
                     ""bridge"": { ""seat"": ""helm"", ""assigned"": true, ""guidance"": ""prograde"", ""autopilot"": ""Stickney Yards"" } }"));
                 var overlays = coord.Hud.Overlays;
@@ -128,7 +150,6 @@ namespace TacSim.Tests
                 Assert.IsNotEmpty(overlays.SpaceCombatTallySnapshot);
                 Turns("docked");
                 Assert.IsFalse(Outside());
-                var space = coord.SpaceStage;
                 Assert.AreEqual(("docked", "", "", "", ""),
                     (space.FlightMode, space.GuidanceMode, space.AutopilotDestination, space.ClampedContactId, overlays.SpaceCombatTallySnapshot));
             }

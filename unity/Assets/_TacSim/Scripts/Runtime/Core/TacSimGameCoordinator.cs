@@ -2587,6 +2587,9 @@ namespace TacSim.Core
                         hasVoyage ? TradeState.GetVoyageProgress01() : 0f);
                     if (hasVoyage && TradeState.IsOnPassage && SpaceStage != null)
                         SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
+                    // A ship that stopped, or left the lane, burns for no port any more. A departure is played to its end.
+                    else if (SpaceStage != null && SpaceStage.IsInOrbitalCruiseMode && !SpaceStage.IsDepartureSequenceActive)
+                        SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
                     string orbBaseTitle = !string.IsNullOrEmpty(_currentHullBadge)
                         ? _currentHullBadge
                         : "HELM ACTIVE";
@@ -5484,9 +5487,9 @@ namespace TacSim.Core
             CameraRigMode targetCam = (underWay && !_playerChoseBridgeInteriorForCurrentVoyage)
                 ? CameraRigMode.OrbitalExterior
                 : CameraRigMode.ShipBridgeHolo;
-            if (underWay && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
+            if (TradeState != null && TradeState.IsOnPassage && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
             {
-                SpaceStage.SetOrbitalTransitCruise(true, TradeState?.VoyageDestination, TradeState?.GetVoyageProgress01() ?? 0f);
+                SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
             }
             if (CameraRig != null)
             {
