@@ -75,6 +75,9 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/quote 1701=24", plan.TopUpProvisionsCommand);
             Assert.AreEqual("+passage/board #801", plan.InviteNextPassenger.Command);
             Assert.IsNull(TacSimEconomyParsers.BuildCrewPayrollBurnAdvisor(TacSimJobsDesk.FactsOfRoster(null, Passengers()), trade), "a crew that was not read is not no crew");
+            var unread = JsonNode.Parse(@"{""rows"":[],""total"":null,""record_unreadable"":true}");
+            Assert.IsNull(TacSimJobsDesk.FactsOfRoster(unread, Passengers()), "a hire whose record cannot be read is left out of the list");
+            Assert.IsNull(TacSimJobsDesk.FactsOfRoster(Crew(), unread), "and so is a booking");
             Assert.AreEqual("active", plan.Status);
         }
 

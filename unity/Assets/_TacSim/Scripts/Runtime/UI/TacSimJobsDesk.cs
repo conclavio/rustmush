@@ -543,12 +543,12 @@ namespace TacSim.UI
             return facts;
         }
 
-        /// <summary>Null while one of the two lists was not read, or a wage in it.</summary>
+        /// <summary>Null while one of the two lists was not read, or a record or a wage in it.</summary>
         public static TacSimRosterFacts FactsOfRoster(JsonNode crew, JsonNode passengers)
         {
             var hires = crew != null ? ListOf(crew) : null;
             var people = passengers != null ? ListOf(passengers) : null;
-            if (hires == null || people == null) return null;
+            if (hires == null || people == null || Is(crew, "record_unreadable", true) || Is(passengers, "record_unreadable", true)) return null;
             var wages = hires.ConvertAll(row => IsNullIn(row, "daily_wage_minor") ? 0 : Number(row, "daily_wage_minor"));
             if (wages.Contains(null)) return null;
             var facts = new TacSimRosterFacts { CrewCount = hires.Count, DailyWageMinor = wages.Sum(wage => wage.Value) };

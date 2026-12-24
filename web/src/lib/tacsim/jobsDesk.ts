@@ -491,11 +491,12 @@ export interface RosterFacts {
   passengers: { fareMinor: number | null; invite: BayAct | null }[];
 }
 
-/** Null while one of the two lists was not read, or a wage in it. */
+/** Null while one of the two lists was not read, or a record or a wage in it. */
 export function rosterFacts(crew: unknown, passengers: unknown): RosterFacts | null {
   const [hires, people] = [listOf(crew), listOf(passengers)];
   const wages = (hires ?? []).map((row) => (row["daily_wage_minor"] === null ? 0 : numberIn(row["daily_wage_minor"])));
-  if (hires === null || people === null || wages.includes(null)) return null;
+  const isShort = [crew, passengers].some((list) => asRow(list)["record_unreadable"] === true);
+  if (hires === null || people === null || isShort || wages.includes(null)) return null;
   return {
     crewCount: hires.length,
     dailyWageMinor: wages.reduce<number>((sum, wage) => sum + wage!, 0),

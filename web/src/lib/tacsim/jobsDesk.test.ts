@@ -85,6 +85,10 @@ describe("what the planner cards read", () => {
     expect(rosterFacts(crew, passengers)).toEqual({ crewCount: 1, dailyWageMinor: 1_000, passengers: [{ fareMinor: 35_000, invite: null }] });
     expect(rosterFacts(undefined, passengers)).toBeNull();
     expect(rosterFacts(crew, null)).toBeNull();
+    // A record that cannot be read is left out of its list.
+    const short = { rows: [], total: null, record_unreadable: true };
+    expect(rosterFacts(short, passengers)).toBeNull();
+    expect(rosterFacts(crew, short)).toBeNull();
     const { daily_wage_minor: _, ...unknown } = listOf(crew)![0]!;
     expect(rosterFacts({ rows: [unknown] }, passengers)).toBeNull();
     const booked = { ...listOf(passengers)![0]!, phase: "booked", can_board: true };
