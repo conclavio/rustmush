@@ -103,9 +103,9 @@ owner ruled that the Unity client keeps a full studio beside the web one (Q-53-2
 - **It uses the web's service.** Catalog, read, check, publish and assist are the same
   `content_studio` operations. The server signs every pack. Its answer to a publish says which of
   [four outcomes](../design/34-content-studio.md) it had.
-- **To get the files out**, submit the workspace to the
-  [content pull request service](../ops.md#content-pull-requests). With no token, the window copies the
-  whole bundle to the clipboard instead. There is no download button.
+- **To get the files out**, press Apply on the Workspace tab. The window copies the whole set to the
+  clipboard, for the program that [opens the pull request](../ops.md#content-pull-requests). Copy its
+  answer, and Read Answer shows it beside the files. There is no download button.
 - **Both lists on the left scroll** and hold every row. The box above a list keeps the rows that contain
   what you type.
 - **`New Wizard` opens a small form** for the wizard of the open tab. Give a name. The slug, which names

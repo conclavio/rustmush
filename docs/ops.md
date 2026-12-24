@@ -3696,63 +3696,111 @@ front door down.
 
 ### Content pull requests
 
-The Content Studio, in the web and the Unity client, can hand its edited files to the server, which
-commits them to a branch of a checkout. **It is off by default**, and nothing under `deploy/` turns it
-on. The code is `crates/mush-net-web/src/content_pr.rs`.
+The Content Studio, in the web and the Unity client, changes files of this repository. **The game has no
+part in that.** The server has no route to a checkout and holds no credential for one. A client gives out a
+**set**: one file, `content-studio-pr-bundle.json`, with the edited files, a hash of the text that each edit
+started from, and the name of the character that wrote it. A program of its own, `content-pr`
+(`crates/mush-content-pr/`), applies the set to the checked-out text, commits it and opens the pull request.
 
-**To turn it on**, give the process that serves the web a checkout and a token. Without both, the two
-`POST` routes answer 503 and the status route says the service is off.
+**The steps of the program.** Each takes the set, or `-` for the standard input, and a checkout with its
+**full history**:
 
-| `[web]` key | Environment | Meaning |
-|---|---|---|
-| `content_studio_repo_dir` | `RUSTMUSH_CONTENT_REPO_DIR` | a git checkout of this repository, with its **full history** |
-| `content_studio_pr_token` | `RUSTMUSH_CONTENT_PR_TOKEN` | a random secret of at least 32 bytes; never put it in a file that is committed |
-| `content_studio_pr_base_branch` | none | the branch to start from, `main` by default |
-| `content_studio_pr_push` | none | `false` by default: the commit stays in the checkout. `true` pushes the branch and runs `gh pr create`, so the process needs `gh` and its own GitHub credentials |
+```sh
+cargo run -q -p mush-content-pr -- <step> content-studio-pr-bundle.json . > content-studio-answer.json
+```
 
-**What it accepts.** A request can hold 32 files of up to 1 MiB each, 4 MiB in all. A file must be
-`.json` or `.rhai`, and be under `crates/tacsim/content/` or `crates/mush-pixel/looks/`. A signed pack must
-verify. A `/pr` request works in a temporary worktree, so the checkout's own files are not touched, and
-unless it is a `dry_run` it commits to a new `content-studio/<name>-<random>` branch, so a name can be used
-again. Preflight and status read the
-checkout directly; preflight and `/pr` first fetch the base branch and the studio branches from `origin`, if
-there is one.
-
-The token is checked before the body is read, and a body that takes longer than `[web] request_timeout_ms` (30
-seconds) is refused. The body of a request that is refused for its token is read and dropped, so that the client
-gets the answer. When the server stops in the middle of a `/pr` request, the temporary worktree stays
-behind. The next start removes the worktrees of this kind that belong to the checkout and whose process is gone.
-
-| Route | What it does |
+| Step | What it does |
 |---|---|
-| `GET /api/content-studio/repo-status` | says whether the service is on, the base branch and its commit, and the open studio branches; it does not fetch, so these are as the last fetch left them |
-| `POST /api/content-studio/preflight` | compares the files with the base branch |
-| `POST /api/content-studio/pr` | commits, and pushes if pushing is on; `dry_run` returns the diff only |
+| `preflight` | compares the set with the base branch, and lists the open studio branches |
+| `dry-run` | shows the diff |
+| `commit` | commits the set to a new branch of the checkout |
+| `push` | commits, pushes the branch, and opens the pull request with `gh` |
+| `apply` | writes the files into the checkout itself and runs no git; the scripts of "PR Waves" use it |
+
+The answer goes to the standard output as JSON. What a person should read goes to the standard error. A set
+that is refused changes nothing, and the program fails. "Copy PR Command" in the web client gives the line for
+`push`. It is for Git Bash or another POSIX shell: Windows PowerShell 5.1 writes the answer as UTF-16.
+
+**The answer goes back to the studio.** "Load Answer" in the web client reads the file, and "Read Answer" in
+the Unity client reads the clipboard. The client then shows the comparison, the refusal, the diff or the
+address of the pull request beside the staged files. After a refusal for a stale base it can go on from the
+base branch's text, which the answer holds. It takes an answer only about the files that it has staged.
+
+**Who runs it, and with which credentials.** There are two ways:
+- **A staff member with a checkout of their own** runs the line above. It uses their own git and `gh` login.
+  Nothing has to be set up.
+- **A machine that takes sets from staff who have no checkout.** Nothing in `deploy/` sets it up, and it must
+  not be the machine that serves the game.
+  - Give the program a user of its own there, for example `studio-pr`, with no password. In that user's home are
+    the built program and a full clone of the repository.
+  - The user's only credential is a fine-grained GitHub token for this repository alone, with write access to
+    contents and pull requests and to nothing else. Store it with `gh auth login`, then run
+    `gh auth setup-git`. It stays in `~/.config/gh/hosts.yml`, which only that user may read (mode 600). It
+    never goes into this repository, into the config of the game, or onto the machine that serves it. Protect
+    `main` on GitHub, so that the token cannot push there.
+  - Each staff member who may send sets gets one line in the user's `~/.ssh/authorized_keys`. The line lets the
+    key run the program and nothing else. To take the right away, remove the line:
+
+    ```text
+    command="case $SSH_ORIGINAL_COMMAND in preflight|dry-run|push) exec ~/bin/content-pr $SSH_ORIGINAL_COMMAND - ~/rustmush ;; esac; exit 2",restrict ssh-ed25519 AAAA... a-staff-member
+    ```
+
+  - They send a set, and get the answer, with one command:
+
+    ```sh
+    ssh studio-pr@the-machine push < content-studio-pr-bundle.json > content-studio-answer.json
+    ```
+
+**The change names its author.** The commit and the pull request end with the line "Written in the Content
+Studio by:" and the name of the character that was logged in. That is text from the set, and its sender can edit
+it, so it proves nothing. The program keeps only letters, digits, spaces, `-`, `'` and `.` of it. The git author
+is always "RustMUSH Content Studio". On a machine that takes sets, the log of `sshd` says whose key sent one.
+A set without a name is refused.
+
+**What it accepts.** A set can hold any number of files of up to 1 MiB each. The studios advise at most 32 files
+and 4 MiB in one pull request, for its reader's sake. A file must be `.json` or `.rhai`, and be under
+`crates/tacsim/content/` or `crates/mush-pixel/looks/`. A signed pack must verify. A commit is made in a temporary
+worktree, so the checkout's own files are not touched, and on a new `content-studio/<name>-<random>` branch, so a
+name can be used again. Each step first fetches the base branch and the studio branches from `origin`, if there is
+one. When a run is stopped, its worktree stays behind. The next run removes the worktrees of this kind that belong
+to the checkout and whose process is gone.
 
 **A stale file is refused.** Each file says which text the author started from. When the base branch has
-moved on since, or has deleted the file, `/pr` answers 409, commits nothing, and sends the base branch's
+moved on since, or has deleted the file, nothing is committed, and the answer holds the base branch's
 text so that the author can go on from it. A shallow clone cannot show whether a missing file was deleted,
-so there the request is refused too; `git fetch --unshallow` mends the checkout.
+so there the set is refused too; `git fetch --unshallow` mends the checkout.
 
-**A base branch that could not be fetched is named.** The request goes on with the last commit that the checkout
-knows, which may be old. The reply says so with the error of `git fetch`: preflight in `base_stale`, which both
-clients show, and `/pr` in `notes`, or at the end of `error` when it refuses. The log has a warning.
+**A base branch that could not be fetched is named.** The step goes on with the last commit that the checkout
+knows, which may be old. The answer says so with the error of `git fetch`: preflight in `base_stale`, which both
+clients show, and the other steps in `notes`, or at the end of `error` when they refuse.
 
 **The studio branches** that preflight lists are those in the checkout and those on `origin`, without the ones
 that are merged into the base branch.
 
 **A pin on a version that is in no file is refused.** A pack loads only with the exact versions that it
-pins. So each pin of a submitted pack must name the version of a pack in the same request, or else the
-version on the base branch. `/pr` answers 400, and preflight marks the file `invalid`.
+pins. So each pin of a submitted pack must name the version of a pack in the same set, or else the
+version on the base branch. Preflight marks the file `invalid`.
 
-**Only the edited lines move.** A studio client sends the values of a file and not its layout. `/pr` applies
+**The data file of the content.** `crates/tacsim/content/shipped.json` pins each pack file to a version and a
+digest, and lists the packs that the game loads. The program writes it, so a set never holds it:
+- A pack that changed gets its new version and digest, and the old ones go to its `retired` row. **Content that
+  moves without its version is refused.** Raise the version in the studio, and sign with Check.
+- A new unit, component, station, cast or quest pack also joins the list of its folder, so the next build loads it. A new
+  pack in another folder is pinned only. The `notes` of the answer say that a developer must name it in the code.
+
+The tests hold the content folder to this file, so a studio pull request needs no change to the code for its pins.
+A test that holds a number of the game's design still fails when a set changes that number. After an edit by hand,
+raise the version and run `TACSIM_WRITE_CONTENT=1 cargo test -p tacsim --test domain_arena every_shipped_file`,
+which signs the packs and moves the pins by the same rule.
+
+**Only the edited lines move.** A studio client sends the values of a file and not its layout. The program applies
 them to the text on the base branch, which keeps its key order, number spelling, indentation and line ends.
-The `notes` of the reply say where that has an effect on the author:
+The `notes` of the answer say where that has an effect on the author:
 - A file is written whole, as it was sent, when its text cannot be edited. The same happens when another file
-  of the request holds the digest of its exact text, as a house mind's manifest does for its envelope. So send
-  such a pair in one request.
+  of the set holds the digest of its exact text, as a house mind's manifest does for its envelope. So send
+  such a pair in one set.
 - A browser reads `10.0` as `10`, and the digest of a pack is over the numbers as they are written. When a
-  `10.0` stays in the file, the service checks the author's digest and then writes the one of the new text.
+  `10.0` stays in the file, the program checks the author's digest and then writes the one of the new text.
 
 An old version that the author keeps (`-vN`) is a copy of the file on the base branch, byte for byte.
 
@@ -3764,47 +3812,24 @@ then merged and built. The world keeps the digest over `10`, and the file has th
 version. The boot then says that the world holds another text under the version of the shipped pack. The values
 are the same. Only the lane pack has such numbers today. The warning ends with the next version of that pack.
 
-**Without the service, a program does the same to a checkout.** While the service is off, a client gives out
-`content-studio-pr-bundle.json`: the web client as a download, the Unity client in the clipboard. It holds the
-files and a hash of the text that each edit started from. Save it at the root of a checkout, and run there:
-
-```sh
-cargo run -q -p mush-net-web --bin apply-content-bundle -- content-studio-pr-bundle.json .
-```
-
-"Copy PR Commands" in the web client gives this line with the `git` and `gh` steps around it. They are for Git
-Bash or another POSIX shell, since Windows PowerShell 5.1 cannot read them. Each run starts a new branch, so they
-can be run again after a refusal, which leaves an empty branch behind.
-
-The program keeps the rules above for what is accepted, for stale files, packs and old versions. It changes only
-the edited lines, signs the digest again, and prints the notes. When it refuses, it names the file, writes nothing
-and fails, so the steps after it do not run. To keep both a stale edit and the newer work, apply the bundle to the commit that the
-author's server was built from, and merge. A bundle can hold any number of files: the limits of 32 files and
-4 MiB in all are for a request to the service.
+**To keep both a stale edit and the newer work,** apply the set to the commit that the author's server was built
+from, and merge.
 
 "PR Waves" in the workspace drawer splits a large set over several branches. Its two scripts, one for bash and one
-for Windows PowerShell 5.1, call the same program once for each wave. A script first commits each wave to its
+for Windows PowerShell 5.1, call `apply` once for each wave. A script first commits each wave to its
 branch, and then pushes the branches and opens the pull requests. It stops at the first wave that is refused.
 Nothing is pushed by then, so the script can be run again. When a push or a pull request fails, run the lines that
 are left by hand, since a second run makes the commits again and their push is rejected.
 
-The program runs no git, so two things differ from the service:
+`apply` runs no git, so two things differ from the other steps:
 - It cannot tell a deleted file from one that was never merged. So it refuses the edit of a file that is not in
-  the checkout. If the file was never merged, take its `baseline_sha256` out of the bundle. In a script of
-  "PR Waves" the bundle is the JSON in the line above the program.
+  the checkout. If the file was never merged, take its `baseline_sha256` out of the set. In a script of
+  "PR Waves" the set is the JSON in the line above the program.
 - It does not look for a pin on a version that is in no file. Such a pack fails later, when it is loaded.
 
-**When a push works and the pull request fails,** the reply is still a success. `pushed` is true, `pr_error`
-says what went wrong, and `next_command` is the `gh pr create` that is left to run.
-
-**Before you turn it on, know this:**
-- **The token is shared, and it is the only check.** The service does not look at who is logged in.
-  Anyone with the token can commit, and every commit has the same author, "RustMUSH Content Studio". So
-  a commit does not say who made it.
-- **It does not work in the deployed layout as it is.** The gateway's service unit makes the filesystem
-  read-only, and git must write to the checkout. The unit needs a writable path for it first.
-- **Pushing has never been tried against GitHub.** The tests push to a folder, and no test opens a pull
-  request. Leave `content_studio_pr_push` off, and push the branch by hand.
+**When a push works and the pull request fails,** the answer is still a success. `pushed` is true, `pr_error`
+says what went wrong, and `next_command` is the `gh pr create` that is left to run. **Pushing has never been tried
+against GitHub.** The tests push to a folder, and no test opens a pull request.
 
 ### Accepted losses across a restart
 

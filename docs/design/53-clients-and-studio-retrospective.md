@@ -1793,7 +1793,7 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CS.6** | Every generator proven by the real loader, and the staff check that can stop the world (B-024) | the loader test in `content_studio.rs`; `crates/tacsim/src/field/raiders.rs`, before CS.8; `studio-wizards.ts`; `storefront-bundle.ts`; `workspace-quality-rollup.ts` and the healers | — | The default output of all twelve wizards passes the Rust loaders, or the wizard is hidden. Healing or resaving each shipped file changes nothing |
 | **CS.7** | The workspace stops losing work (53a §2, batch 4) | `StationLayoutStudio.svelte`; `station-layout-editor.ts`; `workspace-pr.ts`; `ContentStudio.svelte` | — | An edit in one tab survives every other tab, a reload and a slow reply |
 | **CS.8** | Check judges the set; Publish says what it did | `content_studio.rs`, split into registry, audit, check and publish; `crates/tacsim/src/field/raiders.rs`; the studio types in `invoke.rs` | Q-53-20, Q-53-21, Q-53-22; CS.6 | A station the atlas command would refuse is refused at Check. An edited mind passes with its manifest. Each document's Publish names one of four outcomes, and a test reads the running game back. Healers change only what Q-53-21 allows, and show it first. No input panics |
-| **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit |
+| **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit. **Built 2026-12-23:** the notes on CS.9 below the units |
 | **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). **The web half (CS.10a) was built 2026-12-23:** the table below the units says which editor stays. **The Unity half (CS.10b) was built 2026-12-23** |
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
 | **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again |
@@ -1807,6 +1807,27 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section |
 | **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22 and 2026-12-23** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.49 MB. The studios, the windows over the scene with their parsers and planners (`economy.ts`, `tradePlans.ts`), and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. `long-files.toml` lists the 22 files above 10,000 lines, tests included |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
+
+**The way to the repository (CS.9, by Q-53-23 and Q-53-25).**
+- **A program and no CI job.** GitHub takes at most 64 KB as the input of a job, and the lane pack alone has 275 KB.
+  So a job could take a set only from a branch that somebody had pushed already. The program is
+  `content-pr` (`crates/mush-content-pr/`), and [ops.md](../ops.md#content-pull-requests) says who runs it and with
+  what. The three routes, their token and their settings are gone from the web listener.
+- **The clients keep what they showed.** The program writes its answer in the form that the routes had, and each client
+  reads it back. An answer about other files than the staged ones is not shown.
+- **"Signed" is read as it is elsewhere in the studio:** every pack of the set carries the digest that Check gave it, and
+  the program verifies it. The set as a whole has no signature. One would need a key in the game server.
+- **The author's name is text that the set holds.** The program does not check it, and says so in no other way than the
+  line itself. The key that sent the set is the proof, on a machine that takes sets over SSH.
+- **One data file,** `crates/tacsim/content/shipped.json`, holds the pins of all pack files, of the goods table and of the three
+  tools, and the lists of the packs that the game loads. The program refuses content that moves without its version, and
+  so does the test over the folder. The build writes the lists into the code.
+- **Tests that build an old version** of the lane, of Ceres or of Stickney start from a copy of it. They started from the
+  shipped file, so every edit of that file broke them.
+- **Gap:** a new mind, relay, arena or crew pack is pinned, and a developer still names it in the code. So is a new look, by one
+  row in `crates/mush-pixel/src/look.rs`.
+- **Gap:** a test that holds a number or a text of the design fails when a set changes it. That is its purpose, and it
+  needs a developer.
 
 **Which editor a file has on the web (CS.10a, by Q-53-24).** "Check" is the server's in every row, unless it
 says otherwise.
