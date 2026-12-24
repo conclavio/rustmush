@@ -116,7 +116,9 @@ From either mode:
                sticky mode set (shown in the input frame as `‹say›`), a line
                without an explicit prefix is sent as that kind of speech. A
                line starting with `"`, `:`, `;` or `\`, or with a channel
-               alias, is always sent as typed.
+               alias, is always sent as typed. A line that a key, a window or
+               the palette puts in the box turns the mode off, so a command
+               is not said aloud. A draft that you left keeps it.
   Ctrl-R       Open the box with `+roll ` ready (Tab completes sheet traits).
   Ctrl-N       On the channel screen, highlight the next channel of the
                focused list (wrapping); Ctrl-O swaps between the IC and OOC
