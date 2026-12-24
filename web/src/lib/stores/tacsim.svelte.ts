@@ -133,12 +133,6 @@ import {
   type ComplianceAndTicketsState,
 } from "../tacsim/complianceAndTickets";
 import {
-  emptyTravelSeatsOrdersState,
-  foldTravelSeatsOrdersOutput,
-  type TravelSeatsOrdersState,
-} from "../tacsim/travelSeatsOrders";
-import {
-  buildMusterCommand,
   emptyRelayFoundryAndMusterState,
   foldRelayFoundryAndMusterOutput,
   type RelayFoundryAndMusterState,
@@ -211,7 +205,6 @@ export type PendingSysParserFamily =
   | "orbitalAssay"
   | "worldAffairs"
   | "complianceAndTickets"
-  | "travelSeatsOrders"
   | "relayFoundryAndMuster"
   | "worldgenBuilder";
 
@@ -407,9 +400,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
   else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
-  // Review B-161: Include `+crewcall`/`+crewcall/*`.
-  else if (head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
-  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
+  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
   return out;
@@ -531,9 +522,7 @@ export class TacsimPortStore {
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
-  /** Wave S: Proxy Seats (+seat/*). */
-  travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
-  /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
+  /** Wave U: Structured Lunar Relay Foundry (+relaypair) and Mobile Relay Fleet (+relayfleet). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
   worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
@@ -818,7 +807,6 @@ export class TacsimPortStore {
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
-    this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.worldgenBuilder = emptyWorldgenBuilderState();
     this.chatOffers = [];
@@ -1498,12 +1486,6 @@ export class TacsimPortStore {
       this.complianceAndTickets = nextComp.next;
       if (nextComp.changed) markConsumed(pComp);
     }
-    const pTso = pending("travelSeatsOrders");
-    if (pTso) {
-      const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
-      this.travelSeatsOrders = nextTso.next;
-      if (nextTso.changed) markConsumed(pTso);
-    }
     const pRfm = pending("relayFoundryAndMuster");
     if (pRfm) {
       const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
@@ -1984,20 +1966,9 @@ export class TacsimPortStore {
     }
   }
 
-  /** The seats. The test of the World window names the tab. */
-  refreshTravelSeatsOrders(_tab: "command", force = false): void {
-    this.#dispatchUiQuery("+seat/list", force);
-  }
-
   refreshRelayFoundry(force = false): void {
     this.#dispatchUiQuery("+relaypair", force);
     this.#dispatchUiQuery("+relayfleet", force);
-  }
-
-  inspectOperationMuster(opId: string): void {
-    const cmd = buildMusterCommand(opId, false);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
   }
 
   refreshOperation(force = false): void {

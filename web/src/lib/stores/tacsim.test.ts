@@ -192,8 +192,7 @@ describe("the desk that a reply feeds", () => {
     orbitalAssay: ["+mine/status"],
     worldAffairs: ["+operation"],
     complianceAndTickets: ["+enduser", "+enduser/apply"],
-    travelSeatsOrders: ["+seat", "+crewcall"],
-    relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
+    relayFoundryAndMuster: ["+relaypair", "+relayfleet"],
     worldgenBuilder: ["+build"],
   };
 
@@ -211,6 +210,7 @@ describe("the desk that a reply feeds", () => {
       "+record", "+jobs", "+job #1", "+request Lamp=Out", "+scene", "+timestop", "+intel", "+contacts", "+contact a1b2",
       "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
       "+travel", "+travel/status", "+travel/cancel", "+stakeout", "+stakeout/end", "+intercept Ann", "+intercept/release #2",
+      "+seat/list", "+seat/accept op1/seat4", "+crewcall/list", "+muster op1", "+muster/lock op1",
       "+home", "+home/leave 4", "+guest", "+guest/add Ilse", "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release",
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",

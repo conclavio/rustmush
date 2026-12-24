@@ -299,7 +299,7 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     vi.useFakeTimers();
     try {
       const { app, socket } = makeConnectedApp();
-      const seats = ["Seats offered to you:", "  seat4 — operation op12, station `helm`"];
+      const foundry = ["Lunar relay foundry #410 at #88; org:12; vault v9."];
       let seq = 90;
       const say = async (lines: string[]) => {
         for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
@@ -308,22 +308,22 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       const strip = () => screen.getByLabelText("terminal output").textContent;
       app.tacsim.openModal("squad");
       render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
-      await fireEvent.click(screen.getByRole("button", { name: /^Seats/ }));
-      await say(seats);
+      await fireEvent.click(screen.getByRole("button", { name: /^Relay Net/ }));
+      await say(foundry);
 
       socket.sent.length = 0;
-      await fireEvent.click(screen.getByRole("button", { name: /^Accept/ }));
-      await say(["That seat is taken."]);
+      await fireEvent.click(screen.getByRole("button", { name: "Postmaster Consent" }));
+      await say(["You are not the Postmaster."]);
       await vi.advanceTimersByTimeAsync(350);
-      expect(sentLineCommands(socket)).toEqual(["+seat/accept op12/seat4", "+seat/list"]);
-      await say(seats);
-      expect(strip()).toBe("That seat is taken.");
+      expect(sentLineCommands(socket)).toEqual(["+relayfleet/consent yes", "+relaypair", "+relayfleet"]);
+      await say(foundry);
+      expect(strip()).toBe("You are not the Postmaster.");
 
       app.submit("+order Kira=Hold here");
       await say(["Kira is out of reach."]);
-      app.tacsim.refreshTravelSeatsOrders("command", true);
-      await say(seats);
-      expect(strip()).toBe("That seat is taken.Kira is out of reach.");
+      app.tacsim.refreshRelayFoundry(true);
+      await say(foundry);
+      expect(strip()).toBe("You are not the Postmaster.Kira is out of reach.");
       // An answer that the player asked for still shows.
       app.submit("+orders");
       await say(["No traffic."]);

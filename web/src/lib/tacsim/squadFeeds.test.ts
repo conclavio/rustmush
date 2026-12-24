@@ -300,8 +300,10 @@ describe("billets", () => {
 
   it("leaves the seat of somebody whom the player directs, and guesses nothing", () => {
     const directed = card({ directs_id: "#9", directs_name: "Mitya", can_focus: false, can_handoff: false, can_release: false });
-    expect(directed).toMatchObject({ detail: "You direct Mitya", giveUp: null, reasons: [] });
-    expect(sends(directed.acts)).toEqual([["Leave Seat", "+seat/leave"]]);
+    expect(directed).toMatchObject({ detail: "You direct Mitya", acts: [], reasons: [] });
+    expect(sends([directed.giveUp!])).toEqual([["Leave Seat", "+seat/leave"]]);
+    // Nobody can accept a seat again that somebody left.
+    expect(directed.giveUpNames).toBe("gives up your seat at OWP-TV-01 · pilot for good");
     const bare = billetCards({ rows: [{}] })[0]!;
     expect(bare).toMatchObject({ title: "unknown · unknown", detail: "Role: unknown", isFocused: false });
     expect([...bare.acts, bare.giveUp!].every(({ disabled }) => disabled)).toBe(true);

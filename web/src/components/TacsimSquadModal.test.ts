@@ -115,12 +115,10 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     app.submit("+recap");
     const recap = [
       "Recap of Dockside Meeting (scene #42) — as you witnessed it:",
-      "  Seats offered to you:",
-      "    seat9 — operation op9, station `helm`",
+      "  Lunar relay foundry #410 at #88; org:12; vault v9.",
     ];
-    app.submit("+seat/list");
     recap.forEach(sendSys);
-    expect(app.tacsim.travelSeatsOrders.seats).toEqual([]);
+    expect(app.tacsim.relayFoundryAndMuster.hasFoundryData).toBe(false);
     expect(app.tacsim.modalLog.slice(-3)).toEqual(recap);
   });
 

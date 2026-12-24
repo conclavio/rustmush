@@ -30,6 +30,7 @@ import {
   buildPartyUninviteCommand,
 } from "./squadAndLog";
 import { formatMinorCredits } from "./trade";
+import { buildSeatLeaveCommand } from "./travelSeatsOrders";
 import { asRow, listOf, numberIn, OPERATIONS_FEED, said, UNKNOWN, type Row } from "./worldFeeds";
 
 export { OPERATIONS_FEED };
@@ -611,10 +612,13 @@ export interface BilletCard {
   acts: Act[];
   /** Ends the player's control, so it asks twice. */
   giveUp: Act | null;
+  /** What it gives up, for its second press. */
+  giveUpNames: string;
   reasons: string[];
 }
 
-export const GIVE_UP_CONTROL = "gives up your control of the station";
+/** What somebody gives up who leaves a seat: nobody can accept that one again. `at` is its unit and its station. */
+export const givesUpSeat = (at: string): string => `gives up your seat at ${at} for good`;
 
 export function billetCards(stations: unknown): BilletCard[] {
   return (listOf(stations) ?? []).map((row) => {
@@ -624,8 +628,9 @@ export function billetCards(stations: unknown): BilletCard[] {
     // The seat of a crew member whom the player directs. Its three gates are false.
     const directs = row["directs_id"];
     const seat = directs !== null && directs !== undefined;
+    const title = `${said(row["unit_name"])} · ${station}`;
     const acts = seat
-      ? [freeAct("Leave Seat", "+seat/leave")]
+      ? []
       : [
           focused === true
             ? freeAct("Release Focus", "+focus/release")
@@ -633,14 +638,16 @@ export function billetCards(stations: unknown): BilletCard[] {
           // The server knows both only for the station that the player drives.
           ...(focused === false ? [] : [actOf("Request Handoff", gateButton(row, "can_handoff"), at("@station/handoff"))]),
         ];
-    const giveUp =
-      seat || focused === false ? null : actOf("Give Up Control", gateButton(row, "can_release"), at("@station/release"));
+    let giveUp: Act | null = null;
+    if (seat) giveUp = freeAct("Leave Seat", buildSeatLeaveCommand());
+    else if (focused !== false) giveUp = actOf("Give Up Control", gateButton(row, "can_release"), at("@station/release"));
     return {
-      title: `${said(row["unit_name"])} · ${station}`,
+      title,
       detail: seat ? `You direct ${said(row["directs_name"])}` : `Role: ${said(row["role"], "the unit has no such station")}`,
       isFocused: focused === true,
       acts: acts.filter((act) => act.offered),
       giveUp: giveUp?.offered ? giveUp : null,
+      giveUpNames: seat ? givesUpSeat(title) : "gives up your control of the station",
       reasons: whyOff(giveUp ? [...acts, giveUp] : acts),
     };
   });

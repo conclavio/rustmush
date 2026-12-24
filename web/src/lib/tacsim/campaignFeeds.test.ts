@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { sample } from "../fixtures/recordedServer";
+import { musterCard, operationCards, seatCards, seatTimes } from "./campaignFeeds";
+import type { Act } from "./squadFeeds";
+import { asRow, type Row } from "./worldFeeds";
+
+const frame = sample("campaign.json");
+const rows = (list: unknown): Row[] => asRow(list)["rows"] as Row[];
+const sends = (act: Act | null) => act && [act.label, act.command, act.reason];
+const hulls = { rows: [{ hull_id: "#7", hull_name: "Moth", is_commanded: false }, { hull_id: "#91", hull_name: "Phoenix", is_commanded: true }] };
+
+describe("the seats of an operation", () => {
+  const at = (more: Row, now: Row = {}) => seatCards({ rows: [{ ...rows(frame["seats"])[2]!, ...more }] }, { ...frame, ...now })[0]!;
+
+  it("names the unit, the NPC and the task, and has the one act of each state", () => {
+    const cards = seatCards(frame["seats"], frame);
+    expect(cards.map(({ title, state, act }) => [title, state, sends(act)])).toEqual([
+      ["Tank · pilot", "you drive it", ["Leave Seat", "+seat/leave", null]],
+      ["Jeep · pilot", "yours, not active yet", ["Activate", "+seat/activate op1/seat2", null]],
+      ["Jeep · pilot", "open", ["Accept", "+seat/accept op1/seat4", null]],
+      ["Jeep · pilot", "taken", null],
+    ]);
+    // 28 IC days are 28 hours.
+    expect(cards[2]!.lines).toEqual([
+      "Whoever has it directs Duce.",
+      "The task: hold the refinery",
+      "Seat 4 of operation #1.",
+      "The offer runs out in 1d.",
+    ]);
+    // The driven one does not go with its offer.
+    expect(cards[0]!.lines).toHaveLength(3);
+  });
+
+  it("says what is given up for good, and by which act", () => {
+    const cards = seatCards(frame["seats"], frame);
+    const gone = "gives up your seat at Tank · pilot for good";
+    expect(cards.map(({ names }) => names)).toEqual([gone, gone, "", ""]);
+    expect(at({ state: "yours", can_activate: true }).names).toBe("");
+  });
+
+  it("shows why an act is refused, and guesses nothing", () => {
+    const why = "That operation's roster is locked; no further seat can be taken on it.";
+    expect(sends(at({ can_accept: false, accept_blocked_text: why }).act)).toEqual(["Accept", null, why]);
+    const bare = seatCards({ rows: [{}, { state: "open" }] }, {});
+    expect(bare[0]).toMatchObject({ title: "unknown · unknown", state: "unknown", act: null });
+    expect(sends(bare[1]!.act)).toEqual(["Accept", null, "The server did not say whether you can."]);
+    expect(bare[1]!.lines).toContain("The offer runs out at an unknown time.");
+    expect(sends(at({ operation_id: undefined }).act)).toEqual(["Accept", null, "The server did not say which one it is."]);
+    expect(at({ unit_name: null, npc_name: null })).toMatchObject({ title: "a unit that is gone · pilot" });
+  });
+
+  it("reckons in the player's own hours when each offer runs out, but not that of a driven seat", () => {
+    expect(seatTimes(frame["seats"], frame)).toEqual([100_816, 100_816, 100_816].map((expiresUtc) => ({ expiresUtc })));
+    expect(seatTimes({ rows: [{ state: "open" }] }, frame)).toEqual([{ expiresUtc: null }]);
+    expect(at({}, { now_ic: 2_419_216 }).lines).toContain("The offer has run out.");
+  });
+});
+
+describe("the muster of an operation", () => {
+  it("lists the operations whose plan the player reads and that are not over", () => {
+    const cards = operationCards(frame["operations"], null);
+    expect(cards.map(({ id, title, state, detail }) => [id, title, state, detail])).toEqual([
+      [3, "Operation #3: hold the refinery", "resolving", "0 units in it, 0 of them yours."],
+      [2, "Operation #2: hold the refinery", "activated", "0 units in it, 0 of them yours."],
+      [1, "Operation #1: hold the refinery", "declared", "2 units in it, 2 of them yours."],
+      [4, "Operation #4: hold the refinery", "declared", "0 units in it, 0 of them yours."],
+    ]);
+    const over = ["resolved", "aborted"].map((state) => ({ id: 9, lens: "plan", state }));
+    expect(operationCards({ rows: [...over, { lens: "plan" }] }, null)).toMatchObject([
+      { id: null, state: "unknown", detail: "unknown units in it, unknown of them yours.", own: null, commit: null },
+    ]);
+  });
+
+  it("commits the ship that the player commands to an operation of their own", () => {
+    const closed = "That operation is no longer taking units.";
+    // Nobody is offered it in an operation that somebody else declared.
+    expect(operationCards(frame["operations"], hulls).map(({ commit }) => sends(commit))).toEqual([
+      ["Commit the Phoenix", null, closed],
+      ["Commit the Phoenix", "@op/join op2=#91", null],
+      ["Commit the Phoenix", "@op/join op1=#91", null],
+      null,
+    ]);
+    const own = { ...rows(frame["operations"])[2]!, units: [{ id: "#91", name: "Phoenix" }] };
+    expect(operationCards({ rows: [own] }, hulls)[0]!.commit).toBeNull();
+  });
+
+  it("says who is at each station, and locks from the gate", () => {
+    const card = musterCard(frame["muster"], 2);
+    expect(card).toMatchObject({ roster: "roster open", vacancies: "1 vacancy", slotsLine: "" });
+    expect(card.slots).toEqual([
+      { title: "Tank · pilot", filledBy: "a human-directed NPC", isVacant: false },
+      { title: "Jeep · gunner", filledBy: "vacant", isVacant: true },
+      { title: "Jeep · pilot", filledBy: "a human-directed NPC", isVacant: false },
+    ]);
+    expect(sends(card.lock)).toEqual(["Lock Roster", "+muster/lock op1", null]);
+    expect(card.lockNames).toBe("locks the roster of operation #1 for good");
+    // It cannot be opened again.
+    expect(musterCard({ ...asRow(frame["muster"]), is_locked: true }, 2)).toMatchObject({ roster: "roster locked", lock: null });
+  });
+
+  it("tells a ship without a station from an operation without a unit, and guesses nothing", () => {
+    const empty = { ...asRow(frame["muster"]), vacancies: 0, slots: { rows: [], total: 0, truncated: false } };
+    expect(musterCard(empty, 0).slotsLine).toBe("None of your units is in it.");
+    expect(musterCard(empty, 1).slotsLine).toContain("+helm/station");
+    expect(musterCard({ slots: { rows: [{}], total: 65, truncated: true } }, 1)).toMatchObject({
+      roster: "roster: unknown",
+      vacancies: "unknown vacancies",
+      slots: [{ title: "unknown · unknown", filledBy: "unknown", isVacant: false }],
+      slotsLine: "64 more not shown.",
+    });
+    expect(musterCard({}, null)).toMatchObject({ slotsLine: "What is in this list is unknown.", lock: { disabled: true } });
+  });
+});
