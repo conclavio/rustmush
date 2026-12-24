@@ -11,10 +11,11 @@ use super::kinds::{duties_json, person_json};
 use crate::detachment::crew::{offers_to, wages};
 use crate::port::board::money;
 use crate::port_feed_wire::{NO_CAP, capped, marked, merged, principal_json};
+use crate::port_tick::Read;
 
 pub(super) fn build_crew_for_hire_json(hook: &HookReadContext<'_>, actor: ObjId) -> Value {
     let w = hook.world();
-    let (offers, dark) = offers_to(hook, actor);
+    let (offers, dark) = offers_to(hook, actor, Read::Current);
     let allowed = wages::hiring_gate(w, actor);
     let list = capped(offers, NO_CAP, |offer| {
         let wage = wages::daily_wage(w, &offer.terms);

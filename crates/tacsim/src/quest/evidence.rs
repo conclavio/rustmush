@@ -1,6 +1,7 @@
 //! Owner receipts for optional lessons. Conversation and display projections are
 //! never evidence. Survey receipts share the successful act's transaction; paid
 //! trade receipts are copied before the market's bounded history can be pruned.
+use super::QuestReads;
 use super::model::{CheckEvidence, Checkpoint, Objective, QuestKey, QuestRecord, Stamp};
 use crate::port::{coop, families::PortHandles};
 use crate::surface::excursion::{Act, ActKind};
@@ -1873,18 +1874,19 @@ fn paid_passage_current(w: &World, proof: &ObjectiveProof) -> bool {
 }
 
 fn paid_passage_proof(
-    ctx: &Ctx<'_>,
+    ctx: &impl QuestReads,
     row: &QuestRecord,
     checkpoint: &Checkpoint,
 ) -> Result<ObjectiveProof, String> {
     let Objective::PaidPassage { npc, .. } = &checkpoint.objective else {
         return Err("this checkpoint does not request a passage".into());
     };
-    let booking = crate::port::passenger::store::list(ctx)?
+    let booking = ctx
+        .bookings()?
         .into_iter()
         .find(|booking| booking.npc == *npc)
         .ok_or("Complete the named traveler's passage and wait for the fare to settle.")?;
-    let (transaction, settled_at) = passage_settlement(ctx.w, &booking)
+    let (transaction, settled_at) = passage_settlement(ctx.world(), &booking)
         .ok_or("Complete the named traveler's passage and wait for the fare to settle.")?;
     let proof = ObjectiveProof::PaidPassage {
         booking: Box::new(booking),
@@ -1896,7 +1898,7 @@ fn paid_passage_proof(
             &checkpoint.objective,
             row.actor,
             &row.accepted,
-            &Stamp::now(ctx.w),
+            &Stamp::now(ctx.world()),
         )
         .map_err(|_| {
             "The named traveler must arrive on your passage after this quest was accepted."
@@ -1917,11 +1919,11 @@ fn commission_current(w: &World, proof: &ObjectiveProof) -> bool {
         && crate::port::survey::settlement(w, commission) == Some((*transaction, *settled_at))
 }
 
-fn commission_proof(ctx: &Ctx<'_>, row: &QuestRecord) -> Result<ObjectiveProof, String> {
-    let now = Stamp::now(ctx.w);
-    for commission in crate::port::survey::records(ctx)? {
-        if let Some((transaction, settled_at)) = crate::port::survey::settlement(ctx.w, &commission)
-        {
+fn commission_proof(ctx: &impl QuestReads, row: &QuestRecord) -> Result<ObjectiveProof, String> {
+    let w = ctx.world();
+    let now = Stamp::now(w);
+    for commission in ctx.commissions()? {
+        if let Some((transaction, settled_at)) = crate::port::survey::settlement(w, &commission) {
             let proof = ObjectiveProof::SurveyCommission {
                 commission: Box::new(commission),
                 transaction,
@@ -1930,7 +1932,7 @@ fn commission_proof(ctx: &Ctx<'_>, row: &QuestRecord) -> Result<ObjectiveProof, 
             if proof
                 .check_for(&Objective::SurveyCommission, row.actor, &row.accepted, &now)
                 .is_ok()
-                && commission_current(ctx.w, &proof)
+                && commission_current(w, &proof)
             {
                 return Ok(proof);
             }
@@ -2192,47 +2194,50 @@ pub(crate) fn checkpoint_live_ready(
     }
 }
 
+/// What a check of `checkpoint` records for the row's own character now.
+///
+/// # Errors
+///
+/// The line that `+quest/check` answers.
 pub(crate) fn capture(
-    ctx: &Ctx<'_>,
+    ctx: &impl QuestReads,
     row: &QuestRecord,
     checkpoint: &Checkpoint,
 ) -> Result<CheckEvidence, String> {
-    if ctx.actor != row.actor {
-        return Err("this is another character's lesson".into());
-    }
+    let w = ctx.world();
     let proof = match &checkpoint.objective {
         Objective::Observation => None,
         Objective::CoopEnrolment => Some(
-            coop_proof(ctx.w, row.actor).ok_or("Your own paid Co-op charter must be in force.")?,
+            coop_proof(w, row.actor).ok_or("Your own paid Co-op charter must be in force.")?,
         ),
         Objective::Passenger { npc } => {
-            if !ctx.can_perceive(row.actor, *npc) || !ctx.can_perceive(*npc, row.actor) {
+            if !ctx.perceives(row.actor, *npc) || !ctx.perceives(*npc, row.actor) {
                 return Err("Meet the traveler in person first.".into());
             }
             Some(
-                passenger_proof(ctx.w, row.actor, *npc, checkpoint)
+                passenger_proof(w, row.actor, *npc, checkpoint)
                     .ok_or("Meet the traveler at the named bar first.")?,
             )
         }
         Objective::Contact { npc } => {
-            if !ctx.can_perceive(row.actor, *npc) || !ctx.can_perceive(*npc, row.actor) {
+            if !ctx.perceives(row.actor, *npc) || !ctx.perceives(*npc, row.actor) {
                 return Err("Meet the named contact in person first.".into());
             }
             Some(
-                contact_proof(ctx.w, row.actor, *npc, checkpoint)
+                contact_proof(w, row.actor, *npc, checkpoint)
                     .ok_or("Meet the named contact at the specified place first.")?,
             )
         }
         Objective::PaidPassage { .. } => Some(paid_passage_proof(ctx, row, checkpoint)?),
         Objective::SurveyCommission => Some(commission_proof(ctx, row)?),
-        Objective::Trade { .. } => Some(trade_proof(ctx.w, row, checkpoint).ok_or(
+        Objective::Trade { .. } => Some(trade_proof(w, row, checkpoint).ok_or(
             "Complete the paid purchase and later delivery sale after accepting this lesson.",
         )?),
         Objective::MarketPurchase {
             market,
             commodity,
             quantity,
-        } => Some(market_purchase_proof(ctx.w, row, checkpoint).ok_or_else(|| {
+        } => Some(market_purchase_proof(w, row, checkpoint).ok_or_else(|| {
             format!(
                 "Buy at least {quantity} {commodity} at {market} after accepting this quest and wait for payment to settle."
             )
@@ -2241,21 +2246,20 @@ pub(crate) fn capture(
             market,
             commodity,
             quantity,
-        } => Some(market_sale_proof(ctx.w, row, checkpoint).ok_or_else(|| {
+        } => Some(market_sale_proof(w, row, checkpoint).ok_or_else(|| {
             format!(
                 "Sell at least {quantity} {commodity} at {market} after accepting this quest and wait for payment to settle."
             )
         })?),
-        Objective::ShipRefit { unit } => Some(ship_refit_proof(ctx.w, row.actor, unit).ok_or(
+        Objective::ShipRefit { unit } => Some(ship_refit_proof(w, row.actor, unit).ok_or(
             "Refit your Dray into a Dray-P prospector at the Co-op Registry (+coop/refit prospector) first.",
         )?),
         Objective::Survey { mode } => {
-            let handles = ctx
-                .w
+            let handles = w
                 .module_state::<PortHandles>()
                 .ok_or("survey evidence unavailable")?;
             let book = ctx
-                .action_state(&handles.families.quest_survey_evidence, &row.actor)
+                .record(&handles.families.quest_survey_evidence, &row.actor)
                 .map_err(|_| "survey evidence unreadable")?
                 .ok_or("Complete the requested survey after accepting this lesson.")?;
             book.check()?;
@@ -2273,12 +2277,11 @@ pub(crate) fn capture(
             commodity,
             quantity,
         } => {
-            let handles = ctx
-                .w
+            let handles = w
                 .module_state::<PortHandles>()
                 .ok_or("mining evidence unavailable")?;
             let book = ctx
-                .action_state(&handles.families.quest_survey_evidence, &row.actor)
+                .record(&handles.families.quest_survey_evidence, &row.actor)
                 .map_err(|_| "mining evidence unreadable")?
                 .ok_or_else(|| {
                     format!(
@@ -2298,16 +2301,16 @@ pub(crate) fn capture(
             })
         }
     };
-    let at = Stamp::now(ctx.w);
+    let at = Stamp::now(w);
     if let Some(proof) = &proof {
         proof.check_for(&checkpoint.objective, row.actor, &row.accepted, &at)?;
     }
     let detail_text = match &proof {
         None => {
-            if ctx.w.get(row.actor).and_then(|p| p.location) != Some(checkpoint.room) {
+            if w.get(row.actor).and_then(|p| p.location) != Some(checkpoint.room) {
                 return Err("Visit the named place first.".into());
             }
-            super::detail(ctx.w, checkpoint).ok_or("The public detail is unavailable.")?
+            super::detail(w, checkpoint).ok_or("The public detail is unavailable.")?
         }
         Some(ObjectiveProof::CoopEnrolment { .. }) => {
             "Your own Co-op enrollment has a paid stake and a live charter.".into()

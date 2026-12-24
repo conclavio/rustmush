@@ -1132,6 +1132,8 @@ namespace TacSim.Core
                     _ws.SendPanelSubscribe("comsys");
                 if (_ws.HasAdvertisedPanel("tacsim.quests"))
                     _ws.SendPanelSubscribe("tacsim.quests");
+                if (_ws.HasAdvertisedPanel("tacsim.marks"))
+                    _ws.SendPanelSubscribe("tacsim.marks");
                 if (_ws.HasAdvertisedPanel("tacsim.avatar"))
                     _ws.SendPanelSubscribe("tacsim.avatar");
                 if (_ws.HasAdvertisedPanel("port.trade"))
@@ -1549,6 +1551,25 @@ namespace TacSim.Core
                 if (Hud.QuestJournal != null)
                     Hud.QuestJournal.TryGetNpcRoomQuestMarker(wi.actorId, rawName, out qm, out extraQuestCount);
 
+                if (qm != null && !qm.IsQuestMarker)
+                {
+                    // A passenger or a person for hire: the server's line, and no quest.
+                    Hud.UnitFrames.SetTarget(
+                        $"[{qm.Symbol}]",
+                        qm.IsPassenger ? new Color(0.14f, 0.58f, 0.34f, 0.98f) : new Color(0.12f, 0.46f, 0.62f, 0.98f),
+                        rawName,
+                        qm.QuestTitle,
+                        inRange ? 1f : rangeFrac,
+                        inRange ? $"{distM:0.0}m — [E] TALK" : $"{distM:0.0}m — WALK CLOSER",
+                        qm.IsPassenger ? new Color(0.22f, 0.84f, 0.48f, 0.95f) : new Color(0.32f, 0.78f, 0.94f, 0.95f),
+                        "TALK",
+                        () => OpenNpcConversationModal(wi),
+                        qm.IsPassenger ? "ASK FARE" : "CREW TERMS",
+                        () => Hud.SendServiceMark(qm),
+                        "LOOK",
+                        () => ExecutePlayerCommand(lookCmd));
+                    return;
+                }
                 if (qm != null)
                 {
                     string openNpcId = !string.IsNullOrEmpty(qm.NpcId) ? qm.NpcId : wi.actorId;
@@ -5767,6 +5788,11 @@ namespace TacSim.Core
                 StationWorld?.ReconcileRemoteAvatars(presentActorIds);
                 ShipInterior?.ReconcileRemoteAvatars(presentActorIds);
             }
+            if (rv != null && Hud?.QuestJournal != null)
+            {
+                Hud.QuestJournal.ObserveRoom(rv.Id);
+                StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+            }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
             SyncRoomNpcAddressChips(rv);
 
@@ -6811,7 +6837,15 @@ namespace TacSim.Core
             if (data == null || !data.IsObject) return;
             string selfId = data.Str("self_id", ActiveAvatarCharacterKey);
             if (!string.IsNullOrEmpty(selfId))
+            {
+                // A reconnect of the same character leaves an edit in the box.
+                if (selfId != _pendingAvatarCharacterKey) Hud?.CharacterSheet?.ClearLookParts();
                 _pendingAvatarCharacterKey = selfId;
+            }
+
+            // What people read of the player. A change brings the part that changed.
+            if (data.ContainsKey("self_line")) Hud?.CharacterSheet?.SetLookLine(data.Str("self_line", null));
+            if (data.ContainsKey("self_description")) Hud?.CharacterSheet?.SetOwnDescription(data.Str("self_description", null));
 
             if (data.ContainsKey("self_avatar"))
             {
@@ -6910,12 +6944,20 @@ namespace TacSim.Core
                     if (qp != null)
                     {
                         Hud?.QuestJournal?.ApplyQuestsPanel(qp);
-                        StationWorld?.ApplyQuestMarkers(qp.RoomMarkers, IsStep6RigRecoveryRequired());
+                        StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                         SyncMinimapQuestObjective();
                         SyncQuestDestinationToBridgeHolo();
                     }
                     break;
                 }
+                case "tacsim.marks":
+                    if (data != null && data.IsObject && Hud?.QuestJournal != null)
+                    {
+                        Hud.QuestJournal.ApplyMarks(data.Str("room_id", string.Empty), MushProtocol.ParseQuestMarkers(data["marks"]));
+                        StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+                        SyncMinimapQuestObjective();
+                    }
+                    break;
                 case "tacsim.avatar":
                     ApplyServerAvatarPanel(data);
                     break;

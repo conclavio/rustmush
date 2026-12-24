@@ -43,6 +43,7 @@
     formatVoyageRealCountdown,
     summarizeShipSimCareer,
   } from "$lib/tacsim/trade";
+  import TacsimLookParts from "./TacsimLookParts.svelte";
 
   let { app }: { app: GameApp } = $props();
 
@@ -438,6 +439,9 @@
     </div>
 
     <div class="sections">
+      {#if app.tacsim}
+        <TacsimLookParts tacsim={app.tacsim} />
+      {/if}
       {#if vesselCorridorTelemetry}
         <section
           class="block vessel-corridor"
