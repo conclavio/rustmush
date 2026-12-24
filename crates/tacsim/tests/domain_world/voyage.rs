@@ -10219,16 +10219,27 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
         contest_out.contains("You file your contest of the claim on the Belt Raider."),
         "expected +salvage/contest output, got: {contest_out}"
     );
+    // The salvor has read her black box, but the claim is their own.
+    let own = run(
+        &mut rig.tw,
+        pilot_a,
+        &format!("+salvage/contest #{} go", raider_hull.0),
+    );
+    assert!(own.contains("is your own"), "{own}");
     // She is at the port now. Who holds only evidence reads of the claim what `+salvage` prints.
     let brought_in = feed_salvage(&mut rig, pilot_a);
     let row = &brought_in["salvage"]["custody"]["rows"][0];
     assert_eq!(row["in_space"], false, "{row}");
     assert_eq!(row["site"], "stickney_port", "{row}");
     assert_eq!(row["recovered_by_id"], hull_a.to_string(), "{row}");
-    let told = feed_salvage(&mut rig, pilot_b);
+    let told = crate::operations_gates::Seen::default().agree(&mut rig.tw, pilot_b);
     let row = &told["salvage"]["custody"]["rows"][0];
     assert_eq!(row["roles"], serde_json::json!(["evidence"]), "{told}");
     assert_eq!(row["claim_contest_count"], 1, "{row}");
+    // Their contest stands, and there is no second one on the same evidence.
+    assert_eq!(row["can_contest"], false, "{row}");
+    let said = row["contest_blocked_text"].as_str().expect("a reason");
+    assert!(said.contains("on that ground already"), "{said}");
     assert_eq!(row["claim_window_ends_utc"], deadline_real_s, "{row}");
     for withheld in ["carrier_id", "recovered_by_id", "recovered_ic", "left_ic"] {
         assert!(row[withheld].is_null(), "{withheld}: {row}");

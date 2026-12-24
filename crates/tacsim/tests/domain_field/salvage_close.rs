@@ -482,6 +482,11 @@ fn story(venue: &str, entry: &str, side: u16) {
     let ground = custody(&mut rig, entry, a).expect("in custody");
     let holds = tacsim::surface::claim::evidence_of(&ground, l).is_some();
     assert_eq!(theirs["can_contest"], holds, "{theirs}");
+    // P saw it too, but has no part of their own in an unlawful recovery.
+    let theirs = feed_row(&mut rig, p, a);
+    assert_eq!(theirs["can_contest"], false, "{theirs}");
+    let said = theirs["contest_blocked_text"].as_str().expect("a reason");
+    assert!(said.contains("prior owner"), "{said}");
     assert!(feed_row(&mut rig, stranger, a).is_null());
 
     // 4. `a`: procedure fails on the registry's own records (everyone told, the pin O's tug's,
