@@ -208,7 +208,7 @@ with the data. These sections have a number:
 | `party/parties` | A party that the player is in changes in any way, or they join, leave or lose one |
 | `party/invitations` | An invitation of theirs comes or goes, its party gets another leader, or it fills up. Also when they join or leave a party, because that can change what they may accept |
 | `campaign/operations` | The player's own row of an operation reads differently after a write: it is declared, its terms, its units or its `state` change, or a part of it is settled. Of a notice only its times and its declarer are in the row, so nothing tells that the operation has begun or ended. Not told are a public operation in which the player has no part, that an old one left the list, and what `can_activate` asks of the account |
-| `campaign/seats` | A seat of the player's list comes or goes, or reads differently: it is offered, taken, activated or given up, the roster is locked, or its operation ends or is hidden. Whoever does not drive a taken seat is not told that somebody activated it. Not told are that the time of an offer is up, for which `expires_ic` is there, and that a player lost their seat because its unit or its crew moved away |
+| `campaign/seats` | A seat of the player's list comes or goes, or reads differently: it is offered, taken, activated or given up, the roster is locked, or its operation ends or is hidden. Whoever does not drive a taken seat is not told that somebody activated it. Not told are that the time of an offer is up, for which `expires_ic` is there, that a player lost their seat because its unit or its crew moved away, and that a character of their account sat down at a station of a locked roster |
 
 Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
 player's money, their license, or where their ship is.
@@ -746,6 +746,7 @@ and their own character stays where it is.
   accept that one any more. **The seat that the player drives stays** until they leave it.
 - **After a restart of the server a taken seat is `"open"` again,** because the server does not know any
   more who took it. Whoever had it accepts it again, and so may anybody else to whom it is offered.
+- **Whoever drove a seat and lost their connection for good** comes back to `"yours"`, and activates it again.
 
 `muster` says who crews the units of one operation, the one that the parameter `operation` names. It has
 only the units that the player commands. It is null for an operation whose plan they do not read, and for
@@ -754,10 +755,10 @@ one that does not exist. A ship has a station once her captain gives it to someb
 
 | Key of `muster` | Value |
 | --- | --- |
-| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation. It cannot be opened again |
+| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, by somebody whose account has no other station of the operation. The roster cannot be opened again |
 | `vacancies` | How many of the `slots` are vacant. A vacancy stops nothing |
 | `slots` | `{ "unit": { "id": "#9", "name": "Atlas" }, "station": "pilot", "filled_by": "ai_npc" }` |
-| `filled_by` | `"player"`, `"human_directed_npc"` (somebody took a seat there, also when they have not activated it), `"ai_npc"`, `"automation"` or `"vacant"` |
+| `filled_by` | `"player"`, `"human_directed_npc"` (somebody took a seat there, also when they have not activated it, and the server still knows who), `"ai_npc"`, `"automation"` or `"vacant"` |
 
 | Object | Flag | The command |
 | --- | --- | --- |

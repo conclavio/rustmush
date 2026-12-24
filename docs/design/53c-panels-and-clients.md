@@ -961,6 +961,15 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
   because nobody can say whose seat it will be.
 - A seat of an operation that a player may not read stays hidden from them, as before, also when `to:` names them. An
   operation that was just declared is one of those: only its declarer reads it.
+- **A locked roster keeps the seats that were driven when it was locked.** A restart would else end each of them for
+  good, because a lock is never opened. Whoever takes one up again must have no other station on the roster by their
+  account, which is what the lock made sure of. A lock that is set again counts the seats that are taken then.
+- **Whoever lost their connection and comes back can activate their seat again.** The epoch of a grant that the tick had
+  seen driven refused them until somebody revoked it, so no gate compares it any more: the focus says who drives.
+- The tick notes a seat as driven only when somebody drives it. The lease of its NPC, by which it went, outlives a
+  restart and every driver.
+- A driven seat whose offer lapsed was ended by the tick at a station of several channels. It stays now, as this section
+  wants.
 - The table of gates in `crates/tacsim/` is owed four more rows: `campaign/seats/can_accept`,
   `campaign/seats/can_activate`, `campaign/seats/can_leave` and `campaign/muster/can_lock`. All are held by
   `every_seat_gate_answers_as_its_command_does` in `mush-campaign/tests/e7c10.rs`.
