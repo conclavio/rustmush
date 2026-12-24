@@ -1025,6 +1025,7 @@ pub fn accept_at(
     );
     // The seller is told of a contract as soon as it is offered, so a buyer who cannot pay is
     // refused before that.
+    key_decided(ctx)?;
     match mush_economy::may_place_escrow(ctx.w, &q.buyer, buyer_account, total, None) {
         Ok(true) => {}
         Ok(false) => return Err(MarketError::bad(BUY_NEEDS_APPROVAL)),
@@ -2121,6 +2122,15 @@ pub const BUY_NOT_AGREED: &str = "That purchase cannot be agreed right now. Noth
 /// The seller's own acceptance failed for any other reason (doc 20b RK-1).
 pub const SELL_NOT_AGREED: &str = "That sale cannot be agreed right now. Nothing was agreed.";
 
+/// Refuses for the moment while the ledger must read whether the next posting's key was used.
+fn key_decided(ctx: &mut Ctx<'_>) -> Result<(), MarketError> {
+    match mush_economy::decide_next_key(ctx) {
+        Err(mush_economy::EconomyError::RetryShortly) => Err(MarketError::bad(SELL_QUEUE_FULL)),
+        // A frozen economy is refused by the check of the money, in its own words.
+        _ => Ok(()),
+    }
+}
+
 /// **The line a party hears when their own acceptance is refused** (doc 20b RK-1):
 /// an escrow the account cannot fund is [`CANNOT_COVER`]; anything else is `other`,
 /// with the economy's own refusal logged for the operator. A `NeedsApproval` outcome
@@ -3093,10 +3103,12 @@ fn agreed_sale(
         BidBuyer::House(_) => (None, HOUSE_CANNOT_PAY),
         BidBuyer::Personal => (listing.escrow, crate::seller::BIDDER_NOT_BUYING),
     };
-    if !mush_economy::may_place_escrow(ctx.world(), &listing.seller, payer, gross, against)
-        .is_ok_and(|at_once| at_once)
-    {
-        return Err(MarketError::bad(cannot_pay));
+    match mush_economy::may_place_escrow(ctx.world(), &listing.seller, payer, gross, against) {
+        // An undecided key says nothing of the money: the sale itself asks the store for it
+        // (`key_decided`).
+        Ok(true)
+        | Err(mush_economy::ContractError::Refused(mush_economy::EconomyError::RetryShortly)) => {}
+        Ok(false) | Err(_) => return Err(MarketError::bad(cannot_pay)),
     }
     Ok(AgreedSale {
         source,
@@ -3215,6 +3227,7 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
         fee_total,
         net,
     } = agreed_sale(ctx, actor, req, &bid)?;
+    key_decided(ctx)?;
     let AskedBid {
         listing,
         vault,

@@ -1485,6 +1485,77 @@ fn a_payer_who_cannot_pay_is_refused_before_a_contract_is_offered() {
     assert_eq!(heard(), []);
 }
 
+/// Makes the ledger unsure whether the next command's key was used, as its filter is now and then.
+fn doubt_the_next_key(tw: &mut TestWorld) {
+    let store = tw
+        .world_mut()
+        .module_state_mut::<EconomyStore>()
+        .expect("the economy");
+    store.set_key_mode_for_tests(mush_economy::KeyMode::Windowed);
+    let serial = store.peek_next_transaction().to_string();
+    let next = mush_economy::IdempotencyKey::new("cmd", serial);
+    store.key_filter_mut_for_tests().insert(&next);
+}
+
+/// **A deal refused because the ledger is unsure of its next key goes through at the next try**: the
+/// refusal asks the store for the key, says that it is for the moment, and offers nothing.
+#[test]
+fn a_deal_under_an_undecided_key_goes_through_once_the_store_answers() {
+    let mut r = rig();
+    let (sal, bea, cy) = (r.sal, r.bea, r.cy);
+    mint_lot(&mut r.tw, &r.families, sal.vault, "iron", 2, LotId(0xc1));
+    let listing = post_lot(&mut r, LotId(0xc1), 500, "", 0xc2);
+    let quoted = ok(
+        &mut r.tw,
+        bea.who,
+        &format!("+market/quote {listing}=2 remote"),
+    );
+    let quote = QuoteId(listed_id(&quoted, "Quote #").0);
+    seed_pool(&mut r.tw, &r.families, sal.vault, "iron", 10, LotId(0xc3));
+    let bid = format!(
+        "+market/bid ex1a:iron qty=10 price=500 into={} market=luna",
+        cy.vault.vault().0
+    );
+    let bid = listed_id(&ok(&mut r.tw, cy.who, &bid), "Bid #");
+    let accept = format!("+market/accept {quote}={}", bea.vault.vault().0);
+    let sell = format!("+market/sell {bid}=4 from={}", sal.vault.vault().0);
+    for (who, line, done) in [(bea.who, accept, "Agreed."), (sal.who, sell, "Sold 4")] {
+        doubt_the_next_key(&mut r.tw);
+        let contracts = economy(&r.tw).snapshot().contracts().count();
+        let _ = heard();
+        let (events, effects) = r.tw.run_with_effects(who, &line);
+        let said = mush_testkit::fixtures::texts(&events);
+        assert!(said.contains(mush_market::SELL_QUEUE_FULL), "{said}");
+        assert_eq!(economy(&r.tw).snapshot().contracts().count(), contracts);
+        assert_eq!(heard(), []);
+        let [
+            mush_core::Effect::StoreRead {
+                module,
+                actor,
+                correlation,
+                keys,
+                ..
+            },
+        ] = effects.as_slice()
+        else {
+            panic!("the store is asked for the key: {effects:?}");
+        };
+        let answer = mush_core::StoreReadResult::Docs {
+            docs: Vec::new(),
+            absent: keys.clone(),
+        };
+        r.tw.apply(mush_core::WorldCommand::StoreReadDone {
+            module: module.clone(),
+            actor: *actor,
+            correlation: *correlation,
+            payload: answer.to_payload(),
+        });
+        let said = ok(&mut r.tw, who, &line);
+        assert!(said.contains(done), "{said}");
+        land(&mut r.tw, 0xc4 + u8::from(who == sal.who));
+    }
+}
+
 /// **A sale into a bid whose goods never move refunds, and the bid is not restored**
 /// (doc 48 cut EX.1a): the refund returns the sale's escrow to the bidder's available
 /// balance, not to the bid's hold, so the intake it would restore is no longer backed. The

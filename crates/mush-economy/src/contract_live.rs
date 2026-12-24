@@ -6140,6 +6140,19 @@ pub fn may_place_escrow(
     Ok(need.is_none())
 }
 
+/// **Whether the ledger can tell now that the key of the next command's posting is new**, and if it
+/// cannot, the store is asked, so that a later try can. [`may_place_escrow`] only reads and cannot ask:
+/// a caller about to offer asks this first, or each retry meets the same undecided key.
+///
+/// # Errors
+///
+/// [`EconomyError::RetryShortly`] while the store has not answered, and
+/// [`EconomyError::EconomyFrozen`].
+pub fn decide_next_key(ctx: &mut Ctx<'_>) -> Result<(), EconomyError> {
+    let key = next_key(ctx.w);
+    api::resolve_idempotency(ctx, &key).map(|_| ())
+}
+
 /// Who a programmatic offer is issued by: the actor, or the compartment's
 /// organization when `scope` is named and the actor holds `contract.draft` on it.
 fn resolve_issuer(ctx: &Ctx<'_>, scope: Option<OrgScopeId>) -> Result<PrincipalId, ContractError> {
