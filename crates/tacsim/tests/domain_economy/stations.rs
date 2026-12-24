@@ -2370,9 +2370,10 @@ fn before_the_windows() -> Vec<Pack> {
 
 /// **A world that runs takes the windows of the observation gallery and loses nothing** (B-570).
 /// It holds eleven packs at their versions of before. A restart upgrades none of them and refuses
-/// none. Staff then apply Stickney, which adds two windows and touches nothing else. The other ten
-/// have no changed entry, so there is nothing to apply. Every person, room and quest is the object
-/// that it was, and the four things in the view can be looked at.
+/// none. Staff then apply Stickney, which adds two windows and touches nothing else, and the other
+/// ten, which have no changed entry: only the version moves. A later version of a pack that pins one
+/// of them goes in the same way. Every person, room and quest is the object that it was, and the
+/// four things in the view can be looked at.
 #[test]
 fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
     // The production roster, with the packs of before in its content module.
@@ -2417,10 +2418,23 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
         apply.contains("neighborhood.stickney_yards@5: 2 created, 0 updated, 0 retired"),
         "{plan}\n{apply}"
     );
-    for (pack, ..) in &BEFORE_THE_WINDOWS[1..] {
+    // A pack goes in after the packs that it pins, and not before.
+    let (early, _) = plan_and_apply(&mut tw, "tacsim.quests.safe_passage");
+    assert!(
+        early.contains("requires tacsim.passengers.ceres@2"),
+        "{early}"
+    );
+    for (pack, old, _) in &BEFORE_THE_WINDOWS[1..] {
+        let (plan, apply) = plan_and_apply(&mut tw, pack);
+        let new = old + 1;
+        assert!(
+            plan.contains(&format!("from version {old} to {new}."))
+                && apply.contains(&format!("{pack}@{new}: 0 created, 0 updated, 0 retired")),
+            "{plan}\n{apply}"
+        );
         let events = tw.run(GOD, &format!("@atlas/pack plan {pack}"));
-        let plan = said(&tw, &events, GOD);
-        assert!(plan.contains("Nothing to do."), "{pack}: {plan}");
+        let again = said(&tw, &events, GOD);
+        assert!(again.contains("Nothing to do."), "{pack}: {again}");
     }
 
     fold_module_ops_into(&mut store, tw.take_module_ops());
@@ -2445,6 +2459,31 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
         let out = said(&tw, &events, visitor);
         assert!(out.contains(seen), "look {thing}: {out}");
     }
+
+    // The next version of a quest pack, with a real change, finds the versions that it pins.
+    let quest = "tacsim.quests.safe_passage";
+    let mut doc = serde_json::to_value(&atlas(&tw).shelf[&id(quest)]).expect("serializes");
+    doc["manifest"]["version"] = serde_json::json!(3);
+    doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
+    doc["entries"]["quest.ma_safe_passage"]["def"]["title"] = serde_json::json!("A safer passage");
+    let next = mush_content::load_pack(&sign(&doc.to_string())).expect("the next version");
+    let engine = tw.engine_mut();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: Default::default(),
+        args: Default::default(),
+        out: &mut mush_core::Outbox::new(),
+        reg: &engine.registry,
+        module: Some("atlas".into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    mush_atlas::stage_pack(&mut ctx, next).expect("on the shelf");
+    let (plan, apply) = plan_and_apply(&mut tw, quest);
+    assert!(
+        apply.contains(&format!("{quest}@3: 0 created, 1 updated, 0 retired")),
+        "{plan}\n{apply}"
+    );
 }
 
 /// Whether `text` names a verb: a `+` directly followed by an ASCII letter, at any

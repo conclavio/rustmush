@@ -4379,19 +4379,6 @@ fn before_the_windows(pack: mush_content::Pack) -> mush_content::Pack {
     assert_eq!(old.manifest().digest().to_hex(), digest);
     old
 }
-/// The shipped relay and the two neighborhoods that moved to a new version with it (B-570).
-fn relay_with_its_gallery() -> Vec<mush_content::Pack> {
-    let mut packs = tacsim::relay_content::packs().unwrap();
-    packs.retain(|p| {
-        matches!(
-            p.manifest().id().as_str(),
-            "neighborhood.phobos_exchange" | "tacsim.relay.luna_ceres"
-        )
-    });
-    let stickney = tacsim::definitions::content::STICKNEY_JSON;
-    packs.insert(0, mush_content::load_pack(stickney).unwrap());
-    packs
-}
 /// Published relay v4: lane v15 and Ceres v2, with the same full star.
 fn relay_v4() -> mush_content::Pack {
     let mut relay: serde_json::Value = serde_json::from_str(tacsim::relay_content::JSON).unwrap();
@@ -4526,6 +4513,27 @@ impl Rig {
         rig.flush().await;
         rig
     }
+    /// Staff take the shipped relay and the two neighborhoods that moved to a new version with it
+    /// (B-570), each by the command. Only Stickney has a changed entry.
+    fn upgrade_relay(&mut self) {
+        for pack in [
+            tacsim::definitions::content::STICKNEY_PACK,
+            "neighborhood.phobos_exchange",
+            "tacsim.relay.luna_ceres",
+        ] {
+            let plan = self.run(GOD, &format!("@atlas/pack plan {pack}"));
+            let fingerprint = plan
+                .split("@atlas/pack apply ")
+                .nth(1)
+                .and_then(|rest| rest.split_whitespace().next())
+                .unwrap_or_else(|| panic!("no fingerprint:\n{plan}"));
+            let applied = self.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
+            assert!(
+                applied.contains(&format!("Applied {pack}@")) && !applied.contains("STOPPED"),
+                "{plan}\n{applied}"
+            );
+        }
+    }
     fn latched(&self, pack: &str) -> Option<u32> {
         self.tw
             .world()
@@ -4559,9 +4567,8 @@ impl Rig {
 /// `LANE_VERSION`'s doc). A world kept at lane v13 and relay v2 with the full star live boots
 /// today's binary unchanged, takes lane v15 — SM.12a's mills and SM.12b's yard — by the lane's
 /// own path (`@atlas/pack plan`/`apply`), and keeps the star through relay v6: staff's plan
-/// reads "Nothing to do." (no entry differs, so there is nothing to apply and the latch may stay
-/// at 2, which `full_star` still reads as the star), and the operator's apply of the shipped pack
-/// (the v1 → v2 tests' driver) latches 6. The catalog — its operator, nodes, pairs and halves —
+/// changes no entry (the latch may stay at 2, which `full_star` still reads as the star), and
+/// the apply by the same command latches 6. The catalog — its operator, nodes, pairs and halves —
 /// the operator org, the bindings, the Terms story and the money never move, across two
 /// restarts.
 #[tokio::test]
@@ -4604,9 +4611,9 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
     assert!(!applied.contains("STOPPED"), "{applied}");
     assert_eq!(rig.latched(lane), Some(55));
 
-    // Relay v15 differs from v2 only in its manifest: staff have nothing to apply.
+    // Relay v15 differs from v2 only in its manifest: no entry changes, and its new pins come first.
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
-    assert!(plan.contains("Nothing to do."), "{plan}");
+    assert!(plan.contains("0 create, 0 update, 0 retire"), "{plan}");
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!((rig.latched(lane), rig.latched(relay)), (Some(55), Some(2)));
@@ -4618,7 +4625,7 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
     );
 
     // The operator's apply of the shipped seed latches v15 and changes nothing else.
-    rig.apply_content(relay_with_its_gallery()).await;
+    rig.upgrade_relay();
     assert_eq!(rig.latched(relay), Some(47));
     assert_eq!(rig.registry(), original);
     rig.flush().await;
@@ -4811,7 +4818,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     assert_eq!((rig.latched(ceres), rig.latched(relay)), (Some(4), Some(4)));
     assert_eq!(rig.registry(), original);
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
-    assert!(plan.contains("Nothing to do."), "{plan}");
+    assert!(plan.contains("0 create, 0 update, 0 retire"), "{plan}");
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!(rig.registry(), original);
@@ -4828,7 +4835,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
         mush_content::load_pack(tacsim::definitions::content::LANE_JSON).unwrap(),
     ])
     .await;
-    rig.apply_content(relay_with_its_gallery()).await;
+    rig.upgrade_relay();
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
         (Some(4), Some(47))
