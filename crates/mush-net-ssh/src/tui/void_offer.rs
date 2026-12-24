@@ -151,5 +151,13 @@ mod tests {
         }
         // Another clock than the server's does not make it ask again and again.
         assert_eq!(server.asked.len(), 1);
+        // The same offer to another character is one that has not run out yet for them.
+        server.log_in("#8", "Ben");
+        server.asked.clear();
+        server.change(OFFERED);
+        for _ in 0..4 {
+            server.pass(ANSWERED);
+        }
+        assert_eq!(server.asked.len(), 2, "for the hint, and when it ran out");
     }
 }
