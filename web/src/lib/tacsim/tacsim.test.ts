@@ -523,6 +523,12 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     // An answer with other sections leaves the board and its pages as they were.
     const berthOnly = decodePortTradeFeed({ venue: "ceres", port_name: "Ceres Freeport", berth: null }, goods, feed1);
     expect(berthOnly).toMatchObject({ asks: feed1.asks, hasMore: true, nextAfterId: 52, berth: null });
+    // In another port that board is no longer there to buy from, and neither is the locker.
+    const elsewhere = decodePortTradeFeed({ venue: "stickney", port_name: "Stickney Yards", berth: null }, goods, {
+      ...feed1,
+      locker: { open: true } as never,
+    });
+    expect(elsewhere).toMatchObject({ asks: [], bids: [], hasMore: false, nextAfterId: null, locker: null });
 
     // H-40 & 48e L8 (clients:G7): all 13 canonical corridor venue IDs (doc 50 cut OP.1 adds
     // isidis) and dynamic dock target

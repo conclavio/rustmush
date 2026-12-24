@@ -887,8 +887,11 @@ describe("ChartScreen quest destination guidance", () => {
     expect(drawer.textContent).toContain("Est. Cargo ~3100cr");
 
     // 1-click inline turnaround buys exact route deficit directly from the map
+    const requestPortTrade = vi.fn();
+    Object.assign(app.tacsim, { requestPortTrade });
     await fireEvent.click(screen.getByRole("button", { name: /Top Up Fuel \(\+30t/i }));
     expect(submit).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
+    expect(requestPortTrade).toHaveBeenCalledTimes(1);
 
     await fireEvent.click(screen.getByRole("button", { name: /Top Up Stores \(\+3d/i }));
     expect(submit).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");

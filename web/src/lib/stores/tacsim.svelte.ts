@@ -1767,9 +1767,9 @@ export class TacsimPortStore {
     const append = typeof after === "number";
     // A further page goes under the ones before it. When the first one was read again meanwhile, it can leave a gap.
     if (append && after !== prevTrade.nextAfterId) return;
-    // The first page begins at the newest listing again, so the further ones go.
-    if (!append && frame !== null && "listings" in frame) this.tradePage = null;
     const updated = this.#withClearedVenues(decodePortTradeFeed(data, this.goodsById, prevTrade, append));
+    // The first page begins at the newest listing again, so the further ones go. So do those of another port.
+    if ((!append && frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }

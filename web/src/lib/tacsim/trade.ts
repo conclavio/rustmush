@@ -546,6 +546,9 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
   };
 }
 
+/** Seconds of the game's clock in a real one: an IC day is a real hour. */
+export const IC_RATE = 24;
+
 export function formatMinorCredits(minor: number): string {
   const cr = minor / 100;
   return `${cr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cr`;
@@ -677,8 +680,13 @@ export function decodePortTradeFeed(
     Array.isArray(root["listings"]) ||
     Array.isArray(root["asks"]) ||
     Array.isArray(root["bids"]);
-  const asks: PortListingRow[] = appendPage || !hasListingsField ? [...previous.asks] : [];
-  const bids: PortListingRow[] = appendPage || !hasListingsField ? [...previous.bids] : [];
+  // The board and the locker are those of one port. In another one they are unread until an answer has them.
+  const held =
+    venueId === previous.venueId
+      ? previous
+      : { asks: [], bids: [], hasMore: false, nextAfterId: null, locker: null };
+  const asks: PortListingRow[] = appendPage || !hasListingsField ? [...held.asks] : [];
+  const bids: PortListingRow[] = appendPage || !hasListingsField ? [...held.bids] : [];
   const seenIds = new Set<number>([...asks.map((a) => a.listingId), ...bids.map((b) => b.listingId)]);
 
   for (const item of asArr(root["listings"]) ?? []) {
@@ -854,7 +862,7 @@ export function decodePortTradeFeed(
   let nextAfterId: number | null;
   if (!hasListingsField) {
     // An answer without the board says nothing of its pages.
-    ({ hasMore, nextAfterId } = previous);
+    ({ hasMore, nextAfterId } = held);
   } else if ("next_after" in root) {
     const na = root["next_after"];
     if (typeof na === "number" && Number.isFinite(na) && na > 0) {
@@ -973,7 +981,7 @@ export function decodePortTradeFeed(
     marketBulletins = null;
   }
 
-  let locker: PortLockerSnapshot | null = previous.locker ?? null;
+  let locker: PortLockerSnapshot | null = held.locker ?? null;
   const lkObj = asObj(root["locker"]);
   if (lkObj) {
     const lkItems: CargoLine[] = [];
@@ -1784,9 +1792,9 @@ export function pickCheapestVendorAsk(
   return best;
 }
 
-export function formatRealTransitDuration(icSeconds: number, icRate = 24): string {
+export function formatRealTransitDuration(icSeconds: number, icRate = IC_RATE): string {
   if (!Number.isFinite(icSeconds) || icSeconds <= 0) return "";
-  const rate = icRate > 0 ? icRate : 24;
+  const rate = icRate > 0 ? icRate : IC_RATE;
   const realSec = Math.max(60, Math.round(icSeconds / rate));
   const totalMin = Math.round(realSec / 60);
   const hours = Math.floor(totalMin / 60);

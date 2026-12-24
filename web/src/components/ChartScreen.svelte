@@ -51,6 +51,7 @@
     findBestOutboundArbitrageForPort,
     formatRealTransitDuration,
     formatCargoNetPnl,
+    PORT_TRADE_FEED,
   } from "$lib/tacsim/trade";
 
   let { app }: { app: GameApp } = $props();
@@ -459,6 +460,17 @@
   const LICENSE_BUY = "+license/buy go";
   const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
 
+  // The offers of the drawer need the board of this port, the bulletin and the ship's hold.
+  const hasChart = $derived(chart !== null);
+  $effect(() =>
+    hasChart ? app.portFeeds?.show(PORT_TRADE_FEED, ["listings", "market_bulletins", "ship"]) : undefined,
+  );
+  /** Buys, and asks again for the board, which nothing tells of. */
+  function buyFromChart(cmd: string): void {
+    dispatchMapCommand(cmd);
+    app.tacsim.requestPortTrade?.();
+  }
+
   function dispatchMapCommand(cmd: string): void {
     if (!cmd) return;
     if (typeof app.submit === "function") {
@@ -866,7 +878,7 @@
                       ? `Confirm spending ${Math.floor(arb.totalCostMinor / 100)}cr (${arb.buyCommand})`
                       : `Click twice to buy ${arb.loadableQty}t for ${Math.floor(arb.totalCostMinor / 100)}cr`}
                     onclick={() => {
-                      if (twice.press(arb.buyCommand, arbNames)) dispatchMapCommand(arb.buyCommand!);
+                      if (twice.press(arb.buyCommand, arbNames)) buyFromChart(arb.buyCommand!);
                     }}
                   >
                     {arbArmed
@@ -883,7 +895,7 @@
                   <button
                     type="button"
                     class="drawer-fix-btn fuel"
-                    onclick={() => dispatchMapCommand(pf.turnaround!.fuel.buyCommand!)}
+                    onclick={() => buyFromChart(pf.turnaround!.fuel.buyCommand!)}
                   >
                     Top Up Fuel (+{pf.turnaround.fuel.buyQty}t · {pf.turnaround.fuel.costText})
                   </button>
@@ -892,7 +904,7 @@
                   <button
                     type="button"
                     class="drawer-fix-btn stores"
-                    onclick={() => dispatchMapCommand(pf.turnaround!.stores.buyCommand!)}
+                    onclick={() => buyFromChart(pf.turnaround!.stores.buyCommand!)}
                   >
                     Top Up Stores (+{pf.turnaround.stores.buyQty}d · {pf.turnaround.stores.costText})
                   </button>
