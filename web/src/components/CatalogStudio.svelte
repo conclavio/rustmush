@@ -98,7 +98,6 @@
   } from "$lib/content/workshop-cab-audit";
   import {
     MINING_TOOL_PRESETS,
-    RESOURCE_ROW_PRESETS,
     type FieldOpsSuitePackInput,
     analyzeMiningToolReadiness,
     analyzeResourceTableReadiness,
@@ -109,7 +108,6 @@
     normalizeResourceCodes,
     normalizeToolSortieParams,
     simulateMiningShift,
-    stampResourcePreset,
     type MiningRichness,
   } from "$lib/content/resource-tool-audit";
   import {
@@ -4270,24 +4268,6 @@
           </HealButton>
         {/if}
       </div>
-      {#if documentJson}
-        <div class="mind-chip-row" data-testid="resource-row-presets" aria-label="Resource row presets">
-          {#each RESOURCE_ROW_PRESETS as rp (rp.id)}
-            <button
-              type="button"
-              class="mini-btn"
-              title={rp.note}
-              onclick={() => {
-                if (!documentJson) return;
-                const { doc: stamped, createdId } = stampResourcePreset(documentJson, rp.id);
-                if (createdId) onChange(stamped);
-              }}
-            >
-              {rp.label}
-            </button>
-          {/each}
-        </div>
-      {/if}
       {#each resAudit.findings as f, idx (`${f.code}-${f.resourceId}-${idx}`)}
         <div class="warn-line">[{f.code}] {f.message}</div>
       {/each}

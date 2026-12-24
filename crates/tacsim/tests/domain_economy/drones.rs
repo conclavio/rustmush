@@ -3851,7 +3851,8 @@ const LANE_V14_DIGEST: &str = "c507f74c135562151b6dbf36fb1d977e14f4c8ac1884f6708
 
 /// The shipped lane at `version`, edited, re-signed.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = json!(version);
     doc["manifest"]["digest"] = json!(support::ground::UNSIGNED);
     edit(&mut doc);
@@ -3863,10 +3864,6 @@ fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
 /// it is SM.12a's published v14, digest for digest; `strip_yard` is idempotent.
 #[test]
 fn sm12b_strip_yard_rebuilds_the_published_v14() {
-    assert_eq!(
-        LANE_VERSION, 55,
-        "lane v55 since Wave 168's direct Ceres↔Stickney routes"
-    );
     let pack = load_pack(&lane_variant(14, |doc| {
         support::drones::strip_designs(doc);
         support::drones::strip_yard(doc);

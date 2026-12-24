@@ -811,6 +811,17 @@ pub fn roster_booting(
     mods
 }
 
+/// `packs` without those that require a pack which is not among them. A world from before the mining sites
+/// or the relay depots has no people there, and a studio may add a cast to each (doc 53, Q-53-25).
+#[must_use]
+pub fn that_an_old_world_can_hold(packs: Vec<mush_content::Pack>) -> Vec<mush_content::Pack> {
+    let held: Vec<_> = packs.iter().map(|p| p.manifest().id().clone()).collect();
+    packs
+        .into_iter()
+        .filter(|p| p.manifest().requires().iter().all(|r| held.contains(&r.id)))
+        .collect()
+}
+
 /// The boot packs of a world that **took the OOC pack's version 7 and not the
 /// arena's version 3** (16b cut Z.3): the shipped starter area (twelve pods),
 /// the arena's ground, and [`arena_pack_v2`] (eight tanks). `starter_area`
@@ -898,6 +909,31 @@ pub fn ooc_pack_v6() -> String {
     }
     doc["manifest"]["version"] = serde_json::Value::from(6);
     signed_as(doc, OOC_V6_DIGEST, "the OOC pack's version 6")
+}
+
+/// The version in the manifest of a pack.
+pub fn version_of(json: &str) -> u32 {
+    mush_content::parse_pack(json)
+        .expect("the pack parses")
+        .manifest()
+        .version()
+}
+
+/// Ceres or Stickney with its cast, as it was at version 4: what an older published version is built
+/// from. It is a copy, so an edit of the shipped pack moves no published digest (doc 53, Q-53-25).
+pub fn published_station(pack: &str) -> serde_json::Value {
+    let (station, cast) = if pack == tacsim::definitions::content::CERES_PACK {
+        (
+            include_str!("history/ceres_v4.json"),
+            include_str!("history/ceres_cast.json"),
+        )
+    } else {
+        (
+            include_str!("history/stickney_v4.json"),
+            include_str!("history/stickney_cast.json"),
+        )
+    };
+    tacsim::definitions::content::station_with_cast_value(station, cast).expect("a station")
 }
 
 /// Every text edit made to Ceres in place at v4 undone (the 2026-11-24 playtest's exit names
@@ -2747,6 +2783,26 @@ pub fn lay_up_haulers(tw: &mut TestWorld) {
     assert!(said.contains("Freeport arm: laid up"), "{said}");
 }
 
+/// Put an older version of a pack into a boot list. It pins the packs beside it as those were, and these
+/// ship at their own version now, so the pins follow the list.
+pub fn put_older(packs: &mut [mush_content::Pack], mut old: serde_json::Value) {
+    let pins = old["manifest"]["requires"].as_array_mut();
+    for pin in pins.expect("the pins") {
+        let beside = packs
+            .iter()
+            .find(|p| pin["id"] == p.manifest().id().as_str())
+            .expect("a pinned pack is in the list");
+        pin["version"] = beside.manifest().version().into();
+    }
+    old["manifest"]["digest"] = ground::UNSIGNED.into();
+    let old = mush_content::load_pack(&ground::sign(&old.to_string())).expect("an old pack");
+    let slot = packs
+        .iter_mut()
+        .find(|p| p.manifest().id() == old.manifest().id())
+        .expect("the pack is in boot order");
+    *slot = old;
+}
+
 /// Historical/operator-edited lanes do not satisfy the full star's exact lane
 /// version. Keep their old Luna-Ceres seed and its published Ceres dependency while
 /// testing the lane's own upgrade and refusal paths; full-star migration is covered
@@ -2772,15 +2828,7 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
         .find(|p| p.manifest().id() == lane.manifest().id())
         .expect("lane in boot order");
     *slot = lane;
-    let ceres = packs
-        .iter_mut()
-        .find(|p| p.manifest().id().as_str() == tacsim::definitions::content::CERES_PACK)
-        .expect("Ceres in boot order");
-    let mut old_ceres = tacsim::definitions::content::station_with_cast_value(
-        tacsim::definitions::content::CERES_JSON,
-        tacsim::definitions::content::CAST_CERES_JSON,
-    )
-    .expect("Ceres JSON");
+    let mut old_ceres = published_station(tacsim::definitions::content::CERES_PACK);
     restore_ceres_before_2026_11_24(&mut old_ceres);
     old_ceres["manifest"]["version"] = 2.into();
     old_ceres["manifest"]["digest"] = ground::UNSIGNED.into();
@@ -2804,18 +2852,16 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
             "ONE ENROLMENT PER PILOT.",
         );
     old_ceres["entries"]["room.c05_registry"]["def"]["details"]["lay board"] = board.into();
-    *ceres = mush_content::load_pack(&ground::sign(&old_ceres.to_string()))
+    let published = mush_content::load_pack(&ground::sign(&old_ceres.to_string()))
         .expect("published Ceres verifies");
     assert_eq!(
-        ceres.manifest().digest().to_hex(),
+        published.manifest().digest().to_hex(),
         "641e1a3983447cca1a05bed6a839f98fe68c2afa683e0deee0c5e4e2904d8538"
     );
-    let relay = packs
-        .iter_mut()
-        .find(|p| p.manifest().id().as_str() == "tacsim.relay.luna_ceres")
-        .expect("relay in boot order");
-    *relay = mush_content::load_pack(tacsim::relay_content::HISTORICAL_JSON)
-        .expect("historical relay verifies");
+    let first_relay =
+        serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).expect("the first relay pack");
+    put_older(&mut packs, old_ceres);
+    put_older(&mut packs, first_relay);
     packs
 }
 

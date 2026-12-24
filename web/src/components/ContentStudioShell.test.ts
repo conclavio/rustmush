@@ -50,7 +50,7 @@ function createMockApp(
     },
   };
   return {
-    app: { client, roomView: null } as unknown as GameApp,
+    app: { client, session: { character: null }, roomView: null } as unknown as GameApp,
     requests,
   };
 }

@@ -8652,8 +8652,8 @@ async fn m3_a_roster_tank_without_a_core_is_refitted_with_one_at_the_reset() {
         .clone();
     assert_eq!(
         binding.spec.definition.version(),
-        4,
-        "the loaded line tank is the version-4 definition"
+        crate::support::version_of(tacsim::definitions::content::LINE_TANK_JSON),
+        "the loaded line tank is the shipped definition"
     );
 
     // The version-2 tank: no core component, no core capability.

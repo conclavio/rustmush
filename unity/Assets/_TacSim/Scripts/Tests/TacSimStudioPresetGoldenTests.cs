@@ -46,6 +46,33 @@ namespace TacSim.Tests
         });
 
         [Test]
+        public void ComponentPresets() => Holds("component_presets", (name, doc) =>
+        {
+            string kind = name.Split(' ')[0], preset = name.Split(' ')[1];
+            string first = string.Empty;
+            if (doc["entries"].IsObject)
+                foreach (var entry in doc["entries"].AsObject()) { first = entry.Key; break; }
+            switch (kind)
+            {
+                case "ammunition": return TacSimBallisticsPowerModel.ApplyAmmunitionPreset(doc, first, preset);
+                case "core": return TacSimBallisticsPowerModel.ApplyComputeCorePreset(doc, first, preset);
+                case "plant": return TacSimBallisticsPowerModel.ApplyPowerPlantPreset(doc, first, preset);
+                case "curve": return TacSimBallisticsPowerModel.ApplyResolutionCurvePreset(doc, first, preset);
+                case "sensor": return TacSimSensorEwMatrixModel.ApplySensorEwPreset(doc, first, preset);
+                case "mount": return TacSimSpaceMountBallisticsModel.ApplySpaceMountPreset(doc, "tacsim.space_mount." + preset, preset);
+                case "fit": return TacSimSpaceFitAuditModel.ApplySpaceFitPreset(doc, first, preset);
+                case "good": return TacSimGoodsAuditModel.StampGoodPreset(doc, preset, out _);
+                case "tool": return TacSimResourceToolAuditModel.ApplyMiningToolPreset(doc, preset);
+                case "recipe": return TacSimIndustryAuditModel.StampIndustryRecipePreset(doc, preset, out _);
+                case "hull": return TacSimHullLayupAuditModel.StampHullLayupPreset(doc, preset, out _);
+                case "tariff": return TacSimWorkshopCabAuditModel.ApplyWorkshopTariffPreset(doc, preset);
+                case "cores": return TacSimHardwareRelayModel.ApplyGovernedHardwarePreset(doc, "tacsim.hardware.catalogue", preset);
+                case "arena": return TacSimArenaStudioModel.ApplyScenarioPreset(doc, preset);
+                default: throw new ArgumentException(name);
+            }
+        });
+
+        [Test]
         public void Raiders() => Holds("raiders", (name, table) =>
         {
             if (name == "healed")

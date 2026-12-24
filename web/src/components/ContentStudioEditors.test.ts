@@ -73,7 +73,7 @@ function connect(design: UnitDesignResponse, refuse: (id: string) => string[] = 
     },
   };
   const requestGroundDraft = vi.fn();
-  const app = { client, roomView: null, requestGroundDraft, groundDraftFrame: null, worldgen: new WorldgenStore() } as unknown as GameApp;
+  const app = { client, session: { character: null }, roomView: null, requestGroundDraft, groundDraftFrame: null, worldgen: new WorldgenStore() } as unknown as GameApp;
   return { app, sent, requestGroundDraft };
 }
 

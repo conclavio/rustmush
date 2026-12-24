@@ -10,11 +10,16 @@ import {
 } from "./pack-dependency-dag";
 import { computeSemanticDiff } from "./semantic-diff";
 import {
-  APPLY_BUNDLE_PROGRAM,
+  CONTENT_PR_PROGRAM,
+  SHIPPED_PINS_PATH,
   buildPreflightPrFiles,
   buildStagedPrFiles,
   formatStagedFileContent,
   fullRepoPath,
+  takenVersion,
+  versionHolder,
+  versionIn,
+  writtenBy,
   type PreflightContentPrResponse,
   type StagedWorkspaceFile,
 } from "./workspace-pr";
@@ -207,7 +212,7 @@ function sanitizeBranchSlug(raw: string): string {
  * Evaluate staged workspace files for PR readiness: per-file schema risk,
  * check/sign status, dependency graph integrity, preflight drift, code-bound impact,
  * and true wire payload budget (including preserved historical snapshots, duplicate paths,
- * and content integrity checks matching `crates/mush-net-web/src/content_pr.rs`).
+ * and content integrity checks matching `crates/mush-content-pr/src/pull_request.rs`).
  */
 export function evaluatePrReadiness(
   stagedFiles: ReadonlyArray<StagedWorkspaceFile>,
@@ -227,6 +232,7 @@ export function evaluatePrReadiness(
   const fileRisks: FileRiskSummary[] = [];
   const unchangedFileIds: string[] = [];
   const allCodeBoundTouched = new Set<string>();
+  const heldVersions: string[] = [];
   let emptyDiffCount = 0;
 
   // Inspect actual wire payload (including historical snapshots) for byte budget, duplicate paths, & format validity.
@@ -300,8 +306,6 @@ export function evaluatePrReadiness(
     for (const ch of sem.changes) {
       if (ch.path.startsWith("manifest.requires") || ch.path === "manifest.id") {
         elevate("high", "Manifest dependency or pack identity changed");
-      } else if (ch.path === "manifest.version") {
-        elevate("medium", "Manifest version bumped");
       }
 
       if (ch.kind === "removed") {
@@ -311,8 +315,10 @@ export function evaluatePrReadiness(
       }
 
       const leaf = lastPathSegment(ch.path);
+      // Every changed pack has a new digest and a higher version.
       if (
         ch.path !== "manifest.digest" &&
+        ch.path !== "manifest.version" &&
         !PROSE_ONLY_KEYS.has(leaf)
       ) {
         nonProseMutation = true;
@@ -343,8 +349,12 @@ export function evaluatePrReadiness(
       emptyDiffCount += 1;
       unchangedFileIds.push(file.id);
       if (reasons.length === 0) reasons.push("No semantic delta from baseline");
-    } else if (reasons.length === 0) {
-      reasons.push("Prose, label, or documentation update");
+    } else {
+      if (reasons.length === 0) reasons.push("Prose, label, or documentation update");
+      const shipped = versionIn(file.repoPath, file.baselineDoc);
+      if (shipped !== null && (versionIn(file.repoPath, file.currentDoc) ?? 0) <= shipped) {
+        heldVersions.push(`${file.id} ships at version ${shipped}`);
+      }
     }
 
     fileRisks.push({
@@ -475,6 +485,17 @@ export function evaluatePrReadiness(
         : "Every staged manifest holds the digests of the files staged with it.",
   });
 
+  // `content-pr` refuses content that moves without its version (Q-53-25).
+  gates.push({
+    id: "version",
+    label: "Versions",
+    status: heldVersions.length > 0 ? "block" : "pass",
+    detail:
+      heldVersions.length > 0
+        ? `A changed text needs a higher version: ${heldVersions.join("; ")}. Prepare PR raises it.`
+        : "Every changed file has a version above the one that ships.",
+  });
+
   // Gate 3: Source-Tree Preflight Drift
   if (!preflight) {
     gates.push({
@@ -540,7 +561,7 @@ export function evaluatePrReadiness(
     });
   }
 
-  // Gate 6: Payload Size Budget & Wire Integrity (matches crates/mush-net-web/src/content_pr.rs)
+  // Gate 6: Payload Size Budget & Wire Integrity (matches crates/mush-content-pr/src/pull_request.rs)
   const totalKib = (totalBytes / 1024).toFixed(1);
   const snapshotSuffix =
     historicalSnapshotCount > 0 ? ` incl. ${historicalSnapshotCount} historical snapshot(s)` : "";
@@ -802,14 +823,6 @@ export interface PrReleaseImpactReport {
   latchedMissingSnapshotIds: string[];
 }
 
-function readManifestVersionInt(doc: unknown): number | null {
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
-  const m = (doc as Record<string, unknown>).manifest;
-  if (!m || typeof m !== "object" || Array.isArray(m)) return null;
-  const v = (m as Record<string, unknown>).version;
-  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
-}
-
 /**
  * Analyze multi-pack PR domain blast-radius, cross-pack companion completeness,
  * recommended verification commands, and prioritized auto-remediation steps.
@@ -872,7 +885,7 @@ export function analyzePrReleaseImpact(
     if (isNew && lowerPath.endsWith(".rhai")) newRhaiIds.push(file.id);
 
     if (file.latchedVersion !== null && !file.preserveHistorical) {
-      const curVer = readManifestVersionInt(file.currentDoc);
+      const curVer = versionIn(file.repoPath, file.currentDoc);
       if (curVer !== null && curVer > file.latchedVersion) {
         latchedMissingSnapshotIds.push(file.id);
       }
@@ -1135,6 +1148,7 @@ export function composePrVerificationMarkdown(impact: PrReleaseImpactReport): st
 }
 
 export interface WorkspaceReleasePrepReport {
+  /** The changed files whose version is not above that of the baseline or of the running world. */
   latchedNeedsBumpIds: string[];
   latchedNeedsSnapshotIds: string[];
   projectedDriftedPinCount: number;
@@ -1229,7 +1243,7 @@ function readManifestRequiresList(
 }
 
 /**
- * Audit staged workspace files for latched pack version-bump compliance,
+ * Audit staged workspace files for version-bump compliance,
  * historical `-vN` snapshot preservation, projected `manifest.requires` version pin drift,
  * unchanged noise files, and breaking top-level `entries.*` removals.
  */
@@ -1250,13 +1264,14 @@ export function analyzeWorkspaceReleasePrep(
 
   for (const f of sortedFiles) {
     const isUnchanged = unchangedSet.has(f.id);
-    const curVer = readManifestVersionInt(f.currentDoc);
+    const curVer = versionIn(f.repoPath, f.currentDoc);
+    const taken = takenVersion(f);
     let willBump = false;
 
     if (!isUnchanged) {
-      if (f.latchedVersion !== null && curVer !== null && curVer <= f.latchedVersion) {
+      if (curVer !== null && curVer <= taken) {
         latchedNeedsBumpIds.push(f.id);
-        plannedVersions.set(f.id, f.latchedVersion + 1);
+        plannedVersions.set(f.id, taken + 1);
         willBump = true;
       } else if (curVer !== null) {
         plannedVersions.set(f.id, curVer);
@@ -1335,7 +1350,7 @@ export function analyzeWorkspaceReleasePrep(
 
 /**
  * 1-click idempotent Source-Tree PR Workspace Release Prep:
- * prunes unchanged files, auto-bumps edited latched packs (+1) clearing stale digests,
+ * prunes unchanged files, raises the version of each edited file that needs it, clearing stale digests,
  * enables historical `-vN` snapshots on bumped latched packs, and cascades updated
  * `manifest.requires` version pins across all remaining staged packs.
  */
@@ -1375,21 +1390,20 @@ export function prepareWorkspaceForPr(
     nextFiles.push({ ...f });
   }
 
-  // Step 2: auto-bump edited latched packs whose manifest.version <= latchedVersion.
+  // Step 2: raise the version of each edited file that another text may be out under.
   const nextById = new Map(nextFiles.map((f) => [f.id, f]));
   const remainingSortedIds = [...nextById.keys()].sort(cmpOrdinalPrep);
 
   for (const id of remainingSortedIds) {
     const f = nextById.get(id)!;
-    if (!bumpSet.has(id) || f.latchedVersion === null) continue;
-    const curVer = readManifestVersionInt(f.currentDoc);
-    if (curVer === null || curVer > f.latchedVersion) continue;
-    const targetVer = f.latchedVersion + 1;
-    const clonedDoc = JSON.parse(JSON.stringify(f.currentDoc)) as Record<string, unknown>;
-    const manifest = clonedDoc.manifest as Record<string, unknown>;
-    manifest.version = targetVer;
-    if ("digest" in manifest) delete manifest.digest;
-    f.currentDoc = clonedDoc as import("../proto").JsonValue;
+    const curVer = versionIn(f.repoPath, f.currentDoc);
+    if (!bumpSet.has(id) || curVer === null) continue;
+    const targetVer = takenVersion(f) + 1;
+    const clonedDoc = JSON.parse(JSON.stringify(f.currentDoc)) as import("../proto").JsonValue;
+    const holder = versionHolder(f.repoPath, clonedDoc)!;
+    holder.version = targetVer;
+    delete holder.digest;
+    f.currentDoc = clonedDoc;
     f.checked = false;
     f.digest = null;
     mutatedDocIds.add(id);
@@ -1400,7 +1414,7 @@ export function prepareWorkspaceForPr(
   for (const id of remainingSortedIds) {
     const f = nextById.get(id)!;
     if (f.latchedVersion === null || f.preserveHistorical) continue;
-    const curVer = readManifestVersionInt(f.currentDoc);
+    const curVer = versionIn(f.repoPath, f.currentDoc);
     if (curVer !== null && curVer > f.latchedVersion) {
       f.preserveHistorical = true;
       snapshotsEnabledIds.push(id);
@@ -1415,7 +1429,8 @@ export function prepareWorkspaceForPr(
     }
   }
   for (const id of remainingSortedIds) {
-    const ver = readManifestVersionInt(nextById.get(id)!.currentDoc);
+    const { repoPath, currentDoc } = nextById.get(id)!;
+    const ver = versionIn(repoPath, currentDoc);
     if (ver !== null) liveVersionByPack.set(id, { version: ver, staged: true });
   }
 
@@ -1473,7 +1488,7 @@ export function prepareWorkspaceForPr(
 
   const parts: string[] = [];
   if (prunedIds.length > 0) parts.push(`${prunedIds.length} unchanged file(s) pruned`);
-  if (bumpedVersions.length > 0) parts.push(`${bumpedVersions.length} latched pack(s) version-bumped`);
+  if (bumpedVersions.length > 0) parts.push(`${bumpedVersions.length} version(s) raised`);
   if (snapshotsEnabledIds.length > 0) parts.push(`${snapshotsEnabledIds.length} historical snapshot(s) enabled`);
   if (pinsSyncedCount > 0) parts.push(`${pinsSyncedCount} requires pin(s) cascaded`);
 
@@ -2134,6 +2149,8 @@ export interface WorkspacePrWaveStackExportOptions {
   splitByDomain?: boolean;
   remoteName?: string;
   draftPr?: boolean;
+  /** Who wrote the changes: each commit and pull request names them. */
+  author?: string;
 }
 
 export interface WorkspacePrWaveStackFinding {
@@ -2230,6 +2247,7 @@ export function buildWorkspacePrWaveStackExport(
   const baseBranch = (options.baseBranch ?? "main").trim() || "main";
   const remoteName = (options.remoteName ?? "origin").trim() || "origin";
   const draftPr = Boolean(options.draftPr);
+  const byline = writtenBy(options.author ?? "");
 
   const plan = planWorkspacePrWaves(files, {
     maxFilesPerWave: options.maxFilesPerWave,
@@ -2366,8 +2384,8 @@ export function buildWorkspacePrWaveStackExport(
   const bashPublish: string[] = [];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
-    const addArgs = s.sourcePaths.map((sp) => `'${escapeShellSingleQuote(sp)}'`).join(" ");
-    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}).`;
+    const addArgs = [...s.sourcePaths, SHIPPED_PINS_PATH].map((sp) => `'${escapeShellSingleQuote(sp)}'`).join(" ");
+    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}). ${byline}`;
     bashLines.push("");
     bashLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
     if (!s.executable) {
@@ -2378,9 +2396,9 @@ export function buildWorkspacePrWaveStackExport(
       `git checkout -B '${escapeShellSingleQuote(s.suggestedBranch)}' '${escapeShellSingleQuote(s.baseBranch)}'`,
     );
     bashLines.push(`printf '%s' '${escapeShellSingleQuote(bundleOfWave.get(s.waveId)!)}' > "$bundle"`);
-    bashLines.push(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
+    bashLines.push(`${CONTENT_PR_PROGRAM} apply "$bundle" .`);
     bashLines.push(`git add -- ${addArgs}`);
-    bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}'`);
+    bashLines.push(`git commit -m '${escapeShellSingleQuote(s.commitMessage)}' -m '${escapeShellSingleQuote(byline)}'`);
     bashPublish.push(
       `git push -u '${escapeShellSingleQuote(remoteName)}' '${escapeShellSingleQuote(s.suggestedBranch)}'`,
       "sleep 3",
@@ -2399,8 +2417,8 @@ export function buildWorkspacePrWaveStackExport(
   const psPublish: string[] = [];
   for (const s of steps) {
     const draftFlag = draftPr ? " --draft" : "";
-    const addArgs = s.sourcePaths.map((sp) => `'${escapePowerShellSingleQuote(sp)}'`).join(", ");
-    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}).`;
+    const addArgs = [...s.sourcePaths, SHIPPED_PINS_PATH].map((sp) => `'${escapePowerShellSingleQuote(sp)}'`).join(", ");
+    const bodySummary = `Content Studio Wave ${s.waveIndex}/${totalWaves} (${s.domains.join(", ")}, ${s.fileCount} file(s), ${s.stackChainLabel}). ${byline}`;
     psLines.push("");
     psLines.push(`# Wave ${s.waveIndex}/${totalWaves}: ${s.suggestedBranch} (${s.stackChainLabel})`);
     if (!s.executable) {
@@ -2413,12 +2431,12 @@ export function buildWorkspacePrWaveStackExport(
     psLines.push(
       `[IO.File]::WriteAllText($bundle, '${escapePowerShellSingleQuote(asciiJson(bundleOfWave.get(s.waveId)!))}')`,
     );
-    psLines.push(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
+    psLines.push(`${CONTENT_PR_PROGRAM} apply $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
     psLines.push(
       `git add -- ${addArgs}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
     psLines.push(
-      `git commit -m '${escapePowerShellSingleQuote(s.commitMessage)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
+      `git commit -m '${escapePowerShellSingleQuote(s.commitMessage)}' -m '${escapePowerShellSingleQuote(byline)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
     );
     psPublish.push(
       `git push -u '${escapePowerShellSingleQuote(remoteName)}' '${escapePowerShellSingleQuote(s.suggestedBranch)}'; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,

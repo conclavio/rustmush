@@ -1,6 +1,5 @@
-// Multi-file Content Studio Workspace Change Set, Unified Line Diff engine,
-// same-origin `/api/content-studio/*` PR client, and offline PR bundle export
-// (Content Studio PR 4).
+// Multi-file Content Studio Workspace Change Set, Unified Line Diff engine, and
+// the set that goes to `content-pr`, which opens the pull request (doc 53, Q-53-23).
 import type { JsonValue } from "../proto";
 import { sha256HexUtf8 } from "./mind-envelope-studio";
 import { DESIGN_PACK_PREFIX, historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
@@ -93,28 +92,6 @@ export interface UnifiedDiffSummary {
   lines: DiffLine[];
 }
 
-export interface RepoStatusResponse {
-  enabled: boolean;
-  base_branch: string;
-  head_sha: string | null;
-  push_enabled: boolean;
-  gh_available: boolean;
-  allowlist: string[];
-  open_studio_branches: string[];
-  max_file_bytes?: number;
-  max_pr_files?: number;
-}
-
-export interface SubmitContentPrRequest {
-  branch_slug: string;
-  title: string;
-  body: string;
-  base_branch?: string;
-  dry_run: boolean;
-  /** Each with the baseline it was edited from, so the server can refuse a stale one. */
-  files: PreflightPrFile[];
-}
-
 export interface SubmitContentPrResponse {
   ok: boolean;
   dry_run: boolean;
@@ -140,7 +117,7 @@ export function describePrResult(res: SubmitContentPrResponse): string {
   if (res.pr_url) return `Opened PR on ${res.branch}: ${res.pr_url}`;
   const files = `${res.files_changed.length} file(s)`;
   return res.pushed
-    ? `Pushed ${files} to branch ${res.branch}, but no pull request was opened: ${res.pr_error ?? "the server gave no reason"}`
+    ? `Pushed ${files} to branch ${res.branch}, but no pull request was opened: ${res.pr_error ?? "the program gave no reason"}`
     : `Committed ${files} to branch ${res.branch} (${res.commit_sha?.slice(0, 8)}).`;
 }
 
@@ -156,11 +133,6 @@ export interface PreflightPrFile {
   baseline_content?: string;
   baseline_sha256?: string;
   content: string;
-}
-
-export interface PreflightContentPrRequest {
-  base_branch?: string;
-  files: PreflightPrFile[];
 }
 
 export interface PreflightFileReport {
@@ -183,7 +155,7 @@ export interface PreflightContentPrResponse {
   ok: boolean;
   base_branch: string;
   base_sha: string;
-  /** Why `base_sha` may be old: the server could not fetch the base branch. */
+  /** Why `base_sha` may be old: the base branch could not be fetched. */
   base_stale?: string | null;
   has_conflicts: boolean;
   has_errors: boolean;
@@ -225,8 +197,8 @@ function stableStringify(val: JsonValue): string {
 
 /**
  * Serialize a staged baseline document into the exact byte form hashed for
- * `/api/content-studio/preflight` `baseline_sha256` verification:
- * compact key-sorted JSON (which the server's `client_canonical_json` writes too) for
+ * `baseline_sha256`:
+ * compact key-sorted JSON (which `client_canonical_json` of `mush-content-pr` writes too) for
  * `.json` files and raw LF-normalized text for `.rhai` scripts.
  */
 export function formatBaselineForHash(repoPath: string, doc: JsonValue): string {
@@ -293,7 +265,7 @@ export function historicalPrFile(f: StagedWorkspaceFile): { path: string; conten
   return { path: fullRepoPath(snapPath), content: formatStagedFileContent(snapPath, f.baselineDoc) };
 }
 
-/** Build the exact repo file payloads (including optional historical snapshots) for `/api/content-studio/pr` or offline export. */
+/** Build the exact files of a set, the kept old versions among them. */
 export function buildStagedPrFiles(
   files: ReadonlyArray<StagedWorkspaceFile>,
 ): Array<{ path: string; content: string }> {
@@ -329,8 +301,7 @@ export function buildPreflightPrFiles(
 }
 
 /**
- * Build the payload list of `/api/content-studio/preflight` and `/api/content-studio/pr`, using
- * `baseline_sha256` instead of duplicating full baseline file contents over the 4 MiB wire budget (B-113).
+ * Build the files of a set. Each has the hash of its baseline, and not the whole text (B-113).
  * Falls back to `baseline_content` if SubtleCrypto is unavailable.
  */
 export async function buildPreflightPrFilesAsync(
@@ -361,6 +332,10 @@ export async function buildPreflightPrFilesAsync(
 /**
  * Compute a concise unified line diff between two texts using bounded LCS
  * with automatic fallback for very large files.
+ */
+/**
+ * The diff of two texts, as a patch that git accepts. The texts of a pack are in the studio's layout, so
+ * the patch fits a file of that layout. `content-pr` is what edits a file that has a layout of its own.
  */
 export function computeUnifiedDiff(
   beforeText: string,
@@ -459,13 +434,16 @@ export function computeUnifiedDiff(
     rawOps.push({ kind: "context", text: ` ${a[a.length - suffix + i]}` });
   }
 
+  // A hunk starts at its first line of context and counts the context in both lengths. An empty side
+  // starts at line 0 (B-396).
+  const count = (other: DiffLine["kind"]): number => rawOps.filter((op) => op.kind !== other).length;
+  const span = (length: number): string =>
+    `${length === 0 ? 0 : Math.max(0, prefix - contextLines) + 1},${length}`;
+  const full = fullRepoPath(path);
   const lines: DiffLine[] = [
-    { kind: "meta", text: `--- a/${fullRepoPath(path)}` },
-    { kind: "meta", text: `+++ b/${fullRepoPath(path)}` },
-    {
-      kind: "meta",
-      text: `@@ -${prefix + 1},${midA.length} +${prefix + 1},${midB.length} @@`,
-    },
+    { kind: "meta", text: a.length === 0 ? "--- /dev/null" : `--- a/${full}` },
+    { kind: "meta", text: `+++ b/${full}` },
+    { kind: "meta", text: `@@ -${span(count("add"))} +${span(count("del"))} @@` },
     ...rawOps,
   ];
   return { path, added, removed, lines };
@@ -643,9 +621,7 @@ export class ContentWorkspace {
           }
         }
         if (!drifted) continue;
-        // Another text may be out under the baseline's version, and under the running world's.
-        const baseline = manifestOf(f.baselineDoc)?.version;
-        const taken = Math.max(typeof baseline === "number" ? baseline : 0, f.latchedVersion ?? 0);
+        const taken = takenVersion(f);
         if (taken > 0 && typeof manifest.version === "number" && manifest.version <= taken) {
           manifest.version = taken + 1;
         }
@@ -759,7 +735,7 @@ export class ContentWorkspace {
     return this.#files.size;
   }
 
-  /** Build the exact repo file payloads for `/api/content-studio/pr` or offline export. */
+  /** Build the exact files of a set. */
   buildPrFiles(): Array<{ path: string; content: string }> {
     return buildStagedPrFiles(this.list());
   }
@@ -939,6 +915,31 @@ function manifestOf(doc: JsonValue | null): Record<string, unknown> | null {
     : null;
 }
 
+/**
+ * The part of a staged document that holds the version which `content-pr` pins: the manifest of a pack, or
+ * the top of the goods table and of a mining tool. Null for a document that it does not pin.
+ */
+export function versionHolder(repoPath: string, doc: JsonValue | null): Record<string, unknown> | null {
+  if (/^crates\/tacsim\/content\/(market\/goods|tools\/[^/]+)\.json$/.test(fullRepoPath(repoPath))) {
+    return doc && typeof doc === "object" && !Array.isArray(doc) ? (doc as Record<string, unknown>) : null;
+  }
+  return manifestOf(doc);
+}
+
+/** The version of a document that `content-pr` pins, or null. */
+export function versionIn(repoPath: string, doc: JsonValue | null): number | null {
+  const version = versionHolder(repoPath, doc)?.version;
+  return typeof version === "number" && Number.isInteger(version) && version >= 1 ? version : null;
+}
+
+/**
+ * The highest version of `f` that another text may be out under: that of its baseline, and that of the
+ * running world. A changed text needs a higher one. 0 for a new document.
+ */
+export function takenVersion(f: StagedWorkspaceFile): number {
+  return Math.max(versionIn(f.repoPath, f.baselineDoc) ?? 0, f.latchedVersion ?? 0);
+}
+
 function manifestId(manifest: Record<string, unknown>, fallback: string): string {
   return typeof manifest.id === "string" && manifest.id ? manifest.id : fallback;
 }
@@ -1080,24 +1081,27 @@ function mergeCascadeRequiresIntoDraft(
   return merged;
 }
 
-function shellSingleQuote(raw: string): string {
-  return `'${raw.replace(/'/g, "'\\''")}'`;
+/**
+ * The program that takes a set to the repository. A step, the set and a checkout come after it.
+ * Unity's `TacSimContentPrCoordinator.ContentPrProgram` is the same text.
+ */
+export const CONTENT_PR_PROGRAM = "cargo run -q -p mush-content-pr --";
+
+/** The data file that pins the content. `content-pr` changes it with the files of a set. */
+export const SHIPPED_PINS_PATH = "crates/tacsim/content/shipped.json";
+
+/** Who wrote a change, as a commit and a pull request say it. */
+export function writtenBy(author: string): string {
+  return `Written in the Content Studio by: ${author.replace(/\s+/g, " ").trim() || "nobody named"}`;
 }
 
-/**
- * What applies the bundle named after it to the checkout named after that. It changes only the edited
- * lines, and it stops before it writes when a file there is not the one that the edit started from.
- * Unity's `TacSimContentPrCoordinator.ApplyBundleProgram` is the same text.
- */
-export const APPLY_BUNDLE_PROGRAM = "cargo run -q -p mush-net-web --bin apply-content-bundle --";
+/** Where the answer of {@link CONTENT_PR_PROGRAM} goes, for {@link readContentPrAnswer}. */
+export const CONTENT_PR_ANSWER = "content-studio-answer.json";
 
-/** What applies a downloaded bundle at the root of a checkout. */
-export const OFFLINE_APPLY_COMMAND = `${APPLY_BUNDLE_PROGRAM} content-studio-pr-bundle.json .`;
-
-/** The bundle holds `files` as `/api/content-studio/pr` takes them, so each needs its baseline. */
+/** The set that `content-pr` takes, and the command that opens its pull request. */
 export function buildOfflinePrBundle(
   files: readonly PreflightPrFile[],
-  opts: { branchSlug: string; title: string; body: string; baseBranch: string },
+  opts: { author: string; branchSlug: string; title: string; body: string; baseBranch: string },
 ): { bundleJson: string; applyScript: string } {
   const slug =
     opts.branchSlug
@@ -1108,28 +1112,19 @@ export function buildOfflinePrBundle(
   const branch = `content-studio/${slug}`;
   const bundle = {
     schema: 1,
+    /** Who wrote it. The commit and the pull request name them. */
+    author: opts.author,
     branch,
     base_branch: opts.baseBranch || "main",
     title: opts.title || "feat(content): Content Studio update",
     body: opts.body || "Authored in RustMUSH Content Studio.",
     files,
   };
-  const safeBase = shellSingleQuote(bundle.base_branch);
-  const safeBranch = shellSingleQuote(branch);
-  const safeTitle = shellSingleQuote(bundle.title.replace(/\r\n|\r|\n/g, " "));
-  const safeBody = shellSingleQuote(bundle.body);
-  const safePaths = files.map((f) => shellSingleQuote(f.path)).join(" ");
-  // Each step needs the one before it: nothing may be pushed when the bundle is refused. The time makes
-  // the branch a new one, so the commands can be run again after that.
-  const steps = [
-    `git checkout -b ${safeBranch}-$(date +%s) ${safeBase}`,
-    OFFLINE_APPLY_COMMAND,
-    `git add -- ${safePaths}`,
-    `git commit -m ${safeTitle}`,
-    `git push -u origin HEAD`,
-    `gh pr create --base ${safeBase} --title ${safeTitle} --body ${safeBody}`,
-  ];
-  const applyScript = `# Apply downloaded content-studio-pr-bundle.json and open a GitHub PR. Run in Git Bash or another POSIX shell.\n${steps.join(" &&\n")}`;
+  const applyScript = [
+    "# Run this at the root of a checkout that has the downloaded set, in Git Bash or another POSIX shell.",
+    "# With `preflight` in place of `push` it only compares. Then load the answer in the studio.",
+    `${CONTENT_PR_PROGRAM} push content-studio-pr-bundle.json . > ${CONTENT_PR_ANSWER}`,
+  ].join("\n");
   return {
     bundleJson: `${JSON.stringify(bundle, null, 2)}\n`,
     applyScript,
@@ -1142,7 +1137,7 @@ export interface NewPackRegistrationEntry {
   snippet: string;
 }
 
-/** Collect Rust source registration snippets for brand-new content packs (`baselineDoc === null`). */
+/** Say what the repository needs for each brand-new content pack (`baselineDoc === null`). */
 export function buildNewPackRegistrationSummary(
   files: readonly StagedWorkspaceFile[],
 ): NewPackRegistrationEntry[] {
@@ -1175,91 +1170,40 @@ export function buildCombinedUnifiedDiff(files: readonly StagedWorkspaceFile[]):
   return sections.length > 0 ? `${sections.join("\n\n")}\n` : "";
 }
 
-export async function fetchContentRepoStatus(
-  bearerToken: string,
-  fetchFn: typeof fetch = fetch,
-): Promise<{ ok: true; data: RepoStatusResponse } | { ok: false; error: string }> {
-  try {
-    const headers: Record<string, string> = {};
-    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
-    const res = await fetchFn("/api/content-studio/repo-status", { headers });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
-      };
-    }
-    return { ok: true, data: body as unknown as RepoStatusResponse };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/repo-status",
-    };
-  }
+/** What `content-pr` answered about a set. */
+export type ContentPrAnswer =
+  | { kind: "preflight"; data: PreflightContentPrResponse }
+  | { kind: "pr"; data: SubmitContentPrResponse }
+  | { kind: "refused"; error: string; files: PreflightFileReport[] };
+
+/** What an answer says of the files that it is about. `files_sha256` of `mush-content-pr` is the same. */
+export function contentPrFilesSha256(files: ReadonlyArray<{ path: string; content: string }>): string {
+  return sha256HexUtf8(files.map((f) => `${f.path}\n${sha256HexUtf8(f.content)}\n`).join(""));
 }
 
-export async function submitContentPr(
-  bearerToken: string,
-  payload: SubmitContentPrRequest,
-  fetchFn: typeof fetch = fetch,
-): Promise<
-  | { ok: true; data: SubmitContentPrResponse }
-  | { ok: false; error: string; conflict?: boolean; files?: PreflightFileReport[] }
-> {
+/** Read an answer of `content-pr` about `files`. An answer about other files is refused: it would call a later edit clean. */
+export function readContentPrAnswer(
+  text: string,
+  files: ReadonlyArray<{ path: string; content: string }>,
+): ContentPrAnswer | { kind: "unreadable"; error: string } {
+  let body: Record<string, unknown> | null = null;
   try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
-    const res = await fetchFn("/api/content-studio/pr", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload),
-    });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: typeof body.error === "string" ? body.error : `Request failed (${res.status})`,
-        conflict: res.status === 409,
-        files: Array.isArray(body.files) ? (body.files as PreflightFileReport[]) : [],
-      };
-    }
-    return { ok: true, data: body as unknown as SubmitContentPrResponse };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/pr",
-    };
+    body = JSON.parse(text) as Record<string, unknown> | null;
+  } catch {
+    // Said below.
   }
-}
-
-export async function runContentPrPreflight(
-  bearerToken: string,
-  payload: PreflightContentPrRequest,
-  fetchFn: typeof fetch = fetch,
-): Promise<{ ok: true; data: PreflightContentPrResponse } | { ok: false; error: string }> {
-  try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (bearerToken.trim()) headers.Authorization = `Bearer ${bearerToken.trim()}`;
-    const res = await fetchFn("/api/content-studio/preflight", {
-      method: "POST",
-      headers,
-      body: JSON.stringify(payload),
-    });
-    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (!res.ok) {
-      return {
-        ok: false,
-        error: typeof body.error === "string" ? body.error : `Preflight failed (${res.status})`,
-      };
-    }
-    return { ok: true, data: body as unknown as PreflightContentPrResponse };
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : "Failed to reach /api/content-studio/preflight",
-    };
+  if (!body || typeof body !== "object" || typeof body.files_sha256 !== "string") {
+    return { kind: "unreadable", error: `This is not an answer of content-pr. It writes one to ${CONTENT_PR_ANSWER}.` };
   }
+  if (body.files_sha256 !== contentPrFilesSha256(files)) {
+    return { kind: "unreadable", error: "This answer is about other files than the workspace has now. Download the set again, and run the program again." };
+  }
+  if (typeof body.error === "string") {
+    return { kind: "refused", error: body.error, files: Array.isArray(body.files) ? (body.files as PreflightFileReport[]) : [] };
+  }
+  return "studio_branches" in body
+    ? { kind: "preflight", data: body as unknown as PreflightContentPrResponse }
+    : { kind: "pr", data: body as unknown as SubmitContentPrResponse };
 }
 
 export type PrPayloadFindingCode =

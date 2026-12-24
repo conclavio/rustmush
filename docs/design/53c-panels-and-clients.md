@@ -2336,10 +2336,10 @@ one they show no days, no stores and no order for stores. The threat card and th
 `space/bubble.rs`.
 
 **The golden files.** `trade_twin_parity.json` has a Rust reader for each of its groups. Of the 159 sections of
-`studio_twin_parity.json` two have one, the odds of a shot and the range of a laser. The other 157 are named in
-`crates/tacsim/tests/support/studio_twin_unread.txt`. A new section that has no reader fails the test, and so does one
-that has gone but is still on the list. **CS.10** empties the list: it gives a reader to each section that restates a
-rule or a pack of the server, and deletes each that only holds a report of the studio.
+`studio_twin_parity.json` two had one, the odds of a shot and the range of a laser. **CS.10c** did the rest: the file
+holds nine sections, and `crates/tacsim/src/client_reference/studio_twin.rs` works each out by the server's rules. A new
+section that has no reader fails that test. [Doc 53 §7.1](53-clients-and-studio-retrospective.md#71-the-units) says
+what became of the others.
 
 ## 6. Questions for the owner
 
