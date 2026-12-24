@@ -20,112 +20,6 @@ namespace TacSim.UI
         Sailing = 4
     }
 
-    /// <summary>
-    /// One `+market/history` reply, kept apart from the shared 24-line echo log: a heading plus up to
-    /// 24 week rows is 25 lines, so the shared log drops the heading. A heading starts (and resets) the
-    /// capture, the week rows after it are appended, and any other line ends it.
-    /// </summary>
-    public sealed class MarketHistoryReply
-    {
-        /// <summary>A guard far above the server's 24-week window.</summary>
-        public const int MaxLines = 64;
-
-        private static readonly Regex RxAsk = new Regex(
-            @"^\+market/history\s+(?:tacsim:)?(\S+)(?:\s+market=(\S+))?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        /// <summary>The answer when the server keeps no history of a good at that port (`HISTORY_NONE`).</summary>
-        private static readonly Regex RxNone = new Regex(@"^No price history is kept here for (.+) yet\.$", RegexOptions.Compiled);
-
-        /// <summary>The first line of another port's daily bulletin, which a player gets in place of its history (Q-53-10).</summary>
-        private static readonly Regex RxBulletin = new Regex(@", from the daily bulletin, \d+ IC hours old\. ", RegexOptions.Compiled);
-
-        private readonly List<string> _lines = new List<string>();
-        private readonly List<(string GoodId, string VenueId)> _asked = new List<(string, string)>();
-        private string _here = string.Empty;
-        private float _askedUntil;
-        private bool _capturing;
-
-        /// <summary>The good's code for the name that the server prints.</summary>
-        public Func<string, string> CodeOf { get; set; } = name => name;
-
-        /// <summary>The good and the venue of the last reply, from the question that it answers; null when not known.</summary>
-        public string GoodId { get; private set; }
-        public string VenueId { get; private set; }
-
-        /// <summary>
-        /// Notes a question to the server. The reply's heading says "here" for any port, so only the question tells the
-        /// venue (53a B-097). With no market named the server answers for the port here.
-        /// </summary>
-        public void Ask(string command, string venueHere)
-        {
-            Match asked = RxAsk.Match((command ?? string.Empty).Trim());
-            if (!asked.Success) return;
-            if (Time.unscaledTime > _askedUntil) _asked.Clear();
-            _askedUntil = Time.unscaledTime + TacSim.Core.TacSimGameCoordinator.PendingSysQueryWindowSeconds;
-            _here = (venueHere ?? string.Empty).ToLowerInvariant();
-            _asked.Add((asked.Groups[1].Value, asked.Groups[2].Success ? asked.Groups[2].Value.ToLowerInvariant() : _here));
-        }
-
-        /// <summary>
-        /// The question about this good that the server answers now. It takes them in turn, so the ones before this one got a
-        /// refusal or no answer at all.
-        /// </summary>
-        private (string GoodId, string VenueId) Answered(string goodName)
-        {
-            string code = CodeOf(goodName);
-            int at = _asked.FindIndex(asked => string.Equals(asked.GoodId, code, StringComparison.OrdinalIgnoreCase));
-            if (at < 0) return (null, null);
-            var answered = _asked[at];
-            _asked.RemoveRange(0, at + 1);
-            return answered;
-        }
-
-        /// <summary>Drops the questions that wait, for a new session.</summary>
-        public void ForgetAsked() => _asked.Clear();
-
-        /// <summary>The last reply: its heading, then its rows, newest first; empty before any reply.</summary>
-        public IReadOnlyList<string> Lines => _lines;
-
-        public bool IsCapturing => _capturing;
-
-        /// <summary>Feeds one server line; true when the line belongs to a history reply.</summary>
-        public bool Ingest(string rawLine)
-        {
-            if (string.IsNullOrWhiteSpace(rawLine)) return false;
-            string plain = TacSimEconomyPanels.StripRichTags(rawLine);
-            Match heading = TacSimEconomyPanels.RxHistoryHeader.Match(plain);
-            Match none = RxNone.Match(plain);
-            if (none.Success) Answered(none.Groups[1].Value);
-            // Who reads a bulletin reads no other port's history, so none of those questions gets one.
-            if (RxBulletin.IsMatch(plain)) _asked.RemoveAll(asked => asked.VenueId != _here);
-            if (heading.Success)
-            {
-                (GoodId, VenueId) = Answered(heading.Groups[1].Value);
-                _lines.Clear();
-                _lines.Add(rawLine);
-                _capturing = true;
-                return true;
-            }
-            if (!_capturing) return false;
-            if (TacSimEconomyPanels.RxHistoryRow.IsMatch(plain))
-            {
-                if (_lines.Count < MaxLines)
-                    _lines.Add(rawLine);
-                return true;
-            }
-            _capturing = false;
-            return false;
-        }
-
-        public void Clear()
-        {
-            _lines.Clear();
-            _capturing = false;
-            GoodId = null;
-            VenueId = null;
-        }
-    }
-
     public sealed class ParsedPriceHistoryRow
     {
         public string When = string.Empty;
@@ -138,7 +32,7 @@ namespace TacSim.UI
     public sealed class ParsedPriceHistorySummary
     {
         public string GoodLabel;
-        /// <summary>The good's code and the venue, from the question that the reply answers; null when not known.</summary>
+        /// <summary>The good's code and the venue; null without a series.</summary>
         public string GoodId;
         public string VenueId;
         public readonly List<ParsedPriceHistoryRow> RowsNewestFirst = new List<ParsedPriceHistoryRow>();
@@ -154,11 +48,87 @@ namespace TacSim.UI
         public double? BidVsAveragePct;
         public string SignalKind = "none";
         public string SignalLabel = string.Empty;
+
+        /// <summary>Works out the bands, the averages and the signal from the weeks and from the prices on the board now.</summary>
+        internal void Reckon(double? askNow, double? bidNow)
+        {
+            if (RowsNewestFirst.Count == 0) return;
+            var asksOldest = new List<double?>(RowsNewestFirst.Count);
+            var bidsOldest = new List<double?>(RowsNewestFirst.Count);
+            double askMin = double.MaxValue, askMax = double.MinValue;
+            double bidMin = double.MaxValue, bidMax = double.MinValue;
+            double askSum = 0.0, bidSum = 0.0;
+            int askValid = 0, bidValid = 0;
+
+            for (int i = RowsNewestFirst.Count - 1; i >= 0; i--)
+            {
+                var r = RowsNewestFirst[i];
+                asksOldest.Add(r.AskMajor);
+                bidsOldest.Add(r.BidMajor);
+                if (r.AskMajor.HasValue)
+                {
+                    askMin = Math.Min(askMin, r.AskMajor.Value);
+                    askMax = Math.Max(askMax, r.AskMajor.Value);
+                    askSum += r.AskMajor.Value;
+                    askValid++;
+                }
+                if (r.BidMajor.HasValue)
+                {
+                    bidMin = Math.Min(bidMin, r.BidMajor.Value);
+                    bidMax = Math.Max(bidMax, r.BidMajor.Value);
+                    bidSum += r.BidMajor.Value;
+                    bidValid++;
+                }
+            }
+
+            AskSparkline = TacSimEconomyPanels.BuildSparkline(asksOldest);
+            BidSparkline = TacSimEconomyPanels.BuildSparkline(bidsOldest);
+            AskRange = askValid > 0
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} - {1:0.00}", askMin, askMax)
+                : "—";
+            BidRange = bidValid > 0
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} - {1:0.00}", bidMin, bidMax)
+                : "—";
+            if (askValid > 0)
+            {
+                double askAvg = askSum / askValid;
+                AskAverageMajor = askAvg;
+                if (askNow.HasValue && askAvg > 0.0001)
+                    AskVsAveragePct = ((askNow.Value - askAvg) / askAvg) * 100.0;
+            }
+            if (bidValid > 0)
+            {
+                double bidAvg = bidSum / bidValid;
+                BidAverageMajor = bidAvg;
+                if (bidNow.HasValue && bidAvg > 0.0001)
+                    BidVsAveragePct = ((bidNow.Value - bidAvg) / bidAvg) * 100.0;
+            }
+
+            bool buyTrigger = askValid >= 2 && AskVsAveragePct.HasValue && AskVsAveragePct.Value <= -5.0;
+            bool sellTrigger = bidValid >= 2 && BidVsAveragePct.HasValue && BidVsAveragePct.Value >= 5.0;
+            // Review B-139: Use actual sample window week count rather than hardcoded "24w avg".
+            int anySpanW = Math.Max(askValid, bidValid);
+            if (buyTrigger && (!sellTrigger || Math.Abs(AskVsAveragePct.Value) >= Math.Abs(BidVsAveragePct.Value)))
+            {
+                SignalKind = "buy";
+                SignalLabel = string.Format(CultureInfo.InvariantCulture, "BUY SIGNAL ({0:0}% vs {1}w avg)", AskVsAveragePct.Value, askValid);
+            }
+            else if (sellTrigger)
+            {
+                SignalKind = "sell";
+                SignalLabel = string.Format(CultureInfo.InvariantCulture, "SELL SIGNAL (+{0:0}% vs {1}w avg)", BidVsAveragePct.Value, bidValid);
+            }
+            else if (askValid >= 2 || bidValid >= 2)
+            {
+                SignalKind = "fair";
+                SignalLabel = $"NEAR {anySpanW}W AVG";
+            }
+        }
     }
 
     /// <summary>
     /// Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) diegetic uGUI sub-panels inside the Port Terminal:
-    /// 1. 24-Week Price History Sparklines, Public Depth, Lockers &amp; Debts (`+market/history`, `+locker`, `+debts`)
+    /// 1. 24-Week Price History Sparklines, Public Depth, Debts, Listings &amp; Orders (`port.finance`)
     /// 2. Open Jobs, Haulage, Escort, Survey, Retrieval &amp; Crew Terms (`+market/jobs`, `+haul`, `+escort`, `+sortie/crew`)
     /// 3. Port Works, Shipyard Commissioning, Bay Rearm/Repair &amp; Core Shop (`+works`, `+yard`, `+bay`, `+core`)
     /// </summary>
@@ -198,17 +168,8 @@ namespace TacSim.UI
             ("torpedo", "Torpedo")
         };
 
-        internal static readonly Regex RxHistoryHeader = new Regex(
-            @"House prices of (.+?) here, by IC week, newest first \(\d+\):",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        internal static readonly Regex RxHistoryRow = new Regex(
-            @"^\s*(this IC week|last IC week|\d+\s+IC weeks ago):\s*ask\s+([^,]+),\s*bid\s+(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         // Review B-158 / B-175: Only strip actual Unity rich-text tags — never delete server command placeholders like `<hull>` or `<qty>`.
         private static readonly Regex RxTagStrip = new Regex(@"</?(?:color(?:=[^>]*)?|b|i|size(?:=[^>]*)?|material(?:=[^>]*)?|quad(?:\s+[^>]*)?)>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxDecimal = new Regex(@"(-?\d+(?:\.\d+)?)", RegexOptions.Compiled);
         private static readonly Regex RxHullDbref = new Regex(@"^#[1-9]\d*$", RegexOptions.Compiled);
 
         private readonly Font _font;
@@ -231,9 +192,6 @@ namespace TacSim.UI
 
         private int _selectedHaulGoodIndex;
         private int _selectedSurveyIndex;
-
-        /// <summary>The last `+market/history` reply; the HUD feeds it every server line.</summary>
-        public MarketHistoryReply HistoryReply { get; } = new MarketHistoryReply();
 
         // Review B-86: Receipt-paced sequential batch queue so multi-command buttons never
         // collide with the server's 1-pending-authoritative-action-per-actor limit.
@@ -258,7 +216,6 @@ namespace TacSim.UI
         private Button _jobsVenueBtn;
         private Text _jobsVenueBtnLbl;
         private Button _jobsCrewFilterBtn;
-        private Button _historyTrendBtn;
         private InputField _remoteQuoteListingInput;
         private InputField _remoteQuoteQtyInput;
         private Button _remoteQuoteBtn;
@@ -341,15 +298,11 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _lotSplitButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _lotMergeToggleButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, Button> _lotDissolveButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
-        private GameObject _marketDirectoryCard;
-        private Text _marketDirectoryText;
         private readonly Dictionary<string, Button> _listingShowButtons = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public ParsedInventoryLotsView LatestInventoryLots { get; private set; } = new ParsedInventoryLotsView();
-        public ParsedMarketDirectoryView LatestMarketDirectory { get; private set; } = new ParsedMarketDirectoryView();
         public bool IsPersonalBidOpen => _postBidPanel != null && _postBidPanel.activeSelf;
         public bool IsLotInspectorOpen => _lotInspectorPanel != null && _lotInspectorPanel.activeSelf;
         public string BidEscrowHintSnapshot => _bidEscrowHintText != null ? _bidEscrowHintText.text : string.Empty;
-        public string MarketDirectorySnapshot => _marketDirectoryText != null ? _marketDirectoryText.text : string.Empty;
         public int ParsedInventoryLotCount => LatestInventoryLots != null ? LatestInventoryLots.Lots.Count : 0;
         // Wave OE: Org Treasury, Escrow Holds, Recurring Obligations & Bilateral Contracts Governance
         private GameObject _treasuryDeskPanel;
@@ -558,7 +511,7 @@ namespace TacSim.UI
         public bool IsJourneyWorkshopOpen => _journeyMindPanel != null && _journeyMindPanel.activeSelf;
         public int ParsedJourneyCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.Journeys.Count : 0;
         public int ParsedMindDraftCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.DraftNames.Count : 0;
-        public int ParsedMindProvingRunCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.ProvingRuns.Count : 0;
+        public int ParsedMindProvingRunCount => ProvingRuns.Count;
         public bool HasPendingReserveFile => LatestJourneyWorkshop != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.PendingReserveFileCommand);
         public bool HasPlannedJourneyCommit => LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.CommitDepartCommand);
         // Wave OP: Declared Operations (@op/*)
@@ -660,7 +613,7 @@ namespace TacSim.UI
         private Button _preflightPlotBtn;
         private Button _solvencyRefreshDebtsBtn;
         private Button _solvencyPayPriorityBtn;
-        /// <summary>What the last `+debts` listed, or null while none has been read.</summary>
+        /// <summary>What the player pays by hand, or null while no list has been read.</summary>
         private List<ParsedDebtCard> _lastParsedDebts;
         public VoyagePreflightChecklist LatestVoyagePreflight { get; private set; }
         public DebtSolvencyPlan LatestDebtSolvency { get; private set; }
@@ -1132,8 +1085,6 @@ namespace TacSim.UI
         private Text _acceptAllQuotesBtnLbl;
         private long _openQuotesTotalMinor;
 
-        public string PersonalMarketNoticeSnapshot { get; private set; } = string.Empty;
-
         public int ParsedDebtCount { get; private set; }
         public int ParsedPersonalListingCount { get; private set; }
         public int ParsedOpenQuoteCount { get; private set; }
@@ -1263,7 +1214,6 @@ namespace TacSim.UI
         }
         private InputField _workOrderIdInput;
         private InputField _bayHullInput;
-        private InputField _debtIdInput;
         private readonly List<Image> _goodBtnImages = new List<Image>();
 
         public string QuestHistoryCommodityForTests => _questHistorySlug;
@@ -1272,14 +1222,15 @@ namespace TacSim.UI
         public string HistoryLiveSummarySnapshot => _historyLiveLabel != null ? _historyLiveLabel.text : string.Empty;
         public bool IsHistoryDepthCardVisible => _historyDepthCard != null && _historyDepthCard.activeSelf;
         public string HistoryDepthSummarySnapshot => _historyDepthText != null ? _historyDepthText.text : string.Empty;
-        public string CycleDepthVenueForTests()
+        public string CycleDepthVenue()
         {
             _selectedDepthVenueIndex = (_selectedDepthVenueIndex + 1) % DepthVenues.Length;
             if (_depthVenueBtnLbl != null)
                 _depthVenueBtnLbl.text = $"Depth: {DepthVenues[_selectedDepthVenueIndex].label}";
+            DrawDepth();
             return SelectedDepthVenue;
         }
-        public void SetDepthVenueForTests(string venueCode)
+        public void SelectDepthVenue(string venueCode)
         {
             string want = (venueCode ?? string.Empty).Trim().ToLowerInvariant();
             for (int i = 0; i < DepthVenues.Length; i++)
@@ -1289,17 +1240,10 @@ namespace TacSim.UI
                     _selectedDepthVenueIndex = i;
                     if (_depthVenueBtnLbl != null)
                         _depthVenueBtnLbl.text = $"Depth: {DepthVenues[i].label}";
+                    DrawDepth();
                     return;
                 }
             }
-        }
-        public bool TriggerHistoryTrendQueryForTests(string goodCode = null)
-        {
-            if (!string.IsNullOrWhiteSpace(goodCode))
-                SelectedHistoryGood = goodCode.Trim().ToLowerInvariant();
-            if (_historyTrendBtn == null) return false;
-            _historyTrendBtn.onClick.Invoke();
-            return true;
         }
         public string CycleJobsVenueForTests()
         {
@@ -1342,13 +1286,6 @@ namespace TacSim.UI
             _remoteQuoteBtn.onClick.Invoke();
             return true;
         }
-        public void TriggerPublicDepthQueryForTests()
-        {
-            string cmd = string.IsNullOrEmpty(SelectedDepthVenue)
-                ? $"+market/depth tacsim:{SelectedHistoryGood}"
-                : $"+market/depth tacsim:{SelectedHistoryGood} market={SelectedDepthVenue}";
-            _emitCommand?.Invoke(cmd);
-        }
         public bool IsHistoryBuyJumpVisible => _historyBuyJumpBtn != null && _historyBuyJumpBtn.gameObject.activeSelf;
         public bool IsHistorySellJumpVisible => _historySellJumpBtn != null && _historySellJumpBtn.gameObject.activeSelf;
         public string HistoryBuyJumpLabelSnapshot => _historyBuyJumpBtnLbl != null ? _historyBuyJumpBtnLbl.text : string.Empty;
@@ -1363,9 +1300,7 @@ namespace TacSim.UI
         public void SelectHistoryGoodForTests(string code)
         {
             if (string.IsNullOrWhiteSpace(code)) return;
-            SelectedHistoryGood = code.Trim().ToLowerInvariant();
-            HighlightGoodButtons(FindHistoryGoodIndex(SelectedHistoryGood));
-            RefreshHistoryLiveStrip();
+            ShowGood(code.Trim().ToLowerInvariant());
         }
         public bool IsIndustryMarginStripVisible => _industryMarginStrip != null && _industryMarginStrip.activeSelf;
         public string IndustryRefiningMarginSnapshot => _industryMarginLabel != null ? _industryMarginLabel.text : string.Empty;
@@ -1389,8 +1324,9 @@ namespace TacSim.UI
         {
             if (_openQuoteAcceptCmds.Count < 2 || !_openQuotesBatchAffordable) return false;
             string batch = OneBatch(_openQuoteAcceptCmds);
-            if (!_twice.Press(batch, OpenQuotesAuditSummarySnapshot, ShowAcceptAllQuotes)) return false;
+            if (IsBookActOut(batch) || !_twice.Press(batch, OpenQuotesAuditSummarySnapshot, ShowAcceptAllQuotes)) return false;
             SendInTurn(batch);
+            NoteBookActSent("my_orders", batch);
             return true;
         }
 
@@ -2953,8 +2889,6 @@ namespace TacSim.UI
         {
             if (string.IsNullOrEmpty(_questHistorySlug)) return false;
             SelectQuestHistoryCommodityIfAvailable();
-            ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(_questHistorySlug)}</b>...");
-            _emitCommand?.Invoke($"+market/history tacsim:{_questHistorySlug}");
             return true;
         }
 
@@ -3101,10 +3035,7 @@ namespace TacSim.UI
         public bool SelectQuestHistoryCommodityIfAvailable()
         {
             if (string.IsNullOrEmpty(_questHistorySlug)) return false;
-            SelectedHistoryGood = _questHistorySlug;
-            int idx = FindHistoryGoodIndex(_questHistorySlug);
-            HighlightGoodButtons(idx);
-            RefreshHistoryLiveStrip();
+            ShowGood(_questHistorySlug);
             return true;
         }
 
@@ -3398,19 +3329,6 @@ namespace TacSim.UI
             return best;
         }
 
-        public void ClearHistorySeries(string statusPrompt = null)
-        {
-            HistoryReply.Clear();
-            LatestHistory = new ParsedPriceHistorySummary();
-            if (_historySparkText != null)
-            {
-                _historySparkText.text = !string.IsNullOrEmpty(statusPrompt)
-                    ? statusPrompt
-                    : "Select a commodity above to view 24 IC-week house ask & bid price trends.";
-            }
-            RebuildHistoryChartBars(null);
-        }
-
         /// <summary>Every input field with the text it starts with, so that none keeps its words for the next character.</summary>
         private readonly List<(InputField input, string text)> _inputDefaults = new List<(InputField, string)>();
 
@@ -3436,9 +3354,15 @@ namespace TacSim.UI
             SetSelectedHaulGood("volatiles");
             SetSelectedSurveyId("ahuna-a");
             ApplyQuestGuidance(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, false);
-            ClearHistorySeries();
+            LatestHistory = new ParsedPriceHistorySummary();
+            if (_historySparkText != null) _historySparkText.text = "Select a commodity above to view 24 IC-week house ask & bid price trends.";
+            RebuildHistoryChartBars(null);
+            _debts = new List<ParsedDebtCard>();
+            _drawnViews.Clear();
+            _reportOf = null;
+            _sentBook.Forget();
+            ClearCardsContainer(_bookCardsRoot, _bookCardsPanel);
             LatestInventoryLots = new ParsedInventoryLotsView();
-            LatestMarketDirectory = new ParsedMarketDirectoryView();
             _selectedMergeLots.Clear();
             if (_postBidPanel != null) _postBidPanel.SetActive(false);
             if (_lotInspectorPanel != null) _lotInspectorPanel.SetActive(false);
@@ -3929,7 +3853,6 @@ namespace TacSim.UI
             _keptBay.Forget();
             _keptAssets.Forget();
             _keptMind.Forget();
-            HistoryReply.ForgetAsked();
             FleetCustodySummarySnapshot = string.Empty;
             _custodyVaultCloseBtns.Clear();
             _custodyVaultWithdrawBtns.Clear();
@@ -3964,7 +3887,6 @@ namespace TacSim.UI
             if (_treasuryAmountInput != null) _treasuryAmountInput.text = "100";
             if (_treasuryAssetOrForInput != null) _treasuryAssetOrForInput.text = string.Empty;
             if (_treasuryReasonInput != null) _treasuryReasonInput.text = string.Empty;
-            if (_marketDirectoryCard != null) _marketDirectoryCard.SetActive(false);
             ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
             ClearCardsContainer(_jobCardsRoot, _jobCardsPanel);
             ClearCardsContainer(_industryOrderCardsRoot, _industryOrderCardsPanel);
@@ -3978,7 +3900,6 @@ namespace TacSim.UI
             ParsedActiveContractCount = 0;
             ParsedIndustryOrderCount = 0;
             PersonalListingAuditSummarySnapshot = string.Empty;
-            PersonalMarketNoticeSnapshot = string.Empty;
             _firstRepriceSuggestedCr = 0;
             _postPricingGoodRef = string.Empty;
             _staleListingWithdrawCmds.Clear();
@@ -4011,7 +3932,6 @@ namespace TacSim.UI
             if (_haulFeeInput != null) _haulFeeInput.text = "250";
             if (_workOrderIdInput != null) _workOrderIdInput.text = string.Empty;
             if (_bayHullInput != null) _bayHullInput.text = string.Empty;
-            if (_debtIdInput != null) _debtIdInput.text = string.Empty;
             if (_postAskPanel != null) _postAskPanel.SetActive(false);
             if (_postTargetInput != null) _postTargetInput.text = string.Empty;
             if (_postPriceInput != null) _postPriceInput.text = "250";
@@ -4052,7 +3972,6 @@ namespace TacSim.UI
             _resolveActiveHullRef = resolveActiveHullRef;
             _resolveEscortHullRef = resolveEscortHullRef;
             _resolveTradeState = resolveTradeState;
-            HistoryReply.CodeOf = name => _resolveTradeState?.Invoke()?.GoodCodeNamed(name);
             _twice = new TacSimSecondPress(() => IsShown(HistoryTabBody) || IsShown(JobsTabBody) || IsShown(IndustryTabBody));
         }
 
@@ -4070,8 +3989,8 @@ namespace TacSim.UI
             if (_historyDepthCard != null && _historyDepthCard.activeSelf)
             {
                 var rt = _historyDepthCard.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 62f), new Vector2(0f, y));
-                y -= 66f;
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 76f), new Vector2(0f, y));
+                y -= 80f;
             }
             if (_postAskPanel != null && _postAskPanel.activeSelf)
             {
@@ -4103,17 +4022,16 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
                 y -= 108f;
             }
-            if (_marketDirectoryCard != null && _marketDirectoryCard.activeSelf)
-            {
-                var rt = _marketDirectoryCard.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 54f), new Vector2(0f, y));
-                y -= 58f;
-            }
             if (_historyQuestBanner != null && _historyQuestBanner.activeSelf)
             {
                 var rt = _historyQuestBanner.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
                 y -= 42f;
+            }
+            if (_bookCardsPanel != null && _bookCardsPanel.activeSelf)
+            {
+                SetRect(_bookCardsPanel.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 132f), new Vector2(0f, y));
+                y -= 136f;
             }
             if (_debtCardsPanel != null && _debtCardsPanel.activeSelf)
             {
@@ -4647,19 +4565,6 @@ namespace TacSim.UI
             return stripped;
         }
 
-        private static double? ParseMajorPrice(string text)
-        {
-            if (string.IsNullOrWhiteSpace(text)) return null;
-            string trimmed = text.Trim();
-            if (string.Equals(trimmed, "none", StringComparison.OrdinalIgnoreCase))
-                return null;
-            var m = RxDecimal.Match(trimmed.Replace(",", string.Empty));
-            if (!m.Success) return null;
-            if (double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
-                return v;
-            return null;
-        }
-
         public static string BuildSparkline(IReadOnlyList<double?> valuesOldestFirst)
         {
             if (valuesOldestFirst == null || valuesOldestFirst.Count == 0)
@@ -4700,117 +4605,6 @@ namespace TacSim.UI
             return sb.ToString();
         }
 
-        public static ParsedPriceHistorySummary ParseMarketHistoryLines(IEnumerable<string> rawLines)
-        {
-            var res = new ParsedPriceHistorySummary();
-            if (rawLines == null) return res;
-
-            foreach (string raw in rawLines)
-            {
-                string plain = StripRichTags(raw);
-                var hm = RxHistoryHeader.Match(plain);
-                if (hm.Success)
-                {
-                    res.GoodLabel = hm.Groups[1].Value.Trim();
-                    res.RowsNewestFirst.Clear();
-                    continue;
-                }
-
-                var rm = RxHistoryRow.Match(plain);
-                if (rm.Success)
-                {
-                    string when = rm.Groups[1].Value.Trim();
-                    string askTxt = rm.Groups[2].Value.Trim();
-                    string bidTxt = rm.Groups[3].Value.Trim();
-                    res.RowsNewestFirst.Add(new ParsedPriceHistoryRow
-                    {
-                        When = when,
-                        AskText = askTxt,
-                        BidText = bidTxt,
-                        AskMajor = ParseMajorPrice(askTxt),
-                        BidMajor = ParseMajorPrice(bidTxt),
-                    });
-                }
-            }
-
-            if (res.RowsNewestFirst.Count == 0)
-                return res;
-
-            var asksOldest = new List<double?>(res.RowsNewestFirst.Count);
-            var bidsOldest = new List<double?>(res.RowsNewestFirst.Count);
-            double askMin = double.MaxValue, askMax = double.MinValue;
-            double bidMin = double.MaxValue, bidMax = double.MinValue;
-            double askSum = 0.0, bidSum = 0.0;
-            int askValid = 0, bidValid = 0;
-
-            for (int i = res.RowsNewestFirst.Count - 1; i >= 0; i--)
-            {
-                var r = res.RowsNewestFirst[i];
-                asksOldest.Add(r.AskMajor);
-                bidsOldest.Add(r.BidMajor);
-                if (r.AskMajor.HasValue)
-                {
-                    askMin = Math.Min(askMin, r.AskMajor.Value);
-                    askMax = Math.Max(askMax, r.AskMajor.Value);
-                    askSum += r.AskMajor.Value;
-                    askValid++;
-                }
-                if (r.BidMajor.HasValue)
-                {
-                    bidMin = Math.Min(bidMin, r.BidMajor.Value);
-                    bidMax = Math.Max(bidMax, r.BidMajor.Value);
-                    bidSum += r.BidMajor.Value;
-                    bidValid++;
-                }
-            }
-
-            res.AskSparkline = BuildSparkline(asksOldest);
-            res.BidSparkline = BuildSparkline(bidsOldest);
-            res.LatestAsk = res.RowsNewestFirst[0].AskText;
-            res.LatestBid = res.RowsNewestFirst[0].BidText;
-            res.AskRange = askValid > 0
-                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} - {1:0.00}", askMin, askMax)
-                : "—";
-            res.BidRange = bidValid > 0
-                ? string.Format(CultureInfo.InvariantCulture, "{0:0.00} - {1:0.00}", bidMin, bidMax)
-                : "—";
-            if (askValid > 0)
-            {
-                double askAvg = askSum / askValid;
-                res.AskAverageMajor = askAvg;
-                if (res.RowsNewestFirst[0].AskMajor.HasValue && askAvg > 0.0001)
-                    res.AskVsAveragePct = ((res.RowsNewestFirst[0].AskMajor.Value - askAvg) / askAvg) * 100.0;
-            }
-            if (bidValid > 0)
-            {
-                double bidAvg = bidSum / bidValid;
-                res.BidAverageMajor = bidAvg;
-                if (res.RowsNewestFirst[0].BidMajor.HasValue && bidAvg > 0.0001)
-                    res.BidVsAveragePct = ((res.RowsNewestFirst[0].BidMajor.Value - bidAvg) / bidAvg) * 100.0;
-            }
-
-            bool buyTrigger = askValid >= 2 && res.AskVsAveragePct.HasValue && res.AskVsAveragePct.Value <= -5.0;
-            bool sellTrigger = bidValid >= 2 && res.BidVsAveragePct.HasValue && res.BidVsAveragePct.Value >= 5.0;
-            // Review B-139: Use actual sample window week count rather than hardcoded "24w avg".
-            int anySpanW = Math.Max(askValid, bidValid);
-            if (buyTrigger && (!sellTrigger || Math.Abs(res.AskVsAveragePct.Value) >= Math.Abs(res.BidVsAveragePct.Value)))
-            {
-                res.SignalKind = "buy";
-                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "BUY SIGNAL ({0:0}% vs {1}w avg)", res.AskVsAveragePct.Value, askValid);
-            }
-            else if (sellTrigger)
-            {
-                res.SignalKind = "sell";
-                res.SignalLabel = string.Format(CultureInfo.InvariantCulture, "SELL SIGNAL (+{0:0}% vs {1}w avg)", res.BidVsAveragePct.Value, bidValid);
-            }
-            else if (askValid >= 2 || bidValid >= 2)
-            {
-                res.SignalKind = "fair";
-                res.SignalLabel = $"NEAR {anySpanW}W AVG";
-            }
-            return res;
-        }
-
         public void IngestEchoLines(IReadOnlyList<string> echoLines)
         {
             IngestTabEchoLines(TradeTerminalTab.History, echoLines);
@@ -4826,65 +4620,8 @@ namespace TacSim.UI
 
             if (tab == TradeTerminalTab.History)
             {
-                bool noHistoryReported = false;
-                for (int i = 0; i < echoLines.Count; i++)
-                {
-                    string plain = StripRichTags(echoLines[i]);
-                    if (plain.IndexOf("No price history", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        noHistoryReported = true;
-                        break;
-                    }
-                }
-
-                if (noHistoryReported)
-                {
-                    ClearHistorySeries($"No price history is kept here for <b>{MushProtocol.EscapeUnityRichText(SelectedHistoryGood)}</b>.");
-                }
-                else
-                {
-                    // Prefer the dedicated HistoryReply accumulator (holds heading + all 24 weeks
-                    // without eviction), falling back to echoLines for direct callers/tests.
-                    IReadOnlyList<string> sourceLines = HistoryReply.Lines.Count > 0 ? HistoryReply.Lines : echoLines;
-                    var parsed = ParseMarketHistoryLines(sourceLines);
-                    if (parsed.RowsNewestFirst.Count > 0)
-                    {
-                        parsed.GoodId = HistoryReply.GoodId;
-                        parsed.VenueId = HistoryReply.VenueId;
-                        LatestHistory = parsed;
-                        if (_historySparkText != null)
-                        {
-                            string lbl = string.IsNullOrEmpty(LatestHistory.GoodLabel) ? SelectedHistoryGood : LatestHistory.GoodLabel;
-                            if (!string.IsNullOrEmpty(LatestHistory.VenueId))
-                                lbl += " at " + TacSimEconomyParsers.VenueLabel(LatestHistory.VenueId);
-                            string sigSuffix = string.Empty;
-                            if (!string.IsNullOrEmpty(LatestHistory.SignalLabel))
-                            {
-                                string sigColor = LatestHistory.SignalKind == "buy"
-                                    ? "#55EEAA"
-                                    : (LatestHistory.SignalKind == "sell" ? "#FFCC66" : "#88CCEE");
-                                sigSuffix = $"  ·  <color={sigColor}><b>[{MushProtocol.EscapeUnityRichText(LatestHistory.SignalLabel)}]</b></color>";
-                            }
-                            string askAvgSuffix = LatestHistory.AskAverageMajor.HasValue
-                                ? string.Format(CultureInfo.InvariantCulture, "  Avg {0:0.00}", LatestHistory.AskAverageMajor.Value)
-                                : string.Empty;
-                            string bidAvgSuffix = LatestHistory.BidAverageMajor.HasValue
-                                ? string.Format(CultureInfo.InvariantCulture, "  Avg {0:0.00}", LatestHistory.BidAverageMajor.Value)
-                                : string.Empty;
-                            _historySparkText.text =
-                                $"<color=#66DDFF><b>{MushProtocol.EscapeUnityRichText(lbl)} — 24-WEEK HOUSE SERIES</b></color>{sigSuffix}\n" +
-                                $"ASK TREND: <color=#66EEFF><b>{LatestHistory.AskSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestAsk)}</b>  (Band {LatestHistory.AskRange}{askAvgSuffix})\n" +
-                                $"BID TREND: <color=#FFCC66><b>{LatestHistory.BidSparkline}</b></color>   Latest: <b>{MushProtocol.EscapeUnityRichText(LatestHistory.LatestBid)}</b>  (Band {LatestHistory.BidRange}{bidAvgSuffix})";
-                        }
-                        RebuildHistoryChartBars(LatestHistory);
-                    }
-                }
-
-                RefreshHistoryLiveStrip();
-                RebuildHistoryDepthCard(echoLines);
                 RebuildInventoryLotCards(echoLines);
-                RebuildMarketDirectoryCard(echoLines);
-                RebuildDebtCards(echoLines);
+                RebuildTreasuryAndCustodyCards(echoLines);
                 if (_historyOutputText != null) _historyOutputText.text = joined;
             }
             else if (tab == TradeTerminalTab.Jobs)
@@ -4969,7 +4706,8 @@ namespace TacSim.UI
             string confirmLabel,
             Color bg,
             Action onFirstClickPreview,
-            Func<string> sends)
+            Func<string> sends,
+            Action onSent = null)
         {
             Text lblRef = null;
             bool onCard = (_jobCardsRoot != null && parent.IsChildOf(_jobCardsRoot)) ||
@@ -4982,7 +4720,10 @@ namespace TacSim.UI
             {
                 string cmd = sends();
                 if (_twice.Press(cmd, label, Show))
+                {
                     SendInTurn(cmd);
+                    onSent?.Invoke();
+                }
                 else if (onFirstClickPreview != null)
                 {
                     _askedOnCard = onCard;
@@ -5037,25 +4778,19 @@ namespace TacSim.UI
                 var b = CreateButton(goodRow, HistoryAndHaulGoods[i].label, new Color(0.14f, 0.28f, 0.40f), () =>
                 {
                     DisarmConfirm();
-                    SelectedHistoryGood = code;
-                    HighlightGoodButtons(idx);
-                    ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(code)}</b>...");
-                    RefreshHistoryLiveStrip();
-                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(code));
+                    ShowGood(code);
                 });
                 _goodBtnImages.Add(b.GetComponent<Image>());
             }
             HighlightGoodButtons(0);
 
             var actRow = CreateRow(HistoryTabBody.transform, "HistoryActionsRow", -82f, -44f);
-            _historyTrendBtn = CreateButton(actRow, "24w Trend", new Color(0.16f, 0.46f, 0.56f), () =>
+            CreateButton(actRow, "REFRESH", new Color(0.16f, 0.46f, 0.56f), () =>
             {
-                DisarmConfirm();
-                ClearHistorySeries($"Fetching 24 IC-week house series for <b>{MushProtocol.EscapeUnityRichText(SelectedHistoryGood)}</b>...");
-                _emitCommand?.Invoke(TacSimEconomyParsers.FormatMarketHistoryCommand(SelectedHistoryGood));
+                _pricesFeed.Refresh();
+                _booksFeed.Refresh();
             });
-            CreateButton(actRow, "Public Depth", new Color(0.16f, 0.36f, 0.48f), TriggerPublicDepthQueryForTests);
-            var depthVenBtn = CreateButton(actRow, "Depth: Here", new Color(0.14f, 0.28f, 0.40f), () => CycleDepthVenueForTests());
+            var depthVenBtn = CreateButton(actRow, "Depth: Here", new Color(0.14f, 0.28f, 0.40f), () => CycleDepthVenue());
             _depthVenueBtnLbl = depthVenBtn.GetComponentInChildren<Text>();
             _remoteQuoteListingInput = CreateMiniInput(actRow, "List #", string.Empty);
             _remoteQuoteQtyInput = CreateMiniInput(actRow, "Qty", "1");
@@ -5067,7 +4802,6 @@ namespace TacSim.UI
                 string cmd = TacSimEconomyParsers.FormatMarketQuoteCommand(lid, qty, remote: true);
                 if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
             });
-            CreateButton(actRow, "My Listings", new Color(0.20f, 0.34f, 0.44f), () => _emitCommand?.Invoke("+market/mine"));
             CreateButton(actRow, "Post Ask", new Color(0.16f, 0.48f, 0.44f), () => SetPersonalPostOpen(!IsPersonalPostOpen));
             CreateButton(actRow, "Post Bid", new Color(0.16f, 0.42f, 0.56f), () => SetPersonalBidOpen(!IsPersonalBidOpen));
             CreateButton(actRow, "Lots", new Color(0.24f, 0.40f, 0.48f), () =>
@@ -5081,9 +4815,7 @@ namespace TacSim.UI
                     if (vid > 0UL) _emitCommand?.Invoke(TacSimEconomyParsers.FormatInvLotsCommand(vid));
                 }
             });
-            CreateButton(actRow, "Check Locker", new Color(0.18f, 0.42f, 0.36f), () => _emitCommand?.Invoke("+locker"));
             CreateButton(actRow, "Open Locker", new Color(0.16f, 0.50f, 0.38f), () => _emitCommand?.Invoke("+locker/open"));
-            CreateButton(actRow, "Debts", new Color(0.46f, 0.28f, 0.16f), () => _emitCommand?.Invoke("+debts"));
             CreateButton(actRow, "Treasury", new Color(0.24f, 0.34f, 0.56f), () =>
             {
                 bool open = !IsTreasuryDeskOpen;
@@ -5096,9 +4828,6 @@ namespace TacSim.UI
                 SetFleetCustodyOpen(open);
                 if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatAssetListCommand());
             });
-            _debtIdInput = CreateMiniInput(actRow, "Debt #", string.Empty);
-            CreateConfirmButton(actRow, "Pay Debt", "CONFIRM PAY", new Color(0.52f, 0.24f, 0.18f), null,
-                () => WithNumber("+debts/pay", _debtIdInput));
 
             var sparkCard = CreatePanel(HistoryTabBody.transform, "SparklineSummaryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -156f), new Vector2(0f, -88f), new Color(0.04f, 0.10f, 0.16f, 0.94f));
             _historySparkText = CreateText(sparkCard.transform, "Select a commodity above to view 24 IC-week house ask & bid price trends.", 13, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
@@ -5504,16 +5233,8 @@ namespace TacSim.UI
                         _grantReturnOnlyFlag));
             _fleetCustodyPanel.SetActive(false);
 
-            // Wave NX: Market Listing Detail (`+market/show`) card
-            _marketDirectoryCard = CreatePanel(HistoryTabBody.transform, "MarketDirectoryCard", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -216f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.21f, 0.96f));
-            CreatePanel(_marketDirectoryCard.transform, "MarketDirectoryAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(3f, 0f), new Color(0.46f, 0.86f, 1f, 1f));
-            _marketDirectoryText = CreateText(_marketDirectoryCard.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-            _marketDirectoryText.supportRichText = true;
-            _marketDirectoryText.resizeTextForBestFit = true;
-            _marketDirectoryText.resizeTextMinSize = 9;
-            _marketDirectoryText.resizeTextMaxSize = 11;
-            SetRect(_marketDirectoryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-10f, -3f));
-            _marketDirectoryCard.SetActive(false);
+            _bookCardsPanel = BuildCardSection(HistoryTabBody.transform, "BookCardsPanel", -294f, -162f, out _bookCardsRoot);
+            _bookCardsPanel.SetActive(false);
 
             _debtCardsPanel = BuildCardSection(HistoryTabBody.transform, "DebtCardsPanel", -258f, -162f, out _debtCardsRoot);
             _debtCardsPanel.SetActive(false);
@@ -5782,7 +5503,6 @@ namespace TacSim.UI
                 {
                     _emitCommand?.Invoke(TacSimEconomyParsers.FormatJourneyListCommand());
                     _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindListCommand());
-                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindProvesCommand());
                 }
             });
             CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () =>
@@ -6246,7 +5966,8 @@ namespace TacSim.UI
                         _mindOpponentInput != null ? _mindOpponentInput.text : "Standard/Line",
                         _mindProveGames,
                         TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
-                        _mindProveTeamSize));
+                        _mindProveTeamSize),
+                onSent: () => _provingFeed.Refresh());
             _mindClaimHullsInput = CreateMiniInput(jmRow3, "Hulls #77", string.Empty);
             _mindClaimTextInput = CreateMiniInput(jmRow3, "Claim text", string.Empty);
             _mindClaimBtn = CreateConfirmButton(
@@ -6657,44 +6378,6 @@ namespace TacSim.UI
             img.raycastTarget = false;
         }
 
-        private void RebuildHistoryDepthCard(IReadOnlyList<string> echoLines)
-        {
-            var depth = TacSimMarketDepthParser.ParseMarketDepthLines(echoLines);
-            if (!depth.HasData) return;
-            LatestMarketDepth = depth;
-            if (_historyDepthCard == null || _historyDepthText == null) return;
-
-            var sb = new StringBuilder(256);
-            string vwapPart = depth.TotalDepthQty > 0 && depth.WeightedAvgMinor > 0L
-                ? string.Format(CultureInfo.InvariantCulture, " · Depth: {0} units (VWAP {1:0.00}cr)", depth.TotalDepthQty, depth.WeightedAvgMinor / 100m)
-                : (depth.EmptyDepth ? " · No public depth" : string.Empty);
-            sb.AppendLine(
-                $"<color=#66EECC><b>[PUBLIC DEPTH — {MushProtocol.EscapeUnityRichText(depth.GoodCode.ToUpperInvariant())} @ {MushProtocol.EscapeUnityRichText(depth.Venue.ToUpperInvariant())}]</b></color> " +
-                $"Last: <b>{MushProtocol.EscapeUnityRichText(depth.LastTradeText)}</b> · Band: {MushProtocol.EscapeUnityRichText(depth.BandLoText)}..{MushProtocol.EscapeUnityRichText(depth.BandHiText)} · {depth.WindowDays}d Vol: <b>{MushProtocol.EscapeUnityRichText(depth.VolumeText)}</b>{vwapPart}");
-
-            if (depth.Levels.Count > 0)
-            {
-                sb.Append("BOOK: ");
-                int shown = Math.Min(5, depth.Levels.Count);
-                for (int i = 0; i < shown; i++)
-                {
-                    var lv = depth.Levels[i];
-                    if (i > 0) sb.Append("  |  ");
-                    int blocks = Math.Max(1, (int)Math.Round(lv.SharePct / 16.0));
-                    string bar = new string('█', Math.Min(6, blocks));
-                    sb.Append($"<color=#77DDFF><b>{MushProtocol.EscapeUnityRichText(lv.PriceText)}</b></color> ×{lv.Quantity} <color=#55EEAA>{bar}</color> (cum {lv.CumulativeQty})");
-                }
-            }
-            else
-            {
-                sb.Append("<color=#99B8CC>No open public asks on this venue book.</color>");
-            }
-
-            _historyDepthText.text = sb.ToString();
-            _historyDepthCard.SetActive(true);
-            UpdateHistoryVerticalLayout();
-        }
-
         private void RebuildInventoryLotCards(IReadOnlyList<string> echoLines)
         {
             var view = TacSimEconomyParsers.ParseInventoryLotsLines(echoLines);
@@ -6797,103 +6480,358 @@ namespace TacSim.UI
             UpdateHistoryVerticalLayout();
         }
 
-        private void RebuildMarketDirectoryCard(IReadOnlyList<string> echoLines)
-        {
-            var view = TacSimEconomyParsers.ParseMarketDirectoryLines(echoLines);
-            bool hasContent = view.ListingDetail != null || !string.IsNullOrEmpty(view.Notice);
-            if (!hasContent) return;
-            LatestMarketDirectory = view;
-            if (_marketDirectoryCard == null || _marketDirectoryText == null) return;
+        // ---- The proving bench (`mind.bulk`). Nothing tells when a run is over, so there is a button to ask.
 
-            var sb = new StringBuilder(192);
-            if (!string.IsNullOrEmpty(view.Notice))
-                sb.AppendLine($"<color=#FF9977><b>{MushProtocol.EscapeUnityRichText(view.Notice)}</b></color>");
-            if (view.ListingDetail != null)
+        private List<JsonNode> ProvingRuns => _provingFeed.View(PortFeedStore.WholeFrame).Data?["runs"].AsArray() ?? new List<JsonNode>();
+
+        /// <summary>Opens a page of the report on this run.</summary>
+        private void ShowReport(long run, long page)
+        {
+            _reportOf = JsonNode.NewObject();
+            _reportOf["run"] = JsonNode.FromLong(run);
+            _reportOf["page"] = JsonNode.FromLong(page);
+            FollowFeeds(_feedsHere, TradeTerminalTab.Industry);
+            RefreshIndustryCards();
+        }
+
+        private void DrawProvingBench()
+        {
+            Text Row(string name, string words, float right)
             {
-                var ld = view.ListingDetail;
-                string kind = ld.IsBid ? "BID" : "ASK";
-                string priv = ld.IsPrivate ? " <color=#FFCC66>[PRIVATE]</color>" : string.Empty;
-                string shop = !string.IsNullOrEmpty(ld.ShopName) ? $" at {MushProtocol.EscapeUnityRichText(ld.ShopName)}" : string.Empty;
-                sb.AppendLine($"<color=#66EECC><b>[{kind} #{ld.ListingId}]</b></color> <b>{MushProtocol.EscapeUnityRichText(ld.ItemName)}</b> · {ld.QuantityText} x {MushProtocol.EscapeUnityRichText(ld.UnitPriceText)} [{MushProtocol.EscapeUnityRichText(ld.Venue)}]{shop}{priv} · Supply: <b>{MushProtocol.EscapeUnityRichText(ld.SupplyText)}</b>");
+                var card = CreateCardRow(_industryOrderCardsRoot, name, new Color(0.10f, 0.20f, 0.30f, 0.95f), 38f);
+                var text = CreateText(card.transform, words, 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                SetRect(text.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(right, -2f));
+                return text;
             }
-            _marketDirectoryText.text = sb.ToString().TrimEnd();
-            _marketDirectoryCard.SetActive(true);
+            void Place(Button btn, float left, float right) =>
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(left, 4f), new Vector2(right, -4f));
+
+            var view = _provingFeed.View(PortFeedStore.WholeFrame);
+            string line = view.Notice ?? (!view.Data["runs"].IsArray ? TacSimFeedWords.UnknownList : ProvingRuns.Count == 0 ? "No retained proving runs." : "Proving runs");
+            var head = Row("ProvingHeadCard", line, -100f);
+            Place(CreateButton(head.transform.parent, "REFRESH", new Color(0.16f, 0.36f, 0.48f), () => _provingFeed.Refresh()), -88f, -6f);
+            foreach (var run in ProvingRuns)
+            {
+                string rid = run.Str("run");
+                string minutes = run["charged_unit_ms"].IsNumber ? string.Format(CultureInfo.InvariantCulture, "{0:0.0}", run.Long("charged_unit_ms") / 60_000.0) : TacSimFeedWords.Unknown;
+                var card = Row($"ProvingRunCard_{rid}", $"[PROVE #{rid}] {run.Str("state", TacSimFeedWords.Unknown).Replace('_', ' ')} · {run.Str("games", TacSimFeedWords.Unknown)} games · {minutes} unit-min", -260f).transform.parent;
+                if (run.Str("state") == "complete")
+                    Place(CreateButton(card, "REPORT", new Color(0.16f, 0.44f, 0.38f), () => ShowReport(run.Long("run"), 1)), -254f, -180f);
+                if (run.Bool("can_cancel") && run.Str("state") != "cancel_requested")
+                {
+                    string cancel = $"@mind/cancel {rid}";
+                    var btn = CreateConfirmButton(card, "CANCEL", "CONFIRM", new Color(0.52f, 0.20f, 0.22f), () => NotifyIndustryConfirm(cancel), () => cancel, () => _provingFeed.Refresh());
+                    Place(btn, -174f, -94f);
+                    _mindProvingCancelBtns[rid] = btn;
+                }
+                if (run.Bool("can_forget"))
+                {
+                    string forget = $"@mind/forget {rid}";
+                    var btn = CreateConfirmButton(card, "FORGET", "CONFIRM", new Color(0.32f, 0.24f, 0.38f), () => NotifyIndustryConfirm(forget), () => forget, () => _provingFeed.Refresh());
+                    Place(btn, -88f, -6f);
+                    _mindProvingForgetBtns[rid] = btn;
+                }
+            }
+
+            if (_reportOf == null) return;
+            var asked = _reportFeed.View(PortFeedStore.WholeFrame);
+            var report = asked.Data?["report"] ?? JsonNode.Null;
+            string title = $"[REPORT #{_reportOf.Str("run")} P{_reportOf.Str("page")}";
+            if (!report.IsObject)
+            {
+                Row("ProvingReportCard", $"{title}] {asked.Notice ?? TacSimFeedWords.Unknown}", -10f);
+                return;
+            }
+            var lines = report["lines"].AsArray() ?? new List<JsonNode>();
+            long page = report.Long("page"), pages = report.Long("pages");
+            var body = Row("ProvingReportCard", $"{title}/{pages}] {(lines.Count > 0 ? string.Join("\n", lines.ConvertAll(l => l.AsString(string.Empty))) : "(empty page)")}", -106f);
+            body.transform.parent.GetComponent<LayoutElement>().minHeight = body.transform.parent.GetComponent<LayoutElement>().preferredHeight = Math.Max(38f, 8f + 13f * lines.Count);
+            if (page >= pages) return;
+            _mindProvingReportNextBtn = CreateButton(body.transform.parent, "NEXT P", new Color(0.18f, 0.38f, 0.50f), () => ShowReport(report.Long("run"), page + 1));
+            Place(_mindProvingReportNextBtn, -100f, -6f);
+        }
+
+        // ---- The books: what the feeds brought for the History tab, and for the advisor on the Industry tab
+
+        private readonly PortFeedPane _booksFeed = new PortFeedPane(TacSimMarketBooks.Feed, "obligations", "my_listings", "my_orders");
+        private readonly PortFeedPane _pricesFeed = new PortFeedPane(TacSimMarketBooks.Feed, "market_history", "order_depth");
+        private readonly PortFeedPane _provingFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
+        private readonly PortFeedPane _reportFeed = new PortFeedPane("mind.bulk", PortFeedStore.WholeFrame);
+        /// <summary>When a time in each list has passed, and the frame that it was reckoned from.</summary>
+        private readonly Dictionary<string, (JsonNode Frame, float At)> _askBooksAt = new Dictionary<string, (JsonNode Frame, float At)>(StringComparer.Ordinal);
+        private JsonNode _pricesOf;
+        private JsonNode _reportOf;
+        private GameObject _bookCardsPanel;
+        private Transform _bookCardsRoot;
+        /// <summary>The views that the tab was last drawn from.</summary>
+        private readonly Dictionary<string, PortSectionView> _drawnViews = new Dictionary<string, PortSectionView>(StringComparer.Ordinal);
+
+        /// <summary>Asks for the sections that the open tab shows. It may run in every frame.</summary>
+        public void FollowFeeds(PortFeedStore feeds, TradeTerminalTab? tab)
+        {
+            _feedsHere = feeds;
+            bool books = tab == TradeTerminalTab.History || (tab == TradeTerminalTab.Industry && _profitAdvisorOpen);
+            _booksFeed.Follow(books, feeds);
+            foreach (string section in new[] { "obligations", "my_orders" })
+            {
+                if (!books || !_askBooksAt.TryGetValue(section, out var next) || Time.unscaledTime < next.At) continue;
+                _askBooksAt[section] = (next.Frame, float.MaxValue);
+                feeds?.Refresh(TacSimMarketBooks.Feed, section);
+            }
+            if (_pricesOf == null || _pricesOf.Str("good") != SelectedHistoryGood)
+            {
+                _pricesOf = JsonNode.NewObject();
+                _pricesOf["good"] = JsonNode.FromString(SelectedHistoryGood);
+            }
+            _pricesFeed.Follow(books, feeds, _pricesOf);
+            bool bench = tab == TradeTerminalTab.Industry && IsJourneyWorkshopOpen;
+            _provingFeed.Follow(bench, feeds);
+            _reportFeed.Follow(bench && _reportOf != null, feeds, _reportOf);
+        }
+
+        /// <summary>Takes in what the feeds have brought, and draws the open tab again when something in it is new.</summary>
+        /// <param name="trade">Whether there is something new of `port.trade` too.</param>
+        public void ReadFeeds(bool trade = false)
+        {
+            bool Fresh(PortFeedPane feed, string section, string key)
+            {
+                var view = feed.View(section);
+                if (_drawnViews.TryGetValue(key, out var drawn) && ReferenceEquals(drawn, view)) return false;
+                _drawnViews[key] = view;
+                return true;
+            }
+            bool prices = Fresh(_pricesFeed, "market_history", "market_history") | Fresh(_pricesFeed, "order_depth", "order_depth");
+            bool books = Fresh(_booksFeed, "obligations", "obligations") | Fresh(_booksFeed, "my_listings", "my_listings") | Fresh(_booksFeed, "my_orders", "my_orders");
+            bool bench = Fresh(_provingFeed, PortFeedStore.WholeFrame, "proving") | Fresh(_reportFeed, PortFeedStore.WholeFrame, "report");
+            if (prices)
+            {
+                var history = _pricesFeed.View("market_history");
+                LatestHistory = history.Data != null ? TacSimMarketBooks.HistoryOf(history.Data, history.Frame, SelectedHistoryGood) : new ParsedPriceHistorySummary();
+                var depth = _pricesFeed.View("order_depth");
+                LatestMarketDepth = depth.Data != null
+                    ? TacSimMarketBooks.DepthOf(depth.Data, SelectedHistoryGood, depth.Frame.Str("venue"))
+                    : new ParsedMarketDepthBook();
+                DrawHistory();
+                DrawDepth();
+            }
+            if (books)
+            {
+                foreach (string section in new[] { "obligations", "my_listings", "my_orders" })
+                {
+                    if (_sentBookSection == section) _sentBook.Settle(_booksFeed.View(section));
+                }
+                var debts = _booksFeed.View("obligations").Data;
+                _debts = debts != null ? TacSimMarketBooks.DebtsOf(debts) : new List<ParsedDebtCard>();
+                _lastParsedDebts = debts != null ? _debts.FindAll(debt => debt.IsPaidByHand) : null;
+                var listings = _booksFeed.View("my_listings").Data;
+                var orders = _booksFeed.View("my_orders");
+                _lastPersonalMarketDesk = new ParsedPersonalMarketDesk
+                {
+                    SlotSummary = listings != null && listings["open_listing_count"].IsNumber
+                        ? $"{listings.Long("open_listing_count")}/{TacSimFeedWords.Of(listings, "max_listings")} listings"
+                        : string.Empty,
+                    Listings = TacSimMarketBooks.ListingsOf(listings),
+                    Quotes = TacSimMarketBooks.OrdersOf(orders.Data)
+                };
+                // A frame tells the time at which it was made, so its times are reckoned once, when it comes. A hint can bring
+                // one of the two lists alone.
+                foreach (string section in new[] { "obligations", "my_orders" })
+                {
+                    var view = _booksFeed.View(section);
+                    if (view.Frame == null || (_askBooksAt.TryGetValue(section, out var held) && ReferenceEquals(held.Frame, view.Frame))) continue;
+                    double? next = TacSimMarketBooks.NextTimeIn(view.Data, view.Frame);
+                    _askBooksAt[section] = (view.Frame, next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue);
+                }
+            }
+            // The cards weigh the player's money and the board, which `port.trade` brings.
+            if (books || trade) RebuildBookCards();
+            if (trade && !prices) DrawDepth();
+            if (prices || books || bench) RefreshIndustryCards();
+        }
+
+        /// <summary>Turns the tab to this good, and asks for its past prices and its order book.</summary>
+        public void ShowGood(string code)
+        {
+            SelectedHistoryGood = code;
+            HighlightGoodButtons(FindHistoryGoodIndex(code));
+            if (_booksFeed.IsShown) FollowFeeds(_feedsHere, TradeTerminalTab.History);
+            _drawnViews.Remove("market_history");
+            ReadFeeds();
+            RefreshHistoryLiveStrip();
+        }
+
+        private PortFeedStore _feedsHere;
+
+        private void DrawHistory()
+        {
+            var view = _pricesFeed.View("market_history");
+            string good = MushProtocol.EscapeUnityRichText(SelectedHistoryGood);
+            if (LatestHistory.RowsNewestFirst.Count == 0)
+            {
+                bool away = view.Frame != null && view.Frame["port"].IsNull;
+                if (_historySparkText != null)
+                    _historySparkText.text = view.Notice != null ? MushProtocol.EscapeUnityRichText(view.Notice)
+                        : away ? "Past prices are kept at a port. You stand at none."
+                        : $"No price history is kept here for <b>{good}</b>.";
+                RebuildHistoryChartBars(null);
+                RefreshHistoryLiveStrip();
+                return;
+            }
+            if (_historySparkText != null)
+            {
+                string Average(double? major) => major.HasValue ? string.Format(CultureInfo.InvariantCulture, "  Avg {0:0.00}", major.Value) : string.Empty;
+                string port = view.Frame.Str("port_name");
+                string signal = string.Empty;
+                if (!string.IsNullOrEmpty(LatestHistory.SignalLabel))
+                {
+                    string color = LatestHistory.SignalKind == "buy" ? "#55EEAA" : LatestHistory.SignalKind == "sell" ? "#FFCC66" : "#88CCEE";
+                    signal = $"  ·  <color={color}><b>[{MushProtocol.EscapeUnityRichText(LatestHistory.SignalLabel)}]</b></color>";
+                }
+                string stale = view.Notice != null ? $"  <color=#FFCC66>{MushProtocol.EscapeUnityRichText(view.Notice)}</color>" : string.Empty;
+                _historySparkText.text =
+                    $"<color=#66DDFF><b>{MushProtocol.EscapeUnityRichText(LatestHistory.GoodLabel)}{(string.IsNullOrEmpty(port) ? string.Empty : " at " + MushProtocol.EscapeUnityRichText(port))} — 24-WEEK HOUSE SERIES</b></color>{signal}{stale}\n" +
+                    $"ASK TREND: <color=#66EEFF><b>{LatestHistory.AskSparkline}</b></color>   Latest: <b>{LatestHistory.LatestAsk}</b>  (Band {LatestHistory.AskRange}{Average(LatestHistory.AskAverageMajor)})\n" +
+                    $"BID TREND: <color=#FFCC66><b>{LatestHistory.BidSparkline}</b></color>   Latest: <b>{LatestHistory.LatestBid}</b>  (Band {LatestHistory.BidRange}{Average(LatestHistory.BidAverageMajor)})";
+            }
+            RebuildHistoryChartBars(LatestHistory);
+            RefreshHistoryLiveStrip();
+        }
+
+        /// <summary>
+        /// The order book of the port here. Of another port nobody knows more than its daily bulletin (Q-53-10), so the card
+        /// shows that.
+        /// </summary>
+        private void DrawDepth()
+        {
+            if (_historyDepthCard == null || _historyDepthText == null) return;
+            var view = _pricesFeed.View("order_depth");
+            var trade = _resolveTradeState?.Invoke();
+            bool elsewhere = SelectedDepthVenue.Length > 0 && SelectedDepthVenue != (trade?.ActiveVenue ?? string.Empty);
+            string good = MushProtocol.EscapeUnityRichText(SelectedHistoryGood.ToUpperInvariant());
+            string Head(string venue) =>
+                $"<color=#66EECC><b>[PUBLIC DEPTH — {good}{(string.IsNullOrEmpty(venue) ? string.Empty : " @ " + MushProtocol.EscapeUnityRichText(venue.ToUpperInvariant()))}]</b></color> ";
+            string Side(string price, int quantity) => string.IsNullOrEmpty(price) ? "none" : $"<b>{MushProtocol.EscapeUnityRichText(price)}</b> ×{quantity}";
+            var sb = new StringBuilder(256);
+            if (elsewhere)
+            {
+                var quote = trade?.GetBulletinQuotesForGood(SelectedHistoryGood)?.Find(row => row.Venue == SelectedDepthVenue);
+                sb.Append(Head(SelectedDepthVenue));
+                sb.Append(quote == null
+                    ? "The daily bulletin has nothing on it."
+                    : $"From the daily bulletin, {trade.BulletinAgeIcHours} IC hours old.\nAsk {Side(quote.BestAskText, quote.AskQuantity)}  |  Bid {Side(quote.BestBidText, quote.BidQuantity)}");
+            }
+            else if (!LatestMarketDepth.HasData)
+            {
+                sb.Append(Head(null)).Append(MushProtocol.EscapeUnityRichText(view.Notice ?? TacSimFeedWords.Unknown));
+            }
+            else
+            {
+                var depth = LatestMarketDepth;
+                string vwap = depth.TotalDepthQty > 0 && depth.WeightedAvgMinor > 0L
+                    ? string.Format(CultureInfo.InvariantCulture, " · Depth: {0} units (VWAP {1:0.00}cr)", depth.TotalDepthQty, depth.WeightedAvgMinor / 100m)
+                    : " · No public depth";
+                sb.Append(Head(depth.Venue));
+                sb.AppendLine($"Last: <b>{depth.LastTradeText}</b> · Band: {depth.BandLoText}..{depth.BandHiText} · {depth.WindowDays}d Vol: <b>{depth.VolumeText}</b>{vwap}{(view.Notice != null ? " · " + MushProtocol.EscapeUnityRichText(view.Notice) : string.Empty)}");
+                string Levels(List<ParsedMarketDepthLevel> levels, bool bars)
+                {
+                    var shown = new List<string>();
+                    foreach (var level in levels)
+                    {
+                        if (shown.Count == 5) break;
+                        string bar = bars ? $" <color=#55EEAA>{new string('█', Math.Min(6, Math.Max(1, (int)Math.Round(level.SharePct / 16.0))))}</color>" : string.Empty;
+                        shown.Add($"<color=#77DDFF><b>{MushProtocol.EscapeUnityRichText(level.PriceText)}</b></color> ×{level.Quantity}{bar} (cum {level.CumulativeQty})");
+                    }
+                    return string.Join("  |  ", shown);
+                }
+                string whole = depth.WholeLots > 0 ? $"  |  {depth.WholeLots} sold only whole" : string.Empty;
+                sb.Append(depth.Levels.Count > 0 ? $"BOOK: {Levels(depth.Levels, true)}{whole}" : $"<color=#99B8CC>No open public asks on this venue book.</color>{whole}");
+                sb.Append(depth.Bids.Count > 0 ? $"\nBIDS: {Levels(depth.Bids, false)}" : "\nBIDS: none");
+            }
+            _historyDepthText.text = sb.ToString();
+            _historyDepthCard.SetActive(true);
             UpdateHistoryVerticalLayout();
         }
 
-        private void RebuildDebtCards(IReadOnlyList<string> echoLines)
+        /// <summary>A command from one of the cards, until its section has been read again. Its button says so meanwhile.</summary>
+        private readonly TacSimSentWords _sentBook = new TacSimSentWords((_, _) => new List<string>());
+        private string _sentBookSends = string.Empty;
+        private string _sentBookSection = string.Empty;
+
+        private bool IsBookActOut(string sends) => sends == _sentBookSends && _sentBook.IsOut(_booksFeed.View(_sentBookSection));
+
+        /// <summary>Call it after the command.</summary>
+        private void NoteBookActSent(string section, string sends)
         {
-            ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
-            var debts = TacSimEconomyParsers.ParseDebtLines(echoLines, out bool settledEmpty);
-            var personalDesk = TacSimEconomyParsers.ParsePersonalMarketLines(echoLines);
-            var treasuryDesk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(echoLines);
-            var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
-            ParsedDebtCount = debts.Count;
-            _lastParsedDebts = settledEmpty || debts.Count > 0 ? debts : null;
+            _booksFeed.Refresh();
+            var view = _booksFeed.View(section);
+            if (view.State != PortSectionState.Data) return;
+            _sentBookSection = section;
+            _sentBookSends = sends;
+            _sentBook.Send(sends, view, () => { });
+            RebuildBookCards();
+        }
+
+        /// <summary>A button of the books: it asks twice, goes out once, and says so while the answer is on its way.</summary>
+        private Button CreateBookButton(Transform card, string section, string label, string confirmLabel, Color bg, string says, string sends)
+        {
+            bool isOut = IsBookActOut(sends);
+            var btn = CreateConfirmButton(card, isOut ? "SENT" : label, confirmLabel, bg,
+                says == null ? (Action)null : () => ShowConfirmText(says),
+                () => sends,
+                () => NoteBookActSent(section, sends));
+            btn.interactable = !isOut;
+            return btn;
+        }
+
+        /// <summary>A reason of the server can be long, so the words get smaller before they are cut.</summary>
+        private static void FitWords(Text label)
+        {
+            label.resizeTextForBestFit = true;
+            label.resizeTextMinSize = 8;
+            label.resizeTextMaxSize = label.fontSize;
+        }
+
+        /// <summary>The server's reason why a button is off.</summary>
+        private static string Because(PortGateButton gate) => string.IsNullOrEmpty(gate.Reason) ? string.Empty : $" — {gate.Reason}";
+
+        /// <summary>What the player owes themselves, the charges that the server takes by itself too.</summary>
+        private List<ParsedDebtCard> _debts = new List<ParsedDebtCard>();
+
+        private void RebuildBookCards()
+        {
+            ClearCardsContainer(_bookCardsRoot, _bookCardsPanel);
+            var personalDesk = _lastPersonalMarketDesk ?? new ParsedPersonalMarketDesk();
+            ParsedDebtCount = _debts.Count;
             ParsedPersonalListingCount = personalDesk.Listings.Count;
             ParsedOpenQuoteCount = personalDesk.Quotes.Count;
-            _lastPersonalMarketDesk = personalDesk;
-            PersonalMarketNoticeSnapshot = personalDesk.Notice ?? string.Empty;
-            LatestTreasuryDesk = treasuryDesk;
-            TreasuryDeskSummarySnapshot = string.Empty;
-            LatestFleetCustody = custodyDesk;
-            _keptAssets.See(custodyDesk, custodyDesk.AssetsRead, TradeTerminalTab.History);
-            FleetCustodySummarySnapshot = string.Empty;
-            _custodyVaultCloseBtns.Clear();
-            _custodyVaultWithdrawBtns.Clear();
-            _custodyGrantRevokeBtns.Clear();
-            _treasuryApprovalApproveBtns.Clear();
-            _treasuryApprovalDenyBtns.Clear();
-            _treasuryHoldReleaseBtns.Clear();
-            _treasuryHoldCaptureBtns.Clear();
-            _treasuryObligationReinstateBtns.Clear();
-            _treasuryObligationAdvanceBtns.Clear();
-            _treasuryObligationCancelBtns.Clear();
-            _treasuryContractAcceptBtns.Clear();
-            _treasuryContractAttestBtns.Clear();
-            _treasuryContractSettleBtns.Clear();
-            _treasuryContractCancelBtns.Clear();
-            bool hasNotice = !string.IsNullOrEmpty(personalDesk.Notice);
-            int totalItems = debts.Count + personalDesk.Listings.Count + personalDesk.Quotes.Count;
-            if (_debtCardsRoot == null || _debtCardsPanel == null) return;
-            if (totalItems == 0 && !settledEmpty && !hasNotice && !treasuryDesk.HasData && !custodyDesk.HasData)
-            {
-                UpdateHistoryVerticalLayout();
-                return;
-            }
-
-            _debtCardsPanel.SetActive(true);
+            if (_bookCardsRoot == null || _bookCardsPanel == null) return;
+            _bookCardsPanel.SetActive(true);
             UpdateHistoryVerticalLayout();
 
-            if (hasNotice)
+            void Line(string name, string section, string empty)
             {
-                var noticeCard = CreateCardRow(_debtCardsRoot, "PersonalMarketNoticeCard", new Color(0.36f, 0.14f, 0.10f, 0.96f), 34f);
-                var nLbl = CreateText(noticeCard.transform, personalDesk.Notice, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1f, 0.86f, 0.66f));
-                SetRect(nLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
+                string line = TacSimFeedWords.ListLine(_booksFeed.View(section), empty);
+                if (line == null) return;
+                var row = CreateCardRow(_bookCardsRoot, name, new Color(0.08f, 0.20f, 0.24f, 0.92f), 26f);
+                var text = CreateText(row.transform, line, 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.76f, 0.94f, 1f));
+                SetRect(text.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
             }
 
-            if (totalItems == 0 && settledEmpty)
+            foreach (var d in _debts)
             {
-                var okCard = CreateCardRow(_debtCardsRoot, "DebtClear", new Color(0.08f, 0.28f, 0.20f, 0.92f), 34f);
-                var lbl = CreateText(okCard.transform, "All clear — no open debts or arrears.", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.62f, 0.98f, 0.78f));
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
-                return;
-            }
-
-            for (int i = 0; i < debts.Count; i++)
-            {
-                var d = debts[i];
-                string capCmd = d.PayCommand;
-                Color bg = d.IsDelinquent ? new Color(0.32f, 0.10f, 0.12f, 0.94f) : new Color(0.10f, 0.18f, 0.28f, 0.94f);
-                var card = CreateCardRow(_debtCardsRoot, $"DebtCard_{d.Id}", bg, 40f);
+                var card = CreateCardRow(_bookCardsRoot, $"DebtCard_{d.Id}", d.IsDelinquent ? new Color(0.32f, 0.10f, 0.12f, 0.94f) : new Color(0.10f, 0.18f, 0.28f, 0.94f), 40f);
                 var lbl = CreateText(card.transform,
-                    $"[{(d.IsDelinquent ? "DELINQUENT" : "DUE")}] Debt #{d.Id} · {d.AmountText} to {d.Creditor}",
+                    $"[{(d.IsDelinquent ? "DELINQUENT" : "DUE")}] Debt #{d.Id} · {d.AmountText} to {d.Creditor}{Because(d.Pay)}",
                     12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-128f, -2f));
-                var btn = CreateConfirmButton(card.transform, "PAY NOW", "CONFIRM PAY", new Color(0.56f, 0.26f, 0.16f),
-                    () => ShowConfirmText($"Press again to pay {d.AmountText} for debt #{d.Id}."), () => capCmd);
+                FitWords(lbl);
+                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(d.Pay.Offered ? -128f : -10f, -2f));
+                if (!d.Pay.Offered) continue;
+                var btn = CreateBookButton(card.transform, "obligations", "PAY NOW", "CONFIRM PAY", new Color(0.56f, 0.26f, 0.16f),
+                    $"Press again to pay {d.AmountText} for debt #{d.Id}.", d.PayCommand);
+                if (!d.Pay.Interactable) btn.interactable = false;
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-120f, 4f), new Vector2(-8f, -4f));
             }
+            Line("DebtLine", "obligations", "All clear — no open debts or arrears.");
 
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
             PersonalListingAuditSummarySnapshot = string.Empty;
@@ -6913,18 +6851,18 @@ namespace TacSim.UI
             {
                 var l = personalDesk.Listings[i];
                 TacSimTradeAndShipState.PersonalListingBookAudit audit = default;
-                bool hasAudit = trade != null && trade.TryEvaluatePersonalListingAudit(
+                bool hasAudit = l.IsOpen && trade != null && trade.TryEvaluatePersonalListingAudit(
                     l.ListingId,
                     l.IsBid,
-                    l.ItemName,
-                    l.UnitPriceText,
+                    l.GoodCode,
+                    l.UnitPriceMinor ?? 0L,
                     l.Venue,
                     out audit);
                 auditsByListing.Add((hasAudit, audit));
                 if (hasAudit)
                 {
                     auditSummaries.Add($"#{l.ListingId}: {audit.BadgeText}");
-                    if (audit.IsStale)
+                    if (audit.IsStale && l.Withdraw.Interactable)
                     {
                         staleWithdrawBatch.Add(l.WithdrawCommand);
                         if (!l.IsBid && audit.SuggestedRepriceCr > 0 && _firstRepriceSuggestedCr == 0)
@@ -6941,7 +6879,7 @@ namespace TacSim.UI
 
             if (staleWithdrawBatch.Count >= 2)
             {
-                var batchCard = CreateCardRow(_debtCardsRoot, "StaleListingsBatchCard", new Color(0.32f, 0.16f, 0.10f, 0.96f), 36f);
+                var batchCard = CreateCardRow(_bookCardsRoot, "StaleListingsBatchCard", new Color(0.32f, 0.16f, 0.10f, 0.96f), 36f);
                 var bLbl = CreateText(
                     batchCard.transform,
                     $"[MARKET AUDIT] {staleWithdrawBatch.Count} listings undercut/outbid — withdrawing forfeits listing fees.",
@@ -6951,8 +6889,8 @@ namespace TacSim.UI
                     new Color(1f, 0.88f, 0.62f));
                 SetRect(bLbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-196f, -2f));
                 string withdrawAll = OneBatch(staleWithdrawBatch);
-                _withdrawAllStaleBtn = CreateConfirmButton(batchCard.transform, WithdrawAllStaleLabel, $"CONFIRM WITHDRAW ({staleWithdrawBatch.Count})", new Color(0.62f, 0.24f, 0.16f), null,
-                    () => withdrawAll);
+                _withdrawAllStaleBtn = CreateBookButton(batchCard.transform, "my_listings", WithdrawAllStaleLabel, $"CONFIRM WITHDRAW ({staleWithdrawBatch.Count})", new Color(0.62f, 0.24f, 0.16f), null,
+                    withdrawAll);
                 SetRect(_withdrawAllStaleBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
             }
 
@@ -6968,7 +6906,7 @@ namespace TacSim.UI
                         ? new Color(0.30f, 0.16f, 0.10f, 0.95f)
                         : (audit.StatusKind == "top" ? new Color(0.08f, 0.24f, 0.20f, 0.95f) : new Color(0.09f, 0.19f, 0.30f, 0.95f)))
                     : new Color(0.09f, 0.19f, 0.30f, 0.95f);
-                var card = CreateCardRow(_debtCardsRoot, $"MyListingCard_{l.ListingId}", bgCol, 40f);
+                var card = CreateCardRow(_bookCardsRoot, $"MyListingCard_{l.ListingId}", bgCol, 40f);
                 string tag = l.IsBid ? "MY BID" : "MY ASK";
                 string privTag = l.IsPrivate ? " [PRIVATE]" : string.Empty;
                 string orgTag = !string.IsNullOrEmpty(l.OrgLabel) ? $" [ORG: {l.OrgLabel}]" : string.Empty;
@@ -6977,16 +6915,21 @@ namespace TacSim.UI
                     : string.Empty;
                 string auditSuffix = hasAudit ? $" · [{audit.BadgeText}]{targetHint}" : string.Empty;
                 var lbl = CreateText(card.transform,
-                    $"[{tag} #{l.ListingId}]{privTag}{orgTag} {l.ItemName} · {l.QuantityText} x {l.UnitPriceText} [{l.Venue}]{auditSuffix}",
+                    $"[{tag} #{l.ListingId}]{privTag}{orgTag} {l.ItemName} · {(l.Quantity.HasValue ? l.Quantity.Value.ToString(CultureInfo.InvariantCulture) : TacSimFeedWords.Unknown)} x {l.UnitPriceText} [{l.PortName}]{auditSuffix}{Because(l.Withdraw)}",
                     11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.90f, 0.96f, 1f));
+                FitWords(lbl);
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-206f, -2f));
-                string showCmd = string.IsNullOrEmpty(l.InspectCommand) ? $"+market/show {l.ListingId}" : l.InspectCommand;
+                string showCmd = l.InspectCommand;
                 var showBtn = CreateButton(card.transform, "INFO", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(showCmd));
                 SetRect(showBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-144f, -4f));
                 _listingShowButtons[capListingId] = showBtn;
-                var btn = CreateConfirmButton(card.transform, "WITHDRAW", "CONFIRM WITHDRAW", new Color(0.46f, 0.20f, 0.22f), null, () => wCmd);
+                if (!l.Withdraw.Offered) continue;
+                var btn = CreateBookButton(card.transform, "my_listings", "WITHDRAW", "CONFIRM WITHDRAW", new Color(0.46f, 0.20f, 0.22f), null, wCmd);
+                if (!l.Withdraw.Interactable) btn.interactable = false;
                 SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-140f, 4f), new Vector2(-8f, -4f));
             }
+
+            Line("ListingsLine", "my_listings", "You have nothing listed.");
 
             long availCreditsMinor = trade != null ? trade.CreditsMinor : 0L;
             // Review B-140: 0 credits is broke (not unknown) once balance telemetry is present.
@@ -6998,9 +6941,9 @@ namespace TacSim.UI
                 var q = personalDesk.Quotes[i];
                 if (!q.IsOpen) continue;
                 openQuotesCount++;
-                openQuotesTotal += q.TotalMinor;
-                if (!string.IsNullOrEmpty(q.AcceptCommand))
-                    _openQuoteAcceptCmds.Add(q.AcceptCommand);
+                openQuotesTotal += q.TotalMinor ?? 0L;
+                // Nobody pays what they were not told (Q-53-7).
+                if (q.TotalMinor.HasValue) _openQuoteAcceptCmds.Add(q.AcceptCommand);
             }
             _openQuotesTotalMinor = openQuotesTotal;
             _openQuotesBatchAffordable = !hasKnownCredits || openQuotesTotal <= availCreditsMinor;
@@ -7036,7 +6979,7 @@ namespace TacSim.UI
                 Color batchCol = _openQuotesBatchAffordable
                     ? new Color(0.08f, 0.28f, 0.24f, 0.96f)
                     : new Color(0.32f, 0.16f, 0.10f, 0.96f);
-                var qBatchCard = CreateCardRow(_debtCardsRoot, "OpenQuotesBatchCard", batchCol, 36f);
+                var qBatchCard = CreateCardRow(_bookCardsRoot, "OpenQuotesBatchCard", batchCol, 36f);
                 var qbLbl = CreateText(
                     qBatchCard.transform,
                     $"[QUOTES AUDIT] {OpenQuotesAuditSummarySnapshot}",
@@ -7054,46 +6997,63 @@ namespace TacSim.UI
                     _openQuotesBatchAffordable ? new Color(0.14f, 0.54f, 0.36f) : new Color(0.42f, 0.22f, 0.18f),
                     () => TriggerAcceptAllOpenQuotesForTests());
                 _acceptAllQuotesBtnLbl = _acceptAllQuotesBtn.GetComponentInChildren<Text>();
-                _acceptAllQuotesBtn.interactable = _openQuotesBatchAffordable;
+                _acceptAllQuotesBtn.interactable = _openQuotesBatchAffordable && _openQuoteAcceptCmds.Count == openQuotesCount && !IsBookActOut(OneBatch(_openQuoteAcceptCmds));
+                if (IsBookActOut(OneBatch(_openQuoteAcceptCmds))) _acceptAllQuotesBtnLbl.text = "SENT";
                 _twice.Redrawn(OneBatch(_openQuoteAcceptCmds), OpenQuotesAuditSummarySnapshot, ShowAcceptAllQuotes);
                 SetRect(_acceptAllQuotesBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-188f, 4f), new Vector2(-8f, -4f));
             }
 
-            for (int i = 0; i < personalDesk.Quotes.Count; i++)
+            foreach (var q in personalDesk.Quotes)
             {
-                var q = personalDesk.Quotes[i];
-                string aCmd = q.AcceptCommand;
                 bool quoteShort = q.IsOpen && hasKnownCredits && q.TotalMinor > availCreditsMinor;
-                string affordSuffix = string.Empty;
-                if (q.IsOpen && hasKnownCredits && q.TotalMinor > 0L)
-                {
-                    affordSuffix = quoteShort
-                        ? string.Format(CultureInfo.InvariantCulture, " · [SHORT {0:0.00}cr]", (q.TotalMinor - availCreditsMinor) / 100m)
-                        : " · [AFFORDABLE]";
-                }
-                var card = CreateCardRow(
-                    _debtCardsRoot,
-                    $"OpenQuoteCard_{q.QuoteId}",
-                    quoteShort ? new Color(0.30f, 0.16f, 0.10f, 0.95f) : new Color(0.08f, 0.24f, 0.24f, 0.95f),
-                    40f);
+                string affordSuffix = !q.IsOpen || !hasKnownCredits || !q.TotalMinor.HasValue ? string.Empty
+                    : quoteShort ? string.Format(CultureInfo.InvariantCulture, " · [SHORT {0:0.00}cr]", (q.TotalMinor.Value - availCreditsMinor) / 100m)
+                    : " · [AFFORDABLE]";
+                var card = CreateCardRow(_bookCardsRoot, $"OpenQuoteCard_{q.QuoteId}",
+                    quoteShort ? new Color(0.30f, 0.16f, 0.10f, 0.95f) : new Color(0.08f, 0.24f, 0.24f, 0.95f), 40f);
                 var lbl = CreateText(card.transform,
                     $"[QUOTE #{q.QuoteId}] {q.Summary} · {q.StateText}{affordSuffix}",
                     11, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.88f, 0.98f, 0.95f));
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(q.IsOpen ? -136f : -10f, -2f));
-                if (q.IsOpen)
-                {
-                    string total = string.Format(CultureInfo.InvariantCulture, "{0:0.00}cr", q.TotalMinor / 100m);
-                    var btn = CreateConfirmButton(
-                        card.transform,
-                        quoteShort ? "SHORT CREDITS" : "ACCEPT QUOTE",
-                        "CONFIRM ACCEPT",
-                        quoteShort ? new Color(0.42f, 0.22f, 0.18f) : new Color(0.14f, 0.52f, 0.36f),
-                        () => ShowConfirmText($"Press again to pay {total} for quote #{q.QuoteId}."),
-                        () => quoteShort ? string.Empty : aCmd);
-                    btn.interactable = !quoteShort;
-                    SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
-                }
+                // Nobody pays what they were not told (Q-53-7).
+                if (!q.IsOpen || !q.TotalMinor.HasValue) continue;
+                var btn = CreateBookButton(card.transform, "my_orders", quoteShort ? "SHORT CREDITS" : "ACCEPT QUOTE", "CONFIRM ACCEPT",
+                    quoteShort ? new Color(0.42f, 0.22f, 0.18f) : new Color(0.14f, 0.52f, 0.36f),
+                    $"Press again to pay {TacSimMarketBooks.Money(q.TotalMinor.Value)} for quote #{q.QuoteId}.", q.AcceptCommand);
+                if (quoteShort) btn.interactable = false;
+                SetRect(btn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-8f, -4f));
             }
+            Line("OrdersLine", "my_orders", "You have no orders.");
+        }
+
+        private void RebuildTreasuryAndCustodyCards(IReadOnlyList<string> echoLines)
+        {
+            ClearCardsContainer(_debtCardsRoot, _debtCardsPanel);
+            var treasuryDesk = TacSimEconomyParsers.ParseTreasuryGovernanceLines(echoLines);
+            var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
+            LatestTreasuryDesk = treasuryDesk;
+            TreasuryDeskSummarySnapshot = string.Empty;
+            LatestFleetCustody = custodyDesk;
+            _keptAssets.See(custodyDesk, custodyDesk.AssetsRead, TradeTerminalTab.History);
+            FleetCustodySummarySnapshot = string.Empty;
+            _custodyVaultCloseBtns.Clear();
+            _custodyVaultWithdrawBtns.Clear();
+            _custodyGrantRevokeBtns.Clear();
+            _treasuryApprovalApproveBtns.Clear();
+            _treasuryApprovalDenyBtns.Clear();
+            _treasuryHoldReleaseBtns.Clear();
+            _treasuryHoldCaptureBtns.Clear();
+            _treasuryObligationReinstateBtns.Clear();
+            _treasuryObligationAdvanceBtns.Clear();
+            _treasuryObligationCancelBtns.Clear();
+            _treasuryContractAcceptBtns.Clear();
+            _treasuryContractAttestBtns.Clear();
+            _treasuryContractSettleBtns.Clear();
+            _treasuryContractCancelBtns.Clear();
+            if (_debtCardsRoot == null || _debtCardsPanel == null) return;
+            _debtCardsPanel.SetActive(treasuryDesk.HasData || custodyDesk.HasData);
+            UpdateHistoryVerticalLayout();
+            if (!_debtCardsPanel.activeSelf) return;
 
             // Wave OE: Org Treasury Accounts, Four-Eyes Approvals, Escrow Holds, Obligations & Bilateral Contracts
             if (treasuryDesk.HasData)
@@ -7947,6 +7907,13 @@ namespace TacSim.UI
             if (IsShown(IndustryTabBody)) RebuildIndustryOrderCards(_lastIndustryEchoLines, onlyIfChanged: true);
         }
 
+        /// <summary>What the bench shows of a feed: the line in its place, and what is in it.</summary>
+        private static string DrawnFrom(PortFeedPane feed)
+        {
+            var view = feed.View(PortFeedStore.WholeFrame);
+            return $"{view.Notice}\n{view.Data?.ToJson()}";
+        }
+
         private void RebuildIndustryOrderCards(IReadOnlyList<string> echoLines, bool onlyIfChanged = false)
         {
             var orders = TacSimEconomyParsers.ParseIndustryOrderLines(echoLines, out string slotsSummary);
@@ -7975,6 +7942,7 @@ namespace TacSim.UI
                 mindMktDesk, stationDesk, journeyMindDesk, campaignDesk, _orderIsAtYard,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
+                IsJourneyWorkshopOpen ? DrawnFrom(_provingFeed) : null, IsJourneyWorkshopOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
                 _lastParsedDebts, _lastJobsEchoLines, LatestHistory, LatestFleetCustody, _lastPersonalMarketDesk, LatestTreasuryDesk, LatestMarketDepth,
                 _profitAdvisorOpen, TacSimFeatureSwitches.TradeLoops, _selectedIndustryCategory, _bomRecipeId, _bomBatches, _preflightDestPortId,
                 custodyDesk, _keptBay.Age, _keptAssets.Age, _keptAssets.Report, _keptMind.Age,
@@ -8367,7 +8335,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !wrkDesk.HasData && !autoDesk.HasData && !mindMktDesk.HasData && !stationDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !wrkDesk.HasData && !autoDesk.HasData && !mindMktDesk.HasData && !stationDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -9342,7 +9310,7 @@ namespace TacSim.UI
                 if (journeyMindDesk.Journeys.Count > 0) jmParts.Add($"Journeys: {journeyMindDesk.Journeys.Count}");
                 if (journeyMindDesk.JourneyDetail != null) jmParts.Add($"{(journeyMindDesk.JourneyDetail.IsPlanned ? "Plan" : "Journey")}: {journeyMindDesk.JourneyDetail.Carrier}");
                 if (journeyMindDesk.DraftNames.Count > 0) jmParts.Add($"Drafts: {journeyMindDesk.DraftNames.Count}");
-                if (journeyMindDesk.ProvingRuns.Count > 0) jmParts.Add($"Runs: {journeyMindDesk.ProvingRuns.Count}");
+                if (ProvingRuns.Count > 0) jmParts.Add($"Runs: {ProvingRuns.Count}");
                 JourneyWorkshopSummarySnapshot = string.Join(" | ", jmParts);
 
                 if (journeyMindDesk.JourneyDetail != null)
@@ -9382,52 +9350,8 @@ namespace TacSim.UI
                     var dil = CreateText(dic.transform, $"[MIND DRAFT] {di.Name} · {di.Bytes} B · Class {di.DeclaredClass} · Edit {di.Edit} · Rev {(di.Revision.Length > 0 ? di.Revision : "not read since the save")} · {di.NamedVersions} named", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(dil.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-10f, -2f));
                 }
-
-                for (int ri = 0; ri < journeyMindDesk.ProvingRuns.Count; ri++)
-                {
-                    var run = journeyMindDesk.ProvingRuns[ri];
-                    string rid = run.Id;
-                    var rc = CreateCardRow(_industryOrderCardsRoot, $"ProvingRunCard_{rid}", new Color(0.10f, 0.20f, 0.30f, 0.95f), 38f);
-                    var rl = CreateText(rc.transform, $"[PROVE #{rid}] {run.Status} · {run.Games} games · {run.UnitMinutes} unit-min", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(rl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-260f, -2f));
-                    if (!string.IsNullOrEmpty(run.ReportCommand))
-                    {
-                        string repCmd = run.ReportCommand;
-                        var repBtn = CreateButton(rc.transform, "REPORT", new Color(0.16f, 0.44f, 0.38f), () => _emitCommand?.Invoke(repCmd));
-                        SetRect(repBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-254f, 4f), new Vector2(-180f, -4f));
-                    }
-                    if (!string.IsNullOrEmpty(run.CancelCommand))
-                    {
-                        string canCmd = run.CancelCommand;
-                        var canBtn = CreateConfirmButton(rc.transform, "CANCEL", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
-                            () => NotifyIndustryConfirm(canCmd),
-                            () => canCmd);
-                        SetRect(canBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-174f, 4f), new Vector2(-94f, -4f));
-                        _mindProvingCancelBtns[rid] = canBtn;
-                    }
-                    string fgtCmd = run.ForgetCommand;
-                    var fgtBtn = CreateConfirmButton(rc.transform, "FORGET", "CONFIRM", new Color(0.32f, 0.24f, 0.38f),
-                        () => NotifyIndustryConfirm(fgtCmd),
-                        () => fgtCmd);
-                    SetRect(fgtBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 4f), new Vector2(-6f, -4f));
-                    _mindProvingForgetBtns[rid] = fgtBtn;
-                }
-
-                if (journeyMindDesk.ProvingReport != null)
-                {
-                    var pr = journeyMindDesk.ProvingReport;
-                    var prc = CreateCardRow(_industryOrderCardsRoot, $"ProvingReportCard_{pr.RunId}_{pr.Page}", new Color(0.10f, 0.24f, 0.26f, 0.95f), 38f);
-                    string preview = pr.Lines.Count > 0 ? pr.Lines[0] : "(empty page)";
-                    var prl = CreateText(prc.transform, $"[REPORT #{pr.RunId} P{pr.Page}/{pr.TotalPages}] {preview}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(prl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-106f, -2f));
-                    if (!string.IsNullOrEmpty(pr.NextCommand))
-                    {
-                        string nextCmd = pr.NextCommand;
-                        _mindProvingReportNextBtn = CreateButton(prc.transform, "NEXT P", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(nextCmd));
-                        SetRect(_mindProvingReportNextBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
-                    }
-                }
             }
+            if (IsJourneyWorkshopOpen) DrawProvingBench();
 
             // Wave OP: Declared Operations cards
             if (campaignDesk.HasData)

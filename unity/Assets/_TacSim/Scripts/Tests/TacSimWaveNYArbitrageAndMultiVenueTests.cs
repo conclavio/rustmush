@@ -95,18 +95,13 @@ namespace TacSim.Tests
             var panels = _hud.EconomyPanels;
             Assert.AreEqual(19, panels.HistoryGoodsCountForTests);
 
-            // History with raw ore & munitions. The venue is of the depth alone (Q-53-10).
-            panels.SetDepthVenueForTests("stickney");
+            // Raw ore and munitions have a series too, and a good that is chosen asks the feed and not the game.
             _dispatched.Clear();
-            Assert.IsTrue(panels.TriggerHistoryTrendQueryForTests("metal_ore"));
-            Assert.AreEqual("+market/history tacsim:metal_ore", _dispatched[0]);
-            _dispatched.Clear();
-            panels.TriggerPublicDepthQueryForTests();
-            Assert.AreEqual("+market/depth tacsim:metal_ore market=stickney", _dispatched[0]);
-
-            _dispatched.Clear();
-            Assert.IsTrue(panels.TriggerHistoryTrendQueryForTests("torpedo"));
-            Assert.AreEqual("+market/history tacsim:torpedo", _dispatched[0]);
+            panels.SelectHistoryGoodForTests("metal_ore");
+            Assert.AreEqual("metal_ore", panels.SelectedHistoryGood);
+            panels.SelectHistoryGoodForTests("torpedo");
+            Assert.AreEqual("torpedo", panels.SelectedHistoryGood);
+            CollectionAssert.IsEmpty(_dispatched);
 
             // Remote quote dispatch
             _dispatched.Clear();

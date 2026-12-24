@@ -169,10 +169,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/quote 1201=3", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mm_depth", "instrument_boards"));
-                Assert.AreEqual("+market/depth tacsim:instrument_boards", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "instrument_boards");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mm_history", "instrument_boards"));
-                Assert.AreEqual("+market/history tacsim:instrument_boards", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "instrument_boards");
             }
             finally
             {

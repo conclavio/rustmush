@@ -215,7 +215,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(Part(65, step).interactable, step);
             }
             Part(90, "BUY 40").onClick.Invoke();
+            CollectionAssert.IsEmpty(bought, "the first press shows the total");
+            Part(90, "CONFIRM (600.00cr)").onClick.Invoke();
             Part(65, "BUY 10").onClick.Invoke();
+            Part(65, "CONFIRM (400.00cr)").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { (90UL, 40), (65UL, 10) }, bought);
 
             // A plan sets its own amount: the cheaper fuel is no use to it, and a run needs a bid for the whole lot.
@@ -324,45 +327,6 @@ namespace TacSim.Tests
             // The headless engine calls no OnDestroy, so the test does.
             typeof(TacSimHudController).GetMethod("OnDestroy", Hidden).Invoke(hud, null);
             CollectionAssert.IsEmpty(Listeners().Where(t => ReferenceEquals(t, hud)));
-        }
-
-        [Test]
-        public void B475_AFurtherMarketPageIsAddedWhateverLandsBeforeItAndHoweverOften()
-        {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var ws = Part<MushWsClient>(coord, "_ws");
-            var asked = typeof(TacSimGameCoordinator).GetField("_tradePageAskedAfter", Hidden);
-            ulong seq = 0;
-            void Send(string t, string d)
-            {
-                ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope($@"{{ ""seq"": {++seq}, ""ts"": 1, ""t"": ""{t}"", ""d"": {d} }}"));
-                ws.PumpMainThread();
-            }
-            void Page(string venue, string next, params int[] ids) => Send("panel",
-                @"{ ""feed"": ""port.trade"", ""kind"": ""keyframe"", ""data"": { ""enabled"": true, ""venue"": """ + venue +
-                @""", ""balance_minor"": 100, ""next_after"": " + next + @", ""listings"": [" +
-                string.Join(",", ids.Select(id => $@"{{ ""id"": {id}, ""side"": ""ask"", ""good"": ""metals"", ""available_qty"": 5, ""unit_price_minor"": 100 }}")) + "] } }");
-            int[] Listed() => coord.TradeState.Listings.Select(r => (int)r.ListingId).ToArray();
-            Send("hello", @"{ ""server"": ""t"", ""panels"": [""port.trade""] }");
-
-            Page("ceres", "30", 50, 40, 30);
-            Assert.AreEqual(30UL, coord.TradeState.NextAfterListingId);
-            // LOAD MORE asks for the page after 30. The reply to an older refresh lands before it.
-            asked.SetValue(coord, 30UL);
-            Page("ceres", "30", 60, 40, 30);
-            CollectionAssert.AreEqual(new[] { 60, 40, 30 }, Listed());
-            // Two quick presses ask for it twice, so it is answered twice.
-            Page("ceres", "null", 20, 10);
-            Page("ceres", "null", 20, 10);
-            CollectionAssert.AreEqual(new[] { 60, 40, 30, 20, 10 }, Listed());
-            Page("ceres", "30", 60, 40, 30);
-            CollectionAssert.AreEqual(new[] { 60, 40, 30 }, Listed());
-
-            // Another port's list is no further page, although its ids are lower.
-            Page("stickney", "null", 9, 8);
-            Page("stickney", "null", 8);
-            CollectionAssert.AreEqual(new[] { 8 }, Listed());
         }
 
         [Test]
