@@ -7,7 +7,7 @@ authors.workspace = true
 description = "The program that turns a Content Studio set into a commit and a pull request (doc 53, Q-53-23)"
 
 # Nothing of the server may link this crate: it is run by its own user, with credentials that no process
-# that faces the internet has. `tests/boundary.rs` holds that.
+# that faces the internet has. `no_other_crate_links_the_program` in `tests/content_pr.rs` holds that.
 [[bin]]
 name = "content-pr"
 path = "src/main.rs"

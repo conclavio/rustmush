@@ -2027,12 +2027,13 @@ fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
     assert_eq!(version(&tw), Some(3), "the boot pass never upgrades");
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, STICKNEY_PACK);
+    let shipped = station_version(STICKNEY_PACK);
     assert!(
-        apply.contains(&format!("Applied {STICKNEY_PACK}@4: ")),
+        apply.contains(&format!("Applied {STICKNEY_PACK}@{shipped}: ")),
         "{plan}\n{apply}"
     );
     assert!(!apply.contains("STOPPED"), "{apply}");
-    assert_eq!(version(&tw), Some(4));
+    assert_eq!(version(&tw), Some(shipped));
     assert_eq!(live_objects(&tw), objects, "an update makes no object");
     let reader = tw.spawn_player("Reader");
     for (room, key, v4, _) in STICKNEY_V3_CLAUSES {
@@ -2319,7 +2320,10 @@ fn oduya_desk_upgrade_preserves_identity_location_inventory_and_memory() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, CERES_PACK);
     assert!(
-        apply.contains("Applied neighborhood.ceres_freeport@4:"),
+        apply.contains(&format!(
+            "Applied {CERES_PACK}@{}:",
+            station_version(CERES_PACK)
+        )),
         "{plan}\n{apply}"
     );
     assert_eq!(obj(&tw, CERES_PACK, "npc.oduya"), oduya);
@@ -2356,20 +2360,12 @@ fn qureshi_trust_upgrade_keeps_identity_memory_and_staff_affiliation() {
     );
     let mut packs = tacsim::composition::boot_pack_list(true, true).unwrap();
     packs.retain(|pack| {
-        !matches!(
-            pack.manifest().id().as_str(),
-            CAST_CERES_PACK
-                | "tacsim.relay.luna_ceres"
-                | "tacsim.passengers.stickney"
-                | "tacsim.passengers.ceres"
-                | "tacsim.crew.ceres"
-                | "tacsim.quests.first_steps"
-                | "tacsim.quests.leila_followup"
-                | "tacsim.quests.port_connections"
-                | "tacsim.quests.safe_passage"
-                | "tacsim.quests.survey_work"
-                | "tacsim.quests.guided_onboarding"
-        )
+        let id = pack.manifest().id().as_str();
+        id != CAST_CERES_PACK
+            && id != "tacsim.relay.luna_ceres"
+            && !id.starts_with("tacsim.passengers.")
+            && !id.starts_with("tacsim.crew.")
+            && !id.starts_with("tacsim.quests.")
     });
     for pack in &mut packs {
         if pack.manifest().id().as_str() == CERES_PACK {
@@ -2458,7 +2454,10 @@ fn qureshi_trust_upgrade_keeps_identity_memory_and_staff_affiliation() {
     let objects = live_objects(&tw);
     let (plan, apply) = plan_and_apply(&mut tw, CERES_PACK);
     assert!(
-        apply.contains("Applied neighborhood.ceres_freeport@4:"),
+        apply.contains(&format!(
+            "Applied {CERES_PACK}@{}:",
+            station_version(CERES_PACK)
+        )),
         "{plan}\n{apply}"
     );
     assert_eq!(obj(&tw, CERES_PACK, "npc.qureshi"), qureshi);

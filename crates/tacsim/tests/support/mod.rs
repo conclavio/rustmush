@@ -2729,6 +2729,26 @@ pub fn lay_up_haulers(tw: &mut TestWorld) {
     assert!(said.contains("Freeport arm: laid up"), "{said}");
 }
 
+/// Put an older version of a pack into a boot list. It pins the packs beside it as those were, and these
+/// ship at their own version now, so the pins follow the list.
+pub fn put_older(packs: &mut [mush_content::Pack], mut old: serde_json::Value) {
+    let pins = old["manifest"]["requires"].as_array_mut();
+    for pin in pins.expect("the pins") {
+        let beside = packs
+            .iter()
+            .find(|p| pin["id"] == p.manifest().id().as_str())
+            .expect("a pinned pack is in the list");
+        pin["version"] = beside.manifest().version().into();
+    }
+    old["manifest"]["digest"] = ground::UNSIGNED.into();
+    let old = mush_content::load_pack(&ground::sign(&old.to_string())).expect("an old pack");
+    let slot = packs
+        .iter_mut()
+        .find(|p| p.manifest().id() == old.manifest().id())
+        .expect("the pack is in boot order");
+    *slot = old;
+}
+
 /// Historical/operator-edited lanes do not satisfy the full star's exact lane
 /// version. Keep their old Luna-Ceres seed and its published Ceres dependency while
 /// testing the lane's own upgrade and refusal paths; full-star migration is covered
@@ -2754,29 +2774,6 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
         .find(|p| p.manifest().id() == lane.manifest().id())
         .expect("lane in boot order");
     *slot = lane;
-    // The two old packs below pin the packs beside them as they were. Those ship at their own version
-    // now, so the pins follow it.
-    let beside: BTreeMap<String, u32> = packs
-        .iter()
-        .map(|p| (p.manifest().id().to_string(), p.manifest().version()))
-        .collect();
-    let pinned_to_these = |mut old: serde_json::Value| {
-        old["manifest"]["digest"] = ground::UNSIGNED.into();
-        for pin in old["manifest"]["requires"]
-            .as_array_mut()
-            .expect("the pins")
-        {
-            let id = pin["id"].as_str().expect("a pack id").to_owned();
-            if id != tacsim::definitions::content::CERES_PACK {
-                pin["version"] = beside[&id].into();
-            }
-        }
-        mush_content::load_pack(&ground::sign(&old.to_string())).expect("an old pack verifies")
-    };
-    let ceres = packs
-        .iter_mut()
-        .find(|p| p.manifest().id().as_str() == tacsim::definitions::content::CERES_PACK)
-        .expect("Ceres in boot order");
     let mut old_ceres = published_station(tacsim::definitions::content::CERES_PACK);
     restore_ceres_before_2026_11_24(&mut old_ceres);
     old_ceres["manifest"]["version"] = 2.into();
@@ -2807,14 +2804,10 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
         published.manifest().digest().to_hex(),
         "641e1a3983447cca1a05bed6a839f98fe68c2afa683e0deee0c5e4e2904d8538"
     );
-    *ceres = pinned_to_these(old_ceres);
-    let relay = packs
-        .iter_mut()
-        .find(|p| p.manifest().id().as_str() == "tacsim.relay.luna_ceres")
-        .expect("relay in boot order");
-    *relay = pinned_to_these(
-        serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).expect("the first relay pack"),
-    );
+    let first_relay =
+        serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).expect("the first relay pack");
+    put_older(&mut packs, old_ceres);
+    put_older(&mut packs, first_relay);
     packs
 }
 
