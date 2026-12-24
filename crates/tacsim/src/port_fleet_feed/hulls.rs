@@ -15,6 +15,7 @@ use crate::port::berth::{berth_debtor, berth_debts};
 use crate::port::board::{label_of, money};
 use crate::port::chart::ChartRateLimiter;
 use crate::port::coop::{name_of, titled_to};
+use crate::port::epoch::record_at;
 use crate::port::executor::{self, Trade};
 use crate::port::orders::{
     self, NextDue, Order, OrderState, Orders, OrdersState, PlanState, RunsAt, What,
@@ -25,6 +26,7 @@ use crate::port::ship::{
     Berth, HullView, Sails, berth_of, berth_state, board_refusal, command_refusal, damage_line,
     hull_view, leave_refusal, off_the_lanes, posture_open, ship_line,
 };
+use crate::port::ship_mind::{self, MindState};
 use crate::port::voyage::{self, VoyageState};
 use crate::port::when::{NotBefore, hhmm_minutes};
 use crate::port_feed_wire::{NO_CAP, capped, marked, merged, port_of_entry, port_of_venue_word};
@@ -578,6 +580,56 @@ fn build_commands_json(
     })
 }
 
+/// The mind sealed aboard `hull` as `+ship/mind` reads it, and whether that command seals or unseals one
+/// now. It reads the ship that the reader commands and no other, so `refused`, which is
+/// [`command_refusal`]'s, leaves nothing to tell.
+fn build_mind_json(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    hull: ObjId,
+    refused: Option<String>,
+) -> Value {
+    let told = |mind: Value, seal_blocked: Option<String>, unseal_blocked: Option<String>| {
+        json!({
+            "mind": mind,
+            "can_seal": seal_blocked.is_none(),
+            "seal_blocked_text": seal_blocked,
+            "can_unseal": unseal_blocked.is_none(),
+            "unseal_blocked_text": unseal_blocked,
+        })
+    };
+    if refused.is_some() {
+        return told(Value::Null, refused.clone(), refused);
+    }
+    let read = ctx.and_then(|ctx| Some((ctx, record_at(ctx, hull).ok()?)));
+    let Some((ctx, record)) = read else {
+        let line = Some(ship_mind::MIND_UNWIRED.to_owned());
+        return told(json!({ "record_unreadable": true }), line.clone(), line);
+    };
+    let record = record.as_ref();
+    let (state, name, license) = match ship_mind::mind_state(w, hull, record) {
+        MindState::None => ("none", None, None),
+        MindState::Refused => ("refused", None, None),
+        MindState::Admitting { licence } => ("admitting", None, Some(licence)),
+        MindState::Aboard { licence, seal } => ("aboard", Some(seal.mind), Some(licence)),
+        MindState::Unfit { seal } => ("unfit", Some(seal.mind), None),
+        MindState::Closing => ("closing", None, None),
+    };
+    let mind = json!({
+        "record_unreadable": false,
+        "state": state,
+        "name": name,
+        "license_id": license,
+        "holds_hull": ship_mind::holds(ctx, hull),
+    });
+    told(
+        mind,
+        ship_mind::seal_refusal(w, actor, hull, record),
+        ship_mind::unseal_refusal(w, actor, hull, record),
+    )
+}
+
 /// The dry run of the reader's plan for `view`'s ship. It tells the prices on the board where she
 /// lies, so it is for whoever may amend her plan: they are aboard, or in that port (Q-53-10). One who
 /// asks too often is told when to ask again.
@@ -663,6 +715,7 @@ fn build_hull_json(
         "can_order": order_blocked.is_none(),
         "order_blocked_text": order_blocked,
     });
+    let row = merged(row, build_mind_json(ctx, w, actor, hull, refused.clone()));
     let row = merged(row, build_commands_json(ctx, w, sails, hull, refused));
     merged(row, port_of_entry(w, docked_port))
 }
@@ -1046,6 +1099,10 @@ pub(super) mod tests {
                 })
                 .collect();
             check_eq!((who, json!(sent)), (who, want));
+            // `+ship/mind` reads the ship that they command and no other.
+            for row in rows(&frame["hulls"])? {
+                check_eq!(row["is_commanded"], json!(row["mind"].is_object()));
+            }
         }
         // As a visitor the friend's ship is not theirs to see.
         let station = mates_station()?;

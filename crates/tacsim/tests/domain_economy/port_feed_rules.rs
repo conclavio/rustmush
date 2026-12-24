@@ -521,7 +521,7 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_of_them() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 28] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 30] = [
     ("port.industry/facilities/works/may_order", WORKS, PRECHECKS),
     (
         "port.industry/facilities/yard/may_order",
@@ -548,6 +548,12 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 28] = [
     ),
     ("port.fleet/hulls/can_order", PASSENGERS, SHIP),
     ("port.fleet/hulls/can_undock", PASSENGERS, SHIP),
+    ("port.fleet/hulls/can_seal", MINDS, SHIP_MIND),
+    (
+        "port.fleet/hulls/can_unseal",
+        MINDS,
+        "mw13_a_filed_mind_sealed_aboard_flies_an_absent_pilots_ship_and_its_claim_closes_once",
+    ),
     (
         "port.fleet/hulls/may_trade_hold",
         "tacsim/tests/domain_economy/co9_house_hulls.rs",
@@ -612,6 +618,8 @@ const ORDERS: &str = "tacsim/tests/domain_economy/in3_order_contract.rs";
 const COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_order";
 const PASSENGERS: &str = "tacsim/tests/domain_world/passengers.rs";
 const SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
+const MINDS: &str = "tacsim/tests/domain_field/mw13_ship_mind.rs";
+const SHIP_MIND: &str = "mw13_the_feed_says_what_the_ship_mind_command_does";
 const PARTY: &str = "mush-party/tests/e6a_party.rs";
 const PARTY_GATES: &str = "every_gate_answers_as_its_command_does";
 
