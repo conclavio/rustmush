@@ -143,11 +143,6 @@
     formatRulesPackShowCommand,
     formatWorldTimeShowCommand,
     SHIPPED_CORRIDOR_PRESETS,
-    formatStationCancelCommand,
-    formatStationReleaseCommand,
-    formatStationShowCommand,
-    formatStationsListCommand,
-    parseStationLines,
     MIND_DOCTRINE_PRESETS,
     MIND_PROVING_SCENARIOS,
     formatJourneyListCommand,
@@ -599,8 +594,6 @@
   let corridorAtlasOpen = $state<boolean>(false);
   let corridorRouteDraft = $state<string>("ceres_stickney");
   let rulesPackRefDraft = $state<string>("");
-  // Wave OM: Station Control
-  let stationDeskOpen = $state<boolean>(false);
   // Wave ON: Carrier Journeys & the Proving Bench
   let journeyWorkshopOpen = $state<boolean>(false);
   let journeyCarrierDraft = $state<string>("");
@@ -1305,7 +1298,6 @@
     const [ref = "", from] = rulesPackRefDraft.trim().split(/\s+/, 2);
     return formatRulesPackShowCommand(ref, from);
   });
-  const parsedStations = $derived(parseStationLines(app.tacsim.stationLines ?? []));
   const parsedJourneyWorkshop = $derived(
     parseJourneyLines(app.tacsim.journeyWorkshopLines ?? []),
   );
@@ -6187,16 +6179,6 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  stationDeskOpen = true;
-                  runQuery(formatStationsListCommand());
-                }}
-              >
-                Stations
-              </button>
-              <button
-                type="button"
-                class="ghost sm"
-                onclick={() => {
                   journeyWorkshopOpen = true;
                   runQuery(formatJourneyListCommand());
                   readRuns();
@@ -6718,93 +6700,6 @@
                     Inspect Pack
                   </button>
                 </div>
-              </section>
-            {/if}
-
-            {#if stationDeskOpen || parsedStations.hasData}
-              <section class="card-section bay-panel" aria-label="station control">
-                <div class="card-section-head">
-                  <h3>Station Control (+stations · @station)</h3>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatStationsListCommand())}>
-                      My Billets
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatStationShowCommand())}>
-                      Driving Station
-                    </button>
-                  </div>
-                </div>
-
-                {#if parsedStations.latestNotice}
-                  <div class="bay-alert muted">{parsedStations.latestNotice}</div>
-                {/if}
-
-                {#if parsedStations.drivingStatusText}
-                  <div class="bay-alert" aria-label="active driving station lease">
-                    <strong>Station Control:</strong> {parsedStations.drivingStatusText}
-                    {#if parsedStations.drivingUnit && parsedStations.drivingStation}
-                      <button
-                        type="button"
-                        class="sellbtn sm"
-                        onclick={() =>
-                          sendTwice(
-                            formatStationReleaseCommand(
-                              parsedStations.drivingUnit!,
-                              parsedStations.drivingStation!,
-                            ),
-                          )}
-                      >
-                        {twice.armed(formatStationReleaseCommand( parsedStations.drivingUnit, parsedStations.drivingStation, ))
-                          ? "Confirm Release Lease"
-                          : "Release Lease"}
-                      </button>
-                      <button
-                        type="button"
-                        class="ghost sm"
-                        onclick={() => {
-                          const c = formatStationCancelCommand(
-                            parsedStations.drivingUnit!,
-                            parsedStations.drivingStation!,
-                          );
-                          if (c) onCmd(c);
-                        }}
-                      >
-                        Cancel Handoff
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-
-                {#if parsedStations.billets.length > 0}
-                  <div class="treasury-sublist" aria-label="station billets">
-                    {#each parsedStations.billets as b (`${b.unitLabel}:${b.station}`)}
-                      <div class="act-row">
-                        <span>
-                          <strong>{b.unitLabel}</strong> · <code>{b.station}</code> ({b.role})
-                          {#if b.focused} · <strong>[FOCUSED]</strong>{/if}
-                        </span>
-                        {#if b.focusCommand}
-                          <button type="button" class="ghost sm" onclick={() => onCmd(b.focusCommand!)}>
-                            Focus
-                          </button>
-                        {/if}
-                        {#if b.releaseCommand}
-                          <button
-                            type="button"
-                            class="sellbtn sm"
-                            onclick={() =>
-                              sendTwice(b.releaseCommand)}
-                          >
-                            {twice.armed(b.releaseCommand) ? "Confirm Release" : "Release"}
-                          </button>
-                        {/if}
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedStations.billetsEmpty}
-                  <div class="muted">You hold no billets.</div>
-                {/if}
-
               </section>
             {/if}
 

@@ -30,10 +30,8 @@ import {
   buildShipyardHullCommissionScheduler,
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
-  formatStationReleaseCommand,
   parseJourneyLines,
   parseSailingPlanLines,
-  parseStationLines,
   parseTreasuryGovernanceLines,
   parseFleetCustodyLines,
   parseWreckAndLedgerLines,
@@ -210,37 +208,6 @@ describe("the desks", () => {
     expect(parseWreckAndLedgerLines(port.wreckAndLedgerLines).shipMind).toMatchObject({
       state: "sealed", mindName: "Line Sentry", hullName: "Slack Water", licenseId: "42", coreClass: "II", refitBlocked: true,
     });
-  });
-
-  it("build the station commands from the unit's number, which the server prints beside its name (B-080)", () => {
-    const COMMANDS = rust("mush-sim/src/commands.rs");
-    const row = one(COMMANDS, /"(  \{\} \(#\{\}\) — `\{station\}` \(\{role\}\)\{mark\})"/)
-      .replace("{}", "Slack Water").replace("{}", "77").replace("{station}", "helm").replace("{role}", "operator").replace("{mark}", "");
-    const seat = one(COMMANDS, /"(  \{\} — `\{\}` \(seat: you are directing \{\}\) \[FOCUSED\])"/)
-      .replace("{}", "Tally Ho").replace("{}", "gun").replace("{}", "Anya");
-    const STATION = rust("mush-sim/src/station.rs");
-    const driving = one(STATION, /"(You are driving `\{station\}` on \{\} \(#\{\}\)\.)"/)
-      .replace("{station}", "helm").replace("{}", "Slack Water").replace("{}", "77");
-    const { port } = store();
-    answer(port, "+stations", "Your billets:", row, seat);
-    // The desk also shows what \`@station/show\` says.
-    answer(port, "@station/show", driving);
-    const desk = parseStationLines([...port.stationLines, "Your billets:", row, seat, driving]);
-    expect(desk.billets).toMatchObject([
-      {
-        unitLabel: "Slack Water (#77)",
-        focusCommand: "+focus #77/helm",
-        releaseCommand: "@station/release #77/helm",
-        cancelCommand: "@station/cancel #77/helm",
-      },
-      // A crew member's seat is left with \`+seat/leave\`: the server refuses these there.
-      { unitLabel: "Tally Ho", focusCommand: null, releaseCommand: null, cancelCommand: null },
-    ]);
-    expect(desk).toMatchObject({ drivingUnit: "Slack Water (#77)", drivingStation: "helm" });
-    expect(formatStationReleaseCommand(desk.drivingUnit!, desk.drivingStation!)).toBe("@station/release #77/helm");
-    const directing = one(STATION, /"(You are directing \{\} at `\{station\}` on \{\}\.)"/)
-      .replace("{}", "Anya").replace("{station}", "gun").replace("{}", "Tally Ho");
-    expect(parseStationLines([directing]).drivingUnit).toBeNull();
   });
 
   it("drop a list's old rows and its old page mark when the new answer starts (B-081)", () => {

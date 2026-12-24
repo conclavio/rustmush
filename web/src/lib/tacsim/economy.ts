@@ -163,9 +163,6 @@ import {
   SHIP_MIND_SEALED_RE,
   SHIP_MIND_UNFIT_RE,
   SHIP_MIND_UNSEALED_RE,
-  STATION_BILLET_ROW_RE,
-  STATION_DRIVING_RE,
-  STATION_NOTICE_RE,
   TREASURY_ACCOUNT_ROW_RE,
   TREASURY_APPROVAL_ROW_RE,
   TREASURY_CONTRACT_ROW_RE,
@@ -3542,121 +3539,6 @@ export function formatRulesPackShowCommand(
   const cur = (cursor ?? "").trim();
   if (cur && !PACK_ID_REF_RE.test(cur)) return null;
   return cur ? `@tacsim/pack show ${clean} ${cur}` : `@tacsim/pack show ${clean}`;
-}
-
-// ---------------------------------------------------------------------------
-// Wave OM: Station Billet & Lease Control (`+stations`, `@station/show|release|cancel`).
-// ---------------------------------------------------------------------------
-
-export function formatStationsListCommand(): string {
-  return "+stations";
-}
-
-export function formatStationShowCommand(): string {
-  return "@station/show";
-}
-
-export const formatStationReleaseCommand = (unit: string, station: string): string | null =>
-  buildStationCommand("@station/release", unit, station);
-
-export const formatStationCancelCommand = (unit: string, station: string): string | null =>
-  buildStationCommand("@station/cancel", unit, station);
-
-export interface ParsedStationBilletRow {
-  unitLabel: string;
-  station: string;
-  role: string;
-  focused: boolean;
-  focusCommand: string | null;
-  releaseCommand: string | null;
-  cancelCommand: string | null;
-}
-
-export interface ParsedStationDesk {
-  billets: ParsedStationBilletRow[];
-  billetsEmpty: boolean;
-  drivingStatusText: string | null;
-  /** The unit of the station the player drives. A seat of a crew member is left with `+seat/leave`, so it has none. */
-  drivingUnit: string | null;
-  drivingStation: string | null;
-  latestNotice: string | null;
-  hasData: boolean;
-}
-
-export function parseStationLines(lines: readonly string[]): ParsedStationDesk {
-  const billetMap = new Map<string, ParsedStationBilletRow>();
-  let billetsEmpty = false;
-  let drivingStatusText: string | null = null;
-  let drivingUnit: string | null = null;
-  let drivingStation: string | null = null;
-  let latestNotice: string | null = null;
-
-  for (const raw of lines) {
-    const s = (raw ?? "").trim();
-    if (!s) continue;
-
-    if (/^You hold no billets\.$/i.test(s)) {
-      billetMap.clear();
-      billetsEmpty = true;
-      continue;
-    }
-
-    if (/^You are driving no station\.$/i.test(s)) {
-      drivingStatusText = s;
-      drivingUnit = null;
-      drivingStation = null;
-      continue;
-    }
-
-    const mDrv = s.match(STATION_DRIVING_RE);
-    if (mDrv) {
-      drivingStatusText = s;
-      drivingStation = mDrv[1]!.trim();
-      drivingUnit = /^You are directing /i.test(s) ? null : mDrv[2]!.trim();
-      continue;
-    }
-
-    const mBillet = s.match(STATION_BILLET_ROW_RE);
-    if (mBillet) {
-      billetsEmpty = false;
-      const unitLabel = mBillet[1]!.trim();
-      const station = mBillet[2]!.trim();
-      const role = mBillet[3]!.trim();
-      // A crew member's seat that the player directs is listed too. It is left with `+seat/leave`.
-      const ownBillet = !/^seat: /i.test(role);
-      billetMap.set(`${unitLabel}:${station}`, {
-        unitLabel,
-        station,
-        role,
-        focused: Boolean(mBillet[4]),
-        focusCommand: ownBillet ? formatStationFocusCommand(unitLabel, station) : null,
-        releaseCommand: ownBillet ? formatStationReleaseCommand(unitLabel, station) : null,
-        cancelCommand: ownBillet ? formatStationCancelCommand(unitLabel, station) : null,
-      });
-      continue;
-    }
-
-    if (STATION_NOTICE_RE.test(s)) {
-      latestNotice = s;
-    }
-  }
-
-  const billets = [...billetMap.values()];
-  const hasData =
-    billets.length > 0 ||
-    billetsEmpty ||
-    drivingStatusText !== null ||
-    latestNotice !== null;
-
-  return {
-    billets,
-    billetsEmpty,
-    drivingStatusText,
-    drivingUnit,
-    drivingStation,
-    latestNotice,
-    hasData,
-  };
 }
 
 // ---------------------------------------------------------------------------

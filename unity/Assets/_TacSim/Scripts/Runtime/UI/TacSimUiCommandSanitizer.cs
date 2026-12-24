@@ -49,7 +49,6 @@ namespace TacSim.UI
                 case "+ship/orders":
                 case "+ship/hold":
                 case "+coop/statement":
-                case "+stations":
                 case "@account/list":
                 case "@account/show":
                 case "@econ/approvals":
@@ -70,7 +69,6 @@ namespace TacSim.UI
                 case "@inv/show":
                 case "@inv/reservations":
                 case "+ship/captives":
-                case "@station/show":
                 case "@journey":
                 case "@journey/show":
                 case "@journey/plan":

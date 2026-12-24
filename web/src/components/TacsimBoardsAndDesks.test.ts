@@ -85,10 +85,10 @@ describe("a button whose answer is in another tab", () => {
     const { app } = open("trade");
     await fireEvent.click(button("Works & Yard"));
     app.tacsim.modalLog = [];
-    await fireEvent.click(button("Stations"));
+    await fireEvent.click(button("Autonomy & Captives"));
     flushSync();
     const log = screen.getByLabelText("terminal output");
-    expect(log.textContent).toContain("> +stations");
+    expect(log.textContent).toContain("> +ship/posture");
     app.tacsim.observeSys("The desk answers.");
     flushSync();
     expect(log.lastElementChild?.textContent).toBe("The desk answers.");

@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.35", "CL.36", "CL.37", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.35", "CL.36", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -32,7 +32,6 @@ fleetCustody = { functions = ["parseFleetCustodyLines"], units = ["CL.54a", "CL.
 inventoryLots = { functions = ["parseInventoryLotsLines"], units = ["CL.39"] }
 pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["parseSailingPlanLines"], units = ["CL.33"] }
-stations = { functions = ["parseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
 "an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.39"] }
@@ -49,7 +48,6 @@ journeyWorkshop = { functions = ["foldJourneyLines", "parseJourneyLines"], units
 miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["foldSailingOrderLines"], units = ["CL.33"] }
-stations = { functions = ["foldStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
@@ -82,7 +80,6 @@ wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36b", "
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.36b" = ["+ship/mind"]
-"CL.38a" = ["@station/show", "+stations"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1/permissions", "+tv/2/permissions", "+tv/3/permissions",
   "+tv/4/permissions", "+tv/permissions",
@@ -109,7 +106,6 @@ journeyWorkshop = { functions = ["ParseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["ParseSailingPlanLines"], units = ["CL.33"] }
-stations = { functions = ["ParseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
@@ -165,7 +161,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.36b" = ["+ship/mind"]
-"CL.38a" = ["@station/show", "+stations"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1", "+tv/1/permissions", "+tv/2", "+tv/2/permissions", "+tv/3",
   "+tv/3/permissions", "+tv/4", "+tv/4/permissions", "+tv/permissions",

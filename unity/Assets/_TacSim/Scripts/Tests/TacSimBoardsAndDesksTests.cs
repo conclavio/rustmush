@@ -224,20 +224,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AStationIsNamedByItsUnitsNumber()
-        {
-            string commands = ShippedLane.Rust("mush-sim/src/commands.rs"), station = ShippedLane.Rust("mush-sim/src/station.rs");
-            string row = One(commands, @"""  (\{\} \(#\{\}\) — `\{station\}` \(\{role\}\)\{mark\})""")
-                .Replace("{} (#{})", "Slack Water (#77)").Replace("{station}", "helm").Replace("{role}", "operator").Replace("{mark}", string.Empty);
-            string driving = One(station, @"""(You are driving `\{station\}` on \{\} \(#\{\}\)\.)""")
-                .Replace("{station}", "helm").Replace("{} (#{})", "Slack Water (#77)");
-            var desk = TacSimEconomyParsers.ParseStationLines(new[] { "Your billets:", "  " + row, driving });
-            Assert.AreEqual(("+focus #77/helm", "@station/release #77/helm", "@station/cancel #77/helm"),
-                (desk.Billets[0].FocusCommand, desk.Billets[0].ReleaseCommand, desk.Billets[0].CancelCommand), "B-080");
-            Assert.AreEqual("@station/release #77/helm", TacSimEconomyParsers.FormatStationReleaseCommand(desk.DrivingUnit, desk.DrivingStation), "B-080");
-        }
-
-        [Test]
         public void TheOreOfAnotherPortIsJudgedByNoCeresBuyer()
         {
             string ore = Quote("ceres", "bid", 7000L, 240) + "," + Quote("stickney", "bid", 6000L, 40);

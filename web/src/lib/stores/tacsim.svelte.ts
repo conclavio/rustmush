@@ -38,7 +38,6 @@ import {
   foldFleetCustodyLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
-  foldStationLines,
   foldJourneyLines,
   foldCampaignForcesAndOpsLines,
   deskListOf,
@@ -148,7 +147,6 @@ export type PendingSysParserFamily =
   | "fleetCustody"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
-  | "stations"
   | "journeyWorkshop"
   | "campaignForcesOps"
   | "inventoryLots"
@@ -281,10 +279,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@station/cancel"
   ) {
     out.push("autonomyAndCaptives");
-    if (head.startsWith("@station/")) out.push("stations");
-  }
-  else if (head === "@station/show") {
-    out.push("stations");
   }
   else if (head === "@journey" || head.startsWith("@journey/")) out.push("journeyWorkshop");
   else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
@@ -301,7 +295,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+registry" ||
     head.startsWith("+registry/")
   ) out.push("miningClaims");
-  else if (head === "+stations") out.push("stations");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   return out;
 }
@@ -366,8 +359,6 @@ export class TacsimPortStore {
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
-  /** Wave OM: Latest `+stations` & `@station/*` lines. */
-  stationLines = $state<string[]>([]);
   /** Wave ON: Latest `@journey/*` lines. */
   journeyWorkshopLines = $state<string[]>([]);
   /** Wave OP: Latest `@op/*` lines. */
@@ -660,7 +651,6 @@ export class TacsimPortStore {
     this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
-    this.stationLines = [];
     this.journeyWorkshopLines = [];
     this.campaignForcesOpsLines = [];
     this.inventoryLotsLines = [];
@@ -1166,14 +1156,6 @@ export class TacsimPortStore {
       if (au !== null) {
         this.autonomyAndCaptivesLines = au;
         markConsumed(pAutonomy);
-      }
-    }
-    const pStations = pending("stations");
-    if (pStations) {
-      const stations = foldStationLines(this.stationLines, line);
-      if (stations !== null) {
-        this.stationLines = stations;
-        markConsumed(pStations);
       }
     }
     const pJourneyWorkshop = pending("journeyWorkshop");

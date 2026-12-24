@@ -1313,28 +1313,6 @@ export function foldAutonomyAndCaptivesLines(
   return [...existing.slice(-79), s];
 }
 
-export const STATION_BILLET_ROW_RE = /^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$/i;
-export const STATION_DRIVING_RE = /^You are (?:directing .+? at|driving)\s+`([^`]+)`\s+on\s+(.+?)\.$/i;
-export const STATION_NOTICE_RE = /^(?:You hold no billets\.|You are driving no station\.)/i;
-
-export function foldStationLines(existing: readonly string[], rawLine: string): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!s) return null;
-  const recognized =
-    /^Your billets:$/i.test(s) ||
-    STATION_BILLET_ROW_RE.test(s) ||
-    STATION_DRIVING_RE.test(s) ||
-    STATION_NOTICE_RE.test(s);
-  if (!recognized) return null;
-  if (/^Your billets:$/i.test(s)) {
-    const filtered = existing.filter(
-      (line) => !STATION_BILLET_ROW_RE.test(line.trim()) && !/^You hold no billets\.$/i.test(line.trim()),
-    );
-    return [...filtered.slice(-95), s];
-  }
-  return [...existing.slice(-95), s];
-}
-
 export interface ParsedCarrierJourneyRow {
   id: string;
   carrier: string;

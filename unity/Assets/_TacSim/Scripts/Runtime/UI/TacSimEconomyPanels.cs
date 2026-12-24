@@ -419,14 +419,6 @@ namespace TacSim.UI
         private Button _rulesPackListBtn;
         private Button _rulesPackShowBtn;
         public bool IsCorridorAtlasOpen => _corridorAtlasPanel != null && _corridorAtlasPanel.activeSelf;
-        // Wave OM: Station Control
-        private GameObject _stationPanel;
-        private Button _stationDrivingReleaseBtn;
-        private Button _stationDrivingCancelBtn;
-        public ParsedStationDesk LatestStations { get; private set; } = new ParsedStationDesk();
-        public string StationSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsStationDeskOpen => _stationPanel != null && _stationPanel.activeSelf;
-        public int ParsedStationBilletCount => LatestStations != null ? LatestStations.Billets.Count : 0;
         // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
         private GameObject _journeyMindPanel;
         private InputField _journeyCarrierInput;
@@ -1408,26 +1400,6 @@ namespace TacSim.UI
             if (_corridorAtlasPanel == null) return;
             _corridorAtlasPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
-        }
-
-        public void SetStationDeskOpen(bool open)
-        {
-            if (_stationPanel == null) return;
-            _stationPanel.SetActive(open);
-            UpdateIndustryVerticalLayout();
-        }
-
-        public bool TriggerStationActionForTests(string action)
-        {
-            Button btn = (action ?? string.Empty).Trim().ToLowerInvariant() switch
-            {
-                "release_driving" => _stationDrivingReleaseBtn,
-                "cancel_driving" => _stationDrivingCancelBtn,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
         }
 
         public void SetJourneyWorkshopOpen(bool open)
@@ -2724,11 +2696,6 @@ namespace TacSim.UI
             if (_wreckLedgerPanel != null) _wreckLedgerPanel.SetActive(false);
             if (_autonomyCaptivesPanel != null) _autonomyCaptivesPanel.SetActive(false);
             if (_corridorAtlasPanel != null) _corridorAtlasPanel.SetActive(false);
-            if (_stationPanel != null) _stationPanel.SetActive(false);
-            LatestStations = new ParsedStationDesk();
-            StationSummarySnapshot = string.Empty;
-            _stationDrivingReleaseBtn = null;
-            _stationDrivingCancelBtn = null;
             if (_journeyMindPanel != null) _journeyMindPanel.SetActive(false);
             LatestJourneyWorkshop = new ParsedJourneyDesk();
             if (_campaignForcesOpsPanel != null) _campaignForcesOpsPanel.SetActive(false);
@@ -3623,12 +3590,6 @@ namespace TacSim.UI
                 var rt = _corridorAtlasPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
-            }
-            if (_stationPanel != null && _stationPanel.activeSelf)
-            {
-                var rt = _stationPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
-                y -= 42f;
             }
             if (_journeyMindPanel != null && _journeyMindPanel.activeSelf)
             {
@@ -4577,12 +4538,6 @@ namespace TacSim.UI
             CreateButton(topRow, "Atlas/Clock", new Color(0.26f, 0.34f, 0.52f), () => SetCorridorAtlasOpen(!IsCorridorAtlasOpen));
             CreateButton(topRow, "Mind Market", new Color(0.32f, 0.24f, 0.50f), () => OpenMindTerminal(MindTerminalTab.Market));
             CreateButton(topRow, "Mind Workshop", new Color(0.26f, 0.26f, 0.50f), () => OpenMindTerminal(MindTerminalTab.Workshop));
-            CreateButton(topRow, "Stations", new Color(0.18f, 0.36f, 0.48f), () =>
-            {
-                bool open = !IsStationDeskOpen;
-                SetStationDeskOpen(open);
-                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatStationsListCommand());
-            });
             CreateButton(topRow, "Journeys/Bench", new Color(0.24f, 0.32f, 0.52f), () =>
             {
                 bool open = !IsJourneyWorkshopOpen;
@@ -4814,13 +4769,6 @@ namespace TacSim.UI
                 if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
             });
             _corridorAtlasPanel.SetActive(false);
-
-            // Wave OM: Station Control
-            _stationPanel = CreatePanel(IndustryTabBody.transform, "StationPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.05f, 0.13f, 0.22f, 0.96f));
-            var stRow = CreateRow(_stationPanel.transform, "StationRow", -32f, -4f);
-            CreateButton(stRow, "Billets", new Color(0.18f, 0.40f, 0.46f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatStationsListCommand()));
-            CreateButton(stRow, "Driving", new Color(0.24f, 0.34f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatStationShowCommand()));
-            _stationPanel.SetActive(false);
 
             // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
             _journeyMindPanel = CreatePanel(IndustryTabBody.transform, "JourneyAndMindWorkshopPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.22f, 0.96f));
@@ -6350,13 +6298,12 @@ namespace TacSim.UI
         {
             var wrkDesk = TacSimEconomyParsers.ParseWreckAndLedgerLines(echoLines);
             var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(echoLines);
-            var stationDesk = TacSimEconomyParsers.ParseStationLines(echoLines);
             var journeyMindDesk = TacSimEconomyParsers.ParseJourneyLines(echoLines);
             var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
             var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ulong data = TacSimDrawnData.Digest(
                 BayDrawnFrom(), WorksDrawnFrom(), wrkDesk, autoDesk,
-                stationDesk, journeyMindDesk, campaignDesk,
+                journeyMindDesk, campaignDesk,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
                 IsJourneyWorkshopOpen ? DrawnFrom(_provingFeed) : null, IsJourneyWorkshopOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
@@ -6372,8 +6319,6 @@ namespace TacSim.UI
             WreckAndLedgerSummarySnapshot = string.Empty;
             LatestAutonomyDesk = autoDesk;
             AutonomySummarySnapshot = string.Empty;
-            LatestStations = stationDesk;
-            StationSummarySnapshot = string.Empty;
             LatestJourneyWorkshop = journeyMindDesk;
             JourneyWorkshopSummarySnapshot = string.Empty;
             _journeyCommitPlannedBtn = null;
@@ -6384,8 +6329,6 @@ namespace TacSim.UI
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opCardActivateBtns.Clear();
             _opCardConcedeBtns.Clear();
-            _stationDrivingReleaseBtn = null;
-            _stationDrivingCancelBtn = null;
             _captiveReleaseBtns.Clear();
             _cabFocusBtn = null;
             _cabHandoffBtn = null;
@@ -6645,7 +6588,7 @@ namespace TacSim.UI
             _spaceRcsMarketBtn = null;
             
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (!_bayFeed.IsShown && !wrkDesk.HasData && !autoDesk.HasData && !stationDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
+            if (!_bayFeed.IsShown && !wrkDesk.HasData && !autoDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -6802,33 +6745,6 @@ namespace TacSim.UI
                         sends: () => relCmd);
                     SetRect(relBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-6f, -4f));
                     _captiveReleaseBtns[cid] = relBtn;
-                }
-            }
-
-            // Wave OM: Station Lease Control cards
-            if (stationDesk.HasData)
-            {
-                if (stationDesk.Billets.Count > 0) StationSummarySnapshot = $"Billets: {stationDesk.Billets.Count}";
-
-                if (!string.IsNullOrEmpty(stationDesk.DrivingStatusText))
-                {
-                    var sc = CreateCardRow(_industryOrderCardsRoot, "StationDrivingCard", new Color(0.10f, 0.24f, 0.30f, 0.95f), 38f);
-                    var sl = CreateText(sc.transform, $"[STATION] {stationDesk.DrivingStatusText}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(sl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-202f, -2f));
-                    if (!string.IsNullOrEmpty(stationDesk.DrivingUnit) && !string.IsNullOrEmpty(stationDesk.DrivingStation))
-                    {
-                        string relCmd = TacSimEconomyParsers.FormatStationReleaseCommand(stationDesk.DrivingUnit, stationDesk.DrivingStation);
-                        string canCmd = TacSimEconomyParsers.FormatStationCancelCommand(stationDesk.DrivingUnit, stationDesk.DrivingStation);
-                        _stationDrivingReleaseBtn = CreateConfirmButton(sc.transform, "RELEASE", "CONFIRM", new Color(0.52f, 0.20f, 0.22f),
-                            () => NotifyIndustryConfirm(relCmd),
-                            () => relCmd);
-                        SetRect(_stationDrivingReleaseBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-196f, 4f), new Vector2(-106f, -4f));
-                        _stationDrivingCancelBtn = CreateButton(sc.transform, "CANCEL", new Color(0.24f, 0.34f, 0.48f), () =>
-                        {
-                            if (!string.IsNullOrEmpty(canCmd)) _emitCommand?.Invoke(canCmd);
-                        });
-                        SetRect(_stationDrivingCancelBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
-                    }
                 }
             }
 

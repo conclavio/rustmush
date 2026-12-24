@@ -75,12 +75,6 @@ import {
   formatRulesPackShowCommand,
   formatWorldTimeShowCommand,
   SHIPPED_CORRIDOR_PRESETS,
-  formatStationCancelCommand,
-  formatStationReleaseCommand,
-  foldStationLines,
-  formatStationShowCommand,
-  parseStationLines,
-  formatStationsListCommand,
   foldJourneyLines,
   formatJourneyListCommand,
   formatJourneyPlanCommand,
@@ -1653,32 +1647,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatRulesPackShowCommand("tacsim.lane.ceres_phobos@1", "ceres_stickney")).toBe(
       "@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney",
     );
-  });
-
-  it("Wave OM: formats +stations/@station/* commands and parses server replies", () => {
-    expect(formatStationsListCommand()).toBe("+stations");
-    expect(formatStationShowCommand()).toBe("@station/show");
-    expect(formatStationReleaseCommand("88", "helm")).toBe("@station/release #88/helm");
-    expect(formatStationCancelCommand("88", "helm")).toBe("@station/cancel #88/helm");
-
-    const rawLines = [
-      "Your billets:",
-      "  Occator Rig (#88) — `helm` (operator) [FOCUSED]",
-      "You are driving `helm` on Occator Rig (#88).",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldStationLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    const desk = parseStationLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.billets).toHaveLength(1);
-    expect(desk.billets[0]?.focused).toBe(true);
-    expect(desk.billets[0]?.releaseCommand).toBe("@station/release #88/helm");
-    expect(desk.drivingUnit).toBe("Occator Rig (#88)");
-    expect(desk.drivingStation).toBe("helm");
   });
 
   it("Wave ON: formats @journey/* & @mind/* proving/doctrine commands and parses the journeys", () => {

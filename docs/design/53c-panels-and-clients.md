@@ -1959,10 +1959,10 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Done when | a void offer stays open while the player goes through both tabs | a captive past the bound can ask for extraction on both clients |
 
 **Built, with these differences (CL.38a).** Each of these holds on all three clients where none is named:
-- **`parseStationLines` and its twin are left.** They are read by the trade window alone, whose files another lane held.
-  Everything that this desk does is in the Squad window now but for `@station/cancel`, which has no gate. So the desk in
-  the trade window can go whole, with the family `stations` and the hidden commands `+stations` and `@station/show`, and
-  CL.38a comes to `landed` then.
+- **The Station Control desk of the trade window is gone whole** (TL1), with the family `stations` and the hidden commands
+  `+stations` and `@station/show`. The Squad window has all of it but `@station/cancel`, which has no gate: who wants to
+  withdraw a handoff that nobody has answered yet types `@station/cancel <unit>/<station>` on the command line.
+  `help @station` says so.
 - **The client knows of a void offer when no window is open.** It asks for `active_fields` from the first hint that names
   the section, whatever is on the screen, because a question that some other window sends as a command would end the offer.
   This is the one exception to rule 2 of §4. While an offer is open no client sends a question of its own, on any tab. The

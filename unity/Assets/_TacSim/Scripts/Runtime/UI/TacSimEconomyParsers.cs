@@ -4130,6 +4130,8 @@ namespace TacSim.UI
 
         public static string FormatStationHandoffCommand(string unit, string station) => FormatStationCommand("@station/handoff", unit, station);
 
+        public static string FormatStationReleaseCommand(string unit, string station) => FormatStationCommand("@station/release", unit, station);
+
         /// <summary>The posture a rig holds, from any answer of the server to `+tv/&lt;n&gt; posture` that names it.</summary>
         public static bool TryReadRigPosture(string line, out int slot, out string posture)
         {
@@ -4414,109 +4416,6 @@ namespace TacSim.UI
         {
             string code = (cursorCode ?? string.Empty).Trim();
             return RxMindListingCode.IsMatch(code) ? $"+minds/next {code}" : string.Empty;
-        }
-
-        // ── Wave OM: Station Control ──
-
-        private static readonly Regex RxStationBilletRow = new Regex(
-            @"^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxStationDriving = new Regex(
-            @"^You are (?:directing .+? at|driving)\s+`([^`]+)`\s+on\s+(.+?)\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static readonly Regex RxStationNotice = new Regex(
-            @"^(?:You hold no billets\.|You are driving no station\.)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        public static string FormatStationsListCommand() => "+stations";
-        public static string FormatStationShowCommand() => "@station/show";
-
-        public static string FormatStationReleaseCommand(string unit, string station) => FormatStationCommand("@station/release", unit, station);
-
-        public static string FormatStationCancelCommand(string unit, string station) => FormatStationCommand("@station/cancel", unit, station);
-
-        public static ParsedStationDesk ParseStationLines(IEnumerable<string> lines)
-        {
-            var desk = new ParsedStationDesk();
-            if (lines == null) return desk;
-
-            var billetMap = new Dictionary<string, ParsedStationBilletRow>(StringComparer.Ordinal);
-            var billetOrder = new List<string>();
-
-            foreach (string rawLine in lines)
-            {
-                if (string.IsNullOrWhiteSpace(rawLine)) continue;
-                string[] parts = rawLine.Replace("\r", string.Empty).Split('\n');
-                for (int p = 0; p < parts.Length; p++)
-                {
-                    string s = TacSimEconomyPanels.StripRichTags(parts[p]).Trim();
-                    if (string.IsNullOrEmpty(s)) continue;
-
-                    if (string.Equals(s, "You hold no billets.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        billetMap.Clear();
-                        billetOrder.Clear();
-                        desk.BilletsEmpty = true;
-                        continue;
-                    }
-
-                    if (string.Equals(s, "You are driving no station.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        desk.DrivingStatusText = s;
-                        desk.DrivingUnit = string.Empty;
-                        desk.DrivingStation = string.Empty;
-                        continue;
-                    }
-
-                    var mDrv = RxStationDriving.Match(s);
-                    if (mDrv.Success)
-                    {
-                        desk.DrivingStatusText = s;
-                        desk.DrivingStation = mDrv.Groups[1].Value.Trim();
-                        desk.DrivingUnit = s.StartsWith("You are directing ", StringComparison.OrdinalIgnoreCase)
-                            ? string.Empty
-                            : mDrv.Groups[2].Value.Trim();
-                        continue;
-                    }
-
-                    var mBil = RxStationBilletRow.Match(s);
-                    if (mBil.Success)
-                    {
-                        desk.BilletsEmpty = false;
-                        string uLbl = mBil.Groups[1].Value.Trim();
-                        string st = mBil.Groups[2].Value.Trim();
-                        string role = mBil.Groups[3].Value.Trim();
-                        // A crew member's seat that the player directs is listed too. It is left with `+seat/leave`.
-                        bool ownBillet = !role.StartsWith("seat: ", StringComparison.OrdinalIgnoreCase);
-                        string key = $"{uLbl}:{st}";
-                        if (!billetMap.ContainsKey(key)) billetOrder.Add(key);
-                        billetMap[key] = new ParsedStationBilletRow
-                        {
-                            UnitLabel = uLbl,
-                            Station = st,
-                            Role = role,
-                            Focused = mBil.Groups[4].Success && !string.IsNullOrEmpty(mBil.Groups[4].Value),
-                            FocusCommand = ownBillet ? FormatStationFocusCommand(uLbl, st) : string.Empty,
-                            ReleaseCommand = ownBillet ? FormatStationReleaseCommand(uLbl, st) : string.Empty,
-                            CancelCommand = ownBillet ? FormatStationCancelCommand(uLbl, st) : string.Empty
-                        };
-                        continue;
-                    }
-
-                    if (RxStationNotice.IsMatch(s))
-                        desk.LatestNotice = s;
-                }
-            }
-
-            for (int i = 0; i < billetOrder.Count; i++) desk.Billets.Add(billetMap[billetOrder[i]]);
-
-            desk.HasData = desk.Billets.Count > 0 ||
-                           desk.BilletsEmpty ||
-                           !string.IsNullOrEmpty(desk.DrivingStatusText) ||
-                           !string.IsNullOrEmpty(desk.LatestNotice);
-            return desk;
         }
 
         // -------------------------------------------------------------------
@@ -15724,29 +15623,6 @@ namespace TacSim.UI
         public List<ParsedRigPostureRow> RigPostures { get; } = new List<ParsedRigPostureRow>();
         public List<ParsedRigLoanRow> RigLoans { get; } = new List<ParsedRigLoanRow>();
         public List<ParsedShipCaptiveRow> Captives { get; } = new List<ParsedShipCaptiveRow>();
-    }
-
-    public sealed class ParsedStationBilletRow
-    {
-        public string UnitLabel = string.Empty;
-        public string Station = string.Empty;
-        public string Role = string.Empty;
-        public bool Focused;
-        public string FocusCommand = string.Empty;
-        public string ReleaseCommand = string.Empty;
-        public string CancelCommand = string.Empty;
-    }
-
-    public sealed class ParsedStationDesk
-    {
-        public bool HasData;
-        public bool BilletsEmpty;
-        public string DrivingStatusText = string.Empty;
-        /// <summary>The unit of the station the player drives. A crew member's seat is left with `+seat/leave`, so it has none.</summary>
-        public string DrivingUnit = string.Empty;
-        public string DrivingStation = string.Empty;
-        public string LatestNotice = string.Empty;
-        public List<ParsedStationBilletRow> Billets { get; } = new List<ParsedStationBilletRow>();
     }
 
     public sealed class ParsedCarrierJourneyRow
