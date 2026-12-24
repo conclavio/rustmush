@@ -24,9 +24,11 @@ use mush_org::PrincipalId;
 
 use crate::port::berth::{berth_billed, berth_debtor_for};
 use crate::port::credit::own_account;
+use crate::port::epoch::EpochKey;
+use crate::port::families::PortHandles;
 use crate::port::locker::{Locker, locker_of};
 use crate::port::market::governed_hold;
-use crate::port::ship::{Berth, Sails, berth_of, gallery_names, gallery_port};
+use crate::port::ship::{Berth, Sails, berth_of, command_refusal, gallery_names, gallery_port};
 use crate::port::voyage::Voyage;
 use crate::port_trade_feed::resolve_actor_venue;
 use crate::store::TacsimStore;
@@ -228,6 +230,38 @@ pub(crate) fn posture_changed(w: &mut World, hull: ObjId) {
     });
 }
 
+/// The ships of which `ev` says that a record of their mind was written: the epoch record, which has
+/// the claim that was asked for, or the claim itself, as the Registry opened or closed it.
+fn minds_written(w: &World, ev: &WorldEvent) -> Vec<ObjId> {
+    let WorldEvent::ActionStateChanged {
+        owner,
+        family,
+        keys,
+    } = ev
+    else {
+        return Vec::new();
+    };
+    let epochs = w
+        .module_state::<PortHandles>()
+        .map(|handles| &handles.families.epochs);
+    if epochs.is_some_and(|epochs| owner == epochs.owner() && family == epochs.descriptor().id()) {
+        let ships = keys.iter().filter_map(|key| EpochKey::parse(key));
+        return ships.map(|key| key.0).collect();
+    }
+    crate::surface::mind_claim::host_of(w)
+        .map_or_else(Vec::new, |host| host.units_written(w, owner, family, keys))
+}
+
+/// **What is written of a mind aboard `hull` changed.** `port.fleet` tells it as `+ship/mind` does,
+/// to the one whose `+ship` commands go to her, so nobody else is told.
+fn mind_changed(w: &mut World, hull: ObjId) {
+    tell(w, everybody(w), |marks, w, sails| {
+        if command_refusal(w, sails, hull).is_none() {
+            marks.hulls.mark(w, sails.actor);
+        }
+    });
+}
+
 /// **The debt `id` was made, paid or ended.** When it is for the berth of a ship, those who may see her
 /// and read what is owed for her are told. The charge itself, which repeats, is in no row of hers.
 fn berth_debt_changed(w: &mut World, id: ObligationId) {
@@ -247,9 +281,12 @@ fn berth_debt_changed(w: &mut World, id: ObligationId) {
 
 // ---- goods and money --------------------------------------------------------
 
-/// A commit is live: what it did to goods, and to money.
+/// A commit is live: what it did to goods, to money, and to the mind aboard a ship.
 fn commit_landed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     money_moved(ctx.w);
+    for ship in minds_written(ctx.w, ev) {
+        mind_changed(ctx.w, ship);
+    }
     let places = match ctx.w.module_state::<InventoryHandles>() {
         Some(handles) => mush_inventory::changed_places(ctx, &handles.0, ev),
         None => return,

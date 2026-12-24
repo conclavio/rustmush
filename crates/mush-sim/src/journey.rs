@@ -699,6 +699,14 @@ pub trait CarrierHooks: Send + Sync {
         let _ = (ctx, host);
     }
 
+    /// The passage of `host` stopped or goes on again outside a boundary and an arrival: the clock
+    /// stopped it, staff diverted it, or staff placed her or took her away. Called after the change,
+    /// and never at boot (R9). [`crate::fail_carrier_journey`] and
+    /// [`crate::resume_carrier_journey`] leave it to their caller, who has more to write.
+    fn passage_changed(&self, ctx: &mut Ctx<'_>, host: ObjId) {
+        let _ = (ctx, host);
+    }
+
     /// Asked by player-facing `egress` / `disembark` before leaving an interior
     /// `space`: `Some(why)` refuses the egress with `why`. World-only, like the rest.
     fn refuse_egress(&self, w: &World, actor: ObjId, space: ObjId) -> Option<String> {
@@ -718,6 +726,15 @@ pub(crate) fn operator_restraint(w: &World, actor: ObjId) -> Option<String> {
 pub(crate) fn helm_changed(ctx: &mut Ctx<'_>, host: ObjId) {
     if let Some(hooks) = carrier_hooks(ctx.w) {
         hooks.helm_changed(ctx, host);
+    }
+}
+
+/// Tell the installed carrier hooks that the passage of `host` stopped or goes on
+/// ([`CarrierHooks::passage_changed`]), and that what steers her changed with it.
+pub(crate) fn passage_changed(ctx: &mut Ctx<'_>, host: ObjId) {
+    helm_changed(ctx, host);
+    if let Some(hooks) = carrier_hooks(ctx.w) {
+        hooks.passage_changed(ctx, host);
     }
 }
 
@@ -1821,7 +1838,7 @@ fn fail_and_tell(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str, source: 
     let root = journey.root;
     let step = fail(ctx, journey, why);
     if source == Source::Tick {
-        helm_changed(ctx, root);
+        passage_changed(ctx, root);
     }
     step
 }

@@ -855,6 +855,96 @@ fn a_voyage_is_told_to_those_who_read_it() {
     assert_eq!(home, [her_own, aboard, seen]);
 }
 
+/// **A voyage that stops, and one that goes on again, is told to those who read it**, as each of its
+/// stages is: when the clock stops it because nobody can place her at her port, when staff divert her,
+/// and when staff place a stopped ship at a berth, which her gallery sees too. A captain elsewhere is
+/// told nothing.
+#[test]
+fn a_voyage_that_stops_or_goes_on_is_told_to_those_who_read_it() {
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
+    let (stranger, _) = prospector(&mut rig, "Stranger", 302, "Grey Tern");
+    let (bystander, _) = prospector(&mut rig, "Bystander", 303, "Slow Heron");
+    let hull = ObjId(row.hull);
+    load(&mut rig, &row, 40, 40, 9_100);
+    board(&mut rig, captain);
+    let gallery = station_room(&rig.tw, "ceres_port", "room.c01_berth_gallery");
+    teleport(&mut rig.tw, bystander, gallery);
+    let (mate, guest) = (
+        beside(&mut rig, "Mate", captain),
+        beside(&mut rig, "Guest", captain),
+    );
+    seat(&mut rig, hull, mate);
+    let _ = open_site(&mut rig, "ahuna_port");
+    let people = [
+        ("captain", captain),
+        ("mate", mate),
+        ("guest", guest),
+        ("bystander", bystander),
+        ("stranger", stranger),
+    ];
+    let place = |rig: &Rig, entry: &str| {
+        let store = rig.tw.world().module_state::<tacsim::TacsimStore>();
+        let map = store.and_then(|store| store.port_maps().find(|map| map.entry.as_str() == entry));
+        let map = map.expect("the port");
+        (map.host.expect("a host"), map.domain.expect("a domain"))
+    };
+    let (ahuna, there) = place(&rig, "ahuna_port");
+    let (_, ceres) = place(&rig, "ceres_port");
+    let stopped = |rig: &mut Rig| {
+        let asked = json!({ "sections": ["hulls"], "hull_id": hull.to_string() });
+        let frame = pull(
+            rig,
+            captain,
+            tacsim::port_fleet_feed::PORT_FLEET_FEED,
+            asked,
+        );
+        frame["hulls"]["rows"][0]["voyage"]["stopped_text"].is_string()
+    };
+    let arrive = |rig: &mut Rig| {
+        let book = rig.tw.world().module_state::<mush_sim::JourneyBook>();
+        let journey = book.and_then(|book| book.get(hull)).expect("a journey");
+        let at = journey.arrival_at().expect("an arrival");
+        let _ = to_ic(rig, at);
+    };
+    let readers = [
+        ("port.fleet/hulls", vec!["captain", "mate"]),
+        ("port.trade/ship", vec!["captain", "mate", "guest"]),
+    ];
+
+    let _ = file_and_launch(&mut rig, captain, hull, "+ship/undock ahuna");
+    fire_landing(&mut rig);
+    let shut = |rig: &mut Rig, verb: &str| {
+        let _ = run(&mut rig.tw, GOD, &format!("@domain/{verb} {there}"));
+    };
+    shut(&mut rig, "pause");
+    let heard = told(&mut rig, &people, &VOYAGE, arrive);
+    assert_eq!(heard, readers, "the clock stops her");
+    assert!(stopped(&mut rig));
+
+    shut(&mut rig, "resume");
+    let on = told(&mut rig, &people, &VOYAGE, |rig| {
+        let divert = format!("@journey/divert #{}=detour #{ahuna}:600", hull.0);
+        let said = run(&mut rig.tw, GOD, &divert);
+        assert!(said.contains("is diverted onto"), "{said}");
+    });
+    assert_eq!(on, readers, "staff send her on");
+    assert!(!stopped(&mut rig));
+
+    shut(&mut rig, "pause");
+    let heard = told(&mut rig, &people, &VOYAGE, arrive);
+    assert_eq!(heard, readers, "and the clock stops her again");
+    let berthed = told(&mut rig, &people, &VOYAGE, |rig| {
+        let line = format!("@spatial/place/domain #{}={ceres}", hull.0);
+        let said = run(&mut rig.tw, GOD, &line);
+        assert!(said.contains("Placed"), "{said}");
+    });
+    let [hulls, ship] = readers;
+    let seen = ("port.trade/berth", vec!["bystander"]);
+    assert_eq!(berthed, [hulls, ship, seen], "staff berth her");
+    assert!(!stopped(&mut rig));
+}
+
 /// **When one officer of an organization takes its ship, the others are told that she is gone from
 /// their list**: once each, for the sections where they had her. The roster of every port's gallery
 /// shows whoever stands there which ship is theirs, so it changes for them too, wherever she is. When

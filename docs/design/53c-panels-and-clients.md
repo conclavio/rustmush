@@ -613,8 +613,11 @@ typed rows, 32 at most.
   takes that list whole.
 - **`mind` goes to whoever `+ship/mind` answers,** and is null in the row of every other ship and for a captive. An
   `unfit` mind has no `license_id`, because the command prints none.
-- **A mind's state changes in the ship's epoch record and in the claim book,** some seconds after the command. So when
-  `hulls` is counted (CL.19b), its mark must stand beside both.
+- **A mind's state changes in the ship's epoch record and in the claim book,** some seconds after the command. The mark
+  of `hulls` listens to both: `minds_written` in `T/panel_marks.rs` reads the key of the epoch, and asks the IC host
+  which units the claims are on. It goes to whoever `command_refusal` does not refuse, as `mind` does. `port.trade`
+  tells nothing of a mind, so its `ship` is not counted. Not told: that a mind no longer fits. No record says it until
+  the port has asked to close its claim, some seconds later.
 
 ### 3.9 CL.26 — `port.operations`, and the quarry's frames
 
@@ -1134,6 +1137,12 @@ reads none of it.
 - **`stopped_text` is the reason alone.** The rest of the anomaly is commands, and the error that can stand in it in
   brackets names objects and commands of staff. How to recover the cargo is for `port.finance/vaults` to say (CL.48a).
 - **A ship that was towed or placed at a port has neither,** though the record of the stopped journey stays.
+- **`hulls` and `port.trade/ship` are counted at every stop and start** outside a waypoint and an arrival. The space
+  tick told of a fight that disabled her or let her go. `passage_changed`, a new hook of `mush-sim`, tells of the rest:
+  a journey that the clock stopped, a divert, and staff who place her or take her away. The gallery of the berth where
+  staff place her is told too. Not told: that a picket holds her, because her arrival then moves with every tick and
+  nothing in the row says that she is held. Nor that staff wake or stand down the whole domain she is bound for
+  (`write_journey_promotion` in `crates/mush-sim/src/tick.rs`), which holds and lets go of a ship the same way.
 
 ### 3.22 CL.51 — one letter (`mail`)
 
@@ -1222,7 +1231,8 @@ changed for this reader.
 | `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends for every change of an asset, a theft report too. It says neither which change nor to whom the thing was assigned before, so it gets both. `set_asset_frozen:1154` there sends nothing today, and needs it too | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |
 | `port.finance/vaults` | `create_vault:1134`, `set_vault_status:1257`, `rehome_vault:1286` in `crates/mush-economy/src/api.rs`. They need an event of their own | who may view the vault |
 | `port.network/relay_foundry` | `save:271` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | the one who acted, and the owner whom the receipt names. Somebody who only stands at a mount gets none |
-| `port.fleet/hulls`, for a voyage that stops | the two calls in `T/space/tick.rs:4452` and `:4580` | whoever may see the hull. The owner of her vaults gets one for `port.finance/vaults` too |
+| `port.fleet/hulls`, for her mind | `ActionStateChanged` for the ship's epoch and for the claims of the Roll | whoever commands her and is not held captive |
+| `port.fleet/hulls` and `port.trade/ship`, for a voyage that stops or goes on | the calls in `T/space/tick.rs` after `fail_carrier_journey` and `resume_carrier_journey`; `passage_changed` in `T/composition/sim_routes.rs` | whoever may see the hull. The owner of her vaults gets one for `port.finance/vaults` too |
 
 `ActionStateChanged` already carries the keys of the records that changed (`crates/mush-core/src/module.rs:1021`), so
 a module can tell whose they are. **Goods are the exception.** Their key is a hash of the place and the good

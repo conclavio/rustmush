@@ -74,7 +74,21 @@ fn put_cursor(rig: &mut Rig, hull: ObjId, cursor: ClaimCursor) {
     }
     .expect("the record");
     let (_, install) = txn.prepare().expect("prepares").into_parts();
-    engine.install_prepared_action(install).expect("installs");
+    let _ = rig.tw.install_prepared_action_announcing(install);
+}
+
+/// How often each of `people` was told that the ships in `port.fleet` changed.
+fn told_of_hulls<const N: usize>(rig: &Rig, people: [ObjId; N]) -> [u64; N] {
+    let w = rig.tw.world();
+    people.map(|who| mush_core::panel_changes::revision(w, who, "port.fleet/hulls"))
+}
+
+/// Somebody of the staff, who may see every ship and commands none.
+fn clerk(rig: &mut Rig) -> ObjId {
+    let clerk = rig.tw.spawn_player("Clerk");
+    let person = rig.tw.world_mut().get_mut(clerk).expect("a player");
+    person.powers.insert(mush_core::Powers::SIM_ADMIN);
+    clerk
 }
 
 /// **What `port.fleet` says of a mind aboard the pilot's ship, held to `+ship/mind`** (doc 53 unit
@@ -395,7 +409,8 @@ fn world() -> M8World {
 /// **`port.fleet` says what `+ship/mind` does** (doc 53 unit CL.25) before a claim is open: for a ship
 /// with no core, one that takes a mind, one whose claim is on its way for her pilot or for somebody
 /// else, and one whose claim was refused. The stories below hold it to the command while a mind is
-/// aboard, once it no longer fits, and while its claim closes. **Seeds**: the claim cursors.
+/// aboard, once it no longer fits, and while its claim closes. Each change is told to her pilot, and not
+/// to the staff who may see her. **Seeds**: the claim cursors.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mw13_the_feed_says_what_the_ship_mind_command_does() {
     let mut world = world();
@@ -415,6 +430,9 @@ async fn mw13_the_feed_says_what_the_ship_mind_command_does() {
         ("none".to_owned(), [None, not_sealed.clone()])
     );
     assert!(!feed_holds(rig, pilot));
+    let clerk = clerk(rig);
+    let [before, _] = told_of_hulls(rig, [pilot, clerk]);
+    let mut changes = 0;
     for (operator, unseal) in [
         (pilot, ship_mind::MIND_NOT_YET),
         (mush_core::GOD, ship_mind::MIND_NOT_YOURS),
@@ -427,6 +445,8 @@ async fn mw13_the_feed_says_what_the_ship_mind_command_does() {
             tries: 0,
         };
         put_cursor(rig, hull, opening);
+        changes += 1;
+        assert_eq!(told_of_hulls(rig, [pilot, clerk]), [before + changes, 0]);
         assert_eq!(
             feed_mind(rig, pilot, 1),
             (
@@ -446,6 +466,10 @@ async fn mw13_the_feed_says_what_the_ship_mind_command_does() {
         ("refused".to_owned(), [None, not_sealed])
     );
     assert!(!feed_holds(rig, pilot));
+    assert_eq!(
+        told_of_hulls(rig, [pilot, clerk]),
+        [before + changes + 1, 0]
+    );
 }
 
 /// **Seal `licence` aboard the pilot's hull and see the claim open at her berth**: the verb's
@@ -968,9 +992,20 @@ async fn mw13_a_seal_does_not_outlive_its_core_or_its_holder() {
             .map(|core| (core.class, core.governed))
     };
     let class_two = Some((tacsim::arena::core::CoreClass::II, true));
+    // Her pilot is told of each change of the mind, and staff who may see her are not.
+    world.rig.announces = true;
+    let clerk = clerk(&mut world.rig);
+    let mut before = told_of_hulls(&world.rig, [pilot, clerk]);
+    let mut changes_told = |world: &M8World| {
+        let now = told_of_hulls(&world.rig, [pilot, clerk]);
+        let told = [0, 1].map(|who| now[who] - before[who]);
+        before = now;
+        told
+    };
 
     // A. Her fit cannot change under a sealed mind.
     let first = seal_aboard(&mut world, licence);
+    assert_eq!(changes_told(&world), [2, 0], "asked for, and admitted");
     // She goes ashore to the Co-op's desk: out through her lock, as a pilot does.
     let ashore = run(&mut world.rig.tw, pilot, "+ship/leave");
     assert!(
@@ -1019,7 +1054,9 @@ async fn mw13_a_seal_does_not_outlive_its_core_or_its_holder() {
         "{:?}",
         cursor(&mut world.rig, hull)
     );
+    assert_eq!(changes_told(&world), [1, 0], "closing");
     let heard = until_closed(&mut world, first.claim);
+    assert_eq!(changes_told(&world), [1, 0], "closed");
     assert!(
         heard.contains(&ship_mind::MIND_UNSEALED.replace("{name}", "Salt Moth")),
         "{heard}"

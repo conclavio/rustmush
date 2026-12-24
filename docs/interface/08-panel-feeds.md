@@ -185,7 +185,7 @@ with the data. These sections have a number:
 | --- | --- |
 | `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. The header of every answer of `port.trade` holds the balance |
 | `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
-| `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, stops or docks, in tow too. For those who may read her hold, also when goods come aboard, leave or are set aside |
+| `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, is stopped, goes on again or docks, in tow too, or staff place her somewhere else. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | Goods come into the locker of the port where the player stands, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer and so is no longer theirs to take out, or is theirs again, wherever she is |
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
@@ -193,7 +193,7 @@ with the data. These sections have a number:
 | `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended, or its `status` changed. See below for what is not told |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
 | `port.finance/credit` | As `port.trade/balance` |
-| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, she goes from the player's list, and that counts too. For the one who commands her, also when her `posture` changes. For those who read her `berth_arrears`, also when a debt in it is made, paid or ended. See below for what is not told |
+| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, she goes from the player's list, and that counts too. For the one who commands her, also when her `posture` changes and when something is written of her `mind`: a claim is asked for, admitted, given up, or closes, or her last passage is written up, which `can_seal` waits for. For those who read her `berth_arrears`, also when a debt in it is made, paid or ended. See below for what is not told |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
 | `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
@@ -220,9 +220,13 @@ missed, and that its rate changed, as a locker's rent does with the goods in it.
 again one real minute after the `due` of each charge, because the server takes what is due every half minute,
 and when the player opens the desk. `can_pay` moves with the money in the account too, which is not told here.
 
-**Three things in `hulls` change without a hint too.** A debt in `berth_arrears` grows with each IC day that is
+**Five things in `hulls` change without a hint too.** A debt in `berth_arrears` grows with each IC day that is
 not paid. `can_pay` there goes by the money, so ask again when `port.finance/credit` changes. A `forecast` goes by
 the board, the hold and the money, and is as old as the frame: ask for it again when the player opens the plan.
+While something on the way holds a ship, her `arrival_ic` and each `due_ic` move back with the clock, and the hint
+comes when the inspection or the fight that held her is over. A `mind` is `"unfit"` from the moment when her core or her title changes, and the hint comes
+some seconds later, when its claim is closing. `can_seal` goes by her core, and by how many minds the player has
+sealed of late, which are not told either.
 
 ### Sections with no number
 

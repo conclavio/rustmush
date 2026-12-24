@@ -329,6 +329,43 @@ mod tests {
             .collect()
     }
 
+    /// **A change of the mind aboard is told to the one whom `+ship/mind` answers**, and not to staff,
+    /// who may see her. While her captain is somebody's captive the command refuses them, and they are
+    /// told nothing.
+    #[test]
+    fn the_mind_aboard_is_told_to_whoever_the_command_answers() -> TestResult {
+        let mut tw = wired_world();
+        let people = ["Captain", "Captor", "Clerk"].map(|name| tw.spawn_player(name));
+        let [captain, captor, clerk] = people;
+        let staff = tw.world_mut().get_mut(clerk).ok_or("a player")?;
+        staff.powers.insert(mush_core::Powers::SIM_ADMIN);
+        let hull = yard_ship(&mut tw, 1, "Quiet Finch", PrincipalId::Object(captain))?;
+        let captors = yard_ship(&mut tw, 2, "Grey Tern", PrincipalId::Object(captor))?;
+        // Her epoch record, where the claim that was asked for stands, is written.
+        let epochs = handles_mut(&mut tw)?.families.epochs.clone();
+        let event = mush_core::WorldEvent::ActionStateChanged {
+            owner: epochs.owner().clone(),
+            family: epochs.descriptor().id().clone(),
+            keys: vec![crate::port::epoch::EpochKey(hull).key_text().into()],
+        };
+        let numbers_after = |tw: &mut mush_testkit::TestWorld| {
+            let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+            tw.engine_mut().emit_world_event(&event, &mut out, &mut fx);
+            let number =
+                |who| mush_core::panel_changes::revision(tw.world(), who, "port.fleet/hulls");
+            people.map(number)
+        };
+        check_eq!(numbers_after(&mut tw), [1, 0, 0]);
+        let taken = CrewLocation::Captured {
+            carrier: captors,
+            captor,
+            since_ic: 0,
+        };
+        crew::hold_for_tests(tw.world_mut(), crew_record(captain, taken));
+        check_eq!(numbers_after(&mut tw), [1, 0, 0]);
+        Ok(())
+    }
+
     /// **B-504, B-509**: a captive keeps the ships that are theirs and sees nothing of the captor's.
     /// Each `can_*` is false with the line that its command answers, and extraction opens at the
     /// moment the frame names.
