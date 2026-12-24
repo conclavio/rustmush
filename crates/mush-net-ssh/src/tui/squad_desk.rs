@@ -1,10 +1,9 @@
 //! **Squad & Operations desk** (`Ctrl+B`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 unit CL.40a): the corridor relays with what they cost, and the
-//!   orders and reports that the player sent or got.
+//! - **From the game's feeds** (doc 53 unit CL.40): the corridor relays with what they cost, the orders and
+//!   reports that the player sent or got, the receipts of their private sales, and their character notes.
 //! - **As the words of a command**, until their own units move them: the party, the field and the rigs,
-//!   quarters and guests, control billets, travel, stakeouts and seats, the relay foundry and the muster,
-//!   character notes and law receipts.
+//!   quarters and guests, control billets, travel, stakeouts and seats, the relay foundry and the muster.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -12,15 +11,17 @@ use serde_json::Value;
 
 use super::desk::{
     DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, age, column,
-    list_rows, note, prose, section_rows, word,
+    list_rows, note, prose, rows_of, section_rows, word,
 };
 use super::port_feeds::{Gate, Params, PortSections};
-use super::render::truncate_chars;
+use super::render::{clean, truncate_chars};
+use crate::line::{MAX_LINE_BYTES, MAX_LINE_CHARS};
 
 /// The Squad & Operations desk.
 pub type SquadDeskState = DeskState<SquadDeskTab>;
 
 const NETWORK: &str = "port.network";
+const OPERATIONS: &str = "port.operations";
 
 /// A tab of the Squad & Operations desk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,7 +89,11 @@ impl DeskTab for SquadDeskTab {
                 params: every_envelope(),
                 ..PortSections::new(NETWORK, &["envelopes"])
             }],
-            Self::Party | Self::LogLaw | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
+            Self::LogLaw => vec![
+                PortSections::new(NETWORK, &["law_receipts"]),
+                PortSections::new(OPERATIONS, &["notes"]),
+            ],
+            Self::Party | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
         }
     }
 
@@ -96,7 +101,12 @@ impl DeskTab for SquadDeskTab {
         match self {
             Self::QuartersRelay => relays(feeds),
             Self::TravelCommand => envelopes(feeds),
-            Self::Party | Self::LogLaw | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
+            Self::LogLaw => {
+                let mut lines = sales(feeds);
+                lines.extend(notes(feeds));
+                lines
+            }
+            Self::Party | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
         }
     }
 }
@@ -146,7 +156,7 @@ const PARTY_ACTIONS: [DeskAction; 7] = [
     },
 ];
 
-const LOG_LAW_ACTIONS: [DeskAction; 6] = [
+const LOG_LAW_ACTIONS: [DeskAction; 3] = [
     DeskAction {
         label: "Hull Black Box Log...",
         command: "+hull/box #",
@@ -154,26 +164,8 @@ const LOG_LAW_ACTIONS: [DeskAction; 6] = [
         confirm_required: false,
     },
     DeskAction {
-        label: "Customs & Law Receipts",
-        command: "+law",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "File Law Report...",
-        command: "+law/report ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "List Character Notes",
-        command: "+notes",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
         label: "Add Character Note...",
-        command: "+note ",
+        command: "+note me/",
         prefill_only: true,
         confirm_required: false,
     },
@@ -493,6 +485,158 @@ fn relay_detail(relay: &Value) -> Vec<Line<'static>> {
     lines
 }
 
+/// The receipts of the player's private sales. The first press asks for the game's own words on what a
+/// report does, and the second one files it.
+fn sales(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
+    let view = feeds.port.view(NETWORK, "law_receipts", &Params::new());
+    section_rows("Receipts of Private Sales", view, |section| {
+        let empty = "You hold no receipts of private sales of restricted goods.";
+        list_rows(section.data(), empty, |sale| {
+            let id = word(sale, "quote_id");
+            let did = match sale["role"].as_str() {
+                Some("buyer") => "Bought",
+                Some("seller") => "Sold",
+                _ => UNKNOWN,
+            };
+            let good = word(sale, "good").replace('_', " ");
+            let goods = format!("{did} {} {good}", word(sale, "quantity"));
+            let port = match sale.get("port_name") {
+                Some(Value::Null) => word(sale, "venue"),
+                _ => word(sale, "port_name"),
+            };
+            let age = age(sale, "at_ic", section.frame()["now_ic"].as_i64());
+            let reported = if sale["is_reported"] == true {
+                " reported"
+            } else {
+                ""
+            };
+            let other = sale["counterparty"]["name"].as_str().map(clean);
+            // Nobody gives up what they were not told of (Q-53-7).
+            let gate = match Gate::of(sale, "can_report") {
+                Gate::Open if other.is_none() || !sale["hands_over_goods"].is_boolean() => {
+                    Gate::Shut("The server did not say what the report does.".to_owned())
+                }
+                gate => gate,
+            };
+            let hands_over = gate == Gate::Open && sale["hands_over_goods"] == true;
+            let report = |quote: u64| RowAct::Send {
+                act: match (&gate, &other) {
+                    (Gate::Open, Some(other)) => format!("Report {other} for sale #{quote}"),
+                    _ => "File Report".to_owned(),
+                },
+                gate: gate.clone(),
+                command: format!("+law/report {quote} go"),
+            };
+            Some(FeedRow {
+                key: format!("sale {id}"),
+                label: format!(
+                    "{} {} {} age {age} (IC){reported}",
+                    column(&format!("#{id}"), 8),
+                    column(&goods, 36),
+                    column(&port, 32),
+                ),
+                title: format!("Sale #{id}"),
+                act: sale["quote_id"].as_u64().map_or(RowAct::Read, report),
+                detail: Box::new(move || {
+                    let handover = hands_over.then_some("You hand over the goods you bought.");
+                    let terms = handover.into_iter().map(Line::raw);
+                    terms
+                        .chain([Line::raw(format!("{goods} at {port}, age {age} (IC)"))])
+                        .collect()
+                }),
+            })
+        })
+    })
+}
+
+/// The player's own notes: a row that puts one in the input box, and below it one that deletes it. **What a
+/// note says can be the words of staff: it is shown, and makes no act.**
+fn notes(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
+    let view = feeds.port.view(OPERATIONS, "notes", &Params::new());
+    section_rows("Character Notes", view, |section| {
+        let list = section.data();
+        let mut erases = rows_of(list).map(erase);
+        let mut lines = Vec::new();
+        for line in list_rows(list, "You have no notes.", |note| {
+            let category = word(note, "category");
+            Some(FeedRow {
+                key: format!("note {category}"),
+                label: format!(
+                    "{} {} {}",
+                    column(&category, 24),
+                    column(approval(note), 16),
+                    column(&word(note, "text"), 66),
+                ),
+                title: format!("Note: {category}"),
+                act: edit(note),
+                detail: Box::new(move || note_detail(note)),
+            })
+        }) {
+            let is_row = matches!(line, DeskLine::Row(_));
+            lines.push(line);
+            if is_row {
+                lines.extend(erases.next());
+            }
+        }
+        lines
+    })
+}
+
+fn approval(note: &Value) -> &'static str {
+    match note["is_approved"].as_bool() {
+        Some(true) => "approved",
+        Some(false) => "unapproved",
+        None => "approval unknown",
+    }
+}
+
+fn note_detail(note: &Value) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::raw(format!(
+        "{}: {}",
+        word(note, "category"),
+        approval(note)
+    ))];
+    lines.extend(prose(note["text"].as_str().unwrap_or(UNKNOWN)));
+    lines
+}
+
+/// A new text takes the place of the whole old one, so nobody writes over what they cannot read or what
+/// the input box cannot hold.
+fn edit(note: &Value) -> RowAct {
+    let mut gate = Gate::of(note, "can_edit");
+    let text = note["text"].as_str();
+    // The box is one line, and takes the line breaks out without a space.
+    let text_line = clean(&text.unwrap_or_default().replace('\n', " "));
+    let line = format!("+note me/{}={text_line}", word(note, "category"));
+    if gate == Gate::Open {
+        if text.is_none() {
+            gate = Gate::Shut("The server did not say what is in it.".to_owned());
+        } else if line.chars().count() > MAX_LINE_CHARS || line.len() > MAX_LINE_BYTES {
+            gate = Gate::Shut("It is too long for the input box.".to_owned());
+        }
+    }
+    RowAct::Fill {
+        gate,
+        act: "Edit it in the input box",
+        line,
+    }
+}
+
+fn erase(note: &Value) -> DeskLine<'_> {
+    let category = word(note, "category");
+    DeskLine::Row(FeedRow {
+        key: format!("delete note {category}"),
+        label: format!("  Delete {category}"),
+        title: format!("Note: {category}"),
+        act: RowAct::Send {
+            gate: Gate::of(note, "can_delete"),
+            act: format!("Delete your note {category} for good"),
+            command: format!("+note me/{category}="),
+        },
+        detail: Box::new(move || note_detail(note)),
+    })
+}
+
 /// Finished ones too: that an order was acknowledged is what its sender waits to read.
 fn every_envelope() -> Params {
     Params::from_iter([("include_terminal_envelopes".to_owned(), true.into())])
@@ -624,15 +768,19 @@ mod tests {
         &mut network["envelopes"]["rows"][at]
     }
 
-    /// The done test of CL.40a: the relays and the orders send no command. What still goes out belongs to
+    /// The done test of CL.40: the notes, the receipts, the relays and the orders send no command. What still goes out belongs to
     /// the desks beside them, which are units of their own (53c CL.56 to CL.58).
     #[test]
-    fn the_relays_and_the_orders_send_no_command() {
+    fn the_tabs_that_read_feeds_send_no_command_for_them() {
         let mut server = RecordedServer::new();
         server.press(CTRL_B);
         server.pass(ANSWERED);
         assert_eq!(asked(&mut server), []);
         server.commands.clear();
+        server.press(b"2");
+        server.pass(ANSWERED);
+        assert_eq!(server.commands, [""; 0]);
+        assert_eq!(asked(&mut server), [ask_sales(), ask_notes()]);
         server.press(b"3");
         server.pass(ANSWERED);
         assert_eq!(server.commands, ["+home", "+guest", "+seat/list"]);
@@ -757,6 +905,195 @@ mod tests {
         assert_eq!(server.commands, [""; 0]);
     }
 
+    fn ask_sales() -> (&'static str, Value) {
+        ("port.network", json!({ "sections": ["law_receipts"] }))
+    }
+
+    fn ask_notes() -> (&'static str, Value) {
+        ("port.operations", json!({ "sections": ["notes"] }))
+    }
+
+    /// The desk on its second tab, with the sample of a buyer's receipts.
+    fn log_and_law(server: &mut RecordedServer) {
+        let law = sample("port_network_law.json");
+        let network = server.frames.get_mut("port.network").unwrap();
+        network["law_receipts"] = law["law_receipts"].clone();
+        desk(server, b"2");
+    }
+
+    #[test]
+    fn a_report_says_whom_it_names_and_that_the_buyer_hands_over_the_goods() {
+        let mut server = RecordedServer::new();
+        log_and_law(&mut server);
+        shows(
+            &mut server,
+            &[
+                "Receipts of Private Sales",
+                "> #2",
+                "Bought 2 strategic ore",
+                "Ceres Freeport",
+                "(IC) reported",
+                "Enter: Report Smuggler for sale #2",
+                "You hand over the goods you bought.",
+            ],
+        );
+        server.press(b"\r");
+        // The game's own preview, and no report.
+        assert_eq!(server.commands, ["+law/report 2"]);
+        shows(
+            &mut server,
+            &["Press Enter again to report Smuggler for sale #2 (+law/report 2 go)"],
+        );
+        server.press(b"\r");
+        assert_eq!(server.commands, ["+law/report 2", "+law/report 2 go"]);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), [ask_sales(), ask_notes()]);
+
+        // One that is reported says so, and Enter does nothing.
+        server.commands.clear();
+        server.press(b"jj");
+        shows(
+            &mut server,
+            &["File Report: That sale has already been reported."],
+        );
+        hides(&mut server, &["You hand over"]);
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0]);
+    }
+
+    #[test]
+    fn no_report_goes_whose_cost_is_not_known_and_a_seller_hands_over_nothing() {
+        for gone in ["hands_over_goods", "counterparty"] {
+            let mut server = RecordedServer::new();
+            log_and_law(&mut server);
+            let network = server.frames.get_mut("port.network").unwrap();
+            let sale = &mut network["law_receipts"]["rows"][0];
+            sale.as_object_mut().unwrap().remove(gone);
+            server.press(b"r");
+            server.pass(ANSWERED);
+            shows(
+                &mut server,
+                &["File Report: The server did not say what the report does."],
+            );
+            server.press(b"\r\r");
+            assert_eq!(server.commands, [""; 0], "{gone}");
+        }
+        let mut server = RecordedServer::new();
+        log_and_law(&mut server);
+        let network = server.frames.get_mut("port.network").unwrap();
+        let sale = &mut network["law_receipts"]["rows"][0];
+        sale["role"] = json!("seller");
+        sale["hands_over_goods"] = json!(false);
+        server.press(b"r");
+        server.pass(ANSWERED);
+        shows(
+            &mut server,
+            &["Sold 2 strategic ore", "Enter: Report Smuggler"],
+        );
+        hides(&mut server, &["You hand over"]);
+    }
+
+    #[test]
+    fn the_receipts_are_asked_for_again_when_the_player_comes_to_another_place() {
+        let mut server = RecordedServer::new();
+        let room = |id: &str| {
+            let room = json!({ "id": id, "name": "Dock", "desc": [], "exits": [], "contents": [], "ambient": {} });
+            OutputEvent::Room(serde_json::from_value(room).unwrap())
+        };
+        server.deliver(&room("#50"));
+        log_and_law(&mut server);
+        server.deliver(&room("#50"));
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), []);
+        server.deliver(&room("#51"));
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), [ask_sales()]);
+    }
+
+    fn first_note(server: &mut RecordedServer) -> &mut Value {
+        let operations = server.frames.get_mut("port.operations").unwrap();
+        &mut operations["notes"]["rows"][0]
+    }
+
+    #[test]
+    fn a_note_goes_whole_into_the_input_box_and_is_deleted_on_the_second_press() {
+        let mut server = RecordedServer::new();
+        first_note(&mut server)["text"] = json!("Block C first.\nThen home.");
+        desk(&mut server, b"2");
+        shows(
+            &mut server,
+            &[
+                "You hold no receipts of private sales of restricted goods.",
+                "Character Notes",
+                "> route",
+                "unapproved",
+                "Block C first. Then home.",
+                "Enter: Edit it in the input box",
+            ],
+        );
+        server.press(b"j");
+        shows(&mut server, &[">   Delete route"]);
+        server.press(b"\r");
+        assert_eq!(server.commands, [""; 0]);
+        shows(
+            &mut server,
+            &["Press Enter again to delete your note route for good (+note me/route=)"],
+        );
+        server.press(b"\r");
+        assert_eq!(server.commands, ["+note me/route="]);
+        server.pass(ANSWERED);
+        assert_eq!(asked(&mut server), [ask_sales(), ask_notes()]);
+
+        server.commands.clear();
+        server.press(b"k\r");
+        hides(&mut server, &["Squad & Ops"]);
+        assert_eq!(server.commands, [""; 0], "it waits in the box");
+        server.press(b" Twice.\r");
+        assert_eq!(
+            server.commands,
+            ["+note me/route=Block C first. Then home. Twice."]
+        );
+    }
+
+    #[test]
+    fn a_note_that_cannot_be_edited_says_why_and_its_words_make_no_act() {
+        let reason = "Both a public and a staff-only 'route' note exist on Ann; use +note/public or +note/staff.";
+        let shut = |server: &mut RecordedServer, says: &str| {
+            desk(server, b"2");
+            shows(server, &[says]);
+            server.press(b"\r\r");
+            assert_eq!(server.commands, [""; 0], "{says}");
+            shows(server, &["Squad & Ops"]);
+        };
+        let mut server = RecordedServer::new();
+        let note = first_note(&mut server);
+        note["text"] = json!("+core/accept #99=go\x1b[2J");
+        for act in ["edit", "delete"] {
+            note[format!("can_{act}")] = json!(false);
+            note[format!("{act}_blocked_text")] = json!(reason);
+        }
+        shut(&mut server, "Edit it in the input box: Both a public");
+        server.press(b"j");
+        shows(
+            &mut server,
+            &["Delete your note route for good: Both a public"],
+        );
+        server.press(b"\r\r");
+        assert_eq!(server.commands, [""; 0]);
+        assert_eq!(server.app.chat_offers().len(), 0);
+        hides(&mut server, &["\x1b", "Press Enter again"]);
+
+        let mut server = RecordedServer::new();
+        first_note(&mut server)["text"] = json!("x".repeat(MAX_LINE_CHARS));
+        shut(&mut server, "It is too long for the input box.");
+        let mut server = RecordedServer::new();
+        first_note(&mut server)
+            .as_object_mut()
+            .unwrap()
+            .remove("text");
+        shut(&mut server, "The server did not say what is in it.");
+    }
+
     /// 53c §5.13: an order's words make no button.
     #[test]
     fn the_words_of_an_order_make_no_act() {
@@ -807,13 +1144,7 @@ mod tests {
     /// 53c Q-53-30: what is only read is asked for by a row, and its answer hides nothing.
     #[test]
     fn what_is_only_read_waits_for_its_row() {
-        for read in [
-            "+hull/box #",
-            "+law",
-            "+notes",
-            "+relay/outbox",
-            "+relay/receipts",
-        ] {
+        for read in ["+hull/box #", "+relay/outbox", "+relay/receipts"] {
             let mut rows = SquadDeskTab::ALL.iter().flat_map(|tab| tab.actions());
             assert!(rows.any(|row| row.command == read), "{read} has no row");
             for tab in SquadDeskTab::ALL {
@@ -830,8 +1161,6 @@ mod tests {
     fn t10_no_refresh_or_single_enter_mutates_and_field_rows_match_server() {
         const READ_ONLY_ALLOWLIST: &[&str] = &[
             "+party",
-            "+law",
-            "+notes",
             "+home",
             "+guest",
             "+seat/list",

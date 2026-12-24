@@ -2693,6 +2693,9 @@ impl TuiApp {
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
                 {
+                    // A private sale is reported at its own port, and no hint says that the player came
+                    // to it.
+                    self.port_feeds.refresh("port.network", &["law_receipts"]);
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();
