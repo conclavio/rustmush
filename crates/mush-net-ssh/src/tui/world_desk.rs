@@ -1767,6 +1767,7 @@ mod tests {
         let feeds = DeskFeeds {
             port: &port,
             panels: &panels,
+            void_offer: None,
             now: 0,
         };
         desk.handle_key(key, feeds)
@@ -1913,6 +1914,7 @@ mod tests {
         let feeds = DeskFeeds {
             port: &port,
             panels: &panels,
+            void_offer: None,
             now: 0,
         };
         terminal

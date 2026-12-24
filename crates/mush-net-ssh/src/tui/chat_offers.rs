@@ -729,7 +729,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+sortie/condition",
     "+coop/statement",
     "+operation",
-    "+stations",
     "+enduser",
     "+enduser/show",
     "+travel/status",
@@ -747,15 +746,11 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+escort",
     "+survey",
     "+passage",
-    "+party",
     "+home",
     "+guest",
-    "+focus",
     "+travel",
     "+stakeout",
     "+relayfleet",
-    "+field",
-    "+tv",
     "+build",
     "+avatar",
 ];
@@ -928,8 +923,12 @@ mod tests {
         assert!(is_background_ui_query("+works"));
         assert!(is_background_ui_query("+market/jobs haul"));
         assert!(!is_background_ui_query("+market/history tacsim:metals"));
-        assert!(is_background_ui_query("+party"));
-        assert!(!is_background_ui_query("+party/create Red Wing"));
+        assert!(is_background_ui_query("+home"));
+        assert!(!is_background_ui_query("+home/leave #14"));
+        // Their desks read feeds, so who types one reads the answer in the log.
+        for typed in ["+party", "+field", "+tv", "+stations", "+focus"] {
+            assert!(!is_background_ui_query(typed), "{typed}");
+        }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
         assert!(!is_background_ui_query("+market/buy #5=1 go"));
 

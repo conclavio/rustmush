@@ -455,23 +455,6 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     expect([read("Active"), read("Suspended"), read("Unknown")]).toEqual(["Active", "Suspended", "Unverified"]);
   });
 
-  it("drops what left the rig bay at the next list of the whole bay (B-348)", () => {
-    const TV = rust("tacsim/src/port/tv.rs");
-    const unlisted = (mark: string) => say(one(TV, /pub const RIG_UNLISTED: &str = "([^"]+)"/), { mark });
-    const empty = (n: string) => say(one(TV, /pub const RIG_EMPTY: &str = "([^"]+)"/), { n, counter: "Counter", port: "Ceres" });
-    const cargo = "Relay cargo #501: 5 tonnes, one bay slot; unload with +relaypair/unload #501 at the dock.";
-    expect(TV).toContain("Relay cargo #{}: 5 tonnes, one bay slot;");
-    const { port } = store();
-    const marks = () => port.fieldAndRigs.rigs.map((r) => r.mark);
-    answer(port, "+tv", unlisted("OW-3"), unlisted("OW-4"), cargo);
-    expect(marks()).toEqual(["OW-3", "OW-4", "Relay #501"]);
-    // A question about one slot leaves the others.
-    answer(port, "+tv/1", empty("1"));
-    expect(marks()).toEqual(["", "OW-3", "OW-4", "Relay #501"]);
-    answer(port, "+tv", empty("1"), unlisted("OW-4"));
-    expect(marks()).toEqual(["", "OW-4"]);
-  });
-
   it("goes on collecting after an order whose escrow is empty (B-260)", () => {
     const empty = one(rust("tacsim/src/port/works.rs"), /"(Order \{\} is closed; its escrow was empty\.)"/).replace("{}", "5");
     const sent: string[] = [];
