@@ -348,7 +348,8 @@ namespace TacSim.Tests
                         s.Pick(tool);
                         var fields = s.Modal.Tools.First(t => t.Label == tool).Fields;
                         string told = s.Run(tool, fields.Select(f => f.Start().Length > 0 || f.Optional ? null : "Q").ToArray());
-                        if (told.StartsWith("This would change:") || told.EndsWith("Press Run again.")) told = s.RunAgain();
+                        if (told.EndsWith("Press Run again.")) told = s.RunAgain();
+                        if (told.StartsWith("This would change:")) told = s.RunAgain();
                         Assert.That(told, Is.Not.Null.And.Not.StartsWith("This would change:"), $"{path}: {tool}");
                         bool edited = s.Modal.Workspace.Count > 0;
                         if (edited || (told.Length > 0 && !told.StartsWith("This changes nothing"))) worked.Add(tool);
@@ -480,7 +481,7 @@ namespace TacSim.Tests
             yield return Case(arena, "arena", "Remove Spawn", null, "red_1");
             yield return Case(arena, "arena", "Road between Points", null, "ew_008", "ew_176");
             yield return Case(arena, "arena", "Balance Fairness", d => Def(d, "arena")["tanks"].AsArray().RemoveAll(t => t.Str("id") == "blue_1"));
-            yield return Case("proving/scenarios.json", null, "Scenario Mode", null, "1", "hold");
+            yield return Case("proving/scenarios.json", null, "Scenario Mode", d => d["scenarios"][0]["mode"] = S("hold"), "1", "skirmish");
             yield return Case("market/workshop_tariff.json", null, "Clamp to Bay Ceiling", d => d["tariff"]["labor_cost_replace_component"] = N(900000));
             yield return Case(cabs, null, "Repair Templates", d => { var t = d["templates"].AsObject().Values.ToList(); t[1]["applies"].Add(t[0]["applies"][0].Clone()); });
             yield return Case(cabs, null, "Assign Uncovered Units", d => { foreach (var t in d["templates"].AsObject().Values) t["applies"].AsArray().RemoveAll(u => u.AsString() == "tacsim.unit.line_tank"); });
@@ -660,6 +661,44 @@ namespace TacSim.Tests
             }
         }
 
+        [Test]
+        public void ASnapshotWithoutTheOpenFile_TakesItsEditsAway()
+        {
+            using (var s = new Studio())
+            {
+                Edit(s, Goods, d => d["goods"][0]["reference_major"] = JsonNode.FromLong(21));
+                string saved = s.Modal.ExportWorkspaceSnapshot();
+                s.Open(Cannon);
+                s.Run("Clone Pack", "cannon_new");
+                s.OpenWorkspace();
+                GUIUtility.systemCopyBuffer = saved;
+                s.RunTwice("Restore Snapshot");
+                Assert.AreEqual(1, s.Modal.Workspace.Count);
+                Assert.IsNull(s.Modal.ActiveDocument, "A new file has no text to go back to.");
+
+                Edit(s, Cannon, d => Def(d, "weapon")["cycle_ms"] = JsonNode.FromLong(16000));
+                s.OpenWorkspace();
+                s.RunTwice("Restore Snapshot");
+                Assert.AreEqual(s.DocOf(Cannon).ToPrettyJson(), s.Modal.ActiveDocument.ToPrettyJson());
+                Assert.IsNull(s.Staged(Cannon));
+            }
+        }
+
+        [Test]
+        public void KeepLiveText_ActsOnTheMarkedFile()
+        {
+            using (var s = new Studio())
+            {
+                Edit(s, Goods, d => d["goods"][0]["reference_major"] = JsonNode.FromLong(21));
+                s.Open(Cannon);
+                s.OpenWorkspace();
+                Assert.That(s.Run("Keep Live Text", "yes"), Does.StartWith(Goods));
+                Assert.IsTrue(s.Modal.Workspace.Get(s.IdOf(Goods)).PreserveHistorical);
+                s.RunTwice("Clear Workspace");
+                Assert.AreEqual("No file is staged.", s.Run("Keep Live Text", "yes"));
+            }
+        }
+
         // ---- The panel ----
 
         [Test]
@@ -774,6 +813,172 @@ namespace TacSim.Tests
                 Assert.That(s.Run("Move Person", "npc.holm", "room.c03_arrivals"), Does.StartWith("Relocated npc.holm"));
                 Assert.AreEqual("room.c03_arrivals", s.Staged(cast)["entries"]["npc.holm"]["def"].Str("room"));
                 Assert.AreEqual("Another Name", Def(s.Staged(cast), "npc").Str("name"));
+            }
+        }
+
+        // ---- The people and the shops of a station ----
+
+        private const string Station = "atlas/neighborhood.ceres_freeport.json", Cast = "cast/ceres_freeport.json", Lane = "lane/ceres_phobos.json";
+
+        private static JsonNode Person(JsonNode cast, string id) => cast["entries"][id]["def"];
+        private static JsonNode Shops(JsonNode lane) => lane["entries"]["ceres_port"]["def"]["vendors"];
+
+        /// <summary>Open the station, and read its cast and lane with the first press of a tool that needs them.</summary>
+        private static void OpenStation(Studio s)
+        {
+            s.Open(Station);
+            Assert.That(s.Run("Remove Shop", "99"), Does.EndWith("Press Run again."));
+            Assert.AreEqual("This changes nothing.", s.RunAgain());
+        }
+
+        [Test]
+        public void ChangingAPerson_KeepsWhatTheAuthorLeftEmpty_AndUndoTakesItBack()
+        {
+            using (var s = new Studio())
+            {
+                string major = s.DocOf(Cast)["entries"].AsObject().First(e => e.Value.Str("kind") == "npc" && e.Value["def"].Str("tier") == "major").Key;
+                var before = Person(s.DocOf(Cast), major);
+                OpenStation(s);
+                Assert.AreNotEqual(before.Str("room"), s.Modal.SelectedEntryId, "They are not in the selected room.");
+                s.Run("Add or Change Person", major, "Another Name");
+                var want = before.Clone();
+                want["name"] = JsonNode.FromString("Another Name");
+                Assert.AreEqual(want.ToJson(), Person(s.Staged(Cast), major).ToJson());
+
+                s.Run("Add or Change Person", major, null, "minor");
+                Assert.AreEqual(("Another Name", "minor"), (Person(s.Staged(Cast), major).Str("name"), Person(s.Staged(Cast), major).Str("tier")));
+                Assert.AreEqual(before.Str("room"), Person(s.Staged(Cast), major).Str("room"));
+                s.Press("Undo");
+                Assert.AreEqual("major", Person(s.Staged(Cast), major).Str("tier"));
+                s.Press("Undo");
+                Assert.IsNull(s.Staged(Cast), "It was not staged before the first change.");
+                Assert.AreEqual("A new person needs a name.", s.Run("Add or Change Person", ""));
+                Assert.AreEqual(0, s.Modal.Workspace.Count);
+            }
+        }
+
+        [Test]
+        public void ChangingAShop_KeepsWhatTheAuthorLeftEmpty()
+        {
+            // The second shop only buys.
+            using (var s = new Studio(st => { Shops(st.DocOf(Lane))[1].RemoveKey("asks"); Shops(st.DocOf(Lane))[1].RemoveKey("stock"); }))
+            {
+                OpenStation(s);
+                foreach (int at in new[] { 0, 1 })
+                {
+                    var want = Shops(s.DocOf(Lane))[at].Clone();
+                    want["org"] = JsonNode.FromString("another_org");
+                    Assert.That(want.Str("signatory"), Is.Not.Empty);
+                    s.Run("Add or Change Shop", (at + 1).ToString(), "another_org");
+                    Assert.AreEqual(want.ToJson(), Shops(s.Staged(Lane))[at].ToJson());
+                }
+                int count = Shops(s.Staged(Lane)).Count;
+                Assert.AreEqual($"The port has {count} shop(s).", s.Run("Add or Change Shop", "99", "another_org"));
+                Assert.That(s.Run("Add or Change Shop", "", "another_org"), Does.EndWith("somebody who signs for it."));
+                Assert.AreEqual(count, Shops(s.Staged(Lane)).Count);
+                s.Run("Add or Change Shop", "", "another_org", "room.c03_arrivals", "npc.holm");
+                Assert.AreEqual("neighborhood.ceres_freeport.npc.holm", Shops(s.Staged(Lane))[count].Str("signatory"));
+                Assert.AreEqual(1, Shops(s.Staged(Lane))[count]["asks"].Count);
+            }
+        }
+
+        [Test]
+        public void SpreadTheCast_StartsFromTheStagedCast_ListsWhoMoves_AndUndoTakesItBack()
+        {
+            const string crowded = "room.c03_arrivals";
+            using (var s = new Studio(st => { foreach (var e in st.DocOf(Cast)["entries"].AsObject().Values) if (e.Str("kind") == "npc") { e["def"]["room"] = JsonNode.FromString(crowded); e["def"]["tier"] = JsonNode.FromString("major"); } }))
+            {
+                s.Open(Station);
+                Assert.That(s.Run("Spread the Cast"), Does.EndWith("Press Run again."));
+                string listed = s.RunAgain();
+                Assert.That(listed, Does.StartWith("This would change:").And.Contain("(major): " + crowded + " to "));
+                Assert.AreEqual(0, s.Modal.Workspace.Count, "The first press only lists.");
+
+                // The author moves one of those somewhere else by hand: the next plan leaves them there.
+                var first = s.DocOf(Cast)["entries"].AsObject().First(e => e.Value.Str("kind") == "npc" && listed.Contains(e.Value["def"].Str("name") + " (major)"));
+                string name = first.Value["def"].Str("name");
+                s.Run("Move Person", first.Key, "room.c14_dockmaster");
+                string moved = s.Staged(Cast).ToJson();
+                Assert.That(s.RunTwice("Spread the Cast"), Does.Not.Contain(name + " (major)"));
+                Assert.AreEqual("room.c14_dockmaster", Person(s.Staged(Cast), first.Key).Str("room"));
+                Assert.AreNotEqual(moved, s.Staged(Cast).ToJson());
+                s.Press("Undo");
+                Assert.AreEqual(moved, s.Staged(Cast).ToJson());
+            }
+        }
+
+        [Test]
+        public void SpreadTheCast_LeavesAPersonThatTheCodeNames_AlsoWhenTheCastIsStaged()
+        {
+            const string crowded = "room.c03_arrivals";
+            using (var s = new Studio(st => { foreach (var e in st.DocOf(Cast)["entries"].AsObject().Values) if (e.Str("kind") == "npc") e["def"]["room"] = JsonNode.FromString(crowded); }))
+            {
+                foreach (var npc in s.Modal.Catalog.Npcs) npc.CodeBound = npc.EntryId != "npc.holm";
+                OpenStation(s);
+                s.Run("Add or Change Person", "npc.holm", "Another Name");
+                string listed = s.RunTwice("Spread the Cast");
+                Assert.That(listed, Does.Contain("Another Name").And.Contain(crowded));
+                Assert.AreEqual(1, Regex.Matches(listed, " to room").Count);
+            }
+        }
+
+        [Test]
+        public void NewShopWithClerk_RefusesATakenSlug_AndKeepsTheFirstClerk()
+        {
+            using (var s = new Studio())
+            {
+                s.Open(Lane);
+                s.Run("New Shop with Clerk");
+                s.Serve();
+                Assert.AreEqual(3, s.Modal.Workspace.Count, s.Modal.ErrorMessage);
+                Edit(s, Cast, d => Person(d, "npc.belt_factor_clerk")["profile"]["persona"] = JsonNode.FromString("Written by the author."));
+                s.Open(Lane);
+                Assert.That(s.Run("New Shop with Clerk"), Does.StartWith("Refused: ").And.EndWith("Choose a unique slug."));
+                Assert.AreEqual("Written by the author.", Person(s.Staged(Cast), "npc.belt_factor_clerk")["profile"].Str("persona"));
+            }
+        }
+
+        [Test]
+        public void AddOrganization_TakesItsBoxes_AlsoWithoutAnId()
+        {
+            using (var s = new Studio())
+            {
+                s.Open(Lane, "ceres_port");
+                s.Run("Add Organization", "", "Slow Freight", "1234", "company");
+                var orgs = s.Staged(Lane)["entries"]["ceres_port"]["def"]["orgs"];
+                var org = orgs[orgs.Count - 1];
+                Assert.AreEqual(("Slow Freight", 1234, "company"), (org.Str("name"), org.Int("capital_major"), org.Str("faction")));
+                Assert.That(org.Str("id"), Is.Not.Empty);
+            }
+        }
+
+        // ---- The views behind Form View ----
+
+        [Test]
+        public void InFormView_AToolWorksOnTheOpenFile_AsItIsNow()
+        {
+            using (var s = new Studio())
+            {
+                const string other = "cast/aitken_highport.json";
+                s.Open(Cast);
+                s.Press("Close Tools");
+                s.Press("Form View");
+                s.Open(other);
+                Edit(s, other, d => Def(d, "npc")["name"] = JsonNode.FromString("Another Name"));
+                s.Run("Duplicate Person");
+                Assert.IsNull(s.Staged(Cast));
+                Assert.AreEqual("Another Name", Def(s.Staged(other), "npc").Str("name"));
+                Assert.AreEqual(s.DocOf(other)["entries"].Count + 1, s.Staged(other)["entries"].Count);
+                Assert.AreEqual(s.IdOf(other), s.Staged(other)["manifest"].Str("id"));
+
+                s.Open(Lane, "ceres_port");
+                s.Press("Close Tools");
+                s.Modal.SetCorridorVisualsVisible(false);
+                Edit(s, Lane, d => d["entries"]["ceres_port"]["def"]["venue"] = JsonNode.FromString("Another Venue"));
+                s.Modal.SelectEntry("ceres_port");
+                s.Run("Add Shop");
+                Assert.AreEqual("Another Venue", s.Staged(Lane)["entries"]["ceres_port"]["def"].Str("venue"));
+                Assert.AreEqual(Shops(s.DocOf(Lane)).Count + 1, Shops(s.Staged(Lane)).Count);
             }
         }
 

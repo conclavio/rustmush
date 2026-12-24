@@ -113,7 +113,7 @@ namespace TacSim.Tests
                     modal.OpenToWorkspace();
                     modal.OpenPackInEditor(createdUnitPackId);
                     Assert.AreEqual(createdUnitPackId, modal.SelectedDocumentId);
-                    modal.SetActivePreserveHistorical(true);
+                    modal.SetPreserveHistorical(createdUnitPackId, true);
 
                     bool jumpedUnit = modal.OpenToUnit("line_tank");
                     Assert.IsTrue(jumpedUnit);

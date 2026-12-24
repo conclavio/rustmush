@@ -605,7 +605,7 @@ namespace TacSim.Tests
                 Assert.IsNotNull(stagedCrew);
                 Assert.AreEqual(2, stagedCrew.LatchedVersion);
 
-                modal.SetActivePreserveHistorical(true);
+                modal.SetPreserveHistorical("tacsim.crew.ceres", true);
                 var preflight = modal.BuildPreflightPayload("main");
                 var pfFiles = preflight["files"].AsArray();
                 Assert.AreEqual(2, pfFiles.Count);

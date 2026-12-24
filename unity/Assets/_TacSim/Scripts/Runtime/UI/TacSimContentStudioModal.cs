@@ -651,10 +651,9 @@ namespace TacSim.UI
             RefreshAllViews();
         }
 
-        public void SetActivePreserveHistorical(bool preserve)
+        public void SetPreserveHistorical(string packId, bool preserve)
         {
-            if (string.IsNullOrWhiteSpace(SelectedDocumentId)) return;
-            Workspace.SetPreserveHistorical(SelectedDocumentId, preserve);
+            Workspace.SetPreserveHistorical(packId, preserve);
             InvalidateWorkspacePrState();
             RefreshAllViews();
         }
@@ -740,20 +739,24 @@ namespace TacSim.UI
             var active = !string.IsNullOrEmpty(SelectedDocumentId) ? Workspace.Get(SelectedDocumentId) : null;
             Workspace.Clear();
             InvalidateWorkspacePrState();
-            if (active != null && !string.IsNullOrEmpty(active.BaselinePrettyJson))
-            {
-                ActiveDocument = JsonNode.Parse(active.BaselinePrettyJson);
-                BaselineDocument = ActiveDocument.Clone();
-                ComputedDigest = string.Empty;
-                _refusals.Clear();
-                History.Clear();
-            }
-            else if (active != null)
-            {
-                CloseOpenDocument();
-            }
+            if (active != null) ShowBaselineOf(active);
             StatusMessage = "Cleared all staged workspace files.";
             RefreshAllViews();
+        }
+
+        // The open file has left the workspace. Its next edit starts from the baseline; a new file has none, so it closes.
+        private void ShowBaselineOf(StagedContentFile left)
+        {
+            if (string.IsNullOrEmpty(left.BaselinePrettyJson))
+            {
+                CloseOpenDocument();
+                return;
+            }
+            ActiveDocument = JsonNode.Parse(left.BaselinePrettyJson);
+            BaselineDocument = ActiveDocument.Clone();
+            ComputedDigest = string.Empty;
+            _refusals.Clear();
+            History.Clear();
         }
 
         private void AskRevertStagedFile()
@@ -1175,10 +1178,7 @@ namespace TacSim.UI
                     stationSlug, portId, roomId, vendorSlug, orgName, clerkName, capitalMajor, faction, goods, formNo, packs));
                 return false;
             }
-            // The form makes a new shop. Another caller may run it again over its own.
-            string taken = formNo > 0
-                ? TacSimStorefrontBundleModel.TakenBy(stationSlug, vendorSlug, existingStation, existingCast, existingLane)
-                : string.Empty;
+            string taken = TacSimStorefrontBundleModel.TakenBy(stationSlug, vendorSlug, existingStation, existingCast, existingLane);
             if (taken.Length > 0)
             {
                 ErrorMessage = $"Refused: {taken} already exists. Choose a unique slug.";
@@ -1566,7 +1566,7 @@ namespace TacSim.UI
             return preview;
         }
 
-        /// <summary>One batch edit, with the text of each pack before and after it.</summary>
+        /// <summary>One batch edit, with the text of each pack before and after it. Null: the edit staged the pack.</summary>
         private sealed class BatchStep
         {
             public readonly Dictionary<string, string> Before = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1594,7 +1594,8 @@ namespace TacSim.UI
             var step = new BatchStep();
             foreach (var f in Workspace.GetAllFiles())
             {
-                if (f.CurrentDoc == null || !before.TryGetValue(f.Id, out string was)) continue;
+                if (f.CurrentDoc == null) continue;
+                before.TryGetValue(f.Id, out string was);
                 string now = f.CurrentDoc.ToJson();
                 if (now == was) continue;
                 step.Before[f.Id] = was;
@@ -1660,6 +1661,12 @@ namespace TacSim.UI
             foreach (var kv in step.Before)
             {
                 var existing = Workspace.Get(kv.Key);
+                if (kv.Value == null)
+                {
+                    Workspace.Remove(kv.Key);
+                    if (string.Equals(SelectedDocumentId, kv.Key, StringComparison.Ordinal)) ShowBaselineOf(existing);
+                    continue;
+                }
                 var before = JsonNode.Parse(kv.Value);
                 Workspace.StageEdit(kv.Key, existing.RepoPath, TryParseBaselineObject(existing.BaselinePrettyJson), before, existing.LatchedVersion);
                 if (!string.Equals(SelectedDocumentId, kv.Key, StringComparison.Ordinal)) continue;
@@ -2111,6 +2118,7 @@ namespace TacSim.UI
 
         public bool RestoreWorkspaceSnapshot(string rawJson)
         {
+            var open = Workspace.Get(SelectedDocumentId);
             if (!Workspace.ImportSnapshotJson(rawJson, out int count, out string err))
             {
                 ErrorMessage = err;
@@ -2118,11 +2126,14 @@ namespace TacSim.UI
                 return false;
             }
             InvalidateWorkspacePrState();
-            // The open document is now the snapshot's text of it, or the server's when the snapshot has none.
-            if (!string.IsNullOrEmpty(SelectedDocumentId))
+            if (Workspace.Get(SelectedDocumentId) != null)
             {
                 _pendingEntryFocusId = SelectedEntryId ?? string.Empty;
                 RequestRead(SelectedDocumentId);
+            }
+            else if (open != null)
+            {
+                ShowBaselineOf(open);
             }
             ErrorMessage = string.Empty;
             StatusMessage = $"Restored {count} staged file(s) from workspace snapshot.";
@@ -3965,10 +3976,15 @@ namespace TacSim.UI
                 (packId, repoPath, companionDoc, baseline, msg) =>
                 {
                     int? latched = Catalog.Packs.Find(p => string.Equals(p.Id, packId, StringComparison.Ordinal))?.LatchedVersion;
-                    Workspace.StageEdit(packId, repoPath, baseline, companionDoc, latched);
-                    Workspace.RemoveIfUnchanged(packId);
+                    // The open document is the station, so a batch step is what lets Undo reach this file.
+                    StageBatch(() =>
+                    {
+                        Workspace.StageEdit(packId, repoPath, baseline, companionDoc, latched);
+                        Workspace.RemoveIfUnchanged(packId);
+                    });
                     InvalidateWorkspacePrState();
                     StatusMessage = msg;
+                    RefreshTabsAndToolbar();
                     RefreshBanner();
                 },
                 Workspace.Get);
@@ -4393,11 +4409,12 @@ namespace TacSim.UI
             {
                 _lookStudioView.Refresh(ActiveDocument, Catalog);
             }
-            else if ((ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) && ActiveDocument != null && _questNpcView != null && ShowQuestNpcGraph)
+            else if ((ActiveTab == ContentStudioTab.Quests || ActiveTab == ContentStudioTab.Npcs) && ActiveDocument != null && _questNpcView != null)
             {
+                // The tools of the panel work on the view's text also while Form View hides it.
                 _questNpcView.Refresh(ActiveTab, SelectedDocumentId, ActiveDocument, SelectedEntryId, Catalog);
             }
-            else if (ActiveTab == ContentStudioTab.Corridor && ActiveDocument != null && _corridorView != null && ShowCorridorVisuals)
+            else if (ActiveTab == ContentStudioTab.Corridor && ActiveDocument != null && _corridorView != null)
             {
                 _corridorView.Refresh(ActiveDocument, SelectedEntryId, Catalog);
             }

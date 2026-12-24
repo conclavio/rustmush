@@ -651,7 +651,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(NotRun());
                 modal.TakePreflightResponse(new ContentPrPreflightResponse { Ok = true, BaseSha = "abc" });
                 modal.OpenPackInEditor("tacsim.pack.a");
-                modal.SetActivePreserveHistorical(true);
+                modal.SetPreserveHistorical("tacsim.pack.a", true);
                 Assert.IsTrue(NotRun());
             });
         }

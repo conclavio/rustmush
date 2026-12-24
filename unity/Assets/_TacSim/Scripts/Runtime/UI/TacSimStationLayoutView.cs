@@ -201,8 +201,42 @@ namespace TacSim.UI
         {
             appliedMoves = 0;
             if (_blueprint == null) return castDoc;
-            LastOccupancyRebalancePlan = TacSimStationOccupancyModel.PlanOccupancyRebalance(_blueprint, _catalog);
+            LastOccupancyRebalancePlan = TacSimStationOccupancyModel.PlanOccupancyRebalance(_blueprint, PeopleWith(castDoc));
             return TacSimStationOccupancyModel.ApplyRebalanceToCastDoc(castDoc, LastOccupancyRebalancePlan, out appliedMoves);
+        }
+
+        // The server's people, with those of the station's cast where castDoc has them.
+        private ContentStudioCatalog PeopleWith(JsonNode castDoc)
+        {
+            string castId = TacSimStationLayoutModel.CastPackIdForStation(_blueprint.PackId);
+            var people = new ContentStudioCatalog();
+            var bound = new HashSet<string>(StringComparer.Ordinal);
+            if (_catalog != null)
+            {
+                foreach (var npc in _catalog.Npcs)
+                {
+                    if (!string.Equals(npc.PackId, castId, StringComparison.Ordinal)) people.Npcs.Add(npc);
+                    else if (npc.CodeBound) bound.Add(npc.EntryId);
+                }
+            }
+            var entries = castDoc != null ? castDoc["entries"].AsObject() : null;
+            if (entries == null) return people;
+            foreach (var kv in entries)
+            {
+                if (!kv.Value.IsObject || kv.Value.Str("kind", string.Empty) != "npc") continue;
+                var def = kv.Value["def"];
+                people.Npcs.Add(new StudioNpcCatalogEntry
+                {
+                    PackId = castId,
+                    EntryId = kv.Key,
+                    Name = def.Str("name", kv.Key),
+                    RoomPack = def.Str("room_pack", _blueprint.PackId),
+                    Room = def.Str("room", string.Empty),
+                    Tier = def.Str("tier", "minor"),
+                    CodeBound = bound.Contains(kv.Key),
+                });
+            }
+            return people;
         }
 
         public int TriggerCutLongProse()
@@ -577,11 +611,25 @@ namespace TacSim.UI
             _companionLaneDoc = lane?.CurrentDoc ?? _loadedLaneDoc;
         }
 
+        /// <summary>
+        /// Add a person to the cast, or change one. A blank value leaves that part of a person who exists as it
+        /// is; a new one needs a name, and goes to the selected room.
+        /// </summary>
         public string TriggerUpsertStationNpc(string entryId, string name, string tier, string persona, string roomId = null)
         {
-            if (_blueprint == null || string.IsNullOrWhiteSpace(name)) return string.Empty;
-            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : SelectedRoomId;
-            if (string.IsNullOrEmpty(targetRoom)) return string.Empty;
+            if (_blueprint == null) return string.Empty;
+            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : string.Empty;
+            string knownId = TacSimStationLayoutModel.StationNpcId(entryId);
+            var known = _companionCastDoc != null && knownId.Length > 0 ? _companionCastDoc["entries"][knownId] : null;
+            if (known != null && known.IsObject)
+            {
+                if (string.IsNullOrWhiteSpace(name)) name = known["def"].Str("name", string.Empty);
+            }
+            else
+            {
+                if (targetRoom.Length == 0) targetRoom = SelectedRoomId;
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrEmpty(targetRoom)) return string.Empty;
+            }
             if (_companionCastDoc == null && string.IsNullOrEmpty(_companionStationId))
             {
                 // B-050: a pack started here would take the place of one that the server has.
@@ -669,6 +717,10 @@ namespace TacSim.UI
             return true;
         }
 
+        /// <summary>
+        /// Add a shop to the trade lane, or change one. A blank value leaves that part of a shop that exists as
+        /// it is. The good, its ask and its stock are for a new shop.
+        /// </summary>
         public bool TriggerUpsertStationVendor(
             int? vendorIndex,
             string org,
@@ -680,14 +732,19 @@ namespace TacSim.UI
         {
             if (_blueprint == null || _companionLaneDoc == null || string.IsNullOrWhiteSpace(_companionPortId))
                 return false;
-            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : SelectedRoomId;
-            if (string.IsNullOrEmpty(targetRoom)) return false;
-            string sfRef = TacSimStationLayoutModel.ResolveStorefrontRefForRoom(_blueprint, targetRoom);
+            var vendors = _companionLaneDoc["entries"][_companionPortId]["def"]["vendors"];
+            var known = vendorIndex.HasValue && vendors.IsArray && vendorIndex.Value >= 0 && vendorIndex.Value < vendors.Count ? vendors[vendorIndex.Value] : null;
+            string targetRoom = !string.IsNullOrWhiteSpace(roomId) ? roomId.Trim() : known == null ? SelectedRoomId : string.Empty;
+            if (known == null && string.IsNullOrEmpty(targetRoom)) return false;
+            string sfRef = targetRoom.Length > 0
+                ? TacSimStationLayoutModel.ResolveStorefrontRefForRoom(_blueprint, targetRoom)
+                : known.Str("storefront", string.Empty);
+            if (known != null && string.IsNullOrWhiteSpace(org)) org = known.Str("org", string.Empty);
             string sig = !string.IsNullOrWhiteSpace(signatoryNpcId)
                 ? (signatoryNpcId.Contains(".") && signatoryNpcId.StartsWith(_blueprint.PackId + ".", StringComparison.Ordinal)
                     ? signatoryNpcId
                     : _blueprint.PackId + "." + signatoryNpcId.Trim())
-                : string.Empty;
+                : known != null ? known.Str("signatory", string.Empty) : string.Empty;
             var updated = TacSimStationLayoutModel.UpsertStationStorefrontInLaneDoc(
                 _companionLaneDoc,
                 _companionPortId,

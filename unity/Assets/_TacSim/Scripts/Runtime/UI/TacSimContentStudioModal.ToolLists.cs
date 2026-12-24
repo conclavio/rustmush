@@ -29,6 +29,9 @@ namespace TacSim.UI
         private static StudioToolField MayHint(string label, Func<List<string>> choices) =>
             new StudioToolField { Label = label, Choices = choices, Optional = true };
 
+        private static StudioToolField MayPick(string label, params string[] choices) =>
+            new StudioToolField { Label = label, Choices = () => choices, OnlyChoices = true, Optional = true };
+
         private static string First(List<string> list) => list.Count > 0 ? list[0] : string.Empty;
 
         // ---- The tools ----
@@ -201,17 +204,31 @@ namespace TacSim.UI
 
             List<string> people() => WordsUnder(view.CompanionCastDoc, "npc");
             List<string> shops() => PlacesOf(view.CompanionLaneDoc?["entries"]?[view.CompanionPortId]?["def"]?["vendors"]);
-            tools.Add(WithCompanions("Add or Change Person", "Puts a person of the station's cast into a room. An empty id makes a new one.",
-                i => view.TriggerUpsertStationNpc(i.Text(0), i.Text(1), i.Text(2), i.Text(3), i.TextOrNull(4)),
-                MayHint("Person", people), Box("Name"), Pick("Tier", "minor", "major", "extra"), MayBox("Persona"), MayHint("Room", rooms)));
+            tools.Add(WithCompanions("Add or Change Person", "Changes a person of the station's cast. An empty box leaves that part as it is. Without an id it adds a minor person to the selected room.",
+                i =>
+                {
+                    if (view.TriggerUpsertStationNpc(i.Text(0), i.Text(1), i.Text(2), i.Text(3), i.TextOrNull(4)).Length == 0)
+                        ErrorMessage = "A new person needs a name.";
+                },
+                MayHint("Person", people), MayBox("Name"), MayPick("Tier", "minor", "major", "extra"), MayBox("Persona"), MayHint("Room", rooms)));
             tools.Add(WithCompanions("Move Person", "Moves a person of the cast to another room.",
                 i => view.TriggerReassignStationNpcRoom(i.Text(0), i.Text(1)), Hint("Person", people), Hint("Room", rooms)));
             tools.Add(WithCompanions("Remove Person", "Takes a person out of the station's cast.",
                 i => view.TriggerRemoveStationNpc(i.Text(0)), Hint("Person", people)));
-            tools.Add(WithCompanions("Spread the Cast", "Moves people from crowded rooms to empty ones.", i => RebalanceCast()));
-            tools.Add(WithCompanions("Add or Change Shop", "Puts a shop of the trade lane into a room. An empty number makes a new one.",
-                i => view.TriggerUpsertStationVendor(i.TextOrNull(0) != null ? (int?)i.Index(0) : null, i.Text(1), i.Text(2), i.Text(3), i.Text(4), i.Int(5), i.Int(6)),
-                MayHint("Shop number", shops), Box("Organization"), Hint("Room", rooms), MayHint("Signs for it", people), Hint("First good", GoodIds), Box("Asks", "12"), Box("Stock", "500")));
+            var spread = WithCompanions("Spread the Cast", "Moves people from crowded rooms to empty ones.", i => RebalanceCast());
+            spread.AsksFirst = true;
+            spread.Changes = i => ChangesOfRebalance();
+            tools.Add(spread);
+            tools.Add(WithCompanions("Add or Change Shop", "Changes a shop of the trade lane. An empty box leaves that part as it is. Without a number it adds one to the selected room; the good, its price and its stock are for a new shop only.",
+                i =>
+                {
+                    int? at = i.TextOrNull(0) != null ? (int?)i.Index(0) : null;
+                    if (at >= shops().Count) throw new StudioToolProblem($"The port has {shops().Count} shop(s).");
+                    // The server refuses a shop for which nobody signs.
+                    if (at == null && (i.TextOrNull(1) == null || i.TextOrNull(3) == null)) throw new StudioToolProblem("A new shop needs an organization and somebody who signs for it.");
+                    view.TriggerUpsertStationVendor(at, i.Text(1), i.Text(2), i.Text(3), i.Text(4), i.Int(5), i.Int(6));
+                },
+                MayHint("Shop number", shops), MayBox("Organization"), MayHint("Room", rooms), MayHint("Signs for it", people), Hint("First good", GoodIds), Box("Asks", "12"), Box("Stock", "500")));
             tools.Add(WithCompanions("Move Shop", "Moves a shop to another room. An empty signatory leaves the old one.",
                 i => view.TriggerReassignStationVendorRoom(i.Index(0), i.Text(1), i.TextOrNull(2)), Hint("Shop number", shops), Hint("Room", rooms), MayHint("Signs for it", people)));
             tools.Add(WithCompanions("Remove Shop", "Takes a shop out of the trade lane.",
@@ -241,30 +258,48 @@ namespace TacSim.UI
                     run(input);
                     return;
                 }
-                if (IsSideLoading())
-                {
-                    ErrorMessage = "The cast and the lane are still being read.";
-                    return;
-                }
-                string castId = TacSimStationLayoutModel.CastPackIdForStation(stationId);
-                string laneId = TacSimGlobalSearchModel.ResolveLanePackId(Catalog);
-                LoadPacks("The cast and the trade lane", new List<string> { castId, laneId }, null, packs =>
-                {
-                    if (!string.Equals(SelectedDocumentId, stationId, StringComparison.Ordinal)) return;
-                    var cast = packs[castId];
-                    var lane = packs[laneId];
-                    string port = Catalog.Ports.Find(p => string.Equals(p.Area, stationId, StringComparison.Ordinal))?.Id;
-                    _stationLayoutView.SetCompanionDocs(cast.Doc, castId, PathOfPack(castId), lane.Doc, laneId, PathOfPack(laneId), port, cast.Baseline, lane.Baseline);
-                    StatusMessage = "The cast and the trade lane are read. Press Run again.";
-                    ShowToolResult(StatusMessage);
-                });
+                ReadCompanions(stationId);
             }, fields);
+        }
+
+        private void ReadCompanions(string stationId)
+        {
+            if (IsSideLoading())
+            {
+                ErrorMessage = "The cast and the lane are still being read.";
+                return;
+            }
+            string castId = TacSimStationLayoutModel.CastPackIdForStation(stationId);
+            string laneId = TacSimGlobalSearchModel.ResolveLanePackId(Catalog);
+            LoadPacks("The cast and the trade lane", new List<string> { castId, laneId }, null, packs =>
+            {
+                if (!string.Equals(SelectedDocumentId, stationId, StringComparison.Ordinal)) return;
+                var cast = packs[castId];
+                var lane = packs[laneId];
+                string port = Catalog.Ports.Find(p => string.Equals(p.Area, stationId, StringComparison.Ordinal))?.Id;
+                _stationLayoutView.SetCompanionDocs(cast.Doc, castId, PathOfPack(castId), lane.Doc, laneId, PathOfPack(laneId), port, cast.Baseline, lane.Baseline);
+                StatusMessage = "The cast and the trade lane are read. Press Run again.";
+                ShowToolResult(StatusMessage);
+            });
         }
 
         private string PathOfPack(string packId)
         {
             var pack = Catalog.Packs.Find(p => string.Equals(p.Id, packId, StringComparison.Ordinal));
             return pack != null ? pack.RepoPath : string.Empty;
+        }
+
+        // Who would move, with their tier: a major person is not moved unseen (B-156).
+        private string ChangesOfRebalance()
+        {
+            if (!_stationLayoutView.HasCompanionDocs)
+            {
+                ErrorMessage = string.Empty;
+                ReadCompanions(SelectedDocumentId);
+                throw new StudioToolProblem(ErrorMessage.Length > 0 ? ErrorMessage : StatusMessage);
+            }
+            _stationLayoutView.TriggerOccupancyRebalanceOnCastDoc(_stationLayoutView.CompanionCastDoc, out _);
+            return string.Join("; ", _stationLayoutView.LastOccupancyRebalancePlan.Moves.ConvertAll(m => $"{m.NpcName} ({m.NpcTier}): {m.FromRoomId} to {m.ToRoomId}"));
         }
 
         private void RebalanceCast()
@@ -843,7 +878,7 @@ namespace TacSim.UI
             List<string> scenarios() => PlacesOf(ActiveDocument["scenarios"]);
             tools.Add(Do("Scenario Mode", "What the scenario is about.",
                 i => CommitIfChanged(TacSimEncounterStudioModel.UpdateProvingScenarioMode(ActiveDocument, i.Index(0), i.Text(1)), $"Set the mode of scenario {i.Text(0)}."),
-                Hint("Scenario number", scenarios), Pick("Mode", TacSimEncounterStudioModel.ProvingScenarioNames)));
+                Hint("Scenario number", scenarios), Pick("Mode", "skirmish", "hold")));
             tools.Add(Do("Add Start Cell", "Adds a place where a unit starts.", i => view.TriggerMutateScenarioSpawn(i.Index(0), i.Text(1), true, i.Int(2), i.Int(3)),
                 Hint("Scenario number", scenarios), Pick("Side", "red", "blue"), Box("Column", "104"), Box("Row", "97")));
             tools.Add(Do("Move Start Cell", "Moves a place where a unit starts.",
@@ -910,7 +945,7 @@ namespace TacSim.UI
                 else view.TriggerStampStorefrontPreset(i.Text(0), i.Text(1), i.Text(2));
             }, Pick("Shop", Array.ConvertAll(TacSimStorefrontEconomicsModel.StorefrontVendorPresets, p => p.Id)), MayBox("Storefront"), MayBox("Signs for it")));
             tools.Add(Do("Add Organization", "Adds an organization to the selected port. An empty id makes a new one.",
-                i => view.TriggerAddPortOrg(i.TextOrNull(0) != null ? new PortOrgDraft { Id = i.Text(0), Name = i.Text(1), CapitalMajor = i.NumberOrNull(2) ?? 50000.0, Faction = i.TextOrNull(3) ?? "freeport" } : null),
+                i => view.TriggerAddPortOrg(new PortOrgDraft { Id = i.Text(0), Name = i.Text(1), CapitalMajor = i.NumberOrNull(2) ?? 50000.0, Faction = i.Text(3) }),
                 MayBox("Id"), MayBox("Name"), MayBox("Capital", "50000"), MayBox("Faction", "freeport")));
             tools.Add(Do("Duplicate Organization", "Copies an organization of the port.", i => view.TriggerDuplicatePortOrg(i.Index(0)), Hint("Number", orgs)));
             tools.Add(Do("Remove Organization", "Takes an organization away.", i => view.TriggerRemovePortOrg(i.Index(0)), Hint("Number", orgs)));

@@ -113,7 +113,13 @@ namespace TacSim.UI
                 else ErrorMessage = "No check has staged a file that requires another.";
             }));
             tools.Add(Do("Keep Live Text", "Puts the live text of the selected file into the pull request as a -vN copy, or leaves it out.",
-                i => { SetActivePreserveHistorical(i.Yes(0)); StatusMessage = $"{SelectedRepoPath}: the live text is {(i.Yes(0) ? "kept as a -vN copy" : "not kept")}."; }, Pick("Keep it", "yes", "no")));
+                i =>
+                {
+                    var file = Workspace.Get(SelectedEntryId);
+                    if (file == null) throw new StudioToolProblem("No file is staged.");
+                    SetPreserveHistorical(file.Id, i.Yes(0));
+                    StatusMessage = $"{file.RepoPath}: the live text is {(i.Yes(0) ? "kept as a -vN copy" : "not kept")}.";
+                }, Pick("Keep it", "yes", "no")));
             var clear = Do("Clear Workspace", "Drops every staged file with its edits. Save a snapshot first if you may want them again.", i => ClearWorkspace());
             clear.AsksFirst = true;
             clear.Changes = i => string.Join("; ", new List<StagedContentFile>(Workspace.GetAllFiles()).ConvertAll(f => f.RepoPath + ": leaves the workspace"));
@@ -425,7 +431,7 @@ namespace TacSim.UI
                     ? $"{text}\nBetter: capital {tuned.TunedSpec.CapitalMajor}, goods {string.Join(", ", tuned.TunedSpec.Goods.ConvertAll(g => $"{g.Good}:{g.AskPriceMajor}:{g.StockQty}"))}"
                     : text;
             }, shop));
-            tools.Add(Do("New Shop with Clerk", "Adds a shop, its clerk and its goods to a station, its cast and the trade lane.", i =>
+            tools.Add(Do("New Shop with Clerk", "Adds a shop, its clerk and its goods to a station, its cast and the trade lane. A slug that is taken is refused.", i =>
             {
                 var s = ShopOf(i);
                 CreateStorefrontBundleFromWizard(s.StationSlug, s.PortId, s.RoomId, s.VendorSlug, s.OrgName, s.ClerkName, s.CapitalMajor, s.Faction, s.Goods);
