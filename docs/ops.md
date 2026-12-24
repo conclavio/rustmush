@@ -1847,6 +1847,28 @@ then `@atlas/pack apply <fingerprint>`. Doc 18 cut IC12 shipped
 `neighborhood.stickney_yards` at version 4 (three meta-text clauses struck from
 its boards); a world latched at an older version of either takes it that way.
 
+A pack names the exact version of each pack that it requires. So take a new
+version also when its plan says "No entry changes": that apply only moves the
+version, and without it a later change to a pack that requires this one is refused.
+
+Stickney Yards is at version 5 since B-570: the observation gallery has two
+windows. The ten packs that stand on it moved with it, and none of their entries
+changed. Plan and apply all eleven, in this order:
+
+1. `neighborhood.stickney_yards`
+2. `tacsim.cast.stickney_yards`
+3. `neighborhood.phobos_exchange`
+4. `tacsim.relay.luna_ceres` (it also requires the shipped lane pack)
+5. `tacsim.passengers.stickney`
+6. `tacsim.passengers.ceres`
+7. `tacsim.quests.first_steps`
+8. `tacsim.quests.leila_followup`
+9. `tacsim.quests.safe_passage`
+10. `tacsim.quests.survey_work`
+11. `tacsim.quests.guided_onboarding`
+
+No person, booking or quest is touched. Until then the world runs as before.
+
 ### Applied-marker retention (doc 18 cut IC14)
 
 A sale settles on the inventory module's applied-marker mirror, and the marker is

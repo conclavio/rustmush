@@ -1,23 +1,26 @@
 //! Port hiring records for real NPCs. Boarding remains ordinary movement.
-mod boarding;
+pub(crate) mod boarding;
 mod commands;
 pub mod content;
 pub mod discharge;
+pub(crate) mod hires;
 pub(crate) mod personnel;
 mod runtime;
 pub mod wages;
 
 pub(crate) use commands::describe as describe_terms;
 pub(crate) use commands::{SWITCHES, command, handles};
+
+use crate::port_tick::{Read, Reads};
 use mush_core::{
     CanonicalHash, CanonicalId, ClockRef, ClockStamp, Flags, GOD, ObjId, ObjKind, World,
 };
 pub use mush_tactics::field_ops::NpcMissionScope;
-pub(crate) use runtime::submit_captured;
 pub use runtime::{
     CAPTURED_ACTION, CapturedHandles, CrewHandles, action_descriptor, captured_action_descriptor,
     captured_outcome_descriptor, outcome_descriptor, register, register_captured,
 };
+pub(crate) use runtime::{FAMILY, submit_captured};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -88,11 +91,11 @@ impl CrewContract {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct HireOffer {
-    npc: ObjId,
+pub(crate) struct HireOffer {
+    pub(crate) npc: ObjId,
     room: ObjId,
-    terms: HireTerms,
-    terms_hash: CanonicalHash,
+    pub(crate) terms: HireTerms,
+    pub(crate) terms_hash: CanonicalHash,
 }
 fn present(world: &World, actor: ObjId, kind: ObjKind) -> Option<ObjId> {
     let object = world.get(actor)?;
@@ -195,30 +198,42 @@ fn offers(
     Ok(result)
 }
 
-/// **Who is for hire where `viewer` stands**, each with the line their `#` mark carries.
-/// `contract` reads an NPC's crew contract; an NPC whose contract cannot be read has no mark.
-pub(crate) fn for_hire<'c>(
-    world: &World,
-    viewer: ObjId,
-    contract: impl Fn(&CrewHandles, ObjId) -> Result<Option<&'c CrewContract>, String>,
-) -> BTreeMap<ObjId, String> {
+/// **The offers that `+sortie/crew` shows `viewer` where they stand**, and whether some of them cannot
+/// be read.
+pub(crate) fn offers_to(ctx: &impl Reads, viewer: ObjId, read: Read) -> (Vec<HireOffer>, bool) {
+    let world = ctx.world();
+    if present(world, viewer, ObjKind::Player).is_none() {
+        return (Vec::new(), false);
+    }
     let Some(handles) = world.module_state::<CrewHandles>() else {
-        return BTreeMap::new();
+        return (Vec::new(), true);
     };
-    offers(world, viewer, |npc| {
-        Ok(contract(handles, npc).map_or(true, |held| {
-            runtime::check_contract(npc, held).unwrap_or(true)
-        }))
-    })
-    .unwrap_or_default()
-    .into_iter()
-    .map(|offer| {
-        (
-            offer.npc,
-            format!("Available for crew ({})", describe_terms(&offer.terms)),
-        )
-    })
-    .collect()
+    let found = offers(world, viewer, |npc| match read {
+        Read::Current => {
+            let contract = ctx
+                .record(&handles.contracts, &npc)
+                .map_err(|error| error.to_string())?;
+            runtime::check_contract(npc, contract)
+        }
+        Read::Conversation => hires::is_hired(world, npc),
+    });
+    let dark = found.is_err();
+    (found.unwrap_or_default(), dark)
+}
+
+/// **Who is for hire where `viewer` stands**, each with the line their `#` mark carries.
+/// It is the list that `+sortie/crew` prints, so where the command refuses there is nobody.
+pub(crate) fn for_hire(ctx: &impl Reads, viewer: ObjId, read: Read) -> BTreeMap<ObjId, String> {
+    offers_to(ctx, viewer, read)
+        .0
+        .into_iter()
+        .map(|offer| {
+            (
+                offer.npc,
+                format!("Available for crew ({})", describe_terms(&offer.terms)),
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]

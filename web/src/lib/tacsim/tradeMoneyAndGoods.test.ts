@@ -32,6 +32,7 @@ import {
   rankCorridorTradeOpportunities,
   type TradeAnalyzerSnapshotLike,
 } from "./economy";
+import { postedBid } from "./reference";
 import { evaluateOrbitalRockAssayValueMinor, type OrbitalRockAssay } from "./space-fire";
 import type { StowageSnapshot } from "./spatial";
 import {
@@ -43,6 +44,7 @@ import {
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   estimateDestinationCargoNetPnl,
+  estimateDestinationCargoPayout,
   evaluateGroundChartSites,
   evaluateHaulPostReadiness,
   evaluateHistoryLiveBookContext,
@@ -54,6 +56,8 @@ import {
   planPortLockerBulkMoves,
   type PortTradeSnapshot,
 } from "./tradePlans";
+import { emptyStowageSnapshot } from "./trade";
+import { debtsOf, historyOf } from "../fixtures/heldFeeds";
 
 type Json = Record<string, unknown>;
 
@@ -180,6 +184,40 @@ describe("a best price covers only the units at it (B-041)", () => {
   it("prices one unit, not the port's stock", () => {
     const [row] = computeBulletinSpreadMatrix({ marketBulletins: trade.marketBulletins });
     expect(row).toMatchObject({ bookDepthQty: 1, estLoadProfitMinor: 51_900 });
+  });
+
+  it("gives a run that the chart does not show no net a day, and lists it after those that have one", () => {
+    const quote = (port: string, bid: number | null, ask: number | null) => ({
+      venue: port, portId: port, portName: port, bestBidMinor: bid, bestBidText: null, bidQty: bid ? 20 : 0,
+      bestAskMinor: ask, bestAskText: null, askQty: ask ? 20 : 0, isCurrentPort: port === "ceres",
+    });
+    const marketBulletins = {
+      ...trade.marketBulletins!,
+      byGood: {
+        metals: [quote("ceres", null, 20_000), quote("stickney", 30_000, null)],
+        instrument_boards: [quote("luna", null, 90_000), quote("titan", 150_000, null)],
+      },
+    };
+    const matrix = (sortBy: "spread" | "net_per_day", routes: boolean) =>
+      computeBulletinSpreadMatrix({
+        marketBulletins, currentVenue: "ceres", sortBy,
+        skyChartRoutes: routes ? [{ venue: "stickney", body: "phobos", to: "phobos", loaded: { burn_t: 18, crew_days: 12 } }] : null,
+      });
+    expect(matrix("net_per_day", false).map((row) => row.netProfitPerDayMinor)).toEqual([null, null]);
+    expect(matrix("net_per_day", false)[0]!.goodSlug).toBe("instrument_boards");
+    const [first, second] = matrix("net_per_day", true);
+    expect(first).toMatchObject({ goodSlug: "metals", routeDays: 12, estTripCostMinor: 18 * 4_000 + 12 * 1_000 });
+    expect(second).toMatchObject({ goodSlug: "instrument_boards", routeDays: null, estTripCostMinor: null });
+  });
+
+  it("prices a cargo as posted at every port until a bulletin comes, and never beside one", () => {
+    const ice = { ...emptyStowageSnapshot(), cargoLines: [{ good: "volatiles", label: "water ice", qty: 10 }] } as never;
+    const gross = (port: string, bulletins: never | null) => estimateDestinationCargoPayout(port, ice, bulletins)?.estGrossMinor ?? 0;
+    expect(["stickney", "luna", "deimos"].map((port) => gross(port, null))).toEqual(
+      (["stickney", "luna", "deimos"] as const).map((port) => 10 * postedBid(port, "volatiles")!.price_minor),
+    );
+    const read = { ...trade.marketBulletins!, byGood: { volatiles: [{ venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestBidMinor: 21_000, bidQty: 50 }] } } as never;
+    expect([gross("stickney", read), gross("luna", read)]).toEqual([210_000, 0]);
   });
 
   it("sells no more of a plan's goods than it could buy at that price", () => {
@@ -330,12 +368,7 @@ describe("sales and deliveries take from where the server takes them (B-042)", (
   }
   const metals = (qty: number, loose = qty): Json[] => (qty > 0 ? [{ good: "metals", qty, movable_qty: loose }] : []);
   const signal = (trade: PortTradeSnapshot) => {
-    const week = { week: "w1", askMajor: null, bidMajor: 1 };
-    return buildHistoryPriceSignalAdvisor(
-      { goodLabel: "metal concentrate", rowsNewestFirst: [week, week], askAvgMajor: null, bidAvgMajor: 100 } as never,
-      trade,
-      { goodId: "metals", venueId: trade.venueId },
-    );
+    return buildHistoryPriceSignalAdvisor(historyOf("metals", [[null, 100], [null, 100]], { venue: trade.venueId }), trade);
   };
 
   it("loads the locker's goods for a port house, which buys from a docked hold only", () => {
@@ -632,11 +665,14 @@ describe("what the cargo is worth", () => {
 
 it("the debt list already holds the locker's rent (B-087)", () => {
   const trade: TradeAnalyzerSnapshotLike = { creditsMinor: 30_000, locker: { open: true, arrearsMinor: 20_000 } };
-  const debts = [
-    { id: "L", amountText: "200.00cr", creditor: "Ceres port locker", state: "due" as const, payCommand: "+debts/pay L" },
-  ];
+  const debts = debtsOf({ id: 3, amount_minor: 20_000, amount_text: "200.00cr" });
   expect(buildDebtSolvencyPlan(debts, trade)).toMatchObject({ totalObligationsMinor: 20_000, canClearAllNow: true });
   expect(buildDebtSolvencyPlan(null, trade)).toMatchObject({ totalObligationsMinor: 20_000, lockerArrearsMinor: 20_000 });
+  // Nobody is free of debt before the list is read, nor when it does not say how much one is.
+  expect(buildDebtSolvencyPlan(null, {})).toMatchObject({ status: "unread", statusLabel: "Not Read" });
+  expect(buildDebtSolvencyPlan([], {})).toMatchObject({ status: "debt_free" });
+  const unsaid = debtsOf({ amount_minor: undefined, amount_text: undefined });
+  expect(buildDebtSolvencyPlan(unsaid, {})).toMatchObject({ statusLabel: "Amount Unknown", canClearAllNow: false });
 });
 
 it("stow all and load all take loose goods only (B-223)", () => {

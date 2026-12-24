@@ -675,8 +675,10 @@ Thirteen show other words, or at least another label, at another port or for ano
 `buildSlackLineCrewDirectory`, `buildPortOrgLiquidityAtlas`, `buildSixPortCastDirectory`,
 `buildWorkshopLaborTariffSchedule`, `buildRelayTrunkCoverageAtlas`, `buildDrayPBayPairingPlanner`,
 `buildSpaceCombatMountAndScreenPlanner`, `buildOuterSystemBodiesAtlas`,
-`buildShipInteriorAndStowageAtlas` and `buildSpaceRcsAndMagazineAtlas`. Their figures are still typed
-into both clients by hand. Unit CL.6 is the place to end that.
+`buildShipInteriorAndStowageAtlas` and `buildSpaceRcsAndMagazineAtlas`. Unit CL.6 took their
+figures out of both clients: they come from the file that the server's test writes
+([53c §5.27](53c-panels-and-clients.md)). The names and the head count of `buildSixPortCastDirectory` are
+still typed.
 
 **The help links.** Each trade tab has one, and it sends `help <page>`: `trade` for the exchange book,
 `exchange` for the price history and for the jobs, `works` for the works and the yard, and `orders` for

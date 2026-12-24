@@ -1279,11 +1279,11 @@
                 class:active={opt.isActive}
                 class:best={opt.isBest && !opt.isActive}
                 aria-pressed={opt.isActive}
-                title={`${opt.quote.oreLabel} · Best bid ${formatMinorCredits(opt.quote.bestBidMinor)}/t at ${opt.quote.bestPortLabel}`}
+                title={`${opt.oreLabel} · ${opt.quote ? `Best bid ${formatMinorCredits(opt.quote.bestBidMinor)}/t at ${opt.quote.bestPortLabel}` : "No bid now"}`}
                 onclick={() => selectGroundWashFamily(opt.family)}
               >
                 <span>{opt.label}</span>
-                <span class="wf-price">{Math.round(opt.quote.bestBidMinor / 100)}cr/t</span>
+                <span class="wf-price">{opt.quote ? `${Math.round(opt.quote.bestBidMinor / 100)}cr/t` : "no bid now"}</span>
                 {#if opt.isBest}<span class="wf-best-tag">Best</span>{/if}
               </button>
             {/each}

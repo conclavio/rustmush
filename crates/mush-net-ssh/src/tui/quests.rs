@@ -1,12 +1,11 @@
 //! WoW-style Quest Markers, Tracker, Quest Dialog & Completion Log for the SSH TUI.
 //!
-//! Consumes the `"tacsim.quests"` panel feed and `RoomView.ambient["quest_markers"]`.
+//! Consumes the `"tacsim.quests"` and `"tacsim.marks"` panel feeds.
 //! Every mutation submits a server-signed `+quest/...` command after an explicit key
 //! inside the modal overlay (never from a bare nav key on the main screen).
 
 use std::collections::{BTreeMap, HashSet};
 
-use mush_proto::RoomView;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -18,18 +17,23 @@ use super::keys::Key;
 use super::port_walk::QuestExitBreadcrumb;
 use super::render::clean;
 
-/// Panel feed id carrying structured quest state and room NPC markers.
+/// Panel feed id carrying structured quest state.
 pub const QUESTS_FEED: &str = "tacsim.quests";
+
+/// Panel feed id carrying who has something for the player where they stand. The server pushes it.
+pub const MARKS_FEED: &str = "tacsim.marks";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestMarker {
     pub npc_id: String,
     pub npc_name: String,
-    pub marker: String, // "turn_in" | "available" | "in_progress"
-    pub symbol: String, // "!" | "?"
+    pub marker: String, // "turn_in" | "available" | "in_progress" | "passenger" | "crew_hire"
+    pub symbol: String, // "!" | "?" | "$" | "#"
     pub quest_key: String,
     pub quest_title: String,
     pub category: String,
+    /// What the mark leads to. The server made the mark from this command's own check.
+    pub command: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +103,7 @@ pub struct CompletedQuest {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QuestsSnapshot {
     pub room_name: String,
+    /// From [`MARKS_FEED`], and never from the quest frame.
     pub room_markers: Vec<QuestMarker>,
     pub active: Vec<ActiveQuest>,
     /// See [`ActiveQuest::rig_out`].
@@ -856,7 +861,7 @@ const KNOWN_TRADE_COMMODITIES: [(&str, &[&str]); 10] = [
     ("metals", &["metals"]),
 ];
 
-const KNOWN_DESTINATIONS: [(&str, &str, &[&str]); 13] = [
+pub(super) const KNOWN_DESTINATIONS: [(&str, &str, &[&str]); 13] = [
     (
         "stickney",
         "Stickney Yards",
@@ -1962,41 +1967,8 @@ impl QuestsSnapshot {
             return None;
         }
         let dest = self.next_guided_offer_destination(current_port)?;
-        let fuel_t = stowage.propellant_kg.max(0) / 1000;
-        let prov_d = stowage.provisions_days.max(0);
-        let fuel_ok = fuel_t > 0;
-        let prov_ok = prov_d > 0;
-        if fuel_ok && prov_ok {
-            Some((
-                format!(
-                    "[PRE-FLIGHT OK] Fuel {fuel_t}t | Provisions {prov_d}d -> {}",
-                    dest.port_label
-                ),
-                true,
-            ))
-        } else {
-            let fuel_txt = if fuel_ok {
-                format!("{fuel_t}t OK")
-            } else {
-                "0t!".to_string()
-            };
-            let prov_txt = if prov_ok {
-                format!("{prov_d}d OK")
-            } else {
-                "0d!".to_string()
-            };
-            let restock_suffix = current_port
-                .and_then(|p| self.next_guided_offer_restock_need(stowage, p))
-                .map(|r| format!(" | Restock {} at {}", r.commodity_slug, r.room_name))
-                .unwrap_or_default();
-            Some((
-                format!(
-                    "[CHECK BEFORE UNDOCK] Fuel {fuel_txt} | Provisions {prov_txt} -> {}{restock_suffix}",
-                    dest.port_label
-                ),
-                false,
-            ))
-        }
+        let restock = current_port.and_then(|p| self.next_guided_offer_restock_need(stowage, p));
+        Some(departure_check(stowage, "", &dest.port_label, restock))
     }
 
     /// Live-stowage and current-port aware variant of [`Self::suggested_action_for`]:
@@ -2380,55 +2352,21 @@ impl QuestsSnapshot {
         } else {
             return None;
         };
-        let fuel_t = stowage.propellant_kg.max(0) / 1000;
-        let prov_d = stowage.provisions_days.max(0);
-        let fuel_ok = fuel_t > 0;
-        let prov_ok = prov_d > 0;
         let cargo_req = single
             .active_trade_need(Some(&q.key))
             .filter(|n| n.commodity_slug != "propellant" && n.commodity_slug != "provisions");
-        let (cargo_ok, cargo_seg) = if let Some(need) = cargo_req {
+        let cargo_gap = cargo_req.map_or_else(String::new, |need| {
             let have = stowage.commodity_qty(&need.commodity_slug);
             let target = need.target_quantity.max(1);
-            let label = need.commodity_slug.replace('_', " ");
             if have >= target {
-                (true, String::new())
+                String::new()
             } else {
-                (false, format!(" | {label} {have}/{target}!"))
+                let label = need.commodity_slug.replace('_', " ");
+                format!(" | {label} {have}/{target}!")
             }
-        } else {
-            (true, String::new())
-        };
-        let ready = fuel_ok && prov_ok && cargo_ok;
-        if ready {
-            Some((
-                format!(
-                    "[PRE-FLIGHT OK] Fuel {fuel_t}t | Provisions {prov_d}d{cargo_seg} -> {dest_label}"
-                ),
-                true,
-            ))
-        } else {
-            let fuel_txt = if fuel_ok {
-                format!("{fuel_t}t OK")
-            } else {
-                "0t!".to_string()
-            };
-            let prov_txt = if prov_ok {
-                format!("{prov_d}d OK")
-            } else {
-                "0d!".to_string()
-            };
-            let restock_suffix = current_port
-                .and_then(|p| Self::origin_port_restock_need(q, stowage, p))
-                .map(|r| format!(" | Restock {} at {}", r.commodity_slug, r.room_name))
-                .unwrap_or_default();
-            Some((
-                format!(
-                    "[CHECK BEFORE UNDOCK] Fuel {fuel_txt} | Provisions {prov_txt}{cargo_seg} -> {dest_label}{restock_suffix}"
-                ),
-                false,
-            ))
-        }
+        });
+        let restock = current_port.and_then(|p| Self::origin_port_restock_need(q, stowage, p));
+        Some(departure_check(stowage, &cargo_gap, &dest_label, restock))
     }
 
     /// Live per-checkpoint stowage/refit badge for an unchecked checkpoint row in the
@@ -2686,6 +2624,15 @@ fn bool_field(v: &Value, key: &str) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// A [`MARKS_FEED`] keyframe: the room that it is about, and the marks over the people there.
+#[must_use]
+pub fn parse_marks_frame(data: &Value) -> (String, Vec<QuestMarker>) {
+    (
+        str_field(data, "room_id"),
+        parse_markers_value(data.get("marks")),
+    )
+}
+
 fn parse_markers_value(raw: Option<&Value>) -> Vec<QuestMarker> {
     let Some(arr) = raw.and_then(Value::as_array) else {
         return Vec::new();
@@ -2717,8 +2664,9 @@ fn parse_markers_value(raw: Option<&Value>) -> Vec<QuestMarker> {
             marker,
             symbol,
             quest_key: str_field(item, "quest_key"),
-            quest_title: str_field(item, "quest_title"),
+            quest_title: str_field(item, "title"),
             category: str_field(item, "category"),
+            command: str_field(item, "command"),
         });
     }
     out
@@ -2742,12 +2690,6 @@ fn parse_checkpoints(raw: Option<&Value>) -> Vec<QuestCheckpoint> {
         .collect()
 }
 
-/// Extract quest markers from a `RoomView`'s `ambient["quest_markers"]`.
-#[must_use]
-pub fn parse_room_markers(view: &RoomView) -> Vec<QuestMarker> {
-    parse_markers_value(view.ambient.get("quest_markers"))
-}
-
 fn marker_priority(marker: &str) -> u8 {
     match marker {
         "turn_in" => 0,
@@ -2759,69 +2701,18 @@ fn marker_priority(marker: &str) -> u8 {
     }
 }
 
-/// Return a compact colored badge (`" [!]"`, `" [?]"`, `" [$]"`, `" [#]"`) for an NPC listed in
-/// `RoomView`, prioritizing `turn_in` -> `available` -> `in_progress` -> `passenger` -> `crew_hire`.
-#[must_use]
-pub fn marker_badge_for_npc(view: &RoomView, npc_id: &str) -> Option<(&'static str, Style)> {
-    let markers = parse_room_markers(view);
-    let found = markers
-        .iter()
-        .filter(|m| m.npc_id == npc_id)
-        .min_by_key(|m| marker_priority(&m.marker))?;
-    match found.marker.as_str() {
-        "turn_in" => Some((
-            " [?]",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "available" => Some((
-            " [!]",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "in_progress" => Some((
-            " [?]",
-            Style::default()
-                .fg(Color::DarkGray)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "passenger" => Some((
-            " [$]",
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        )),
-        "crew_hire" => Some((
-            " [#]",
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        )),
-        _ => None,
-    }
-}
-
-/// Return a compact colored badge for an NPC listed in `RoomView`, prioritizing
-/// `turn_in` -> `available` -> `in_progress` and appending ` xN` when multiple quests apply.
-#[must_use]
-pub fn marker_badge_with_count_for_npc(view: &RoomView, npc_id: &str) -> Option<(String, Style)> {
-    marker_badge_with_count_for_npc_guarded(view, npc_id, false)
-}
-
-/// Variant of [`marker_badge_with_count_for_npc`] that suppresses premature Step 6 `turn_in`
-/// badges while mined ore has not yet been recovered into the ship's hold (`0t` stowed).
+/// A compact colored badge for an NPC (`" [!]"`, `" [?]"`, `" [$]"`, `" [#]"`), from their most
+/// urgent mark, with ` xN` when several quests apply. It holds back a Step 6 `turn_in` while the
+/// mined ore is not yet in the ship's hold (`0t` stowed).
 #[must_use]
 pub fn marker_badge_with_count_for_npc_guarded(
-    view: &RoomView,
+    markers: &[QuestMarker],
     npc_id: &str,
     step6_rig_recovery_blocked: bool,
 ) -> Option<(String, Style)> {
-    let markers = parse_room_markers(view);
     let mut best: Option<&QuestMarker> = None;
     let mut keys: Vec<String> = Vec::new();
-    for m in &markers {
+    for m in markers {
         if m.npc_id != npc_id {
             continue;
         }
@@ -2984,7 +2875,7 @@ pub fn parse_frame(data: &Value) -> QuestsSnapshot {
 
     QuestsSnapshot {
         room_name: str_field(data, "room_name"),
-        room_markers: parse_markers_value(data.get("room_markers")),
+        room_markers: Vec::new(),
         active,
         rig_out: false,
         available,
@@ -3397,6 +3288,17 @@ impl QuestOverlayState {
     }
 }
 
+/// The server's word on what the quest needs next. It is the first line of the rail and stands under
+/// the title in the dialog, because a pane too low for the whole quest cuts the last lines.
+fn next_step_line(q: &ActiveQuest) -> Option<Line<'static>> {
+    (!q.next_step.is_empty()).then(|| {
+        Line::from(vec![
+            Span::styled("Next: ", Style::default().fg(Color::Cyan)),
+            Span::raw(q.next_step.clone()),
+        ])
+    })
+}
+
 /// Build compact tracker lines for the Scene screen right rail.
 #[must_use]
 pub fn render_quest_tracker_lines(
@@ -3446,27 +3348,8 @@ pub fn render_quest_tracker_lines_full(
     let tracked = snap.ordered_active(tracked_key).into_iter().next();
 
     if let Some(q) = tracked {
-        if let Some(ref t) = tour {
-            let text = if t.all_done {
-                format!(
-                    "Corridor Captain {} {}/{}",
-                    t.progress_bar(),
-                    t.completed,
-                    t.total
-                )
-            } else {
-                format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total)
-            };
-            let col = if t.all_done {
-                Color::Green
-            } else {
-                Color::Yellow
-            };
-            lines.push(Line::from(Span::styled(
-                text,
-                Style::default().fg(col).add_modifier(Modifier::BOLD),
-            )));
-        }
+        lines.extend(next_step_line(q));
+        let step_badge = guided_step_badge(&q.key);
         let hold_info = stowage.and_then(|st| QuestsSnapshot::hold_readiness_line_for(q, st));
         let needs_rig_recovery = hold_info
             .as_ref()
@@ -3489,7 +3372,6 @@ pub fn render_quest_tracker_lines_full(
         } else {
             String::new()
         };
-        let step_badge = guided_step_badge(&q.key);
         lines.push(Line::from(vec![
             Span::styled(
                 format!("{sym} "),
@@ -3506,6 +3388,17 @@ pub fn render_quest_tracker_lines_full(
                 Style::default().add_modifier(Modifier::DIM),
             ),
         ]));
+        // A side quest does not wear the count of the tour.
+        if let Some(ref t) = tour
+            && !step_badge.is_empty()
+        {
+            lines.push(Line::from(Span::styled(
+                format!("Tour {} {}/{}", t.progress_bar(), t.completed, t.total),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        }
         for cp in &q.checkpoints {
             let live_badge = stowage.and_then(|st| QuestsSnapshot::checkpoint_live_badge(cp, st));
             let (mark, style) = if cp.checked {
@@ -3532,19 +3425,10 @@ pub fn render_quest_tracker_lines_full(
             lines.push(Line::from(Span::styled(hold_txt, style)));
         }
         if let Some(st) = stowage
-            && let Some((pf_txt, pf_ready)) =
+            && let Some((pf_txt, _)) =
                 QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
         {
-            let style = if pf_ready {
-                Style::default()
-                    .fg(Color::Green)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-                    .fg(Color::LightYellow)
-                    .add_modifier(Modifier::BOLD)
-            };
-            lines.push(Line::from(Span::styled(pf_txt, style)));
+            lines.push(Line::from(Span::styled(pf_txt, PREFLIGHT_STYLE)));
         }
         if ((!q.can_finish_now && !q.ready_to_finish) || needs_rig_recovery)
             && let Some(mine) = snap
@@ -3580,12 +3464,6 @@ pub fn render_quest_tracker_lines_full(
                     Style::default().fg(route_col).add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(route_text, Style::default().fg(route_col)),
-            ]));
-        }
-        if !q.next_step.is_empty() {
-            lines.push(Line::from(vec![
-                Span::styled("Next: ", Style::default().fg(Color::Cyan)),
-                Span::raw(q.next_step.clone()),
             ]));
         }
         let other_ready_here: Vec<&ActiveQuest> = snap
@@ -3740,19 +3618,9 @@ pub fn render_quest_tracker_lines_full(
             && let Some(dest) = snap.next_guided_offer_destination(current_port)
         {
             if let Some(st) = stowage
-                && let Some((pf_line, pf_ok)) =
-                    snap.next_guided_offer_preflight_line(st, current_port)
+                && let Some((pf_line, _)) = snap.next_guided_offer_preflight_line(st, current_port)
             {
-                lines.push(Line::from(Span::styled(
-                    pf_line,
-                    Style::default()
-                        .fg(if pf_ok {
-                            Color::Green
-                        } else {
-                            Color::LightYellow
-                        })
-                        .add_modifier(Modifier::BOLD),
-                )));
+                lines.push(Line::from(Span::styled(pf_line, PREFLIGHT_STYLE)));
             }
             lines.push(Line::from(vec![
                 Span::styled(
@@ -3795,6 +3663,72 @@ pub fn render_quest_sheet_lines(
     tracked_key: Option<&str>,
 ) -> Vec<Line<'static>> {
     render_quest_sheet_lines_with_stowage(snap, tracked_key, None)
+}
+
+/// The badge on every departure check. It can only find a lack, never clear a departure: no figure
+/// the terminal holds is the burn at this ship's load, so a stocked ship is sent to `+ship/plan`,
+/// which prints it (53a B-027, B-576).
+#[must_use]
+pub(super) const fn preflight_tag(stocked: bool) -> &'static str {
+    if stocked {
+        "[RUN +SHIP/PLAN]"
+    } else {
+        "[CHECK BEFORE UNDOCK]"
+    }
+}
+
+/// The style of every departure check. It is never green, because green reads as a clearance.
+pub(super) const PREFLIGHT_STYLE: Style = Style::new()
+    .fg(Color::LightYellow)
+    .add_modifier(Modifier::BOLD);
+
+/// Asserts that `buf` shows the badge of a stocked ship, and that no part of any is green.
+#[cfg(test)]
+pub(super) fn assert_preflight_never_green(buf: &ratatui::buffer::Buffer) {
+    let badge = preflight_tag(true);
+    let mut found = 0;
+    for cells in buf.content.windows(badge.len()) {
+        if cells
+            .iter()
+            .map(|c| c.symbol())
+            .eq(badge.split("").filter(|s| !s.is_empty()))
+        {
+            found += 1;
+            assert!(
+                cells
+                    .iter()
+                    .all(|c| c.fg != Color::Green && c.fg != Color::LightGreen),
+                "a stocked ship wears a green {badge}"
+            );
+        }
+    }
+    assert!(found > 0, "no {badge} on the screen");
+}
+
+/// The departure check of a voyage to `dest_label`, and whether nothing is known to be missing.
+/// `cargo_gap` names the quest cargo that is still short, and is empty when there is none.
+fn departure_check(
+    stowage: &QuestStowageTelemetry,
+    cargo_gap: &str,
+    dest_label: &str,
+    restock: Option<QuestTradeNeed>,
+) -> (String, bool) {
+    let fuel_t = stowage.propellant_kg.max(0) / 1000;
+    let prov_d = stowage.provisions_days.max(0);
+    let stocked = fuel_t > 0 && prov_d > 0 && cargo_gap.is_empty();
+    let lack = |n: i64| if n > 0 { "" } else { "!" };
+    let restock = restock
+        .map(|r| format!(" | Restock {} at {}", r.commodity_slug, r.room_name))
+        .unwrap_or_default();
+    (
+        format!(
+            "{} Fuel {fuel_t}t{} | Provisions {prov_d}d{}{cargo_gap} -> {dest_label}{restock}",
+            preflight_tag(stocked),
+            lack(fuel_t),
+            lack(prov_d),
+        ),
+        stocked,
+    )
 }
 
 fn hold_readiness_style(hold_txt: &str, ready: bool) -> Style {
@@ -3909,19 +3843,13 @@ pub fn render_quest_sheet_lines_full(
         }
         if !recover_rig_first
             && let Some(st) = stowage
-            && let Some((pf_txt, pf_ready)) =
+            && let Some((pf_txt, _)) =
                 QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
         {
-            let style = if pf_ready {
-                Style::default()
-                    .fg(Color::Green)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-                    .fg(Color::LightYellow)
-                    .add_modifier(Modifier::BOLD)
-            };
-            lines.push(Line::from(Span::styled(format!("  {pf_txt}"), style)));
+            lines.push(Line::from(Span::styled(
+                format!("  {pf_txt}"),
+                PREFLIGHT_STYLE,
+            )));
         }
         if let Some(st) = stowage {
             let cargo_t = st.cargo_kg.max(0) as f64 / 1000.0;
@@ -4047,18 +3975,11 @@ pub fn render_quest_sheet_lines_full(
         ]));
         if let Some(dest) = snap.next_guided_offer_destination(current_port) {
             if let Some(st) = stowage
-                && let Some((pf_line, pf_ok)) =
-                    snap.next_guided_offer_preflight_line(st, current_port)
+                && let Some((pf_line, _)) = snap.next_guided_offer_preflight_line(st, current_port)
             {
                 lines.push(Line::from(Span::styled(
                     format!("  {pf_line}"),
-                    Style::default()
-                        .fg(if pf_ok {
-                            Color::Green
-                        } else {
-                            Color::LightYellow
-                        })
-                        .add_modifier(Modifier::BOLD),
+                    PREFLIGHT_STYLE,
                 )));
             }
             lines.push(Line::from(vec![
@@ -4428,7 +4349,7 @@ pub fn render_quest_overlay_full(
                     format!("Giver: {}  |  Turn in: {}", q.giver_name, q.turn_in_name),
                     Style::default().fg(Color::Cyan),
                 )));
-                detail_lines.push(Line::from(""));
+                detail_lines.push(next_step_line(q).unwrap_or_default());
                 detail_lines.push(Line::from(q.introduction.clone()));
                 detail_lines.push(Line::from(""));
                 detail_lines.push(Line::from(Span::styled(
@@ -4514,19 +4435,10 @@ pub fn render_quest_overlay_full(
                 }
                 if !needs_rig_recovery
                     && let Some(st) = stowage
-                    && let Some((pf_line, pf_ready)) =
+                    && let Some((pf_line, _)) =
                         QuestsSnapshot::preflight_readiness_line_for_port(q, st, current_port)
                 {
-                    detail_lines.push(Line::from(Span::styled(
-                        pf_line,
-                        Style::default()
-                            .fg(if pf_ready {
-                                Color::Green
-                            } else {
-                                Color::LightYellow
-                            })
-                            .add_modifier(Modifier::BOLD),
-                    )));
+                    detail_lines.push(Line::from(Span::styled(pf_line, PREFLIGHT_STYLE)));
                 }
                 if let Some(st) = stowage {
                     let cargo_t = st.cargo_kg.max(0) as f64 / 1000.0;
@@ -4585,19 +4497,10 @@ pub fn render_quest_overlay_full(
                     && let Some(dest) = snap.next_guided_offer_destination(current_port)
                 {
                     if let Some(st) = stowage
-                        && let Some((pf_line, pf_ok)) =
+                        && let Some((pf_line, _)) =
                             snap.next_guided_offer_preflight_line(st, current_port)
                     {
-                        detail_lines.push(Line::from(Span::styled(
-                            pf_line,
-                            Style::default()
-                                .fg(if pf_ok {
-                                    Color::Green
-                                } else {
-                                    Color::LightYellow
-                                })
-                                .add_modifier(Modifier::BOLD),
-                        )));
+                        detail_lines.push(Line::from(Span::styled(pf_line, PREFLIGHT_STYLE)));
                     }
                     detail_lines.push(Line::from(vec![
                         Span::styled(
@@ -4855,18 +4758,39 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// A quest frame and, from its `marks`, the marks frame that came with it.
+    fn frame_with_marks(data: &Value) -> QuestsSnapshot {
+        let mut snap = parse_frame(data);
+        (_, snap.room_markers) = parse_marks_frame(data);
+        snap
+    }
+
+    /// The quest rail and the sheet of a stocked ship show its badge, and not in green.
+    fn assert_rail_and_sheet_never_green(snap: &QuestsSnapshot, stowage: &QuestStowageTelemetry) {
+        let port = Some("ceres");
+        for lines in [
+            render_quest_tracker_lines_full(snap, None, None, Some(stowage), port),
+            render_quest_sheet_lines_full(snap, None, Some(stowage), port),
+        ] {
+            let backend = ratatui::backend::TestBackend::new(200, 60);
+            let mut term = ratatui::Terminal::new(backend).expect("terminal");
+            term.draw(|f| f.render_widget(Paragraph::new(lines), f.area()))
+                .expect("draw");
+            assert_preflight_never_green(term.backend().buffer());
+        }
+    }
+
     #[test]
     fn quest_overlay_parses_panel_and_submits_accept_and_abandon_commands() {
         let data = json!({
             "schema": 1,
             "room_name": "Port Watch Arrivals",
-            "room_markers": [{
+            "marks": [{
                 "npc_id": "#42",
                 "npc_name": "Maren Halvorsen",
                 "marker": "available",
-                "symbol": "!",
                 "quest_key": "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                "quest_title": "First Papers at the Registry",
+                "title": "First Papers at the Registry",
                 "category": "guided"
             }],
             "active": [{
@@ -4903,7 +4827,7 @@ mod tests {
             }],
             "completed": []
         });
-        let snap = parse_frame(&data);
+        let snap = frame_with_marks(&data);
         assert_eq!(snap.active.len(), 1);
         assert_eq!(snap.available.len(), 1);
 
@@ -6179,11 +6103,11 @@ mod tests {
 
     #[test]
     fn passenger_and_crew_hire_markers_parse_with_distinct_symbols_below_quest_priority() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
-                { "npc_id": "#4", "npc_name": "Tomas Lindholm", "marker": "crew_hire", "symbol": "#", "quest_title": "Available for crew (mining)" },
-                { "npc_id": "#5", "npc_name": "Nadia Okafor-Sato", "marker": "passenger", "symbol": "$", "quest_title": "Seeking paid passage to Stickney Yards" },
+            "marks": [
+                { "npc_id": "#4", "npc_name": "Tomas Lindholm", "marker": "crew_hire", "title": "Available for crew (mining)" },
+                { "npc_id": "#5", "npc_name": "Nadia Okafor-Sato", "marker": "passenger", "title": "Seeking paid passage to Stickney Yards" },
                 { "npc_id": "#1", "npc_name": "Silver Clerk", "marker": "in_progress", "quest_key": "q1" },
                 { "npc_id": "#2", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": "q2" },
                 { "npc_id": "#3", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "quest_key": "q3" }
@@ -6211,9 +6135,9 @@ mod tests {
 
     #[test]
     fn prioritized_room_markers_and_status_bar_quest_badge() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 { "npc_id": "#1", "npc_name": "Silver Clerk", "marker": "in_progress", "quest_key": "q1" },
                 { "npc_id": "#2", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": "q2" },
                 { "npc_id": "#3", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "quest_key": "q3" }
@@ -6232,9 +6156,9 @@ mod tests {
         assert_eq!(badge, "[?] Ilse Oduya-Brandt: Turn-In (F11)");
         assert_eq!(color, Color::Green);
 
-        let offer_only = parse_frame(&json!({
+        let offer_only = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 { "npc_id": "#2", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": "q2" }
             ],
             "available": [{ "key": "q2", "title": "First Papers", "giver_name": "Maren Halvorsen" }]
@@ -6347,9 +6271,9 @@ mod tests {
         let mut milestones = QuestMilestoneTracker::default();
 
         // Step 1: Maren offer -> enroll Co-op -> Ilse turn-in
-        let s1_offer = parse_frame(&json!({
+        let s1_offer = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [{ "npc_id": "#11", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": GUIDED_TOUR_KEYS[0] }],
+            "marks": [{ "npc_id": "#11", "npc_name": "Maren Halvorsen", "marker": "available", "quest_key": GUIDED_TOUR_KEYS[0] }],
             "available": [{ "key": GUIDED_TOUR_KEYS[0], "title": "First Papers at the Registry", "giver_name": "Maren Halvorsen", "accept_cmd": "+quest/accept #11 tok1" }],
             "completed": completed
         }));
@@ -6512,26 +6436,24 @@ mod tests {
 
     #[test]
     fn quest_overlay_prioritizes_npc_turn_in_and_confirms_permanent_decline() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
             "room_name": "Registry & Co-op Desk",
-            "room_markers": [
+            "marks": [
                 {
                     "npc_id": "#18",
                     "npc_name": "Ilse Oduya-Brandt",
                     "marker": "available",
-                    "symbol": "!",
                     "quest_key": "side.one_shot",
-                    "quest_title": "One-Shot Audit",
+                    "title": "One-Shot Audit",
                     "category": "optional"
                 },
                 {
                     "npc_id": "#18",
                     "npc_name": "Ilse Oduya-Brandt",
                     "marker": "turn_in",
-                    "symbol": "?",
                     "quest_key": GUIDED_TOUR_KEYS[0],
-                    "quest_title": "First Papers at the Registry",
+                    "title": "First Papers at the Registry",
                     "category": "guided"
                 }
             ],
@@ -7098,7 +7020,7 @@ mod tests {
 
         let txt_missing = render_with(&step7, &stow_missing_stores);
         assert!(
-            txt_missing.contains("[CHECK BEFORE UNDOCK] Fuel 12t OK | Provisions 0d!"),
+            txt_missing.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Provisions 0d!"),
             "expected Step 7 missing provisions warning in overlay:\n{txt_missing}"
         );
         assert!(
@@ -7112,9 +7034,17 @@ mod tests {
         };
         let txt_ok = render_with(&step7, &stow_ready);
         assert!(
-            txt_ok.contains("[PRE-FLIGHT OK] Fuel 12t | Provisions 15d"),
-            "expected Step 7 pre-flight OK line in overlay:\n{txt_ok}"
+            txt_ok.contains("[RUN +SHIP/PLAN] Fuel 12t | Provisions 15d"),
+            "expected Step 7 pre-flight line in overlay:\n{txt_ok}"
         );
+
+        // The overlay, the rail and the sheet show the badge, and none of them in green.
+        let mut term = Terminal::new(TestBackend::new(120, 28)).expect("terminal");
+        let ready = Some(&stow_ready);
+        term.draw(|f| render_quest_overlay_with_stowage(f, f.area(), &st, &step7, ready))
+            .expect("draw");
+        assert_preflight_never_green(term.backend().buffer());
+        assert_rail_and_sheet_never_green(&step7, &stow_ready);
     }
 
     #[test]
@@ -7149,7 +7079,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            joined.contains("[CHECK BEFORE UNDOCK] Fuel 12t OK | Provisions 0d! -> Stickney Yards"),
+            joined.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Provisions 0d! -> Stickney Yards"),
             "expected tracker pre-flight warning:\n{joined}"
         );
 
@@ -7217,7 +7147,7 @@ mod tests {
             "expected hold readiness on sheet:\n{joined}"
         );
         assert!(
-            joined.contains("[CHECK BEFORE UNDOCK] Fuel 12t OK | Provisions 0d! -> Stickney Yards"),
+            joined.contains("[CHECK BEFORE UNDOCK] Fuel 12t | Provisions 0d! -> Stickney Yards"),
             "expected pre-flight readiness on sheet:\n{joined}"
         );
 
@@ -7408,16 +7338,15 @@ mod tests {
         let mut completed: Vec<serde_json::Value> = Vec::new();
 
         // 0. Spawn hydration at Ceres Arrivals -> Maren Halvorsen [!] offer, 0 milestones
-        let spawn = parse_frame(&json!({
+        let spawn = frame_with_marks(&json!({
             "schema": 1,
             "room_name": "Port Watch Arrivals",
-            "room_markers": [{
+            "marks": [{
                 "npc_id": "#42",
                 "npc_name": "Maren Halvorsen",
                 "marker": "available",
-                "symbol": "!",
                 "quest_key": GUIDED_TOUR_KEYS[0],
-                "quest_title": raw_pack["entries"][entry_names[0]]["def"]["title"]
+                "title": raw_pack["entries"][entry_names[0]]["def"]["title"]
             }],
             "available": [{
                 "key": GUIDED_TOUR_KEYS[0],
@@ -8081,9 +8010,9 @@ mod tests {
 
     #[test]
     fn guided_markers_win_equal_urgency_tiebreak_and_show_step_badge_in_status_bar() {
-        let snap = parse_frame(&json!({
+        let snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 {
                     "npc_id": "#88",
                     "npc_name": "Dockside Broker",
@@ -8115,9 +8044,9 @@ mod tests {
         assert_eq!(badge, "[!] Maren Halvorsen: Offer [Step 1/7] (F11)");
         assert_eq!(color, Color::Yellow);
 
-        let turn_in_snap = parse_frame(&json!({
+        let turn_in_snap = frame_with_marks(&json!({
             "schema": 1,
-            "room_markers": [
+            "marks": [
                 {
                     "npc_id": "#90",
                     "npc_name": "Side Clerk",
@@ -8139,6 +8068,45 @@ mod tests {
             .expect("guided turn-in badge");
         assert_eq!(ti_badge, "[?] Ilse Oduya-Brandt: Turn-In [Step 2/7] (F11)");
         assert_eq!(ti_color, Color::Green);
+    }
+
+    #[test]
+    fn a_passage_that_is_done_and_paid_sends_the_captain_home_to_record_it() {
+        let snap = parse_frame(&json!({
+            "schema": 1,
+            "active": [{
+                "key": "tacsim.quests.safe_passage/quest.ma_safe_passage",
+                "title": "See her safely there",
+                "next_step": "Record this step at The Slack Line, Ceres Freeport (+quest/check)",
+                "next_room_entry": "room.c10_slack_line",
+                "next_room_name": "The Slack Line",
+                "checkpoints": [{
+                    "id": "paid_arrival",
+                    "title": "Bring Nadia to Stickney and settle the fare",
+                    "instructions": "Read +ship/plan stickney and prepare your ship. Then return to Ma in the Slack Line.",
+                    "room_entry": "room.c10_slack_line",
+                    "checked": false,
+                    "live_ready": true
+                }]
+            }],
+            "available": [],
+            "completed": []
+        }));
+        let port = snap.active_destination_port(None).map(|dest| dest.port_id);
+        assert_eq!(port.as_deref(), Some("ceres"));
+        assert_eq!(
+            snap.active_objective_room(None),
+            Some(("room.c10_slack_line".to_owned(), false))
+        );
+        let action = QuestsSnapshot::suggested_action_for_with_stowage_and_port(
+            &snap.active[0],
+            None,
+            Some("stickney"),
+        );
+        assert_eq!(
+            action.map(|a| a.command).as_deref(),
+            Some("+ship/plan ceres")
+        );
     }
 
     #[test]
@@ -8195,7 +8163,7 @@ mod tests {
             "{txt_empty}"
         );
 
-        // 2. Step 3 with 5t metals loaded -> [PRE-FLIGHT OK] + Plan Stickney Yards (+ship/plan stickney)
+        // 2. Step 3 with 5t metals loaded -> [RUN +SHIP/PLAN] + Plan Stickney Yards (+ship/plan stickney)
         let stow_loaded = QuestStowageTelemetry {
             cargo_kg: 5_000,
             propellant_kg: 10_000,
@@ -8207,7 +8175,7 @@ mod tests {
             None,
             Some(&stow_loaded),
         ));
-        assert!(txt_loaded.contains("[PRE-FLIGHT OK]"), "{txt_loaded}");
+        assert!(txt_loaded.contains("[RUN +SHIP/PLAN]"), "{txt_loaded}");
         assert!(
             txt_loaded.contains("Next Cmd: Plan Stickney Yards (+ship/plan stickney) [F11 -> p]"),
             "{txt_loaded}"
@@ -8261,7 +8229,7 @@ mod tests {
             "{txt_s6_recover}"
         );
         assert!(
-            !txt_s6_recover.contains("[PRE-FLIGHT OK]"),
+            !txt_s6_recover.contains("[RUN +SHIP/PLAN]"),
             "{txt_s6_recover}"
         );
         assert!(
@@ -8269,7 +8237,7 @@ mod tests {
             "{txt_s6_recover}"
         );
 
-        // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [PRE-FLIGHT OK] + Plan Ceres Freeport
+        // 4. Step 6 after rig recovery (1t carbon_ore stowed) -> [ORE HOLD READY] + [RUN +SHIP/PLAN] + Plan Ceres Freeport
         let stow_ore = QuestStowageTelemetry {
             cargo_kg: 1_000,
             propellant_kg: 10_000,
@@ -8289,7 +8257,7 @@ mod tests {
             txt_s6_ready.contains("Ship Hold: 1.0t cargo | 10t propellant | 10d provisions"),
             "{txt_s6_ready}"
         );
-        assert!(txt_s6_ready.contains("[PRE-FLIGHT OK]"), "{txt_s6_ready}");
+        assert!(txt_s6_ready.contains("[RUN +SHIP/PLAN]"), "{txt_s6_ready}");
         assert!(
             txt_s6_ready.contains("Next Cmd: Plan Ceres Freeport (+ship/plan ceres) [F11 -> p]"),
             "{txt_s6_ready}"
@@ -8406,7 +8374,7 @@ mod tests {
                 .join("\n")
         };
 
-        // 1. Post-mine with 0t ore stowed -> suppresses premature [?] & [PRE-FLIGHT OK], keeps [!] + [RECOVER RIG FIRST] + Prep: +tv/1 recover go + live Ship Hold
+        // 1. Post-mine with 0t ore stowed -> suppresses premature [?] & [RUN +SHIP/PLAN], keeps [!] + [RECOVER RIG FIRST] + Prep: +tv/1 recover go + live Ship Hold
         assert!(
             QuestsSnapshot::preflight_readiness_line_for(&snap.active[0], &stow_unrecovered)
                 .is_none()
@@ -8421,7 +8389,7 @@ mod tests {
         assert!(trk_rec.contains("[!] Scan, Sound, and Mine"), "{trk_rec}");
         assert!(!trk_rec.contains("[?] Scan, Sound, and Mine"), "{trk_rec}");
         assert!(trk_rec.contains("[RECOVER RIG FIRST]"), "{trk_rec}");
-        assert!(!trk_rec.contains("[PRE-FLIGHT OK]"), "{trk_rec}");
+        assert!(!trk_rec.contains("[RUN +SHIP/PLAN]"), "{trk_rec}");
         assert!(trk_rec.contains("+tv/1 recover go"), "{trk_rec}");
 
         let ov_rec = render_overlay(&stow_unrecovered);
@@ -8431,10 +8399,10 @@ mod tests {
             ov_rec.contains("Ship Hold: 0.0t cargo | 10t propellant | 10d provisions"),
             "{ov_rec}"
         );
-        assert!(!ov_rec.contains("[PRE-FLIGHT OK]"), "{ov_rec}");
+        assert!(!ov_rec.contains("[RUN +SHIP/PLAN]"), "{ov_rec}");
         assert!(ov_rec.contains("[PROSPECTING]"), "{ov_rec}");
 
-        // 2. Rig recovered (1t carbon_ore stowed) -> flips to [?] + [ORE HOLD READY] + [PRE-FLIGHT OK] -> Ceres Freeport + updated Ship Hold and hides redundant Recover Rig prep
+        // 2. Rig recovered (1t carbon_ore stowed) -> flips to [?] + [ORE HOLD READY] + [RUN +SHIP/PLAN] -> Ceres Freeport + updated Ship Hold and hides redundant Recover Rig prep
         let trk_ready = join_lines(render_quest_tracker_lines_full(
             &snap,
             None,
@@ -8447,14 +8415,14 @@ mod tests {
             "{trk_ready}"
         );
         assert!(trk_ready.contains("[ORE HOLD READY]"), "{trk_ready}");
-        assert!(trk_ready.contains("[PRE-FLIGHT OK]"), "{trk_ready}");
+        assert!(trk_ready.contains("[RUN +SHIP/PLAN]"), "{trk_ready}");
         assert!(trk_ready.contains("Ceres Freeport"), "{trk_ready}");
         assert!(!trk_ready.contains("Prep:"), "{trk_ready}");
 
         let ov_ready = render_overlay(&stow_stowed);
         assert!(ov_ready.contains("[?] Scan, Sound"), "{ov_ready}");
         assert!(ov_ready.contains("[ORE HOLD READY]"), "{ov_ready}");
-        assert!(ov_ready.contains("[PRE-FLIGHT OK]"), "{ov_ready}");
+        assert!(ov_ready.contains("[RUN +SHIP/PLAN]"), "{ov_ready}");
         assert!(
             ov_ready.contains("Ship Hold: 1.0t cargo | 10t propellant | 10d provisions"),
             "{ov_ready}"
@@ -8640,8 +8608,8 @@ mod tests {
             "must suppress premature Ready to turn in here:\n{blocked_txt}"
         );
         assert!(
-            !blocked_txt.contains("[PRE-FLIGHT OK]"),
-            "must suppress premature [PRE-FLIGHT OK]:\n{blocked_txt}"
+            !blocked_txt.contains("[RUN +SHIP/PLAN]"),
+            "must suppress premature [RUN +SHIP/PLAN]:\n{blocked_txt}"
         );
         assert!(
             blocked_lines
@@ -8898,16 +8866,16 @@ mod tests {
 
     #[test]
     fn status_bar_quest_badge_guards_step6_rig_recovery_until_ore_stowed() {
-        let mut snap = parse_frame(&json!({
+        let mut snap = frame_with_marks(&json!({
             "schema": 1,
             "room_id": "#19",
             "room_name": "Exchange Hall",
-            "room_markers": [{
+            "marks": [{
                 "npc_id": "#31",
                 "npc_name": "Rosalind Qureshi-Mbeki",
                 "marker": "turn_in",
                 "quest_key": GUIDED_TOUR_KEYS[5],
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
+                "title": "Scan, Sound, and Mine a Landing Site",
                 "category": "guided"
             }],
             "active": [{
@@ -9245,7 +9213,7 @@ mod tests {
                 .expect("step 6 stocked preflight line");
         assert!(ok_stocked);
         assert!(
-            pf_ok.contains("[PRE-FLIGHT OK]") && pf_ok.contains("-> Ceres Landing Site"),
+            pf_ok.contains("[RUN +SHIP/PLAN]") && pf_ok.contains("-> Ceres Landing Site"),
             "unexpected stocked preflight line: {pf_ok}"
         );
         let sheet_txt: String =
@@ -9371,12 +9339,13 @@ mod tests {
             Some("airlock")
         );
 
-        // 4. Stocked at Ceres -> [PRE-FLIGHT OK] & routes cleanly to bridge
+        // 4. Stocked at Ceres -> [RUN +SHIP/PLAN] & routes cleanly to bridge
         let (pf_ok, ok_stocked) = snap
             .next_guided_offer_preflight_line(&stocked, Some("ceres"))
             .expect("between-steps stocked preflight");
         assert!(ok_stocked);
-        assert!(pf_ok.contains("[PRE-FLIGHT OK]") && pf_ok.contains("-> Stickney Yards"));
+        assert!(pf_ok.contains("[RUN +SHIP/PLAN]") && pf_ok.contains("-> Stickney Yards"));
+        assert_rail_and_sheet_never_green(&snap, &stocked);
         assert_eq!(
             snap.active_ship_target_compartment_for_location_with_stowage(
                 None,

@@ -13,11 +13,14 @@ use serde::{Deserialize, Serialize};
 pub mod applier;
 pub mod backup;
 pub mod bubble;
+pub mod cockpit_frame;
+pub mod combat_rows;
 pub mod commands;
 pub mod custody;
 pub mod customs;
 pub mod docking;
 pub mod duty;
+pub mod guidance;
 pub mod mining;
 pub mod op_sides;
 pub mod picket;
@@ -38,6 +41,8 @@ pub use bubble::{
     SpaceCombatEvent, SpaceSectionConsequence, SpaceShipState, SubsystemCrit, admitted_party,
     compute_ephemeris_canopy_bodies, default_canopy_bodies_for_site, relation_feed_word,
 };
+pub use cockpit_frame::{BridgeFeed, ClusterFeed, CockpitFrame, FlightMode, HullRef};
+pub use combat_rows::{CombatArm, CombatKind, CombatLog, CombatRow, CombatShip, CombatStop};
 pub use commands::{
     BridgeRole, HELM_HELP, HELM_SWITCHES, HELM_VERB, HOLOTANK_FEED, MINE_HELP, MINE_SWITCHES,
     MINE_VERB, NO_BRIDGE_STATION, NO_SUCH_CONTACT, NOT_ABOARD_SHIP, SPACE_COCKPIT_FEED,
@@ -859,6 +864,7 @@ mod tests {
                 op_foes: Vec::new(),
                 apart_since_wall_s: None,
                 broken_off: false,
+                guidance: FreeFlightGuidanceMode::Manual,
                 last_synced_propellant_kg: 12_000,
             },
         );
@@ -897,6 +903,7 @@ mod tests {
                 interdictor_seal: None,
                 interdictor_contacts: view::ContactBook::default(),
                 stood_down: std::collections::BTreeSet::new(),
+                combat: std::collections::BTreeMap::new(),
                 thinks_owed: None,
                 approaching_derelict: false,
                 holding_for_salvage: false,

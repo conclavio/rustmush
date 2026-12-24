@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::arena::party::{Mark, PartyId, Relation};
+use crate::space::cockpit_frame::{CockpitFrame, FlightMode};
 use crate::space::weapons::{
     DEFAULT_TORPEDO_MAX_FLIGHT_MS, InFlightSlug, InFlightTorpedo, LaserMode, LaserMount, PdcMount,
     RailgunMount, TorpedoTube, compute_railgun_lead, isqrt_i128,
@@ -119,6 +120,74 @@ fn sin_q16(deg: i32) -> i128 {
 #[must_use]
 fn cos_q16(deg: i32) -> i128 {
     sin_q16(deg.rem_euclid(360) + 90)
+}
+
+/// A ship's nose, starboard side and top in the bubble's frame before roll, each in Q16.
+fn level_axes(yaw_deg: i32, pitch_deg: i32) -> [[i128; 3]; 3] {
+    let (sy, cy) = (sin_q16(yaw_deg), cos_q16(yaw_deg));
+    let (sp, cp) = (sin_q16(pitch_deg), cos_q16(pitch_deg));
+    [
+        [cy * cp / Q16, sy * cp / Q16, sp],
+        [-sy, cy, 0],
+        [-cy * sp / Q16, -sy * sp / Q16, cp],
+    ]
+}
+
+/// **A way that the helm is told, relative to the ship** (Q-53-15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShipWay {
+    /// Along her nose.
+    Ahead,
+    /// Against her nose.
+    Astern,
+    /// To her left, looking ahead.
+    Port,
+    /// To her right, looking ahead.
+    Starboard,
+    /// Out of her top.
+    Up,
+    /// Out of her keel.
+    Down,
+}
+
+impl ShipWay {
+    /// The way that a word names.
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "ahead" => Some(Self::Ahead),
+            "astern" => Some(Self::Astern),
+            "port" => Some(Self::Port),
+            "starboard" => Some(Self::Starboard),
+            "up" => Some(Self::Up),
+            "down" => Some(Self::Down),
+            _ => None,
+        }
+    }
+
+    /// The same way in the frame that the ship flies in, thousandths, for a ship that lies at
+    /// `(yaw, pitch, roll)`. Her sides and her top are those that
+    /// [`SpaceShipState::select_facet_for_attack`] reads.
+    #[must_use]
+    pub fn direction(self, (yaw_deg, pitch_deg, roll_deg): (i32, i32, i32)) -> [i32; 3] {
+        let [nose, level_right, level_top] = level_axes(yaw_deg, pitch_deg);
+        let (sr, cr) = (sin_q16(roll_deg), cos_q16(roll_deg));
+        let (axis, sign): ([i128; 3], i128) = match self {
+            Self::Ahead | Self::Astern => (nose, if self == Self::Ahead { 1 } else { -1 }),
+            Self::Port | Self::Starboard => (
+                [0, 1, 2].map(|i| (level_right[i] * cr + level_top[i] * sr) / Q16),
+                if self == Self::Starboard { 1 } else { -1 },
+            ),
+            Self::Up | Self::Down => (
+                [0, 1, 2].map(|i| (level_top[i] * cr - level_right[i] * sr) / Q16),
+                if self == Self::Up { 1 } else { -1 },
+            ),
+        };
+        axis.map(|part| {
+            let thousandths = (part.abs() * 1_000 + Q16 / 2) / Q16;
+            i32::try_from(thousandths * part.signum() * sign).unwrap_or(0)
+        })
+    }
 }
 
 /// **Where a round came from, for its facet** (doc 48e kernel G6, G7): its position less ten
@@ -243,6 +312,9 @@ impl SubsystemCrit {
         }
     }
 }
+
+/// How long a decoy draws torpedoes, real milliseconds (`SF.15`, `D-35-8`).
+pub const DECOY_ACTIVE_MS: u32 = 15_000;
 
 /// How long damage control works to patch one subsystem, real milliseconds (Q-53-12).
 /// Provisional.
@@ -732,6 +804,31 @@ impl SpaceShipState {
             }
         }
         crits
+    }
+
+    /// Whether damage control has a patch on `crit` in hand or waiting its turn.
+    #[must_use]
+    pub fn patch_in_hand(&self, crit: SubsystemCrit) -> bool {
+        self.patches.iter().any(|p| p.crit == crit && p.in_hand())
+    }
+
+    /// **Why she can launch no decoy now** (Q-53-13; review 53a B-423), `None` when she can. One
+    /// is up at a time: a second would spend a canister and add nothing.
+    #[must_use]
+    pub fn decoy_refusal(&self) -> Option<String> {
+        if self.status != HullStatus::Operational {
+            return Some("Cannot deploy decoys while hull is disabled.".to_owned());
+        }
+        if self.active_decoy_ms > 0 {
+            return Some(format!(
+                "A decoy is already up for another {} s. Launch the next one when it is gone.",
+                self.active_decoy_ms.div_ceil(1_000)
+            ));
+        }
+        (self.decoys_remaining == 0).then(|| {
+            "No ECM decoy canisters remaining. A port's workshop loads more: +bay/order <ship>=rearm."
+                .to_owned()
+        })
     }
 
     /// [`Self::recorded_crits`] as the `space.cockpit` feed names them.
@@ -1251,14 +1348,10 @@ impl SpaceShipState {
         let scale2 = dist2 * Q * Q;
 
         let (yaw_d, pitch_d, roll_d) = self.attitude_deg;
-        let (sy, cy) = (sin_q16(yaw_d), cos_q16(yaw_d));
-        let (sp, cp) = (sin_q16(pitch_d), cos_q16(pitch_d));
         let (sr, cr) = (sin_q16(roll_d), cos_q16(roll_d));
 
         // Ship body axes in world space before roll, each Q-scaled.
-        let fwd = [cy * cp / Q, sy * cp / Q, sp];
-        let right0 = [-sy, cy, 0];
-        let up0 = [-cy * sp / Q, -sy * sp / Q, cp];
+        let [fwd, right0, up0] = level_axes(yaw_d, pitch_d);
         let dot = |axis: [i128; 3]| dx * axis[0] + dy * axis[1] + dz * axis[2];
 
         // `local_fwd = dot / (dist·Q)` against ±0.65: `dot² ≥ 0.4225·dist²·Q²`.
@@ -2136,19 +2229,17 @@ impl LocalSpaceBubble {
 
     /// Deploy an active thermal/radar ECM decoy canister (`+tac/decoy`, `SF.15`, `D-35-8`).
     ///
-    /// Returns `Ok(decoys_remaining)` when a canister is launched (active for 15 wall seconds).
-    pub fn launch_decoy(&mut self, ship_id: &str) -> Result<u8, &'static str> {
+    /// Returns `Ok(decoys_remaining)` when a canister is launched ([`DECOY_ACTIVE_MS`]), or
+    /// [`SpaceShipState::decoy_refusal`] with nothing spent.
+    pub fn launch_decoy(&mut self, ship_id: &str) -> Result<u8, String> {
         let Some(ship) = self.ships.get_mut(ship_id) else {
-            return Err("ship not found in bubble");
+            return Err("ship not found in bubble".to_owned());
         };
-        if ship.status != HullStatus::Operational {
-            return Err("hull disabled");
-        }
-        if ship.decoys_remaining == 0 {
-            return Err("no decoy canisters remaining");
+        if let Some(refusal) = ship.decoy_refusal() {
+            return Err(refusal);
         }
         ship.decoys_remaining -= 1;
-        ship.active_decoy_ms = 15_000;
+        ship.active_decoy_ms = DECOY_ACTIVE_MS;
         Ok(ship.decoys_remaining)
     }
 
@@ -2179,7 +2270,7 @@ impl LocalSpaceBubble {
         if !ship.crits.contains(&crit) {
             return Err("subsystem is not damaged");
         }
-        if !ship.patches.iter().any(|p| p.crit == crit && p.in_hand()) {
+        if !ship.patch_in_hand(crit) {
             ship.patches.push(CritPatch {
                 crit,
                 remaining_ms: PATCH_WORK_MS,
@@ -3564,19 +3655,15 @@ impl LocalSpaceBubble {
         })
     }
 
-    /// Build a `space.cockpit` feed JSON keyframe from `observer_ship_id`'s bridge canopy,
-    /// ready for `mush_pixel::space_cockpit::SpaceCockpitPicture`.
+    /// Build a `space.cockpit` frame from `observer_ship_id`'s bridge canopy, ready for
+    /// `mush_pixel::space_cockpit::SpaceCockpitPicture`. `None` for a ship that is not here.
     ///
-    /// `crits` holds the faults `+helm/repair` takes, so outside a bubble it is empty.
-    /// `damaged_subsystems` holds every crit she carries, in a bubble or out of one, and
-    /// `bubble_active` says whether `+helm/repair`, `+helm/coolant` and `+tac/decoy` work at
-    /// all (review 53a B-215, B-220). `free_flight` says whether `+helm/guidance` takes a mode,
-    /// and in a bubble it takes none (B-007).
+    /// The bubble holds no world, so `space_panel_pair_for_hull` adds what only the world knows:
+    /// the picket, the tow line and the collar, and each reader's bridge. It adds her rows of the
+    /// fight too, which the encounter keeps.
     #[must_use]
-    pub fn cockpit_feed(&self, observer_ship_id: &str) -> Value {
-        let Some(obs) = self.ships.get(observer_ship_id) else {
-            return json!({ "refused": true });
-        };
+    pub fn cockpit_feed(&self, observer_ship_id: &str) -> Option<CockpitFrame> {
+        let obs = self.ships.get(observer_ship_id)?;
         let (yaw_deg, pitch_deg, roll_deg) = obs.attitude_deg;
         let (prograde_b, prograde_p) = vector_to_bearing_pitch(obs.vel_mmps);
         let mut contacts = Vec::new();
@@ -3637,7 +3724,7 @@ impl LocalSpaceBubble {
             }));
         }
 
-        let bodies_json: Vec<Value> = if self.bodies.is_empty() {
+        let bodies: Vec<Value> = if self.bodies.is_empty() {
             default_canopy_bodies_for_site(&self.site_id)
                 .iter()
                 .map(CanopyBodyProjection::to_feed_json)
@@ -3649,8 +3736,7 @@ impl LocalSpaceBubble {
                 .collect()
         };
 
-        let crits_json: Vec<&'static str> = obs.crits.iter().map(|c| c.slug()).collect();
-        let patches_json: Vec<Value> = obs
+        let patches: Vec<Value> = obs
             .patches
             .iter()
             .filter(|patch| !patch.struck)
@@ -3659,31 +3745,41 @@ impl LocalSpaceBubble {
             })
             .collect();
 
-        json!({
-            "callsign": obs.callsign,
-            "yaw_deg": yaw_deg,
-            "pitch_deg": pitch_deg,
-            "roll_deg": roll_deg,
-            "speed_mps": obs.speed_mps(),
-            "prograde_bearing_deg": prograde_b,
-            "prograde_pitch_deg": prograde_p,
-            "delta_v_mps": obs.delta_v_mps,
-            "propellant_kg": obs.propellant_kg,
-            "heat_permille": obs.heat_permille,
-            "hull_pct": obs.hull_integrity_pct(),
-            "disabled": obs.status.is_disabled(),
-            "hull_status": obs.status.feed_word(),
-            "pdc_mode": if obs.pdc_auto { "AUTO" } else { "MAN" },
-            "emcon": obs.emcon.code_str(),
-            "bubble_active": true,
-            "free_flight": false,
-            "crits": crits_json,
-            "damaged_subsystems": obs.damaged_subsystems(),
-            "patches": patches_json,
-            "decoys_remaining": obs.decoys_remaining,
-            "active_decoy_ms": obs.active_decoy_ms,
-            "bodies": bodies_json,
-            "contacts": contacts,
+        Some(CockpitFrame {
+            callsign: obs.callsign.clone(),
+            site_id: None,
+            mode: FlightMode::Bubble,
+            bubble_active: true,
+            bridge: None,
+            tow: None,
+            clamp: None,
+            yaw_deg,
+            pitch_deg,
+            roll_deg,
+            speed_mps: obs.speed_mps(),
+            prograde_bearing_deg: prograde_b,
+            prograde_pitch_deg: prograde_p,
+            delta_v_mps: obs.delta_v_mps,
+            propellant_kg: obs.propellant_kg,
+            heat_permille: obs.heat_permille,
+            thrust_permille: super::commands::ship_thrust_permille(obs),
+            hull_pct: obs.hull_integrity_pct(),
+            disabled: obs.status.is_disabled(),
+            hull_status: obs.status.feed_word(),
+            pdc_mode: if obs.pdc_auto { "AUTO" } else { "MAN" },
+            emcon: obs.emcon.code_str(),
+            picket: Value::Null,
+            crits: obs.crits.iter().map(|c| c.slug()).collect(),
+            damaged_subsystems: obs.damaged_subsystems(),
+            patches,
+            decoys_remaining: obs.decoys_remaining,
+            active_decoy_ms: obs.active_decoy_ms,
+            bodies,
+            contacts,
+            combat: Vec::new(),
+            fire: super::view::fire_picture(self, observer_ship_id)
+                .map(|picture| super::view::fire_feed(&picture)),
+            cluster: None,
         })
     }
 
@@ -3996,7 +4092,7 @@ fn advance_pos_with_rem(
     }
 }
 
-fn vector_to_bearing_pitch(v: [i64; 3]) -> (f64, f64) {
+pub(super) fn vector_to_bearing_pitch(v: [i64; 3]) -> (f64, f64) {
     let x = v[0] as f64;
     let y = v[1] as f64;
     let z = v[2] as f64;
@@ -4007,6 +4103,65 @@ fn vector_to_bearing_pitch(v: [i64; 3]) -> (f64, f64) {
     let bearing = y.atan2(x).to_degrees().rem_euclid(360.0);
     let pitch = z.atan2(horiz.max(1e-6)).to_degrees();
     (bearing, pitch)
+}
+
+/// Q-53-15: the ways of the helm are the ship's own.
+#[cfg(test)]
+mod ship_way_tests {
+    use super::*;
+
+    #[test]
+    fn a_way_turns_with_the_ship() {
+        use ShipWay::{Ahead, Astern, Down, Port, Starboard, Up};
+        for (attitude, way, direction) in [
+            ((0, 0, 0), Ahead, [1_000, 0, 0]),
+            ((0, 0, 0), Port, [0, -1_000, 0]),
+            ((0, 0, 0), Up, [0, 0, 1_000]),
+            ((90, 0, 0), Starboard, [-1_000, 0, 0]),
+            ((180, 0, 0), Astern, [1_000, 0, 0]),
+            ((315, 0, 0), Starboard, [707, 707, 0]),
+            ((37, -20, 0), Ahead, [750, 566, -342]),
+            ((0, 30, 0), Down, [500, 0, -866]),
+            ((0, 0, 90), Up, [0, -1_000, 0]),
+            ((0, 0, 180), Port, [0, 1_000, 0]),
+        ] {
+            assert_eq!(
+                way.direction(attitude),
+                direction,
+                "{way:?} at {attitude:?}"
+            );
+        }
+    }
+
+    /// What lies the way of a word is what strikes the armor of that side.
+    #[test]
+    fn a_way_leads_to_the_side_of_its_name() {
+        let mut ship =
+            SpaceShipState::new_dray("ship.1", "Dray", admitted_party(0), [0; 3], [0; 3]);
+        for yaw in [0, 45, 90, 200, 315] {
+            for pitch in [-60, 0, 25] {
+                for roll in [-120, 0, 35, 180] {
+                    ship.attitude_deg = (yaw, pitch, roll);
+                    for (word, facet) in [
+                        ("ahead", FacetBand::Front),
+                        ("astern", FacetBand::Rear),
+                        ("port", FacetBand::Left),
+                        ("starboard", FacetBand::Right),
+                        ("up", FacetBand::Top),
+                    ] {
+                        let way = ShipWay::parse(word).expect("a way");
+                        let there = way.direction(ship.attitude_deg).map(i64::from);
+                        assert_eq!(
+                            ship.select_facet_for_attack(there),
+                            facet,
+                            "{word} at {:?}",
+                            ship.attitude_deg
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// **Doc 49 unit CC.6 (Q-49-24): the fit names a laser's modes, and each mode has its cycle.**
@@ -4276,7 +4431,7 @@ mod cc6_tests {
         );
         let op_feed = {
             bubble.insert_ship(ship.clone());
-            bubble.cockpit_feed("ship.blue")
+            json!(bubble.cockpit_feed("ship.blue"))
         };
         assert_eq!(op_feed["disabled"].as_bool(), Some(false));
         assert_eq!(op_feed["hull_status"].as_str(), Some("operational"));
@@ -4287,7 +4442,7 @@ mod cc6_tests {
             life_support_remaining_s: DERELICT_LIFE_SUPPORT_S,
         };
         bubble.insert_ship(ship);
-        let dis_feed = bubble.cockpit_feed("ship.blue");
+        let dis_feed = json!(bubble.cockpit_feed("ship.blue"));
         assert!(
             dis_feed["hull_pct"].as_u64().unwrap_or(0) > 0,
             "disabled hull still has positive hull_pct"
@@ -4372,7 +4527,7 @@ mod cc6_tests {
         assert_eq!(t101_h["relation"].as_str(), Some("friend"));
         assert_eq!(t102_h["relation"].as_str(), Some("hostile"));
 
-        let cock = bubble.cockpit_feed("ship.obs");
+        let cock = json!(bubble.cockpit_feed("ship.obs"));
         let cock_contacts = cock["contacts"].as_array().expect("cockpit contacts");
         let t101_c = cock_contacts
             .iter()

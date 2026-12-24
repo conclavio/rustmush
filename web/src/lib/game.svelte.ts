@@ -84,7 +84,6 @@ import {
   isSpaceDockingActive,
   isSpaceHullDisabled,
   nextSpaceEmconPosture,
-  normalizeSpaceHullToken,
   spaceSeatHasChannel,
   summarizeBeamReadiness,
   summarizeSpinalInventory,
@@ -151,6 +150,7 @@ import { AVATAR_FEED } from "./tacsim/avatar";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
   GUIDED_TOUR_KEYS,
+  MARKS_FEED,
   QUESTS_FEED,
   QuestsStore,
   type QuestMilestone,
@@ -224,11 +224,11 @@ type PendingReq =
   // character switch on this socket) belongs to the store that was reset, never this one.
   | { kind: "mind.market"; gen: number }
   | { kind: "mind.holdings"; gen: number }
-  | { kind: "port.trade" }
   // Doc 53 unit CL.20a: a request of `portFeeds`, by the store's own number.
   | { kind: "port.feed"; ask: number }
   | { kind: "tacsim.content" }
   | { kind: "tacsim.quests" }
+  | { kind: "tacsim.marks" }
   | { kind: "tacsim.avatar" };
 
 const HELP_LINES = [
@@ -327,6 +327,9 @@ export function hydrationQueries(
   if (session.hasPanel(QUESTS_FEED)) {
     out.push({ pending: { kind: "tacsim.quests" }, q: { t: "panel_subscribe", d: { feed: QUESTS_FEED } } });
   }
+  if (session.hasPanel(MARKS_FEED)) {
+    out.push({ pending: { kind: "tacsim.marks" }, q: { t: "panel_subscribe", d: { feed: MARKS_FEED } } });
+  }
   if (session.hasPanel(AVATAR_FEED)) {
     out.push({ pending: { kind: "tacsim.avatar" }, q: { t: "panel_subscribe", d: { feed: AVATAR_FEED } } });
   }
@@ -399,36 +402,31 @@ export class GameApp {
       this.#req(
         {
           kind:
-            feed === PORT_TRADE_FEED
-              ? "port.trade"
-              : feed === AVATAR_FEED
-                ? "tacsim.avatar"
-                : feed === SKY_CHART_FEED
-                  ? "chart"
-                  : "tacsim.content",
+            feed === AVATAR_FEED
+              ? "tacsim.avatar"
+              : feed === SKY_CHART_FEED
+                ? "chart"
+                : "tacsim.content",
         },
         {
           t: "panel_subscribe",
           d: params ? { feed, params: params as never } : { feed },
         },
       ),
+    refreshFeed: (feed, sections) => this.portFeeds.refresh(feed, sections),
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
-    selfCharacterName: () => this.session.character?.name ?? null,
     notice: (text) => this.#localNotice(text),
   });
   /** The sections of the port feeds that the open windows show (doc 53 unit CL.20a). */
   portFeeds = new PortFeedStore((ask, feed, params) => {
     this.#req({ kind: "port.feed", ask }, { t: "panel_subscribe", d: { feed, params: params as never } });
   });
-  /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
+  /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`, `tacsim.marks`). */
   quests = new QuestsStore();
 
   screen = $state<Screen>("login");
-  /** The latest `scenes` keyframe (the scene screen's glance rides in
-   * `ambient.scene`; this is the full record for a future scene screen). */
-  sceneFrame = $state<unknown>(null);
   /** The latest `ground.draft.v1` frame answered on `arena.map` (`D-30-8`). */
   groundDraftFrame = $state<Record<string, unknown> | null>(null);
   /** The palette's current rows and highlight. */
@@ -707,7 +705,6 @@ export class GameApp {
     this.tacsim.clear();
     this.portFeeds.clear();
     this.quests.reset();
-    this.sceneFrame = null;
     this.paletteEntries = [];
     this.paletteSelected = 0;
     this.roomView = null;
@@ -1136,7 +1133,9 @@ export class GameApp {
       return;
     }
     if (pending?.kind === "port.feed") {
-      this.portFeeds.answer(pending.ask, event);
+      const taken = this.portFeeds.answer(pending.ask, event);
+      // Many screens read the ship, the board and the balance from one snapshot, which each answer renews in part.
+      if (taken && event.t === "panel" && event.d.feed === PORT_TRADE_FEED) this.#routePanel(event.d, null);
       return;
     }
     if (pending?.kind === "sheet") {
@@ -1248,9 +1247,9 @@ export class GameApp {
           return;
         }
         if (
-          pending?.kind === "port.trade" ||
           pending?.kind === "tacsim.content" ||
           pending?.kind === "tacsim.quests" ||
+          pending?.kind === "tacsim.marks" ||
           pending?.kind === "tacsim.avatar"
         ) {
           return;
@@ -1451,7 +1450,7 @@ export class GameApp {
     } else if (d.feed.endsWith(".vitals")) {
       this.vitals.apply(d.feed, d.data, Date.now());
     } else if (d.feed === "scenes") {
-      this.sceneFrame = d.data;
+      this.portFeeds.pushed("scenes", d.data);
     } else if (d.feed === "npc.thinking") {
       this.presence.applyThinking(d.data, Date.now());
     } else if (d.feed === PANEL_CHANGED_FEED) {
@@ -1470,6 +1469,8 @@ export class GameApp {
         const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
         this.#emitQuestMilestones(milestones);
       }
+    } else if (d.feed === MARKS_FEED) {
+      if (d.kind === "keyframe") this.quests.applyMarks(d.data);
     } else if (d.feed === AVATAR_FEED) {
       this.tacsim.observeAvatarPanel(d.data);
     } else if (isViewFeed(d.feed)) {
@@ -3283,14 +3284,14 @@ export class GameApp {
       const holo = extractOrbitalHolotankSummary(this.picture.spaceHolotankData);
       for (const ct of holo.contacts.slice(0, 10)) {
         if (ct.isRock) {
-          if (dryDv) continue;
+          if (dryDv || !canMoveSeat) continue;
           combatItems.push({
             command: `+helm/approach ${ct.id}`,
             label: `Approach ${ct.label}`,
             detail: ct.rangeKm !== null ? `${ct.rangeKm} km · asteroid` : "asteroid",
             keywords: `space rock mining approach ${ct.id} ${ct.label}`,
           });
-        } else {
+        } else if (canSensorsSeat) {
           const tag = ct.isDerelict
             ? "derelict"
             : ct.isHostile
@@ -3414,11 +3415,7 @@ export class GameApp {
             keywords: `space helm dock capture ${lockLabel}`,
           });
         }
-        const towClamped =
-          Boolean(this.tacsim.spaceClampedDerelict) &&
-          normalizeSpaceHullToken(this.tacsim.spaceClampedDerelict) ===
-            normalizeSpaceHullToken(lockId);
-        if (canMoveSeat && !lockedKnownNotDerelict && !this.tacsim.spaceTowTarget && towClamped) {
+        if (canMoveSeat && !this.tacsim.spaceTowTarget && this.tacsim.spaceClampedDerelict === lockId) {
           const towCmd = buildSalvageTowCommand(lockId, false);
           combatItems.push({
             command: towCmd,
@@ -3428,7 +3425,7 @@ export class GameApp {
           });
         }
       }
-      if (this.tacsim.spaceTowTarget) {
+      if (canMoveSeat && this.tacsim.spaceTowTarget) {
         const relCmd = buildSalvageTowCommand(null, true);
         combatItems.push({
           command: relCmd,
@@ -3438,7 +3435,7 @@ export class GameApp {
         });
       }
       const proCmd = buildProgradeSlewCommand(sf, false);
-      if (proCmd) {
+      if (canMoveSeat && proCmd) {
         combatItems.push({
           command: proCmd,
           label: "Align Prograde (O)",
@@ -3447,7 +3444,7 @@ export class GameApp {
         });
       }
       const retroCmd = buildProgradeSlewCommand(sf, true);
-      if (retroCmd) {
+      if (canMoveSeat && retroCmd) {
         combatItems.push({
           command: retroCmd,
           label: "Flip Retrograde (B)",
@@ -3455,21 +3452,25 @@ export class GameApp {
           keywords: "space helm retrograde flip brake attitude slew",
         });
       }
-      combatItems.push({
-        command: "+helm/decouple",
-        label: "Decouple Inertial Flight (U)",
-        detail: "+helm/decouple",
-        keywords: "space helm decouple newtonian drift",
-      });
-      combatItems.push({
-        command: "+tac/scan",
-        label: "Tactical Sensor Scan",
-        detail: "+tac/scan",
-        keywords: "space scan radar contacts",
-      });
+      if (canMoveSeat) {
+        combatItems.push({
+          command: "+helm/decouple",
+          label: "Decouple Inertial Flight (U)",
+          detail: "+helm/decouple",
+          keywords: "space helm decouple newtonian drift",
+        });
+      }
+      if (canSensorsSeat) {
+        combatItems.push({
+          command: "+tac/scan",
+          label: "Tactical Sensor Scan",
+          detail: "+tac/scan",
+          keywords: "space scan radar contacts",
+        });
+      }
       const hasLaserMount =
         sf.mounts.length === 0 || sf.mounts.some((m) => m.family === "laser");
-      if (hasLaserMount) {
+      if (canFireSeat && hasLaserMount) {
         combatItems.push({
           command: "+tac/pdc offense",
           label: "Laser Offense Mode",
@@ -3497,14 +3498,16 @@ export class GameApp {
           keywords: "space pdc point defense intercept",
         });
       }
-      const nextEmcon = nextSpaceEmconPosture(sf.emcon);
-      combatItems.push({
-        command: `+helm/emcon ${nextEmcon}`,
-        label: `Cycle Emcon (${nextEmcon})`,
-        detail: `+helm/emcon ${nextEmcon}`,
-        keywords: `space emcon stealth radar ${nextEmcon}`,
-      });
-      if (sf.thrustPermille !== null && sf.thrustPermille > 0) {
+      if (canSensorsSeat) {
+        const nextEmcon = nextSpaceEmconPosture(sf.emcon);
+        combatItems.push({
+          command: `+helm/emcon ${nextEmcon}`,
+          label: `Cycle Emcon (${nextEmcon})`,
+          detail: `+helm/emcon ${nextEmcon}`,
+          keywords: `space emcon stealth radar ${nextEmcon}`,
+        });
+      }
+      if (canMoveSeat && ((sf.thrustPermille ?? 0) > 0 || this.tacsim.spaceLockGuided)) {
         combatItems.push({
           command: "+helm/thrust 0",
           label: "Cut Torch Thrust (0%)",
@@ -3530,7 +3533,7 @@ export class GameApp {
         });
       }
       }
-      if (curBridgeSeat.length > 0) {
+      if (this.tacsim.spaceSeatAssigned) {
         combatItems.push({
           command: "+helm/station off",
           label: "Vacate Bridge Station",

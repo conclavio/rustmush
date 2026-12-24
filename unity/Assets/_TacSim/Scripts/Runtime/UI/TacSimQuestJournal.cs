@@ -10,14 +10,6 @@ using UnityEngine.UI;
 
 namespace TacSim.UI
 {
-    public enum QuestJournalTab
-    {
-        Quests = 0,
-        Passages = 1,
-        Surveys = 2,
-        Claims = 3
-    }
-
     public readonly struct QuestTradeNeed
     {
         public readonly string QuestTitle;
@@ -311,11 +303,11 @@ namespace TacSim.UI
     /// WoW-style Quest System for Unity:
     /// 1. Interactive NPC Quest Dialog Modal (narrative, itemized requirements/objectives, rewards,
     ///    and 1-click Accept / Verify / Complete / Abandon / Wayfinder buttons).
-    /// 2. Full `[J]` Quest, Passage, Survey &amp; Mining Claims Journal with Active / Available Here /
-    ///    Completed sub-tabs powered by the live `"tacsim.quests"` panel feed.
+    /// 2. Full `[J]` Quest Journal with Active / Available Here / Completed tabs powered by the live
+    ///    `"tacsim.quests"` panel feed.
     /// 3. Collapsible right-edge HUD Quest Tracker Card auto-tracking active server quests (or manual pins).
     /// Powered 100% by live verified `mushd` verbs (`+quest`, `+quest/accept`, `+quest/check`,
-    /// `+quest/finish`, `+quest/abandon`, `+passage`, `+survey`, `+claim/list`).
+    /// `+quest/finish`, `+quest/abandon`).
     /// </summary>
     public sealed class TacSimQuestJournal : MonoBehaviour
     {
@@ -330,29 +322,13 @@ namespace TacSim.UI
         /// </summary>
         public event Action<string, string> OnQuestMilestoneReached;
 
-        private const int MaxLinesPerTab = 48;
-
-        private static readonly string[] TabCommands =
-        {
-            "+quest",
-            "+passage",
-            "+survey",
-            "+claim/list"
-        };
-
-        private static readonly string[] TabTitles =
-        {
-            "QUESTS & FAVORS",
-            "PASSENGER FARES",
-            "SURVEY COMMISSIONS",
-            "MINING CLAIMS"
-        };
+        private const int MaxQuestLines = 48;
+        private const string QuestsTitle = "QUESTS & FAVORS";
 
         private Font _font;
         private GameObject _modalRoot;
         private Text _bodyText;
         private Text _tabHintText;
-        private readonly List<Image> _tabImages = new List<Image>();
 
         // Structured Quests sub-tab bar & action controls inside [J] modal
         private GameObject _questSubBar;
@@ -401,22 +377,10 @@ namespace TacSim.UI
         private Button _trackerCycleBtn;
         private bool _trackerCollapsed;
 
-        private readonly List<string>[] _tabLines =
-        {
-            new List<string>(),
-            new List<string>(),
-            new List<string>(),
-            new List<string>()
-        };
-        private readonly List<string>[] _tabPlainLines =
-        {
-            new List<string>(),
-            new List<string>(),
-            new List<string>(),
-            new List<string>()
-        };
-
-        private QuestJournalTab? _capturingTab;
+        /// <summary>What the server answered to the last `+quest`. It shows until the panel feed has quests.</summary>
+        private readonly List<string> _questLines = new List<string>();
+        private readonly List<string> _questPlainLines = new List<string>();
+        private bool _capturing;
         private float _captureExpiresAt;
         private bool _manualPinActive;
         private int _selectedQuestIndex;
@@ -604,9 +568,14 @@ namespace TacSim.UI
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public bool IsQuestDialogOpen => _questDialogRoot != null && _questDialogRoot.activeSelf;
         public bool HasAnyModalOpen => IsOpen || IsQuestDialogOpen;
-        public QuestJournalTab ActiveTab { get; private set; } = QuestJournalTab.Quests;
         public string ActiveQuestSubTab { get; private set; } = "active";
         public MushQuestsPanel LatestPanel { get; private set; }
+        /// <summary>From `tacsim.marks`: who has something for the player where they stand.</summary>
+        public IReadOnlyList<MushNpcQuestMarker> RoomMarkers { get; private set; } = Array.Empty<MushNpcQuestMarker>();
+        private string _marksRoomId = string.Empty;
+        private IReadOnlyList<MushNpcQuestMarker> _marks = Array.Empty<MushNpcQuestMarker>();
+        /// <summary>The room on screen, or null before the first view.</summary>
+        private string _shownRoomId;
         public string TrackedQuestKey { get; private set; } = string.Empty;
         public string DialogNpcId { get; private set; } = string.Empty;
         public string DialogQuestKey { get; private set; } = string.Empty;
@@ -624,8 +593,7 @@ namespace TacSim.UI
         {
             bestMarker = null;
             extraCount = 0;
-            var panel = LatestPanel;
-            if (panel == null || panel.RoomMarkers == null || panel.RoomMarkers.Count == 0)
+            if (RoomMarkers.Count == 0)
                 return false;
 
             string idTrim = (npcId ?? string.Empty).Trim();
@@ -638,9 +606,9 @@ namespace TacSim.UI
             var distinctKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int maxReportedCount = 0;
 
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (m == null) continue;
                 bool idMatch = !string.IsNullOrEmpty(idTrim) &&
                                string.Equals((m.NpcId ?? string.Empty).Trim(), idTrim, StringComparison.OrdinalIgnoreCase);
@@ -708,9 +676,9 @@ namespace TacSim.UI
             var panel = LatestPanel;
             if (panel == null) return false;
 
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase))
                 {
                     symbol = "?";
@@ -738,9 +706,9 @@ namespace TacSim.UI
                 }
             }
 
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (string.Equals(m.Marker, "available", StringComparison.OrdinalIgnoreCase))
                 {
                     symbol = "!";
@@ -798,9 +766,9 @@ namespace TacSim.UI
             var panel = LatestPanel;
             if (panel == null) return 0;
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = RoomMarkers[i];
                 if (m == null) continue;
                 bool isTurnIn = string.Equals(m.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
                 if (isTurnIn ||
@@ -1616,13 +1584,11 @@ namespace TacSim.UI
         public string PinnedTitle { get; private set; } = string.Empty;
         public string PinnedDetail { get; private set; } = string.Empty;
 
-        public int GetTabLineCount(QuestJournalTab tab) => _tabLines[(int)tab].Count;
-        public string GetTabSnapshot(QuestJournalTab tab) => string.Join("\n", _tabPlainLines[(int)tab]);
+        public int QuestLineCount => _questLines.Count;
 
         public void BuildUi(Transform hudRoot, Font sharedFont)
         {
             _font = sharedFont != null ? sharedFont : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            _tabImages.Clear();
 
             BuildPinnedTrackerCard(hudRoot);
             BuildJournalModal(hudRoot);
@@ -1699,23 +1665,8 @@ namespace TacSim.UI
             var closeBtn = CreateButton(_modalRoot.transform, "CLOSE [ESC]", new Color(0.46f, 0.16f, 0.18f), () => SetOpen(false));
             SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-118f, -40f), new Vector2(-14f, -10f));
 
-            // 4 Journal Tabs
-            var tabStrip = CreatePanel(_modalRoot.transform, "JournalTabs", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -80f), new Vector2(-16f, -46f), Color.clear);
-            var hlg = tabStrip.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 6f;
-            hlg.childControlWidth = true;
-            hlg.childControlHeight = true;
-            hlg.childForceExpandWidth = true;
-
-            for (int i = 0; i < TabTitles.Length; i++)
-            {
-                var captured = (QuestJournalTab)i;
-                var tb = CreateButton(tabStrip.transform, TabTitles[i], new Color(0.12f, 0.22f, 0.34f), () => SelectTab(captured, queryServer: true));
-                _tabImages.Add(tb.GetComponent<Image>());
-            }
-
             // Sub-tab bar for structured Quests (Active / Available Here / Completed)
-            _questSubBar = CreatePanel(_modalRoot.transform, "QuestSubTabs", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -112f), new Vector2(-16f, -84f), Color.clear);
+            _questSubBar = CreatePanel(_modalRoot.transform, "QuestSubTabs", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(16f, -78f), new Vector2(-16f, -50f), Color.clear);
             var shlg = _questSubBar.AddComponent<HorizontalLayoutGroup>();
             shlg.spacing = 6f;
             shlg.childControlWidth = true;
@@ -1730,9 +1681,9 @@ namespace TacSim.UI
             _subDoneImg = bDn.GetComponent<Image>();
 
             _tabHintText = CreateText(_modalRoot.transform, "Live ledger synchronized via +quest", 12, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.68f, 0.86f, 0.96f));
-            SetRect(_tabHintText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -134f), new Vector2(-18f, -114f));
+            SetRect(_tabHintText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -100f), new Vector2(-18f, -80f));
 
-            var bodyPanel = CreatePanel(_modalRoot.transform, "JournalBody", Vector2.zero, Vector2.one, new Vector2(16f, 98f), new Vector2(-16f, -138f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
+            var bodyPanel = CreatePanel(_modalRoot.transform, "JournalBody", Vector2.zero, Vector2.one, new Vector2(16f, 98f), new Vector2(-16f, -104f), new Color(0.02f, 0.05f, 0.09f, 0.94f));
             _bodyText = CreateText(bodyPanel.transform, string.Empty, 13, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.88f, 0.94f, 0.99f));
             _bodyText.supportRichText = true;
             _bodyText.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -1762,13 +1713,13 @@ namespace TacSim.UI
             aHlg.childControlHeight = true;
             aHlg.childForceExpandWidth = true;
 
-            CreateButton(actRow.transform, "REFRESH TAB", new Color(0.14f, 0.44f, 0.56f), () => QueryTabFromServer(ActiveTab));
-            CreateButton(actRow.transform, "PIN ACTIVE TO HUD", new Color(0.46f, 0.36f, 0.14f), PinActiveTabSummary);
+            CreateButton(actRow.transform, "REFRESH", new Color(0.14f, 0.44f, 0.56f), QueryQuestsFromServer);
+            CreateButton(actRow.transform, "PIN ACTIVE TO HUD", new Color(0.46f, 0.36f, 0.14f), PinActiveQuestSummary);
             CreateButton(actRow.transform, "CLEAR PIN", new Color(0.36f, 0.18f, 0.20f), ClearPinnedObjective);
             CreateButton(actRow.transform, "HAUL BOARD (+haul)", new Color(0.16f, 0.38f, 0.48f), () => OnCommandRequested?.Invoke("+haul"));
             CreateButton(actRow.transform, "ESCORT (+escort)", new Color(0.18f, 0.36f, 0.52f), () => OnCommandRequested?.Invoke("+escort"));
 
-            SelectTab(QuestJournalTab.Quests, queryServer: false);
+            RefreshJournalBody();
             _modalRoot.SetActive(false);
         }
 
@@ -1826,6 +1777,29 @@ namespace TacSim.UI
 
             _questDialogRoot.SetActive(false);
         }
+
+        /// <summary>A `tacsim.marks` frame: the marks over the people in one room.</summary>
+        public void ApplyMarks(string roomId, IReadOnlyList<MushNpcQuestMarker> marks)
+        {
+            _marksRoomId = roomId ?? string.Empty;
+            _marks = marks ?? Array.Empty<MushNpcQuestMarker>();
+            ShowMarks();
+            SyncStructuredTrackerCard();
+            OnQuestsPanelUpdated?.Invoke();
+        }
+
+        public void ObserveRoom(string roomId)
+        {
+            _shownRoomId = roomId ?? string.Empty;
+            ShowMarks();
+        }
+
+        /// <summary>
+        /// The marks of the last frame while its room is on screen, and none otherwise. The server does not send them
+        /// again after a look at another room.
+        /// </summary>
+        private void ShowMarks() =>
+            RoomMarkers = _shownRoomId == null || _shownRoomId == _marksRoomId ? _marks : Array.Empty<MushNpcQuestMarker>();
 
         public void ApplyQuestsPanel(MushQuestsPanel panel)
         {
@@ -2982,9 +2956,9 @@ namespace TacSim.UI
         public bool HasQuestForNpc(string npcId)
         {
             if (LatestPanel == null || string.IsNullOrEmpty(npcId)) return false;
-            for (int i = 0; i < LatestPanel.RoomMarkers.Count; i++)
+            for (int i = 0; i < RoomMarkers.Count; i++)
             {
-                if (LatestPanel.RoomMarkers[i].NpcId == npcId && LatestPanel.RoomMarkers[i].IsQuestMarker)
+                if (RoomMarkers[i].NpcId == npcId && RoomMarkers[i].IsQuestMarker)
                     return true;
             }
             for (int i = 0; i < LatestPanel.Available.Count; i++)
@@ -3007,9 +2981,9 @@ namespace TacSim.UI
             if (string.IsNullOrEmpty(pickKey))
             {
                 int bestRank = int.MaxValue;
-                for (int i = 0; i < LatestPanel.RoomMarkers.Count; i++)
+                for (int i = 0; i < RoomMarkers.Count; i++)
                 {
-                    var m = LatestPanel.RoomMarkers[i];
+                    var m = RoomMarkers[i];
                     if (m.NpcId != npcId || string.IsNullOrEmpty(m.QuestKey)) continue;
                     int rank = m.Marker == "turn_in" ? 0 : (m.Marker == "available" ? 1 : 2);
                     if (rank < bestRank)
@@ -3136,19 +3110,15 @@ namespace TacSim.UI
             return TrackedQuestKey;
         }
 
-        public void SetOpen(bool open, QuestJournalTab? tabOverride = null)
+        public void SetOpen(bool open)
         {
             if (_modalRoot == null) return;
             if (open) CloseQuestDialog();
             if (!open) _twice.Disarm();
             _modalRoot.SetActive(open);
-            if (open)
-            {
-                if (tabOverride.HasValue)
-                    SelectTab(tabOverride.Value, queryServer: true);
-                else
-                    QueryTabFromServer(ActiveTab);
-            }
+            if (!open) return;
+            QueryQuestsFromServer();
+            RefreshJournalBody();
         }
 
         public void ToggleOpen() => SetOpen(!IsOpen);
@@ -3156,12 +3126,12 @@ namespace TacSim.UI
         public void ResetSessionState()
         {
             _rigOut = false;
-            for (int i = 0; i < _tabLines.Length; i++)
-            {
-                _tabLines[i].Clear();
-                _tabPlainLines[i].Clear();
-            }
+            _questLines.Clear();
+            _questPlainLines.Clear();
             LatestPanel = null;
+            RoomMarkers = _marks = Array.Empty<MushNpcQuestMarker>();
+            _marksRoomId = string.Empty;
+            _shownRoomId = null;
             TrackedQuestKey = string.Empty;
             DialogNpcId = string.Empty;
             DialogQuestKey = string.Empty;
@@ -3184,53 +3154,29 @@ namespace TacSim.UI
             LastCompletedNextStepHint = string.Empty;
             LastMilestoneStep = 0;
             _manualPinActive = false;
-            _capturingTab = null;
-            _captureExpiresAt = 0f;
+            _capturing = false;
             ClearPinnedObjective();
             CloseQuestDialog();
             SetOpen(false);
             OnQuestsPanelUpdated?.Invoke();
         }
 
-        public void SelectTab(QuestJournalTab tab, bool queryServer = true)
+        public void QueryQuestsFromServer()
         {
-            ActiveTab = tab;
-            int idx = (int)tab;
-            for (int i = 0; i < _tabImages.Count; i++)
-            {
-                _tabImages[i].color = i == idx
-                    ? new Color(0.52f, 0.40f, 0.16f, 1f)
-                    : new Color(0.10f, 0.20f, 0.30f, 0.94f);
-            }
-            if (queryServer)
-                QueryTabFromServer(tab);
-            RefreshJournalBody();
-        }
-
-        public void QueryTabFromServer(QuestJournalTab tab)
-        {
-            BeginCapture(tab, clearExisting: true);
-            OnCommandRequested?.Invoke(TabCommands[(int)tab]);
-        }
-
-        public void BeginCapture(QuestJournalTab tab, bool clearExisting = true, float windowSec = 4.5f)
-        {
-            _capturingTab = tab;
-            _captureExpiresAt = Time.unscaledTime + windowSec;
-            if (clearExisting)
-            {
-                _tabLines[(int)tab].Clear();
-                _tabPlainLines[(int)tab].Clear();
-            }
+            _capturing = true;
+            _captureExpiresAt = Time.unscaledTime + 4.5f;
+            _questLines.Clear();
+            _questPlainLines.Clear();
+            OnCommandRequested?.Invoke("+quest");
         }
 
         public bool IngestServerOutput(string plain, string rich)
         {
-            if (!_capturingTab.HasValue || string.IsNullOrWhiteSpace(plain))
+            if (!_capturing || string.IsNullOrWhiteSpace(plain))
                 return false;
             if (Time.unscaledTime > _captureExpiresAt)
             {
-                _capturingTab = null;
+                _capturing = false;
                 return false;
             }
             string trimmed = plain.Trim();
@@ -3239,41 +3185,37 @@ namespace TacSim.UI
                 trimmed.StartsWith("[PACK SYNC]", StringComparison.Ordinal))
                 return false;
 
-            int idx = (int)_capturingTab.Value;
             string richClean = !string.IsNullOrWhiteSpace(rich) ? rich.TrimEnd('\r') : MushProtocol.EscapeUnityRichText(trimmed);
-            _tabPlainLines[idx].Add(trimmed);
-            _tabLines[idx].Add(richClean);
-            while (_tabPlainLines[idx].Count > MaxLinesPerTab) _tabPlainLines[idx].RemoveAt(0);
-            while (_tabLines[idx].Count > MaxLinesPerTab) _tabLines[idx].RemoveAt(0);
+            _questPlainLines.Add(trimmed);
+            _questLines.Add(richClean);
+            while (_questPlainLines.Count > MaxQuestLines) _questPlainLines.RemoveAt(0);
+            while (_questLines.Count > MaxQuestLines) _questLines.RemoveAt(0);
 
-            if (IsOpen && ActiveTab == _capturingTab.Value)
-                RefreshJournalBody();
+            if (IsOpen) RefreshJournalBody();
             return true;
         }
 
-        public void PinActiveTabSummary()
+        public void PinActiveQuestSummary()
         {
-            int idx = (int)ActiveTab;
-            string cat = TabTitles[idx];
             string title;
             string detail;
-            if (_tabPlainLines[idx].Count > 0)
+            if (_questPlainLines.Count > 0)
             {
-                title = _tabPlainLines[idx][0];
-                int extra = Mathf.Min(3, _tabPlainLines[idx].Count - 1);
+                title = _questPlainLines[0];
+                int extra = Mathf.Min(3, _questPlainLines.Count - 1);
                 if (extra > 0)
                 {
                     var parts = new List<string>(extra);
                     for (int i = 1; i <= extra; i++)
-                        parts.Add(_tabPlainLines[idx][i]);
+                        parts.Add(_questPlainLines[i]);
                     detail = string.Join("\n", parts);
                 }
                 else
                 {
-                    detail = $"Run {TabCommands[idx]} to check live progress.";
+                    detail = "Run +quest to check live progress.";
                 }
             }
-            else if (ActiveTab == QuestJournalTab.Quests && LatestPanel != null && LatestPanel.Active.Count > 0)
+            else if (LatestPanel != null && LatestPanel.Active.Count > 0)
             {
                 var q = LatestPanel.Active[0];
                 title = q.Title;
@@ -3281,10 +3223,10 @@ namespace TacSim.UI
             }
             else
             {
-                title = $"Check {TabTitles[idx]}";
-                detail = $"Open [J] or run {TabCommands[idx]} for live objectives.";
+                title = $"Check {QuestsTitle}";
+                detail = "Open [J] or run +quest for live objectives.";
             }
-            PinObjective(cat, title, detail);
+            PinObjective(QuestsTitle, title, detail);
         }
 
         public void PinObjective(string category, string title, string detail)
@@ -3614,8 +3556,8 @@ namespace TacSim.UI
                 if (_trackerCycleBtn != null)
                     _trackerCycleBtn.gameObject.SetActive(LatestPanel.Active.Count > 1);
 
-                string tourSuffix = hasTour ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 int activeStepNo = GuidedStepNumber(active.Key);
+                string tourSuffix = hasTour && activeStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 string activeStepSuffix = activeStepNo > 0 ? $" [Step {activeStepNo}/7]" : string.Empty;
                 PinnedCategory = $"QUEST ({done}/{active.Checkpoints.Count}){tourSuffix} [J]";
                 PinnedTitle = active.Title;
@@ -3657,10 +3599,10 @@ namespace TacSim.UI
             var topOffer = GetPrioritizedAvailableOffer(LatestPanel);
             if (topOffer != null)
             {
-                string tourSuffix = hasTour ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 int extraOffers = Mathf.Max(0, LatestPanel.Available.Count - 1);
                 string extraSuffix = extraOffers > 0 ? $" (+{extraOffers} more)" : string.Empty;
                 int offerStepNo = GuidedStepNumber(topOffer.Key);
+                string tourSuffix = hasTour && offerStepNo > 0 ? $" · TOUR {tourDone}/{tourTotal}" : string.Empty;
                 string offerStepSuffix = offerStepNo > 0 ? $" [Step {offerStepNo}/7]" : string.Empty;
                 bool isGuided = string.Equals(topOffer.Category, "guided", StringComparison.OrdinalIgnoreCase) || offerStepNo > 0;
                 PinnedCategory = $"QUEST AVAILABLE [!]{tourSuffix}";
@@ -3883,7 +3825,6 @@ namespace TacSim.UI
             if (TryGetGuidedTourProgress(out _, out _, out _, out bool allDone) && allDone)
             {
                 ActiveQuestSubTab = "completed";
-                SelectTab(QuestJournalTab.Quests);
                 SetOpen(true);
             }
         }
@@ -4726,8 +4667,7 @@ namespace TacSim.UI
 
         private void RefreshJournalBody()
         {
-            int idx = (int)ActiveTab;
-            bool structuredQuests = ActiveTab == QuestJournalTab.Quests && LatestPanel != null;
+            bool structuredQuests = LatestPanel != null;
             if (_questSubBar != null) _questSubBar.SetActive(structuredQuests);
             if (_questStructActions != null) _questStructActions.SetActive(structuredQuests);
 
@@ -5029,13 +4969,13 @@ namespace TacSim.UI
             }
 
             if (_tabHintText != null)
-                _tabHintText.text = $"{TabTitles[idx]}  ·  Live command: {TabCommands[idx]}  ({(_tabLines[idx].Count)} lines captured)";
+                _tabHintText.text = $"{QuestsTitle}  ·  Live command: +quest  ({_questLines.Count} lines captured)";
             if (_bodyText != null)
             {
-                if (_tabLines[idx].Count > 0)
-                    _bodyText.text = string.Join("\n", _tabLines[idx]);
+                if (_questLines.Count > 0)
+                    _bodyText.text = string.Join("\n", _questLines);
                 else
-                    _bodyText.text = $"<color=#88AAC8>Click <b>REFRESH TAB</b> to query live <b>{TabCommands[idx]}</b> telemetry from mushd.</color>";
+                    _bodyText.text = "<color=#88AAC8>Click <b>REFRESH</b> to query live <b>+quest</b> telemetry from mushd.</color>";
             }
         }
 

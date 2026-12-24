@@ -14,16 +14,17 @@
 
 `+bay <hull>` shows a hull's damage, what each piece of work costs and where it
 can be done. `+bay/order` orders it: `all`, a kind of work (`armor`, `rebuild`,
-`mend`, `unjam`, `replace`, `rearm`), or a section or part. The fee goes into
-escrow and the hull is held until the work is done; `+bay/cancel` calls it off
-and gives the fee back. At a port, `+bay/berth` takes a hull out of your docked
-carrier's bay onto the workshop floor, and `+bay/stow` puts it back.
+`mend`, `unjam`, `replace`, `rearm`), a section or part, or one job by both
+(`unjam:cannon`), and several with commas between them. The fee goes into escrow and
+the hull is held until the work is done; `+bay/cancel` calls it off and gives the
+fee back. At a port, `+bay/berth` takes a hull out of your docked carrier's bay onto
+the workshop floor, and `+bay/stow` puts it back.
 
 ## Where, and who may
 
 A port's workshop does everything. A carrier's vehicle bay patches armor, mends,
 unjams and rearms, and takes 2 times as long. A destroyed section, or a missing
-part from the stores, needs a workshop.
+part from the stores, needs a workshop, and so do a ship's decoy canisters.
 
 Docked at a port with a workshop, you pay its labor, and the catalog price of any
 part from its stores. The stores supply only that part, and a ship's space munitions

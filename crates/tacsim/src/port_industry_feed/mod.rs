@@ -11,6 +11,7 @@
 //! it until they explicitly query `port.industry`.
 
 mod bay;
+mod bay_desk;
 mod facilities;
 mod orders;
 mod recipes;
@@ -24,18 +25,18 @@ use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub(crate) use self::bay::bay_changed;
 use self::bay::build_bay_section;
 use self::facilities::build_facility_json;
 use self::orders::{build_orders_section, share_in_order};
 use self::recipes::build_recipes_json;
-use crate::client_sync::decode_closed_params;
 use crate::port::board::money;
 use crate::port::works::{
     self, DAY_SECS, DarkContract, Desk, Front, MAX_OPEN_CONTRACTS_PER_ACTOR, STORAGE_GRACE_SECS,
 };
 use crate::port_feed_wire::{
-    FeedFrame, Reader, Sections, disabled_frame, enabled_store, object_id, panel_reply,
-    port_of_entry,
+    Reader, Sections, decode_closed_params, disabled_frame, enabled_store, object_id,
+    open_port_frame, panel_reply, port_of_entry, stand_at,
 };
 use crate::store::TacsimStore;
 
@@ -70,6 +71,7 @@ struct PortIndustryParams {
 /// [`ModError`] if the feed or query handler name is already taken.
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     drop(reg.panel_feed(PORT_INDUSTRY_FEED)?);
+    bay::register(reg)?;
     reg.query_handler(PORT_INDUSTRY_FEED, Arc::new(PortIndustryQuery))?;
     Ok(())
 }
@@ -157,14 +159,13 @@ fn build_port_industry_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_INDUSTRY_FEED, PORT_INDUSTRY_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, venue) = open_port_frame(
         w,
         actor,
         PORT_INDUSTRY_FEED,
         PORT_INDUSTRY_SCHEMA_VERSION,
         &params.sections,
     );
-    let venue = frame.venue.clone();
 
     let desks = Desks {
         works: works::here(w, actor, Front::Works),
@@ -176,7 +177,7 @@ fn build_port_industry_frame(
         .map(|(entry, _)| entry.clone())
         .next();
     if entry.is_some() {
-        frame.stand_at(port_of_entry(w, entry.as_ref()));
+        stand_at(&mut frame, port_of_entry(w, entry.as_ref()));
     }
 
     frame.put(
@@ -187,7 +188,8 @@ fn build_port_industry_frame(
     // An order whose own contract does not read has no row. It counts as an open one until it says
     // that it closed, and as the reader's own until it says who booked it.
     let dark: Vec<&DarkContract> = store
-        .works_dark()
+        .works
+        .dark()
         .map(|(_, body)| body)
         .filter(|body| {
             share_in_order(w, reader, body.requester, body.beneficiary.as_ref()).is_some()
@@ -223,11 +225,7 @@ mod tests {
     use super::*;
     use mush_core::{Flags, ObjKind};
     use mush_proto::PanelFrameKind;
-    use mush_tactics::unit::SectionId;
 
-    use crate::port::bay_work::{
-        Bale, BayHull, BayHullState, BayJob, BayOrder, FacilityClass, OrderStatus, QuotedJob, Right,
-    };
     use crate::port::works::WorksState;
     use crate::port_feed_wire::test_rig::name_faults;
     use crate::port_industry_feed::orders::tests::sample_contract;
@@ -304,52 +302,10 @@ mod tests {
         delivered.delivered_ic = Some(1_000);
         delivered.storage_days = 1;
 
-        let mut bay_rec = BayHull::new(ObjId(777));
-        bay_rec.bale = Some(Bale {
-            alloys_kg: 450,
-            fittings_kg: 220,
-        });
-        bay_rec.order = Some(BayOrder {
-            seq: 1,
-            requester: alice,
-            right: Right::Title,
-            facility: room,
-            class: FacilityClass::Workshop,
-            jobs: vec![QuotedJob {
-                job: BayJob::Armor {
-                    section: SectionId::new("bow")?,
-                },
-                cost_minor: 2_500,
-                secs: 3_600,
-                points: 10,
-                part_minor: 0,
-            }],
-            fee_minor: 2_500,
-            contract: None,
-            munitions_vault: None,
-            part_vault: None,
-            goods: Vec::new(),
-            store_goods: Vec::new(),
-            store_vault: None,
-            draw_act: None,
-            bale_after: None,
-            unit_revision: 1,
-            started_ic: 100,
-            due_ic: 3_700,
-            status: OrderStatus::Open,
-            closed_ic: None,
-            note: None,
-            paused: None,
-            fee_terms: None,
-        });
-
         if let Some(store) = tw.world_mut().module_state_mut::<TacsimStore>() {
             store
                 .works
                 .insert(301, WorksState::Present(Box::new(delivered)));
-            store
-                .bay_hulls
-                .insert(ObjId(777), BayHullState::Present(bay_rec));
         }
 
         let w = &tw.engine().world;

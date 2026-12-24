@@ -789,7 +789,8 @@ outcome word, each wreck, callsigns, sides, the ground's digest and no object nu
 id, draw, seed or z), folded as the tape passed the world and written in the same action before the
 result, held under `MAP_MAX_BYTES` 256 KiB by a byte budget behind caps of 736 keyframes and 1,024
 shots (`truncated` and a `cut` list say what was sealed off), deleted with the reports when the match
-leaves the ring, and read from RAM by `SIM REPLAY` and the `arena.replay` query (§11). The six outcome words are closed; a match that ends
+leaves the ring, and read from RAM by `SIM REPLAY` and the `arena.replay` query (§11). Its `record_version`
+is 2 since doc 53 unit CL.16, which put each unit's shots, hits and kills on it, off the whole tape. The six outcome words are closed; a match that ends
 because both sides ran dry is a `draw` whose reason is `spent` (16b cut Q.7, §11), a Hold win is the
 holding side's with reason `hold` (16b cut O.1), a conceded match is the
 other side's win with reason `conceded`, and a match every pilot left is a `timeout` with reason

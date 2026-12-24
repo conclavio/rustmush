@@ -105,7 +105,6 @@ namespace TacSim.Tests
             Assert.AreEqual("Mass", lk.BindingConstraint);
             Assert.AreEqual(1000L, lk.DailyRentMinor);
             Assert.AreEqual(80, lk.BreakEvenHoldDays);
-            Assert.AreEqual("+locker", lk.CheckLockerCommand);
             Assert.IsEmpty(lk.OpenLockerCommand);
 
             var arrearsTrade = BuildTradeFixture(2500L);
@@ -150,7 +149,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+locker", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("locker_debts", string.Empty));
-                Assert.AreEqual("+debts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
             }
             finally
             {

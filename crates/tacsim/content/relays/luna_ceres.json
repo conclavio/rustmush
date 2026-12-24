@@ -341,7 +341,7 @@
     }
   },
   "manifest": {
-    "digest": "add29cbf2d4eb2f5023ac339d96f99a8e262486faf7829ea834492838df93984",
+    "digest": "fa5ca12332575991837b4164320fa3c2403859dd7a68ba71369aa7bf8c655702",
     "id": "tacsim.relay.luna_ceres",
     "kind": "campaign_seed",
     "requires": [
@@ -359,7 +359,7 @@
       },
       {
         "id": "neighborhood.phobos_exchange",
-        "version": 1
+        "version": 2
       },
       {
         "id": "neighborhood.kirkwood_depot",
@@ -371,7 +371,7 @@
       },
       {
         "id": "neighborhood.stickney_yards",
-        "version": 4
+        "version": 5
       },
       {
         "id": "neighborhood.voltaire_anchorage",
@@ -382,6 +382,6 @@
         "version": 55
       }
     ],
-    "version": 46
+    "version": 47
   }
 }

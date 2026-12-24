@@ -4,6 +4,11 @@
     ACCENT_SWATCHES,
     AVATAR_ARCHETYPES,
     AVATAR_GEAR,
+    avatarAccessories,
+    avatarBangsShow,
+    avatarHairShape,
+    avatarHasTips,
+    avatarHeadCover,
     bangsLabel,
     createDefaultAvatar,
     encodeAvatarSpec,
@@ -24,6 +29,7 @@
     resolveAvatarHairTipHex,
     resolveAvatarSkinHex,
     resolveAvatarSuitHex,
+    resolveAvatarTrimHex,
     switchAvatarArchetype,
     type AvatarArchetype,
     type AvatarGearBit,
@@ -31,6 +37,7 @@
   } from "$lib/tacsim/avatar";
 
   import { onDestroy } from "svelte";
+  import TacsimLookParts from "./TacsimLookParts.svelte";
 
   let { app, onClose }: { app: GameApp; onClose: () => void } = $props();
 
@@ -41,17 +48,19 @@
 
   const hexCss = (n: number): string => `#${n.toString(16).padStart(6, "0")}`;
   const suitFill = $derived(hexCss(resolveAvatarSuitHex(draft)));
+  const trimFill = $derived(hexCss(resolveAvatarTrimHex(draft)));
   const accentFill = $derived(hexCss(resolveAvatarAccentHex(draft)));
   const hairFill = $derived(hexCss(resolveAvatarHairHex(draft)));
   const hairTipFill = $derived(hexCss(resolveAvatarHairTipHex(draft)));
   const skinFill = $derived(hexCss(resolveAvatarSkinHex(draft)));
   const eyeFill = $derived(hexCss(resolveAvatarEyeHex(draft)));
 
-  const headgearOn = $derived((draft.gear & AVATAR_GEAR.Headgear) !== 0);
-  const visorOn = $derived(headgearOn && (draft.gear & AVATAR_GEAR.Visor) !== 0);
+  const headCover = $derived(avatarHeadCover(draft));
+  const hairShape = $derived(headCover === "hood" ? "short" : avatarHairShape(draft));
+  const visorOn = $derived((draft.gear & AVATAR_GEAR.Visor) !== 0);
   const backpackOn = $derived((draft.gear & AVATAR_GEAR.Backpack) !== 0);
   const outerLayerOn = $derived((draft.gear & AVATAR_GEAR.OuterLayer) !== 0);
-  const accessoriesOn = $derived((draft.gear & AVATAR_GEAR.Accessories) !== 0);
+  const accessories = $derived(avatarAccessories(draft));
   const archInfo = $derived(
     AVATAR_ARCHETYPES.find((a) => a.id === draft.archetype) ?? AVATAR_ARCHETYPES[1]!,
   );
@@ -135,7 +144,7 @@
   <div class="av-body">
     <aside class="av-preview-pane">
       <div class="av-stage-card">
-        <svg viewBox="0 0 180 230" class="av-svg" aria-label="Avatar appearance preview">
+        <svg viewBox="0 0 180 230" class="av-svg" role="img" aria-label="Preview of the look you are editing">
           <defs>
             <linearGradient id="avHairGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stop-color={hairFill} />
@@ -156,30 +165,48 @@
           <rect x="94" y="168" width="18" height="24" rx="4" fill={suitFill} />
           <!-- Torso & Arms -->
           <rect x={archInfo.isFemale ? 64 : 58} y="82" width={archInfo.isFemale ? 52 : 64} height="64" rx="12" fill={suitFill} />
-          <rect x="70" y="92" width="40" height="24" rx="6" fill={draft.outfit === 5 ? accentFill : "#b6cadc"} opacity="0.72" />
+          <rect x="70" y="92" width="40" height="24" rx="6" fill={trimFill} opacity="0.72" />
           <rect x={archInfo.isFemale ? 48 : 42} y="86" width="14" height="52" rx="6" fill={suitFill} />
           <rect x={archInfo.isFemale ? 118 : 124} y="86" width="14" height="52" rx="6" fill={suitFill} />
+          {#if accessories.includes("belts")}
+            <rect class="av-belts" x={archInfo.isFemale ? 62 : 56} y="132" width={archInfo.isFemale ? 56 : 68} height="8" rx="2" fill={trimFill} />
+          {/if}
+          {#if accessories.includes("bracers")}
+            <rect class="av-bracer" x={archInfo.isFemale ? 47 : 41} y="116" width="16" height="13" rx="3" fill={trimFill} />
+            <rect class="av-bracer" x={archInfo.isFemale ? 117 : 123} y="116" width="16" height="13" rx="3" fill={trimFill} />
+          {/if}
           {#if outerLayerOn && draft.archetype === "astra"}
             <path d="M58 84 Q90 98 122 84 L118 98 Q90 110 62 98 Z" fill={accentFill} opacity="0.85" />
           {:else if outerLayerOn && (draft.archetype === "cyber_m" || draft.archetype === "cyber_f")}
             <path d="M58 80 L72 92 L108 92 L122 80 L124 98 L56 98 Z" fill="#1e293b" stroke={accentFill} stroke-width="1.5" />
           {/if}
           <!-- Head / Hair / Headgear -->
-          {#if !headgearOn}
-            {#if (draft.archetype === "astra" && draft.hair === 2) || (draft.archetype !== "trooper_m" && draft.hair >= 1)}
-              <rect x="64" y="42" width="52" height={draft.archetype === "astra" && draft.hair === 2 ? 56 : 40} rx="14" fill="url(#avHairGrad)" />
-            {:else if draft.archetype === "astra" && draft.hair === 3}
+          {#if headCover !== "helmet"}
+            {#if hairShape === "back" || hairShape === "long"}
+              <rect x="64" y="42" width="52" height={hairShape === "long" ? 56 : 40} rx="14" fill="url(#avHairGrad)" />
+            {:else if hairShape === "ponytail"}
               <path d="M104 34 Q130 48 120 88 Q106 72 100 50 Z" fill="url(#avHairGrad)" />
             {/if}
             <circle cx="90" cy="54" r="22" fill={skinFill} />
-            <path d="M67 52 Q68 28 90 28 Q112 28 113 52 Q104 40 90 40 Q76 40 67 52 Z" fill="url(#avHairGrad)" />
-            {#if draft.bangs > 0}
+            <path d="M67 52 Q68 28 90 28 Q112 28 113 52 Q104 40 90 40 Q76 40 67 52 Z" fill={headCover === "hood" ? suitFill : "url(#avHairGrad)"} />
+            {#if avatarBangsShow(draft)}
               <path d="M72 44 L80 54 L90 46 L100 54 L108 44 Q90 36 72 44 Z" fill={hairTipFill} />
             {/if}
-            <circle cx="82" cy="56" r="3" fill={eyeFill} />
-            <circle cx="98" cy="56" r="3" fill={eyeFill} />
-            {#if accessoriesOn && draft.archetype === "astra"}
-              <rect x="72" y="28" width="36" height="5" rx="2.5" fill={accentFill} />
+            {#if headCover === "mask"}
+              <rect x="72" y="48" width="36" height="28" rx="8" fill="#1e293b" />
+              {#if visorOn}
+                <rect x="75" y="52" width="30" height="8" rx="4" fill={accentFill} />
+              {/if}
+            {:else}
+              <circle cx="82" cy="56" r="3" fill={eyeFill} />
+              <circle cx="98" cy="56" r="3" fill={eyeFill} />
+            {/if}
+            {#if accessories.includes("earrings")}
+              <circle class="av-earring" cx="67" cy="64" r="3" fill={trimFill} />
+              <circle class="av-earring" cx="113" cy="64" r="3" fill={trimFill} />
+            {/if}
+            {#if accessories.includes("head ornament")}
+              <rect class="av-ornament" x="72" y="28" width="36" height="5" rx="2.5" fill={accentFill} />
             {/if}
           {:else}
             <circle cx="90" cy="54" r="24" fill={suitFill} stroke={accentFill} stroke-opacity="0.5" stroke-width="1.5" />
@@ -201,7 +228,8 @@
         <button type="button" class="av-btn warn" onclick={handleReset}>Reset</button>
       </div>
       <p class="av-hint">
-        Changes preview live on your 3D avatar and sync to other players when saved.
+        Changes preview live on your 3D avatar. Other players see them, and read them in the game's line,
+        when you save.
       </p>
     </aside>
 
@@ -283,28 +311,30 @@
           {/each}
         </div>
 
-        <div class="av-section-label">Hair Tip / Ombre Tint</div>
-        <div class="av-swatches">
-          <button
-            type="button"
-            class="av-swatch-text"
-            class:active={draft.hairTip === 0}
-            onclick={() => updateDraft({ ...draft, hairTip: 0 })}
-          >
-            Match
-          </button>
-          {#each HAIR_SWATCHES as sw, i (sw.hex)}
+        {#if avatarHasTips(draft.archetype)}
+          <div class="av-section-label">Hair Tip / Ombre Tint</div>
+          <div class="av-swatches">
             <button
               type="button"
-              class="av-swatch"
-              class:active={draft.hairTip === i + 1}
-              style={`background:#${sw.hex}`}
-              title={`Tip ${sw.name}`}
-              aria-label={`Hair tip ${sw.name}`}
-              onclick={() => updateDraft({ ...draft, hairTip: i + 1 })}
-            ></button>
-          {/each}
-        </div>
+              class="av-swatch-text"
+              class:active={draft.hairTip === 0}
+              onclick={() => updateDraft({ ...draft, hairTip: 0 })}
+            >
+              Match
+            </button>
+            {#each HAIR_SWATCHES as sw, i (sw.hex)}
+              <button
+                type="button"
+                class="av-swatch"
+                class:active={draft.hairTip === i + 1}
+                style={`background:#${sw.hex}`}
+                title={`Tip ${sw.name}`}
+                aria-label={`Hair tip ${sw.name}`}
+                onclick={() => updateDraft({ ...draft, hairTip: i + 1 })}
+              ></button>
+            {/each}
+          </div>
+        {/if}
       {:else if subTab === "gear"}
         <div class="av-cycle-row">
           <span>Outfit Palette</span>
@@ -376,6 +406,8 @@
           Save &amp; Sync Look
         </button>
       </footer>
+
+      <TacsimLookParts tacsim={app.tacsim} editable />
     </section>
   </div>
 </div>

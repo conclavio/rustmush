@@ -495,7 +495,7 @@ namespace TacSim.UI
                             ? (b.IsDerelict ? "LOCK HULK" : (b.IsFriendly ? "LOCK ALLY" : "LOCK"))
                             : (b.IsRock ? "ORE" : (b.IsDerelict ? "HULK" : (b.IsHostile ? "HOST" : (b.IsFriendly ? "ALLY" : "SHIP"))));
                         string rawDisp = string.IsNullOrEmpty(b.Label) ? b.Id : b.Label;
-                        bool isTowedHulk = b.IsDerelict && IsIdMatchingTowTarget(b.Id, _space.ActiveTowTargetId);
+                        bool isTowedHulk = b.IsDerelict && _space.IsTowedContact(b.Id);
                         if (isTowedHulk)
                             rawDisp = $"{rawDisp} [TOWED]";
                         float sortKey;
@@ -563,14 +563,6 @@ namespace TacSim.UI
                         var doc = _arena.ActiveReplayDoc;
                         var frame = _arena.LatestReplayFrame;
                         int nRoster = doc.Roster.Count;
-                        int[] unitShots = null;
-                        int[] unitHits = null;
-                        int[] unitKills = null;
-                        if (!_arena.IsLiveObserverActive && nRoster > 0)
-                        {
-                            TacSimArenaReplayModel.ComputeUnitScorecard(doc, _arena.ReplayCursorMs, out unitShots, out unitHits, out unitKills, out _);
-                        }
-
                         for (int i = 0; i < nRoster; i++)
                         {
                             var unit = doc.Roster[i];
@@ -585,20 +577,9 @@ namespace TacSim.UI
                                     ? new Color(0.56f, 0.54f, 0.58f)
                                     : (unit.IsBlue ? new Color(0.32f, 0.72f, 1.0f) : new Color(1.0f, 0.36f, 0.30f)));
                             string badge = focused ? "CAM" : (wrecked ? "WRK" : (unit.IsBlue ? "BLU" : "RED"));
-                            string statsText;
-                            if (unitShots != null)
-                            {
-                                int sCnt = unitShots[i];
-                                int hCnt = unitHits[i];
-                                int kCnt = unitKills[i];
-                                statsText = sCnt > 0 || kCnt > 0
-                                    ? (kCnt > 0 ? $"{hCnt}H/{sCnt}S {kCnt}K" : $"{hCnt}H/{sCnt}S")
-                                    : (wrecked ? "WRECK" : "READY");
-                            }
-                            else
-                            {
-                                statsText = wrecked ? "WRECK" : "LIVE";
-                            }
+                            string statsText = MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(i));
+                            if (string.IsNullOrEmpty(statsText))
+                                statsText = wrecked ? "WRECK" : (_arena.IsLiveObserverActive ? "LIVE" : "READY");
                             string label = wrecked ? $"{unit.Callsign} (WRECK)" : unit.Callsign;
                             _entries.Add(new OverviewRowEntry(
                                 unit.Callsign,
@@ -858,8 +839,6 @@ namespace TacSim.UI
             bool spaceDryDv = stage == TacSimActiveStage.ShipHelmSeated && _space != null && _space.HasDeltaV && _space.DeltaVMps <= 0;
             bool spaceBeamBlocked = stage == TacSimActiveStage.ShipHelmSeated && _space != null &&
                 TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked;
-            string activeTowId = stage == TacSimActiveStage.ShipHelmSeated && _space != null ? (_space.ActiveTowTargetId ?? string.Empty) : string.Empty;
-            bool spaceHasActiveTow = !string.IsNullOrEmpty(activeTowId);
 
             for (int i = 0; i < _rowPool.Count; i++)
             {
@@ -891,7 +870,7 @@ namespace TacSim.UI
                         if (secOk && stage == TacSimActiveStage.ShipHelmSeated)
                         {
                             if (e.IsRock) secOk = !spaceDryDv;
-                            else if (e.IsDerelict) secOk = !spaceHasActiveTow;
+                            else if (e.IsDerelict) secOk = _space != null && _space.CanTowContact(e.Id);
                             else if (!e.IsFriendly && !e.IsNeutral) secOk = !spaceBeamBlocked;
                         }
                         row.ActBtn.interactable = secOk;
@@ -905,7 +884,7 @@ namespace TacSim.UI
                                 : (e.IsRock
                                     ? "MATCH"
                                     : (e.IsDerelict
-                                        ? (IsIdMatchingTowTarget(e.Id, activeTowId) ? "TOWED" : "TOW")
+                                        ? (_space != null && _space.IsTowedContact(e.Id) ? "TOWED" : "TOW")
                                         : (e.IsFriendly || e.IsNeutral ? "HAIL" : "BEAM"))));
                     }
                     row.Root.SetActive(true);
@@ -976,7 +955,7 @@ namespace TacSim.UI
                 if (!e.IsRock && !e.IsDerelict && _space != null && TacSimSpaceCombatTactics.SummarizeBeamReadiness(_space.FireMounts).IsBlocked) return;
                 if (e.IsDerelict)
                 {
-                    if (_space != null && !string.IsNullOrEmpty(_space.ActiveTowTargetId))
+                    if (_space == null || !_space.CanTowContact(e.Id))
                         return;
                     if (OnSpaceDerelictTowClicked != null)
                         OnSpaceDerelictTowClicked.Invoke(e.Id);
@@ -1016,13 +995,6 @@ namespace TacSim.UI
                 return string.Empty;
             }
             return !string.IsNullOrEmpty(contactId) ? contactId : activeId;
-        }
-
-        private static bool IsIdMatchingTowTarget(string contactId, string activeTowId)
-        {
-            string a = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(contactId);
-            string b = TacSim.Space.TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId);
-            return !string.IsNullOrEmpty(a) && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
         private void RefreshFilterVisuals()

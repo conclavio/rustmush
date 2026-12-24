@@ -33,48 +33,31 @@ import {
   foldBayLines,
   foldCoopStatementLines,
   foldCoreLines,
-  foldDebtLines,
   foldIndustryOrderLines,
   foldJobBoardLines,
-  foldMarketDepthLines,
-  foldMarketHistoryLine,
   foldMiningClaimsLines,
-  foldPersonalMarketLines,
   foldInventoryLotsLines,
-  foldMarketDirectoryLines,
   foldPilotConditionLines,
   foldSailingOrderLines,
   foldSalvageDeskLines,
-  foldSortieBoardLines,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
-  foldFacilityWorkOrderLines,
-  foldExtractionDeskLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
-  foldCorridorAtlasAndClockLines,
   foldMindMarketLines,
-  foldSortiePlanningAndStationLines,
+  foldStationLines,
   foldJourneyAndMindWorkshopLines,
   formatMindInfoCommand,
   MIND_JOB_QUEUED_RE,
   MIND_SAVED_RE,
   parseJourneyAndMindWorkshopLines,
-  foldRecoveryAndContactsLines,
   foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
-  marketHistoryAsked,
-  MARKET_HISTORY_NONE_RE,
-  parseMarketHistoryLines,
   SequentialBatchDispatcher,
   startDeskList,
-  type MarketHistorySource,
 } from "../tacsim/economyLines";
 import {
-  mergeSimHistoryReplays,
-  parseSimHistoryMatchLines,
-  type SimHistoryReplayEntry,
 } from "../tacsim/groundCombatTactics";
 import {
   areRoomsConnectedWithinHops,
@@ -101,7 +84,6 @@ import {
   type VisibleRoomActor,
 } from "../tacsim/spatial";
 import {
-  beginOneClickBuy,
   buildFallbackGoodsTable,
   computeTradeStateDeltas,
   CORRIDOR_DESTINATIONS,
@@ -112,13 +94,11 @@ import {
   isPartGood,
   parseGoodsJson,
   PORT_TRADE_FEED,
-  resolvePendingQuoteFromFeed,
-  goodCodeNamed,
   suggestUniqueHullName,
   venueNamed,
   TACSIM_CONTENT_FEED,
   type GoodItemDef,
-  type PendingQuoteLatch,
+  type PassageHere,
   type PortListingRow,
   type PortTradeSnapshot,
   type TradeStateDelta,
@@ -126,30 +106,30 @@ import {
 import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
+  combatRowEvent,
   decodeSpaceFireFeed,
   emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
   foldOrbitalMiningAssayLine,
   parsePicketEvent,
   parseSpaceCombatEvent,
+  readCombatRows,
+  readGuidanceGates,
   type OrbitalClusterAssayState,
   type SpaceCombatEvent,
   type SpaceCombatTally,
   type SpaceFireSnapshot,
+  type SpaceLockGuidance,
+  type SpaceOrderGate,
 } from "../tacsim/space-fire";
 import {
-  buildFactionInspectCommand,
-  buildStandingInspectCommand,
   emptyWorldAffairsState,
   foldWorldAffairsOutput,
-  selectWorldFaction,
   type WorldAffairsState,
 } from "../tacsim/worldAffairs";
 import {
-  buildBlackBoxCommand,
   emptySquadAndLogState,
   foldSquadAndLogOutput,
-  prepareFreshBlackBox,
   prepareFreshPartyQuery,
   type SquadAndLogState,
 } from "../tacsim/squadAndLog";
@@ -157,34 +137,18 @@ import {
   emptyQuartersAndRelayState,
   foldQuartersAndRelayOutput,
   prepareFreshHome,
-  prepareFreshRelayReceipts,
   type QuartersAndRelayState,
 } from "../tacsim/quartersAndRelay";
 import {
-  buildTicketReadCommand,
   emptyComplianceAndTicketsState,
   foldComplianceAndTicketsOutput,
-  prepareFreshRecord,
   type ComplianceAndTicketsState,
 } from "../tacsim/complianceAndTickets";
 import {
   emptyTravelSeatsOrdersState,
   foldTravelSeatsOrdersOutput,
-  prepareFreshOrdersQuery,
   type TravelSeatsOrdersState,
 } from "../tacsim/travelSeatsOrders";
-import {
-  buildIntelQueryCommand,
-  buildNpcLoreCommand,
-  buildNpcRelationshipCommand,
-  buildRecapCommand,
-  emptySceneAndNpcIntelState,
-  foldSceneAndNpcIntelOutput,
-  prepareLoreQuery,
-  prepareRecapQuery,
-  prepareRelationshipQuery,
-  type SceneAndNpcIntelState,
-} from "../tacsim/sceneAndNpcIntel";
 import {
   buildMusterCommand,
   emptyRelayFoundryAndMusterState,
@@ -226,12 +190,12 @@ export type TacsimModalKind =
 export interface TacsimTransportHooks {
   hasPanel: (feed: string) => boolean;
   subscribePanel: (feed: string, params?: Record<string, unknown>) => boolean;
+  /** Asks again for the sections of a port feed that a window shows. */
+  refreshFeed?: (feed: string, sections: readonly string[]) => void;
   sendCommand: (line: string) => void;
   /** Optional silent read-only UI query path (skips echoing raw CLI commands to scrollback). */
   sendSilentQuery?: (line: string) => void;
   selfCharacterId: () => string | null;
-  /** Optional active character display name for self-scoped system parsers (B-22). */
-  selfCharacterName?: () => string | null;
   /** Writes a line of the client's own in the main scrollback. */
   notice?: (text: string) => void;
   /** Optional session/server/character scope key to partition pack caches across switches. */
@@ -239,11 +203,8 @@ export interface TacsimTransportHooks {
 }
 
 export type PendingSysParserFamily =
-  | "marketHistory"
-  | "marketDepth"
   | "jobBoard"
   | "industry"
-  | "debts"
   | "sailingOrders"
   | "coopStatement"
   | "activeRoster"
@@ -251,23 +212,16 @@ export type PendingSysParserFamily =
   | "salvageDesk"
   | "treasuryDesk"
   | "fleetCustody"
-  | "facilityWorkOrders"
-  | "extractionDesk"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
-  | "corridorAtlas"
   | "mindMarket"
-  | "sortiePlanning"
+  | "stations"
   | "journeyWorkshop"
-  | "recoveryAndContacts"
   | "campaignForcesOps"
-  | "personalMarket"
   | "inventoryLots"
-  | "marketDirectory"
   | "bayReport"
   | "coreDesk"
   | "accountStanding"
-  | "sortieBoard"
   | "pilotCondition"
   | "miningClaims"
   | "orbitalAssay"
@@ -276,20 +230,12 @@ export type PendingSysParserFamily =
   | "quartersAndRelay"
   | "complianceAndTickets"
   | "travelSeatsOrders"
-  | "sceneAndNpcIntel"
   | "relayFoundryAndMuster"
   | "fieldAndRigs"
-  | "worldgenBuilder"
-  | "simHistory";
+  | "worldgenBuilder";
 
-/** The panels that list another person's words: notes, tickets, recaps, intel and ship orders. */
-const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set([
-  "squadAndLog",
-  "complianceAndTickets",
-  "sceneAndNpcIntel",
-  "travelSeatsOrders",
-  "recoveryAndContacts",
-]);
+/** The panels that list another person's words. */
+const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set(["squadAndLog"]);
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -305,6 +251,8 @@ interface PendingSysQuery {
 
 const PENDING_QUERY_WINDOW_MS = 6_000;
 const UI_QUERY_THROTTLE_MS = 2_500;
+/** More than an archive page can hold (four chunks of 16 KiB, some 500 events), so an answer stays whole. */
+const DIALOG_LOG_LINES = 1_000;
 const MAIL_HEADER_START_RE = /^MAIL:\s+Message\s+\d+\s+in\s+/i;
 const MAIL_HEADER_LINE_RE = /^(?:From|To|Date|Subject|In-Reply-To|Transit):/i;
 const RECAP_HEADER_RE = /^Recap of .+ \(scene #\d+\)/i;
@@ -339,11 +287,11 @@ const AT_PORT_RES = [
     "m",
   ),
 ];
-const TOW_LOCK_RE = /^\[SALVAGE\] Tow line locked to disabled derelict (#\d+)/;
-const CLAMP_LOCK_RE =
-  /^(?:\[DOCKING\] Hard dock and magnetic collar seal confirmed on derelict [^#]*\((#\d+)\)|Collar hard-docked to derelict (#\d+))/;
-const TOW_RELEASE_RE =
-  /^(?:\[SALVAGE\] Tow line and collar clamp released|No active tow line or collar clamp)/;
+
+/** The teaching library is only read, and the proving bench reads `mind.bulk`. */
+const MIND_VERBS_OF_NO_DESK: ReadonlySet<string> = new Set(
+  ["doctrine", "prove", "proves", "proving", "report", "cancel", "forget"].map((verb) => `@mind/${verb}`),
+);
 
 /**
  * Review B-01: Maps an outbound command sent by this client to the specific text-parser
@@ -354,20 +302,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   if (!trimmed) return [];
   const head = (trimmed.split(/\s+/)[0] ?? "").toLowerCase();
   const out: PendingSysParserFamily[] = [];
-  if (head === "+market/history") out.push("marketHistory");
-  else if (head === "+market/depth") out.push("marketDepth");
-  else if (head === "+market/jobs") out.push("jobBoard");
-  // Review B-161: Include `+market/orders` & `+market/accept` so Open Quotes populate under reply-window scoping.
-  else if (
-    head === "+market/mine" ||
-    head === "+market/post" ||
-    head === "+market/bid" ||
-    head === "+market/quote" ||
-    head === "+market/withdraw" ||
-    head === "+market/orders" ||
-    head === "+market/accept"
-  ) out.push("personalMarket");
-  else if (head === "+market/show" || head === "+market/vendors") out.push("marketDirectory");
+  if (head === "+market/jobs") out.push("jobBoard");
   else if (
     head === "@inv/lots" ||
     head === "@inv/lot" ||
@@ -377,7 +312,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@inv/crystallize"
   ) out.push("inventoryLots");
   else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
-  else if (head === "+debts" || head.startsWith("+debts/")) out.push("debts");
   // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
   else if (
     head === "+ship/orders" ||
@@ -392,10 +326,9 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     if (head === "+ship") out.push("autonomyAndCaptives");
   }
   else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
-  else if (head === "+sortie/crew") out.push("jobBoard", "sortieBoard");
+  else if (head === "+sortie/crew") out.push("jobBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
-  else if (head === "+sortie/contract" || head === "+passage" || head.startsWith("+passage/")) out.push("activeRoster");
-  else if (head === "+sortie" || head.startsWith("+sortie/")) out.push("sortieBoard", "activeRoster", "sortiePlanning");
+  else if (head === "+sortie" || head.startsWith("+sortie/") || head === "+passage" || head.startsWith("+passage/")) out.push("activeRoster");
   else if (
     head === "+haul" ||
     head.startsWith("+haul/") ||
@@ -434,29 +367,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     out.push("fleetCustody");
   }
   else if (
-    head === "@facility" ||
-    head.startsWith("@facility/") ||
-    head === "@wo" ||
-    head.startsWith("@wo/")
-  ) {
-    out.push("facilityWorkOrders");
-  }
-  else if (
-    head === "@deposit" ||
-    head.startsWith("@deposit/") ||
-    head === "@survey" ||
-    head === "@claim" ||
-    head.startsWith("@claim/") ||
-    head === "@extract" ||
-    head.startsWith("@extract/") ||
-    head === "@license" ||
-    head.startsWith("@license/") ||
-    head === "@licence" ||
-    head.startsWith("@licence/")
-  ) {
-    out.push("extractionDesk");
-  }
-  else if (
     head === "@salvage" ||
     head.startsWith("@salvage/") ||
     head === "@inv/show" ||
@@ -474,19 +384,10 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@station/cancel"
   ) {
     out.push("autonomyAndCaptives");
-    if (head.startsWith("@station/")) out.push("sortiePlanning");
+    if (head.startsWith("@station/")) out.push("stations");
   }
   else if (head === "@station/show") {
-    out.push("sortiePlanning");
-  }
-  else if (
-    head === "@corridor" ||
-    head.startsWith("@corridor/") ||
-    head === "@tacsim/time" ||
-    head === "@tacsim/pack" ||
-    head === "+market/sell"
-  ) {
-    out.push("corridorAtlas");
+    out.push("stations");
   }
   else if (
     head === "+minds" ||
@@ -501,30 +402,11 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@journey" ||
     head.startsWith("@journey/") ||
     head === "@mind" ||
-    head.startsWith("@mind/")
+    (head.startsWith("@mind/") && !MIND_VERBS_OF_NO_DESK.has(head))
   ) {
     out.push("journeyWorkshop");
   }
-  else if (
-    head === "@recovery" ||
-    head.startsWith("@recovery/") ||
-    head === "+contacts" ||
-    head === "+contact" ||
-    head === "+order/report" ||
-    head === "@prop/envelopes"
-  ) {
-    out.push("recoveryAndContacts");
-  }
-  else if (
-    head === "@formation" ||
-    head.startsWith("@formation/") ||
-    head === "@force" ||
-    head.startsWith("@force/") ||
-    head === "@op" ||
-    head.startsWith("@op/")
-  ) {
-    out.push("campaignForcesOps");
-  }
+  else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -534,7 +416,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head.startsWith("+core/")
   )
     out.push("coreDesk");
-  else if (head === "+credit" || head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
+  else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
   else if (
     head === "+mine" ||
@@ -544,27 +426,22 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+registry" ||
     head.startsWith("+registry/")
   ) out.push("miningClaims", "orbitalAssay");
-  else if (head === "+factions" || head === "+faction" || head.startsWith("+faction/") || head === "+clocks" || head === "+territory" || head === "+operation" || head.startsWith("+operation/") || head === "+chronicle" || head.startsWith("+chronicle/")) out.push("worldAffairs");
-  else if (head === "+standing" || head.startsWith("+standing/")) out.push("worldAffairs", "accountStanding");
-  // Review B-161: Include `+note/*` (e.g. `+note/del`).
-  else if (head === "+party" || head.startsWith("+party/") || head === "+law" || head.startsWith("+law/") || head === "+hull/box" || head === "+notes" || head === "+note" || head.startsWith("+note/")) out.push("squadAndLog");
+  else if (head === "+operation" || head.startsWith("+operation/")) out.push("worldAffairs");
+  else if (head === "+party" || head.startsWith("+party/")) out.push("squadAndLog");
   // Review B-161: Include `+guest`/`+guest/*` and `+focus`/`+focus/*`.
-  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/") || head === "+relay" || head.startsWith("+relay/")) {
+  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/") || head === "+stations" || head === "+focus" || head.startsWith("+focus/")) {
     out.push("quartersAndRelay");
-    if (head === "+stations") out.push("sortiePlanning");
+    if (head === "+stations") out.push("stations");
   }
-  else if (head === "+record" || head.startsWith("+record/") || head === "+jobs" || head === "+job" || head.startsWith("+job/") || head === "+request") out.push("complianceAndTickets");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
-  // Review B-161: Include `+intercept`/`+intercept/*`, `+orders/*` (`+orders/ack`), `+crewcall`/`+crewcall/*`.
-  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+orders" || head.startsWith("+orders/") || head === "+order" || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
-  else if (head === "+scene" || head.startsWith("+scene/") || head === "+recap" || head.startsWith("+recap/") || head === "+intel" || head.startsWith("+intel/") || head === "+npc" || head.startsWith("+npc/") || head === "+timestop" || head.startsWith("+timestop/")) out.push("sceneAndNpcIntel");
+  // Review B-161: Include `+intercept`/`+intercept/*`, `+crewcall`/`+crewcall/*`.
+  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+field" || head.startsWith("+field/") || head === "+tv" || head.startsWith("+tv/")) {
     out.push("fieldAndRigs");
     if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   }
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
-  else if (head === "sim" && /^sim\s+history\b/i.test(trimmed)) out.push("simHistory");
   return out;
 }
 
@@ -619,19 +496,10 @@ export class TacsimPortStore {
   modalLog = $state<string[]>([]);
   /** The help page that came while the trade dialog was open. It covers the scrollback, so it shows the page. */
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
-  /** The latest whole `+market/history` reply (heading plus every week row). */
-  marketHistoryLines = $state<string[]>([]);
-  /** The good and the venue of `marketHistoryLines`, from the question that they answer. */
-  marketHistorySource = $state<MarketHistorySource | null>(null);
-  #marketHistoryAsked: MarketHistorySource[] = [];
-  /** Latest `+market/depth` order-book ladder & 7d trade tape reply lines. */
-  marketDepthLines = $state<string[]>([]);
   /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
   jobBoardLines = $state<string[]>([]);
   /** Latest `+works` and `+yard` facility status + active orders for interactive Industry cards. */
   industryOrderLines = $state<string[]>([]);
-  /** Latest `+debts` ledger lines for interactive 1-click Pay Debt cards. */
-  debtLines = $state<string[]>([]);
   /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
   sailingOrderLines = $state<string[]>([]);
   /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
@@ -647,31 +515,25 @@ export class TacsimPortStore {
   treasuryDeskLines = $state<string[]>([]);
   /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
   fleetCustodyLines = $state<string[]>([]);
-  /** Wave OG: Latest `@facility` & `@wo` industrial work-order lines. */
-  facilityWorkOrderLines = $state<string[]>([]);
-  /** Wave OH: Latest `@deposit`, `@survey`, `@claim`, `@extract`, & `@license` lines. */
-  extractionDeskLines = $state<string[]>([]);
   /** Wave OI: Latest `@salvage/*`, `@inv/show|reservations`, & `+ship/mind` lines. */
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
-  /** Wave OK: Latest `@corridor/*`, `+market/sell <obj>=<vendor>`, & `@tacsim/time|pack` lines. */
-  corridorAtlasLines = $state<string[]>([]);
   /** Wave OL: Latest `+minds/*` & `@mind/publish|attest|fork` lines. */
   mindMarketLines = $state<string[]>([]);
-  /** Wave OM: Latest `+sortie/*` planning/consent/operations & `+stations`/`@station/*` lines. */
-  sortiePlanningLines = $state<string[]>([]);
-  /** Wave ON: Latest `@journey/*` & `@mind/*` workshop/filing/proving/doctrine lines. */
+  /** Wave OM: Latest `+stations` & `@station/*` lines. */
+  stationLines = $state<string[]>([]);
+  /** Wave ON: Latest `@journey/*` & `@mind/*` workshop/filing/proving lines. */
   journeyWorkshopLines = $state<string[]>([]);
   /** The draft that the check reports on the desk are of. The server's own lines do not name it (53a B-248). */
   mindCheckedDraft = $state("");
   #mindJobDraft = "";
-  /** Wave OO: Latest `@recovery/*`, `+contacts`, `+contact`, `+order/report`, & `@prop/envelopes` lines. */
-  recoveryAndContactsLines = $state<string[]>([]);
-  /** Wave OP: Latest `@formation/*`, `@force/*`, & `@op/*` fleet order-of-battle and operations lines. */
+  /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
-  batchDispatcher = new SequentialBatchDispatcher();
+  batchDispatcher = new SequentialBatchDispatcher(undefined, (busy) => (this.batchOut = busy));
+  /** Whether a run of commands is going out, each after the server's answer to the one before. */
+  batchOut = $state(false);
   batchReceiptSeq = $state(0);
 
   notifyBatchReceipt(line?: string, isError = false): boolean {
@@ -686,36 +548,28 @@ export class TacsimPortStore {
     }
   }
 
-  /** Latest `+market/mine` & `+market/orders` lines for Player Market Desk cards. */
-  personalMarketLines = $state<string[]>([]);
   /** Wave NX: Latest `@inv/lots` & `@inv/lot` lines for the Lot Inspector & Operations drawer. */
   inventoryLotsLines = $state<string[]>([]);
-  /** Wave NX: Latest `+market/show` & `+market/vendors` lines for Listing Detail & Vendor Directory. */
-  marketDirectoryLines = $state<string[]>([]);
   /** Wave J: Latest `+bay` / `+bay/order` lines for Visual Ship Bay & Ordnance panel. */
   bayReportLines = $state<string[]>([]);
   /** Wave J: Latest `+core` & `+core/offers` lines for Governed Core Shop cards. */
   coreDeskLines = $state<string[]>([]);
-  /** Wave J: Latest `+credit` & `+license` lines for Account Standing badges. */
+  /** Wave J: Latest `+license` lines for the license badge. */
   accountStandingLines = $state<string[]>([]);
-  /** Wave K: Latest `+sortie/*` lines for Visual Sortie Roster & Launch Board. */
-  sortieBoardLines = $state<string[]>([]);
   /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
   miningClaimLines = $state<string[]>([]);
-  /** Wave O: Structured Corridor World Affairs state (factions, standing, clocks, territory, operation, chronicle). */
+  /** Wave O: The Isidis operation (+operation). */
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
-  /** Wave P: Structured Party/Squadron, Law Receipts, Hull Black Box, and Character Notes state. */
+  /** Wave P: Structured Party/Squadron, Law Receipts, and Character Notes state. */
   squadAndLog = $state<SquadAndLogState>(emptySquadAndLogState());
-  /** Wave Q: Structured Quarters/Guests (+home), Control Billets (+stations), and Relay Board (+relay). */
+  /** Wave Q: Structured Quarters/Guests (+home) and Control Billets (+stations). */
   quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
-  /** Wave R: Structured Legal Record (+record), Class III End-User Registry (+enduser), and Support Tickets (+jobs/+job). */
+  /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
-  /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept), Proxy Seats (+seat/*), and Standing Orders (+orders/+order). */
+  /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept) and Proxy Seats (+seat/*). */
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
-  /** Wave T: Structured RP Scenes (+scene/+timestop/+recap), Informant Intel Log (+intel), and Private NPC Relationship/Lore (+npc/*). */
-  sceneAndNpcIntel = $state<SceneAndNpcIntelState>(emptySceneAndNpcIntelState());
   /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Wave V: Structured Tactical Ground Field ROE (+field) and Dray-P Terrain Vehicle Rig Bay (+tv). */
@@ -728,7 +582,7 @@ export class TacsimPortStore {
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
-  selectedDestination = $state<string>(CORRIDOR_DESTINATIONS[1]?.id ?? "stickney");
+  selectedDestination = $state<string>("stickney");
   selectedQtyPreset = $state<number | "max">(1);
 
   /** Latest decoded `RoomView` & `ambient`. */
@@ -758,29 +612,43 @@ export class TacsimPortStore {
   orbitalClusterAssay = $state<OrbitalClusterAssayState>(emptyOrbitalClusterAssayState());
   /** Review B-92: Last observed authoritative orbital cluster id from `space.cockpit.mining.cluster`. */
   #lastOrbitalClusterId: string | null = null;
-  /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
+  /** Wave AA: The last events of the space log: the combat rows of the frame, and the answers to orders. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
-  /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
+  /** Review B-52: The count of all combat rows, also of those that left the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
-  /** Wave ES: Live helm guidance mode and decoupled free-flight indicator tracked from space Sys confirmations. */
+  // The bridge, from the last `space.cockpit` frame and from nothing else.
+  /** `docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`; null before a frame. */
+  spaceFlightMode = $state<string | null>(null);
+  /** The guidance mode, by the word `+helm/guidance` takes; null where no mode is taken. */
   spaceGuidanceMode = $state<string | null>(null);
-  spaceDecoupled = $state(false);
-  /** Wave EU: Active salvage derelict tow target tracked from `[SALVAGE] Tow line locked/released` Sys lines. */
+  /** Whether `+helm/guidance intercept` and `+helm/guidance match` work for the player now. */
+  spaceGuidanceGates = $state<Record<SpaceLockGuidance, SpaceOrderGate>>(readGuidanceGates(null));
+  /** Whether an order steers the ship against her lock. `+helm/thrust 0` ends it, also while she coasts. */
+  get spaceLockGuided(): boolean {
+    return this.spaceFlightMode === "bubble" && ["intercept", "match"].includes(this.spaceGuidanceMode ?? "");
+  }
+  /** The derelict on the tow line, as `#42`. */
   spaceTowTarget = $state<string | null>(null);
-  /** Review B-30: Derelict currently hard-docked to our magnetic collar (`+helm/tow` prerequisite). */
+  /** The same derelict's id among the contacts, which is another word; null when none of them is hers. */
+  spaceTowContact = $state<string | null>(null);
+  /** The contact in the collar, by its id. `+helm/tow` takes no other (B-30). */
   spaceClampedDerelict = $state<string | null>(null);
-  /** Wave EV: Active free-flight autopilot destination tracked from `Autopilot engaged for ...` Sys lines. */
+  /** The place the ship flies to by itself. */
   spaceAutopilotDest = $state<string | null>(null);
-  /** Wave EW: Active bridge station seat tracked from `now holds \`<seat>\` on` / `vacate your bridge station` Sys lines. */
+  /** The player's own station, `none` without one, or null before a frame. */
   spaceBridgeSeat = $state<string | null>(null);
-  /** Wave HZ: Recent arena match replay pills parsed from authoritative `SIM HISTORY` Sys lines. */
-  recentSimReplays = $state<SimHistoryReplayEntry[]>([]);
+  /** False for a captain who has the command only because nobody holds it: there is nothing to vacate. */
+  spaceSeatAssigned = $state(false);
   lastSpaceCombatPulse = $state<{
     seq: number;
-    kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact";
+    kind: "railgun" | "torpedo" | "pdc" | "impact";
     isKill?: boolean;
+    /** On an `impact`: a laser made it, so its beam is drawn too. */
+    beam?: boolean;
   } | null>(null);
   #spaceCombatSeq = 0;
+  /** The number of the last combat row counted, by ship. */
+  #lastCombatRow: Record<string, number> = {};
 
   /** Active speech bubbles & composing flags keyed by actor id or lowercase name. */
   actorSpeech = $state<Record<string, { text: string; expiresAt: number }>>({});
@@ -790,6 +658,8 @@ export class TacsimPortStore {
   selfAvatar = $state<AvatarProfile>(loadLocalAvatar());
   avatarSyncedWire = $state<string | null>(null);
   remoteAvatars = $state<Record<string, AvatarProfile>>({});
+  /** What people read when they look at this player: the game's line about the saved look, and the player's `own` text below it. */
+  lookParts = $state<{ line: string | null; own: string | null } | null>(null);
 
   /** Focused 3D interactable prompt (`[E] ...`). */
   focusedPrompt = $state<{ title: string; subtitle: string } | null>(null);
@@ -811,19 +681,22 @@ export class TacsimPortStore {
   #packQueue: string[] = [];
   #packDrainTimer: ReturnType<typeof setTimeout> | null = null;
   #packRetryTimer: ReturnType<typeof setTimeout> | null = null;
-  #pendingQuote: PendingQuoteLatch | null = null;
-  /** The highest listing id that a further market page was asked after. Such a page holds only lower ids. */
-  #tradePageAskedAfter = 0;
+  /** The further page of the board that the window shows, by the listing that it was asked after. */
+  tradePage = $state<number | null>(null);
   #hasHydratedTrade = false;
+  /** Whether a hold was read, so that the first one is no purchase. */
+  #hasReadHold = false;
   #deltaCleanupTimer: ReturnType<typeof setTimeout> | null = null;
   #voidOfferTimer: ReturnType<typeof setTimeout> | null = null;
-  #lastAutoTradeRefreshAt = 0;
+  #lastSimulatorRefreshAt = 0;
   #playerChoseBridgeInterior = false;
   #pendingSysQueries = new Map<PendingSysParserFamily, PendingSysQuery>();
   /** The desk lists asked for whose answer has not started, each with the line sent. */
   #deskListsAsked = new Map<string, string>();
   /** The line that a dialog's button asks now. Its answer goes in the dialog's log. */
   #askedInLog: string | null = null;
+  /** The line that asked for what the log shows from its start. */
+  #readInLog: string | null = null;
   #recentQuerySentAtMs = new Map<string, number>();
   #mailReadState: "idle" | "header" | "body" = "idle";
   #inRecapStream = false;
@@ -919,7 +792,6 @@ export class TacsimPortStore {
     storageSet(SCENE_3D_PREF_KEY, next ? "1" : "0");
     if (next) {
       this.ensurePacksSynced();
-      this.#maybeAutoRefreshTrade(Date.now());
     } else {
       this.physicalLocationKey = this.isAboardShip
         ? this.serverShipCompartment
@@ -963,13 +835,8 @@ export class TacsimPortStore {
     this.detailModal = null;
     this.modalLog = [];
     this.helpPage = null;
-    this.marketHistoryLines = [];
-    this.marketHistorySource = null;
-    this.#marketHistoryAsked = [];
-    this.marketDepthLines = [];
     this.jobBoardLines = [];
     this.industryOrderLines = [];
-    this.debtLines = [];
     this.sailingOrderLines = [];
     this.coopStatementLines = [];
     this.activeRosterLines = [];
@@ -977,25 +844,18 @@ export class TacsimPortStore {
     this.salvageDeskLines = [];
     this.treasuryDeskLines = [];
     this.fleetCustodyLines = [];
-    this.facilityWorkOrderLines = [];
-    this.extractionDeskLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
-    this.corridorAtlasLines = [];
     this.mindMarketLines = [];
-    this.sortiePlanningLines = [];
+    this.stationLines = [];
     this.journeyWorkshopLines = [];
     this.mindCheckedDraft = "";
-    this.recoveryAndContactsLines = [];
     this.campaignForcesOpsLines = [];
-    this.personalMarketLines = [];
     this.inventoryLotsLines = [];
-    this.marketDirectoryLines = [];
     this.batchDispatcher.clear();
     this.bayReportLines = [];
     this.coreDeskLines = [];
     this.accountStandingLines = [];
-    this.sortieBoardLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
@@ -1003,7 +863,6 @@ export class TacsimPortStore {
     this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
-    this.sceneAndNpcIntel = emptySceneAndNpcIntelState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.fieldAndRigs = emptyFieldAndRigsState();
     this.worldgenBuilder = emptyWorldgenBuilderState();
@@ -1022,23 +881,25 @@ export class TacsimPortStore {
     this.#lastOrbitalClusterId = null;
     this.spaceCombatEvents = [];
     this.spaceCombatTally = null;
+    this.spaceFlightMode = null;
     this.spaceGuidanceMode = null;
-    this.spaceDecoupled = false;
+    this.spaceGuidanceGates = readGuidanceGates(null);
     this.spaceTowTarget = null;
+    this.spaceTowContact = null;
     this.spaceClampedDerelict = null;
     this.spaceAutopilotDest = null;
     this.spaceBridgeSeat = null;
-    this.recentSimReplays = [];
+    this.spaceSeatAssigned = false;
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
+    this.#lastCombatRow = {};
     this.actorSpeech = {};
     this.actorComposing = {};
     this.focusedPrompt = null;
     this.recentArrivalPort = null;
     this.#lastVoyageDestination = null;
     this.#activeSessionScopeKey = null;
-    this.#pendingQuote = null;
-    this.#tradePageAskedAfter = 0;
+    this.tradePage = null;
     this.#pendingSysQueries.clear();
     this.#deskListsAsked.clear();
     this.#chart = null;
@@ -1066,6 +927,7 @@ export class TacsimPortStore {
     this.#avatarCharacterKey = charId;
     this.avatarSyncedWire = null;
     this.remoteAvatars = {};
+    this.lookParts = null;
     this.#savedAvatar = loadLocalAvatar(charId);
     this.selfAvatar = this.#savedAvatar;
     this.#avatarEdited = false;
@@ -1077,15 +939,19 @@ export class TacsimPortStore {
    * cannot inject rows or buttons into UI panels.
    */
   recordOutboundCommand(rawCmd: string, silent = false, nowMs = Date.now()): void {
-    const deskAsked = silent && this.#askedInLog !== rawCmd.trim();
+    const inLog = this.#askedInLog === rawCmd.trim();
+    const deskAsked = silent && !inLog;
+    if (!silent && !inLog) this.#readInLog = null;
     this.#askedInLog = null;
+    // `@force` fills no desk, but its "Permission denied." reads like an answer to `@op`. So a waiting question of
+    // that desk is silent no more, and the refusal shows in the log.
+    const waitingOps = this.#pendingQueryEntry("campaignForcesOps", nowMs);
+    if (waitingOps && /^@force(?:[/\s]|$)/i.test(rawCmd.trim())) {
+      waitingOps.silent = false;
+      waitingOps.deskAsked = false;
+    }
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
-    const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
-    if (asked) {
-      const waiting = this.#pendingQueryEntry("marketHistory", nowMs) ? this.#marketHistoryAsked : [];
-      this.#marketHistoryAsked = [...waiting, asked].slice(-8);
-    }
     const list = deskListOf(rawCmd);
     if (list) this.#deskListsAsked.set(list, rawCmd.trim());
     const mindJob = /^@mind\/(?:check|save)\s+([^=@]+)/i.exec(rawCmd.trim());
@@ -1107,16 +973,6 @@ export class TacsimPortStore {
         deskAsked,
       });
     }
-  }
-
-  /**
-   * The question about `good` that the server answers now. It takes them in turn, so the ones before this one got a
-   * refusal or no answer at all.
-   */
-  #historyAnswered(good: string | null): MarketHistorySource | null {
-    const code = goodCodeNamed(good, this.goodsById);
-    const at = this.#marketHistoryAsked.findIndex((asked) => asked.goodId === code);
-    return at < 0 ? null : (this.#marketHistoryAsked.splice(0, at + 1).pop() ?? null);
   }
 
   /** A desk's kept lines, without the old answer when `line` starts the new one. */
@@ -1200,6 +1056,8 @@ export class TacsimPortStore {
     this.roomView = view;
     this.roomRevision += 1;
     if (prevRoomId !== null && prevRoomId !== view.id) {
+      // The board and its prices are those of the port where the player stands.
+      this.requestPortTrade();
       this.actorComposing = {};
       this.chatOffers = [];
       // Review B-38: Prune stale remote avatars from prior rooms upon room transition.
@@ -1314,13 +1172,37 @@ export class TacsimPortStore {
 
     if (this.view3dOpen) {
       this.ensurePacksSynced();
-      this.#maybeAutoRefreshTrade(Date.now());
     }
   }
 
+  /**
+   * Counts each combat row of the frame once, whatever frames were lost. The rows of a ship's first frame
+   * make no flash, because they may be old: the page was loaded again, or the player came aboard.
+   */
+  #takeCombatRows(frame: unknown): void {
+    const ship = String(asObj(frame)?.["callsign"] ?? "");
+    const known = Object.hasOwn(this.#lastCombatRow, ship);
+    const last = known ? (this.#lastCombatRow[ship] ?? 0) : 0;
+    const rows = readCombatRows(frame).filter((row) => row.seq > last);
+    this.#lastCombatRow = { ...this.#lastCombatRow, [ship]: rows.at(-1)?.seq ?? last };
+    const events = rows.map((row) => {
+      this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, row);
+      const event = combatRowEvent(row, ++this.#spaceCombatSeq);
+      this.#pushSpaceCombatEvent(event);
+      return event;
+    });
+    if (!known) return;
+    const has = (kind: SpaceCombatEvent["kind"]) => events.some((ev) => ev.kind === kind);
+    const beam = has("beam");
+    // One pulse for a frame, the one that says most.
+    const kind =
+      beam || has("impact") ? "impact" : (["pdc", "torpedo", "railgun"] as const).find((word) => has(word));
+    if (!kind) return;
+    const isKill = events.some((ev) => ev.isKill);
+    this.lastSpaceCombatPulse = { seq: this.#spaceCombatSeq, kind, isKill, beam };
+  }
+
   #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
-    // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
-    this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, ev);
     // Who submits or runs hears the picket's line twice: in the room and as their own reply.
     const last = this.spaceCombatEvents.at(-1);
     const repeat =
@@ -1383,7 +1265,7 @@ export class TacsimPortStore {
         this.chatOffers = nextOffers;
       }
     }
-    this.#maybeAutoRefreshTrade(now);
+    this.#refreshSimulator(now);
   }
 
   observeComposing(ev: { actor: ObjRef; active: boolean }): void {
@@ -1425,7 +1307,7 @@ export class TacsimPortStore {
     if (serverLine && MAIL_HEADER_START_RE.test(trimmed)) {
       this.#mailReadState = "header";
       this.#inRecapStream = false;
-      if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
+      this.#showInDialog(line);
       return { consumedBySilentQuery: false };
     }
     if (this.#mailReadState === "header") {
@@ -1445,33 +1327,17 @@ export class TacsimPortStore {
       return { consumedBySilentQuery: false };
     }
 
-    // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
-    // replayed player emits go ONLY to `sceneAndNpcIntel` when pending and NEVER to any other panel.
+    // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines), so that
+    // no panel ever reads replayed player emits.
     if (serverLine && RECAP_HEADER_RE.test(trimmed)) {
       this.#inRecapStream = true;
-      const pendingRecap = this.#pendingQueryEntry("sceneAndNpcIntel", now);
-      let consumedSilent = false;
-      if (pendingRecap) {
-        const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
-        if (nextSceneIntel.changed) {
-          this.sceneAndNpcIntel = nextSceneIntel.next;
-          consumedSilent = pendingRecap.silent;
-        }
-      }
-      return { consumedBySilentQuery: consumedSilent };
+      this.#showInDialog(line);
+      return { consumedBySilentQuery: false };
     }
     if (this.#inRecapStream) {
       if (line.startsWith("  ") || trimmed.length === 0) {
-        const pendingRecap = this.#pendingQueryEntry("sceneAndNpcIntel", now);
-        let consumedSilent = false;
-        if (pendingRecap) {
-          const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
-          if (nextSceneIntel.changed) {
-            this.sceneAndNpcIntel = nextSceneIntel.next;
-            consumedSilent = pendingRecap.silent;
-          }
-        }
-        return { consumedBySilentQuery: consumedSilent };
+        this.#showInDialog(line);
+        return { consumedBySilentQuery: false };
       }
       this.#inRecapStream = false;
     }
@@ -1479,7 +1345,7 @@ export class TacsimPortStore {
     // Another person's words are shown and nothing is read from them. A line the server opens
     // still fills the panels that list such words; their rows are told by those opening words.
     if (playerText === "whole") {
-      if (this.activeModal !== null && trimmed.length > 0) this.#pushModalLine(trimmed);
+      this.#showInDialog(line);
       return { consumedBySilentQuery: false };
     }
     // No desk reads a help page, and it is no line of the log.
@@ -1503,25 +1369,6 @@ export class TacsimPortStore {
       if (entry.deskAsked) answersDesk = true;
     };
 
-    const pHist = pending("marketHistory");
-    if (pHist) {
-      const history = foldMarketHistoryLine(this.marketHistoryLines, line);
-      const none = MARKET_HISTORY_NONE_RE.exec(line);
-      if (none) this.#historyAnswered(none[1]!);
-      if (history !== null) {
-        if (history.length === 1) this.marketHistorySource = this.#historyAnswered(parseMarketHistoryLines(history).goodLabel);
-        this.marketHistoryLines = history;
-        markConsumed(pHist);
-      }
-    }
-    const pDepth = pending("marketDepth");
-    if (pDepth) {
-      const depth = foldMarketDepthLines(this.marketDepthLines, line);
-      if (depth !== null) {
-        this.marketDepthLines = depth;
-        markConsumed(pDepth);
-      }
-    }
     const pJobs = pending("jobBoard");
     if (pJobs) {
       const jobs = foldJobBoardLines(this.jobBoardLines, line, serverOffers);
@@ -1536,14 +1383,6 @@ export class TacsimPortStore {
       if (industry !== null) {
         this.industryOrderLines = industry;
         markConsumed(pInd);
-      }
-    }
-    const pDebts = pending("debts");
-    if (pDebts) {
-      const debts = foldDebtLines(this.debtLines, line);
-      if (debts !== null) {
-        this.debtLines = debts;
-        markConsumed(pDebts);
       }
     }
     const pSail = pending("sailingOrders");
@@ -1602,22 +1441,6 @@ export class TacsimPortStore {
         markConsumed(pCustody);
       }
     }
-    const pFacWo = pending("facilityWorkOrders");
-    if (pFacWo) {
-      const facWo = foldFacilityWorkOrderLines(this.#answerStart("facilityWorkOrders", this.facilityWorkOrderLines, line), line);
-      if (facWo !== null) {
-        this.facilityWorkOrderLines = facWo;
-        markConsumed(pFacWo);
-      }
-    }
-    const pExtract = pending("extractionDesk");
-    if (pExtract) {
-      const ext = foldExtractionDeskLines(this.#answerStart("extractionDesk", this.extractionDeskLines, line), line);
-      if (ext !== null) {
-        this.extractionDeskLines = ext;
-        markConsumed(pExtract);
-      }
-    }
     const pWreckLedger = pending("wreckAndLedger");
     if (pWreckLedger) {
       const wl = foldWreckAndLedgerLines(this.#answerStart("wreckAndLedger", this.wreckAndLedgerLines, line), line);
@@ -1634,14 +1457,6 @@ export class TacsimPortStore {
         markConsumed(pAutonomy);
       }
     }
-    const pCorridor = pending("corridorAtlas");
-    if (pCorridor) {
-      const ca = foldCorridorAtlasAndClockLines(this.corridorAtlasLines, line);
-      if (ca !== null) {
-        this.corridorAtlasLines = ca;
-        markConsumed(pCorridor);
-      }
-    }
     const pMindMkt = pending("mindMarket");
     if (pMindMkt) {
       const mm = foldMindMarketLines(this.mindMarketLines, line);
@@ -1650,12 +1465,12 @@ export class TacsimPortStore {
         markConsumed(pMindMkt);
       }
     }
-    const pSortiePlan = pending("sortiePlanning");
-    if (pSortiePlan) {
-      const sp = foldSortiePlanningAndStationLines(this.#answerStart("sortiePlanning", this.sortiePlanningLines, line), line);
-      if (sp !== null) {
-        this.sortiePlanningLines = sp;
-        markConsumed(pSortiePlan);
+    const pStations = pending("stations");
+    if (pStations) {
+      const stations = foldStationLines(this.stationLines, line);
+      if (stations !== null) {
+        this.stationLines = stations;
+        markConsumed(pStations);
       }
     }
     const pJourneyWorkshop = pending("journeyWorkshop");
@@ -1671,14 +1486,6 @@ export class TacsimPortStore {
         markConsumed(pJourneyWorkshop);
       }
     }
-    const pRecoveryContacts = pending("recoveryAndContacts");
-    if (pRecoveryContacts) {
-      const rc = foldRecoveryAndContactsLines(this.#answerStart("recoveryAndContacts", this.recoveryAndContactsLines, line), line);
-      if (rc !== null) {
-        this.recoveryAndContactsLines = rc;
-        markConsumed(pRecoveryContacts);
-      }
-    }
     const pCampaignOps = pending("campaignForcesOps");
     if (pCampaignOps) {
       const co = foldCampaignForcesAndOpsLines(this.#answerStart("campaignForcesOps", this.campaignForcesOpsLines, line), line);
@@ -1687,28 +1494,12 @@ export class TacsimPortStore {
         markConsumed(pCampaignOps);
       }
     }
-    const pPersonal = pending("personalMarket");
-    if (pPersonal) {
-      const personal = foldPersonalMarketLines(this.#answerStart("personalMarket", this.personalMarketLines, line), line);
-      if (personal !== null) {
-        this.personalMarketLines = personal;
-        markConsumed(pPersonal);
-      }
-    }
     const pLots = pending("inventoryLots");
     if (pLots) {
       const invLots = foldInventoryLotsLines(this.inventoryLotsLines, line);
       if (invLots !== null) {
         this.inventoryLotsLines = invLots;
         markConsumed(pLots);
-      }
-    }
-    const pDir = pending("marketDirectory");
-    if (pDir) {
-      const dir = foldMarketDirectoryLines(this.marketDirectoryLines, line);
-      if (dir !== null) {
-        this.marketDirectoryLines = dir;
-        markConsumed(pDir);
       }
     }
     const pBay = pending("bayReport");
@@ -1735,14 +1526,6 @@ export class TacsimPortStore {
         markConsumed(pAcct);
       }
     }
-    const pSortie = pending("sortieBoard");
-    if (pSortie) {
-      const sortieBoard = foldSortieBoardLines(this.sortieBoardLines, line);
-      if (sortieBoard !== null) {
-        this.sortieBoardLines = sortieBoard;
-        markConsumed(pSortie);
-      }
-    }
     const pCond = pending("pilotCondition");
     if (pCond) {
       const pilotCond = foldPilotConditionLines(this.pilotConditionLines, line);
@@ -1767,85 +1550,48 @@ export class TacsimPortStore {
         markConsumed(pAssay);
       }
     }
+    // From here on each fold's state is kept also when it did not take the line: an unknown heading ends the list
+    // that it was in. The rows that follow belong to another answer.
     const pWorld = pending("worldAffairs");
     if (pWorld) {
       const nextWorld = foldWorldAffairsOutput(this.worldAffairs, line);
-      if (nextWorld !== null) {
-        this.worldAffairs = nextWorld;
-        markConsumed(pWorld);
-      }
+      this.worldAffairs = nextWorld.next;
+      if (nextWorld.changed) markConsumed(pWorld);
     }
     let consumedPlayerAuthoredSys = false;
     const pSquad = pending("squadAndLog");
     if (pSquad) {
       const nextSquad = foldSquadAndLogOutput(this.squadAndLog, line);
-      if (nextSquad !== null) {
-        this.squadAndLog = nextSquad;
+      this.squadAndLog = nextSquad.next;
+      if (nextSquad.changed) {
         markConsumed(pSquad);
-        // Review B-165: `+notes` and `+party` render player-authored strings as `Sys`.
+        // Review B-165: `+party` renders player-authored strings as `Sys`.
         consumedPlayerAuthoredSys = true;
       }
     }
     const pQuarters = pending("quartersAndRelay");
     if (pQuarters) {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
-      if (nextQuarters !== null) {
-        this.quartersAndRelay = nextQuarters;
-        markConsumed(pQuarters);
-      }
+      this.quartersAndRelay = nextQuarters.next;
+      if (nextQuarters.changed) markConsumed(pQuarters);
     }
     const pComp = pending("complianceAndTickets");
     if (pComp) {
-      const prevCompStream = this.complianceAndTickets.stream;
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
-      if (nextComp !== null) {
-        this.complianceAndTickets = nextComp;
-        markConsumed(pComp);
-        // Review B-165: `+jobs`/`+job` titles & comments carry player-authored prose as `Sys`.
-        if (
-          nextComp.stream === "jobs_table" ||
-          nextComp.stream === "job_detail" ||
-          prevCompStream === "jobs_table" ||
-          prevCompStream === "job_detail" ||
-          /^Job\s+\d+/i.test(trimmed)
-        ) {
-          consumedPlayerAuthoredSys = true;
-        }
-      }
+      this.complianceAndTickets = nextComp.next;
+      if (nextComp.changed) markConsumed(pComp);
     }
     const pTso = pending("travelSeatsOrders");
     if (pTso) {
       const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
-      if (nextTso.changed) {
-        this.travelSeatsOrders = nextTso.next;
-        markConsumed(pTso);
-      }
-    }
-    const pSceneIntel = pending("sceneAndNpcIntel");
-    if (pSceneIntel) {
-      const prevSceneStream = this.sceneAndNpcIntel.stream;
-      const nextSceneIntel = foldSceneAndNpcIntelOutput(this.sceneAndNpcIntel, line);
-      if (nextSceneIntel.changed) {
-        this.sceneAndNpcIntel = nextSceneIntel.next;
-        markConsumed(pSceneIntel);
-        // Review B-165: `+intel` records & `+recap` lines carry player-authored/quoted text as `Sys`.
-        if (
-          nextSceneIntel.next.stream === "intel_list" ||
-          nextSceneIntel.next.stream === "recap_lines" ||
-          prevSceneStream === "intel_list" ||
-          prevSceneStream === "recap_lines"
-        ) {
-          consumedPlayerAuthoredSys = true;
-        }
-      }
+      this.travelSeatsOrders = nextTso.next;
+      if (nextTso.changed) markConsumed(pTso);
     }
     const pRfm = pending("relayFoundryAndMuster");
     if (pRfm) {
       const nextRfm = foldRelayFoundryAndMusterOutput(this.relayFoundryAndMuster, line);
-      if (nextRfm.changed) {
-        this.relayFoundryAndMuster = nextRfm.next;
-        markConsumed(pRfm);
-      }
+      this.relayFoundryAndMuster = nextRfm.next;
+      if (nextRfm.changed) markConsumed(pRfm);
     }
     const pField = pending("fieldAndRigs");
     // Review B-162: Always admit exact server unsolicited `+field` / `VOID_OFFERED` / `VOID_WAITING`
@@ -1870,17 +1616,13 @@ export class TacsimPortStore {
     const pBuild = pending("worldgenBuilder");
     if (pBuild) {
       const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
-      if (nextBuilder.changed) {
-        this.worldgenBuilder = nextBuilder.next;
-        markConsumed(pBuild);
-      }
+      this.worldgenBuilder = nextBuilder.next;
+      if (nextBuilder.changed) markConsumed(pBuild);
     }
-    // Review B-165: Fence player-authored `Sys` surfaces (`+jobs`/`+job`, `+notes`, `+party`, `+intel`)
-    // from unfenced voyage/tow/clamp state transitions.
+    // Review B-165: Fence player-authored `Sys` surfaces (`+party`)
+    // from unfenced voyage state transitions.
     if (consumedPlayerAuthoredSys || !serverLine) {
-      if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
-        this.#pushModalLine(trimmed);
-      }
+      if (!answersDesk) this.#showInDialog(line);
       return { consumedBySilentQuery };
     }
     // A listing puts its commands on its own cards. Rows of them would push the offer the player
@@ -1971,78 +1713,16 @@ export class TacsimPortStore {
         this.trade = { ...this.trade, hullDocked: true, voyage: null };
         this.#handleVoyageTransition(prevDocked, true, prevHasVoyage, false, true);
       }
-      this.spaceDecoupled = false;
-      this.spaceGuidanceMode = null;
-      this.spaceAutopilotDest = null;
-      this.spaceClampedDerelict = null;
       this.spaceCombatTally = null;
     }
-    const guidMatch = /^helm guidance mode set:\s*`?([a-z_]+)`?/i.exec(trimmed);
-    const towLockMatch = TOW_LOCK_RE.exec(trimmed);
-    const clampLockMatch = CLAMP_LOCK_RE.exec(trimmed);
-    const apMatch = /^autopilot engaged for [^`]*`([^`]+)`/i.exec(trimmed);
-    // Review B-22: Only update our own bridge seat pill when the assigned actor is "You" or matches our own character name.
-    const seatMatch = /^(.+?)\s+now holds `(command|helm|tactical|ew|engineering|flight_ops)` on\b/i.exec(trimmed);
-    if (guidMatch?.[1]) {
-      this.spaceGuidanceMode = guidMatch[1].toLowerCase();
-    } else if (/^(?:Decoupled from corridor leg\b|Ship is already decoupled in free flight)/.test(trimmed)) {
-      this.spaceDecoupled = true;
-      this.spaceAutopilotDest = null;
-    } else if (apMatch?.[1]) {
-      this.spaceAutopilotDest = apMatch[1].trim();
-    } else if (seatMatch?.[1] && seatMatch?.[2]) {
-      const assignedWho = seatMatch[1].trim().toLowerCase();
-      const selfName = (this.#hooks.selfCharacterName?.() ?? "").trim().toLowerCase();
-      if (assignedWho === "you" || (selfName.length > 0 && assignedWho === selfName)) {
-        this.spaceBridgeSeat = seatMatch[2].toLowerCase();
-      }
-    } else if (/^You vacate your bridge station\b/.test(trimmed)) {
-      this.spaceBridgeSeat = null;
-    } else if (clampLockMatch?.[1] || clampLockMatch?.[2]) {
-      this.spaceClampedDerelict = clampLockMatch[1] ?? clampLockMatch[2] ?? null;
-    } else if (towLockMatch?.[1]) {
-      this.spaceTowTarget = towLockMatch[1];
-      this.spaceClampedDerelict = towLockMatch[1];
-    } else if (TOW_RELEASE_RE.test(trimmed)) {
-      this.spaceTowTarget = null;
-      this.spaceClampedDerelict = null;
-    }
-    const pSimHist = this.#pendingQueryEntry("simHistory", now);
-    if (pSimHist) {
-      const simHist = parseSimHistoryMatchLines(line);
-      if (simHist.length > 0) {
-        this.recentSimReplays = mergeSimHistoryReplays(this.recentSimReplays, simHist);
-        markConsumed(pSimHist);
-      }
-    }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
-    if (spaceEv !== null) {
-      this.#pushSpaceCombatEvent(spaceEv);
-      const isPdcConfigToggle =
-        spaceEv.kind === "pdc" &&
-        /(auto-intercept (enabled|disabled)|mode set)/i.test(spaceEv.summary);
-      if (
-        !isPdcConfigToggle &&
-        (spaceEv.kind === "beam" ||
-          spaceEv.kind === "railgun" ||
-          spaceEv.kind === "torpedo" ||
-          spaceEv.kind === "pdc" ||
-          spaceEv.kind === "impact")
-      ) {
-        const isKill =
-          spaceEv.kind === "impact" &&
-          /\b(disabled|derelict|destroyed|hulk)\b/i.test(spaceEv.summary);
-        this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
-      }
-    }
-    if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
-      this.#pushModalLine(trimmed);
-    }
+    if (spaceEv !== null) this.#pushSpaceCombatEvent(spaceEv);
+    if (!answersDesk) this.#showInDialog(line);
     return { consumedBySilentQuery };
   }
 
   /** The sky chart as last read: the port it is of, and the ports that one clears for. */
-  #chart: { port: string; venues: readonly string[] } | null = null;
+  #chart: { port: string; venues: readonly string[]; to: Record<string, PassageHere> } | null = null;
   /** The port and the room that the chart was last asked for, so that each asks once. */
   #chartAskedFor: string | null = null;
 
@@ -2051,10 +1731,14 @@ export class TacsimPortStore {
 
   observeSkyChart(frame: ChartFrame): void {
     this.icClock = { icNow: frame.chart.ic_now };
-    this.#chart = {
-      port: venueNamed(frame.chart.vantage.port)?.id ?? "",
-      venues: frame.chart.routes.map((route) => route.venue),
-    };
+    const { vantage, routes } = frame.chart;
+    const to: Record<string, PassageHere> = {};
+    for (const route of routes) {
+      const passage = route.loaded ?? route.empty;
+      // The server counts the stores of all aboard, each the same days.
+      if (passage) to[route.venue] = { secs: passage.total_s, soloDays: passage.crew_days / Math.max(1, vantage.occupants) };
+    }
+    this.#chart = { port: venueNamed(vantage.port)?.id ?? "", venues: routes.map((route) => route.venue), to };
     this.trade = this.#withClearedVenues(this.trade);
   }
 
@@ -2069,7 +1753,7 @@ export class TacsimPortStore {
     if (here !== null && !known && this.#chartAskedFor !== asking && this.#hooks.hasPanel(SKY_CHART_FEED)) {
       if (this.#hooks.subscribePanel(SKY_CHART_FEED)) this.#chartAskedFor = asking;
     }
-    return { ...trade, clearedVenues: known ? this.#chart!.venues : null };
+    return { ...trade, clearedVenues: known ? this.#chart!.venues : null, passages: known ? this.#chart : null };
   }
 
   observePortTrade(data: unknown): void {
@@ -2080,14 +1764,14 @@ export class TacsimPortStore {
     if (prevTrade.voyage?.destination) {
       this.#lastVoyageDestination = prevTrade.voyage.destination;
     }
-    const alone = decodePortTradeFeed(data, this.goodsById, prevTrade);
-    if (alone.venueId !== prevTrade.venueId) this.#tradePageAskedAfter = 0;
-    // The reply to a refresh may land before the further page. It begins at the newest listing, so its ids tell.
-    const after = this.#tradePageAskedAfter;
-    const append = after > 0 && [...alone.asks, ...alone.bids].every((r) => r.listingId < after);
-    const updated = this.#withClearedVenues(
-      append ? decodePortTradeFeed(data, this.goodsById, prevTrade, true) : alone,
-    );
+    const frame = asObj(data);
+    const after = asObj(frame?.["params"])?.["after"];
+    const append = typeof after === "number";
+    // A further page goes under the ones before it. When the first one was read again meanwhile, it can leave a gap.
+    if (append && after !== prevTrade.nextAfterId) return;
+    const updated = this.#withClearedVenues(decodePortTradeFeed(data, this.goodsById, prevTrade, append));
+    // The first page begins at the newest listing again, so the further ones go. So do those of another port.
+    if ((!append && frame !== null && "listings" in frame) || updated.venueId !== prevTrade.venueId) this.tradePage = null;
     if (updated.voyage?.destination) {
       this.#lastVoyageDestination = updated.voyage.destination;
     }
@@ -2095,7 +1779,8 @@ export class TacsimPortStore {
 
     if (this.#hasHydratedTrade && !append) {
       const now = Date.now();
-      const fresh = computeTradeStateDeltas(prevTrade, updated, now);
+      const before = this.#hasReadHold ? prevTrade : { ...prevTrade, stowage: updated.stowage };
+      const fresh = computeTradeStateDeltas(before, updated, now);
       if (fresh.length > 0) {
         const active = this.tradeDeltas.filter((d) => d.expiresAtMs > now);
         this.tradeDeltas = [...active, ...fresh].slice(-6);
@@ -2116,6 +1801,7 @@ export class TacsimPortStore {
     if (!append) {
       this.#hasHydratedTrade = true;
     }
+    if (frame !== null && "ship" in frame) this.#hasReadHold = true;
     const nowHasVoyage = updated.voyage !== null;
     if (nowHasVoyage !== prevHasVoyage || updated.hullDocked !== prevDocked) {
       const hadKnownHullState = prevHullId !== null || this.roomRevision > 0;
@@ -2128,22 +1814,11 @@ export class TacsimPortStore {
       );
     }
 
-    const res = resolvePendingQuoteFromFeed(updated, this.#pendingQuote, Date.now());
-    if (res.clearLatch) {
-      this.#pendingQuote = null;
-    }
-    if (res.acceptCommand) {
-      this.#pushModalLine(`[QUOTE VERIFIED] ${res.acceptCommand}`);
-      tacsimAudio.playMarketFillChime();
-      this.#hooks.sendCommand(res.acceptCommand);
-      this.requestPortTrade();
-    } else if (res.priceWarning) {
-      this.#pushModalLine(`[PRICE MOVED] ${res.priceWarning}`);
-    }
   }
 
   observeSpaceCockpit(data: unknown): void {
     this.spaceFire = decodeSpaceFireFeed(data);
+    this.#takeCombatRows(data);
     // Review B-92: Clear cached orbital cluster assay whenever the ship changes cluster or leaves a cluster.
     const nextClusterId = this.spaceFire.mining?.clusterId?.trim().toLowerCase() || null;
     if (nextClusterId !== null) {
@@ -2169,20 +1844,20 @@ export class TacsimPortStore {
       this.orbitalClusterAssay = emptyOrbitalClusterAssayState();
       this.#lastOrbitalClusterId = null;
     }
-    const obj = asObj(data);
-    // B-007: the frame says whether the ship flies free, to all the crew and after a reload.
-    if (typeof obj?.["free_flight"] === "boolean") this.spaceDecoupled = obj["free_flight"];
-    // Review B-22: Prefer structured bridge seat from the cockpit frame when provided.
-    const rawSeat = obj
-      ? (typeof obj["seat"] === "string"
-          ? obj["seat"]
-          : typeof obj["bridge_seat"] === "string"
-            ? obj["bridge_seat"]
-            : null)
-      : null;
-    if (rawSeat && /^(command|helm|tactical|ew|engineering|flight_ops)$/i.test(rawSeat.trim())) {
-      this.spaceBridgeSeat = rawSeat.trim().toLowerCase();
-    }
+    // Every frame is whole, so what it does not say has ended.
+    const frame = asObj(data);
+    const bridge = asObj(frame?.["bridge"]);
+    const word = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+    this.spaceFlightMode = word(frame?.["mode"]);
+    this.spaceBridgeSeat = frame && "bridge" in frame ? (word(bridge?.["seat"]) ?? "none") : null;
+    this.spaceSeatAssigned = bridge?.["assigned"] === true;
+    this.spaceGuidanceMode = word(bridge?.["guidance"]);
+    this.spaceGuidanceGates = readGuidanceGates(bridge);
+    this.spaceAutopilotDest = word(bridge?.["autopilot"]);
+    const tow = asObj(frame?.["tow"]);
+    this.spaceTowTarget = word(tow?.["hull_id"]);
+    this.spaceTowContact = word(tow?.["contact_id"]);
+    this.spaceClampedDerelict = word(asObj(frame?.["clamp"])?.["contact_id"]);
   }
 
   observeContentFeed(data: unknown): void {
@@ -2372,19 +2047,34 @@ export class TacsimPortStore {
     this.#schedulePackMaintenance(now);
   }
 
-  requestPortTrade(afterListingId?: number): void {
-    if (this.#hooks.hasPanel(PORT_TRADE_FEED)) {
-      if (afterListingId && afterListingId > 0) {
-        this.#tradePageAskedAfter = Math.max(this.#tradePageAskedAfter, afterListingId);
-        this.#hooks.subscribePanel(PORT_TRADE_FEED, { after: afterListingId });
-      } else {
-        this.#hooks.subscribePanel(PORT_TRADE_FEED);
-      }
-    } else if (!this.fieldAndRigs.friendlyFireVoidPending) {
-      this.#hooks.sendCommand("+market/list");
-      this.#hooks.sendCommand("+credit");
-      this.#hooks.sendCommand("+ship");
-    }
+  /**
+   * Asks again for what the window shows of the exchange, whichever sections those are: after the player's own act, in
+   * another room, and for a Refresh button.
+   */
+  requestPortTrade(): void {
+    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, [
+      "balance", "listings", "market_bulletins", "ship", "locker", "simulator", "simulator_history",
+    ]);
+    this.#hooks.refreshFeed?.("port.finance", [
+      "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
+    ]);
+  }
+
+  /** Shows the next page of the board under the ones before it. */
+  loadMoreListings(): void {
+    this.tradePage = this.trade.nextAfterId;
+  }
+
+  /** The sections of `port.trade` that the room itself shows: its berths, or the pods of the simulator lobby. */
+  get roomSections(): readonly string[] {
+    if (!this.#hooks.hasPanel(PORT_TRADE_FEED)) return [];
+    if (this.#inSimulatorLobby) return ["simulator"];
+    const inGallery = !this.isAboardShip && (this.serverStationRoomEntry ?? "").toLowerCase().includes("berth_gallery");
+    return inGallery ? ["berth", "ship", "market_bulletins"] : [];
+  }
+
+  get #inSimulatorLobby(): boolean {
+    return !this.isAboardShip && (this.serverStationRoomEntry ?? "").toLowerCase() === "room.simulator_lobby";
   }
 
   openModal(kind: TacsimModalKind): void {
@@ -2393,17 +2083,11 @@ export class TacsimPortStore {
     this.ensurePacksSynced();
     if (kind === "coop") {
       this.coopSuggestedHull = suggestUniqueHullName();
-    } else if (kind === "trade" || kind === "inventory" || kind === "sailing" || kind === "sim") {
-      this.requestPortTrade();
-      if (kind === "sailing") {
-        this.#dispatchUiQuery("+ship/orders");
-      }
-    } else if (kind === "world") {
-      // Review B-26: Query ONLY the default active tab on open instead of flooding 13 commands at once.
-      this.refreshWorldAffairs("factions");
+    } else if (kind === "sailing") {
+      this.#dispatchUiQuery("+ship/orders");
     } else if (kind === "squad") {
       // Review B-26: Query ONLY the default active tab on open instead of flooding 17 commands at once.
-      this.refreshSquadAndLog("party");
+      this.refreshSquadAndLog();
     }
   }
 
@@ -2420,9 +2104,6 @@ export class TacsimPortStore {
     }
     if (scope === "all" || scope === "command") {
       this.#dispatchUiQuery("+seat/list", force);
-      if (this.#dispatchUiQuery("+orders", force)) {
-        this.travelSeatsOrders = prepareFreshOrdersQuery(this.travelSeatsOrders);
-      }
     }
   }
 
@@ -2436,10 +2117,6 @@ export class TacsimPortStore {
       this.#dispatchUiQuery("+stations", force);
     }
     if (scope === "all" || scope === "relay") {
-      if (this.#dispatchUiQuery("+relay", force)) {
-        this.quartersAndRelay = prepareFreshRelayReceipts(this.quartersAndRelay);
-      }
-      this.#dispatchUiQuery("+relay/receipts", force);
       this.#dispatchUiQuery("+relaypair", force);
       this.#dispatchUiQuery("+relayfleet", force);
     }
@@ -2451,92 +2128,16 @@ export class TacsimPortStore {
     this.#dispatchUiQuery(cmd, true);
   }
 
-  refreshSquadAndLog(scope: "all" | "party" | "blackbox" | "law" | "notes", force = false): void {
-    if (scope === "all" || scope === "party") {
-      this.#dispatchUiQuery("+party", force);
-    }
-    if (scope === "all" || scope === "law") {
-      this.#dispatchUiQuery("+law", force);
-    }
-    if (scope === "all" || scope === "notes") {
-      this.#dispatchUiQuery("+notes", force);
-    }
-    if (scope === "all" || scope === "blackbox") {
-      const boxCmd = buildBlackBoxCommand(this.trade.hullId, 24);
-      if (boxCmd && this.#dispatchUiQuery(boxCmd, force)) {
-        this.squadAndLog = prepareFreshBlackBox(this.squadAndLog);
-      }
-    }
+  refreshSquadAndLog(force = false): void {
+    this.#dispatchUiQuery("+party", force);
   }
 
-  refreshWorldAffairs(scope: "all" | "factions" | "clocks" | "territory" | "chronicle", force = false): void {
-    if (scope === "all" || scope === "factions") {
-      this.#dispatchUiQuery("+factions", force);
-      this.#dispatchUiQuery("+standing", force);
-    }
-    if (scope === "all" || scope === "clocks") {
-      this.#dispatchUiQuery("+clocks", force);
-    }
-    if (scope === "all" || scope === "territory") {
-      this.#dispatchUiQuery("+territory", force);
-      this.#dispatchUiQuery("+operation", force);
-    }
-    if (scope === "all" || scope === "chronicle") {
-      this.#dispatchUiQuery("+chronicle", force);
-    }
+  refreshOperation(force = false): void {
+    this.#dispatchUiQuery("+operation", force);
   }
 
-  inspectWorldFaction(factionName: string): void {
-    this.worldAffairs = selectWorldFaction(this.worldAffairs, factionName);
-    const facCmd = buildFactionInspectCommand(factionName);
-    const standCmd = buildStandingInspectCommand(factionName);
-    if (facCmd) this.#dispatchUiQuery(facCmd, true);
-    if (standCmd) this.#dispatchUiQuery(standCmd, true);
-  }
-
-  requestChronicleArchivePage(page: number): void {
-    if (!Number.isInteger(page) || page < 0) return;
-    this.#dispatchUiQuery(`+chronicle/archive ${page}`, true);
-  }
-
-  refreshComplianceAndTickets(force = false): void {
-    if (this.#dispatchUiQuery("+record", force)) {
-      this.complianceAndTickets = prepareFreshRecord(this.complianceAndTickets);
-    }
+  refreshEndUser(force = false): void {
     this.#dispatchUiQuery("+enduser", force);
-    this.#dispatchUiQuery("+jobs", force);
-  }
-
-  refreshSceneAndRecap(force = false): void {
-    this.#dispatchUiQuery("+scene", force);
-    if (this.#dispatchUiQuery("+recap", force)) {
-      this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, null);
-    }
-  }
-
-  requestRecapArchivePage(page: number): void {
-    const safePage = Math.max(0, Math.floor(page));
-    if (this.#dispatchUiQuery(buildRecapCommand(safePage), true)) {
-      this.sceneAndNpcIntel = prepareRecapQuery(this.sceneAndNpcIntel, safePage);
-    }
-  }
-
-  refreshIntelLog(subjectFilter?: string, force = false): void {
-    this.#dispatchUiQuery(buildIntelQueryCommand(subjectFilter), force);
-  }
-
-  queryNpcRelationship(npcName: string): void {
-    const cmd = buildNpcRelationshipCommand(npcName);
-    if (!cmd) return;
-    this.sceneAndNpcIntel = prepareRelationshipQuery(this.sceneAndNpcIntel, npcName);
-    this.#dispatchUiQuery(cmd, true);
-  }
-
-  queryNpcLore(npcName: string, topic: string): void {
-    const cmd = buildNpcLoreCommand(npcName, topic);
-    if (!cmd) return;
-    this.sceneAndNpcIntel = prepareLoreQuery(this.sceneAndNpcIntel, npcName, topic);
-    this.#dispatchUiQuery(cmd, true);
   }
 
   refreshWorldgenBuilder(force = false): void {
@@ -2545,12 +2146,6 @@ export class TacsimPortStore {
 
   inspectBuildProposal(id: string): void {
     const cmd = buildProposalShowCommand(id);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
-  }
-
-  inspectSupportTicket(jobId: string): void {
-    const cmd = buildTicketReadCommand(jobId);
     if (!cmd) return;
     this.#dispatchUiQuery(cmd, true);
   }
@@ -2801,15 +2396,6 @@ export class TacsimPortStore {
     this.#hooks.sendCommand(action);
   }
 
-  buyListing(row: PortListingRow, qty: number): void {
-    const started = beginOneClickBuy(row, qty, Date.now(), this.trade.quotes);
-    if (!started) return;
-    this.#pendingQuote = started.latch;
-    this.#pushModalLine(`> ${started.quoteCommand}`);
-    this.#hooks.sendCommand(started.quoteCommand);
-    this.requestPortTrade();
-  }
-
   buyListingAtomic(row: PortListingRow, qty: number): void {
     const cmd = formatOneClickAtomicBuyCommand(row, qty);
     if (!cmd) return;
@@ -2822,8 +2408,9 @@ export class TacsimPortStore {
   /**
    * Review B-154: Commit-paced batch buy for multi-item Top Up All (fuel + stores),
    * dispatching item 0 immediately and holding items 1..N-1 until each server `"Done."` receipt.
+   * `onEnd` runs when the last one is through or the run has stopped, after the board was asked for again.
    */
-  buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>): void {
+  buyListingsAtomicBatch(items: ReadonlyArray<{ ask: PortListingRow; qty: number }>, onEnd: () => void): void {
     const clean: Array<{ cmd: string; ask: PortListingRow; qty: number }> = [];
     for (const item of items) {
       const cmd = formatOneClickAtomicBuyCommand(item.ask, item.qty);
@@ -2832,6 +2419,7 @@ export class TacsimPortStore {
     if (clean.length === 0) return;
     if (clean.length === 1) {
       this.buyListingAtomic(clean[0]!.ask, clean[0]!.qty);
+      onEnd();
       return;
     }
     const byCmd = new Map<string, { ask: PortListingRow; qty: number }>();
@@ -2849,10 +2437,14 @@ export class TacsimPortStore {
         tacsimAudio.playMarketFillChime();
         this.#hooks.sendCommand(cmd);
       },
-      () => this.requestPortTrade(),
+      () => {
+        this.requestPortTrade();
+        onEnd();
+      },
       (reason, dropped) => {
         this.logStoppedBatch(reason, dropped);
         this.requestPortTrade();
+        onEnd();
       },
     );
   }
@@ -2878,6 +2470,18 @@ export class TacsimPortStore {
     this.#askedInLog = cmd.trim();
   }
 
+  /** The same for something that is only read. Its answer can be long, so it gets the log for itself. */
+  logRead(cmd: string): void {
+    this.modalLog = [];
+    this.logAsk(cmd);
+    this.#readInLog = this.modalLog[0] ?? null;
+  }
+
+  /** The log is for one long answer, which is read from its first line, until the next command. */
+  get logReadsFromTop(): boolean {
+    return this.#readInLog !== null && this.modalLog[0] === this.#readInLog;
+  }
+
   /**
    * A run of commands ended early: say why, and how many were not sent. The scrollback has it too, since the
    * run also ends when its dialog closes (53a B-229).
@@ -2889,26 +2493,25 @@ export class TacsimPortStore {
     this.#hooks.notice?.(said);
   }
 
+  /** The server's line in the log of the open dialog, as it came. */
+  #showInDialog(line: string): void {
+    if (this.activeModal !== null && line.trim().length > 0) this.#pushModalLine(line.trimEnd());
+  }
+
   #pushModalLine(line: string): void {
+    // The answer to a look at a thing is often the text that its window opened with.
+    if (this.activeModal === "detail" && line.trim() === this.detailModal?.body.trim()) return;
     const next = [...this.modalLog, line];
-    if (next.length > 64) next.splice(0, next.length - 64);
+    if (next.length > DIALOG_LOG_LINES) next.splice(0, next.length - DIALOG_LOG_LINES);
     this.modalLog = next;
   }
 
-  #maybeAutoRefreshTrade(nowMs: number): void {
-    if (this.isAboardShip || !this.#hooks.hasPanel(PORT_TRADE_FEED)) return;
-    const entry = (this.serverStationRoomEntry ?? "").toLowerCase();
-    const inLiveRoom =
-      entry === "room.simulator_lobby" || entry.includes("berth_gallery");
-    const modalWantsTrade =
-      this.activeModal === "trade" ||
-      this.activeModal === "inventory" ||
-      this.activeModal === "sailing" ||
-      this.activeModal === "sim";
-    if ((inLiveRoom || modalWantsTrade) && nowMs - this.#lastAutoTradeRefreshAt >= 650) {
-      this.#lastAutoTradeRefreshAt = nowMs;
-      this.requestPortTrade();
-    }
+  /** Nothing counts the simulator's section, so each line that comes while it is on the screen asks for it again. */
+  #refreshSimulator(nowMs: number): void {
+    const shows = this.#inSimulatorLobby || (this.activeModal === "sim" && !this.isAboardShip);
+    if (!shows || nowMs - this.#lastSimulatorRefreshAt < 650) return;
+    this.#lastSimulatorRefreshAt = nowMs;
+    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, ["simulator"]);
   }
 
   #currentSessionScopeKey(): string | null {
@@ -2932,6 +2535,7 @@ export class TacsimPortStore {
 
   #resetPackCaches(): void {
     this.#hasHydratedTrade = false;
+    this.#hasReadHold = false;
     this.tradeDeltas = [];
     if (this.#deltaCleanupTimer !== null) {
       clearTimeout(this.#deltaCleanupTimer);
@@ -3128,6 +2732,11 @@ export class TacsimPortStore {
     this.#hooks.sendCommand("+avatar/reset");
   }
 
+  /** Saves the player's own description, on one line. The feed answers with the text as it is stored. */
+  saveSelfDescription(text: string): void {
+    this.#hooks.sendCommand(`@desc me=${text}`);
+  }
+
   observeAvatarPanel(raw: unknown): void {
     const obj = asObj(raw);
     if (!obj) return;
@@ -3136,6 +2745,15 @@ export class TacsimPortStore {
         ? obj["self_id"].trim()
         : this.#hooks.selfCharacterId();
     if (selfId && selfId !== this.#avatarCharacterKey) this.#scopeAvatars(selfId);
+    // A change brings the part that changed, and a keyframe brings both.
+    const part = (key: string, held: string | null | undefined): string | null =>
+      key in obj ? (typeof obj[key] === "string" ? obj[key] : null) : (held ?? null);
+    if ("self_line" in obj || "self_description" in obj) {
+      this.lookParts = {
+        line: part("self_line", this.lookParts?.line),
+        own: part("self_description", this.lookParts?.own),
+      };
+    }
     const adoptOwn = (look: AvatarProfile | null): void => {
       this.#savedAvatar = look ?? createDefaultAvatar("trooper_f");
       this.avatarSyncedWire = look ? encodeAvatarSpec(look) : null;

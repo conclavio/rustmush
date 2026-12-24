@@ -98,6 +98,63 @@ namespace TacSim.Net
                 ? new PortGateButton(true, true, null)
                 : new PortGateButton(true, false, row.Str(gate.Substring(4) + "_blocked_text"));
         }
+
+        /// <summary>The same, but off. The server's reason stands before <paramref name="reason"/>.</summary>
+        public PortGateButton Off(string reason) => new PortGateButton(Offered, false, Reason ?? reason);
+    }
+
+    /// <summary>
+    /// One part of a window, and the sections of one feed that it shows. It asks when it opens, and what it no longer
+    /// shows is not asked for again.
+    /// </summary>
+    public sealed class PortFeedPane
+    {
+        private readonly string _feed;
+        private readonly string[] _sections;
+        private PortFeedStore _store;
+        private JsonNode _params;
+        private Action _close;
+
+        public PortFeedPane(string feed, params string[] sections)
+        {
+            _feed = feed;
+            _sections = sections;
+        }
+
+        public bool IsShown => _close != null;
+
+        /// <summary>
+        /// Opens it, or turns it to other parameters. Without a <paramref name="store"/> it stays closed: a window can be
+        /// built before there is a connection.
+        /// </summary>
+        public void Show(PortFeedStore store, JsonNode queryParams = null)
+        {
+            Close();
+            _store = store;
+            _params = queryParams;
+            _close = store?.Show(_feed, _sections, queryParams);
+        }
+
+        public void Close()
+        {
+            _close?.Invoke();
+            _close = null;
+        }
+
+        /// <summary>
+        /// Open while its part is on the screen, for a window that many places close. It may run in every frame: it asks when
+        /// the part comes onto the screen, and when it turns to other parameters.
+        /// </summary>
+        public void Follow(bool onScreen, PortFeedStore store, JsonNode queryParams = null)
+        {
+            if (!onScreen || store == null) Close();
+            else if (!IsShown || store != _store || !ReferenceEquals(queryParams, _params)) Show(store, queryParams);
+        }
+
+        public PortSectionView View(string section) => _store?.View(_feed, section, _params) ?? PortSectionView.Loading;
+
+        /// <summary>Asks again: after the player's own act, and for a Refresh button.</summary>
+        public void Refresh() => _store?.Refresh(_feed, _sections);
     }
 
     /// <summary>
@@ -113,6 +170,16 @@ namespace TacSim.Net
     public sealed class PortFeedStore
     {
         public const string PanelChangedFeed = "panel.changed";
+        /// <summary>
+        /// In place of a section, for a feed that is older than the port feeds and has none: the whole answer. The
+        /// feeds are `scenes`, `intel` and `tactics.contacts`.
+        /// </summary>
+        public const string WholeFrame = "";
+        /// <summary>
+        /// The player's money in `port.trade`. The header of each of its answers holds it, so no request names it, but it has
+        /// a number like a section. `balance_minor` is its data.
+        /// </summary>
+        public const string Balance = "balance";
         /// <summary>How long the store collects sections before it asks (provisional).</summary>
         public const int GatherMs = 250;
         /// <summary>How long it waits for an answer.</summary>
@@ -154,6 +221,7 @@ namespace TacSim.Net
         private readonly Func<double> _nowMs;
         private readonly List<Slot> _slots = new List<Slot>();
         private readonly List<Ask> _asks = new List<Ask>();
+        private readonly Dictionary<string, (int Id, JsonNode Frame)> _newest = new Dictionary<string, (int Id, JsonNode Frame)>();
         private int _nextAsk = 1;
         private double? _asksAt;
         /// <summary>The last `panel.changed`, and null before the first one of a connection.</summary>
@@ -209,6 +277,12 @@ namespace TacSim.Net
             Find(feed, section, queryParams)?.View ?? PortSectionView.Loading;
 
         /// <summary>
+        /// The answer to the newest request for this feed, whichever sections it named, or null. Read the header of the feed
+        /// from it: every answer has the whole of it.
+        /// </summary>
+        public JsonNode NewestAnswer(string feed) => _newest.TryGetValue(feed, out var held) ? held.Frame : null;
+
+        /// <summary>
         /// Ask again, whatever the parameters: after the player's own act, once when a time on the screen has
         /// passed, and for a Refresh button.
         /// </summary>
@@ -218,6 +292,13 @@ namespace TacSim.Net
             {
                 if (slot.Feed == feed && Array.IndexOf(sections, slot.Section) >= 0) Outdated(slot);
             }
+        }
+
+        /// <summary>A frame of a feed without sections that the server sent by itself, as it does with `scenes`.</summary>
+        public void Pushed(string feed, JsonNode frame)
+        {
+            var slot = Find(feed, WholeFrame, null);
+            if (slot != null) SetView(slot, ViewOf(frame, false, slot));
         }
 
         /// <summary>The answer to request <paramref name="id"/>: a frame, or the server's line of refusal.</summary>
@@ -232,15 +313,18 @@ namespace TacSim.Net
             }
             var frame = type == "panel" ? d["data"] : JsonNode.Null;
             var schema = frame["schema"];
-            if (schema.Str("id") != ask.Feed) return;
-            if (schema.StrictInt("version", -1) != VersionOf(ask.Feed))
+            bool whole = ask.Slots[0].Section == WholeFrame;
+            if ((whole ? d : schema).Str(whole ? "feed" : "id") != ask.Feed) return;
+            // Of the feeds without sections only `tactics.contacts` has a version.
+            if (!(whole && schema.IsNull) && schema.StrictInt("version", -1) != VersionOf(ask.Feed))
             {
                 Fail(ask, PortSectionState.Refused, "This client is older than the game. Update it to read this.");
                 return;
             }
             bool off = !frame.Bool("enabled", true);
-            if (!off && KeyOf(frame["params"]) != KeyOf(ask.Params)) return;
+            if (!off && !whole && KeyOf(frame["params"]) != KeyOf(ask.Params)) return;
             _asks.Remove(ask);
+            if (!off && (!_newest.TryGetValue(ask.Feed, out var held) || held.Id < ask.Id)) _newest[ask.Feed] = (ask.Id, frame);
             var revisions = frame["revisions"].IsObject ? frame["revisions"] : ask.Revisions;
             foreach (var slot in ask.Slots)
             {
@@ -285,6 +369,7 @@ namespace TacSim.Net
         public void Clear()
         {
             foreach (var slot in _slots) SetView(slot, PortSectionView.Loading);
+            _newest.Clear();
             Connected();
         }
 
@@ -369,10 +454,16 @@ namespace TacSim.Net
             }
             foreach (var slots in requests)
             {
-                var sections = JsonNode.NewArray();
-                foreach (var slot in slots) sections.Add(JsonNode.FromString(slot.Section));
                 var queryParams = slots[0].Params.Clone();
-                queryParams["sections"] = sections;
+                if (slots[0].Section != WholeFrame)
+                {
+                    var sections = JsonNode.NewArray();
+                    foreach (var slot in slots)
+                    {
+                        if (slot.Section != Balance) sections.Add(JsonNode.FromString(slot.Section));
+                    }
+                    queryParams["sections"] = sections;
+                }
                 var ask = new Ask
                 {
                     Id = _nextAsk++,
@@ -411,10 +502,12 @@ namespace TacSim.Net
 
         private static PortSectionView ViewOf(JsonNode frame, bool off, Slot slot)
         {
+            bool whole = slot.Section == WholeFrame;
+            string key = slot.Section == Balance ? "balance_minor" : slot.Section;
             // An answer without a section that was asked for does not say that it is empty.
-            if (!off && !frame.ContainsKey(slot.Section))
+            if (!off && !whole && !frame.ContainsKey(key))
                 return new PortSectionView(PortSectionState.NoAnswer, trouble: NoAnswerLine);
-            var data = frame[slot.Section];
+            var data = whole ? frame : frame[key];
             if (off || data.IsNull) return PortSectionView.NotHere;
             // With a newer request out, this answer may already be old.
             return new PortSectionView(PortSectionState.Data, data, frame, old: slot.Due || slot.Ask != null);

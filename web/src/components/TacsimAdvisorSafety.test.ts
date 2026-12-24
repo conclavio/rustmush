@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { QuestsStore, preflightTag } from "$lib/stores/quests.svelte";
+import { heldFeeds } from "$lib/fixtures/heldFeeds";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
@@ -36,6 +37,8 @@ const quote = (
 function makeApp(destination = "stickney"): GameApp {
   return {
     quests: new QuestsStore(),
+    portFeeds: heldFeeds(),
+    minds: { proving: null, error: "", readProving: vi.fn() },
     tacsim: {
       activeModal: "trade",
       coopSuggestedHull: "Starling",
@@ -43,16 +46,13 @@ function makeApp(destination = "stickney"): GameApp {
       selectedDestination: destination,
       selectedQtyPreset: 1,
       goodsById: buildFallbackGoodsTable(),
-      marketHistoryLines: [],
       sailingOrderLines: [],
       coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
-      personalMarketLines: [],
       bayReportLines: [],
       coreDeskLines: [],
       accountStandingLines: [],
-      sortieBoardLines: [],
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
@@ -167,7 +167,7 @@ it("shows the whole help page in the trade dialog, line by line, and leaves the 
   };
   const onCmd = vi.fn();
   store.openModal("trade");
-  render(TacsimPortModals, { props: { app: { quests: new QuestsStore(), tacsim: store } as unknown as GameApp, onCmd } });
+  render(TacsimPortModals, { props: { app: { quests: new QuestsStore(), portFeeds: heldFeeds(), tacsim: store } as unknown as GameApp, onCmd } });
   store.observeSys("Your order 12 is ready.");
 
   for (const tab of ["Commodity Exchange", "24-Week History", "Jobs & Crew", "Works & Yard", "Sailing Plan & Route"]) {
@@ -313,7 +313,7 @@ const READS = new RegExp(
       "\\+(?:chart(?:/ground)?|claim(?:/list)?|coop(?:/statement)?|core(?:/offers)?|credit|debts|enduser/show)",
       "\\+(?:law|license|locker|market(?:/(?:list|mine|orders|jobs|vendors))?|minds|passage|quest)",
       "\\+(?:relayfleet|relaypair|salvage|ship(?:/(?:mind|orders))?|survey|territory|tv|works|yard)",
-      "\\+sortie/(?:condition|contract|crew|plans)",
+      "\\+sortie/(?:condition|contract|crew)",
       "\\+bay(?:/quote)? \\S+",
       "\\+ship/plan \\S+",
       "\\+market/depth \\S+",

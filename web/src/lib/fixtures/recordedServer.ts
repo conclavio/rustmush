@@ -14,7 +14,7 @@ type Frame = Record<string, unknown>;
 /** How long an answer takes, unless a test makes it longer. */
 export const LATENCY_MS = 20;
 const STARTED_UTC = 1_797_967_200;
-const TRADE_SECTIONS = ["listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator"];
+const TRADE_SECTIONS = ["listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator", "simulator_history"];
 
 /** One sample file, such as `port_fleet.json`. */
 export function sample(file: string): Frame {
@@ -33,23 +33,39 @@ export class RecordedServer implements WebSocketLike {
   readonly commands: string[] = [];
   /** Every request for a port feed. */
   readonly asked: { feed: string; params: Frame }[] = [];
-  /** What each feed answers with: a frame with every section that a request may name. */
-  readonly frames: Record<string, Frame> = {
+  /**
+   * What each feed answers with: a frame with every section that a request may name. A feed without
+   * sections sends the whole frame, or null when there is nothing for the player.
+   */
+  readonly frames: Record<string, Frame | null> = {
     ...Object.fromEntries(
       ["industry", "finance", "fleet", "operations", "network"].map((name) => [
         `port.${name}`,
         sample(`port_${name}.json`),
       ]),
     ),
-    // This sample answers a request that named no section, so it does not say which it has.
-    "port.trade": { ...sample("port_trade.json"), params: { sections: TRADE_SECTIONS } },
+    // This sample answers a request that named no section, so it does not say which it has. The last matches
+    // come only when they are named, and have a sample of their own.
+    "port.trade": {
+      ...sample("port_trade.json"),
+      simulator_history: sample("port_trade_matches.json")["simulator_history"],
+      params: { sections: TRADE_SECTIONS },
+    },
+    scenes: sample("scenes.json"),
+    intel: sample("intel.json"),
+    "tactics.contacts": sample("tactics_contacts.json"),
+  };
+  /** The answers to a request that names one thing, by the parameter that names it. */
+  readonly named: Record<string, Frame> = {
+    faction: sample("port_network_faction.json"),
+    ticket_id: sample("port_operations_ticket.json"),
   };
   latencyMs = LATENCY_MS;
   /** Leave requests without an answer. */
   silent = false;
   /** Refuse every request with this line. */
   refusal: string | null = null;
-  /** Put the sections' numbers into the header of an answer. */
+  /** Put the sections' numbers into the header of an answer. The sample's own never go out. */
   numbersInHeader = false;
   startedUtc = STARTED_UTC;
   /** How often each section has changed, as `panel.changed` counts it. */
@@ -103,7 +119,13 @@ export class RecordedServer implements WebSocketLike {
   }
 
   #answer(feed: string, params: Frame): unknown {
-    const frame = this.frames[feed]!;
+    const of = Object.keys(params).find((name) => name in this.named);
+    const frame = of ? this.named[of]! : (this.frames[feed] ?? null);
+    if (!frame?.["params"]) {
+      return this.refusal === null
+        ? { t: "panel", d: { feed, kind: "keyframe", data: frame } }
+        : { t: "sys", d: [{ text: this.refusal }] };
+    }
     const known = (frame["params"] as Frame)["sections"] as string[];
     const asked = (params["sections"] ?? []) as string[];
     const unknown = asked.some((name) => !known.includes(name));
@@ -111,7 +133,11 @@ export class RecordedServer implements WebSocketLike {
     if (refusal !== null) return { t: "sys", d: [{ text: refusal }] };
     const sent = Object.entries(frame).filter(([key]) => !known.includes(key) || asked.includes(key));
     const data: Frame = { ...Object.fromEntries(sent), params };
-    if (this.numbersInHeader) data["revisions"] = { ...this.revisions };
+    delete data["revisions"];
+    delete data["started_utc"];
+    if (this.numbersInHeader) {
+      Object.assign(data, { started_utc: this.startedUtc, revisions: { ...this.revisions } });
+    }
     return { t: "panel", d: { feed, kind: "keyframe", data } };
   }
 }

@@ -35,7 +35,6 @@ describe("ChartScreen quest destination guidance", () => {
       schema: 1,
       room_id: "#10",
       room_name: "Ceres Berth",
-      room_markers: [],
       available: [],
       active: [
         {
@@ -705,7 +704,7 @@ describe("ChartScreen quest destination guidance", () => {
     chart.applyKeyframe(raw);
     const quests = new QuestsStore();
 
-    // 1. Low fuel (20/50t) + low stores (2/5d) + 30t Metals + 10t Water Ice -> warns shortfall AND shows Cargo ~9900cr
+    // 1. Low fuel (20/50t) + low stores (2/5d) + 30t Metals + 10t Water Ice -> warns shortfall AND shows Cargo ~10400cr
     const lowStowage = {
       cargoKg: 40_000,
       cargoMaxKg: 100_000,
@@ -736,7 +735,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(stickneyBtn1.textContent).toContain("~4h 08m real");
     expect(stickneyBtn1.textContent).toContain("Fuel 20/50t (+30t)");
     expect(stickneyBtn1.textContent).toContain("Stores 2/5d (+3d)");
-    expect(stickneyBtn1.textContent).toContain("Cargo ~9900cr");
+    expect(stickneyBtn1.textContent).toContain("Cargo ~10400cr");
     r1.unmount();
 
     // 2. Fueled (55/50t) & provisioned (10/5d) -> points at +ship/plan
@@ -757,7 +756,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(stickneyBtn2.textContent).toContain("~4h 08m real");
     expect(stickneyBtn2.textContent).toContain("[RUN +SHIP/PLAN] empty hull 50t");
     expect(stickneyBtn2.querySelector(".ok")).toBeNull();
-    expect(stickneyBtn2.textContent).toContain("Cargo ~9900cr");
+    expect(stickneyBtn2.textContent).toContain("Cargo ~10400cr");
   });
 
   it("Wave C: renders Map Route & Preflight Drawer with clickable SVG body, bulletin payout, and 1-click inline turnaround", async () => {
@@ -886,11 +885,18 @@ describe("ChartScreen quest destination guidance", () => {
     // Uses live daily bulletin bid (310cr/t * 10t = 3100cr)
     expect(drawer.textContent).toContain("Est. Cargo ~3100cr");
 
-    // 1-click inline turnaround buys exact route deficit directly from the map
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up Fuel \(\+30t/i }));
+    // The inline turnaround buys the exact route deficit from the map, on the second press
+    const requestPortTrade = vi.fn();
+    Object.assign(app.tacsim, { requestPortTrade });
+    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Fuel \(\+30t/ }));
+    expect(submit).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Fuel (+30t · 360.00cr)" }));
     expect(submit).toHaveBeenCalledWith("+market/buy #501=30 go max=36000");
+    expect(requestPortTrade).toHaveBeenCalledTimes(1);
 
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up Stores \(\+3d/i }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Top Up Stores \(\+3d/ }));
+    expect(submit).toHaveBeenCalledTimes(1);
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Top Up Stores (+3d · 45.00cr)" }));
     expect(submit).toHaveBeenCalledWith("+market/buy #502=3 go max=4500");
 
     // Plot Route & Undock & Depart actions work cleanly
@@ -1279,7 +1285,7 @@ describe("ChartScreen quest destination guidance", () => {
     const loadBtn = screen.getByRole("button", { name: "Load 5t Metal Concentrate" });
     await fireEvent.click(loadBtn);
     expect(ok.submit).not.toHaveBeenCalled();
-    const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1000cr)" });
+    const confirmLoadBtn = screen.getByRole("button", { name: "Confirm Buy 5t (1,000.00 Cr)" });
     await fireEvent.click(confirmLoadBtn);
     expect(ok.submit).toHaveBeenCalledWith("+market/buy #701=5 go max=100000");
 
@@ -1311,9 +1317,20 @@ describe("ChartScreen quest destination guidance", () => {
     const capBtn = screen.getByRole("button", { name: "Load 12t Metal Concentrate" });
     await fireEvent.click(capBtn);
     expect(capped.submit).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2400cr)" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Buy 12t (2,400.00 Cr)" }));
     expect(capped.submit).toHaveBeenCalledWith("+market/buy #701=12 go max=240000");
     rCap.unmount();
+
+    // 5. A price with cents: the button names all that is taken, and does not cut it to whole credits
+    const cents = makeApp({ emptyHold: true });
+    Object.assign(cents.app.tacsim!.trade.asks[0]!, { quantity: 3, unitPriceMinor: 24_060, unitPriceText: "240.60cr" });
+    const rCents = render(ChartScreen, { props: { app: cents.app } });
+    await fireEvent.click(screen.getByRole("button", { name: "Load 3t Metal Concentrate" }));
+    const centsBtn = screen.getByRole("button", { name: "Confirm Buy 3t (721.80 Cr)" });
+    expect(centsBtn.title).toContain("Confirm spending 721.80 Cr");
+    await fireEvent.click(centsBtn);
+    expect(cents.submit).toHaveBeenCalledWith("+market/buy #701=3 go max=72180");
+    rCents.unmount();
   });
 
   it("Wave MR: Solar Chart renders Orbital Asteroid Mining Clusters ranked by live ore bids with guarded +helm/autopilot launch", async () => {

@@ -35,8 +35,74 @@
       "radius_px": 12
     }
   ],
+  "bridge": {
+    "assigned": true,
+    "autopilot": null,
+    "can_intercept": false,
+    "can_match": false,
+    "guidance": "manual",
+    "intercept_blocked_text": "Your bridge station (tactical) does not control the movement channel.",
+    "match_blocked_text": "Your bridge station (tactical) does not control the movement channel.",
+    "seat": "tactical"
+  },
   "bubble_active": true,
   "callsign": "Salt Moth",
+  "clamp": null,
+  "combat": [
+    {
+      "arm": "laser",
+      "count": 1,
+      "kind": "hit",
+      "section": "hull",
+      "seq": 75972001,
+      "shooter": {
+        "id": "picket.14.1",
+        "name": "Interdictor Picket",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A laser shot from Interdictor Picket hit your ship in the hull section."
+    },
+    {
+      "arm": "torpedo",
+      "count": 2,
+      "kind": "launch",
+      "section": null,
+      "seq": 75972002,
+      "shooter": {
+        "id": "picket.14.1",
+        "name": "Interdictor Picket",
+        "you": false
+      },
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "Interdictor Picket launched 2 torpedoes at your ship."
+    },
+    {
+      "arm": "railgun",
+      "count": 1,
+      "kind": "hit",
+      "section": "drive",
+      "seq": 75972003,
+      "shooter": null,
+      "stopped_by": null,
+      "target": {
+        "id": "hull.412",
+        "name": "Salt Moth",
+        "you": true
+      },
+      "text": "A railgun round hit your ship in the drive section."
+    }
+  ],
   "contacts": [
     {
       "bearing_deg": 0.0,
@@ -127,10 +193,10 @@
       }
     ]
   },
-  "free_flight": false,
   "heat_permille": 0,
   "hull_pct": 91,
   "hull_status": "operational",
+  "mode": "bubble",
   "patches": [],
   "pdc_mode": "MAN",
   "picket": {
@@ -144,5 +210,6 @@
   "roll_deg": 0,
   "speed_mps": 25,
   "thrust_permille": 0,
+  "tow": null,
   "yaw_deg": 180
 }

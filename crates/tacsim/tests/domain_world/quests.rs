@@ -82,7 +82,7 @@ fn accept(rig: &mut Rig, actor: ObjId, npc: ObjId, booking: u64) -> (String, Val
     (source, row)
 }
 
-fn reply(
+pub(super) fn reply(
     rig: &mut Rig,
     npc: ObjId,
     asker: ObjId,

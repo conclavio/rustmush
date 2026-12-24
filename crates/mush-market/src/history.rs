@@ -295,6 +295,14 @@ pub(crate) fn history(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let venue = venue
         .or_else(|| crate::commands::gate_venue(ctx))
         .ok_or_else(|| CmdError::msg(HISTORY_NO_VENUE))?;
+    let actor = ctx.actor;
+    // Q-53-10: from elsewhere, the gate's remote view of that good.
+    if let Some(board) = crate::commands::remote_board(ctx, &venue, Some(&catalog)) {
+        for line in board {
+            ctx.out.sys_to_actor(actor, "market", line);
+        }
+        return Ok(());
+    }
     let good = ctx
         .w
         .module_state::<MarketStore>()
@@ -305,7 +313,6 @@ pub(crate) fn history(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         Some(series) if series.periods.is_empty() => vec![HISTORY_NONE.replace("{good}", &good)],
         Some(series) => history_lines(ctx.w, series, &good),
     };
-    let actor = ctx.actor;
     for line in lines {
         ctx.out.sys_to_actor(actor, "market", line);
     }

@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
 
 import { tick } from "svelte";
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { fromStore, writable } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { GUIDED_TOUR_KEYS, QuestsStore } from "$lib/stores/quests.svelte";
-import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
-import { SequentialBatchDispatcher, foldSortieBoardLines } from "$lib/tacsim/economy";
+import { heldFeeds, hold, list, ownDebt, ownListing, ownOrder, series } from "$lib/fixtures/heldFeeds";
+import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import {
   buildFallbackGoodsTable,
@@ -39,6 +39,8 @@ function makeApp(
   const modal = fromStore(writable(activeModal));
   return {
     quests,
+    portFeeds: heldFeeds(),
+    minds: { proving: null, error: "", readProving: vi.fn() },
     tacsim: {
       get activeModal() {
         return modal.current;
@@ -51,16 +53,13 @@ function makeApp(
       selectedDestination: "stickney",
       selectedQtyPreset: 1,
       goodsById: new Map(),
-      marketHistoryLines: [],
       sailingOrderLines: [],
       coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
-      personalMarketLines: [],
       bayReportLines: [],
       coreDeskLines: [],
       accountStandingLines: [],
-      sortieBoardLines: [],
       pilotConditionLines: [],
       modalLog: [],
       logAsk: vi.fn(),
@@ -132,14 +131,33 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(desk.queryByRole("button", { name: /Depart/ })).toBeNull();
   });
 
-  it("asks for the history of one flight (B-245)", async () => {
-    const { onCmd } = await trade("Jobs & Crew", (t) => {
-      t.sortieBoardLines = [
-        "Open operation 12:4:3; accepted draft revision 2.\nSlot 1: unit #201 — last confirmed field; history: +sortie/history #201:1.",
-      ];
-    });
-    await press("History", within(screen.getByLabelText("sortie roster slots")));
-    expect(onCmd.mock.calls).toEqual([["+sortie/history #201:1"]]);
+  it("asks for the corridor, the clock, the packs and the library by a press, and has no desk without a use (Q-53-30, Q-53-31, Q-53-35)", async () => {
+    const { app, onCmd } = await trade("Works & Yard");
+    await press("Corridor Atlas");
+    expect(onCmd).not.toHaveBeenCalled();
+    const desk = within(screen.getByLabelText("corridor atlas, world clock and rules packs"));
+    await fireEvent.input(desk.getByLabelText("rules pack id"), { target: { value: "tacsim.lane@1 ceres_stickney" } });
+    for (const name of ["Show Route", "Hazard & Interdiction", "Domain Hosts", "World Clock", "Rules Packs", "Inspect Pack"]) await press(name, desk);
+    await press("Journeys & Mind Bench");
+    onCmd.mockClear();
+    vi.mocked(app.tacsim.logAsk).mockClear();
+    await press("Doctrine Library");
+    // The dialog's log has the question, and the store puts the answer under it.
+    expect(vi.mocked(app.tacsim.logAsk).mock.calls).toEqual([["@mind/doctrine"]]);
+    expect(onCmd.mock.calls).toEqual([["@mind/doctrine"]]);
+
+    // Nor does a card of the advisor point at one of them.
+    await press("Smelt & Route Advisor");
+    for (const name of ["Facilities", "Work Orders", "Ore Deposits", /Sortie Plans/, /Loaners/]) expect(screen.queryByRole("button", { name })).toBeNull();
+
+    // No vendor buys one object, and nobody can make a formation. Declared operations stay.
+    expect(desk.queryByRole("button", { name: /Custody/ })).toBeNull();
+    onCmd.mockClear();
+    await press("Declared Operations");
+    expect(onCmd.mock.calls).toEqual([["@op/list"]]);
+    const ops = screen.getByLabelText("declared operations desk");
+    expect(ops.textContent).not.toMatch(/formation|order of battle/i);
+    expect(within(ops).queryAllByPlaceholderText(/fm\d|formation/i)).toEqual([]);
   });
 
   it("shows under a treasury list how many rows are left out (B-246)", () => {
@@ -169,19 +187,73 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(app.tacsim.journeyWorkshopLines).toHaveLength(1);
   });
 
-  it("asks every board question of the chosen port (B-265)", async () => {
+  it("draws the proving bench from `mind.bulk`, and cancels only a run that can be canceled (CL.31, B-249)", async () => {
+    const run = { games: 30, scenario: "muster", perSide: 1, charged: 90_000 };
+    const { app, onCmd } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
+    const readProving = app.minds.readProving as ReturnType<typeof vi.fn>;
+    expect(screen.getByText("Your proving runs have not been read yet.")).toBeTruthy();
+    await press("Proving Runs");
+    expect(readProving).toHaveBeenLastCalledWith(null, null);
+    expect(onCmd).not.toHaveBeenCalled();
+    cleanup();
+
+    app.minds.proving = {
+      runs: [
+        { ...run, run: 4, state: "running", canCancel: true, canForget: false },
+        { ...run, run: 3, state: "cancel_requested", canCancel: false, canForget: false },
+        { ...run, run: 2, state: "complete", canCancel: false, canForget: true },
+      ],
+      report: { run: 2, page: 1, pages: 2, lines: ["Win rate: 63.3% (19-11)"], context: null },
+    };
+    render(TacsimPortModals, { props: { app, onCmd } });
+    await press("Works & Yard");
+    onCmd.mockClear();
+    const cards = [...screen.getByLabelText("retained proving runs").querySelectorAll<HTMLElement>(".order-card")];
+    const buttons = (card: HTMLElement) => within(card).getAllByRole("button").map((b) => b.textContent!.trim());
+    expect(cards.map(buttons)).toEqual([["Status", "Cancel"], ["Status"], ["Status", "Report", "Forget"]]);
+    expect(cards[0]!.textContent).toContain("30 games · 1.500 unit-min");
+    expect(cards[1]!.textContent).toContain("cancel requested");
+    await press("Report");
+    expect(readProving).toHaveBeenLastCalledWith(2, 1);
+    expect(screen.getByLabelText("proving run report").textContent).toContain("Win rate: 63.3% (19-11)");
+    await press("Next Page");
+    expect(readProving).toHaveBeenLastCalledWith(2, 2);
+    await press("Cancel", within(cards[0]!));
+    expect(onCmd).not.toHaveBeenCalled();
+    await press("Confirm Cancel", within(cards[0]!));
+    expect(onCmd.mock.calls).toEqual([["@mind/cancel 4"]]);
+    expect(readProving).toHaveBeenLastCalledWith(null, null);
+  });
+
+  it("shows the depth of the chosen port, past prices of the port here, and asks the jobs of the chosen port (B-265, Q-53-10)", async () => {
     const quests = new QuestsStore();
     quests.applyFrame({
       schema: 1, active: [], available: [],
       completed: GUIDED_TOUR_KEYS.map((k, i) => ({ key: k, title: `Step ${i + 1}` })),
     });
     const onCmd = vi.fn();
-    render(TacsimPortModals, { props: { app: makeApp(quests, "trade"), onCmd } });
+    const app = makeApp(quests, "trade");
+    const bid = { bestBidMinor: null, bestBidText: null, bidQty: 0, isCurrentPort: false };
+    app.tacsim.trade.marketBulletins = {
+      publishedIcDay: 1, publishedIcSecs: 86_400, ageIcHours: 5, cadence: "daily",
+      byGood: {
+        volatiles: [{ ...bid, venue: "stickney", portId: "stickney", portName: "Stickney Yards", bestAskMinor: 8_000, bestAskText: "80.00cr", askQty: 12 }],
+      },
+    };
+    render(TacsimPortModals, { props: { app, onCmd } });
     await press("24-Week History");
     await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
-    onCmd.mockClear();
-    await press("24-Week History");
-    expect(onCmd.mock.calls).toEqual([["+market/history tacsim:volatiles market=stickney"]]);
+    const depth = () => screen.getByRole("region", { name: "public market depth ladder" }).textContent!;
+    expect(depth()).toContain("volatiles @ stickney");
+    expect(depth()).toContain("5h IC ago");
+    expect(depth()).toMatch(/80\.00cr\s*×12/);
+    // No record of sales is told of another port.
+    expect(depth()).not.toContain("Last:");
+    await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "luna" } });
+    expect(depth()).toContain("No open public asks on this venue book.");
+    await press("Load 24-Week Trend");
+    expect(app.portFeeds.refresh).toHaveBeenCalledWith("port.finance", ["market_history"]);
+    expect(onCmd).not.toHaveBeenCalled();
     await press("Jobs & Crew");
     await fireEvent.change(screen.getByLabelText("job board venue"), { target: { value: "luna" } });
     onCmd.mockClear();
@@ -442,11 +514,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("shows direct Accept Now and Complete Now quest buttons in NPC Talk modal with name-fallback matching", async () => {
     const quests = new QuestsStore();
+    quests.applyMarks({ marks: [
+        { npc_id: "#18", npc_name: "Maren Halvorsen", marker: "available", title: "First Papers at the Registry" },
+      ] });
     quests.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#18", npc_name: "Maren Halvorsen", marker: "available", quest_title: "First Papers at the Registry" },
-      ],
       available: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -479,11 +551,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     first.unmount();
 
     // Ready-to-finish active quest on Ilse -> shows [?] Turn In Quest + [?] Complete Now
+    quests.applyMarks({ marks: [
+        { npc_id: "#19", npc_name: "Ilse Oduya-Brandt", marker: "turn_in", title: "First Papers at the Registry" },
+      ] });
     quests.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#19", npc_name: "Ilse Oduya-Brandt", marker: "turn_in", quest_title: "First Papers at the Registry" },
-      ],
       active: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -671,13 +743,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const first = render(TacsimPortModals, { props: { app, onCmd } });
 
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:metals");
+    expect(app.portFeeds.show).toHaveBeenCalledWith("port.finance", ["market_history"], { good: "metals" });
     const banner = screen.getByRole("status", { name: "active quest history guidance" });
     expect(banner.textContent).toContain("24-WEEK TREND: METALS");
     expect(screen.getByRole("button", { name: /\[Q\] Refined Metals/i })).toBeTruthy();
     first.unmount();
 
-    // Also verify Step 7 mined carbon_ore uses exact tacsim:carbon_ore history command
+    // Also verify Step 7 mined carbon_ore asks for the history of exactly that good
     quests.applyFrame({
       schema: 1,
       active: [
@@ -700,7 +772,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const onCmd7 = vi.fn();
     render(TacsimPortModals, { props: { app: app7, onCmd: onCmd7 } });
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
-    expect(onCmd7).toHaveBeenCalledWith("+market/history tacsim:carbon_ore");
+    expect(app7.portFeeds.show).toHaveBeenCalledWith("port.finance", ["market_history"], { good: "carbon_ore" });
+    expect(onCmd7).not.toHaveBeenCalled();
     expect(screen.getByRole("status", { name: "active quest history guidance" }).textContent).toContain(
       "CARBON ORE",
     );
@@ -777,30 +850,28 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("prioritizes ready turn-in over available offers and shows extra quest count inside NPC Talk modal", async () => {
     const quests = new QuestsStore();
-    quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#50",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[1],
-          quest_title: "Locker & Tanks",
+          title: "Locker & Tanks",
           category: "guided",
         },
         {
           npc_id: "#50",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       available: [
         {
           key: GUIDED_TOUR_KEYS[1],
@@ -971,6 +1042,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       expect(row(90).getByRole<HTMLButtonElement>("button", { name: new RegExp(`^${step} quantity`) }).disabled).toBe(true);
     expect(row(90).queryByText(/\(Quest\)/)).toBeNull();
     await fireEvent.click(row(90).getByRole("button", { name: "Buy 40 t" }));
+    expect(app.tacsim.buyListingAtomic).not.toHaveBeenCalled();
+    await fireEvent.click(row(90).getByRole("button", { name: "Confirm Buy (600.00 Cr)" }));
     expect(app.tacsim.buyListingAtomic).toHaveBeenCalledWith(trade.asks[0], 40);
     expect(row(65).queryByText(/sold whole/)).toBeNull();
     expect(row(65).getByRole("button", { name: "Buy 10 t" })).toBeTruthy();
@@ -1125,18 +1198,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     rSail.unmount();
 
     // Step 1 Co-op Desk + NPC Conversation modal
-    quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    quests.applyMarks({ marks: [
         {
           npc_id: "#11",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
       active: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -1939,7 +2011,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: "Refit Dray-P Now" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Open Exchange to Clear Hold" }));
     expect(coopBlockedApp.tacsim.activeModal).toBe("trade");
-    expect(onCmdCoopBlocked).toHaveBeenCalledWith("+market/list");
+    expect(onCmdCoopBlocked).not.toHaveBeenCalled();
     r1.unmount();
 
     // 2. Co-op Desk with empty hold & stores (propellant OK) -> [READY TO REFIT] Step 5/7 + Refit Dray-P Now
@@ -1952,7 +2024,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmdCoopReady).toHaveBeenCalledWith("+coop/refit prospector");
     r2.unmount();
 
-    // 3. Industry tab with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 5/7 + Clear Hold at Exchange switches to Book & emits +market/list
+    // 3. Industry tab with cargo & stores aboard -> [CLEAR HOLD FIRST] Step 5/7 + Clear Hold at Exchange switches to Book
     const onCmdIndBlocked = vi.fn();
     const indBlockedApp = makeApp(quests, "trade", loadedStowage);
     const r3 = render(TacsimPortModals, { props: { app: indBlockedApp, onCmd: onCmdIndBlocked } });
@@ -1961,7 +2033,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(indBannerBlocked.textContent).toContain("[CLEAR HOLD FIRST] Step 5/7");
     expect(screen.queryByRole("button", { name: /Run \+coop\/refit prospector/i })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Clear Hold at Exchange" }));
-    expect(onCmdIndBlocked).toHaveBeenCalledWith("+market/list");
+    expect(screen.getByLabelText("filter exchange listings")).toBeTruthy();
     r3.unmount();
 
     // 4. Industry tab with empty hold & stores -> emerald [READY TO REFIT] Step 5/7 + Run +coop/refit prospector
@@ -2178,18 +2250,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("guards NPC Talk modal against premature Step 6 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
     const quests = new QuestsStore();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
-    quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    quests.applyMarks({ marks: [
         {
           npc_id: "#31",
           npc_name: "Rosalind Qureshi-Mbeki",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[5],
-          quest_title: "Scan, Sound, and Mine a Landing Site",
+          title: "Scan, Sound, and Mine a Landing Site",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
       active: [
         {
           key: GUIDED_TOUR_KEYS[5],
@@ -3211,8 +3282,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(specsCard.textContent).toContain("Starter Dray");
     expect(specsCard.textContent).toContain("100t cargo hold");
     expect(specsCard.textContent).toContain("80t propellant tank");
-    expect(specsCard.textContent).toContain("1.0g torch drive");
-    expect(specsCard.textContent).toContain("~4h Ceres ↔ Stickney");
+    // How long a passage takes is the chart's to say.
+    expect(specsCard.textContent).not.toMatch(/IC days|~\d+h/);
 
     const nameInput = screen.getByRole("textbox", { name: "charter hull name" }) as HTMLInputElement;
     const initialName = nameInput.value;
@@ -3910,6 +3981,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     const buyMetalsBtn = screen.getByRole("button", { name: "Buy 3 t" });
     await fireEvent.click(buyMetalsBtn);
+    await fireEvent.click(buyMetalsBtn);
     expect(buyListingAtomic).toHaveBeenCalledWith(app.tacsim.trade.asks[0], 3);
     expect(screen.getByRole("button", { name: "Buy 1 t" })).toBeTruthy();
 
@@ -4048,16 +4120,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade");
     Object.assign(app.tacsim, {
-      marketHistoryLines: [
-        "House prices of Volatiles here, by IC week, newest first (3):",
-        "  this IC week: ask 110.00 cr, bid 92.00 cr",
-        "  last IC week: ask 105.00 cr, bid 88.00 cr",
-        "  2 IC weeks ago: ask 100.00 cr, bid 84.00 cr",
-      ],
-      debtLines: [
-        "Your debts:",
-        "  #14  350.00cr to Ceres Port Watch (delinquent) — +debts/pay 14",
-      ],
       jobBoardLines: [
         "Jobs on this board (1):",
         "Haul: 10 t metals to Stickney Yards. Pays 600.00cr, bond 150.00cr.",
@@ -4071,10 +4133,18 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "  Order 8: dray x1, delivered, ready to collect.",
       ],
     });
+    hold(app, {
+      "port.finance/market_history": series("volatiles", [[110, 92], [105, 88], [100, 84]]),
+      "port.finance/obligations": list(
+        ownDebt({ status: "delinquent" }),
+        ownDebt({ id: 15, amount_text: "9.00cr", can_pay: false, pay_blocked_text: "Your account cannot cover 9.00cr; nothing was paid." }),
+        ownDebt({ id: 16, in_debts: false, repeats: true }),
+      ),
+    });
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });
 
-    // 1. 24-Week History tab -> graphical SVG chart + 1-click Debt Pay card
+    // 1. 24-Week History tab -> graphical SVG chart + Debt Pay card
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
     const chart = screen.getByLabelText("24-week graphical price chart");
     expect(chart.querySelectorAll("polyline.series-line")).toHaveLength(2);
@@ -4083,10 +4153,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const debtsBox = screen.getByLabelText("open debts cards");
     expect(debtsBox.textContent).toContain("DELINQUENT");
     expect(debtsBox.textContent).toContain("Ceres Port Watch");
+    // What the account cannot cover has no button that works, but the server's reason.
+    expect((screen.getByRole("button", { name: "Pay Now (9.00cr)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(debtsBox.textContent).toContain("Your account cannot cover 9.00cr; nothing was paid.");
+    // A charge that is taken by itself is not in the list.
+    expect(debtsBox.textContent).toContain("2 open");
     await fireEvent.click(screen.getByRole("button", { name: "Pay Now (350.00cr)" }));
     expect(onCmd).not.toHaveBeenCalledWith("+debts/pay 14");
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Pay (350.00cr)" }));
     expect(onCmd).toHaveBeenCalledWith("+debts/pay 14");
+    expect(app.portFeeds.refresh).toHaveBeenCalledWith("port.finance", ["obligations"]);
 
     // 2. Jobs & Crew tab -> interactive Haul & Crew cards with 1-click Accept / Hire
     await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
@@ -4174,11 +4250,18 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const turnBar = screen.getByLabelText("docked turnaround bar");
     expect(turnBar.textContent).toContain("Top Up Fuel (+60t");
     expect(turnBar.textContent).toContain("Top Up Stores (+28d");
+    const buyListingsAtomicBatch = vi.fn();
+    Object.assign(app.tacsim, { buyListingsAtomicBatch });
     await fireEvent.click(screen.getByRole("button", { name: /Turnaround All/i }));
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+market/buy #501=60 go max=72000");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("+market/buy #502=28 go max=42000");
+    expect(buyListingsAtomicBatch).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Turnaround All (1140.00cr)" }));
+    expect(buyListingsAtomicBatch).toHaveBeenCalledWith(
+      [
+        { ask: expect.objectContaining({ listingId: 501 }), qty: 60 },
+        { ask: expect.objectContaining({ listingId: 502 }), qty: 28 },
+      ],
+      expect.any(Function),
+    );
 
     // 3. Ship Systems quick jump opens Works & Shipyard and silently queries +works
     await fireEvent.click(screen.getByRole("button", { name: "Works & Shipyard" }));
@@ -4292,7 +4375,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(altList.textContent).toContain("15 Metal Concentrate → Stickney Yards");
 
     // 1-click Load triggers atomic buy for #1 run
-    await fireEvent.click(screen.getByRole("button", { name: /Load 20 Volatiles & Ice/i }));
+    for (const _press of [1, 2]) await fireEvent.click(screen.getByRole("button", { name: /Load 20 Volatiles & Ice/i }));
     expect(buyListingAtomic).toHaveBeenCalledWith(expect.objectContaining({ listingId: 702 }), 20);
 
     // 1-click Plot -> Aitken Highport switches to Sailing Plan and files +ship/plan luna
@@ -4424,12 +4507,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const onCmd = vi.fn();
     const onSilentCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    app.tacsim.personalMarketLines = [
-      "Your listings:",
-      "#301 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
-      "You hold 1 of the 12 listings a seller may.",
-      "#88 5 × 200.00cr = 1000.00cr — open until 999999",
-    ];
+    hold(app, {
+      "port.finance/my_listings": { ...list(ownListing({ id: 301, price_text: "240.00cr" })), open_listing_count: 1, max_listings: 12 },
+      "port.finance/my_orders": list(ownOrder({ id: 88 }), ownOrder({ id: 89, state: "paid", contract_id: 7, expires_utc: null })),
+    });
     app.tacsim.activeContractLines = [
       "Your hauls, posted and taken:",
       "  H-42  10 metals on hire from Ceres Freeport to Stickney Yards: aboard, held for the job",
@@ -4446,8 +4527,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 1. Personal Market Desk inside Exchange Book tab
     const desk = screen.getByLabelText("my listings and open quotes");
     expect(desk.textContent).toContain("1/12 listings");
-    expect(desk.textContent).toContain("Metal Concentrate");
+    expect(desk.textContent).toContain("metal concentrate");
     expect(desk.textContent).toContain("Quote #88");
+    // An order that is paid stays until its goods are in, and nothing more can be done to it.
+    expect(desk.textContent).toContain("paid — contract #7, the goods are not in yet");
 
     await fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     expect(onCmd).not.toHaveBeenCalledWith("+market/withdraw 301");
@@ -4460,8 +4543,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // Visual Post Listing drawer converts credits to minor units
     await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
+    vi.mocked(app.tacsim.requestPortTrade).mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Post Ask" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Ask" }));
     expect(onCmd).toHaveBeenCalledWith("+market/post #99 price=25000 days=7");
+    // No hint renews the board, so it is asked for again with the listings.
+    expect(app.tacsim.requestPortTrade).toHaveBeenCalledTimes(1);
 
     // 2. Active Contracts Portfolio inside Jobs & Crew tab
     onCmd.mockClear();
@@ -4655,7 +4742,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "Core #510: Maren to Pilot, 2400.00cr; 14 days left to accept it.",
     ];
     app.tacsim.accountStandingLines = [
-      "Credit: 3200.00cr posted, 400.00cr held, 2800.00cr available.",
       "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
     ];
 
@@ -4695,6 +4781,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     onCmd.mockClear();
     onSilentCmd.mockClear();
     app.tacsim.activeModal = "coop";
+    hold(app, { "port.finance/credit": { posted_text: "3200.00cr", held_text: "400.00cr", available_text: "2800.00cr" } });
     const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
     const standing = screen.getByLabelText("credit and prospecting license badges");
     expect(standing.textContent).toContain("2800.00cr available");
@@ -4710,53 +4797,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave K: renders visual Sortie Roster & Launch Board with preflight lights and Pilot Medical & Extraction strip", async () => {
+  it("Wave K: renders the Pilot Medical & Extraction strip", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const onSilentCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    app.tacsim.sortieBoardLines = [
-      "Draft 4, revision 2, organizer #12 — +sortie/plan 12:4\n" +
-        "Discard: +sortie/discard 4:2\n" +
-        "Prepared detachment for draft 4, activation revision 3 (source draft revision 2, duty Mining).\n" +
-        "Accepted unit/person reservations intact: yes.\n" +
-        "Carrier surface berth: Freeport Commons; Pad Ramp A.\n" +
-        "Slot 1: unit #201 — player #12.\n" +
-        "  Unit currently aboard selected carrier: yes.\n" +
-        "  Your Deploy authority: allowed now.\n" +
-        "  Operator OperateCrew authority: allowed now.\n" +
-        "  Unit condition: nominal; power yes; control yes; self movement yes; weapons yes.\n" +
-        "  Player currently aboard selected carrier: yes; accepted physical helm station present: yes.\n" +
-        "Slot 2: unit #202 — NPC #802.\n" +
-        "Arrange NPC station: +sortie/seat 4:3=2\n" +
-        "Release: +sortie/deactivate 4:3",
-    ];
     app.tacsim.pilotConditionLines = [
       "Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.",
     ];
 
-    // 1. Jobs & Crew tab renders Sortie Roster & Launch Board with preflight readiness lights & 1-click commands
-    const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    const board = screen.getByLabelText("sortie roster and launch board");
-    expect(board.textContent).toContain("Draft #4");
-    expect(board.textContent).toContain("Reservations Intact");
-    expect(board.textContent).toContain("Freeport Commons; Pad Ramp A");
-    await fireEvent.click(within(board).getByRole("button", { name: "Run Preflight" }));
-    expect(onSilentCmd).toHaveBeenCalledWith("+sortie/preflight 4:3");
-    await fireEvent.click(within(board).getByRole("button", { name: "Seat NPC" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/seat 4:3=2");
-    await fireEvent.click(within(board).getByRole("button", { name: "Launch All" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/launch 4:3=all");
-    await fireEvent.click(within(board).getByRole("button", { name: "Activate Mining" }));
-    expect(onCmd).not.toHaveBeenCalledWith("+sortie/activate 4:2=mining");
-    await fireEvent.click(within(board).getByRole("button", { name: "Confirm Mining" }));
-    expect(onCmd).toHaveBeenCalledWith("+sortie/activate 4:2=mining");
-    r1.unmount();
-
-    // 2. Co-op Desk renders Pilot Medical & Field Condition strip with 1-click Request Extraction when stranded/incapacitated
-    onCmd.mockClear();
-    onSilentCmd.mockClear();
+    // Co-op Desk renders Pilot Medical & Field Condition strip with 1-click Request Extraction when stranded/incapacitated
     app.tacsim.activeModal = "coop";
     const r2 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
     const med = screen.getByLabelText("pilot medical and condition status");
@@ -4812,7 +4862,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenCalledWith("sim mind Standard profile Sniper");
   });
 
-  it("Wave HZ: Ship Sim Bay shows 3v3 AI fill, clamps preset labels, highlights active AI fill, and launches Recent Replays from SIM HISTORY", async () => {
+  it("Wave HZ: Ship Sim Bay shows 3v3 AI fill, clamps preset labels, highlights active AI fill, and replays a match by its gate", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "sim");
@@ -4842,16 +4892,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         lastDebrief: null,
       },
     };
-    const realStore = new TacsimPortStore({
-      hasPanel: () => false,
-      subscribePanel: () => false,
-      sendCommand: () => {},
-      selfCharacterId: () => null,
-    });
-    realStore.recordOutboundCommand("sim history");
-    realStore.observeSys("  #42  red wins  3m12s  3 v 3");
-    realStore.observeSys("  #45  blue wins [hold]  2m40s  3 v 3");
-    app.tacsim.recentSimReplays = realStore.recentSimReplays;
+    const row = (match_id: number, can_replay: boolean, replay_blocked_text: string | null) => ({ match_id, can_replay, replay_blocked_text });
+    const missing = "Match 42 was recorded before replays existed; there is nothing to watch of it.";
+    hold(app, { "port.trade/simulator_history": { matches: [row(45, true, null), row(42, false, missing)], runs: null } });
 
     render(TacsimPortModals, { props: { app, onCmd } });
 
@@ -4865,12 +4908,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(lifeRow).getByRole("button", { name: "3v3 Skirmish" })).toBeTruthy();
     expect(within(lifeRow).getByRole("button", { name: "3v3 Hold" })).toBeTruthy();
 
-    const replayRow = screen.getByRole("group", { name: "recent match replays" });
-    const replayBtns = within(replayRow).getAllByRole("button");
-    expect(replayBtns[0]!.textContent).toBe("Replay #45 (HOLD)");
-    expect(replayBtns[1]!.textContent).toBe("Replay #42 (RED)");
-
-    await fireEvent.click(replayBtns[0]!);
+    const list = within(screen.getByRole("region", { name: "last simulator matches" }));
+    expect(list.getByText(missing)).toBeTruthy();
+    const [playable, blocked] = list.getAllByRole<HTMLButtonElement>("button", { name: "Replay" });
+    expect(blocked!.disabled).toBe(true);
+    await fireEvent.click(playable!);
     expect(onCmd).toHaveBeenCalledWith("sim replay 45");
     expect(app.tacsim.closeModal).toHaveBeenCalled();
   });
@@ -5932,10 +5974,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const emptyPrompt = screen.getByLabelText("empty hold outbound trade prompt");
     expect(emptyPrompt.textContent).toContain("Metal Concentrate");
     expect(emptyPrompt.textContent).toContain("+100cr/t, est. +500cr for 5t");
+    const buyListingAtomic = vi.fn();
+    Object.assign(app.tacsim, { buyListingAtomic });
     await fireEvent.click(within(emptyPrompt).getByRole("button", { name: "Load 5t Metal Concentrate" }));
-    expect(onCmd).not.toHaveBeenCalledWith("+market/buy #903=5 go max=100000");
+    expect(buyListingAtomic).not.toHaveBeenCalled();
     await fireEvent.click(within(emptyPrompt).getByRole("button", { name: "Confirm Buy 5t (1000cr)" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/buy #903=5 go max=100000");
+    expect(buyListingAtomic).toHaveBeenCalledWith(expect.objectContaining({ listingId: 903 }), 5);
     r2.unmount();
 
     // 3. Wrecked hull hides empty-hold outbound load prompt
@@ -5999,13 +6043,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         ],
       },
     };
-    app.tacsim.marketHistoryLines = [
-      "House prices of Volatiles here, by IC week, newest first (4):",
-      "  this IC week: ask 80.00 cr, bid 70.00 cr",
-      "  last IC week: ask 100.00 cr, bid 85.00 cr",
-      "  2 IC weeks ago: ask 110.00 cr, bid 90.00 cr",
-      "  3 IC weeks ago: ask 110.00 cr, bid 95.00 cr",
-    ];
+    hold(app, { "port.finance/market_history": series("volatiles", [[80, 70], [100, 85], [110, 90], [110, 95]]) });
 
     // 1. Price History Buy Signal + dynamic sample window ("4w avg", Review B-139)
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
@@ -6026,13 +6064,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r1.unmount();
 
     // 3. Price History Sell Signal when latest bid surges above 4w average
-    app.tacsim.marketHistoryLines = [
-      "House prices of Metals here, by IC week, newest first (4):",
-      "  this IC week: ask 340.00 cr, bid 300.00 cr",
-      "  last IC week: ask 290.00 cr, bid 250.00 cr",
-      "  2 IC weeks ago: ask 280.00 cr, bid 230.00 cr",
-      "  3 IC weeks ago: ask 270.00 cr, bid 220.00 cr",
-    ];
+    hold(app, { "port.finance/market_history": series("volatiles", [[340, 300], [290, 250], [280, 230], [270, 220]]) });
     const r2 = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
     const sig2 = screen.getByLabelText("24-week market price signal");
@@ -6179,8 +6211,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(valBar.textContent).toContain("Est. Locker Value: 3,360.00 Cr");
     expect(valBar.textContent).toContain("Best Sell: Stickney Yards");
     expect(valBar.textContent).toContain("Arrears Due: 42.00cr");
-    await fireEvent.click(within(valBar).getByRole("button", { name: "Check Debts (+debts)" }));
-    expect(onCmd).toHaveBeenCalledWith("+debts");
+    await fireEvent.click(within(valBar).getByRole("button", { name: "Check Debts" }));
+    expect(screen.getByLabelText("open debts cards")).toBeTruthy();
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: /Cargo & Hold/ }));
+    await fireEvent.click(screen.getByRole("button", { name: /Port Locker/i }));
 
     // 2. Per-lot resale values appear in Port Locker list
     const lockerList = screen.getByLabelText("port locker transfer list");
@@ -6271,6 +6306,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     await fireEvent.input(targetInput, { target: { value: "lot#0123456789abcdef" } });
     expect(postBtn.disabled).toBe(false);
+    await fireEvent.click(postBtn);
     await fireEvent.click(postBtn);
     expect(onCmd).toHaveBeenCalledWith("+market/post lot#0123456789abcdef price=24700 days=7");
 
@@ -7041,11 +7077,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         ],
       },
     };
-    app.tacsim.marketHistoryLines = [
-      "House prices of metals here, by IC week, newest first (2):",
-      "  this IC week: ask 90.00cr, bid 85.00cr",
-      "  last IC week: ask 110.00cr, bid 105.00cr",
-    ];
+    hold(app, { "port.finance/market_history": series("metals", [[90, 85], [110, 105]]) });
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
@@ -7162,13 +7194,13 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         funded: true,
       },
     ];
-    app.tacsim.personalMarketLines = [
-      "Your listings:",
-      "#42 Refined Metals — 10 × 125.00cr [ceres]",
-      "#43 Volatiles — 5 × 35.00cr [ceres]",
-      "#44 Refined Metals — wanted 15 × 80.00cr [ceres]",
-      "You hold 3 of the 10 listings a seller may.",
-    ];
+    hold(app, {
+      "port.finance/my_listings": list(
+        ownListing({ id: 42, quantity: 10, unit_price_minor: 12_500 }),
+        ownListing({ id: 43, good: "volatiles", quantity: 5, unit_price_minor: 3_500 }),
+        ownListing({ id: 44, side: "bid", quantity: 15, unit_price_minor: 8_000 }),
+      ),
+    });
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     const desk = screen.getByLabelText("my listings and open quotes");
@@ -7201,22 +7233,29 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    (app.tacsim as unknown as { marketDepthLines: string[] }).marketDepthLines = [
-      "tacsim:metals in stickney",
-      "  last trade: 95.00cr   band: 88.00cr..112.00cr   volume (7 d): 14200.00cr",
-      "  depth: 90.00cr×30  94.00cr×10  102.00cr×40",
-    ];
+    const ask = (unit_price_minor: number, qty: number, cumulative_qty: number) => ({
+      unit_price_minor, qty, cumulative_qty, price_text: `${unit_price_minor / 100}.00cr`, grade: null, listing_count: 1,
+    });
+    const row = {
+      good: "metals", last_trade_minor: 9_500, band_low_minor: 8_800, band_high_minor: 11_200, traded_minor: 1_420_000,
+      asks: list(ask(9_000, 30, 30), ask(9_400, 10, 40), ask(10_200, 40, 80)),
+      whole_lots: list({ unit_price_minor: 8_800, qty: 5, price_text: "88.00cr", grade: null }),
+    };
+    hold(app, { "port.finance/order_depth": { ...list(row), window_utc_secs: 604_800 } });
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
     await fireEvent.click(screen.getByRole("button", { name: "Refined Metals" }));
 
+    await fireEvent.click(screen.getByRole("button", { name: "Public Depth" }));
+
     // 1. Visual Public Market Depth order-book ladder renders 7d tape, VWAP (96.50 Cr), and cumulative levels
     const ladder = screen.getByRole("region", { name: "public market depth ladder" });
-    expect(ladder.textContent).toContain("Public Depth — metals @ stickney");
-    expect(ladder.textContent).toContain("Last: 95.00cr");
-    expect(ladder.textContent).toContain("7d Band: 88.00cr–112.00cr");
-    expect(ladder.textContent).toContain("7d Vol: 14200.00cr");
+    expect(ladder.textContent).toContain("Public Depth — metals @ ceres");
+    expect(ladder.textContent).toContain("Last: 95.00 Cr");
+    expect(ladder.textContent).toContain("7d Band: 88.00 Cr–112.00 Cr");
+    expect(ladder.textContent).toContain("7d Vol: 14,200.00 Cr");
+    expect(ladder.textContent).toMatch(/88\.00cr\s*×5\s*sold whole/);
     expect(ladder.textContent).toContain("Depth: 80 units · VWAP 96.50 Cr");
     expect(ladder.textContent).toContain("90.00cr");
     expect(ladder.textContent).toContain("×30");
@@ -7224,11 +7263,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(ladder.textContent).toContain("cum 40");
     expect(ladder.textContent).toContain("cum 80");
 
-    // 2. Selecting remote venue Stickney emits cross-port +market/depth tacsim:metals market=stickney
-    onCmd.mockClear();
-    const venueSelect = screen.getByLabelText("public depth venue") as HTMLSelectElement;
-    await fireEvent.change(venueSelect, { target: { value: "stickney" } });
-    expect(onCmd).toHaveBeenCalledWith("+market/depth tacsim:metals market=stickney");
+    // 2. No command goes out, whatever is picked: another port's depth is its row of the daily bulletin.
+    await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
+    expect(onCmd).not.toHaveBeenCalled();
     r.unmount();
   });
 
@@ -7481,11 +7518,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade");
     app.tacsim.trade.creditsMinor = 150_000;
-    app.tacsim.personalMarketLines = [
-      "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
-      "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)",
-      "#703 5 × 50.00cr = 250.00cr — expired",
-    ];
+    hold(app, {
+      "port.finance/my_listings": list(),
+      "port.finance/my_orders": list(
+        ownOrder({ id: 701 }),
+        ownOrder({ id: 702, quantity: 8, total_minor: 80_000, total_text: "800.00cr" }),
+        ownOrder({ id: 703, state: "settled", total_minor: 25_000, total_text: "250.00cr" }),
+      ),
+    });
 
     // 1. Combined 1,800.00 Cr exceeds 1,500.00 Cr balance -> flags Short 300.00 Cr and disables Accept All Open
     const r1 = render(TacsimPortModals, { props: { app, onCmd } });
@@ -7726,19 +7766,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r.unmount();
   });
 
-  it("Review LQ-NR PR 1: server-authentic B-58 notice, B-63 bid_qty cap, B-64 remote round-trip guard, B-65 real order rows, and B-66 unit-mass hauls", async () => {
+  it("Review LQ-NR PR 1: B-63 bid_qty cap, B-64 remote round-trip guard, B-65 real order rows, and B-66 unit-mass hauls", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
-
-    // 1. B-58: Server +market/post usage error surfaces in My Market Desk
-    const app1 = makeApp(quests, "trade");
-    app1.tacsim.personalMarketLines = [
-      "Usage: +market/post <lot|#object> price=<minor> [days=<N>] [to=<who>]",
-    ];
-    const r1 = render(TacsimPortModals, { props: { app: app1, onCmd } });
-    const notice = screen.getByRole("alert", { name: "personal market server notice" });
-    expect(notice.textContent).toContain("Usage: +market/post");
-    r1.unmount();
 
     // 2. B-64: Round-trip loop starting at another port disables Queue Round-Trip button
     featureSwitches.tradeLoops = true;
@@ -7821,10 +7851,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const app2 = makeApp(quests, "trade");
     app2.tacsim.trade.creditsMinor = 0;
     app2.tacsim.trade.creditsText = "0.00cr";
-    app2.tacsim.personalMarketLines = [
-      "#801 5 × 100.00cr = 500.00cr — open (expires in 15m)",
-      "#802 5 × 100.00cr = 500.00cr — open (expires in 12m)",
-    ];
+    hold(app2, {
+      "port.finance/my_orders": list(
+        ownOrder({ id: 801, total_minor: 50_000, total_text: "500.00cr" }),
+        ownOrder({ id: 802, total_minor: 50_000, total_text: "500.00cr" }),
+      ),
+    });
     const r2 = render(TacsimPortModals, { props: { app: app2, onCmd } });
     const bar2 = screen.getByRole("status", { name: "open buyer quotes summary" });
     expect(bar2.textContent).toContain("Short 1,000.00 Cr (0.00 Cr avail)");
@@ -7978,134 +8010,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // The dialog's log says what stopped the run and how many orders were not sent (B-089).
     expect(app.tacsim.logStoppedBatch).toHaveBeenCalledWith("You may fly the Lark, not trade her hold.", expect.any(Number));
     expect(onCmd).toHaveBeenLastCalledWith("+ship/orders");
-  });
-
-  it("B-035 and B-036: another organizer's plan never fills the desk's draft, and consent names its draft", async () => {
-    const onCmd = vi.fn();
-    const app = makeApp(new QuestsStore(), "trade");
-    const own = [
-      "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1",
-      "Discard: +sortie/discard 1:1",
-    ];
-    const invited = [
-      "Draft 1, revision 1, organizer #42 — +sortie/plan 42:1",
-      "+sortie/accept 42:1:1:abcdef1234",
-      "+sortie/decline 42:1:1:abcdef1234",
-    ];
-    app.tacsim.sortiePlanningLines = own;
-    const first = render(TacsimPortModals, { props: { app, onCmd } });
-    const open = () => fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-    await open();
-    const discard = () => screen.getByRole("button", { name: "Discard Draft" }) as HTMLButtonElement;
-    expect(discard().disabled).toBe(false);
-    first.unmount();
-
-    app.tacsim.sortiePlanningLines = [...own, ...invited];
-    const second = render(TacsimPortModals, { props: { app, onCmd } });
-    await open();
-    for (const inspect of screen.getAllByRole("button", { name: "Inspect Plan" })) {
-      await fireEvent.click(inspect);
-      expect(discard().disabled).toBe(true);
-    }
-    const consent = screen.getByLabelText("signed sortie consent actions");
-    expect(consent.textContent).toContain("for draft #1 of organizer #42, revision 1");
-    second.unmount();
-
-    // A plan that offers nothing takes the earlier plan's consent off the screen.
-    app.tacsim.sortiePlanningLines = [...own, ...invited, ...own];
-    render(TacsimPortModals, { props: { app, onCmd } });
-    await open();
-    expect(screen.queryByLabelText("signed sortie consent actions")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Accept Assignment" })).toBeNull();
-    expect(discard().disabled).toBe(false);
-  });
-
-  it("B-035: the launch board acts on the player's own draft only, and asks again", async () => {
-    const onCmd = vi.fn();
-    const app = makeApp(new QuestsStore(), "trade");
-    // An invitation that bears the same numbers as the player's own draft.
-    const own = "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1";
-    const invited = "Draft 1, revision 1, organizer #42 — +sortie/plan 42:1";
-    let lines: string[] = [];
-    for (const line of [
-      own,
-      "Discard: +sortie/discard 1:1",
-      "Prepared detachment for draft 1, activation revision 3 (source draft revision 1, duty Mining).",
-      "Release: +sortie/deactivate 1:3",
-      // The list is read again, and the invitation comes last.
-      own,
-      invited,
-    ]) {
-      lines = foldSortieBoardLines(lines, line) ?? lines;
-    }
-    app.tacsim.sortieBoardLines = lines;
-    render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-    onCmd.mockClear();
-    const cards = [...screen.getByLabelText("sortie plan drafts").children] as HTMLElement[];
-    expect(cards.map((c) => c.textContent!.match(/Organizer #\d+/)![0])).toEqual(["Organizer #7", "Organizer #42"]);
-    const invitation = within(cards[1]!);
-    for (const act of [/Activate/, /Recovery/, /Discard/]) {
-      expect(invitation.queryByRole("button", { name: act })).toBeNull();
-    }
-    await fireEvent.click(within(cards[0]!).getByRole("button", { name: "Discard" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    expect(screen.getByText(/Press again to send: discards your draft #1, revision 1/)).toBeTruthy();
-    await fireEvent.click(within(cards[0]!).getByRole("button", { name: "Confirm Discard" }));
-    expect(onCmd.mock.calls).toEqual([["+sortie/discard 1:1"]]);
-
-    onCmd.mockClear();
-    const board = within(screen.getByLabelText("sortie roster and launch board"));
-    await fireEvent.click(board.getByRole("button", { name: "Release Roster" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(board.getByRole("button", { name: "Confirm Release" }));
-    expect(onCmd.mock.calls).toEqual([["+sortie/deactivate 1:3"]]);
-  });
-
-  it("B-035: an invitation's roster with the player's own numbers offers no act on their detachment", async () => {
-    const head = "Prepared detachment for draft 1, activation revision 1 (source draft revision 1, duty Mining).";
-    const own = [
-      "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1",
-      "Discard: +sortie/discard 1:1",
-      head,
-      "Slot 1: unit #88 — NPC #501.",
-      "Arrange NPC station: +sortie/seat 1:1=1",
-      "Inspect launch: +sortie/preflight 1:1",
-      "Release: +sortie/deactivate 1:1",
-    ];
-    // What the server prints to a slot holder who is not the organizer.
-    const theirs = [
-      "Draft 1, revision 1, organizer #42 — +sortie/plan 42:1",
-      head,
-      "Slot 1: unit #99 — player #7.",
-      "Slot 2: unit #98 — NPC #502.",
-      "Detachment IC chat: +sortie/chat 42:1:1",
-    ];
-    const acts = /^(Run Preflight|Preflight|Launch|Launch All|Seat NPC|Release Roster|Deactivate|Operation Status)$/;
-    const show = async (lines: string[]) => {
-      const app = makeApp(new QuestsStore(), "trade");
-      for (const line of lines) {
-        app.tacsim.sortieBoardLines = foldSortieBoardLines(app.tacsim.sortieBoardLines, line) ?? app.tacsim.sortieBoardLines;
-      }
-      app.tacsim.sortiePlanningLines = lines;
-      const r = render(TacsimPortModals, { props: { app, onCmd: vi.fn() } });
-      await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));
-      const board = screen.getByLabelText("sortie roster and launch board");
-      const text = board.textContent!;
-      const onBoard = within(board).queryAllByRole("button", { name: acts }).length;
-      await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-      const endOp = screen.getByRole("button", { name: "End Op" }) as HTMLButtonElement;
-      const canEnd = !endOp.disabled;
-      r.unmount();
-      return { text, onBoard, canEnd };
-    };
-    const mine = await show(own);
-    expect(mine.onBoard).toBe(6);
-    expect(mine.canEnd).toBe(true);
-    const shown = await show([...own, ...theirs]);
-    expect(shown.text).toContain("Unit #99");
-    expect(shown.onBoard).toBe(0);
-    expect(shown.canEnd).toBe(false);
   });
 
   it("Wave NV: 28-recipe Works & 17-hull Shipyard workbench supports category filters, refining chains, BoM quote drawer, per-good buy, org commissioning, Stickney fund, and rig stow handoff", async () => {
@@ -8320,7 +8224,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave NX: Post Buy Bid composer, Lot Inspector & operations, Listing Show / Vendor Directory, OTC/Org Post Ask, and Direct Locker Selling", async () => {
+  it("Wave NX: Post Buy Bid composer, Lot Inspector & operations, Listing Show, OTC/Org Post Ask, and Direct Locker Selling", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade", {
@@ -8365,6 +8269,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         unitPriceText: "240.00cr",
         funded: true,
         isPersonal: true,
+        isPrivate: true,
       },
     ];
     app.tacsim.inventoryLotsLines = [
@@ -8374,12 +8279,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       "lot#0123456789abcdef — 10 metals (grade 75) at vault#101, lineage depth 2",
       "  origin: tacsim/extract/abcd1234",
     ];
-    app.tacsim.marketDirectoryLines = [
-      "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
-      "  supply: a standing bid, escrowed; the bidder buys this",
-      "#12 Occator Smelter — ceres",
-    ];
-
     const sellSpy = vi.fn();
     (app.tacsim as unknown as { sellListing: typeof sellSpy }).sellListing = sellSpy;
     const r = render(TacsimPortModals, { props: { app, onCmd } });
@@ -8395,7 +8294,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.input(screen.getByLabelText("buy bid private seller"), { target: { value: "Sera" } });
     await fireEvent.input(screen.getByLabelText("buy bid venue"), { target: { value: "ceres" } });
     onCmd.mockClear();
+    vi.mocked(app.tacsim.requestPortTrade).mockClear();
     await fireEvent.click(within(bidBox).getByRole("button", { name: "Post Buy Bid" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await fireEvent.click(within(bidBox).getByRole("button", { name: "Confirm Buy Bid (800.00 Cr)" }));
+    expect(app.tacsim.requestPortTrade).toHaveBeenCalledTimes(1);
     expect(onCmd).toHaveBeenCalledWith(
       "+market/bid tacsim:metal_ore qty=10 price=8000 into=202 days=5 to=Sera market=ceres",
     );
@@ -8418,6 +8321,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const postForm = screen.getByLabelText("post personal market listing");
     onCmd.mockClear();
     await fireEvent.click(within(postForm).getByRole("button", { name: "Post Ask" }));
+    await fireEvent.click(within(postForm).getByRole("button", { name: "Confirm Ask" }));
     expect(onCmd).toHaveBeenCalledWith(
       "+market/post lot#0123456789abcdef price=25000 days=7 to=Vex as=house_kestrel market=stickney",
     );
@@ -8441,10 +8345,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(lotsBox).getByRole("button", { name: "Confirm Dissolve" }));
     expect(onCmd).toHaveBeenCalledWith("@inv/dissolve lot#0123456789abcdef");
 
-    // 3. Listing Detail & Vendor Directory cards + Vendors query
-    const dirBox = screen.getByLabelText("listing details and market vendors");
+    // 3. Listing Detail card
+    await fireEvent.click(screen.getByRole("button", { name: "?" }));
+    const dirBox = screen.getByLabelText("listing details");
+    expect(dirBox.textContent).toContain("PRIVATE OTC");
     expect(dirBox.textContent).toContain("Supply: a standing bid, escrowed; the bidder buys this");
-    expect(dirBox.textContent).toContain("#12 Occator Smelter [ceres]");
 
     // 4. Direct Sell From Locker toggle on Standing Bids -> passes locker vaultId 202
     const srcGroup = screen.getByRole("group", { name: "bid sell source vault" });
@@ -8518,6 +8423,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       },
     };
 
+    const toStickneyRoute = { venue: "stickney", body: "phobos", to: "phobos", loaded: { burn_t: 18, crew_days: 12 } };
+    Object.assign(app, { chart: { frame: { chart: { routes: [toStickneyRoute] } } } });
     const r = render(TacsimPortModals, { props: { app, onCmd } });
 
     // 1. Remote Quote button on Exchange Ask emits `+market/quote 301=1 remote`
@@ -8528,13 +8435,14 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // 2. Spread Matrix shows route days, fuel cost, Net cr/day, Refining upgrade hint, Net cr/day sort, and 2-click Load Plan
     await fireEvent.click(screen.getByRole("button", { name: /Spreads \(2\)/i }));
     const spreadBox = screen.getByLabelText("multi-port bulletin spread matrix");
-    expect(spreadBox.textContent).toContain("cr/d)");
+    // The chart of Ceres shows the way to Stickney, and not the one from there to Deimos.
+    const [toStickney, toDeimos] = [...spreadBox.querySelectorAll(".spread-matrix-row")].map((row) => row.textContent);
+    expect(toStickney).toContain("cr/d)");
+    expect(toDeimos).toContain("Industrial Parts");
+    expect(toDeimos).not.toContain("cr/d)");
     expect(spreadBox.textContent).toContain("Refine → Structural Alloys");
-
-    // Switch sort to Net cr/day -> 1-day Stickney->Deimos industrial_parts beats 11.5-day Ceres->Stickney metals on cr/day!
     await fireEvent.click(within(spreadBox).getByRole("button", { name: "Sort: Net cr/day" }));
-    const rows = spreadBox.querySelectorAll(".spread-matrix-row");
-    expect(rows[0]?.textContent).toContain("Industrial Parts");
+    expect(spreadBox.querySelector(".spread-matrix-row")?.textContent).toContain("Metals");
 
     // 2-click Load Plan on Ceres->Stickney metals queues +ship/order buy first
     onCmd.mockClear();
@@ -8544,20 +8452,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(within(spreadBox).getByRole("button", { name: "Confirm Load Plan" }));
     expect(onCmd).toHaveBeenCalledWith("+ship/order buy metals 20 max=210 short=hold");
 
-    // 3. 24-Week History includes Raw Ores & Munitions and honors Venue selection
+    // 3. 24-Week History includes Raw Ores & Munitions, and the venue is of the depth alone
     await fireEvent.click(screen.getByRole("button", { name: "24-Week History" }));
-    onCmd.mockClear();
-    await fireEvent.change(screen.getByLabelText("public depth venue"), { target: { value: "stickney" } });
-    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:volatiles market=stickney");
-    expect(onCmd).toHaveBeenCalledWith("+market/depth tacsim:volatiles market=stickney");
-
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Metal Ore" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:metal_ore market=stickney");
-
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Space Torpedoes" }));
-    expect(onCmd).toHaveBeenCalledWith("+market/history tacsim:torpedo market=stickney");
+    for (const [name, good] of [["Metal Ore", "metal_ore"], ["Space Torpedoes", "torpedo"]]) {
+      await fireEvent.click(screen.getByRole("button", { name }));
+      expect(app.portFeeds.show).toHaveBeenLastCalledWith("port.finance", ["market_history"], { good });
+    }
 
     // 4. Jobs Board supports Crew Hiring filter and multi-venue board scanning
     await fireEvent.click(screen.getByRole("button", { name: "Jobs & Crew" }));

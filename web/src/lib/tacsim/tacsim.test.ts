@@ -58,7 +58,6 @@ import {
 } from "./spatial";
 import {
   applyNpcAddressPrefill,
-  beginOneClickBuy,
   classifyFlipBurnPhase,
   classifyInventoryCategory,
   computeCorridorLightLagSeconds,
@@ -87,7 +86,6 @@ import {
   pickBestFundedVendorBid,
   pickCheapestVendorAsk,
   PORT_TRADE_FEED,
-  resolvePendingQuoteFromFeed,
   resolveUnambiguousNpcAddressName,
   supportsKirkwoodViaOption,
   TACSIM_CONTENT_FEED,
@@ -104,6 +102,7 @@ import {
   pickNextOrbitalRock,
   rankOrbitalClusterAssays,
 } from "./space-fire";
+import { combatRow, OWN_SHIP, rowShip } from "./combatRow.fixture";
 import { computeProceduralWaveformSamples } from "./audio";
 import ContextActionBar from "../../components/ContextActionBar.svelte";
 import {
@@ -402,7 +401,7 @@ describe("Corridor destinations (48e L8, clients:G7)", () => {
 });
 
 describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
-  it("C-19 & W3D-H4 & H-40: decodes LIVE client_sync.rs port.trade schema (berth, open_quotes, stowage.items, next_after)", () => {
+  it("C-19 & W3D-H4 & H-40: decodes LIVE client_sync.rs port.trade schema (berth, stowage.items, next_after)", () => {
     const goods = parseGoodsJson(readRepoContent("market/goods.json"));
     expect(goods.size).toBeGreaterThanOrEqual(6);
 
@@ -444,7 +443,6 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
           },
         ],
         next_after: 52,
-        open_quotes: [],
         ship: {
           hull_id: "#99",
           hull_name: "Salt Moth",
@@ -523,61 +521,32 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     // 500 Cr / 100 Cr per t = 5 t affordable
     expect(computeMaxFitQuantity(ask, goods, feed1.stowage, feed1.creditsMinor)).toBe(5);
 
-    const started = beginOneClickBuy(ask, 4, 1_000)!;
-    expect(started.quoteCommand).toBe("+market/quote 41=4");
-
-    // Live `open_quotes` key with `quote_id` & `quantity` auto-accepts when <= maxUnitPriceMinor
-    const withGoodQuote = decodePortTradeFeed(
-      {
-        open_quotes: [
-          {
-            quote_id: 901,
-            listing_id: 41,
-            good: "volatiles",
-            market: "ceres",
-            quantity: 4,
-            unit_price_minor: 10_000,
-            total_minor: 40_000,
-          },
-        ],
-      },
-      goods,
-      feed1,
-    );
-    const okRes = resolvePendingQuoteFromFeed(withGoodQuote, started.latch, 1_500);
-    expect(okRes.acceptCommand).toBe("+market/accept 901");
-    expect(okRes.priceWarning).toBeNull();
-
-    // Quote whose price moved above maxUnitPriceMinor refuses auto-accept and warns
-    const withMovedQuote = decodePortTradeFeed(
-      {
-        open_quotes: [
-          { quote_id: 902, listing_id: 41, quantity: 4, unit_price_minor: 13_500, total_minor: 54_000 },
-        ],
-      },
-      goods,
-      feed1,
-    );
-    const warnRes = resolvePendingQuoteFromFeed(withMovedQuote, started.latch, 1_500);
-    expect(warnRes.acceptCommand).toBeNull();
-    expect(warnRes.priceWarning).toContain("Quote #902 moved");
+    // An answer with other sections leaves the board and its pages as they were.
+    const berthOnly = decodePortTradeFeed({ venue: "ceres", port_name: "Ceres Freeport", berth: null }, goods, feed1);
+    expect(berthOnly).toMatchObject({ asks: feed1.asks, hasMore: true, nextAfterId: 52, berth: null });
+    // In another port that board is no longer there to buy from, and neither is the locker.
+    const elsewhere = decodePortTradeFeed({ venue: "stickney", port_name: "Stickney Yards", berth: null }, goods, {
+      ...feed1,
+      locker: { open: true } as never,
+    });
+    expect(elsewhere).toMatchObject({ asks: [], bids: [], hasMore: false, nextAfterId: null, locker: null });
 
     // H-40 & 48e L8 (clients:G7): all 13 canonical corridor venue IDs (doc 50 cut OP.1 adds
     // isidis) and dynamic dock target
     expect(CORRIDOR_DESTINATIONS.map((d) => d.id)).toEqual([
       "ceres",
-      "stickney",
-      "luna",
       "deimos",
+      "isidis",
+      "luna",
+      "stickney",
       "titan",
-      "commons",
-      "kerwan",
       "ahuna",
+      "commons",
       "juling",
+      "kerwan",
       "occator",
       "rheasilvia",
       "urvara",
-      "isidis",
     ]);
     expect(resolveDynamicDockTarget({ cockpitSiteId: "stickney_yards" })).toBe("stickney");
     expect(resolveDynamicDockTarget({ stationPackId: "neighborhood.aitken_highport" })).toBe("luna");
@@ -588,7 +557,7 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     expect(helmActions.some((a) => a.action === "+helm/dock stickney")).toBe(true);
   });
 
-  it("decodes a real port.trade frame, computes MAX FIT, and guards 1-click Quote-to-Accept", () => {
+  it("decodes a real port.trade frame and computes MAX FIT", () => {
     const goods = parseGoodsJson(readRepoContent("market/goods.json"));
     expect(goods.size).toBeGreaterThanOrEqual(6);
 
@@ -613,9 +582,6 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     expect(ask.itemName).toBe(askRow.good_label);
     expect(ask.vendorName).toBe(askRow.vendor_name);
     expect(feed1.bids.find((b) => b.listingId === bidRow.id)?.quantity).toBe(bidRow.available_qty);
-    expect(feed1.quotes.map((q) => q.quoteId)).toEqual(
-      (frame.open_quotes as Array<Record<string, any>>).map((q) => q.quote_id),
-    );
     expect(feed1.hullName).toBe(frame.ship.hull_name);
     expect(feed1.hullId).toBe(frame.ship.hull_id);
     expect(feed1.stowage.cargoMaxKg).toBe(Math.max(1, stow.cargo_limit_kg));
@@ -636,26 +602,6 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
     expect(computeMaxFitQuantity(ask, goods, feed1.stowage, feed1.creditsMinor)).toBeLessThanOrEqual(
       expectFit,
     );
-
-    const started = beginOneClickBuy(ask, 4, 1_000, feed1.quotes)!;
-    expect(started.quoteCommand).toBe(`+market/quote ${ask.listingId}=4`);
-
-    // Matching quote at <= maxUnitPriceMinor auto-accepts
-    const quoteRow = (price: number, id: number) => ({
-      open_quotes: [
-        { quote_id: id, listing_id: ask.listingId, quantity: 4, unit_price_minor: price, total_minor: price * 4 },
-      ],
-    });
-    const withGoodQuote = decodePortTradeFeed(quoteRow(ask.unitPriceMinor, 901), goods, feed1);
-    const okRes = resolvePendingQuoteFromFeed(withGoodQuote, started.latch, 1_500);
-    expect(okRes.acceptCommand).toBe("+market/accept 901");
-    expect(okRes.priceWarning).toBeNull();
-
-    // Quote whose price moved above maxUnitPriceMinor refuses auto-accept and warns
-    const withMovedQuote = decodePortTradeFeed(quoteRow(ask.unitPriceMinor + 3_500, 902), goods, feed1);
-    const warnRes = resolvePendingQuoteFromFeed(withMovedQuote, started.latch, 1_500);
-    expect(warnRes.acceptCommand).toBeNull();
-    expect(warnRes.priceWarning).toContain("Quote #902 moved");
   });
 
   it("mounts TacsimSceneDeck & Port Exchange modal inside Game without breaking the single command box", async () => {
@@ -1259,104 +1205,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     dispose: () => {},
     toneMapping: 0 as unknown as import("three").ToneMapping,
     toneMappingExposure: 1,
-  });
-
-  it("Item 1 [P1]: rejects pre-existing or larger quotes and auto-accepts only a fresh exact quote within authorized max total", () => {
-    const sentCommands: string[] = [];
-    const store = new TacsimPortStore({
-      hasPanel: () => true,
-      subscribePanel: () => true,
-      sendCommand: (line) => sentCommands.push(line),
-      selfCharacterId: () => "#10",
-    });
-
-    // Existing open quote #2 for 100 units of listing #41 at 100.00 Cr/t (10,000 Cr total)
-    store.observePortTrade({
-      venue: "ceres",
-      balance_minor: 5_000_000,
-      listings: [
-        {
-          id: 41,
-          side: "ask",
-          good: "volatiles",
-          good_label: "water ice",
-          vendor_name: "Occator Ice",
-          unit_price_minor: 10_000,
-          available_qty: 200,
-        },
-      ],
-      open_quotes: [
-        {
-          quote_id: 2,
-          listing_id: 41,
-          quantity: 100,
-          unit_price_minor: 10_000,
-          total_minor: 1_000_000,
-        },
-      ],
-    });
-    const ask = store.trade.asks[0]!;
-    expect(store.trade.quotes).toHaveLength(1);
-
-    // User clicks Buy 1 unit on listing #41
-    store.buyListing(ask, 1);
-    expect(sentCommands).toEqual(["+market/quote 41=1"]);
-
-    // Feed arrives still carrying only old 100-unit quote #2 -> MUST NOT accept #2!
-    store.observePortTrade({
-      open_quotes: [
-        {
-          quote_id: 2,
-          listing_id: 41,
-          quantity: 100,
-          unit_price_minor: 10_000,
-          total_minor: 1_000_000,
-        },
-      ],
-    });
-    expect(sentCommands).toEqual(["+market/quote 41=1"]);
-
-    // Even if a pre-existing quote has the exact same listingId & quantity, it must NOT be accepted
-    const preSameQtyLatch = beginOneClickBuy(ask, 1, 1_000, [{ quoteId: 2 }])!.latch;
-    const staleSameQtySnap = decodePortTradeFeed(
-      {
-        open_quotes: [
-          { quote_id: 2, listing_id: 41, quantity: 1, unit_price_minor: 10_000, total_minor: 10_000 },
-        ],
-      },
-      store.goodsById,
-      store.trade,
-    );
-    expect(resolvePendingQuoteFromFeed(staleSameQtySnap, preSameQtyLatch, 1_200)).toEqual({
-      acceptCommand: null,
-      priceWarning: null,
-      clearLatch: false,
-    });
-
-    // Fresh quote #3 with inflated total_minor (> authorizedMaxTotal) must warn and NOT accept
-    const inflatedSnap = decodePortTradeFeed(
-      {
-        open_quotes: [
-          { quote_id: 2, listing_id: 41, quantity: 100, unit_price_minor: 10_000, total_minor: 1_000_000 },
-          { quote_id: 3, listing_id: 41, quantity: 1, unit_price_minor: 10_000, total_minor: 15_000 },
-        ],
-      },
-      store.goodsById,
-      store.trade,
-    );
-    const inflatedRes = resolvePendingQuoteFromFeed(inflatedSnap, preSameQtyLatch, 1_200);
-    expect(inflatedRes.acceptCommand).toBeNull();
-    expect(inflatedRes.priceWarning).toContain("Quote #3 moved");
-    expect(inflatedRes.clearLatch).toBe(true);
-
-    // Fresh quote #4 for 1 unit at 10,000 minor total arrives alongside old quote #2 -> accepts ONLY #4!
-    store.observePortTrade({
-      open_quotes: [
-        { quote_id: 2, listing_id: 41, quantity: 100, unit_price_minor: 10_000, total_minor: 1_000_000 },
-        { quote_id: 4, listing_id: 41, quantity: 1, unit_price_minor: 10_000, total_minor: 10_000 },
-      ],
-    });
-    expect(sentCommands).toEqual(["+market/quote 41=1", "+market/accept 4"]);
   });
 
   it("Item 2 [P2]: cold web port immediately swaps Ceres fallback to Stickney Yards when Stickney pack arrives", () => {
@@ -2547,21 +2395,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         atlas: { pack: "neighborhood.ceres_freeport", entry: "room.c05_registry" },
       },
     } as RoomView);
-    app.quests.applyFrame({
-      room_id: "#10",
-      room_name: "Registry",
-      room_markers: [
+    app.quests.applyMarks({ room_id: "#10", marks: [
         {
           npc_id: "#55",
           npc_name: "Ilse Oduya-Brandt",
           marker: "in_progress",
-          symbol: "?",
           quest_key: "q.prov",
-          quest_title: "Stock the Locker and Tanks",
+          title: "Stock the Locker and Tanks",
           category: "guided",
-          quest_count: 1,
+          count: 1,
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      room_id: "#10",
+      room_name: "Registry",
       active: [
         {
           key: "q.prov",
@@ -2644,7 +2491,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#17",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -2691,7 +2537,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#30",
       room_name: "Freeport Commons",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -2722,22 +2567,21 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       webSocketFactory: (u) => new FakeSocket(u),
       random: () => 1,
     });
-    app.quests.applyFrame({
-      schema: 1,
-      room_id: "#10",
-      room_name: "Port Watch Arrivals",
-      room_markers: [
+    app.quests.applyMarks({ room_id: "#10", marks: [
         {
           npc_id: "#42",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: "q.enroll",
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
-          quest_count: 1,
+          count: 1,
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      schema: 1,
+      room_id: "#10",
+      room_name: "Port Watch Arrivals",
       available: [
         {
           key: "q.enroll",
@@ -2841,7 +2685,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#10",
       room_name: "Ceres Concourse",
-      room_markers: [],
       available: [],
       active: [
         {
@@ -2915,7 +2758,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       schema: 1,
       room_id: "#50",
       room_name: "M/V Starling - Bridge",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -3167,30 +3009,28 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.view3dOpen = true;
     app.tacsim.isAboardShip = false;
     app.tacsim.seatedAtBridgeHelm = false;
-    app.quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    app.quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#99",
           npc_name: "Harbor Clerk",
           marker: "available",
-          symbol: "!",
           quest_key: "side.offer",
-          quest_title: "Side Offer",
+          title: "Side Offer",
           category: "optional",
         },
         {
           npc_id: "#18",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       active: [],
       available: [],
       completed: [],
@@ -3205,11 +3045,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(turnInPill.textContent).toContain("First Papers at the Registry");
 
     // Between Steps 1 and 2 with no markers in room -> 3D HUD renders Next Guided (2/7) pill
+    app.quests.applyMarks({ room_id: "#10", marks: [] });
     app.quests.applyFrame({
       schema: 1,
       room_id: "#10",
       room_name: "Port Watch Arrivals",
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -3542,20 +3382,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 2. Idle in station room with multi-quest NPC marker -> appends (+2 more)
     app.tacsim.isAboardShip = false;
-    app.quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    app.quests.applyMarks({ marks: [
         {
           npc_id: "#18",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          symbol: "!",
           quest_key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
-          quest_title: "Stock the Locker and Tanks",
+          title: "Stock the Locker and Tanks",
           category: "guided",
-          quest_count: 3,
+          count: 3,
         },
-      ],
+      ] });
+    app.quests.applyFrame({
+      schema: 1,
       active: [],
       available: [],
       completed: [],
@@ -3564,10 +3403,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const multiPill = screen.getByRole("button", { name: /Ilse Oduya-Brandt/i });
     expect(multiPill.textContent).toContain("(+2 more)");
 
+    app.quests.applyMarks({ marks: [] });
     // 3. Between Steps 3 and 4 while still docked at Ceres -> shows off-port Sail cue and opens Completed tab
     app.quests.applyFrame({
       schema: 1,
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -3587,7 +3426,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.quests.closeModals();
     app.quests.applyFrame({
       schema: 1,
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -4587,6 +4425,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const directBuyBtn = screen.getByRole("button", { name: /Buy 70 reaction mass \(2800\.00cr\)/i });
     expect(screen.getByRole("button", { name: /Open Shop \(Buy & Sell\)/i })).toBeTruthy();
     await fireEvent.click(directBuyBtn);
+    await fireEvent.click(directBuyBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=70 go max=280000"))).toBe(true);
     app.tacsim.closeModal();
@@ -5015,6 +4854,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     );
     app.chart.applyKeyframe(realSkyChart);
 
+    // The next purchase waits for the board after this one, so every question is answered at once here.
+    vi.spyOn(app.portFeeds, "view").mockReturnValue({ state: "data", data: {}, frame: {}, old: false, trouble: null });
     // 1. Rosalind vendor modal with 20/80t fuel offers Top Up +50 (NOT overflowing 70t!)
     app.tacsim.openNpcModal({
       id: "npc.rosalind",
@@ -5026,6 +4867,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await vi.dynamicImportSettled();
     const topUpBtn = screen.getByRole("button", { name: /Top Up \+50 Reaction Mass \(2000\.00cr\)/i });
     await fireEvent.click(topUpBtn);
+    await fireEvent.click(topUpBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=50 go max=200000"))).toBe(true);
 
@@ -5034,7 +4876,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     const banner = screen.getByRole("status", { name: "route supply top-up" });
     expect(banner.textContent).toContain("Top Up +30t Fuel");
-    await fireEvent.click(screen.getByRole("button", { name: /Top Up \+30t Fuel/i }));
+    for (const press of [1, 2]) {
+      await fireEvent.click(screen.getByRole("button", { name: /Top Up \+30t Fuel/i }));
+      expect(socket.sent.some((raw) => raw.includes("+market/buy #42=30"))).toBe(press === 2);
+    }
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #42=30 go max=120000"))).toBe(true);
 
@@ -5263,16 +5108,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           kind: "keyframe",
           data: {
             schema: 1,
-            room_markers: [
-              {
-                npc_id: "#11",
-                npc_name: "Maren Halvorsen",
-                marker: "available",
-                symbol: "!",
-                quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-                quest_title: "Charter a Hull",
-              },
-            ],
             active: [],
             available: [
               {
@@ -5932,6 +5767,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const loadBtn = screen.getByRole("button", { name: /Load 20 Metals \(4000\.00cr\)/i });
     await fireEvent.click(loadBtn);
+    await fireEvent.click(loadBtn);
     await tick();
     expect(socket.sent.some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
 
@@ -6228,7 +6064,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(stickneyPayout).toEqual({
       destLabel: "Stickney Yards",
       totalTonnes: 40,
-      estGrossMinor: 990000,
+      estGrossMinor: 1040000,
       itemSummary: "30t Metals + 10t Water Ice",
     });
     expect(
@@ -6249,7 +6085,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     ).toEqual({
       destLabel: "Ceres Freeport",
       totalTonnes: 15,
-      estGrossMinor: 825000,
+      estGrossMinor: 860000,
       itemSummary: "10t Yard Fittings + 5t Alloys",
     });
 
@@ -6328,7 +6164,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await vi.dynamicImportSettled();
 
     const preflight = screen.getByRole("status", { name: "selected route preflight summary" });
-    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~9900cr (cost unknown) at Stickney Yards");
+    expect(preflight.textContent).toContain("Cargo: 30t Metals + 10t Water Ice → Est. ~10400cr (cost unknown) at Stickney Yards");
 
     const resupplyBtn = screen.getByRole("button", { name: /Step Ashore to Resupply \(\+ship\/leave\)/i });
     await fireEvent.click(resupplyBtn);
@@ -6562,6 +6398,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const beforeCount = socket.sent.length;
     const buyAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    await fireEvent.click(buyAllBtn);
     await fireEvent.click(buyAllBtn);
     await tick();
     // Review B-154 / B-150: Fuel dispatches first; Stores waits for server "Queued." -> "Done."
@@ -6847,8 +6684,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: () => {} } });
     await vi.dynamicImportSettled();
 
+    // The next purchase waits for the board after this one, so every question is answered at once here.
+    vi.spyOn(app.portFeeds, "view").mockReturnValue({ state: "data", data: {}, frame: {}, old: false, trouble: null });
     const rosalindBefore = socket.sent.length;
     const rosalindBtn = screen.getByRole("button", { name: /Top Up \+40 Reaction Mass · Route-Ready \(1600\.00cr\)/i });
+    await fireEvent.click(rosalindBtn);
     await fireEvent.click(rosalindBtn);
     await tick();
     expect(socket.sent.slice(rosalindBefore).some((raw) => raw.includes("+market/buy #42=40 go max=160000"))).toBe(true);
@@ -6865,6 +6705,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     const margitBefore = socket.sent.length;
     const margitBtn = screen.getByRole("button", { name: /Buy 20 Metals · fuel reserved \(4000\.00cr\)/i });
+    await fireEvent.click(margitBtn);
     await fireEvent.click(margitBtn);
     await tick();
     expect(socket.sent.slice(margitBefore).some((raw) => raw.includes("+market/buy #201=20 go max=400000"))).toBe(true);
@@ -7030,7 +6871,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const readyDepartBtn = screen.getByRole("button", { name: /Depart → Stickney Yards/i });
     expect(readyDepartBtn.getAttribute("data-tone")).not.toBe("ready");
 
-    // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~9900cr
+    // 3. Loaded with 30t Metals + 10t Water Ice -> Ready pill shows Cargo ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -7058,7 +6899,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     const loadedReadyPill = screen.getByRole("status", { name: "live route fuel preflight" });
-    expect(loadedReadyPill.textContent).toContain("Cargo ~9900cr");
+    expect(loadedReadyPill.textContent).toContain("Cargo ~10400cr");
     expect(loadedReadyPill.textContent).not.toContain("Hold empty");
 
     // 4. Transitioning under_way -> docked at Stickney suppresses outbound preflight and shows Arrival Payday handoff
@@ -7106,7 +6947,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.queryByRole("status", { name: "live route fuel preflight" })).toBeNull();
     const arrivalStrip = screen.getByRole("status", { name: "voyage arrival handoff" });
     expect(arrivalStrip.textContent).toContain("Docked at Stickney Yards");
-    expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~9900cr) ashore");
+    expect(arrivalStrip.textContent).toContain("Sell 30t Metals + 10t Water Ice (~10400cr) ashore");
     deck.unmount();
   });
 
@@ -7187,6 +7028,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 2. Standard Exchange Ask Buy button dispatches 1-click atomic +market/buy (not legacy +market/quote)
     const beforeBuy = socket.sent.length;
     const buyRowBtn = screen.getByRole("button", { name: /^Buy 10 t$/i });
+    await fireEvent.click(buyRowBtn);
+    // Spending names the total and asks again (Q-53-7).
+    expect(socket.sent.length).toBe(beforeBuy);
+    expect(document.body.textContent).toContain("Press again to send: pays 400.00 Cr");
     await fireEvent.click(buyRowBtn);
     await tick();
     const afterBuy = socket.sent.slice(beforeBuy);
@@ -7275,7 +7120,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. Orbital Cruise HUD shows hauling manifest payday + remaining fuel/stores
     const manifest = screen.getByLabelText("orbital transit manifest");
-    expect(manifest.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(manifest.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(manifest.textContent).toContain("Fuel 38t · Stores 9d");
 
     // 2. Switching to Bridge Interior keeps Orbital Cruise View button + shows live cabin transit status pill
@@ -7285,12 +7130,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const cabinPill = screen.getByRole("status", { name: "cabin transit status" });
     expect(cabinPill.textContent).toContain("Flip turnover 50%");
     expect(cabinPill.textContent).toContain("→ Stickney Yards");
-    expect(cabinPill.textContent).toContain("Cargo ~9900cr");
+    expect(cabinPill.textContent).toContain("Cargo ~10400cr");
 
-    // 3. Seating at Bridge Visor includes Cargo ~9900cr in visor title bar
+    // 3. Seating at Bridge Visor includes Cargo ~10400cr in visor title bar
     app.tacsim.seatedAtBridgeHelm = true;
     await tick();
-    expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~9900cr");
+    expect(deck.container.querySelector(".visor-title")?.textContent).toContain("Cargo ~10400cr");
     deck.unmount();
   });
 
@@ -7374,6 +7219,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 2. Inline 1-click Top Up All button sits right inside Sailing Plan preflight strip & paces both atomic buys (B-154)
     const before = socket.sent.length;
     const topUpAllBtn = screen.getByRole("button", { name: /Top Up All \(1630\.00cr\)/i });
+    await fireEvent.click(topUpAllBtn);
     await fireEvent.click(topUpAllBtn);
     await tick();
     let after = socket.sent.slice(before);
@@ -7539,7 +7385,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(readyStrip.textContent).toContain("Fuel 55/50t");
     expect(readyStrip.textContent).toContain("Stores 10/5d");
     expect(readyStrip.textContent).toContain("~4h 08m real");
-    expect(readyStrip.textContent).toContain("Cargo ~9900cr");
+    expect(readyStrip.textContent).toContain("Cargo ~10400cr");
 
     await fireEvent.click(screen.getByRole("button", { name: /Board Ship \(\+ship\/board\)/i }));
     expect(cmds).toContain("+ship/board");
@@ -7603,7 +7449,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.chart.applyKeyframe(realSkyChart);
     app.tacsim.selectedDestination = "stickney";
 
-    // 1. Docked at Stickney carrying 30t Metals + 10t Water Ice -> Airlock & Bridge show emerald Step Ashore — Sell ~9900cr
+    // 1. Docked at Stickney carrying 30t Metals + 10t Water Ice -> Airlock & Bridge show emerald Step Ashore — Sell ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "",
@@ -7632,7 +7478,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: (c) => cmds.push(c) } });
     await tick();
 
-    const sellAirlockBtn = screen.getByRole("button", { name: "Step Ashore — Sell ~9900cr" });
+    const sellAirlockBtn = screen.getByRole("button", { name: "Step Ashore — Sell ~10400cr" });
     expect(sellAirlockBtn.getAttribute("data-tone")).toBe("ready");
     await fireEvent.click(sellAirlockBtn);
     expect(cmds).toContain("+ship/leave");
@@ -7807,7 +7653,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.closeModal();
     await tick();
 
-    // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Sell ~9900cr ashore emits +ship/leave
+    // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Sell ~10400cr ashore emits +ship/leave
     app.tacsim.isAboardShip = true;
     app.tacsim.ambient.docked = true;
     app.tacsim.ambient.port = "stickney";
@@ -7838,7 +7684,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     const cueSell = screen.getByLabelText("minimap corridor status cue");
     expect(cueSell.classList.contains("ready")).toBe(true);
-    expect(cueSell.textContent).toContain("Sell ~9900cr ashore");
+    expect(cueSell.textContent).toContain("Sell ~10400cr ashore");
     await fireEvent.click(cueSell);
     expect(cmds).toContain("+ship/leave");
 
@@ -8012,7 +7858,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.activeModal).toBe("trade");
     app.tacsim.closeModal();
 
-    // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail → Stickney Yards (~4h 08m real) with Cargo ~9900cr
+    // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail → Stickney Yards (~4h 08m real) with Cargo ~10400cr
     app.tacsim.observePortTrade({
       enabled: true,
       venue: "ceres",
@@ -8041,10 +7887,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sailEntry?.label).toContain("Sail → Stickney Yards (~4h 08m real)");
     expect(sailEntry?.questTone).not.toBe("ready");
     expect(sailEntry?.detail).toContain("Empty hull: Fuel");
-    expect(sailEntry?.detail).toContain("Cargo ~9900cr (30t Metals + 10t Water Ice)");
+    expect(sailEntry?.detail).toContain("Cargo ~10400cr (30t Metals + 10t Water Ice)");
     expect(sailEntry?.insert).toBe("+ship/plan stickney");
 
-    // 3. Docked aboard at Stickney Yards carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~9900cr
+    // 3. Docked aboard at Stickney Yards carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~10400cr
     app.tacsim.isAboardShip = true;
     app.tacsim.ambient.port = "stickney";
     app.tacsim.observePortTrade({
@@ -8072,7 +7918,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.paletteQuery("/sell");
     const sellAshore = app.paletteEntries.find((e) => e.questAction?.key === "corridor.sell_ashore");
     expect(sellAshore).toBeDefined();
-    expect(sellAshore?.label).toContain("Step Ashore — Sell ~9900cr");
+    expect(sellAshore?.label).toContain("Step Ashore — Sell ~10400cr");
     expect(sellAshore?.insert).toBe("+ship/leave");
 
     // 4. Under Way -> Voyage → Stickney Yards with hauling payout
@@ -8112,7 +7958,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const voyEntry = app.paletteEntries.find((e) => e.questAction?.key === "corridor.voyage");
     expect(voyEntry).toBeDefined();
     expect(voyEntry?.label).toContain("Voyage → Stickney Yards (35%");
-    expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(voyEntry?.detail).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     expect(voyEntry?.insert).toBe("+ship/orders");
   });
 
@@ -9548,9 +9394,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   it("Wave A: classifies silent background UI queries and strips raw HMAC tokens from NPC chat prose", () => {
     expect(isBackgroundUiQuery("+works")).toBe(true);
     expect(isBackgroundUiQuery("+market/jobs haul")).toBe(true);
-    expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(true);
     expect(isBackgroundUiQuery("+ship/orders")).toBe(true);
-    expect(isBackgroundUiQuery("+debts")).toBe(true);
+    // No window sends these by itself any more (CL.31).
+    expect(isBackgroundUiQuery("+market/history tacsim:metals")).toBe(false);
+    expect(isBackgroundUiQuery("+debts")).toBe(false);
     expect(isBackgroundUiQuery("+works/buy 1")).toBe(false);
     expect(isBackgroundUiQuery("+debts/pay 1")).toBe(false);
     expect(isBackgroundUiQuery("+ship/undock stickney")).toBe(false);
@@ -9690,7 +9537,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
   it("Wave L: computes light-delay relay lag and renders In-Transit Living Bridge Activity Quick-Drawer & bulletin-backed Arrival Handoff", async () => {
     // 1. Corridor light-delay relay lag scales realistically from port hub to midpoint
     const midLagS = computeCorridorLightLagSeconds("ceres", "stickney", 0.5);
-    expect(midLagS).toBeGreaterThan(250);
+    // The orbits are the server's (reference.json), and Unity's test has the same two lags.
+    expect(midLagS).toBe(355);
+    expect(computeCorridorLightLagSeconds("Rheasilvia Commons", "Ceres Freeport", 0.5)).toBe(118);
     expect(formatLightLagText(midLagS)).toMatch(/^\+\d+m( \d+s)? lag$/);
     expect(formatLightLagText(42)).toBe("+42s lag");
 
@@ -9901,11 +9750,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAlert.textContent).toContain("12.0 km");
     expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
-    // Wave BQ: Overshoot Risk intercept advisory. B-007: it offers no button, because the
-    // server refuses every guidance mode inside a bubble
+    // Wave BQ: Overshoot Risk intercept advisory. B-007: its button is open only when the
+    // server says so, and this frame says nothing
     const interceptAdv = screen.getByLabelText("space intercept maneuver advisory");
     expect(interceptAdv.textContent).toContain("Overshoot Risk (+150 m/s)");
-    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Match Velocity" }) as HTMLButtonElement).disabled).toBe(true);
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
     app.tacsim.observeSpaceCockpit({
@@ -10017,9 +9866,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave DY + Review B-06: Inside a space bubble, 3D vertical evasion burn buttons emit directional `+helm/thrust`
     await fireEvent.click(screen.getByRole("button", { name: "Evade Up" }));
-    expect(sent).toContain("+helm/thrust 500,0,0,1000");
+    expect(sent).toContain("+helm/thrust 500,up");
     await fireEvent.click(screen.getByRole("button", { name: "Evade Down" }));
-    expect(sent).toContain("+helm/thrust 500,0,0,-1000");
+    expect(sent).toContain("+helm/thrust 500,down");
 
     // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
     app.tacsim.observeSpaceCockpit({
@@ -10338,6 +10187,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       pdc_mode: "OFF",
       thrust_permille: 0,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
+      combat: [
+        combatRow(1),
+        combatRow(2, {
+          kind: "intercept",
+          arm: "torpedo",
+          shooter: rowShip("raider_1", "Raider"),
+          target: OWN_SHIP,
+          stopped_by: "point_defense",
+          text: "Your ship's point defense stopped a torpedo from Raider.",
+        }),
+      ],
     });
     await tick();
     expect(battleBtn.classList.contains("active")).toBe(false);
@@ -10345,37 +10205,35 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(silentBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave ER: Space Engagement Log category filter tabs (All / Weapons / PDC / Alerts)
-    app.tacsim.observeSys("Laser battery fired at `raider_1`");
-    app.tacsim.observeSys("PDC auto-intercepted incoming torpedo");
     app.tacsim.observeSys("Target lock acquired on `raider_1`");
     await tick();
     const logGroup = screen.getByRole("group", { name: "filter space combat log" });
     const feedEl = screen.getByLabelText("naval combat engagement feed");
-    expect(feedEl.textContent).toContain("Laser fired on raider_1");
-    expect(feedEl.textContent).toContain("PDC auto-intercepted");
+    expect(feedEl.textContent).toContain("A laser shot from your ship hit Raider.");
+    expect(feedEl.textContent).toContain("point defense stopped a torpedo");
     const pdcFilterBtn = Array.from(logGroup.querySelectorAll("button")).find((b) =>
       b.textContent?.startsWith("PDC"),
     )!;
     await fireEvent.click(pdcFilterBtn);
     await tick();
     expect(pdcFilterBtn.classList.contains("active")).toBe(true);
-    expect(feedEl.textContent).toContain("PDC auto-intercepted");
-    expect(feedEl.textContent).not.toContain("Laser fired on raider_1");
+    expect(feedEl.textContent).toContain("point defense stopped a torpedo");
+    expect(feedEl.textContent).not.toContain("A laser shot from your ship hit Raider.");
 
-    // Wave ES: Decoupled free-flight state highlights from live Sys confirmations
-    app.tacsim.observeSys(
-      "Decoupled from corridor leg `ceres -> stickney` into 3D heliocentric free flight at pos=(0, 0, 0) km.",
-    );
+    // Wave ES: Decoupled free-flight state highlights from the cockpit frame
+    const lock = { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" };
+    const flight = { seated: true, emcon: "ghost", fire: { lock_id: "raider_1", lock, mounts: [] } };
+    app.tacsim.observeSpaceCockpit({ ...flight, mode: "free_flight" });
     await tick();
     const decoupledBtn = screen.getByRole("button", { name: "Decoupled" });
     expect(decoupledBtn.classList.contains("active")).toBe(true);
     expect(decoupledBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSys("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
+    app.tacsim.observeSpaceCockpit({ ...flight, mode: "docked" });
     await tick();
     expect(screen.getByRole("button", { name: "Decouple" }).classList.contains("active")).toBe(false);
 
     // Wave ET: Space Vitals thermal margin % readout & 1-click Cool (0%) action when heat >= 75% while thrusting
-    app.tacsim.observeSpaceCockpit({
+    const fight = {
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10385,7 +10243,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       delta_v_mps: 1100,
       pdc_mode: "AUTO",
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    };
+    app.tacsim.observeSpaceCockpit(fight);
     await tick();
     const vitalsBar = screen.getByLabelText("ship combat vitals");
     expect(vitalsBar.textContent).toContain("Heat 84% (16% left)");
@@ -10394,45 +10253,49 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(coolBtn);
     expect(sent).toContain("+helm/thrust 0");
 
-    // Wave EU: Space Salvage Tow active state badge + button highlight from live Sys confirmation
-    app.tacsim.observeSys(
-      "[SALVAGE] Tow line locked to disabled derelict #42 (120 t <= 2x 200 t tug cap).",
-    );
+    // Wave EU: Space Salvage Tow active state badge + button highlight from the cockpit frame
+    const hulk = { hull_id: "#42", name: "Drifter" };
+    app.tacsim.observeSpaceCockpit({ ...fight, tow: hulk, clamp: hulk });
     await tick();
     expect(screen.getByLabelText("active salvage tow").textContent).toBe("Tow #42");
     const towBtn = screen.getByRole("button", { name: "Tow #42" });
     const relBtn = screen.getByRole("button", { name: "Release Tow" });
     expect(towBtn.classList.contains("active")).toBe(true);
     expect(relBtn.classList.contains("danger")).toBe(true);
-    app.tacsim.observeSys("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+    app.tacsim.observeSpaceCockpit({ ...fight, tow: null, clamp: null });
     await tick();
     expect(screen.queryByLabelText("active salvage tow")).toBeNull();
     expect(screen.getByRole("button", { name: "Attach Tow" }).classList.contains("active")).toBe(false);
     expect(relBtn.classList.contains("danger")).toBe(false);
 
-    // Wave EV: Space Free-Flight Autopilot active destination highlight from live Sys confirmation
-    app.tacsim.observeSys(
-      "Autopilot engaged for Ceres Freeport (`ceres`): burn 12 t reaction mass, 3 crew-days, transit 450s (0.5 IC days).",
-    );
+    // Wave EV: Space Free-Flight Autopilot active destination highlight from the cockpit frame
+    const helm = { seat: "command", assigned: false, guidance: null, autopilot: null };
+    app.tacsim.observeSpaceCockpit({ ...fight, bridge: { ...helm, autopilot: "Ceres Freeport" } });
     await tick();
-    const apBtn = screen.getByRole("button", { name: "Autopilot: ceres" });
+    const apBtn = screen.getByRole("button", { name: "Autopilot: Ceres Freeport" });
     expect(apBtn.classList.contains("active")).toBe(true);
     expect(apBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSys("07:55 UTC Phoenix docked at Ceres Freeport, Berth Gallery.");
+    app.tacsim.observeSpaceCockpit({ ...fight, mode: "docked", bridge: helm });
     await tick();
     expect(screen.getByRole("button", { name: "Autopilot" }).classList.contains("active")).toBe(false);
 
     // Wave EW: Space Bridge Station active seat badge & 1-click Vacate (+helm/station off)
-    // Review B-22: Seat line only updates when actor is self ("Nick") or "You"
-    app.session.character = { id: "#7", name: "Nick" };
-    app.tacsim.observeSys("Nick now holds `tactical` on Phoenix.");
+    // A captain who holds the command only because nobody else does has no station to vacate.
+    expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Command");
+    expect(screen.queryByRole("button", { name: "Vacate" })).toBeNull();
+    app.tacsim.observeSpaceCockpit({ ...fight, bridge: { ...helm, seat: "tactical", assigned: true } });
     await tick();
     expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Tactical");
     const vacateBtn = screen.getByRole("button", { name: "Vacate" });
     sent.length = 0;
     await fireEvent.click(vacateBtn);
     expect(sent).toContain("+helm/station off");
-    app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
+    // No station: the server refuses every order, so the bridge offers none.
+    app.tacsim.observeSpaceCockpit({ ...fight, bridge: null });
+    await tick();
+    expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: None");
+    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(true);
+    app.tacsim.observeSpaceCockpit(fight);
     await tick();
     expect(screen.queryByLabelText("active bridge station")).toBeNull();
 
@@ -10565,7 +10428,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "x2" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "x4" }) as HTMLButtonElement).disabled).toBe(true);
 
-    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
+    app.tacsim.spaceBridgeSeat = "command";
     await tick();
     expect((screen.getByRole("button", { name: "Claim Seat" }) as HTMLButtonElement).disabled).toBe(true);
 
@@ -10734,8 +10597,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock_id: "#42",
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
+      tow: { hull_id: "#42", name: "Drifter", contact_id: "#42" },
     });
-    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
     await tick();
     const lockDerelictBtn = screen.getByRole("button", { name: "Lock Derelict" });
     const towSalvageBtn = screen.getByRole("button", { name: "Tow Salvage" });
@@ -11240,8 +11103,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     expect(screen.getByLabelText("space weapon firing solution").textContent).toBe("Past Reach · Close Range");
     expect(screen.getByLabelText("space intercept maneuver advisory").textContent).toContain("Overshoot Risk");
-    expect(screen.queryByRole("button", { name: "Close Intercept" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
+    for (const name of ["Close Intercept", "Match Velocity"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
 
     // Defense-only laser advisory Switch Offense (+tac/pdc offense) stays enabled even at 0 m/s dV
     app.tacsim.observeSpaceCockpit({
@@ -11289,7 +11153,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    const flying = {
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -11301,7 +11165,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    };
+    app.tacsim.observeSpaceCockpit(flying);
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
@@ -11317,14 +11182,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.lastSpaceCombatPulse).toBeNull();
     expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
 
-    // An impact pulse displays the hitmarker
-    app.tacsim.lastSpaceCombatPulse = { seq: 101, kind: "impact", isKill: false };
+    // Q-53-16: the row of a hit shows the hitmarker. A hit on the player's own ship shows none.
+    const taken = combatRow(1, { shooter: rowShip("raider_1", "Raider"), target: OWN_SHIP, section: "drive" });
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken] });
+    await tick();
+    expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2)] });
     await tick();
     const hitEl = screen.getByLabelText("space naval impact hitmarker");
     expect(hitEl.getAttribute("data-hitmarker")).toBe("hit");
 
-    // Kill/disabled naval impact upgrades hitmarker to kill
-    app.tacsim.lastSpaceCombatPulse = { seq: 102, kind: "impact", isKill: true };
+    // A ship put out of the fight upgrades the hitmarker
+    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2), combatRow(3), combatRow(4, { kind: "disabled" })] });
     await tick();
     expect(screen.getByLabelText("space naval impact hitmarker").getAttribute("data-hitmarker")).toBe("kill");
 
@@ -11660,7 +11529,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [{ id: "laser_gv", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
       },
     });
-    app.tacsim.spaceTowTarget = "hulk_gv";
+    app.tacsim.spaceTowTarget = "#55";
+    app.tacsim.spaceTowContact = "hulk_gv";
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11725,6 +11595,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     });
     app.tacsim.spaceTowTarget = "#812";
+    app.tacsim.spaceTowContact = "812";
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11779,9 +11650,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_gz", label: "Corsair", range_m: 12000, facet: "front" },
         mounts: [{ id: "laser_gz", family: "laser", mode: "offense", state: "too_hot", ready_in_ms: 0 }],
       },
+      combat: [
+        combatRow(1, { target: rowShip("raider_gz") }),
+        combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_2") }),
+      ],
     });
-    app.tacsim.observeSys("Laser battery fired on `raider_gz` for 22 damage.");
-    app.tacsim.observeSys("Railgun salvo fired at `corsair_2`.");
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11795,7 +11668,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(lockEvBtn);
     expect(onCmd).toHaveBeenCalledWith("+tac/lock corsair_2");
 
-    const lockedEvBtn = screen.getByRole("button", { name: "Lock raider_gz from Beam event" }) as HTMLButtonElement;
+    const lockedEvBtn = screen.getByRole("button", { name: "Lock raider_gz from Laser Hit event" }) as HTMLButtonElement;
     expect(lockedEvBtn.getAttribute("aria-pressed")).toBe("true");
 
     deck.unmount();
@@ -12098,8 +11971,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 2. Non-threat locked derelict hides offensive 5-band strike diagram
     expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
 
-    // 3. Guidance buttons (Prograde/Retrograde/Intercept/Match) disable when propellant is exhausted (0 m/s dV)
-    for (const label of ["Prograde", "Retrograde", "Intercept", "Match"]) {
+    // 3. Prograde and Retrograde disable when propellant is exhausted (0 m/s dV)
+    for (const label of ["Prograde", "Retrograde"]) {
       const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
       expect(btn.disabled).toBe(true);
       expect(btn.getAttribute("data-dry-dv")).toBe("true");
@@ -12136,7 +12009,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("B-005 + B-007: h matches the rock the ship has reached, and the guidance modes are offered only in free flight", async () => {
+  it("B-005 + B-007: h matches the rock the ship has reached, and guidance is offered where the server takes it", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -12165,7 +12038,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const onCmd = vi.fn();
     // The server names no approaching rock once she is 600 m off at 1.2 m/s.
     feeds([{ id: "A", label: "ROCK A", kind: "rock", x_km: 0.6, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 }], {
-      free_flight: false,
+      mode: "cluster",
       mining: { cluster: "ceres_halo", matched_rock: null, approaching_rock: null, active_drones: 0, laser: null },
     });
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12175,24 +12048,58 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd.mock.calls).toEqual([["+helm/match A"]]);
     expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
 
-    // A bubble, with a lock held.
-    feeds([{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 }], {
-      free_flight: false,
-      fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
-    });
+    // A bubble, with a lock held. The two orders against the lock follow the frame's gates alone, and
+    // so does the button of the advice beside the lock (Q-53-15).
+    const fight = (vx_kms: number, bridge: object, more: object = {}): void =>
+      feeds(
+        [{ id: "raider", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0, vx_kms, vy_kms: 0, vz_kms: 0 }],
+        {
+          mode: "bubble",
+          fire: { lock_id: "raider", lock: { id: "raider", label: "Raider", range_m: 14_000, facet: "front" }, mounts: [] },
+          bridge: { seat: "helm", assigned: true, autopilot: null, ...bridge },
+          ...more,
+        },
+      );
+    const advice = (): HTMLButtonElement =>
+      screen.getByRole("button", { name: /^(Match Velocity|Chase Intercept)$/ }) as HTMLButtonElement;
+    const why = "Remaining dV is at or below the return reserve.";
+    fight(-0.3, { guidance: "manual", can_intercept: false, intercept_blocked_text: why, can_match: false, match_blocked_text: why });
     await tick();
-    for (const btn of guidance()) {
-      expect(btn.disabled).toBe(true);
-      expect(btn.title).toContain("Guidance modes work only in free flight");
+    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
+    expect(guidance()[0]!.title).toContain("work only in free flight");
+    for (const btn of [...guidance().slice(2), advice()]) expect([btn.disabled, btn.title]).toEqual([true, why]);
+    const open = { can_intercept: true, intercept_blocked_text: null, can_match: true, match_blocked_text: null };
+    onCmd.mockClear();
+    for (const [vx, order] of [[-0.3, "match"], [0.3, "intercept"]] as const) {
+      fight(vx, { guidance: order, ...open });
+      await tick();
+      expect(guidance().map((b) => b.disabled)).toEqual([true, true, false, false]);
+      expect(guidance().map((b) => b.getAttribute("aria-pressed") === "true")).toEqual([false, false, order === "intercept", order === "match"]);
+      await fireEvent.click(advice());
+      for (const btn of guidance().slice(2)) await fireEvent.click(btn);
+      expect(onCmd.mock.calls.splice(0)).toEqual([order, "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]));
     }
 
+    // While an order steers her against her lock, she can be told to cut the thrust, also as she coasts.
+    const vitals = { delta_v_mps: 500, thrust_permille: 0, picket: { hailed: true } };
+    const cuts = (): (boolean | undefined)[] =>
+      ["Heave To (0%)", "cut burn thrust to zero"].map(
+        (name) => (screen.queryByRole("button", { name }) as HTMLButtonElement | null)?.disabled,
+      );
+    fight(0.3, { guidance: "match", ...open }, vitals);
+    await tick();
+    expect(cuts()).toEqual([false, false]);
+    fight(0.3, { guidance: "manual", ...open }, vitals);
+    await tick();
+    expect(cuts()).toEqual([true, undefined]);
+
     // A passage to a port.
-    feeds([], { free_flight: false });
+    feeds([], { mode: "passage" });
     await tick();
     expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
 
     // Free flight, with no lock and no printed line to say so, as after a reload.
-    feeds([], { free_flight: true });
+    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "manual", autopilot: null, ...open } });
     await tick();
     expect(screen.getByRole("button", { name: "Decoupled" }).getAttribute("aria-pressed")).toBe("true");
     expect(guidance().map((b) => b.disabled)).toEqual([false, false, false, false]);
@@ -12201,9 +12108,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd.mock.calls).toEqual(
       ["prograde", "retrograde", "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]),
     );
-    app.tacsim.observeSys("Helm guidance mode set: `intercept`.");
+    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "match", autopilot: null } });
     await tick();
-    expect(guidance().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "true", "false"]);
+    expect(guidance().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "true"]);
 
     deck.unmount();
   });
@@ -12398,23 +12305,30 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       contacts: [
         { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
         { id: "raider_hq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
-        { id: "#42", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 8, y_km: 0, z_km: 0 },
+        { id: "picket.14.1", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 8, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 90,
-      delta_v_mps: 200,
-      emcon: "combat",
-      fire: {
-        lock_id: "raider_hq",
-        lock: { id: "raider_hq", label: "Corsair", range_m: 20000, facet: "front" },
-        mounts: [{ id: "laser_hq", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
-      },
-    });
-    app.tacsim.observeSys("Laser battery fired on `raider_hq`.");
-    app.tacsim.observeSys("Railgun salvo fired at `corsair_hq2`.");
-    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
+    // The bubble's word for a hull is not her number, so the frame names both.
+    const hulk = { hull_id: "#42", name: "Drifter", contact_id: "picket.14.1" };
+    const feed = (tow: object | null, clamp: object | null): void =>
+      app.tacsim.observeSpaceCockpit({
+        seated: true,
+        hull_pct: 90,
+        delta_v_mps: 200,
+        emcon: "combat",
+        fire: {
+          lock_id: "raider_hq",
+          lock: { id: "raider_hq", label: "Corsair", range_m: 20000, facet: "front" },
+          mounts: [{ id: "laser_hq", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
+        },
+        tow,
+        clamp,
+        combat: [
+          combatRow(1, { target: rowShip("raider_hq") }),
+          combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_hq2") }),
+        ],
+      });
+    feed(hulk, hulk);
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12425,20 +12339,22 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const oppTowBtn = screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement;
     expect(bridgeTowBtn.disabled).toBe(true);
     expect(oppTowBtn.disabled).toBe(true);
+    expect(oppTowBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByLabelText("orbital contact selector").textContent).toContain("Drifter [Derelict] [Towed]");
 
-    app.tacsim.observeSys("[SALVAGE] Tow line and collar clamp released from derelict #42.");
+    feed(null, null);
     await tick();
     // Releasing both tow line and collar clamp keeps Attach Tow & Tow Salvage disabled until re-clamped
     expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(true);
     // Re-clamping collar re-enables both buttons cleanly
-    app.tacsim.observeSys("[DOCKING] Hard dock and magnetic collar seal confirmed on derelict Drifter (#42) on frame 120 (dz=20 mm, vz=10 mm/s, spent 2 kg RCS propellant). Run `+helm/tow` to attach salvage tow line.");
+    feed(null, hulk);
     await tick();
     expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(false);
 
     // 2. Already-locked combat log pill is disabled while other contact pill remains clickable
-    const lockedLogBtn = screen.getByRole("button", { name: "Lock raider_hq from Beam event" }) as HTMLButtonElement;
+    const lockedLogBtn = screen.getByRole("button", { name: "Lock raider_hq from Laser Hit event" }) as HTMLButtonElement;
     const otherLogBtn = screen.getByRole("button", { name: "Lock corsair_hq2 from Railgun event" }) as HTMLButtonElement;
     expect(lockedLogBtn.disabled).toBe(true);
     expect(otherLogBtn.disabled).toBe(false);
@@ -13408,8 +13324,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_jd", label: "Corsair", range_m: 12000, facet: "front" },
         mounts: [],
       },
+      combat: [combatRow(1, { target: rowShip("raider_jd") })],
     });
-    app.tacsim.observeSys("Laser battery fired at `raider_jd`");
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -13532,6 +13448,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.observeSpaceCockpit({
       picket: { hailed: true, pending: null },
       seated: true,
+      mode: "bubble",
       hull_pct: 95,
       delta_v_mps: 350,
       emcon: "combat",
@@ -13734,9 +13651,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.spaceGuidanceMode = "prograde";
-    app.tacsim.spaceDecoupled = true;
-    app.tacsim.spaceAutopilotDest = "ceres";
     app.picture.spaceHolotankData = {
       range_km: 80,
       pdc_range_km: 15,
@@ -13749,6 +13663,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     app.tacsim.observeSpaceCockpit({
       seated: true,
+      mode: "free_flight",
+      bridge: { seat: "command", assigned: true, guidance: "prograde", autopilot: "Ceres" },
       hull_pct: 0,
       heat_permille: 850,
       delta_v_mps: 300,
@@ -13788,7 +13704,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       "Silent Running",
       "Ghost",
       "Combat",
-      "Autopilot: ceres",
+      "Autopilot: Ceres",
     ]) {
       const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
       expect(btn.disabled, `${label} must disable when hull is wrecked`).toBe(true);
@@ -14385,7 +14301,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.spaceDecoupled = true;
     app.picture.spaceHolotankData = {
       range_km: 100,
       pdc_range_km: 15,
@@ -14423,6 +14338,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     app.tacsim.observeSpaceCockpit({
       seated: true,
+      mode: "bubble",
       hull_pct: 95,
       delta_v_mps: 420,
       thrust_permille: 0,
@@ -14454,7 +14370,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "x2" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByLabelText("cycle next orbital target") as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).disabled).toBe(false);
     // Review B-30: Autopilot select is disabled while inside an active space bubble with contacts
     expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
@@ -14477,14 +14393,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       screen.getByRole("button", { name: "x2" }) as HTMLButtonElement,
       screen.getByLabelText("cycle next orbital target") as HTMLButtonElement,
       screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement,
+      screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement,
       screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement,
     ]) {
       expect(btn.disabled).toBe(true);
       expect(btn.title).toContain("6-DOF docking approach active");
     }
     expect((screen.getByRole("button", { name: "x1" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
-    expect((screen.getByRole("button", { name: "Decoupled" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
+    expect((screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
     expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
     expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
     const collarCta = deck.container.querySelector(".oc-cta") as HTMLButtonElement;
@@ -16457,6 +16373,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(stakeBtn);
     expect(onCmd).toHaveBeenCalledWith("+mine/stake A strategic_elements");
 
+    // When a new bulletin has no bid for the chosen ore, it stays chosen, without a price
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: { published_ic_day: 41, published_ic_secs: 3_542_400, age_ic_hours: 1, cadence: "daily", by_good: { strategic_ore: [] } },
+    });
+    await tick();
+    expect(within(famGroup).getByRole("button", { name: "Strategic Ore (no bid now)" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(famGroup).getByRole("button", { name: "Metal Ore (no bid now)" })).toBeTruthy();
+    expect(ctaBtn.textContent?.trim()).toBe("Extract Strategic Ore");
+
     // 3. Full hold disables 4x Drones
     app.tacsim.observePortTrade({
       enabled: true,
@@ -17138,8 +17065,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "pdc_1", family: "point_defence", state: "ready" },
         ],
       },
+      tow: { hull_id: "#42", name: "Hulk 42", contact_id: "hull.42" },
     });
-    app.tacsim.observeSys("[SALVAGE] Tow line locked to disabled derelict #42.");
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -17149,7 +17076,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const stdBtn = screen.getByRole("button", { name: "Standard" }) as HTMLButtonElement;
     expect(stdBtn.getAttribute("aria-pressed")).toBe("true");
 
-    // B-31: `#42` tow matches `hull.42` contact pill and displays [Towed]
+    // B-31: the contact on the tow line shows [Towed]
     const hulkPill = screen.getByRole("button", { name: /Hulk 42/i });
     expect(hulkPill.textContent).toContain("[Towed]");
 
@@ -17180,7 +17107,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // B-06: Inside bubble, Combat Burn sends directional `+helm/thrust 500,...` (not `+helm/burn`)
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,0,-1000,0");
+    expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,port");
 
     // B-30: Operational ship locked disables Approach Lock & Dock Lock; Helm seat disables Fire Beam & Silent Running
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
@@ -17234,9 +17161,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // B-06 / B-167: Decoupled Tier-1 free flight outside a bubble omits `fire`, sends `+helm/burn`, and enables Autopilot
     app.picture.spaceHolotankData = null;
-    app.tacsim.spaceDecoupled = true;
     app.tacsim.observeSpaceCockpit({
       seated: true,
+      mode: "free_flight",
       hull_pct: 92,
       disabled: false,
       hull_status: "operational",
@@ -17250,7 +17177,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(false);
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Evade Port" }));
-    expect(onCmd).toHaveBeenCalledWith("+helm/burn 0,-5,0 10");
+    expect(onCmd).toHaveBeenCalledWith("+helm/burn 5,port 10");
 
     deck.unmount();
     helmSpy.mockRestore();
@@ -17372,15 +17299,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       1,
     );
 
-    // 1. B-22: Seat pill ignores another pilot's assignment and updates only for self ("Nick" or "You")
-    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
-    expect(app.tacsim.spaceBridgeSeat).toBe("command");
-    app.tacsim.observeSys("Kira now holds `tactical` on Phoenix.");
-    expect(app.tacsim.spaceBridgeSeat).toBe("command");
-    app.tacsim.observeSys("You now holds `helm` on Phoenix.");
-    expect(app.tacsim.spaceBridgeSeat).toBe("helm");
-    app.tacsim.observeSpaceCockpit({ seated: true, seat: "tactical", hull_pct: 95 });
+    // 1. B-22, B-352: the frame says which seat is the player's, and no line does.
+    const bridge = { seat: "tactical", assigned: true, guidance: null, autopilot: null };
+    app.tacsim.observeSpaceCockpit({ bridge, hull_pct: 95 });
     expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
+    app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
+    app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
+    expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
+    app.tacsim.observeSpaceCockpit({ bridge: null, hull_pct: 95 });
+    expect(app.tacsim.spaceBridgeSeat).toBe("none");
+    app.tacsim.observeSpaceCockpit({ active: false });
+    expect(app.tacsim.spaceBridgeSeat).toBeNull();
 
     // 2. B-29: Player say/page containing offer commands creates ZERO offer chips; verified room NPC signed quote DOES create chip
     app.tacsim.observeRoom({
@@ -17453,8 +17382,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(app.tacsim.selfAvatar.primaryHex).not.toBe("e03030");
 
     // 4. B-52: 30 space combat events exceed the 24-item ring while spaceCombatTally tracks full cumulative count
-    for (let i = 1; i <= 30; i++) {
-      app.tacsim.observeSys(`Laser battery fired at \`raider_${i}\``);
+    // Each frame carries the last rows again, so a client counts by their numbers.
+    for (let i = 1; i < 30; i++) {
+      app.tacsim.observeSpaceCockpit({ callsign: "Kestrel", combat: [combatRow(i), combatRow(i + 1)] });
     }
     expect(app.tacsim.spaceCombatEvents.length).toBe(24);
     expect(app.tacsim.spaceCombatTally?.fired).toBe(30);

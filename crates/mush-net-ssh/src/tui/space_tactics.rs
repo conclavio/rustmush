@@ -212,6 +212,112 @@ pub fn is_cluster_pocket_id(id: &str) -> bool {
     matches!(id.trim().to_ascii_uppercase().as_str(), "A" | "B" | "C")
 }
 
+/// The bridge as `space.cockpit` gives it (doc 53 unit CL.8). No line of text sets any of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpaceBridge {
+    /// `docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`; empty before a frame.
+    pub mode: String,
+    /// The player's own station; `None` for a person who holds none.
+    pub seat: Option<String>,
+    pub guidance: Option<String>,
+    /// Whether `+helm/guidance intercept` and `+helm/guidance match` work for the player now.
+    pub intercept: OrderGate,
+    pub match_lock: OrderGate,
+    pub autopilot: Option<String>,
+    /// The derelict on the tow line, and the one in the collar, as `#42`.
+    pub tow: Option<String>,
+    pub clamp: Option<String>,
+}
+
+/// Whether the server takes an order now, and the line with which it would refuse. Shut, with no
+/// line, when no frame speaks of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OrderGate {
+    pub can: bool,
+    pub why: Option<String>,
+}
+
+impl OrderGate {
+    fn decode(space: &Value, order: &str) -> Self {
+        let bridge = &space["bridge"];
+        Self {
+            can: bridge[format!("can_{order}")] == true,
+            why: bridge[format!("{order}_blocked_text")]
+                .as_str()
+                .map(str::to_owned),
+        }
+    }
+}
+
+impl SpaceBridge {
+    fn decode(space: &Value) -> Self {
+        let word = |path: &str| {
+            space
+                .pointer(path)
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+        };
+        Self {
+            mode: word("/mode").unwrap_or_default(),
+            seat: word("/bridge/seat"),
+            guidance: word("/bridge/guidance"),
+            intercept: OrderGate::decode(space, "intercept"),
+            match_lock: OrderGate::decode(space, "match"),
+            autopilot: word("/bridge/autopilot"),
+            tow: word("/tow/hull_id"),
+            clamp: word("/clamp/hull_id"),
+        }
+    }
+
+    /// Whether `+helm/guidance` takes neither `prograde` nor `retrograde`, because the ship does not
+    /// fly free (B-007).
+    #[must_use]
+    pub fn takes_no_course_guidance(&self) -> bool {
+        !matches!(self.mode.as_str(), "" | "free_flight")
+    }
+
+    /// Whether the ship is in an encounter, where guidance steers against the lock (Q-53-15).
+    #[must_use]
+    pub fn in_encounter(&self) -> bool {
+        self.mode == "bubble"
+    }
+
+    /// Whether an order steers the ship against her lock. `+helm/thrust 0` ends it, also while she
+    /// coasts.
+    #[must_use]
+    pub fn lock_guided(&self) -> bool {
+        self.in_encounter() && matches!(self.guidance.as_deref(), Some("intercept" | "match"))
+    }
+
+    /// Who the player is on the bridge and what the ship is doing, or `None` before a frame.
+    #[must_use]
+    pub fn text(&self) -> Option<String> {
+        let mode = match self.mode.as_str() {
+            "docked" => "Docked",
+            "passage" => "Passage",
+            "free_flight" => "Free flight",
+            "cluster" => "At a cluster",
+            "bubble" => "In a bubble",
+            "adrift" => "Adrift",
+            _ => return None,
+        };
+        let mut text = format!("Seat:{}", self.seat.as_deref().unwrap_or("none"));
+        if let Some(hull) = &self.tow {
+            text.push_str(&format!("  Tow:{hull}"));
+        } else if let Some(hull) = &self.clamp {
+            text.push_str(&format!("  Clamp:{hull}"));
+        }
+        text.push_str(&format!("  {mode}"));
+        if let Some(guidance) = &self.guidance {
+            text.push_str(&format!(" ({guidance})"));
+        }
+        if let Some(to) = &self.autopilot {
+            text.push_str(&format!(" to {to}"));
+        }
+        Some(text)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SpaceFireSnapshot {
     pub callsign: String,
@@ -226,8 +332,7 @@ pub struct SpaceFireSnapshot {
     /// Whether the server says the ship is out of the fight (`disabled`, or the word in
     /// `hull_status`). A ship can be at 43% and disabled, or at 0% and still working.
     pub disabled: Option<bool>,
-    /// Whether the ship flies free, which is where `+helm/guidance` takes a mode (B-007).
-    pub free_flight: Option<bool>,
+    pub bridge: SpaceBridge,
     pub heat_permille: Option<i64>,
     /// Every damaged subsystem, in a bubble or out (B-220), with the ms left on its patch: 0
     /// when the patch holds, `None` when no crew is on it.
@@ -308,7 +413,7 @@ impl SpaceFireSnapshot {
                     .and_then(Value::as_str)
                     .map(|word| word == "disabled")
             }),
-            free_flight: space.get("free_flight").and_then(Value::as_bool),
+            bridge: SpaceBridge::decode(space),
             heat_permille: space.get("heat_permille").and_then(Value::as_i64),
             damaged: decode_damage(space),
             delta_v_mps: space.get("delta_v_mps").and_then(Value::as_f64),
@@ -1209,11 +1314,13 @@ pub struct SpaceCombatEvent {
     pub text: String,
 }
 
-/// 24-entry ring buffer for naval space combat engagement events.
-/// Excludes `[salvage]` and tow lines from combat tallies (Wave IJ guard).
+/// 24-entry ring buffer of the fight: the combat rows of `space.cockpit` (Q-53-16), and the lines
+/// that warn or refuse. The lines `[COMBAT]` say what the rows say, so the log does not take them.
 #[derive(Clone, Debug, Default)]
 pub struct SpaceEngagementLog {
     entries: VecDeque<SpaceCombatEvent>,
+    /// The number of the last row taken, by ship.
+    last_row: std::collections::BTreeMap<String, u64>,
 }
 
 impl SpaceEngagementLog {
@@ -1225,44 +1332,54 @@ impl SpaceEngagementLog {
             return;
         }
         let low = trimmed.to_ascii_lowercase();
-        // Wave IJ guard: salvage/tow lines are not combat events.
-        if low.contains("[salvage]") || low.contains("tow cable") || low.contains("salvage tow") {
+        if low.starts_with("[combat]") {
             return;
         }
-        let cat = if low.contains("pdc")
-            || low.contains("point defense")
-            || low.contains("intercepted")
-        {
-            Some(SpaceEventCategory::Pdc)
-        } else if low.contains("laser")
-            || low.contains("beam")
-            || low.contains("railgun")
-            || low.contains("torpedo")
-            || low.contains("salvo")
-            || low.contains("direct hit")
-            || low.contains("struck")
-            || low.contains("disabled")
-        {
-            Some(SpaceEventCategory::Weapon)
-        } else if low.contains("picket")
-            || low.contains("overheat")
-            || low.contains("hull breach")
-            || low.contains("warning")
-            || low.contains("incoming")
-        {
-            Some(SpaceEventCategory::Alert)
-        } else {
-            None
-        };
-        if let Some(category) = cat {
-            if self.entries.len() >= Self::CAP {
-                self.entries.pop_front();
-            }
-            self.entries.push_back(SpaceCombatEvent {
-                category,
-                text: trimmed.to_string(),
-            });
+        let alert = [
+            "picket",
+            "overheat",
+            "hull breach",
+            "warning",
+            "incoming",
+            "no laser fired",
+            "no torpedo left",
+            "no round left",
+        ];
+        if alert.iter().any(|word| low.contains(word)) {
+            self.push(SpaceEventCategory::Alert, trimmed);
         }
+    }
+
+    /// Take the combat rows of a `space.cockpit` frame that it has not taken yet.
+    pub fn observe_frame(&mut self, frame: &Value) {
+        let ship = frame["callsign"].as_str().unwrap_or_default();
+        let mut last = self.last_row.get(ship).copied().unwrap_or(0);
+        for row in frame["combat"].as_array().into_iter().flatten() {
+            let (Some(seq), Some(text)) = (row["seq"].as_u64(), row["text"].as_str()) else {
+                continue;
+            };
+            if seq <= last {
+                continue;
+            }
+            last = seq;
+            let category = if row["stopped_by"].is_string() {
+                SpaceEventCategory::Pdc
+            } else {
+                SpaceEventCategory::Weapon
+            };
+            self.push(category, text);
+        }
+        self.last_row.insert(ship.to_owned(), last);
+    }
+
+    fn push(&mut self, category: SpaceEventCategory, text: &str) {
+        if self.entries.len() >= Self::CAP {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(SpaceCombatEvent {
+            category,
+            text: text.to_owned(),
+        });
     }
 
     #[must_use]
@@ -1410,16 +1527,52 @@ mod tests {
     }
 
     #[test]
-    fn engagement_log_excludes_salvage_and_exports_report() {
+    fn engagement_log_takes_each_combat_row_once_and_exports_report() {
         let mut log = SpaceEngagementLog::default();
-        log.observe_sys("[salvage] Attached tow cable to Hulk-1.");
+        // B-117: an order about point defense and an approach to a wreck are no result of a shot, and
+        // the lines of the rows are the rows again.
+        for line in [
+            "[SALVAGE] Attached tow cable to Hulk-1.",
+            "PDC auto-intercept enabled.",
+            "Braking approach ordered toward disabled derelict `Hulk` (#42).",
+            "[COMBAT] A laser shot from your ship hit Raider.",
+        ] {
+            log.observe_sys(line);
+        }
         assert!(log.entries().is_empty());
-        log.observe_sys("PDC auto intercepted incoming torpedo T-1.");
-        log.observe_sys("Railgun direct hit on Corsair-2.");
-        assert_eq!(log.entries().len(), 2);
-        let export = log.format_export();
-        assert!(export.contains("[PDC]"));
-        assert!(export.contains("[WPN]"));
+        let row = |seq: u64, stopped_by: Option<&str>, text: &str| json!({ "seq": seq, "stopped_by": stopped_by, "text": text });
+        let hit = row(7, None, "A laser shot from your ship hit Raider.");
+        let stop = row(8, Some("laser"), "Your ship's laser stopped a torpedo.");
+        log.observe_frame(&json!({ "callsign": "Lark", "combat": [hit] }));
+        log.observe_frame(&json!({ "callsign": "Lark", "combat": [hit, stop] }));
+        log.observe_frame(&json!({ "callsign": "Lark", "combat": [hit, stop] }));
+        // Another ship numbers her rows for herself.
+        log.observe_frame(
+            &json!({ "callsign": "Kestrel", "combat": [row(2, None, "Raider was hit.")] }),
+        );
+        log.observe_sys("No torpedo left her tubes: the magazine is empty.");
+        assert_eq!(
+            log.format_export(),
+            "Space Engagement Log:\n\
+             [WPN] A laser shot from your ship hit Raider.\n\
+             [PDC] Your ship's laser stopped a torpedo.\n\
+             [WPN] Raider was hit.\n\
+             [ALT] No torpedo left her tubes: the magazine is empty.\n"
+        );
+    }
+
+    /// The server's own frame fills the log.
+    #[test]
+    fn engagement_log_reads_the_servers_frame() {
+        let frame: Value = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/fixtures/space/space_cockpit.json"
+        ))
+        .expect("the sample");
+        let mut log = SpaceEngagementLog::default();
+        log.observe_frame(&frame);
+        let rows = frame["combat"].as_array().expect("rows");
+        assert!(!rows.is_empty());
+        assert_eq!(log.entries().len(), rows.len());
     }
 
     #[test]

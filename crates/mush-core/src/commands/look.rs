@@ -9,7 +9,7 @@ use crate::attr::{AttrFlags, AttrValue};
 use crate::cmd::{CmdError, CommandSpec, Ctx, Registry, RegistryError};
 use crate::flags::{Flags, Powers, Role};
 use crate::matchit::{MatchErr, is_nearby, match_object, match_object_visible};
-use crate::module::{HookPoint, perceives_via};
+use crate::module::{HookPoint, appearance_line, perceives_via};
 use crate::obj::{ObjId, ObjKind};
 use crate::output::{Outbox, name_span};
 use crate::perm;
@@ -145,7 +145,10 @@ fn look_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 /// Show one object to a looker: rooms render as a full [`mush_proto::RoomView`];
 /// everything else shows its desc plus (for non-`OPAQUE` **things**)
-/// contents. An actor's carry is private — `look <player>` never lists
+/// contents. A player with a saved look shows the game's line about it first
+/// ([`appearance_line`]), and the desc they wrote on a line of its own below.
+/// That line starts with the game's words, or a player could write one that
+/// reads as the game's. An actor's carry is private — `look <player>` never lists
 /// another character's inventory unless the looker controls them
 /// (`inventory` is how you see your own).
 fn look_at(
@@ -161,17 +164,20 @@ fn look_at(
         show_room(reg, w, looker, target, out, lens);
         return;
     }
-    let desc =
-        attr_text(w, target, "desc").unwrap_or_else(|| "You see nothing special.".to_string());
-    out.to_actor(
-        looker,
-        OutputEvent::Sys(
-            RichText::new()
-                .span(name_span(w, target))
-                .text(" -- ")
-                .tagged(mush_proto::PLAYER_TEXT_TAG, desc),
-        ),
-    );
+    let head = RichText::new().span(name_span(w, target)).text(" -- ");
+    let desc = attr_text(w, target, "desc");
+    if let Some(line) = appearance_line(reg, w, target, lens) {
+        out.to_actor(looker, OutputEvent::Sys(head.text(line)));
+        if let Some(desc) = desc {
+            out.player_text_to_actor(looker, "system", "In their own words: ", &desc, "");
+        }
+    } else {
+        let desc = desc.unwrap_or_else(|| "You see nothing special.".to_string());
+        out.to_actor(
+            looker,
+            OutputEvent::Sys(head.tagged(mush_proto::PLAYER_TEXT_TAG, desc)),
+        );
+    }
     // Visible contents of things (a shop shelf); actors' carry only shows
     // to whoever controls them.
     let contents_visible = !o.contents.is_empty()
@@ -384,7 +390,9 @@ pub(super) fn register(reg: &mut Registry) -> Result<(), RegistryError> {
             aliases: vec!["l".into()],
             help: "look [<target>]  --  With no argument, show your current room: \
                    description, visible contents, and exits (DARK and OPAQUE are \
-                   honored). With a target, show that object's description; \
+                   honored). With a target, show that object's description. For \
+                   a player with a saved look, a line from the game about the \
+                   look comes first, and the player's own words below it. \
                    \"look <keyword>\" also finds room details stored in \
                    detail:<keyword> attributes."
                 .into(),

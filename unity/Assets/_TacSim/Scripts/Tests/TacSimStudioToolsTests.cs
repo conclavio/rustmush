@@ -39,8 +39,9 @@ namespace TacSim.Tests
 
             public Studio(Action<Studio> change = null)
             {
+                // In the order of their names: two versions of a pack have one id, and the later file is the newer.
                 foreach (string dir in new[] { "atlas", "cast", "crew", "quests", "units", "lane", "market", "weapons", "ammunition", "sensors", "cores", "plants", "industry", "hardware", "relays", "arenas", "tools", "field", "proving", "space", "sky" })
-                    foreach (string file in Directory.GetFiles(Content(dir), "*.json"))
+                    foreach (string file in Directory.GetFiles(Content(dir), "*.json").OrderBy(f => f, StringComparer.Ordinal))
                         if (Path.GetFileName(file) != "golden.json") Add($"{dir}/{Path.GetFileName(file)}", File.ReadAllText(file));
                 Add("resolution.json", File.ReadAllText(Path.Combine(Content("."), "resolution.json")));
                 foreach (string file in Directory.GetFiles(Content("../../mush-pixel/looks"), "*.json"))

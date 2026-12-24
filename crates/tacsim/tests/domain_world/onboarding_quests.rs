@@ -299,6 +299,17 @@ fn ordinary_scan_and_sounding_complete_the_lesson_without_a_commission() {
     visit(&mut rig, actor, npc);
     rig = reboot(rig, &[actor]);
     pump(&mut rig);
+    // Qureshi says what the captain's own journal says, though a conversation may not read the
+    // owner's record of the instruments. Reading the journal keeps it so.
+    for _ in 0..2 {
+        let ask = json!({"quest":"tacsim.quests.first_steps/quest.qureshi_first_readings"});
+        let said = quests::reply(&mut rig, npc, actor, "quest.status", ask).unwrap();
+        let (journal, _) = command(&mut rig, actor, "+quest");
+        let panel = quest_passages::panel(&rig, actor)["next_step"].to_string();
+        for text in [&said.text, &journal, &panel] {
+            assert!(text.contains("Record this step at "), "{text}");
+        }
+    }
     step(&mut rig, actor, npc, "check");
     step(&mut rig, actor, npc, "check");
     step(&mut rig, actor, npc, "finish");

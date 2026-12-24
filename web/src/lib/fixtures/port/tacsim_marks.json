@@ -1,0 +1,52 @@
+{
+  "marks": [
+    {
+      "category": "optional",
+      "command": "+quest/offer #325=tacsim.quests.first_steps/quest.ma_connections",
+      "count": 2,
+      "marker": "available",
+      "npc_id": "#325",
+      "npc_name": "Yusra \"Ma\" Petrossian",
+      "quest_key": "tacsim.quests.first_steps/quest.ma_connections",
+      "title": "Someone at the next table"
+    },
+    {
+      "command": "+sortie/crew",
+      "count": 1,
+      "marker": "crew_hire",
+      "npc_id": "#802",
+      "npc_name": "Ilya Mendes",
+      "title": "Available for crew (unit operator; duties: mining, recovery; hiring port: ceres)"
+    },
+    {
+      "command": "+sortie/crew",
+      "count": 1,
+      "marker": "crew_hire",
+      "npc_id": "#803",
+      "npc_name": "Rook Adeyemi",
+      "title": "Available for crew (unit operator; duties: combat; hiring port: ceres)"
+    },
+    {
+      "command": "+sortie/crew",
+      "count": 1,
+      "marker": "crew_hire",
+      "npc_id": "#804",
+      "npc_name": "Sana Okonkwo",
+      "title": "Available for crew (detachment commander; duties: mining, recovery; hiring port: ceres)"
+    },
+    {
+      "command": "+passage/offer #805",
+      "count": 1,
+      "marker": "passenger",
+      "npc_id": "#805",
+      "npc_name": "Nadia Okafor-Sato",
+      "title": "Seeking paid passage to Stickney Yards"
+    }
+  ],
+  "room_id": "#110",
+  "schema": {
+    "id": "tacsim.marks",
+    "retain": "latest",
+    "version": 1
+  }
+}

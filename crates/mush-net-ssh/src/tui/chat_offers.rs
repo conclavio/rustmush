@@ -715,62 +715,26 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
 const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+market/jobs",
-    "+market/history",
-    "+market/depth",
-    "+market/mine",
-    "+market/orders",
-    "+market/list",
     "+works",
     "+yard",
     "+core",
     "+core/offers",
     "+bay",
-    "+debts",
     "+ship/orders",
     "+ship/hold",
-    "+credit",
     "+license",
     "+salvage/jobs",
     "+sortie/crew",
     "+sortie/contract",
-    "+sortie/plans",
-    "+sortie/plan",
-    "+sortie/active",
-    "+sortie/preflight",
-    "+sortie/operation",
     "+sortie/condition",
     "+coop/statement",
-    "+locker",
-    "@facility/list",
-    "+factions",
-    "+faction",
-    "+standing",
-    "+clocks",
-    "+territory",
     "+operation",
-    "+chronicle",
-    "+chronicle/archive",
-    "+hull/box",
-    "+notes",
     "+stations",
-    "+relay/outbox",
-    "+relay/purchases",
-    "+relay/receipts",
-    "+record",
     "+enduser",
     "+enduser/show",
-    "+jobs",
-    "+job",
     "+travel/status",
     "+seat/list",
     "+crewcall/list",
-    "+timestop/who",
-    "+recap",
-    "+recap/archive",
-    "+intel",
-    "+npc/relationship",
-    "+npc/lore",
-    "+muster",
     "+claim/list",
     "+registry",
     "+build/status",
@@ -784,15 +748,11 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+survey",
     "+passage",
     "+party",
-    "+law",
     "+home",
     "+guest",
     "+focus",
-    "+relay",
     "+travel",
     "+stakeout",
-    "+orders",
-    "+scene",
     "+relayfleet",
     "+field",
     "+tv",
@@ -965,8 +925,9 @@ mod tests {
 
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
-        assert!(is_background_ui_query("+factions"));
-        assert!(is_background_ui_query("+market/history tacsim:metals"));
+        assert!(is_background_ui_query("+works"));
+        assert!(is_background_ui_query("+market/jobs haul"));
+        assert!(!is_background_ui_query("+market/history tacsim:metals"));
         assert!(is_background_ui_query("+party"));
         assert!(!is_background_ui_query("+party/create Red Wing"));
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
@@ -978,9 +939,7 @@ mod tests {
         assert!(should_always_show_sys_in_scrollback(
             "Berth clamps engaged at Stickney Yards."
         ));
-        assert!(!should_always_show_sys_in_scrollback(
-            "Factions in the Inner Belt:"
-        ));
+        assert!(!should_always_show_sys_in_scrollback("Your work orders:"));
     }
 
     #[test]

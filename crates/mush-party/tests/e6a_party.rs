@@ -18,20 +18,21 @@
 //!
 //! Everything runs through the real `Engine` via `TestWorld`, like `e4b1`/`e4b2`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use mush_core::module::ModuleBootData;
 use mush_core::{
-    Audience, Ctx, Deferred, Effects, GOD, ModuleOp, ModuleWrite, ObjId, Outbox, ParsedArgs,
-    SwitchSet, WorldEvent,
+    Audience, Ctx, Deferred, Effects, GOD, Inbound, ModuleOp, ModuleWrite, ObjId, ObjKind, Outbox,
+    ParsedArgs, SwitchSet, WorldEvent,
 };
 use mush_party::{
-    ContractRef, DisbandCause, MAX_PARTIES_PER_LEADER, MAX_PARTY_INVITES, MAX_PARTY_SIZE,
-    NO_SUCH_PARTY, NS, PARTY_IDLE_TTL, Party, PartyError, PartyId, PartyModule, PartyStatus,
-    PartyStore,
+    ContractRef, DisbandCause, Invitation, LIST_CAP, MAX_PARTIES_PER_LEADER, MAX_PARTY_INVITES,
+    MAX_PARTY_SIZE, NO_SUCH_PARTY, NS, PARTY_IDLE_TTL, Party, PartyError, PartyId, PartyModule,
+    PartyStatus, PartyStore,
 };
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, text_of};
+use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 // ---- rig ------------------------------------------------------------------
@@ -1281,4 +1282,607 @@ fn p2_mod_35_leader_handoff_enforces_per_leader_cap_and_member_cap() {
         )),
         "expected per-member cap refusal: {over}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The `party` feed (doc 53 unit CL.27)
+// ---------------------------------------------------------------------------
+
+#[path = "../../tacsim/tests/support/port_sample.rs"]
+mod port_sample;
+
+/// The feed as `who`'s client asks for it with `args`, or nothing when the server refuses.
+fn ask(tw: &mut TestWorld, who: ObjId, args: Value) -> Option<Value> {
+    let (mut out, mut fx) = (Outbox::new(), Effects::new());
+    tw.engine_mut().step(
+        Inbound::Query {
+            conn: 1,
+            actor: who,
+            id: 1,
+            name: mush_party::PARTY_FEED.into(),
+            args,
+        },
+        &mut out,
+        &mut fx,
+    );
+    out.events().iter().find_map(|(_, event)| match event {
+        OutputEvent::Reply { event, .. } => match event.as_ref() {
+            OutputEvent::Panel { data, .. } => Some(data.clone()),
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// The whole feed, as `who` reads it.
+fn feed(tw: &mut TestWorld, who: ObjId) -> Value {
+    ask(tw, who, json!({ "sections": ["parties", "invitations"] })).expect("the feed answers")
+}
+
+fn rows<'a>(frame: &'a Value, section: &str) -> &'a [Value] {
+    frame[section]["rows"].as_array().expect("a list")
+}
+
+/// Every name, id and word in `v`, apart from the refusals and the time an invitation ends.
+fn words(v: &Value, found: &mut Vec<String>) {
+    match v {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if !key.ends_with("_blocked_text") && key != "expires_utc" {
+                    words(value, found);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| words(item, found)),
+        Value::String(word) => found.push(word.clone()),
+        Value::Number(id) => found.push(id.to_string()),
+        Value::Null | Value::Bool(_) => {}
+    }
+}
+
+/// A member, somebody invited and a stranger each read what `+party` tells them, and staff read no
+/// more than anybody.
+#[test]
+fn the_feed_tells_each_reader_what_party_tells_them() {
+    let mut tw = boot();
+    let c = crew(&mut tw, 1_000);
+    ok(&mut tw, c.ann, "+party/role Bob=face");
+    for (who, in_parties, invited_to) in [
+        (c.ann, 1, 0),
+        (c.bob, 1, 0),
+        (c.cid, 0, 1),
+        (c.outsider, 0, 0),
+        (GOD, 0, 0),
+    ] {
+        let told = ok(&mut tw, who, "+party");
+        let frame = feed(&mut tw, who);
+        let lists = [("parties", in_parties), ("invitations", invited_to)];
+        for (section, total) in lists {
+            assert_eq!(frame[section]["total"], total, "{section} of {who}");
+            let mut found = Vec::new();
+            words(&frame[section]["rows"], &mut found);
+            for word in found {
+                assert!(told.contains(&word), "{who} reads {word:?}, not in: {told}");
+            }
+        }
+    }
+
+    let person = |id: ObjId, name: &str| json!({ "id": id.to_string(), "name": name });
+    let ends = 1_000 + PARTY_IDLE_TTL;
+    let not_yours = "You do not lead that party.";
+    let member = |id: ObjId, name: &str, role: Value| {
+        json!({
+            "id": id.to_string(),
+            "name": name,
+            "role": role,
+            "can_kick": false,
+            "kick_blocked_text": not_yours,
+        })
+    };
+    assert_eq!(
+        feed(&mut tw, c.bob)["parties"]["rows"],
+        json!([{
+            "id": 0,
+            "name": "Wrecking Crew",
+            "state": "forming",
+            "leader": person(c.ann, "Ann"),
+            "members": [member(c.ann, "Ann", Value::Null), member(c.bob, "Bob", json!("face"))],
+            "invited": [{ "id": c.cid.to_string(), "name": "Cid", "expires_utc": ends }],
+            "can_invite": false,
+            "invite_blocked_text": not_yours,
+            "can_uninvite": false,
+            "uninvite_blocked_text": not_yours,
+            "can_set_role": false,
+            "set_role_blocked_text": not_yours,
+            "can_disband": false,
+            "disband_blocked_text": not_yours,
+            "can_leave": true,
+            "leave_blocked_text": null,
+        }])
+    );
+    // Not the roster, which the invitation does not tell.
+    assert_eq!(
+        feed(&mut tw, c.cid)["invitations"]["rows"],
+        json!([{
+            "party": { "id": 0, "name": "Wrecking Crew" },
+            "from": person(c.ann, "Ann"),
+            "expires_utc": ends,
+            "can_accept": true,
+            "accept_blocked_text": null,
+            "can_decline": true,
+            "decline_blocked_text": null,
+        }])
+    );
+    // A stranger reads what a world with no party in it shows.
+    let mut empty = boot();
+    empty.set_now(1_000);
+    let nobody = empty.spawn_player("Zed");
+    let (stranger, nothing) = (feed(&mut tw, c.outsider), feed(&mut empty, nobody));
+    assert_eq!(stranger, nothing);
+}
+
+/// The contract behind a locked party is the ruleset's, and no row names it, not even to staff who
+/// are in the party.
+#[test]
+fn the_feed_names_no_contract() {
+    let mut tw = boot();
+    let mut st = Persisted::default();
+    let c = crew(&mut tw, 1_000);
+    ok(&mut tw, c.ann, &format!("+party/invite {GOD}"));
+    ok(&mut tw, GOD, "+party/accept 0");
+    lock_at(&mut tw, &mut st, c.id, 4_242);
+    for who in [c.bob, GOD] {
+        let frame = feed(&mut tw, who);
+        assert_eq!(rows(&frame, "parties")[0]["state"], "locked");
+        assert!(!frame.to_string().contains("4242"), "{frame}");
+    }
+    // The lock dropped Cid's invitation.
+    assert_eq!(feed(&mut tw, c.cid)["invitations"]["total"], 0);
+}
+
+/// Builds one case of [`every_gate_answers_as_its_command_does`] and says who reads it.
+type Case = fn(&mut TestWorld) -> ObjId;
+
+/// Everybody of `n` in a party of `leader`'s, after its leader.
+fn fill(tw: &mut TestWorld, leader: ObjId, id: u64, crowd: &[ObjId]) {
+    for who in crowd {
+        ok(tw, leader, &format!("+party/invite {id} {who}"));
+        ok(tw, *who, &format!("+party/accept {id}"));
+    }
+}
+
+/// Who reads, a refusal that one of their gates must hold (none where each is open), and the world.
+const CASES: [(&str, &str, Case); 12] = [
+    ("the leader", "use +party/disband", |tw| crew(tw, 1_000).ann),
+    ("a member", "You do not lead", |tw| crew(tw, 1_000).bob),
+    ("somebody invited", "", |tw| crew(tw, 1_000).cid),
+    ("a stranger", "", |tw| crew(tw, 1_000).outsider),
+    ("the leader of a locked party", "locked to a job", |tw| {
+        let c = crew(tw, 1_000);
+        lock_at(tw, &mut Persisted::default(), c.id, 77);
+        c.ann
+    }),
+    ("a member of a locked party", "locked to a job", |tw| {
+        let c = crew(tw, 1_000);
+        lock_at(tw, &mut Persisted::default(), c.id, 77);
+        c.bob
+    }),
+    (
+        "a leader with no invitation left",
+        "already has 16 invitations",
+        |tw| {
+            let c = crew(tw, 1_000);
+            for who in crowd(tw, "Guest", MAX_PARTY_INVITES - 1) {
+                ok(tw, c.ann, &format!("+party/invite {who}"));
+            }
+            c.ann
+        },
+    ),
+    ("an invitation to a full party", "is full", |tw| {
+        let c = crew(tw, 1_000);
+        let others = crowd(tw, "Guest", MAX_PARTY_SIZE - 2);
+        fill(tw, c.ann, 0, &others);
+        c.cid
+    }),
+    ("an invitation that has lapsed", "has expired", |tw| {
+        let c = crew(tw, 1_000);
+        tw.set_now(1_000 + PARTY_IDLE_TTL);
+        c.cid
+    }),
+    ("somebody who leads all they may", "already lead 4", |tw| {
+        let ann = tw.spawn_player("Ann");
+        for n in 0..MAX_PARTIES_PER_LEADER {
+            ok(tw, ann, &format!("+party/create Crew {n}"));
+        }
+        ann
+    }),
+    (
+        "somebody who is in all they may, with one more invitation",
+        "already in 16 parties",
+        |tw| {
+            let bob = tw.spawn_player("Bob");
+            for id in 0..=mush_party::MAX_PARTIES_PER_MEMBER {
+                let leader = tw.spawn_player(&format!("Leader{id}"));
+                ok(tw, leader, &format!("+party/create Crew {id}"));
+                ok(tw, leader, "+party/invite Bob");
+                if id < mush_party::MAX_PARTIES_PER_MEMBER {
+                    ok(tw, bob, &format!("+party/accept {id}"));
+                }
+            }
+            bob
+        },
+    ),
+    // A lock drops the invitations today. A record of before that rule can still hold one.
+    ("an invitation in a locked party", "locked to a job", |tw| {
+        let c = crew(tw, 1_000);
+        let mut st = Persisted::default();
+        st.sync(tw);
+        let mut kv = st.kv();
+        patch(&mut kv, "party:0", |doc| {
+            doc["status"] = json!({ "Locked": { "by": 77 } });
+        });
+        reboot(tw, kv);
+        c.cid
+    }),
+];
+
+/// One gate of a frame: its key, its answer, its reason, and a command that it speaks for.
+fn gate(row: &Value, verb: &str, command: String) -> (String, bool, Value, String) {
+    let key = format!("can_{verb}");
+    let can = row[key.as_str()].as_bool().expect("a gate");
+    let text = row[format!("{verb}_blocked_text")].clone();
+    (key, can, text, command)
+}
+
+fn gates(frame: &Value, spare: ObjId) -> Vec<(String, bool, Value, String)> {
+    let id = |v: &Value| v["id"].as_str().expect("a person").to_owned();
+    let mut all = vec![gate(frame, "create", "+party/create Another".into())];
+    for p in rows(frame, "parties") {
+        let n = &p["id"];
+        let members = p["members"].as_array().expect("members");
+        let invited = p["invited"].as_array().expect("invited");
+        for m in members {
+            all.push(gate(m, "kick", format!("+party/kick {n} {}", id(m))));
+        }
+        let first = id(&members[0]);
+        let guest = invited.first().map_or(spare.to_string(), id);
+        all.push(gate(p, "invite", format!("+party/invite {n} {spare}")));
+        all.push(gate(p, "set_role", format!("+party/role {n} {first}=face")));
+        all.push(gate(p, "disband", format!("+party/disband {n}")));
+        all.push(gate(p, "leave", format!("+party/leave {n}")));
+        let uninvite = gate(p, "uninvite", format!("+party/uninvite {n} {guest}"));
+        // With nobody invited there is nobody to try it on.
+        if !invited.is_empty() || !uninvite.1 {
+            all.push(uninvite);
+        }
+    }
+    for i in rows(frame, "invitations") {
+        let n = &i["party"]["id"];
+        all.push(gate(i, "accept", format!("+party/accept {n}")));
+        all.push(gate(i, "decline", format!("+party/decline {n}")));
+    }
+    all
+}
+
+/// Every `can_` is what its command does in the same world, and the text beside a false one is the
+/// line that the command refuses with. Each gate of the clients' sample is seen both open and shut.
+#[test]
+fn every_gate_answers_as_its_command_does() {
+    let world = |case: Case| {
+        let mut tw = boot();
+        let spare = tw.spawn_player("Spare");
+        let reader = case(&mut tw);
+        (tw, spare, reader)
+    };
+    let mut seen = BTreeSet::new();
+    for (name, refusal, case) in CASES {
+        let (mut tw, spare, reader) = world(case);
+        let reasons: Vec<String> = gates(&feed(&mut tw, reader), spare)
+            .iter()
+            .filter_map(|(_, _, text, _)| text.as_str().map(str::to_owned))
+            .collect();
+        let held = reasons.iter().any(|text| text.contains(refusal));
+        assert_eq!(held, !refusal.is_empty(), "{name}: {reasons:?}");
+        for (key, can, text, command) in gates(&feed(&mut tw, reader), spare) {
+            let (mut tw, _, reader) = world(case);
+            let events = tw.run(reader, &command);
+            let answer = texts(&events);
+            assert_eq!(
+                has_error(&events),
+                !can,
+                "{name}: {key}, {command}: {answer}"
+            );
+            if can {
+                assert_eq!(text, Value::Null, "{name}: {key}");
+            } else {
+                let text = text.as_str().expect("a reason");
+                assert!(
+                    answer.contains(text),
+                    "{name}: {key} says {text:?}: {answer}"
+                );
+            }
+            seen.insert((key, can));
+        }
+    }
+    let mut in_sample = BTreeSet::new();
+    gate_keys(&sample_frame(), &mut in_sample);
+    let both = in_sample
+        .iter()
+        .flat_map(|key| [(key.clone(), false), (key.clone(), true)]);
+    assert_eq!(seen, both.collect());
+}
+
+fn gate_keys(v: &Value, keys: &mut BTreeSet<String>) {
+    match v {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if key.starts_with("can_") || key.starts_with("may_") {
+                    keys.insert(key.clone());
+                }
+                gate_keys(value, keys);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| gate_keys(item, keys)),
+        _ => {}
+    }
+}
+
+/// `party.json`, the clients' sample: somebody who leads one party, is in a locked one, and holds
+/// two invitations, the second to a party that is full.
+fn sample_frame() -> Value {
+    let mut tw = boot();
+    let c = crew(&mut tw, 1_000);
+    ok(&mut tw, c.ann, "+party/role Bob=face");
+    let [dee, eve, fay] = ["Dee", "Eve", "Fay"].map(|name| tw.spawn_player(name));
+    ok(&mut tw, dee, "+party/create Night Shift");
+    fill(&mut tw, dee, 1, &[c.ann]);
+    lock_at(&mut tw, &mut Persisted::default(), PartyId(1), 77);
+    ok(&mut tw, eve, "+party/create Long Haul");
+    ok(&mut tw, eve, "+party/invite Ann");
+    ok(&mut tw, fay, "+party/create Full House");
+    ok(&mut tw, fay, "+party/invite Ann");
+    let others = crowd(&mut tw, "Guest", MAX_PARTY_SIZE - 1);
+    fill(&mut tw, fay, 3, &others);
+    feed(&mut tw, c.ann)
+}
+
+#[test]
+fn the_clients_sample_matches_the_live_frame() {
+    let shown = [
+        "/parties/rows/0/members/1/role",
+        "/parties/rows/0/members/0/kick_blocked_text",
+        "/parties/rows/0/invited/0/expires_utc",
+        "/parties/rows/1/leave_blocked_text",
+        "/invitations/rows/0/expires_utc",
+        "/invitations/rows/1/accept_blocked_text",
+    ];
+    port_sample::hold_sample("party.json", &sample_frame(), &shown).expect("the sample");
+}
+
+/// Nobody joins on a lapsed invitation, and the attempt uses it up.
+#[test]
+fn a_lapsed_invitation_goes_when_it_is_tried() {
+    let mut tw = boot();
+    let c = crew(&mut tw, 1_000);
+    tw.set_now(1_000 + PARTY_IDLE_TTL);
+    let answer = err(&mut tw, c.cid, "+party/accept 0");
+    assert!(answer.contains("That invitation has expired."), "{answer}");
+    assert_eq!(members(&tw, c.id), [c.ann, c.bob]);
+    hidden(&mut tw, c.cid, "+party/accept 0");
+}
+
+/// `panel.changed` counts a section for whoever has a new answer in it, and for nobody else. An
+/// invited person does not learn that somebody else was invited, joined or got a role.
+#[test]
+fn a_write_is_told_to_whoever_reads_it() {
+    let mut tw = boot();
+    tw.set_now(1_000);
+    let names = ["Ann", "Bob", "Cid", "Dan", "Zed"];
+    let people = names.map(|name| tw.spawn_player(name));
+    let [ann, bob, _, _, zed] = people;
+    let id = PartyId(0);
+    let later = 1_000 + PARTY_IDLE_TTL;
+
+    type Act<'a> = &'a dyn Fn(&mut TestWorld);
+    let say = |who: ObjId, line: &'static str| {
+        move |tw: &mut TestWorld| {
+            tw.run(who, line);
+        }
+    };
+    let tick = |at: i64| {
+        move |tw: &mut TestWorld| {
+            tw.set_now(at);
+            tw.fire_due(at.saturating_mul(1_000));
+        }
+    };
+    let lock = |tw: &mut TestWorld| lock_at(tw, &mut Persisted::default(), id, 77);
+    let unlock = |tw: &mut TestWorld| unlock_at(tw, &mut Persisted::default(), id);
+    let release =
+        |tw: &mut TestWorld| release_at(tw, &mut Persisted::default(), id, DisbandCause::Settled);
+    // What happens, who is told of `parties`, and who of `invitations`.
+    let story: [(&str, Act<'_>, &str, &str); 19] = [
+        (
+            "Ann starts a party",
+            &say(ann, "+party/create Crew"),
+            "Ann",
+            "Ann",
+        ),
+        (
+            "she invites Bob",
+            &say(ann, "+party/invite Bob"),
+            "Ann",
+            "Bob",
+        ),
+        ("and Cid", &say(ann, "+party/invite Cid"), "Ann", "Cid"),
+        ("Bob joins", &say(bob, "+party/accept 0"), "Ann Bob", "Bob"),
+        (
+            "he gets a role",
+            &say(ann, "+party/role Bob=face"),
+            "Ann Bob",
+            "",
+        ),
+        ("Bob may not kick her", &say(bob, "+party/kick Ann"), "", ""),
+        ("Bob is in already", &say(ann, "+party/invite Bob"), "", ""),
+        ("Zed tries the door", &say(zed, "+party/accept 0"), "", ""),
+        // Bob leads now, so Cid's invitation is from him.
+        (
+            "Ann leaves",
+            &say(ann, "+party/leave"),
+            "Ann Bob",
+            "Ann Cid",
+        ),
+        (
+            "Bob takes Cid's back",
+            &say(bob, "+party/uninvite Cid"),
+            "Bob",
+            "Cid",
+        ),
+        (
+            "he invites Dan",
+            &say(bob, "+party/invite Dan"),
+            "Bob",
+            "Dan",
+        ),
+        ("the party gets a job", &lock, "Bob", "Dan"),
+        ("its terms change", &unlock, "Bob", ""),
+        (
+            "he invites Cid again",
+            &say(bob, "+party/invite Cid"),
+            "Bob",
+            "Cid",
+        ),
+        ("nothing is due", &tick(later - 1), "", ""),
+        (
+            "he is still at it",
+            &say(bob, "+party/role Bob=lead"),
+            "Bob",
+            "",
+        ),
+        ("Cid's invitation lapses", &tick(later + 60), "Bob", "Cid"),
+        ("the party gets a job again", &lock, "Bob", ""),
+        ("the job is done", &release, "Bob", "Bob"),
+    ];
+    let all = |tw: &mut TestWorld| people.map(|who| feed(tw, who));
+    for (what, act, parties, invitations) in story {
+        let before = all(&mut tw);
+        act(&mut tw);
+        let after = all(&mut tw);
+        for (section, told) in [("parties", parties), ("invitations", invitations)] {
+            let key = format!("party/{section}");
+            for ((name, old), new) in names.iter().zip(&before).zip(&after) {
+                let counted = old["revisions"][key.as_str()] != new["revisions"][key.as_str()];
+                let expected = told.split_whitespace().any(|who| who == *name);
+                assert_eq!(counted, expected, "{what}: {section} of {name}");
+                // Nobody keeps an old answer without a word.
+                assert!(counted || old[section] == new[section], "{what}: {name}");
+            }
+        }
+    }
+}
+
+/// The last seat of a party changes what somebody invited can do, and so does their own number of
+/// parties. Both reach them.
+#[test]
+fn somebody_invited_is_told_when_they_can_no_longer_accept() {
+    let mut tw = boot();
+    let c = crew(&mut tw, 1_000);
+    let others = crowd(&mut tw, "Guest", MAX_PARTY_SIZE - 2);
+    let (last, rest) = others.split_last().expect("a guest");
+    fill(&mut tw, c.ann, 0, rest);
+    let count = |tw: &mut TestWorld| feed(tw, c.cid)["revisions"]["party/invitations"].clone();
+    // Only their own invitation so far, whoever else joined.
+    assert_eq!(count(&mut tw), 1);
+    fill(&mut tw, c.ann, 0, &[*last]);
+    assert_eq!(count(&mut tw), 2);
+    ok(&mut tw, c.cid, "+party/create Mine");
+    assert_eq!(count(&mut tw), 3);
+}
+
+/// What a client may ask for. The rules for a request are `mush_core::panel_wire`'s, and have their
+/// test there.
+#[test]
+fn a_client_asks_for_sections_by_name() {
+    let mut tw = boot();
+    let ann = tw.spawn_player("Ann");
+    let mut keys = |args: Value| -> Option<BTreeSet<String>> {
+        let frame = ask(&mut tw, ann, args)?;
+        Some(frame.as_object()?.keys().cloned().collect())
+    };
+    let header = keys(json!({})).expect("the header");
+    assert_eq!(
+        header.iter().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "can_create",
+            "create_blocked_text",
+            "enabled",
+            "now_ic",
+            "now_utc",
+            "params",
+            "revisions",
+            "schema",
+        ]
+    );
+    for section in ["parties", "invitations"] {
+        let mut one = header.clone();
+        one.insert(section.to_owned());
+        assert_eq!(keys(json!({ "sections": [section] })), Some(one));
+    }
+    assert_eq!(keys(json!({ "sections": ["members"] })), None);
+    assert_eq!(keys(json!({ "party_id": 0 })), None);
+
+    let frame = ask(&mut tw, ann, json!({ "sections": ["invitations"] })).expect("a frame");
+    assert_eq!(frame["params"], json!({ "sections": ["invitations"] }));
+    assert_eq!(frame["revisions"], json!({ "party/invitations": 0 }));
+}
+
+/// Sixteen full parties of people with the longest names do not fit a frame. The parties at the
+/// end go and the total stays. Of the invitations there is one more than a list holds.
+#[test]
+fn a_frame_that_is_too_large_loses_the_end_of_its_longest_list() {
+    let mut tw = boot();
+    let ann = tw.spawn_player("Ann");
+    let long = "\u{10348}".repeat(mush_core::world::MAX_OBJECT_NAME_CHARS - 2);
+    let mut npcs = Vec::new();
+    for n in 0..MAX_PARTY_SIZE + MAX_PARTY_INVITES {
+        let name = format!("{long}{n:02}");
+        let npc = tw.world_mut().create(ObjKind::Npc, &name, GOD, None);
+        npcs.push(npc.expect("an NPC"));
+    }
+    let (crew, guests) = npcs.split_at(MAX_PARTY_SIZE);
+    let party = |id: u64, members: &[ObjId], invited: &[ObjId]| {
+        // A quotation mark takes two bytes in a frame.
+        let name = "\"".repeat(mush_party::MAX_PARTY_NAME_BYTES);
+        let role = SmolStr::new("\"".repeat(mush_party::MAX_PARTY_ROLE_BYTES));
+        let mut p = Party::new(PartyId(id), &name, members[0], 1_000).expect("a party");
+        p.members = members.to_vec();
+        p.roles = members.iter().map(|who| (*who, role.clone())).collect();
+        let invite = |who: &ObjId| Invitation::new(*who, members[0], 1_000);
+        p.invited = invited.iter().map(invite).collect();
+        let doc = serde_json::to_value(&p).expect("serializes");
+        (mush_party::party_key(p.id), doc)
+    };
+    let joined = mush_party::MAX_PARTIES_PER_MEMBER as u64;
+    let mut kv = Vec::new();
+    for id in 0..joined {
+        let mut members = crew.to_vec();
+        *members.last_mut().expect("a member") = ann;
+        kv.push(party(id, &members, guests));
+    }
+    let inviting = LIST_CAP as u64 + 1;
+    kv.extend((joined..joined + inviting).map(|id| party(id, crew, &[ann])));
+    reboot(&mut tw, kv);
+
+    let frame = feed(&mut tw, ann);
+    let bytes = serde_json::to_vec(&frame).expect("bytes").len();
+    assert!(bytes <= 128 * 1024, "{bytes}");
+    let kept = rows(&frame, "parties").len() as u64;
+    assert!(
+        kept < joined && kept > joined / 2,
+        "{kept} parties in {bytes}"
+    );
+    assert_eq!(frame["parties"]["truncated"], true);
+    assert_eq!(frame["parties"]["total"], joined);
+    assert_eq!(rows(&frame, "invitations").len(), LIST_CAP);
+    assert_eq!(frame["invitations"]["total"], inviting);
+    assert_eq!(frame["invitations"]["truncated"], true);
 }

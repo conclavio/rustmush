@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using TacSim.Core;
 using TacSim.UI;
 using TacSim.World;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -132,7 +134,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void Parsers_DecodeInventoryLotsLineage_MarketShowAndVendors_AndPersonalMetadata()
+        public void Readers_DecodeInventoryLotsLineage_AndPersonalMetadata()
         {
             var lotsView = TacSimEconomyParsers.ParseInventoryLotsLines(new[]
             {
@@ -153,33 +155,35 @@ namespace TacSim.Tests
             Assert.AreEqual(2, lotsView.InspectedDetail.LineageDepth);
             Assert.AreEqual(1, lotsView.InspectedDetail.LineageLines.Count);
 
-            var dirView = TacSimEconomyParsers.ParseMarketDirectoryLines(new[]
-            {
-                "#77 Refined Metals — wanted 25 × 240.00cr [ceres] at Occator Smelter (private offer)",
-                "  supply: a standing bid, escrowed; the bidder buys this",
-                "#12 Occator Smelter — ceres",
-                "#15 Stickney Yard Factor — stickney",
-            });
-            Assert.IsNotNull(dirView.ListingDetail);
-            Assert.IsTrue(dirView.ListingDetail.IsBid);
-            Assert.IsTrue(dirView.ListingDetail.IsPrivate);
-            Assert.AreEqual("Occator Smelter", dirView.ListingDetail.ShopName);
-            Assert.AreEqual("a standing bid, escrowed; the bidder buys this", dirView.ListingDetail.SupplyText);
-            Assert.AreEqual(2, dirView.Vendors.Count);
-            Assert.AreEqual("Stickney Yard Factor", dirView.Vendors[1].Name);
+            var secret = BookFeed.Listing(901, "ask", "metals", "Refined Metals", 10, 25000);
+            secret["private_to"] = JsonNode.Parse(@"{""id"":""#9"",""name"":""Vex""}");
+            var theirs = BookFeed.Listing(902, "ask", "structural_alloys", "Structural Alloys", 5, 42000, "stickney", "Stickney Yards");
+            theirs["organization_name"] = JsonNode.FromString("House Kestrel");
+            var listings = TacSimMarketBooks.ListingsOf(BookFeed.List(secret, theirs));
+            Assert.AreEqual(2, listings.Count);
+            Assert.IsTrue(listings[0].IsPrivate);
+            Assert.IsFalse(listings[1].IsPrivate);
+            Assert.AreEqual("+market/show 901", listings[0].InspectCommand);
+            Assert.AreEqual("House Kestrel", listings[1].OrgLabel);
+        }
 
-            var desk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "Your listings:",
-                "#901 Refined Metals — 10 × 250.00cr [ceres] (private offer)",
-                "You hold 1 of the 8 listings a seller may.",
-                "Listed as House Kestrel:",
-                "#902 Structural Alloys — 5 × 420.00cr [stickney]",
-            });
-            Assert.AreEqual(2, desk.Listings.Count);
-            Assert.IsTrue(desk.Listings[0].IsPrivate);
-            Assert.AreEqual("+market/show 901", desk.Listings[0].InspectCommand);
-            Assert.AreEqual("House Kestrel", desk.Listings[1].OrgLabel);
+        [Test]
+        public void BuyBid_ShowsTheListingFee_AndTheBalanceMustCoverItToo()
+        {
+            _panels.SetPersonalBidDraftForTests("metal_ore", 10, 80m);
+            StringAssert.Contains("ESCROW: 800.00cr into vault#202 · LISTING FEE: 10.00cr · [AFFORDABLE]", _panels.BidEscrowHintSnapshot);
+            Assert.IsTrue(_panels.TriggerPersonalBidSubmitForTests());
+            Assert.IsTrue(
+                _root.GetComponentsInChildren<Text>(true).Any(t => t.text.Contains("holds 800.00cr for the bid, and pays a listing fee of 10.00cr")),
+                "The first press names both sums.");
+            Assert.AreEqual(0, _dispatched.Count(c => c.StartsWith("+market/bid")));
+
+            // The balance is 5,000.00cr. The first bid takes 4,999.50cr with its fee, and the second takes 5,050.00cr.
+            _panels.SetPersonalBidDraftForTests("metal_ore", 45, 110m);
+            StringAssert.Contains("LISTING FEE: 49.50cr · [AFFORDABLE]", _panels.BidEscrowHintSnapshot);
+            _panels.SetPersonalBidDraftForTests("metal_ore", 50, 100m);
+            StringAssert.Contains("LISTING FEE: 50.00cr · [INSUFFICIENT CREDITS]", _panels.BidEscrowHintSnapshot);
+            Assert.IsFalse(_panels.TriggerPersonalBidSubmitForTests());
         }
 
         [Test]
@@ -245,21 +249,8 @@ namespace TacSim.Tests
             Assert.IsTrue(_panels.TriggerDissolveLotForTests("lot#0123456789abcdef"));
             Assert.AreEqual("@inv/dissolve lot#0123456789abcdef", _dispatched[0]);
 
-            // 3. Listing Detail (`+market/show`) & Vendor Directory (`+market/vendors`)
-            _dispatched.Clear();
-            Assert.IsTrue(_panels.TriggerMarketVendorsForTests());
-            Assert.AreEqual("+market/vendors", _dispatched[0]);
-            _panels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-            {
-                "Your listings:",
-                "#901 Refined Metals — 10 × 250.00cr [ceres]",
-                "#901 Refined Metals — 10 × 250.00cr [ceres] (private offer)",
-                "  supply: held stock, reserved for this listing",
-                "#12 Occator Smelter — ceres",
-            });
-            Assert.AreEqual(1, _panels.ParsedMarketVendorCount);
-            StringAssert.Contains("held stock, reserved for this listing", _panels.MarketDirectorySnapshot);
-            StringAssert.Contains("Occator Smelter", _panels.MarketDirectorySnapshot);
+            // 3. A listing's own words (`+market/show`)
+            BookFeed.Give(_panels, TradeTerminalTab.History, ("my_listings", BookFeed.List(BookFeed.Listing(901, "ask", "metals", "Refined Metals", 10, 25000))));
             _dispatched.Clear();
             Assert.IsTrue(_panels.TriggerListingShowForTests("901"));
             Assert.AreEqual("+market/show 901", _dispatched[0]);

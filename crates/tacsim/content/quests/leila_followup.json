@@ -1,13 +1,13 @@
 {
   "manifest": {
     "id": "tacsim.quests.leila_followup",
-    "version": 2,
+    "version": 3,
     "kind": "campaign_seed",
-    "digest": "11ebc86cf02e4276474755824fd2acb62dbf62948152263226dc3c6e5baba4ac",
+    "digest": "ca9fb3a65b4b8e0fd92a5a2a87dc59d17e12f8da7ba7f4b451bf6f0635da9d32",
     "requires": [
-      { "id": "tacsim.passengers.stickney", "version": 2 },
+      { "id": "tacsim.passengers.stickney", "version": 3 },
       { "id": "neighborhood.ceres_freeport", "version": 4 },
-      { "id": "neighborhood.stickney_yards", "version": 4 }
+      { "id": "neighborhood.stickney_yards", "version": 5 }
     ]
   },
   "brief": {

@@ -151,7 +151,7 @@ namespace TacSim.Tests
             Assert.AreEqual("source_remote", bySlug["carbon_feedstock"].CoverageStatus);
             Assert.IsEmpty(bySlug["carbon_feedstock"].ActionCommand, "Ceres clears no ship for Deimos.");
             Assert.AreEqual("mine_or_craft", bySlug["strategic_ore"].CoverageStatus);
-            Assert.AreEqual("@deposit/list", bySlug["strategic_ore"].ActionCommand);
+            Assert.AreEqual("+market/depth tacsim:strategic_ore", bySlug["strategic_ore"].ActionCommand);
         }
 
         [Test]
@@ -180,7 +180,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/list", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("spread_matrix_depth", "industrial_parts"));
-                Assert.AreEqual("+market/depth tacsim:industrial_parts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "industrial_parts");
 
                 Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("spread_matrix_source", "industrial_parts"), "The ship is at Ceres.");
 

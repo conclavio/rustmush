@@ -97,22 +97,23 @@ pub enum BayJob {
     },
     /// **Load a space hull's magazine** (doc 49 unit CC.7 part 2; Q-49-12): whole units of a
     /// space munitions good, drawn from her hold or bought from the workshop's stores
-    /// ([`super::magazines`]).
+    /// ([`super::magazines`]); or decoy canisters, which are no good yet (doc 53 Q-53-13).
     Magazine {
-        /// The mount, by its id on her hull.
+        /// The mount, by its id on her hull, or [`crate::definitions::space_mount::DECOY_RACK`].
         mount: ComponentId,
         /// The rounds it loads: `units` times the good's rounds a unit, never past her fit.
         rounds: i64,
-        /// The munitions good that loads it.
-        good: CanonicalId,
-        /// Whole units of `good`.
+        /// The munitions good that loads it, or `None` for decoy canisters.
+        good: Option<CanonicalId>,
+        /// Whole units of `good`, 0 without one.
         units: u64,
     },
 }
 
 impl BayJob {
     /// The least facility class that may do this job (Q-36-35): armour, mending, unjamming and
-    /// rearming in a carrier bay; rebuilding and replacing in a workshop only.
+    /// rearming in a carrier bay; rebuilding, replacing and loading what no good stands for in a
+    /// workshop only, whose own the canisters are.
     #[must_use]
     pub const fn needs(&self) -> FacilityClass {
         match self {
@@ -121,8 +122,10 @@ impl BayJob {
             | Self::Crit { .. }
             | Self::Unjam { .. }
             | Self::Rearm { .. }
-            | Self::Magazine { .. } => FacilityClass::CarrierBay,
-            Self::Rebuild { .. } | Self::Replace { .. } => FacilityClass::Workshop,
+            | Self::Magazine { good: Some(_), .. } => FacilityClass::CarrierBay,
+            Self::Rebuild { .. } | Self::Replace { .. } | Self::Magazine { good: None, .. } => {
+                FacilityClass::Workshop
+            }
         }
     }
 
@@ -143,6 +146,43 @@ impl BayJob {
             Self::Unjam { .. } => "unjam",
             Self::Replace { .. } => "replace",
             Self::Rearm { .. } | Self::Magazine { .. } => "rearm",
+        }
+    }
+
+    /// Which kind of job this is, as its record and the panel feed name it. Unlike
+    /// [`Self::kind_word`] it tells every kind from the rest.
+    const fn kind(&self) -> &'static str {
+        match self {
+            Self::Armor { .. } => "armor",
+            Self::Rebuild { .. } => "rebuild",
+            Self::Mend { .. } => "mend",
+            Self::Crit { .. } => "crit",
+            Self::Unjam { .. } => "unjam",
+            Self::Replace { .. } => "replace",
+            Self::Rearm { .. } => "rearm",
+            Self::Magazine { .. } => "magazine",
+        }
+    }
+
+    /// **The word that picks this job alone** in `+bay/order`: its kind and what it is on, as
+    /// `unjam:turret.cannon`. A jammed mount that is short of rounds has two jobs, and its name
+    /// alone picks both.
+    #[must_use]
+    pub fn selector(&self) -> String {
+        format!("{}:{}", self.kind(), self.target())
+    }
+
+    /// Whether `word` picks this job: a kind, a section or part, or the two with a colon between.
+    /// Either word for the kind will do, so that what `+bay` prints can be typed.
+    #[must_use]
+    pub fn answers_to(&self, word: &str) -> bool {
+        let is_kind = |word: &str| {
+            word.eq_ignore_ascii_case(self.kind()) || word.eq_ignore_ascii_case(self.kind_word())
+        };
+        let is_target = |word: &str| word.eq_ignore_ascii_case(self.target());
+        match word.split_once(':') {
+            Some((kind, target)) => is_kind(kind) && is_target(target),
+            None => word.eq_ignore_ascii_case(self.kind_word()) || is_target(word),
         }
     }
 
@@ -177,10 +217,13 @@ impl BayJob {
             }
             Self::Magazine {
                 rounds,
-                good,
+                good: Some(good),
                 units,
                 ..
             } => format!("rearm {} ({rounds} rounds, {units} {good})", self.target()),
+            Self::Magazine { rounds, .. } => {
+                format!("rearm {} ({rounds} canisters)", self.target())
+            }
             Self::Replace { lot: Some(lot), .. } => format!("fit {} from {lot}", self.target()),
             _ => format!("{} {}", self.kind_word(), self.target()),
         }
@@ -271,8 +314,10 @@ impl BayQuote {
         })
     }
 
-    /// The jobs a selector picks: `all`, a kind word (`armor`, `unjam`, `rearm`, …) or a
-    /// section or part id; several, comma-separated. `None` when a word picks nothing.
+    /// The jobs a selector picks: `all`, or what [`BayJob::answers_to`] takes: a kind word
+    /// (`armor`, `unjam`, `rearm`, …), a section or part id, or one job's own
+    /// [`BayJob::selector`], which picks no other; several, comma-separated. `None` when a word
+    /// picks nothing.
     #[must_use]
     pub fn select(&self, selector: &str) -> Option<Vec<QuotedJob>> {
         let mut picked: Vec<QuotedJob> = Vec::new();
@@ -282,10 +327,14 @@ impl BayQuote {
             .filter(|word| !word.is_empty())
         {
             let before = picked.len();
+            let names = |job: &QuotedJob| word.eq_ignore_ascii_case(&job.job.selector());
+            let named = self.jobs.iter().any(names);
             for job in &self.jobs {
-                let hit = word.eq_ignore_ascii_case("all")
-                    || word.eq_ignore_ascii_case(job.job.kind_word())
-                    || word.eq_ignore_ascii_case(job.job.target());
+                let hit = if named {
+                    names(job)
+                } else {
+                    word.eq_ignore_ascii_case("all") || job.job.answers_to(word)
+                };
                 if hit && !picked.contains(job) {
                     picked.push(job.clone());
                 }
@@ -725,4 +774,120 @@ pub fn work(
     }
 
     Ok(now)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// A quote with one job of each kind, all on the same mount where a job is on one.
+    fn one_of_each() -> Result<BayQuote, Box<dyn std::error::Error>> {
+        let mount = || ComponentId::new("turret.cannon");
+        let section = || SectionId::new("bow");
+        let good = CanonicalId::new("ammo_he_105")?;
+        let jobs = [
+            BayJob::Armor {
+                section: section()?,
+            },
+            BayJob::Rebuild {
+                section: section()?,
+            },
+            BayJob::Mend {
+                component: mount()?,
+            },
+            BayJob::Crit {
+                crit: SubsystemCrit::PdcOffline,
+            },
+            BayJob::Unjam {
+                component: mount()?,
+            },
+            BayJob::Replace {
+                component: mount()?,
+                lot: None,
+            },
+            BayJob::Rearm {
+                component: mount()?,
+                rounds: 10,
+                good: Some(good.clone()),
+                units: 10,
+            },
+            BayJob::Magazine {
+                mount: mount()?,
+                rounds: 10,
+                good: Some(good),
+                units: 10,
+            },
+        ];
+        let quoted = |job| QuotedJob {
+            job,
+            cost_minor: 0,
+            secs: 0,
+            points: 0,
+            part_minor: 0,
+        };
+        Ok(BayQuote {
+            hull: ObjId(1),
+            class: FacilityClass::Workshop,
+            jobs: jobs.into_iter().map(quoted).collect(),
+            elsewhere: Vec::new(),
+        })
+    }
+
+    /// A job's selector begins with the kind that its record and the panel feed give it, and picks
+    /// that job and no other.
+    #[test]
+    fn a_selector_picks_one_job() -> TestResult {
+        let quote = one_of_each()?;
+        for job in &quote.jobs {
+            let record = serde_json::to_value(&job.job)?;
+            check_eq!(record["job"], serde_json::json!(job.job.kind()));
+            check_eq!(quote.select(&job.job.selector()), Some(vec![job.clone()]));
+        }
+        Ok(())
+    }
+
+    /// Q-53-13: decoy canisters are the workshop's own, so a carrier's bay under way makes none.
+    /// Rounds that a good stands for load in either.
+    #[test]
+    fn only_a_workshop_loads_decoy_canisters() -> TestResult {
+        let good = Some(CanonicalId::new("pd_box")?);
+        for (good, class) in [
+            (good, FacilityClass::CarrierBay),
+            (None, FacilityClass::Workshop),
+        ] {
+            let job = BayJob::Magazine {
+                mount: ComponentId::new("decoys")?,
+                rounds: 3,
+                units: u64::from(good.is_some()),
+                good,
+            };
+            check_eq!(job.needs(), class);
+        }
+        Ok(())
+    }
+
+    /// The words that `+bay` prints pick as they did, alone and with a colon between them.
+    #[test]
+    fn a_kind_or_a_part_picks_every_job_of_it() -> TestResult {
+        let quote = one_of_each()?;
+        for (word, picked) in [
+            ("mend", 2),
+            ("rearm", 2),
+            ("TURRET.CANNON", 5),
+            ("bow", 2),
+            ("pdc", 1),
+            ("mend:pdc", 1),
+            ("rearm:turret.cannon,pdc", 2),
+            ("unjam:Turret.Cannon", 1),
+            ("unjam:bow", 0),
+            ("crit", 0),
+            ("cannon", 0),
+        ] {
+            let count = quote.select(word).map_or(0, |jobs| jobs.len());
+            check_eq!((word, count), (word, picked));
+        }
+        Ok(())
+    }
 }

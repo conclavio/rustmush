@@ -1,0 +1,69 @@
+{
+  "rows": [
+    {
+      "age": "900s",
+      "band": "-",
+      "gen": 1,
+      "id": "1a1a1a1a1a1a",
+      "prefill": "+contact 1a1a1a1a1a1a",
+      "rev": 1,
+      "source": "unattributed",
+      "state": "lost"
+    },
+    {
+      "age": "60s",
+      "band": "radar",
+      "gen": 1,
+      "id": "5a5a5a5a5a5a",
+      "prefill": "+contact 5a5a5a5a5a5a",
+      "rev": 1,
+      "source": "reported, 5s old",
+      "state": "held"
+    }
+  ],
+  "schema": {
+    "actionKey": "prefill",
+    "columns": [
+      {
+        "align": "left",
+        "key": "id",
+        "label": "contact"
+      },
+      {
+        "align": "right",
+        "key": "gen",
+        "label": "gen"
+      },
+      {
+        "align": "right",
+        "key": "rev",
+        "label": "rev"
+      },
+      {
+        "align": "left",
+        "key": "state",
+        "label": "state"
+      },
+      {
+        "align": "right",
+        "key": "age",
+        "label": "age"
+      },
+      {
+        "align": "left",
+        "key": "band",
+        "label": "band"
+      },
+      {
+        "align": "left",
+        "key": "source",
+        "label": "source"
+      }
+    ],
+    "fields": [],
+    "id": "tactics.contacts",
+    "shape": "list",
+    "version": 1
+  },
+  "truncated": false
+}

@@ -2,6 +2,7 @@
 // simulator's boards. It comes with those windows (doc 53 unit CL.15, B-135). What a store or a screen needs
 // as well is in `trade.ts`, which loads with the login page and may not import from here.
 
+import { bestPostedBid, CONSTANTS, type GoodId, goodRef, GOODS, lockerCrewDays, type PortId, PORTS, postedBid, UNITS } from "./reference";
 import { type CargoLine, type SimulatorDebriefSummary, type StowageSnapshot } from "./spatial";
 import {
   type BestDestinationCargoPayout,
@@ -12,7 +13,6 @@ import {
   computeSaleNetProceeds,
   computeSmartVendorQuickBuy,
   CORRIDOR_DESTINATIONS,
-  DEFAULT_GOOD_REFERENCE_MINOR,
   type DestinationCargoNetPnl,
   estimateBestDestinationCargoPayout,
   estimateDestinationCargoNetPnl,
@@ -23,6 +23,7 @@ import {
   type GoodItemDef,
   isPartGood,
   type MarketBulletinSnapshot,
+  millBatch,
   pickCheapestVendorAsk,
   type PortBulletinQuote,
   type PortListingRow,
@@ -33,10 +34,10 @@ import {
   quotedBid,
   resolveCanonicalVenuePortId,
   resolveGoodReferencePriceMinor,
-  resolveWashFamilyOreMarket,
   type SimulatorTournamentRow,
   titleCaseGoodSlug,
 } from "./trade";
+import type { MyListing } from "./tradeFeeds";
 
 export * from "./trade";
 
@@ -175,25 +176,24 @@ export function getCorridorMarginHint(
 
   if (isCeres) {
     if (g === "metals" || g === "metal_concentrate" || g === "refined_metals") {
-      if (askUnitPriceMinor > 0 && askUnitPriceMinor < 28000) {
-        const deltaCr = Math.floor((28000 - askUnitPriceMinor) / 100);
-        return `→ Stickney (~280cr bid, +${deltaCr}cr/t ref)`;
-      }
-      return "→ Stickney (~280cr bid ref)";
+      return postedHint("Stickney", "stickney", "metals", askUnitPriceMinor);
     }
     if (g === "carbon_ore") {
       return "→ Stickney (mill bid)";
     }
   } else if (isStickney) {
     if (g === "industrial_parts") {
-      if (askUnitPriceMinor > 0 && askUnitPriceMinor < 60000) {
-        const deltaCr = Math.floor((60000 - askUnitPriceMinor) / 100);
-        return `→ Ceres (~600cr bid, +${deltaCr}cr/t ref)`;
-      }
-      return "→ Ceres (~600cr bid ref)";
+      return postedHint("Ceres", "ceres", "industrial_parts", askUnitPriceMinor);
     }
   }
   return null;
+}
+
+function postedHint(name: string, port: PortId, good: GoodId, askMinor: number): string {
+  const bid = postedBid(port, good)!.price_minor;
+  return askMinor > 0 && askMinor < bid
+    ? `→ ${name} (~${bid / 100}cr bid, +${Math.floor((bid - askMinor) / 100)}cr/t ref)`
+    : `→ ${name} (~${bid / 100}cr bid ref)`;
 }
 
 export type InventoryCategory = "all" | "cargo" | "supplies" | "ores" | "parts";
@@ -1178,17 +1178,17 @@ export type ExchangeQuickFilter = "all" | "in_hold" | "profitable";
 // `crates/mush-market/src/fees.rs:29-33` (1% listing fee, 3% operator cut, 1% sink levy),
 // and `crates/tacsim/src/port/import_duty.rs:9-10` (import duty on catalog reference value).
 
-export const PERSONAL_LISTING_FEE_PERMILLE = 10;
-/** The least listing fee at a port, 10 cr (`berth.rs`, `LISTING_FLOOR_CR`). */
-export const PERSONAL_LISTING_FEE_FLOOR_MINOR = 1_000;
+export const PERSONAL_LISTING_FEE_PERMILLE = CONSTANTS.listing_fee_permille;
+/** The least listing fee at a port. */
+export const PERSONAL_LISTING_FEE_FLOOR_MINOR = CONSTANTS.listing_fee_floor_minor;
 
 /** What a personal listing of `grossMinor` costs to post (53a B-235). */
 export function personalListingFeeMinor(grossMinor: number): number {
   if (grossMinor <= 0) return 0;
   return Math.max(PERSONAL_LISTING_FEE_FLOOR_MINOR, Math.floor((grossMinor * PERSONAL_LISTING_FEE_PERMILLE) / 1000));
 }
-export const PORT_LOCKER_MAX_KG = 20_000;
-export const PORT_LOCKER_MAX_L = 40_000;
+export const PORT_LOCKER_MAX_KG = CONSTANTS.locker_kg;
+export const PORT_LOCKER_MAX_L = CONSTANTS.locker_l;
 
 /**
  * Review B-198: Import duty reference price (`crates/tacsim/src/port/import_duty.rs:74-82`)
@@ -1213,8 +1213,7 @@ export function resolveImportDutyReferencePriceMinor(
       return Math.round(line.referenceMinor);
     }
   }
-  const builtIn = DEFAULT_GOOD_REFERENCE_MINOR[slug];
-  return typeof builtIn === "number" && builtIn > 0 ? builtIn : 0;
+  return goodRef(slug)?.reference_minor ?? 0;
 }
 
 export interface BidProfitPreview {
@@ -1598,12 +1597,12 @@ export interface BulletinCommoditySpreadRow {
   bookDepthQty: number;
   holdLoadQty: number;
   estLoadProfitMinor: number;
-  /** Wave NY: Route & refining-adjusted arbitrage metrics */
-  routeDays?: number;
-  estBurnTonnes?: number;
-  estTripCostMinor?: number;
-  estNetLoadProfitMinor?: number;
-  netProfitPerDayMinor?: number;
+  /** What the passage takes and leaves, or null where the chart here does not show it. */
+  routeDays: number | null;
+  estBurnTonnes: number | null;
+  estTripCostMinor: number | null;
+  estNetLoadProfitMinor: number | null;
+  netProfitPerDayMinor: number | null;
   refinedProductSlug?: string | null;
   refinedProductLabel?: string | null;
   refinedExtraPerInputMinor?: number;
@@ -1614,43 +1613,23 @@ export interface CorridorTransitEstimate {
   burnTonnes: number;
 }
 
-const BASELINE_CORRIDOR_TRANSITS: Readonly<Record<string, CorridorTransitEstimate>> = {
-  "ceres:deimos": { days: 12.0, burnTonnes: 19 },
-  "ceres:isidis": { days: 12.5, burnTonnes: 20 },
-  "ceres:luna": { days: 16.0, burnTonnes: 24 },
-  "ceres:stickney": { days: 11.5, burnTonnes: 18 },
-  "ceres:titan": { days: 28.0, burnTonnes: 42 },
-  "deimos:isidis": { days: 1.5, burnTonnes: 4 },
-  "deimos:luna": { days: 14.5, burnTonnes: 22 },
-  "deimos:stickney": { days: 1.0, burnTonnes: 2 },
-  "deimos:titan": { days: 24.5, burnTonnes: 36 },
-  "isidis:luna": { days: 15.0, burnTonnes: 23 },
-  "isidis:stickney": { days: 1.5, burnTonnes: 4 },
-  "isidis:titan": { days: 25.0, burnTonnes: 37 },
-  "luna:stickney": { days: 14.0, burnTonnes: 22 },
-  "luna:titan": { days: 34.0, burnTonnes: 48 },
-  "stickney:titan": { days: 24.0, burnTonnes: 36 },
-};
-
-const SPREAD_REFINING_UPGRADES: Readonly<
-  Record<string, { productSlug: string; productLabel: string; inputPerBatch: number; outputPerBatch: number }>
-> = {
-  metal_ore: { productSlug: "metals", productLabel: "Refined Metals", inputPerBatch: 10, outputPerBatch: 4 },
-  ice_ore: { productSlug: "volatiles", productLabel: "Volatiles & Ice", inputPerBatch: 20, outputPerBatch: 8 },
-  carbon_ore: { productSlug: "carbon_feedstock", productLabel: "Carbon Feedstock", inputPerBatch: 5, outputPerBatch: 4 },
-  metals: { productSlug: "structural_alloys", productLabel: "Structural Alloys", inputPerBatch: 5, outputPerBatch: 4 },
+const MILLED_LABELS: Readonly<Record<string, string>> = {
+  metals: "Refined Metals",
+  volatiles: "Volatiles & Ice",
+  carbon_feedstock: "Carbon Feedstock",
+  structural_alloys: "Structural Alloys",
 };
 
 /**
- * Wave NY: Estimates inter-port transit time (IC days) and propellant burn (t) from live `sky.chart`
- * routes when available for the current origin, falling back to canonical corridor baselines.
+ * Wave NY: The transit time (IC days) and the propellant burn (t) from the live `sky.chart`, which has the routes of the
+ * port here. Null for any other run: only the server knows what a passage takes on a given day.
  */
 export function estimateCorridorTransitEconomics(
   buyPortId: string,
   sellPortId: string,
   currentOriginPortId?: string | null,
   skyChartRoutes?: readonly ChartRouteSupplyInput[] | null,
-): CorridorTransitEstimate {
+): CorridorTransitEstimate | null {
   const a = (buyPortId ?? "").trim().toLowerCase();
   const b = (sellPortId ?? "").trim().toLowerCase();
   if (!a || !b || a === b) return { days: 1, burnTonnes: 0 };
@@ -1670,8 +1649,7 @@ export function estimateCorridorTransitEconomics(
     }
   }
 
-  const pairKey = a < b ? `${a}:${b}` : `${b}:${a}`;
-  return BASELINE_CORRIDOR_TRANSITS[pairKey] ?? { days: 12.0, burnTonnes: 18 };
+  return null;
 }
 
 /**
@@ -1797,26 +1775,29 @@ export function computeBulletinSpreadMatrix(params: {
         const estLoadProfitMinor = holdLoadQty > 0 ? unitSpreadMinor * holdLoadQty : 0;
         const roiPct = Math.round((unitSpreadMinor * 100) / askMinor);
         const transit = estimateCorridorTransitEconomics(buyPortId, sellPortId, curVen, skyChartRoutes);
-        const fuelPriceMinor = lookupConsumableMinor("propellant", 4_000, buyPortId);
-        const storesPriceMinor = lookupConsumableMinor("provisions", 1_000, buyPortId);
+        const fuelPriceMinor = lookupConsumableMinor("propellant", GOODS.propellant.reference_minor, buyPortId);
+        const storesPriceMinor = lookupConsumableMinor("provisions", GOODS.provisions.reference_minor, buyPortId);
         const estTripCostMinor =
-          Math.ceil(transit.burnTonnes) * fuelPriceMinor + Math.ceil(transit.days) * storesPriceMinor;
-        const estNetLoadProfitMinor = estLoadProfitMinor - estTripCostMinor;
-        const netProfitPerDayMinor = Math.round(estNetLoadProfitMinor / Math.max(0.5, transit.days));
+          transit && Math.ceil(transit.burnTonnes) * fuelPriceMinor + Math.ceil(transit.days) * storesPriceMinor;
+        const estNetLoadProfitMinor = estTripCostMinor === null ? null : estLoadProfitMinor - estTripCostMinor;
+        const netProfitPerDayMinor =
+          transit && estNetLoadProfitMinor !== null
+            ? Math.round(estNetLoadProfitMinor / Math.max(0.5, transit.days))
+            : null;
 
         let refinedProductSlug: string | null = null;
         let refinedProductLabel: string | null = null;
         let refinedExtraPerInputMinor = 0;
-        const upg = SPREAD_REFINING_UPGRADES[slug];
+        const upg = millBatch(slug);
         if (upg) {
-          const prodBid = lookupBestBidAtPortOrAny(upg.productSlug, sellPortId);
+          const prodBid = lookupBestBidAtPortOrAny(upg.outGood, sellPortId);
           if (prodBid > 0) {
             // Works conversion value per input tonne vs direct raw resale, before the works fee.
-            const refinedGrossPerInput = Math.round((prodBid * upg.outputPerBatch) / upg.inputPerBatch);
+            const refinedGrossPerInput = Math.round((prodBid * upg.outQty) / upg.inQty);
             const delta = refinedGrossPerInput - bidMinor;
             if (delta > 0) {
-              refinedProductSlug = upg.productSlug;
-              refinedProductLabel = upg.productLabel;
+              refinedProductSlug = upg.outGood;
+              refinedProductLabel = MILLED_LABELS[upg.outGood] ?? titleCaseGoodSlug(upg.outGood);
               refinedExtraPerInputMinor = delta;
             }
           }
@@ -1849,8 +1830,8 @@ export function computeBulletinSpreadMatrix(params: {
             bookDepthQty,
             holdLoadQty,
             estLoadProfitMinor,
-            routeDays: transit.days,
-            estBurnTonnes: transit.burnTonnes,
+            routeDays: transit?.days ?? null,
+            estBurnTonnes: transit?.burnTonnes ?? null,
             estTripCostMinor,
             estNetLoadProfitMinor,
             netProfitPerDayMinor,
@@ -1878,12 +1859,10 @@ export function computeBulletinSpreadMatrix(params: {
 
   results.sort((a, b) => {
     if (sortBy === "net_per_day") {
-      const bNpd = b.netProfitPerDayMinor ?? b.estLoadProfitMinor;
-      const aNpd = a.netProfitPerDayMinor ?? a.estLoadProfitMinor;
+      // A run whose passage is not known here comes after every run that has one.
+      const bNpd = b.netProfitPerDayMinor ?? Number.NEGATIVE_INFINITY;
+      const aNpd = a.netProfitPerDayMinor ?? Number.NEGATIVE_INFINITY;
       if (bNpd !== aNpd) return bNpd - aNpd;
-      const bNet = b.estNetLoadProfitMinor ?? b.estLoadProfitMinor;
-      const aNet = a.estNetLoadProfitMinor ?? a.estLoadProfitMinor;
-      if (bNet !== aNet) return bNet - aNet;
     }
     if (b.estLoadProfitMinor !== a.estLoadProfitMinor) {
       return b.estLoadProfitMinor - a.estLoadProfitMinor;
@@ -1958,11 +1937,11 @@ export function evaluateSailingTripEconomics(params: {
     : 0;
   const fuelUnitMinor =
     safeFuel > 0
-      ? resolveBestConsumableAskUnitMinor("propellant", params.asks, params.marketBulletins, 1200)
+      ? resolveBestConsumableAskUnitMinor("propellant", params.asks, params.marketBulletins, GOODS.propellant.reference_minor)
       : 0;
   const storesUnitMinor =
     safeStores > 0
-      ? resolveBestConsumableAskUnitMinor("provisions", params.asks, params.marketBulletins, 1500)
+      ? resolveBestConsumableAskUnitMinor("provisions", params.asks, params.marketBulletins, GOODS.provisions.reference_minor)
       : 0;
   const fuelBurnCostMinor = safeFuel * fuelUnitMinor;
   const storesBurnCostMinor = safeStores * storesUnitMinor;
@@ -2011,28 +1990,6 @@ export interface WorksRecipeMarginSummary {
   maxBatchOutputValueMinor: number;
 }
 
-const WORKS_INPUT_REF_MINOR: Record<string, number> = {
-  metal_ore: 7_000,
-  carbon_ore: 6_000,
-  ice_ore: 3_500,
-  strategic_ore: 70_000,
-  metals: 24_000,
-  volatiles: 12_000,
-  carbon_feedstock: 15_000,
-  structural_alloys: 38_000,
-  industrial_parts: 52_000,
-  instrument_boards: 75_000,
-};
-
-const WORKS_OUTPUT_REF_SELL: Record<string, { minor: number; port: string }> = {
-  metals: { minor: 28_000, port: "Stickney Yards" },
-  carbon_feedstock: { minor: 18_000, port: "Stickney Yards" },
-  volatiles: { minor: 15_000, port: "Stickney Yards" },
-  structural_alloys: { minor: 45_000, port: "Ceres Freeport" },
-  industrial_parts: { minor: 60_000, port: "Ceres Freeport" },
-  instrument_boards: { minor: 85_000, port: "Ceres Freeport" },
-};
-
 /**
  * The prices for a works input, in the order that a buyer takes them: the asks here, then the other ports' best asks, and
  * past them, with no limit, the best bid in the bulletins or the reference price (53a B-041).
@@ -2054,7 +2011,7 @@ function worksInputLevels(
     .map((q) => ({ unitMinor: q.bestAskMinor!, qty: q.askQty }))
     .sort(cheapestFirst);
   const bestBid = Math.max(0, ...quotes.filter((q) => q && q.bidQty > 0).map((q) => q.bestBidMinor ?? 0));
-  const rest = { unitMinor: bestBid || (WORKS_INPUT_REF_MINOR[slug] ?? 0), qty: Number.POSITIVE_INFINITY };
+  const rest = { unitMinor: bestBid || (goodRef(slug)?.reference_minor ?? 0), qty: Number.POSITIVE_INFINITY };
   return [...here, ...posted, rest];
 }
 
@@ -2093,11 +2050,10 @@ function resolveWorksOutputBestSell(
     };
   }
 
-  const ref = WORKS_OUTPUT_REF_SELL[slug];
-  if (ref) {
-    return { minor: ref.minor, qty: Number.POSITIVE_INFINITY, portName: ref.port, isLiveBulletin: false };
-  }
-  return null;
+  const posted = trade?.marketBulletins ? null : bestPostedBid(slug, qty);
+  return posted
+    ? { minor: posted.bid.price_minor, qty: posted.bid.cap, portName: PORTS[posted.port].name, isLiveBulletin: false }
+    : null;
 }
 export const BULK_MATERIALS_ONLY = "bulk materials only, without the hull's parts and the yard fee";
 
@@ -2249,41 +2205,23 @@ export function evaluateOreRefiningChains(
     };
   };
 
-  const defs: Array<{
-    oreSlug: string;
-    oreLabel: string;
-    batchOreTonnes: number;
-    primaryRecipeId: string;
-    downstream: Array<{ stageLabel: string; recipeId: string; goodSlug: string; yieldTonnes: number }>;
-  }> = [
-    {
-      oreSlug: "metal_ore",
-      oreLabel: "Metal Ore",
-      batchOreTonnes: 10,
-      primaryRecipeId: "metals",
-      downstream: [
-        { stageLabel: "Milled Metals", recipeId: "metals", goodSlug: "metals", yieldTonnes: 4 },
-        { stageLabel: "Smelted Alloys", recipeId: "structural_alloys", goodSlug: "structural_alloys", yieldTonnes: 3.2 },
-      ],
-    },
-    {
-      oreSlug: "ice_ore",
-      oreLabel: "Ice Ore",
-      batchOreTonnes: 20,
-      primaryRecipeId: "volatiles",
-      downstream: [
-        { stageLabel: "Milled Volatiles", recipeId: "volatiles", goodSlug: "volatiles", yieldTonnes: 8 },
-      ],
-    },
-    {
-      oreSlug: "carbon_ore",
-      oreLabel: "Carbon Ore",
-      batchOreTonnes: 5,
-      primaryRecipeId: "carbon_feedstock",
-      downstream: [
-        { stageLabel: "Pressed Carbon", recipeId: "carbon_feedstock", goodSlug: "carbon_feedstock", yieldTonnes: 4 },
-      ],
-    },
+  /** One batch of the first mill, and what each later one makes of it. */
+  const chain = (oreSlug: GoodId, oreLabel: string, stageLabels: readonly string[]) => {
+    let tonnes = millBatch(oreSlug)!.inQty;
+    const batchOreTonnes = tonnes;
+    let good = oreSlug;
+    const downstream = stageLabels.map((stageLabel) => {
+      const { recipeId, inQty, outGood, outQty } = millBatch(good)!;
+      tonnes = (tonnes * outQty) / inQty;
+      good = outGood;
+      return { stageLabel, recipeId, goodSlug: outGood, yieldTonnes: tonnes };
+    });
+    return { oreSlug, oreLabel, batchOreTonnes, primaryRecipeId: downstream[0]!.recipeId, downstream };
+  };
+  const defs = [
+    chain("metal_ore", "Metal Ore", ["Milled Metals", "Smelted Alloys"]),
+    chain("ice_ore", "Ice Ore", ["Milled Volatiles"]),
+    chain("carbon_ore", "Carbon Ore", ["Pressed Carbon"]),
   ];
 
   return defs.map((d) => {
@@ -2403,18 +2341,7 @@ export function evaluatePortLockerValuation(
       bestPortName = liveQ.portName || liveQ.portId || liveQ.venue;
       bidQtyCap = liveQ.bidQty;
     } else {
-      let outSell = resolveWorksOutputBestSell(slug, trade, item.qty);
-      if (!outSell) {
-        const oreQ = resolveWashFamilyOreMarket(slug, trade ?? null, null, item.qty);
-        if (oreQ && oreQ.bestBidMinor > 0) {
-          outSell = {
-            minor: oreQ.bestBidMinor,
-            qty: oreQ.isLiveBulletin ? oreQ.bestBidQty : Number.POSITIVE_INFINITY,
-            portName: oreQ.bestPortLabel,
-            isLiveBulletin: oreQ.isLiveBulletin,
-          };
-        }
-      }
+      const outSell = resolveWorksOutputBestSell(slug, trade, item.qty);
       if (outSell && outSell.minor > 0) {
         unitBidMinor = outSell.minor;
         bestPortName = outSell.portName;
@@ -2506,7 +2433,7 @@ export function planPortLockerBulkMoves(
     locker.rateMinor > 0
       ? locker.rateMinor
       : locker.massKg > 0
-        ? Math.ceil(locker.massKg / 1000) * 100
+        ? Math.ceil(locker.massKg / 1000) * CONSTANTS.locker_minor_per_t_day
         : 0;
   const weeklyRentMinor = dailyRentMinor * 7;
 
@@ -3494,20 +3421,8 @@ export interface CargoRefiningOpportunity {
   hasMarketComparison: boolean;
 }
 
-// Review B-81: Exact single-input player milling/refining recipes from `crates/tacsim/content/industry/recipes-v2.json`.
-// Players do NOT have a `volatiles -> propellant` recipe; ore lot sizes are 10 (metal_ore), 20 (ice_ore), 5 (carbon_ore -> 4).
-const SINGLE_INPUT_MILL_RECIPES: Readonly<
-  Record<string, { outputSlug: string; outputLabel: string; ratioIn: number; ratioOut: number }>
-> = {
-  metal_ore: { outputSlug: "metals", outputLabel: "Metals", ratioIn: 10, ratioOut: 4 },
-  ice_ore: { outputSlug: "volatiles", outputLabel: "Volatiles", ratioIn: 20, ratioOut: 8 },
-  carbon_ore: { outputSlug: "carbon_feedstock", outputLabel: "Carbon Feedstock", ratioIn: 5, ratioOut: 4 },
-  metals: { outputSlug: "structural_alloys", outputLabel: "Structural Alloys", ratioIn: 5, ratioOut: 4 },
-};
-
 /**
- * Wave MX: Evaluates canonical single-input Works milling/refining ratios (5:2 ore -> refined,
- * 5:4 volatiles -> propellant) against Daily Port Bulletin bids to advise whether refining beats
+ * Wave MX: Evaluates the works' single-input milling and refining recipes against Daily Port Bulletin bids to advise whether refining beats
  * selling raw ore directly.
  */
 export function evaluateCargoRefiningOpportunity(
@@ -3517,8 +3432,14 @@ export function evaluateCargoRefiningOpportunity(
 ): CargoRefiningOpportunity | null {
   if (!goodId || !Number.isFinite(quantity) || quantity <= 0) return null;
   const slug = normalizeArbitrageGoodSlug(goodId);
-  const spec = SINGLE_INPUT_MILL_RECIPES[slug];
-  if (!spec) return null;
+  const batch = millBatch(slug);
+  if (!batch) return null;
+  const spec = {
+    outputSlug: batch.outGood,
+    outputLabel: titleCaseGoodSlug(batch.outGood),
+    ratioIn: batch.inQty,
+    ratioOut: batch.outQty,
+  };
 
   const lots = Math.floor(quantity / spec.ratioIn);
   const convertibleInputQty = lots * spec.ratioIn;
@@ -3711,35 +3632,18 @@ export interface PersonalListingBookAudit {
   suggestedRepriceCr: number;
 }
 
-function parseCreditsMajorToMinor(text: string | null | undefined): number {
-  if (!text) return 0;
-  const cleaned = text.replace(/,/g, "");
-  const m = /(\d+(?:\.\d+)?)/.exec(cleaned);
-  if (!m || !m[1]) return 0;
-  const val = Number.parseFloat(m[1]);
-  if (!Number.isFinite(val) || val <= 0) return 0;
-  return Math.round(val * 100);
-}
-
 /**
- * Wave NJ: Audits an active player-posted personal listing (`+market/mine`) against competing
+ * Wave NJ: Audits a listing of the player's own (`my_listings` of `port.finance`) against competing
  * live book orders (excluding the player's own listing ID) or port Daily Port Bulletins to
  * flag Top of Book, Tied, Undercut, or Outbid status and suggest an exact undercut reprice.
  */
 export function evaluatePersonalListingBookAudit(
-  listing: {
-    listingId: string;
-    side: "ask" | "bid";
-    itemName: string;
-    unitPriceText: string;
-    venue: string;
-  },
+  listing: Pick<MyListing, "listingId" | "side" | "goodId" | "unitPriceMinor" | "venue">,
   trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
 ): PersonalListingBookAudit | null {
-  const slug = canonicalCargoGoodSlug(listing.itemName);
-  if (!slug) return null;
-  const myPriceMinor = parseCreditsMajorToMinor(listing.unitPriceText);
-  if (myPriceMinor <= 0) return null;
+  const slug = canonicalCargoGoodSlug(listing.goodId);
+  const myPriceMinor = listing.unitPriceMinor;
+  if (!slug || myPriceMinor === null || myPriceMinor <= 0) return null;
   const myId = Number.parseInt(listing.listingId.trim().replace(/^#/, ""), 10);
   const hasMyId = Number.isFinite(myId) && myId > 0;
   const isBid = listing.side === "bid";
@@ -3999,7 +3903,7 @@ export function evaluateHaulPostReadiness(
   const feeMinor = cleanFee * 100;
   const feePerTonneCr = cleanFee / cleanQty;
   const estCargoValueMinor = unitRefMinor > 0 ? unitRefMinor * cleanQty : 0;
-  const estHaulerBondMinor = estCargoValueMinor > 0 ? Math.floor((estCargoValueMinor * 250) / 1000) : 0;
+  const estHaulerBondMinor = estCargoValueMinor > 0 ? Math.floor((estCargoValueMinor * CONSTANTS.haul_bond_permille) / 1000) : 0;
   const estDestProceedsMinor = destBidMinor * Math.min(cleanQty, destBidQty);
   const estNetAfterFeeMinor = estDestProceedsMinor > 0 ? estDestProceedsMinor - feeMinor : 0;
   const missingLockerQty = hasLockerTelemetry ? Math.max(0, cleanQty - lockerQty) : 0;
@@ -4246,13 +4150,13 @@ export function evaluateSailingOrderLegPreview(
   if (isBuy) {
     let maxFit = 0;
     if (isPropellant) {
-      const freeKg = Math.max(0, (stowage?.propellantMaxKg ?? 80_000) - (stowage?.propellantKg ?? 0));
+      const freeKg = Math.max(0, (stowage?.propellantMaxKg ?? UNITS.dray.propellant_kg) - (stowage?.propellantKg ?? 0));
       maxFit = Math.floor(freeKg / 1000);
     } else if (isProvisions) {
-      maxFit = Math.max(0, Math.floor((stowage?.provisionsMaxCrewDays ?? 120) - (stowage?.provisionsCrewDays ?? 0)));
+      maxFit = Math.max(0, Math.floor((stowage?.provisionsMaxCrewDays ?? lockerCrewDays("dray")) - (stowage?.provisionsCrewDays ?? 0)));
     } else {
-      const freeKg = Math.max(0, (stowage?.cargoMaxKg ?? 100_000) - (stowage?.cargoKg ?? 0));
-      const freeL = Math.max(0, (stowage?.cargoMaxL ?? 120_000) - (stowage?.cargoL ?? 0));
+      const freeKg = Math.max(0, (stowage?.cargoMaxKg ?? UNITS.dray.cargo_kg) - (stowage?.cargoKg ?? 0));
+      const freeL = Math.max(0, (stowage?.cargoMaxL ?? UNITS.dray.cargo_l) - (stowage?.cargoL ?? 0));
       maxFit = Math.min(Math.floor(freeKg / unitMassKg), Math.floor(freeL / unitVolL));
     }
 

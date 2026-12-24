@@ -1317,6 +1317,11 @@ fn a_withdrawn_deposit_leaves_the_contract_ready_to_settle_with_nothing_moved() 
         "a re-verification failure changed the state to {:?}",
         state(&tw, d.id)
     );
+    // Doc 53c §3.19: the vault is empty, and the contract still waits for the object in it.
+    let said = err(&mut tw, d.seller, &format!("@vault/close {}", d.vault));
+    assert!(said.contains(&format!("Contract #{}", d.id)), "{said}");
+    ok(&mut tw, GOD, &format!("@contract/cancel {}", d.id));
+    ok(&mut tw, d.seller, &format!("@vault/close {}", d.vault));
 }
 
 // ======================================================================
@@ -8165,5 +8170,123 @@ fn high22_build_outcome_enforces_max_shares_and_condition_bounds_external_ref() 
         &mut tw,
         r.johnson,
         &format!("@contract/condition {id}=fact {ok_provider} {ok_kind} {ok_id}"),
+    );
+}
+
+// ======================================================================
+// Doc 53c CL.18: the records of one party, without a walk of everybody's
+// ======================================================================
+
+/// What `contracts_of` and `open_obligations_of` give for each of `parties` is what a walk of every
+/// record finds: the live ones by number, then the finished ones.
+fn the_party_indexes_agree_with_a_walk(tw: &TestWorld, parties: &[ObjId], when: &str) {
+    let snap = snap(tw);
+    for who in parties {
+        let party = PrincipalId::Object(*who);
+        let walk = |terminal: bool| -> Vec<ContractId> {
+            snap.contracts()
+                .filter(|c| c.state.is_terminal() == terminal && c.consent.parties.contains(&party))
+                .map(|c| c.id)
+                .collect()
+        };
+        let indexed = |terminal| -> Vec<ContractId> {
+            snap.contracts_of(&party, terminal).map(|c| c.id).collect()
+        };
+        assert_eq!(indexed(false), walk(false), "{when}: live, of {who}");
+        assert_eq!(
+            indexed(true),
+            [walk(false), walk(true)].concat(),
+            "{when}: all, of {who}"
+        );
+        let open: Vec<_> = snap
+            .obligations()
+            .filter(|o| o.debtor == party || o.creditor == party)
+            .filter(|o| {
+                !matches!(
+                    o.status,
+                    ObligationStatus::Satisfied | ObligationStatus::Cancelled
+                )
+            })
+            .map(|o| o.id)
+            .collect();
+        let debts: Vec<_> = snap.open_obligations_of(&party).map(|o| o.id).collect();
+        assert_eq!(debts, open, "{when}: debts, of {who}");
+    }
+}
+
+#[test]
+fn the_records_of_a_party_are_those_a_walk_finds_after_writes_deletes_and_a_reboot() {
+    let mut tw = boot();
+    let r = run_rig(&mut tw, 3_000);
+    let everybody = [r.johnson, r.a, r.b, r.c, r.watcher];
+    let check =
+        |tw: &TestWorld, when: &str| the_party_indexes_agree_with_a_walk(tw, &everybody, when);
+    tw.set_now(1_000);
+
+    // One that settles, and one that is offered and stays so.
+    let settled = offered_run(&mut tw, &r, 300);
+    check(&tw, "offered");
+    accept_all(&mut tw, &r, settled);
+    ok(&mut tw, r.johnson, &format!("@contract/attest {settled}=0"));
+    assert!(state(&tw, settled).is_terminal());
+    check(&tw, "settled");
+    // One whose parties change while it is a draft, and one the sweep collects.
+    let newest = |tw: &TestWorld| snap(tw).contracts().map(|c| c.id).max().expect("one");
+    ok(&mut tw, r.a, "@contract/draft Escort");
+    let kept = newest(&tw);
+    ok(
+        &mut tw,
+        r.a,
+        &format!("@contract/party {kept}=#{}", r.watcher.0),
+    );
+    ok(&mut tw, r.b, "@contract/draft Abandoned");
+    let abandoned = newest(&tw);
+    ok(
+        &mut tw,
+        r.b,
+        &format!("@contract/party {abandoned}=#{}", r.watcher.0),
+    );
+    check(&tw, "drafted");
+    // Two debts, one of them canceled.
+    for _ in 0..2 {
+        let line = format!(
+            "@obligation/create {}={} 10 every=100000",
+            r.a_acct, r.b_acct
+        );
+        ok(&mut tw, GOD, &line);
+    }
+    let first = snap(&tw).obligations().next().expect("a debt").id;
+    check(&tw, "indebted");
+    ok(&mut tw, GOD, &format!("@obligation/cancel {first}"));
+    check(&tw, "one debt canceled");
+    assert_eq!(
+        snap(&tw)
+            .open_obligations_of(&PrincipalId::Object(r.b))
+            .count(),
+        1
+    );
+
+    // Eight days later the sweep collects the drafts nobody offered.
+    ok(&mut tw, r.a, &format!("@contract/cancel {kept}"));
+    sweep_at(&mut tw, 1_000 + 8 * 86_400);
+    assert!(snap(&tw).contract(abandoned).is_none(), "not collected");
+    assert_eq!(
+        snap(&tw)
+            .contracts_of(&PrincipalId::Object(r.b), true)
+            .map(|c| c.id)
+            .collect::<Vec<_>>(),
+        [settled]
+    );
+    check(&tw, "collected");
+
+    let kv = fold_kv(&mut tw);
+    reboot(&mut tw, kv);
+    check(&tw, "rebooted");
+    assert_eq!(
+        snap(&tw)
+            .contracts_of(&PrincipalId::Object(r.a), true)
+            .next()
+            .map(|c| c.id),
+        Some(settled)
     );
 }

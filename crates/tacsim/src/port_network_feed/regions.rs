@@ -1,7 +1,7 @@
 //! The `regions` section of `port.network`: who holds which territory.
 
-use mush_core::ObjId;
-use mush_faction::{ControlRecord, FactionState, Region};
+use mush_core::{ObjId, World};
+use mush_faction::{ControlRecord, FactionState, Region, region_footprint};
 use serde_json::{Value, json};
 
 use crate::port_feed_wire::capped;
@@ -45,7 +45,13 @@ fn build_control_json(
     }))
 }
 
-fn build_region_json(state: &FactionState, actor: ObjId, is_staff: bool, region: &Region) -> Value {
+fn build_region_json(
+    w: &World,
+    state: &FactionState,
+    actor: ObjId,
+    is_staff: bool,
+    region: &Region,
+) -> Value {
     let control: Vec<Value> = state
         .control
         .get(&region.id)
@@ -53,10 +59,21 @@ fn build_region_json(state: &FactionState, actor: ObjId, is_staff: bool, region:
         .flatten()
         .filter_map(|rec| build_control_json(state, actor, is_staff, rec))
         .collect();
+    let footprint = region_footprint(w, region).map(|at| {
+        json!({
+            "kind": at.kind,
+            "name": at.name,
+            "width_m": at.width_m,
+            "height_m": at.height_m,
+            "x_m": at.x_m,
+            "y_m": at.y_m,
+        })
+    });
     json!({
         "id": region.id.0,
         "name": region.name.as_str(),
         "atlas": region.atlas.as_deref(),
+        "footprint": footprint,
         "control": control,
     })
 }
@@ -64,6 +81,7 @@ fn build_region_json(state: &FactionState, actor: ObjId, is_staff: bool, region:
 /// The regions: those a faction of the reader is seen to hold first, then by name. The order asks what
 /// the row shows, so that it does not tell a member of a covert hold.
 pub(super) fn build_regions_json(
+    w: &World,
     state: &FactionState,
     actor: ObjId,
     is_staff: bool,
@@ -86,7 +104,7 @@ pub(super) fn build_regions_json(
         .collect();
     seen.sort_by_cached_key(|r| (!own(r), r.name.to_ascii_lowercase()));
     capped(seen, MAX_REGIONS, |r| {
-        build_region_json(state, actor, is_staff, r)
+        build_region_json(w, state, actor, is_staff, r)
     })
 }
 

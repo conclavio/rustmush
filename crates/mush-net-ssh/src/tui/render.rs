@@ -25,6 +25,7 @@ use serde_json::Value;
 
 use super::panels::{ARENA_MAP_FEED, ChanMsg, PanelStore, rich_plain};
 use super::port_walk::QuestExitBreadcrumb;
+use super::quests::QuestMarker;
 use super::replay::{self, Picture};
 use super::sheet::{Glyphs, SheetRow, sheet_rows};
 
@@ -339,24 +340,11 @@ pub fn render_event(
     theme: &AnsiTheme,
     now: i64,
 ) -> Vec<Entry> {
-    render_event_with_quest_exit(event, caps, theme, now, None)
-}
-
-/// Render one event to scrollback entries, highlighting any room exit that leads
-/// directly along the tracked quest's shortest station path.
-#[must_use]
-pub fn render_event_with_quest_exit(
-    event: &OutputEvent,
-    caps: &ClientCaps,
-    theme: &AnsiTheme,
-    now: i64,
-    quest_exit: Option<&QuestExitBreadcrumb>,
-) -> Vec<Entry> {
-    render_event_with_quest_context(event, caps, theme, now, quest_exit, false)
+    render_event_with_quest_context(event, caps, theme, now, None, &[], false)
 }
 
 /// Render one event to scrollback entries with both quest exit highlighting and Step 6
-/// rig-recovery guarding for room NPC markers & Vehicle Bay hatch hints.
+/// rig-recovery guarding for the `marks` over people & Vehicle Bay hatch hints.
 #[must_use]
 pub fn render_event_with_quest_context(
     event: &OutputEvent,
@@ -364,11 +352,14 @@ pub fn render_event_with_quest_context(
     theme: &AnsiTheme,
     now: i64,
     quest_exit: Option<&QuestExitBreadcrumb>,
+    marks: &[QuestMarker],
     step6_rig_recovery_blocked: bool,
 ) -> Vec<Entry> {
     let mut w = EntryAcc::new(theme, caps.color, now);
     match event {
-        OutputEvent::Room(view) => render_room(&mut w, view, quest_exit, step6_rig_recovery_blocked),
+        OutputEvent::Room(view) => {
+            render_room(&mut w, view, quest_exit, marks, step6_rig_recovery_blocked);
+        },
         OutputEvent::Narrative { kind, actor, text } => {
             render_narrative(&mut w, *kind, actor.as_ref(), text, caps.utf8);
         }
@@ -499,6 +490,7 @@ fn render_room(
     w: &mut EntryAcc<'_>,
     view: &RoomView,
     quest_exit: Option<&QuestExitBreadcrumb>,
+    marks: &[QuestMarker],
     step6_rig_recovery_blocked: bool,
 ) {
     w.clock_gutter();
@@ -518,7 +510,7 @@ fn render_room(
             }
             w.plain(&flat(&obj.name));
             if let Some((badge, style)) = super::quests::marker_badge_with_count_for_npc_guarded(
-                view,
+                marks,
                 &obj.id,
                 step6_rig_recovery_blocked,
             ) {
@@ -1465,6 +1457,10 @@ pub fn render_scene_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         clean(&format!("{} \u{00b7} {}", s("kind"), s("status"))),
         system,
     ))));
+    // Nobody is asked to act in one that is over.
+    if s("status") == "closed" {
+        return PaneRows { rows };
+    }
     rows.push(PaneRow::plain(Line::from(Span::raw(format!(
         "round {}  turn {}",
         n("round"),
@@ -3257,6 +3253,9 @@ pub fn render_cockpit_status_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows
         None => "No lock".to_string(),
     };
     rows.push(PaneRow::plain(Line::from(Span::raw(lock))));
+    if let Some(score) = score_words(data) {
+        rows.push(PaneRow::plain(Line::from(Span::raw(score))));
+    }
     // Doc 32 cut CF.4 (Q-CF-49): a rig's cab is a cockpit — its quarry-screen
     // line rides the status pane, the web's words in the web's place.
     if let Some(rig) = data.pointer("/rig/line").and_then(Value::as_str) {
@@ -3564,6 +3563,14 @@ pub fn render_cockpit_weapons_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRow
     // 17b cut M5.5: the mind's rows, last.
     rows.extend(tail.rows);
     PaneRows { rows }
+}
+
+/// **What the server has counted of the pilot's own fire** (doc 53 unit CL.16), in its words:
+/// `5/9 shots hit (55%), 2 kills`. `None` until a round of theirs has come down.
+pub(crate) fn score_words(data: &Value) -> Option<String> {
+    data.pointer("/score/text")
+        .and_then(Value::as_str)
+        .map(clean)
 }
 
 /// **A weapon's readiness, the web's `weaponLines` word**: `ready`, or the
@@ -5057,7 +5064,7 @@ pub struct ChartQuestContext<'a> {
     pub arrived: bool,
     pub aboard_ship: bool,
     pub can_finish_now: bool,
-    pub preflight_line: Option<(String, bool)>,
+    pub preflight_line: Option<String>,
     pub ore_stowed: Option<bool>,
     pub voyage_transit_line: Option<String>,
 }
@@ -5345,9 +5352,6 @@ pub fn render_chart_table_rows_with_quest_context(
     let ready_style = Style::default()
         .fg(Color::Green)
         .add_modifier(Modifier::BOLD);
-    let warn_style = Style::default()
-        .fg(Color::LightYellow)
-        .add_modifier(Modifier::BOLD);
     let recover_style = Style::default()
         .fg(Color::LightRed)
         .add_modifier(Modifier::BOLD);
@@ -5415,10 +5419,10 @@ pub fn render_chart_table_rows_with_quest_context(
                     style,
                 ),
             ])));
-            if let Some((ref pf_line, pf_ready)) = qc.preflight_line {
+            if let Some(ref pf_line) = qc.preflight_line {
                 rows.push(PaneRow::plain(Line::from(Span::styled(
                     clean(pf_line),
-                    if pf_ready { ready_style } else { warn_style },
+                    super::quests::PREFLIGHT_STYLE,
                 ))));
             }
         }
@@ -9633,6 +9637,11 @@ mod tests {
 
     #[test]
     fn render_room_prioritizes_multi_quest_npc_badge_and_appends_board_ship_exit_hint() {
+        let (_, marks) = super::super::quests::parse_marks_frame(&serde_json::json!({ "marks": [
+                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "in_progress", "quest_key": "q.wip", "title": "Wip" },
+                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "available", "quest_key": "q.offer", "title": "Offer" },
+                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "quest_key": "q.turnin", "title": "Turn In" }
+                ] }));
         let view = RoomView {
             id: "#19".into(),
             name: "Visiting Berth Gallery".into(),
@@ -9645,14 +9654,7 @@ mod tests {
                 name: "Concourse".into(),
                 aliases: vec!["concourse".into()],
             }],
-            ambient: std::collections::BTreeMap::from([(
-                mush_proto::SmolStr::new_static("quest_markers"),
-                serde_json::json!([
-                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "in_progress", "symbol": "?", "quest_key": "q.wip", "quest_title": "Wip" },
-                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "available", "symbol": "!", "quest_key": "q.offer", "quest_title": "Offer" },
-                    { "npc_id": "#50", "npc_name": "Ilse Oduya-Brandt", "marker": "turn_in", "symbol": "?", "quest_key": "q.turnin", "quest_title": "Turn In" }
-                ]),
-            )]),
+            ambient: std::collections::BTreeMap::new(),
             zone: None,
         };
         let crumb = QuestExitBreadcrumb {
@@ -9662,12 +9664,14 @@ mod tests {
             target_room_name: "Visiting Berth Gallery".into(),
             hops: 1,
         };
-        let entries = render_event_with_quest_exit(
+        let entries = render_event_with_quest_context(
             &OutputEvent::Room(view),
             &caps(ColorDepth::Ansi16),
             &AnsiTheme::classic(),
             0,
             Some(&crumb),
+            &marks,
+            false,
         );
         let text = entries.iter().map(body_text).collect::<Vec<_>>().join("\n");
         assert!(
@@ -9686,7 +9690,7 @@ mod tests {
             target_room_name: "Vehicle Bay".into(),
             hops: 1,
         };
-        let bay_entries = render_event_with_quest_exit(
+        let bay_entries = render_event_with_quest_context(
             &OutputEvent::Room(RoomView {
                 id: "#70".into(),
                 name: "Cargo Hold".into(),
@@ -9703,6 +9707,8 @@ mod tests {
             &AnsiTheme::classic(),
             0,
             Some(&bay_crumb),
+            &marks,
+            false,
         );
         let bay_text = bay_entries
             .iter()
@@ -9938,11 +9944,10 @@ mod tests {
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
                 step_badge: " [Step 3/7]",
-                preflight_line: Some((
-                    "[CHECK BEFORE UNDOCK] Fuel 10t OK | Provisions 10d OK | metals 0/5! -> Stickney Yards"
+                preflight_line: Some(
+                    "[CHECK BEFORE UNDOCK] Fuel 10t | Provisions 10d | metals 0/5! -> Stickney Yards"
                         .into(),
-                    false,
-                )),
+                ),
                 ..Default::default()
             },
         ));
@@ -10166,19 +10171,14 @@ mod tests {
 
     #[test]
     fn render_room_guards_step6_npc_badge_and_bay_exit_in_lightred() {
-        let mut ex_amb = std::collections::BTreeMap::new();
-        ex_amb.insert(
-            "quest_markers".into(),
-            serde_json::json!([{
+        let (_, marks) = super::super::quests::parse_marks_frame(&serde_json::json!({ "marks": [{
                 "npc_id": "#31",
                 "npc_name": "Rosalind Qureshi-Mbeki",
                 "marker": "turn_in",
-                "symbol": "?",
                 "quest_key": "tacsim.quests.guided_onboarding/quest.guide_06_surface_mining",
-                "quest_title": "Scan, Sound, and Mine a Landing Site",
+                "title": "Scan, Sound, and Mine a Landing Site",
                 "category": "guided"
-            }]),
-        );
+            }] }));
         let ex_view = RoomView {
             id: "#70".into(),
             name: "Ceres Exchange".into(),
@@ -10188,7 +10188,7 @@ mod tests {
                 name: "Rosalind Qureshi-Mbeki".into(),
             }],
             exits: vec![],
-            ambient: ex_amb,
+            ambient: std::collections::BTreeMap::new(),
             zone: None,
         };
         let bay_crumb = QuestExitBreadcrumb {
@@ -10206,6 +10206,7 @@ mod tests {
             &AnsiTheme::classic(),
             0,
             Some(&bay_crumb),
+            &marks,
             true,
         );
         let blocked_txt = blocked.iter().map(body_text).collect::<Vec<_>>().join("\n");
@@ -10239,6 +10240,7 @@ mod tests {
             &AnsiTheme::classic(),
             0,
             Some(&bay_crumb),
+            &marks,
             false,
         );
         let ready_txt = ready.iter().map(body_text).collect::<Vec<_>>().join("\n");

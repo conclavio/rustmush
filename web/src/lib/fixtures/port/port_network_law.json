@@ -1,0 +1,111 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "law_receipts": {
+    "rows": [
+      {
+        "at_ic": 172926,
+        "can_report": true,
+        "counterparty": {
+          "id": "#832",
+          "kind": "object",
+          "name": "Smuggler"
+        },
+        "good": "strategic_ore",
+        "hands_over_goods": true,
+        "is_reported": false,
+        "port": "ceres_port",
+        "port_name": "Ceres Freeport",
+        "quantity": 2,
+        "quote_id": 2,
+        "report_blocked_text": null,
+        "role": "buyer",
+        "venue": "ceres"
+      },
+      {
+        "at_ic": 172926,
+        "can_report": true,
+        "counterparty": {
+          "id": 30,
+          "kind": "organization",
+          "name": "Unrelated Holdings"
+        },
+        "good": "strategic_ore",
+        "hands_over_goods": true,
+        "is_reported": false,
+        "port": "ceres_port",
+        "port_name": "Ceres Freeport",
+        "quantity": 2,
+        "quote_id": 9004,
+        "report_blocked_text": null,
+        "role": "buyer",
+        "venue": "ceres"
+      },
+      {
+        "at_ic": 172926,
+        "can_report": false,
+        "counterparty": null,
+        "good": "strategic_ore",
+        "hands_over_goods": null,
+        "is_reported": true,
+        "port": "ceres_port",
+        "port_name": "Ceres Freeport",
+        "quantity": 2,
+        "quote_id": 9003,
+        "report_blocked_text": "That sale has already been reported.",
+        "role": "buyer",
+        "venue": "ceres"
+      },
+      {
+        "at_ic": 172926,
+        "can_report": false,
+        "counterparty": null,
+        "good": "strategic_ore",
+        "hands_over_goods": null,
+        "is_reported": false,
+        "port": "ceres_port",
+        "port_name": "Ceres Freeport",
+        "quantity": 2,
+        "quote_id": 9002,
+        "report_blocked_text": "The other party held the papers at that sale; there is nothing to report.",
+        "role": "buyer",
+        "venue": "ceres"
+      },
+      {
+        "at_ic": 82926,
+        "can_report": false,
+        "counterparty": null,
+        "good": "strategic_ore",
+        "hands_over_goods": null,
+        "is_reported": false,
+        "port": "ceres_port",
+        "port_name": "Ceres Freeport",
+        "quantity": 2,
+        "quote_id": 9001,
+        "report_blocked_text": "That receipt is more than one IC day old; the authority acts only on a fresh record.",
+        "role": "buyer",
+        "venue": "ceres"
+      }
+    ],
+    "total": 5,
+    "truncated": false
+  },
+  "now_ic": 173000,
+  "now_utc": 173000,
+  "params": {
+    "sections": [
+      "law_receipts"
+    ]
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.network/law_receipts": 1
+  },
+  "schema": {
+    "id": "port.network",
+    "version": 1
+  },
+  "started_utc": 172800,
+  "venue": "ceres"
+}

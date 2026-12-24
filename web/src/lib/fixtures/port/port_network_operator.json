@@ -1,8 +1,8 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
-  "now_ic": 292589,
-  "now_utc": 292589,
+  "now_ic": 292637,
+  "now_utc": 292637,
   "params": {
     "sections": [
       "relays"
@@ -237,11 +237,23 @@
       "organization_name": "Malapert Exchange",
       "scope_id": 29,
       "valid": true
+    },
+    "tariff": {
+      "is_on_sale": true,
+      "priority_minor": 500,
+      "priority_text": "5.00cr",
+      "standard_minor": 100,
+      "standard_text": "1.00cr",
+      "unit_bytes": 128
     }
+  },
+  "revisions": {
+    "port.network/relays": 0
   },
   "schema": {
     "id": "port.network",
     "version": 1
   },
+  "started_utc": 292601,
   "venue": "ceres"
 }

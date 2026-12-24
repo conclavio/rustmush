@@ -462,6 +462,10 @@ pub enum HookPoint {
     /// banners). Fires wherever a room render is shown: `look`, movement
     /// arrival, `@teleport`.
     LookRendered,
+    /// Say what a player character looks like, in one line of the game's own
+    /// words. `look` shows it above the description the player wrote. See
+    /// [`appearance_line`].
+    Appearance,
     /// Contribute structured ambience to a rendered room view — the
     /// `RoomView.ambient` map a client's room band or status line reads
     /// (interface plan I1, D-I-4). Fires wherever `LookRendered` does; each
@@ -740,6 +744,14 @@ pub trait EventHook: Send + Sync {
         Vec::new()
     }
 
+    /// What `subject` looks like, or `None` when this module holds nothing
+    /// about it. Asked for each time someone looks, after `look` has settled
+    /// that they may, so it is never old and takes no looker. The game writes
+    /// the line, so it holds no words of a player's.
+    fn appearance(&self, ctx: &HookReadContext<'_>, subject: ObjId) -> Option<String> {
+        None
+    }
+
     /// Structured ambience for a room render: `(key, value)` pairs merged
     /// into `RoomView.ambient` under [`HookPoint::RoomAmbient`]'s rules
     /// (first writer per key; bounded). A module contributes its own shape
@@ -788,6 +800,14 @@ pub trait EventHook: Send + Sync {
     /// channel notices or their weather line a second time. A module that holds
     /// authority across the gap (the arena's cockpit seat) overrides it.
     fn revived(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
+
+    /// A held session of `actor` was attached again after a restart
+    /// ([`Engine::reattach`](crate::Engine::reattach)). Fires on
+    /// [`HookPoint::Connected`]'s registrations, after the room is shown, and
+    /// defaults to nothing. The client never lost its link, so it still shows
+    /// the last frame from before the restart: a module whose state moved on
+    /// at boot sends its frame again here. Send only; write nothing.
+    fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
 
     /// An actor's last connection dropped uncleanly and the grace is running
     /// (16b cut K.2, K4). The actor is still `connected` world-side; see
@@ -5805,6 +5825,24 @@ pub fn look_rendered_lines(
     lines
 }
 
+/// The line the game writes about how a player character looks, from the first
+/// `Appearance` hook that has one. `None` for anything but a player.
+#[must_use]
+pub fn appearance_line(
+    reg: &Registry,
+    w: &World,
+    subject: ObjId,
+    lens: crate::action_state::TypedStateLens<'_>,
+) -> Option<String> {
+    if w.get(subject)?.kind != ObjKind::Player {
+        return None;
+    }
+    reg.hooks(HookPoint::Appearance).iter().find_map(|h| {
+        let ctx = HookReadContext::for_module(w, lens, &h.module);
+        h.hook.appearance(&ctx, subject)
+    })
+}
+
 /// Maximum keys in one `RoomView.ambient` map (interface plan I1 §7).
 pub const MAX_AMBIENT_KEYS: usize = 8;
 /// Maximum serialized bytes of one `RoomView.ambient` map (I1 §7).
@@ -6204,6 +6242,8 @@ pub enum ConnTransition {
     Connected,
     /// A session became live again inside the linkdead grace.
     Revived,
+    /// A session held through a restart was attached again.
+    Reattached,
     /// The last connection dropped uncleanly; the grace is running.
     Linkdead,
     /// The session ended (a clean quit, or the grace expiring).
@@ -6216,7 +6256,9 @@ impl ConnTransition {
     pub const fn point(self) -> HookPoint {
         match self {
             // A revival is a connect to everyone who registered for one.
-            ConnTransition::Connected | ConnTransition::Revived => HookPoint::Connected,
+            ConnTransition::Connected | ConnTransition::Revived | ConnTransition::Reattached => {
+                HookPoint::Connected
+            }
             ConnTransition::Linkdead => HookPoint::Linkdead,
             ConnTransition::Disconnected => HookPoint::Disconnected,
         }
@@ -6249,6 +6291,7 @@ pub fn fire_conn_hook(
         match transition {
             ConnTransition::Connected => h.hook.connected(&mut ctx, actor),
             ConnTransition::Revived => h.hook.revived(&mut ctx, actor),
+            ConnTransition::Reattached => h.hook.reattached(&mut ctx, actor),
             ConnTransition::Linkdead => h.hook.linkdead(&mut ctx, actor),
             ConnTransition::Disconnected => h.hook.disconnected(&mut ctx, actor),
         }

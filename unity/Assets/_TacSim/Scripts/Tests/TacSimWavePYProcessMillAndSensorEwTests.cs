@@ -66,7 +66,6 @@ namespace TacSim.Tests
             Assert.AreEqual(700000L, stowedOre.MatchedStowedRow.StowedRevenueMinor);
             Assert.AreEqual("+ship/plan stickney", stowedOre.PlanBestMillCommand);
             Assert.AreEqual("+market/depth tacsim:strategic_ore", stowedOre.CheckDepthCommand);
-            Assert.AreEqual("+market", stowedOre.CheckMarketCommand);
 
             var emptyHold = TacSimEconomyParsers.BuildProcessMillFeedstockAdvisor(BuildWavePYTradeFixture("ceres"));
             Assert.AreEqual("mill_arbitrage_open", emptyHold.Status);
@@ -86,8 +85,6 @@ namespace TacSim.Tests
             Assert.AreEqual(13960000L, ewPlan.TopCraftPod.BatchBuybackMarginMinor);
             Assert.AreEqual("works_pod_margin", ewPlan.Status);
             Assert.AreEqual("+works/quote pod_ecm", ewPlan.QuoteTopPodCommand);
-            Assert.AreEqual("+bay ship", ewPlan.CheckBayCommand);
-            Assert.AreEqual("+market/vendors", ewPlan.CheckVendorsCommand);
 
             var stowedPod = TacSimEconomyParsers.BuildSensorEwRefitAdvisor(
                 BuildWavePYTradeFixture("ceres", "tacsim.part.sensor.ecm_mk1", 2));
@@ -120,6 +117,7 @@ namespace TacSim.Tests
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mill_feed_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mill_feed_depth", string.Empty));
+                BookFeed.AssertShows(hud, emitted, "strategic_ore");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mill_feed_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sensor_ew_quote", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("sensor_ew_bay", string.Empty));
@@ -129,7 +127,6 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+ship/plan stickney",
-                        "+market/depth tacsim:strategic_ore",
                         "+market",
                         "+works/quote pod_ecm",
                         "+bay ship",

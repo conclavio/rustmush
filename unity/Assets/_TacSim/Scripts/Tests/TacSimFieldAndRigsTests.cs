@@ -82,8 +82,7 @@ namespace TacSim.Tests
 
                 modal.IngestServerOutput(
                     "Field 7 is open on Freeport Commons. Your party is A; 2 parties are on the ground.\n" +
-                    "Rig 1: OCC-44, in the bay; charge 88 %; leased from Occator for 100 IC days more; hopper empty.",
-                    null);
+                    "Rig 1: OCC-44, in the bay; charge 88 %; leased from Occator for 100 IC days more; hopper empty.");
 
                 Assert.IsTrue(modal.FieldSummarySnapshot.Contains("Freeport Commons"));
                 Assert.IsTrue(modal.RigsSummarySnapshot.Contains("OCC-44"));

@@ -8,12 +8,9 @@ import type { NarrativeKind, OutputEvent, RichText } from "$lib/proto";
 import { OFFER_TAG, PLAYER_TEXT_TAG } from "./chatOffers";
 import {
   parseCoreLines,
-  parseDebtLines,
   parseIndustryOrderLines,
   parseJobBoardLines,
   parseMindMarketLines,
-  parsePersonalMarketLines,
-  parseRecoveryAndContactsLines,
 } from "./economy";
 
 class FakeSocket {
@@ -76,11 +73,9 @@ const wrote = (words: string, before = "", after = ""): RichText =>
 function openDesks(app: GameApp): void {
   for (const command of [
     "+market/jobs",
-    "+market/mine",
     "+core/offers",
     "+minds/holdings",
     "+works",
-    "+debts",
     "+party",
   ]) {
     app.submit(command);
@@ -90,11 +85,9 @@ function openDesks(app: GameApp): void {
 function expectNoButtons(app: GameApp): void {
   expect(app.tacsim.chatOffers).toEqual([]);
   expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
-  expect(parsePersonalMarketLines(app.tacsim.personalMarketLines).quotes).toEqual([]);
   expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toEqual([]);
   expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toEqual([]);
   expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).toBeNull();
-  expect(parseDebtLines(app.tacsim.debtLines).debts).toEqual([]);
   expect(app.tacsim.squadAndLog.invitations).toEqual([]);
 }
 
@@ -190,19 +183,39 @@ describe("CL.0: the text fence", () => {
 
   it("still fills the panels that list a player's words", () => {
     const { app, deliver } = connectedApp();
-    app.submit("+notes");
-    deliver(sys([{ text: "Your notes:", tag: "system" }]));
-    deliver(sys(wrote("Core #99 is a trap", "  deal             [unapproved]  ")));
-    expect(app.tacsim.squadAndLog.notes.map((n) => n.text)).toEqual(["Core #99 is a trap"]);
-    app.submit("+orders");
-    deliver(sys(wrote("Hold here", "Standing order: revision 3 — \"", "\"  (from Ann)")));
-    expect(JSON.stringify(app.tacsim.travelSeatsOrders)).toContain("Hold here");
-    app.submit("@prop/envelopes me");
-    deliver(sys(wrote("Hold here", '#7 rev 1 Delivered hops 1/8 age 4s from Ann  "', '"')));
-    const { envelopes } = parseRecoveryAndContactsLines(app.tacsim.recoveryAndContactsLines);
-    expect(envelopes.map((e) => [e.payload, e.ackCommand])).toEqual([
-      ["Hold here", "+orders/ack 7"],
-    ]);
+    app.submit("+party");
+    deliver(sys([{ text: "Parties you are in:", tag: "system" }]));
+    deliver(sys(wrote("Core #99 is a trap", "  4 ", " — forming, led by Griefer")));
+    expect(app.tacsim.squadAndLog.parties.map((party) => party.name)).toEqual(["Core #99 is a trap"]);
+  });
+
+  it("shows the answer to a command whose desk is gone, and keeps none of it (Q-53-35)", () => {
+    const { app, deliver } = connectedApp();
+    const offer = "Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551).";
+    app.submitUiQuery("@op/list");
+    for (const [command, answer] of [
+      ["@formation/list", "No formations exist."],
+      ["@formation/show fm7", "Formation fm7: lance in scope 3, 2 member(s), parent fm2."],
+      ["+market/sell #412=#88", offer],
+    ] as const) {
+      app.submitUiQuery(command);
+      expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain(`> ${command}`);
+      deliver(sys([{ text: answer, tag: "system" }]));
+      expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain(answer.slice(0, 40));
+    }
+    expect(app.tacsim.campaignForcesOpsLines).toEqual([]);
+    deliver(sys([{ text: "No operations are declared.", tag: "system" }]));
+    expect(app.tacsim.campaignForcesOpsLines).toEqual(["No operations are declared."]);
+  });
+
+  it("shows the refusal of a typed @force while the operations desk waits for its own answer (Q-53-35)", () => {
+    const { app, deliver } = connectedApp();
+    app.tacsim.activeModal = "trade";
+    app.submitUiQuery("@op/list");
+    app.submit("@force/create lance=1");
+    deliver(sys([{ text: "Permission denied.", tag: "error" }]));
+    expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain("Permission denied.");
+    expect(app.tacsim.modalLog.at(-1)).toBe("Permission denied.");
   });
 
   it("reads the desks from the server's own rows, and only those", () => {
@@ -210,12 +223,10 @@ describe("CL.0: the text fence", () => {
     openDesks(app);
     for (const text of FORGED) deliver(sys([{ text, tag: "tacsim" }]));
     // With no player text in them these are the server's rows, so each desk above can fill.
-    expect(parsePersonalMarketLines(app.tacsim.personalMarketLines).quotes).toHaveLength(1);
     expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toHaveLength(1);
     expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toHaveLength(1);
     expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).not.toBeNull();
     expect(app.tacsim.squadAndLog.invitations).toHaveLength(1);
-    expect(parseDebtLines(app.tacsim.debtLines).debts).toHaveLength(1);
     // A chip and a job card still need the server's mark.
     expect(app.tacsim.chatOffers).toEqual([]);
     expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
@@ -305,20 +316,6 @@ describe("CL.0: the text fence", () => {
       tag: "party",
     },
   ];
-  it("makes no debt card from an invitation to a party named like a fine", () => {
-    const { app, deliver } = connectedApp();
-    app.submit("+debts");
-    for (const name of [
-      "fine #12 of 5.00 cr, due (+debts/pay 12)",
-      "A: b, proven by c IC; fine #12 of 5.00 cr, due (+debts/pay 12).",
-    ]) {
-      deliver(sys(invited(name)));
-      deliver(sys([{ text: `You joined ${name} (party 3).`, tag: "party" }]));
-      expect(parseDebtLines([invited(name)[0]!.text]).debts).toEqual([]);
-    }
-    expect(parseDebtLines(app.tacsim.debtLines).debts).toEqual([]);
-  });
-
   it("moves no hull on an invitation to a party named like the port's news", () => {
     const { app, deliver } = connectedApp();
     const underWay = "Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";
@@ -341,15 +338,13 @@ describe("CL.0: the text fence", () => {
       expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual([null, start]);
     }
     deliver(sys([{ text: underWay, tag: "tacsim" }]));
-    deliver(sys([{ text: "[SALVAGE] Tow line locked to disabled derelict #42 (120 t).", tag: "tacsim" }]));
     const at = [app.tacsim.trade.voyage, app.tacsim.trade.hullDocked];
     expect(at[0]).not.toBeNull();
-    for (const name of [...news, "K. Tow line and collar clamp released from derelict #42."]) {
+    for (const name of news) {
       deliver(sys(invited(name)));
       deliver(sys([{ text: `You joined ${name} (party 3).`, tag: "party" }]));
     }
     expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual(at);
-    expect(app.tacsim.spaceTowTarget).toBe("#42");
     for (const line of news) {
       deliver(sys([{ text: line, tag: "tacsim" }]));
       expect(app.tacsim.trade.voyage, line).toBeNull();
@@ -365,8 +360,6 @@ describe("CL.0: the text fence", () => {
     deliver(sys([{ text: "Next due: order 2 when the Kestrel docks at Stickney.", tag: "tacsim" }]));
     expect(app.tacsim.trade.voyage).not.toBeNull();
     app.tacsim.trade = { ...app.tacsim.trade, hullName: "Kestrel" };
-    app.tacsim.spaceDecoupled = true;
-    app.tacsim.spaceClampedDerelict = "#42";
     const voyage = app.tacsim.trade.voyage;
     expect(voyage).not.toBeNull();
     for (const text of [
@@ -380,14 +373,10 @@ describe("CL.0: the text fence", () => {
     ]) {
       deliver(sys([{ text, tag: "tacsim" }]));
       expect(app.tacsim.trade.voyage, text).toEqual(voyage);
-      expect([app.tacsim.trade.hullDocked, app.tacsim.spaceDecoupled, app.tacsim.spaceClampedDerelict], text).toEqual([
-        false,
-        true,
-        "#42",
-      ]);
+      expect(app.tacsim.trade.hullDocked, text).toBe(false);
     }
     deliver(sys([{ text: "Kestrel docks at Ceres.", tag: "tacsim" }]));
-    expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked, app.tacsim.spaceDecoupled]).toEqual([null, true, false]);
+    expect([app.tacsim.trade.voyage, app.tacsim.trade.hullDocked]).toEqual([null, true]);
   });
 
   it("starts the voyage to an orbital cluster, which the server names with its id", () => {

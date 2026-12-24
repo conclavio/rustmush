@@ -1,0 +1,74 @@
+{
+  "enabled": true,
+  "journey": null,
+  "now_ic": 1218,
+  "now_utc": 1218,
+  "params": {
+    "sections": [
+      "journey",
+      "watch"
+    ]
+  },
+  "revisions": {
+    "atlas.travel/journey": 0,
+    "atlas.travel/watch": 4
+  },
+  "schema": {
+    "id": "atlas.travel",
+    "version": 1
+  },
+  "started_utc": 1000,
+  "watch": {
+    "checkpoints": {
+      "rows": [
+        {
+          "can_watch": false,
+          "name": "Security Gate",
+          "watch_blocked_text": "You are already staking a checkpoint out (+stakeout/end first).",
+          "ways": [
+            "Studio Tour"
+          ]
+        },
+        {
+          "can_watch": false,
+          "name": "Water Tower",
+          "watch_blocked_text": "You are already staking a checkpoint out (+stakeout/end first).",
+          "ways": [
+            "Studio Tour"
+          ]
+        }
+      ],
+      "total": 2,
+      "truncated": false
+    },
+    "holding": {
+      "rows": [
+        {
+          "at": "Water Tower",
+          "by": "stakeout",
+          "ends_utc": null,
+          "id": "#2",
+          "name": "Studio Tour Bus"
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "vehicle_here": {
+      "can_hold": false,
+      "hold_blocked_text": "The Studio Tour Bus is already stopped here.",
+      "id": "#2",
+      "name": "Studio Tour Bus"
+    },
+    "waiting_for": {
+      "id": "#92",
+      "name": "Ann"
+    },
+    "watching": {
+      "checkpoint": "Water Tower",
+      "ways": [
+        "Studio Tour"
+      ]
+    }
+  }
+}

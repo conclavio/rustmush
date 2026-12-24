@@ -2216,6 +2216,7 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     // Doc 50 cut OP.4: the tank farm's reading and the Freeport arm's posts.
     crate::stockpile::tick(ctx);
     crate::quest::tick(ctx);
+    crate::marks::push_changed(ctx);
     let Some(slot) = ctx.w.module_state_mut::<PortTickState>() else {
         return;
     };
@@ -2658,6 +2659,16 @@ pub enum PoolReadError {
     Corrupt,
 }
 
+/// Which books a question is answered from.
+#[derive(Clone, Copy)]
+pub(crate) enum Read {
+    /// The owner's own records, for a command, a feed and a mark.
+    Current,
+    /// The game's copies of them, for a conversation. It runs for the NPC module, which may not read
+    /// the owner's records.
+    Conversation,
+}
+
 /// **What the port's records are read through**: a command's or the tick's context, or the one a
 /// panel feed is pulled with. A rule written over it answers both, so what a feed says an order may
 /// do is what the command does with it.
@@ -2711,6 +2722,8 @@ pub trait Reads {
         handle: &mush_core::read_service::OwnerReadHandle<S>,
         request: S::Request,
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError>;
+    /// Whether `observer` may perceive `subject`.
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool;
 }
 
 impl Reads for Ctx<'_> {
@@ -2757,6 +2770,10 @@ impl Reads for Ctx<'_> {
         request: S::Request,
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
         self.read_owner(handle, request)
+    }
+
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
+        self.can_perceive(observer, subject)
     }
 }
 
@@ -2805,6 +2822,10 @@ impl Reads for mush_core::HookReadContext<'_> {
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError> {
         self.read_owner(handle, request)
     }
+
+    fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
+        self.can_perceive(observer, subject)
+    }
 }
 
 /// One pool's balance — and, for a part, which never pools, the units held in lots there (doc 39
@@ -2851,12 +2872,12 @@ pub fn read_pool(
 ///
 /// [`PoolReadError`], as [`read_pool`]'s.
 pub fn read_held(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
     let Some(inventory) = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .and_then(|handles| handles.inventory.as_ref())
     else {
@@ -2864,9 +2885,8 @@ pub fn read_held(
     };
     let key = mush_inventory::pool_key(endpoint, commodity)
         .map_err(|error| PoolReadError::Key(error.to_string()))?;
-    let pooled = pool_value(ctx.action_state(&inventory.pools, &key))?;
-    tally_value(ctx.action_state(&inventory.lot_tally, &key))
-        .map(|held| pooled.saturating_add(held))
+    let pooled = pool_value(ctx.record(&inventory.pools, &key))?;
+    tally_value(ctx.record(&inventory.lot_tally, &key)).map(|held| pooled.saturating_add(held))
 }
 
 /// [`read_held`] from a hook ([`read_pool_in`]'s rule).
@@ -2879,18 +2899,7 @@ pub fn read_held_in(
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
-    let Some(inventory) = hook
-        .world()
-        .module_state::<PortHandles>()
-        .and_then(|handles| handles.inventory.as_ref())
-    else {
-        return Err(PoolReadError::Unwired);
-    };
-    let key = mush_inventory::pool_key(endpoint, commodity)
-        .map_err(|error| PoolReadError::Key(error.to_string()))?;
-    let pooled = pool_value(hook.action_state(&inventory.pools, &key))?;
-    tally_value(hook.action_state(&inventory.lot_tally, &key))
-        .map(|held| pooled.saturating_add(held))
+    read_held(hook, endpoint, commodity)
 }
 
 /// **The parts are indivisible** (doc 39 cut IN.2, Q-39-27): the inventory's split, merge and
@@ -2934,12 +2943,12 @@ fn tally_value(
 ///
 /// [`PoolReadError`], as its variants say.
 pub fn read_available(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
     let Some(inventory) = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .and_then(|handles| handles.inventory.as_ref())
     else {
@@ -2948,10 +2957,10 @@ pub fn read_available(
     let key = mush_inventory::pool_key(endpoint, commodity)
         .map_err(|error| PoolReadError::Key(error.to_string()))?;
     let scalar = ctx
-        .action_state(&inventory.pools, &key)
+        .record(&inventory.pools, &key)
         .map_err(|error| pool_read_error(&error))?;
     let book = ctx
-        .action_state(&inventory.books, &key)
+        .record(&inventory.books, &key)
         .map_err(|error| pool_read_error(&error))?;
     match (scalar, book) {
         (None, None) => Ok(0),

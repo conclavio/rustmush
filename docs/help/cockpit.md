@@ -369,6 +369,13 @@ your weapons is refused saying which: ``FIRE m`` answers
 where you fired it, so once it is away you may move; a miss on a contact you no
 longer hold reads `Miss.` and no more, in the cockpit and in your debrief.
 
+The cockpit on a screen counts your shooting as the rounds come down: `5/9 shots
+hit (55%), 2 kills`. The server keeps the count, so every client shows the same,
+and it is still there when you load the page again. It tells you no more than the
+notices did. A round on your own side is a shot and no hit, but only once your
+own sensors have told that tank apart: until then it counts as any hit does, and
+the replay puts it right after the match (`help simulator`).
+
 **Cover, and what stops a round.** `FIRE` is not refused because something
 stands in the way: the round and the cycle are spent, and you read `Miss on BA:
 the line was blocked.` or `Miss on BA: the target is behind cover.` A hill, a

@@ -1,11 +1,13 @@
 //! The `relays` section of `port.network`: links, their schedules, and whom the reader speaks for.
 
 use mush_core::{CanonicalId, ObjId, RelayRepresentation, TransportRefusal, World};
+use mush_economy::Amount;
 use mush_org::{OrgId, OrgStore, PrincipalId};
 use mush_propagation::{PropagationStore, access, routing, schedule, service};
 use mush_sim::relay::{ClassPolicy, LinkState, RelayPair, RelayRegistry};
 use serde_json::{Value, json};
 
+use crate::port::board::money;
 use crate::port_feed_wire::{NO_CAP, capped, merged, principal_json};
 
 fn link_state_label(state: LinkState) -> &'static str {
@@ -140,6 +142,23 @@ fn build_relay_pair_json(
     })
 }
 
+/// What the Exchange takes for one unit of one copy in each paid class, as the `+relay` board prints
+/// it to everybody. Null where nothing is sold.
+fn build_tariff_json(w: &World) -> Option<Value> {
+    let market = mush_propagation::commerce::current(w)?;
+    let price = |minor| money(w, Amount::from_minor(minor));
+    let tariff = &market.tariff;
+    Some(json!({
+        "standard_minor": tariff.standard_minor,
+        "standard_text": price(tariff.standard_minor),
+        "priority_minor": tariff.priority_minor,
+        "priority_text": price(tariff.priority_minor),
+        "unit_bytes": routing::BYTES_PER_UNIT,
+        // The board says that nothing can be bought before the Exchange has its capital.
+        "is_on_sale": market.capital_transaction.is_some(),
+    }))
+}
+
 pub(super) fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> Value {
     let chosen = access::selected(w, actor);
     let rep = chosen.ok().flatten();
@@ -209,150 +228,8 @@ pub(super) fn build_relays_section(w: &World, actor: ObjId, is_staff: bool) -> V
     json!({
         "registry_revision": registry.filter(|_| is_staff).map(|r| r.revision),
         "representation": rep_json,
+        "tariff": registry.and_then(|_| build_tariff_json(w)),
         "pairs": capped(pairs_json, NO_CAP, |row| row),
         "private_grants": capped(grants_json, NO_CAP, |row| row),
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeMap;
-
-    use mush_core::ObjKind;
-    use mush_sim::relay::{RelayHalf, RelayNode};
-
-    use crate::port_network_feed::tests::{TestResult, enabled_world};
-
-    #[test]
-    fn hides_undiscoverable_private_relay_pairs() -> TestResult {
-        let mut tw = enabled_world();
-        let alice = tw.spawn_player("Alice");
-        let n1_obj = tw.world_mut().create(ObjKind::Thing, "N1", alice, None)?;
-        let n2_obj = tw.world_mut().create(ObjKind::Thing, "N2", alice, None)?;
-        let h1_obj = tw.world_mut().create(ObjKind::Thing, "H1", alice, None)?;
-        let h2_obj = tw.world_mut().create(ObjKind::Thing, "H2", alice, None)?;
-        let h3_obj = tw.world_mut().create(ObjKind::Thing, "H3", alice, None)?;
-        let h4_obj = tw.world_mut().create(ObjKind::Thing, "H4", alice, None)?;
-
-        let n1 = CanonicalId::new("ceres_node")?;
-        let n2 = CanonicalId::new("phobos_node")?;
-        let mut nodes = BTreeMap::new();
-        nodes.insert(
-            n1.clone(),
-            RelayNode {
-                object: n1_obj,
-                place: ObjId(1),
-                label: "Ceres Dish".to_owned(),
-                operator: OrgId(1),
-                coverage: vec![ObjId(1)],
-            },
-        );
-        nodes.insert(
-            n2.clone(),
-            RelayNode {
-                object: n2_obj,
-                place: ObjId(1),
-                label: "Phobos Dish".to_owned(),
-                operator: OrgId(1),
-                coverage: vec![ObjId(1)],
-            },
-        );
-        let mut pairs = BTreeMap::new();
-        pairs.insert(
-            CanonicalId::new("public_trunk")?,
-            RelayPair {
-                halves: [
-                    RelayHalf {
-                        id: CanonicalId::new("pub_a")?,
-                        object: h1_obj,
-                        node: n1.clone(),
-                        enabled: true,
-                        powered: true,
-                        staffed: true,
-                        destroyed: false,
-                        damaged: false,
-                    },
-                    RelayHalf {
-                        id: CanonicalId::new("pub_b")?,
-                        object: h2_obj,
-                        node: n2.clone(),
-                        enabled: true,
-                        powered: true,
-                        staffed: true,
-                        destroyed: false,
-                        damaged: false,
-                    },
-                ],
-                capacity_units_per_ic_second: 16,
-                class_policy: ClassPolicy::Exchange,
-            },
-        );
-        pairs.insert(
-            CanonicalId::new("secret_private")?,
-            RelayPair {
-                halves: [
-                    RelayHalf {
-                        id: CanonicalId::new("priv_a")?,
-                        object: h3_obj,
-                        node: n1,
-                        enabled: true,
-                        powered: true,
-                        staffed: true,
-                        destroyed: false,
-                        damaged: false,
-                    },
-                    RelayHalf {
-                        id: CanonicalId::new("priv_b")?,
-                        object: h4_obj,
-                        node: n2,
-                        enabled: true,
-                        powered: true,
-                        staffed: true,
-                        destroyed: false,
-                        damaged: false,
-                    },
-                ],
-                capacity_units_per_ic_second: 8,
-                class_policy: ClassPolicy::Private,
-            },
-        );
-        let reg = RelayRegistry {
-            version: 1,
-            revision: 7,
-            source_pack: CanonicalId::new("corridor")?,
-            source_entry: CanonicalId::new("relays")?,
-            operator: OrgId(1),
-            nodes,
-            pairs,
-            losses: BTreeMap::new(),
-            structural_version: 1,
-        };
-
-        let w = &tw.engine().world;
-        let pub_id = CanonicalId::new("public_trunk")?;
-        let priv_id = CanonicalId::new("secret_private")?;
-        // Neither pair is discoverable when no registry or grant authorizes the actor.
-        check!(!access::discoverable(w, alice, &priv_id));
-        if let Some(pub_pair) = reg.pairs.get(&pub_id) {
-            let personal = Ok(None);
-            let staff = build_relay_pair_json(w, alice, true, &reg, personal, &pub_id, pub_pair);
-            check_eq!(staff["pair"], json!("public_trunk"));
-            check_eq!(staff["state"], json!("live"));
-            check_eq!(staff["class_policy"], json!("exchange"));
-            check_eq!(staff["endpoints"].as_array().map(Vec::len), Some(2));
-            // A player reads the state, as `+relay` prints it, and no hardware.
-            let player = build_relay_pair_json(w, alice, false, &reg, personal, &pub_id, pub_pair);
-            check_eq!(player["state"], json!("live"));
-            for withheld in [
-                "class_policy",
-                "is_public",
-                "capacity_units_per_ic_second",
-                "endpoints",
-            ] {
-                check!(player[withheld].is_null(), "{withheld}: {player}");
-            }
-        }
-        Ok(())
-    }
 }

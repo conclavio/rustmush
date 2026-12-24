@@ -66,7 +66,6 @@ namespace TacSim.Core
         private string _currentHullBadge = "NO CHARTER";
         private MushWsConnectionState _lastBadgeState = MushWsConnectionState.Disconnected;
         private float _lastAutoTradeRefreshAt = -10f;
-        private float _pendingPostTradeRefreshAt = -1f;
 
         /// <summary>The client's words are English, as the server's are, so a number has a decimal point on every computer (53a B-278).</summary>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -320,6 +319,7 @@ namespace TacSim.Core
             if (_eventsBound) return;
             _eventsBound = true;
 
+            TradeState.OnTradeDeltasDetected += PlayTradeDeltas;
             TradeState.OnStateChanged += () =>
             {
                 if (ShipInterior != null)
@@ -544,13 +544,14 @@ namespace TacSim.Core
             Hud.OnAuthSubmitted += HandleAuthSubmitted;
             Hud.OnCharacterSelected += HandleCharacterSelected;
             Hud.OnCommandSubmitted += ExecutePlayerCommand;
+            Hud.OnQuestDeskRoomChanged += room => StationWorld?.MarkQuestDesk(room);
             Hud.OnComposingChanged += active =>
             {
                 if (_ws != null && _ws.IsConnected)
                     _ws.SendComposing(active);
             };
             Hud.OnRefreshTradeRequested += RequestPortTradeRefresh;
-            Hud.OnLoadMoreTradeRequested += HandleLoadMoreTradeRequested;
+            Hud.OnLoadMoreTradeRequested += after => TradeState?.AskFurtherPage(after);
             Hud.OnMarketBuyRequested += HandleMarketBuyRequested;
             Hud.OnMarketSellRequested += HandleMarketSellRequested;
             Hud.OnRequestChoiceSubmitted += (req, choice) => _ws?.SendChoiceResponse(req, choice);
@@ -682,12 +683,7 @@ namespace TacSim.Core
                 };
                 Hud.SolarMap.OnOpenExchangeRequested += () =>
                     OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
-                Hud.SolarMap.OnTurnaroundCommandsRequested += cmds =>
-                {
-                    if (cmds == null || cmds.Count == 0) return;
-                    // Review B-154: Pace Fuel + Stores turnaround buys sequentially on server commits.
-                    _coordinatorBatchQueue.Enqueue(cmds, ExecutePlayerCommand, RequestPortTradeRefresh);
-                };
+                Hud.SolarMap.OnTurnaroundCommandsRequested += BuySupplies;
             }
 
             if (Hud.GroundChart != null)
@@ -778,17 +774,7 @@ namespace TacSim.Core
             }
             if (Hud.InventoryModal != null)
             {
-                Hud.InventoryModal.OnRefreshRequested += () =>
-                {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
-                    {
-                        _ws.SendPanelSubscribe("port.trade");
-                    }
-                    else
-                    {
-                        ExecutePlayerCommand("+ship/hold");
-                    }
-                };
+                Hud.InventoryModal.OnRefreshRequested += RequestPortTradeRefresh;
                 Hud.InventoryModal.OnOpenExchangeRequested += () =>
                     OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
                 Hud.InventoryModal.OnSellAtCurrentPortRequested += _ =>
@@ -799,15 +785,17 @@ namespace TacSim.Core
                         TradeState.SelectedDestinationPort = portId.Trim();
                     OpenVisualTradeTerminal("SAILING PLAN & CORRIDOR ROUTE BUILDER", openSailingTab: true);
                 };
-                Hud.InventoryModal.OnTurnaroundCommandsRequested += cmds =>
-                {
-                    if (cmds == null || cmds.Count == 0) return;
-                    // Review B-154: Pace Fuel + Stores turnaround buys sequentially on server commits.
-                    _coordinatorBatchQueue.Enqueue(cmds, ExecutePlayerCommand, RequestPortTradeRefresh);
-                };
+                Hud.InventoryModal.OnTurnaroundCommandsRequested += BuySupplies;
                 Hud.InventoryModal.OnTransferCommandRequested += cmd =>
                 {
-                    if (!string.IsNullOrWhiteSpace(cmd))
+                    if (cmd == "+debts")
+                    {
+                        // The debts are a desk of the Trade window.
+                        Hud.InventoryModal.SetOpen(false);
+                        OpenVisualTradeTerminal("PORT EXCHANGE & SHIP LOGISTICS", openSailingTab: false);
+                        Hud.SwitchTradeTerminalTab(TradeTerminalTab.History);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(cmd))
                     {
                         ExecutePlayerCommand(cmd);
                         // Review B-155: Only fire an immediate trade refresh for single transfers;
@@ -1035,6 +1023,7 @@ namespace TacSim.Core
 
             if (Hud.SocialModal != null)
             {
+                Hud.SocialModal.BindFeeds(_ws);
                 Hud.SocialModal.OnCommandRequested += ExecutePlayerCommand;
                 Hud.SocialModal.OnPrefillChatRequested += prefix => Hud?.PrefillChatInput(prefix);
                 Hud.SocialModal.OnRefreshWhoRequested += () =>
@@ -1096,16 +1085,12 @@ namespace TacSim.Core
             if (Hud.SceneIntelModal != null)
             {
                 Hud.SceneIntelModal.BindArena(ArenaStage);
+                Hud.SceneIntelModal.BindFeeds(_ws);
                 Hud.SceneIntelModal.OnCommandRequested += ExecutePlayerCommand;
-                Hud.SceneIntelModal.OnRefreshScenesRequested += () =>
+                Hud.SceneIntelModal.OnOrdersDeskRequested += () =>
                 {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("scenes"))
-                        _ws.SendPanelSubscribe("scenes");
-                };
-                Hud.SceneIntelModal.OnRefreshContactsRequested += () =>
-                {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("tactics.contacts"))
-                        _ws.SendPanelSubscribe("tactics.contacts");
+                    Hud.SceneIntelModal.SetOpen(false);
+                    Hud.SocialModal?.SetOpen(true, SocialModalTab.SeatsOrders);
                 };
                 Hud.SceneIntelModal.OnLocalPlayerTurnStarted += title =>
                 {
@@ -1134,10 +1119,10 @@ namespace TacSim.Core
                     _ws.SendPanelSubscribe("comsys");
                 if (_ws.HasAdvertisedPanel("tacsim.quests"))
                     _ws.SendPanelSubscribe("tacsim.quests");
+                if (_ws.HasAdvertisedPanel("tacsim.marks"))
+                    _ws.SendPanelSubscribe("tacsim.marks");
                 if (_ws.HasAdvertisedPanel("tacsim.avatar"))
                     _ws.SendPanelSubscribe("tacsim.avatar");
-                if (_ws.HasAdvertisedPanel("port.trade"))
-                    RequestPortTradeRefresh();
                 Hud?.CharacterSheet?.ResetVitalsWatermarks();
                 // Review B-38: Clear stale remote avatars and reset local avatar state on character switch/hello.
                 StationWorld?.ClearRemoteAvatars();
@@ -1161,6 +1146,7 @@ namespace TacSim.Core
             _ws.OnComposingReceived += HandleServerComposing;
             _ws.OnSystemLineWithMarkupReceived += HandleServerSystemLine;
             _ws.OnPanelUpdated += HandleServerPanelUpdated;
+            _ws.PortFeeds.OnViewsChanged += HandlePortFeedViews;
             _ws.OnServerRequestReceived += req => { if (Hud != null) Hud.ShowServerRequestModal(req); };
             _ws.OnConnectionStatusChanged += status =>
             {
@@ -1243,8 +1229,6 @@ namespace TacSim.Core
                    trimmed.StartsWith("Showing ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Bay ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Core ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Debt", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("You owe", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("You hold no", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Shipyard:", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Works:", StringComparison.OrdinalIgnoreCase) ||
@@ -1262,24 +1246,10 @@ namespace TacSim.Core
                    trimmed.StartsWith("Unit permission ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("More: @unitgrant/", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("(more — @asset/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Facility #", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(no facilities)", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(no work orders)", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more: @facility/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more: @wo/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(more: @deposit/", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(nothing here)", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("deposit#", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("claim#", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("grade band ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Extraction license ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("No extraction license ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("This server issues no extraction", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Wreck #", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("(nothing to recover)", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Reservations at ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("vault#", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("wo#", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("{\"id\":", StringComparison.Ordinal) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
         }
@@ -1298,7 +1268,6 @@ namespace TacSim.Core
         public TacSimBatchCommandQueue CoordinatorBatchQueueForTests => _coordinatorBatchQueue;
         // The highest listing id that a further market page was asked after; 0 when none was. Every such page
         // lies below it, one that is answered twice included.
-        private ulong _tradePageAskedAfter;
         private float _lastVisibleCommandUnscaled = -100f;
         private readonly Dictionary<string, PendingSysQueryWindow> _pendingSysQueries =
             new Dictionary<string, PendingSysQueryWindow>(StringComparer.Ordinal);
@@ -1316,7 +1285,6 @@ namespace TacSim.Core
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
             string trimmed = cmd.Trim();
-            Hud?.EconomyPanels?.HistoryReply.Ask(trimmed, TradeState?.ActiveVenue);
             int sp = trimmed.IndexOf(' ');
             string head = (sp > 0 ? trimmed.Substring(0, sp) : trimmed).ToLowerInvariant();
             float expires = Time.unscaledTime + PendingSysQueryWindowSeconds;
@@ -1330,20 +1298,18 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+party" || head.StartsWith("+party/") || head == "+law" || head.StartsWith("+law/") || head == "+hull/box" || head == "+notes" || head == "+note" || head.StartsWith("+note/"))
+            if (head == "+party" || head.StartsWith("+party/"))
                 Arm("squadAndLog");
-            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/") || head == "+relay" || head.StartsWith("+relay/"))
+            else if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/") || head == "+stations" || head == "+focus" || head.StartsWith("+focus/"))
                 Arm("quartersAndRelay");
-            else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+orders" || head.StartsWith("+orders/") || head == "+order" || head == "+crewcall" || head.StartsWith("+crewcall/"))
+            else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");
-            else if (head == "+factions" || head == "+faction" || head.StartsWith("+faction/") || head == "+standing" || head.StartsWith("+standing/") || head == "+clocks" || head == "+territory" || head == "+operation" || head.StartsWith("+operation/") || head == "+chronicle" || head.StartsWith("+chronicle/"))
+            else if (head == "+operation" || head.StartsWith("+operation/"))
                 Arm("worldAffairs");
-            else if (head == "+record" || head.StartsWith("+record/") || head == "+enduser" || head.StartsWith("+enduser/") || head == "+jobs" || head == "+job" || head.StartsWith("+job/") || head == "+request")
+            else if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
-            else if (head == "+scene" || head.StartsWith("+scene/") || head == "+recap" || head.StartsWith("+recap/") || head == "+intel" || head.StartsWith("+intel/") || head == "+npc" || head.StartsWith("+npc/") || head == "+timestop" || head.StartsWith("+timestop/"))
-                Arm("sceneNpcIntel");
             else if (head == "+field" || head.StartsWith("+field/") || head == "+tv" || head.StartsWith("+tv/"))
             {
                 Arm("fieldRigs");
@@ -1351,15 +1317,14 @@ namespace TacSim.Core
             }
             else if (head == "+build" || head.StartsWith("+build/"))
                 Arm("siteBuilder");
-            else if (head == "sim" && trimmed.Length > 3 && trimmed.Substring(3).TrimStart().StartsWith("history", StringComparison.OrdinalIgnoreCase))
-                Arm("simHistory");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
-            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@facility" || head.StartsWith("@facility/") || head == "@wo" || head.StartsWith("@wo/") || head == "@deposit" || head.StartsWith("@deposit/") || head == "@survey" || head == "@claim" || head.StartsWith("@claim/") || head == "@extract" || head.StartsWith("@extract/") || head == "@license" || head.StartsWith("@license/") || head == "@licence" || head.StartsWith("@licence/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "@corridor" || head.StartsWith("@corridor/") || head == "@tacsim/time" || head.StartsWith("@tacsim/pack") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@recovery" || head.StartsWith("@recovery/") || head == "+contacts" || head == "+contact" || head == "+order/report" || head == "@prop/envelopes" || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
+            else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
+                // @formation and @force fill no desk. They stand here so that the guess at the trade window's own answers never hides theirs.
                 Arm("tradeMarket");
             else if (head == "+ship" || head.StartsWith("+ship/"))
                 Arm("sailingOrders");
-            else if (head == "+coop" || head.StartsWith("+coop/") || head == "+credit" || head.StartsWith("+credit/") || head == "+license" || head.StartsWith("+license/"))
+            else if (head == "+coop" || head.StartsWith("+coop/") || head == "+license" || head.StartsWith("+license/"))
                 Arm("coopCredit");
             else if (head == "+mine" || head.StartsWith("+mine/") || head == "+claim" || head.StartsWith("+claim/") || head == "+registry" || head.StartsWith("+registry/"))
                 Arm("miningClaims");
@@ -1419,14 +1384,7 @@ namespace TacSim.Core
                 Sync3DPositionWithServer();
             }
 
-            if (_pendingPostTradeRefreshAt > 0f && Time.unscaledTime >= _pendingPostTradeRefreshAt)
-            {
-                _pendingPostTradeRefreshAt = -1f;
-                if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
-                {
-                    _ws.SendPanelSubscribe("port.trade");
-                }
-            }
+            FollowPortFeeds();
 
             if (Hud != null && SpaceStage != null)
             {
@@ -1566,6 +1524,25 @@ namespace TacSim.Core
                 if (Hud.QuestJournal != null)
                     Hud.QuestJournal.TryGetNpcRoomQuestMarker(wi.actorId, rawName, out qm, out extraQuestCount);
 
+                if (qm != null && !qm.IsQuestMarker)
+                {
+                    // A passenger or a person for hire: the server's line, and no quest.
+                    Hud.UnitFrames.SetTarget(
+                        $"[{qm.Symbol}]",
+                        qm.IsPassenger ? new Color(0.14f, 0.58f, 0.34f, 0.98f) : new Color(0.12f, 0.46f, 0.62f, 0.98f),
+                        rawName,
+                        qm.QuestTitle,
+                        inRange ? 1f : rangeFrac,
+                        inRange ? $"{distM:0.0}m — [E] TALK" : $"{distM:0.0}m — WALK CLOSER",
+                        qm.IsPassenger ? new Color(0.22f, 0.84f, 0.48f, 0.95f) : new Color(0.32f, 0.78f, 0.94f, 0.95f),
+                        "TALK",
+                        () => OpenNpcConversationModal(wi),
+                        qm.IsPassenger ? "ASK FARE" : "CREW TERMS",
+                        () => Hud.SendServiceMark(qm),
+                        "LOOK",
+                        () => ExecutePlayerCommand(lookCmd));
+                    return;
+                }
                 if (qm != null)
                 {
                     string openNpcId = !string.IsNullOrEmpty(qm.NpcId) ? qm.NpcId : wi.actorId;
@@ -2693,13 +2670,7 @@ namespace TacSim.Core
                         bool safeMatchToken = MushProtocol.TryValidateSafeCommandToken(lk.ShipId, out string safeMatchId, maxLen: 48);
                         bool spaceBeamsBlocked = TacSimSpaceCombatTactics.SummarizeBeamReadiness(SpaceStage.FireMounts).IsBlocked;
                         bool spaceDryDv = SpaceStage.HasDeltaV && SpaceStage.DeltaVMps <= 0;
-                        string activeTowId = Hud.Overlays != null ? Hud.Overlays.ActiveSpaceTowTargetSnapshot : string.Empty;
-                        bool lockedIsTowed = lockedIsDerelict &&
-                            !string.IsNullOrEmpty(activeTowId) &&
-                            string.Equals(
-                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(activeTowId),
-                                TacSimSpaceCombatTactics.NormalizeSpaceHullToken(lk.ShipId),
-                                StringComparison.OrdinalIgnoreCase);
+                        bool lockedIsTowed = lockedIsDerelict && SpaceStage.IsTowedContact(lk.ShipId);
                         string tgtCrest = lockedIsDerelict ? "HULK" : (lockedIsFriendly ? "ALLY" : (lockedIsNeutral ? "NEUT" : "LOCK"));
                         Color tgtCrestCol = lockedIsDerelict
                             ? new Color(0.14f, 0.56f, 0.42f, 0.96f)
@@ -2736,7 +2707,7 @@ namespace TacSim.Core
                                 ? (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/hail {safeMatchId}" : "+tac/hail"))
                                 : (Action)(() => ExecutePlayerCommand(safeMatchToken ? $"+tac/beam {safeMatchId}" : "+tac/beam")));
                         bool spaceAct1Ok = !spaceWrecked && (lockedIsDerelict
-                            ? (lockedIsTowed || string.IsNullOrEmpty(activeTowId))
+                            ? (lockedIsTowed || SpaceStage.CanTowContact(lk.ShipId))
                             : ((lockedIsFriendly || lockedIsNeutral) || !spaceBeamsBlocked));
                         Hud.UnitFrames.SetTarget(
                             tgtCrest,
@@ -2932,7 +2903,7 @@ namespace TacSim.Core
                         bool arenaUnarmed = !st.IsWreck && ArenaStage.IsUnarmedHull;
                         bool arenaAllDry = !st.IsWreck && !arenaUnarmed && ArenaStage.AreAllArenaWeaponsDry();
                         string holdTag = (!st.IsWreck && !arenaPowerNotOnline && !arenaUnarmed && !arenaAllDry && !st.WeaponsFree) ? " | HOLD" : string.Empty;
-                        string killsTag = st.MatchKills > 0 ? $" | {st.MatchKills}K" : string.Empty;
+                        string killsTag = st.ScoreKills > 0 ? $" | {st.ScoreKills}K" : string.Empty;
                         string wreckTitleTag = st.IsWreck
                             ? " [WRECK]"
                             : (arenaPowerOff
@@ -3378,7 +3349,6 @@ namespace TacSim.Core
             _navWalker.Cancel();
             _nextMoveStepAllowedAt = 0f;
             _currentHullBadge = "NO CHARTER";
-            _tradePageAskedAfter = 0;
             _lastAutoTradeRefreshAt = -10f;
             ClearAllBatchQueues();
 
@@ -4080,12 +4050,6 @@ namespace TacSim.Core
                 // so players never have to hunt for a separate console or type +market/accept.
                 if (TryResolveVendorShopInfo(displayName, out string vendorShopTitle, out string[] vendorGoods))
                 {
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade") &&
-                        (TradeState == null || TradeState.Listings.Count == 0))
-                    {
-                        _ws.SendPanelSubscribe("port.trade");
-                    }
-
                     bool questWantsSellHere = false;
                     int suggestedShopQty = 0;
                     string questGoodSlug = string.Empty;
@@ -4149,7 +4113,9 @@ namespace TacSim.Core
                             int capturedSellQty = sellQty;
                             topics.Add(($"{tag}{capturedSellQty} {itemLbl} ({totalRevTxt})", () =>
                             {
-                                HandleMarketSellRequested(capturedBid, capturedSellQty, sellAll: false);
+                                Hud.TradeOnSecondPress(TacSimTradeAndShipState.SellCommandFor(capturedBid, capturedSellQty, false),
+                                    $"Press again to sell {capturedSellQty} {itemLbl} for {totalRevTxt}.",
+                                    () => HandleMarketSellRequested(capturedBid, capturedSellQty, sellAll: false));
                             }));
                             addedDirectSells++;
                         }
@@ -4269,7 +4235,9 @@ namespace TacSim.Core
                             int capturedBuyQty = buyQty;
                             topics.Add(($"{tag}{capturedBuyQty} {itemLbl}{reserveTag} ({totalCostTxt})", () =>
                             {
-                                HandleMarketBuyRequested(capturedAsk, capturedBuyQty, maxFit: false);
+                                Hud.TradeOnSecondPress(TradeState.FormatOneClickAtomicBuyCommand(capturedAsk.ListingId, capturedBuyQty, unitMinor),
+                                    $"Press again to pay {totalCostTxt} for {capturedBuyQty} {itemLbl}.",
+                                    () => HandleMarketBuyRequested(capturedAsk, capturedBuyQty, maxFit: false));
                             }));
                             addedDirectBuys++;
                         }
@@ -4560,7 +4528,7 @@ namespace TacSim.Core
             else
             {
                 charterBlock =
-                    "<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · 100t cargo hold · 80t propellant tank · 1.0g torch drive (~4h Ceres ↔ Stickney)\n" +
+                    $"<color=#77DDFF><b>Starter Dray Bulk Hauler</b></color> · {TacSimReference.HullTonnes("dray", "cargo_kg")}t cargo hold · {TacSimReference.HullTonnes("dray", "propellant_kg")}t propellant tank\n" +
                     "<color=#AADDFF>0 cr upfront · Co-op takes its lay from settled cargo sales until buyout.</color>\n\n";
                 actions.Add(("Roll Name", () => Hud.SetModalInputValue(SuggestUniqueHullName())));
             }
@@ -4666,10 +4634,8 @@ namespace TacSim.Core
             sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CARGO HOLD MANIFEST</b></color>\n");
             if (TradeState != null)
             {
-                sb.Append($"Cargo Mass: <b>{TradeState.HoldMassTonnes} / {TradeState.HoldMassLimitTonnes} t</b>  ·  ");
-                sb.Append($"Volume: <b>{TradeState.HoldVolumeM3:F1} / {TradeState.HoldVolumeLimitM3:F0} m³</b>\n");
-                sb.Append($"Reaction Tank: <b>{TradeState.TankTonnes} / {TradeState.TankLimitTonnes} t</b>  ·  ");
-                sb.Append($"Crew Stores: <b>{TradeState.StoresCrewDays} / {TradeState.StoresLimitCrewDays} crew-days</b>\n");
+                sb.Append($"Cargo Mass: <b>{TradeState.HoldMassText}</b>  ·  Volume: <b>{TradeState.HoldVolumeText}</b>\n");
+                sb.Append($"Reaction Tank: <b>{TradeState.TankText}</b>  ·  Crew Stores: <b>{TradeState.StoresText}</b>\n");
                 if (TradeState.CargoLots != null && TradeState.CargoLots.Count > 0)
                 {
                     sb.Append("\n<b>Stowed Cargo Lots:</b>");
@@ -4776,72 +4742,69 @@ namespace TacSim.Core
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
-            TradeState.NotifyMarketRefreshRequested();
             if ((_ws == null || !_ws.IsConnected) && !_simulateConnectedForTests)
                 return;
 
             FlushPendingRoomMovesBeforeAction();
-            if (_ws.HasAdvertisedPanel("port.trade"))
-            {
-                _ws.SendPanelSubscribe("port.trade");
-                if (openSailingTab)
-                    SendOwnQuery("+ship/orders");
-            }
-            else
-            {
-                SendOwnQuery("+credit");
-                SendOwnQuery("+ship");
-                if (openSailingTab)
-                    SendOwnQuery("+ship/orders");
-                else
-                    SendOwnQuery("+market/list");
-            }
-        }
-
-        private void RequestPortTradeRefresh()
-        {
-            if (_ws == null || !_ws.IsConnected)
-                return;
-
-            FlushPendingRoomMovesBeforeAction();
-            if (_ws.HasAdvertisedPanel("port.trade"))
-            {
-                _ws.SendPanelSubscribe("port.trade");
-            }
-            else
-            {
-                SendOwnQuery("+market/list");
-                SendOwnQuery("+ship");
-                SendOwnQuery("+credit");
-            }
-        }
-
-        private void HandleLoadMoreTradeRequested(ulong afterListingId)
-        {
-            if (_ws == null || !_ws.IsConnected || !_ws.HasAdvertisedPanel("port.trade"))
-                return;
-            _tradePageAskedAfter = Math.Max(_tradePageAskedAfter, afterListingId);
-            var p = JsonNode.NewObject();
-            p["after"] = JsonNode.FromLong((long)afterListingId);
-            _ws.SendPanelSubscribe("port.trade", p);
+            FollowPortFeeds();
+            if (openSailingTab)
+                SendOwnQuery("+ship/orders");
         }
 
         /// <summary>
-        /// Whether a trade frame is a further page that was asked for. The server lists from the newest
-        /// listing down, so that page holds only ids below its cursor. The reply to a refresh does not.
+        /// Asks for the parts of the port feeds that are on the screen, and stops asking for the others. Many places open and
+        /// close the windows, so it runs in every frame.
         /// </summary>
-        private bool IsFurtherTradePage(JsonNode data)
+        public void FollowPortFeeds()
         {
-            var rows = data?["listings"].AsArray();
-            if (_tradePageAskedAfter == 0 || TradeState == null || rows == null) return false;
-            if (!string.Equals(data.Str("venue", string.Empty), TradeState.ActiveVenue, StringComparison.Ordinal))
+            if (_ws == null || Hud == null || TradeState == null) return;
+            var feeds = _ws.PortFeeds;
+            TradeState.FollowFeed(feeds, Hud.ShowsPrices, InBerthGallery);
+            _simulatorFeed.Follow(InSimulatorLobby, feeds);
+            Hud.FollowPortFeeds(feeds);
+            SettleTrades();
+        }
+
+        private bool InBerthGallery => !_isAboardShip &&
+            (_lastRoomView?.TacSim?.Mode == "berth_gallery" ||
+             (_serverStationRoomEntry ?? string.Empty).IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0);
+        private readonly PortFeedPane _simulatorFeed = new PortFeedPane("port.trade", "simulator");
+        private bool InSimulatorLobby =>
+            string.Equals(_serverStationRoomEntry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase) ||
+            (ArenaStage != null && ArenaStage.IsShipSimBay) ||
+            (Hud?.Overlays != null && Hud.Overlays.IsArenaLobbyModalOpen);
+
+        /// <summary>
+        /// Asks again for what is on the screen of `port.trade`: after the player's own act, and after a walk that can change
+        /// which port they stand in.
+        /// </summary>
+        private void RequestPortTradeRefresh()
+        {
+            if (_ws == null)
+                return;
+
+            FlushPendingRoomMovesBeforeAction();
+            // The board is old before the trades are settled, or their buttons are free until it has been read again.
+            TradeState?.RefreshFeed();
+            FollowPortFeeds();
+            _simulatorFeed.Refresh();
+            Hud?.Overlays?.AskSimHistoryAgain();
+        }
+
+        /// <summary>Buys fuel and stores, each when the server has finished the one before it (B-154). A refusal stops the rest.</summary>
+        private void BuySupplies(IReadOnlyList<string> buys)
+        {
+            _coordinatorBatchQueue.Enqueue(buys, ExecutePlayerCommand, RequestPortTradeRefresh, (reason, dropped) =>
             {
-                _tradePageAskedAfter = 0;
-                return false;
-            }
-            foreach (var row in rows)
-                if ((ulong)Math.Max(0L, row.Long("id", 0)) >= _tradePageAskedAfter) return false;
-            return true;
+                if (dropped > 0) Hud.ShowTradeNote($"Stopped: {reason} Not sent: {dropped}.");
+                RequestPortTradeRefresh();
+            });
+        }
+
+        /// <summary>A trade is on its way until its batch is over and the board has been read after it.</summary>
+        private void SettleTrades()
+        {
+            if (!_coordinatorBatchQueue.IsInFlight && !Hud.BatchQueue.IsInFlight) TradeState.SettleTrades();
         }
 
         private static bool TryResolveVendorShopInfo(string npcName, out string shopTitle, out string[] preferredGoods)
@@ -4956,21 +4919,11 @@ namespace TacSim.Core
         private void OpenVendorShop(string title, TacSimHudController.ExchangeListingFilter defaultFilter, int suggestedQty)
         {
             Hud.OpenVendorShopModal(title, defaultFilter, suggestedQty);
-            TradeState.NotifyMarketRefreshRequested();
             if (_ws == null || !_ws.IsConnected)
                 return;
 
             FlushPendingRoomMovesBeforeAction();
-            if (_ws.HasAdvertisedPanel("port.trade"))
-            {
-                _ws.SendPanelSubscribe("port.trade");
-            }
-            else
-            {
-                SendOwnQuery("+credit");
-                SendOwnQuery("+ship");
-                SendOwnQuery("+market/list");
-            }
+            FollowPortFeeds();
         }
 
         private void HandleMarketBuyRequested(MarketListingRow row, int quantity, bool maxFit)
@@ -4985,34 +4938,21 @@ namespace TacSim.Core
                 return;
             }
             ExecutePlayerCommand(atomicCmd);
-            if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
-            {
-                _ws.SendPanelSubscribe("port.trade");
-                _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
-            }
+            RequestPortTradeRefresh();
         }
 
         private void HandleMarketSellRequested(MarketListingRow row, int quantity, bool sellAll)
         {
             if (row == null) return;
             if (Audio != null) Audio.PlayMarketChime();
-            // Parts sell one at a time: the server refuses a count of them, and `=all` of two or more.
-            bool part = TacSimTradeAndShipState.IsPartGood(row.GoodCode);
-            string sellCmd = TacSimTradeAndShipState.FormatOneClickSellCommand(row.ListingId, part ? 1 : quantity, sellAll && !part);
-            ExecutePlayerCommand(sellCmd);
-            if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
-            {
-                _ws.SendPanelSubscribe("port.trade");
-                _pendingPostTradeRefreshAt = Time.unscaledTime + 0.55f;
-            }
+            ExecutePlayerCommand(TacSimTradeAndShipState.SellCommandFor(row, quantity, sellAll));
+            RequestPortTradeRefresh();
         }
 
         public void SendRawWireCommand(string cmd)
         {
             if (string.IsNullOrWhiteSpace(cmd)) return;
             if (Audio != null) Audio.PlayForCommandLine(cmd);
-            if (cmd.StartsWith("+market/list", StringComparison.OrdinalIgnoreCase))
-                TradeState?.NotifyMarketRefreshRequested();
 
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
             if (Hud != null)
@@ -5467,8 +5407,6 @@ namespace TacSim.Core
                 Audio.PlayUiClick();
             }
 
-            if (cmd.StartsWith("+market/list", StringComparison.OrdinalIgnoreCase))
-                TradeState.NotifyMarketRefreshRequested();
             if (string.Equals(cmd, "+ship/leave", StringComparison.OrdinalIgnoreCase))
             {
                 TradeState?.ClearRecentArrival();
@@ -5541,6 +5479,7 @@ namespace TacSim.Core
                 _navWalker.Cancel();
                 LogDisconnectedCommandNotice();
             }
+            if (cmd.TrimStart().StartsWith("+locker/open", StringComparison.OrdinalIgnoreCase)) TradeState?.RefreshLocker();
         }
 
         private void SitAtBridgeHelm()
@@ -5790,6 +5729,11 @@ namespace TacSim.Core
                 StationWorld?.ReconcileRemoteAvatars(presentActorIds);
                 ShipInterior?.ReconcileRemoteAvatars(presentActorIds);
             }
+            if (rv != null && Hud?.QuestJournal != null)
+            {
+                Hud.QuestJournal.ObserveRoom(rv.Id);
+                StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+            }
             _nextMoveStepAllowedAt = Time.time + 0.22f;
             SyncRoomNpcAddressChips(rv);
 
@@ -5804,6 +5748,7 @@ namespace TacSim.Core
                 Hud.SceneIntelModal.ApplyRoomSceneGlance(rv.Scene);
             }
             Hud?.SocialModal?.SetActiveHullId(TradeState?.ShipHullId);
+            Hud?.SocialModal?.ApplyRoom(rv.Id);
 
             if (rv.TacSim != null)
             {
@@ -5815,8 +5760,7 @@ namespace TacSim.Core
                 if (rv.TacSim.Mode == "simulator" && ArenaStage != null)
                 {
                     ApplySimulatorRoomAmbient(rv.TacSim);
-                    if (_ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
-                        _ws.SendPanelSubscribe("port.trade");
+                    _simulatorFeed.Refresh();
                 }
             }
 
@@ -5894,8 +5838,6 @@ namespace TacSim.Core
                         bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
                         if (nowDocked && TradeState != null)
                             TradeState.ReconcileAuthoritativeDocked(rv.TacSim.Port, rv.TacSim.SettledPad);
-                        if (nowDocked)
-                            Hud?.Overlays?.ObserveSpaceShipDocked();
                         bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
                         _hullIsDocked = nowDocked;
                         _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
@@ -5910,12 +5852,10 @@ namespace TacSim.Core
                             ArenaStage.ShipSimRelayDelaySeconds = rv.TacSim.ShipSimRelayDelaySeconds;
                             if (rv.TacSim.ShipSimLastDebrief != null)
                                 ObserveShipSimDebrief(rv.TacSim.ShipSimLastDebrief);
-                            RequestPortTradeRefresh();
+                            _simulatorFeed.Refresh();
                         }
-                        else if (firstSync || !wasAboard)
-                        {
-                            RequestPortTradeRefresh();
-                        }
+                        // Which port the player stands in is in the header of the feed, and no hint tells of a walk.
+                        if (firstSync || !wasAboard) RequestPortTradeRefresh();
                         Hud.UpdateTopBar(
                             $"{rv.TacSim.HullName.ToUpperInvariant()} [{rv.TacSim.ClassWord}] — {rv.Name.ToUpperInvariant()}",
                             $"{_currentClockStr} | {_currentHullBadge}");
@@ -6037,13 +5977,7 @@ namespace TacSim.Core
                 if (rv.TacSim != null && !string.IsNullOrEmpty(rv.TacSim.OwnHullName))
                     _currentHullBadge = $"{rv.TacSim.OwnHullName} — {(rv.TacSim.OwnHullDockedHere ? "CRADLED HERE" : "AWAY")}";
 
-                bool isBerthGalleryRoom =
-                    (rv.TacSim != null && string.Equals(rv.TacSim.Mode, "berth_gallery", StringComparison.OrdinalIgnoreCase)) ||
-                    matchedStationEntry.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (isBerthGalleryRoom && _ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
-                {
-                    _ws.SendPanelSubscribe("port.trade");
-                }
+                if (wasAboard || firstSync || stationPackSwitched) RequestPortTradeRefresh();
 
                 if (!playerAheadOfRoomView && (ArenaStage == null || !ArenaStage.IsArenaActive))
                 {
@@ -6454,7 +6388,7 @@ namespace TacSim.Core
 
             Hud.AppendLogLine(formatted);
             if (Hud.IsModalOpen)
-                Hud.AppendModalResponseLine(formatted, playerText: true);
+                Hud.AppendModalResponseLine(formatted, playerText: true, unasked: true);
 
             if (nar.Actor != null)
             {
@@ -6465,20 +6399,12 @@ namespace TacSim.Core
                     StationWorld?.ShowActorSpeech(nar.Actor.Id, nar.Actor.Name, bubbleText);
             }
 
-            // Event-driven live roster/berth refresh when another pilot acts in Simulator Lobby, Berth Gallery,
-            // or while a station modal is open (debounced >= 0.6s so room chatter never floods `port.trade`).
-            if (!_isAboardShip && _ws != null && _ws.IsConnected && _ws.HasAdvertisedPanel("port.trade"))
+            // No hint tells of the seats in the simulator lobby, so ask for them when somebody there acts, at most every 0.6 s.
+            if (string.Equals(_serverStationRoomEntry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase) &&
+                Time.unscaledTime - _lastAutoTradeRefreshAt >= 0.6f)
             {
-                bool inLiveRosterRoom =
-                    string.Equals(_serverStationRoomEntry, "room.simulator_lobby", StringComparison.OrdinalIgnoreCase) ||
-                    (!string.IsNullOrEmpty(_serverStationRoomEntry) &&
-                     _serverStationRoomEntry.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0);
-                if ((inLiveRosterRoom || (Hud != null && Hud.IsModalOpen)) &&
-                    (Time.unscaledTime - _lastAutoTradeRefreshAt) >= 0.6f)
-                {
-                    _lastAutoTradeRefreshAt = Time.unscaledTime;
-                    _ws.SendPanelSubscribe("port.trade");
-                }
+                _lastAutoTradeRefreshAt = Time.unscaledTime;
+                _simulatorFeed.Refresh();
             }
         }
 
@@ -6549,7 +6475,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(mailDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true, unasked: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
@@ -6579,23 +6505,20 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(bodyDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true, unasked: true);
                 Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
 
             // Review B-01: Fence `+recap` replays (`Recap of ... (scene #N)` + indented lines) so
-            // replayed player emits go ONLY to `SceneIntelModal` when pending and never to any other panel.
+            // replayed player emits are shown and no panel reads them.
             if (serverLine && RxRecapHeader.IsMatch(trimmedLine))
             {
                 _inRecapStream = true;
-                bool recapAllowed = TryGetPendingParser("sceneNpcIntel", out bool recapSilent);
-                bool recapConsumed = recapAllowed && (Hud.SceneIntelModal?.IngestRecapLineOnly(plainLine) ?? false);
-                bool suppressRecap = recapConsumed && recapSilent && !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
                 string recapDisp = !string.IsNullOrEmpty(richMarkup)
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                if (!suppressRecap) Hud.AppendLogLine(recapDisp);
+                Hud.AppendLogLine(recapDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                 return;
             }
@@ -6603,13 +6526,10 @@ namespace TacSim.Core
             {
                 if ((plainLine != null && plainLine.StartsWith("  ", StringComparison.Ordinal)) || string.IsNullOrEmpty(trimmedLine))
                 {
-                    bool recapAllowed = TryGetPendingParser("sceneNpcIntel", out bool recapSilent);
-                    bool recapConsumed = recapAllowed && (Hud.SceneIntelModal?.IngestRecapLineOnly(plainLine) ?? false);
-                    bool suppressRecap = recapConsumed && recapSilent && !TacSimUiCommandSanitizer.ShouldAlwaysShowInComms(plainLine);
                     string recapDisp = !string.IsNullOrEmpty(richMarkup)
                         ? $"<color=#BBD8EE>{richMarkup}</color>"
                         : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
-                    if (!suppressRecap) Hud.AppendLogLine(recapDisp);
+                    Hud.AppendLogLine(recapDisp);
                     if (Hud.IsModalOpen) Hud.AppendModalResponseLine(recapDisp, playerText: true);
                     return;
                 }
@@ -6623,7 +6543,7 @@ namespace TacSim.Core
                     ? $"<color=#BBD8EE>{richMarkup}</color>"
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(theirDisp);
-                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true);
+                if (Hud.IsModalOpen) Hud.AppendModalResponseLine(theirDisp, playerText: true, unasked: true);
                 if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
                 else StationWorld?.AppendBoardLine(plainLine);
                 return;
@@ -6644,11 +6564,10 @@ namespace TacSim.Core
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
-            bool allowSceneIntel = TryGetPendingParser("sceneNpcIntel", out bool silentSceneIntel);
             bool allowFieldRigs = TryGetPendingParser("fieldRigs", out bool silentFieldRigs);
             bool allowBuild = TryGetPendingParser("siteBuilder", out bool silentBuild);
-            bool allowSimHist = TryGetPendingParser("simHistory", out bool silentSimHist);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
+            // The desks of the Trade window that still read text take their lines from the window's own log.
             bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
             bool allowSailingOrders = TryGetPendingParser("sailingOrders", out bool silentSailingOrders);
             bool allowCoopCredit = TryGetPendingParser("coopCredit", out bool silentCoopCredit);
@@ -6659,9 +6578,9 @@ namespace TacSim.Core
             bool isUnsolicitedFieldPush = serverLine && TacSimFieldAndRigsState.IsUnsolicitedFieldPushLine(trimmedLine);
 
             // A line the server opens and a person's words close still fills the panels that list such words
-            // (notes, tickets, recaps, intel, ship orders); their rows are told by those opening words.
+            // (parties, ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowSimHist = allowQuests = false;
+                allowQuarters = allowRfm = allowWorld = allowFieldRigs = allowBuild = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
@@ -6687,25 +6606,17 @@ namespace TacSim.Core
             if (Hud.SceneIntelModal != null)
             {
                 Hud.SceneIntelModal.IngestServerOutputScoped(
-                    plainLine, richMarkup,
+                    plainLine,
                     allowWorld, silentWorld,
                     allowComp, silentComp,
-                    allowSceneIntel, silentSceneIntel,
                     allowFieldRigs || isUnsolicitedFieldPush, allowFieldRigs && silentFieldRigs && !isUnsolicitedFieldPush,
                     allowBuild, silentBuild,
-                    out bool sceneSilent,
-                    out bool scenePlayerAuthored);
+                    out bool sceneSilent);
                 if (sceneSilent) consumedBySilentQuery = true;
-                if (scenePlayerAuthored) consumedByPlayerAuthored = true;
-            }
-            if (allowSimHist && Hud.Overlays != null)
-            {
-                bool shConsumed = Hud.Overlays.IngestSimHistoryOutput(plainLine);
-                if (shConsumed && silentSimHist) consumedBySilentQuery = true;
             }
 
-            // Review B-165: Player-authored Sys lines consumed by `+jobs`/`+job`, `+notes`, `+party`,
-            // or `+intel` must never feed batch queues, or space/trade regexes.
+            // Review B-165: Player-authored Sys lines, and those consumed by `+party`,
+            // must never feed batch queues, or space/trade regexes.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
             {
                 // Review B-150 / B-151 / B-152 / B-155: Drive all commit-paced batch queues centrally
@@ -6715,23 +6626,17 @@ namespace TacSim.Core
 
             bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;
             bool prevDockedNar = _hullIsDocked;
-            List<string> tradeFollowUps = null;
-            bool tradeMutated = false;
             if (!consumedByPlayerAuthored && TradeState != null)
             {
-                tradeMutated = TradeState.IngestServerLineScoped(
-                    plainLine, Time.time,
-                    allowMarket: allowTradeMarket,
+                TradeState.IngestServerLineScoped(
+                    plainLine,
                     allowShipAndSailing: allowSailingOrders,
                     allowCoopCredit: allowCoopCredit,
                     allowMiningClaims: allowMiningClaims,
-                    out tradeFollowUps,
-                    out bool cMarket,
                     out bool cSailing,
                     out bool cCoop,
                     out bool cMining);
-                if ((cMarket && silentTradeMarket) ||
-                    (cSailing && silentSailingOrders) ||
+                if ((cSailing && silentSailingOrders) ||
                     (cCoop && silentCoopCredit) ||
                     (cMining && silentMiningClaims))
                 {
@@ -6739,8 +6644,10 @@ namespace TacSim.Core
                 }
             }
 
+            // The guess below hides more than a window's own answers, so a reading pane does not go by it.
+            bool answersWindow = consumedBySilentQuery;
             // Review B-163: Also suppress silent Trade Terminal modal query echoes (e.g. `+works`,
-            // `+yard`, `+market/jobs`, `+market/orders`, `+debts`, `+bay`, `+core`) while a silent
+            // `+yard`, `+market/jobs`, `+bay`, `+core`) while a silent
             // `tradeMarket` query is pending and the modal is open, without hiding unrelated room notices.
             if (!consumedBySilentQuery && allowTradeMarket && silentTradeMarket && Hud.IsModalOpen &&
                 (IsLikelySilentTradeModalReplyLine(trimmedLine) ||
@@ -6775,7 +6682,7 @@ namespace TacSim.Core
                     display,
                     playerText: consumedByPlayerAuthored,
                     serverOffers: serverOffers,
-                    tabLine: serverLine ? null : TacSim.UI.TacSimEconomyParsers.EnvelopeRowWithoutPayload(plainLine));
+                    unasked: answersWindow && suppressCommsSpam);
 
             // Trigger surface/orbital action VFX and space sys telemetry only for non-player-authored lines.
             if (!consumedByPlayerAuthored && !string.IsNullOrEmpty(plainLine))
@@ -6804,11 +6711,7 @@ namespace TacSim.Core
                     }
                 }
 
-                // Review B-164: Scope bridge seat updates to the active local character name.
-                Hud?.Overlays?.ObserveSpaceSysLine(plainLine, _ws?.ActiveCharacter?.Name);
-                // The line may have begun or ended free flight.
-                if (SpaceStage != null)
-                    Hud?.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
+                Hud?.Overlays?.ObserveRigPostureLine(plainLine);
                 if (TacSimSpaceCombatTactics.TryParseSpaceCombatEvent(plainLine, out var spaceEv))
                 {
                     DispatchSpaceCombatEventFeedback(spaceEv);
@@ -6818,19 +6721,6 @@ namespace TacSim.Core
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
 
-            if (tradeMutated && tradeFollowUps != null && _ws != null && _ws.IsConnected)
-            {
-                for (int i = 0; i < tradeFollowUps.Count; i++)
-                {
-                    string nextCmd = tradeFollowUps[i];
-                    if (nextCmd == "ui:refresh_trade")
-                    {
-                        RequestPortTradeRefresh();
-                        continue;
-                    }
-                    _ws.SendLine(nextCmd);
-                }
-            }
             if (!consumedByPlayerAuthored && TradeState != null)
             {
                 bool nowUnderWayNar = TradeState.HasActiveVoyage;
@@ -6847,7 +6737,15 @@ namespace TacSim.Core
             if (data == null || !data.IsObject) return;
             string selfId = data.Str("self_id", ActiveAvatarCharacterKey);
             if (!string.IsNullOrEmpty(selfId))
+            {
+                // A reconnect of the same character leaves an edit in the box.
+                if (selfId != _pendingAvatarCharacterKey) Hud?.CharacterSheet?.ClearLookParts();
                 _pendingAvatarCharacterKey = selfId;
+            }
+
+            // What people read of the player. A change brings the part that changed.
+            if (data.ContainsKey("self_line")) Hud?.CharacterSheet?.SetLookLine(data.Str("self_line", null));
+            if (data.ContainsKey("self_description")) Hud?.CharacterSheet?.SetOwnDescription(data.Str("self_description", null));
 
             if (data.ContainsKey("self_avatar"))
             {
@@ -6907,6 +6805,47 @@ namespace TacSim.Core
             }
         }
 
+        /// <summary>The port feeds have brought something new for what is on the screen.</summary>
+        private void HandlePortFeedViews()
+        {
+            if (TradeState == null) return;
+            bool wasUnderWay = TradeState.HasActiveVoyage;
+            bool wasDocked = _hullIsDocked;
+            bool read = TradeState.ReadFeed();
+            if (Hud != null) SettleTrades();
+            ReadSimulatorFeed();
+            Hud?.ReadPortFeeds(read);
+            if (!read) return;
+            if (_ws.HasAdvertisedPanel("sky.chart") && TradeState.WantsSkyChart(_lastRoomView?.Id))
+                _ws.SendPanelSubscribe("sky.chart");
+            if (TradeState.HasAuthoritativeBerthFeed && StationWorld != null)
+                StationWorld.ApplyBerthDockedHulls(TradeState.BerthDockedHulls);
+            bool isUnderWay = TradeState.HasActiveVoyage;
+            if (isUnderWay == wasUnderWay) return;
+            _hullIsDocked = !isUnderWay;
+            HandleVoyageTransition(wasDocked, _hullIsDocked, wasUnderWay, isUnderWay, allowCinematic: !_awaitingInitialRoomSync);
+        }
+
+        private void PlayTradeDeltas(IReadOnlyList<TradeStateDelta> deltas)
+        {
+            foreach (var delta in deltas)
+            {
+                if (delta.Kind != TradeStateDeltaKind.Credits && delta.Kind != TradeStateDeltaKind.Cargo) continue;
+                Audio?.PlayMarketChime();
+                return;
+            }
+        }
+
+        private void ReadSimulatorFeed()
+        {
+            var view = _simulatorFeed.View("simulator");
+            if (view.Data == null || ReferenceEquals(view.Data, _simulatorRead) || ArenaStage == null) return;
+            _simulatorRead = view.Data;
+            ApplySimulatorTradeRoster(view.Data);
+        }
+
+        private JsonNode _simulatorRead;
+
         private void HandleServerPanelUpdated(string feed, JsonNode data)
         {
             switch (feed)
@@ -6940,89 +6879,29 @@ namespace TacSim.Core
                         Hud?.SetRoomNpcThinking(npcName, active);
                     }
                     break;
-                case "scenes":
-                    if (Hud?.SceneIntelModal != null)
-                    {
-                        if (_ws?.ActiveCharacter != null)
-                            Hud.SceneIntelModal.SetLocalCharacter(_ws.ActiveCharacter.Id, _ws.ActiveCharacter.Name);
-                        Hud.SceneIntelModal.ApplyScenesPanel(data);
-                    }
-                    break;
-                case "tactics.contacts":
-                    Hud?.SceneIntelModal?.ApplySignalContactsPanel(data);
-                    break;
                 case "tacsim.quests":
                 {
                     var qp = MushProtocol.ParseQuestsPanel(data);
                     if (qp != null)
                     {
                         Hud?.QuestJournal?.ApplyQuestsPanel(qp);
-                        StationWorld?.ApplyQuestMarkers(qp.RoomMarkers, IsStep6RigRecoveryRequired());
+                        StationWorld?.RefreshQuestMarkersForRecoveryState(IsStep6RigRecoveryRequired());
                         SyncMinimapQuestObjective();
                         SyncQuestDestinationToBridgeHolo();
                     }
                     break;
                 }
+                case "tacsim.marks":
+                    if (data != null && data.IsObject && Hud?.QuestJournal != null)
+                    {
+                        Hud.QuestJournal.ApplyMarks(data.Str("room_id", string.Empty), MushProtocol.ParseQuestMarkers(data["marks"]));
+                        StationWorld?.ApplyQuestMarkers(Hud.QuestJournal.RoomMarkers, IsStep6RigRecoveryRequired());
+                        SyncMinimapQuestObjective();
+                    }
+                    break;
                 case "tacsim.avatar":
                     ApplyServerAvatarPanel(data);
                     break;
-                case "port.trade":
-                {
-                    bool append = IsFurtherTradePage(data);
-                    bool prevUnderWayFeed = TradeState != null && TradeState.HasActiveVoyage;
-                    bool prevDockedFeed = _hullIsDocked;
-                    TradeState?.ApplyPortTradeFeed(data, appendPage: append);
-                    if (_ws != null && _ws.HasAdvertisedPanel("sky.chart") && TradeState != null && TradeState.WantsSkyChart(_lastRoomView?.Id))
-                        _ws.SendPanelSubscribe("sky.chart");
-                    if (TradeState != null && TradeState.LastTradeDeltas != null && TradeState.LastTradeDeltas.Count > 0 && !append)
-                    {
-                        bool hasCreditOrCargoDelta = false;
-                        for (int di = 0; di < TradeState.LastTradeDeltas.Count; di++)
-                        {
-                            var dk = TradeState.LastTradeDeltas[di].Kind;
-                            if (dk == TradeStateDeltaKind.Credits || dk == TradeStateDeltaKind.Cargo)
-                            {
-                                hasCreditOrCargoDelta = true;
-                                break;
-                            }
-                        }
-                        if (hasCreditOrCargoDelta)
-                            Audio?.PlayMarketChime();
-                    }
-                    if (TradeState != null && TradeState.HasAuthoritativeBerthFeed && StationWorld != null)
-                        StationWorld.ApplyBerthDockedHulls(TradeState.BerthDockedHulls);
-                    if (TradeState != null)
-                    {
-                        bool nowUnderWayFeed = TradeState.HasActiveVoyage;
-                        if (nowUnderWayFeed != prevUnderWayFeed)
-                        {
-                            _hullIsDocked = !nowUnderWayFeed;
-                            HandleVoyageTransition(prevDockedFeed, _hullIsDocked, prevUnderWayFeed, nowUnderWayFeed, allowCinematic: !_awaitingInitialRoomSync);
-                        }
-                    }
-
-                    if (TradeState != null &&
-                        TradeState.TryResolvePendingQuoteFromFeed(data, Time.time, out string acceptCmd, out string priceWarn))
-                    {
-                        if (!string.IsNullOrEmpty(acceptCmd) && _ws != null && _ws.IsConnected)
-                        {
-                            if (Audio != null) Audio.PlayMarketChime();
-                            Hud.AppendLogLine($"<color=#66EEAA>[QUOTE VERIFIED]</color> {MushProtocol.EscapeUnityRichText(acceptCmd)}");
-                            _ws.SendLine(acceptCmd);
-                            _ws.SendPanelSubscribe("port.trade");
-                        }
-                        else if (!string.IsNullOrEmpty(priceWarn))
-                        {
-                            string safeWarn = MushProtocol.EscapeUnityRichText(priceWarn);
-                            Hud.AppendLogLine($"<color=#FFBB55>[PRICE MOVED]</color> {safeWarn}");
-                            if (Hud.IsModalOpen)
-                                Hud.AppendModalResponseLine($"<color=#FFBB55>{safeWarn}</color>");
-                        }
-                    }
-                    if (data != null && data.IsObject && data["simulator"].IsObject && ArenaStage != null)
-                        ApplySimulatorTradeRoster(data["simulator"]);
-                    break;
-                }
                 case "sky.chart":
                 {
                     var chart = TacSimSolarChartFrame.FromJson(data);
@@ -7072,11 +6951,10 @@ namespace TacSim.Core
                 }
                 case "space.cockpit":
                     SpaceStage.ApplyCockpitFeed(data);
+                    ApplySpaceCombatRows(data);
                     // Review B-92: Clear stale `+mine/ping` rock assays when switching/leaving orbital clusters.
                     TradeState?.ReconcileOrbitalCluster(SpaceStage.AuthoritativeMiningClusterId, SpaceStage.HasClusterMiningTelemetry);
                     ShipInterior?.SetHoloHullWrecked(SpaceStage.IsHullWrecked);
-                    if (data != null && data.ContainsKey("free_flight"))
-                        Hud?.Overlays?.ObserveSpaceFreeFlight(data.Bool("free_flight", false));
                     Hud.UpdateHelmStatus(SpaceStage.ThrottlePermille, SpaceStage.EmconPosture, SpaceStage);
                     RefreshOrbitalReadout();
                     break;
@@ -7411,7 +7289,7 @@ namespace TacSim.Core
                     CameraRig?.TriggerCameraShake(0.32f, 0.28f);
                     Audio?.PlayKillConfirmChord();
                     Hud?.FloatingCallouts?.ShowMilestoneBanner(
-                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.MatchKills ?? 1, safeDesig),
+                        TacSimFloatingCallouts.FormatKillStreakTitle(ArenaStage?.State?.ScoreKills ?? 1, safeDesig),
                         new Color(1.0f, 0.30f, 0.20f, 0.96f),
                         3.0f);
                     break;
@@ -7570,9 +7448,22 @@ namespace TacSim.Core
             Audio?.PlayFootstep(ActiveStage == TacSimActiveStage.ShipInteriorWalk, isSprinting, isStairStep);
         }
 
+        /// <summary>The combat rows of a `space.cockpit` frame feed the log, the tally, the hit mark and the sounds (Q-53-16).</summary>
+        private void ApplySpaceCombatRows(JsonNode frame)
+        {
+            if (Hud == null || Hud.Overlays == null) return;
+            foreach (var ev in Hud.Overlays.TakeSpaceCombatRows(frame))
+                ShowSpaceCombatEvent(ev);
+        }
+
         public void DispatchSpaceCombatEventFeedback(TacSim.Space.SpaceCombatEventItem spaceEv)
         {
             Hud?.Overlays?.AppendSpaceCombatEvent(spaceEv);
+            ShowSpaceCombatEvent(spaceEv);
+        }
+
+        private void ShowSpaceCombatEvent(TacSim.Space.SpaceCombatEventItem spaceEv)
+        {
             if (SpaceStage == null) return;
 
             string vfxTarget = !string.IsNullOrEmpty(spaceEv.TargetId) ? spaceEv.TargetId : SpaceStage.LockedContactId;
@@ -7594,8 +7485,9 @@ namespace TacSim.Core
             {
                 if (SpaceStage.HasPerceivedContact(vfxTarget)) SpaceStage.TriggerNavalWeaponVfx("beam", vfxTarget);
                 ShipInterior?.TriggerHoloTankCombatPulse("beam", vfxTarget);
+                Hud?.TacticalBrackets?.TriggerArenaHitmarker(ArenaHitmarkerKind.Hit);
                 if (Audio != null) Audio.PlayLaserPulse();
-                Hud?.FloatingCallouts?.ShowCallout("LASER BATTERY FIRED", new Color(1f, 0.36f, 0.40f, 1f));
+                Hud?.FloatingCallouts?.ShowCallout("LASER HIT", new Color(1f, 0.36f, 0.40f, 1f));
             }
             else if (spaceEv.Kind == "pdc")
             {
@@ -7628,9 +7520,7 @@ namespace TacSim.Core
             }
             else if (spaceEv.Kind == "impact")
             {
-                bool isKill = (spaceEv.Summary ?? string.Empty).IndexOf("disabled", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                              (spaceEv.Summary ?? string.Empty).IndexOf("derelict", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                              (spaceEv.Summary ?? string.Empty).IndexOf("destroyed", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isKill = spaceEv.IsKill;
                 SpaceStage.TriggerNavalWeaponVfx(isKill ? "kill" : "impact", vfxTarget);
                 ShipInterior?.TriggerHoloTankCombatPulse("impact", vfxTarget, isKill);
                 Hud?.TacticalBrackets?.TriggerArenaHitmarker(isKill ? ArenaHitmarkerKind.Kill : ArenaHitmarkerKind.Hit);
@@ -7647,6 +7537,7 @@ namespace TacSim.Core
                 string sum = spaceEv.Summary ?? string.Empty;
                 bool isRefusal = sum.IndexOf("no torpedo left", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  sum.IndexOf("no round left", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 sum.IndexOf("no laser fired", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  sum.IndexOf("refused", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (Audio != null)
                 {

@@ -6,6 +6,7 @@
   // vitals strip or the prompt line.
   import type { GameApp } from "$lib/game.svelte";
   import { plainText } from "$lib/render";
+  import { PORT_TRADE_FEED } from "$lib/tacsim/trade";
 
   import RoomBand from "./RoomBand.svelte";
   import QuestTrackerPanel from "./QuestTrackerPanel.svelte";
@@ -19,6 +20,9 @@
   const promptText = $derived(
     app.session.prompt?.text ? plainText(app.session.prompt.text) : "",
   );
+
+  // The room of a port shows its berths, or the pods of the simulator.
+  $effect(() => app.portFeeds.show(PORT_TRADE_FEED, app.tacsim.roomSections));
 </script>
 
 <div class="scene">

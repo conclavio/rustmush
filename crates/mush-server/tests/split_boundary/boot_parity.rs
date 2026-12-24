@@ -285,11 +285,17 @@ fn expected_panels() -> Vec<&'static str> {
         "tactics.vitals",
         "tactics.contacts",
         "mail",
+        // Doc 53 unit CL.43: the reader's homes and invitations, a pulled feed.
+        "home",
         // S1/S4 + CRIT-17: the atlas composes after `mush-housing` (after every
         // deny-only `MoveAttempt` hook) and before `mush-weather`, and the map
         // frame is the feed it publishes.
         "atlas.map",
+        // Doc 53c, unit CL.44: the reader's journey, watch and holds, a pulled feed.
+        "atlas.travel",
         "weather",
+        // Doc 53 unit CL.27: the reader's parties and invitations, a pulled feed.
+        "party",
         "worldgen.draft",
         "llm.dashboard",
         "npc.thinking",
@@ -302,8 +308,10 @@ fn expected_panels() -> Vec<&'static str> {
     // and no `.vitals` feed — doc 16 §3.3 leaves M32's `TacticalUnit` cells the
     // one damage authority, so the sheet declares no health track to publish.
     panels.push("tacsim.sheet");
-    // Structured quest markers, dialog offers, tracker, and completed history.
+    // Structured dialog offers, tracker, and completed history.
     panels.push("tacsim.quests");
+    // Doc 53 unit CL.14b: the pushed marks over people, registered right after the quests.
+    panels.push("tacsim.marks");
     // Doc 19 cut A.3b: the sky chart's feed, registered by the tacsim layer with
     // its port verbs — before `arena_bridge::register` and so before the arena's.
     panels.push("sky.chart");
@@ -331,6 +339,7 @@ fn expected_panels() -> Vec<&'static str> {
     panels.push("port.fleet");
     panels.push("port.operations");
     panels.push("port.network");
+    panels.push("port.jobs");
     // 16b cut T.2: the arena's cockpit frame feed, registered by the TacSim LAYER
     // (module `tacsim`) rather than by the sheet (module `pilot`) — hence after
     // `tacsim.sheet` in registration order. It is registered whether or not
@@ -585,16 +594,12 @@ async fn the_roster_and_hello_manifest_are_golden_across_the_matrix() {
     }
 }
 
-/// Doc 53 unit CL.19a: the booted server runs the `panel.changed` service. A section that a module
-/// counts is told to its reader within the second. No module of the game counts one yet, so the
-/// test brings its own.
+/// Doc 53 units CL.19a and CL.27: the booted server runs the `panel.changed` service. A section
+/// that a module counts is told to its reader within the second.
 #[tokio::test]
 async fn the_booted_server_says_which_section_changed() {
     let mut fx = boot_fixture("panel-changed", |_| {}).await;
     let engine = &mut fx.booted.engine;
-    let section = mush_core::Registrar::new(&mut engine.registry, "toy")
-        .panel_section("toy/rows")
-        .expect("a free name");
     let started = engine.world.now();
     let (mut out, mut effects) = (Outbox::new(), Effects::new());
     engine.step(
@@ -607,7 +612,8 @@ async fn the_booted_server_says_which_section_changed() {
         &mut out,
         &mut effects,
     );
-    section.mark(&mut engine.world, GOD);
+    let answer = run(engine, "+party/create Night Shift");
+    assert!(answer.contains("You lead it."), "{answer}");
     engine.set_now(started + 1);
     engine.fire_due((started + 1) * 1_000, &mut out, &mut effects);
     let frames: Vec<_> = out
@@ -624,7 +630,7 @@ async fn the_booted_server_says_which_section_changed() {
         frames,
         [(
             mush_core::Audience::Actor(GOD),
-            serde_json::json!({ "toy/rows": 1 })
+            serde_json::json!({ "party/invitations": 1, "party/parties": 1 })
         )]
     );
 }

@@ -36,8 +36,20 @@
       "radius_px": 12
     }
   ],
+  "bridge": {
+    "assigned": false,
+    "autopilot": null,
+    "can_intercept": false,
+    "can_match": false,
+    "guidance": null,
+    "intercept_blocked_text": "Guidance modes require decoupled free flight (+helm/decouple first), or a lock in an encounter.",
+    "match_blocked_text": "Guidance modes require decoupled free flight (+helm/decouple first), or a lock in an encounter.",
+    "seat": "command"
+  },
   "bubble_active": false,
   "callsign": "Salt Moth",
+  "clamp": null,
+  "combat": [],
   "contacts": [],
   "crits": [],
   "damaged_subsystems": [],
@@ -45,7 +57,6 @@
   "delta_v_mps": 662576,
   "disabled": false,
   "emcon": "STD",
-  "free_flight": false,
   "heat_permille": 0,
   "hull_pct": 100,
   "hull_status": "operational",
@@ -66,6 +77,7 @@
     "max_drones": 4,
     "zone": "frontier"
   },
+  "mode": "cluster",
   "patches": [],
   "pdc_mode": "AUTO",
   "picket": {
@@ -80,5 +92,6 @@
   "site_id": "pallas",
   "speed_mps": 12,
   "thrust_permille": 0,
+  "tow": null,
   "yaw_deg": 321
 }

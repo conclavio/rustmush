@@ -33,7 +33,7 @@ use mush_pixel::look;
 
 use super::pixel::picture_area;
 use super::render::{
-    NOT_IN_A_COCKPIT, PaneRows, readiness_word, rule_summary_lines, section_words,
+    NOT_IN_A_COCKPIT, PaneRows, readiness_word, rule_summary_lines, score_words, section_words,
 };
 
 /// The armour column's width: the doll and a section a row.
@@ -320,6 +320,7 @@ pub fn draw_space_panel(
 
 /// Waves Z–LR full context-aware Space Bridge / Holotank / 6-DOF Docking bottom panel:
 /// - Top 1-row tactical alert / torpedo threat / docking gate / mining collar strip
+/// - The bridge in a row of its own: the player's station, the tow, and what the ship is doing
 /// - Left column: Mounts & Vitals (or 6-DOF Docking 5-Gate + Angular Rate + Coaching telemetry)
 /// - Middle column: Orbital Contacts (range, closing speed, altitude delta, burn G, tags) + Engagement Log
 /// - Right column: Comms (the scrollback)
@@ -468,6 +469,15 @@ pub fn draw_space_panel_full(
             ));
         }
         frame.render_widget(Paragraph::new(Line::from(spans)), top_strip);
+        rest
+    } else {
+        area
+    };
+    // In a fight the strip fills all of the 120 columns, and no other place shows the bridge.
+    let area = if let Some(bridge) = snap.bridge.text().filter(|_| area.height >= 4) {
+        let [row, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+        let gray = Style::default().fg(Color::Gray);
+        frame.render_widget(Paragraph::new(Span::styled(bridge, gray)), row);
         rest
     } else {
         area
@@ -703,7 +713,7 @@ pub fn draw_replay_panel(
             .into_iter()
             .map(|r| r.line)
             .collect();
-        column(frame, *col, title, lines, false);
+        column(frame, *col, title, lines, true);
     }
     let block = header("COMMS");
     let inner = block.inner(right);
@@ -1221,6 +1231,9 @@ pub fn weapon_rows_with_elapsed(
         lines.push(Line::from(spans));
     }
 
+    // The server's count of the pilot's fire, as screen 0's status pane prints it.
+    lines.extend(score_words(cockpit).map(Line::from));
+
     // The active mind profile (`> Line`), then screen 0's rule summary.
     let active_profile = cockpit.get("mind").and_then(|m| {
         let active = usize::try_from(m.get("active")?.as_i64()?).ok()?;
@@ -1548,6 +1561,7 @@ mod tests {
                 "heat 40/100  \u{2588}\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}",
                 "cannon      ready   14/20    62%",
                 "machine_gun 1 s    380/500   21%",
+                "2/3 shots hit (66%), 0 kills",
                 "> Sniper",
                 "rules: S1 fire; MIND RULES",
             ]
@@ -1566,7 +1580,10 @@ mod tests {
         cold["weapons"][0]["rounds"] = 0.into();
         let rows = texts(&weapon_rows(&cold, true));
         assert_eq!(rows[0], "cannon      ready    0/20    62%");
-        assert_eq!(rows[3], "rules: S1 fire; MIND RULES");
+        assert_eq!(rows[4], "rules: S1 fire; MIND RULES");
+        // Nothing has come down yet: no score row.
+        cold["score"] = Value::Null;
+        assert_eq!(texts(&weapon_rows(&cold, true))[2], "> Sniper");
         // The rule summary is screen 0's: one per slot, sorted, bounded.
         let mut ruled = c.clone();
         ruled["rules"] = serde_json::json!([
@@ -1696,20 +1713,86 @@ mod tests {
         assert!(text.contains(NOT_IN_A_COCKPIT), "{text}");
     }
 
+    /// The strip above the space panel and the row of the bridge under it, at the narrowest width.
+    fn strip_and_bridge(feed: &Value) -> [String; 2] {
+        let backend = ratatui::backend::TestBackend::new(120, 14);
+        let mut term = ratatui::Terminal::new(backend).expect("terminal");
+        term.draw(|f| draw_space_panel(f, f.area(), Some(feed), &|_| {}))
+            .expect("draw");
+        let buf = term.backend().buffer().clone();
+        [0, 1].map(|y| {
+            (0..120)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect::<String>()
+        })
+    }
+
+    fn strip(feed: Value) -> String {
+        let [strip, _] = strip_and_bridge(&feed);
+        strip
+    }
+
+    /// Doc 53 unit CL.8: the panel says what the ship is doing and which station is the player's,
+    /// in a fight too, where the strip above has no room left.
+    #[test]
+    fn cl8_the_space_panel_shows_the_bridge() {
+        let flight = |mode: &str, bridge: Value, tow: Value, clamp: Value| {
+            let [_, row] = strip_and_bridge(&serde_json::json!({
+                "hull_pct": 100, "heat_permille": 0, "delta_v_mps": 500.0, "thrust_permille": 0,
+                "pdc_mode": "AUTO", "emcon": "STD",
+                "mode": mode, "bridge": bridge, "tow": tow, "clamp": clamp
+            }));
+            row
+        };
+        // The server's own sample of a fight, with a derelict on the line.
+        let mut fight: Value = serde_json::from_str(include_str!(
+            "../../../../web/src/lib/fixtures/space/space_cockpit.json"
+        ))
+        .expect("the sample");
+        fight["tow"] = serde_json::json!({ "hull_id": "#42", "name": "Drifter" });
+        let [strip, row] = strip_and_bridge(&fight);
+        assert!(
+            strip.contains("TORP IN: 2") && strip.contains("EMCON:COMBAT"),
+            "{strip}"
+        );
+        assert!(row.contains("Seat:tactical  Tow:#42  In a bubble"), "{row}");
+        let hulk = serde_json::json!({ "hull_id": "#42", "name": "Drifter" });
+        let helm = |guidance: Value, autopilot: Value| {
+            serde_json::json!({
+                "seat": "helm", "assigned": true, "guidance": guidance, "autopilot": autopilot
+            })
+        };
+        let row = flight(
+            "free_flight",
+            helm("intercept".into(), "Ceres Halo (ceres_halo)".into()),
+            Value::Null,
+            hulk.clone(),
+        );
+        assert!(
+            row.contains(
+                "Seat:helm  Clamp:#42  Free flight (intercept) to Ceres Halo (ceres_halo)"
+            ),
+            "{row}"
+        );
+        let row = flight(
+            "passage",
+            helm(Value::Null, "Ceres Freeport".into()),
+            hulk.clone(),
+            hulk,
+        );
+        assert!(
+            row.contains("Seat:helm  Tow:#42  Passage to Ceres Freeport"),
+            "{row}"
+        );
+        // A passenger holds no station and is told of neither guidance nor autopilot.
+        let row = flight("bubble", Value::Null, Value::Null, Value::Null);
+        assert!(row.contains("Seat:none  In a bubble"), "{row}");
+    }
+
     /// B-215 and B-220: the strip shows every fault the ship carries, with a patch's time, and
     /// shows mining bloom apart from her heat.
     #[test]
     fn b220_the_space_strip_shows_the_damage_and_the_mining_bloom() {
-        let strip = |feed: Value| {
-            let backend = ratatui::backend::TestBackend::new(120, 14);
-            let mut term = ratatui::Terminal::new(backend).expect("terminal");
-            term.draw(|f| draw_space_panel(f, f.area(), Some(&feed), &|_| {}))
-                .expect("draw");
-            let buf = term.backend().buffer().clone();
-            (0..120)
-                .map(|x| buf[(x, 0)].symbol().to_string())
-                .collect::<String>()
-        };
         let row = strip(serde_json::json!({
             "hull_pct": 80, "heat_permille": 0, "emcon": "STD", "bubble_active": true,
             "crits": ["radiator", "pdc"],

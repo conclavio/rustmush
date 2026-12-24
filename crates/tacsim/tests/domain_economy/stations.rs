@@ -2014,7 +2014,7 @@ fn restore_stickney_clauses(doc: &mut Value) {
     }
 }
 
-/// The bytes of Stickney v3 (doc 18 cut IC12), rebuilt from the shipped v4: the
+/// The bytes of Stickney v3 (doc 18 cut IC12), rebuilt from the copy of v4: the
 /// three clauses restored and the version put back, re-signed. Checked against
 /// v3's pinned digest, so v4 differs from v3 by exactly the three clauses.
 fn stickney_v3_json() -> String {
@@ -2028,7 +2028,7 @@ fn stickney_v3_json() -> String {
 /// **Doc 18 cut IC14 row 50 (lead ruling L26): Stickney v4 strikes three clauses
 /// and nothing else.** The v4 document with the three clauses restored and the
 /// version put back is v3's content exactly (its digest is v3's pin), and a world
-/// latched at v3 takes v4 through `@atlas/pack plan` then `apply`, making no
+/// latched at v3 takes the shipped version through `@atlas/pack plan` then `apply`, making no
 /// object, after which the three boards read without a verb.
 #[test]
 fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
@@ -2090,6 +2090,232 @@ fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
         assert!(out.contains(v4.trim()), "`look {key}` in {room}: {out}");
         assert!(!names_a_verb(&out), "`look {key}` in {room}: {out}");
     }
+}
+
+/// The windows of the Yard Observation Gallery, which Stickney has since version 5.
+const STICKNEY_WINDOWS: [&str; 2] = ["feature.window_p12_east", "feature.window_p12_west"];
+
+/// The packs that B-570 raised, each as it was published before, in the order in which staff take them.
+const BEFORE_THE_WINDOWS: [(&str, &str); 11] = [
+    (
+        STICKNEY_PACK,
+        include_str!("../support/history/stickney_v4.json"),
+    ),
+    (
+        CAST_STICKNEY_PACK,
+        include_str!("../support/history/stickney_cast.json"),
+    ),
+    (
+        "neighborhood.phobos_exchange",
+        include_str!("../support/history/phobos_exchange_v1.json"),
+    ),
+    (
+        "tacsim.relay.luna_ceres",
+        include_str!("../support/history/relay_v46.json"),
+    ),
+    (
+        "tacsim.passengers.stickney",
+        include_str!("../support/history/passengers_stickney_v2.json"),
+    ),
+    (
+        "tacsim.passengers.ceres",
+        include_str!("../support/history/passengers_ceres_v1.json"),
+    ),
+    (
+        "tacsim.quests.first_steps",
+        include_str!("../support/history/first_steps_v2.json"),
+    ),
+    (
+        "tacsim.quests.leila_followup",
+        include_str!("../support/history/leila_followup_v2.json"),
+    ),
+    (
+        "tacsim.quests.safe_passage",
+        include_str!("../support/history/safe_passage_v1.json"),
+    ),
+    (
+        "tacsim.quests.survey_work",
+        include_str!("../support/history/survey_work_v2.json"),
+    ),
+    (
+        "tacsim.quests.guided_onboarding",
+        include_str!("../support/history/guided_onboarding_v4.json"),
+    ),
+];
+
+/// The boot list as it was before B-570: the eleven packs are the published ones, which their digests
+/// prove, and each pack of the list pins the versions that stand beside it.
+fn before_the_windows(shipped: &[Pack]) -> Vec<Pack> {
+    let mut packs = shipped.to_vec();
+    for (name, text) in BEFORE_THE_WINDOWS {
+        let slot = packs
+            .iter_mut()
+            .find(|pack| pack.manifest().id().as_str() == name);
+        *slot.expect("in the boot list") = mush_content::load_pack(text).expect("published");
+    }
+    let beside: BTreeMap<_, _> = packs
+        .iter()
+        .map(|pack| (pack.manifest().id().clone(), pack.manifest().version()))
+        .collect();
+    packs
+        .iter()
+        .map(|pack| {
+            pack.raised(pack.manifest().version(), |pin| {
+                beside.get(&pin.id).copied()
+            })
+        })
+        .collect::<Result<_, _>>()
+        .expect("signs")
+}
+
+/// **A world that runs takes the windows of the observation gallery and loses nothing** (B-570).
+/// It holds eleven packs at their versions of before. A restart upgrades none of them and refuses
+/// none. Staff then apply Stickney, which adds two windows, and the other ten. Each makes and changes
+/// the entries that differ between its two texts and no other. Where none differs, only the version
+/// moves. A later version of a pack that pins one of them goes in the same way. Every person, room and
+/// quest is the object that it was, and the four things in the view can be looked at.
+#[test]
+fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
+    let shipped = tacsim::composition::boot_pack_list(true, true).expect("the boot list");
+    let ships = |name: &str| {
+        shipped
+            .iter()
+            .find(|pack| pack.manifest().id().as_str() == name)
+            .expect("in the boot list")
+    };
+    let ships_at = |name: &str| ships(name).manifest().version();
+    // The production roster, with the packs of before in its content module.
+    let mut roster = production_roster_with_starter(config());
+    roster.pop();
+    roster.extend(support::roster_booting(config(), before_the_windows(&shipped)).pop());
+    let mut tw = TestWorld::with_modules(roster);
+    let gallery = obj(&tw, STICKNEY_PACK, "room.p12_observation");
+    let visitor = tw.spawn_player("Visitor");
+    tw.world_mut().move_to(visitor, gallery).expect("placed");
+    // Every entry of the eleven packs and the object it made.
+    let made = |tw: &TestWorld| -> BTreeMap<String, Option<ObjId>> {
+        BEFORE_THE_WINDOWS
+            .iter()
+            .flat_map(|(pack, ..)| {
+                let latch = content(tw).latches.applied(&id(pack)).expect("latched");
+                latch
+                    .entries()
+                    .iter()
+                    .map(move |(entry, applied)| (format!("{pack} {entry}"), applied.object()))
+            })
+            .collect()
+    };
+    let version = |tw: &TestWorld, pack: &str| {
+        content(tw)
+            .latches
+            .applied(&id(pack))
+            .map(mush_content::Applied::version)
+    };
+    let (before, objects) = (made(&tw), live_objects(&tw));
+
+    let mut store = fold_module_ops(tw.take_module_ops());
+    let mut tw = tw
+        .reboot_into(production_roster_with_starter(config()), store.clone())
+        .expect("a kept world boots the new binary");
+    for (pack, text) in BEFORE_THE_WINDOWS {
+        let old = support::version_of(text);
+        assert_eq!(version(&tw, pack), Some(old), "{pack}");
+    }
+    for (pack, text) in BEFORE_THE_WINDOWS {
+        if pack == CAST_STICKNEY_PACK {
+            // A pack goes in after the packs that it pins, and not before.
+            let (early, _) = plan_and_apply(&mut tw, "tacsim.quests.safe_passage");
+            let pin = format!(
+                "requires tacsim.passengers.ceres@{}",
+                ships_at("tacsim.passengers.ceres")
+            );
+            assert!(early.contains(&pin), "{early}");
+        }
+        let old = parse_pack(text).expect("parses");
+        let (was, now) = (old.entries(), ships(pack).entries());
+        let created = now.keys().filter(|id| !was.contains_key(*id)).count();
+        let retired = was.keys().filter(|id| !now.contains_key(*id)).count();
+        let updated = now
+            .iter()
+            .filter(|(id, entry)| was.get(*id).is_some_and(|old| old != *entry))
+            .count();
+        let (from, to) = (old.manifest().version(), ships_at(pack));
+        let (plan, apply) = plan_and_apply(&mut tw, pack);
+        let only_the_version = created + updated + retired == 0;
+        assert!(
+            only_the_version == plan.contains(&format!("from version {from} to {to}."))
+                && apply.contains(&format!(
+                    "{pack}@{to}: {created} created, {updated} updated, {retired} retired"
+                )),
+            "{plan}\n{apply}"
+        );
+        let events = tw.run(GOD, &format!("@atlas/pack plan {pack}"));
+        let again = said(&tw, &events, GOD);
+        assert!(again.contains("Nothing to do."), "{pack}: {again}");
+    }
+
+    fold_module_ops_into(&mut store, tw.take_module_ops());
+    let mut tw = tw
+        .reboot_into(production_roster_with_starter(config()), store)
+        .expect("the world boots with the new gallery");
+    assert_eq!(
+        version(&tw, STICKNEY_PACK),
+        Some(station_version(STICKNEY_PACK))
+    );
+    let mut after = made(&tw);
+    for (entry, object) in &before {
+        assert_eq!(after.remove(entry).as_ref(), Some(object), "{entry}");
+    }
+    for window in STICKNEY_WINDOWS {
+        let entry = format!("{STICKNEY_PACK} {window}");
+        assert!(after.contains_key(&entry), "{entry}");
+    }
+    assert_eq!(
+        live_objects(&tw),
+        objects + after.values().flatten().count(),
+        "only a new entry makes an object"
+    );
+    assert_eq!(location(&tw, visitor), Some(gallery));
+    let windows = atlas(&tw).records.features.values().filter(|f| {
+        f.kind == mush_atlas::record::FeatureKind::Window && !f.blocks.sight && f.blocks.movement
+    });
+    assert!(windows.count() >= STICKNEY_WINDOWS.len());
+    for (thing, seen) in [
+        ("Mars", "A quarter of the sky"),
+        ("drydocks", "Six cradles in two rows"),
+        ("Guard pad", "Two Vigil-class cutters"),
+        ("refinery", "Kasei's stacks beyond the pad"),
+    ] {
+        let events = tw.run(visitor, &format!("look {thing}"));
+        let out = said(&tw, &events, visitor);
+        assert!(out.contains(seen), "look {thing}: {out}");
+    }
+
+    // The next version of a quest pack, with a real change, finds the versions that it pins.
+    let quest = "tacsim.quests.safe_passage";
+    let mut doc = serde_json::to_value(&atlas(&tw).shelf[&id(quest)]).expect("serializes");
+    let next = ships_at(quest) + 1;
+    doc["manifest"]["version"] = serde_json::json!(next);
+    doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
+    doc["entries"]["quest.ma_safe_passage"]["def"]["title"] = serde_json::json!("A safer passage");
+    let raised = mush_content::load_pack(&sign(&doc.to_string())).expect("the next version");
+    let engine = tw.engine_mut();
+    let mut ctx = mush_core::Ctx {
+        w: &mut engine.world,
+        actor: GOD,
+        switches: Default::default(),
+        args: Default::default(),
+        out: &mut mush_core::Outbox::new(),
+        reg: &engine.registry,
+        module: Some("atlas".into()),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    mush_atlas::stage_pack(&mut ctx, raised).expect("on the shelf");
+    let (plan, apply) = plan_and_apply(&mut tw, quest);
+    assert!(
+        apply.contains(&format!("{quest}@{next}: 0 created, 1 updated, 0 retired")),
+        "{plan}\n{apply}"
+    );
 }
 
 /// Whether `text` names a verb: a `+` directly followed by an ASCII letter, at any

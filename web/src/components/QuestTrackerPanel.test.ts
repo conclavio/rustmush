@@ -21,7 +21,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#10",
       room_name: pack.rooms.get(startEntry)!.name,
-      room_markers: [],
       available: [],
       completed: [
         { key: GUIDED_TOUR_KEYS[0], title: "First Papers" },
@@ -75,7 +74,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#10",
       room_name: "Port Watch Arrivals",
-      room_markers: [],
       active: [],
       completed: [],
       available: [
@@ -105,7 +103,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#22",
       room_name: "Service Counter",
-      room_markers: [],
       active: [],
       available: [],
       completed: GUIDED_TOUR_KEYS.map((key, i) => ({ key, title: `Step ${i + 1}` })),
@@ -368,20 +365,19 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
 
   it("cycles multiple active quests directly on the HUD tracker and shows simultaneous room offers", async () => {
     const quests = new QuestsStore();
-    quests.applyFrame({
-      schema: 1,
-      room_id: "#18",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    quests.applyMarks({ room_id: "#18", marks: [
         {
           npc_id: "#42",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[1],
-          quest_title: "Stock the Locker and Tanks",
+          title: "Stock the Locker and Tanks",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#18",
+      room_name: "Registry & Co-op Desk",
       active: [
         {
           key: "q.first",
@@ -431,7 +427,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#12",
       room_name: "Port Watch Arrivals",
-      room_markers: [],
       completed: [
         { key: GUIDED_TOUR_KEYS[0], title: "First Papers at the Registry" },
       ],
@@ -568,7 +563,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#15",
       room_name: "Co-op Registry",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -609,7 +603,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#10",
       room_name: "Port Watch Arrivals",
-      room_markers: [],
       active: [],
       completed: [],
       available: [
@@ -658,7 +651,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#12",
       room_name: "Port Watch Arrivals",
-      room_markers: [],
       completed: GUIDED_TOUR_KEYS.slice(0, 3).map((key, i) => ({
         key,
         title: `Step ${i + 1}`,
@@ -694,7 +686,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#19",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -749,7 +740,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#22",
       room_name: "Service Counter",
-      room_markers: [],
       active: [],
       available: [],
       completed: GUIDED_TOUR_KEYS.map((key, i) => ({ key, title: `Step ${i + 1}` })),
@@ -766,7 +756,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#19",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -812,7 +801,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#19",
       room_name: "Freeport Commons",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -849,7 +837,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#19",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -875,7 +862,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#15",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -946,7 +932,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#18",
       room_name: "Co-op Chandlery",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1023,7 +1008,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#18",
       room_name: "Co-op Chandlery",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1085,7 +1069,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#19",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1252,7 +1235,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#19",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1488,7 +1470,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#18",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1544,7 +1525,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfLow.textContent).toContain("Propellant 10/50t (+40t)");
     expect(pfLow.textContent).toContain("Provisions 2/5d (+3d)");
     expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfLow.textContent).toContain("Cargo ~9900cr");
+    expect(pfLow.textContent).toContain("Cargo ~10400cr");
     rLow.unmount();
 
     const rOk = render(QuestTrackerPanel, { props: { app: makeTrackedApp(55_000, 10), onCmd: vi.fn() } });
@@ -1555,7 +1536,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfOk.textContent).toContain("Propellant 55/50t");
     expect(pfOk.textContent).toContain("Provisions 10/5d");
     expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfOk.textContent).toContain("Cargo ~9900cr");
+    expect(pfOk.textContent).toContain("Cargo ~10400cr");
     rOk.unmount();
 
     // 2. Between Steps 3 & 4 (Next Guided) with 10t fuel against 50t Stickney route
@@ -1564,7 +1545,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#18",
       room_name: "Exchange Hall",
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -1609,7 +1589,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfBetween.textContent).toContain("Fuel 10/50t (+40t)");
     expect(pfBetween.textContent).toContain("Provisions 2/5d (+3d)");
     expect(pfBetween.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfBetween.textContent).toContain("Cargo ~9900cr");
+    expect(pfBetween.textContent).toContain("Cargo ~10400cr");
     rBetween.unmount();
   });
 
@@ -1619,7 +1599,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#71",
       room_name: "Drift Kestrel — Airlock",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1691,7 +1670,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
       schema: 1,
       room_id: "#71",
       room_name: "Drift Kestrel — Bridge",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1720,7 +1698,6 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
           schema: 1,
           room_id: "#71",
           room_name: "Drift Kestrel — Bridge",
-          room_markers: [],
           active: [],
           available: [],
           completed: [

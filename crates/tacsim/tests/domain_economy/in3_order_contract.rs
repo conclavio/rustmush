@@ -1061,7 +1061,7 @@ fn crowd_the_lots(rig: &mut Rig, hold: mush_economy::VaultId) {
 }
 
 /// A captain docked at Stickney with a plant's bill in the hold, at the works' counter.
-fn captain_with_a_bill() -> (Rig, ObjId, mush_economy::VaultId) {
+pub(crate) fn captain_with_a_bill() -> (Rig, ObjId, mush_economy::VaultId) {
     let mut rig = with_the_test_recipes();
     let (captain, row) = prospector(&mut rig, "DarkOrder", 1, "Pale Rook");
     let _account = mint(&mut rig, captain);

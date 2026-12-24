@@ -237,66 +237,6 @@ export function computeSimAiFillOptions(maxAi = 6): number[] {
   return base;
 }
 
-export interface SimHistoryReplayEntry {
-  matchId: number;
-  badge: "HOLD" | "RED" | "BLUE" | "MATCH";
-}
-
-/**
- * Parses authoritative `SIM HISTORY` lines (`#42  red wins [hold]  3m12s  4 v 4 ...`)
- * into clickable `sim replay <id>` entries mirroring Unity's `IngestSimHistoryOutput`.
- */
-export function parseSimHistoryMatchLines(text: string): SimHistoryReplayEntry[] {
-  if (!text || !text.includes("#")) return [];
-  const lines = text.split(/\r?\n/);
-  const parsed: SimHistoryReplayEntry[] = [];
-  const seen = new Set<number>();
-  for (const raw of lines) {
-    const trimmed = raw.trim();
-    const m = /^#(\d+)\s+(.+)$/.exec(trimmed);
-    if (!m) continue;
-    const idStr = m[1]!;
-    if (idStr.length > 15) continue;
-    const matchId = Number(idStr);
-    if (!Number.isSafeInteger(matchId) || matchId <= 0 || seen.has(matchId)) continue;
-    const rest = m[2]!.trim();
-    const low = rest.toLowerCase();
-    const looksLikeHistory =
-      low.includes(" v ") ||
-      low.includes("wins") ||
-      low.includes("draw") ||
-      low.includes("aborted") ||
-      low.includes("void");
-    if (!looksLikeHistory) continue;
-    // The winner leads the row; the reason in brackets names the other side too.
-    const winner = low.split(/\s+/, 1)[0];
-    const badge: SimHistoryReplayEntry["badge"] = low.includes("[hold]")
-      ? "HOLD"
-      : winner === "red"
-        ? "RED"
-        : winner === "blue"
-          ? "BLUE"
-          : "MATCH";
-    seen.add(matchId);
-    parsed.push({ matchId, badge });
-  }
-  return parsed;
-}
-
-/** Merges parsed `SIM HISTORY` replay entries newest-first (descending `matchId`), capped at `maxCount`. */
-export function mergeSimHistoryReplays(
-  existing: readonly SimHistoryReplayEntry[],
-  incoming: readonly SimHistoryReplayEntry[],
-  maxCount = 4,
-): SimHistoryReplayEntry[] {
-  const byId = new Map<number, SimHistoryReplayEntry>();
-  for (const item of existing) byId.set(item.matchId, item);
-  for (const item of incoming) byId.set(item.matchId, item);
-  return [...byId.values()]
-    .sort((a, b) => b.matchId - a.matchId)
-    .slice(0, Math.max(1, maxCount));
-}
-
 export const SIM_DOCTRINE_PROFILES = [
   "Line",
   "Hunter",
@@ -2450,9 +2390,8 @@ export function computeOwnHullIntegrityPct(
 export interface GroundWreckDebriefInput {
   matchId: number | null;
   mode?: string | null;
-  kills: number;
-  hits: number;
-  misses: number;
+  /** The server's words for the pilot's score, or `null` before their first round has come down. */
+  score: string | null;
   elapsedSec: number | null;
   heat?: { heat: number; max: number } | null;
 }
@@ -2461,10 +2400,8 @@ export interface GroundWreckDebriefInput {
 export function formatGroundWreckDebriefSummary(input: GroundWreckDebriefInput): string {
   const matchTag = input.matchId !== null && input.matchId > 0 ? `Match ${input.matchId}` : "Arena";
   const modeTag = input.mode && input.mode.trim() ? ` (${input.mode.trim()})` : "";
-  const shots = Math.max(0, input.hits) + Math.max(0, input.misses);
-  const accPart =
-    shots > 0 ? `${input.hits}/${shots} (${Math.round((input.hits * 100) / shots)}%)` : "0/0";
-  const parts = [`${matchTag} Debrief${modeTag}`, `Kills ${input.kills}`, `Hits ${accPart}`];
+  const parts = [`${matchTag} Debrief${modeTag}`];
+  if (input.score) parts.push(input.score);
   if (input.elapsedSec !== null && Number.isFinite(input.elapsedSec) && input.elapsedSec >= 0) {
     const s = Math.floor(input.elapsedSec);
     const m = Math.floor(s / 60);

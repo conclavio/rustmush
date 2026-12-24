@@ -18,7 +18,7 @@ use mush_core::{
 use mush_jobs::{
     Job, JobPayload, JobStatus, JobsModule, MAX_JOB_COMMENT_BYTES, MAX_JOB_TITLE_BYTES,
     MAX_ORDINARY_JOB_COMMENTS, OpenJob, PlainJobError, deny_plain_job, get_job, get_note,
-    get_public_note, get_staff_note, note_key, open_job, register_payload_handler,
+    get_public_note, get_staff_note, note_key, open_job, own_notes, register_payload_handler,
     resolve_plain_job, staff_note_key,
 };
 use mush_proto::OutputEvent;
@@ -1749,6 +1749,102 @@ fn note_hides_non_self_targets_staff_only_deletes_and_staff_only_quota() {
         "+note/staff Nick/watch2=Second hidden note.",
     );
     assert!(has_text(&out, "Note 'watch2' set on Nick."));
+}
+
+/// What a client is given of `who`'s own notes: each category, and why it cannot be changed. A note that
+/// can be is what `+note` takes back with the same text, and one that cannot is refused in those
+/// words, for an edit and for a deletion.
+fn own_notes_held_to_the_command(env: &mut Env, who: ObjId) -> Vec<(String, Option<String>)> {
+    let shown: Vec<(String, String, Option<String>)> = own_notes(&env.engine.world, who)
+        .into_iter()
+        .map(|own| {
+            (
+                own.note.category.to_string(),
+                own.note.text.clone(),
+                own.blocked,
+            )
+        })
+        .collect();
+    let printed = sys_texts(&run(who, env, "+notes"));
+    for (category, text, blocked) in &shown {
+        assert!(
+            printed
+                .iter()
+                .any(|line| line.contains(category) && line.ends_with(text.as_str())),
+            "{category}: {printed:?}"
+        );
+        let edit = sys_texts(&run(who, env, &format!("+note me/{category}={text}")));
+        match blocked {
+            Some(line) => {
+                let delete = sys_texts(&run(who, env, &format!("+note me/{category}=")));
+                assert_eq!((&edit, &delete), (&vec![line.clone()], &vec![line.clone()]));
+            }
+            None => assert!(
+                edit[0].contains(&format!("Note '{category}' set on")),
+                "{edit:?}"
+            ),
+        }
+    }
+    shown
+        .into_iter()
+        .map(|(category, _, blocked)| (category, blocked))
+        .collect()
+}
+
+/// **A client is given a character's own notes as `+notes` prints them, and never one that is for staff
+/// only** (doc 53 unit CL.29b). The gate of each is what `+note` answers.
+#[test]
+fn own_notes_are_those_of_the_character_and_say_what_the_note_command_would() {
+    // A category that an older build took, and that nobody can type any more.
+    let mut store = FakeKv::default();
+    let env = setup();
+    store.0.insert(
+        note_key(env.nick, "old haunts"),
+        json!({
+            "owner": env.nick.0,
+            "category": "old haunts",
+            "text": "The docks.",
+            "author": env.nick.0,
+        }),
+    );
+    let mut env = setup_with(store.boot());
+    let [nick, bob, rita] = [env.nick, env.bob, env.rita];
+    run(nick, &mut env, "+note me/route=By way of Pallas.");
+    run(rita, &mut env, "+note Nick/background=Grew up in Limbo.");
+    let shown = own_notes_held_to_the_command(&mut env, nick);
+    let categories: Vec<&str> = shown
+        .iter()
+        .map(|(category, _)| category.as_str())
+        .collect();
+    assert_eq!(categories, ["background", "old haunts", "route"]);
+    let blocked: Vec<bool> = shown.iter().map(|(_, blocked)| blocked.is_some()).collect();
+    assert_eq!(blocked, [false, true, false], "{shown:?}");
+
+    // What staff keep about him changes nothing that he is given, under a name of his too.
+    run(rita, &mut env, "+note/staff Nick/watch=Keep an eye on him.");
+    run(rita, &mut env, "+note/staff Nick/route=He lies about it.");
+    assert_eq!(own_notes_held_to_the_command(&mut env, nick), shown);
+    assert!(own_notes(&env.engine.world, bob).is_empty());
+
+    // Staff are given no such note of their own either, and are told where one stands in the way.
+    for line in [
+        "+note me/plan=Retire.",
+        "+note/staff me/plan=Not yet.",
+        "+note/staff me/watch=Sleeps on duty.",
+        "+note me/rota=Nights.",
+    ] {
+        run(rita, &mut env, line);
+    }
+    let hers = own_notes_held_to_the_command(&mut env, rita);
+    assert_eq!(hers.len(), 2, "{hers:?}");
+    assert_eq!(hers[0].0, "plan");
+    assert!(
+        hers[0]
+            .1
+            .as_ref()
+            .is_some_and(|line| line.contains("use +note/public or +note/staff"))
+    );
+    assert_eq!(hers[1], ("rota".to_owned(), None));
 }
 
 #[test]

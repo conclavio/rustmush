@@ -22,16 +22,17 @@
 
 use std::collections::BTreeMap;
 
-use mush_core::{GOD, ObjId};
+use mush_core::{Audience, GOD, ObjId};
 use mush_org::PrincipalId;
+use mush_proto::OutputEvent;
 use tacsim::port::commission::{Step, YardCommission};
 
 use crate::driving_rig::{
-    Rig, cid, file_and_launch, fire, land_quietly, pilot, run, seed_pool, station_room, stocked,
-    teleport, to_ic,
+    Rig, cid, drain, file_and_launch, fire, land_quietly, pilot, run, seed_pool, station_room,
+    stocked, teleport, to_ic,
 };
 
-const MARK: &str = "MER-01";
+pub(crate) const MARK: &str = "MER-01";
 
 fn org_named(rig: &Rig, name: &str) -> mush_org::OrgId {
     let store = rig
@@ -51,6 +52,39 @@ fn seeded(rig: &Rig) -> Option<YardCommission> {
     tacsim::port::commission::commissions(rig.tw.world())
         .into_iter()
         .find(|record| record.mark == MARK)
+}
+
+/// The hull seeded under [`MARK`], once the port's fires have laid her up.
+pub(crate) fn laid_up(rig: &mut Rig) -> YardCommission {
+    for _ in 0..30 {
+        let (_, queued) = fire(rig);
+        land_quietly(rig, &queued);
+        if seeded(rig).is_some_and(|record| record.step == Step::Done) {
+            break;
+        }
+    }
+    let record = seeded(rig).expect("the seed's commission");
+    assert_eq!(
+        record.step,
+        Step::Done,
+        "laid up within 30 fires: {record:?}"
+    );
+    record
+}
+
+/// The station that the last `space.cockpit` frame of `events` gave `who`, null for none.
+fn seat_told(events: &[(Audience, OutputEvent)], who: ObjId) -> Option<serde_json::Value> {
+    events
+        .iter()
+        .rev()
+        .find_map(|(audience, event)| match event {
+            OutputEvent::Panel { feed, data, .. }
+                if *audience == Audience::Actor(who) && feed.as_str() == "space.cockpit" =>
+            {
+                Some(data["bridge"]["seat"].clone())
+            }
+            _ => None,
+        })
 }
 
 /// Every title a character holds, by object.
@@ -129,19 +163,7 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
         again.contains("already a hull's"),
         "a mark seeds once: {again}"
     );
-    for _ in 0..30 {
-        let (_, queued) = fire(&mut rig);
-        land_quietly(&mut rig, &queued);
-        if seeded(&rig).is_some_and(|record| record.step == Step::Done) {
-            break;
-        }
-    }
-    let record = seeded(&rig).expect("the seed's commission");
-    assert_eq!(
-        record.step,
-        Step::Done,
-        "laid up within 30 fires: {record:?}"
-    );
+    let record = laid_up(&mut rig);
     let dray = record.object().expect("the Dray");
     let asset = rig
         .tw
@@ -235,6 +257,17 @@ async fn co9_a_house_is_seeded_a_hull_and_its_pilot_takes_her_out() {
     teleport(&mut rig.tw, flyer, gallery);
     let out = run(&mut rig.tw, flyer, "+ship/board");
     assert!(out.contains("You cycle the lock into the "), "{out}");
+    // Another member who may take her out has her command too, until the pilot files a passage, and
+    // again when staff stand it down. Their client is told both times (doc 53 unit CL.8).
+    let grant = format!("@org/grant #{}=Meridiani unit.deploy", officer.0);
+    assert!(run(&mut rig.tw, GOD, &grant).contains("Granted "));
+    let airlock = rig.tw.world().get(flyer).and_then(|o| o.location);
+    teleport(&mut rig.tw, officer, airlock.expect("her airlock"));
+    let events = rig.tw.run(flyer, "+ship/undock stickney");
+    let _ = drain(&mut rig.tw);
+    assert_eq!(seat_told(&events, officer), Some(serde_json::Value::Null));
+    let events = rig.tw.run(GOD, &format!("@tacsim/port clear #{}", dray.0));
+    assert_eq!(seat_told(&events, officer), Some("command".into()));
     let ticket = file_and_launch(&mut rig, flyer, dray, "+ship/undock stickney");
     assert_eq!(
         tacsim::port::coop::helm_holder(rig.tw.world(), dray),

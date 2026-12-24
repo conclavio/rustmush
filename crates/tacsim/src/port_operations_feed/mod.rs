@@ -1,13 +1,13 @@
-//! **Structured port operations, prospecting license, rigs, mining claims,
-//! surveyed salvage, active fields, and player tickets feed** (`port.operations`).
+//! **Structured port operations, prospecting license, rigs, billets, mining claims,
+//! surveyed salvage, active fields, player tickets and character notes feed** (`port.operations`).
 //!
 //! Pull-only panel feed for graphical and TUI clients (Web, Unity URP, SSH TUI),
 //! served exclusively over authenticated `PanelSubscribe` queries so clients can
 //! render prospecting license status, leased and owned terrain vehicles and live
 //! surface telemetry, public block claims/tenure, strictly actor-scoped surveyed
-//! salvage and salvage claims, active tactical fields the actor participates in, and
-//! actor-scoped support/job tickets without regex-scraping `+license`, `+tv`,
-//! `+registry`, `+salvage`, `+field`, or `+jobs`.
+//! salvage and salvage claims, active tactical fields the actor participates in,
+//! actor-scoped support/job tickets and the actor's own notes without regex-scraping
+//! `+license`, `+tv`, `+registry`, `+salvage`, `+field`, `+jobs`, or `+notes`.
 //!
 //! Privacy boundaries enforced unconditionally:
 //! - `SiteRecord.units`, `SiteRecord.objects`, and `SiteRecord.promoted.by` are
@@ -24,10 +24,19 @@
 //!   working for them, wrote it. A title is asked the same. The run and the log go
 //!   only while the excursion they were written on is open. The plan goes to the
 //!   one who filed it, as `+tv` shows it, in the bay between trips too.
+//! - `rigs.bay` is the bay that `+tv` reads for the reader. Another's rig in it has its mark and
+//!   its slot there, and no more.
+//! - `stations` include ONLY the reader's own billets, and the seat of the crew member they direct.
+//! - What a claim is worth and may be contested by is what `+registry` prints of it. Whether the
+//!   reader may renew, release or contest it goes to the reader alone, by the command's own check.
 //! - `active_fields` include ONLY running fields where the actor leads a party now
 //!   (as `+field` asks it), pilots a unit, or is crew aboard an admitted
 //!   carrier. A captive, a passenger or a visitor aboard one gets nothing.
-//! - `tickets` include ONLY those opened by or assigned to the actor.
+//! - `tickets` include ONLY those opened by or assigned to the actor, and so does the thread of the
+//!   one that `ticket_id` names.
+//! - `notes` are the actor's own as `mush_jobs::own_notes` gives them. A staff-only note is in no
+//!   row, no total and no reason, except that staff who have one beside a note of the same name
+//!   are told so, as `+note` tells them.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -36,58 +45,71 @@
 mod active_fields;
 mod claims;
 mod license;
+mod notes;
 mod open_fields;
 mod rigs;
 mod salvage;
+mod stations;
 mod tickets;
 
 use std::cell::LazyCell;
 use std::sync::Arc;
 
-use mush_core::module::{ModError, Registrar};
-use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
+use mush_core::module::{ModError, Registrar, WorldEvent, WorldEventKind, WorldObserver};
+use mush_core::{
+    CanonicalId, Ctx, HookReadContext, ObjId, PanelSectionHandle, QueryHandler, World,
+};
+use mush_economy::Amount;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use self::active_fields::build_active_fields_json;
 use self::claims::build_claims_json;
 use self::license::build_license_json;
+use self::notes::build_notes_json;
 use self::open_fields::build_open_fields_json;
 use self::rigs::build_rigs_json;
 use self::salvage::build_salvage_json;
+use self::stations::build_stations_json;
 use self::tickets::build_tickets_json;
-use crate::client_sync::decode_closed_params;
+use crate::port::board::money;
 use crate::port::families::PortHandles;
 use crate::port::readiness::report_ports;
+use crate::port::tv::TvLease;
 use crate::port_feed_wire::{
-    FeedFrame, NO_CAP, Sections, capped, disabled_frame, enabled_store, marked, panel_reply,
+    NO_CAP, Sections, capped, decode_closed_params, disabled_frame, enabled_store, marked,
+    open_port_frame, panel_reply,
 };
 use crate::store::TacsimStore;
+use crate::surface::claims::BlockKey;
 use crate::surface::site_record::{SiteKey, SiteRecord};
 
 /// Pulled panel feed returning live operations state (prospecting license,
 /// terrain vehicles, public mining claims, actor-scoped salvage/custody,
-/// active fields, and actor-scoped tickets).
+/// active fields, actor-scoped tickets and the actor's own notes).
 pub const PORT_OPERATIONS_FEED: &str = "port.operations";
 
 /// Schema version for `port.operations`.
 pub const PORT_OPERATIONS_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 7] = [
+pub(crate) const SECTIONS: [&str; 9] = [
     "license",
     "rigs",
+    "stations",
     "claims",
     "salvage",
     "open_fields",
     "active_fields",
     "tickets",
+    "notes",
 ];
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PortOperationsParams {
+    /// By its name, its location or its entry, as `+registry` takes it.
     #[serde(default)]
     site: Option<String>,
     #[serde(default)]
@@ -99,6 +121,8 @@ struct PortOperationsParams {
     #[serde(default)]
     include_closed_tickets: Option<bool>,
     #[serde(default)]
+    ticket_id: Option<u64>,
+    #[serde(default)]
     sections: Sections,
 }
 
@@ -108,9 +132,125 @@ struct PortOperationsParams {
 ///
 /// [`ModError`] if the feed or query handler name is already taken.
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
+    let counted = Counted {
+        license: reg.panel_section("port.operations/license")?,
+        rigs: reg.panel_section("port.operations/rigs")?,
+        claims: reg.panel_section("port.operations/claims")?,
+    };
+    reg.state(counted);
+    reg.subscribe(WorldEventKind::ActionStateChanged, Arc::new(TenureChanged));
     drop(reg.panel_feed(PORT_OPERATIONS_FEED)?);
     reg.query_handler(PORT_OPERATIONS_FEED, Arc::new(PortOperationsQuery))?;
     Ok(())
+}
+
+/// The sections that `panel.changed` counts here. `stations` has no hint: most of its changes are the
+/// reader's own act, and nothing tells of a seat that a captain or staff gives or takes away.
+#[derive(Clone)]
+struct Counted {
+    license: PanelSectionHandle,
+    rigs: PanelSectionHandle,
+    claims: PanelSectionHandle,
+}
+
+impl Counted {
+    /// Count a change of one section for each of `readers`.
+    fn mark(
+        w: &mut World,
+        section: fn(&Counted) -> &PanelSectionHandle,
+        readers: impl IntoIterator<Item = ObjId>,
+    ) {
+        let Some(counted) = w.module_state::<Counted>().cloned() else {
+            return;
+        };
+        for reader in readers {
+            section(&counted).mark(w, reader);
+        }
+    }
+}
+
+/// The license of `holder` was written: bought, or renewed.
+pub(crate) fn license_changed(w: &mut World, holder: ObjId) {
+    Counted::mark(w, |counted| &counted.license, [holder]);
+}
+
+/// What `tv` is doing was written, or its posture. Told to those who have a row for it. Their claims
+/// change with it: where it stands and what it has read and mined decide what they may stake or renew.
+pub(crate) fn rig_changed(w: &mut World, tv: ObjId) {
+    let readers = rigs::readers_of_rig(w, tv);
+    Counted::mark(w, |counted| &counted.claims, readers.iter().copied());
+    Counted::mark(w, |counted| &counted.rigs, readers);
+}
+
+/// `lease` was written: signed, paid, forfeit or over. Told to its lessee, who can stake from the rig
+/// while it runs, and to those who read the slots of the ship that it is in.
+pub(crate) fn lease_changed(w: &mut World, lease: &TvLease) {
+    let mut readers = rigs::readers_of_bay(w, lease.hull);
+    readers.insert(lease.pilot);
+    Counted::mark(w, |counted| &counted.claims, [lease.pilot]);
+    Counted::mark(w, |counted| &counted.rigs, readers);
+}
+
+/// The Registry took the fee of `holder`'s claim. Until then they can neither renew nor release it.
+pub(crate) fn claim_recorded(w: &mut World, holder: ObjId) {
+    Counted::mark(w, |counted| &counted.claims, [holder]);
+}
+
+/// **A block's tenure was written**: staked, renewed, released, contested, lapsed. Told to its holder,
+/// and to the one who lost it by a contest. The rows of the others change too, but the Registry's list
+/// is public and slow, so they ask for it when they open it.
+struct TenureChanged;
+
+impl WorldObserver for TenureChanged {
+    fn on_event(&self, ctx: &mut Ctx<'_>, event: &WorldEvent) {
+        let WorldEvent::ActionStateChanged {
+            owner,
+            family,
+            keys,
+        } = event
+        else {
+            return;
+        };
+        let Some(handles) = ctx.w.module_state::<PortHandles>() else {
+            return;
+        };
+        let tenures = &handles.families.claims;
+        if owner != tenures.owner() || family != tenures.descriptor().id() {
+            return;
+        }
+        let holders: Vec<_> = keys
+            .iter()
+            .filter_map(|key| ctx.action_state(tenures, &BlockKey::parse(key)?).ok()?)
+            .filter_map(|tenure| tenure.claim.clone())
+            .collect();
+        let readers: Vec<ObjId> = ctx
+            .w
+            .connected()
+            .filter(|reader| {
+                holders
+                    .iter()
+                    .any(|claim| claims::reads_as_own(ctx.w, *reader, claim))
+            })
+            .collect();
+        Counted::mark(ctx.w, |counted| &counted.claims, readers);
+    }
+}
+
+/// `can_<act>` and `<act>_blocked_text`, from the answer of the act's own check. Both are null for an
+/// act that is not the reader's to do on this row.
+fn gate_json(act: &str, answer: Option<Result<(), String>>) -> Value {
+    json!({
+        format!("can_{act}"): answer.as_ref().map(Result::is_ok),
+        format!("{act}_blocked_text"): answer.and_then(Result::err),
+    })
+}
+
+/// `<what>_minor`, and `<what>_text` for people.
+fn money_json(w: &World, what: &str, minor: Option<i64>) -> Value {
+    json!({
+        format!("{what}_minor"): minor,
+        format!("{what}_text"): minor.map(|minor| money(w, Amount::from_minor(minor))),
+    })
 }
 
 struct PortOperationsQuery;
@@ -122,8 +262,18 @@ fn answer(
     params: &Value,
 ) -> Result<OutputEvent, RichText> {
     const BAD_QUERY: &str = "Invalid port operations query.";
-    let parsed: PortOperationsParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    let mut parsed: PortOperationsParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
     parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    if let Some(word) = parsed
+        .site
+        .as_deref()
+        .filter(|_| enabled_store(w).is_some())
+    {
+        // A word that names no site would otherwise read as a site with nothing on it (B-546).
+        let site = crate::surface::chart::site_named(w, word);
+        let site = site.ok_or_else(|| RichText::plain(BAD_QUERY))?;
+        parsed.site = Some(site.entry.to_string());
+    }
     let data = build_port_operations_frame(ctx, w, actor, &parsed);
     panel_reply(
         PORT_OPERATIONS_FEED,
@@ -159,9 +309,7 @@ fn collect_site_entries(
         if def.site.is_none() {
             continue;
         }
-        if let Some(filter) = site_filter
-            && !entry.as_str().eq_ignore_ascii_case(filter)
-        {
+        if site_filter.is_some_and(|site| entry.as_str() != site) {
             continue;
         }
         out.push(entry);
@@ -223,7 +371,7 @@ fn build_port_operations_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_OPERATIONS_FEED, PORT_OPERATIONS_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, _) = open_port_frame(
         w,
         actor,
         PORT_OPERATIONS_FEED,
@@ -238,6 +386,7 @@ fn build_port_operations_frame(
         let returned = params.include_returned_leases.unwrap_or(false);
         build_rigs_json(ctx, w, store, actor, now_ic, returned)
     });
+    frame.section("stations", || build_stations_json(ctx, w, actor));
     frame.section("claims", || {
         let own_only = params.own_claims_only.unwrap_or(false);
         let lapsed = params.include_lapsed_claims.unwrap_or(false);
@@ -251,8 +400,10 @@ fn build_port_operations_frame(
     frame.section("open_fields", || build_open_fields_json(w, &records));
     frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
     frame.section("tickets", || {
-        build_tickets_json(w, actor, params.include_closed_tickets.unwrap_or(false))
+        let closed = params.include_closed_tickets.unwrap_or(false);
+        build_tickets_json(w, actor, closed, params.ticket_id)
     });
+    frame.section("notes", || build_notes_json(w, actor));
     frame.finish()
 }
 
@@ -268,7 +419,8 @@ mod tests {
     use crate::field::FieldBook;
     use crate::port::tv::TvLeaseStatus;
     use crate::port_feed_wire::test_rig::{
-        self, commit, handles_mut, name_faults, port_map_at_ceres, wired_world, yard_rig, yard_ship,
+        self, commit, handles_mut, name_faults, port_map_at_ceres, stage_lane, wired_world,
+        yard_rig, yard_ship,
     };
     use crate::port_operations_feed::active_fields::tests::{field_of, operation_of};
     use crate::port_operations_feed::rigs::tests::{
@@ -396,9 +548,109 @@ mod tests {
         Ok(())
     }
 
+    /// **B-546**: a site is asked for as `+registry` takes it, by its name, its location or its entry,
+    /// and a word that names none is refused, not answered with a site that has nothing on it.
+    #[test]
+    fn a_site_is_found_by_any_of_its_words() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let site = CanonicalId::new("occator_port")?;
+        let mut tenure = BlockTenure::new(site.clone(), 'C', ObjId(70));
+        tenure.paper = Some(crate::surface::claims::BlockPaper {
+            issuer: CanonicalId::new("pallas_syndicate")?,
+            row: CanonicalId::new("occator_outer")?,
+            contract: 9,
+            state: PaperState::Contested,
+            suspended_ic: None,
+        });
+        let claims = handles_mut(&mut tw)?.families.claims.clone();
+        commit(&mut tw, &claims, &BlockKey { site, letter: 'C' }, tenure)?;
+        let args = |word: &str| json!({ "site": word, "sections": ["claims"] });
+        let mut answers = Vec::new();
+        for word in ["occator_port", "Occator Rim", "OCCATOR_RIM"] {
+            let frame = pull(&mut tw, alice, args(word)).ok_or(word)?;
+            let rows = test_rig::rows(&frame["claims"])?;
+            check_eq!((word, rows.len()), (word, 1));
+            check_eq!(rows[0]["venue"], json!("occator"));
+            check_eq!(frame["claims"]["sites"][0]["site"], json!("occator_port"));
+            answers.push(frame["claims"].clone());
+        }
+        check!(answers.iter().all(|answer| *answer == answers[0]));
+        for word in ["occator_rim_", "Occator", ""] {
+            check!(pull(&mut tw, alice, args(word)).is_none(), "{word:?}");
+        }
+        Ok(())
+    }
+
+    /// **A block's tenure is told to those whose it is** (doc 53c §4): its holder, and the one who lost
+    /// it by a contest. What the winner does with it later is not the loser's to hear of, though the
+    /// claim still names them. The rest read the Registry's list when they open it.
+    #[test]
+    fn a_change_of_a_claim_is_told_to_its_holder_and_to_whom_it_was_taken_from() -> TestResult {
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let [ada, bryn, cato] = ["Ada", "Bryn", "Cato"].map(|name| tw.spawn_player(name));
+        let site = CanonicalId::new("ahuna_port")?;
+        let key = BlockKey { site, letter: 'C' };
+        let claims = handles_mut(&mut tw)?.families.claims.clone();
+        let now = tw.world().world_ic_now().at;
+        let account = mush_core::AccountId::mint("holder", 1)?;
+        let claim = |holder: ObjId, lost: Option<ObjId>| crate::surface::claims::BlockClaim {
+            holder: PrincipalId::Object(holder),
+            account: Some(account),
+            epoch: 0,
+            opened_ic: None,
+            registered_ic: now,
+            term_start_ic: now,
+            term_end_ic: now + 100,
+            worked_at_term_start: 0,
+            discovered_ic: None,
+            declared: None,
+            fee: Some(4),
+            refund: lost.map(|to| crate::surface::claims::RefundOwed {
+                to,
+                minor: 1,
+                paid_by: 3,
+            }),
+            lapsed_ic: None,
+        };
+        let numbers = |tw: &mush_testkit::TestWorld| -> Result<[u64; 3], &'static str> {
+            let w = tw.world();
+            let counted = w.module_state::<Counted>().ok_or("the counts")?;
+            Ok([ada, bryn, cato].map(|who| counted.claims.revision(w, who)))
+        };
+        check_eq!(numbers(&tw)?, [0, 0, 0]);
+        let won = claim(bryn, Some(ada));
+        let mut released = won.clone();
+        released.lapsed_ic = Some(now);
+        let mut renewed = won.clone();
+        (renewed.term_start_ic, renewed.term_end_ic) = (now + 100, now + 200);
+        for (claim, want) in [
+            (claim(ada, None), [1, 0, 0]),
+            (won, [2, 1, 0]),
+            (released, [2, 2, 0]),
+            (renewed, [2, 3, 0]),
+        ] {
+            let mut tenure = BlockTenure::new(key.site.clone(), 'C', ObjId(70));
+            tenure.claim = Some(claim);
+            let mut txn = tw.engine_mut().action_transaction(&claims)?;
+            if txn.get(&claims, &key)?.is_some() {
+                txn.replace(&claims, &key, tenure)?;
+            } else {
+                txn.insert(&claims, &key, tenure)?;
+            }
+            let (_, install) = txn.prepare()?.into_parts();
+            let _ = tw.install_prepared_action_announcing(install);
+            check_eq!(numbers(&tw)?, want);
+        }
+        Ok(())
+    }
+
     #[test]
     fn rejects_unknown_params_and_non_player_actors() -> TestResult {
-        let mut tw = enabled_world();
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
         let alice = tw.spawn_player("Alice");
         let thing = tw
             .world_mut()

@@ -96,7 +96,7 @@ and apply the resulting fingerprint. That upgrade preserves the NPCs' objects,
 current locations, carried objects, conversation memory and public affiliations.
 The accompanying `tacsim.relay.luna_ceres@6` pins Ceres v4 for fresh installations. An existing
 relay v4 or v5 can keep its latch and live state: only its manifest changed, so its
-staff upgrade plan reports "Nothing to do."
+staff upgrade plan reports "No entry changes" and its apply only moves the version.
 
 ### Giving an NPC a rollable sheet
 

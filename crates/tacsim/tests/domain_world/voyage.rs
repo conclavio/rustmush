@@ -1029,6 +1029,27 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         travel.contains("You are aboard the Salt Moth, under way: leg 1 of 2, bound for Stickney Yards; it arrives in "),
         "{travel}"
     );
+    // CL.44: the feed of travel has her kind and her name, and leaves her passage to `port.trade`.
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        pilot,
+        "atlas.travel",
+        serde_json::json!({ "sections": ["journey"] }),
+    );
+    let aboard = serde_json::json!({
+        "kind": "ship",
+        "vehicle": "Salt Moth",
+        "way": null,
+        "at": null,
+        "next": null,
+        "arrival_ic": null,
+        "held": null,
+        "destination": null,
+        "can_cancel": false,
+        "cancel_blocked_text": "You are not traveling.",
+        "turns_back": false,
+    });
+    assert_eq!(frame["journey"], aboard);
     let report = status(&mut rig.tw);
     assert!(report.contains(", 1 under way."), "{report}");
 
@@ -1036,7 +1057,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     let boundary = t.plan.depart_ic + 72_927;
     let events = to_ic(&mut rig, boundary - 3_600);
     assert!(!said(&rig.tw, &events, pilot).contains("slides past"));
-    let events = to_ic(&mut rig, boundary);
+    let events = told_of_her_voyage(&mut rig, pilot, |rig| to_ic(rig, boundary));
     let heard = said(&rig.tw, &events, pilot);
     assert!(
         heard.contains(
@@ -3641,8 +3662,14 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
         let _ = rig.tw.fire_due(next_real * 1_000);
         if i == 0 || i == 2 {
             let beam_out = run(&mut rig.tw, pilot, "+tac/beam Interdictor Picket");
+            // The lasers cycle in 5 s, so the second order fires nothing and says so.
+            let answer = if i == 0 {
+                "from your ship hit Interdictor Picket."
+            } else {
+                "No laser fired: cycling, ready in 3 s."
+            };
             assert!(
-                beam_out.contains("Laser battery fired on"),
+                beam_out.contains(answer),
                 "beam salvo during interdiction hold: {beam_out}"
             );
         }
@@ -3702,23 +3729,26 @@ fn sfr1_interdicted_leg_promotes_pauses_leg_timer_steps_wall_bubble_and_resumes_
     //    her down (doc 49 unit CC.8); a tick at a time until the bubble closes and leg 2 resumes.
     let finish_beam = run(&mut rig.tw, pilot, "+tac/beam Interdictor Picket");
     assert!(
-        finish_beam.contains("Laser battery fired on"),
+        finish_beam.contains("from your ship hit Interdictor Picket."),
         "a last salvo before she is stood down: {finish_beam}"
     );
     let mut heave_ticks = 0_u64;
     let mut clear_heard = String::new();
     let mut last_frame = None;
-    while heave_ticks < 120 {
-        heave_ticks += 1;
-        let next_real = rig.tw.world().now() + 1;
-        rig.tw.set_now(next_real);
-        let clear_events = rig.tw.fire_due(next_real * 1_000);
-        clear_heard = said(&rig.tw, &clear_events, pilot);
-        last_frame = last_cockpit_frame(&clear_events, pilot);
-        if clear_heard.contains("[SPACE] Interdiction contact cleared") {
-            break;
+    // The hours in the bubble moved her arrival.
+    told_of_her_voyage(&mut rig, pilot, |rig| {
+        while heave_ticks < 120 {
+            heave_ticks += 1;
+            let next_real = rig.tw.world().now() + 1;
+            rig.tw.set_now(next_real);
+            let clear_events = rig.tw.fire_due(next_real * 1_000);
+            clear_heard = said(&rig.tw, &clear_events, pilot);
+            last_frame = last_cockpit_frame(&clear_events, pilot);
+            if clear_heard.contains("[SPACE] Interdiction contact cleared") {
+                break;
+            }
         }
-    }
+    });
     let resume_ic = ic_now(&rig.tw);
     assert!(
         clear_heard.contains(
@@ -4477,7 +4507,7 @@ fn sfr3_authoritative_helm_and_tac_enforce_aboard_seats_write_standing_orders_an
             "only own ship ('you': true) appears in holotank feed when target is undetected: {contacts:?}"
         );
         let cockpit = active.bubble.cockpit_feed(&active.carrier_ship_id);
-        let cockpit_contacts = cockpit["contacts"].as_array().expect("cockpit contacts");
+        let cockpit_contacts = cockpit.expect("her cockpit").contacts;
         assert!(
             cockpit_contacts.is_empty(),
             "cockpit feed must not include undetected contact: {cockpit_contacts:?}"
@@ -4503,9 +4533,28 @@ fn sfr3_authoritative_helm_and_tac_enforce_aboard_seats_write_standing_orders_an
         "lock output: {lock_out}"
     );
     let beam_out = run(&mut rig.tw, gunner, "+tac/beam");
-    assert!(
-        beam_out.contains(&format!("Laser battery fired on `{interdictor_id}`")),
+    // Q-53-16: the row in the frame and the line in the text are one, and each is told once.
+    let cockpit = query_space_panel(&mut rig.tw, gunner, tacsim::space::SPACE_COCKPIT_FEED);
+    let row = cockpit["combat"]
+        .as_array()
+        .and_then(|rows| rows.last())
+        .expect("a row of the shot");
+    assert_eq!(row["kind"], "hit");
+    assert_eq!(row["arm"], "laser");
+    assert_eq!(row["shooter"]["you"], true);
+    assert_eq!(row["target"]["id"], interdictor_id.as_str());
+    assert_eq!(row["section"], serde_json::Value::Null);
+    let line = format!("[COMBAT] {}", row["text"].as_str().expect("the words"));
+    assert_eq!(
+        beam_out.matches(&line).count(),
+        1,
         "beam output: {beam_out}"
+    );
+    // The lasers cycle now, so the next order fires nothing, makes no row and says why.
+    let refused = run(&mut rig.tw, gunner, "+tac/beam");
+    assert!(
+        refused.contains("No laser fired: cycling, ready in ") && !refused.contains("[COMBAT]"),
+        "{refused}"
     );
 
     let book = rig
@@ -4579,11 +4628,6 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     }
 
     // 1. Decouple from the corridor leg into 3D heliocentric free flight (`+helm/decouple`).
-    let free_flight = |rig: &mut Rig| {
-        let feed = tacsim::space::SPACE_COCKPIT_FEED;
-        query_space_panel(&mut rig.tw, pilot_actor, feed)["free_flight"].clone()
-    };
-    assert_eq!(free_flight(&mut rig), serde_json::json!(false));
     assert_eq!(
         feed_berth(&mut rig, pilot_actor),
         ("under_way".to_owned(), true)
@@ -4593,7 +4637,9 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         feed_step_ports(&mut rig, pilot_actor),
         [Some(stickney.clone()), Some(stickney), Some(ceres.clone())]
     );
-    let dec_events = rig.tw.run(pilot_actor, "+helm/decouple");
+    let dec_events = told_of_her_voyage(&mut rig, pilot_actor, |rig| {
+        rig.tw.run(pilot_actor, "+helm/decouple")
+    });
     let dec_out = said(&rig.tw, &dec_events, pilot_actor);
     assert!(
         dec_out.contains("Decoupled from corridor leg")
@@ -4602,7 +4648,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
     // Review 53a B-007: the crew's cockpits hear at once that a guidance mode is taken now.
     let frame = last_cockpit_frame(&dec_events, pilot_actor).expect("a frame as she decouples");
-    assert_eq!(frame["free_flight"], serde_json::json!(true), "{frame}");
+    assert_eq!(frame["mode"], serde_json::json!("free_flight"), "{frame}");
     assert_eq!(
         feed_berth(&mut rig, pilot_actor),
         ("free_flight".to_owned(), false)
@@ -4713,7 +4759,7 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
     );
     // Review 53a B-007: and at once that none is taken on the passage.
     let frame = last_cockpit_frame(&auto_events, pilot_actor).expect("a frame as she recouples");
-    assert_eq!(frame["free_flight"], serde_json::json!(false), "{frame}");
+    assert_eq!(frame["mode"], serde_json::json!("passage"), "{frame}");
     for s in drain(&mut rig.tw) {
         land(&mut rig, &s).expect("autopilot passage burn lands on hull vault");
     }
@@ -4769,6 +4815,21 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
         "the matter census holds across the burns: before {matter_before:?}, after {matter_after:?}"
     );
 }
+
+/// `act` changes the voyage of the ship that `who` sails, and their client is told to ask for her row
+/// again (doc 53, unit CL.19b).
+fn told_of_her_voyage<T>(rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig) -> T) -> T {
+    let number =
+        |rig: &Rig| mush_core::panel_changes::revision(rig.tw.world(), who, "port.fleet/hulls");
+    let before = number(rig);
+    let done = act(rig);
+    assert!(number(rig) > before, "nobody told #{} of it", who.0);
+    done
+}
+
+/// The stories of doc 53 units CL.8a and CL.8b.
+#[path = "voyage_bridge.rs"]
+mod bridge;
 
 /// The matter census line's terms, by name (doc 48 cut EX.0).
 fn matter_terms(tw: &mut TestWorld) -> BTreeMap<String, i128> {
@@ -5551,10 +5612,16 @@ fn sfr6_kirkwood_customs_picket_story_1_end_to_end_rhai_doctrine_triad_combat_an
     //    Doc 44 unit MW.9: when to light up is the raider's doctrine's, so it is one think later
     //    than when the picket's host lit it for her. Doc 44 unit MW.11: and each of the two
     //    thinks lands a step after it is collected, so the salvo is one second later again.
+    let mut fight = String::new();
     for _ in 0..2 {
-        let (_, submitted) = one_second(&mut rig, pilot);
+        let (heard, submitted) = one_second(&mut rig, pilot);
+        fight.push_str(&heard);
         land_quietly(&mut rig, &submitted);
     }
+    // Q-53-16: the crew reads of the salvo, once. No sensor holds the railgun round.
+    let salvo = "[COMBAT] Belt Raider launched 2 torpedoes at your ship.";
+    assert_eq!(fight.matches(salvo).count(), 1, "{fight}");
+    assert!(!fight.contains("railgun"), "{fight}");
     {
         let bubble_book = rig
             .tw
@@ -5619,6 +5686,7 @@ fn sfr6_kirkwood_customs_picket_story_1_end_to_end_rhai_doctrine_triad_combat_an
                 tacsim::space::HullStatus::DisabledDerelict { .. }
             );
         }
+        fight.push_str(&heard);
         if heard.contains(
             "[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed.",
         ) {
@@ -5626,6 +5694,8 @@ fn sfr6_kirkwood_customs_picket_story_1_end_to_end_rhai_doctrine_triad_combat_an
             break;
         }
     }
+    let down = "[COMBAT] Belt Raider is disabled.";
+    assert_eq!(fight.matches(down).count(), 1, "{fight}");
 
     // The 120 km railgun slug missed *Salt Moth* for her lateral jink, and the Corvette's
     // `KIRKWOOD_PICKET_RHAI` disabled the Belt Raider into `DisabledDerelict` with spinal rounds
@@ -5978,18 +6048,44 @@ fn sfr7_docking_session_pauses_ship_replays_valid_tape_into_berth_docked_rejects
         (s.challenge.session_id.clone(), s.challenge.clone())
     };
     let valid_derelict_rle = client_solve_docking_rle(&challenge_2);
-    let clamp_derelict_out = run(
-        &mut rig.tw,
+    let clamp_events = rig.tw.run(
         pilot,
         &format!("+helm/dock tape {session_id_2} {valid_derelict_rle}"),
     );
+    let clamp_derelict_out = said(&rig.tw, &clamp_events, pilot);
     assert!(
         clamp_derelict_out
             .contains("[DOCKING] Hard dock and magnetic collar seal confirmed on derelict"),
         "expected hard dock on derelict: {clamp_derelict_out}"
     );
+    // Doc 53 unit CL.8a: the frame names the derelict in the collar, then on the line.
+    // A client finds her among the contacts, whose ids are the bubble's own words.
+    let frame = last_cockpit_frame(&clamp_events, pilot).expect("a frame at the clamp");
+    let contact_id = frame["contacts"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["kind"] == "derelict"))
+        .map(|row| row["id"].clone())
+        .expect("the derelict among the contacts");
+    assert!(
+        contact_id
+            .as_str()
+            .is_some_and(|id| id.starts_with("raider.")),
+        "{contact_id}"
+    );
+    let hulk = serde_json::json!({
+        "hull_id": interdictor_hull.to_string(),
+        "name": mush_core::output::display_name(rig.tw.world(), interdictor_hull),
+        "contact_id": contact_id,
+    });
+    assert_eq!(
+        (&frame["clamp"], &frame["tow"]),
+        (&hulk, &serde_json::Value::Null)
+    );
 
-    let tow_out = run(&mut rig.tw, pilot, "+helm/tow");
+    let tow_events = rig.tw.run(pilot, "+helm/tow");
+    let frame = last_cockpit_frame(&tow_events, pilot).expect("a frame at the tow");
+    assert_eq!((&frame["clamp"], &frame["tow"]), (&hulk, &hulk));
+    let tow_out = said(&rig.tw, &tow_events, pilot);
     assert!(
         tow_out.contains("[SALVAGE] Tow line locked to disabled derelict")
             && tow_out.contains("You file a salvage claim on the"),
@@ -6630,19 +6726,21 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         &mut rig3,
         pending3.plan.depart_ic + i64::from(pending3.plan.legs[0].secs),
     );
-    for _ in 0..120 {
-        let next_real = rig3.tw.world().now() + 1;
-        rig3.tw.set_now(next_real);
-        let _ = rig3.tw.fire_due(next_real * 1_000);
-        if rig3
-            .tw
-            .world()
-            .module_state::<tacsim::space::SpaceBubbleBook>()
-            .is_some_and(|b| b.derelicts.contains_key(&hull3))
-        {
-            break;
+    told_of_her_voyage(&mut rig3, pilot3, |rig3| {
+        for _ in 0..120 {
+            let next_real = rig3.tw.world().now() + 1;
+            rig3.tw.set_now(next_real);
+            let _ = rig3.tw.fire_due(next_real * 1_000);
+            if rig3
+                .tw
+                .world()
+                .module_state::<tacsim::space::SpaceBubbleBook>()
+                .is_some_and(|b| b.derelicts.contains_key(&hull3))
+            {
+                break;
+            }
         }
-    }
+    });
     // Verify the disabled carrier's `CarrierJourney` is `Failed` (`35b` §3 #4):
     let j3 = journey(&rig3.tw, hull3).expect("disabled carrier journey record");
     assert!(
@@ -9597,22 +9695,24 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
     // Step the bubble until the Raider disables the escort (`*Escort Hawk*`) into `SpaceBubbleBook::derelicts`
     // (`JourneyState::Failed`) and the Corvette disables the Raider so `*Salt Moth*` resumes (`Cruising`):
     let mut escort_frame = None;
-    for _ in 0..60 {
-        let next_r = rig.tw.world().now() + 1;
-        rig.tw.set_now(next_r);
-        let events = rig.tw.fire_due(next_r * 1_000);
-        escort_frame = last_cockpit_frame(&events, pilot_escort).or(escort_frame);
-        let sub = drain_space_and_industry(&mut rig.tw);
-        land_quietly(&mut rig, &sub);
-        let bubble_closed = rig
-            .tw
-            .world()
-            .module_state::<tacsim::space::SpaceBubbleBook>()
-            .is_some_and(|b| b.by_domain.is_empty());
-        if bubble_closed {
-            break;
+    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
+        for _ in 0..60 {
+            let next_r = rig.tw.world().now() + 1;
+            rig.tw.set_now(next_r);
+            let events = rig.tw.fire_due(next_r * 1_000);
+            escort_frame = last_cockpit_frame(&events, pilot_escort).or(escort_frame.take());
+            let sub = drain_space_and_industry(&mut rig.tw);
+            land_quietly(rig, &sub);
+            let bubble_closed = rig
+                .tw
+                .world()
+                .module_state::<tacsim::space::SpaceBubbleBook>()
+                .is_some_and(|b| b.by_domain.is_empty());
+            if bubble_closed {
+                break;
+            }
         }
-    }
+    });
     assert_frame_of_a_wreck(escort_frame);
 
     // 4. Verify the escort became a derelict (`JourneyState::Failed`), the miner resumed (`JourneyState::Cruising`),
@@ -10007,12 +10107,12 @@ fn credit_of(tw: &TestWorld, who: ObjId) -> i64 {
 /// the resumed departure, then two IC days at a time until she docks (a long bubble pauses the
 /// leg's timer: at the 3,600 rate ten wall minutes in a bubble are twenty-five IC days), sixty
 /// days at most.
-fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) {
+fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) -> Vec<(Audience, OutputEvent)> {
     let next_real = rig.tw.world().now() + 1;
     rig.tw.set_now(next_real);
     let _ = rig.tw.fire_due(next_real * 1_000);
     let resumed = journey(&rig.tw, hull).expect("the resumed journey");
-    let _ = to_ic(rig, resumed.departed().at + total_secs);
+    let mut events = to_ic(rig, resumed.departed().at + total_secs);
     for _ in 0..30 {
         if matches!(
             tacsim::port::ship::berth_of(rig.tw.world(), hull),
@@ -10020,9 +10120,13 @@ fn fly_on_to_stickney(rig: &mut Rig, hull: ObjId, total_secs: i64) {
         ) {
             break;
         }
-        let _ = to_ic(rig, ic_now(&rig.tw) + 2 * 86_400);
+        let later = ic_now(&rig.tw) + 2 * 86_400;
+        events.extend(to_ic(rig, later));
     }
-    sweep(&mut rig.tw, 60);
+    let swept = rig.tw.world().now() + 60;
+    rig.tw.set_now(swept);
+    events.extend(rig.tw.fire_due(swept * 1_000));
+    events
 }
 
 /// What `port.operations` tells `who` of salvage.
@@ -10257,7 +10361,12 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
     }
 
     // 4. Docked at Stickney Yards: delivered, black box closed, no bounty.
-    fly_on_to_stickney(&mut rig, hull_a, total_secs);
+    let events = fly_on_to_stickney(&mut rig, hull_a, total_secs);
+    // Doc 53 unit CL.8a: the delivery takes the line off, and the tug's crew see it go.
+    let frame = last_cockpit_frame(&events, pilot_a).expect("a frame at the docking");
+    let none = serde_json::Value::Null;
+    assert_eq!(frame["mode"], serde_json::json!("docked"));
+    assert_eq!((&frame["tow"], &frame["clamp"]), (&none, &none));
     assert_eq!(
         credit_of(&rig.tw, pilot_a),
         credit_before
@@ -12616,8 +12725,8 @@ pub(crate) fn drop_link(rig: &mut Rig, who: ObjId) -> Vec<u64> {
 }
 
 /// Bring `who` back on `conn` from linkdead (`Inbound::ConnUp`), so the presence hook reads the
-/// player connected again.
-fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
+/// player connected again. Answers what is told as they come.
+fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) -> Vec<(Audience, OutputEvent)> {
     let mut out = mush_core::Outbox::new();
     let mut fx = mush_core::Effects::new();
     rig.tw.engine_mut().step(
@@ -12630,6 +12739,7 @@ fn raise_link(rig: &mut Rig, who: ObjId, conn: u64) {
         &mut out,
         &mut fx,
     );
+    out.take()
 }
 
 /// A Dray-P chartered at Ceres, loaded with `tank` tonnes and 90 crew-days, her pilot aboard, at
@@ -13661,6 +13771,7 @@ fn last_space_frame(
 fn assert_frame_of_a_wreck(frame: Option<serde_json::Value>) {
     let frame = frame.expect("a cockpit frame as she is settled out of the bubble");
     assert_eq!(frame["bubble_active"], serde_json::json!(false), "{frame}");
+    assert_eq!(frame["mode"], serde_json::json!("adrift"), "{frame}");
     assert_eq!(frame["disabled"], serde_json::json!(true), "{frame}");
     assert_eq!(
         frame["picket"]["hailed"],
@@ -14889,8 +15000,19 @@ fn sfr32_the_link_loss_backup_mind_flies_her_home_stops_for_customs_and_stands_d
         decoupled.contains("Decoupled from corridor leg"),
         "{decoupled}"
     );
-    let back = run(&mut rig.tw, pilot, "+helm/autopilot ceres_halo");
+    let back_events = rig.tw.run(pilot, "+helm/autopilot ceres_halo");
+    let back = said(&rig.tw, &back_events, pilot);
     assert!(back.contains("Autopilot engaged for"), "{back}");
+    // Doc 53 unit CL.8a: she flies free to the cluster, and the computer has the helm.
+    let frame = last_cockpit_frame(&back_events, pilot).expect("a frame as she turns back");
+    assert_eq!(frame["mode"], serde_json::json!("free_flight"));
+    assert_eq!(
+        (&frame["bridge"]["guidance"], &frame["bridge"]["autopilot"]),
+        (
+            &serde_json::json!("intercept"),
+            &serde_json::json!("Ceres Halo (ceres_halo)")
+        )
+    );
     let back_burn = drain_space_and_industry(&mut rig.tw);
     land_quietly(&mut rig, &back_burn);
     arrive_at_cluster(&mut rig, hull);
@@ -15640,6 +15762,23 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
     let escort_due = pending_escort.plan.depart_ic + i64::from(pending_escort.plan.legs[0].secs);
     let _ = to_ic(&mut rig, runner_due.max(escort_due));
 
+    // The numbers of the rows of the hull that joined start from when she joined.
+    {
+        let book = rig
+            .tw
+            .world()
+            .module_state::<tacsim::space::SpaceBubbleBook>()
+            .expect("SpaceBubbleBook");
+        let active = book.active_for_hull(hull_escort).expect("the bubble");
+        let joined = if active.hull == hull_escort {
+            hull_runner
+        } else {
+            hull_escort
+        };
+        let floor = u64::try_from(ic_now(&rig.tw)).expect("a time") * 1_000;
+        assert_eq!(active.combat[&joined].told, floor);
+    }
+
     // One bubble holds them both, each hostile to the interdictor and too fast to be let go.
     let escort_entry = at_the_interdictor(&rig.tw, hull_escort).expect("the escort's bubble");
     let runner_entry = at_the_interdictor(&rig.tw, hull_runner).expect("the runner's bubble");
@@ -15652,8 +15791,26 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
     // with all she has, the runner gently.
     let (_, submitted) = one_second(&mut rig, pilot_escort);
     land_quietly(&mut rig, &submitted);
-    let beam = run(&mut rig.tw, pilot_escort, "+tac/beam Interdictor Picket");
-    assert!(beam.contains("Laser battery fired on"), "{beam}");
+    let events = rig.tw.run(pilot_escort, "+tac/beam Interdictor Picket");
+    let beam = said(&rig.tw, &events, pilot_escort);
+    assert!(
+        beam.contains("from your ship hit Interdictor Picket."),
+        "{beam}"
+    );
+    // Q-53-16: the runner's crew holds both ships, and reads whose shot it was.
+    let seen = said(&rig.tw, &events, pilot_runner);
+    assert!(
+        seen.contains("from Escort Hawk hit Interdictor Picket."),
+        "{seen}"
+    );
+    // Their frame comes with the line. The next tick may close the bubble before it sends one.
+    let frame = last_cockpit_frame(&events, pilot_runner).expect("the runner's frame");
+    let row = frame["combat"]
+        .as_array()
+        .and_then(|rows| rows.last())
+        .expect("a row of the shot");
+    let line = format!("[COMBAT] {}", row["text"].as_str().expect("the words"));
+    assert_eq!(seen.matches(&line).count(), 1, "{seen}");
     let _ = run(
         &mut rig.tw,
         pilot_escort,
@@ -15724,16 +15881,18 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
 
     // The escort takes up her passage; the runner is still in the bubble.
     let mut resumed = false;
-    for _ in 0..5 {
-        let (_, submitted) = one_second(&mut rig, pilot_escort);
-        land_quietly(&mut rig, &submitted);
-        if journey(&rig.tw, hull_escort)
-            .is_some_and(|j| *j.state() == mush_sim::JourneyState::Cruising)
-        {
-            resumed = true;
-            break;
+    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
+        for _ in 0..5 {
+            let (_, submitted) = one_second(rig, pilot_escort);
+            land_quietly(rig, &submitted);
+            if journey(&rig.tw, hull_escort)
+                .is_some_and(|j| *j.state() == mush_sim::JourneyState::Cruising)
+            {
+                resumed = true;
+                break;
+            }
         }
-    }
+    });
     assert!(resumed, "the escort's journey resumes");
     assert!(
         matches!(
@@ -17347,7 +17506,7 @@ fn with_ctx_keeping<T>(
 
 /// **Doc 49 unit CC.7 (Q-49-12): a hull's magazines persist across check-in, a full engine
 /// restart and check-out.** A chartered Dray is checked out into a bubble's custody, her point
-/// defence fires 300 rounds, and she is checked in. After a restart her unit still holds what she
+/// defence fires 300 rounds and she launches a decoy (doc 53 Q-53-13), and she is checked in. After a restart her unit still holds what she
 /// left, and the next check-out loads it: every round is conserved, and nothing refilled her.
 #[test]
 fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
@@ -17356,9 +17515,11 @@ fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
     let (_pilot, row) = chartered(&mut rig, "Pilot", 1);
     let hull = ObjId(row.hull);
     let rounds = |ship: &tacsim::space::bubble::SpaceShipState| -> Vec<(String, u32)> {
-        ship.pdcs
-            .iter()
+        let rotaries = ship.pdcs.iter();
+        let decoys = ("decoys".to_owned(), u32::from(ship.decoys_remaining));
+        rotaries
             .map(|pd| (pd.id.clone(), pd.ammo_remaining))
+            .chain([decoys])
             .collect()
     };
     let at_ic = rig.tw.world().world_ic_now().at;
@@ -17385,18 +17546,21 @@ fn cc7_a_hulls_magazines_survive_check_in_a_restart_and_check_out() {
             "the Dray carries point defense: {full:?}"
         );
         ship.pdcs[0].ammo_remaining -= 300;
+        ship.decoys_remaining -= 1;
         tacsim::space::check_in_space_unit(ctx, hull, &ship, at_ic).expect("she checks in");
         (full, rounds(&ship))
     });
     let (full, spent) = full;
     assert_eq!(spent[0].1, full[0].1 - 300);
-    let kept = BTreeMap::from([(spent[0].0.clone(), spent[0].1)]);
+    let decoys = spent.last().cloned().expect("her decoys");
+    assert_eq!(decoys.1 + 1, full.last().expect("her decoys").1);
+    let kept = BTreeMap::from([spent[0].clone(), decoys]);
     assert_eq!(
         tacsim::space::custody::kept_magazines(
             mush_tactics::module::unit_of(rig.tw.world(), hull).expect("her unit")
         ),
         kept,
-        "check-in keeps the one magazine short of her fit"
+        "check-in keeps the magazine and the canisters short of her fit"
     );
     // The world's own writes first (the charter's unit document among them), then the check-in's,
     // which are newer.
@@ -19295,6 +19459,7 @@ fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
         serde_json::json!("operational")
     );
     assert_eq!(combat_cockpit["pdc_mode"], serde_json::json!("MAN"));
+    assert_eq!(combat_cockpit["mode"], serde_json::json!("bubble"));
     assert!(
         combat_cockpit["fire"]["mounts"]
             .as_array()
@@ -19305,6 +19470,14 @@ fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
         combat_cockpit["fire"]["lock"].is_object(),
         "combat space.cockpit must carry fire.lock: {combat_cockpit}"
     );
+    for kind in ["launch", "hit"] {
+        assert!(
+            combat_cockpit["combat"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["kind"] == kind)),
+            "combat space.cockpit must carry a {kind} row: {combat_cockpit}"
+        );
+    }
     assert!(
         combat_holo["torpedoes"]
             .as_array()
@@ -19354,6 +19527,7 @@ fn review_t1_space_feeds_match_the_clients_shared_fixtures() {
     );
     assert_eq!(cluster_cockpit["emcon"], serde_json::json!("STD"));
     assert_eq!(cluster_cockpit["pdc_mode"], serde_json::json!("AUTO"));
+    assert_eq!(cluster_cockpit["mode"], serde_json::json!("cluster"));
     assert!(
         cluster_holo.get("rocks").is_none(),
         "server space.holotank puts rocks inside contacts[], never top-level rocks[]"

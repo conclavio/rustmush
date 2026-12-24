@@ -960,14 +960,14 @@ namespace TacSim.UI
         private MushNpcQuestMarker FindQuestMarkerForNpc(string npcId, string npcName, out int distinctQuestCount)
         {
             distinctQuestCount = 0;
-            var panel = _questJournal?.LatestPanel;
-            if (panel == null || panel.RoomMarkers == null) return null;
+            var marks = _questJournal?.RoomMarkers;
+            if (marks == null) return null;
             MushNpcQuestMarker best = null;
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int maxReportedCount = 0;
-            for (int i = 0; i < panel.RoomMarkers.Count; i++)
+            for (int i = 0; i < marks.Count; i++)
             {
-                var m = panel.RoomMarkers[i];
+                var m = marks[i];
                 if (m == null) continue;
                 bool matches = (!string.IsNullOrEmpty(npcId) && string.Equals(m.NpcId, npcId, StringComparison.Ordinal)) ||
                                (!string.IsNullOrEmpty(npcName) && string.Equals(m.NpcName, npcName, StringComparison.OrdinalIgnoreCase));
@@ -1024,7 +1024,7 @@ namespace TacSim.UI
                     row.BoundName = obj.Name.Trim();
                     row.BoundIsPlayer = isPlayer;
 
-                    if (marker != null)
+                    if (marker != null && marker.IsQuestMarker)
                     {
                         bool isTurnIn = string.Equals(marker.Marker, "turn_in", StringComparison.OrdinalIgnoreCase);
                         bool isAvailable = string.Equals(marker.Marker, "available", StringComparison.OrdinalIgnoreCase);
@@ -1082,7 +1082,14 @@ namespace TacSim.UI
                         string badge = isPlayer
                             ? "<color=#66FFAA>[PILOT]</color>"
                             : (isDormant ? "<color=#99AABB>[CAST · IDLE]</color>" : "<color=#66CCFF>[NPC CAST]</color>");
-                        row.Label.text = $"{badge} <b>{MushProtocol.EscapeUnityRichText(row.BoundName)}</b>";
+                        string line = string.Empty;
+                        if (marker != null)
+                        {
+                            // A passenger or a person for hire: the server's line, and no quest.
+                            badge = $"<color={(marker.IsPassenger ? "#66FFAA" : "#66CCFF")}>[{MushProtocol.EscapeUnityRichText(marker.Symbol)}]</color>";
+                            line = $" — {MushProtocol.EscapeUnityRichText(marker.QuestTitle)}";
+                        }
+                        row.Label.text = $"{badge} <b>{MushProtocol.EscapeUnityRichText(row.BoundName)}</b>{line}";
                         row.Background.color = isPlayer ? new Color(0.08f, 0.18f, 0.16f, 0.94f) : new Color(0.07f, 0.12f, 0.19f, 0.92f);
                         row.BoundHasQuestDialog = false;
                         if (row.TalkButtonLabel != null) row.TalkButtonLabel.text = "COMMS";
@@ -1119,7 +1126,7 @@ namespace TacSim.UI
                 var btn = _spaceOpsButtons[i];
                 if (btn == null) continue;
                 if (btn == _spaceCutThrustOpsBtn)
-                    btn.interactable = inSpaceHelm && !spaceWrecked && !spaceDocking && _space.ThrottlePermille > 0;
+                    btn.interactable = inSpaceHelm && !spaceWrecked && !spaceDocking && _space.CanCutThrust;
                 else if (i <= 2)
                     btn.interactable = inSpaceHelm && !spaceWrecked;
                 else
@@ -1135,8 +1142,6 @@ namespace TacSim.UI
             {
                 var st = _arena.State;
                 var ti = _arena.CurrentTerrainIntel;
-                int shots = st.MatchHits + st.MatchMisses;
-                int accPct = shots > 0 ? Mathf.RoundToInt((st.MatchHits * 100f) / shots) : 0;
                 bool arenaPowerOff = string.Equals(st.Power, "off", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(st.Power, "offline", StringComparison.OrdinalIgnoreCase);
                 bool arenaPowerStarting = string.Equals(st.Power, "starting", StringComparison.OrdinalIgnoreCase);
@@ -1171,8 +1176,8 @@ namespace TacSim.UI
                     MushProtocol.EscapeUnityRichText((st.Mode ?? "skirmish").ToUpperInvariant()),
                     st.RedAliveCount,
                     st.BlueAliveCount);
-                sb.AppendFormat("• Combat: <b>{0}</b> kills · <b>{1}/{2}</b> hits ({3}%)  |  {4}\n",
-                    st.MatchKills, st.MatchHits, shots, accPct, lockDesc);
+                sb.AppendFormat("• Combat: <b>{0}</b>  |  {1}\n",
+                    string.IsNullOrEmpty(st.ScoreText) ? "no shots" : st.ScoreText, lockDesc);
                 sb.AppendFormat("• Terrain &amp; Sensors: Cover <b>{0}</b>{1} · Sight {2:0}m · Scope {3}\n",
                     MushProtocol.EscapeUnityRichText(coverDesc),
                     MushProtocol.EscapeUnityRichText(losDesc),

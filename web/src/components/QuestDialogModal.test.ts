@@ -15,7 +15,6 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#15",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       completed: [
         { key: GUIDED_TOUR_KEYS[0], title: "First Papers at the Registry" },
       ],
@@ -305,21 +304,20 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
   it("updates header crest and resets abandon confirmation when switching multi-quest NPC tabs, and supports permanent decline in Quest Log Available tab", async () => {
     const quests = new QuestsStore();
-    quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#18",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       active: [
         {
           key: "side.in_progress",
@@ -1394,10 +1392,10 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfLow.textContent).toContain("✗ Propellant 10/50t (+40t)");
     expect(pfLow.textContent).toContain("✗ Provisions 2/5d (+3d)");
     expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfLow.textContent).toContain("Cargo ~9900cr");
+    expect(pfLow.textContent).toContain("Cargo ~10400cr");
     lowView.unmount();
 
-    // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN], never green, with 55/50t, 10/5d, real ETA, & Cargo ~9900cr
+    // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN], never green, with 55/50t, 10/5d, real ETA, & Cargo ~10400cr
     quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
     const okView = render(QuestDialogModal, { app: makeApp(55_000, 10), onCmd: vi.fn() });
     const pfOk = screen.getByLabelText("quest sailing preflight");
@@ -1407,7 +1405,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfOk.textContent).toContain("Propellant 55/50t");
     expect(pfOk.textContent).toContain("Provisions 10/5d");
     expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfOk.textContent).toContain("Cargo ~9900cr");
+    expect(pfOk.textContent).toContain("Cargo ~10400cr");
     okView.unmount();
   });
 
@@ -1417,7 +1415,6 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#99",
       room_name: "Bridge",
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -1498,7 +1495,6 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#99",
       room_name: "Bridge",
-      room_markers: [],
       active: [
         {
           key: GUIDED_TOUR_KEYS[1]!,

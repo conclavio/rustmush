@@ -42,9 +42,6 @@ namespace TacSim.Tests
             Assert.AreEqual(54, atStickney.CeresLiquiditySharePct);
             Assert.AreEqual("freeport_exchange", atStickney.DeepestSingleBuyerOrgId);
             Assert.AreEqual(6, atStickney.Ports.Count);
-            Assert.AreEqual("+market", atStickney.CheckMarketCommand);
-            Assert.AreEqual("+market/vendors", atStickney.CheckVendorsCommand);
-            Assert.AreEqual("+chart", atStickney.CheckChartCommand);
 
             var atCeres = TacSimEconomyParsers.BuildPortOrgLiquidityAtlas(BuildWaveQSTradeFixture("ceres"));
             Assert.AreEqual("deep_liquidity_port", atCeres.Status);
@@ -60,9 +57,6 @@ namespace TacSim.Tests
             Assert.AreEqual("titan", atTitan.CurrentPortEntry.PortId);
             Assert.AreEqual(8, atTitan.CurrentPortEntry.NpcCount);
             StringAssert.Contains("Saoirse Tupou-Lindahl", atTitan.CurrentPortEntry.ReceivingContacts);
-            Assert.AreEqual("+market/vendors", atTitan.CheckVendorsCommand);
-            Assert.AreEqual("+quest", atTitan.CheckQuestCommand);
-            Assert.AreEqual("+passage", atTitan.CheckPassageCommand);
         }
 
         [Test]

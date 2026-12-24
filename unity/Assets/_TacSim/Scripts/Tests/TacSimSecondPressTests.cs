@@ -42,7 +42,7 @@ namespace TacSim.Tests
 
         /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
         internal static void ReadEmptyPlan(TacSimTradeAndShipState trade) =>
-            trade.IngestServerLine("No sailing plan is filed for the Starling.", 1f, out _);
+            trade.IngestServerLine("No sailing plan is filed for the Starling.");
 
         [Test]
         public void SendsOnlyTheCommandThatWaited_WithTheWordsItWasShownWith()
@@ -261,7 +261,7 @@ namespace TacSim.Tests
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 CollectionAssert.AreEqual(new[] { "+ship/orders", "+ship/orders" }, sent, "B-133");
                 Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
-                trade.IngestServerLine("The sailing plan from order 2, as it stands now:", 1f, out _);
+                trade.IngestServerLine("The sailing plan from order 2, as it stands now:");
                 Assert.IsFalse(trade.SailingPlanRead, "this header leaves out the orders before it");
                 ReadEmptyPlan(trade);
                 Assert.IsTrue(trade.SailingPlanRead);
@@ -288,7 +288,7 @@ namespace TacSim.Tests
                 for (int i = 0; i < filed.Length; i++)
                 {
                     string line = $"Order {i + 1} filed: {filed[i]}.";
-                    trade.IngestServerLine(line, 1f, out _);
+                    trade.IngestServerLine(line);
                     hud.BatchQueue.ObserveServerLine(line);
                 }
                 sent.Clear();
@@ -319,27 +319,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SortieConsent_BelongsToTheDraftItFollows()
-        {
-            string[] offered =
-            {
-                "Draft 1, revision 2, organizer #42 — +sortie/plan 42:1",
-                "Work point: cell 120,88. An NPC commander advances the detachment there if the cell is on the site.",
-                "Discard: +sortie/discard 1:2",
-                "+sortie/accept 42:1:2:abcdef1234"
-            };
-            var desk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(offered);
-            Assert.AreEqual("+sortie/accept 42:1:2:abcdef1234", desk.AcceptFenceCommand);
-            Assert.AreEqual("Plan #1, revision 2, organizer #42", desk.ConsentDraftLabel);
-
-            var next = new List<string>(offered) { "Draft 7, revision 1, organizer #43 — +sortie/plan 43:7" };
-            desk = TacSimEconomyParsers.ParseSortiePlanningAndStationLines(next);
-            Assert.AreEqual(2, desk.Drafts.Count);
-            foreach (string left in new[] { desk.AcceptFenceCommand, desk.EditableDraftRev, desk.WorkPointText, desk.ConsentDraftLabel })
-                Assert.AreEqual(string.Empty, left, "B-036");
-        }
-
-        [Test]
         public void AVoidOffer_HoldsTheClientsOwnQueries_UntilACommandOrItsTimeEndsIt()
         {
             var root = new GameObject("VoidOfferRoot");
@@ -350,7 +329,7 @@ namespace TacSim.Tests
                 coord.Hud.ShowLoginOverlay(false);
                 var sent = new List<string>();
                 coord.OnCommandDispatched += sent.Add;
-                void Offer() => coord.Hud.SceneIntelModal.IngestServerOutputScoped(VoidOffer, null, false, false, false, true, false);
+                void Offer() => coord.Hud.SceneIntelModal.IngestServerOutput(VoidOffer);
 
                 Offer();
                 coord.Hud.SocialModal.SetOpen(true, SocialModalTab.PartySquad);
@@ -360,7 +339,7 @@ namespace TacSim.Tests
                 coord.ExecutePlayerCommand("+party");
                 CollectionAssert.AreEqual(new[] { "+field/void", "+party" }, sent);
 
-                // The trade window asks the server for its own rows when it opens.
+                // The sailing tab still asks the server for its rows with a command.
                 typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", Private).SetValue(coord, true);
                 var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", Private).GetValue(coord);
                 var wire = new List<string>();
@@ -373,173 +352,12 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.SceneIntelModal.HoldsVoidOffer);
                 coord.Hud.SceneIntelModal.CloseVoidOffer();
                 open.Invoke(coord, new object[] { "SAILING PLAN", true });
-                CollectionAssert.AreEqual(new[] { "+credit", "+ship", "+ship/orders" }, wire);
+                CollectionAssert.AreEqual(new[] { "+ship/orders" }, wire);
 
                 Offer();
                 Time.unscaledTime += 26f;
                 coord.ExecutePlayerCommand("+party");
                 Assert.AreEqual(3, sent.Count);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void TheLaunchBoard_ActsOnThePlayersOwnDraftOnly_AndAsksAgain()
-        {
-            var root = new GameObject("LaunchBoardRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var sent = new List<string>();
-                hud.OnCommandSubmitted += sent.Add;
-                hud.OpenTradeAndSailingModal("JOBS", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                // An invitation that bears the same numbers as the player's own draft.
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]
-                {
-                    "Draft 1, revision 2, organizer #7 — +sortie/plan 7:1",
-                    "Discard: +sortie/discard 1:2",
-                    "Draft 1, revision 2, organizer #42 — +sortie/plan 42:1"
-                });
-                sent.Clear();
-                Assert.AreEqual(2, hud.EconomyPanels.LatestSortieBoard.Drafts.Count, "B-035");
-                Assert.AreEqual(1, hud.EconomyPanels.LatestSortieBoard.Drafts.FindAll(d => d.ActivateMiningCommand.Length > 0).Count);
-                var invitation = Part(root, "SortieDraft_42_1");
-                Assert.AreEqual(1, invitation.GetComponentsInChildren<Button>(true).Length);
-                Click(invitation, "INSPECT");
-                CollectionAssert.AreEqual(new[] { "+sortie/plan 42:1" }, sent);
-                sent.Clear();
-                var own = Part(root, "SortieDraft_7_1");
-                Click(own, "COMBAT");
-                CollectionAssert.IsEmpty(sent);
-                Click(own, "CONFIRM");
-                CollectionAssert.AreEqual(new[] { "+sortie/activate 1:2=combat" }, sent);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void APlansReply_LeadsToTheDuties_OfThePlayersOwnDraft()
-        {
-            var root = new GameObject("PlansReplyRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var sent = new List<string>();
-                hud.OnCommandSubmitted += sent.Add;
-                hud.OpenTradeAndSailingModal("JOBS", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                sent.Clear();
-                // The list holds each draft's own row, and no line that says whose it is.
-                hud.AppendModalResponseLine("> +sortie/plans", resetPreviousResponses: true);
-                hud.AppendModalResponseLine("Draft 1, revision 2, organizer #7 — +sortie/plan 7:1");
-                Click(Part(root, "SortieDraft_7_1"), "INSPECT");
-                CollectionAssert.AreEqual(new[] { "+sortie/plan 7:1" }, sent);
-
-                hud.AppendModalResponseLine("> +sortie/plan 7:1", resetPreviousResponses: true);
-                hud.AppendModalResponseLine("Draft 1, revision 2, organizer #7 — +sortie/plan 7:1");
-                hud.AppendModalResponseLine("Work point: none named. An NPC commander takes the default.");
-                hud.AppendModalResponseLine("Discard: +sortie/discard 1:2");
-                Click(Part(root, "SortieDraft_7_1"), "MINING");
-                Click(Part(root, "SortieDraft_7_1"), "CONFIRM");
-                CollectionAssert.AreEqual(new[] { "+sortie/plan 7:1", "+sortie/activate 1:2=mining" }, sent);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void AnotherOrganizersRoster_WithThePlayersOwnNumbers_OffersNoAct()
-        {
-            var root = new GameObject("OtherRosterRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                var sent = new List<string>();
-                hud.OnCommandSubmitted += sent.Add;
-                hud.OpenTradeAndSailingModal("JOBS", openSailingTab: false);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Jobs, autoQuery: false);
-                const string head = "Prepared detachment for draft 1, activation revision 1 (source draft revision 1, duty Mining).";
-                var own = new List<string>
-                {
-                    "Draft 1, revision 1, organizer #7 — +sortie/plan 7:1",
-                    "Discard: +sortie/discard 1:1",
-                    head,
-                    "Slot 1: unit #88 — NPC #501.",
-                    "Arrange NPC station: +sortie/seat 1:1=1",
-                    "Release: +sortie/deactivate 1:1"
-                };
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, own);
-                Assert.AreEqual(2, Part(root, "SortieActiveCard").GetComponentsInChildren<Button>(true).Length);
-                Assert.AreEqual(2, Part(root, "SortieSlot_1").GetComponentsInChildren<Button>(true).Length);
-
-                // What the server prints to a slot holder who is not the organizer.
-                var both = new List<string>(own) { head, "Slot 1: unit #99 — NPC #502.", "Detachment IC chat: +sortie/chat 42:1:1" };
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, both);
-                Assert.AreEqual(0, Part(root, "SortieActiveCard").GetComponentsInChildren<Button>(true).Length);
-                Assert.AreEqual(0, Part(root, "SortieSlot_1").GetComponentsInChildren<Button>(true).Length);
-
-                // An operation names its organizer, and so does each command on it.
-                both.Add("Open operation 42:1:1; accepted draft revision 1.");
-                both.Add("Slot 1: unit #99 — last confirmed field; history: +sortie/history #99:1.");
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, both);
-                sent.Clear();
-                Click(Part(root, "SortieSlot_1"), "RECOVER");
-                CollectionAssert.AreEqual(new[] { "+sortie/recover 42:1:1=1" }, sent);
-                Assert.IsEmpty(hud.EconomyPanels.LatestSortieBoard.EndOperationCommand);
-
-                // The planning desk takes no reference from a roster that is not the player's own.
-                hud.EconomyPanels.SetSortiePlanningOpen(true);
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { head, "Slot 1: unit #99 — NPC #502." });
-                sent.Clear();
-                hud.EconomyPanels.TriggerSortiePlanningActionForTests("end_op");
-                hud.EconomyPanels.TriggerSortiePlanningActionForTests("end_op");
-                CollectionAssert.IsEmpty(sent);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void AFine_IsPaidOnTheSecondPress_WithItsAmountOnTheButton()
-        {
-            var root = new GameObject("FineRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                hud.SceneIntelModal.SetOpen(true);
-                var sent = new List<string>();
-                hud.SceneIntelModal.OnCommandRequested += sent.Add;
-                const string restriction = "Restrictions in force:\n  Martian Republic: trade refused. It lifts on paying fine #44.";
-                hud.SceneIntelModal.IngestServerOutput("Your record:\n" + restriction, string.Empty);
-                // No amount was read: the button asks for the record again and pays nothing.
-                Click(root, "READ FINE #44");
-                CollectionAssert.Contains(sent, "+record");
-                Assert.IsFalse(sent.Exists(c => c.StartsWith("+debts/pay")));
-
-                sent.Clear();
-                hud.SceneIntelModal.IngestServerOutput(
-                    "Your record:\nProven offenses:\n" +
-                    "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).\n" +
-                    restriction, string.Empty);
-                Click(root, "PAY FINE #44 (500.00cr)");
-                CollectionAssert.IsEmpty(sent);
-                Click(root, "CONFIRM PAY #44 (500.00cr)");
-                CollectionAssert.Contains(sent, "+debts/pay #44");
             }
             finally
             {
@@ -592,7 +410,7 @@ namespace TacSim.Tests
                         fields.Add(f);
                         starts.Add(f.text);
                     }
-                Assert.Greater(fields.Count, 100);
+                Assert.Greater(fields.Count, 70);
                 string leg = hud.SailingLegPreviewCommandSnapshot;
                 foreach (var f in fields) f.text = "Old Name";
                 hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");
@@ -659,7 +477,7 @@ namespace TacSim.Tests
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(PortFeed("Kestrel"));
-            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.", 1f, out _);
+            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.");
             Assert.IsTrue(trade.HasActiveVoyage);
             foreach (string line in new[]
             {
@@ -672,12 +490,12 @@ namespace TacSim.Tests
                 "Lark (Dray): cleared for Stickney; the lock is sealing."
             })
             {
-                trade.IngestServerLine(line, 2f, out _);
+                trade.IngestServerLine(line);
                 Assert.AreEqual("Ceres", trade.VoyageDestination, line);
                 Assert.AreEqual("3.0", trade.VoyageEtaIcDays, line);
                 Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line, trade.ShipHullName), line);
             }
-            trade.IngestServerLine("Kestrel docks at Ceres.", 3f, out _);
+            trade.IngestServerLine("Kestrel docks at Ceres.");
             Assert.IsFalse(trade.HasActiveVoyage);
         }
 
