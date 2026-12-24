@@ -3139,7 +3139,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.EconomyPanels.IsPersonalPostOpen);
 
                 // 1. A good is none of the choices (Review B-58), so nothing goes out.
-                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false}"))));
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false,""is_personal"":true}"))));
                 hud.EconomyPanels.SetPersonalPostTargetAndPriceForTests("metals", 275m, 7);
                 Assert.IsFalse(hud.EconomyPanels.TriggerPersonalPostSubmitForTests());
                 Assert.AreEqual(0, emitted.Count);

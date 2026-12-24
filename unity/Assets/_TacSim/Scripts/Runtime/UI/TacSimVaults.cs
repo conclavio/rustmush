@@ -41,8 +41,11 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>The rows of `vaults`.</summary>
-        public static List<TacSimActCard> VaultCards(JsonNode vaults) => TacSimFeedWords.Rows(vaults).ConvertAll(row =>
+        /// <summary>
+        /// The rows of `vaults`, and below each one a row for each thing in it: the buttons of a row stand side by side, and
+        /// the names of many things would be cut.
+        /// </summary>
+        public static List<TacSimActCard> VaultCards(JsonNode vaults) => TacSimFeedWords.Rows(vaults).SelectMany(row =>
         {
             string id = Plain(row, "vault_id"), name = Plain(row, "vault_name"), kind = KindWords(row);
             bool lost = row.Str("kind") == "lost_ship";
@@ -61,7 +64,6 @@ namespace TacSim.UI
             if (lost && !IsFalse(row, "has_goods")) lines.Add("Only what lies there as a lot can be brought in. The lots are in the list below.");
             var objects = row["objects"]["rows"].AsArray();
             if (objects == null) lines.Add($"Whether anything else lies in it {(IsNullField(row, "objects") ? "cannot be read" : $"is {Unknown}")}.");
-            foreach (var thing in objects ?? new List<JsonNode>()) lines.Add($"It holds {Plain(thing, "object_name")} ({Plain(thing, "object_id")}).");
             string cut = objects == null ? null : TacSimFeedWords.CutLine(row["objects"]);
             if (cut != null) lines.Add(cut);
             // A vault that stays has no button to close it, and says why.
@@ -75,12 +77,16 @@ namespace TacSim.UI
                 TacSimAct.Free("POOL LEDGER", TacSimEconomyParsers.FormatInvShowCommand(vault)),
                 TacSimAct.Free("RESERVATIONS", TacSimEconomyParsers.FormatInvReservationsCommand(vault))
             };
-            acts.AddRange((objects ?? new List<JsonNode>()).Select(thing => TacSimAct.From(
-                $"WITHDRAW {Plain(thing, "object_name")} ({Plain(thing, "object_id")})", PortGateButton.From(thing, "can_withdraw"),
-                TacSimEconomyParsers.FormatVaultWithdrawCommand(IdOf(thing, "object_id"), vault))));
             if (!stays) acts.Add(Ends("CLOSE", close, TacSimEconomyParsers.FormatVaultCloseCommand(vault), $"closes the vault {name} (#{id}) for good"));
-            return Card($"#{id} {name}{Of(row)}{(kind.Length > 0 ? $" — {kind}" : string.Empty)}", lines, acts);
-        });
+            var things = (objects ?? new List<JsonNode>()).Select(thing =>
+            {
+                string what = $"{Plain(thing, "object_name")} ({Plain(thing, "object_id")})";
+                return new TacSimActCard(MushProtocol.EscapeUnityRichText($"It holds {what}."), TacSimAct.From(
+                    $"WITHDRAW {what}", PortGateButton.From(thing, "can_withdraw"),
+                    TacSimEconomyParsers.FormatVaultWithdrawCommand(IdOf(thing, "object_id"), vault)));
+            });
+            return things.Prepend(Card($"#{id} {name}{Of(row)}{(kind.Length > 0 ? $" — {kind}" : string.Empty)}", lines, acts));
+        }).ToList();
 
         /// <summary>The lots that lie aboard a lost ship, each with the vaults that it can be brought into.</summary>
         /// <param name="vaults">Has the names of the ships.</param>
@@ -106,7 +112,7 @@ namespace TacSim.UI
 
         // ---- Lists to choose from -----------------------------------------------------------------------
 
-        private static TacSimChoices ChoicesOf(PortSectionView[] views, IEnumerable<(string, string)> rows, string prompt, string none)
+        private static TacSimChoices ChoicesOf(PortSectionView[] views, IEnumerable<TacSimChoice> rows, string prompt, string none)
         {
             var found = rows.ToList();
             var more = views.Where(view => view.Data != null)
@@ -127,20 +133,55 @@ namespace TacSim.UI
         /// <summary>The vaults that a thing can be put into. Nothing goes into a frozen one.</summary>
         public static TacSimChoices VaultChoices(PortSectionView vaults) => ChoicesOf(new[] { vaults },
             TacSimFeedWords.Rows(vaults.Data).Where(row => row["vault_id"].IsNumber && row.Str("status") != "frozen")
-                .Select(row => (Plain(row, "vault_id"), $"{Plain(row, "vault_name")} (#{Plain(row, "vault_id")}){Of(row)}")),
+                .Select(row => new TacSimChoice { Value = Plain(row, "vault_id"), Label = $"{Plain(row, "vault_name")} (#{Plain(row, "vault_id")}){Of(row)}" }),
             "Choose a vault", "You have no vault");
 
+        /// <summary>Who sells what belongs to an organization or, without one, to the player. Null for nobody.</summary>
+        private static string SellerOf(JsonNode row, JsonNode organization) =>
+            IsTrue(row, "is_personal") ? string.Empty : organization.IsNumber ? $"#{organization.AsLong()}" : null;
+
         /// <summary>
-        /// What the player can offer for sale: the lots that no listing holds, and what has a title and can be sold, from
-        /// `assets`.
+        /// Who sells a ship or a facility, or null. The list of `assets` has what is only lent to the player too. The server
+        /// names the claims on a thing to those alone who act for its owner.
+        /// </summary>
+        private static string AssetSeller(JsonNode row) => SellerOf(row,
+            row["encumbrances"].AsArray() != null ? row["owner"]["id"] : JsonNode.Null);
+
+        /// <summary>
+        /// What the player can offer for sale, each with who sells it: the lots that no listing holds, and from `assets` the
+        /// ships and the facilities of the player and of an organization that they act for.
         /// </summary>
         public static TacSimChoices SaleChoices(PortSectionView lots, PortSectionView assets) => ChoicesOf(new[] { lots, assets },
             TacSimFeedWords.Rows(lots.Data).Where(row => !IsTrue(row, "is_listed") && IsText(row, "lot"))
-                .Select(row => (row.Str("lot"), $"{Plain(row, "quantity")} × {Plain(row, "good_label")}, grade {Plain(row, "grade")}, in {Plain(row, "vault_name")}{Of(row)}"))
+                .Select(row => new TacSimChoice
+                {
+                    Value = row.Str("lot"),
+                    Seller = SellerOf(row, row["organization_id"]),
+                    Label = $"{Plain(row, "quantity")} × {Plain(row, "good_label")}, grade {Plain(row, "grade")}, in {Plain(row, "vault_name")}{Of(row)}"
+                })
                 .Concat(TacSimFeedWords.Rows(assets.Data).Where(row => (row.Str("kind") == "ship" || row.Str("kind") == "facility") && IsText(row, "object_id"))
-                    .Select(row => (row.Str("object_id"), $"{Plain(row, "object_name")} ({Plain(row, "object_id")})" +
-                        (IsTrue(row, "is_personal") ? string.Empty : $", of {Plain(row["owner"], "name", "an owner who is hidden from you")}")))),
+                    .Where(row => row.Str("lifecycle") == "active" && !IsTrue(row, "is_frozen"))
+                    .Select(row => new TacSimChoice
+                    {
+                        Value = row.Str("object_id"),
+                        Seller = AssetSeller(row),
+                        Label = $"{Plain(row, "object_name")} ({Plain(row, "object_id")})" +
+                            (IsTrue(row, "is_personal") ? string.Empty : $", of {Plain(row["owner"], "name", "an owner who is hidden from you")}")
+                    }))
+                .Where(choice => choice.Seller != null),
             "Choose what to sell", "You have nothing to sell");
+    }
+
+    internal sealed class TacSimChoice
+    {
+        /// <summary>The word that the command takes.</summary>
+        public string Value = string.Empty;
+        /// <summary>What the player reads. Plain text.</summary>
+        public string Label;
+        /// <summary>
+        /// The organization that sells it, as `as=` takes it. Empty for the player's own. Null for what is not for sale.
+        /// </summary>
+        public string Seller;
     }
 
     /// <summary>What a list to choose from holds.</summary>
@@ -148,8 +189,7 @@ namespace TacSim.UI
     {
         /// <summary>What stands there before the player chooses, or why there is nothing to choose.</summary>
         public string Hint = "Not read yet";
-        /// <summary>The word that the command takes, and what the player reads. Plain text.</summary>
-        public List<(string Value, string Label)> Rows = new List<(string, string)>();
+        public List<TacSimChoice> Rows = new List<TacSimChoice>();
         /// <summary>What stands under the rows: that there are more. Or null.</summary>
         public string More;
     }
@@ -177,8 +217,10 @@ namespace TacSim.UI
             Draw(_choices);
         }
 
-        /// <summary>The word that the command takes. Empty before a choice, and when what was chosen is gone from the list.</summary>
-        public string Value => _choices.Rows.Any(row => row.Value == _wanted) ? _wanted : string.Empty;
+        /// <summary>What is chosen. One without a value before a choice, and when what was chosen is gone from the list.</summary>
+        public TacSimChoice Chosen => _choices.Rows.Find(row => row.Value == _wanted) ?? new TacSimChoice();
+        /// <summary>The word that the command takes, or empty.</summary>
+        public string Value => Chosen.Value;
         public bool IsOpen => _list.activeSelf;
         /// <summary>What stands on the button.</summary>
         public string Shown => _button.GetComponentInChildren<Text>().text;
@@ -203,8 +245,7 @@ namespace TacSim.UI
         public void Draw(TacSimChoices choices)
         {
             _choices = choices;
-            string value = Value;
-            _button.GetComponentInChildren<Text>().text = value.Length > 0 ? choices.Rows.Find(row => row.Value == value).Label : choices.Hint;
+            _button.GetComponentInChildren<Text>().text = Chosen.Label ?? choices.Hint;
             var cards = new List<TacSimActCard> { new TacSimActCard(MushProtocol.EscapeUnityRichText(choices.Hint), new TacSimAct { Label = "BACK", Local = Close }) };
             cards.AddRange(choices.Rows.Select(row => new TacSimActCard(MushProtocol.EscapeUnityRichText(row.Label), new TacSimAct { Label = "CHOOSE", Local = () => Choose(row.Value) })));
             _rows.Draw(cards, choices.More);

@@ -106,16 +106,11 @@ namespace TacSim.UI
             _lostCargoRows.Draw(cargo, line);
             _depositInto.Draw(TacSimVaults.VaultChoices(vaults));
             _postTarget.Draw(TacSimVaults.SaleChoices(lots, _titlesFeed.View("assets")));
-        }
-
-        /// <summary>The price of a lot is compared with that of its good.</summary>
-        private void PostTargetChosen()
-        {
-            string lot = _postTarget.Value;
-            var row = TacSimFeedWords.Rows(_lotsFeed.View("lots").Data).Find(one => one.Str("lot") == lot);
-            _postPricingGoodRef = row != null ? row.Str("good", string.Empty) : string.Empty;
             RefreshPersonalPostPricingAssistant();
         }
+
+        /// <summary>The price of a lot is compared with that of its good. Null for a thing that is no lot.</summary>
+        private string GoodOfLot(string lot) => TacSimFeedWords.Rows(_lotsFeed.View("lots").Data).Find(one => one.Str("lot") == lot)?.Str("good");
 
         /// <summary>Another character plays.</summary>
         private void ForgetVaults()

@@ -240,7 +240,6 @@ namespace TacSim.UI
         private InputField _postPriceInput;
         private InputField _postDaysInput;
         private InputField _postPrivateToInput;
-        private InputField _postAsOrgInput;
         private InputField _postMarketVenueInput;
         private Text _postPricingHintText;
         private Button _postUndercutBtn;
@@ -1027,7 +1026,6 @@ namespace TacSim.UI
         private Button _coopDrydockProspectorBtn;
         private Button _coopDrydockStandardBtn;
         private int _firstRepriceSuggestedCr;
-        private string _postPricingGoodRef = string.Empty;
         private readonly List<string> _staleListingWithdrawCmds = new List<string>();
         private readonly List<string> _openQuoteAcceptCmds = new List<string>();
         private bool _openQuotesBatchAffordable = true;
@@ -1629,11 +1627,7 @@ namespace TacSim.UI
         {
             if (_postAskPanel == null) return;
             _postAskPanel.SetActive(open);
-            if (open)
-            {
-                _postPricingGoodRef = !string.IsNullOrEmpty(SelectedHistoryGood) ? SelectedHistoryGood : "metals";
-                RefreshPersonalPostPricingAssistant();
-            }
+            if (open) RefreshPersonalPostPricingAssistant();
             UpdateHistoryVerticalLayout();
         }
 
@@ -1642,14 +1636,12 @@ namespace TacSim.UI
             decimal priceCr,
             int days = 7,
             string privateTo = null,
-            string asOrg = null,
             string marketVenue = null)
         {
             _postTarget?.Choose(target);
             if (_postPriceInput != null) _postPriceInput.text = priceCr.ToString("0", CultureInfo.InvariantCulture);
             if (_postDaysInput != null) _postDaysInput.text = days.ToString(CultureInfo.InvariantCulture);
             if (_postPrivateToInput != null) _postPrivateToInput.text = privateTo ?? string.Empty;
-            if (_postAsOrgInput != null) _postAsOrgInput.text = asOrg ?? string.Empty;
             if (_postMarketVenueInput != null) _postMarketVenueInput.text = marketVenue ?? string.Empty;
             RefreshPersonalPostPricingAssistant();
         }
@@ -1678,9 +1670,8 @@ namespace TacSim.UI
                 return string.Empty;
             int days = _postDaysInput != null && int.TryParse(_postDaysInput.text.Trim(), out int d) && d > 0 ? d : 7;
             string to = _postPrivateToInput != null ? _postPrivateToInput.text : string.Empty;
-            string org = _postAsOrgInput != null ? _postAsOrgInput.text : string.Empty;
             string venue = _postMarketVenueInput != null ? _postMarketVenueInput.text : string.Empty;
-            return TacSimEconomyParsers.FormatPersonalPostCommand(_postTarget.Value, priceCr, days, to, org, venue);
+            return TacSimEconomyParsers.FormatPersonalPostCommand(_postTarget.Value, priceCr, days, to, _postTarget.Chosen.Seller, venue);
         }
 
         public void SetPersonalBidOpen(bool open)
@@ -2588,7 +2579,6 @@ namespace TacSim.UI
 
         private string PostWordProblem() => FirstProblem(
             WordProblem(_postPrivateToInput, "Private to", TacSimEconomyParsers.PlayerWordHint),
-            WordProblem(_postAsOrgInput, "Org", TacSimEconomyParsers.OrgWordHint),
             WordProblem(_postMarketVenueInput, "Venue", TacSimEconomyParsers.VenueWordHint));
 
         private string HaulWordProblem() => FirstProblem(
@@ -3665,7 +3655,6 @@ namespace TacSim.UI
             ParsedIndustryOrderCount = 0;
             PersonalListingAuditSummarySnapshot = string.Empty;
             _firstRepriceSuggestedCr = 0;
-            _postPricingGoodRef = string.Empty;
             _staleListingWithdrawCmds.Clear();
             _listingShowButtons.Clear();
             _openQuoteAcceptCmds.Clear();
@@ -3758,8 +3747,8 @@ namespace TacSim.UI
             if (_postAskPanel != null && _postAskPanel.activeSelf)
             {
                 var rt = _postAskPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 96f), new Vector2(0f, y));
-                y -= 100f;
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 128f), new Vector2(0f, y));
+                y -= 132f;
             }
             if (_postBidPanel != null && _postBidPanel.activeSelf)
             {
@@ -3782,8 +3771,8 @@ namespace TacSim.UI
             if (_fleetCustodyPanel != null && _fleetCustodyPanel.activeSelf)
             {
                 var rt = _fleetCustodyPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
-                y -= 108f;
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 138f), new Vector2(0f, y));
+                y -= 142f;
             }
             if (IsVaultsOpen)
             {
@@ -4064,7 +4053,7 @@ namespace TacSim.UI
 
             var trade = _resolveTradeState != null ? _resolveTradeState() : null;
             string target = _postTarget?.Value ?? string.Empty;
-            string pricingRef = !string.IsNullOrEmpty(_postPricingGoodRef) ? _postPricingGoodRef : target.Length > 0 ? target : SelectedHistoryGood;
+            string pricingRef = target.Length > 0 ? GoodOfLot(target) ?? target : SelectedHistoryGood;
             decimal draftCr = 0m;
             if (_postPriceInput != null)
                 decimal.TryParse(_postPriceInput.text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out draftCr);
@@ -4619,9 +4608,10 @@ namespace TacSim.UI
             SetRect(_historyDepthText.rectTransform, Vector2.zero, Vector2.one, new Vector2(12f, 3f), new Vector2(-10f, -3f));
             _historyDepthCard.SetActive(false);
 
-            _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -258f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
-            var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -32f, -4f);
-            _postTarget = NewChoiceList(postInputsRow, "PostTargetChoices", PostTargetChosen);
+            _postAskPanel = CreatePanel(HistoryTabBody.transform, "PersonalPostAskPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -290f), new Vector2(0f, -162f), new Color(0.05f, 0.12f, 0.20f, 0.96f));
+            // The words of a lot are long, and the end of them tells two lots apart, so the button has the row for itself.
+            _postTarget = NewChoiceList(CreateRow(_postAskPanel.transform, "PostAskTargetRow", -32f, -4f), "PostTargetChoices", RefreshPersonalPostPricingAssistant);
+            var postInputsRow = CreateRow(_postAskPanel.transform, "PostAskInputsRow", -64f, -36f);
             _postPriceInput = CreateMiniInput(postInputsRow, "Price cr", "250");
             _postPriceInput.onValueChanged.AddListener(_ => RefreshPersonalPostPricingAssistant());
             _postDaysInput = CreateMiniInput(postInputsRow, "Days", "7");
@@ -4638,17 +4628,16 @@ namespace TacSim.UI
                 new Color(0.16f, 0.54f, 0.42f),
                 onFirstClickPreview: () =>
                 {
-                    string problem = PostWordProblem();
+                    string problem = _postTarget.Value.Length > 0 ? PostWordProblem() : "choose what to sell.";
                     if (_historyOutputText != null)
                         _historyOutputText.text = problem.Length > 0
                             ? $"<color=#FFAA55>Cannot post: {problem}</color>"
-                            : "<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post).</color>";
+                            : $"<color=#FFCC66>Click CONFIRM POST to submit your personal listing (+market/post): it sells {MushProtocol.EscapeUnityRichText(_postTarget.Shown)}.</color>";
                 },
                 sends: PersonalPostCommand,
                 onSent: () => OnBoardRefreshRequested?.Invoke());
-            var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -64f, -36f);
+            var postOtcRow = CreateRow(_postAskPanel.transform, "PostAskOtcRow", -96f, -68f);
             _postPrivateToInput = CreateMiniInput(postOtcRow, "Private to=", string.Empty);
-            _postAsOrgInput = CreateMiniInput(postOtcRow, "Org as=", string.Empty);
             _postMarketVenueInput = CreateMiniInput(postOtcRow, "Venue market=", string.Empty);
             _postPricingHintText = CreateText(_postAskPanel.transform, string.Empty, 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.72f, 0.94f, 0.98f));
             SetRect(_postPricingHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 4f), new Vector2(-10f, 28f));
@@ -4745,7 +4734,7 @@ namespace TacSim.UI
             _treasuryDeskPanel.SetActive(false);
 
             // Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer & Hull Unit-Grants
-            _fleetCustodyPanel = CreatePanel(HistoryTabBody.transform, "FleetCustodyPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -266f), new Vector2(0f, -162f), new Color(0.04f, 0.12f, 0.19f, 0.96f));
+            _fleetCustodyPanel = CreatePanel(HistoryTabBody.transform, "FleetCustodyPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -300f), new Vector2(0f, -162f), new Color(0.04f, 0.12f, 0.19f, 0.96f));
             var custQueryRow = CreateRow(_fleetCustodyPanel.transform, "CustodyQueryRow", -32f, -4f);
             CreateButton(custQueryRow, "Assets", new Color(0.18f, 0.38f, 0.54f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatAssetListCommand()));
             CreateButton(custQueryRow, "Vaults", new Color(0.18f, 0.44f, 0.42f), () => SetVaultsOpen(!IsVaultsOpen));
@@ -4801,7 +4790,6 @@ namespace TacSim.UI
             _custodyPrincipalInput = CreateMiniInput(custAssetRow, "Principal", string.Empty);
             _custodyDetailInput = CreateMiniInput(custAssetRow, "Purpose/Reason", string.Empty);
             _custodyUpkeepInput = CreateMiniInput(custAssetRow, "Upkeep #", string.Empty);
-            _depositInto = NewChoiceList(custAssetRow, "DepositChoices", () => { });
             _custodyTransferBtn = CreateConfirmButton(
                 custAssetRow,
                 "Transfer",
@@ -4836,7 +4824,10 @@ namespace TacSim.UI
                     string.IsNullOrEmpty(rawAcct) ? "none" : rawAcct);
                 if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
             });
-            _custodyDepositBtn = CreateButton(custAssetRow, "Deposit", new Color(0.16f, 0.46f, 0.42f), () =>
+            // With the button that uses it, so that the name of a vault can be read whole.
+            var depositRow = CreateRow(_fleetCustodyPanel.transform, "CustodyDepositRow", -134f, -104f);
+            _depositInto = NewChoiceList(depositRow, "DepositChoices", () => { });
+            _custodyDepositBtn = CreateButton(depositRow, "Deposit", new Color(0.16f, 0.46f, 0.42f), () =>
             {
                 string cmd = TacSimEconomyParsers.FormatVaultDepositCommand(
                     _custodyObjInput != null ? _custodyObjInput.text : string.Empty,

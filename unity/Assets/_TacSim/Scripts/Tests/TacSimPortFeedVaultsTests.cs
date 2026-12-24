@@ -3,6 +3,7 @@ using NUnit.Framework;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.UI;
+using UnityEngine.UI;
 
 namespace TacSim.Tests
 {
@@ -249,13 +250,98 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void NoShipThatIsLentGivenUpOrFrozenIsOffered_AndNothingWhoseOwnerIsNotKnown()
+        {
+            JsonNode Changed(JsonNode row, string changes)
+            {
+                var copy = row.Clone();
+                Set(copy, changes);
+                return copy;
+            }
+            const string Kestrel = @"""is_personal"":false,""owner"":{""kind"":""organization"",""id"":4,""name"":""Kestrel""}";
+            var own = Changed(Row(Finance, "assets", 0), @"{""kind"":""ship"",""is_personal"":true}");
+            var lot = Row(Finance, "lots", 0);
+            PortSectionView View(params JsonNode[] rows) => new PortSectionView(PortSectionState.Data, BookFeed.List(rows));
+            var none = TacSimVaults.SaleChoices(
+                View(Changed(lot, @"{""is_personal"":null}"), Changed(lot, @"{""is_personal"":false,""organization_id"":null}")),
+                View(
+                    Changed(own, @"{""object_id"":""#91"",""is_personal"":false,""encumbrances"":null}"),
+                    Changed(own, $@"{{""object_id"":""#92"",{Kestrel},""encumbrances"":null}}"),
+                    Changed(own, @"{""object_id"":""#93"",""lifecycle"":""abandoned""}"),
+                    Changed(own, @"{""object_id"":""#94"",""is_frozen"":true}")));
+            CollectionAssert.IsEmpty(none.Rows.Select(row => row.Value));
+            Assert.AreEqual("You have nothing to sell", none.Hint);
+            var theirs = TacSimVaults.SaleChoices(View(), View(Changed(own, $"{{{Kestrel}}}"))).Rows.Single();
+            Assert.AreEqual((own.Str("object_id"), "#4", $"{own.Str("object_name")} ({own.Str("object_id")}), of Kestrel"), (theirs.Value, theirs.Seller, theirs.Label));
+        }
+
+        [Test]
+        public void AnOrganizationsLotIsSoldInItsName_AndTheFirstPressSaysWhat()
+        {
+            LoseAShip();
+            Set(Cargo, @"{""is_personal"":false,""organization_id"":4,""organization_name"":""Kestrel"",""is_listed"":false}");
+            OpenTrade(TradeTerminalTab.History);
+            Press("Post Ask");
+            Follow();
+            Button("PostAskInputsRow", "Post Ask").onClick.Invoke();
+            StringAssert.Contains("Cannot post: choose what to sell.", Words("HistoryViewport"));
+            Desk.PostTarget.Choose(Cargo.Str("lot"));
+            Button("PostAskInputsRow", "Post Ask").onClick.Invoke();
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains($"it sells {What(Cargo)}, in {Cargo.Str("vault_name")}, of Kestrel.", Words("HistoryViewport"));
+            Button("PostAskInputsRow", "CONFIRM POST").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { $"+market/post {Cargo.Str("lot")} price=25000 days=7 as=#4" }, _sent);
+        }
+
+        [Test]
+        public void ThePriceHelpIsAboutTheGoodOfTheChosenLot_AlsoAfterThePanelWasHidden()
+        {
+            // The good of the History tab is another one than that of the lot.
+            Assert.AreNotEqual("metals", Desk.SelectedHistoryGood);
+            var lot = Row(Finance, "lots", 0);
+            Set(lot, @"{""good"":""metals"",""is_listed"":false,""is_personal"":true}");
+            OpenTrade(TradeTerminalTab.History);
+            Press("Post Ask");
+            Follow();
+            string before = Desk.PersonalPostPricingHintSnapshot;
+            Desk.PostTarget.Choose(lot.Str("lot"));
+            string hint = Desk.PersonalPostPricingHintSnapshot;
+            Assert.AreNotEqual(before, hint);
+            Desk.SetPersonalPostOpen(false);
+            Follow();
+            Desk.SetPersonalPostOpen(true);
+            Follow();
+            Assert.AreEqual((lot.Str("lot"), hint), (Desk.PostTarget.Value, Desk.PersonalPostPricingHintSnapshot));
+        }
+
+        [Test]
+        public void EachThingInAVaultHasARowOfItsOwn_AndTheChoicesHaveRoomForTheirWords()
+        {
+            var locker = Sample("port_finance_lost_ship.json")["vaults"]["rows"].AsArray().First(row => row.Str("kind") == "locker");
+            var thing = locker["objects"]["rows"][0];
+            var other = thing.Clone();
+            Set(other, @"{""object_id"":""#99""}");
+            locker["objects"]["rows"].Add(other);
+            var cards = TacSimVaults.VaultCards(BookFeed.List(locker));
+            Assert.AreEqual(3, cards.Count);
+            Assert.IsFalse(cards[0].Acts.Exists(act => act.Label.StartsWith("WITHDRAW")));
+            foreach (var (card, id) in new[] { (cards[1], thing.Str("object_id")), (cards[2], "#99") })
+            {
+                Assert.AreEqual($"It holds {thing.Str("object_name")} ({id}).", card.Text);
+                Assert.AreEqual($"WITHDRAW {thing.Str("object_name")} ({id})", card.Acts.Single().Label);
+            }
+            Assert.AreEqual(1, Card("PostAskTargetRow").GetComponentsInChildren<Button>(true).Length);
+            Assert.AreEqual(2, Card("CustodyDepositRow").GetComponentsInChildren<Button>(true).Length);
+        }
+
+        [Test]
         public void AListLeavesOutAFrozenVault_AndDoesNotCallAnUnreadOneEmpty()
         {
             LoseAShip();
             Set(VaultOf("lost_ship"), @"{""status"":""frozen""}");
             OpenVaults();
             var view = Data(Finance, "vaults");
-            CollectionAssert.AreEqual(new[] { (VaultOf("locker").Str("vault_id"), Named(VaultOf("locker"))) }, TacSimVaults.VaultChoices(view).Rows);
+            CollectionAssert.AreEqual(new[] { (VaultOf("locker").Str("vault_id"), Named(VaultOf("locker"))) }, TacSimVaults.VaultChoices(view).Rows.Select(row => (row.Value, row.Label)));
             Assert.AreEqual("Not read yet", TacSimVaults.VaultChoices(PortSectionView.Loading).Hint);
             string Hinted(string changes)
             {

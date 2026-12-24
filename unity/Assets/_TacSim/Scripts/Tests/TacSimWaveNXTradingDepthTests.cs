@@ -187,10 +187,10 @@ namespace TacSim.Tests
 
             _dispatched.Clear();
             _panels.SetPersonalPostOpen(true);
-            BookFeed.Give(_panels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false}"))));
-            _panels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 235m, 7, "Vex", "house_kestrel", "ceres");
+            BookFeed.Give(_panels, TradeTerminalTab.History, ("lots", BookFeed.List(JsonNode.Parse(@"{""lot"":""lot#0123456789abcdef"",""good"":""metals"",""is_listed"":false,""is_personal"":true}"))));
+            _panels.SetPersonalPostTargetAndPriceForTests("lot#0123456789abcdef", 235m, 7, "Vex", "ceres");
             Assert.IsTrue(_panels.TriggerPersonalPostSubmitForTests());
-            Assert.AreEqual("+market/post lot#0123456789abcdef price=23500 days=7 to=Vex as=house_kestrel market=ceres", _dispatched[0]);
+            Assert.AreEqual("+market/post lot#0123456789abcdef price=23500 days=7 to=Vex market=ceres", _dispatched[0]);
 
             // 3. A listing's own words (`+market/show`)
             BookFeed.Give(_panels, TradeTerminalTab.History, ("my_listings", BookFeed.List(BookFeed.Listing(901, "ask", "metals", "Refined Metals", 10, 25000))));
