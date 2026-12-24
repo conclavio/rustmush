@@ -71,20 +71,9 @@ namespace TacSim.UI
         private const int MaxWhoRows = 14;
         private const int MaxMailRows = 10;
         private const int MaxChannelRows = 10;
-        private const int MaxRouteRows = 4;
         private const int MaxSeatRows = 4;
         private const float AutoRefreshCooldownSeconds = 2.5f;
         private readonly float[] _lastAutoRefreshAt = { -100f, -100f, -100f, -100f, -100f, -100f, -100f, -100f };
-
-        private sealed class PooledRouteRow
-        {
-            public GameObject Root;
-            public Text Label;
-            public Button DepartBtn;
-            public string BoundPlace;
-            public string BoundMode;
-            public bool BoundStranded;
-        }
 
         private sealed class PooledSeatRow
         {
@@ -264,10 +253,8 @@ namespace TacSim.UI
         /// <summary>The times of a journey and of a hold count down between two answers.</summary>
         private float _drawTravelAt;
 
-        // Tab 6 & 7: the roads out of here, Proxy Seats & Standing Orders
+        // Tab 7: Proxy Seats & Standing Orders
         private readonly TacSimTravelSeatsOrdersState _travelSeatsOrders = new TacSimTravelSeatsOrdersState();
-        private Text _routesEmptyText;
-        private readonly List<PooledRouteRow> _routePool = new List<PooledRouteRow>(MaxRouteRows);
         private Text _activeSeatBannerText;
         private Button _leaveSeatBtn;
         private Text _seatsEmptyText;
@@ -307,16 +294,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(cmd);
             return true;
         }
-        public int VisibleRouteRowCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _routePool.Count; i++)
-                    if (_routePool[i].Root != null && _routePool[i].Root.activeSelf) n++;
-                return n;
-            }
-        }
         public int VisibleSeatRowCount
         {
             get
@@ -338,15 +315,6 @@ namespace TacSim.UI
             }
         }
         /// <summary>Review T-15: All row action test helpers invoke the live pooled Button `.onClick` handlers.</summary>
-        public bool ClickRouteDepartForTests(int index)
-        {
-            if (index < 0 || index >= _routePool.Count || _routePool[index].Root == null || !_routePool[index].Root.activeSelf)
-                return false;
-            var btn = _routePool[index].DepartBtn;
-            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
         public bool ClickSeatPrimaryForTests(int index)
         {
             if (index < 0 || index >= _seatPool.Count || _seatPool[index].Root == null || !_seatPool[index].Root.activeSelf)
@@ -551,7 +519,6 @@ namespace TacSim.UI
             _chanPool.Clear();
             _lawPool.Clear();
             _notePool.Clear();
-            _routePool.Clear();
             _seatPool.Clear();
             _envelopePool.Clear();
 
@@ -1015,47 +982,14 @@ namespace TacSim.UI
             var body = CreatePanel(parent, "TabTravelWatch", Vector2.zero, Vector2.one, new Vector2(16f, 58f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
             _tabBodies[6] = body;
 
-            // Left: the journey, and the roads out of here (+travel)
-            var journeyPane = CreatePanel(body.transform, "JourneyPane", new Vector2(0f, 0.52f), new Vector2(0.51f, 1f), new Vector2(8f, 4f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            // Left: the journey
+            var journeyPane = CreatePanel(body.transform, "JourneyPane", new Vector2(0f, 0f), new Vector2(0.51f, 1f), new Vector2(8f, 8f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var jTitle = CreateText(journeyPane.transform, "YOUR JOURNEY", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
             SetRect(jTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            var jRefBtn = CreateButton(journeyPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestTravelRefresh);
+            var jRefBtn = CreateButton(journeyPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), _travelFeed.Refresh);
             SetRect(jRefBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
             var journeyList = CreatePanel(journeyPane.transform, "JourneyList", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
             _journeyRows = CreateActRows(journeyList, 60, command => Act(command, _travelFeed), () => _travelFeed.View("journey"));
-
-            var routePane = CreatePanel(body.transform, "TravelRoutesPane", new Vector2(0f, 0f), new Vector2(0.51f, 0.50f), new Vector2(8f, 8f), new Vector2(-4f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
-            var rTitle = CreateText(routePane.transform, "ROADS OUT OF HERE", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
-            SetRect(rTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            var routeList = CreatePanel(routePane.transform, "RoutesList", Vector2.zero, Vector2.one, new Vector2(6f, 8f), new Vector2(-6f, -28f), Color.clear);
-            var rvlg = routeList.AddComponent<VerticalLayoutGroup>();
-            rvlg.spacing = 4f; rvlg.childControlWidth = true; rvlg.childControlHeight = false; rvlg.childForceExpandWidth = true; rvlg.childForceExpandHeight = false;
-
-            for (int i = 0; i < MaxRouteRows; i++)
-            {
-                var slot = new PooledRouteRow();
-                var go = CreatePanel(routeList.transform, "RouteRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 36f);
-                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-82f, -2f));
-                slot.DepartBtn = CreateButton(go.transform, "DEPART", new Color(0.14f, 0.48f, 0.38f), () =>
-                {
-                    string cmd = TacSimTravelSeatsOrdersState.BuildTravelDepartCommand(slot.BoundPlace, slot.BoundStranded ? null : slot.BoundMode);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        RequestTravelRefresh();
-                    }
-                });
-                SetRect(slot.DepartBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-78f, 4f), new Vector2(-4f, -4f));
-                slot.Root = go;
-                slot.Label = lbl;
-                go.SetActive(false);
-                _routePool.Add(slot);
-            }
-            _routesEmptyText = CreateText(routeList.transform, "No road routes listed from here.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
-            _routesEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
 
             // Right: the checkpoints and what is held
             var watchPane = CreatePanel(body.transform, "WatchInterceptPane", new Vector2(0.52f, 0f), new Vector2(1f, 1f), new Vector2(4f, 8f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1270,12 +1204,6 @@ namespace TacSim.UI
             _twice.Disarm();
             _answerPane.Ask(command, OnCommandRequested);
             changes.Refresh();
-        }
-
-        private void RequestTravelRefresh()
-        {
-            _travelFeed.Refresh();
-            OnCommandRequested?.Invoke("+travel");
         }
 
         private void RequestSeatsRefresh() => OnCommandRequested?.Invoke("+seat/list");
@@ -1573,9 +1501,6 @@ namespace TacSim.UI
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
                 case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
-                case SocialModalTab.TravelWatch:
-                    OnCommandRequested?.Invoke("+travel");
-                    break;
                 case SocialModalTab.SeatsOrders:
                     RequestSeatsRefresh();
                     break;
@@ -1955,29 +1880,6 @@ namespace TacSim.UI
         private void RefreshTravelSeatsOrdersUi()
         {
             var snap = _travelSeatsOrders.Snapshot;
-
-            int shownRoutes = Mathf.Min(snap.Routes.Count, _routePool.Count);
-            for (int i = 0; i < shownRoutes; i++)
-            {
-                var r = snap.Routes[i];
-                var slot = _routePool[i];
-                slot.BoundPlace = r.Place;
-                slot.BoundMode = r.Mode;
-                slot.BoundStranded = r.IsStrandedEnd;
-                string extra = !string.IsNullOrEmpty(r.LeavesFrom) ? $" (from {MushProtocol.EscapeUnityRichText(r.LeavesFrom)})" : string.Empty;
-                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(r.Place)}</b> <color=#66EECC>[{MushProtocol.EscapeUnityRichText(r.Mode)} · {MushProtocol.EscapeUnityRichText(r.Eta)}]</color>\n<color=#8EB0CA>via {MushProtocol.EscapeUnityRichText(r.Way)}{extra}</color>";
-                if (slot.DepartBtn != null) slot.DepartBtn.interactable = _travelFeed.View("journey").Data?.Str("kind") != "road";
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownRoutes; i < _routePool.Count; i++)
-                if (_routePool[i].Root.activeSelf) _routePool[i].Root.SetActive(false);
-            if (_routesEmptyText != null)
-            {
-                _routesEmptyText.text = !string.IsNullOrEmpty(snap.TravelNotice)
-                    ? snap.TravelNotice
-                    : "No road routes listed from here.";
-                _routesEmptyText.gameObject.SetActive(shownRoutes == 0);
-            }
 
             if (_activeSeatBannerText != null)
             {

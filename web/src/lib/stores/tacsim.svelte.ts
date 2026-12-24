@@ -408,7 +408,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
   // Review B-161: Include `+crewcall`/`+crewcall/*`.
-  else if (head === "+travel" || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
+  else if (head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
@@ -531,7 +531,7 @@ export class TacsimPortStore {
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
-  /** Wave S: the roads out of here (+travel) and Proxy Seats (+seat/*). */
+  /** Wave S: Proxy Seats (+seat/*). */
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
   /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
@@ -1984,13 +1984,9 @@ export class TacsimPortStore {
     }
   }
 
-  refreshTravelSeatsOrders(scope: "all" | "travel" | "command", force = false): void {
-    if (scope === "all" || scope === "travel") {
-      this.#dispatchUiQuery("+travel", force);
-    }
-    if (scope === "all" || scope === "command") {
-      this.#dispatchUiQuery("+seat/list", force);
-    }
+  /** The seats. The test of the World window names the tab. */
+  refreshTravelSeatsOrders(_tab: "command", force = false): void {
+    this.#dispatchUiQuery("+seat/list", force);
   }
 
   refreshRelayFoundry(force = false): void {

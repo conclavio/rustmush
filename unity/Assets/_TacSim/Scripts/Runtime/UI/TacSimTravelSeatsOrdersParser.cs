@@ -4,16 +4,6 @@ using System.Text.RegularExpressions;
 
 namespace TacSim.UI
 {
-    public sealed class AtlasTravelRouteEntry
-    {
-        public string Place = string.Empty;
-        public string Mode = "foot";
-        public string Way = string.Empty;
-        public string Eta = string.Empty;
-        public string LeavesFrom = string.Empty;
-        public bool IsStrandedEnd;
-    }
-
     public sealed class ProxySeatOfferEntry
     {
         public string SeatId = string.Empty;
@@ -25,10 +15,6 @@ namespace TacSim.UI
 
     public sealed class TravelSeatsOrdersSnapshot
     {
-        // The roads out of here
-        public string TravelNotice = string.Empty;
-        public readonly List<AtlasTravelRouteEntry> Routes = new List<AtlasTravelRouteEntry>();
-
         // Proxy Seats
         public bool HasSeatsData;
         public string SeatsNotice = string.Empty;
@@ -40,7 +26,6 @@ namespace TacSim.UI
 
     /// <summary>
     /// Wave S pure parser, stateful line folder, and safe command builder for:
-    /// - The roads out of here (+travel)
     /// - Proxy Seats & Crew Call (+seat/list, +seat/accept, +seat/decline, +seat/activate, +seat/leave)
     /// The commands of a journey, a watch and an order to wait are here too, which `atlas.travel` shows (`TacSimTravelFeeds.cs`),
     /// and those of the orders beside the seats (+orders/ack, +order), which are a section of `port.network`.
@@ -50,18 +35,8 @@ namespace TacSim.UI
         private enum StreamMode
         {
             None = 0,
-            TravelRoutes = 1,
-            TravelStranded = 2,
-            SeatsList = 3
+            SeatsList = 1
         }
-
-        private static readonly Regex RouteRowRx = new Regex(
-            @"^(.+?)\s+by\s+(\S+)\s+via the\s+(.+?)\s+(moments|about\s+\d+\s+(?:seconds?|minutes?))(?:\s+\(leaves from\s+(.+?)\))?$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex StrandedRowRx = new Regex(
-            @"^(.+?)\s+(moments|about\s+\d+\s+(?:seconds?|minutes?))$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         private static readonly Regex SeatRowRx = new Regex(
             @"^([A-Za-z0-9#_-]+)\s+[—-]+\s+operation\s+([A-Za-z0-9#_-]+),\s*station\s+`([^`]+)`(\s+\(taken\))?$",
@@ -88,9 +63,6 @@ namespace TacSim.UI
 
         public void Reset()
         {
-            Snapshot.TravelNotice = string.Empty;
-            Snapshot.Routes.Clear();
-
             Snapshot.HasSeatsData = false;
             Snapshot.SeatsNotice = string.Empty;
             Snapshot.ActiveSeatId = string.Empty;
@@ -99,16 +71,6 @@ namespace TacSim.UI
             Snapshot.Seats.Clear();
 
             _stream = StreamMode.None;
-        }
-
-        public static string BuildTravelDepartCommand(string place, string mode = null)
-        {
-            string cleanPlace = SanitizeToken(place, 64).Replace("/", string.Empty).Trim();
-            if (string.IsNullOrEmpty(cleanPlace)) return null;
-            string cleanMode = SanitizeToken(mode, 24).Replace("/", string.Empty).Replace(" ", string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(cleanMode))
-                return "+travel " + cleanPlace;
-            return "+travel " + cleanPlace + "/" + cleanMode;
         }
 
         public static string BuildTravelCancelCommand() => "+travel/cancel";
@@ -203,72 +165,6 @@ namespace TacSim.UI
             if (string.IsNullOrWhiteSpace(rawLine)) return false;
             bool indented = rawLine.StartsWith("  ", StringComparison.Ordinal);
             string trimmed = rawLine.Trim();
-
-            // ---- Travel Options (+travel) ----
-            if (trimmed == "You know no road out of here.")
-            {
-                Snapshot.Routes.Clear();
-                Snapshot.TravelNotice = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (trimmed == "From here you can travel to:")
-            {
-                Snapshot.Routes.Clear();
-                Snapshot.TravelNotice = string.Empty;
-                _stream = StreamMode.TravelRoutes;
-                return true;
-            }
-
-            if (trimmed == "From here on the road you can go to:")
-            {
-                Snapshot.Routes.Clear();
-                Snapshot.TravelNotice = "Stranded on the road — pick an end to continue.";
-                _stream = StreamMode.TravelStranded;
-                return true;
-            }
-
-            if (trimmed.StartsWith("+travel <place>", StringComparison.Ordinal))
-            {
-                if (_stream == StreamMode.TravelRoutes) _stream = StreamMode.None;
-                return true;
-            }
-
-            if (indented && _stream == StreamMode.TravelRoutes)
-            {
-                Match rm = RouteRowRx.Match(trimmed);
-                if (rm.Success)
-                {
-                    Snapshot.Routes.Add(new AtlasTravelRouteEntry
-                    {
-                        Place = rm.Groups[1].Value.Trim(),
-                        Mode = rm.Groups[2].Value.Trim(),
-                        Way = rm.Groups[3].Value.Trim(),
-                        Eta = rm.Groups[4].Value.Trim(),
-                        LeavesFrom = rm.Groups[5].Success ? rm.Groups[5].Value.Trim() : string.Empty,
-                        IsStrandedEnd = false
-                    });
-                    return true;
-                }
-            }
-
-            if (indented && _stream == StreamMode.TravelStranded)
-            {
-                Match sm = StrandedRowRx.Match(trimmed);
-                if (sm.Success)
-                {
-                    Snapshot.Routes.Add(new AtlasTravelRouteEntry
-                    {
-                        Place = sm.Groups[1].Value.Trim(),
-                        Mode = "foot",
-                        Way = "current road",
-                        Eta = sm.Groups[2].Value.Trim(),
-                        IsStrandedEnd = true
-                    });
-                    return true;
-                }
-            }
 
             // ---- Proxy Seats (+seat/*) ----
             if (trimmed == "No seats are offered to you." || trimmed == "No seats are offered.")

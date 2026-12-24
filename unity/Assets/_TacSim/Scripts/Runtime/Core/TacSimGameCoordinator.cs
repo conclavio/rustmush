@@ -1302,7 +1302,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+travel" || head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
+            if (head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");

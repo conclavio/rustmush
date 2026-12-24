@@ -8,24 +8,6 @@ namespace TacSim.Tests
     public sealed class TacSimTravelSeatsOrdersTests
     {
         [Test]
-        public void ParsesRoutes()
-        {
-            var state = new TacSimTravelSeatsOrdersState();
-            Assert.IsTrue(state.IngestOutput(
-                "From here you can travel to:\n" +
-                "  Stickney Depot           by foot     via the North Ridge Road       about 2 minutes\n" +
-                "  Occator Rim              by rover    via the Crater Freightway      about 45 seconds  (leaves from West Airlock)\n" +
-                "+travel <place>[/<mode>] sets out; +travel/status on the way."));
-
-            Assert.AreEqual(2, state.Snapshot.Routes.Count);
-            Assert.AreEqual("Stickney Depot", state.Snapshot.Routes[0].Place);
-            Assert.AreEqual("foot", state.Snapshot.Routes[0].Mode);
-            Assert.AreEqual("North Ridge Road", state.Snapshot.Routes[0].Way);
-            Assert.AreEqual("about 2 minutes", state.Snapshot.Routes[0].Eta);
-            Assert.AreEqual("West Airlock", state.Snapshot.Routes[1].LeavesFrom);
-        }
-
-        [Test]
         public void ParsesProxySeats()
         {
             var state = new TacSimTravelSeatsOrdersState();
@@ -54,7 +36,6 @@ namespace TacSim.Tests
         [Test]
         public void CommandBuildersAndSilentQueryRulesAreSafe()
         {
-            Assert.AreEqual("+travel Stickney Depot/foot", TacSimTravelSeatsOrdersState.BuildTravelDepartCommand("Stickney Depot", "foot"));
             Assert.AreEqual("+stakeout Gate Seven", TacSimTravelSeatsOrdersState.BuildStakeoutStartCommand("Gate\nSeven"));
             string longName = string.Join(" ", new string('a', 40), new string('b', 40));
             Assert.AreEqual("+stakeout " + longName, TacSimTravelSeatsOrdersState.BuildStakeoutStartCommand(longName), "the whole name, however long it is");
@@ -67,8 +48,8 @@ namespace TacSim.Tests
             Assert.AreEqual("+order Phoenix=Hold orbit", TacSimTravelSeatsOrdersState.BuildOrderIssueCommand("Phoenix=", "Hold\norbit"));
             Assert.IsNull(TacSimTravelSeatsOrdersState.BuildSeatAcceptCommand("0", "seat4"));
 
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel"));
-            // Their desk reads a feed, so who types one reads the answer in the log.
+            // Their desk reads a feed or has no window, so who types one reads the answer in the log.
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel/status"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel Stickney"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+travel/cancel"));
@@ -82,7 +63,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SocialModalTravelAndSeatsTabsWireLiveButtons()
+        public void SocialModalSeatsTabWiresLiveButtons()
         {
             var host = new GameObject("WaveSModalHost");
             try
@@ -91,23 +72,18 @@ namespace TacSim.Tests
                 var sent = new List<string>();
                 modal.OnCommandRequested += cmd => sent.Add(cmd);
                 modal.BuildModal(host.transform, null);
-                modal.SetOpen(true, SocialModalTab.TravelWatch);
+                modal.SetOpen(true, SocialModalTab.SeatsOrders);
 
                 modal.IngestMailReadOutput(
-                    "From here you can travel to:\n" +
-                    "  Stickney Depot           by foot     via the North Ridge Road       about 2 minutes\n" +
                     "Seats offered to you:\n" +
                     "  seat4 — operation op12, station `helm`",
                     null);
 
-                Assert.AreEqual(1, modal.VisibleRouteRowCount);
                 Assert.AreEqual(1, modal.VisibleSeatRowCount);
 
                 sent.Clear();
-                Assert.IsTrue(modal.ClickRouteDepartForTests(0));
                 Assert.IsTrue(modal.ClickSeatPrimaryForTests(0));
 
-                CollectionAssert.Contains(sent, "+travel Stickney Depot/foot");
                 CollectionAssert.Contains(sent, "+seat/accept op12/seat4");
             }
             finally

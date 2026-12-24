@@ -12,36 +12,11 @@ import {
   buildStakeoutEndCommand,
   buildStakeoutStartCommand,
   buildTravelCancelCommand,
-  buildTravelDepartCommand,
   emptyTravelSeatsOrdersState,
   foldTravelSeatsOrdersOutput,
 } from "./travelSeatsOrders";
 
 describe("travelSeatsOrders (Wave S)", () => {
-  it("folds +travel routes", () => {
-    let state = emptyTravelSeatsOrdersState();
-    state = foldTravelSeatsOrdersOutput(
-      state,
-      [
-        "From here you can travel to:",
-        "  Stickney Depot           by foot     via the North Ridge Road       about 2 minutes",
-        "  Occator Rim              by rover    via the Crater Freightway      about 45 seconds  (leaves from West Airlock)",
-        "+travel <place>[/<mode>] sets out; +travel/status on the way.",
-      ].join("\n"),
-    ).next;
-
-    expect(state.routes).toHaveLength(2);
-    expect(state.routes[0]).toMatchObject({
-      place: "Stickney Depot",
-      mode: "foot",
-      way: "North Ridge Road",
-      eta: "about 2 minutes",
-      leavesFrom: "",
-    });
-    expect(state.routes[1]?.leavesFrom).toBe("West Airlock");
-
-  });
-
   it("B-341: a seat that the player accepted stays theirs in the next list", () => {
     let state = emptyTravelSeatsOrdersState();
     const fold = (text: string) => (state = foldTravelSeatsOrdersOutput(state, text).next);
@@ -98,7 +73,6 @@ describe("travelSeatsOrders (Wave S)", () => {
   });
 
   it("builds safe commands and respects read-only silent query classification", () => {
-    expect(buildTravelDepartCommand("Stickney Depot", "foot")).toBe("+travel Stickney Depot/foot");
     expect(buildTravelCancelCommand()).toBe("+travel/cancel");
     expect(buildStakeoutStartCommand("Gate\nSeven")).toBe("+stakeout Gate Seven");
     // The whole name, however long it is.
@@ -114,8 +88,8 @@ describe("travelSeatsOrders (Wave S)", () => {
     expect(buildOrderIssueCommand("Phoenix=", "Hold\norbit")).toBe("+order Phoenix=Hold orbit");
     expect(buildSeatAcceptCommand("0", "seat4")).toBeNull();
 
-    expect(isBackgroundUiQuery("+travel")).toBe(true);
-    // Their desk reads a feed, so who types one reads the answer in the log.
+    // Their desk reads a feed or has no window, so who types one reads the answer in the log.
+    expect(isBackgroundUiQuery("+travel")).toBe(false);
     expect(isBackgroundUiQuery("+travel/status")).toBe(false);
     expect(isBackgroundUiQuery("+travel Stickney")).toBe(false);
     expect(isBackgroundUiQuery("+travel/cancel")).toBe(false);

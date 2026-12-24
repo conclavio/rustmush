@@ -75,7 +75,6 @@
     buildSeatActivateCommand,
     buildSeatDeclineCommand,
     buildSeatLeaveCommand,
-    buildTravelDepartCommand,
   } from "$lib/tacsim/travelSeatsOrders";
   import {
     buildMusterCommand,
@@ -260,7 +259,7 @@
     if (force) app.portFeeds.refreshAll(TAB_SECTIONS[tab] ?? []);
     if (tab === "relay") {
       app.tacsim.refreshRelayFoundry(force);
-    } else if (tab === "travel" || tab === "command") {
+    } else if (tab === "command") {
       app.tacsim.refreshTravelSeatsOrders(tab, force);
     }
   }
@@ -601,8 +600,6 @@
       Travel &amp; Watch
       {#if isBusy(journeyView.state === "data" && journeyView.data, watchView.state === "data" && watchView.data)}
         <span class="sq-pill warn">Active</span>
-      {:else if tso.routes.length > 0}
-        <span class="sq-pill">{tso.routes.length}</span>
       {/if}
     </button>
     <button
@@ -1148,55 +1145,6 @@
         {/if}
       </section>
     {:else if activeTab === "travel"}
-      <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Roads out of Here</div>
-          </div>
-        </div>
-
-        {#if tso.routes.length === 0}
-          <div class="sq-empty">
-            {tso.travelNotice || "No road routes listed from this location."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each tso.routes as route, idx (`${route.place}-${route.mode}-${idx}`)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      {route.place}
-                      <span class="sq-badge accent">{route.mode}</span>
-                      <span class="sq-badge">{route.eta}</span>
-                    </div>
-                    <div class="sq-sub">
-                      Via {route.way}{route.leavesFrom ? ` · Leaves from ${route.leavesFrom}` : ""}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    class="sq-btn accent"
-                    disabled={journeyView.state === "data" && asRow(journeyView.data)["kind"] === "road"}
-                    onclick={() =>
-                      runAndRefresh(
-                        buildTravelDepartCommand(
-                          route.place,
-                          route.isStrandedEnd ? null : route.mode,
-                        ),
-                        "travel",
-                        "Invalid route.",
-                      )}
-                  >
-                    Depart
-                  </button>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </section>
-
       <section class="sq-section">
         <div class="sq-section-title">Your Journey</div>
         {#if journeyView.state === "not_here"}

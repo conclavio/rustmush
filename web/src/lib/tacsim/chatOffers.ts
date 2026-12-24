@@ -410,7 +410,6 @@ const SILENT_BARE_ONLY_VERBS = new Set([
   "+escort",
   "+survey",
   "+passage",
-  "+travel",
   "+relaypair",
   "+relayfleet",
   "+build",

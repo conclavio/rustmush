@@ -1,19 +1,9 @@
 /**
  * Wave S: Pure state folders, parsers, and safe command builders for:
- * - The roads out of here (`+travel`)
  * - Proxy Seats & Crew Call (`+seat/list`, `+seat/accept`, `+seat/decline`, `+seat/activate`, `+seat/leave`)
  * And the commands of a journey, a watch and an order to wait, which `atlas.travel` shows (`travelFeeds.ts`), and those
  * for orders (`+order`, `+orders/ack`), which come from `port.network` (`worldFeeds.ts`).
  */
-
-export interface AtlasTravelRouteEntry {
-  place: string;
-  mode: string;
-  way: string;
-  eta: string;
-  leavesFrom: string;
-  isStrandedEnd: boolean;
-}
 
 export interface ProxySeatOfferEntry {
   seatId: string;
@@ -25,14 +15,9 @@ export interface ProxySeatOfferEntry {
 
 export type TravelSeatsOrdersStream =
   | "none"
-  | "travel_routes"
-  | "travel_stranded"
   | "seats_list";
 
 export interface TravelSeatsOrdersState {
-  travelNotice: string;
-  routes: AtlasTravelRouteEntry[];
-
   hasSeatsData: boolean;
   seatsNotice: string;
   activeSeatId: string;
@@ -47,9 +32,6 @@ export interface TravelSeatsOrdersState {
 
 export function emptyTravelSeatsOrdersState(): TravelSeatsOrdersState {
   return {
-    travelNotice: "",
-    routes: [],
-
     hasSeatsData: false,
     seatsNotice: "",
     activeSeatId: "",
@@ -81,13 +63,6 @@ export function normalizeSeatId(raw: string | null | undefined): string | null {
   const m = (raw ?? "").trim().match(/(\d+)/);
   if (!m || m[1] === "0") return null;
   return `seat${m[1]}`;
-}
-
-export function buildTravelDepartCommand(place: string, mode?: string | null): string | null {
-  const cleanPlace = sanitizeToken(place, 64).replace(/\//g, "").trim();
-  if (!cleanPlace) return null;
-  const cleanMode = sanitizeToken(mode, 24).replace(/[\/\s]+/g, "").toLowerCase();
-  return cleanMode ? `+travel ${cleanPlace}/${cleanMode}` : `+travel ${cleanPlace}`;
 }
 
 export function buildTravelCancelCommand(): string {
@@ -148,9 +123,6 @@ export function buildOrderAckCommand(envelopeId: string): string | null {
   return m ? `+orders/ack #${m[1]}` : null;
 }
 
-const ROUTE_ROW_RE =
-  /^(.+?)\s+by\s+(\S+)\s+via the\s+(.+?)\s+(moments|about\s+\d+\s+(?:seconds?|minutes?))(?:\s+\(leaves from\s+(.+?)\))?$/i;
-const STRANDED_ROW_RE = /^(.+?)\s+(moments|about\s+\d+\s+(?:seconds?|minutes?))$/i;
 const SEAT_ROW_RE =
   /^([A-Za-z0-9#_-]+)\s+[—-]+\s+operation\s+([A-Za-z0-9#_-]+),\s*station\s+`([^`]+)`(\s+\(taken\))?$/i;
 const SEAT_ACCEPT_RE =
@@ -169,96 +141,6 @@ function foldLine(
   if (!rawLine || !rawLine.trim()) return { next: state, changed: false };
   const indented = rawLine.startsWith("  ");
   const trimmed = rawLine.trim();
-
-  // ---- Travel Options (+travel) ----
-  if (trimmed === "You know no road out of here.") {
-    return {
-      next: {
-        ...state,
-        routes: [],
-        travelNotice: trimmed,
-        stream: "none",
-      },
-      changed: true,
-    };
-  }
-
-  if (trimmed === "From here you can travel to:") {
-    return {
-      next: {
-        ...state,
-        routes: [],
-        travelNotice: "",
-        stream: "travel_routes",
-      },
-      changed: true,
-    };
-  }
-
-  if (trimmed === "From here on the road you can go to:") {
-    return {
-      next: {
-        ...state,
-        routes: [],
-        travelNotice: "Stranded on the road — pick an end to continue.",
-        stream: "travel_stranded",
-      },
-      changed: true,
-    };
-  }
-
-  if (trimmed.startsWith("+travel <place>")) {
-    return {
-      next: state.stream === "travel_routes" ? { ...state, stream: "none" } : state,
-      changed: true,
-    };
-  }
-
-  if (indented && state.stream === "travel_routes") {
-    const rm = trimmed.match(ROUTE_ROW_RE);
-    if (rm) {
-      return {
-        next: {
-          ...state,
-          routes: [
-            ...state.routes,
-            {
-              place: grp(rm, 1),
-              mode: grp(rm, 2),
-              way: grp(rm, 3),
-              eta: grp(rm, 4),
-              leavesFrom: grp(rm, 5),
-              isStrandedEnd: false,
-            },
-          ],
-        },
-        changed: true,
-      };
-    }
-  }
-
-  if (indented && state.stream === "travel_stranded") {
-    const sm = trimmed.match(STRANDED_ROW_RE);
-    if (sm) {
-      return {
-        next: {
-          ...state,
-          routes: [
-            ...state.routes,
-            {
-              place: grp(sm, 1),
-              mode: "foot",
-              way: "current road",
-              eta: grp(sm, 2),
-              leavesFrom: "",
-              isStrandedEnd: true,
-            },
-          ],
-        },
-        changed: true,
-      };
-    }
-  }
 
   // ---- Proxy Seats (+seat/*) ----
   if (trimmed === "No seats are offered to you." || trimmed === "No seats are offered.") {
