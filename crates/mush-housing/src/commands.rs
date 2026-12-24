@@ -1948,14 +1948,8 @@ fn cmd_home(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .module_state::<HousingStore>()
         .map(|s| {
             (
-                s.tenancies()
-                    .filter(|t| t.status.is_live() && t.is_tenant(me))
-                    .cloned()
-                    .collect(),
-                s.tenancies()
-                    .filter(|t| t.status.is_live() && t.is_guest(me))
-                    .cloned()
-                    .collect(),
+                s.live_tenancies_of_tenant(me).cloned().collect(),
+                s.live_tenancies_of_guest(me).cloned().collect(),
             )
         })
         .unwrap_or_default();
@@ -2130,6 +2124,12 @@ fn is_rent_payer(w: &World, t: &Tenancy, who: ObjId) -> bool {
     false
 }
 
+/// Whether the other tenants of `t` lose the home too when `who` moves out: `who` pays the rent of
+/// their shared lease, and it ends with them.
+pub(crate) fn leaving_ends_it_for_all(w: &World, t: &Tenancy, who: ObjId) -> bool {
+    t.tenants.len() > 1 && is_rent_payer(w, t, who)
+}
+
 /// `+home/leave [<tenancy>]` — the tenant's own move-out (D-E5-11's clearing half).
 fn home_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let me = ctx.actor;
@@ -2137,7 +2137,7 @@ fn home_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let t = my_tenancy(ctx, Some(&named), "You have no home to leave.")?;
     let now = crate::module::cadence_now(ctx.w, t.cadence).unwrap_or(0);
     let before = t.status.kind();
-    let paying_co_tenant = t.tenants.len() > 1 && is_rent_payer(ctx.w, &t, me);
+    let paying_co_tenant = leaving_ends_it_for_all(ctx.w, &t, me);
     // A non-paying co-tenant leaving a shared lease is a roster change, not an
     // ending. If the departing co-tenant IS the rent payer on an exact lease,
     // dropping them from the roster alone would leave their account billed

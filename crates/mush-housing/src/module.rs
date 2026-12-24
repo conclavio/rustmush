@@ -606,6 +606,14 @@ impl HousingStore {
             .filter(move |t| t.status.is_live() && t.is_tenant(who))
     }
 
+    /// Every live tenancy that has let this object in as a guest.
+    pub(crate) fn live_tenancies_of_guest(&self, who: ObjId) -> impl Iterator<Item = &Tenancy> {
+        self.open
+            .iter()
+            .filter_map(move |id| self.tenancies.get(id))
+            .filter(move |t| t.status.is_live() && t.is_guest(who))
+    }
+
     /// The per-tenancy assessment cursor.
     #[must_use]
     pub fn assess_state(&self, id: TenancyId) -> AssessState {
