@@ -3766,6 +3766,8 @@ export interface TradeAnalyzerListingLike {
   itemName?: string;
   quantity: number;
   unitPriceMinor: number;
+  /** The server sells this lot only whole. */
+  soldWhole?: boolean;
   funded?: boolean;
   /** A player's own bid takes goods from a locker; a port house's takes them from a docked hold only. */
   isPersonal?: boolean;
@@ -4280,7 +4282,7 @@ export function rankCorridorTradeOpportunities(
 
   // Best (lowest) local ask per good.
   const bestAskByGood = new Map<string, { askMinor: number; qty: number; label: string }>();
-  for (const ask of trade.asks) {
+  for (const ask of askLots(trade)) {
     const slug = normalizeGoodSlug(ask.goodId);
     if (!slug || ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
     const prev = bestAskByGood.get(slug);
@@ -4718,7 +4720,7 @@ export function buildRecipeProcurementPlan(
     totalCoveredUnits += coveredQty;
     if (shortfallQty > 0) allStowed = false;
 
-    const matchingAsks = (trade?.asks ?? [])
+    const matchingAsks = askLots(trade)
       .filter((a) => normalizeGoodSlug(a.goodId) === ing.goodId && a.quantity > 0 && a.unitPriceMinor > 0)
       .slice()
       .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
@@ -4949,7 +4951,7 @@ export function buildRoundTripCircuitPlan(
     string,
     { askMinor: number; qty: number; label: string; listingId: number | null }
   >();
-  for (const ask of trade.asks) {
+  for (const ask of askLots(trade)) {
     const slug = normalizeGoodSlug(ask.goodId);
     if (!slug || slug === "propellant" || slug === "provisions") continue;
     if (ask.quantity <= 0 || ask.unitPriceMinor <= 0) continue;
@@ -5247,7 +5249,7 @@ export function buildBayRefitPartsPlan(
       (stowed.get(normalizeGoodSlug(def.partId)) ?? 0) +
       (stowed.get(normalizeGoodSlug(def.shortSlug)) ?? 0);
 
-    const matchingAsks = (trade?.asks ?? [])
+    const matchingAsks = askLots(trade)
       .filter((a) => {
         const slug = normalizeGoodSlug(a.goodId);
         return (slug === normalizeGoodSlug(def.partId) || slug === normalizeGoodSlug(def.shortSlug)) &&
@@ -5581,7 +5583,7 @@ export function buildMunitionsRestockPlan(
     const shortfallUnits = Math.max(0, unitsNeededForBay - stowedUnits);
     totalShortfallUnits += shortfallUnits;
 
-    const matchingAsks = (trade?.asks ?? [])
+    const matchingAsks = askLots(trade)
       .filter((a) => normalizeGoodSlug(a.goodId) === def.goodId && a.quantity > 0 && a.unitPriceMinor > 0)
       .slice()
       .sort((a, b) => a.unitPriceMinor - b.unitPriceMinor);
@@ -6453,7 +6455,7 @@ export function buildOptimalCargoMixPlan(
   const candidates: MixCandidate[] = [];
   if (trade?.asks?.length && trade?.marketBulletins?.byGood && freeMassT > 0 && freeVolumeL > 0) {
     const bestAskByGood = new Map<string, { askMinor: number; qty: number; label: string; listingId: number | null }>();
-    for (const a of trade.asks) {
+    for (const a of askLots(trade)) {
       const slug = normalizeGoodSlug(a.goodId);
       if (!slug || slug === "propellant" || slug === "provisions" || a.quantity <= 0 || a.unitPriceMinor <= 0) continue;
       const prev = bestAskByGood.get(slug);
@@ -6771,7 +6773,7 @@ export function buildTriangleTradeLoopPlan(
     }
   };
 
-  for (const row of trade.asks ?? []) {
+  for (const row of askLots(trade)) {
     if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
     const slug = normalizeGoodSlug(row.goodId || row.itemName);
     if (!slug) continue;
@@ -7040,7 +7042,7 @@ export function buildHistoryPriceSignalAdvisor(
   let liveAskMinor: number | null = null;
   let liveAskListingId: number | null = null;
   let liveAskQty = 0;
-  for (const row of trade?.asks ?? []) {
+  for (const row of askLots(trade)) {
     if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
     if (normalizeGoodSlug(row.goodId || row.itemName) !== goodId) continue;
     if (liveAskMinor === null || row.unitPriceMinor < liveAskMinor) {
@@ -7213,7 +7215,7 @@ export function buildCrewPayrollBurnAdvisor(
     let bestProvId: number | null = null;
     let bestProvPrice = Number.MAX_SAFE_INTEGER;
     let bestProvQty = 0;
-    for (const row of trade.asks) {
+    for (const row of askLots(trade)) {
       if (!row || row.quantity <= 0 || row.unitPriceMinor <= 0) continue;
       if (normalizeGoodSlug(row.goodId || row.itemName) !== "provisions") continue;
       if (row.unitPriceMinor < bestProvPrice) {
@@ -7563,7 +7565,7 @@ export function buildFieldRepairBalePlanner(
     let bestId: number | null = null;
     let bestPrice = Number.MAX_SAFE_INTEGER;
     let bestAvail = 0;
-    for (const a of trade.asks) {
+    for (const a of askLots(trade)) {
       if (!a || a.quantity <= 0 || a.unitPriceMinor <= 0) continue;
       if (normalizeGoodSlug(a.goodId || a.itemName) !== slug) continue;
       if (a.unitPriceMinor < bestPrice) {
@@ -9145,12 +9147,16 @@ function refPriceMinor(slug: string): number | null {
   return goodRef(slug)?.reference_minor ?? null;
 }
 
+/** The lots here of which a planner can quote as many units as it needs. One that is sold whole takes no part (53a B-473). */
+const askLots = (trade: TradeAnalyzerSnapshotLike | null | undefined): TradeAnalyzerListingLike[] =>
+  (trade?.asks ?? []).filter((ask) => !ask.soldWhole || ask.quantity === 1);
+
 /**
  * The asks for `slug` at this port, cheapest first, each with its units. A ship's rooms have no exchange, so aboard it is
  * the bulletin's row for the port where the ship is docked.
  */
 function asksHere(trade: TradeAnalyzerSnapshotLike | null | undefined, slug: string): PricedUnits[] {
-  const listed = (trade?.asks ?? [])
+  const listed = askLots(trade)
     .filter((a) => a.unitPriceMinor > 0 && a.quantity > 0 && normalizeGoodSlug(a.goodId).replace(/^tacsim:/, "") === slug)
     .map((a) => ({ unitMinor: a.unitPriceMinor, qty: Math.trunc(a.quantity) }))
     .sort((a, b) => a.unitMinor - b.unitMinor);
@@ -10643,7 +10649,7 @@ export function buildEmergencyReachPremiumAdvisor(
     }
   };
 
-  for (const a of trade?.asks ?? []) {
+  for (const a of askLots(trade)) {
     if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
     const slug = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
     addAsk(slug, localPortId || "local", localPortName, a.unitPriceMinor, a.quantity);
@@ -11702,7 +11708,7 @@ export function buildNpcHaulerCompetitionAdvisor(
     }
   };
 
-  for (const a of trade?.asks ?? []) {
+  for (const a of askLots(trade)) {
     if (a.unitPriceMinor <= 0 || a.quantity <= 0) continue;
     const s = (a.goodId || "").trim().toLowerCase().replace(/^tacsim:/, "");
     pushAsk(s, localPortId || "local", localPortName, a.unitPriceMinor, a.quantity);

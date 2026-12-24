@@ -4847,9 +4847,8 @@ one command.
   (web, Unity; before the period) Both clients ignore `is_exact_lot`. Buying 10 of a 40-unit exact lot
   is refused with "That lot is sold whole: quote it at 40." Nothing is charged. It mainly affects
   player listings. **Fix:** Read `is_exact_lot` in both clients, lock the quantity to the full lot and
-  label it as sold whole. **Left:** The planners of the market desk (recipes, refit parts, cargo mixes,
-  round trips, crew stores) still ask for a quote of a part when such a lot is the cheapest ask. The
-  server then names the whole amount. [trade.ts:1572](../../web/src/lib/tacsim/trade.ts#L1572),
+  label it as sold whole. The planners pass such a lot over, unless it is one
+  unit. [trade.ts:1572](../../web/src/lib/tacsim/trade.ts#L1572),
   [trade.ts:1501](../../web/src/lib/tacsim/trade.ts#L1501)
 - **B-474. The web command palette says `Funded bids ready` without looking at any bids.** (web;
   before the period) The payout estimate gets no market bulletins, so it uses fixed prices for

@@ -1993,7 +1993,7 @@ function worksInputLevels(
 ): PricedUnits[] {
   const cheapestFirst = (a: PricedUnits, b: PricedUnits): number => a.unitMinor - b.unitMinor;
   const here = (trade?.asks ?? [])
-    .filter((row) => row?.side === "ask" && row.quantity > 0 && row.unitPriceMinor > 0)
+    .filter((row) => row?.side === "ask" && (!row.soldWhole || row.quantity === 1) && row.quantity > 0 && row.unitPriceMinor > 0)
     .filter((row) => (canonicalCargoGoodSlug(row.goodId) || canonicalCargoGoodSlug(row.itemName)) === slug)
     .map((row) => ({ unitMinor: row.unitPriceMinor, qty: row.quantity }))
     .sort(cheapestFirst);

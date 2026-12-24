@@ -5171,7 +5171,7 @@ namespace TacSim.UI
             for (int i = 0; i < trade.Listings.Count; i++)
             {
                 var row = trade.Listings[i];
-                if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                if (row == null || row.TakesNoPart || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                 string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
                 if (string.IsNullOrEmpty(slug)) continue;
                 if (!bestAskByGood.TryGetValue(slug, out var cur) || row.UnitPriceMinor < cur.AskMinor)
@@ -5557,7 +5557,7 @@ namespace TacSim.UI
                     for (int li = 0; li < trade.Listings.Count; li++)
                     {
                         var row = trade.Listings[li];
-                        if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                        if (row == null || row.TakesNoPart || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                         if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) == ing.GoodId)
                             matchingAsks.Add(row);
                     }
@@ -5734,7 +5734,7 @@ namespace TacSim.UI
             for (int i = 0; i < trade.Listings.Count; i++)
             {
                 var row = trade.Listings[i];
-                if (row == null || row.UnitPriceMinor <= 0L) continue;
+                if (row == null || row.TakesNoPart || row.UnitPriceMinor <= 0L) continue;
                 string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
                 if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
                 string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace('_', ' ');
@@ -5979,7 +5979,7 @@ namespace TacSim.UI
                     for (int li = 0; li < trade.Listings.Count; li++)
                     {
                         var row = trade.Listings[li];
-                        if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                        if (row == null || row.TakesNoPart || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                         string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
                         if (slug == normPartId || slug == normShort) matchingAsks.Add(row);
                     }
@@ -6228,7 +6228,7 @@ namespace TacSim.UI
                     for (int li = 0; li < trade.Listings.Count; li++)
                     {
                         var row = trade.Listings[li];
-                        if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                        if (row == null || row.TakesNoPart || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                         if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) == def.GoodId)
                             matchingAsks.Add(row);
                     }
@@ -6953,7 +6953,7 @@ namespace TacSim.UI
                 for (int i = 0; i < trade.Listings.Count; i++)
                 {
                     var row = trade.Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (row == null || row.TakesNoPart || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                     string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
                     if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
                     string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace('_', ' ');
@@ -7266,7 +7266,7 @@ namespace TacSim.UI
                 for (int i = 0; i < trade.Listings.Count; i++)
                 {
                     var row = trade.Listings[i];
-                    if (row == null || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (row == null || row.TakesNoPart || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                     string slug = NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName);
                     if (string.IsNullOrEmpty(slug)) continue;
                     string label = !string.IsNullOrEmpty(row.ItemName) ? row.ItemName : slug.Replace('_', ' ');
@@ -7485,7 +7485,7 @@ namespace TacSim.UI
                 for (int i = 0; i < trade.Listings.Count; i++)
                 {
                     var row = trade.Listings[i];
-                    if (row == null || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (row == null || row.TakesNoPart || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                     if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != goodId) continue;
                     if (!row.IsWantedBid)
                     {
@@ -7643,7 +7643,7 @@ namespace TacSim.UI
                 for (int i = 0; i < trade.Listings.Count; i++)
                 {
                     var row = trade.Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (row == null || row.TakesNoPart || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                     if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != "provisions") continue;
                     if (row.UnitPriceMinor < bestProvPrice)
                     {
@@ -7916,7 +7916,7 @@ namespace TacSim.UI
                 for (int i = 0; i < trade.Listings.Count; i++)
                 {
                     var row = trade.Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
+                    if (row == null || row.TakesNoPart || row.IsWantedBid || row.Quantity <= 0 || row.UnitPriceMinor <= 0L) continue;
                     if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) != slug) continue;
                     if (row.UnitPriceMinor < bestPrice)
                     {
@@ -9295,7 +9295,7 @@ namespace TacSim.UI
             if (trade == null) return levels;
             foreach (var row in trade.Listings)
             {
-                if (row == null || row.IsWantedBid || row.UnitPriceMinor <= 0L || row.Quantity <= 0) continue;
+                if (row == null || row.TakesNoPart || row.IsWantedBid || row.UnitPriceMinor <= 0L || row.Quantity <= 0) continue;
                 if (NormalizeGoodSlug(!string.IsNullOrEmpty(row.GoodCode) ? row.GoodCode : row.ItemName) == slug)
                     levels.Add(new PricedUnits(row.UnitPriceMinor, row.Quantity));
             }
@@ -10583,7 +10583,7 @@ namespace TacSim.UI
                 for (int i = 0; i < trade.Listings.Count; i++)
                 {
                     var l = trade.Listings[i];
-                    if (l.UnitPriceMinor <= 0L) continue;
+                    if (l.TakesNoPart || l.UnitPriceMinor <= 0L) continue;
                     string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
                     if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
                     if (l.IsWantedBid && l.IsFunded)
@@ -11560,7 +11560,7 @@ namespace TacSim.UI
                 for (int i = 0; i < trade.Listings.Count; i++)
                 {
                     var l = trade.Listings[i];
-                    if (l.UnitPriceMinor <= 0L) continue;
+                    if (l.TakesNoPart || l.UnitPriceMinor <= 0L) continue;
                     string s = (l.GoodCode ?? string.Empty).Trim().ToLowerInvariant();
                     if (s.StartsWith("tacsim:", StringComparison.Ordinal)) s = s.Substring(7);
                     if (l.IsWantedBid && l.IsFunded) PushBid(s, lpid, localPortName, l.UnitPriceMinor, l.Quantity);

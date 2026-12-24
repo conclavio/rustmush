@@ -27,6 +27,8 @@ namespace TacSim.World
         public bool IsFunded = true;
         /// <summary>The server sells this lot only whole (`is_exact_lot`).</summary>
         public bool SoldWhole;
+        /// <summary>A planner that needs so many units cannot quote this lot for them (53a B-473).</summary>
+        public bool TakesNoPart => SoldWhole && !IsWantedBid && Quantity != 1;
         /// <summary>The server did not say how much there is. That is not "sold out".</summary>
         public bool QuantityUnknown;
     }
@@ -3558,7 +3560,7 @@ namespace TacSim.World
                 for (int i = 0; i < Listings.Count; i++)
                 {
                     var row = Listings[i];
-                    if (row == null || row.IsWantedBid || row.Quantity <= 0) continue;
+                    if (row == null || row.IsWantedBid || row.TakesNoPart || row.Quantity <= 0) continue;
                     long price = row.UnitPriceMinor > 0 ? row.UnitPriceMinor : (long)Math.Round(row.UnitPriceMajor * 100m);
                     if (price <= 0) continue;
                     string g = CanonicalCargoGoodSlug(row.GoodCode);
