@@ -1360,6 +1360,9 @@ mod tests {
     #[test]
     fn a_debt_is_paid_from_its_gate_by_its_number_after_its_amount_was_named() {
         let mut server = RecordedServer::new();
+        // The reason is the server's own.
+        let finance = server.frames.get_mut("port.finance").unwrap();
+        finance["obligations"]["rows"][0]["pay_blocked_text"] = json!("Your account is short.");
         desk(&mut server, b"3");
         shows(
             &mut server,
@@ -1368,7 +1371,7 @@ mod tests {
                 "to Stickney Yards",
                 "Due: in 23h (IC)",
                 "Falls due again every 1d (IC)",
-                "Pay 5.00cr: You owe no debt #51; +debts lists yours.",
+                "Pay 5.00cr: Your account is short.",
             ],
         );
         server.press(b"\r\r");

@@ -221,10 +221,11 @@ it("takes the fines and the charges that the reader owes and can pay by hand", (
   expect(fines({ ...fine, is_personal: false, organization_name: "Dock Union" })).toEqual([]);
   // What repeats is taken from the account by itself.
   expect(fines({ cause: "charge" })).toEqual([]);
-  expect(fines(fine)[0]).toMatchObject({
+  // The reason is the server's own.
+  expect(fines({ ...fine, pay_blocked_text: "Your account is short." })[0]).toMatchObject({
     kind: "Fine",
     amount: "5.00cr",
-    pay: { disabled: true, reason: "You owe no debt #51; +debts lists yours." },
+    pay: { disabled: true, reason: "Your account is short." },
   });
   expect(fines({ ...fine, cause: "charge", can_pay: true, amount_text: undefined })[0]).toMatchObject({
     kind: "Charge",
