@@ -406,6 +406,47 @@ namespace TacSim.Tests
             Assert.IsTrue(_coord.Hud.GetComponentsInChildren<Text>(true).Any(t => t.gameObject.activeInHierarchy && t.text == "You owe no fine and no charge. What an organization owes is in the treasury."));
         }
 
+        // ---- What the client sends by itself -----------------------------------------------------------------
+
+        [Test]
+        public void ALostLinkLeavesAVoidOfferOpen()
+        {
+            OpenClient();
+            Offer();
+            _server.Commands.Clear();
+            _server.Deliver("resumed", @"{""replayed"":false}");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.IsEmpty(_server.Commands, "the server shows the room by itself");
+            Assert.IsTrue(World.HoldsVoidOffer);
+        }
+
+        [Test]
+        public void TheLookAndTheStepOutOfLimboWaitForTheEndOfAVoidOffer()
+        {
+            OpenClient();
+            var client = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", client).SetValue(_coord, true);
+            typeof(TacSimGameCoordinator).GetField("_awaitingInitialRoomSync", client).SetValue(_coord, true);
+            var astra = TacSimAvatarProfile.CreateDefault(PlayerAvatarPreset.StellarGirlAstra);
+            _coord.Hud.CharacterSheet.SetAvatarProfile(astra, markSynced: false);
+            Offer();
+            _sent.Clear();
+            void LogIn()
+            {
+                _coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{""self_id"":""#7"",""self_avatar"":null,""avatars"":{}}"));
+                _server.Deliver("room", @"{""id"":""#0"",""name"":""Limbo"",""exits"":[{""name"":""Ceres Freeport"",""aliases"":[""ceres""]}]}");
+                _server.Pass(AnsweredMs);
+            }
+            LogIn();
+            CollectionAssert.IsEmpty(_sent);
+            Assert.IsTrue(World.HoldsVoidOffer);
+
+            _server.Frames["port.operations"]["active_fields"] = Sample("port_operations.json")["active_fields"];
+            _coord.ExecutePlayerCommand("look");
+            LogIn();
+            CollectionAssert.AreEqual(new[] { "look", "+avatar/set " + astra.ToWireSpec(), "goto ceres" }, _sent);
+        }
+
         [Test]
         public void TheAnswerToAnEarlierPressIsNotTheAnswerToTheNextOne()
         {

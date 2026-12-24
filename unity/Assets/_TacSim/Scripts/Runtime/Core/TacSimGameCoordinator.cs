@@ -1210,7 +1210,7 @@ namespace TacSim.Core
             }
             string wire = (Hud?.CharacterSheet?.CommittedAvatarProfile ?? _activeAvatarProfile).ToWireSpec();
             if (wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
-            if (Hud?.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
+            if (HoldsVoidOffer) return;
             _ownAvatarSent = true;
             string line = $"+avatar/set {wire}";
             OnCommandDispatched?.Invoke(line);
@@ -4626,10 +4626,13 @@ namespace TacSim.Core
             Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
-        /// <summary>Sends a query that no person typed. It would drop a void offer that is open (Q-53-9).</summary>
+        /// <summary>While a void offer is open, the client sends no command that no person gave: it would drop the offer (Q-53-9).</summary>
+        private bool HoldsVoidOffer => Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer;
+
+        /// <summary>Sends a query that no person typed.</summary>
         private void SendOwnQuery(string query)
         {
-            if (Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
+            if (HoldsVoidOffer) return;
             _ws.SendLine(query);
         }
 
@@ -5351,10 +5354,8 @@ namespace TacSim.Core
 
             bool isTypedChat = Hud != null && Hud.IsSubmittingTypedChat;
             bool isSilentQuery = !isTypedChat && Hud != null && Hud.IsModalOpen && TacSimUiCommandSanitizer.IsBackgroundUiQuery(cmd);
-            // A query of the client's own would drop a void offer that is open (Q-53-9).
-            var fieldDesk = Hud != null ? Hud.SceneIntelModal : null;
-            if (isSilentQuery && fieldDesk != null && fieldDesk.HoldsVoidOffer) return;
-            fieldDesk?.CloseVoidOffer();
+            if (isSilentQuery && HoldsVoidOffer) return;
+            if (Hud != null) Hud.SceneIntelModal?.CloseVoidOffer();
             bool effectiveSilent = isSilentQuery && (Time.unscaledTime - _lastVisibleCommandUnscaled >= 2.0f);
             RecordOutboundPendingParsers(cmd, effectiveSilent);
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
@@ -5967,10 +5968,13 @@ namespace TacSim.Core
                 _serverShipCompartment = null;
 
                 bool wsReady = (_ws != null && _ws.IsConnected) || _simulateConnectedForTests;
+                bool stepWaits = false;
                 if (wsReady && _awaitingInitialRoomSync && !_limboAutoEnterAttempted && IsLimboStartRoom(rv))
                 {
                     string ceresExitCmd = FindExitToCeresFreeport(rv);
-                    if (!string.IsNullOrEmpty(ceresExitCmd))
+                    // It waits for the first view of the room after the offer.
+                    stepWaits = HoldsVoidOffer;
+                    if (!stepWaits && !string.IsNullOrEmpty(ceresExitCmd))
                     {
                         _limboAutoEnterAttempted = true;
                         _awaitingInitialRoomSync = false;
@@ -5985,7 +5989,7 @@ namespace TacSim.Core
                     }
                 }
 
-                _awaitingInitialRoomSync = false;
+                _awaitingInitialRoomSync = stepWaits;
                 Hud.UpdateTopBar($"{rv.Name.ToUpperInvariant()} [OUTSIDE PORT]", $"{_currentClockStr} | {_currentHullBadge}");
                 Hud.RefreshContextualQuickActions(string.Empty, false);
             }

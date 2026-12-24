@@ -847,7 +847,7 @@ namespace TacSim.Net
                         _viewCursors.Clear();
                         if (!_subscribedForCurrentSocket)
                             SubscribeStandardPanels();
-                        SendLine("look");
+                        // The server shows the room by itself at each attach. A command would end an open void offer.
                     }
                     break;
 
