@@ -205,7 +205,8 @@
       "hulls",
       "passengers",
       "captives",
-      "crew_status"
+      "crew_status",
+      "unit_grants"
     ]
   },
   "passengers": {
@@ -255,12 +256,24 @@
     "port.fleet/captives": 0,
     "port.fleet/crew_status": 0,
     "port.fleet/hulls": 11,
-    "port.fleet/passengers": 2
+    "port.fleet/passengers": 2,
+    "port.fleet/unit_grants": 0
   },
   "schema": {
     "id": "port.fleet",
     "version": 1
   },
   "started_utc": 5122,
+  "unit_grants": {
+    "can_lend": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
   "venue": null
 }

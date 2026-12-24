@@ -563,14 +563,6 @@ namespace TacSim.UI
                         var doc = _arena.ActiveReplayDoc;
                         var frame = _arena.LatestReplayFrame;
                         int nRoster = doc.Roster.Count;
-                        int[] unitShots = null;
-                        int[] unitHits = null;
-                        int[] unitKills = null;
-                        if (!_arena.IsLiveObserverActive && nRoster > 0)
-                        {
-                            TacSimArenaReplayModel.ComputeUnitScorecard(doc, _arena.ReplayCursorMs, out unitShots, out unitHits, out unitKills, out _);
-                        }
-
                         for (int i = 0; i < nRoster; i++)
                         {
                             var unit = doc.Roster[i];
@@ -585,20 +577,9 @@ namespace TacSim.UI
                                     ? new Color(0.56f, 0.54f, 0.58f)
                                     : (unit.IsBlue ? new Color(0.32f, 0.72f, 1.0f) : new Color(1.0f, 0.36f, 0.30f)));
                             string badge = focused ? "CAM" : (wrecked ? "WRK" : (unit.IsBlue ? "BLU" : "RED"));
-                            string statsText;
-                            if (unitShots != null)
-                            {
-                                int sCnt = unitShots[i];
-                                int hCnt = unitHits[i];
-                                int kCnt = unitKills[i];
-                                statsText = sCnt > 0 || kCnt > 0
-                                    ? (kCnt > 0 ? $"{hCnt}H/{sCnt}S {kCnt}K" : $"{hCnt}H/{sCnt}S")
-                                    : (wrecked ? "WRECK" : "READY");
-                            }
-                            else
-                            {
-                                statsText = wrecked ? "WRECK" : "LIVE";
-                            }
+                            string statsText = MushProtocol.EscapeUnityRichText(doc.Score.OfUnit(i));
+                            if (string.IsNullOrEmpty(statsText))
+                                statsText = wrecked ? "WRECK" : (_arena.IsLiveObserverActive ? "LIVE" : "READY");
                             string label = wrecked ? $"{unit.Callsign} (WRECK)" : unit.Callsign;
                             _entries.Add(new OverviewRowEntry(
                                 unit.Callsign,

@@ -1,4 +1,4 @@
-//! **Structured port fleet, voyage, sailing orders, passengers & crew condition feed**
+//! **Structured port fleet, voyage, sailing orders, passengers, crew condition & unit grants feed**
 //! (`port.fleet`).
 //!
 //! Pull-only panel feed for graphical and TUI clients (Web, Unity URP, SSH TUI),
@@ -12,7 +12,7 @@
 //! only to its author and a passenger booking only to its captain, as `+ship/orders` and
 //! `+passage` have it. Nor do they learn who is held aboard her: a captive is listed to the captor
 //! and to the captain of the hull that carries them, as `+ship/captives` has it, and a person's
-//! condition is their own to read.
+//! condition is their own to read. A unit grant is told to its two sides, as `@unitgrant/list` does.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -22,6 +22,7 @@ mod captives;
 mod crew_status;
 pub(crate) mod hulls;
 mod passengers;
+mod unit_grants;
 
 use std::sync::Arc;
 
@@ -36,23 +37,30 @@ use self::crew_status::build_crew_status_section;
 use self::hulls::{ForecastLimiter, build_hulls_section, hulls_in_view};
 pub(crate) use self::passengers::FareObserver;
 use self::passengers::build_passengers_json;
-use crate::client_sync::decode_closed_params;
+use self::unit_grants::build_unit_grants_section;
 use crate::field::crew::CrewRecord;
 use crate::port::owned;
 use crate::port::ship::{Sails, no_charter};
 use crate::port_feed_wire::{
-    FeedFrame, Sections, disabled_frame, enabled_store, object_id, panel_reply,
+    Sections, decode_closed_params, disabled_frame, enabled_store, object_id, open_port_frame,
+    panel_reply,
 };
 
 /// Pulled panel feed returning live authorized hulls, voyage/clearance status,
-/// queued sailing orders, berth arrears, passenger bookings, captives, and crew status.
+/// queued sailing orders, berth arrears, passenger bookings, captives, crew status, and unit grants.
 pub const PORT_FLEET_FEED: &str = "port.fleet";
 
 /// Schema version for `port.fleet`.
 pub const PORT_FLEET_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 4] = ["hulls", "passengers", "captives", "crew_status"];
+pub(crate) const SECTIONS: [&str; 5] = [
+    "hulls",
+    "passengers",
+    "captives",
+    "crew_status",
+    "unit_grants",
+];
 /// Why there is no row for the hull a client asked for. One line, whether there is no such ship or
 /// the reader may not see her, so that a guess at a number learns nothing.
 const NO_SUCH_HULL: &str = "No ship of that number is yours to see.";
@@ -172,7 +180,7 @@ fn build_port_fleet_frame(
     let Some(store) = enabled_store(w) else {
         return disabled_frame(PORT_FLEET_FEED, PORT_FLEET_SCHEMA_VERSION);
     };
-    let mut frame = FeedFrame::open(
+    let (mut frame, venue) = open_port_frame(
         w,
         actor,
         PORT_FLEET_FEED,
@@ -186,7 +194,7 @@ fn build_port_fleet_frame(
     let commanded = sails.helm.map(|helm| helm.hull);
     // Aboard a ship they may not see, a captor's or a friend's, the reader's own is the active one.
     let active = sails
-        .active(w, actor_room, frame.venue.as_ref())
+        .active(w, actor_room, venue.as_ref())
         .map(|resolved| resolved.hull)
         .filter(|hull| sails.may_see(w, *hull))
         .or(commanded);
@@ -217,6 +225,7 @@ fn build_port_fleet_frame(
     frame.section("crew_status", || {
         build_crew_status_section(w, actor, now_ic)
     });
+    frame.section("unit_grants", || build_unit_grants_section(ctx, w, actor));
     frame.finish()
 }
 

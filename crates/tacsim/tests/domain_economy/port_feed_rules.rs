@@ -1270,6 +1270,16 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 28] = [
         "the_passage_query_agrees_with_the_departure",
     ),
     (
+        "port.fleet/unit_grants/can_revoke",
+        "tacsim/tests/domain_economy/port_feed_gates_grants.rs",
+        "port_feed_gates_match_the_commands",
+    ),
+    (
+        "port.fleet/unit_grants/can_lend",
+        "tacsim/tests/domain_economy/port_feed_gates_grants.rs",
+        "port_feed_gates_match_the_commands",
+    ),
+    (
         "port.network/relays/pairs/can_use",
         "mush-server/tests/split_boundary/relay_registry.rs",
         "port_network_says_when_a_link_does_not_serve_the_reader",

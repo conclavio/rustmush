@@ -708,7 +708,7 @@ No deploy without the owner; dev2 is the box these cuts smoke on.
   viewer; twenty bucket-A viewers a vCPU after G.1.
 - **D-21-12** Both terminal encoders ship early because Windows needs sixel and WezTerm needs kitty.
 - **D-21-13** Toggle-turn first; the kitty keyboard protocol for hold keys; mouse later. *(Note, 2026-12-21: the TUI has a mouse now, off until the player types
-  `/mouse`. It clicks and scrolls; it does not turn the view.)*
+  `/mouse`. It clicks and scrolls; it does not turn the view. A click on a contact locks it.)*
 - **D-21-14** The camera on a leash: a turn is a helm order, the view interpolates, the picture
   never claims what the sim has not granted.
 - **D-21-15** The heightfield producer is built when the first map carries height.

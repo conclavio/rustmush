@@ -681,6 +681,21 @@ pub fn status_frame_held(
         // it, so a client draws a turn between pulses at the hull's own rate.
         object.insert("turn_rate_mdeg_s".into(), frame.turn_rate_mdeg_s.into());
         object.insert("mode".into(), frame.mode.as_str().into());
+        // Doc 53 unit CL.16: the pilot's own shots, hits and kills, and the words every client
+        // prints for them; `null` until one of their rounds has come down.
+        object.insert(
+            "score".into(),
+            if frame.score.is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::json!({
+                    "shots": frame.score.shots,
+                    "hits": frame.score.hits,
+                    "kills": frame.score.kills,
+                    "text": crate::match_::report::score_words(frame.score),
+                })
+            },
+        );
         // **Doc 45 unit AP.3 (frame 10)**: the posture the hull's player left on it,
         // `return`, `guard` or `hold` — what its mind reads as `View.posture`.
         object.insert("posture".into(), frame.posture.as_str().into());

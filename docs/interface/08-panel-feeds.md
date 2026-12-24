@@ -3,6 +3,7 @@
 Six feeds send a player's port business as JSON, so that a client does not have to read the text of
 a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations`, `port.network` and
 `port.jobs`. They follow one set of rules, and this page is that set. The code that keeps it is
+`crates/mush-core/src/panel_wire.rs`, and what names a port, a person or an organization is in
 `crates/tacsim/src/port_feed_wire.rs`.
 
 `party` follows the same rules. It sends the parties that a player is in and the invitations they
@@ -26,7 +27,7 @@ each kind on the board and four that the player took, `port_jobs_passage.json` w
 port than the one where the player stands, and `port_jobs_crew.json` with people for hire and a person
 hired.
 
-What that captain has none of, or did not ask for, is in seventeen more files, each with only the sections
+What that captain has none of, or did not ask for, is in eighteen more files, each with only the sections
 it is about:
 
 | File | Shows |
@@ -41,6 +42,7 @@ it is about:
 | `port_plan.json` | A sailing plan of three orders that is checked, with what its buys can spend |
 | `port_plan_refused.json` | One with two orders that cannot be filed |
 | `port_fleet_captives.json` | Four captives: two aboard the ship of the captain who reads it, in port, and two aboard one that is in none, of whom one cannot be let go there |
+| `port_fleet_grants.json` | The `unit_grants` of a captain with a rented rig: four loans to them, three that they gave, and what they can lend |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, and a field operation |
 | `port_operations_cab.json` | A rented rig in the bay with its lessee at its console: the loans, the bay slot by slot, what Occator leases, and a billet |
 | `port_operations_salvage.json` | A hull under tow in space, with a salvage claim filed on her |
@@ -122,7 +124,7 @@ here.
 | --- | --- |
 | `port.industry` | `facilities`, `recipes`, `orders`, `bay` |
 | `port.finance` | `credit`, `accounts`, `coop`, `obligations`, `contracts`, `my_listings`, `my_orders`, `market_history`, `order_depth` |
-| `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status` |
+| `port.fleet` | `hulls`, `passengers`, `captives`, `crew_status`, `unit_grants` |
 | `port.operations` | `license`, `rigs`, `stations`, `claims`, `salvage`, `open_fields`, `active_fields`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts` |
 | `port.jobs` | `board`, `work`, `crew_for_hire`, `crew` |
@@ -231,9 +233,14 @@ for them when a window opens, and give the player a Refresh button.
 | `port.trade` | `listings`, `market_bulletins`, `simulator`, `simulator_history` |
 | `port.industry` | `facilities`, `recipes`, `orders` |
 | `port.finance` | `accounts`, `coop`, `contracts`, `market_history`, `order_depth` |
+| `port.fleet` | `unit_grants` |
 | `port.operations` | `salvage`, `open_fields`, `active_fields`, `stations`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
 | `port.jobs` | `board`, `crew_for_hire` |
+
+**A grant lands a moment after its command, and nothing tells of it.** After `@unitgrant/issue` or
+`@unitgrant/revoke` ask for `unit_grants` again after a second or two. Somebody else can give the player a
+grant or take one back at any time.
 
 **The player is not the only one who changes `stations`:** the captain, whoever has the command station,
 and staff can give them a seat or take it away.
@@ -476,6 +483,53 @@ departure is bought by a buy, and a duty is in `port.passage`, so neither is in 
 plan that was filed already, or one made before somebody changed the plan. The second refuses one that was
 made for a port that the ship has left. Leave `from=` out when `venue` of `from` is null: she may dock at any
 port, so nobody can say where the first order runs.
+
+## Who may use whose vehicles
+
+These rules are for `unit_grants` in `port.fleet`. A grant gives one person or organization one right,
+its `capability`, over ships or rigs that are not theirs.
+
+- **The rows are the grants that the player gave and those that were given to them,** as `@unitgrant/list`
+  prints them. Nobody else reads of a grant, and `total` does not count others.
+- **An empty list does not mean "no permission".** An organization can let somebody work on its ship by an
+  office or a right in it, and no row here says so. A grant to an organization or to the leader of a
+  mission is a row for the one who gave it, and not for those who act by it.
+- **A row does not mean "permission" either.** It says what was given. When the title of the unit has
+  passed to somebody else, or the grant that this one rests on was taken back, the row is still here and
+  allows nothing. **To know whether the player may do something, send `@unitgrant/check
+  <unit_id>=<capability>` when they press a button,** and show the sentence as it came. It answers for
+  title, grant and organization together.
+- **`is_expired`**: `until_utc` has passed. The command still prints such a grant as "active". It allows
+  nothing any more, and the server removes it when somebody next issues a grant. A null `until_utc` has no end.
+- **The feed says less than the command.** A grant that was taken back is left out, though
+  `@unitgrant/list` prints it as "revoked" for a while. Neither does the feed say what a grant rests on, when it began,
+  or that it holds for one part of an organization only.
+- **`units`** are the ships and rigs. It is null for a grant over whatever an organization controls:
+  `every_unit_of` names the organization then, and `except_units` what is left out. Both are null
+  otherwise.
+- **`given_to`** has a `kind`: `"object"` for a person, `"organization"`, or `"mission_leader"`, whoever
+  leads the mission with the number `id`. That last one has no name.
+- **`is_delegable`**: whoever has it may lend it on. **`is_return_only`**: the giver typed
+  `return-only`, so the unit may be brought back after the grant has ended. Nothing in the game acts on it yet.
+- **`can_revoke`**: whether `@unitgrant/revoke <grant_id>` takes the grant back. Only the giver can.
+  `revoke_blocked_text` is the one line with which `@unitgrant` refuses everything.
+
+**`can_lend` is a list and no flag.** It has a row for each unit that the player can lend now with
+`@unitgrant/issue <unit_id>=<person> <capability>`. What is not in it is refused, but for the exceptions below.
+
+- **When `parent_id` is not null, `parent=<parent_id>` must go with the command,** or it is refused. The loans
+  of a rented rig are such grants. When it is null the unit is the player's by title.
+- **What is lent on ends no later than the grant with that number,** whose row has the `until_utc`. Without an
+  `until=` it ends together with it. `return-only` is taken only when that grant `is_return_only`.
+- The same unit can have more than one row, one for each grant that it can rest on.
+- A player who has 64 grants of theirs in force can lend nothing more, and a unit that 32 grants name cannot be
+  lent again.
+- **Whether the person can get it is checked later.** They must exist, and the same grant must not be in
+  force for them already.
+- **The list says less than the command here too.** It leaves out `unit.transfer_abandon_title`, because
+  nothing in the game reads that right, and titles that are no ship and no rig. It has no row for what
+  an organization would lend, which only `@unitgrant/json` can do, nor for a grant with `every_unit_of`.
+- `can_lend` is null when `record_unreadable` is true.
 
 ## Rigs, billets, claims and the license
 
@@ -813,17 +867,17 @@ several.
 
 Three places need a rule of their own:
 
-- **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `captives`, `rigs`, `claims`,
+- **A list can carry the flag**: `orders` in `port.industry`, `hulls`, `passengers`, `captives`, `unit_grants`, `rigs`, `claims`,
   `known_salvage`, `custody`, `open_fields`, `active_fields` and the four of `port.jobs`. When it is true,
   `total` is null
   and rows may be missing, so do not say how many there are. The rows that were sent are good. With
   `orders`, `open_contract_count` is null too, unless the missing order is known to be closed or to
   be booked by somebody else.
-  In `active_fields`, `open_fields`, `claims`, `salvage`, `passengers`, `captives` and `work` nobody can tell whose the missing row is,
+  In `active_fields`, `open_fields`, `claims`, `salvage`, `passengers`, `captives`, `unit_grants` and `work` nobody can tell whose the missing row is,
   so every player gets the flag, and it does not mean that the row is theirs. While the server
   holds its records of space for repair, `custody` alone is marked, because the hulls under tow are
-  missing. With `passengers` no row is sent then, because one booking that cannot be read makes the
-  whole book unreadable.
+  missing. With `passengers` and `unit_grants` no row is sent then, because one booking or grant that cannot be read
+  makes them all unreadable.
 - **A row of `claims` can carry it for one block.** The row then names the block and its site, and the
   rest is null. It is sent also when the client asked for the player's own claims only, because it may
   be one of them. Do not show the block as open ground. A row of its `sites` can carry the flag too:
@@ -872,6 +926,7 @@ the reason, in the words of the command. Where the table names no feed it is `po
 | | `may_order_for_operator` | `order_for_operator_blocked_text` | The same with `=<org>`, for the facility's operator. Null to those who do not act for it |
 | A row of `obligations` in `port.finance` | `can_pay` | `pay_blocked_text` | `+debts/pay <id>` |
 | A row of `my_listings` in `port.finance` | `can_withdraw` | `withdraw_blocked_text` | `+market/withdraw <id>` |
+| A row of `unit_grants` in `port.fleet` | `can_revoke` | `revoke_blocked_text` | `@unitgrant/revoke <grant_id>`. [`can_lend`](#who-may-use-whose-vehicles) beside the rows is a list |
 | A row of `envelopes` in `port.network` | `can_acknowledge` | `acknowledge_blocked_text` | `+orders/ack <id>` |
 | A row of `law_receipts` in `port.network` | `can_report` | `report_blocked_text` | `+law/report <quote_id> go` |
 | A row of `notes` in `port.operations` | `can_edit` | `edit_blocked_text` | `+note me/<category>=<text>` |
@@ -1183,6 +1238,8 @@ cap is cut only when the frame is too large.
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |
 | `passengers` | 32 | Live before finished, newest |
 | `captives` | none | By the person's number |
+| `unit_grants` | none | In force before expired, then newest |
+| `can_lend` | none | The player's own by title, then by `parent_id` |
 | `port.operations` `rigs` | 16 | Running or owned, forfeit, returned; then bay slot; then newest |
 | `stations` | 64 | By unit and station, then the seat of a crew member that the player directs |
 | `claims` | 64 | Standing or under paper before run out, own, then by site and block |
@@ -1346,6 +1403,43 @@ when somebody asks for its replay. Ask for the section again after a refusal, an
 No change of this section is told. Ask when the player opens the list, and give them a way to refresh.
 The samples are `port_trade_matches.json` and `port_trade_ship_runs.json`, beside those of the other feeds.
 
+## The score of a match
+
+The server counts shots, hits and kills, and it puts them in words. A client prints those words and
+counts nothing: not from the notices, and not from the rows of a replay. The code is
+`crates/tacsim/src/arena/score.rs`.
+
+- A **shot** counts when its round comes down. One still in the air does not count yet.
+- A **hit** is a round that landed on the other side.
+- A **kill** counts for the one unit whose round destroyed a unit of the other side.
+
+**During a match**, `arena.cockpit` has `score` for the pilot's own unit alone: `shots`, `hits`,
+`kills` and `text`, such as `5/9 shots hit (55%), 2 kills`. It is null until a round of theirs has come
+down. One frame is enough, so it survives a reload and a restart of the server.
+
+It says no more than the pilot's notices did. `Hit.` and `Target destroyed.` are told whether or not the
+sensors hold the target, but whose side it is on is not. So a round on the pilot's own side is left out
+only while their own platform reads that contact as friendly. On any other target it counts, since a count
+that stood still after `Hit.` would give the friend away.
+
+**After a match**, `arena.replay` has the whole count, wherever the playback stands and even when shots or
+keyframes were cut from the replay. Every round on one's own side is left out here.
+
+| Key | Value |
+| --- | --- |
+| `score` | `[shots, hits, kills]` of each unit, in the order of `roster` |
+| `score_text.units` | The same in words, a line for each unit |
+| `score_text.red`, `score_text.blue` | The score of each side, such as `Red: 6/11 shots hit (54%), 2 kills` |
+| `score_text.best`, `best_unit` | The unit with the best score, in words and as an index of `roster`. Three points for a kill and one for a hit. Null when nobody hit anything |
+| `score_text.report` | A report of the match to copy |
+
+A match kept from before the score has none in the store. The server then counts the rows that it kept, so
+a client gets the same keys. If shots had been cut from that replay, they are missing from its score.
+So is what a lost page of the tape held (`cut` has `page`).
+
+The sample is `web/src/lib/fixtures/replay/replay_score.json`. Its rows do not add up to its score, so a
+client that counts for itself fails the test. All three clients are held to it.
+
 ## The bridge in space.cockpit
 
 `space.cockpit` goes to everybody aboard a ship: at once when one of these keys changes, once a second
@@ -1378,6 +1472,27 @@ charter, a title or a passage gives a person aboard her the command, or takes it
 One change waits for the next frame: the right to fly a ship comes or goes because a grant is given or taken back,
 or because an assignment to her reaches its end. It can change who has the command of that ship, or of another ship
 that the person is aboard.
+
+### The shots of a fight
+
+`combat` is a list of what the crew was told of the last shots, oldest first. It holds up to 12 rows, and is empty
+outside a bubble. Each crew gets only what the sensors of their own ship held when it happened, as in `contacts`.
+Everybody aboard also reads each row once as a line of text, `[COMBAT]` and the row's own `text`. A client that
+shows the rows need not read the lines.
+
+| Key | Meaning |
+| --- | --- |
+| `seq` | The number of the row. It only grows for a ship, also over her fights. A client keeps the last number for each `callsign` and takes the rows above it, so it counts each once whatever frames it lost. The rows of its first frame may be old |
+| `kind` | `launch`, `hit`, `intercept` (a torpedo was stopped) or `disabled`. A laser has no launch: its shot lands at once, so a client counts its hit as a shot too |
+| `arm` | `torpedo`, `laser` or `railgun`. Null when the crew sees only that a ship was hit |
+| `count` | The torpedoes of a salvo, or the shots that landed together |
+| `shooter`, `target` | `{ "id": "raider.14.2", "name": "Raider", "you": false }`, or null when the crew does not hold that ship. `id` is her id among the `contacts`, and `you` is true for the crew's own ship |
+| `section` | `hull`, `hold` or `drive`: where the crew's own ship was hit. Null for a hit on any other ship |
+| `stopped_by` | `laser`, `point_defense` or `decoy`, when the crew's own ship stopped the torpedo. Null otherwise |
+| `text` | The row in words |
+
+No sensor holds a railgun round in flight. So only the crew that fired one is told of the launch, and the crew that is
+hit is not told who fired. No row says that a round missed.
 
 Samples of whole frames are in `web/src/lib/fixtures/space/`: `space_cockpit.json` in a bubble, and
 `space_cluster_cockpit.json` at a cluster.
