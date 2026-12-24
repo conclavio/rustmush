@@ -4321,7 +4321,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     expect(store.trade.voyage?.destination).toBe("Stickney Yards");
     expect(store.trade.voyage?.etaIcDays).toBe("13.8");
-    expect(store.trade.voyage?.etaUtc).toBe("17:04 UTC today");
 
     expect(sent).toHaveLength(0);
   });
@@ -8245,10 +8244,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         leg: 1,
         legs: 1,
         etaIcDays: "2.4d",
-        etaUtc: "18:00 UTC",
         etaRealSeconds: 3600,
         progressPermille: 420,
-        summary: "Under way to Stickney Yards",
       },
       simulator: {
         isShipSim: true,
@@ -14550,11 +14547,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         leg: 1,
         legs: 2,
         etaIcDays: "4.2",
-        etaUtc: "14:00 UTC",
         etaRealSeconds: 600,
         progressPermille: 400,
         capturedAtMs: Date.now(),
-        summary: "Under way",
       },
     };
     app.tacsim.sitAtBridgeHelm();

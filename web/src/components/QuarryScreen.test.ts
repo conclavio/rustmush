@@ -2139,7 +2139,7 @@ describe("QuarryScreen's side pane", () => {
           trade: {
             venueId: "ceres",
             voyage: underWay
-              ? { status: "under_way", destination: "stickney", leg: 1, legs: 1, etaIcDays: "1.5", etaUtc: null, summary: "under way" }
+              ? { status: "under_way", destination: "stickney", leg: 1, legs: 1, etaIcDays: "1.5" }
               : null,
           },
           miningClaimLines: [

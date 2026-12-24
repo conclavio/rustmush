@@ -5102,11 +5102,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         leg: 1,
         legs: 2,
         etaIcDays: "11.4",
-        etaUtc: "19:20 UTC",
         etaRealSeconds: 600,
         progressPermille: 400,
         capturedAtMs: Date.now(),
-        summary: "Under way for Stickney Yards",
       },
     };
     const r3 = render(TacsimPortModals, { props: { app: appWay, onCmd } });

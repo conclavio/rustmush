@@ -5028,8 +5028,6 @@ describe("quest command palette route, step and cycle shortcuts", () => {
       progressPermille: 0,
       etaIcDays: "1",
       etaRealSeconds: 600,
-      etaUtc: "",
-      summary: "Departing for Stickney Yards",
     };
     app.paletteQuery("/");
     expect(app.paletteEntries.some((e) => e.label.includes("Cleared for Stickney Yards"))).toBe(true);

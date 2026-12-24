@@ -98,13 +98,11 @@ export interface PortVoyageSnapshot {
   leg: number;
   legs: number;
   etaIcDays: string;
-  etaUtc: string | null;
   etaRealSeconds?: number | null;
   progressPermille?: number;
   capturedAtMs?: number;
   /** Her clearance is filed and the passage cannot begin. Null when the server did not say. */
   isHeld?: boolean | null;
-  summary: string;
 }
 
 export function formatVoyageRealCountdown(seconds: number): string {
@@ -905,7 +903,6 @@ export function decodePortTradeFeed(
       const leg = Math.trunc(asNum(vObj["leg"], 0));
       const legs = Math.trunc(asNum(vObj["legs"], 0));
       const etaIcDays = asStr(vObj["eta_ic_days"]);
-      const etaUtc = asStr(vObj["eta_utc"]) || null;
       const rawReal = vObj["eta_real_seconds"];
       const etaRealSeconds =
         typeof rawReal === "number" && Number.isFinite(rawReal) && rawReal >= 0
@@ -915,11 +912,6 @@ export function decodePortTradeFeed(
         0,
         Math.min(1000, Math.trunc(asNum(vObj["progress_permille"], 0))),
       );
-      const summary =
-        asStr(vObj["summary"]) ||
-        (status === "departing"
-          ? `Cleared for ${destination}`
-          : `→ ${destination}${legs > 0 ? ` (${leg}/${legs})` : ""}${etaIcDays ? ` · ETA ${etaIcDays}d` : ""}${etaUtc ? ` (~${etaUtc})` : ""}`);
       voyage = {
         status,
         origin,
@@ -927,12 +919,10 @@ export function decodePortTradeFeed(
         leg,
         legs,
         etaIcDays,
-        etaUtc,
         etaRealSeconds,
         progressPermille,
         capturedAtMs: Date.now(),
         isHeld: typeof vObj["is_held"] === "boolean" ? vObj["is_held"] : null,
-        summary,
       };
     } else if (asBool(hullObj["docked"], false) || ("voyage" in hullObj && hullObj["voyage"] === null)) {
       voyage = null;

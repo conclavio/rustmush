@@ -111,11 +111,19 @@ describe("a voyage without a line of text", () => {
     const { hull_id } = shipOf("on the first leg");
     await says({ ...shipOf("stopped on the way"), hull_id });
     expect(line()).toBe("Stopped, at no port and on no passage");
-    expect(tacsim.recentArrivalPort).toBeNull();
+    // The view stays outside, and what flew her is for the frames of her bridge to say.
+    expect([tacsim.recentArrivalPort, tacsim.orbitalCruiseView, tacsim.spaceFlightMode]).toEqual([null, true, null]);
     // Then she is towed in.
     await says(shipOf("docked"));
     expect(line()).toBe("Docked at Stickney Yards");
     expect(tacsim.recentArrivalPort).toBe("Stickney Yards");
+  });
+
+  it("makes no departure of a ship that staff take from her berth", async () => {
+    const { tacsim, says, line } = await aboard(shipOf("docked"));
+    await says({ ...shipOf("stopped on the way"), hull_id: "#411" });
+    expect(line()).toBe("Stopped, at no port and on no passage");
+    expect([tacsim.orbitalCruiseView, tacsim.departureStartedAtMs]).toEqual([false, null]);
   });
 
   it("shows the ship that the player is aboard, and not the docked one that they own", async () => {
