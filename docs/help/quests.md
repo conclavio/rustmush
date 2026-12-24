@@ -29,7 +29,8 @@ has something for you now. When more than one fits, you see the first of these:
   ?   You can finish a quest with them.
   !   They have a quest to offer you.
   ?   They can record the next step of a quest (drawn dimmer than the first).
-  $   They want passage on a ship. `+passage/offer <person>` asks for their fare.
+  $   They want passage on your ship, which is docked here.
+      `+passage/offer <person>` asks for their fare.
   #   They are crew for hire. `+sortie/crew` prints their terms.
 
 A mark goes when somebody else takes the passenger or the hand. A quest that is

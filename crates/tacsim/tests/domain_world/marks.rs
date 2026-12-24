@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use support::{mark_over, pull_feed};
 
 /// The room ids and the marks of the frames that `events` push to `reader`.
-fn pushed(events: &[(Audience, OutputEvent)], reader: ObjId) -> Vec<Value> {
+pub(super) fn pushed(events: &[(Audience, OutputEvent)], reader: ObjId) -> Vec<Value> {
     events
         .iter()
         .filter_map(|(audience, event)| match event {
@@ -158,9 +158,9 @@ fn the_marks_come_with_the_room_and_again_after_a_restart() {
     assert_eq!(marked(&frames[0]), 0, "{frames:?}");
     write(&mut rig, quests);
 
-    // A restart changes no mark: the first tick sends the frame that was there before.
-    rig = reboot(rig, &[reader]);
-    let (events, _) = fire(&mut rig);
+    // A restart changes no mark: the frame that was there before comes with the connection.
+    rig = reboot(rig, &[]);
+    let events = rig.tw.connect(reader);
     assert_eq!(pushed(&events, reader).last(), Some(&frame));
     let again = pull_feed(&mut rig.tw, reader, "tacsim.marks", json!({}));
     assert_eq!(again, frame);

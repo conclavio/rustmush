@@ -534,11 +534,11 @@ no sections and no parameters. A sample is `web/src/lib/fixtures/port/tacsim_mar
 
 | Key | Meaning |
 | --- | --- |
-| `room_id` | The room that the marks are about. The frame can come before the view of that room or after it, so draw the marks only while the player is there. |
+| `room_id` | The room that the marks are about. The frame can come before the view of that room or after it, so draw the marks only while that room is shown. Keep the frame when another room is shown, as after a `look` at a room elsewhere: the server does not send it again until something in it changes. |
 | `marks` | One row for each person who has something. A person without a row has nothing. The whole list comes each time. |
 | `marker` | What they have, the first of these that fits: `turn_in`, `available`, `in_progress` (quests), `passenger` (work), `crew_hire` (a person for hire). |
 | `title` | The quest's title, or a line about the service. |
-| `command` | What the mark leads to. The server makes the mark from the check of this command, so it is not refused at that moment. A `passenger` mark is the exception for now: it does not ask whether the player has a ship alongside, and `+passage/offer` does. |
+| `command` | What the mark leads to. The server makes the mark from the check of this command, so it is not refused at that moment. |
 | `count` | How many quests of this kind they have. 1 for a service. |
 | `quest_key`, `category` | Of the first quest. Missing for a service. |
 

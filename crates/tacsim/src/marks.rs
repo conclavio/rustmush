@@ -97,7 +97,7 @@ fn frame(ctx: &impl QuestReads, reader: ObjId) -> Value {
                     "quest_key": quest.key,
                     "category": quest.category,
                 })
-            } else if let Some(line) = passage_offered(ctx, npc) {
+            } else if let Some(line) = passage_offered(ctx, reader, npc) {
                 json!({
                     "marker": "passenger",
                     "title": line,
@@ -125,9 +125,15 @@ fn frame(ctx: &impl QuestReads, reader: ObjId) -> Value {
     })
 }
 
-/// The passage that `npc` wants, in a line.
-fn passage_offered(ctx: &impl Reads, npc: ObjId) -> Option<String> {
-    crate::port::passenger::board::awaiting_passage_summary(ctx.world(), npc)
+/// The passage that `npc` wants from `reader`, in a line.
+fn passage_offered(ctx: &impl Reads, reader: ObjId, npc: ObjId) -> Option<String> {
+    use crate::port::passenger::{may_offer, port_title, traveller};
+    may_offer(ctx, reader, npc).ok()?;
+    let to = traveller(ctx.world(), npc)?.destination;
+    Some(format!(
+        "Seeking paid passage to {}",
+        port_title(ctx.world(), &to)
+    ))
 }
 
 /// Send `reader` their marks, unless they have them.

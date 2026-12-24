@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use crate::port::families::PortHandles;
-use crate::port_tick::port_error;
+use crate::port_tick::{Reads, port_error};
 use crate::surface::act::{offer_draft_with_revisions, parameter, self_query};
 use mush_core::mechanics::OwnerId;
 use mush_core::{
@@ -223,39 +223,26 @@ fn listed(
         })
         .collect()
 }
-pub fn get(ctx: &Ctx<'_>, id: u64) -> Result<Option<Booking>, String> {
+pub fn get(ctx: &impl Reads, id: u64) -> Result<Option<Booking>, String> {
     let h = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .ok_or("passenger service unavailable")?;
-    checked_receipt(
-        ctx.action_state(&h.families.passengers, &BookingKey(id)),
-        id,
-    )
+    checked_receipt(ctx.record(&h.families.passengers, &BookingKey(id)), id)
 }
-fn index(ctx: &Ctx<'_>) -> Result<Option<BookingIndex>, String> {
+fn index(ctx: &impl Reads) -> Result<Option<BookingIndex>, String> {
     let h = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .ok_or("passenger service unavailable")?;
-    checked_index(ctx.action_state(&h.families.passenger_index, &0_u8))
+    checked_index(ctx.record(&h.families.passenger_index, &0_u8))
 }
-pub fn list(ctx: &Ctx<'_>) -> Result<Vec<Booking>, String> {
+pub fn list(ctx: &impl Reads) -> Result<Vec<Booking>, String> {
     listed(index(ctx)?, |id| get(ctx, id))
 }
 /// [`list`] from a read-only hook, for `port.fleet`: `+passage` and the feed refuse the same books.
 pub(crate) fn list_in(hook: &HookReadContext<'_>) -> Result<Vec<Booking>, String> {
-    let h = hook
-        .world()
-        .module_state::<PortHandles>()
-        .ok_or("passenger service unavailable")?;
-    let index = checked_index(hook.action_state(&h.families.passenger_index, &0_u8))?;
-    listed(index, |id| {
-        checked_receipt(
-            hook.action_state(&h.families.passengers, &BookingKey(id)),
-            id,
-        )
-    })
+    list(hook)
 }
 /// A display-only projection. Authoritative callers must read the typed family.
 pub fn refresh(ctx: &mut Ctx<'_>) -> Result<Vec<Booking>, String> {

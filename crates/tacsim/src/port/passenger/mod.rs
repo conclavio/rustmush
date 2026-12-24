@@ -85,7 +85,7 @@ pub(crate) fn traveller(w: &World, npc: ObjId) -> Option<TravellerDef> {
     Some(def)
 }
 
-pub(crate) use commands::register;
+pub(crate) use commands::{may_offer, register};
 pub(crate) use movement::{agents, step, tick, transition_allowed};
 pub(crate) use movement::{at_station, station_rooms};
 pub(crate) use movement::{board_person, walk};
