@@ -46233,7 +46233,7 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+build/status", isSilent: true);
+                coord.RecordOutboundPendingParsers("+enduser", isSilent: true);
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46496,11 +46496,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — silent builder query must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+build/status", isSilent: true);
+                // B-189: Per-family silent isolation — silent end-user register query must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+enduser", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent builder window");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent end-user register window");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{
