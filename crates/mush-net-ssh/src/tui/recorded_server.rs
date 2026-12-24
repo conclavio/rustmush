@@ -65,7 +65,7 @@ impl RecordedServer {
         let mut frames: BTreeMap<_, _> = ["industry", "finance", "fleet", "operations", "network"]
             .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
             .into();
-        for name in ["scenes", "intel", "party", "home"] {
+        for name in ["scenes", "intel", "party", "home", "campaign"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }
         frames.insert("atlas.travel".to_owned(), sample("atlas_travel.json"));

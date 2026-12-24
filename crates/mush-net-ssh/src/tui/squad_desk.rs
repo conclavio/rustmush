@@ -1,11 +1,10 @@
 //! **Squad & Operations desk** (`Ctrl+B`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 units CL.40, CL.38a, CL.56 and CL.57a): the corridor relays with what
-//!   they cost, the orders and reports that the player sent or got, the receipts of their private sales, their
-//!   character notes, their parties, homes, billets, fields and rigs, their journey, their watch and what they
-//!   hold.
-//! - **As the words of a command**, until their own units move them: the seats, the relay foundry and the
-//!   muster.
+//! - **From the game's feeds** (doc 53 units CL.40, CL.38a, CL.56, CL.57a and CL.58): the corridor relays with
+//!   what they cost, the orders and reports that the player sent or got, the receipts of their private sales,
+//!   their character notes, their parties, homes, billets, fields and rigs, their journey, their watch and what
+//!   they hold, the seats that are offered to them, and the muster of an operation.
+//! - **As the words of a command**, until its own unit moves it: the relay foundry and the relief cruiser.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -24,6 +23,9 @@ mod fields;
 mod homes;
 mod parties;
 mod rigs;
+mod seats;
+#[cfg(test)]
+mod seats_tests;
 mod travel;
 #[cfg(test)]
 mod travel_tests;
@@ -38,6 +40,8 @@ const OPERATIONS: &str = "port.operations";
 const PARTY: &str = "party";
 const HOME: &str = "home";
 const TRAVEL: &str = "atlas.travel";
+const CAMPAIGN: &str = "campaign";
+const FLEET: &str = "port.fleet";
 
 /// A tab of the Squad & Operations desk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -75,12 +79,11 @@ impl DeskTab for SquadDeskTab {
         }
     }
 
-    /// Each of these goes with the unit of its desk: 53c CL.58 and CL.59.
+    /// This goes with the unit of its desk: 53c CL.59.
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
-            Self::Party | Self::LogLaw | Self::QuartersRelay | Self::FieldRigs => &[],
-            Self::TravelCommand => &["+seat/list"],
             Self::FoundryMuster => &["+relayfleet"],
+            _ => &[],
         }
     }
 
@@ -94,7 +97,7 @@ impl DeskTab for SquadDeskTab {
         }
     }
 
-    fn shows(self, _opened: Option<&str>) -> Vec<PortSections> {
+    fn shows(self, opened: Option<&str>) -> Vec<PortSections> {
         match self {
             Self::Party => vec![PortSections::new(PARTY, &["parties", "invitations"])],
             Self::FieldRigs => vec![PortSections::new(
@@ -108,6 +111,7 @@ impl DeskTab for SquadDeskTab {
             ],
             Self::TravelCommand => vec![
                 PortSections::new(TRAVEL, &["journey", "watch"]),
+                PortSections::new(CAMPAIGN, &["seats"]),
                 PortSections {
                     params: every_envelope(),
                     ..PortSections::new(NETWORK, &["envelopes"])
@@ -117,11 +121,21 @@ impl DeskTab for SquadDeskTab {
                 PortSections::new(NETWORK, &["law_receipts"]),
                 PortSections::new(OPERATIONS, &["notes"]),
             ],
-            Self::FoundryMuster => Vec::new(),
+            Self::FoundryMuster => {
+                let mut shown = vec![
+                    PortSections::new(CAMPAIGN, &["operations"]),
+                    PortSections::new(FLEET, &["hulls"]),
+                ];
+                shown.extend(opened.map(|operation| PortSections {
+                    params: seats::of_operation(operation),
+                    ..PortSections::new(CAMPAIGN, &["muster"])
+                }));
+                shown
+            }
         }
     }
 
-    fn lines<'a>(self, feeds: DeskFeeds<'a>, _opened: Option<&str>) -> Vec<DeskLine<'a>> {
+    fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
         match self {
             Self::Party => parties::lines(feeds),
             Self::FieldRigs => {
@@ -137,6 +151,7 @@ impl DeskTab for SquadDeskTab {
             }
             Self::TravelCommand => {
                 let mut lines = travel::lines(feeds);
+                lines.extend(seats::lines(feeds));
                 lines.extend(envelopes(feeds));
                 lines
             }
@@ -145,14 +160,16 @@ impl DeskTab for SquadDeskTab {
                 lines.extend(notes(feeds));
                 lines
             }
-            Self::FoundryMuster => Vec::new(),
+            Self::FoundryMuster => seats::muster_lines(feeds, opened),
         }
     }
 
     fn ran_out(self, feeds: DeskFeeds<'_>) -> Option<i64> {
-        (self == Self::Party)
-            .then(|| parties::ran_out(feeds))
-            .flatten()
+        match self {
+            Self::Party => parties::ran_out(feeds),
+            Self::TravelCommand => seats::ran_out(feeds),
+            _ => None,
+        }
     }
 }
 
@@ -211,22 +228,14 @@ const QUARTERS_RELAY_ACTIONS: [DeskAction; 2] = [
     },
 ];
 
-const TRAVEL_COMMAND_ACTIONS: [DeskAction; 2] = [
-    DeskAction {
-        label: "Intercept Traveler...",
-        command: "+intercept ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Accept / Activate Seat...",
-        command: "+seat/accept ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-];
+const TRAVEL_COMMAND_ACTIONS: [DeskAction; 1] = [DeskAction {
+    label: "Intercept Traveler...",
+    command: "+intercept ",
+    prefill_only: true,
+    confirm_required: false,
+}];
 
-const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 8] = [
+const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 6] = [
     DeskAction {
         label: "Open Relay Pair Foundry",
         command: "+relaypair",
@@ -260,18 +269,6 @@ const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 8] = [
     DeskAction {
         label: "Consent Fleet Charter...",
         command: "+relayfleet/consent ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Inspect Operation Muster...",
-        command: "+muster ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Lock Operation Muster...",
-        command: "+muster/lock ",
         prefill_only: true,
         confirm_required: false,
     },
@@ -668,7 +665,7 @@ mod tests {
         }
     }
 
-    /// The desk with the cursor on the first order. The journey and the watch stand above it.
+    /// The desk with the cursor on the first order. The journey, the watch and the seats stand above it.
     fn orders(server: &mut RecordedServer) {
         desk(server, b"4");
         super::unit_tests::go_to(server, "<- #2");
@@ -679,8 +676,9 @@ mod tests {
         &mut network["envelopes"]["rows"][at]
     }
 
-    /// The done test of CL.40, CL.56 and CL.57a: the notes, the receipts, the relays, the homes, the journey, the watch and
-    /// the orders send no command. What still goes out belongs to the seats beside them, a unit of its own (53c CL.58).
+    /// The done test of CL.40, CL.56, CL.57a and CL.58: the notes, the receipts, the relays, the homes, the journey, the
+    /// watch, the seats, the orders and the muster send no command. What still goes out belongs to the relief cruiser
+    /// beside the muster, a unit of its own (53c CL.59).
     #[test]
     fn the_tabs_that_read_feeds_send_no_command_for_them() {
         let mut server = RecordedServer::new();
@@ -704,13 +702,24 @@ mod tests {
         );
         server.press(b"4");
         server.pass(ANSWERED);
-        assert_eq!(server.commands, ["+seat/list"]);
+        assert_eq!(server.commands, [""; 0]);
         let every = json!({ "sections": ["envelopes"], "include_terminal_envelopes": true });
         assert_eq!(
             asked(&mut server),
             [
                 ("atlas.travel", json!({ "sections": ["journey", "watch"] })),
+                ("campaign", json!({ "sections": ["seats"] })),
                 ("port.network", every),
+            ]
+        );
+        server.press(b"5");
+        server.pass(ANSWERED);
+        assert_eq!(server.commands, ["+relayfleet"]);
+        assert_eq!(
+            asked(&mut server),
+            [
+                ("campaign", json!({ "sections": ["operations"] })),
+                ("port.fleet", json!({ "sections": ["hulls"] })),
             ]
         );
     }
@@ -783,7 +792,6 @@ mod tests {
                 "an unidentified sender",
                 "\"Load the passengers first.\"",
                 "contact d1d1d1d1d1d1",
-                "-> #1",
                 "Enter: Acknowledge",
             ],
         );
@@ -1080,12 +1088,7 @@ mod tests {
 
     #[test]
     fn t10_no_refresh_or_single_enter_mutates() {
-        const READ_ONLY_ALLOWLIST: &[&str] = &[
-            "+seat/list",
-            "+relay/outbox",
-            "+relay/receipts",
-            "+relayfleet",
-        ];
+        const READ_ONLY_ALLOWLIST: &[&str] = &["+relay/outbox", "+relay/receipts", "+relayfleet"];
         // B-140: verbs the server refuses without an argument (`tacsim::surface::hull::USAGE`,
         // `mush_atlas::travel_cmd::cmd_intercept`). None may be sent bare.
         const NEVER_BARE: &[&str] = &["+hull/box", "+intercept"];

@@ -1,0 +1,202 @@
+//! The seats of an operation and its muster, of the Squad desk against the recorded server (doc 53 unit CL.58).
+
+#![cfg(test)]
+
+use serde_json::json;
+
+use super::super::recorded_server::{ANSWERED, RecordedServer};
+use super::unit_tests::{asked, frame, go_to, hides, shows};
+use super::*;
+
+/// The desk on tab `number`, at the time of the sample.
+fn desk(server: &mut RecordedServer, number: &[u8]) {
+    super::unit_tests::desk(server, number);
+    server.app.set_clock(|| 16);
+}
+
+fn row<'a>(server: &'a mut RecordedServer, section: &str, at: usize) -> &'a mut Value {
+    &mut frame(server, CAMPAIGN)[section]["rows"][at]
+}
+
+#[test]
+fn a_seat_names_the_unit_the_npc_and_the_task_and_has_the_one_act_of_its_state() {
+    let mut server = RecordedServer::new();
+    // Its offer has lapsed long ago, and whoever drives it can still leave it.
+    row(&mut server, "seats", 0)["expires_ic"] = json!(0);
+    desk(&mut server, b"4");
+    for (seat, says, asks, sends) in [
+        (
+            "you drive it",
+            &["Whoever has it directs Ace.", "Seat 1 of operation #1."][..],
+            "give up your seat at Tank · pilot for good",
+            "+seat/leave",
+        ),
+        (
+            "yours, not active yet",
+            &["Whoever has it directs Duce.", "The offer runs out in 1d."],
+            "activate the seat at Jeep · pilot, and give up your seat at Tank · pilot for good",
+            "+seat/activate op1/seat2",
+        ),
+        (
+            " open",
+            &["The task: hold the refinery", "Seat 4 of operation #1."],
+            "accept the seat at Jeep · pilot",
+            "+seat/accept op1/seat4",
+        ),
+    ] {
+        go_to(&mut server, seat);
+        shows(&mut server, says);
+        server.press(b"\r");
+        assert_eq!(server.commands, [""; 0], "{seat}");
+        shows(&mut server, &[&format!("Press Enter again to {asks}")]);
+        server.press(b"\r");
+        assert_eq!(server.commands, [sends]);
+        server.pass(ANSWERED);
+        server.commands.clear();
+    }
+    // Somebody else has this one.
+    go_to(&mut server, " taken");
+    hides(&mut server, &["│Enter: ", "No such seat.", "runs out"]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [""; 0]);
+
+    // Without a seat that is driven nothing is given up.
+    frame(&mut server, CAMPAIGN)["seats"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    asked(&mut server);
+    server.change(&["campaign/seats"]);
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), [(CAMPAIGN, json!(["seats"]))]);
+    go_to(&mut server, "yours, not active yet");
+    shows(&mut server, &["Enter: Activate the seat at Jeep · pilot"]);
+    hides(&mut server, &["give up"]);
+}
+
+#[test]
+fn an_offer_that_has_run_out_is_asked_for_once() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"4");
+    // 28 IC days are 28 hours.
+    server.app.set_clock(|| 16 + 100_799);
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), []);
+    server.app.set_clock(|| 16 + 100_800);
+    server.pass(ANSWERED);
+    let again = asked(&mut server);
+    assert!(again.contains(&(CAMPAIGN, json!(["seats"]))), "{again:?}");
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), []);
+    assert_eq!(server.commands, [""; 0]);
+}
+
+#[test]
+fn the_muster_is_of_the_operation_that_is_chosen_from_the_list() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"5");
+    let text = super::unit_tests::list(&server, SquadDeskTab::FoundryMuster);
+    // It lists none of the notices.
+    assert!(!text.contains("Operation #5") && !text.contains("Operation #6"));
+    go_to(&mut server, "Operation #1:");
+    shows(
+        &mut server,
+        &["Enter: Show its muster", "2 units in it, 2 of them yours."],
+    );
+    server.press(b"\r");
+    server.pass(ANSWERED);
+    let request = server.asked.pop().unwrap();
+    let muster = json!({ "operation": 1, "sections": ["muster"] });
+    assert_eq!((request.feed, request.params), (CAMPAIGN, muster));
+    go_to(&mut server, "Lock Roster");
+    shows(
+        &mut server,
+        &[
+            "Muster of Operation #1",
+            "roster open, 1 vacancy",
+            "Tank · pilot: a human-directed NPC",
+            "Jeep · gunner: vacant",
+        ],
+    );
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0]);
+    shows(
+        &mut server,
+        &["Press Enter again to lock the roster of operation #1 for good (+muster/lock op1)"],
+    );
+    frame(&mut server, CAMPAIGN)["muster"]["is_locked"] = json!(true);
+    server.press(b"\r");
+    assert_eq!(server.commands, ["+muster/lock op1"]);
+    server.pass(ANSWERED);
+    shows(&mut server, &["roster locked, 1 vacancy"]);
+    hides(&mut server, &["Lock Roster\n", "  Lock Roster "]);
+
+    // It goes with its operation.
+    row(&mut server, "operations", 2)["state"] = json!("resolved");
+    server.change(&["campaign/operations"]);
+    server.pass(ANSWERED);
+    hides(&mut server, &["Muster of Operation #1", "Operation #1:"]);
+}
+
+#[test]
+fn the_ship_that_the_player_commands_is_committed_to_an_operation_of_their_own() {
+    let mut server = RecordedServer::new();
+    desk(&mut server, b"5");
+    let text = super::unit_tests::list(&server, SquadDeskTab::FoundryMuster);
+    // Not to the one that somebody else declared.
+    assert_eq!(text.matches("Commit the Passenger Moth").count(), 3);
+    go_to(&mut server, "Commit the Passenger Moth to operation #3");
+    shows(&mut server, &["That operation is no longer taking units."]);
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [""; 0]);
+    go_to(&mut server, "Commit the Passenger Moth to operation #1");
+    shows(
+        &mut server,
+        &["The Passenger Moth, which you command, is not in it."],
+    );
+    server.press(b"\r\r");
+    assert_eq!(server.commands, ["@op/join op1=#430"]);
+
+    row(&mut server, "operations", 2)["units"] =
+        json!([{ "id": "#430", "name": "Passenger Moth" }]);
+    server.pass(ANSWERED);
+    hides(&mut server, &["Commit the Passenger Moth to operation #1"]);
+}
+
+#[test]
+fn what_is_not_said_of_a_seat_or_a_muster_is_unknown() {
+    let mut server = RecordedServer::new();
+    let campaign = frame(&mut server, CAMPAIGN);
+    campaign["seats"] = json!({ "rows": [{}, { "state": "open" }] });
+    campaign["operations"] =
+        json!({ "rows": [{ "lens": "plan", "id": 1, "units": [], "terms": null }] });
+    campaign["muster"] = json!({ "slots": { "rows": [] } });
+    desk(&mut server, b"4");
+    go_to(&mut server, "open");
+    shows(
+        &mut server,
+        &[
+            "The server did not say whether you can.",
+            "Whoever has it directs unknown.",
+            "The task: unknown",
+            "The offer runs out at an unknown time.",
+        ],
+    );
+    server.press(b"5");
+    server.pass(ANSWERED);
+    go_to(&mut server, "Operation #1:");
+    shows(&mut server, &["unknown units in it, 0 of them yours."]);
+    server.press(b"\r");
+    server.pass(ANSWERED);
+    shows(
+        &mut server,
+        &[
+            "roster: unknown, unknown vacancies",
+            "None of your units is in it.",
+        ],
+    );
+    server.commands.clear();
+    go_to(&mut server, "Lock Roster");
+    server.press(b"\r\r");
+    assert_eq!(server.commands, [""; 0]);
+}

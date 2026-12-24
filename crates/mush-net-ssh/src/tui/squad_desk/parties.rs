@@ -58,7 +58,12 @@ pub(super) fn name(person: Option<&Value>) -> String {
 
 /// The number of a person for a command.
 pub(super) fn number(person: &Value) -> Option<&str> {
-    let id = person["id"].as_str()?;
+    number_in(&person["id"])
+}
+
+/// The same for the number itself.
+pub(super) fn number_in(id: &Value) -> Option<&str> {
+    let id = id.as_str()?;
     let digits = id.strip_prefix('#')?;
     (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some(id)
 }

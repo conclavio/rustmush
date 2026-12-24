@@ -731,8 +731,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+operation",
     "+enduser",
     "+enduser/show",
-    "+seat/list",
-    "+crewcall/list",
     "+claim/list",
     "+registry",
     "+build/status",

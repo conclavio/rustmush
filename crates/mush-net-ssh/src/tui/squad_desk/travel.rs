@@ -39,14 +39,14 @@ pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
 }
 
 /// The clocks of an answer, and the seconds since then.
-struct Clock {
+pub(super) struct Clock {
     now_ic: Option<i64>,
     now_utc: Option<i64>,
     passed: i64,
 }
 
 impl Clock {
-    fn of(section: &Section, now: i64) -> Self {
+    pub(super) fn of(section: &Section, now: i64) -> Self {
         let header = section.frame();
         let now_utc = header["now_utc"].as_i64();
         Self {
@@ -57,7 +57,7 @@ impl Clock {
     }
 
     /// The real seconds until a moment of the IC clock.
-    fn to_ic(&self, at: &Value) -> Option<i64> {
+    pub(super) fn to_ic(&self, at: &Value) -> Option<i64> {
         let left = at.as_i64()?.saturating_sub(self.now_ic?);
         Some(left.div_euclid(IC_RATE).saturating_sub(self.passed))
     }
