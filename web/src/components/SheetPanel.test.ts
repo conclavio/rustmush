@@ -514,7 +514,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(vcLow.textContent).toContain("Low fuel 10/50t (+40t)");
     expect(vcLow.textContent).toContain("Low stores 2/5d (+3d)");
     expect(vcLow.textContent).toContain("~4h 08m real");
-    expect(vcLow.textContent).toContain("Cargo ~9900cr");
+    expect(vcLow.textContent).toContain("Cargo ~10400cr");
     rLow.unmount();
 
     const rOk = render(SheetPanel, { props: { app: makeApp(55_000, 10) } });
@@ -523,7 +523,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(vcOk.textContent).toContain("[RUN +SHIP/PLAN]");
     expect(vcOk.textContent).toContain("Empty hull: Fuel 55/50t · Stores 10/5d");
     expect(vcOk.textContent).toContain("~4h 08m real");
-    expect(vcOk.textContent).toContain("Cargo ~9900cr");
+    expect(vcOk.textContent).toContain("Cargo ~10400cr");
     rOk.unmount();
 
     const rVoy = render(SheetPanel, {
@@ -546,7 +546,7 @@ describe("SheetPanel guided corridor tour summary", () => {
     expect(vcVoy.classList.contains("voyage")).toBe(true);
     expect(vcVoy.textContent).toContain("Under Way");
     expect(vcVoy.textContent).toContain("Stickney Yards");
-    expect(vcVoy.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~9900cr)");
+    expect(vcVoy.textContent).toContain("Hauling 30t Metals + 10t Water Ice (~10400cr)");
     rVoy.unmount();
   });
 

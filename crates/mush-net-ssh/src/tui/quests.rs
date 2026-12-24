@@ -856,7 +856,7 @@ const KNOWN_TRADE_COMMODITIES: [(&str, &[&str]); 10] = [
     ("metals", &["metals"]),
 ];
 
-const KNOWN_DESTINATIONS: [(&str, &str, &[&str]); 13] = [
+pub(super) const KNOWN_DESTINATIONS: [(&str, &str, &[&str]); 13] = [
     (
         "stickney",
         "Stickney Yards",

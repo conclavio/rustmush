@@ -55,10 +55,7 @@ namespace TacSim.Tests
             Assert.AreEqual(2, plan.AffordableFleetCount); // Prospector 6,400cr + Tender 8,800cr
             Assert.IsTrue(plan.CanAffordTender);
             Assert.AreEqual(880000L, plan.TenderUpfrontMinor);
-            Assert.AreEqual(15, plan.TenderServiceReachMeters);
             Assert.AreEqual("ceres_full_support_ready", plan.Status);
-            Assert.AreEqual("+sortie/crew", plan.CheckCrewCommand);
-            Assert.AreEqual("+tv", plan.CheckTvCommand);
 
             var lowPlan = TacSimEconomyParsers.BuildSortieCrewAndSupportAdvisor(BuildWavePWTradeFixture("ceres", 300000L));
             Assert.AreEqual("ceres_crew_ready", lowPlan.Status);
@@ -78,15 +75,12 @@ namespace TacSim.Tests
             var divert = TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(
                 BuildWavePWTradeFixture("ceres", 500000L, true, 3500L, 400L, 0L),
                 bayReport);
-            Assert.AreEqual(150000L, divert.ReleaseFeeMinor);
             Assert.AreEqual(400L, divert.LockerDailyRentMinor);
             Assert.AreEqual(2800L, divert.LockerRent7dMinor);
             Assert.AreEqual(120000L, divert.LaborQuoteMinor);
             Assert.AreEqual(100000L, divert.StickneyLaborMinor);
             Assert.AreEqual(20000L, divert.StickneyLaborSavingsMinor);
             Assert.AreEqual("divert_stickney_saves", divert.Status);
-            Assert.AreEqual("+bay ship", divert.CheckBayCommand);
-            Assert.AreEqual("+locker", divert.CheckLockerCommand);
             Assert.AreEqual("+ship/plan stickney", divert.PlanWorkshopPortCommand);
 
             var arrearsPlan = TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(
@@ -98,7 +92,6 @@ namespace TacSim.Tests
             var lunaPlan = TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(
                 BuildWavePWTradeFixture("luna", 300000L, false, 0L, 0L, 0L));
             Assert.AreEqual("no_local_workshop", lunaPlan.Status);
-            Assert.AreEqual(0, lunaPlan.LocalWorkshopBerths);
             Assert.IsEmpty(lunaPlan.PlanWorkshopPortCommand, "Luna clears no ship for a port with a workshop at a known rate.");
         }
 

@@ -186,7 +186,20 @@ What ties it to the web client: `crates/tacsim/tests/support/studio_twin_parity.
 `web/src/lib/fixtures/trade_twin_parity.json` hold both clients to the same numbers. Both tests lay
 `studio_gun_parity.json`, `studio_unit_parity.json` and then `studio_healer_parity.json`, from the same
 folder, over the first file: their answers for the gun tools, the unit and hull tools, the audits and the
-healers replace the older ones. No Rust code reads them, so both clients can be wrong together.
+healers replace the older ones. Of the studio's files Rust reads two sections, so in the rest both clients
+can be wrong together.
+
+The trade planners take the server's own figures from `web/src/lib/tacsim/reference.json`, which the web reads
+too: goods, recipes, hulls, the ports' posted prices, routes and constants. `TacSimReference.cs` reads it, in the
+editor from the repository and in a player from the copy that the builder puts among the fallback packs. After a
+change to a pack or a constant that is in it, the test `client_reference` in `crates/tacsim` fails until the file
+is written again:
+
+```sh
+TACSIM_BLESS=1 cargo test -p tacsim --lib client_reference
+```
+
+`trade_twin_parity.json` is held to the server's rules by the same test module.
 
 The studio's gun tools read their figures from a copy of the shipped gun, ammunition, space mount and
 unit packs, in `TacSimShippedGunPacks.cs`. After a change to those packs, run

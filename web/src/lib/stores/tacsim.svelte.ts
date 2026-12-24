@@ -114,6 +114,7 @@ import {
   venueNamed,
   TACSIM_CONTENT_FEED,
   type GoodItemDef,
+  type PassageHere,
   type PendingQuoteLatch,
   type PortListingRow,
   type PortTradeSnapshot,
@@ -621,7 +622,7 @@ export class TacsimPortStore {
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
   coopSuggestedHull = $state<string>(suggestUniqueHullName());
-  selectedDestination = $state<string>(CORRIDOR_DESTINATIONS[1]?.id ?? "stickney");
+  selectedDestination = $state<string>("stickney");
   selectedQtyPreset = $state<number | "max">(1);
 
   /** Latest decoded `RoomView` & `ambient`. */
@@ -1826,7 +1827,7 @@ export class TacsimPortStore {
   }
 
   /** The sky chart as last read: the port it is of, and the ports that one clears for. */
-  #chart: { port: string; venues: readonly string[] } | null = null;
+  #chart: { port: string; venues: readonly string[]; to: Record<string, PassageHere> } | null = null;
   /** The port and the room that the chart was last asked for, so that each asks once. */
   #chartAskedFor: string | null = null;
 
@@ -1835,10 +1836,14 @@ export class TacsimPortStore {
 
   observeSkyChart(frame: ChartFrame): void {
     this.icClock = { icNow: frame.chart.ic_now };
-    this.#chart = {
-      port: venueNamed(frame.chart.vantage.port)?.id ?? "",
-      venues: frame.chart.routes.map((route) => route.venue),
-    };
+    const { vantage, routes } = frame.chart;
+    const to: Record<string, PassageHere> = {};
+    for (const route of routes) {
+      const passage = route.loaded ?? route.empty;
+      // The server counts the stores of all aboard, each the same days.
+      if (passage) to[route.venue] = { secs: passage.total_s, soloDays: passage.crew_days / Math.max(1, vantage.occupants) };
+    }
+    this.#chart = { port: venueNamed(vantage.port)?.id ?? "", venues: routes.map((route) => route.venue), to };
     this.trade = this.#withClearedVenues(this.trade);
   }
 
@@ -1853,7 +1858,7 @@ export class TacsimPortStore {
     if (here !== null && !known && this.#chartAskedFor !== asking && this.#hooks.hasPanel(SKY_CHART_FEED)) {
       if (this.#hooks.subscribePanel(SKY_CHART_FEED)) this.#chartAskedFor = asking;
     }
-    return { ...trade, clearedVenues: known ? this.#chart!.venues : null };
+    return { ...trade, clearedVenues: known ? this.#chart!.venues : null, passages: known ? this.#chart : null };
   }
 
   observePortTrade(data: unknown): void {

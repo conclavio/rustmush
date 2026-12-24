@@ -105,7 +105,6 @@ namespace TacSim.Tests
             Assert.AreEqual("Mass", lk.BindingConstraint);
             Assert.AreEqual(1000L, lk.DailyRentMinor);
             Assert.AreEqual(80, lk.BreakEvenHoldDays);
-            Assert.AreEqual("+locker", lk.CheckLockerCommand);
             Assert.IsEmpty(lk.OpenLockerCommand);
 
             var arrearsTrade = BuildTradeFixture(2500L);

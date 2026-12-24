@@ -50,23 +50,18 @@ namespace TacSim.Tests
             var torp = ord.Rows.Find(r => r.RecipeId == "torpedo");
             Assert.IsNotNull(torp);
             Assert.AreEqual(800000L, torp.BatchRefValueMinor);
-            Assert.AreEqual("+works/quote pd_box", ord.QuotePdBoxCommand);
-            Assert.AreEqual("+works/quote torpedo", ord.QuoteTorpedoCommand);
-            Assert.AreEqual("+bay ship", ord.CheckBayCommand);
         }
 
         [Test]
         public void CorridorPassengerDirectoryAdvisor_HighlightsLocalTravelerAndNetMargins()
         {
-            var atCeres = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(BuildWaveQGTradeFixture("ceres"));
+            var atCeres = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(BuildWaveQGTradeFixture("ceres").Charted());
             Assert.AreEqual("local_traveler_available", atCeres.Status);
             Assert.IsNotNull(atCeres.LocalTraveler);
             Assert.AreEqual("Nadia Okafor-Sato", atCeres.LocalTraveler.Name);
-            Assert.AreEqual(18000L, atCeres.LocalTraveler.OpeningNetMarginMinor);
-            Assert.AreEqual(38000L, atCeres.LocalTraveler.MaxNetMarginMinor);
-            Assert.AreEqual(76000L, atCeres.RoundTripMaxNetMinor);
-            Assert.AreEqual("+passage", atCeres.CheckPassageCommand);
-            Assert.AreEqual("+quest", atCeres.CheckQuestCommand);
+            Assert.AreEqual(25000L, atCeres.LocalTraveler.OpeningNetMarginMinor);
+            Assert.AreEqual(45000L, atCeres.LocalTraveler.MaxNetMarginMinor);
+            Assert.AreEqual(100000L, atCeres.RoundTripMaxFareMinor);
             Assert.AreEqual("+ship/plan stickney", atCeres.PlanPassageLegCommand);
 
             var atStickney = TacSimEconomyParsers.BuildCorridorPassengerDirectoryAdvisor(BuildWaveQGTradeFixture("stickney"));

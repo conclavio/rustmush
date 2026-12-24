@@ -45,12 +45,6 @@ namespace TacSim.Tests
             Assert.AreEqual(4, dray.DrayLandableCount);
             Assert.AreEqual(9, dray.CorvetteLandableCount);
             Assert.AreEqual(4, dray.CurrentHullLandableCount);
-            Assert.AreEqual(180, dray.Bodies.Find(b => b.Id == "io").SurfaceMg);
-            Assert.AreEqual(78, dray.Bodies.Find(b => b.Id == "triton").SurfaceMg);
-            Assert.AreEqual(1115, dray.Bodies.Find(b => b.Id == "neptune").SurfaceMg);
-            Assert.AreEqual("+chart", dray.CheckChartCommand);
-            Assert.AreEqual("+ship", dray.CheckShipCommand);
-            Assert.AreEqual("+survey", dray.CheckSurveyCommand);
 
             var corv = TacSimEconomyParsers.BuildOuterSystemBodiesAtlas(BuildWaveQUTradeFixture("corvette"));
             Assert.AreEqual("outer_moons_landable", corv.Status);

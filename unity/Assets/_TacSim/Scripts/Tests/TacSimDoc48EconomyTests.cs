@@ -1730,7 +1730,9 @@ namespace TacSim.Tests
 
                 // 1. Light-delay relay lag calculation scales cleanly across corridor midpoint
                 int midLag = TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("ceres", "stickney", 0.5f);
-                Assert.Greater(midLag, 250);
+                // The orbits are the server's (reference.json), and the web's test has the same two lags.
+                Assert.AreEqual(355, midLag);
+                Assert.AreEqual(118, TacSimTradeAndShipState.ComputeCorridorLightLagSeconds("Rheasilvia Commons", "Ceres Freeport", 0.5f));
                 StringAssert.Contains("m", TacSimTradeAndShipState.FormatLightLagText(midLag));
                 Assert.AreEqual("+42s lag", TacSimTradeAndShipState.FormatLightLagText(42));
 
@@ -3929,6 +3931,16 @@ namespace TacSim.Tests
                     "+mine/drones A 4 strategic_elements",
                     TacSim.Core.TacSimGameCoordinator.ResolveOrbitalMiningCommand("space:mine_drones:4:strategic_elements", "A", true, "A", out _));
 
+                // When a new bulletin has no bid for the chosen ore, it stays chosen, without a price
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true, ""venue"": """",
+                    ""market_bulletins"": { ""published_ic_day"": 41, ""published_ic_secs"": 3542400, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 600.0, 0.1);
+                Assert.AreEqual("Metal Ore (no bid now) | Strategic Ore (no bid now)", hud.Overlays.OrbitalMineFamilyOptionsSnapshot);
+                Assert.AreEqual("strategic_elements", hud.Overlays.SelectedOrbitalMineFamily);
+                StringAssert.Contains("Target: Strategic Ore (no bid now)", hud.Overlays.OrbitalCollarSnapshot);
+
                 // 3. Full hold disables 4x DRONES
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
@@ -4771,6 +4783,13 @@ namespace TacSim.Tests
                 Assert.AreEqual("strategic", requestedFamilies[requestedFamilies.Count - 1]);
                 Assert.IsFalse(hud.GroundChart.IsBestWashButtonVisible);
                 StringAssert.Contains("Top Wash", hud.GroundChart.WashMarketSummaryForTests);
+
+                // 4. When a new bulletin has no bid for the chosen ore, the banner says so
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
+                    ""enabled"": true,
+                    ""market_bulletins"": { ""published_ic_day"": 48, ""published_ic_secs"": 4147200, ""age_ic_hours"": 1, ""cadence"": ""daily"", ""by_good"": { ""metals"": [{ ""venue"": ""stickney"", ""port_id"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_qty"": 40 }] } }
+                }"));
+                Assert.AreEqual("STRATEGIC ORE: No port bids for it now", hud.GroundChart.WashMarketSummaryForTests);
             }
             finally
             {
@@ -4854,11 +4873,11 @@ namespace TacSim.Tests
                 trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.", 1f, out _);
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
-                Assert.AreEqual("BUY LICENSE (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.AreEqual("BUY LICENSE (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 int mapCountBefore = mapCmds.Count;
                 Assert.IsFalse(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
                 Assert.AreEqual(mapCountBefore, mapCmds.Count);
                 Assert.IsTrue(hud.SolarMap.TriggerClusterLicenseForTests());
                 Assert.AreEqual("+license/buy go", mapCmds[mapCmds.Count - 1]);
@@ -4868,7 +4887,7 @@ namespace TacSim.Tests
                 int ovCountBefore = overlayCmds.Count;
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.IsTrue(hud.Overlays.IsSpaceLicenseArmed);
-                Assert.AreEqual("CONFIRM BUY (2500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
+                Assert.AreEqual("CONFIRM BUY (2,500cr)", hud.Overlays.SpaceLicenseButtonLabelSnapshot);
                 Assert.AreEqual(ovCountBefore, overlayCmds.Count);
                 Assert.IsTrue(hud.Overlays.TriggerSpaceLicenseForTests());
                 Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);
