@@ -3,11 +3,10 @@
   // forms that pay and set money aside.
   import type { GameApp } from "$lib/game.svelte";
   import { creditsToMinorInt, formatEconPayCommand, formatHoldPlaceCommand } from "$lib/tacsim/economy";
-  import { off, workAct } from "$lib/tacsim/isidisOperation";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
   import { sentWords } from "$lib/tacsim/sentWords.svelte";
   import { formatMinorCredits } from "$lib/tacsim/trade";
-  import { historyOf, nextDeskTime, payFrom, TREASURY, TREASURY_WORDS, treasuryCards, type DeskCard } from "$lib/tacsim/treasury";
+  import { deskAct, historyOf, nextDeskTime, offDesk, payFrom, TREASURY, TREASURY_WORDS, treasuryCards, type DeskCard } from "$lib/tacsim/treasury";
   import { asRow, FINANCE_FEED, listOf } from "$lib/tacsim/worldFeeds";
   import PortSection from "./PortSection.svelte";
   import TacsimDeskCards from "./TacsimDeskCards.svelte";
@@ -77,11 +76,11 @@
       lines: [],
       acts: [
         pay === null
-          ? off("Pay", "Give an account to pay from, one to pay into, and an amount.")
-          : workAct("Pay", gate, pay, `pays ${amount}${asset} from account ${number(from)} into account ${number(to)}`, true),
+          ? offDesk("Pay", "Give an account to pay from, one to pay into, and an amount.")
+          : deskAct("Pay", gate, pay, `pays ${amount}${asset} from account ${number(from)} into account ${number(to)}`, true),
         place === null
-          ? off("Set Aside", "Give an account and an amount.")
-          : workAct("Set Aside", gate, place, `sets ${amount} aside on account ${number(from)}${why}`, true),
+          ? offDesk("Set Aside", "Give an account and an amount.")
+          : deskAct("Set Aside", gate, place, `sets ${amount} aside on account ${number(from)}${why}`, true),
       ],
     };
   });

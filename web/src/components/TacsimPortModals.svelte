@@ -18,10 +18,10 @@
   import TacsimCoopDesk from "./TacsimCoopDesk.svelte";
   import TacsimDeskCards from "./TacsimDeskCards.svelte";
   import TacsimTreasury from "./TacsimTreasury.svelte";
-  import type { WorkAct } from "$lib/tacsim/isidisOperation";
   import {
     charterCard,
     coopStatement,
+    type DeskAct,
     type DeskCard,
     licenseStands,
     lotCards,
@@ -1621,7 +1621,7 @@
     return view.state === "data" ? (charterCard(view.data).acts[0] ?? null) : null;
   });
   const advised = sentWords(() => app.portFeeds.view(FINANCE_FEED, "accounts"), () => []);
-  function sendAdvised(act: WorkAct): void {
+  function sendAdvised(act: DeskAct): void {
     if (!act.command || advised.out || !twice.press(act.command, act.names)) return;
     onCmd(act.command);
     askFinance(...TREASURY, "coop", "credit");
@@ -3071,7 +3071,7 @@
 <svelte:window onkeydown={onWindowKeyDown} />
 
 <!-- An act that an advisor names. It is that of its own desk, with the same second press. -->
-{#snippet advisedButton(act: WorkAct)}
+{#snippet advisedButton(act: DeskAct)}
   {@const armed = twice.armed(act.command, act.names)}
   <button type="button" class="sellbtn sm" class:armed disabled={advised.out} onclick={() => sendAdvised(act)}>
     {advised.words === act.command ? SENT : armed ? `Confirm ${act.label}` : act.label}
@@ -11208,7 +11208,7 @@
                 <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Facility Ownership Upkeep &amp; Mothball Reserve</h4>
                   <div class="act-row">
-                    <button type="button" class="buybtn sm" onclick={() => runQuery(liveFacilityUpkeepOwnership.listAccountsCommand)}>
+                    <button type="button" class="buybtn sm" onclick={() => (app.tacsim.activeModal = "coop")}>
                       Accounts
                     </button>
                   </div>
@@ -16639,10 +16639,7 @@
             <button
               type="button"
               class="sys-jump-btn"
-              onclick={() => {
-                app.tacsim.activeModal = "coop";
-                runQuery("+coop/statement");
-              }}
+              onclick={() => (app.tacsim.activeModal = "coop")}
             >
               Co-op &amp; Refit
             </button>

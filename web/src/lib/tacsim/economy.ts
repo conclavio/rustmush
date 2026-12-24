@@ -76,8 +76,7 @@ import {
 import type { PassageHere, PassagesInView } from "./trade";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
-import type { WorkAct } from "./isidisOperation";
-import type { DeskCard, TreasuryList, TreasurySums } from "./treasury";
+import type { DeskAct, DeskCard, TreasuryList, TreasurySums } from "./treasury";
 import { UNKNOWN } from "./worldFeeds";
 import {
   AUTONOMY_BAY_ACCESS_RE,
@@ -11814,7 +11813,7 @@ export interface TreasuryLiquidityAdvisorPlan {
   statusLabel: string;
   advisoryNote: string;
   /** The act that waits for the player, from its own gate, or null. */
-  priority: WorkAct | null;
+  priority: DeskAct | null;
 }
 
 /** The lists are null when the server did not say what is in them. */
@@ -16370,7 +16369,6 @@ export interface FacilityUpkeepOwnershipPlan {
   status: "reserve_funded" | "build_reserve";
   statusLabel: string;
   advisoryNote: string;
-  listAccountsCommand: string;
 }
 
 export function buildFacilityUpkeepOwnershipAdvisor(
@@ -16435,7 +16433,6 @@ export function buildFacilityUpkeepOwnershipAdvisor(
     status,
     statusLabel,
     advisoryNote,
-    listAccountsCommand: "@account/list",
   };
 }
 

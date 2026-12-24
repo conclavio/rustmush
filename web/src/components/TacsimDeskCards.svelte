@@ -1,11 +1,10 @@
 <script lang="ts">
   // The rows of a desk that reads a feed (doc 53 unit CL.39): their words, their buttons and why a button is off. An act
   // that spends or ends something takes a second press, which says what it does, and goes out once.
-  import type { WorkAct } from "$lib/tacsim/isidisOperation";
   import type { SecondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, type SentWords } from "$lib/tacsim/sentWords.svelte";
   import { noRowsLine, unreadLine, whyOff } from "$lib/tacsim/squadFeeds";
-  import type { DeskCard } from "$lib/tacsim/treasury";
+  import type { DeskAct, DeskCard } from "$lib/tacsim/treasury";
   import { cutLine } from "$lib/tacsim/worldFeeds";
   import type { Snippet } from "svelte";
 
@@ -32,7 +31,7 @@
     more?: Snippet<[DeskCard]>;
   } = $props();
 
-  function press(act: WorkAct): void {
+  function press(act: DeskAct): void {
     if (act.command === null || act.disabled || sent.out) return;
     if (act.names !== "" && !twice.press(act.command, act.names)) return;
     send(act.command);

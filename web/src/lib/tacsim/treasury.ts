@@ -6,7 +6,7 @@
 import { fmtDuration } from "../render";
 import { gateButton, type GateButton } from "../stores/portFeeds.svelte";
 import type { LicenseStanding, ParsedCoopStatement } from "./economy";
-import { off, workAct, type WorkAct } from "./isidisOperation";
+import { type Act, actOf, offAct } from "./squadFeeds";
 import { soonest } from "./tradeFeeds";
 import { IC_RATE } from "./trade";
 import { asRow, listOf, numberIn, said, UNKNOWN, type Row } from "./worldFeeds";
@@ -25,12 +25,25 @@ export const TREASURY_WORDS: Record<TreasuryList, readonly [title: string, empty
 };
 export const NO_LOTS = "No lot lies in your vaults.";
 
-/** A row of a desk. An act without `names` takes one press, and another a second one, which says what it does. */
+/** An act without `names` takes one press, and another a second one, which says what it does. */
+export interface DeskAct extends Act {
+  readonly names: string;
+}
+
+export const offDesk = (label: string, reason: string): DeskAct => ({ ...offAct(label, reason), names: "" });
+
+/** `complete` says that the player reads every figure that they agree to (Q-53-7). */
+export function deskAct(label: string, gate: GateButton, command: string | null, names: string, complete: boolean): DeskAct {
+  if (!gate.disabled && command !== null && !complete) return offDesk(label, "The server did not say all of its terms.");
+  return { ...actOf(label, gate, command), names };
+}
+
+/** A row of a desk. */
 export interface DeskCard {
   key: string;
   title: string;
   lines: string[];
-  acts: WorkAct[];
+  acts: DeskAct[];
 }
 
 const DAY = 86_400;
@@ -117,14 +130,14 @@ export function charterCard(coop: unknown): DeskCard {
     title: `${ship} (${said(row["mark"])}) — ${charterWords(row)}`,
     lines,
     acts: [
-      workAct(
+      deskAct(
         "Buy Her Out",
         gateButton(row, "can_buy_out"),
         "+coop/buyout",
         `pays ${said(row["buyout_text"])} and takes the ship's title`,
         text(row["buyout_text"]),
       ),
-      workAct(
+      deskAct(
         "Hand Her Back",
         gateButton(row, "can_release"),
         "+coop/release",
@@ -187,8 +200,8 @@ export function offerCard(offer: unknown, ship: string): DeskCard {
     ],
     acts: [
       !gate.disabled && name === ""
-        ? off("Sign On", "Give the ship a name first.")
-        : workAct(
+        ? offDesk("Sign On", "Give the ship a name first.")
+        : deskAct(
             "Sign On",
             gate,
             `+coop/enroll ${name}`,
@@ -274,7 +287,7 @@ export function licenseCard(license: unknown): LicenseCard {
     tone,
     lines: [`It costs ${fee} for ${term} IC days, and has a grace of ${said(row["grace_ic_days"])} IC days after them.`],
     acts: [
-      workAct(
+      deskAct(
         label,
         gateButton(row, "can_buy"),
         LICENSE_BUY,
@@ -348,8 +361,8 @@ function approvalCard(row: Row, frame: Row): DeskCard {
     title: `Request #${id} from ${party(row["requested_by"])}${whose(row, "", (name) => `, for ${name}`)}`,
     lines,
     acts: [
-      workAct("Approve", gateButton(row, "can_approve"), number === null ? null : `@econ/approve #${number}`, `signs for ${what}`, complete),
-      workAct("Deny", gateButton(row, "can_deny"), number === null ? null : `@econ/deny #${number}`, `ends the request for ${what}`, true),
+      deskAct("Approve", gateButton(row, "can_approve"), number === null ? null : `@econ/approve #${number}`, `signs for ${what}`, complete),
+      deskAct("Deny", gateButton(row, "can_deny"), number === null ? null : `@econ/deny #${number}`, `ends the request for ${what}`, true),
     ],
   };
 }
@@ -373,12 +386,12 @@ function holdCard(row: Row, frame: Row, accounts: readonly Row[]): DeskCard {
     if (row["beneficiary"] !== null) lines.push(`Who is to have it: ${party(row["beneficiary"])}`);
   }
   if (row["expires"] !== null) lines.push(`It is given back by itself ${when(row["expires"], frame)}.`);
-  const acts: WorkAct[] = [];
+  const acts: DeskAct[] = [];
   // An escrow has no button at all: its contract moves it.
   if (purpose !== "contract" && purpose !== null) {
     const known = text(row["amount_text"]);
     const release = number === null ? null : `@hold/release #${number}`;
-    acts.push(workAct("Release", gateButton(row, "can_release"), release, `gives ${amount} back to ${on}`, known));
+    acts.push(deskAct("Release", gateButton(row, "can_release"), release, `gives ${amount} back to ${on}`, known));
     const capture = gateButton(row, "can_capture");
     if (role === "payee" || !capture.disabled) {
       // Into an account of the one whom it is for.
@@ -390,12 +403,12 @@ function holdCard(row: Row, frame: Row, accounts: readonly Row[]): DeskCard {
           idIn(account) !== null,
       );
       const minor = numberIn(row["amount_minor"]);
-      if (into.length === 0 && !capture.disabled) acts.push(off("Take It", "No account to take it into is known."));
-      else if (into.length === 0) acts.push(workAct("Take It", capture, null, "", known));
+      if (into.length === 0 && !capture.disabled) acts.push(offDesk("Take It", "No account to take it into is known."));
+      else if (into.length === 0) acts.push(deskAct("Take It", capture, null, "", known));
       for (const account of into) {
         const to = idIn(account);
         const command = number === null || minor === null ? null : `@hold/capture #${number}=#${to} ${minor}`;
-        acts.push(workAct(`Take It into #${to}`, capture, command, `takes ${amount} into account #${to}`, known));
+        acts.push(deskAct(`Take It into #${to}`, capture, command, `takes ${amount} into account #${to}`, known));
       }
     }
   }
@@ -419,8 +432,8 @@ function debtCard(row: Row, frame: Row): DeskCard {
       : row["repeats"] !== true || every === null
         ? ", again and again"
         : ` every ${fmtDuration(every)}${row["repeat_ic_secs"] === null ? "" : " (IC)"}`;
-  const act = (label: string, gate: `can_${string}`, verb: string, names: string): WorkAct =>
-    workAct(label, gateButton(row, gate), number === null ? null : `@obligation/${verb} #${number}`, names, text(row["amount_text"]));
+  const act = (label: string, gate: `can_${string}`, verb: string, names: string): DeskAct =>
+    deskAct(label, gateButton(row, gate), number === null ? null : `@obligation/${verb} #${number}`, names, text(row["amount_text"]));
   return {
     key: `debt ${id}`,
     title: `Debt #${id}: ${amount}${again} — ${said(row["status"])}`,
@@ -472,11 +485,11 @@ function contractCard(row: Row, frame: Row): DeskCard {
   if (row["deadline"] !== null) lines.push(`It closes ${when(row["deadline"], frame)}.`);
 
   const command = (verb: string, tail = ""): string | null => (number === null ? null : `@contract/${verb} #${number}${tail}`);
-  const acts: WorkAct[] = [];
+  const acts: DeskAct[] = [];
   /** An act of another state than this one has no button, unless the server allows it. */
   const add = (states: readonly string[], gate: `can_${string}`, ...rest: [label: string, command: string | null, names: string, complete?: boolean][]): void => {
     if (row[gate] === false && !states.includes(state) && state !== UNKNOWN) return;
-    for (const [label, line, names, complete = true] of rest) acts.push(workAct(label, gateButton(row, gate), line, names, complete));
+    for (const [label, line, names, complete = true] of rest) acts.push(deskAct(label, gateButton(row, gate), line, names, complete));
   };
   const priced = text(row["you_pay_text"]) && outcomes !== null && outcomes.every((end) => text(end["you_get_text"]));
   add(["offered"], "can_accept", ["Accept", command("accept"), `accepts contract #${id} and puts in ${pays}`, priced]);
@@ -484,7 +497,7 @@ function contractCard(row: Row, frame: Row): DeskCard {
     const n = condition["number"];
     if (condition["is_met"] === true || typeof n !== "number") continue;
     const names = `says that condition ${n} of contract #${id} is true: ${said(condition["text"])}`;
-    acts.push(workAct(`Attest ${n}`, gateButton(condition, "can_attest"), command("attest", `=${n}`), names, text(condition["text"])));
+    acts.push(deskAct(`Attest ${n}`, gateButton(condition, "can_attest"), command("attest", `=${n}`), names, text(condition["text"])));
   }
   add(["active", "ready_to_settle"], "can_dispute", ["Dispute", command("dispute"), `freezes contract #${id} until everybody in it agrees how it ends`]);
   add(
@@ -581,17 +594,17 @@ export function lotCards(section: unknown, parts: Readonly<Record<string, number
     const others = alike.filter((other) => other !== row).slice(0, MERGE_MOST - 1);
     const merge = gateButton(row, "can_merge");
     const acts = [
-      workAct("Split", split, lot && part !== null ? `@inv/split ${lot}=${part}` : null, "", true),
+      deskAct("Split", split, lot && part !== null ? `@inv/split ${lot}=${part}` : null, "", true),
       !merge.disabled && others.length === 0
-        ? off("Merge", "The lot to merge it with is not in the list.")
-        : workAct(
+        ? offDesk("Merge", "The lot to merge it with is not in the list.")
+        : deskAct(
             others.length > 0 && !merge.disabled ? `Merge with ${others.length} Alike` : "Merge",
             merge,
             lot && `@inv/merge ${[lot, ...others.map(lotIn)].join(",")}`,
             "",
             true,
           ),
-      workAct("Dissolve", gateButton(row, "can_dissolve"), lot && `@inv/dissolve ${lot}`, `turns ${what} into a mere quantity`, true),
+      deskAct("Dissolve", gateButton(row, "can_dissolve"), lot && `@inv/dissolve ${lot}`, `turns ${what} into a mere quantity`, true),
     ];
     return {
       key: said(row["lot"]),

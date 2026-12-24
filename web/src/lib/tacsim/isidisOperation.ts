@@ -193,12 +193,12 @@ export function nextOperationTime(section: unknown, frame: Row): number | null {
 const UNPRICED = "The server did not say all of its terms.";
 
 /** A press that is off for `reason`. */
-export const off = (label: string, reason: string | null): WorkAct => ({
+const off = (label: string, reason: string | null): WorkAct => ({
   offered: true, disabled: true, reason, label, command: null, names: "",
 });
 
 /** `complete` says that the player reads every figure that they agree to (Q-53-7). */
-export function workAct(label: string, gate: GateButton, command: string | null, names: string, complete: boolean): WorkAct {
+function workAct(label: string, gate: GateButton, command: string | null, names: string, complete: boolean): WorkAct {
   if (gate.disabled) return { ...off(label, gate.reason), offered: gate.offered };
   if (command === null) return off(label, "The server did not say which one it is.");
   return complete ? { ...gate, label, command, names } : off(label, UNPRICED);
