@@ -587,8 +587,7 @@ typed rows, 32 at most.
 **Test:** `domain_world/passengers.rs`; `crew_custody.rs`, `crew_treatment.rs` and `mw13_ship_mind.rs` in
 `domain_field/`.
 
-**As built, without the `hulls` row, which is still to do.** The checks behind that row are split out already:
-`mind_state`, `seal_open`, `claim_open` and `unseal_open` in `T/port/ship_mind.rs`. The rules for a client are in
+**As built.** The rules for a client are in
 [the feed page](../interface/08-panel-feeds.md#a-ship-and-her-crew). They differ from the table above in this:
 
 - **The fields of `passengers` were there before this unit.** `payment_settled` is called `paid`, and it is false for a
@@ -607,6 +606,10 @@ typed rows, 32 at most.
 - **The hint of `passengers` has two sources:** the booking's own record, and the contract that holds and pays the fare.
   The second is an observer of the economy. Add one to `domain_econ_observers` in `T/composition/mod.rs`: the server
   takes that list whole.
+- **`mind` goes to whoever `+ship/mind` answers,** and is null in the row of every other ship and for a captive. An
+  `unfit` mind has no `license_id`, because the command prints none.
+- **A mind's state changes in the ship's epoch record and in the claim book,** some seconds after the command. So when
+  `hulls` is counted (CL.19b), its mark must stand beside both.
 
 ### 3.9 CL.26 — `port.operations`, and the quarry's frames
 
@@ -1047,6 +1050,15 @@ their own ship under way.
 
 **Test:** `domain_world/voyage.rs`: a captain with no seat on the bridge, a ship that is stopped, and a passenger, who
 reads none of it.
+
+**As built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#a-ship-and-her-crew).
+
+- **A leg that is done has no `due_ic`.** When a picket holds her, the whole journey moves back, the legs behind her too,
+  so the record no longer says when she passed them. So the card of CL.53 shows a time for the legs ahead and a mark for
+  the others.
+- **`stopped_text` is the reason alone.** The rest of the anomaly is commands, and the error that can stand in it in
+  brackets names objects and commands of staff. How to recover the cargo is for `port.finance/vaults` to say (CL.48a).
+- **A ship that was towed or placed at a port has neither,** though the record of the stopped journey stays.
 
 ### 3.22 CL.51 — one letter (`mail`)
 

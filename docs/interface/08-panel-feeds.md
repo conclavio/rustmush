@@ -34,7 +34,8 @@ it is about:
 | `port_fleet_plan.json` | A sailing plan that has not begun, with what each of its trades would do |
 | `port_industry_workshop.json` | A shot-up rig in a workshop: her parts, what her work costs, the loose parts that fit her, and where she can be stowed |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
-| `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
+| `port_fleet_stopped.json` | A ship that was shot out of her passage |
+| `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a mind whose claim is on its way, a player in processing after capture, and a passenger delivered |
 | `port_passage.json` | A voyage from Stickney to Ceres before it is filed |
 | `port_passage_site.json` | One to a mining site, with the leg home, that she cannot leave on |
 | `port_plan.json` | A sailing plan of three orders that is checked, with what its buys can spend |
@@ -268,6 +269,30 @@ there. It edits, launches or leaves that other ship, so send none for this row.
   `"under_way"` with `arrival_ic`. `is_held` is true when her clearance is filed and the passage cannot
   begin. She stays `"departing"` until staff mend the cause or stand the clearance down.
   `voyage.pending.held_text` is the line with which the pilot was told, and null while nothing holds her.
+- **`voyage.legs`** has every leg of her passage, in order: `to_name` is where it ends, `ic_secs` how long
+  it takes, and `is_done` whether she has passed its end. `due_ic` is when she will, so it is null for a
+  leg that is done. It moves back while something on the way holds her, as `passage.arrival_ic` does. The
+  list is empty for a ship that is berthed, cleared to leave, or in free flight.
+- **`voyage.stopped_text`** says why her passage stopped, and is null for every other ship. She is
+  `"elsewhere"` then, `passage` is null, and `legs` still shows how far she came, with no `due_ic`. She
+  goes no further until she is towed in or staff place her.
+- **`mind`** is the mind sealed aboard, as `+ship/mind` tells it of the commanded ship. It is null in every
+  other row, and for a reader whom that command refuses. `state` is one of these:
+
+  | `state` | Meaning |
+  | --- | --- |
+  | `none` | No mind is aboard |
+  | `refused` | None is, and the Registry did not admit the last one asked for |
+  | `admitting` | The claim of the license `license_id` is on its way |
+  | `aboard` | The mind `name` is aboard under `license_id` |
+  | `unfit` | The mind `name` no longer fits her, and its claim is being closed |
+  | `closing` | The claim on the last one is closing |
+
+  `holds_hull` is true while the claim holds her as she is, so that no yard changes her fit. The `name` is a
+  player's own word: show it as plain text.
+- **`can_seal`, `can_unseal`**, with `seal_blocked_text` and `unseal_blocked_text`: whether
+  `+ship/mind filed:<license> go` and `+ship/mind off go` are open. The license itself is checked when it is
+  sent: whose it is, whether it still runs and has a free seat.
 - **`aboard`**: whether the reader is aboard her.
 - **`status_line`** is the first line of `+ship`, for people. In free flight it says only that she is
   under way.
@@ -753,7 +778,7 @@ several.
   Show "cannot be read". Every field that comes from the record is then null or absent, and nobody
   knows its value, so never show zero, "no" or "none". A field that comes from somewhere else still
   holds: in a row of `bay` the hull's name, port, right, condition and parts, and in `voyage` the
-  `passage`.
+  `passage`, the `legs` and `stopped_text`.
 
 Three places need a rule of their own:
 
