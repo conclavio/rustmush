@@ -4370,7 +4370,11 @@ namespace TacSim.UI
             bool books = Fresh(_booksFeed, "obligations", "obligations") | Fresh(_booksFeed, "my_listings", "my_listings") | Fresh(_booksFeed, "my_orders", "my_orders");
             bool treasury = false;
             foreach (string list in TacSimTreasury.Lists) treasury |= Fresh(_treasuryFeed, list, "treasury/" + list);
-            if (treasury) DrawTreasury();
+            if (treasury)
+            {
+                _advised.Settle(_treasuryFeed.View("accounts"));
+                DrawTreasury();
+            }
             bool lots = Fresh(_lotsFeed, "lots", "lots");
             if (lots) DrawLots();
             bool titles = Fresh(_titlesFeed, "assets", "assets");
@@ -4427,6 +4431,8 @@ namespace TacSim.UI
             // An answer to the list can name the hull that the desk is on, and so the row that it asks for.
             bool bay = Fresh(_bayFeed, TacSimBayDesk.Section, "bay") | Fresh(_bayHullFeed, TacSimBayDesk.Section, "bay of a hull");
             if (bay) _sentBay.Settle(BayView);
+            bool mind = Fresh(_mindHullsFeed, TacSimMindBerth.Section, "mind hulls");
+            if (mind) _sentMind.Settle(_mindHullsFeed.View(TacSimMindBerth.Section));
             bool works = Fresh(_frontsFeed, "facilities", "facilities") | Fresh(_ordersFeed, "orders", "orders") | Fresh(_recipeFeed, "recipes", "recipes");
             bool shop = Fresh(_coreFeed, "core_shop", "core_shop") | Fresh(_registerFeed, "end_user", "end_user");
             if (works) _sentOrder.Settle(_ordersFeed.View("orders"));
@@ -4434,7 +4440,7 @@ namespace TacSim.UI
             if (shop) _sentRegister.Settle(_registerFeed.View("end_user"));
             bool advisor = Fresh(_advisorJobsFeed, "board", "advisor board") | Fresh(_advisorJobsFeed, "crew", "advisor crew") | Fresh(_passengersFeed, "passengers", "advisor passengers");
             if (advisor) _sentStacked.Settle(_advisorJobsFeed.View("board"));
-            if (prices || books || bench || treasury || papers || bay || works || shop || advisor) RefreshIndustryCards();
+            if (prices || books || bench || treasury || papers || bay || mind || works || shop || advisor) RefreshIndustryCards();
             bool jobs = false;
             foreach (var (feed, section, sent) in JobSections)
             {

@@ -173,7 +173,6 @@ namespace TacSim.UI
         private Button CreateAdvisedButton(Transform card, TacSimAct act)
         {
             var view = _treasuryFeed.View("accounts");
-            _advised.Settle(view);
             bool isOut = _advised.IsOut(view);
             Text label = null;
             void Show(bool armed) => label.text = armed ? $"CONFIRM {act.Label}" : act.Label;

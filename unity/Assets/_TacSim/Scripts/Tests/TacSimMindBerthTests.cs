@@ -62,6 +62,14 @@ namespace TacSim.Tests
             PressBay(seal);
             PressBay(seal);
             CollectionAssert.AreEqual(new[] { seal }, _sent);
+            Assert.AreEqual("SENT", BayLabel(seal));
+
+            // The game refused it, and the ships come back as they were.
+            Follow();
+            Assert.AreNotEqual("SENT", BayLabel(seal));
+            PressBay(seal);
+            PressBay(seal);
+            CollectionAssert.AreEqual(new[] { seal, seal }, _sent);
         }
 
         [Test]
