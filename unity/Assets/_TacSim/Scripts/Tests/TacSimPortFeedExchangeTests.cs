@@ -672,6 +672,7 @@ namespace TacSim.Tests
 
             Button("MyListingCard_87", "WITHDRAW").onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains("it ends the listing and forfeits its fee.", Words("HistoryViewport"));
             Button("MyListingCard_87", "CONFIRM WITHDRAW").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { "+market/withdraw 87" }, _sent);
             Assert.IsFalse(Button("MyListingCard_87", "SENT").interactable);
@@ -682,6 +683,89 @@ namespace TacSim.Tests
             _server.Change("port.finance/my_listings");
             Follow();
             Assert.AreEqual(2, Desk.ParsedPersonalListingCount);
+        }
+
+        private InputField[] OpenBid()
+        {
+            Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
+            Section("port.trade", "locker")["vault_id"] = JsonNode.FromLong(77);
+            OpenTrade(TradeTerminalTab.History);
+            Desk.SetPersonalBidOpen(true);
+            return Card("PostBidInputsRow").GetComponentsInChildren<InputField>(true);
+        }
+
+        /// <summary>The server multiplies the price of one unit that it was sent.</summary>
+        [TestCase("1.005", "101", "1010.00cr", "10.10cr")]
+        [TestCase("1.004", "100", "1000.00cr", "10.00cr")]
+        public void ABidNamesWhatItsCommandCosts(string typed, string price, string held, string fee)
+        {
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = typed;
+            StringAssert.Contains($"ESCROW: {held} into vault#77 · LISTING FEE: {fee}", Desk.BidEscrowHintSnapshot);
+            var post = Button("PostBidInputsRow", "Post Bid");
+            post.onClick.Invoke();
+            StringAssert.Contains($"it holds {held} for the bid, and pays a listing fee of {fee}.", Words("HistoryViewport"));
+            post.onClick.Invoke();
+            StringAssert.Contains($" qty=1000 price={price} ", _sent.Single());
+        }
+
+        [Test]
+        public void ABidThatTheBalanceCoversOnlyByItsTypedPriceIsOff()
+        {
+            // 1000 x 1.01 and the fee are 1020.10cr. The typed price alone would make 1015.05cr.
+            _server.Frames["port.trade"]["balance_minor"] = JsonNode.FromLong(102_009);
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = "1.005";
+            StringAssert.Contains("INSUFFICIENT CREDITS", Desk.BidEscrowHintSnapshot);
+            Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
+        }
+
+        [Test]
+        public void APriceUnderHalfACentHasNoLiveButton()
+        {
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = "0.004";
+            Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
+            Desk.SetPersonalPostOpen(true);
+            var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
+            var post = Button("PostAskInputsRow", "Post Ask");
+            Assert.IsFalse(post.interactable, "nothing is named to sell");
+            ask[0].text = "#99";
+            Assert.IsTrue(post.interactable);
+            ask[1].text = "0.004";
+            Assert.IsFalse(post.interactable);
+            StringAssert.Contains("Enter a price of 0.01cr or more.", Desk.PersonalPostPricingHintSnapshot);
+        }
+
+        [Test]
+        public void AnAskNamesItsListingFee_AndAsksAgainWhenTheFeeChanges()
+        {
+            OpenTrade(TradeTerminalTab.History);
+            Desk.SetPersonalPostOpen(true);
+            var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
+            var post = Button("PostAskInputsRow", "Post Ask");
+            void Asks(string fee)
+            {
+                post.onClick.Invoke();
+                StringAssert.Contains($"it pays a listing fee of {fee}.", Words("HistoryViewport"));
+                StringAssert.Contains($"LISTING FEE: {fee}", Desk.PersonalPostPricingHintSnapshot);
+                CollectionAssert.IsEmpty(_sent);
+            }
+            // A hull is one piece.
+            ask[0].text = "#99";
+            Asks("10.00cr");
+            ask[1].text = "4000.5";
+            Asks("40.00cr");
+            // Nobody read this lot, so its size is not known. Then the player reads it, and the command stays the same.
+            ask[0].text = "0123456789ABCDEF";
+            Asks("1%, at least 10.00cr");
+            Desk.IngestTabEchoLines(TradeTerminalTab.History, new[] { "Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)" });
+            Asks("400.05cr");
+            post.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+market/post 0123456789ABCDEF price=400050 days=7" }, _sent);
         }
 
         [TestCase("WITHDRAW", "+market/withdraw 87")]
