@@ -4550,6 +4550,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
     vi.mocked(app.tacsim.requestPortTrade).mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Post Ask" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Confirm Ask" }));
     expect(onCmd).toHaveBeenCalledWith("+market/post #99 price=25000 days=7");
     // No hint renews the board, so it is asked for again with the listings.
     expect(app.tacsim.requestPortTrade).toHaveBeenCalledTimes(1);
@@ -6318,6 +6319,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     await fireEvent.input(targetInput, { target: { value: "lot#0123456789abcdef" } });
     expect(postBtn.disabled).toBe(false);
+    await fireEvent.click(postBtn);
     await fireEvent.click(postBtn);
     expect(onCmd).toHaveBeenCalledWith("+market/post lot#0123456789abcdef price=24700 days=7");
 
@@ -8332,6 +8334,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const postForm = screen.getByLabelText("post personal market listing");
     onCmd.mockClear();
     await fireEvent.click(within(postForm).getByRole("button", { name: "Post Ask" }));
+    await fireEvent.click(within(postForm).getByRole("button", { name: "Confirm Ask" }));
     expect(onCmd).toHaveBeenCalledWith(
       "+market/post lot#0123456789abcdef price=25000 days=7 to=Vex as=house_kestrel market=stickney",
     );

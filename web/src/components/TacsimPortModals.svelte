@@ -423,6 +423,8 @@
     getOwnedQuantity,
     getSellableQuantity,
     personalListingFeeMinor,
+    PERSONAL_LISTING_FEE_FLOOR_MINOR,
+    PERSONAL_LISTING_FEE_PERMILLE,
     sellableUnits,
     isLockerUnread,
     lockerAsStowage,
@@ -1197,12 +1199,14 @@
   const FORFEITS_ORDER = "ends the order and forfeits its booking fee and finished work";
   const FORFEITS_LISTING_FEE = "ends the listing and forfeits its fee";
   const withdrawing = sentWords(() => listingsView, () => []);
-  function handleWithdrawSingleListing(withdrawCmd: string): void {
-    if (withdrawing.out || !twice.press(withdrawCmd, FORFEITS_LISTING_FEE)) return;
-    onCmd(withdrawCmd);
+  /** Sends a command about my listings on the second press. It goes out once, and waits for the listings. */
+  function sendListing(sent: typeof withdrawing, cmd: string | null, names: string): void {
+    if (cmd === null || sent.out || !twice.press(cmd, names)) return;
+    onCmd(cmd);
     app.tacsim.requestPortTrade();
-    withdrawing.send(withdrawCmd, () => {});
+    sent.send(cmd, () => {});
   }
+  const handleWithdrawSingleListing = (cmd: string): void => sendListing(withdrawing, cmd, FORFEITS_LISTING_FEE);
   const withdrawAllStaleCmds = $derived(stalePersonalListings.map((item) => item.withdrawCommand));
   function handleWithdrawAllStaleListings(): void {
     if (stalePersonalListings.length < 2) return;
@@ -1664,6 +1668,18 @@
       ["Venue", postMarketVenueDraft, VENUE_WORD_HINT],
     ),
   );
+  /** A hull is one piece. The size of a lot is known once the lots were read. */
+  const personalPostFeeText = $derived.by(() => {
+    const target = postTargetDraft.trim().toLowerCase().replace(/^lot#/, "");
+    const pieces = target.startsWith("#")
+      ? 1
+      : parsedInventoryLots.lots.find((lot) => lot.lotId === `lot#${target}`)?.quantity;
+    return pieces === undefined
+      ? `${PERSONAL_LISTING_FEE_PERMILLE / 10}%, at least ${formatMinorCredits(PERSONAL_LISTING_FEE_FLOOR_MINOR)}`
+      : formatMinorCredits(personalListingFeeMinor(pieces * Math.round((Number(postPriceCrDraft) || 0) * 100)));
+  });
+  const personalPostNames = $derived(`pays a listing fee of ${personalPostFeeText}`);
+  const posting = sentWords(() => listingsView, () => []);
   const legBuilderIsConsumable = $derived(
     legGoodDraft === "propellant" || legGoodDraft === "provisions",
   );
@@ -1790,13 +1806,8 @@
     `holds ${formatMinorCredits(personalBidEscrowMinor)} for the bid, and pays a listing fee of ${formatMinorCredits(personalListingFeeMinor(personalBidEscrowMinor))}`,
   );
   const bidding = sentWords(() => listingsView, () => []);
-  /** Posts the bid on the second press. It goes out once, and waits for the listings. */
   function postBid(): void {
-    const cmd = personalBidPreviewCmd;
-    if (cmd === null || !personalBidAffordable || bidding.out || !twice.press(cmd, personalBidNames)) return;
-    onCmd(cmd);
-    app.tacsim.requestPortTrade();
-    bidding.send(cmd, () => {});
+    if (personalBidAffordable) sendListing(bidding, personalBidPreviewCmd, personalBidNames);
   }
   const personalBidAffordable = $derived(
     !hasKnownTradeBalance || personalBidEscrowMinor <= trade.creditsMinor,
@@ -3938,16 +3949,16 @@
                   <button
                     type="button"
                     class="buybtn sm"
-                    disabled={personalPostPreviewCmd === null}
+                    class:armed={twice.armed(personalPostPreviewCmd, personalPostNames)}
+                    disabled={personalPostPreviewCmd === null || posting.out}
                     title={personalPostPreviewCmd ?? personalPostWordProblem ?? undefined}
-                    onclick={() => {
-                      if (personalPostPreviewCmd) {
-                        onCmd(personalPostPreviewCmd);
-                        app.tacsim.requestPortTrade();
-                      }
-                    }}
+                    onclick={() => sendListing(posting, personalPostPreviewCmd, personalPostNames)}
                   >
-                    Post Ask
+                    {posting.out
+                      ? SENT
+                      : twice.armed(personalPostPreviewCmd, personalPostNames)
+                        ? "Confirm Ask"
+                        : "Post Ask"}
                   </button>
                 </div>
                 {#if personalPostWordProblem}

@@ -300,14 +300,53 @@ it("reads the board again with the listings after a withdrawal", async () => {
   expect(sectionsAsked("port.finance")).toContain("my_listings");
 });
 
+const type = async (label: string, value: string) => {
+  await fireEvent.input(screen.getByLabelText(label), { target: { value } });
+};
+
+it("posts an ask once, on the second press that names its listing fee, and waits for the listings", async () => {
+  finance()["my_listings"] = { ...list(), open_listing_count: 0, max_listings: 32 };
+  await open("trade");
+  await press("Post Listing");
+  // The list of lots has a button of that name too.
+  const post = () => within(screen.getByLabelText("post personal market listing")).getByRole<HTMLButtonElement>("button", { name: "Post Ask" });
+  const ask = async () => {
+    post().click();
+    await tick();
+  };
+  // Nobody read this lot, so its size is not known.
+  await type("listing lot or hull ref", "0123456789abcdef");
+  await ask();
+  expect(text()).toContain("Press again to send: pays a listing fee of 1%, at least 10.00 Cr");
+  // A hull is one piece.
+  await type("listing lot or hull ref", "#99");
+  await type("listing unit price credits", "4000.5");
+  await ask();
+  expect(text()).toContain("Press again to send: pays a listing fee of 40.00 Cr");
+  server.app.tacsim.inventoryLotsLines = ["Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)"];
+  await type("listing lot or hull ref", "0123456789ABCDEF");
+  await ask();
+  expect(text()).toContain("Press again to send: pays a listing fee of 400.05 Cr");
+  // Another price is another ask, and it asks again.
+  await type("listing unit price credits", "250");
+  await ask();
+  expect(text()).toContain("Press again to send: pays a listing fee of 25.00 Cr");
+  expect(server.commands).toEqual([]);
+  await press("Confirm Ask");
+  await press("Sent — waiting for the game");
+  expect(button("Sent — waiting for the game").disabled).toBe(true);
+  expect(server.commands).toEqual(["+market/post 0123456789ABCDEF price=25000 days=7"]);
+  await pass();
+  expect(sectionsAsked("port.trade")).toContain("listings");
+  expect(sectionsAsked("port.finance")).toContain("my_listings");
+  expect(post().disabled).toBe(false);
+});
+
 it("posts a buy bid once, on the second press that names its total, and waits for the listings", async () => {
   finance()["my_listings"] = { ...list(), open_listing_count: 0, max_listings: 32 };
   Object.assign(locker(), { open: true, vault_id: 77 });
   await open("trade");
   await press("Post Bid");
-  const type = async (label: string, value: string) => {
-    await fireEvent.input(screen.getByLabelText(label), { target: { value } });
-  };
   await type("buy bid quantity", "10");
   await type("buy bid unit price credits", "240.6");
   await press("Post Buy Bid");
