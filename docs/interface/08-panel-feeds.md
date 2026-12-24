@@ -1117,7 +1117,7 @@ one object each, and `journey` is null when the player is on no journey. Staff t
 | `way` | The name of the road. Null for a path between two rooms that takes time, which has none |
 | `at`, `next` | The checkpoint or the room that they passed last, and the one ahead: `name`, and `due_ic`. Of somebody who is stranded, `at` is where they stopped, and it is null after a restart, which forgets it |
 | `arrival_ic` | When the journey ends |
-| `held` | Null, or who stopped it, `by_name`, and since when, `since_ic`. As long as it is held, `due_ic` and `arrival_ic` are null |
+| `held` | Null, or who stopped it, `by_name`, which is `"Someone"` for a hidden person, and since when, `since_ic`. As long as it is held, `due_ic` and `arrival_ic` are null |
 | `destination` | Where the player goes. It is null for a passenger, because the vehicle goes there and not they |
 | `can_cancel` | Whether `+travel/cancel` ends a journey, with `cancel_blocked_text` beside it. False for a passenger |
 | `turns_back` | Canceling takes them back to the room they left. When it is false and `can_cancel` is true, they stay where they are on the road, so say that before the press |

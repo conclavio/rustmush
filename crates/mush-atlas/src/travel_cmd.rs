@@ -299,12 +299,12 @@ fn travel_status(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let line = {
         let st = state(ctx)?;
         if let Some(j) = st.travel.journey_of(actor) {
-            Some(position_line(st, ctx.w, j))
+            Some(position_line(st, ctx.w, ctx.actor, j))
         } else if let Some(j) = st.travel.journey_of(here) {
             Some(format!(
                 "You are aboard the {}: {}",
                 display_name(ctx.w, here),
-                position_line(st, ctx.w, j)
+                position_line(st, ctx.w, ctx.actor, j)
             ))
         } else if let Some((way, cursor, _)) = st.travel.stranded.get(&actor).cloned()
             && st.travel.is_transit(here)
@@ -1011,7 +1011,7 @@ pub(crate) fn journey_admin(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                         "  {:<5} {:<24} {}",
                         j.id.to_string(),
                         display_name(ctx.w, j.traveler.obj()),
-                        position_line(st, ctx.w, j)
+                        position_line(st, ctx.w, ctx.actor, j)
                     ));
                 }
                 for (conn, s) in &st.travel.services {

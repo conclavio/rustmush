@@ -1224,33 +1224,56 @@ pub fn watcher_at_except(
     checkpoint: &RecordKey,
     except: Option<ObjId>,
 ) -> Option<ObjId> {
-    if let Some(who) = st
-        .travel
-        .watches
-        .iter()
-        .find(|(who, wt)| &wt.checkpoint == checkpoint && Some(**who) != except)
-        .map(|(who, _)| *who)
-    {
-        return Some(who);
-    }
-    let patch = st.travel.patches.get(checkpoint)?.room;
-    w.contents_of(patch).iter().copied().find(|o| {
-        Some(*o) != except
-            && w.get(*o).is_some_and(|o| {
-                o.kind == ObjKind::Player
-                    && !o.flags.contains(Flags::GOING)
-                    && st.travel.journey_of(o.id).is_none()
-            })
-    })
+    watchers_at(st, w, checkpoint, except).next()
 }
+
+/// All of whom [`watcher_at_except`] is the first.
+fn watchers_at(
+    st: &AtlasState,
+    w: &World,
+    checkpoint: &RecordKey,
+    except: Option<ObjId>,
+) -> impl Iterator<Item = ObjId> {
+    let registered = st.travel.watches.iter();
+    let registered = registered.filter(move |(_, wt)| &wt.checkpoint == checkpoint);
+    let patch = st.travel.patches.get(checkpoint).map(|d| d.room);
+    let standing = patch.into_iter().flat_map(|room| w.contents_of(room));
+    let standing = standing.copied().filter(|o| {
+        w.get(*o).is_some_and(|o| {
+            o.kind == ObjKind::Player
+                && !o.flags.contains(Flags::GOING)
+                && st.travel.journey_of(o.id).is_none()
+        })
+    });
+    let all = registered.map(|(who, _)| *who).chain(standing);
+    all.filter(move |who| Some(*who) != except)
+}
+
+/// Whether `who` is hidden, so that others do not read their name.
+fn is_hidden(w: &World, who: ObjId) -> bool {
+    w.get(who).is_some_and(|o| o.flags.contains(Flags::DARK))
+}
+
+/// The name of whoever holds a journey, as `reader` may read it. Whoever only stands at a checkpoint
+/// holds what comes by, a hidden person too.
+pub(crate) fn holder_name(w: &World, reader: ObjId, holder: ObjId) -> String {
+    if crate::frame::actor_visible_to(w, reader, holder, None, &BTreeSet::new()) {
+        display_name(w, holder)
+    } else {
+        UNSEEN_HOLDER.to_string()
+    }
+}
+
+const UNSEEN_HOLDER: &str = "Someone";
 
 /// **A hold by a stake-out is of somebody who stands there.** When its maker is gone from
 /// `checkpoint`, or is `leaving` it, the hold goes over to whoever stays: they read it, and can let
-/// the traveler go.
+/// the traveler go. A hidden person gets it only when nobody else stays.
 fn hand_on_holds(ctx: &mut Ctx<'_>, checkpoint: &RecordKey, leaving: Option<ObjId>) {
     let handed: Vec<JourneyRec> = state_of(ctx)
         .and_then(|st| {
-            let heir = watcher_at_except(st, ctx.w, checkpoint, leaving)?;
+            let heir = watchers_at(st, ctx.w, checkpoint, leaving)
+                .min_by_key(|who| is_hidden(ctx.w, *who))?;
             let held = st.travel.journeys.values().filter_map(|j| {
                 let JourneyState::Held {
                     by: HoldReason::Watch { by },
@@ -1994,6 +2017,12 @@ fn apply_hold(
         ..journey
     };
     let holder = reason.by();
+    // Everybody there reads the same lines.
+    let shown_holder = if is_hidden(ctx.w, holder) {
+        RichText::new().text(UNSEEN_HOLDER)
+    } else {
+        RichText::new().span(name_span(ctx.w, holder))
+    };
     let where_ = state_of(ctx)
         .map(|st| node_name(&st.records, ctx.w, &here))
         .unwrap_or_else(|| "here".to_string());
@@ -2008,7 +2037,7 @@ fn apply_hold(
             RichText::new().text(format!(
                 "The {} slows and stops at {where_}: {} is standing in the road. The doors open.",
                 display_name(ctx.w, obj),
-                display_name(ctx.w, holder)
+                shown_holder.to_plain_text()
             )),
         );
     } else {
@@ -2038,12 +2067,11 @@ fn apply_hold(
             tell(
                 ctx,
                 who,
-                format!("{} stops you at {where_}.", display_name(ctx.w, holder)),
+                format!("{} stops you at {where_}.", shown_holder.to_plain_text()),
             );
         }
     }
-    let text = RichText::new()
-        .span(name_span(ctx.w, holder))
+    let text = shown_holder
         .text(" stops ")
         .span(name_span(ctx.w, obj))
         .text(format!(" at {where_}."));
@@ -2545,7 +2573,7 @@ pub fn release(ctx: &mut Ctx<'_>, id: JourneyId, by: Option<ObjId>) -> Result<()
         }
         if let Traveler::Character(who) = journey.traveler {
             let by = by
-                .map(|b| display_name(ctx.w, b))
+                .map(|b| holder_name(ctx.w, who, b))
                 .unwrap_or_else(|| "Staff".to_string());
             tell(ctx, who, format!("{by} lets you go on from {where_}."));
         }
@@ -3287,12 +3315,12 @@ impl EventHook for TravelHook {
             && !j.traveler.is_carrier()
             && st.travel.is_transit(room)
         {
-            lines.push(RichText::new().text(position_line(st, w, j)));
+            lines.push(RichText::new().text(position_line(st, w, looker, j)));
         }
         if let Some(j) = st.travel.journey_of(room)
             && j.traveler.is_carrier()
         {
-            lines.push(RichText::new().text(position_line(st, w, j)));
+            lines.push(RichText::new().text(position_line(st, w, looker, j)));
         }
         lines
     }
@@ -3323,9 +3351,9 @@ impl EventHook for TravelHook {
     }
 }
 
-/// One line saying where a journey has got to — for its traveler and for staff.
+/// One line saying to `reader` where a journey has got to — for its traveler and for staff.
 #[must_use]
-pub fn position_line(st: &AtlasState, w: &World, j: &JourneyRec) -> String {
+pub fn position_line(st: &AtlasState, w: &World, reader: ObjId, j: &JourneyRec) -> String {
     let name = match &j.way {
         Way::Connection(key) => st.records.connections.get(key).map(|c| c.name.clone()),
         Way::Portal(_) => None,
@@ -3339,7 +3367,7 @@ pub fn position_line(st: &AtlasState, w: &World, j: &JourneyRec) -> String {
         (JourneyState::Held { by, .. }, _) => format!(
             "{} is stopped at {here} by {}.",
             display_name(w, j.traveler.obj()),
-            display_name(w, by.by())
+            holder_name(w, reader, by.by())
         ),
         (_, Some(ahead)) => {
             let eta = j

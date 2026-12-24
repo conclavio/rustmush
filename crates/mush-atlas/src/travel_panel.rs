@@ -38,7 +38,7 @@ use serde_json::{Value, json};
 use crate::module::AtlasState;
 use crate::record::RecordKey;
 use crate::travel::{
-    HoldReason, JourneyRec, JourneyState, Node, TravelState, Traveler, Way, hold_gate,
+    HoldReason, JourneyRec, JourneyState, Node, TravelState, Traveler, Way, hold_gate, holder_name,
     intercept_hold_ends, node_name, node_room, resolve_connection, service_stop_room,
     service_vehicle, watch_gate,
 };
@@ -114,7 +114,7 @@ fn journey_json(st: &AtlasState, w: &World, who: ObjId, here: Option<ObjId>) -> 
         let name = |node: &Node| node_name(&st.records, w, node);
         let held = j.and_then(|j| match &j.state {
             JourneyState::Held { by, since } => Some(json!({
-                "by_name": display_name(w, by.by()),
+                "by_name": holder_name(w, who, by.by()),
                 "since_ic": since.at,
             })),
             _ => None,

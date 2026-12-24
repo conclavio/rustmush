@@ -1085,7 +1085,8 @@ And B waits for A, and A arrives somewhere else: the `watch` of B and its revisi
   be ended.
 - **A hold is of somebody who stands there.** When its maker leaves a checkpoint where somebody else stays, the hold is that
   one's from then on, with the row, and they can end it (2026-12-24). It went on in the name of the first, who could let the
-  traveler go from anywhere and learned by the answer whether they still stood there.
+  traveler go from anywhere and learned by the answer whether they still stood there. A hidden person gets it only when
+  nobody else stays, and is `Someone` to whoever may not see them.
 - **`vehicle_here` names the vehicles of public roads alone,** and to staff every one, as `+intercept` does. `+travel`
   takes the same function now, so it no longer names the vehicle of a hidden road.
 - **`can_watch` does not say that too many watch already.** That is 256 for the whole world, and the frame of a stranger

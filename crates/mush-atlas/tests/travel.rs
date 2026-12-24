@@ -2487,6 +2487,62 @@ fn whoever_walked_away_from_a_hold_has_none() {
     assert!(out.ends_with("You let the Alice go on."), "{out}");
 }
 
+/// **A hidden person who only stands at a checkpoint is not named by a hold.** Bob made the hold and
+/// leaves. It goes over to somebody who is seen, also when the hidden one came first. When only the
+/// hidden one stays, it goes on and names nobody, and staff read who it is. A hold that begins with
+/// them names nobody either.
+#[test]
+fn a_hold_does_not_name_a_hidden_person() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let [alice, bob, ghost, carol] =
+        ["Alice", "Bob", "Ghost", "Carol"].map(|name| online(&mut tw, name, west_gate));
+    let hide = |tw: &mut TestWorld, who: ObjId| {
+        let dark = mush_core::Flags::DARK;
+        tw.world_mut().set_flag(who, dark, true).expect("dark");
+    };
+    for who in [bob, ghost, carol] {
+        let _ = run(&mut tw, who, "+stakeout First Milestone");
+    }
+    hide(&mut tw, ghost);
+    let _ = run(&mut tw, alice, "+travel East End");
+    let _ = tick_at(&mut tw, T0 + 60);
+    let read = |tw: &mut TestWorld| {
+        let by = feed(tw, alice)["journey"]["held"]["by_name"].clone();
+        (by, run(tw, alice, "+travel/status"))
+    };
+    let by = |name: &str| {
+        let line = format!("Alice is stopped at First Milestone by {name}.");
+        (json!(name), line)
+    };
+    assert_eq!(read(&mut tw), by("Bob"));
+
+    let _ = run(&mut tw, bob, "+stakeout/end");
+    assert_eq!(read(&mut tw), by("Carol"));
+    assert_eq!(feed(&mut tw, carol)["watch"]["holding"]["total"], 1);
+
+    let _ = run(&mut tw, carol, "+stakeout/end");
+    assert_eq!(read(&mut tw), by("Someone"));
+    assert_eq!(feed(&mut tw, ghost)["watch"]["holding"]["total"], 1);
+    let staff = run(&mut tw, GOD, "@atlas/journey list");
+    assert!(staff.contains("by Ghost."), "{staff}");
+    let out = tw.run(ghost, &format!("+intercept/release {alice}"));
+    let told = seen(&tw, &out, alice);
+    assert!(told.contains("Someone lets you go on"), "{told}");
+    assert!(!told.contains("Ghost"), "{told}");
+
+    let _ = run(&mut tw, bob, "+travel East End");
+    let mut told = String::new();
+    for t in 63..=125 {
+        let out = tick_at(&mut tw, T0 + t);
+        told += &seen(&tw, &out, bob);
+    }
+    assert!(is_held(&tw, bob));
+    assert!(told.contains("Someone stops you at"), "{told}");
+    assert!(told.contains("Someone stops Bob"), "{told}");
+    assert!(!told.contains("Ghost"), "{told}");
+}
+
 fn has_error(events: &[(Audience, OutputEvent)]) -> bool {
     events.iter().any(|(_, e)| {
         matches!(e, OutputEvent::Sys(rt) if rt.spans().iter().any(|sp| sp.tag.as_deref() == Some("error")))
