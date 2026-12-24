@@ -2922,7 +2922,7 @@ fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
         .module_state::<crate::space::tick::SpaceBubbleBook>()
         .is_some_and(|b| b.space_custody.contains_key(&row.hull));
     if !is_space && ctx.authoritative_pending(ctx.actor) {
-        return Err(CmdError::msg(crate::port::claims::CLAIMS_FAILED));
+        return Err(CmdError::msg(mush_core::engine::EARLIER_ACTION_COMMITTING));
     }
     let remainder = crate::port::credit::own_account(ctx.w, ctx.actor)
         .map(|account| account.id)
