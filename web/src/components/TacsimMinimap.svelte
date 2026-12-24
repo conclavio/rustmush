@@ -1034,6 +1034,10 @@
   }
 
   .mm-radar-blip[aria-disabled="true"],
+  .mm-lead-pip[aria-disabled="true"] {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
 
   .mm-mode-btn {
     padding: 0 0.28rem;

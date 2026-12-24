@@ -486,6 +486,23 @@ describe("B-215 and B-220: the engineering strip", () => {
     deck.unmount();
   });
 
+  it("says why the volley key does nothing while no mount is ready (CL.8e)", async () => {
+    const app = helmApp();
+    const onCmd = vi.fn();
+    const toast = vi.spyOn(app, "toast");
+    const cycling = "No laser fired: cycling, ready in 4 s.";
+    const fire = { lock_id: "raider", mounts: [{ id: "laser_1", family: "laser", state: "cycling", ready_in_ms: 4000, mode: "offense" }] };
+    const cockpit = withOrders(frame({ bubble_active: true, fire }), { "+tac/beam": cycling });
+    app.picture.observeSpaceCockpit(cockpit);
+    app.tacsim.observeSpaceCockpit(cockpit);
+    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
+    await tick();
+    await fireEvent.keyDown(window, { key: "g" });
+    expect(toast.mock.calls).toEqual([[cycling]]);
+    expect(onCmd).not.toHaveBeenCalled();
+    deck.unmount();
+  });
+
   it("repairs from crits in a bubble, never twice, and shows the time", async () => {
     const app = helmApp();
     const onCmd = vi.fn();

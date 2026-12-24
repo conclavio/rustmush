@@ -2454,6 +2454,10 @@
       if (orders.length > 0) {
         ev.preventDefault();
         giveByKey(orders);
+      } else if (ev.key.toLowerCase() === "g") {
+        // No mount is ready, so the volley is empty. The lasers' row says why.
+        ev.preventDefault();
+        app.mayOrder("+tac/beam");
       }
     }
   }

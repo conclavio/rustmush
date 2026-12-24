@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
@@ -514,8 +516,20 @@ describe("TacsimMinimap Orbital Radar", () => {
 
     for (const mark of [blip, leadPip]) expect(mark.querySelector("title")?.textContent).toBe(NO_HELM);
 
+    // The tests load no style sheet, so the component's own is read here.
+    const sheet = document.createElement("style");
+    const source = readFileSync(resolve(process.cwd(), "src/components/TacsimMinimap.svelte"), "utf8");
+    sheet.textContent = /<style>([\s\S]*)<\/style>/.exec(source)![1]!;
+    document.head.append(sheet);
+    for (const mark of [blip, leadPip]) {
+      expect(getComputedStyle(mark).opacity).toBe("0.42");
+      expect(getComputedStyle(mark).cursor).toBe("not-allowed");
+    }
+
     await view.rerender(baseProps);
     await tick();
+    expect(getComputedStyle(blip).cursor).toBe("pointer");
+    sheet.remove();
     await fireEvent.click(screen.getByRole("button", { name: "Lock Corsair" }));
     expect(onCmd).toHaveBeenCalledWith("+tac/lock raider_im");
     await fireEvent.click(screen.getByRole("button", { name: "Slew nose to ballistic lead intercept" }));
