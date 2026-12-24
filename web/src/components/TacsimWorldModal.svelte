@@ -8,15 +8,15 @@
   import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
+  import { registerDesk } from "$lib/tacsim/coreDesk";
+  import DeskGroups from "./DeskGroups.svelte";
   import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
-    buildEndUserApplyCommand,
     buildNewRequestCommand,
     buildPayFineCommand,
     buildTicketCommentCommand,
-    type EndUserRegistryStatus,
   } from "$lib/tacsim/complianceAndTickets";
   import {
     buildIntelClearCommand,
@@ -84,7 +84,6 @@
   let activeTab = $state<WorldTab>("factions");
 
   const world = $derived(app.tacsim.worldAffairs);
-  const comp = $derived(app.tacsim.complianceAndTickets);
   const wg = $derived(app.tacsim.worldgenBuilder);
   const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
 
@@ -98,6 +97,7 @@
     compliance: [
       [FINANCE_FEED, ["obligations"]],
       [OPERATIONS_FEED, ["tickets"], EVERY_TICKET],
+      [OPERATIONS_FEED, ["end_user"]],
     ],
     scene: [[SCENES_FEED, [WHOLE]]],
     intel: [[INTEL_FEED, [WHOLE]]],
@@ -187,7 +187,6 @@
   /** The desks that still read printed text. */
   function askInText(tab: WorldTab, force: boolean): void {
     if (tab === "territory") app.tacsim.refreshOperation(force);
-    else if (tab === "compliance") app.tacsim.refreshEndUser(force);
     else if (tab === "build") app.tacsim.refreshWorldgenBuilder(force);
   }
 
@@ -259,10 +258,6 @@
     if (cmd && twice.press(cmd, payNames(fine))) act(cmd, FINANCE_FEED, "obligations");
   }
 
-  function applyEndUser(confirm: boolean): void {
-    onCmd(buildEndUserApplyCommand(confirm));
-  }
-
   function submitSupportRequest(): void {
     const [title, body] = [reqTitle, reqBody];
     const cmd = buildNewRequestCommand(title, body);
@@ -275,6 +270,7 @@
     });
   }
 
+  const register = $derived(app.portFeeds.view(OPERATIONS_FEED, "end_user"));
   const request = sentWords(
     () => app.portFeeds.view(OPERATIONS_FEED, "tickets", EVERY_TICKET),
     (title, tickets) => ticketCards(tickets).filter((ticket) => ticket.title === title).map(({ id }) => id),
@@ -307,34 +303,6 @@
     sentReply.send(wordsOf(cmd), () => {
       if (replyBody === body) replyBody = "";
     });
-  }
-
-  function endUserLabel(status: EndUserRegistryStatus): string {
-    switch (status) {
-      case "registered":
-        return "Registered";
-      case "suspended":
-        return "Suspended";
-      case "unlisted":
-        return "Not Registered";
-      case "closed":
-        return "Closed";
-      default:
-        return "Unchecked";
-    }
-  }
-
-  function endUserBadgeClass(status: EndUserRegistryStatus): string {
-    switch (status) {
-      case "registered":
-        return "member";
-      case "suspended":
-        return "alert";
-      case "unlisted":
-        return "warn";
-      default:
-        return "muted";
-    }
   }
 
   /** What takes the work: the sale into a bid, or the job's own command with `go`. And its words. */
@@ -880,46 +848,16 @@
           </PortSection>
 
           <div class="wm-subhead">Class III End-User Registry</div>
-          <div class="wm-op-card" class:live={comp.endUserStatus === "registered"}>
-            <div class="wm-card-top">
-              <span class="wm-card-name">
-                {comp.endUserAccountId
-                  ? `End-User Account #${comp.endUserAccountId}`
-                  : "Class III End-User License"}
-              </span>
-              <span class={`wm-badge ${endUserBadgeClass(comp.endUserStatus)}`}>
-                {endUserLabel(comp.endUserStatus)}
-              </span>
-            </div>
-            {#if comp.endUserMessage}
-              <p class="wm-prose">{comp.endUserMessage}</p>
-            {:else}
-              <p class="wm-prose">
-                Required for licensed Class III ordnance and restricted hardware transfers.
-              </p>
-            {/if}
-            {#if comp.endUserStatus === "unlisted" || comp.endUserStatus === "unknown"}
-              <div class="wm-fine-actions">
-                {#if comp.endUserPreviewArmed}
-                  <button
-                    type="button"
-                    class="wm-btn-accent"
-                    onclick={() => applyEndUser(true)}
-                  >
-                    Confirm Registration {comp.endUserFeeText ? `(${comp.endUserFeeText})` : ""}
-                  </button>
-                {:else}
-                  <button
-                    type="button"
-                    class="wm-btn-ghost"
-                    onclick={() => applyEndUser(false)}
-                  >
-                    Check Fee &amp; Apply
-                  </button>
-                {/if}
-              </div>
-            {/if}
-          </div>
+          <PortSection view={register} onRefresh={refreshFeeds}>
+            {#snippet children(section)}
+              <DeskGroups
+                groups={[registerDesk(section)]}
+                {twice}
+                view={register}
+                send={(cmd) => act(cmd, OPERATIONS_FEED, "end_user")}
+              />
+            {/snippet}
+          </PortSection>
         </section>
 
         <section class="wm-pane detail">

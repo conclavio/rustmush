@@ -35,7 +35,7 @@ import {
   parseActiveContractsLines,
   parseActiveRosterLines,
   parseJobBoardLines,
-  parseJourneyAndMindWorkshopLines,
+  parseJourneyLines,
   parseSailingPlanLines,
   parseStationLines,
   parseTreasuryGovernanceLines,
@@ -376,22 +376,8 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     const refused = say(end, { end: say(why, { route: "ceres_stickney" }) });
     const { port } = store();
     answer(port, "@journey/plan #77=ceres_stickney", "Planned journey #0 for Lark on route `ceres_stickney` — Cruising, leg 0/2.", refused);
-    const desk = parseJourneyAndMindWorkshopLines(port.journeyWorkshopLines);
+    const desk = parseJourneyLines(port.journeyWorkshopLines);
     expect([desk.journeyDetail?.isPlanned, desk.journeyDetail?.commitDepartCommand, desk.latestNotice]).toEqual([true, null, refused]);
-  });
-
-  it("keeps the reports of the last mind check only, with the draft that was checked (B-248)", () => {
-    const queued = one(rust("tacsim/src/minds/workshop/commands.rs"), /format!\("(Authoring job \{\} queued\.)"/).replace("{}", "4");
-    const report = (fault: string) => `Duel armed: ops 420; fees 0; 2 intents; fault ${fault}.`;
-    const { port } = store();
-    const reports = () => parseJourneyAndMindWorkshopLines(port.journeyWorkshopLines).checkReports.map((r) => r.fault);
-    answer(port, "@mind/check scout", queued, report("line 3"));
-    expect([port.mindCheckedDraft, reports()]).toEqual(["scout", ["line 3"]]);
-    // A refused check is of no draft.
-    answer(port, "@mind/check nobody", "You own no such mind.");
-    expect(port.mindCheckedDraft).toBe("scout");
-    answer(port, "@mind/check hunter two", queued, report("none"));
-    expect([port.mindCheckedDraft, reports()]).toEqual(["hunter two", ["none"]]);
   });
 
   it("keeps the order that is being carried out when the plan is cleared (B-250)", () => {

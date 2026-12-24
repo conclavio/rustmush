@@ -19,7 +19,6 @@ import {
   buildGroundWeaponMountCraftAdvisor,
   buildHeavyRecoveryFleetAdvisor,
   buildHullSelfSmeltAdvisor,
-  buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
   buildModuleCraftVsBuyAdvisor,
   buildMunitionsRestockPlan,
@@ -42,13 +41,13 @@ import {
   buildWorkshopLaborTariffSchedule,
   evaluateAndRankJobBoardCards,
   parseCoopStatementLines,
-  parseIndustryOrderLines,
   parseJobBoardLines,
   parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
 import { bayJob, bayOf } from "../fixtures/heldFeeds";
 import { portRef, postedBid } from "./reference";
+import type { OrderFacts } from "./worksDesk";
 import {
   compareGroundWashFamilies,
   decodePortTradeFeed,
@@ -396,16 +395,24 @@ describe("the orbital mining card", () => {
   });
 });
 
+/** An order that waits for its materials. */
+const SHORT_OF_ALLOYS: OrderFacts = { orderId: "21", recipe: "fittings", shortfalls: [{ goodSlug: "structural_alloys", requiredQty: 5 }] };
+
 describe("the supply card", () => {
-  const need = (...lines: string[]): number =>
-    buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, parseIndustryOrderLines(["The works here: 4 slots, 1 free.", ...lines]))
-      .materials.find((row) => row.goodSlug === "metals")?.requiredQty ?? 0;
-  const QUOTE = "structural_alloys x4: bill 20 metals; 1.5 IC days (36 work units); fee 50.00cr; booking fee 5.00cr.";
+  const metals = [{ goodSlug: "metals", requiredQty: 20 }];
+  const quote = { recipe: "structural_alloys", bill: metals };
+  const card = (orders: OrderFacts[] | null) => buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, orders, quote);
+  const need = (...orders: OrderFacts[]): number => card(orders).materials.find((row) => row.goodSlug === "metals")?.requiredQty ?? 0;
 
   it("counts the bill of a quote once when an order waits for the same goods (B-255)", () => {
-    expect(need(QUOTE)).toBe(20);
-    expect(need("  Order 21: structural_alloys x4, booked, short 20 metals.", QUOTE)).toBe(20);
-    expect(need("  Order 21: fittings x1, booked, short 20 metals.", QUOTE)).toBe(40);
+    expect(need()).toBe(20);
+    expect(need({ orderId: "21", recipe: "structural_alloys", shortfalls: metals })).toBe(20);
+    expect(need({ orderId: "21", recipe: "fittings", shortfalls: metals })).toBe(40);
+  });
+
+  it("calls orders that were not read unknown, and not none", () => {
+    expect(buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, null).statusLabel).toBe("Orders Unknown");
+    expect(buildSupplyChainBottleneckAdvisor({ venueId: "ceres" }, []).statusLabel).toBe("No Active BOM");
   });
 });
 
@@ -550,8 +557,6 @@ describe("one cheap listing (B-041)", () => {
     const plan = buildRecipeProcurementPlan(trade, "fittings", 1)!;
     expect(plan.ingredients[0]).toMatchObject({ goodId: "structural_alloys", shortfallQty: 5, estimatedBuyCostMinor: alloys(5) });
     expect(plan).toMatchObject({ estimatedShortfallCostMinor: alloys(5) + ref("carbon_ore"), affordable: false, allLocallyBuyable: false });
-    const orders = parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]).orders;
-    expect(buildIndustryQueueTracker(orders, trade).totalEstimatedShortfallCostMinor).toBe(alloys(5));
 
     const hauler = buildPowerPlantWorksAdvisor(trade).rows.find((row) => row.recipeId === "plant_hauler")!;
     expect(hauler.bomCostMinor).toBe(alloys(25) + 8 * parts + 2 * ref("carbon_ore"));
@@ -621,7 +626,7 @@ describe("one cheap listing (B-041)", () => {
     const card = (trade: Trade) =>
       buildSupplyChainBottleneckAdvisor(
         { venueId: "ceres", clearedVenues: ["stickney"], ...trade },
-        parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]),
+        [SHORT_OF_ALLOYS],
       );
     const here = { ...askQuote("ceres", 100, 1), isCurrentPort: true };
     const beside = card({
@@ -740,8 +745,7 @@ describe("one cheap listing (B-041)", () => {
     expect(buildFuelBunkeringAdvisor(aboard("propellant", 12_000))).toMatchObject({ verdict: "not_read", planCheapestFuelPortCommand: "+ship/plan ceres" });
     expect(buildFuelBunkeringAdvisor(aboard("provisions")).advisoryNote).toContain("(1cr for 1, all that the bulletin prices here)");
 
-    const orders = parseIndustryOrderLines(["The works here: 4 slots, 1 free.", "  Order 21: fittings x1, booked, short 5 structural_alloys."]);
-    const supply = buildSupplyChainBottleneckAdvisor(aboard("structural_alloys"), orders);
+    const supply = buildSupplyChainBottleneckAdvisor(aboard("structural_alloys"), [SHORT_OF_ALLOYS]);
     expect(supply.materials[0]).toMatchObject({ coverageLabel: "1t at Bulletin Price, Rest Not Read", localFillQty: 1, actionCommand: null });
     expect(supply.advisoryNote).toContain("(~1cr to buy what is priced here)");
   });

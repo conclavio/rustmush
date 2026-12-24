@@ -563,7 +563,10 @@ describe("a desk that has moved", () => {
   const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
   const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
   const exchange = { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship", "locker"] } };
-  const bay = { feed: "port.industry", params: { sections: ["bay"] } };
+  const works = [
+    { feed: "port.industry", params: { sections: ["facilities", "bay"] } },
+    { feed: "port.industry", params: { sections: ["orders"], include_closed: true } },
+  ];
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
   it.each<["world" | "squad" | "trade" | "coop" | "sim", (string | RegExp)[], object[], string[]]>([
     ["world", [], [network("factions", "my_memberships")], []],
@@ -574,8 +577,9 @@ describe("a desk that has moved", () => {
       [
         { feed: "port.finance", params: { sections: ["obligations"] } },
         { feed: "port.operations", params: { sections: ["tickets"], include_closed_tickets: true } },
+        { feed: "port.operations", params: { sections: ["end_user"] } },
       ],
-      ["+enduser"],
+      [],
     ],
     ["world", [/^Scene/], [{ feed: "scenes", params: {} }], []],
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
@@ -591,8 +595,8 @@ describe("a desk that has moved", () => {
     ["squad", [/^Field/], [{ feed: "port.operations", params: { sections: ["active_fields", "open_fields", "rigs"] } }], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],
     ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
-    ["trade", ["Works & Yard"], [bay], ["+works"]],
-    ["trade", ["Works & Yard", "Contacts"], [bay, { feed: "tactics.contacts", params: {} }, envelopes], []],
+    ["trade", ["Works & Yard"], works, []],
+    ["trade", ["Works & Yard", "Contacts"], [...works, { feed: "tactics.contacts", params: {} }, envelopes], []],
   ])("opens %s %s with one request and no command of its own", async (kind, way, asked, commands) => {
     server.app.tacsim.openModal(kind);
     render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });

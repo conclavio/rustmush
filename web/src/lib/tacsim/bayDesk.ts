@@ -41,7 +41,7 @@ export interface BayGroup {
 const NOT_SAID_HOW_MUCH = "The server did not say how much it is.";
 const AT_RISK = "At your risk: the claim on her is open, and a failed claim repays nothing.";
 
-const line = (text: string, warn = false, act: BayAct | null = null, pick: string | null = null): BayLine => ({
+export const line = (text: string, warn = false, act: BayAct | null = null, pick: string | null = null): BayLine => ({
   text,
   warn,
   act: act?.gate.offered === false ? null : act,
@@ -55,23 +55,28 @@ export function bayHours(secs: unknown): string {
   return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}`;
 }
 
+/** `1 IC day`, `12 IC days`: a number of whole units of the IC clock. */
+export function icTime(count: unknown, unit: "day" | "hour"): string {
+  return typeof count === "number" ? `${count} IC ${unit}${count === 1 ? "" : "s"}` : `unknown IC ${unit}s`;
+}
+
 const textsOf = (list: unknown): string[] => (Array.isArray(list) ? list.map((row) => said(asRow(row)["text"])) : []);
 const isAway = (row: Row): boolean => asRow(row["facility"])["away"] === true;
 const kilos = (bale: Row): string => `${said(bale["alloys_kg"])} kg of alloys and ${said(bale["fittings_kg"])} kg of fittings`;
 
 /** An amount in words. Away from port nobody is paid, and there the server sends null. */
-function price(row: Row, key: string, away: boolean): string {
+export function price(row: Row, key: string, away: boolean): string {
   const minor = row[`${key}_minor`];
   return minor === null && away ? "no fee" : typeof minor === "number" ? said(row[`${key}_text`]) : UNKNOWN;
 }
 
 /** An open gate for an act without a price shuts: the player would pay what they did not see. */
-function priced(gate: GateButton, cost: string): GateButton {
+export function priced(gate: GateButton, cost: string): GateButton {
   return gate.disabled || cost !== UNKNOWN ? gate : { offered: true, disabled: true, reason: NOT_SAID_HOW_MUCH };
 }
 
 /** What an act does, with its figures. An act that is off has none: its reason stands in their place. */
-const deed = (does: string, figures: string, gate: GateButton): string => (gate.disabled ? does : `${does}${figures}`);
+export const deed = (does: string, figures: string, gate: GateButton): string => (gate.disabled ? does : `${does}${figures}`);
 
 /** **The desk of `row`**, which is the whole row of a hull. */
 export function bayDesk(row: Row): BayGroup[] {
@@ -146,7 +151,7 @@ function cancel(row: Row, seq: string, fee: string): BayAct {
   return act("Cancel", deed(`Cancel order ${seq}`, back, gate), `+bay/cancel ${said(row["hull_id"])}`, gate);
 }
 
-function act(label: string, names: string, command: string, gate: GateButton, twice = true): BayAct {
+export function act(label: string, names: string, command: string, gate: GateButton, twice = true): BayAct {
   return { label, names, command, twice, gate };
 }
 

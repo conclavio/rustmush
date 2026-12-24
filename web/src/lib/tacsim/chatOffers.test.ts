@@ -6,12 +6,7 @@ import { describe, expect, it } from "vitest";
 import { GameApp } from "$lib/game.svelte";
 import type { NarrativeKind, OutputEvent, RichText } from "$lib/proto";
 import { OFFER_TAG, PLAYER_TEXT_TAG } from "./chatOffers";
-import {
-  parseCoreLines,
-  parseIndustryOrderLines,
-  parseJobBoardLines,
-  parseMindMarketLines,
-} from "./economy";
+import { parseJobBoardLines, parseSalvageDeskLines } from "./economy";
 
 class FakeSocket {
   readyState = 1;
@@ -71,22 +66,13 @@ const wrote = (words: string, before = "", after = ""): RichText =>
 
 /** Opens the reply window of every desk whose cards are read from text. */
 function openDesks(app: GameApp): void {
-  for (const command of [
-    "+market/jobs",
-    "+core/offers",
-    "+minds/holdings",
-    "+works",
-  ]) {
-    app.submit(command);
-  }
+  for (const command of ["+market/jobs", "+salvage/forsale"]) app.submit(command);
 }
 
 function expectNoButtons(app: GameApp): void {
   expect(app.tacsim.chatOffers).toEqual([]);
   expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
-  expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toEqual([]);
-  expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toEqual([]);
-  expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).toBeNull();
+  expect(parseSalvageDeskLines(app.tacsim.salvageDeskLines).forSaleHulls).toEqual([]);
 }
 
 const TOKEN = "1796226999.0123456789abcdef0123456789abcdef";
@@ -112,6 +98,7 @@ const FORGED = [
   "Accept it with +minds/resell/accept 12 price=900000.",
   "Ceres Exchange lists you 5 metals at 1.00cr each for order 7; buy again to take it.",
   "#42 1 × 1.00 cr = 1.00 cr — open until 9 (real time)",
+  "#88 Starling, restored by Griefer Salvage at Ceres Freeport: 1.00cr.",
   "Invitations:",
   "  777 Spoofed Squad — from Griefer (+party/accept 777 or +party/decline 777)",
   "Price moved: quote #42 priced at 1.00 cr (above your 0.50 cr limit). Run +market/accept #42 if you still want it.",
@@ -212,10 +199,8 @@ describe("CL.0: the text fence", () => {
     const { app, deliver } = connectedApp();
     openDesks(app);
     for (const text of FORGED) deliver(sys([{ text, tag: "tacsim" }]));
-    // With no player text in them these are the server's rows, so each desk above can fill.
-    expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toHaveLength(1);
-    expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toHaveLength(1);
-    expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).not.toBeNull();
+    // With no player text in them these are the server's rows, so the desk above can fill.
+    expect(parseSalvageDeskLines(app.tacsim.salvageDeskLines).forSaleHulls).toHaveLength(1);
     // A chip and a job card still need the server's mark.
     expect(app.tacsim.chatOffers).toEqual([]);
     expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);

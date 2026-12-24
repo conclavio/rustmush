@@ -169,7 +169,6 @@ describe("the desk that a reply feeds", () => {
   // Every parser family with the verbs that print its lines. A new family does not compile without a row.
   const VERBS: Record<PendingSysParserFamily, string[]> = {
     jobBoard: ["+market/jobs", "+sortie/crew"],
-    industry: ["+works", "+works/order", "+yard", "+yard/order"],
     sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
     coopStatement: ["+coop", "+coop/statement"],
     activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
@@ -179,19 +178,16 @@ describe("the desk that a reply feeds", () => {
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
     wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1", "+ship/mind", "+bay"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
-    mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
     stations: ["@station/show", "+stations"],
-    journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
+    journeyWorkshop: ["@journey", "@journey/show #1"],
     campaignForcesOps: ["@op", "@op/full op1"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
-    coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
     accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
     orbitalAssay: ["+mine/status"],
     worldAffairs: ["+operation"],
     quartersAndRelay: ["+home", "+guest"],
-    complianceAndTickets: ["+enduser", "+enduser/apply"],
     travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+crewcall"],
     relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
     worldgenBuilder: ["+build"],
@@ -214,18 +210,10 @@ describe("the desk that a reply feeds", () => {
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
+      "+works", "+works/order metals", "+yard", "+yard/fund dray=org:3", "+core", "+core/offers", "+enduser", "+enduser/apply go",
+      "+minds", "+minds/holdings", "@mind", "@mind/list", "@mind/publish 7 form=open", "@mind/attest 7", "@mind/rate scout@4",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
-  });
-
-  it("offers to confirm the end-user registration once the server shows its fee (B-125)", () => {
-    const { store } = storeWithCalls();
-    store.recordOutboundCommand("+enduser/apply");
-    store.observeSys(
-      "The Registry registers you as a Class III end user for 2500.00cr, once. To register, type: +enduser/apply go",
-    );
-    expect(store.complianceAndTickets.endUserPreviewArmed).toBe(true);
-    expect(store.coreDeskLines).toHaveLength(1);
   });
 });

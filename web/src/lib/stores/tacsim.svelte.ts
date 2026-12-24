@@ -31,8 +31,6 @@ import {
   foldActiveContractsLines,
   foldActiveRosterLines,
   foldCoopStatementLines,
-  foldCoreLines,
-  foldIndustryOrderLines,
   foldJobBoardLines,
   foldMiningClaimsLines,
   foldInventoryLotsLines,
@@ -43,13 +41,8 @@ import {
   foldFleetCustodyLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
-  foldMindMarketLines,
   foldStationLines,
-  foldJourneyAndMindWorkshopLines,
-  formatMindInfoCommand,
-  MIND_JOB_QUEUED_RE,
-  MIND_SAVED_RE,
-  parseJourneyAndMindWorkshopLines,
+  foldJourneyLines,
   foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
@@ -133,11 +126,6 @@ import {
   type QuartersAndRelayState,
 } from "../tacsim/quartersAndRelay";
 import {
-  emptyComplianceAndTicketsState,
-  foldComplianceAndTicketsOutput,
-  type ComplianceAndTicketsState,
-} from "../tacsim/complianceAndTickets";
-import {
   emptyTravelSeatsOrdersState,
   foldTravelSeatsOrdersOutput,
   type TravelSeatsOrdersState,
@@ -193,7 +181,6 @@ export interface TacsimTransportHooks {
 
 export type PendingSysParserFamily =
   | "jobBoard"
-  | "industry"
   | "sailingOrders"
   | "coopStatement"
   | "activeRoster"
@@ -203,19 +190,16 @@ export type PendingSysParserFamily =
   | "fleetCustody"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
-  | "mindMarket"
   | "stations"
   | "journeyWorkshop"
   | "campaignForcesOps"
   | "inventoryLots"
-  | "coreDesk"
   | "accountStanding"
   | "pilotCondition"
   | "miningClaims"
   | "orbitalAssay"
   | "worldAffairs"
   | "quartersAndRelay"
-  | "complianceAndTickets"
   | "travelSeatsOrders"
   | "relayFoundryAndMuster"
   | "worldgenBuilder";
@@ -271,11 +255,6 @@ const AT_PORT_RES = [
   ),
 ];
 
-/** The teaching library is only read, and the proving bench reads `mind.bulk`. */
-const MIND_VERBS_OF_NO_DESK: ReadonlySet<string> = new Set(
-  ["doctrine", "prove", "proves", "proving", "report", "cancel", "forget"].map((verb) => `@mind/${verb}`),
-);
-
 /**
  * Review B-01: Maps an outbound command sent by this client to the specific text-parser
  * families authorized to consume its system reply lines.
@@ -294,7 +273,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@inv/dissolve" ||
     head === "@inv/crystallize"
   ) out.push("inventoryLots");
-  else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
   // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
   else if (
     head === "+ship/orders" ||
@@ -372,32 +350,11 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "@station/show") {
     out.push("stations");
   }
-  else if (
-    head === "+minds" ||
-    head.startsWith("+minds/") ||
-    head === "@mind/publish" ||
-    head === "@mind/attest" ||
-    head === "@mind/fork"
-  ) {
-    out.push("mindMarket");
-  }
-  else if (
-    head === "@journey" ||
-    head.startsWith("@journey/") ||
-    head === "@mind" ||
-    (head.startsWith("@mind/") && !MIND_VERBS_OF_NO_DESK.has(head))
-  ) {
-    out.push("journeyWorkshop");
-  }
+  else if (head === "@journey" || head.startsWith("@journey/")) out.push("journeyWorkshop");
   else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("wreckAndLedger");
   }
-  else if (
-    head === "+core" ||
-    head.startsWith("+core/")
-  )
-    out.push("coreDesk");
   else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
   else if (
@@ -412,7 +369,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   // Review B-161: Include `+guest`/`+guest/*`.
   else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
   else if (head === "+stations") out.push("stations");
-  else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
   // Review B-161: Include `+intercept`/`+intercept/*`, `+crewcall`/`+crewcall/*`.
   else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
@@ -471,8 +427,6 @@ export class TacsimPortStore {
   helpPage = $state.raw<{ title: string; body: string } | null>(null);
   /** Latest `+market/jobs` and `+sortie/crew` reply lines for interactive Job Board cards. */
   jobBoardLines = $state<string[]>([]);
-  /** Latest `+works` and `+yard` facility status + active orders for interactive Industry cards. */
-  industryOrderLines = $state<string[]>([]);
   /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
   sailingOrderLines = $state<string[]>([]);
   /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
@@ -492,15 +446,10 @@ export class TacsimPortStore {
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
-  /** Wave OL: Latest `+minds/*` & `@mind/publish|attest|fork` lines. */
-  mindMarketLines = $state<string[]>([]);
   /** Wave OM: Latest `+stations` & `@station/*` lines. */
   stationLines = $state<string[]>([]);
-  /** Wave ON: Latest `@journey/*` & `@mind/*` workshop/filing/proving lines. */
+  /** Wave ON: Latest `@journey/*` lines. */
   journeyWorkshopLines = $state<string[]>([]);
-  /** The draft that the check reports on the desk are of. The server's own lines do not name it (53a B-248). */
-  mindCheckedDraft = $state("");
-  #mindJobDraft = "";
   /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
@@ -523,8 +472,6 @@ export class TacsimPortStore {
 
   /** Wave NX: Latest `@inv/lots` & `@inv/lot` lines for the Lot Inspector & Operations drawer. */
   inventoryLotsLines = $state<string[]>([]);
-  /** Wave J: Latest `+core` & `+core/offers` lines for Governed Core Shop cards. */
-  coreDeskLines = $state<string[]>([]);
   /** Wave J: Latest `+license` lines for the license badge. */
   accountStandingLines = $state<string[]>([]);
   /** Wave K: Latest `+sortie/condition` & medical/extraction lines for Pilot Medical Strip. */
@@ -535,8 +482,6 @@ export class TacsimPortStore {
   worldAffairs = $state<WorldAffairsState>(emptyWorldAffairsState());
   /** Wave Q: Structured Quarters/Guests (+home). */
   quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
-  /** Wave R: Class III End-User Registry (+enduser). */
-  complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
   /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept) and Proxy Seats (+seat/*). */
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
   /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
@@ -800,7 +745,6 @@ export class TacsimPortStore {
     this.modalLog = [];
     this.helpPage = null;
     this.jobBoardLines = [];
-    this.industryOrderLines = [];
     this.sailingOrderLines = [];
     this.coopStatementLines = [];
     this.activeRosterLines = [];
@@ -810,20 +754,16 @@ export class TacsimPortStore {
     this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
-    this.mindMarketLines = [];
     this.stationLines = [];
     this.journeyWorkshopLines = [];
-    this.mindCheckedDraft = "";
     this.campaignForcesOpsLines = [];
     this.inventoryLotsLines = [];
     this.batchDispatcher.clear();
-    this.coreDeskLines = [];
     this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
     this.worldAffairs = emptyWorldAffairsState();
     this.quartersAndRelay = emptyQuartersAndRelayState();
-    this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.worldgenBuilder = emptyWorldgenBuilderState();
@@ -915,8 +855,6 @@ export class TacsimPortStore {
     if (families.length === 0) return;
     const list = deskListOf(rawCmd);
     if (list) this.#deskListsAsked.set(list, rawCmd.trim());
-    const mindJob = /^@mind\/(?:check|save)\s+([^=@]+)/i.exec(rawCmd.trim());
-    if (mindJob) this.#mindJobDraft = mindJob[1]!.trim();
     this.#crewDischarged = /^\+sortie\/discharge\s+#?(\d+)$/i.exec(rawCmd.trim())?.[1] ?? this.#crewDischarged;
     const trimmed = rawCmd.trim().toLowerCase();
     for (const fam of families) {
@@ -1219,17 +1157,6 @@ export class TacsimPortStore {
   }
 
   /**
-   * A save makes a newer revision, so the one that the workshop desk read is old. The desk keeps the
-   * answer, which blanks it, and asks for the info again (53a B-093). The mind editor saves by RPC, so
-   * no line of the server says it, and the editor calls this itself.
-   */
-  mindSaved(answer: string): void {
-    this.journeyWorkshopLines = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, answer) ?? this.journeyWorkshopLines;
-    const read = formatMindInfoCommand(parseJourneyAndMindWorkshopLines(this.journeyWorkshopLines).draftInfo?.name ?? "");
-    if (read) this.#dispatchUiQuery(read, true);
-  }
-
-  /**
    * `serverOffers`: the commands the server marked as its own offers in this line.
    * `playerText`: how much of the line another person wrote (`playerTextIn`).
    */
@@ -1317,14 +1244,6 @@ export class TacsimPortStore {
         markConsumed(pJobs);
       }
     }
-    const pInd = pending("industry");
-    if (pInd) {
-      const industry = foldIndustryOrderLines(this.industryOrderLines, line);
-      if (industry !== null) {
-        this.industryOrderLines = industry;
-        markConsumed(pInd);
-      }
-    }
     const pSail = pending("sailingOrders");
     if (pSail) {
       const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
@@ -1397,14 +1316,6 @@ export class TacsimPortStore {
         markConsumed(pAutonomy);
       }
     }
-    const pMindMkt = pending("mindMarket");
-    if (pMindMkt) {
-      const mm = foldMindMarketLines(this.mindMarketLines, line);
-      if (mm !== null) {
-        this.mindMarketLines = mm;
-        markConsumed(pMindMkt);
-      }
-    }
     const pStations = pending("stations");
     if (pStations) {
       const stations = foldStationLines(this.stationLines, line);
@@ -1414,14 +1325,9 @@ export class TacsimPortStore {
       }
     }
     const pJourneyWorkshop = pending("journeyWorkshop");
-    // A save is checked by a worker first, so its answer can come after the time that a question waits.
-    if (serverLine && MIND_SAVED_RE.test(trimmed)) {
-      this.mindSaved(line);
-      if (pJourneyWorkshop) markConsumed(pJourneyWorkshop);
-    } else if (pJourneyWorkshop) {
-      const jw = foldJourneyAndMindWorkshopLines(this.journeyWorkshopLines, line);
+    if (pJourneyWorkshop) {
+      const jw = foldJourneyLines(this.journeyWorkshopLines, line);
       if (jw !== null) {
-        if (MIND_JOB_QUEUED_RE.test(trimmed)) this.mindCheckedDraft = this.#mindJobDraft;
         this.journeyWorkshopLines = jw;
         markConsumed(pJourneyWorkshop);
       }
@@ -1440,14 +1346,6 @@ export class TacsimPortStore {
       if (invLots !== null) {
         this.inventoryLotsLines = invLots;
         markConsumed(pLots);
-      }
-    }
-    const pCore = pending("coreDesk");
-    if (pCore) {
-      const coreDesk = foldCoreLines(this.coreDeskLines, line);
-      if (coreDesk !== null) {
-        this.coreDeskLines = coreDesk;
-        markConsumed(pCore);
       }
     }
     const pAcct = pending("accountStanding");
@@ -1495,12 +1393,6 @@ export class TacsimPortStore {
       const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
       this.quartersAndRelay = nextQuarters.next;
       if (nextQuarters.changed) markConsumed(pQuarters);
-    }
-    const pComp = pending("complianceAndTickets");
-    if (pComp) {
-      const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
-      this.complianceAndTickets = nextComp.next;
-      if (nextComp.changed) markConsumed(pComp);
     }
     const pTso = pending("travelSeatsOrders");
     if (pTso) {
@@ -1958,8 +1850,8 @@ export class TacsimPortStore {
     this.#hooks.refreshFeed?.("port.finance", [
       "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
     ]);
-    // What the bay can do for a hull depends on what is in the hold.
-    this.#hooks.refreshFeed?.("port.industry", ["bay"]);
+    // What the bay, the works and the fitting shop can do depends on what is in the hold, and on where the player is.
+    this.#hooks.refreshFeed?.("port.industry", ["bay", "facilities", "orders", "recipes", "core_shop"]);
   }
 
   /** Shows the next page of the board under the ones before it. */
@@ -2021,10 +1913,6 @@ export class TacsimPortStore {
 
   refreshOperation(force = false): void {
     this.#dispatchUiQuery("+operation", force);
-  }
-
-  refreshEndUser(force = false): void {
-    this.#dispatchUiQuery("+enduser", force);
   }
 
   refreshWorldgenBuilder(force = false): void {

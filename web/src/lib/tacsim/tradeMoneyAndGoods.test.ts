@@ -6,13 +6,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  auditIndustryOrder,
   buildCargoLiquidationPlan,
   buildCommoditySpreadMatrixAdvisor,
   buildDebtSolvencyPlan,
   buildGroundWeaponMountCraftAdvisor,
   buildHistoryPriceSignalAdvisor,
-  buildIndustryQueueTracker,
   buildJobAndTradeStackPlan,
   buildLockerEconomicsAdvisor,
   buildNetWorthAllocationAdvisor,
@@ -20,7 +18,6 @@ import {
   buildOptimalCargoMixPlan,
   buildOrbitalClusterMiningPlanner,
   buildRoundTripCircuitPlan,
-  deskStockLines,
   formatEscortAcceptCommand,
   formatEscortPostByModeCommand,
   formatHaulAcceptCommand,
@@ -417,63 +414,6 @@ describe("sales and deliveries take from where the server takes them (B-042)", (
         loadLockerCommand: null,
       });
     }
-  });
-
-  describe("a delivery", () => {
-    const order = (goodSlug: string, requiredQty: number, orderId = "12") => ({
-      orderId,
-      facility: "works" as const,
-      recipe: "structural_alloys",
-      quantity: 1,
-      stateText: "needs bill",
-      phase: "needs_bill" as const,
-      progressDone: null,
-      progressTotal: null,
-      buyCommand: `+works/buy ${orderId}`,
-      collectCommand: `+works/collect ${orderId}`,
-      cancelCommand: `+works/cancel ${orderId}`,
-      shortfalls: [{ goodSlug, requiredQty }],
-    });
-    const track = (trade: PortTradeSnapshot, good = "metals", qty = 5) =>
-      buildIndustryQueueTracker([order(good, qty)], trade);
-
-    it("takes from the docked hold, and the locker's goods are loaded first", () => {
-      const none = desk(metals(0), metals(5), HOUSE);
-      const load = `@inv/move 77/metals:5=${none.stowage.vaultId}`;
-      expect(track(none).orders[0]).toMatchObject({ canDeliverHeld: false, deliverCommand: null, loadFromLockerCommand: load });
-      expect(track(none).priorityActionCommand).toBe(load);
-      expect(track(desk(metals(2), metals(5), HOUSE)).orders[0]).toMatchObject({
-        deliverCommand: "+works/deliver 12=metals 2",
-        loadFromLockerCommand: `@inv/move 77/metals:3=${none.stowage.vaultId}`,
-      });
-    });
-
-    it("takes from the open locker when no ship is docked here", () => {
-      const away = [null, { docked: false, port: null }, { docked: true, port: "stickney_port" }];
-      for (const ship of away) {
-        const trade = desk(ship ? metals(3) : [], metals(5), HOUSE, ship);
-        expect(track(trade)).toMatchObject({ priorityActionCommand: "+works/deliver 12=metals 5" });
-        expect(track(trade).orders[0]!.loadFromLockerCommand).toBeNull();
-        expect(auditIndustryOrder(order("metals", 5), deskStockLines(trade), [], 0).deliverAllCommands).toEqual([
-          "+works/deliver 12=metals 5",
-        ]);
-      }
-    });
-
-    it("takes loose goods and whole parts, and no sealed lot", () => {
-      const trade = desk([...metals(7, 3), { good: PLANT, qty: 2, movable_qty: 0 }], [], HOUSE);
-      expect(track(trade).orders[0]!.deliverCommand).toBe("+works/deliver 12=metals 3");
-      expect(track(trade, PLANT, 2).orders[0]!.deliverCommand).toBe(`+works/deliver 12=${PLANT} 2`);
-    });
-
-    it("never advises to buy what the locker has, even when the hold is full", () => {
-      const full = desk(metals(0), metals(5), HOUSE);
-      full.stowage.cargoKg = full.stowage.cargoMaxKg;
-      expect(track(full).priorityActionCommand).toBeNull();
-      expect(buildIndustryQueueTracker([order("metals", 5), order("volatiles", 1, "13")], full).priorityActionCommand).toBe(
-        "+works/buy 13",
-      );
-    });
   });
 
   it("a haul ships the locker's loose goods, not its sealed lots", () => {

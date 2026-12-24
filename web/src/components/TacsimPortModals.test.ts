@@ -40,7 +40,7 @@ function makeApp(
   return {
     quests,
     portFeeds: heldFeeds(),
-    minds: { proving: null, error: "", readProving: vi.fn() },
+    minds: { proving: null, error: "", readProving: vi.fn(), name: "", names: [] },
     tacsim: {
       get activeModal() {
         return modal.current;
@@ -57,7 +57,6 @@ function makeApp(
       coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
-      coreDeskLines: [],
       accountStandingLines: [],
       pilotConditionLines: [],
       modalLog: [],
@@ -284,14 +283,6 @@ describe("TacsimPortModals desk buttons and lists", () => {
     await press("File Claim");
     await press("Confirm File Claim");
     expect(onCmd.mock.calls).toEqual([["+salvage/claim #901"], ["+salvage/claim #901 go"]]);
-  });
-
-  it("collects the goods of an order that was canceled or failed (B-268)", async () => {
-    const { onCmd } = await trade("Works & Yard", (t) => {
-      t.industryOrderLines = ["The works here: 3 slots, 1 free.", "  Order 5: smelt_metals x2, cancelled.", "  Order 6: smelt_metals x1, failed."];
-    });
-    for (const button of screen.getAllByRole("button", { name: "Collect Returned Goods" })) await fireEvent.click(button);
-    expect(onCmd.mock.calls).toEqual([["+works/collect 5"], ["+works/collect 6"]]);
   });
 
   it("releases each claim on an asset, and attests the condition that the player names (B-270)", async () => {
@@ -4114,7 +4105,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r.unmount();
   });
 
-  it("Wave B: renders interactive Jobs, Industry order progress, Debt pay cards, and graphical 24-week SVG chart", async () => {
+  it("Wave B: renders interactive Jobs, Debt pay cards, and graphical 24-week SVG chart", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade");
@@ -4125,11 +4116,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
         "  5 IC days from acceptance; posted by Freeport Exchange. Take it: +haul/accept 42",
         "Tomas Lindholm (#802): unit operator; duties: scout",
         "Accept: +sortie/hire #802",
-      ],
-      industryOrderLines: [
-        "The yard here: 2 slots, 1 free.",
-        "  Order 7: dray_p x1, booked, short 55 industrial_parts.",
-        "  Order 8: dray x1, delivered, ready to collect.",
       ],
     });
     hold(app, {
@@ -4174,16 +4160,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     await fireEvent.click(screen.getByRole("button", { name: "Hire Crew" }));
     expect(onCmd).toHaveBeenCalledWith("+sortie/hire #802");
 
-    // 3. Works & Yard tab -> interactive Order cards with Pay Bill & Commission Hull
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-    const indBox = screen.getByLabelText("active industry orders");
-    expect(indBox.textContent).toContain("Shipyard: 2 slots, 1 free");
-    expect(indBox.textContent).toContain("YARD #7");
-    expect(indBox.textContent).toContain("YARD #8");
-    await fireEvent.click(indBox.querySelector("button.buybtn") as HTMLButtonElement);
-    expect(onCmd).toHaveBeenCalledWith("+yard/buy 7");
-    await fireEvent.click(indBox.querySelector("button.sellbtn") as HTMLButtonElement);
-    expect(onCmd).toHaveBeenCalledWith("+yard/collect 8");
     r.unmount();
   });
 
@@ -4262,10 +4238,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
       expect.any(Function),
     );
 
-    // 3. Ship Systems quick jump opens Works & Shipyard and silently queries +works
+    // 3. Ship Systems quick jump opens Works & Shipyard, which reads its feed
     await fireEvent.click(screen.getByRole("button", { name: "Works & Shipyard" }));
     expect(app.tacsim.activeModal).toBe("trade");
-    expect(onSilentCmd).toHaveBeenCalledWith("+works");
+    expect(app.portFeeds.show).toHaveBeenCalledWith("port.industry", ["facilities"]);
+    expect(onSilentCmd).not.toHaveBeenCalledWith("+works");
     r.unmount();
   });
 
@@ -4720,45 +4697,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave J: renders Governed Core Shop cards, and Credit/License standing badges", async () => {
+  it("Wave J: renders the Credit/License standing badges", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const onSilentCmd = vi.fn();
     const app = makeApp(quests, "trade");
-    app.tacsim.coreDeskLines = [
-      "The Stickney Fitting Shop stands at Berth Gallery.\n" +
-        "In your hands: Governed Core #412, a governed Class II core.\n" +
-        "A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.\n" +
-        "Core #510: Maren to Pilot, 2400.00cr; 14 days left to accept it.",
-    ];
     app.tacsim.accountStandingLines = [
       "Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.",
     ];
 
-    // 1. Works & Yard tab renders Governed Core Shop cards with 1-click commands
-    const r1 = render(TacsimPortModals, { props: { app, onCmd, onSilentCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-
-    const corePanel = screen.getByLabelText("governed core shop");
-    expect(corePanel.textContent).toContain("Stickney Fitting Shop");
-    expect(corePanel.textContent).toContain("Governed Core #412");
-    await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Class I Order" }));
-    expect(onCmd).toHaveBeenCalledWith("+core/buy I go");
-    // Review B-28: Direct Fit to Hull and Accept Offer (`... go`) enforce 2-click confirm.
-    onCmd.mockClear();
-    await fireEvent.click(within(corePanel).getByRole("button", { name: "Fit to Hull" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Fit to Hull" }));
-    expect(onCmd).toHaveBeenCalledWith("+core/fit #412=#99 go");
-    onCmd.mockClear();
-    // CL.0 (B-453): the first click asks the server for the terms, so its price is on screen.
-    await fireEvent.click(within(corePanel).getByRole("button", { name: "Accept Offer" }));
-    expect(onCmd.mock.calls).toEqual([["+core/accept #510"]]);
-    await fireEvent.click(within(corePanel).getByRole("button", { name: "Confirm Accept Offer" }));
-    expect(onCmd.mock.calls).toEqual([["+core/accept #510"], ["+core/accept #510=go"]]);
-    r1.unmount();
-
-    // 2. Co-op Desk renders Credit Line & Prospecting License standing badges + 1-click actions
+    // Co-op Desk renders Credit Line & Prospecting License standing badges + 1-click actions
     onCmd.mockClear();
     onSilentCmd.mockClear();
     app.tacsim.activeModal = "coop";
@@ -6777,15 +6725,15 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(listPane.textContent).toContain("Metal Ore");
     expect(listPane.textContent).not.toContain("Strategic Ore");
 
-    // 3. Clicking Open Works (+680cr) jumps to Trade modal Works sub-view and emits +works
+    // 3. Clicking Open Works (+680cr) jumps to Trade modal Works sub-view
     const worksBtn = within(refBar).getByRole("button", { name: "Open Works" });
     await fireEvent.click(worksBtn);
     expect(app.tacsim.activeModal).toBe("trade");
-    expect(onCmd).toHaveBeenCalledWith("+works");
+    expect(app.portFeeds.show).toHaveBeenCalledWith("port.industry", ["facilities"]);
     r.unmount();
   });
 
-  it("Wave NB: Port Works displays multi-batch hold capacity, total value-add, and 1-click Quote Nx / Book Nx controls", async () => {
+  it("Wave NB: Port Works displays multi-batch hold capacity and total value-add, and asks the feed what so many runs take", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade", {
@@ -6835,12 +6783,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const metalsMargin = screen.getByLabelText("refining margin for metals");
     expect(metalsMargin.textContent).toContain("Hold fits 5x (+2,700.00 Cr total before works fee)");
 
-    // 2. Quote 5x & Book 5x buttons emit +works/quote metals 5 and +works/order metals 5
+    // 2. The quote is asked for in one request, and no command goes out. The desk above the table books it.
+    onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Quote 5 batches of Metal ore milling" }));
-    expect(onCmd).toHaveBeenCalledWith("+works/quote metals 5");
-
-    await fireEvent.click(screen.getByRole("button", { name: "Book max 5 batches of Metal ore milling" }));
-    expect(onCmd).toHaveBeenCalledWith("+works/order metals 5");
+    expect(app.portFeeds.show).toHaveBeenCalledWith("port.industry", ["recipes"], { recipe: "metals", quantity: 5 });
+    expect(onCmd).not.toHaveBeenCalled();
     r.unmount();
   });
 
@@ -6917,49 +6864,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const lockedBtn = screen.getByRole("button", { name: "Charter Locked" }) as HTMLButtonElement;
     expect(lockedBtn.disabled).toBe(true);
     r2.unmount();
-  });
-
-  it("Wave NF: Active Works orders offer 1-click Deliver from Hold (+works/deliver) and Collect All Ready batch collection", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const app = makeApp(quests, "trade", {
-      cargoKg: 30_000,
-      cargoMaxKg: 100_000,
-      cargoL: 15_000,
-      cargoMaxL: 120_000,
-      propellantKg: 50_000,
-      propellantMaxKg: 80_000,
-      provisionsCrewDays: 30,
-      provisionsMaxCrewDays: 120,
-      cargoLines: [
-        { good: "metal_ore", label: "Metal Ore", qty: 30, movableQty: 30, unit: "t", massKg: 30_000 },
-      ],
-    });
-    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
-    app.tacsim.industryOrderLines = [
-      "The works here: 3 slots, 1 free.",
-      "  Order 14: metals x5, booked, short 50 metal_ore.",
-      "  Order 15: carbon_feedstock x2, delivered, ready to collect.",
-      "  Order 16: volatiles x1, delivered, ready to collect.",
-    ];
-
-    const r = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-
-    // 1. Order 14 needs 50 metal_ore and hold carries 30t -> Deliver 30/50 metal_ore emits +works/deliver 14=metal_ore 30
-    const deliverBtn = screen.getByRole("button", { name: "Deliver 30/50 metal_ore" });
-    await fireEvent.click(deliverBtn);
-    expect(onCmd).toHaveBeenCalledWith("+works/deliver 14=metal_ore 30");
-
-    // 2. Collect All Ready (2) paces +works/collect 15 then +works/collect 16 on server receipt (Review B-86)
-    onCmd.mockClear();
-    const collectAllBtn = screen.getByRole("button", { name: "Collect All Ready (2)" });
-    await fireEvent.click(collectAllBtn);
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+works/collect 15");
-    app.tacsim.notifyBatchReceipt();
-    expect(onCmd).toHaveBeenCalledWith("+works/collect 16");
-    r.unmount();
   });
 
   it("Wave NG: 24-Week Price History surfaces Live Book vs 24w avg, hold valuation, best remote bid, and 1-click Buy/Sell jump to Exchange", async () => {
@@ -7676,77 +7580,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     r2.unmount();
   });
 
-  it("Wave NU: Active Works & Shipyard orders offer Deliver All Held, bill buy-in & credit shortfall audit, Past Half cancel lock, and 2-click Confirm Cancel", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const app = makeApp(quests, "trade", {
-      cargoKg: 25_000,
-      cargoMaxKg: 100_000,
-      cargoL: 20_000,
-      cargoMaxL: 120_000,
-      propellantKg: 50_000,
-      propellantMaxKg: 80_000,
-      provisionsCrewDays: 30,
-      provisionsMaxCrewDays: 120,
-      cargoLines: [
-        { good: "metals", label: "Refined Metals", qty: 15, movableQty: 15, unit: "t", massKg: 15_000 },
-        { good: "volatiles", label: "Volatiles", qty: 10, movableQty: 10, unit: "t", massKg: 10_000 },
-      ],
-    });
-    app.tacsim.trade.creditsMinor = 250_000;
-    app.tacsim.trade.asks = [
-      { listingId: 901, side: "ask", goodId: "metals", itemName: "Refined Metals", vendorName: "Ceres House", venue: "ceres", quantity: 100, unit: "t", unitPriceMinor: 20_000, unitPriceText: "200.00cr", funded: true },
-      { listingId: 902, side: "ask", goodId: "volatiles", itemName: "Volatiles", vendorName: "Occator", venue: "ceres", quantity: 100, unit: "t", unitPriceMinor: 10_000, unitPriceText: "100.00cr", funded: true },
-    ];
-    Object.assign(app.tacsim.trade, { venueId: "ceres", hullDocked: true, hullPort: "ceres_port" });
-    app.tacsim.industryOrderLines = [
-      "The works here: 3 slots, 0 free.",
-      "  Order 21: fittings x1, booked, short 20 metals, 10 volatiles.",
-      "  Order 22: metals x2, running, 6 of 10 work units.",
-      "  Order 23: metals x2, running, 5 of 10 work units.",
-    ];
-
-    const r = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-
-    const sec = screen.getByLabelText("active industry orders");
-    const cards = [...sec.querySelectorAll(".action-card")];
-    expect(cards.length).toBe(3);
-
-    // 1. Order #21: Deliver All Held (2) emits both +works/deliver lines; Bill ~5000.00cr & Hold saves ~4000.00cr; Short Bill disabled
-    const card21 = cards[0] as HTMLElement;
-    expect(card21.textContent).toContain("Bill ~5000.00cr");
-    expect(card21.textContent).toContain("Hold saves ~4000.00cr");
-    expect(card21.textContent).toContain("Short 1500.00cr");
-    const shortBillBtn = within(card21).getByRole("button", { name: "Short Bill" }) as HTMLButtonElement;
-    expect(shortBillBtn.disabled).toBe(true);
-
-    onCmd.mockClear();
-    const deliverAllBtn = within(card21).getByRole("button", { name: "Deliver All Held (2)" });
-    await fireEvent.click(deliverAllBtn);
-    // Review B-153: Multi-item works/yard delivery emits one atomic `=all` server verb.
-    expect(onCmd).toHaveBeenCalledTimes(1);
-    expect(onCmd).toHaveBeenCalledWith("+works/deliver 21=all");
-    onCmd.mockClear();
-
-    // 2. Order #22 (6/10 -> 12 > 10): Cancel is locked as Past Half; Order #23 (5/10 -> 10 <= 10) remains cancelable
-    const card22 = cards[1] as HTMLElement;
-    expect(card22.textContent).toContain("Past 50% (Cancel Locked)");
-    const pastHalfBtn = within(card22).getByRole("button", { name: "Past Half" }) as HTMLButtonElement;
-    expect(pastHalfBtn.disabled).toBe(true);
-
-    const card23 = cards[2] as HTMLElement;
-    const cancel23 = within(card23).getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
-    expect(cancel23.disabled).toBe(false);
-
-    // 3. 2-click Confirm Cancel forfeit guard on Order #21
-    await fireEvent.click(within(card21).getByRole("button", { name: "Cancel" }));
-    expect(onCmd).not.toHaveBeenCalledWith("+works/cancel 21");
-    await fireEvent.click(within(card21).getByRole("button", { name: "Confirm Cancel?" }));
-    expect(onCmd).toHaveBeenCalledWith("+works/cancel 21");
-    r.unmount();
-  });
-
   it("Review LQ-NR PR 1: B-63 bid_qty cap, B-64 remote round-trip guard, B-65 real order rows, and B-66 unit-mass hauls", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
@@ -7899,27 +7732,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(within(itin2).getByRole("button", { name: "Clear Plan" })).toBeTruthy();
     r2.unmount();
 
-    // 3. B-173 + B-180: "done, delivering" renders 100% bar & locked Past Half button; Works Status disarms armed Cancel
-    const app3 = makeApp(quests, "trade");
-    app3.tacsim.industryOrderLines = [
-      "The yard here: 2 slots, 0 free.",
-      "  Order 50: dray x1, done, delivering.",
-      "  Order 51: dray x1, booked, short 1 tacsim.part.plant.hauler_mk1.",
-    ];
-    const r3 = render(TacsimPortModals, { props: { app: app3, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-    const indSec = screen.getByLabelText("active industry orders");
-    const indCards = [...indSec.querySelectorAll(".action-card")];
-    expect(indCards[0]?.textContent).toContain("Done · Delivering (Cancel Locked)");
-    expect((within(indCards[0] as HTMLElement).getByRole("button", { name: "Past Half" }) as HTMLButtonElement).disabled).toBe(true);
-    const barFill = indCards[0]?.querySelector(".ord-fill") as HTMLElement | null;
-    expect(barFill?.getAttribute("style")).toContain("width: 100%");
-    // Arm Cancel on Order #51, then click Works Status -> Cancel must disarm
-    await fireEvent.click(within(indCards[1] as HTMLElement).getByRole("button", { name: "Cancel" }));
-    expect(within(indCards[1] as HTMLElement).getByRole("button", { name: "Confirm Cancel?" })).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: "Works Status" }));
-    expect(within(indCards[1] as HTMLElement).getByRole("button", { name: "Cancel" })).toBeTruthy();
-    r3.unmount();
   });
 
   it("Review B-197 + T-20: manual Pay Debt requires 2-click confirm and blessed port_trade.json renders live Exchange", async () => {
@@ -7993,7 +7805,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(onCmd).toHaveBeenLastCalledWith("+ship/orders");
   });
 
-  it("Wave NV: 28-recipe Works & 17-hull Shipyard workbench supports category filters, refining chains, BoM quote drawer, per-good buy, org commissioning, Stickney fund, and rig stow handoff", async () => {
+  it("Wave NV: 28-recipe Works & 17-hull Shipyard workbench supports category filters and refining chains", async () => {
     const quests = new QuestsStore();
     const onCmd = vi.fn();
     const app = makeApp(quests, "trade", {
@@ -8013,13 +7825,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     app.tacsim.trade.hullId = "#10";
     app.tacsim.trade.venueId = "stickney";
     app.tacsim.trade.portName = "Stickney Yards";
-    app.tacsim.industryOrderLines = [
-      "The yard here: 3 slots, 2 free.",
-      "Order 14: tv_prospector x1, short 5 structural_alloys, 2 industrial_parts.",
-      "tv_prospector x1: bill 5 structural_alloys, 2 industrial_parts, 1 tacsim.part.plant.light_mk1; 2 IC days (48 work units); fee 480.00cr; booking fee 50.00cr.",
-      "Order 11: the yard commissions her as PROS-09; she is handed over when the work is done.",
-      "Stickney Clerk lists you 2 industrial_parts at 120.00cr each for order 14; buy again to take it.",
-    ];
 
     const r = render(TacsimPortModals, { props: { app, onCmd } });
     await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
@@ -8030,48 +7835,12 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(chains.textContent).toContain("Hold 30t (3x)");
     expect(chains.textContent).toContain("Smelted Alloys");
 
-    // 2. Post-commission Rig Stow handoff banner emits +bay/stow PROS-09=#10
-    const commBox = screen.getByLabelText("commissioned hull handoff");
-    expect(commBox.textContent).toContain("PROS-09");
-    await fireEvent.click(screen.getByRole("button", { name: "Stow to Carrier Bay" }));
-    expect(onCmd).toHaveBeenCalledWith("+bay/stow PROS-09=#10");
-
-    // 3. BoM Quote Inspector parses hull part bill and books quoted hull
-    const bomBox = screen.getByLabelText("industry bill of materials quote");
-    expect(bomBox.textContent).toContain("tv_prospector ×1");
-    expect(bomBox.textContent).toContain("[PART] tacsim.part.plant.light_mk1: 0/1");
-    expect(bomBox.textContent).toContain("structural_alloys: 5/5");
-
-    // 4. Per-good shortfall buy button emits +yard/buy 14=industrial_parts
-    const sfRow = screen.getByLabelText("shortfalls for order 14");
-    await fireEvent.click(sfRow.querySelectorAll("button")[1] as HTMLButtonElement);
-    expect(onCmd).toHaveBeenCalledWith("+yard/buy 14=industrial_parts");
-
-    // 5. Private Ask Listed notice emits +yard/buy 14=industrial_parts
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Take Listed Ask" }));
-    expect(onCmd).toHaveBeenCalledWith("+yard/buy 14=industrial_parts");
-
-    // 6. Category filter for Light Yard shows 6 hulls including Prospector hull
+    // 2. Category filter for Light Yard shows 6 hulls including Prospector hull
     const yardFilters = screen.getByLabelText("shipyard category filters");
     await fireEvent.click(yardFilters.querySelectorAll("button")[1] as HTMLButtonElement);
     expect(document.body.textContent).toContain("Prospector hull");
     expect(document.body.textContent).toContain("Wrecker hull");
     expect(document.body.textContent).not.toContain("Tycho lifter hull");
-
-    // 7. Batch qty + Org beneficiary appends =HouseVane and arms Stickney +yard/fund
-    const orgInput = screen.getByLabelText("industry organization beneficiary") as HTMLInputElement;
-    await fireEvent.input(orgInput, { target: { value: "HouseVane" } });
-    onCmd.mockClear();
-    await fireEvent.click(screen.getByRole("button", { name: "Book Quoted (HouseVane)" }));
-    expect(onCmd).toHaveBeenCalledWith("+yard/order tv_prospector=HouseVane");
-
-    const fundButtons = screen.getAllByRole("button", { name: "Fund Org" });
-    onCmd.mockClear();
-    await fireEvent.click(fundButtons[0]!);
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: "Confirm Org Fund?" }));
-    expect(onCmd).toHaveBeenCalledWith("+yard/fund dray=HouseVane");
 
     r.unmount();
   });

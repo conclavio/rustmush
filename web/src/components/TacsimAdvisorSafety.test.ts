@@ -50,7 +50,6 @@ function makeApp(destination = "stickney"): GameApp {
       coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],
-      coreDeskLines: [],
       accountStandingLines: [],
       pilotConditionLines: [],
       modalLog: [],
