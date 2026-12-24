@@ -27,23 +27,6 @@ namespace TacSim.UI
         public string ProxyNpcName = string.Empty;
     }
 
-    public sealed class RelayLinkEntry
-    {
-        public string PairState = string.Empty;
-        public string UserClass = string.Empty;
-        public string ServiceState = string.Empty; // Served | Throttled | Suspended
-        public string ScheduleDetail = string.Empty;
-    }
-
-    public sealed class RelayReceiptEntry
-    {
-        public string Pair = string.Empty;
-        public string Kind = string.Empty;
-        public string TrafficClass = string.Empty;
-        public string Timing = string.Empty;
-        public string Units = string.Empty;
-    }
-
     public sealed class QuartersAndRelaySnapshot
     {
         public readonly List<HomeTenancyEntry> Tenancies = new List<HomeTenancyEntry>();
@@ -51,19 +34,13 @@ namespace TacSim.UI
 
         public readonly List<ControlBilletEntry> Billets = new List<ControlBilletEntry>();
         public string BilletsNotice = string.Empty;
-
-        public string RelayBoardHeader = string.Empty;
-        public string RelayTariffLine = string.Empty;
-        public string RelayNotice = string.Empty;
-        public readonly List<RelayLinkEntry> RelayLinks = new List<RelayLinkEntry>();
-        public readonly List<RelayReceiptEntry> RelayReceipts = new List<RelayReceiptEntry>();
     }
 
     /// <summary>
     /// Wave Q: Pure, headless-testable state collector and command builder for:
     /// - Quarters &amp; Guest Access (`+home`, `+guest add/remove`, `+home/leave`)
     /// - Control Billets &amp; Foreground Focus (`+stations`, `+focus`, `+focus/release`, `+seat/leave`)
-    /// - Corridor Relay &amp; Light-Speed Tariff Board (`+relay`, `+relay/receipts`, `+relay/outbox`)
+    /// The relay board beside them is a section of `port.network`.
     /// </summary>
     public sealed class TacSimQuartersAndRelayState
     {
@@ -71,8 +48,7 @@ namespace TacSim.UI
         {
             None = 0,
             TenancyBody = 1,
-            BilletsList = 2,
-            RelayBoard = 3
+            BilletsList = 2
         }
 
         private static readonly Regex RxTenancyHead = new Regex(
@@ -91,14 +67,6 @@ namespace TacSim.UI
             @"^seat:\s+you\s+are\s+directing\s+(?<npc>.+)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-        private static readonly Regex RxRelayLink = new Regex(
-            @"^(?<pstate>[^;]+);\s+your\s+class\s+(?<cls>[^;]+);\s+service\s+(?<svc>[A-Za-z]+);\s+(?<sched>.+)$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
-        private static readonly Regex RxRelayReceipt = new Regex(
-            @"^(?<pair>\S+)\s+(?<kind>\S+)\s+(?<cls>[^:]+):\s+(?<timing>.+?);\s+(?<units>\d+)\s+units\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
         private static readonly Regex RxSafeActor = new Regex(
             @"^[#A-Za-z0-9][A-Za-z0-9 .,'_-]{0,47}$",
             RegexOptions.Compiled);
@@ -107,7 +75,6 @@ namespace TacSim.UI
         private StreamMode _stream = StreamMode.None;
         private HomeTenancyEntry _currentTenancy;
         private bool _expectingFreshHome;
-        private bool _expectingFreshReceipts;
 
         public QuartersAndRelaySnapshot Snapshot => _snapshot;
 
@@ -117,15 +84,9 @@ namespace TacSim.UI
             _snapshot.HomeNotice = string.Empty;
             _snapshot.Billets.Clear();
             _snapshot.BilletsNotice = string.Empty;
-            _snapshot.RelayBoardHeader = string.Empty;
-            _snapshot.RelayTariffLine = string.Empty;
-            _snapshot.RelayNotice = string.Empty;
-            _snapshot.RelayLinks.Clear();
-            _snapshot.RelayReceipts.Clear();
             _stream = StreamMode.None;
             _currentTenancy = null;
             _expectingFreshHome = false;
-            _expectingFreshReceipts = false;
         }
 
         public void PrepareFreshHomeQuery()
@@ -134,12 +95,6 @@ namespace TacSim.UI
             _snapshot.Tenancies.Clear();
             _snapshot.HomeNotice = string.Empty;
             _currentTenancy = null;
-        }
-
-        public void PrepareFreshRelayReceiptsQuery()
-        {
-            _expectingFreshReceipts = true;
-            _snapshot.RelayReceipts.Clear();
         }
 
         public static string BuildGuestAddCommand(string rawPlayer, string tenancyId = null)
@@ -271,63 +226,6 @@ namespace TacSim.UI
                 _snapshot.Billets.Clear();
                 _snapshot.BilletsNotice = string.Empty;
                 _stream = StreamMode.BilletsList;
-                return true;
-            }
-
-            // --- Relay Board & Receipts (+relay, +relay/receipts) ---
-            if (string.Equals(trimmed, "Relay service unavailable.", StringComparison.Ordinal) ||
-                string.Equals(trimmed, "No public relay service.", StringComparison.Ordinal))
-            {
-                _snapshot.RelayLinks.Clear();
-                _snapshot.RelayNotice = trimmed;
-                _stream = StreamMode.None;
-                return true;
-            }
-            if (trimmed.StartsWith("Relay board v", StringComparison.Ordinal))
-            {
-                _snapshot.RelayBoardHeader = trimmed;
-                _snapshot.RelayTariffLine = string.Empty;
-                _snapshot.RelayNotice = string.Empty;
-                _snapshot.RelayLinks.Clear();
-                _stream = StreamMode.RelayBoard;
-                return true;
-            }
-            if (trimmed.StartsWith("Retail tariff v", StringComparison.Ordinal) ||
-                trimmed.StartsWith("No paid service composed", StringComparison.Ordinal) ||
-                trimmed.StartsWith("Exchange charter capitalization pending", StringComparison.OrdinalIgnoreCase))
-            {
-                int cut = trimmed.IndexOf("+relay/outbox", StringComparison.OrdinalIgnoreCase);
-                _snapshot.RelayTariffLine = cut > 0 ? trimmed.Substring(0, cut).Trim() : trimmed;
-                return true;
-            }
-            var rl = RxRelayLink.Match(trimmed);
-            if (rl.Success)
-            {
-                _snapshot.RelayLinks.Add(new RelayLinkEntry
-                {
-                    PairState = rl.Groups["pstate"].Value.Trim(),
-                    UserClass = rl.Groups["cls"].Value.Trim(),
-                    ServiceState = rl.Groups["svc"].Value.Trim(),
-                    ScheduleDetail = rl.Groups["sched"].Value.Trim()
-                });
-                return true;
-            }
-            var rr = RxRelayReceipt.Match(trimmed);
-            if (rr.Success)
-            {
-                if (_expectingFreshReceipts)
-                {
-                    _snapshot.RelayReceipts.Clear();
-                    _expectingFreshReceipts = false;
-                }
-                _snapshot.RelayReceipts.Add(new RelayReceiptEntry
-                {
-                    Pair = rr.Groups["pair"].Value.Trim(),
-                    Kind = rr.Groups["kind"].Value.Trim(),
-                    TrafficClass = rr.Groups["cls"].Value.Trim(),
-                    Timing = rr.Groups["timing"].Value.Trim(),
-                    Units = rr.Groups["units"].Value.Trim()
-                });
                 return true;
             }
 

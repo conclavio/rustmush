@@ -1317,6 +1317,11 @@ fn a_withdrawn_deposit_leaves_the_contract_ready_to_settle_with_nothing_moved() 
         "a re-verification failure changed the state to {:?}",
         state(&tw, d.id)
     );
+    // Doc 53c §3.19: the vault is empty, and the contract still waits for the object in it.
+    let said = err(&mut tw, d.seller, &format!("@vault/close {}", d.vault));
+    assert!(said.contains(&format!("Contract #{}", d.id)), "{said}");
+    ok(&mut tw, GOD, &format!("@contract/cancel {}", d.id));
+    ok(&mut tw, d.seller, &format!("@vault/close {}", d.vault));
 }
 
 // ======================================================================

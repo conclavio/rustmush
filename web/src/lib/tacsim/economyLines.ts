@@ -653,7 +653,6 @@ export function foldInventoryLotsLines(
 }
 
 export const MARKET_SHOW_SUPPLY_RE = /^supply:\s*(.+)$/i;
-export const MARKET_VENDOR_ROW_RE = /^#(\d+)\s+([^—\n]+?)\s+[—-]\s+([a-z0-9_.-]+)$/i;
 
 export function foldMarketDirectoryLines(
   current: readonly string[],
@@ -664,13 +663,6 @@ export function foldMarketDirectoryLines(
   const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (sublines.length === 0) return null;
 
-  if (sublines.some((l) => /^Nobody is trading\.?$/i.test(l))) {
-    const keepShow = current.filter((blk) =>
-      blk.split(/\r?\n/).some((l) => MARKET_SHOW_SUPPLY_RE.test(l.trim()) || MINE_ASK_ROW_RE.test(l.trim()) || MINE_BID_ROW_RE.test(l.trim())),
-    );
-    return [...keepShow, "Nobody is trading."];
-  }
-  const hasVendor = sublines.some((l) => MARKET_VENDOR_ROW_RE.test(l));
   const hasShow = sublines.some(
     (l) =>
       MARKET_SHOW_SUPPLY_RE.test(l) ||
@@ -678,7 +670,7 @@ export function foldMarketDirectoryLines(
       MINE_BID_ROW_RE.test(l) ||
       /^No such listing\.?$/i.test(l),
   );
-  if (!hasVendor && !hasShow) return null;
+  if (!hasShow) return null;
 
   const next = [...current, trimmed];
   if (next.length > 64) next.splice(0, next.length - 64);
@@ -1204,95 +1196,6 @@ export function parseAccountStandingLines(lines: readonly string[]): ParsedAccou
   }
 
   return { credit, license };
-}
-
-export const SORTIE_DRAFT_RE =
-  /^Draft\s+(\d+),\s*revision\s+(\d+),\s*organizer\s+#(\d+)\s+—\s+\+sortie\/plan\s+(\d+):(\d+)$/i;
-export const SORTIE_WP_NAMED_RE = /^Work\s+point:\s+cell\s+(\d+),(\d+)\./i;
-export const SORTIE_WP_NONE_RE = /^Work\s+point:\s+none\s+named\./i;
-export const SORTIE_ACTIVE_HEAD_RE =
-  /^(Prepared|Closed)\s+detachment\s+for\s+draft\s+(\d+),\s*activation\s+revision\s+(\d+)\s*\(source\s+draft\s+revision\s+(\d+),\s*duty\s+([^)]+)\)\.?$/i;
-export const SORTIE_PREFLIGHT_HEAD_RE =
-  /^Launch\s+preflight\s+for\s+draft\s+(\d+),\s*activation\s+revision\s+(\d+)\s*\(accepted\s+draft\s+revision\s+(\d+),\s*([^)]+)\)\.?$/i;
-export const SORTIE_OP_HEAD_RE =
-  /^(Open|Ended)\s+operation\s+(\d+):(\d+):(\d+);\s*accepted\s+draft\s+revision\s+(\d+)\.?$/i;
-export const SORTIE_ACTIVE_SLOT_RE = /^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+(player|NPC)\s+(#\d+)\.?$/i;
-export const SORTIE_SEAT_CMD_RE = /^Arrange\s+NPC\s+station:\s*\+sortie\/seat\s+(\d+):(\d+)=(\d+)$/i;
-export const SORTIE_PREFLIGHT_SLOT_RE = /^Slot\s+(\d+):\s*unit\s+(#\d+);\s*operator\s+(#\d+)\.?$/i;
-export const SORTIE_OP_SLOT_RE =
-  /^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+last\s+confirmed\s+([^;]+);\s*history:\s*\+sortie\/history\s+(#\d+:\d+)/i;
-export const SORTIE_OP_SLOT_NONE_RE =
-  /^Slot\s+(\d+):\s*unit\s+(#\d+)\s+—\s+no\s+departure\s+recorded\s+for\s+this\s+operation\.?$/i;
-export const SORTIE_RES_OK_RE = /^Accepted\s+unit\/person\s+reservations\s+intact:\s*(yes|no)\.?$/i;
-export const SORTIE_BERTH_OK_RE = /^Carrier\s+surface\s+berth:\s*(.+?)\.?$/i;
-export const SORTIE_BERTH_BAD_RE = /^Carrier\s+surface\s+berth\s+unavailable:\s*(.+?)\.?$/i;
-export const SORTIE_DEP_BLOCKED_RE = /^Carrier\s+departure\s+clearance\s+is\s+filed/i;
-export const SORTIE_UNIT_ABOARD_RE = /^Unit\s+currently\s+aboard\s+selected\s+carrier:\s*(yes|no)\.?$/i;
-export const SORTIE_DEPLOY_AUTH_RE = /^Your\s+Deploy\s+authority:\s*(.+?)\.?$/i;
-export const SORTIE_CREW_AUTH_RE = /^Operator\s+OperateCrew\s+authority:\s*(.+?)\.?$/i;
-export const SORTIE_UNIT_COND_RE =
-  /^Unit\s+condition:\s*([^;]+);\s*power\s+(yes|no);\s*control\s+(yes|no);\s*self\s+movement\s+(yes|no);\s*weapons\s+(yes|no)\.?$/i;
-export const SORTIE_NPC_PERS_RE = /^NPC\s+personnel:\s*(.+?)\.?$/i;
-export const SORTIE_PLAYER_PERS_RE =
-  /^Player\s+currently\s+aboard\s+selected\s+carrier:\s*(yes|no);\s*accepted\s+physical\s+helm\s+station\s+present:\s*(yes|no)\.?$/i;
-
-/**
- * Wave K: Rolling accumulator for `+sortie/plans`, `+sortie/active`, `+sortie/preflight`, and `+sortie/operation`.
- */
-export function foldSortieBoardLines(
-  current: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const trimmed = rawLine.trim();
-  if (!trimmed) return null;
-  const sublines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (sublines.length === 0) return null;
-
-  const isResetHeader = sublines.some(
-    (l) =>
-      SORTIE_ACTIVE_HEAD_RE.test(l) ||
-      SORTIE_PREFLIGHT_HEAD_RE.test(l) ||
-      SORTIE_OP_HEAD_RE.test(l),
-  );
-  if (isResetHeader) {
-    // Preserve draft summary rows while refreshing the active/preflight/operation snapshot.
-    const keptDrafts = current.filter((line) =>
-      line
-        .split(/\r?\n/)
-        .some((s) => SORTIE_DRAFT_RE.test(s.trim()) || SORTIE_DISCARD_HINT_RE.test(s.trim())),
-    );
-    return [...keptDrafts, trimmed];
-  }
-
-  const relevant = sublines.some(
-    (l) =>
-      SORTIE_DRAFT_RE.test(l) ||
-      SORTIE_DISCARD_HINT_RE.test(l) ||
-      SORTIE_WP_NAMED_RE.test(l) ||
-      SORTIE_WP_NONE_RE.test(l) ||
-      SORTIE_ACTIVE_SLOT_RE.test(l) ||
-      SORTIE_SEAT_CMD_RE.test(l) ||
-      SORTIE_DEACTIVATE_HINT_RE.test(l) ||
-      SORTIE_PREFLIGHT_SLOT_RE.test(l) ||
-      SORTIE_OP_SLOT_RE.test(l) ||
-      SORTIE_OP_SLOT_NONE_RE.test(l) ||
-      SORTIE_RES_OK_RE.test(l) ||
-      SORTIE_BERTH_OK_RE.test(l) ||
-      SORTIE_BERTH_BAD_RE.test(l) ||
-      SORTIE_DEP_BLOCKED_RE.test(l) ||
-      SORTIE_UNIT_ABOARD_RE.test(l) ||
-      SORTIE_DEPLOY_AUTH_RE.test(l) ||
-      SORTIE_CREW_AUTH_RE.test(l) ||
-      SORTIE_UNIT_COND_RE.test(l) ||
-      SORTIE_NPC_PERS_RE.test(l) ||
-      SORTIE_PLAYER_PERS_RE.test(l) ||
-      /^No\s+accepted\s+roster\s+for\s+that\s+draft\.?$/i.test(l),
-  );
-  if (!relevant) return null;
-
-  const next = [...current, trimmed];
-  if (next.length > 96) next.splice(0, next.length - 96);
-  return next;
 }
 
 export const CREW_FIT_CLEAR_RE = /^Crew:\s*fit;\s*the\s+field\s+has\s+nothing\s+on\s+you\.?$/i;
@@ -2130,69 +2033,6 @@ export function isFleetCustodyLine(rawLine: string): boolean {
 export const foldFleetCustodyLines = (prev: readonly string[], raw: string): string[] | null =>
   foldDeskLines(prev, raw, isFleetCustodyLine);
 
-export const FACILITY_SHOW_RE =
-  /^Facility\s+#(\d+):\s+(\d+)\s+slots\s+\((\d+)\s+available\),\s+owner\s+([^,]+),\s+capabilities\s+\[([^\]]*)\]$/i;
-export const FACILITY_LIST_RE = /^Facility\s+#(\d+):\s+(\d+)\s+slots\s+\((\d+)\s+available\)$/i;
-export const FACILITY_TERMS_RE =
-  /^Facility\s+#(\d+):\s+customers\s+(public|owner)(?:,\s+margin\s+(\d+)\s+per\s+mille)?;\s+policy\s+revision\s+(\d+)\.?$/i;
-export const FACILITY_MORE_RE = /^\(more:\s+@facility\/list\s+=(\d+)\)$/i;
-export const WO_SHOW_RE = /^(wo#[0-9a-f]{16}):\s+(.+?)\s+at\s+facility\s+#(\d+),\s+quantity\s+(\d+)\.?$/i;
-export const WO_QUOTE_RE = /^(wo#[0-9a-f]{16}):\s+((?:fee|price)\s+.+?\s+work\s+units)\.?$/i;
-export const WO_LIST_RE = /^(wo#[0-9a-f]{16}):\s+([A-Za-z][^\r\n]*)$/;
-export const WO_MORE_RE = /^\(more:\s+@wo\/list\s+=([^)\s]+)\)$/i;
-export const FACILITY_WO_NOTICE_RE =
-  /^(?:\(no facilities\)|\(no work orders\)|No such facility\.|No such work order\.|Facility #\d+\s+re-assigned)/i;
-
-export function isFacilityWorkOrderLine(rawLine: string): boolean {
-  const s = (rawLine ?? "").trim();
-  if (!s) return false;
-  return (
-    FACILITY_SHOW_RE.test(s) ||
-    FACILITY_LIST_RE.test(s) ||
-    FACILITY_TERMS_RE.test(s) ||
-    FACILITY_MORE_RE.test(s) ||
-    WO_SHOW_RE.test(s) ||
-    WO_QUOTE_RE.test(s) ||
-    WO_LIST_RE.test(s) ||
-    WO_MORE_RE.test(s) ||
-    FACILITY_WO_NOTICE_RE.test(s)
-  );
-}
-
-export const foldFacilityWorkOrderLines = (prev: readonly string[], raw: string): string[] | null =>
-  foldDeskLines(prev, raw, isFacilityWorkOrderLine);
-
-export const DEPOSIT_ROW_RE = /^(deposit#[0-9a-f]{16})\s+-\s+(.+?)\s+at\s+#(\d+)$/i;
-export const DEPOSIT_SURVEY_BAND_RE = /^grade\s+band\s+([^|]+?)\s*\|\s*reserve\s+band\s+(.+)$/i;
-export const DEPOSIT_SURVEY_INLINE_RE =
-  /^(deposit#[0-9a-f]{16}):\s+grade\s+band\s+([^|]+?)\s*\|\s*reserve\s+band\s+(.+)$/i;
-export const DEPOSIT_MORE_RE = /^\(more:\s+@deposit\/list\s+[^=]*=([^)\s]+)\)$/i;
-export const CLAIM_SHOW_ROW_RE =
-  /^(claim#[0-9a-f]{16})\s+-\s+(.+?)\s*\|\s*issuer\s+([^|]+?)\s*\|\s*holder\s+([^|]+?)\s*\|\s*priority\s+(\d+)\s*\|\s*([a-z]+)$/i;
-export const CLAIM_PLEDGED_RE = /^(claim#[0-9a-f]{16})\s+is\s+pledged\.?$/i;
-export const LICENSE_STATUS_RE =
-  /^(?:Extraction\s+license\s+in\s+.+|No\s+extraction\s+license\s+stands\s+for\s+that\s+principal\.|This\s+server\s+issues\s+no\s+extraction\s+licenses\.)$/i;
-export const EXTRACTION_NOTICE_RE =
-  /^(?:\(nothing here\)|\(you had already surveyed this body\)|No such ore body\.|No such claim\.|That claim is pledged as collateral)/i;
-
-export function isExtractionDeskLine(rawLine: string): boolean {
-  const s = (rawLine ?? "").trim();
-  if (!s) return false;
-  return (
-    DEPOSIT_ROW_RE.test(s) ||
-    DEPOSIT_SURVEY_BAND_RE.test(s) ||
-    DEPOSIT_SURVEY_INLINE_RE.test(s) ||
-    DEPOSIT_MORE_RE.test(s) ||
-    CLAIM_SHOW_ROW_RE.test(s) ||
-    CLAIM_PLEDGED_RE.test(s) ||
-    LICENSE_STATUS_RE.test(s) ||
-    EXTRACTION_NOTICE_RE.test(s)
-  );
-}
-
-export const foldExtractionDeskLines = (prev: readonly string[], raw: string): string[] | null =>
-  foldDeskLines(prev, raw, isExtractionDeskLine);
-
 export const WRECK_SITE_RE =
   /^Wreck\s+#(\d+)\s+\(in\s+#(\d+)\):\s+endpoint\s+(\d+)\s+[—-]\s+@salvage\/recover\s+(\d+\/\d+)\/<lot>=<endpoint>$/i;
 export const WRECK_TRUNC_RE = /^\(more than \d+ recoverable sites;.*$/i;
@@ -2355,84 +2195,6 @@ export function foldAutonomyAndCaptivesLines(
   return [...existing.slice(-79), s];
 }
 
-export const CORRIDOR_SHOW_HEAD_RE =
-  /^Corridor\s+([A-Za-z0-9_.:@-]+):\s+#(\d+)\s+->\s+#(\d+),\s+(\d+)\s+legs,\s+drive class\s+([^,]+),\s+propellant\s+(\d+)\.\s+Held by\s+(.+?)\.$/i;
-export const CORRIDOR_CHORD_RE = /^direct chord at the epoch:\s+(.+)$/i;
-export const CORRIDOR_SHOW_LEG_RE =
-  /^leg\s+(\d+):\s+->\s+#(\d+)\s+\((\d+)s\s+unladen\)(?:;\s+(.+?)\.?)?$/i;
-export const CORRIDOR_RULES_HEAD_RE =
-  /^Corridor\s+([A-Za-z0-9_.:@-]+):\s+(interdicted|no leg is interdicted)\.$/i;
-export const CORRIDOR_RULES_LEG_RE =
-  /^leg\s+(\d+):\s+hazard\s+(\d+),\s+interdiction\s+(\d+)(\s+[—-]\s+crossing this boundary raises an interception)?$/i;
-export const CORRIDOR_DOMAIN_HEAD_RE = /^Corridor\s+([A-Za-z0-9_.:@-]+):\s+(\d+)\s+legs\.$/i;
-export const CORRIDOR_DOMAIN_LEG_RE =
-  /^leg\s+(\d+):\s+#(\d+)\s+(is a domain host; an interception here can promote|is a domain host, but this leg is not interdicted; nothing promotes here|hosts no domain; an interception here raises nothing)$/i;
-export const VENDOR_CUSTODY_OFFER_RE =
-  /^Offered\.\s+Contract\s+#(\d+)\s+already holds the vendor's payment\b.*@contract\/accept\s+#(\d+)/i;
-export const WORLD_TIME_HEAD_RE =
-  /^World time:\s+generation\s+(\d+),\s+(\d+)\s+IC seconds per real second\s+\(anchored at IC\s+(-?\d+)\)\.$/i;
-export const WORLD_TIME_FROZEN_RE = /^status:\s+(frozen at IC\s+.+)$/i;
-export const WORLD_TIME_POLICY_RE = /^(journeys|production|fronts|domains):\s+(.+)$/i;
-export const PACK_LIST_ROW_RE =
-  /^([A-Za-z0-9_.:-]+@\d+)\s+\[([^\]]+)\]\s+(\d+)\s+entries,\s+digest\s+([0-9a-f]+)$/i;
-export const PACK_SHOW_HEAD_RE = /^([A-Za-z0-9_.:-]+@\d+)\s+\[([^\]]+)\]$/i;
-export const PACK_SHOW_ENTRY_RE = /^([A-Za-z0-9_.:-]+)\s+\(([^)]+)\)\s+(.+)$/;
-export const PACK_SHOW_MORE_RE = /^\((\d+)\s+more entries;\s+(@tacsim\/pack show\s+[^)]+)\)$/i;
-export const CORRIDOR_CLOCK_NOTICE_RE =
-  /^(?:No such corridor\.|No packs are loaded\.|No such pack\.|This world has no time generation\.|No such asset\.|No such vendor\.|TacSim is not enabled on this server\.|Offered\.\s+Contract\s+#\d+)/i;
-
-export function foldCorridorAtlasAndClockLines(
-  existing: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!s) return null;
-  const recognized =
-    CORRIDOR_SHOW_HEAD_RE.test(s) ||
-    CORRIDOR_CHORD_RE.test(s) ||
-    CORRIDOR_SHOW_LEG_RE.test(s) ||
-    CORRIDOR_RULES_HEAD_RE.test(s) ||
-    CORRIDOR_RULES_LEG_RE.test(s) ||
-    CORRIDOR_DOMAIN_HEAD_RE.test(s) ||
-    CORRIDOR_DOMAIN_LEG_RE.test(s) ||
-    VENDOR_CUSTODY_OFFER_RE.test(s) ||
-    WORLD_TIME_HEAD_RE.test(s) ||
-    WORLD_TIME_FROZEN_RE.test(s) ||
-    WORLD_TIME_POLICY_RE.test(s) ||
-    PACK_LIST_ROW_RE.test(s) ||
-    PACK_SHOW_HEAD_RE.test(s) ||
-    PACK_SHOW_ENTRY_RE.test(s) ||
-    PACK_SHOW_MORE_RE.test(s) ||
-    /^digest\s+[0-9a-f]{16,}$/i.test(s) ||
-    /^requires\s+/i.test(s) ||
-    CORRIDOR_CLOCK_NOTICE_RE.test(s);
-  if (!recognized) return null;
-  if (CORRIDOR_SHOW_HEAD_RE.test(s)) {
-    const m = s.match(CORRIDOR_SHOW_HEAD_RE);
-    const nextId = m?.[1]?.toLowerCase() ?? "";
-    const filtered = existing.filter((line) => {
-      const t = line.trim();
-      if (CORRIDOR_SHOW_HEAD_RE.test(t)) {
-        return (t.match(CORRIDOR_SHOW_HEAD_RE)?.[1]?.toLowerCase() ?? "") === nextId;
-      }
-      if (CORRIDOR_RULES_HEAD_RE.test(t)) {
-        return (t.match(CORRIDOR_RULES_HEAD_RE)?.[1]?.toLowerCase() ?? "") === nextId;
-      }
-      if (CORRIDOR_DOMAIN_HEAD_RE.test(t)) {
-        return (t.match(CORRIDOR_DOMAIN_HEAD_RE)?.[1]?.toLowerCase() ?? "") === nextId;
-      }
-      return !(
-        CORRIDOR_CHORD_RE.test(t) ||
-        CORRIDOR_SHOW_LEG_RE.test(t) ||
-        CORRIDOR_RULES_LEG_RE.test(t) ||
-        CORRIDOR_DOMAIN_LEG_RE.test(t)
-      );
-    });
-    return [...filtered.slice(-95), s];
-  }
-  return [...existing.slice(-95), s];
-}
-
 export const MIND_ROW_RE =
   /^([A-Za-z0-9]{8})\s{2,}(.+?)\s{2,}(sealed|open-resale|open)\s+class\s+([A-Za-z0-9]+)\s+(\S+)\s+(\d+)\+(\d+)\s+days(?:\s+(.*))?$/i;
 export const MIND_MORE_RE = /^More:\s+\+minds\/next\s+([A-Za-z0-9]{8})$/i;
@@ -2507,63 +2269,22 @@ export function foldMindMarketLines(
   return [...existing.slice(-95), s];
 }
 
-export const SORTIE_PRESET_ROW_RE =
-  /^Preset\s+(\d+):\s+(.+?)\s+\(revision\s+(\d+)\)\s+[—-]\s+\+sortie\/load\s+(\d+:\d+);\s+\+sortie\/copy\s+\d+:\d+=<new name>;\s+\+sortie\/drop-preset\s+(\d+:\d+)$/i;
-export const SORTIE_DRAFT_ROW_RE =
-  /^Draft\s+(\d+),\s+revision\s+(\d+),\s+organizer\s+#(\d+)\s+[—-]\s+\+sortie\/plan\s+(\d+:\d+)$/i;
-export const SORTIE_WORKPOINT_RE = /^Work point:\s+(.+)$/i;
-export const SORTIE_DISCARD_HINT_RE = /^Discard:\s+\+sortie\/discard\s+(\d+:\d+)$/i;
-export const SORTIE_FENCE_CMD_RE = /^\+sortie\/(accept|ready|decline)\s+(\d+:\d+:\d+:[A-Za-z0-9_-]+)$/i;
-export const SORTIE_PLAN_ACTIVE_HEAD_RE =
-  /^(Prepared|Closed)\s+detachment for draft\s+(\d+),\s+activation revision\s+(\d+)\s+\(source draft revision\s+(\d+),\s+duty\s+([^)]+)\)\.$/i;
-export const SORTIE_PLAN_ACTIVE_SLOT_RE = /^Slot\s+(\d+):\s+unit\s+#(\d+)\s+[—-]\s+(.+?)\.$/i;
-export const SORTIE_SEAT_HINT_RE = /^Arrange NPC station:\s+(\+sortie\/seat\s+\d+:\d+=\d+)$/i;
-export const SORTIE_PREFLIGHT_HINT_RE = /^Inspect launch:\s+(\+sortie\/preflight\s+\d+:\d+)$/i;
-export const SORTIE_DEACTIVATE_HINT_RE = /^Release:\s+(\+sortie\/deactivate\s+\d+:\d+)$/i;
-export const SORTIE_CHAT_HINT_RE = /^Detachment IC chat:\s+(\+sortie\/chat\s+\d+:\d+:\d+)$/i;
 export const STATION_BILLET_ROW_RE = /^(.+?)\s+[—-]\s+`([^`]+)`\s+\(([^)]+)\)(\s+\[FOCUSED\])?$/i;
 export const STATION_DRIVING_RE = /^You are (?:directing .+? at|driving)\s+`([^`]+)`\s+on\s+(.+?)\.$/i;
-export const SORTIE_STATION_NOTICE_RE =
-  /^(?:No saved plans\.|No current sortie invitations\.|No accepted roster for that draft\.|You hold no billets\.|You are driving no station\.|That plan or selection is unavailable\.|Detachment selection unavailable\.|Only the operation organizer|Return unavailable\.|Accept the assignment, then mark ready)/i;
+export const STATION_NOTICE_RE = /^(?:You hold no billets\.|You are driving no station\.)/i;
 
-export function foldSortiePlanningAndStationLines(
-  existing: readonly string[],
-  rawLine: string,
-): string[] | null {
+export function foldStationLines(existing: readonly string[], rawLine: string): string[] | null {
   const s = (rawLine ?? "").trim();
   if (!s) return null;
   const recognized =
     /^Your billets:$/i.test(s) ||
-    SORTIE_PRESET_ROW_RE.test(s) ||
-    SORTIE_DRAFT_ROW_RE.test(s) ||
-    SORTIE_WORKPOINT_RE.test(s) ||
-    SORTIE_DISCARD_HINT_RE.test(s) ||
-    SORTIE_FENCE_CMD_RE.test(s) ||
-    SORTIE_PLAN_ACTIVE_HEAD_RE.test(s) ||
-    SORTIE_PLAN_ACTIVE_SLOT_RE.test(s) ||
-    SORTIE_SEAT_HINT_RE.test(s) ||
-    SORTIE_PREFLIGHT_HINT_RE.test(s) ||
-    SORTIE_DEACTIVATE_HINT_RE.test(s) ||
-    SORTIE_CHAT_HINT_RE.test(s) ||
     STATION_BILLET_ROW_RE.test(s) ||
     STATION_DRIVING_RE.test(s) ||
-    SORTIE_STATION_NOTICE_RE.test(s);
+    STATION_NOTICE_RE.test(s);
   if (!recognized) return null;
   if (/^Your billets:$/i.test(s)) {
     const filtered = existing.filter(
       (line) => !STATION_BILLET_ROW_RE.test(line.trim()) && !/^You hold no billets\.$/i.test(line.trim()),
-    );
-    return [...filtered.slice(-95), s];
-  }
-  if (SORTIE_PLAN_ACTIVE_HEAD_RE.test(s)) {
-    const filtered = existing.filter(
-      (line) =>
-        !SORTIE_PLAN_ACTIVE_HEAD_RE.test(line.trim()) &&
-        !SORTIE_PLAN_ACTIVE_SLOT_RE.test(line.trim()) &&
-        !SORTIE_SEAT_HINT_RE.test(line.trim()) &&
-        !SORTIE_PREFLIGHT_HINT_RE.test(line.trim()) &&
-        !SORTIE_DEACTIVATE_HINT_RE.test(line.trim()) &&
-        !SORTIE_CHAT_HINT_RE.test(line.trim()),
     );
     return [...filtered.slice(-95), s];
   }
@@ -2641,18 +2362,6 @@ export interface ParsedMindProvingReport {
   nextCommand: string | null;
 }
 
-export interface ParsedMindDoctrineLesson {
-  preset: string;
-  summary: string;
-  readCommand: string;
-}
-
-export interface ParsedMindDoctrinePage {
-  preset: string;
-  summary: string | null;
-  cardLines: string[];
-}
-
 export interface ParsedJourneyAndMindWorkshopDesk {
   journeys: ParsedCarrierJourneyRow[];
   journeysEmpty: boolean;
@@ -2665,8 +2374,6 @@ export interface ParsedJourneyAndMindWorkshopDesk {
   provingRuns: ParsedMindProvingRun[];
   provingRunsEmpty: boolean;
   provingReport: ParsedMindProvingReport | null;
-  doctrineLessons: ParsedMindDoctrineLesson[];
-  doctrinePage: ParsedMindDoctrinePage | null;
   latestNotice: string | null;
   hasData: boolean;
 }
@@ -2709,38 +2416,29 @@ const MIND_RESERVE_FILE_RE =
 const MIND_PROVE_RUN_RE =
   /^Run\s+(\d+):\s+([A-Za-z0-9_-]+);\s+(\d+)\s+(paired\s+)?games;\s+([0-9.]+)\s+unit-minutes(?:\s+charged)?\.$/i;
 const MIND_REPORT_HEAD_RE = /^Run\s+(\d+)\s+report,\s+page\s+(\d+)\/(\d+)\.$/i;
-const MIND_DOCTRINE_PAGE_HEAD_RE =
-  /^Stickney teaching library:\s+Standard Doctrine\s+\/\s+(Line|Sentry|Sniper|Skirmisher|Hunter|Rearguard)$/i;
-const MIND_DOCTRINE_LESSON_RE =
-  /^(Line|Sentry|Sniper|Skirmisher|Hunter|Rearguard):\s+(.+)$/i;
 const MIND_LIST_LINE_RE =
   /^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?(?:,\s*[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?:\s+[A-Za-z0-9_-]{1,32})?)*$/;
 
 const JOURNEY_MIND_NOTICE_RE =
-  /^(?:No carrier journeys\.|No journey\.|Nothing was written\.|Carrier journeys:|No authored minds\.|Mind draft created\.|Owned draft copied\.|Working library entry removed\.|Draft removal requested\.|Library lifecycle change saved\.|Pruned \d+ unreferenced owned revisions|Launch draft imported\.|Authoring job \d+ queued\.|Reserving a charter for this filing first\.|Filing .+? as .+\.|Filing .+? on the line of filed mind \d+\.|Withdrawing filed revision \d+\.|Your claim is filed\.|The Registry is already working|The owned Registry computation is unavailable\.|You have no saved revision |.+? has no finished Registry rating\.|You own no filed mind \d+\.|No retained proving runs\.|Proving preparation queued\.|Cancellation recorded;|Proving run forgotten\.|Stickney teaching library: Standard Doctrine|Six free public pages\.|Each page reads this server's configured card\.|Current configured card, armed example:|\[inert\] fields are stored|To select in the lobby:|This page only reads teaching content|Use @mind\/doctrine )/i;
+  /^(?:No carrier journeys\.|No journey\.|Nothing was written\.|Carrier journeys:|No authored minds\.|Mind draft created\.|Owned draft copied\.|Working library entry removed\.|Draft removal requested\.|Library lifecycle change saved\.|Pruned \d+ unreferenced owned revisions|Launch draft imported\.|Authoring job \d+ queued\.|Reserving a charter for this filing first\.|Filing .+? as .+\.|Filing .+? on the line of filed mind \d+\.|Withdrawing filed revision \d+\.|Your claim is filed\.|The Registry is already working|The owned Registry computation is unavailable\.|You have no saved revision |.+? has no finished Registry rating\.|You own no filed mind \d+\.|No retained proving runs\.|Proving preparation queued\.|Cancellation recorded;|Proving run forgotten\.)/i;
 
-function isInsideOpenReportOrDoctrine(prev: readonly string[]): "report" | "doctrine" | null {
+function isInsideOpenReport(prev: readonly string[]): boolean {
   for (let i = prev.length - 1; i >= 0; i -= 1) {
     const line = (prev[i] ?? "").trim();
     if (!line) continue;
-    if (/^This page only reads teaching content/i.test(line)) return null;
-    if (MIND_DOCTRINE_PAGE_HEAD_RE.test(line)) {
-      return prev.length - 1 - i < 40 ? "doctrine" : null;
-    }
     if (MIND_REPORT_HEAD_RE.test(line)) {
-      return prev.length - 1 - i < 15 ? "report" : null;
+      return prev.length - 1 - i < 15;
     }
     if (
       JOURNEY_DETAIL_HEAD_RE.test(line) ||
       MIND_PROVE_RUN_RE.test(line) ||
       MIND_INFO_RE.test(line) ||
-      /^Carrier journeys:$/i.test(line) ||
-      /^Stickney teaching library: Standard Doctrine$/i.test(line)
+      /^Carrier journeys:$/i.test(line)
     ) {
-      return null;
+      return false;
     }
   }
-  return null;
+  return false;
 }
 
 export function foldJourneyAndMindWorkshopLines(
@@ -2764,18 +2462,16 @@ export function foldJourneyAndMindWorkshopLines(
     MIND_RESERVE_FILE_RE.test(s) ||
     MIND_PROVE_RUN_RE.test(s) ||
     MIND_REPORT_HEAD_RE.test(s) ||
-    MIND_DOCTRINE_PAGE_HEAD_RE.test(s) ||
-    MIND_DOCTRINE_LESSON_RE.test(s) ||
     JOURNEY_MIND_NOTICE_RE.test(s);
 
-  const openBlock = isInsideOpenReportOrDoctrine(prev);
+  const inReport = isInsideOpenReport(prev);
   const looksLikeDraftList =
     !isKnownStructured &&
-    openBlock === null &&
+    !inReport &&
     MIND_LIST_LINE_RE.test(s) &&
     !/^(?:Queued|Done|OK|Yes|No|None)$/i.test(s);
 
-  if (!isKnownStructured && !looksLikeDraftList && openBlock === null) return null;
+  if (!isKnownStructured && !looksLikeDraftList && !inReport) return null;
 
   const next = prev.slice(-119);
   next.push(rawLine);
@@ -2797,10 +2493,6 @@ export function parseJourneyAndMindWorkshopLines(
   let provingRunsEmpty = false;
   let provingReport: ParsedMindProvingReport | null = null;
   let activeReportLinesRemaining = 0;
-  const doctrineMap = new Map<string, ParsedMindDoctrineLesson>();
-  let doctrinePage: ParsedMindDoctrinePage | null = null;
-  let inDoctrinePage = false;
-  let inDoctrineCard = false;
   let latestNotice: string | null = null;
 
   for (const raw of lines) {
@@ -2812,21 +2504,18 @@ export function parseJourneyAndMindWorkshopLines(
       journeysEmpty = true;
       latestNotice = s;
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       continue;
     }
     if (/^No journey\.$/i.test(s)) {
       journeyDetail = null;
       latestNotice = s;
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       continue;
     }
     if (/^Carrier journeys:$/i.test(s)) {
       journeyMap.clear();
       journeysEmpty = false;
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       continue;
     }
 
@@ -2834,7 +2523,6 @@ export function parseJourneyAndMindWorkshopLines(
     if (mJRow) {
       journeysEmpty = false;
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       const carrier = mJRow[2]!.trim();
       const id = mJRow[1]!;
       journeyMap.set(id, {
@@ -2852,7 +2540,6 @@ export function parseJourneyAndMindWorkshopLines(
     const mJDet = s.match(JOURNEY_DETAIL_HEAD_RE);
     if (mJDet) {
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       journeyDetail = {
         isPlanned: mJDet[1]!.toLowerCase() === "planned",
         id: mJDet[2]!,
@@ -2911,14 +2598,12 @@ export function parseJourneyAndMindWorkshopLines(
       draftsEmpty = true;
       latestNotice = s;
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       continue;
     }
 
     const mInfo = s.match(MIND_INFO_RE);
     if (mInfo) {
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       draftsEmpty = false;
       const name = mInfo[1]!.trim();
       draftInfo = {
@@ -2943,7 +2628,6 @@ export function parseJourneyAndMindWorkshopLines(
     const mCheck = s.match(MIND_CHECK_REPORT_RE);
     if (mCheck) {
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       checkReports.push({
         picture: mCheck[1]!,
         armed: mCheck[2]!.toLowerCase() === "armed",
@@ -2980,7 +2664,6 @@ export function parseJourneyAndMindWorkshopLines(
       provingRunsEmpty = true;
       latestNotice = s;
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       continue;
     }
 
@@ -2988,7 +2671,6 @@ export function parseJourneyAndMindWorkshopLines(
     if (mRun) {
       provingRunsEmpty = false;
       activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
       const id = mRun[1]!;
       const status = mRun[2]!;
       const isComplete = /^complete$/i.test(status);
@@ -3010,7 +2692,6 @@ export function parseJourneyAndMindWorkshopLines(
 
     const mRepHead = s.match(MIND_REPORT_HEAD_RE);
     if (mRepHead) {
-      inDoctrinePage = false;
       const runId = mRepHead[1]!;
       const page = Number.parseInt(mRepHead[2]!, 10) || 1;
       const totalPages = Number.parseInt(mRepHead[3]!, 10) || 1;
@@ -3023,58 +2704,6 @@ export function parseJourneyAndMindWorkshopLines(
         nextCommand: page < totalPages ? `@mind/report ${runId} ${page + 1}` : null,
       };
       activeReportLinesRemaining = 15;
-      continue;
-    }
-
-    const mDocPage = s.match(MIND_DOCTRINE_PAGE_HEAD_RE);
-    if (mDocPage) {
-      activeReportLinesRemaining = 0;
-      inDoctrinePage = true;
-      inDoctrineCard = false;
-      doctrinePage = {
-        preset: mDocPage[1]!,
-        summary: null,
-        cardLines: [],
-      };
-      continue;
-    }
-
-    if (/^Stickney teaching library:\s+Standard Doctrine$/i.test(s)) {
-      activeReportLinesRemaining = 0;
-      inDoctrinePage = false;
-      inDoctrineCard = false;
-      continue;
-    }
-
-    if (inDoctrinePage && doctrinePage) {
-      if (/^This page only reads teaching content/i.test(s)) {
-        inDoctrinePage = false;
-        inDoctrineCard = false;
-        continue;
-      }
-      if (/^Current configured card, armed example:/i.test(s)) {
-        inDoctrineCard = true;
-        continue;
-      }
-      if (!inDoctrineCard && doctrinePage.summary === null) {
-        doctrinePage.summary = s;
-        continue;
-      }
-      if (!/^(\[inert\] fields are stored|To select in the lobby:)/i.test(s)) {
-        doctrinePage.cardLines.push(s);
-      }
-      continue;
-    }
-
-    const mDocLesson = s.match(MIND_DOCTRINE_LESSON_RE);
-    if (mDocLesson) {
-      activeReportLinesRemaining = 0;
-      const preset = mDocLesson[1]!;
-      doctrineMap.set(preset.toLowerCase(), {
-        preset,
-        summary: mDocLesson[2]!.trim(),
-        readCommand: `@mind/doctrine ${preset}`,
-      });
       continue;
     }
 
@@ -3104,7 +2733,6 @@ export function parseJourneyAndMindWorkshopLines(
 
   const journeys = [...journeyMap.values()];
   const provingRuns = [...runMap.values()];
-  const doctrineLessons = [...doctrineMap.values()];
   const hasData =
     journeys.length > 0 ||
     journeysEmpty ||
@@ -3117,8 +2745,6 @@ export function parseJourneyAndMindWorkshopLines(
     provingRuns.length > 0 ||
     provingRunsEmpty ||
     provingReport !== null ||
-    doctrineLessons.length > 0 ||
-    doctrinePage !== null ||
     latestNotice !== null;
 
   return {
@@ -3133,75 +2759,10 @@ export function parseJourneyAndMindWorkshopLines(
     provingRuns,
     provingRunsEmpty,
     provingReport,
-    doctrineLessons,
-    doctrinePage,
     latestNotice,
     hasData,
   };
 }
-
-export const RECOVERY_SUMMARY_RE =
-  /^Recovery:\s+(\d+)\s+waiting,\s+(\d+)\s+loaners out,\s+tiers\s+\[(.*?)\]\.$/i;
-export const RECOVERY_APP_QUEUED_RE =
-  /^You applied for\s+\x60([^\x60]+)\x60\s+and are\s+#(\d+)\s+in the queue\.$/i;
-export const RECOVERY_APP_STATE_RE = /^Your application for\s+\x60([^\x60]+)\x60\s+is\s+(.+?)\.$/i;
-export const RECOVERY_ACTIVE_LOANER_RE =
-  /^You hold loaner\s+#(\d+)\s+on tier\s+\x60([^\x60]+)\x60,\s+leased under contract\s+#(\d+)\.$/i;
-export const RECOVERY_RETURNED_LAST_RE = /^Your last loaner\s+\(#(\d+)\)\s+was returned\.$/i;
-export const RECOVERY_ELIGIBLE_RE =
-  /^You are eligible\s+\((\d+)\s+accessible operational assets\)\.$/i;
-/** `RecoveryRefusal::public` in `mush-campaign/src/recovery.rs`: why a player may have no loaner now. */
-export const RECOVERY_INELIGIBLE_RE =
-  /^(?:You already hold a loaner on a live lease|You are inside the recovery cooldown from your last loaner|You still have operational assets you can reach and deploy)\.$/;
-export const RECOVERY_COOLDOWN_RE = /^Your cooldown runs to IC second\s+(-?\d+)\.$/i;
-export const RECOVERY_APPLIED_RECEIPT_RE =
-  /^Applied for a\s+\x60([^\x60]+)\x60\s+loaner;\s+you are\s+#(\d+)\s+in the queue\./i;
-export const RECOVERY_RETURNED_RECEIPT_RE =
-  /^Loaner\s+#(\d+)\s+returned;\s+the lease is ended and its upkeep with it\.$/i;
-
-export const SENSOR_CONTACT_ROW_RE =
-  /^([0-9a-f]{8,16})\s+gen\s+(\d+)\s+rev\s+(\d+)\s+(held|lost)\s+(\d+s|stale)\s+(\S+)\s+(.+)$/i;
-export const PROP_ENVELOPE_ROW_RE =
-  /^#(\d+)\s+rev\s+(\d+)\s+([A-Za-z]+)(?:\s+hops\s+(\d+\/\d+))?\s+age\s+(\d+s|stale)\s+from\s+(.+?)(?:\s{2,}"(.*)")?$/i;
-export const PROP_OLDER_HIDDEN_RE = /^(\d+)\s+older record\(s\)\s+not shown\.$/i;
-
-export const RECOVERY_CONTACTS_NOTICE_RE =
-  /^(?:Recovery is not enabled on this server\.|You have no application\.|That loss was recorded as an approved-operation loss|Tycho cover voided:|You already hold a recovery application|The recovery queue is full|You hold no loaner\.|Your outfitting stipend has not yet been covered|That lease could not be unwound yet|That loaner could not be returned\.|No such tier\.|This server declares no recovery tiers|You hold no contacts\.|\d+\s+contact\(s\):|No such contact\.|No such traffic\.|Propagation is not available on this server\.|Queued revision \d+ to .+ as envelope #\d+\.|Acknowledgement queued as envelope #\d+\.|You cannot send yourself an order\.)/i;
-
-export function foldRecoveryAndContactsLines(
-  prev: readonly string[],
-  rawLine: string,
-): string[] | null {
-  const s = (rawLine ?? "").trim();
-  if (!s) return null;
-  const matched =
-    RECOVERY_SUMMARY_RE.test(s) ||
-    RECOVERY_APP_QUEUED_RE.test(s) ||
-    RECOVERY_APP_STATE_RE.test(s) ||
-    RECOVERY_ACTIVE_LOANER_RE.test(s) ||
-    RECOVERY_RETURNED_LAST_RE.test(s) ||
-    RECOVERY_ELIGIBLE_RE.test(s) ||
-    RECOVERY_INELIGIBLE_RE.test(s) ||
-    RECOVERY_COOLDOWN_RE.test(s) ||
-    RECOVERY_APPLIED_RECEIPT_RE.test(s) ||
-    RECOVERY_RETURNED_RECEIPT_RE.test(s) ||
-    SENSOR_CONTACT_ROW_RE.test(s) ||
-    PROP_ENVELOPE_ROW_RE.test(s) ||
-    PROP_OLDER_HIDDEN_RE.test(s) ||
-    RECOVERY_CONTACTS_NOTICE_RE.test(s);
-  if (!matched) return null;
-  const next = prev.slice(-99);
-  next.push(rawLine);
-  return next;
-}
-
-export const FORMATION_SHOW_ROW_RE =
-  /^Formation\s+(fm\d+):\s+([^\s,]+)\s+in scope\s+(\d+),\s+(\d+)\s+member\(s\)(?:,\s+parent\s+(fm\d+|none))?\.$/i;
-export const FORMATION_QUAL_ROW_RE = /^(creation|doctrine|operation):\s+(.+)$/i;
-export const FORMATION_CREATED_RE =
-  /^Formation\s+(fm\d+)\s+created as a\s+([^\s.(]+)/i;
-export const FORMATION_MUTATION_RE =
-  /^Formation\s+(fm\d+)(?:\s+(?:attached|detached)|:\s+#\d+\s+(?:assigned|released))\.$/i;
 
 export const OP_HEAD_ROW_RE =
   /^Operation\s+(op\d+)(?:\s+declared by\s+(\S+))?:\s+window\s+(-?\d+)-(-?\d+),\s+notice\s+(-?\d+)\.$/i;
@@ -3218,7 +2779,7 @@ export const OP_NOTICE_ONLY_RE =
   /^You are entitled to defend within that window\. No further detail is disclosed\.$/i;
 
 export const CAMPAIGN_FORCES_OPS_NOTICE_RE =
-  /^(?:No formations exist\.|No such formation\.|No such formation kind is authored here\.|No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Cannot assign an operational hull while its owner holds a live recovery loaner|A wrecked or quarantined unit cannot be assigned|A formation can only attach to a parent|A formation cannot be its own parent\.|That attachment would make a cycle\.|That tree is already \d+ deep\.|Permission denied\.)/i;
+  /^(?:No operations are declared\.|No such operation\.|Operation op\d+:\s+.+\.|Operation op\d+ activated;|Operation op\d+ is resolving as |Notice runs from now:|Those terms froze when the operation was activated|That operation is already activated\.|That operation is already resolved\.|That operation has not been activated yet|That operation is no longer taking units\.|That account cannot fund the bond|That unit is not committed to it\.|#\d+ is already committed|Permission denied\.)/i;
 
 export function foldCampaignForcesAndOpsLines(
   prev: readonly string[],
@@ -3227,10 +2788,6 @@ export function foldCampaignForcesAndOpsLines(
   const s = (rawLine ?? "").trim();
   if (!s) return null;
   const matched =
-    FORMATION_SHOW_ROW_RE.test(s) ||
-    FORMATION_QUAL_ROW_RE.test(s) ||
-    FORMATION_CREATED_RE.test(s) ||
-    FORMATION_MUTATION_RE.test(s) ||
     OP_HEAD_ROW_RE.test(s) ||
     OP_DECLARED_RECEIPT_RE.test(s) ||
     OP_STATE_ROW_RE.test(s) ||
@@ -3263,15 +2820,8 @@ const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegEx
   { desk: "fleetCustody", command: "@asset/list", rows: [FLEET_ASSET_ROW_RE, /^No assets\.$/i], more: FLEET_ASSET_MORE_RE },
   { desk: "fleetCustody", command: "@vault/list", rows: [FLEET_VAULT_ROW_RE, /^No vaults\.$/i] },
   { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
-  { desk: "facilityWorkOrders", command: "@facility/list", rows: [FACILITY_LIST_RE, /^\(no facilities\)$/i], more: FACILITY_MORE_RE },
-  { desk: "facilityWorkOrders", command: "@wo/list", rows: [WO_LIST_RE, /^\(no work orders\)$/i], more: WO_MORE_RE },
-  { desk: "extractionDesk", command: "@deposit/list", rows: [DEPOSIT_ROW_RE, /^\(nothing here\)$/i], more: DEPOSIT_MORE_RE },
   { desk: "wreckAndLedger", command: "@salvage/status", rows: [WRECK_SITE_RE, WRECK_TRUNC_RE, /^\(nothing to recover\)$/i] },
   { desk: "autonomyAndCaptives", command: "+ship/captives", rows: [AUTONOMY_CAPTIVE_ROW_RE, AUTONOMY_NO_CAPTIVES_RE] },
-  { desk: "sortiePlanning", command: "+sortie/plans", rows: [SORTIE_PRESET_ROW_RE, /^No saved plans\./i] },
-  { desk: "recoveryAndContacts", command: "+contacts", rows: [SENSOR_CONTACT_ROW_RE, /^\d+\s+contact\(s\):/i, /^You hold no contacts\.$/i] },
-  { desk: "recoveryAndContacts", command: "@prop/envelopes", rows: [PROP_ENVELOPE_ROW_RE, PROP_OLDER_HIDDEN_RE] },
-  { desk: "campaignForcesOps", command: "@formation/list", rows: [FORMATION_SHOW_ROW_RE, /^No formations exist\.$/i] },
   { desk: "campaignForcesOps", command: "@op/list", rows: [OP_HEAD_ROW_RE, /^No operations are declared\.$/i] },
 ];
 
@@ -3314,6 +2864,9 @@ export function startDeskList(
 
 /** The answer when the server keeps no history of a good at that port (`HISTORY_NONE`). */
 export const MARKET_HISTORY_NONE_RE = /^No price history is kept here for (.+) yet\.$/;
+
+/** The first line of another port's daily bulletin, which a player gets there in place of its history (Q-53-10). */
+export const BULLETIN_HEAD_RE = /, from the daily bulletin, \d+ IC hours old\. /;
 
 /** What a loaded history is of: the good's code, and the venue that it was asked of. */
 export interface MarketHistorySource {

@@ -85,7 +85,7 @@ use mush_core::module::{
 use mush_core::{Ctx, Flags, ObjId};
 use smol_str::SmolStr;
 
-pub use commands::is_admin;
+pub use commands::{Dossier, Footprint, KnownMember, dossier, is_admin, region_footprint};
 pub use control::{
     ControlChange, ControlWrite, contest_control, ensure_faction, ensure_region, write_control,
 };
@@ -97,10 +97,11 @@ pub use data::{
 pub use econ::{LinkError, backing_org};
 pub use lifecycle::{ClockAdvance, MAX_CAUSE_LEN, advance_clock_by_cause, reopen_front, set_clock};
 pub use reputation::{
-    AttackIncident, MAX_GRANTS_PER_SUBJECT, PUBLIC_ATTACK_PENALTY, StandingEffect, StandingReceipt,
-    StandingView, VoidWindow, ensure_organization_faction, open_factions, public_standing,
-    publish_attack_incident, record_standing, record_voidable_standing, report_attack_incident,
-    standing_causes, standing_receipt, void_standing, voidable_causes,
+    AttackIncident, MAX_GRANTS_PER_SUBJECT, MAX_STANDING_HISTORY, PUBLIC_ATTACK_PENALTY,
+    StandingChange, StandingEffect, StandingReceipt, StandingView, VoidWindow,
+    ensure_organization_faction, open_factions, public_standing, publish_attack_incident,
+    record_standing, record_voidable_standing, report_attack_incident, standing_causes,
+    standing_history, standing_receipt, void_standing, voidable_causes,
 };
 pub use sim::{Clock, ClockId, Front, FrontId, MAX_CLOCK_CAUSES, SimState};
 pub use stance_commands::{side_listed, side_name};

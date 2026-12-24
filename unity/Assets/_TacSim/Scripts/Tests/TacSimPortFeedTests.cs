@@ -28,7 +28,11 @@ namespace TacSim.Tests
         public readonly List<string> Asked = new List<string>();
         /// <summary>The id of each of them on the wire.</summary>
         public readonly List<ulong> Ids = new List<ulong>();
-        /// <summary>What each feed answers with: a frame with every section that a request may name.</summary>
+        /// <summary>
+        /// What each feed answers with: a frame with every section that a request may name. A frame that names no sections,
+        /// as that of `intel`, is the answer whole. A request with a parameter gets the frame under the feed's name and the
+        /// parameter's, such as `port.network faction`, when there is one.
+        /// </summary>
         public readonly Dictionary<string, JsonNode> Frames = new Dictionary<string, JsonNode>();
         public int LatencyMs = UsualLatencyMs;
         /// <summary>Leave requests without an answer.</summary>
@@ -168,7 +172,11 @@ namespace TacSim.Tests
         private JsonNode AnswerTo(string feed, JsonNode queryParams)
         {
             var frame = Frames[feed];
-            var known = frame["params"]["sections"].AsArray().Select(name => name.AsString()).ToList();
+            foreach (string name in queryParams.AsObject()?.Keys.ToList() ?? new List<string>())
+                frame = Frames.TryGetValue($"{feed} {name}", out var named) ? named : frame;
+            if (Refusal == null && !frame["params"]["sections"].IsArray)
+                return Object(("t", JsonNode.FromString("panel")), ("d", PanelOf(feed, "keyframe", frame)));
+            var known = (frame["params"]["sections"].AsArray() ?? new List<JsonNode>()).Select(name => name.AsString()).ToList();
             var asked = (queryParams["sections"].AsArray() ?? new List<JsonNode>()).Select(name => name.AsString()).ToList();
             string refusal = Refusal ?? (asked.Except(known).Any() ? $"Invalid {feed.Replace('.', ' ')} query." : null);
             if (refusal != null)
@@ -194,7 +202,7 @@ namespace TacSim.Tests
     /// `web/src/lib/stores/portFeeds.test.ts`.
     /// </summary>
     [TestFixture]
-    public sealed class TacSimPortFeedTests
+    public sealed partial class TacSimPortFeedTests
     {
         private const int GatherMs = PortFeedStore.GatherMs;
         private const int AnswerMs = PortFeedStore.AnswerMs;
@@ -706,6 +714,36 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TakesAFeedWithoutSectionsWhole_AndAPushOfItWithoutAsking()
+        {
+            _server.Frames["scenes"] = JsonNode.Parse(@"{""id"":19,""title"":""Broker Dispute""}");
+            Show("scenes", PortFeedStore.WholeFrame);
+            _server.Pass(AnsweredMs);
+            CollectionAssert.AreEqual(new[] { "scenes {}" }, _server.Asked);
+            Assert.AreEqual(19, Data("scenes", PortFeedStore.WholeFrame).Data.Long("id"));
+
+            _server.Panel("scenes", "keyframe", JsonNode.Parse(@"{""id"":20}"));
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(20, Data("scenes", PortFeedStore.WholeFrame).Data.Long("id"));
+            // The player left it: the server sends `null`, and that is an answer.
+            _server.Panel("scenes", "keyframe", JsonNode.Parse("null"));
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(PortSectionState.NotHere, State("scenes", PortFeedStore.WholeFrame));
+            Assert.AreEqual(1, _server.Asked.Count);
+
+            _server.Refusal = "NPC agents are not loaded.";
+            _server.Frames["intel"] = JsonNode.Parse(@"{""count"":0,""records"":[]}");
+            Show("intel", PortFeedStore.WholeFrame);
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual("NPC agents are not loaded.", Feeds.View("intel", PortFeedStore.WholeFrame).Notice);
+            _server.Refusal = null;
+            _server.Frames["intel"]["schema"] = JsonNode.Parse(@"{""id"":""intel"",""version"":2}");
+            Feeds.Refresh("intel", PortFeedStore.WholeFrame);
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(PortSectionState.Refused, State("intel", PortFeedStore.WholeFrame), "a version that this client does not know");
+        }
+
+        [Test]
         public void ADeltaDoesNotAskForAWholePortFeed()
         {
             _server.Deliver("hello", @"{""proto"":1,""server"":""test"",""features"":[],""panels"":[""port.trade"",""port.fleet"",""tacsim.quests""]}");
@@ -804,16 +842,17 @@ namespace TacSim.Tests
         [Test]
         public void AWindowShowsARefusal_AndKeepsTheListThatItHasBesideIt()
         {
+            // Somebody who is held reads no list of captives: the server sends null.
+            _server.Frames["port.fleet"]["captives"] = JsonNode.Parse("null");
             _server.Refusal = TooFast;
-            var window = new Window(Feeds, "hulls", "crew_status");
+            var window = new Window(Feeds, "hulls", "captives");
             _server.Pass(AnsweredMs);
             Assert.AreEqual(TooFast, window["hulls"]);
 
             _server.Refusal = null;
-            Feeds.Refresh("port.fleet", "hulls", "crew_status");
+            Feeds.Refresh("port.fleet", "hulls", "captives");
             _server.Pass(AnsweredMs);
-            // This captain is on nobody's crew: the server sends null.
-            Assert.AreEqual("There is nothing here for you.", window["crew_status"]);
+            Assert.AreEqual("There is nothing here for you.", window["captives"]);
             string filled = window["hulls"];
             Assert.AreEqual("|" + Sample("port_fleet.json")["hulls"].ToJson(), filled);
 

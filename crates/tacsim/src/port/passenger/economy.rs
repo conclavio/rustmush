@@ -7,10 +7,10 @@ use mush_core::{Ctx, ObjId, Registrar, World};
 use mush_economy::{
     AcceptOutcome, Account, AccountId, AccountStatus, Amount, ConsentSurface, Consideration,
     ConsiderationSpec, ContractId, ContractRoles, ContractSpec, ContractState, ContractTerms,
-    CreditPolicy, EconomicClock, EconomicDeadline, EconomicSchedule, EconomicVisibility,
-    EconomyStore, EvidenceKind, Expiry, ExternalRef, GracePolicy, Hold, IdempotencyKey,
-    IdempotencyRecord, InstrumentId, ObligationCause, ObligationSpec, OutcomeTerms, PayoutShare,
-    Share, TransactionId, TypedCondition,
+    CreditPolicy, EconomicClock, EconomicContract, EconomicDeadline, EconomicSchedule,
+    EconomicVisibility, EconomyStore, EvidenceKind, Expiry, ExternalRef, GracePolicy, Hold,
+    IdempotencyKey, IdempotencyRecord, InstrumentId, ObligationCause, ObligationSpec, OutcomeTerms,
+    PayoutShare, Share, TransactionId, TypedCondition,
 };
 use mush_org::{PrincipalId, SystemPrincipalId};
 
@@ -306,6 +306,17 @@ pub(crate) fn expected_consent(row: &Booking) -> ConsentSurface {
         scope: spec.scope,
         adjudicator: spec.adjudicator,
         evidence: spec.evidence,
+    }
+}
+/// The captain to whom `contract` pays a fare, when it is a passage's.
+pub(crate) fn captain_of(contract: &EconomicContract) -> Option<ObjId> {
+    match (contract.consent.conditions.first(), &contract.issuer) {
+        (Some(TypedCondition::Fact { fact }), PrincipalId::Object(captain))
+            if fact.provider == super::facts::PROVIDER =>
+        {
+            Some(*captain)
+        }
+        _ => None,
     }
 }
 pub(crate) fn valid(w: &World, row: &Booking) -> bool {

@@ -9,7 +9,7 @@ use mush_core::{
 use serde_json::{Value, json};
 
 use super::{
-    available, close, definitions, detail,
+    available, check_place, checked_with_person, close, definitions, detail,
     model::{
         self, CheckEvidence, ClosureKind, Objective, Prerequisite, QuestDef, QuestKey, QuestRecord,
         Stamp,
@@ -443,10 +443,24 @@ fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {
         );
     }
     let progress = match row.definition.checkpoints.get(row.checks.len()) {
-        Some(c) => format!(
-            "{} — {giver}\nNext: {}. {}\nAt that location: +quest/check #{}={}",
-            row.definition.title, c.title, c.instructions, row.npc.0, row.definition.key
-        ),
+        Some(first) => {
+            let record = super::panel::next_objective(ctx, row).map_or_else(
+                || "Record this step".to_owned(),
+                |to_do| {
+                    format!(
+                        "{}. {}\nRecord what you have done",
+                        to_do.title, to_do.instructions
+                    )
+                },
+            );
+            format!(
+                "{} — {giver}\nNext: {record} {}: +quest/check #{}={}",
+                row.definition.title,
+                check_place(ctx.w, row, first),
+                row.npc.0,
+                row.definition.key
+            )
+        }
         None => format!(
             "{} — objectives recorded. Speak with {turn_in_name} and use +quest/finish #{}={} to complete.",
             row.definition.title, turn_in_id.0, row.definition.key
@@ -605,16 +619,14 @@ fn check(ctx: &mut Ctx<'_>, npc: ObjId, selector: Option<&str>) -> Result<String
     )?;
     let at_checkpoint = ctx.w.get(ctx.actor).and_then(|p| p.location) == Some(checkpoint.room)
         && ctx.can_perceive(ctx.actor, checkpoint.room);
-    let guided_remote_ok = row.definition.is_guided()
-        && !matches!(
-            checkpoint.objective,
-            Objective::Observation | Objective::Passenger { .. } | Objective::Contact { .. }
-        )
+    let guided_remote_ok = checked_with_person(&row, checkpoint)
         && (close(ctx, row.turn_in_npc()) || close(ctx, row.npc));
     if !at_checkpoint && !guided_remote_ok {
         return Err(format!(
-            "Go to {} first. {}",
-            checkpoint.title, checkpoint.instructions
+            "\"{}\" is recorded {}. {}",
+            checkpoint.title,
+            check_place(ctx.w, &row, checkpoint),
+            checkpoint.instructions
         ));
     }
     if !matches!(checkpoint.objective, Objective::Observation) {

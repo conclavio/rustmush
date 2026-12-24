@@ -26,8 +26,9 @@ use serde_json::{Value, json};
 use super::backend::sanitize_control_sequences as sanitize;
 use super::keys::{Arrow, Key};
 use super::quests::{
-    QuestDestinationHint, QuestMarker, QuestSuggestedAction, QuestSurfaceMiningStatus,
-    QuestTradeNeed, infer_station_port_from_room_entry, parse_room_markers,
+    PREFLIGHT_STYLE, QuestDestinationHint, QuestMarker, QuestSuggestedAction,
+    QuestSurfaceMiningStatus, QuestTradeNeed, infer_station_port_from_room_entry,
+    parse_room_markers, preflight_tag,
 };
 
 /// Panel/query name for port trade & stowage telemetry.
@@ -169,7 +170,8 @@ pub struct QuestSailingPreflightReadiness {
     pub cargo_qty: i64,
     pub cargo_target: i64,
     pub cargo_ok: bool,
-    pub ready: bool,
+    /// Nothing is known to be missing. It never says the supplies cover the passage.
+    pub stocked: bool,
 }
 
 /// Immediate next-hop station exit breadcrumb toward the tracked quest's objective room.
@@ -871,7 +873,7 @@ const DOC48_JOB_ACTIONS: [(&str, &str); 9] = [
     ("Arrears & Obligations", "+debts"),
 ];
 
-const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
+const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 9] = [
     ("Port Works & Orders", "+works"),
     ("Shipyard Queue & Orders", "+yard"),
     (
@@ -887,7 +889,6 @@ const DOC48_INDUSTRY_ACTIONS: [(&str, &str); 10] = [
     ("Quote 30mm AP Munitions", "+works/quote ap_30"),
     ("Quote Dray Hull Build", "+yard/quote dray"),
     ("Core Fitting Counter", "+core"),
-    ("Titled Facilities List", "@facility/list"),
 ];
 
 /// Per-connection spatial walk + port services state.
@@ -2011,6 +2012,14 @@ impl PortWalkState {
         None
     }
 
+    /// The passage mark of the person selected in the Talk drawer.
+    fn selected_npc_passage_marker(&self) -> Option<&QuestMarker> {
+        let selected = self.selected_npc_name.trim();
+        self.quest_markers
+            .iter()
+            .find(|m| m.marker == "passenger" && m.npc_name.trim().eq_ignore_ascii_case(selected))
+    }
+
     /// Count distinct quests on the currently selected NPC in the Talk drawer.
     #[must_use]
     pub fn selected_npc_quest_count(&self) -> usize {
@@ -2379,7 +2388,7 @@ impl PortWalkState {
             cargo_qty,
             cargo_target,
             cargo_ok,
-            ready: propellant_ok && provisions_ok && cargo_ok,
+            stocked: propellant_ok && provisions_ok && cargo_ok,
         })
     }
 
@@ -5902,10 +5911,8 @@ impl PortWalkState {
                     Some(false) => "[RECOVER RIG FIRST]",
                     None => "[QUEST]",
                 }
-            } else if docked_restock.is_some() {
-                "[CHECK BEFORE UNDOCK]"
-            } else if docked_pre_mine && self.stowage_loaded {
-                "[PRE-FLIGHT OK]"
+            } else if docked_restock.is_some() || (docked_pre_mine && self.stowage_loaded) {
+                preflight_tag(docked_restock.is_none())
             } else {
                 "[QUEST]"
             };
@@ -5995,10 +6002,11 @@ impl PortWalkState {
                     dest.port_label
                 ));
             } else if let Some(pf) = self.quest_sailing_preflight_readiness() {
-                if pf.ready {
+                if pf.stocked {
                     top.push_str(&format!(
-                        "  |  [QUEST] Dest: {}{step_suffix} | [PRE-FLIGHT OK]",
-                        dest.port_label
+                        "  |  [QUEST] Dest: {}{step_suffix} | {}",
+                        dest.port_label,
+                        preflight_tag(true)
                     ));
                 } else if self.is_docked_at_station_port()
                     && let Some((slug, _, _)) = self.origin_port_restock_desk()
@@ -6556,7 +6564,7 @@ impl PortWalkState {
                         && !self.settled_pad
                         && self
                             .quest_sailing_preflight_readiness()
-                            .is_some_and(|pf| !pf.ready);
+                            .is_some_and(|pf| !pf.stocked);
                     if self.aboard_ship
                         && (self.quest_arrived_at_destination() || preflight_blocked)
                     {
@@ -6904,6 +6912,14 @@ impl PortWalkState {
                         if let Some(next_act) = self.actors.get((cur + 1) % self.actors.len()) {
                             self.selected_npc_name.clone_from(&next_act.name);
                         }
+                    }
+                }
+                // A quote books nothing and spends nothing, so one press sends it.
+                Key::Char('p' | 'P') => {
+                    if let Some(m) = self.selected_npc_passage_marker() {
+                        let cmd = format!("+passage/offer {}", m.npc_id);
+                        self.push_drawer_log(format!("> {cmd}"));
+                        out.commands.push(cmd);
                     }
                 }
                 Key::Char('q' | 'Q') => {
@@ -8748,8 +8764,7 @@ impl PortWalkState {
                         Style::default().fg(banner_col).add_modifier(Modifier::BOLD),
                     )));
                     if let Some(haul_dest) = self.quest_trade_ready_to_sail_dest() {
-                        let (haul_msg, haul_col) = if let Some(pf) =
-                            self.quest_sailing_preflight_readiness()
+                        let haul_msg = if let Some(pf) = self.quest_sailing_preflight_readiness()
                             && (!pf.propellant_ok || !pf.provisions_ok)
                         {
                             let topup = match (pf.propellant_ok, pf.provisions_ok) {
@@ -8757,25 +8772,20 @@ impl PortWalkState {
                                 (false, true) => "Fuel",
                                 _ => "Stores",
                             };
-                            (
-                                format!(
-                                    "[HAUL] -> {} (d:Sail | Top up {topup} first | do not sell here)",
-                                    haul_dest.port_label
-                                ),
-                                Color::LightYellow,
+                            format!(
+                                "[HAUL] -> {} (d:Sail | Top up {topup} first | do not sell here)",
+                                haul_dest.port_label
                             )
                         } else {
-                            (
-                                format!(
-                                    "[HAUL] -> {} (d:Sail | do not sell here)",
-                                    haul_dest.port_label
-                                ),
-                                Color::Green,
+                            format!(
+                                "[HAUL] -> {} {} (d:Sail | do not sell here)",
+                                haul_dest.port_label,
+                                preflight_tag(true)
                             )
                         };
                         lines.push(Line::from(Span::styled(
                             truncate_str(&haul_msg, inner_w),
-                            Style::default().fg(haul_col).add_modifier(Modifier::BOLD),
+                            PREFLIGHT_STYLE,
                         )));
                         if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
                             && !self.asks.iter().any(|a| self.is_restock_ask(a))
@@ -9519,22 +9529,21 @@ impl PortWalkState {
                         } else {
                             String::new()
                         };
-                        let (msg, col) = if pf.ready {
-                            (
-                                format!(
-                                    "[PRE-FLIGHT OK] Fuel {}t | Stores {}d{cargo_part}",
-                                    pf.propellant_tonnes, pf.provisions_days
-                                ),
-                                Color::Green,
+                        let msg = if pf.stocked {
+                            format!(
+                                "{} Fuel {}t | Stores {}d{cargo_part}",
+                                preflight_tag(true),
+                                pf.propellant_tonnes,
+                                pf.provisions_days
                             )
                         } else {
                             let fuel_txt = if pf.propellant_ok {
-                                format!("{}t OK", pf.propellant_tonnes)
+                                format!("{}t", pf.propellant_tonnes)
                             } else {
                                 "0t!".to_string()
                             };
                             let stores_txt = if pf.provisions_ok {
-                                format!("{}d OK", pf.provisions_days)
+                                format!("{}d", pf.provisions_days)
                             } else {
                                 "0d!".to_string()
                             };
@@ -9544,18 +9553,15 @@ impl PortWalkState {
                                     || !pf.propellant_ok
                                     || !pf.provisions_ok);
                             let ex_suffix = if show_ex_hint { " (b:Exchange)" } else { "" };
-                            (
-                                format!(
-                                    "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part}{ex_suffix}"
-                                ),
-                                Color::LightYellow,
+                            format!(
+                                "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part}{ex_suffix}"
                             )
                         };
                         lines.push(Line::from(Span::styled(
                             truncate_str(&msg, inner_w),
-                            Style::default().fg(col).add_modifier(Modifier::BOLD),
+                            PREFLIGHT_STYLE,
                         )));
-                        if !pf.ready {
+                        if !pf.stocked {
                             let restock_line = if !pf.cargo_ok && !pf.cargo_needs_buy {
                                 Some(format!(
                                     "[ORE] Stow/mine {} (+tv/1 recover go | +chart/ground)",
@@ -10299,6 +10305,17 @@ impl PortWalkState {
                     lines.push(Line::from(Span::styled(
                         truncate_str(&format!("[QUEST] [{}]", b.quick_action_label), inner_w),
                         Style::default().fg(quick_col).add_modifier(Modifier::BOLD),
+                    )));
+                }
+                if let Some(m) = self.selected_npc_passage_marker() {
+                    lines.push(Line::from(Span::styled(
+                        truncate_str(
+                            &format!("[$] {} (p: ask for a fare)", m.quest_title),
+                            inner_w,
+                        ),
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD),
                     )));
                 }
                 if let Some(b) = npc_brief
@@ -14285,7 +14302,7 @@ mod tests {
         let blocked = st
             .quest_sailing_preflight_readiness()
             .expect("expected preflight readiness");
-        assert!(!blocked.ready);
+        assert!(!blocked.stocked);
         assert!(!blocked.propellant_ok);
         assert!(!blocked.provisions_ok);
         assert!(blocked.cargo_required);
@@ -14316,14 +14333,14 @@ mod tests {
         assert!(out.consumed);
         assert_eq!(st.drawer, Some(PortDrawerKind::Trade));
 
-        // Top up fuel, stores, and full 5t metals -> pre-flight OK
+        // Top up fuel, stores, and full 5t metals -> nothing is known to be missing
         st.stowage.reaction_kg = 14_000;
         st.stowage.stores_days = 12;
         st.cargo_lots[0].quantity = 5;
         let ready = st
             .quest_sailing_preflight_readiness()
             .expect("expected ready preflight");
-        assert!(ready.ready);
+        assert!(ready.stocked);
         assert!(ready.propellant_ok);
         assert_eq!(ready.propellant_tonnes, 14);
         assert!(ready.provisions_ok);
@@ -14333,6 +14350,7 @@ mod tests {
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries, now);
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw ready sailing drawer");
+        super::super::quests::assert_preflight_never_green(term.backend().buffer());
         let rendered_ready: String = term
             .backend()
             .buffer()
@@ -14341,7 +14359,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered_ready.contains("[PRE-FLIGHT OK] Fuel 14t | Stores 12d | metals 5/5 OK"),
+            rendered_ready.contains("[RUN +SHIP/PLAN] Fuel 14t | Stores 12d | metals 5/5 OK"),
             "expected ready pre-flight strip in Sailing drawer: {rendered_ready}"
         );
     }
@@ -14920,6 +14938,51 @@ mod tests {
     }
 
     #[test]
+    fn talk_drawer_asks_a_marked_traveler_for_a_fare() {
+        let mut st = PortWalkState::new();
+        let marked = |npc_id: &str, npc_name: &str, marker: &str, quest_title: &str| QuestMarker {
+            npc_id: npc_id.into(),
+            npc_name: npc_name.into(),
+            marker: marker.into(),
+            symbol: "$".into(),
+            quest_key: String::new(),
+            quest_title: quest_title.into(),
+            category: "service".into(),
+        };
+        st.observe_quest_markers(&[
+            marked("#805", "Nadia Okafor-Sato", "passenger", "Seeks passage"),
+            marked("#806", "Tomas Lindholm", "crew_hire", "Available for crew"),
+        ]);
+        let line = "[$] Seeks passage (p: ask for a fare)";
+        for (person, asks) in [
+            ("Nadia Okafor-Sato", true),
+            ("Tomas Lindholm", false),
+            ("", false),
+        ] {
+            st.selected_npc_name = person.into();
+            st.drawer = Some(PortDrawerKind::Npc);
+            let backend = ratatui::backend::TestBackend::new(120, 20);
+            let mut terminal = ratatui::Terminal::new(backend).expect("test terminal");
+            terminal
+                .draw(|f| st.draw_drawer_box(f, f.area(), true))
+                .expect("render npc drawer");
+            let cells = &terminal.backend().buffer().content;
+            let drawn: String = cells.iter().map(ratatui::buffer::Cell::symbol).collect();
+            assert_eq!(drawn.contains(line), asks, "{person}: {drawn}");
+            let sent = st.handle_drawer_key(Key::Char('p'), &[], Instant::now());
+            assert_eq!(
+                sent.commands,
+                if asks {
+                    vec!["+passage/offer #805"]
+                } else {
+                    vec![]
+                },
+                "{person}"
+            );
+        }
+    }
+
+    #[test]
     fn port_trade_drawer_sorts_quest_matching_asks_and_bids_first() {
         let mut st = PortWalkState::new();
         let now = Instant::now();
@@ -15454,13 +15517,15 @@ mod tests {
             }),
         );
 
-        let render_trade = |st: &mut PortWalkState| -> String {
+        let draw_trade = |st: &mut PortWalkState| {
             st.drawer = Some(PortDrawerKind::Trade);
             let backend = TestBackend::new(120, 24);
             let mut term = Terminal::new(backend).expect("terminal");
             term.draw(|f| st.draw_drawer_box(f, f.area(), true))
                 .expect("draw");
-            let buf = term.backend().buffer();
+            term.backend().buffer().clone()
+        };
+        let text = |buf: &ratatui::buffer::Buffer| -> String {
             (0..buf.area.height)
                 .map(|y| {
                     (0..buf.area.width)
@@ -15471,12 +15536,23 @@ mod tests {
                 .join("\n")
         };
 
-        let ceres_txt = render_trade(&mut st);
+        let ceres_txt = text(&draw_trade(&mut st));
         assert!(
             ceres_txt.contains(
                 "[HAUL] -> Stickney Yards (d:Sail | Top up Stores first | do not sell here)"
             ),
             "expected cross-port haul guard with missing stores reminder:\n{ceres_txt}"
+        );
+
+        // Any stores above zero send the captain to the plan, and never in green
+        st.stowage.stores_days = 1;
+        let stocked = draw_trade(&mut st);
+        super::super::quests::assert_preflight_never_green(&stocked);
+        let stocked_txt = text(&stocked);
+        assert!(
+            stocked_txt
+                .contains("[HAUL] -> Stickney Yards [RUN +SHIP/PLAN] (d:Sail | do not sell here)"),
+            "expected the haul guard to send a stocked ship to its plan:\n{stocked_txt}"
         );
 
         // Pressing `d` switches to Sailing drawer with Stickney Yards selected
@@ -15486,7 +15562,7 @@ mod tests {
 
         // Once docked at Stickney Yards, haul guard clears
         st.current_venue = Some("stickney".into());
-        let stickney_txt = render_trade(&mut st);
+        let stickney_txt = text(&draw_trade(&mut st));
         assert!(
             !stickney_txt.contains("do not sell here"),
             "haul guard should clear at destination port:\n{stickney_txt}"
@@ -16229,7 +16305,7 @@ mod tests {
             "ore hold ready banner should render in Green"
         );
         assert!(
-            ready_txt.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
+            ready_txt.contains("[RUN +SHIP/PLAN] Fuel 10t | Stores 10d"),
             "{ready_txt}"
         );
         let out_noop = st.handle_drawer_key(Key::Char('v'), &[], Instant::now());
@@ -16244,7 +16320,7 @@ mod tests {
             "{fallback_txt}"
         );
         assert!(
-            fallback_txt.contains("[PRE-FLIGHT OK] Fuel 10t | Stores 10d"),
+            fallback_txt.contains("[RUN +SHIP/PLAN] Fuel 10t | Stores 10d"),
             "{fallback_txt}"
         );
     }
@@ -17229,7 +17305,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            sail_txt.contains("[CHECK] Fuel 12t OK | Stores 0d!"),
+            sail_txt.contains("[CHECK] Fuel 12t | Stores 0d!"),
             "expected Step 6 Sailing Drawer pre-flight check:\n{sail_txt}"
         );
         assert!(
@@ -17354,7 +17430,7 @@ mod tests {
         assert_eq!(out_plan.commands, vec!["+ship/plan commons"]);
         let (bay_ready_top, _) = st.hud_lines("kitty");
         assert!(
-            bay_ready_top.contains("[PRE-FLIGHT OK] Rig Bay:")
+            bay_ready_top.contains("[RUN +SHIP/PLAN] Rig Bay:")
                 && bay_ready_top.contains("(+ship/plan commons)")
                 && bay_ready_top.contains("Sail to Ceres landing site"),
             "expected docked stocked bay flight cue: {bay_ready_top}"

@@ -733,44 +733,16 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+salvage/jobs",
     "+sortie/crew",
     "+sortie/contract",
-    "+sortie/plans",
-    "+sortie/plan",
-    "+sortie/active",
-    "+sortie/preflight",
-    "+sortie/operation",
     "+sortie/condition",
     "+coop/statement",
     "+locker",
-    "@facility/list",
-    "+factions",
-    "+faction",
-    "+standing",
-    "+clocks",
-    "+territory",
     "+operation",
-    "+chronicle",
-    "+chronicle/archive",
-    "+hull/box",
-    "+notes",
     "+stations",
-    "+relay/outbox",
-    "+relay/purchases",
-    "+relay/receipts",
-    "+record",
     "+enduser",
     "+enduser/show",
-    "+jobs",
-    "+job",
     "+travel/status",
     "+seat/list",
     "+crewcall/list",
-    "+timestop/who",
-    "+recap",
-    "+recap/archive",
-    "+intel",
-    "+npc/relationship",
-    "+npc/lore",
-    "+muster",
     "+claim/list",
     "+registry",
     "+build/status",
@@ -784,15 +756,11 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+survey",
     "+passage",
     "+party",
-    "+law",
     "+home",
     "+guest",
     "+focus",
-    "+relay",
     "+travel",
     "+stakeout",
-    "+orders",
-    "+scene",
     "+relayfleet",
     "+field",
     "+tv",
@@ -965,7 +933,7 @@ mod tests {
 
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
-        assert!(is_background_ui_query("+factions"));
+        assert!(is_background_ui_query("+works"));
         assert!(is_background_ui_query("+market/history tacsim:metals"));
         assert!(is_background_ui_query("+party"));
         assert!(!is_background_ui_query("+party/create Red Wing"));
@@ -978,9 +946,7 @@ mod tests {
         assert!(should_always_show_sys_in_scrollback(
             "Berth clamps engaged at Stickney Yards."
         ));
-        assert!(!should_always_show_sys_in_scrollback(
-            "Factions in the Inner Belt:"
-        ));
+        assert!(!should_always_show_sys_in_scrollback("Your work orders:"));
     }
 
     #[test]

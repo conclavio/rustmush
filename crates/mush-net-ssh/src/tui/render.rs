@@ -1465,6 +1465,10 @@ pub fn render_scene_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         clean(&format!("{} \u{00b7} {}", s("kind"), s("status"))),
         system,
     ))));
+    // Nobody is asked to act in one that is over.
+    if s("status") == "closed" {
+        return PaneRows { rows };
+    }
     rows.push(PaneRow::plain(Line::from(Span::raw(format!(
         "round {}  turn {}",
         n("round"),
@@ -5057,7 +5061,7 @@ pub struct ChartQuestContext<'a> {
     pub arrived: bool,
     pub aboard_ship: bool,
     pub can_finish_now: bool,
-    pub preflight_line: Option<(String, bool)>,
+    pub preflight_line: Option<String>,
     pub ore_stowed: Option<bool>,
     pub voyage_transit_line: Option<String>,
 }
@@ -5345,9 +5349,6 @@ pub fn render_chart_table_rows_with_quest_context(
     let ready_style = Style::default()
         .fg(Color::Green)
         .add_modifier(Modifier::BOLD);
-    let warn_style = Style::default()
-        .fg(Color::LightYellow)
-        .add_modifier(Modifier::BOLD);
     let recover_style = Style::default()
         .fg(Color::LightRed)
         .add_modifier(Modifier::BOLD);
@@ -5415,10 +5416,10 @@ pub fn render_chart_table_rows_with_quest_context(
                     style,
                 ),
             ])));
-            if let Some((ref pf_line, pf_ready)) = qc.preflight_line {
+            if let Some(ref pf_line) = qc.preflight_line {
                 rows.push(PaneRow::plain(Line::from(Span::styled(
                     clean(pf_line),
-                    if pf_ready { ready_style } else { warn_style },
+                    super::quests::PREFLIGHT_STYLE,
                 ))));
             }
         }
@@ -9938,11 +9939,10 @@ mod tests {
             &ChartQuestContext {
                 quest_dest: Some(&stickney),
                 step_badge: " [Step 3/7]",
-                preflight_line: Some((
-                    "[CHECK BEFORE UNDOCK] Fuel 10t OK | Provisions 10d OK | metals 0/5! -> Stickney Yards"
+                preflight_line: Some(
+                    "[CHECK BEFORE UNDOCK] Fuel 10t | Provisions 10d | metals 0/5! -> Stickney Yards"
                         .into(),
-                    false,
-                )),
+                ),
                 ..Default::default()
             },
         ));

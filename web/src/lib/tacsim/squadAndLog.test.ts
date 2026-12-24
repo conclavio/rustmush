@@ -16,7 +16,6 @@ import {
   buildPartyUninviteCommand,
   emptySquadAndLogState,
   foldSquadAndLogOutput,
-  prepareFreshBlackBox,
   prepareLawReportPreview,
 } from "./squadAndLog";
 
@@ -36,7 +35,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "Invitations:",
           "  9 Isidis Run — from Ilse (#20) (+party/accept 9 or +party/decline 9)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.parties).toHaveLength(2);
     expect(state.parties[0]).toMatchObject({
@@ -70,7 +69,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "  4 Stickney Escort — forming, led by Nadia (#10)",
           "      Nadia (#10) [Lead], Mitya (#12) [Gunner]",
         ].join("\n"),
-      ) ?? state;
+      ).next;
     expect(state.parties).toHaveLength(1);
     expect(state.invitations).toHaveLength(0);
 
@@ -82,7 +81,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "Invitations:",
           "  11 Ceres Convoy — from Ilse (#20) (+party/accept 11 or +party/decline 11)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
     expect(state.parties).toHaveLength(0);
     expect(state.invitations).toHaveLength(1);
   });
@@ -97,7 +96,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "  sale 104: bought 5 munitions at stickney",
           "  sale 98: sold 2 explosives at ceres (reported)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.lawReceipts).toEqual([
       {
@@ -124,38 +123,11 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
       foldSquadAndLogOutput(
         state,
         "Report Smuggler for that sale. You hand over the goods you bought. To file the report, type: +law/report <quote> go",
-      ) ?? state;
+      ).next;
     expect(state.pendingReportPreviewQuote).toBe("104");
     expect(state.pendingReportPreviewText).toContain("You hand over the goods you bought.");
     expect(buildLawReportCommand("104", false)).toBe("+law/report 104");
     expect(buildLawReportCommand("104", true)).toBe("+law/report 104 go");
-  });
-
-  it("parses +hull/box flight recorder trips with real MM-DD HH:MM stamps, seal lines, and sealed archive footers", () => {
-    let state = prepareFreshBlackBox(emptySquadAndLogState());
-    state =
-      foldSquadAndLogOutput(
-        state,
-        [
-          "06-01 08:00 out · surface from the bay of Phoenix",
-          "  Valkyrie · Class I · ungoverned · license active · seal 9f8e7d6c",
-          "06-01 11:30 in · returned",
-          "06-02 04:15 out · port from Ceres Freeport · no seal",
-          "… and 12 earlier lines are sealed in the box.",
-        ].join("\n"),
-      ) ?? state;
-
-    expect(state.blackBoxTrips).toHaveLength(3);
-    expect(state.blackBoxTrips[0]).toMatchObject({
-      timestamp: "06-01 08:00",
-      direction: "out",
-      ungoverned: true,
-      hasNoSeal: false,
-    });
-    expect(state.blackBoxTrips[0]!.sealDetail).toContain("seal 9f8e7d6c");
-    expect(state.blackBoxTrips[1]!.direction).toBe("in");
-    expect(state.blackBoxTrips[2]!.hasNoSeal).toBe(true);
-    expect(state.blackBoxFooter).toContain("12 earlier lines");
   });
 
   it("parses +notes list with approval/staff markers and builds safe commands", () => {
@@ -168,7 +140,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
           "  route           [approved]  Stickney propellant run pays best on Tuesday.",
           "  contacts        [unapproved]  Ask Ilse about Dray-P lease.",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.notes).toEqual([
       {
@@ -206,7 +178,7 @@ describe("squadAndLog parsers, safe command builders, and silent query hygiene",
   it("silences only read-only squad/log queries and never silences mutating switches", () => {
     expect(isBackgroundUiQuery("+party")).toBe(true);
     expect(isBackgroundUiQuery("+law")).toBe(true);
-    expect(isBackgroundUiQuery("+hull/box #91 24")).toBe(true);
+    expect(isBackgroundUiQuery("+hull/box #91 24")).toBe(false);
     expect(isBackgroundUiQuery("+notes")).toBe(true);
 
     expect(isBackgroundUiQuery("+party/create Alpha")).toBe(false);

@@ -248,6 +248,33 @@ pub fn bid_fee_rows(
     sale_fee_rows(w, &listing.market, gross)
 }
 
+/// **What a unit sold into a standing bid pays its seller**, after all that the venue takes
+/// whoever sells: its cut and levy on a person's bid ([`bid_fee_rows`]) and its own cuts
+/// ([`venue_cuts`](crate::module::ProceedsPolicy::venue_cuts)). A share that one seller owes of
+/// their sales is theirs to know and is not in it. The cuts are thousandths and are rounded once a
+/// sale, so this is what each of a thousand units pays, rounded down. `None` for an ask.
+#[must_use]
+pub fn bid_net_unit(w: &World, listing: &crate::Listing) -> Option<Amount> {
+    const UNITS: u16 = 1_000;
+    let crate::Supply::Wanted { commodity, .. } = &listing.source else {
+        return None;
+    };
+    let gross = gross_of(listing.price, UNITS.into()).ok()?;
+    let fees = if listing.is_personal() {
+        bid_fee_rows(w, listing, gross)
+    } else {
+        Vec::new()
+    };
+    let cuts = crate::module::proceeds_policy(w).map_or_else(Vec::new, |policy| {
+        policy.venue_cuts(w, &listing.market, &commodity.0, UNITS.into(), gross)
+    });
+    let taken = fees.iter().map(|(_, amount)| *amount);
+    let net = taken
+        .chain(cuts.iter().map(|cut| cut.amount))
+        .try_fold(gross.minor(), |left, cut| left.checked_sub(cut.minor()))?;
+    Some(Amount::from_minor(net.max(0) / i64::from(UNITS)))
+}
+
 /// **The payouts of a sale into a bid** (doc 48e, exchange G4 and G26): the seller's account
 /// `gross` less every other row (when that is more than nothing), then `fees` (the venue's cut
 /// and levy, on a person's bid only) and the proceeds policy's `cuts`, each an exact payout.

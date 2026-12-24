@@ -13,10 +13,8 @@ import {
   buildStakeoutStartCommand,
   buildTravelCancelCommand,
   buildTravelDepartCommand,
-  canAcknowledgeEnvelope,
   emptyTravelSeatsOrdersState,
   foldTravelSeatsOrdersOutput,
-  prepareFreshOrdersQuery,
 } from "./travelSeatsOrders";
 
 describe("travelSeatsOrders (Wave S)", () => {
@@ -95,7 +93,7 @@ describe("travelSeatsOrders (Wave S)", () => {
     expect(mine()).toEqual([false, false]);
   });
 
-  it("folds +seat/* lifecycle and +orders envelopes and standing orders", () => {
+  it("folds +seat/* lifecycle", () => {
     let state = emptyTravelSeatsOrdersState();
     state = foldTravelSeatsOrdersOutput(
       state,
@@ -128,24 +126,6 @@ describe("travelSeatsOrders (Wave S)", () => {
     expect(state.activeSeatId).toBe("seat4");
     expect(state.activeSeatNpc).toBe("Elena Vance");
     expect(state.activeSeatStation).toBe("helm");
-
-    state = prepareFreshOrdersQuery(state);
-    state = foldTravelSeatsOrdersOutput(
-      state,
-      [
-        '-> #10 rev 1 Transmitted age 12s from Cmdr Vance  "Hold station"',
-        '<- #11 rev 2 Delivered hops 1/6 age 4s from Fleet Ops  "Burn to Stickney"',
-        'Standing order: revision 2 — "Burn to Stickney"  (from Fleet Ops)',
-      ].join("\n"),
-    ).next;
-
-    expect(state.envelopes).toHaveLength(2);
-    expect(canAcknowledgeEnvelope(state.envelopes[0]!)).toBe(false);
-    expect(canAcknowledgeEnvelope(state.envelopes[1]!)).toBe(true);
-    expect(state.envelopes[1]?.hops).toBe("1/6");
-    expect(state.standingOrders).toEqual([
-      { revision: 2, payload: "Burn to Stickney", source: "Fleet Ops" },
-    ]);
   });
 
   it("builds safe commands and respects read-only silent query classification", () => {
@@ -171,7 +151,7 @@ describe("travelSeatsOrders (Wave S)", () => {
     expect(isBackgroundUiQuery("+stakeout Gate Seven")).toBe(false);
     expect(isBackgroundUiQuery("+seat/list")).toBe(true);
     expect(isBackgroundUiQuery("+seat/accept op12/seat4")).toBe(false);
-    expect(isBackgroundUiQuery("+orders")).toBe(true);
+    expect(isBackgroundUiQuery("+orders")).toBe(false);
     expect(isBackgroundUiQuery("+orders/ack #11")).toBe(false);
     expect(isBackgroundUiQuery("+order Phoenix=Go")).toBe(false);
   });
