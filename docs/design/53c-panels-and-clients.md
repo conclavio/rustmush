@@ -1461,7 +1461,7 @@ changed for this reader.
 | `port.finance/coop`; `port.operations/license` | `put_enrolment:2700`, `put_licence:2730` in `T/store.rs` | the pilot; the holder |
 | `port.fleet/hulls`, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
 | `port.fleet/hulls`, for her posture and her berth debts | `set` in `T/posture/record.rs`; `ObligationChanged` | whoever commands her; whoever may read her debts |
-| `port.fleet/hulls` and `port.trade/ship`, for a refit | `refit_cmd` in `T/port/refit.rs` | whoever may see the hull, and everybody aboard. What `can_refit` asks of the hold and the bay is told by the marks of `port.trade/ship` and `port.industry/bay` |
+| `port.fleet/hulls` and `port.trade/ship`, for a refit | `refit_cmd` in `T/port/refit.rs` | whoever may see the hull, and everybody aboard. What `can_refit` asks of the hold is told by the marks of `port.trade/ship`, of the rigs in her bay by those of `port.operations/rigs`, and of bay orders and repairs by those of `port.industry/bay`. A refit marks neither of the last two, though her row and her `bay` there change with it: the page says when to ask |
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
 | `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the works' own look at an order's state and escrow (`step` in `T/port/works.rs`); the counter's own writes; `ActionStateChanged` for the offers of cores | as each row's reader |

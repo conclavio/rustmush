@@ -1253,6 +1253,8 @@ fn a_posture_is_told_to_the_one_who_commands_her() {
 
 /// **A refit is told to whoever reads her class**: her captain, her mate, who is elsewhere and has her in
 /// `port.fleet` alone, and a guest aboard, who has her in `port.trade` alone. A captain elsewhere is told nothing, and a refused refit nobody.
+/// The feeds' page says that the bay and the rigs are not told, and to ask for them by these two. It names
+/// the rigs for the leased rig in her bay, which the refit waits for.
 #[test]
 fn a_refit_is_told_to_those_who_read_the_ship() {
     let mut rig = stocked();
@@ -1264,27 +1266,40 @@ fn a_refit_is_told_to_those_who_read_the_ship() {
     let guest = rig.tw.spawn_player("Guest");
     let airlock = ObjId(row.rooms[&crate::driving_rig::cid("airlock")]);
     teleport(&mut rig.tw, guest, airlock);
-    let desk = station_room(&rig.tw, "ceres_port", "room.c05_registry");
-    teleport(&mut rig.tw, captain, desk);
     let people = [
         ("captain", captain),
         ("mate", mate),
         ("guest", guest),
         ("stranger", stranger),
     ];
-    let sections = ["port.fleet/hulls", "port.trade/ship"];
-    let mut refit = |word: &str, said: &str| {
+    let sections = [
+        "port.fleet/hulls",
+        "port.trade/ship",
+        "port.industry/bay",
+        "port.operations/rigs",
+    ];
+    let mut at = |room: &str, command: &str, said: &str| {
+        let room = station_room(&rig.tw, "ceres_port", room);
+        teleport(&mut rig.tw, captain, room);
         told(&mut rig, &people, &sections, |rig| {
-            let out = run(&mut rig.tw, captain, &format!("+coop/refit {word}"));
+            let out = run(&mut rig.tw, captain, command);
             assert!(out.contains(said), "{out}");
         })
     };
-    assert_eq!(refit("prospector", "already"), []);
+    let (desk, counter) = ("room.c05_registry", "room.c07_exchange");
+    assert_eq!(at(desk, "+coop/refit prospector", "already"), []);
+    let rigs = [("port.operations/rigs", vec!["captain"])];
+    assert_eq!(at(counter, "+tv/lease go", "leases you"), rigs);
+    assert_eq!(at(desk, "+coop/refit standard", "still in the"), []);
+    assert_eq!(
+        at(counter, "+tv/1 lease return go", "deposit is released"),
+        rigs
+    );
     let read = [
         ("port.fleet/hulls", vec!["captain", "mate"]),
         ("port.trade/ship", vec!["captain", "guest"]),
     ];
-    assert_eq!(refit("standard", "as a standard Dray"), read);
+    assert_eq!(at(desk, "+coop/refit standard", "as a standard Dray"), read);
 }
 
 /// **A debt for a ship's berth is told to her owner**, when it is made and when it is paid. A mate who
