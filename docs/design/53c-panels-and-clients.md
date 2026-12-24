@@ -1499,8 +1499,9 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   W as parties. So it is off while a field holds the player, and also while nobody knows whether one does.
 - A lease and a return show what they cost from the row and take the second press. The preview lines and their Sign buttons
   are gone. When the server does not say what one comes to, the button is off (Q-53-7). Each of them first settles every
-  rig of the player's that is past its term, and neither the price nor `return_terms` has that. So the clients add up
-  `owed_minor` of those rows and name each rig and the deposit that is lost when the account cannot pay. Both are off
+  rig of the player's that is past its term, and neither the price nor `return_terms` has that. So the clients
+  name each rig, what is owed for it, and the deposit that is lost when the account cannot pay. The sum of a lease is its
+  fee and deposit alone, because nothing is taken for a rig that the account cannot pay for. Both are off
   while the list is cut, has a record that cannot be read, or does not say what is owed. The first Enter of the terminal
   also asks for the server's own preview, as on its other desks.
 - **An act that ends or spends something goes out once.** Its button waits until the list has been read again. In the

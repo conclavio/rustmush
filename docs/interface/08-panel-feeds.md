@@ -446,9 +446,10 @@ Every line with `go` can be sent without it first. It then says what the act wou
 - **`lease_ended` is the end of the lease itself**, which staff can bring about while `status` still says
   `"active"`. No days are left then and nothing is owed. Hand the rig back.
 - **`terms_due` and `owed_minor`** are what the lessee owes for terms begun after `term_ends_ic`. It is
-  taken at the counter, with the next lease or return of any rig, for every row with `past_term`. The price in
-  `lease_offers` and `return_terms` do not have it, so add it before the player agrees. Occator keeps the
-  deposit of a rig that the account cannot pay for.
+  settled at the counter, before the next lease or return of any rig, for every row with `past_term`. The
+  price in `lease_offers` and `return_terms` do not have it, so name it beside them before the player
+  agrees. Do not add it to the price. It is taken only when the account can pay all that is owed for that rig.
+  Otherwise nothing is taken from the account for it, and Occator keeps its deposit.
 - **`return_terms`** is what a return would come to now, and null while it is refused:
   `restoration_minor` is what Occator charges for the damage, `deposit_released_minor` what of the
   deposit comes back, and `debt_minor` what is owed beyond it. `restoration_minor` is null for a rig past
