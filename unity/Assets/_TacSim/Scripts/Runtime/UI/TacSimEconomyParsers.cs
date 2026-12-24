@@ -6094,8 +6094,6 @@ namespace TacSim.UI
             };
         }
 
-        // ── Wave PE: Mind License & AI Fleet Operating Economics + Active Contract & Escort Risk Advisor ──
-
         // ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
 
         public static HullVariantRefitAdvisorPlan BuildHullVariantRefitAdvisor(
