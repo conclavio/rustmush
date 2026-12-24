@@ -8368,7 +8368,9 @@ namespace TacSim.UI
             if (buys.Count == 0 || IsTradeOut(sends)) return false;
             if (!_twice.PressToPay(sends, FormatTotal(totalMinor), label)) return true;
             if (buys.Count == 1) OnCommandSubmitted?.Invoke(buys[0]);
-            else BatchQueue.Enqueue(buys, cmd => OnCommandSubmitted?.Invoke(cmd), onComplete: () => OnRefreshTradeRequested?.Invoke());
+            else BatchQueue.Enqueue(buys, cmd => OnCommandSubmitted?.Invoke(cmd),
+                onComplete: () => OnRefreshTradeRequested?.Invoke(),
+                onAbort: (_, _) => OnRefreshTradeRequested?.Invoke());
             OnRefreshTradeRequested?.Invoke();
             NoteTradeSent(sends);
             RefreshTradeTerminal();

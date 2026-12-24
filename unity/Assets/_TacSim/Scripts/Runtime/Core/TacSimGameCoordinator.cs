@@ -4765,8 +4765,9 @@ namespace TacSim.Core
                 return;
 
             FlushPendingRoomMovesBeforeAction();
-            FollowPortFeeds();
+            // The board is old before the trades are settled, or their buttons are free until it has been read again.
             TradeState?.RefreshFeed();
+            FollowPortFeeds();
             _simulatorFeed.Refresh();
         }
 

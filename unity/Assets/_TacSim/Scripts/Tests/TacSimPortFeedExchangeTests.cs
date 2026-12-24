@@ -30,6 +30,19 @@ namespace TacSim.Tests
             _server.Pass(ms);
         }
 
+        /// <summary>The solar chart with one route, for which the ship has neither the fuel nor the stores.</summary>
+        private void ReadChart() => _coord.Hud.SolarMap.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{""chart"":{""vantage"":{""body"":""ceres"",""port"":""Ceres Freeport""},
+                ""bodies"":[{""id"":""ceres"",""label"":""Ceres"",""r_au"":2.77,""here"":true},{""id"":""phobos"",""label"":""Phobos"",""r_au"":1.52}],
+                ""routes"":[{""to"":""stickney"",""venue"":""stickney"",""body"":""phobos"",""loaded"":{""total_s"":356451,""burn_t"":50,""crew_days"":5}}]}}")));
+
+        /// <summary>The client reads these lines and draws the next frame. No answer of a feed comes in that time.</summary>
+        private void Hears(params string[] lines)
+        {
+            foreach (string line in lines) Say(line);
+            _server.Pass(0);
+            Follow(0);
+        }
+
         private void OpenTrade(TradeTerminalTab tab)
         {
             OpenClient();
@@ -341,24 +354,23 @@ namespace TacSim.Tests
             stores.onClick.Invoke();
             Assert.AreEqual(("SENT", false), (Label(stores), stores.interactable));
             Assert.AreEqual(1, _sent.Count, "the second one waits for the first");
-            void Lands()
-            {
-                Say("Queued.");
-                Say("Done.");
-                Follow();
-            }
-            Lands();
+            Hears("Queued.", "Done.");
+            Follow();
             Assert.AreEqual((2, "SENT"), (_sent.Count, Label(fuel)));
             StringAssert.StartsWith("+market/buy #65=", _sent[0]);
             StringAssert.StartsWith("+market/buy #66=", _sent[1]);
-            Lands();
+            Hears("Queued.", "Done.");
+            foreach (var button in new[] { fuel, stores, all })
+                Assert.AreEqual(("SENT", false), (Label(button), button.interactable), "the board was not read again yet");
+            Follow();
             CollectionAssert.AreEqual(rest, new[] { fuel, stores, all }.Select(Label));
             Assert.IsTrue(fuel.interactable && stores.interactable && all.interactable);
 
             // A refusal stops what waits behind it, and the log says so.
             all.onClick.Invoke();
             all.onClick.Invoke();
-            Say("You have not enough credits.");
+            Hears("You have not enough credits.");
+            Assert.AreEqual(("SENT", false), (Label(all), all.interactable));
             Follow();
             Assert.AreEqual((3, rest[2]), (_sent.Count, Label(all)));
             StringAssert.Contains("Not sent: 1.", string.Join("\n", _coord.Hud.GetRecentCommsLogLines()));
@@ -372,6 +384,30 @@ namespace TacSim.Tests
             Assert.AreEqual(3, _sent.Count);
         }
 
+        [TestCase("Queued.", "Done.")]
+        [TestCase("You have not enough credits.")]
+        public void TwoPurchasesOfTheExchangeAreOnTheirWay_UntilTheBoardWasReadAfterThem(params string[] lastWords)
+        {
+            OpenTrade(TradeTerminalTab.Exchange);
+            ReadChart();
+            _coord.Hud.RefreshTradeTerminal();
+            string Shown() => _coord.Hud.ExchangeRouteTopUpAllLabelSnapshot;
+            string rest = Shown();
+            StringAssert.StartsWith("Top Up All", rest);
+            _coord.Hud.TriggerExchangeRouteTopUpAll();
+            _coord.Hud.TriggerExchangeRouteTopUpAll();
+            // The answer to the request that went out with the first purchase is here before the second is over.
+            Hears("Queued.", "Done.");
+            Follow();
+            Assert.AreEqual((2, "SENT"), (_sent.Count, Shown()));
+            _server.Asked.Clear();
+            Hears(lastWords);
+            Assert.AreEqual("SENT", Shown());
+            Assert.IsFalse(_coord.Hud.TriggerExchangeRouteTopUpAll());
+            Follow();
+            Assert.AreEqual((2, 1, rest), (_sent.Count, _server.Asked.Count, Shown()));
+        }
+
         [Test]
         public void TheSolarMapBuysSuppliesOnce_AndSaysSo()
         {
@@ -379,9 +415,7 @@ namespace TacSim.Tests
             Follow();
             var map = _coord.Hud.SolarMap;
             map.SetOpen(true);
-            map.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{""chart"":{""vantage"":{""body"":""ceres"",""port"":""Ceres Freeport""},
-                ""bodies"":[{""id"":""ceres"",""label"":""Ceres"",""r_au"":2.77,""here"":true},{""id"":""phobos"",""label"":""Phobos"",""r_au"":1.52}],
-                ""routes"":[{""to"":""stickney"",""venue"":""stickney"",""body"":""phobos"",""loaded"":{""total_s"":356451,""burn_t"":50,""crew_days"":5}}]}}")));
+            ReadChart();
             map.SelectBody("phobos", "stickney");
             Follow();
             _sent.Clear();
