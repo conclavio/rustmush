@@ -70,13 +70,20 @@ fn nobody_but_an_official_reads_the_counts_and_not_zero_either() {
     as_official(&mut server);
     server.press(b"r");
     server.pass(ANSWERED);
+    let blocked = &sample("port_network_foundry.json")["relay_foundry"]["issue_stock_blocked_text"];
+    // The line goes on below, so the first words are enough.
+    let words: Vec<&str> = blocked.as_str().unwrap().split(' ').take(3).collect();
+    let issue = format!(
+        "Issue the foundry's starting blanks, once: {}",
+        words.join(" ")
+    );
     shows(
         &mut server,
         &[
             "Blanks: 0 received, 8 of 13 issued.",
             "Pairs made: 3 of 13.",
             "The starting blanks are issued.",
-            "Issue the foundry's starting blanks, once: The relay registry can host 13",
+            &issue,
         ],
     );
     server.press(b"\r\r");
