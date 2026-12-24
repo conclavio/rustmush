@@ -1097,25 +1097,6 @@ fn check_grant_quotas(
             if grantor_count >= MAX_ACTIVE_GRANTS_PER_GRANTOR {
                 return Err(UnitGrantError::Capacity);
             }
-            if existing.grantee == candidate.grantee
-                && existing.capability == candidate.capability
-                && existing.scope == candidate.scope
-                && existing.delegable == candidate.delegable
-                && existing.recovery == candidate.recovery
-                && existing.parent == candidate.parent
-                && existing.valid_until.is_none_or(|existing_end| {
-                    candidate
-                        .valid_until
-                        .is_some_and(|cand_end| cand_end <= existing_end)
-                })
-                && existing.valid_from.is_none_or(|existing_start| {
-                    candidate
-                        .valid_from
-                        .is_some_and(|cand_start| cand_start >= existing_start)
-                })
-            {
-                return Err(UnitGrantError::Malformed("duplicate active unit grant"));
-            }
         }
     }
     if let UnitScope::Units { units } = &candidate.scope {
@@ -1134,6 +1115,38 @@ fn check_grant_quotas(
                 return Err(UnitGrantError::Capacity);
             }
         }
+    }
+    Ok(())
+}
+
+/// Refuse a grant that a live one of the same giver covers already.
+fn refuse_repeat(
+    grants: &BTreeMap<UnitGrantId, UnitGrant>,
+    candidate: &UnitGrant,
+    now: i64,
+) -> Result<(), UnitGrantError> {
+    let covers = |existing: &UnitGrant| {
+        existing.grantor == candidate.grantor
+            && existing.grantee == candidate.grantee
+            && existing.capability == candidate.capability
+            && existing.scope == candidate.scope
+            && existing.delegable == candidate.delegable
+            && existing.recovery == candidate.recovery
+            && existing.parent == candidate.parent
+            && existing.valid_until.is_none_or(|existing_end| {
+                candidate
+                    .valid_until
+                    .is_some_and(|cand_end| cand_end <= existing_end)
+            })
+            && existing.valid_from.is_none_or(|existing_start| {
+                candidate
+                    .valid_from
+                    .is_some_and(|cand_start| cand_start >= existing_start)
+            })
+            && grant_is_live(grants, existing, now)
+    };
+    if grants.values().any(covers) {
+        return Err(UnitGrantError::Malformed("duplicate active unit grant"));
     }
     Ok(())
 }
@@ -1271,6 +1284,21 @@ pub fn validate_unit_grant(
     candidate: &UnitGrant,
     now: i64,
 ) -> Result<UnitGrantWitness, UnitGrantError> {
+    let witness = prove_unit_grant(orgs, grants, facts, predicates, candidate, now)?;
+    refuse_repeat(grants, candidate, now)?;
+    Ok(witness)
+}
+
+/// [`validate_unit_grant`] for a grant that nobody has asked for yet: whether its giver may give it.
+/// That they gave the same one before is no reason against it.
+pub(super) fn prove_unit_grant(
+    orgs: &OrgState,
+    grants: &BTreeMap<UnitGrantId, UnitGrant>,
+    facts: &dyn UnitAuthorityFacts,
+    predicates: &dyn PredicateEval,
+    candidate: &UnitGrant,
+    now: i64,
+) -> Result<UnitGrantWitness, UnitGrantError> {
     candidate.validate()?;
     if grants.len() >= MAX_UNIT_GRANTS {
         return Err(UnitGrantError::Capacity);
@@ -1315,6 +1343,7 @@ pub fn validate_mission_declaration(
         return Err(UnitGrantError::Malformed("grant identity already exists"));
     }
     check_grant_quotas(grants, candidate, now)?;
+    refuse_repeat(grants, candidate, now)?;
     let mut resolver = Resolver::new(orgs, grants, facts, predicates, now, candidate.grantor)?;
     resolver.mission_lineage_only = true;
     resolver.shape(candidate, 0)?;
