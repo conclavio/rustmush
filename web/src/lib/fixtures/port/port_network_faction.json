@@ -73,9 +73,13 @@
   },
   "port": "stickney_port",
   "port_name": "Stickney Yards",
+  "revisions": {
+    "port.network/factions": 0
+  },
   "schema": {
     "id": "port.network",
     "version": 1
   },
+  "started_utc": 5122,
   "venue": "stickney"
 }
