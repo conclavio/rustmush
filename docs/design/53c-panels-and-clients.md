@@ -826,6 +826,23 @@ New file `crates/mush-housing/src/panel.rs`. The crate has `mush-proto` and `mus
 **Test:** `crates/mush-housing/tests/e5b.rs`: the tenant who pays, another tenant, a guest and a stranger each read
 what `+home` tells them, and a home under review.
 
+**Built, with these differences:**
+- **There is no `can_leave`.** `+home/leave` refuses nobody who lives there, so the flag would always be true. As for
+  sending a guest away, the page says that there is no check. `leaving_ends_it_for_all` is about the other tenants, so
+  it is false for somebody who lives alone.
+- **There is no `is_accepted` in `funding`.** A tenancy is live only when its lease is in force and its rent is bound
+  (`activate_lease` in `econ.rs`), and the section has live ones alone, as `+home` has.
+- **A hint compares the row.** `put_tenancy` runs too when somebody's level of support changes, which is staff's to know,
+  and a hint for each write would tell the other tenants of it. So a reader is told only when their own row comes, goes
+  or reads differently.
+- **Two more writers mark `homes`,** because `standing` goes by them: `put_assess`, which counts the periods that a plan
+  is old, and `put_property`, for the tier.
+- **`+guest` asks `resolve_player` first** and then `match_object`, which still reads `#123`. The other way round, "Ann"
+  would have let in an Annabel who stands in the room.
+- `@tenancy/show` prints the same lines as `+home`, so a landlord's officer does not read `@tenancy/resolve` there
+  any more either. A tenant and an officer read that staff were asked to decide.
+- The line about the last notice ("waiting for you") is not in the feed. It is there only while the tenant is away.
+
 ### 3.15 CL.44 — `atlas.travel`
 
 New file `crates/mush-atlas/src/travel_panel.rs`. The feed `atlas.map` is another kind of thing: a grid that is
@@ -1127,7 +1144,7 @@ changed for this reader.
 | `port.network/envelopes` | an order arrives | the one who gets it, never the sender |
 | `port.network/law_receipts` | `put_book` in `T/port/law_report.rs`, which every write of a receipt goes through | the party whose book it is |
 | `party/parties`, `/invitations` | `put_party` in `crates/mush-party/src/module.rs`, which every write of a party goes through | members; the invited when their own row changes |
-| `home/homes`, `/guest_of` | `put_tenancy:662` in `crates/mush-housing/src/module.rs`; `revalidate:259` in `quarantine.rs`, for a home that goes under review or comes back | the tenants, before and after; a guest only when their own row changes |
+| `home/homes`, `/guest_of` | `put_tenancy:662`, `put_assess` and `put_property` in `crates/mush-housing/src/module.rs`; `revalidate:259` in `quarantine.rs`, for a home that goes under review or comes back | the tenants, before and after, and a guest, each only when their own row changes |
 | `atlas.travel/journey`, `/watch` | `persist:947`, `abort:1997`, `retire:2089` and `on_moved:2916` in `crates/mush-atlas/src/travel.rs`. A watch, a hold and an order to wait are written in about ten places there and in `travel_cmd.rs`: they first get two functions that write and mark | the traveler, or the players aboard; the one who watches, holds or waits, and nobody else. **When a journey ends** (`abort`, `retire`), those who wait for its traveler get none: their order stays (§3.15) |
 | `campaign/operations`, `/seats` | `put_operation:982`, `put_seat_offer:1046`, `put_seat_grant:1066`, `put_muster:1103` in `crates/mush-campaign/src/store.rs` | each connected player whose own row reads differently after the write (`connected:1097` in `crates/mush-core/src/world.rs`). The public gets none for a public operation |
 | `build/proposals`, `/standing` | `persist:742`, `del_proposal_keys:785` in `crates/mush-worldgen/src/proposal.rs`; `request:724`, `update_request:988`, `add_strike:547`, `set_cap:521` in `crates/mush-atlas/src/hydrate.rs` | the author. Planning ends minutes after the press, and today no client learns of it |
