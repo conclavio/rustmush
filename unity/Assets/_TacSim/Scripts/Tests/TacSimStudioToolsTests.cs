@@ -30,6 +30,8 @@ namespace TacSim.Tests
             public readonly TacSimContentStudioModal Modal;
             public readonly Dictionary<string, JsonNode> Docs = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
             public readonly Dictionary<string, string> Paths = new Dictionary<string, string>(StringComparer.Ordinal);
+            /// <summary>The repository's text of a pack whose live text is another one.</summary>
+            public readonly Dictionary<string, JsonNode> Merged = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
             /// <summary>The requests that the server got and has no text for: checks and publishes.</summary>
             public readonly List<JsonNode> Asked = new List<JsonNode>();
             /// <summary>What the server says to them. It refuses nothing by default.</summary>
@@ -186,7 +188,7 @@ namespace TacSim.Tests
                     {
                         string id = req.Str("id").Replace("repository/", string.Empty);
                         result = Docs.TryGetValue(id, out var doc) ? Row(("status", "document"), ("id", req.Str("id")), ("repo_path", Paths[id])) : Row(("status", "error"), ("code", "not_found"), ("message", "no such pack"));
-                        if (doc != null) result["content"] = doc.Clone();
+                        if (doc != null) result["content"] = (req.Str("id") != id && Merged.TryGetValue(id, out var merged) ? merged : doc).Clone();
                     }
                     else
                     {
@@ -684,6 +686,24 @@ namespace TacSim.Tests
             }
         }
 
+        // A pack that was published live and never merged has an older text in the repository, which is its baseline.
+        [Test]
+        public void ASnapshotWithoutTheOpenFile_ShowsItsLiveText_NotTheRepositorys()
+        {
+            using (var s = new Studio())
+            {
+                GUIUtility.systemCopyBuffer = s.Modal.ExportWorkspaceSnapshot();
+                s.Merged[s.IdOf(Cannon)] = s.DocOf(Cannon).Clone();
+                Def(s.DocOf(Cannon), "weapon")["cycle_ms"] = JsonNode.FromLong(17000);
+                Edit(s, Cannon, d => Def(d, "weapon")["cycle_ms"] = JsonNode.FromLong(16000));
+                Assert.AreEqual(s.Merged[s.IdOf(Cannon)].ToPrettyJson(), s.Modal.Workspace.Get(s.IdOf(Cannon)).BaselinePrettyJson);
+                s.OpenWorkspace();
+                s.RunTwice("Restore Snapshot");
+                Assert.AreEqual(0, s.Modal.Workspace.Count);
+                Assert.AreEqual(17000, Def(s.Modal.ActiveDocument, "weapon").Int("cycle_ms"));
+            }
+        }
+
         [Test]
         public void KeepLiveText_ActsOnTheMarkedFile()
         {
@@ -854,6 +874,51 @@ namespace TacSim.Tests
                 Assert.IsNull(s.Staged(Cast), "It was not staged before the first change.");
                 Assert.AreEqual("A new person needs a name.", s.Run("Add or Change Person", ""));
                 Assert.AreEqual(0, s.Modal.Workspace.Count);
+            }
+        }
+
+        [Test]
+        public void UndoOfTheFirstChangeOfACast_ShowsItsLiveText_WhenTheCastIsOpen()
+        {
+            using (var s = new Studio())
+            {
+                s.Merged[s.IdOf(Cast)] = s.DocOf(Cast).Clone();
+                Person(s.DocOf(Cast), "npc.holm")["name"] = JsonNode.FromString("Live Name");
+                OpenStation(s);
+                s.Run("Add or Change Person", "npc.holm", "Another Name");
+                s.Open(Cast);
+                s.Press("Undo");
+                s.Serve();
+                Assert.IsNull(s.Staged(Cast));
+                Assert.AreEqual("Live Name", Person(s.Modal.ActiveDocument, "npc.holm").Str("name"));
+            }
+        }
+
+        [Test]
+        public void UndoOfAChangeThatPutAFileBackAtItsBaseline_StagesItAgain_AndLeavesOlderEdits()
+        {
+            using (var s = new Studio())
+            {
+                Edit(s, Station, d => Def(d, "room")["short_desc"] = JsonNode.FromString("Written by the author."));
+                string station = s.Staged(Station).ToJson();
+                Assert.That(s.Run("Remove Shop", "99"), Does.EndWith("Press Run again."));
+                s.Run("Add or Change Shop", "", "another_org", "room.c03_arrivals", "npc.holm");
+                int count = Shops(s.Staged(Lane)).Count;
+                string added = s.Staged(Lane).ToJson();
+                s.Modal.SetPreserveHistorical(s.IdOf(Lane), true);
+                s.Run("Remove Shop", count.ToString());
+                Assert.IsNull(s.Staged(Lane), "It is back at its baseline.");
+
+                s.Press("Undo");
+                Assert.AreEqual(added, s.Staged(Lane).ToJson());
+                Assert.IsTrue(s.Modal.Workspace.Get(s.IdOf(Lane)).PreserveHistorical);
+                Assert.AreEqual(s.DocOf(Lane).ToPrettyJson(), s.Modal.Workspace.Get(s.IdOf(Lane)).BaselinePrettyJson);
+                Assert.AreEqual(station, s.Staged(Station).ToJson());
+                s.Press("Undo");
+                Assert.IsNull(s.Staged(Lane));
+                Assert.AreEqual(station, s.Staged(Station).ToJson());
+                s.Press("Undo");
+                Assert.IsNull(s.Staged(Station));
             }
         }
 

@@ -759,6 +759,19 @@ namespace TacSim.UI
             History.Clear();
         }
 
+        // The same with the server's text, because the baseline can be the repository's, which is older than a live one.
+        // The file is closed until the answer, so that no edit starts from the text that left.
+        private void ShowServerTextOf(StagedContentFile left)
+        {
+            if (string.IsNullOrEmpty(left.BaselinePrettyJson) || RequestRead(left.Id) == 0)
+            {
+                ShowBaselineOf(left);
+                return;
+            }
+            CloseOpenDocument();
+            _pendingEntryFocusId = SelectedEntryId ?? string.Empty;
+        }
+
         private void AskRevertStagedFile()
         {
             string id = SelectedEntryId;
@@ -1566,11 +1579,13 @@ namespace TacSim.UI
             return preview;
         }
 
-        /// <summary>One batch edit, with the text of each pack before and after it. Null: the edit staged the pack.</summary>
+        /// <summary>One batch edit, with the text of each pack before and after it. Null: the pack was not staged then.</summary>
         private sealed class BatchStep
         {
             public readonly Dictionary<string, string> Before = new Dictionary<string, string>(StringComparer.Ordinal);
             public readonly Dictionary<string, string> After = new Dictionary<string, string>(StringComparer.Ordinal);
+            /// <summary>The packs that the edit put back at their baseline, so that they left the workspace.</summary>
+            public readonly Dictionary<string, StagedContentFile> Left = new Dictionary<string, StagedContentFile>(StringComparer.Ordinal);
         }
 
         private readonly List<BatchStep> _batchSteps = new List<BatchStep>();
@@ -1588,7 +1603,8 @@ namespace TacSim.UI
         private void StageBatch(Action stage)
         {
             var before = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var f in Workspace.GetAllFiles())
+            var stagedBefore = Workspace.GetAllFiles();
+            foreach (var f in stagedBefore)
                 if (f.CurrentDoc != null) before[f.Id] = f.CurrentDoc.ToJson();
             stage();
             var step = new BatchStep();
@@ -1601,11 +1617,18 @@ namespace TacSim.UI
                 step.Before[f.Id] = was;
                 step.After[f.Id] = now;
             }
+            foreach (var f in stagedBefore)
+            {
+                if (Workspace.Get(f.Id) != null || !before.TryGetValue(f.Id, out string was)) continue;
+                step.Before[f.Id] = was;
+                step.After[f.Id] = null;
+                step.Left[f.Id] = f;
+            }
             if (step.After.Count == 0) return;
             _batchSteps.Add(step);
             // The open document gets a step also when the batch did not touch it: Undo goes back in order.
             History.Record(ActiveDocument, batch: true);
-            if (step.After.ContainsKey(SelectedDocumentId ?? string.Empty))
+            if (step.After.TryGetValue(SelectedDocumentId ?? string.Empty, out string open) && open != null)
             {
                 ActiveDocument = Workspace.Get(SelectedDocumentId).CurrentDoc.Clone();
                 ComputedDigest = string.Empty;
@@ -1637,7 +1660,8 @@ namespace TacSim.UI
             foreach (var kv in step.After)
             {
                 var now = Workspace.Get(kv.Key)?.CurrentDoc;
-                if (now == null ||
+                if (now == null && kv.Value == null) continue;
+                if (now == null || kv.Value == null ||
                     ContentWorkspaceChangeSet.TextApartFromSigning(now) !=
                     ContentWorkspaceChangeSet.TextApartFromSigning(JsonNode.Parse(kv.Value)))
                     changed.Add(kv.Key);
@@ -1660,15 +1684,17 @@ namespace TacSim.UI
             DropBatchStep();
             foreach (var kv in step.Before)
             {
-                var existing = Workspace.Get(kv.Key);
+                bool left = step.Left.TryGetValue(kv.Key, out var existing);
+                if (!left) existing = Workspace.Get(kv.Key);
                 if (kv.Value == null)
                 {
                     Workspace.Remove(kv.Key);
-                    if (string.Equals(SelectedDocumentId, kv.Key, StringComparison.Ordinal)) ShowBaselineOf(existing);
+                    if (string.Equals(SelectedDocumentId, kv.Key, StringComparison.Ordinal)) ShowServerTextOf(existing);
                     continue;
                 }
                 var before = JsonNode.Parse(kv.Value);
                 Workspace.StageEdit(kv.Key, existing.RepoPath, TryParseBaselineObject(existing.BaselinePrettyJson), before, existing.LatchedVersion);
+                if (left) Workspace.SetPreserveHistorical(kv.Key, existing.PreserveHistorical);
                 if (!string.Equals(SelectedDocumentId, kv.Key, StringComparison.Ordinal)) continue;
                 History.DropRedo();
                 ActiveDocument = before.Clone();
@@ -2133,7 +2159,7 @@ namespace TacSim.UI
             }
             else if (open != null)
             {
-                ShowBaselineOf(open);
+                ShowServerTextOf(open);
             }
             ErrorMessage = string.Empty;
             StatusMessage = $"Restored {count} staged file(s) from workspace snapshot.";
