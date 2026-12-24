@@ -1787,6 +1787,9 @@ fn cl48_a_vault_that_is_not_closed_keeps_its_container_and_its_owner() {
     );
     assert!(!gone(&tw, chest) && !gone(&tw, pat));
 
+    // Its owner does not close it either while it is frozen.
+    let said = err(&mut tw, pat, &format!("@vault/close {id}"));
+    assert!(said.contains("Staff have that vault frozen"), "{said}");
     ok(&mut tw, GOD, &format!("@vault/close {id}"));
     ok(&mut tw, GOD, &format!("@destroy #{}", chest.0));
     ok(&mut tw, GOD, &format!("@destroy #{}", pat.0));

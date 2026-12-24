@@ -1756,7 +1756,7 @@ offer this list, so that nobody types a number.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
-| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player |
+| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player, and while staff have a vault frozen, only staff close it |
 | A row of its `objects` | `can_withdraw` | `withdraw_blocked_text` | `@vault/withdraw <object_id>=<vault_id>`, into the player's hands |
 
 **The cargo of a lost ship** is chosen from `lots`, where the rows that lie aboard her have `lost_ship_id`.

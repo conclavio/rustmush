@@ -217,7 +217,8 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    @vault/freeze|unfreeze <vault>                staff recovery (not journaled)\n\
                    @vault/close <vault>                          close an empty vault of yours; only\n\
                    \x20                                             staff can open it again. Goods in\n\
-                   \x20                                             it or on their way keep it open. A\n\
+                   \x20                                             it or on their way keep it open. One\n\
+                   \x20                                             that staff have frozen, a\n\
                    \x20                                             hold, a locker, an order's escrow\n\
                    \x20                                             and a facility's stores are staff's\n\
                    \x20                                             to close\n\
@@ -4477,6 +4478,8 @@ fn vault_set_status(ctx: &mut Ctx<'_>, status: VaultStatus, verb: &str) -> Resul
     Ok(())
 }
 
+/// `@vault/close` by its owner while staff have the vault frozen (ruling on R1-03-04).
+const CLOSE_FROZEN: &str = "Staff have that vault frozen, so only they can close it.";
 /// `@vault/close` while an object still lies in the vault.
 const CLOSE_OBJECTS: &str =
     "That vault is not empty. Take out what it holds first: @vault/withdraw.";
@@ -4530,6 +4533,9 @@ pub(crate) fn check_close(
     let staff = is_admin(w, who);
     if !staff && vault.owner != PrincipalId::Object(who) {
         return Err("You may not close that vault.".to_owned());
+    }
+    if !staff && vault.status == VaultStatus::Frozen {
+        return Err(CLOSE_FROZEN.to_owned());
     }
     vault_in_use(read, vault, staff).map_or(Ok(()), Err)
 }

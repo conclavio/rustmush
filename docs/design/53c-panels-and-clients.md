@@ -1404,6 +1404,8 @@ from the table above in this:
 - **The event is `Written::Vault`,** beside those of CL.28c, with the vault as it was when it changes hands. Six writers
   tell of it: the three of the table in §4, the end of the object that a vault is in, a thing that is put in or taken
   out, and the closed sale of a ship with a core, which hands over her hold by itself.
+- **While staff have a vault frozen, only staff close it.** Its owner reads why in the feed, and the command says the
+  same (R1-03-04 of the second outside review, 2026-12-24).
 - **Nothing is recovered out of a vault that is frozen or closed,** as `@inv/move` has it. Staff may.
 - **A lost ship that staff put at a berth is not lost any more,** though her last journey still says that it failed. A
   pad on a site is the field, so a wreck there stays one. The hook that tells of her helm (`helm_changed`) marks
