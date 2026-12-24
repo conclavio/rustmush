@@ -19,7 +19,9 @@
         "can_board": false,
         "can_leave": false,
         "can_order": true,
+        "can_seal": false,
         "can_undock": false,
+        "can_unseal": false,
         "class": "Dray",
         "damage_summary": null,
         "hull_id": "#449",
@@ -30,6 +32,13 @@
         "mark": "FPC-D-0403",
         "may_set_posture": true,
         "may_trade_hold": true,
+        "mind": {
+          "holds_hull": false,
+          "license_id": null,
+          "name": null,
+          "record_unreadable": false,
+          "state": "none"
+        },
         "order_blocked_text": null,
         "orders_plan": {
           "author_id": "#895",
@@ -77,11 +86,13 @@
         "port": null,
         "port_name": null,
         "posture": "return",
+        "seal_blocked_text": "A mind is sealed aboard the Passenger Moth at her berth in a port, before she undocks.",
         "set_posture_blocked_text": null,
         "standing": "charter",
         "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 14:19 UTC on 1970-01-07.",
         "undock_blocked_text": "The Passenger Moth is already under way.",
         "unit": "tacsim.unit.dray",
+        "unseal_blocked_text": "The Passenger Moth has no mind sealed aboard to unseal.",
         "venue": null,
         "voyage": {
           "departed": {
@@ -102,6 +113,14 @@
             }
           },
           "last_seq": 2,
+          "legs": [
+            {
+              "due_ic": 569957,
+              "ic_secs": 277338,
+              "is_done": false,
+              "to_name": "Ceres Freeport"
+            }
+          ],
           "passage": {
             "arrival_ic": 569957,
             "astern": null,
@@ -118,7 +137,8 @@
             "to_port_name": "Ceres Freeport"
           },
           "pending": null,
-          "record_unreadable": false
+          "record_unreadable": false,
+          "stopped_text": null
         }
       }
     ],
