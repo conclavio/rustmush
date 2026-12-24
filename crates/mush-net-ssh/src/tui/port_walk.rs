@@ -8497,7 +8497,9 @@ impl PortWalkState {
 
         // Reserve dedicated bottom viewport for `drawer_log` so multi-line output is ALWAYS
         // visible and scrollable via PgUp/PgDn (`SSH-H-05`).
-        let log_total = self.drawer_log.len();
+        // The terms of signing on need the rows of the log, which has only their beginning.
+        let signs = active == PortDrawerKind::Coop && self.armed_sign_on().is_some();
+        let log_total = if signs { 0 } else { self.drawer_log.len() };
         let (log_rows, log_hdr_rows) = if log_total == 0 {
             (0usize, 0usize)
         } else if inner_h >= 14 {
@@ -9713,26 +9715,7 @@ impl PortWalkState {
                         Style::default().fg(col).add_modifier(Modifier::BOLD),
                     )));
                 }
-                lines.extend(self.coop_lines(inner_w));
-                let edit_tag = if self.editing_hull_name {
-                    " [TYPING: Enter=ok Esc=cancel]"
-                } else {
-                    " (r:next  n:edit  Enter:enroll)"
-                };
-                let hull_line = format!("Hull: {}{edit_tag}", self.custom_hull_input);
-                lines.push(Line::from(Span::styled(
-                    truncate_str(&hull_line, inner_w),
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
-                )));
-                lines.push(Line::from(Span::styled(
-                    truncate_str(
-                        "Keys: Enter:sign on  p:+coop/refit prospector  t:+coop  s:charter, license, treasury",
-                        inner_w,
-                    ),
-                    Style::default().fg(Color::Green),
-                )));
+                lines = self.coop_lines(lines, inner_w, main_budget);
             }
             PortDrawerKind::Sim if self.matches.open => {
                 lines.extend(self.matches.lines(self.cursor_row, inner_w, main_budget));

@@ -100,3 +100,75 @@ fn terms_that_the_server_did_not_give_sign_nobody_on() {
         "Give the ship a name first."
     );
 }
+
+/// The drawer under a picture: the lower part of the screen, with a quest's banner and a full log.
+fn under_a_picture() -> (PortWalkState, Value) {
+    let mut offer =
+        super::super::super::recorded_server::sample("port_finance.json")["coop_offer"].clone();
+    offer["can_enroll"] = json!(true);
+    let mut state = PortWalkState::new();
+    state.drawer = Some(PortDrawerKind::Coop);
+    state.coop.charter = "You hold no charter.".to_owned();
+    state.coop.offer = Some(offer.clone());
+    // The longest name that the box takes.
+    state.custom_hull_input = "Lark of the Longest Crossing".to_owned();
+    state.quest_coop_action = Some(QuestSuggestedAction {
+        label: "Sign on".to_owned(),
+        command: "+coop/enroll Starling".to_owned(),
+    });
+    for line in 0..DRAWER_LOG_CAP {
+        state.push_drawer_log(format!("line {line} of the log"));
+    }
+    (state, offer)
+}
+
+/// The panel below the picture in a terminal of 120 columns and this many rows, in one line.
+fn panel(state: &PortWalkState, terminal_rows: u16) -> String {
+    let areas = super::super::super::cockpit_text::areas(Rect::new(0, 0, 120, terminal_rows));
+    // The bar of actions has the last row of it.
+    let rows = areas.panel.height - 1;
+    let backend = ratatui::backend::TestBackend::new(120, rows);
+    let mut terminal = ratatui::Terminal::new(backend).unwrap();
+    terminal
+        .draw(|frame| state.draw_bottom_panel(frame, frame.area(), true, &|_| {}))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let drawer = (0..rows).map(|y| (1..71).map(|x| buffer[(x, y)].symbol()).collect::<String>());
+    let text = drawer.collect::<Vec<_>>().join(" ").replace('║', " ");
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn under_a_picture_the_whole_terms_and_the_name_are_on_the_screen() {
+    let (mut state, offer) = under_a_picture();
+    let (command, terms) = sign_on(&offer, &state.custom_hull_input).unwrap();
+    let name = format!("Hull: {}", state.custom_hull_input);
+    let before = panel(&state, 40);
+    assert!(before.contains(&name), "{before}");
+    assert!(before.contains("... s: all of it"), "{before}");
+    let first = Instant::now();
+    let mut out = WalkKeyOutcome::default();
+    state.press_sign_on(first, &mut out);
+    let asks = format!("Press Enter again to send: {terms}.");
+    for rows in [30, 40] {
+        let said = panel(&state, rows);
+        assert!(said.contains(&asks) && said.contains(&name), "{said}");
+    }
+    state.press_sign_on(first + Duration::from_secs(1), &mut out);
+    assert_eq!(out.commands, [command]);
+}
+
+#[test]
+fn nobody_signs_terms_that_do_not_fit_on_the_screen() {
+    let (mut state, _) = under_a_picture();
+    let mut out = WalkKeyOutcome::default();
+    let now = Instant::now();
+    for press in 0..4 {
+        state.press_sign_on(now + Duration::from_secs(press), &mut out);
+        let said = panel(&state, 20);
+        assert!(!said.contains("Press Enter again"), "{said}");
+        // The tab says so, and after the second press the log.
+        assert!(said.contains("The terms do not fit here."), "{said}");
+    }
+    assert_eq!(out.commands, [""; 0]);
+}

@@ -10,6 +10,7 @@ use super::super::treasury_desk::{charter_words, offer_lines, sign_on};
 use super::*;
 
 const SECTIONS: &[&str] = &["coop", "coop_offer"];
+const NO_ROOM: &str = "The terms do not fit here. Make the window larger to sign on.";
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct CoopTab {
@@ -21,6 +22,8 @@ pub(super) struct CoopTab {
     trouble: String,
     /// The player has signed on, and the offer may not have been read again since.
     sent: bool,
+    /// The terms of the first press were on the screen whole.
+    terms_shown: std::cell::Cell<bool>,
 }
 
 /// The sections that the tab shows.
@@ -76,39 +79,74 @@ impl PortWalkState {
         }
     }
 
-    /// The rows of the tab below the banner of a quest.
-    pub(super) fn coop_lines(&self, width: usize) -> Vec<Line<'static>> {
+    /// The terms that the first press on Sign On has shown, until the second one or another key.
+    pub(super) fn armed_sign_on(&self) -> Option<&str> {
+        let (command, terms) = self.armed_drawer_action.as_deref()?.split_once('\n')?;
+        command.starts_with("+coop/enroll ").then_some(terms)
+    }
+
+    /// The tab in this many rows, with the `banner` of a quest. Under a picture there are only five or six,
+    /// so what the player signs, the name of the ship and the keys come first. The offer has the rows that
+    /// remain, and stands whole on the Treasury desk.
+    pub(super) fn coop_lines(
+        &self,
+        banner: Vec<Line<'static>>,
+        width: usize,
+        rows: usize,
+    ) -> Vec<Line<'static>> {
         let gray = Style::default().fg(Color::Gray);
-        let mut rows = vec![(self.coop.charter.clone(), Style::default().fg(Color::Cyan))];
+        let yellow = Style::default().fg(Color::Yellow);
+        let wrapped = |text: &str, style: Style| {
+            let wrapped = wrap_spans(&[Span::styled(text.to_owned(), style)], width);
+            wrapped.into_iter().map(Line::from).collect::<Vec<_>>()
+        };
+        let mut lines = Vec::new();
+        if let Some(terms) = self.armed_sign_on() {
+            // Nobody agrees to what they cannot read.
+            let asks = wrapped(&format!("Press Enter again to send: {terms}."), yellow);
+            let fits = asks.len() <= rows;
+            self.coop.terms_shown.set(fits);
+            lines.extend(if fits { asks } else { wrapped(NO_ROOM, yellow) });
+        }
+        let edit_tag = if self.editing_hull_name {
+            " [TYPING: Enter=ok Esc=cancel]"
+        } else {
+            " (r:next  n:edit  Enter:enroll)"
+        };
+        let hull_line = format!("Hull: {}{edit_tag}", self.custom_hull_input);
+        lines.push(Line::from(Span::styled(
+            truncate_str(&hull_line, width),
+            yellow.add_modifier(Modifier::BOLD),
+        )));
+        let first = lines.len();
+        lines.push(Line::from(Span::styled(
+            truncate_str(
+                "Keys: Enter:sign on  s:charter, license, treasury  t:+coop  p:+coop/refit prospector",
+                width,
+            ),
+            Style::default().fg(Color::Green),
+        )));
+        lines.extend(banner);
+        lines.extend(wrapped(
+            &self.coop.charter,
+            Style::default().fg(Color::Cyan),
+        ));
         if !self.coop.trouble.is_empty() {
-            rows.push((
-                self.coop.trouble.clone(),
-                Style::default().fg(Color::Yellow),
-            ));
+            lines.extend(wrapped(&self.coop.trouble, yellow));
         }
         if let Some(offer) = &self.coop.offer {
-            rows.extend(offer_lines(offer).into_iter().map(|line| (line, gray)));
             if let Gate::Shut(why) = Gate::of(offer, "can_enroll") {
-                rows.push((
-                    format!("Sign On: {why}"),
-                    Style::default().fg(Color::Yellow),
-                ));
+                lines.extend(wrapped(&format!("Sign On: {why}"), yellow));
+            }
+            for line in offer_lines(offer) {
+                lines.extend(wrapped(&line, gray));
             }
         }
-        // The log cuts a long line, and nobody agrees to what they cannot read.
-        let armed = self.armed_drawer_action.as_deref();
-        if let Some((command, terms)) = armed.and_then(|armed| armed.split_once('\n'))
-            && command.starts_with("+coop/enroll ")
-        {
-            let asks = format!("Press Enter again to send: {terms}.");
-            rows.push((asks, Style::default().fg(Color::Yellow)));
+        if lines.len() > rows && first < rows {
+            lines.truncate(rows - 1);
+            lines.push(Line::from(Span::styled("... s: all of it", gray)));
         }
-        rows.into_iter()
-            .flat_map(|(text, style)| {
-                let wrapped = wrap_spans(&[Span::styled(text, style)], width);
-                wrapped.into_iter().map(Line::from)
-            })
-            .collect()
+        lines
     }
 
     /// The key that signs on with the name in the box: the first press says on what terms, the second one
@@ -125,6 +163,13 @@ impl PortWalkState {
         match sign_on(offer, &self.custom_hull_input) {
             Err(why) => self.push_drawer_log(format!("[Co-op] Sign On: {why}")),
             Ok((command, terms)) => {
+                let armed = self.armed_drawer_action.as_ref();
+                let second = armed == Some(&format!("{command}\n{terms}"));
+                if !self.coop.terms_shown.replace(false) && second {
+                    self.armed_drawer_action = None;
+                    self.push_drawer_log(format!("[Co-op] {NO_ROOM}"));
+                    return;
+                }
                 if self.confirms(&command, &terms, &[], now) {
                     self.push_drawer_log(format!("> {command}"));
                     out.commands.push(command);
