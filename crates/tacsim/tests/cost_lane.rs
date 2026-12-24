@@ -8000,6 +8000,8 @@ fn block_distance(a: char, b: char) -> i64 {
 
 /// How much finished business the old world has, of each kind.
 const FINISHED: u64 = 5_000;
+/// How many finished envelopes: a world keeps 4,096 at most.
+const FINISHED_ENVELOPES: u64 = 4_000;
 /// The most records that one more craft of the reader's may cost a pull of the fleet feed: for her row,
 /// for whether the reader is her captain (CL.58), and for whether she can be lent.
 const MAX_READS_A_CRAFT: u64 = 19;
@@ -8281,12 +8283,66 @@ fn put_ship(rig: &mut Rig, n: u32) {
     put_doc(rig, tacsim::NS, ship.key(), &ship);
 }
 
+/// Put a retrieval of `hull` to Ceres among the documents that the next boot reads, posted by staff:
+/// `over`, or on the board.
+fn put_retrieval(rig: &mut Rig, hull: u32, over: bool) {
+    use tacsim::surface::retrieval::{
+        RETRIEVAL_SCHEMA, RetrievalOrder, RetrievalStage, retrieval_key,
+    };
+    let now = rig.tw.world().world_ic_now().at;
+    let order = RetrievalOrder {
+        schema: RETRIEVAL_SCHEMA,
+        hull: ObjId(hull),
+        contract: u64::from(hull),
+        serial: 1,
+        poster: PrincipalId::Object(GOD),
+        poster_account: 1,
+        destination: cid("ceres_port"),
+        fee_minor: 1,
+        floor_minor: 0,
+        posted_ic: now,
+        accept_by_ic: now + 28 * 86_400,
+        acceptor: None,
+        perform_by_ic: None,
+        delivered: None,
+        stage: if over {
+            RetrievalStage::Closed
+        } else {
+            RetrievalStage::Open
+        },
+    };
+    put_doc(rig, tacsim::NS, retrieval_key(order.hull), &order);
+}
+
+/// A resolved ticket that `opener` opened.
+fn closed_ticket(id: u64, opener: ObjId) -> mush_jobs::Job {
+    mush_jobs::Job {
+        id,
+        queue: SmolStr::new("REQ"),
+        title: "Help".to_owned(),
+        opener,
+        assignee: None,
+        status: mush_jobs::JobStatus::Resolved,
+        tags: Vec::new(),
+        comments: Vec::new(),
+        payload: None,
+        payload_applied: None,
+        opened_at: 0,
+        updated_at: 0,
+    }
+}
+
 /// **A pull costs what the reader has now and not what the world has ever done** (doc 53c §3.2,
 /// B-555). A captain with a charter, a leased rig in its bay, a debt, an order at the works and one
 /// that waits there to be collected pulls every port feed. They do it in a fresh world and in one with 5,000 finished contracts, orders, debts and rig leases, half of
 /// them their own, 5,000 lots in other places and 5,000 yard-built ships that are none of theirs.
 /// Both pulls read as many records. So do those of somebody with no business at all who asks for
 /// finished business too: other people's costs them nothing.
+///
+/// Three tables are small and are walked on purpose (R1-10-03), so what is over in them does cost a
+/// record each time: the tickets once for `port.operations`, the envelopes once for the standing orders
+/// of `port.network` (the walk that lists them is not counted), and the retrievals for `port.jobs`, once
+/// for its work, once for its board and once more for each retrieval on that board, which has one here.
 ///
 /// Staff may take out the ship of any organization, so what they sail is looked for in the whole
 /// register: once for the helm and once for the holds, and never again for each rig in a bay.
@@ -8336,8 +8392,20 @@ fn a_pull_does_not_read_finished_business() {
     put_lots(&mut rig, order.id, 2_000_000, 3);
     let hold = hold_vault(&rig.tw, &ship);
     put_lots(&mut rig, hold.0, 2_000_100, 4);
+    // After every finished one by its hull, so that to look for its contract reads them all.
+    put_retrieval(&mut rig, 9_000_000, false);
 
     let mut rig = reboot_with_lots(rig);
+    let board = tacsim::port_jobs_feed::PORT_JOBS_FEED;
+    let posted = support::pull_feed(
+        &mut rig.tw,
+        captain,
+        board,
+        json!({ "sections": ["board"] }),
+    );
+    let posted = posted["board"]["rows"].as_array().expect("the board");
+    let retrievals = posted.iter().filter(|row| row["kind"] == "retrieval");
+    assert_eq!(retrievals.count(), 1, "{posted:?}");
     let fleet = tacsim::port_fleet_feed::PORT_FLEET_FEED;
     let mut reads = vec![feed_reads(&mut rig, captain, &[], false)[fleet]];
     let ships = port_map(&rig.tw, "ceres_port").hulls.into_iter();
@@ -8414,6 +8482,18 @@ fn a_pull_does_not_read_finished_business() {
         let key = tacsim::port::tv::tv_lease_key(id);
         put_doc(&mut rig, tacsim::NS, key, &returned);
         put_ship(&mut rig, u32::try_from(n).expect("small"));
+        put_retrieval(&mut rig, u32::try_from(id).expect("small"), true);
+        let ticket = closed_ticket(id, whose);
+        put_doc(&mut rig, "jobs", mush_jobs::job_key(id), &ticket);
+    }
+    let sent = rig.tw.world().world_ic_now();
+    for n in 1..=FINISHED_ENVELOPES {
+        use mush_propagation::{Envelope, EnvelopeState, envelope_key};
+        let to = if n % 2 == 0 { captain } else { GOD };
+        let over = Envelope::issue(n, stranger, to, "Hold".to_owned(), 1, sent.clone())
+            .expect("an order")
+            .in_state(EnvelopeState::Expired, sent.clone());
+        put_doc(&mut rig, "propagation", envelope_key(n), &over);
     }
     for n in 0..FINISHED / 500 {
         put_lots(&mut rig, 3_000_000 + n, 3_000_000 + n * 500, 500);
@@ -8437,7 +8517,21 @@ fn a_pull_does_not_read_finished_business() {
         feed_reads(&mut rig, captain, &[], false),
         feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
     ];
-    assert_eq!(old, fresh, "a pull reads what is over");
+    let walked = [
+        (tacsim::port_operations_feed::PORT_OPERATIONS_FEED, FINISHED),
+        (
+            tacsim::port_network_feed::PORT_NETWORK_FEED,
+            FINISHED_ENVELOPES,
+        ),
+        (board, 3 * FINISHED),
+    ];
+    let mut expected = fresh;
+    for reads in &mut expected {
+        for (feed, records) in walked {
+            *reads.get_mut(feed).expect("the feed") += records;
+        }
+    }
+    assert_eq!(old, expected, "a pull reads what is over");
     let w = rig.tw.world();
     let stowed: usize = [ship.hull, yard(&rig.tw).hulls[0].hull]
         .into_iter()
