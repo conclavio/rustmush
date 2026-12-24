@@ -3,7 +3,7 @@
 //
 // The server says what a plan would spend (`+ship/order check`), and its answer comes as the pushed frame `port.plan`.
 // The second press is this client's own (Q-53-7): a plan that buys nothing is filed as soon as the check is good. The
-// twins are `TacSimPlanDraft.cs` and the terminal's `plan_draft.rs`; `fixtures/plan_draft.json` has the words of all three.
+// twin is `TacSimPlanDraft.cs`, and `fixtures/plan_draft.json` has the words of both. The terminal files no runs.
 
 import { forecastWords } from "../tacsim/forecast";
 import { asRow, listOf, numberIn, said, type Row } from "../tacsim/worldFeeds";

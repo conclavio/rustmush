@@ -8,7 +8,7 @@ namespace TacSim.Tests
 {
     /// <summary>
     /// A sailing plan that is filed whole (doc 53 unit CL.34). The same file of cases and words is read by the web's
-    /// `planDraft.test.ts` and by the terminal's `plan_draft/tests.rs`.
+    /// `planDraft.test.ts`.
     /// </summary>
     public sealed class TacSimPlanDraftTests
     {

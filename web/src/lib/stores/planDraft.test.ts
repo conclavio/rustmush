@@ -1,5 +1,5 @@
 // A sailing plan that is filed whole (doc 53 unit CL.34). The same file of cases and words is read by
-// `TacSimPlanDraftTests.cs` and by the terminal's `plan_draft/tests.rs`.
+// `TacSimPlanDraftTests.cs`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 

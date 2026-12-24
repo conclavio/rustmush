@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.32", "CL.33", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 

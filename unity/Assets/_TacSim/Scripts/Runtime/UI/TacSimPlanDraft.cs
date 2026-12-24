@@ -94,7 +94,7 @@ namespace TacSim.UI
     ///
     /// The server says what a plan would spend (`+ship/order check`), and its answer comes as the pushed frame `port.plan`. The
     /// second press is this client's own (Q-53-7): a plan that buys nothing is filed as soon as the check is good. The twins are
-    /// the web's `planDraft.svelte.ts` and the terminal's `plan_draft.rs`, and `fixtures/plan_draft.json` has the words of all three.
+    /// the web's `planDraft.svelte.ts`, and `fixtures/plan_draft.json` has the words of both. The terminal files no runs.
     /// </summary>
     public sealed class TacSimPlanDraft
     {

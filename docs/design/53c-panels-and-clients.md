@@ -7,7 +7,7 @@ any client reads printed text (CL.42 to CL.62).
 
 Read at `e93adf7f1`. `port.operations` and `port.network` were read at `70769acb8` (branch
 `claude/w2-feeds-fleet`), where they are still being mended, so line numbers for those two feeds are from there.
-Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3) and CL.55b (§5.17) are built.**
+Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3), CL.34 (§5.7) and CL.55b (§5.17) are built.**
 **The small desks were read later, at `8341ef88d`,** so the line numbers in the units CL.42 to CL.62 and in rows 71 to 92
 of the map are from there.
 
@@ -109,13 +109,13 @@ touches the third and B-535 the seventh.
 | Fault | Where | Goes with |
 |---|---|---|
 | **My Crew has never worked, on any client.** All three send `+sortie/contract` with nothing after it. The server wants a person's number and refuses | `TacsimPortModals.svelte:5710`; `TacSimEconomyPanels.cs:6186`; `port_walk.rs:863`; `T/detachment/crew/commands.rs:31` | CL.24, CL.37 |
-| **"File Sailing Plan" files nothing.** It sends `+ship/plan`, which works out a passage and ends with "Nothing was written." | `TacsimPortModals.svelte:15602`; `T/port/voyage.rs:2354` | CL.34 |
+| **"File Sailing Plan" files nothing.** It sends `+ship/plan`, which works out a passage and ends with "Nothing was written." | `TacsimPortModals.svelte:15602`; `T/port/voyage.rs:2354` | CL.34, built |
 | **No button can attest a contract's first condition.** The server counts from 0, and the clients refuse 0. B-270 calls number 1 the first; it is the second | `E:7656`; `crates/mush-economy/src/contract_live.rs:3149` | CL.28c, CL.39 |
 | **An approver signs blind.** The request keeps only a hash of the plan, so no command can show the amount or who is paid | `ApprovalRequest` in `crates/mush-economy/src/record.rs` | CL.28c |
 | **Release is offered on contract escrow,** which nobody can release by hand | `E:7859`; `crates/mush-economy/src/commands.rs:4798` | CL.28c, CL.39 |
 | **A charge that repeats carries the reason "You owe no debt #51"** beside its amount | `port_finance.json:754`; `T/surface/retrieval.rs:1418` | CL.28a |
 | **`+market/history market=` still gives another port's prices.** `+market/depth` no longer does. Q-53-10 already rules this, so it is closed in the command | `crates/mush-market/src/history.rs:279` | CL.28a |
-| **The terminal calls any fuel above zero enough** for a voyage, a client rule against Q-53-1 | `port_walk.rs:2330` | CL.34 |
+| **The terminal calls any fuel above zero enough** for a voyage, a client rule against Q-53-1 | `port_walk.rs:2330` | CL.34, built |
 
 **The small desks have faults of their own.** Their surveys found these, and none of them is in doc 53a:
 
@@ -161,7 +161,7 @@ client reads its text any more.
 |---|---|---|---|---|---|---|---|
 | | **Sailing** | | | | | | |
 | 1 | Filed sailing plan | — | — | — | `port.fleet` `hulls` | fields | CL.33, built |
-| 2 | Choosing a passage | no text: a port table (`trade.ts:449`) and sums | `TacSimCharacterSheet.cs:1747`, sums | `port_walk.rs:2319`, a rule | `port.passage` | feed | CL.34 |
+| 2 | Choosing a passage | — | — | — | `port.passage` | feed | CL.34, built |
 | 3 | Voyage strip: cleared, held, under way, docked, stopped | — | — | — | `port.trade` `ship`, with the hint | fields | CL.32, built |
 | 4 | Ship status and her posture | `E:9896` | `U:8585` | — | `port.fleet` `hulls` | fields | where she is: CL.32, built. Her posture: CL.38b |
 | 5 | Hold, tank and stores | — | — | — | `port.trade` `ship.stowage` | ready | CL.31, built |
@@ -1727,6 +1727,36 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Tests | the route-table cases in `tacsim.test.ts` and `economy.test.ts`; the autopilot half of `TacSimWavePIClaimReserveAndLoopAutopilotTests` |
 | Done when | no client file holds a list of ports, and a run whose tenth order is refused leaves no order behind. With 45 t of cargo, 42 t of fuel and an answer of 59 t, the tracker, the helm strip and the top-up of each client all say 59 t |
 
+**Built, with these differences:**
+
+- **The words are the same on every client,** and two files of cases hold them: `fixtures/passage.json` for the web, Unity
+  and the terminal, and `fixtures/plan_draft.json` for the web and Unity. A card shows a tag such as `[READY TO LEAVE]` or
+  `[FUEL SHORT]`, what the voyage takes with what is short, the time, the server's reason, and the throttle at which what
+  is aboard is enough. Only `can_depart` clears a ship. A figure that is not there is `?`.
+- **`can_depart` is always no for a player ashore,** since a ship is undocked from aboard. The card says so in the server's
+  words, and still shows what is short.
+- **When it is asked again.** Nothing counts a passage. So a client asks again when the hint names `port.fleet/hulls`,
+  `port.trade/ship` or `port.trade/balance`, and for the Check Again button of the web and Unity. The passage of a ship that
+  has left is asked for by nobody. When the server says to wait (`ask_again_utc`), what is held stays, marked old. The web's
+  slider asks when it is let go, and a throttle button of Unity asks once.
+- **No list of ports to choose from is left in a client.** They come from `destinations`. The names of ports in the quest
+  texts still come from `reference.json`, or on the terminal from a list that a test holds to it. A route through a place on
+  the way comes from `via_options`.
+- **A plan is filed with the two verbs of §3.4,** `+ship/order check` and then `+ship/order file`. The typed answer is the
+  pushed frame `port.plan`. A plan that spends waits for a second press, with a box for each price limit. One that buys
+  nothing is filed as soon as the check is good. That is the client's own process, as Q-53-7 leaves it.
+- **The loops are back,** and with them each button that queues a run, on one desk where it is checked. The switch that hid
+  them (B-002) is gone. A loop shows only when she can clear for its first port. What the ports after it clear for, the
+  check of the whole plan says.
+- **The terminal files no runs** (Q-53-26). Its Sailing tab lists the ports, with the verdict and the reason of the one that it
+  is on, and `u` does nothing until the server lets her go. Its bars have room for the tag and the supplies only.
+- **What still reads the sky chart:** the chart screens, which say "empty hull", the ranking of the clusters of rocks on them,
+  and the times in the advisor of payroll, which counts no fuel. The rows of the ground chart keep the words of their own
+  frame until CL.38b.
+- **The sums for a round trip are gone.** They doubled the figure of an empty hull, and a voyage home burns by what is loaded
+  there. The server counts the leg home from a mining site itself.
+- **B-336:** the preview of a sale reads `net_unit_minor` and takes only the share of the Co-op from it.
+
 ### 5.8 CL.35 — the bay
 
 | | |
@@ -2331,7 +2361,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.31** | Exchange and history (§5.4) | the trade files; one lookup in each World window | the first half: CL.18, CL.19b, CL.20 and the first lines of CL.28a. The second: the rest of CL.28a, and CL.21 |
 | **CL.32** | Voyage strip (§5.5): **built** | the trade files; the scene deck; the bridge with `TacSimMissionOverlays.cs` | CL.19b, CL.20, CL.21 |
 | **CL.33** | The filed plan (§5.6): **built** | the trade files; `TacSimHudController.cs` | CL.32 |
-| **CL.34** | Choosing a passage (§5.7) | the trade files; the character sheet | CL.7, CL.33 |
+| **CL.34** | Choosing a passage (§5.7): **built** | the trade files; the character sheet | CL.7, CL.33 |
 | **CL.35** | The bay (§5.8) | the trade files | CL.22, CL.34 |
 | **CL.36** | Works, core shop, minds, the end-user register (§5.9) | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.25, CL.35 |
 | **CL.37** | Jobs and crew (§5.10) | the trade files | CL.24, CL.25, CL.26c, CL.36 |

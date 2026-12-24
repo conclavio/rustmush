@@ -1,6 +1,6 @@
 {
   "about": [
-    "A sailing plan that is filed whole, in the same words on the web, in Unity and in the terminal (doc 53 unit CL.34).",
+    "A sailing plan that is filed whole, in the same words on the web and in Unity (doc 53 unit CL.34).",
     "`orders` are commands of a client and what they are on the desk: the order, the word of its limit, and the limit.",
     "Each case is a sample file of fixtures/port/, with the values of `set` put into it."
   ],
