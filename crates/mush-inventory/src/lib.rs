@@ -73,18 +73,20 @@ pub mod module;
 pub mod places;
 pub mod pool;
 pub mod provider;
+pub mod reads;
 pub mod record;
 pub mod salvage;
 pub mod store;
 pub mod vault_use;
 
+pub use commands::{LotAct, check_lot_act};
 pub use facts::InventoryFactProvider;
 pub use guard::ReservationGuardValidator;
 pub use lot_hold::{IndivisibleGoods, LotHold, MAX_HOLDER_BYTES};
 pub use module::{
     InventoryHandleCell, InventoryHandles, InventoryModule, SWEEP_PERIOD_SECS, SWEEP_TAG,
 };
-pub use places::{changed_places, indexed_lots_at, lots_at};
+pub use places::{LotWatch, changed_places, indexed_lots_at, lots_at};
 pub use pool::carriage::Carriage;
 pub use pool::seizure::Seized;
 pub use pool::{
@@ -97,6 +99,7 @@ pub use provider::{
     InventoryVerb, MAX_ENDPOINT_CHOICES, MovePolicy, PoolCapacity, PoolReadFailed, action_ref,
     endpoint_status, endpoint_visible, endpoints_truncated, live_endpoints, may_take,
 };
+pub use reads::Reads;
 pub use record::{
     AppliedMarker, EndpointRef, FACT_LOT_CREATED, FACT_SALVAGE_RECOVERED, FACT_TRANSFERRED, Grade,
     INV_PAGE, InventoryRecordError, Lineage, Lot, LotCensus, LotId, MARKER_RETENTION_SECS,

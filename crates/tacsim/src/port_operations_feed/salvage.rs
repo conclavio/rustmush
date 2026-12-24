@@ -6,12 +6,14 @@ use std::cmp::Reverse;
 use mush_core::{CanonicalId, HookReadContext, ObjId, World};
 use serde_json::{Value, json};
 
-use super::SiteRecords;
+use super::{SiteRecords, gate_json};
 use crate::port::coop::name_of;
 use crate::port::families::PortHandles;
 use crate::port_feed_wire::{capped, marked, merged, site_fields};
 use crate::store::TacsimStore;
-use crate::surface::claim::{ClaimRole, claim_roles, custody_records, effective_window};
+use crate::surface::claim::{
+    ClaimRole, claim_roles, custody_records, effective_window, may_contest, may_file,
+};
 use crate::surface::salvage::{ClaimSeam, SalvageCustody};
 use crate::surface::site_record::SiteRecord;
 
@@ -52,6 +54,33 @@ fn build_known_salvage_json(
         .collect();
     let row = json!({ "seen_ic": known.seen_ic, "items": items });
     Some(merged(row, site_fields(w, Some(site))))
+}
+
+/// **What the reader is told of a hull in custody**, `None` for a stranger to her claim, who does not
+/// learn that there is one.
+pub(super) fn told(
+    w: &World,
+    site: Option<&CanonicalId>,
+    row: &SalvageCustody,
+    actor: ObjId,
+) -> Option<Value> {
+    Some(build_custody_json(w, site, row, &claim_roles(row, actor)?))
+}
+
+/// **What the reader may do about the claim on her**: the custodian files it, and anybody else with a
+/// part in it contests it.
+fn build_acts_json(
+    ctx: Option<&HookReadContext<'_>>,
+    actor: ObjId,
+    site: Option<&CanonicalId>,
+    row: &SalvageCustody,
+) -> Value {
+    let (file, contest) = match ctx {
+        Some(ctx) if row.holder == actor => (Some(may_file(ctx, actor, site, row)), None),
+        Some(ctx) => (None, Some(may_contest(ctx, actor, site, row))),
+        None => (None, None),
+    };
+    merged(gate_json("file", file), gate_json("contest", contest))
 }
 
 /// A salvaged hull the reader has a part in. `site` is where she was brought to, or none while she is
@@ -107,7 +136,7 @@ fn build_custody_list(
             .ok()
             .flatten()
     });
-    let mut seen: Vec<(Option<CanonicalId>, &SalvageCustody, Vec<ClaimRole>)> = records
+    let mut seen: Vec<(Option<CanonicalId>, &SalvageCustody, Value)> = records
         .into_iter()
         .filter(|(site, _)| {
             site_filter.is_none_or(|wanted| {
@@ -115,14 +144,17 @@ fn build_custody_list(
                     .is_some_and(|site| site.as_str().eq_ignore_ascii_case(wanted))
             })
         })
-        .filter_map(|(site, row)| Some((site, row, claim_roles(row, actor)?)))
+        .filter_map(|(site, row)| {
+            let told = told(w, site.as_ref(), row, actor)?;
+            Some((site, row, told))
+        })
         .collect();
     seen.sort_by_key(|(_, row, _)| {
         let held = row.holder == actor;
         (!held, Reverse(held.then_some(row.recovered_ic)), row.hull)
     });
-    capped(seen, MAX_CUSTODY_ROWS, |(site, row, roles)| {
-        build_custody_json(w, site.as_ref(), row, &roles)
+    capped(seen, MAX_CUSTODY_ROWS, |(site, row, told)| {
+        merged(told, build_acts_json(ctx, actor, site.as_ref(), row))
     })
 }
 
@@ -158,6 +190,72 @@ mod tests {
         GroundKind, GroundObject, KnownItem, KnownSalvage, KnownWhat, LeftCondition, LeftUnit,
         PromotedBy, Promotion, SITE_RECORD_SCHEMA, SiteKey, SitePose,
     };
+
+    /// **A custodian who is held can file nothing**, and the feed says so in the words of the command
+    /// (Q-42-2), before it says anything about the claim.
+    #[test]
+    fn a_held_custodian_is_told_that_they_are_held() -> TestResult {
+        use crate::field::crew::{CREW_FORMAT, CrewCondition, CrewLocation, CrewRecord};
+        let mut tw = wired_world();
+        stage_lane(tw.world_mut())?;
+        let alice = tw.spawn_player("Alice");
+        let bob = tw.spawn_player("Bob");
+        let carrier = tw
+            .world_mut()
+            .create(ObjKind::Thing, "Carrier", bob, None)?;
+        let site = CanonicalId::new("occator_port")?;
+        let mut rec = SiteRecord::new(site.clone());
+        rec.custody.push(SalvageCustody {
+            hull: carrier,
+            holder: alice,
+            carrier,
+            recovered_by: alice,
+            recovered_ic: 1_100,
+            left_ic: None,
+            claim: ClaimSeam::Owed,
+            operation: None,
+            pin: None,
+            file: None,
+            told: Vec::new(),
+            evidence: Vec::new(),
+            at_risk: Vec::new(),
+        });
+        let sites = handles_mut(&mut tw)?.families.sites.clone();
+        commit(&mut tw, &sites, &SiteKey(site), rec)?;
+        let mut answers = Vec::new();
+        for held in [false, true] {
+            if held {
+                crate::field::crew::hold_for_tests(
+                    tw.world_mut(),
+                    CrewRecord {
+                        format: CREW_FORMAT,
+                        character: alice,
+                        location: CrewLocation::Captured {
+                            carrier,
+                            captor: bob,
+                            since_ic: 50,
+                        },
+                        condition: CrewCondition::Fit,
+                        at_ic: 50,
+                        organizer: None,
+                        extraction: None,
+                        treatment: None,
+                        resolve_permille: None,
+                    },
+                );
+            }
+            let frame = pull(&mut tw, alice, json!({})).ok_or("the feed answers")?;
+            let row = &frame["salvage"]["custody"]["rows"][0];
+            check_eq!(row["can_file"], json!(false));
+            let blocked = row["file_blocked_text"].as_str().ok_or("a reason")?;
+            let events = tw.run(alice, &format!("+salvage/claim {carrier} go"));
+            let said = tw.seen_by(&events, alice).join("\n");
+            check!(said.contains(blocked), "{blocked}: {said}");
+            answers.push(blocked.to_owned());
+        }
+        check!(answers[0] != answers[1], "{answers:?}");
+        Ok(())
+    }
 
     /// **B-552**: a site record that does not read marks the three lists made from it, whichever
     /// section they are in.

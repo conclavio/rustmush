@@ -27,14 +27,16 @@ use mush_economy::{EconomicEvent, EconomyObserver, EconomyStore};
 use mush_market::{MarketId, ServiceKind};
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use self::board::build_board_json;
+pub(crate) use self::board::open_jobs_json;
 use self::crew::build_crew_json;
 use self::crew_for_hire::build_crew_for_hire_json;
 use self::work::build_work_json;
 use crate::port_feed_wire::{
-    Sections, decode_closed_params, disabled_frame, enabled_store, open_port_frame, panel_reply,
+    Sections, decode_closed_params, disabled_frame, enabled_store, gate_json, open_port_frame,
+    panel_reply,
 };
 
 /// Pulled panel feed returning a port's job board and the reader's own jobs.
@@ -186,19 +188,6 @@ fn build_port_jobs_frame(
     frame.finish()
 }
 
-/// `can_<act>` and `<act>_blocked_text`, from the answer of the act's own check. Both are null for an
-/// act that there is no command for.
-fn gate_json<E: std::fmt::Display>(act: &str, answer: Option<Result<(), E>>) -> Value {
-    let blocked = match &answer {
-        Some(Err(refusal)) => Some(refusal.to_string()),
-        Some(Ok(())) | None => None,
-    };
-    json!({
-        format!("can_{act}"): answer.map(|answer| answer.is_ok()),
-        format!("{act}_blocked_text"): blocked,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +197,7 @@ mod tests {
     use crate::services::{escort, haul};
     use crate::store::TacsimStore;
     use crate::surface::retrieval::RetrievalSlot;
+    use serde_json::json;
 
     /// A word that names no market or no kind of job is refused as an unknown parameter is, so that a
     /// client does not take the answer for an empty board.

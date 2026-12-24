@@ -454,6 +454,20 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
 
     // (5) Day 3: B is cancelled; the bill comes back whole.
     to_day(&mut rig, start, 3.0);
+    // A client shows what the cancel forfeits before the press (doc 53 unit CL.23), and of a fee that
+    // is settled it says no more whether it rose (B-525).
+    let agreed = crate::port_feed_gates_works::order_agrees;
+    let row = agreed(&mut rig, captain, b);
+    assert_eq!(row["phase"], "running", "{row}");
+    let fees = ["live_fee_minor", "live_fee_text", "fee_risen"];
+    for settled in fees {
+        assert!(row[settled].is_null(), "{settled}: {row}");
+    }
+    let queued = agreed(&mut rig, stranger, s);
+    assert_eq!(queued["phase"], "supplied", "{queued}");
+    assert_eq!(queued["fee_risen"], false, "{queued}");
+    assert_eq!(queued["live_fee_minor"], queued["pinned_fee_minor"]);
+    let loses = row["cancel_forfeit_text"].as_str().expect("a forfeit");
     let (posted_before, _) = money(&rig, captain_account);
     // Doc 48 cut EX.4: the berth her hull owes while the story waits is paid from this wallet.
     let posted_before_berth =
@@ -466,6 +480,10 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
     assert!((70..=72).contains(&ran), "three days of work: {ran}");
     let out = typed_in(&mut rig, captain, &format!("+works/cancel {b}"), 3);
     assert!(out.contains("canceled"), "{out}");
+    assert!(
+        out.contains(&format!("the work done, {loses}, are forfeit")),
+        "{loses}: {out}"
+    );
     settle(&mut rig, 2);
     swept(&mut rig);
     assert_eq!(*order_of(&mut rig, b).state(), WorkOrderState::Cancelled);
@@ -475,6 +493,11 @@ async fn in3_a_twenty_day_plant_order_at_stickney_runs_to_collection() {
         "{:?}",
         contract(&rig, b)
     );
+    // B-526: it did three days of its work, and no more.
+    let row = agreed(&mut rig, captain, b);
+    assert_eq!(row["phase"], "canceled", "{row}");
+    assert_eq!([&row["progress_units"], &row["total_units"]], [ran, 480]);
+    assert!(row["cancel_forfeit_minor"].is_null(), "{row}");
     assert_eq!(
         hold_pool(&mut rig.tw, captain_hold, ALLOYS),
         24,
@@ -715,6 +738,16 @@ async fn in3_a_works_re_termed_after_a_booking_cancels_it_and_returns_the_bookin
         ),
     );
     assert!(out.contains("policy revision"), "{out}");
+
+    // A client warns of the higher fee while the order still waits for its bill (B-525).
+    let row = crate::port_feed_gates_works::order_agrees(&mut rig, captain, id);
+    assert_eq!(row["fee_risen"], true, "{row}");
+    assert!(
+        row["live_fee_minor"].as_u64() > row["pinned_fee_minor"].as_u64(),
+        "{row}"
+    );
+    let (brings, wants) = (&row["bill"][0]["deliverable_units"], 5);
+    assert_eq!(brings, wants, "{row}");
 
     // The bill delivered: on the next fire the arm finds the order stale and cancels it.
     let out = typed_in(

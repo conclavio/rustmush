@@ -242,7 +242,8 @@ pub fn is_kit(good: &CanonicalId) -> bool {
 
 // ---- the store ------------------------------------------------------------------------------
 
-/// Install a commission and queue its document.
+/// Install a commission, queue its document, and count the change of the order that it is a part of:
+/// the order is closed by then, so nothing else tells that its hull stands.
 pub(crate) fn put(ctx: &mut Ctx<'_>, record: &YardCommission) {
     if let Some(store) = ctx.w.module_state_mut::<TacsimStore>() {
         store
@@ -251,6 +252,9 @@ pub(crate) fn put(ctx: &mut Ctx<'_>, record: &YardCommission) {
             .insert(record.order, Held::Present(Box::new(record.clone())));
     }
     crate::port::owned::write(ctx, record.key(), record);
+    if let Some(order) = crate::port::works::contract(ctx.w, record.order) {
+        crate::port_industry_feed::order_changed(ctx.w, &order);
+    }
 }
 
 /// **One commission**, if it read.

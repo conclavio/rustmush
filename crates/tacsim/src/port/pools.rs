@@ -71,6 +71,7 @@ use crate::port::apply::{credit_scale, minor_of};
 use crate::port::def::PortDef;
 use crate::port::map::PortMap;
 use crate::port::works::{Goods, Then, WorksAct};
+use crate::port_tick::Reads;
 use crate::store::TacsimStore;
 
 /// The record's key prefix: `tacsim:house_pool:{org}`.
@@ -605,32 +606,56 @@ pub struct Requested {
     pub days: i64,
 }
 
-/// **A House's officer orders a hull for it** (doc 48 unit PL.5; Q-48-28): `recipe` at the yard,
-/// the House's treasury paying the bill at the yard's asks, the fee and the booking fee. The
-/// record takes the order as [`Phase::Requested`]; the arm funds the agent, books, buys and
-/// collects on later fires. The caller has checked that `by` may spend the House's money.
+/// **What one hull costs a House at the yard now**, and how long it takes: the bill at the yard's
+/// asks, the fee and the booking fee, and the days of the parts that the stores lack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HullPrice {
+    /// The price, minor units.
+    pub price_minor: u64,
+    /// The IC days until the yard hands her over, rounded up.
+    pub days: i64,
+}
+
+/// [`HullPrice`] of `recipe`, the same for every House.
 ///
 /// # Errors
 ///
-/// A sentence: no treasury, no such recipe, the House's orders full, or the treasury short of
-/// the price (with what it holds and what the order costs).
-pub(crate) fn request(
-    ctx: &mut Ctx<'_>,
+/// The yard does not build that, or a price of its bill cannot be read.
+pub(crate) fn hull_price(ctx: &impl Reads, recipe: &str) -> Result<HullPrice, String> {
+    let _ = hull_design(ctx.world(), recipe)?;
+    Ok(HullPrice {
+        price_minor: order_price_minor(ctx, recipe, false)?,
+        days: build_days(ctx.world(), recipe).saturating_add(part_days(ctx, recipe)),
+    })
+}
+
+/// The design that `recipe` builds at the yard.
+fn hull_design(w: &World, recipe: &str) -> Result<CanonicalId, String> {
+    crate::port::works::find_recipe(w, &yard(w)?, recipe)
+        .and_then(|(_, pinned)| {
+            let mut outputs = pinned.outputs().iter();
+            outputs.find_map(|line| crate::port::commission::design_of_kit(line.commodity()))
+        })
+        .ok_or_else(|| "The yard here does not make that.".to_owned())
+}
+
+/// **Whether `org` may order a hull of `recipe` at `price` now**: the one gate of `+yard/fund` and
+/// `port.industry`. Answers the House's record, which takes the order. The caller has checked that
+/// the one who asks may spend the House's money.
+///
+/// # Errors
+///
+/// A sentence: no treasury, the House's orders full, no price, or the treasury short of it (with
+/// what it holds and what the order costs).
+pub(crate) fn fund_gate(
+    w: &World,
     org: mush_org::OrgId,
     recipe: &str,
-    by: ObjId,
-) -> Result<Requested, String> {
-    let treasury = treasury_of(ctx.w, org).ok_or(NO_TREASURY)?;
-    let facility = yard(ctx.w)?;
-    let (_, pinned) = crate::port::works::find_recipe(ctx.w, &facility, recipe)
-        .ok_or("The yard here does not make that.")?;
-    let design = pinned
-        .outputs()
-        .iter()
-        .find_map(|line| crate::port::commission::design_of_kit(line.commodity()))
-        .ok_or("The yard here does not make that.")?;
+    price: &Result<HullPrice, String>,
+) -> Result<HousePool, String> {
+    let treasury = treasury_of(w, org).ok_or(NO_TREASURY)?;
     let key = house_key(org.0);
-    let mut record = match book(ctx.w).and_then(|book| book.get(&key)) {
+    let record = match book(w).and_then(|book| book.get(&key)) {
         Some(crate::port::owned::Held::Present(record)) => (**record).clone(),
         Some(crate::port::owned::Held::Unreadable) => {
             return Err(
@@ -646,7 +671,7 @@ pub(crate) fn request(
     if record.orders.len() >= MAX_HOUSE_ORDERS {
         return Err(HOUSE_ORDERS_FULL.to_owned());
     }
-    let price = order_price_minor(ctx, recipe, false)?;
+    let price = price.as_ref().map_err(Clone::clone)?.price_minor;
     // What the treasury has promised its earlier orders and not yet paid its agent.
     let promised: u64 = record
         .orders
@@ -654,24 +679,42 @@ pub(crate) fn request(
         .filter(|order| order.phase == Phase::Requested)
         .map(|order| order.funded_minor)
         .sum();
-    let available = available_minor(ctx.w, treasury);
+    let available = available_minor(w, treasury);
     if available < promised.saturating_add(price) {
+        let money = |minor: u64| {
+            let minor = i64::try_from(minor).unwrap_or(i64::MAX);
+            crate::port::board::money(w, mush_economy::Amount::from_minor(minor))
+        };
         return Err(TREASURY_SHORT
-            .replace(
-                "{holds}",
-                &crate::port::coop::money_minor(
-                    ctx,
-                    i64::try_from(available.saturating_sub(promised)).unwrap_or(i64::MAX),
-                ),
-            )
+            .replace("{holds}", &money(available.saturating_sub(promised)))
             .replace("{recipe}", recipe)
-            .replace(
-                "{price}",
-                &crate::port::coop::money_minor(ctx, i64::try_from(price).unwrap_or(i64::MAX)),
-            ));
+            .replace("{price}", &money(price)));
     }
+    Ok(record)
+}
+
+/// **A House's officer orders a hull for it** (doc 48 unit PL.5; Q-48-28): `recipe` at the yard,
+/// the House's treasury paying the bill at the yard's asks, the fee and the booking fee. The
+/// record takes the order as [`Phase::Requested`]; the arm funds the agent, books, buys and
+/// collects on later fires. The caller has checked that `by` may spend the House's money.
+///
+/// # Errors
+///
+/// [`fund_gate`]'s.
+pub(crate) fn request(
+    ctx: &mut Ctx<'_>,
+    org: mush_org::OrgId,
+    recipe: &str,
+    by: ObjId,
+) -> Result<Requested, String> {
+    let cost = hull_price(ctx, recipe);
+    let mut record = fund_gate(ctx.w, org, recipe, &cost)?;
+    let HullPrice {
+        price_minor: price,
+        days,
+    } = cost?;
+    let design = hull_design(ctx.w, recipe)?;
     let now = ctx.w.world_ic_now().at;
-    let days = build_days(ctx.w, recipe).saturating_add(part_days(ctx, recipe));
     let n = record.made.saturating_add(1);
     record.made = n;
     record.orders.push(HouseOrder {
@@ -1264,14 +1307,14 @@ fn supply_part(
 
 /// Whether the port's parts stores ([`parts_operator`]) hold a drawable `good` lot, free of any
 /// listing.
-fn stores_hold(ctx: &Ctx<'_>, good: &CanonicalId) -> bool {
-    let Ok((map, def)) = yard_port(ctx.w) else {
+fn stores_hold(ctx: &impl Reads, good: &CanonicalId) -> bool {
+    let Ok((map, def)) = yard_port(ctx.world()) else {
         return false;
     };
     let Some(row) = parts_operator(&def).and_then(|operator| map.vendors.get(&operator)) else {
         return false;
     };
-    let claimed = crate::port::bay_work::claimed_store_lots(ctx.w);
+    let claimed = crate::port::bay_work::claimed_store_lots(ctx.world());
     // Doc 48 cut EX.3: a lot standing in its own lot ask is for sale all the same.
     !crate::port::stock::store_lots(ctx, row, good, &claimed).is_empty()
 }
@@ -1290,17 +1333,18 @@ fn works(w: &World) -> Result<FacilityRecord, String> {
 
 /// **The days a yard recipe's parts add** when the stores lack them: each missing part's recipe at
 /// the works, one after another (the owner's IN.11 ruling).
-fn part_days(ctx: &Ctx<'_>, recipe: &str) -> i64 {
-    let (Ok(yard), Ok(works)) = (yard(ctx.w), works(ctx.w)) else {
+fn part_days(ctx: &impl Reads, recipe: &str) -> i64 {
+    let w = ctx.world();
+    let (Ok(yard), Ok(works)) = (yard(w), works(w)) else {
         return 0;
     };
-    let Some((_, pinned)) = crate::port::works::find_recipe(ctx.w, &yard, recipe) else {
+    let Some((_, pinned)) = crate::port::works::find_recipe(w, &yard, recipe) else {
         return 0;
     };
-    crate::port::works::bill_with_parts(ctx.w, &pinned, 1)
+    crate::port::works::bill_with_parts(w, &pinned, 1)
         .iter()
         .filter(|line| crate::port_tick::is_part(&line.good) && !stores_hold(ctx, &line.good))
-        .filter_map(|line| crate::port::works::recipe_making(ctx.w, &works, &line.good))
+        .filter_map(|line| crate::port::works::recipe_making(w, &works, &line.good))
         .map(|(_, made)| {
             i64::try_from(
                 made.work_units()
@@ -1621,7 +1665,7 @@ fn build_days(w: &World, recipe: &str) -> i64 {
 /// # Errors
 ///
 /// The yard, the recipe or a price cannot be read.
-pub fn price_minor(ctx: &Ctx<'_>, floor: &Floor) -> Result<u64, String> {
+pub fn price_minor(ctx: &impl Reads, floor: &Floor) -> Result<u64, String> {
     order_price_minor(ctx, floor.recipe, true)
 }
 
@@ -1631,8 +1675,8 @@ pub fn price_minor(ctx: &Ctx<'_>, floor: &Floor) -> Result<u64, String> {
 /// # Errors
 ///
 /// The yard, the recipe or a price cannot be read.
-pub fn order_price_minor(ctx: &Ctx<'_>, recipe: &str, ferry: bool) -> Result<u64, String> {
-    let w: &World = ctx.w;
+pub fn order_price_minor(ctx: &impl Reads, recipe: &str, ferry: bool) -> Result<u64, String> {
+    let w = ctx.world();
     let facility = yard(w)?;
     let (map, def) = yard_port(w)?;
     // Doc 48e, production G10: each good at the board's live price, the price the agent pays.
@@ -1821,7 +1865,7 @@ fn open_named_purse(ctx: &mut Ctx<'_>, owner: ObjId, name: &str) -> Result<Accou
 }
 
 pub use board::on_board as helm_on_board;
-pub(crate) use board::{Bought, BuyError, Wait};
+pub(crate) use board::{Bought, BuyError, Purchase, Source, Wait};
 
 /// **Buy into an order's escrow on the board as `buyer`** (doc 48 unit PL.5; Q-48-28): up to
 /// `want` of `good` at the port `entry`'s listings, V7's seller and price, whoever buys.
@@ -1837,17 +1881,34 @@ pub(crate) fn buy_into(
     escrow: u64,
     (good, want): (&CanonicalId, u64),
 ) -> Result<Bought, BuyError> {
-    let (map, def) = {
-        let (_, def, map) = crate::port::market::ports(ctx.w)
-            .into_iter()
-            .find(|(port, ..)| port == entry)
-            .ok_or_else(|| BuyError::Plain("That port is not laid up.".into()))?;
-        let map = map
-            .ok_or_else(|| BuyError::Plain("That port is not laid up.".into()))?
-            .clone();
-        (map, def.clone())
-    };
+    let (map, def) = laid_up(ctx.w, entry)?;
+    let (map, def) = (map.clone(), def.clone());
     board::buy(ctx, buyer, (&map, &def), escrow, (good, want))
+}
+
+/// **What [`buy_into`] would do now**, and nothing done: who sells the good, how much of it and at
+/// what price, for a feed.
+///
+/// # Errors
+///
+/// As [`buy_into`]'s, and why it would wait. What only the moment decides, a full queue or a
+/// submission in flight, is [`buy_into`]'s alone.
+pub(crate) fn next_buy(
+    ctx: &impl Reads,
+    buyer: ObjId,
+    entry: &CanonicalId,
+    (good, want): (&CanonicalId, u64),
+) -> Result<Purchase, BuyError> {
+    board::purchase(ctx, buyer, laid_up(ctx.world(), entry)?, (good, want))
+}
+
+/// The port `entry` as it stands.
+fn laid_up<'w>(w: &'w World, entry: &CanonicalId) -> Result<(&'w PortMap, &'w PortDef), BuyError> {
+    crate::port::market::ports(w)
+        .into_iter()
+        .find(|(port, ..)| port == entry)
+        .and_then(|(_, def, map)| Some((map?, def)))
+        .ok_or_else(|| BuyError::Plain("That port is not laid up.".into()))
 }
 
 /// **A bill line's shortfall** (doc 48 unit PL.5): the first line of contract `c`'s bill its
@@ -1858,26 +1919,15 @@ pub(crate) fn buy_into(
 ///
 /// The escrow does not read, so nothing is bought: what it holds would be bought twice.
 pub(crate) fn short_line(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     c: &crate::port::works::WorksContract,
     only: Option<&CanonicalId>,
 ) -> Result<Option<(CanonicalId, u64)>, String> {
-    let lots = crate::port::works::escrow_lots(ctx, c.escrow())?;
-    for line in &c.bill {
-        if only.is_some_and(|good| *good != line.good) {
-            continue;
-        }
-        let held = if crate::port_tick::is_part(&line.good) {
-            u64::try_from(lots.iter().filter(|(_, g, _)| *g == line.good).count())
-                .unwrap_or(u64::MAX)
-        } else {
-            crate::port::works::escrow_units(ctx, c, &line.good)?
-        };
-        if held < line.units {
-            return Ok(Some((line.good.clone(), line.units - held)));
-        }
-    }
-    Ok(None)
+    let short = crate::port::works::shortfall(ctx, c)?;
+    Ok(short
+        .into_iter()
+        .find(|line| only.is_none_or(|good| *good == line.good))
+        .map(|line| (line.good, line.units)))
 }
 
 /// **A bill bought on the board** (doc 48 cut EX.3; Q-48-9, doc 48a A-3; doc 48 unit PL.5): V7's
@@ -1914,6 +1964,7 @@ mod board {
 
     use crate::port::def::PortDef;
     use crate::port::map::PortMap;
+    use crate::port_tick::{PortTickState, Reads};
 
     /// **What one purchase step did.**
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1942,14 +1993,43 @@ mod board {
         Wait(Wait),
     }
 
-    /// **Why a purchase was refused**: the market's own refusal (a player reads its sentence),
-    /// or the seam's.
+    /// **What a purchase takes now**: the one choice of [`buy`] and of `port.industry`.
+    #[derive(Clone, Debug)]
+    pub(crate) struct Purchase {
+        /// The vendor's name.
+        pub seller: String,
+        /// How many.
+        pub quantity: u64,
+        /// Minor a unit.
+        pub price: u64,
+        /// Where they come from.
+        pub source: Source,
+    }
+
+    /// **Where a purchase comes from.**
+    #[derive(Clone, Debug)]
+    pub(crate) enum Source {
+        /// An ask that anybody at the port may take.
+        Open(ListingId),
+        /// The ask that the port's clerk listed for this buyer alone, until this UTC second.
+        Private(ListingId, i64),
+        /// Stores that no ask offers: the purchase has the port's clerk list this vendor's supply for
+        /// the buyer, and the next one takes it.
+        Unlisted(mush_market::VendorId, mush_market::Supply),
+    }
+
+    /// **Why a purchase was refused**: the market's own refusal or a sentence of the seam's, both of
+    /// which a player reads, or what only the log is told.
     #[derive(Debug)]
     pub(crate) enum BuyError {
         /// The market refused the quote or the acceptance.
         Market(mush_market::MarketError),
+        /// The buyer cannot have it: a sentence for them.
+        Refused(&'static str),
         /// No seller, no part, no clerk: the seam's sentence.
         Plain(String),
+        /// Nothing now, and why.
+        Wait(Wait),
     }
 
     impl From<String> for BuyError {
@@ -1968,7 +2048,9 @@ mod board {
         fn from(error: BuyError) -> Self {
             match error {
                 BuyError::Market(error) => format!("the market refused the purchase: {error:?}"),
+                BuyError::Refused(why) => why.to_owned(),
                 BuyError::Plain(why) => why,
+                BuyError::Wait(wait) => format!("the purchase waits: {wait:?}"),
             }
         }
     }
@@ -1998,47 +2080,34 @@ mod board {
         escrow: u64,
         (good, want): (&CanonicalId, u64),
     ) -> Result<Bought, BuyError> {
-        if on_board(ctx.w, buyer) {
-            return Ok(Bought::Wait(Wait::OnBoard));
-        }
+        let found = match purchase(ctx, buyer, (map, def), (good, want)) {
+            Err(BuyError::Wait(wait)) => return Ok(Bought::Wait(wait)),
+            found => found?,
+        };
         if ctx.authoritative_queue_full() || ctx.authoritative_pending(buyer) {
             return Ok(Bought::Wait(Wait::Busy));
         }
-        let pick = if crate::port_tick::is_part(good) {
-            part_listing(ctx, buyer, (map, def), good)?
-        } else {
-            bulk_listing(ctx, buyer, (map, def), good, want)?
-        };
-        let (listing, quantity) = match pick {
-            Pick::Take(listing, quantity) => (listing, quantity),
-            Pick::Done(done) => return Ok(done),
-        };
-        if quantity == 0 {
-            return Ok(Bought::Wait(Wait::Pool));
-        }
-        let (seller, price) = ctx
-            .w
-            .module_state::<MarketStore>()
-            .and_then(|market| {
-                let row = market.listing(listing)?;
-                let name = market.vendor(row.vendor).map(|v| v.name.to_string())?;
-                Some((name, u64::try_from(row.price.minor()).unwrap_or(0)))
-            })
-            .unwrap_or_default();
-        // P2-TSW-32: check buyer funds before creating a quote so short buyers do not leave
-        // unactivated quotes behind.
-        if !super::is_helm(ctx.w, buyer) {
-            let need = price
-                .checked_mul(quantity)
-                .ok_or_else(|| BuyError::Plain("a price overflows".to_owned()))?;
-            let available = crate::port::credit::own_account(ctx.w, buyer)
-                .map_or(0, |a| super::available_minor(ctx.w, a.id));
-            if available < need {
-                return Err(BuyError::Plain(
-                    "You do not have enough available credit for that purchase.".to_owned(),
-                ));
+        let Purchase {
+            seller,
+            quantity,
+            price,
+            source,
+        } = found;
+        let listing = match source {
+            Source::Open(listing) | Source::Private(listing, _) => listing,
+            Source::Unlisted(vendor, supply) => {
+                let listed = list_for(ctx, map, buyer, (vendor, good, price), (supply, quantity))?;
+                return Ok(if listed {
+                    Bought::Listed {
+                        seller,
+                        quantity,
+                        price,
+                    }
+                } else {
+                    Bought::Wait(Wait::Busy)
+                });
             }
-        }
+        };
         let into = EndpointRef(VaultId(escrow));
         let saved = ctx.actor;
         ctx.actor = buyer;
@@ -2058,12 +2127,121 @@ mod board {
         })
     }
 
-    /// What a listing search found.
-    enum Pick {
-        /// A listing to take, and how many from it.
-        Take(ListingId, u64),
-        /// Nothing to take this try.
-        Done(Bought),
+    /// **What [`buy`] would take now**, and nothing done.
+    ///
+    /// # Errors
+    ///
+    /// No seller lists the good, the market would refuse the buyer, they are short of credit, or the
+    /// purchase waits.
+    pub(crate) fn purchase(
+        ctx: &impl Reads,
+        buyer: ObjId,
+        (map, def): (&PortMap, &PortDef),
+        (good, want): (&CanonicalId, u64),
+    ) -> Result<Purchase, BuyError> {
+        let w = ctx.world();
+        if on_board(w, buyer) {
+            return Err(BuyError::Wait(Wait::OnBoard));
+        }
+        let found = if crate::port_tick::is_part(good) {
+            part_listing(ctx, buyer, (map, def), good)?
+        } else {
+            bulk_listing(ctx, buyer, (map, def), good, want)?
+        };
+        if found.quantity == 0 {
+            return Err(BuyError::Wait(Wait::Pool));
+        }
+        match &found.source {
+            Source::Open(listing) | Source::Private(listing, _) => {
+                // P2-TSW-32: check buyer funds before creating a quote so short buyers do not leave
+                // unactivated quotes behind.
+                if !super::is_helm(w, buyer) {
+                    afford(w, buyer, &found, SHORT_OF_PURCHASE)?;
+                }
+                let here = mush_market::Presence::Here;
+                mush_market::may_quote(w, buyer, *listing, here).map_err(BuyError::Market)?;
+            }
+            Source::Unlisted(_, supply) => {
+                if map.clerk.is_none() {
+                    return Err("the port has no clerk".into());
+                }
+                // P2-TSW-32: verify buyer available funds cover `price * quantity` before locking a
+                // vendor pool or part lot under an exclusive private ask.
+                afford(w, buyer, &found, SHORT_OF_LISTING)?;
+                if !super::is_helm(w, buyer) && cooling_down(w, buyer, supply, good) {
+                    return Err(BuyError::Refused(LAPSED_UNTAKEN));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// The refusals of a purchase that a player reads (P2-TSW-32).
+    const SHORT_OF_PURCHASE: &str = "You do not have enough available credit for that purchase.";
+    const SHORT_OF_LISTING: &str =
+        "You do not have enough available credit to cover that supply listing.";
+    const LAPSED_UNTAKEN: &str =
+        "Your last supply listing lapsed untaken; wait before requesting another.";
+
+    /// Refuse with `short` a buyer whose available credit does not cover `found`.
+    fn afford(
+        w: &World,
+        buyer: ObjId,
+        found: &Purchase,
+        short: &'static str,
+    ) -> Result<(), BuyError> {
+        let need = found.price.checked_mul(found.quantity);
+        let need = need.ok_or_else(|| BuyError::Plain("a price overflows".to_owned()))?;
+        let available = crate::port::credit::own_account(w, buyer)
+            .map_or(0, |account| super::available_minor(w, account.id));
+        if available < need {
+            return Err(BuyError::Refused(short));
+        }
+        Ok(())
+    }
+
+    /// The vault that `supply` draws on.
+    fn vault_of(supply: &mush_market::Supply) -> u64 {
+        match supply {
+            mush_market::Supply::Stock { vault } => vault.0,
+            mush_market::Supply::Lot { endpoint, .. } => endpoint.0.vault().0,
+            _ => 0,
+        }
+    }
+
+    /// **Whether `buyer` must wait after their last private ask on these stores lapsed untaken**
+    /// (P2-TSW-32), so that nobody keeps a pool from the others for ten minutes at a time.
+    fn cooling_down(
+        w: &World,
+        buyer: ObjId,
+        supply: &mush_market::Supply,
+        good: &CanonicalId,
+    ) -> bool {
+        let key = (buyer, vault_of(supply), good.clone());
+        let locks = w.module_state::<PortTickState>();
+        let lock = locks.and_then(|state| state.player_ask_locks.get(&key).copied());
+        let now = w.now();
+        lock.is_some_and(|(listing, expires)| {
+            let gone = w
+                .module_state::<MarketStore>()
+                .is_none_or(|market| market.listing(ListingId(listing)).is_none());
+            (gone || now >= expires)
+                && now < expires.saturating_add(super::PLAYER_ASK_COOLDOWN_SECS)
+        })
+    }
+
+    /// The purchase of `quantity` from `listing`.
+    fn taking(w: &World, listing: &mush_market::Listing, quantity: u64) -> Purchase {
+        Purchase {
+            seller: vendor_name(w, listing.vendor),
+            quantity,
+            price: u64::try_from(listing.price.minor()).unwrap_or(0),
+            source: if listing.private_to.is_some() {
+                Source::Private(listing.id, listing.expires.at)
+            } else {
+                Source::Open(listing.id)
+            },
+        }
     }
 
     /// The quote and the acceptance, as the actor.
@@ -2117,12 +2295,13 @@ mod board {
     ///
     /// No one at the port sells the good, or its price cannot be read.
     pub(crate) fn unit_minor(
-        ctx: &Ctx<'_>,
+        ctx: &impl Reads,
         buyer: Option<ObjId>,
         (map, def): (&PortMap, &PortDef),
         good: &CanonicalId,
     ) -> Result<u64, String> {
-        let market = ctx.w.module_state::<MarketStore>().ok_or("no market")?;
+        let w = ctx.world();
+        let market = w.module_state::<MarketStore>().ok_or("no market")?;
         let open = |listing: &mush_market::Listing| match buyer {
             Some(buyer) => open_to(listing, buyer),
             None => listing.private_to.is_none(),
@@ -2131,7 +2310,7 @@ mod board {
         let part = crate::port_tick::is_part(good);
         let live = if part {
             let row = super::parts_operator(def).and_then(|operator| map.vendors.get(&operator));
-            let claimed = crate::port::bay_work::claimed_store_lots(ctx.w);
+            let claimed = crate::port::bay_work::claimed_store_lots(w);
             row.map(|row| crate::port::stock::store_lots(ctx, row, good, &claimed))
                 .unwrap_or_default()
                 .iter()
@@ -2147,7 +2326,7 @@ mod board {
                 .filter_map(|vendor| map.vendors.get(&vendor.org).map(|row| row.vault))
                 .collect();
             if askers.is_empty() {
-                let (vendor, _) = super::seller(ctx.w, def, good, false)?;
+                let (vendor, _) = super::seller(w, def, good, false)?;
                 map.vendors.get(&vendor.org).and_then(|row| {
                     market
                         .lot_listings_of(EndpointRef(VaultId(row.vault)), good)
@@ -2165,7 +2344,7 @@ mod board {
         };
         match live {
             Some(unit) => Ok(unit),
-            None => super::seller(ctx.w, def, good, part).map(|(_, unit)| unit),
+            None => super::seller(w, def, good, part).map(|(_, unit)| unit),
         }
     }
 
@@ -2175,16 +2354,22 @@ mod board {
     /// owner's IN.11 ruling, lane v33: Stickney Yards' carbon) lists the buyer a private draw
     /// ask of what it wants, at its bid.
     fn bulk_listing(
-        ctx: &mut Ctx<'_>,
+        ctx: &impl Reads,
         buyer: ObjId,
         (map, def): (&PortMap, &PortDef),
         good: &CanonicalId,
         want: u64,
-    ) -> Result<Pick, String> {
-        let market = ctx.w.module_state::<MarketStore>().ok_or("no market")?;
-        let take = |vault: u64, listing: ListingId, listed: u64| {
+    ) -> Result<Purchase, BuyError> {
+        let w = ctx.world();
+        let market = w.module_state::<MarketStore>().ok_or("no market")?;
+        let take = |vault: u64, listing: &mush_market::Listing| {
             let (_, in_flight) = market.draw_reading(EndpointRef(VaultId(vault)), good);
-            Pick::Take(listing, if in_flight { 0 } else { want.min(listed) })
+            let quantity = if in_flight {
+                0
+            } else {
+                want.min(listing.quantity)
+            };
+            taking(w, listing, quantity)
         };
         let askers: Vec<u64> = def
             .vendors
@@ -2194,73 +2379,61 @@ mod board {
             .collect();
         if !askers.is_empty() {
             // Doc 48 unit PL.5: a good asked here is bought from its standing ask alone.
-            let standing = askers.iter().find_map(|vault| {
-                market
-                    .lot_listings_of(EndpointRef(VaultId(*vault)), good)
-                    .find(|listing| listing.private_to.is_none())
-                    .map(|listing| take(*vault, listing.id, listing.quantity))
-            });
-            return Ok(standing.unwrap_or(Pick::Done(Bought::Wait(Wait::Pool))));
+            return askers
+                .iter()
+                .find_map(|vault| {
+                    market
+                        .lot_listings_of(EndpointRef(VaultId(*vault)), good)
+                        .find(|listing| listing.private_to.is_none())
+                        .map(|listing| take(*vault, listing))
+                })
+                .ok_or(BuyError::Wait(Wait::Pool));
         }
-        let (vendor, price) = super::seller(ctx.w, def, good, false)?;
+        let (vendor, price) = super::seller(w, def, good, false)?;
         let row = map
             .vendors
             .get(&vendor.org)
-            .cloned()
             .ok_or("the seller is not laid up")?;
-        let on_pool = market
-            .lot_listings_of(EndpointRef(VaultId(row.vault)), good)
-            .next()
-            .map(|listing| (open_to(listing, buyer), listing.id, listing.quantity));
-        if let Some((open, listing, listed)) = on_pool {
-            if !open {
-                return Ok(Pick::Done(Bought::Wait(Wait::Held)));
+        let storefront = EndpointRef(VaultId(row.vault));
+        if let Some(listing) = market.lot_listings_of(storefront, good).next() {
+            if !open_to(listing, buyer) {
+                return Err(BuyError::Wait(Wait::Held));
             }
-            return Ok(take(row.vault, listing, listed));
+            return Ok(take(row.vault, listing));
         }
-        let pool =
-            crate::port_tick::read_pool(ctx, EndpointRef(VaultId(row.vault)), good).unwrap_or(0);
+        let pool = ctx.pool(storefront, good).unwrap_or(0);
         let quantity = want.min(pool).min(mush_market::MAX_QUANTITY);
         if quantity == 0 {
-            return Err(format!("the port holds no {good} to sell"));
+            return Err(format!("the port holds no {good} to sell").into());
         }
-        let vendor_id = row.vendor.ok_or("the seller is not a vendor")?;
+        let vendor = mush_market::VendorId(row.vendor.ok_or("the seller is not a vendor")?);
         let source = mush_market::Supply::Stock {
             vault: VaultId(row.vault),
         };
-        let listed = list_for(
-            ctx,
-            map,
-            buyer,
-            (vendor_id, good, price),
-            (source, quantity),
-        )?;
-        Ok(Pick::Done(if listed {
-            Bought::Listed {
-                seller: vendor_name(ctx.w, vendor_id),
-                quantity,
-                price,
-            }
-        } else {
-            Bought::Wait(Wait::Busy)
-        }))
+        Ok(Purchase {
+            seller: vendor_name(w, vendor),
+            quantity,
+            price,
+            source: Source::Unlisted(vendor, source),
+        })
     }
 
     /// The vendor's name on the market, or empty.
-    fn vendor_name(w: &World, vendor: u64) -> String {
+    fn vendor_name(w: &World, vendor: mush_market::VendorId) -> String {
         w.module_state::<MarketStore>()
-            .and_then(|market| market.vendor(mush_market::VendorId(vendor)))
+            .and_then(|market| market.vendor(vendor))
             .map(|v| v.name.to_string())
             .unwrap_or_default()
     }
 
     /// **A private ask to `buyer`**, listed by the port's clerk for `vendor`: `quantity` of
-    /// `good` from `source` at `price` minor a unit. `Ok(false)` while the clerk is busy.
+    /// `good` from `source` at `price` minor a unit, which [`purchase`] has checked. `Ok(false)` while
+    /// the clerk is busy.
     fn list_for(
         ctx: &mut Ctx<'_>,
         map: &PortMap,
         buyer: ObjId,
-        (vendor, good, price): (u64, &CanonicalId, u64),
+        (vendor, good, price): (mush_market::VendorId, &CanonicalId, u64),
         (source, quantity): (mush_market::Supply, u64),
     ) -> Result<bool, String> {
         let clerk = map
@@ -2271,56 +2444,10 @@ mod board {
         if ctx.authoritative_pending(clerk) {
             return Ok(false);
         }
-        // P2-TSW-32: verify buyer available funds cover `price * quantity` before locking a
-        // vendor pool or part lot under an exclusive private ask.
-        let need = price
-            .checked_mul(quantity)
-            .ok_or_else(|| "a price overflows".to_owned())?;
-        let available = crate::port::credit::own_account(ctx.w, buyer)
-            .map_or(0, |account| super::available_minor(ctx.w, account.id));
-        if available < need {
-            return Err(
-                "You do not have enough available credit to cover that supply listing.".to_owned(),
-            );
-        }
         let price = i64::try_from(price).map_err(|_| "a price overflows")?;
         let helm = super::is_helm(ctx.w, buyer);
-        let source_vault = match &source {
-            mush_market::Supply::Stock { vault } => vault.0,
-            mush_market::Supply::Lot { endpoint, .. } => endpoint.0.vault().0,
-            _ => 0,
-        };
+        let source_vault = vault_of(&source);
         let now = ctx.w.now();
-        // P2-TSW-32: enforce a post-expiry cooldown on players whose previous private ask on
-        // this vendor pool or part store lapsed untaken, preventing indefinite 10-minute lockout.
-        if !helm {
-            let lock_key = (buyer, source_vault, good.clone());
-            let blocked = {
-                let existing = ctx
-                    .w
-                    .module_state_mut::<crate::port_tick::PortTickState>()
-                    .and_then(|state| {
-                        state.player_ask_locks.retain(|_, (_, exp)| {
-                            now < exp.saturating_add(super::PLAYER_ASK_COOLDOWN_SECS)
-                        });
-                        state.player_ask_locks.get(&lock_key).copied()
-                    });
-                existing.is_some_and(|(prev_id, exp)| {
-                    let gone = ctx
-                        .w
-                        .module_state::<MarketStore>()
-                        .is_none_or(|market| market.listing(ListingId(prev_id)).is_none());
-                    (gone || now >= exp)
-                        && now < exp.saturating_add(super::PLAYER_ASK_COOLDOWN_SECS)
-                })
-            };
-            if blocked {
-                return Err(
-                    "Your last supply listing lapsed untaken; wait before requesting another."
-                        .to_owned(),
-                );
-            }
-        }
         // Doc 48 unit PL.5: a house's agent takes its ask on the next fire; a player's lapses in
         // minutes, so another buyer of the pool waits minutes, not days.
         let ttl_secs = if helm {
@@ -2329,7 +2456,7 @@ mod board {
             super::PLAYER_ASK_TTL_SECS
         };
         let spec = mush_market::ListingSpec {
-            vendor: mush_market::VendorId(vendor),
+            vendor,
             catalog: CatalogRef {
                 ruleset: SmolStr::new_static(crate::NS),
                 code: SmolStr::new(good.as_str()),
@@ -2384,54 +2511,49 @@ mod board {
     /// ask the buyer may take, or the clerk lists the buyer the lowest-grade unlisted lot at its
     /// catalogue price.
     fn part_listing(
-        ctx: &mut Ctx<'_>,
+        ctx: &impl Reads,
         buyer: ObjId,
         (map, def): (&PortMap, &PortDef),
         good: &CanonicalId,
-    ) -> Result<Pick, String> {
+    ) -> Result<Purchase, BuyError> {
+        let w = ctx.world();
         let operator = super::parts_operator(def).ok_or("the port authors no yard")?;
         let row = map
             .vendors
             .get(&operator)
-            .cloned()
             .ok_or("the yard's operator keeps no stores")?;
-        let claimed = crate::port::bay_work::claimed_store_lots(ctx.w);
-        let lots = crate::port::stock::store_lots(ctx, &row, good, &claimed);
-        let market = ctx.w.module_state::<MarketStore>().ok_or("no market")?;
-        let standing = lots.iter().filter_map(|lot| lot.listing).find(|id| {
-            market
-                .listing(*id)
-                .is_some_and(|listing| open_to(listing, buyer))
-        });
+        let claimed = crate::port::bay_work::claimed_store_lots(w);
+        let lots = crate::port::stock::store_lots(ctx, row, good, &claimed);
+        let market = w.module_state::<MarketStore>().ok_or("no market")?;
+        let standing = lots
+            .iter()
+            .filter_map(|lot| market.listing(lot.listing?))
+            .find(|listing| open_to(listing, buyer));
         if let Some(listing) = standing {
-            return Ok(Pick::Take(listing, 1));
+            return Ok(taking(w, listing, 1));
         }
         let Some(lot) = lots.iter().find(|lot| lot.listing.is_none()) else {
-            return if lots.is_empty() {
-                Err("the yard's stores hold no such part".to_owned())
+            return Err(if lots.is_empty() {
+                "the yard's stores hold no such part".into()
             } else {
-                Ok(Pick::Done(Bought::Wait(Wait::Held)))
-            };
+                BuyError::Wait(Wait::Held)
+            });
         };
-        let (lot, grade) = (lot.lot, lot.grade);
         let vendor = row.vendor.ok_or("the yard's operator is not a vendor")?;
-        let (_, price) = super::seller(ctx.w, def, good, true)?;
+        let vendor = mush_market::VendorId(vendor);
+        let (_, price) = super::seller(w, def, good, true)?;
         let source = mush_market::Supply::Lot {
             endpoint: mush_market::LotEndpoint(EndpointRef(VaultId(row.vault))),
             commodity: mush_market::LotCommodity(good.clone()),
-            grade,
-            lot: Some(lot),
+            grade: lot.grade,
+            lot: Some(lot.lot),
         };
-        let listed = list_for(ctx, map, buyer, (vendor, good, price), (source, 1))?;
-        Ok(Pick::Done(if listed {
-            Bought::Listed {
-                seller: vendor_name(ctx.w, vendor),
-                quantity: 1,
-                price,
-            }
-        } else {
-            Bought::Wait(Wait::Busy)
-        }))
+        Ok(Purchase {
+            seller: vendor_name(w, vendor),
+            quantity: 1,
+            price,
+            source: Source::Unlisted(vendor, source),
+        })
     }
 }
 

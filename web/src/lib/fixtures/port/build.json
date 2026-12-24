@@ -1,0 +1,179 @@
+{
+  "enabled": true,
+  "max_answer_bytes": 1024,
+  "max_brief_bytes": 4096,
+  "now_ic": 0,
+  "now_utc": 0,
+  "params": {
+    "proposal_id": 4,
+    "sections": [
+      "proposals",
+      "standing",
+      "places"
+    ]
+  },
+  "places": {
+    "rows": [
+      {
+        "allowed": 4,
+        "can_place": false,
+        "id": "neighborhood.block",
+        "is_here": true,
+        "name": "The Block",
+        "place_blocked_text": "Your standing allows 3 outstanding requests; you have 3 (hyd:5:neighborhood.block:site.house:f5880bc7587a, hyd:5:neighborhood.block:site.park:07b1092c04a8, hyd:5:neighborhood.block:site.shop:7c6c9d84a144). See +build/status.",
+        "used": 3
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "proposals": {
+    "rows": [
+      {
+        "brief": "A quiet park with a bench under a tree.",
+        "brief_truncated": false,
+        "build_blocked_text": "Proposal 4 is needs work; only a ready proposal is built.",
+        "can_build": false,
+        "can_send_feedback": true,
+        "can_withdraw": true,
+        "changes": null,
+        "cost_usd": 0.11000000000000001,
+        "feedback": {
+          "rows": [
+            "Keep the old oak."
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "findings": {
+          "rows": [
+            {
+              "is_blocking": true,
+              "text": "[error] site.plot: its footprint leaves the neighborhood (geometry.outside) — keep every corner inside the neighborhood's footprint"
+            },
+            {
+              "is_blocking": true,
+              "text": "[error] room.plot: its footprint leaves the neighborhood (geometry.outside) — keep every corner inside the neighborhood's footprint"
+            }
+          ],
+          "total": 2,
+          "truncated": false
+        },
+        "from_pack": null,
+        "id": 4,
+        "kind": "site.park",
+        "model": "test/mock",
+        "pack": {
+          "entries": {
+            "rows": [
+              {
+                "id": "exit.green_plot",
+                "kind": "exit",
+                "name": null
+              },
+              {
+                "id": "room.plot",
+                "kind": "room",
+                "name": "Far Park"
+              },
+              {
+                "id": "site.plot",
+                "kind": "site",
+                "name": "Far Park"
+              }
+            ],
+            "total": 3,
+            "truncated": false
+          },
+          "id": "site.hyd_5_07b1092c04a8",
+          "version": 1
+        },
+        "questions": {
+          "rows": [
+            {
+              "answer": "A pond.",
+              "answer_blocked_text": null,
+              "can_answer": true,
+              "number": 1,
+              "text": "A pond — or a fountain?"
+            },
+            {
+              "answer": null,
+              "answer_blocked_text": null,
+              "can_answer": true,
+              "number": 2,
+              "text": "How many benches?"
+            }
+          ],
+          "total": 2,
+          "truncated": false
+        },
+        "request_id": "hyd:5:neighborhood.block:site.park:07b1092c04a8",
+        "rounds": 7,
+        "send_feedback_blocked_text": null,
+        "status": "needs_work",
+        "status_text": "2 error(s) remain after 6 call(s)",
+        "withdraw_blocked_text": null
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "revisions": {
+    "build/places": 0,
+    "build/proposals": 17,
+    "build/standing": 9
+  },
+  "schema": {
+    "id": "build",
+    "version": 1
+  },
+  "standing": {
+    "cap": 3,
+    "requests": {
+      "rows": [
+        {
+          "id": "hyd:5:neighborhood.block:site.house:f5880bc7587a",
+          "kind": "site.house",
+          "place": "The Block",
+          "proposal_id": 3,
+          "reason": null,
+          "state": "proposed",
+          "ticket_id": null
+        },
+        {
+          "id": "hyd:5:neighborhood.block:site.park:07b1092c04a8",
+          "kind": "site.park",
+          "place": "The Block",
+          "proposal_id": null,
+          "reason": null,
+          "state": "generating",
+          "ticket_id": null
+        },
+        {
+          "id": "hyd:5:neighborhood.block:site.shop:7c6c9d84a144",
+          "kind": "site.shop",
+          "place": "The Block",
+          "proposal_id": null,
+          "reason": null,
+          "state": "activated",
+          "ticket_id": 1
+        },
+        {
+          "id": "hyd:5:neighborhood.block:site.stall:7c6c9d84a144",
+          "kind": "site.stall",
+          "place": "The Block",
+          "proposal_id": null,
+          "reason": "proposal withdrawn",
+          "state": "withdrawn",
+          "ticket_id": null
+        }
+      ],
+      "total": 4,
+      "truncated": false
+    },
+    "strikes": 0,
+    "used": 3
+  },
+  "started_utc": 0
+}

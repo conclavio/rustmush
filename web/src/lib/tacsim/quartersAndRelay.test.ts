@@ -4,7 +4,6 @@ import {
   buildGuestAddCommand,
   buildGuestRemoveCommand,
   buildHomeLeaveCommand,
-  buildReleaseFocusCommand,
   buildStationCommand,
   emptyQuartersAndRelayState,
   foldQuartersAndRelayOutput,
@@ -48,47 +47,20 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
     expect(buildGuestAddCommand("Bad\n@shutdown", "14")).toBeNull();
   });
 
-  it("parses +stations control billets and proxy seats with focus commands", () => {
-    let state = emptyQuartersAndRelayState();
-    state =
-      foldQuartersAndRelayOutput(
-        state,
-        [
-          "Your billets:",
-          "  Phoenix (#77) — `helm` (pilot) [FOCUSED]",
-          "  Rig 1 (#88) — `drill` (operator)",
-          "  Escort 2 — `gunnery` (seat: you are directing Mitya) [FOCUSED]",
-        ].join("\n"),
-      ).next;
-
-    expect(state.billets).toHaveLength(3);
-    expect(state.billets[0]).toMatchObject({
-      unitName: "Phoenix (#77)",
-      stationId: "helm",
-      role: "pilot",
-      isFocused: true,
-      isProxySeat: false,
-    });
-    expect(state.billets[2]).toMatchObject({
-      unitName: "Escort 2",
-      stationId: "gunnery",
-      isProxySeat: true,
-      proxyNpcName: "Mitya",
-    });
-
-    // The server finds the unit by its number alone from inside it, and "Rig 1" names no number (53a B-080).
-    expect(buildStationCommand("+focus", state.billets[1]!.unitName, "drill")).toBe("+focus #88/drill");
+  it("names a unit by its number", () => {
+    // The server finds it by that alone from inside it, and "Rig 1" names no number (53a B-080).
+    expect(buildStationCommand("+focus", "Rig 1 (#88)", "drill")).toBe("+focus #88/drill");
+    expect(buildStationCommand("@station/handoff", "#88", "drill")).toBe("@station/handoff #88/drill");
     expect(buildStationCommand("+focus", "Rig 1", "drill")).toBeNull();
     expect(buildStationCommand("+focus", "Rig 1 (#88)", "drill/x")).toBeNull();
-    expect(buildReleaseFocusCommand(false)).toBe("+focus/release");
-    expect(buildReleaseFocusCommand(true)).toBe("+seat/leave");
   });
 
   it("silences only read-only quarters/billets queries and never silences mutations", () => {
     expect(isBackgroundUiQuery("+home")).toBe(true);
     expect(isBackgroundUiQuery("+guest")).toBe(true);
+    // The trade window still asks for it.
     expect(isBackgroundUiQuery("+stations")).toBe(true);
-    expect(isBackgroundUiQuery("+focus")).toBe(true);
+    expect(isBackgroundUiQuery("+focus")).toBe(false);
     expect(isBackgroundUiQuery("+relay")).toBe(false);
     expect(isBackgroundUiQuery("+relay/receipts")).toBe(false);
 

@@ -572,6 +572,9 @@ impl SalvageClaim {
     ///   `entitlement_at_attach` and the supplied [`SalvageEvidenceRecord`] (`Q-S4`, `Q-S13`);
     ///   vacating an unlawful recovery requires party standing (`prior_owner`, `unit_owner`,
     ///   or `landholder`, `P2-MOD-27`).
+    /// - `answers_for_title` is the host's word that the challenger answers for the prior title
+    ///   beside `prior_owner`, as each member of an organization does (`Q-41-28`). It gives
+    ///   them the prior owner's party standing.
     /// - [`ContestGround::DefectiveProcedure`] requires party standing (or an unnotified
     ///   answerer filing their own `unnotified:<id>` defect) and a non-empty `defect_code`.
     /// - [`ContestGround::SuperiorSpecificRight`] requires party standing and is valid if
@@ -584,10 +587,12 @@ impl SalvageClaim {
     pub fn contest(
         &mut self,
         challenger: ObjId,
+        answers_for_title: bool,
         ground: ContestGround,
         filed_at_real_s: i64,
     ) -> Result<&SalvageContest, SalvageError> {
         let claim_id = self.id;
+        let has_standing = answers_for_title || self.has_party_standing(challenger);
         if challenger.0 == 0 {
             return Err(SalvageError::InvalidObjectId("challenger"));
         }
@@ -630,7 +635,7 @@ impl SalvageClaim {
                     });
                 }
                 if !self.entitlement_at_attach.is_lawful() {
-                    if !self.has_party_standing(challenger) {
+                    if !has_standing {
                         return Err(SalvageError::ChallengerLacksStanding {
                             claim_id,
                             challenger,
@@ -647,7 +652,7 @@ impl SalvageClaim {
                     .strip_prefix("unnotified:")
                     .and_then(|id| id.parse::<u32>().ok())
                     == Some(challenger.0);
-                if !self.has_party_standing(challenger) && !self_unnotified {
+                if !has_standing && !self_unnotified {
                     return Err(SalvageError::ChallengerLacksStanding {
                         claim_id,
                         challenger,
@@ -663,7 +668,7 @@ impl SalvageClaim {
                 contract_id,
                 obligor,
             } => {
-                if !self.has_party_standing(challenger) {
+                if !has_standing {
                     return Err(SalvageError::ChallengerLacksStanding {
                         claim_id,
                         challenger,
@@ -1782,7 +1787,7 @@ impl SalvageClaimBook {
         self.claims
             .get_mut(&claim_id)
             .ok_or(SalvageError::UnknownClaim(claim_id))?
-            .contest(challenger, ground, filed_at_real_s)
+            .contest(challenger, false, ground, filed_at_real_s)
     }
 
     /// Adjudicate and settle a [`SalvageClaim`] (`Q-S2`, `Q-S13`–`Q-S15`, `Q-R1`).
@@ -2496,6 +2501,7 @@ mod tests {
         };
         let displaced = legacy.contest(
             unit_owner,
+            false,
             ContestGround::DefectiveProcedure {
                 defect_code: SmolStr::new("pin_missing"),
             },
@@ -2655,6 +2661,7 @@ mod tests {
         };
         let officer_contest = org_claim.contest(
             org_officer,
+            false,
             ContestGround::DefectiveProcedure {
                 defect_code: SmolStr::new("unnotified:33"),
             },

@@ -122,7 +122,7 @@ touches the third and B-535 the seventh.
 | Fault | Where | Goes with |
 |---|---|---|
 | **`@vault/close` does not see goods.** A full locker or a ship's hold counts as empty. Two presses close it, then nothing in it can be moved or sold, and only staff can open it again | `vault_close:4461` in `crates/mush-economy/src/commands.rs` | CL.48, as its first pull request, before CL.28c |
-| **`@op/join` refuses every player's ship.** It asks who controls the object, and a ship belongs to the owner of the content | `may_commit_unit:139` in `crates/mush-campaign/src/commands.rs`; `T/port/hull.rs:12` | Q-53-36, CL.45a |
+| **`@op/join` refuses every player's ship.** It asks who controls the object, and a ship belongs to the owner of the content | `may_commit_unit:139` in `crates/mush-campaign/src/commands.rs`; `T/port/hull.rs:12` | Q-53-36, the pull request after CL.45b (§3.16) |
 | **To activate an operation reserves money that nothing names,** neither the second press nor any command (against Q-53-7) | `render:181` in `crates/mush-campaign/src/render.rs` | CL.45a, CL.55a |
 | Unity writes DECLARED on every operation in the list, also on one that is running or over | `TacSimEconomyPanels.cs:10971` | CL.55a |
 | A taken seat shows Activate to everybody to whom it was offered. After a restart of the server even the one who took it is refused, and each press pages staff | `seat_list:373`, `seat_activate:551` in `crates/mush-campaign/src/seatcmd.rs` | CL.45b, CL.58 |
@@ -194,10 +194,10 @@ client reads its text any more.
 | 29 | Restored hulls for sale | `E:7161` | `U:6235` | — | `port.operations` `used_hulls` | section | CL.37 |
 | 30 | Sorties, two desks that read the same lines | `E:5918`, `:11534` | `U:4659`, `:10048` | — | nothing yet | deleted | CL.30 |
 | | **Party and field** | | | | | | |
-| 31 | Party | `squadAndLog.ts:95` | `TacSimSquadAndLogParser.cs:94` | raw | `party` | feed | CL.38a |
-| 32 | Field, marks and the void offer | `fieldAndRigs.ts:151-169` | `TacSimFieldAndRigsParser.cs:75-141` | raw | `port.operations` `active_fields` | fields | CL.38a |
-| 33 | Rigs | `fieldAndRigs.ts:180-200` | `TacSimFieldAndRigsParser.cs:95-165` | raw | `port.operations` `rigs` | fields | CL.38a |
-| 34 | Billets and station handoff | `quartersAndRelay.ts:81`; `E:11485` | `TacSimQuartersAndRelayParser.cs:86`; `U:9927` | raw | `port.operations` `stations` | section | CL.38a |
+| 31 | Party | — | — | — | `party` | feed | CL.38a, built |
+| 32 | Field, marks and the void offer | — | — | — | `port.operations` `active_fields`, `open_fields` | fields | CL.38a, built |
+| 33 | Rigs | — | — | — | `port.operations` `rigs` | fields | CL.38a, built |
+| 34 | Billets and station handoff | `E:11485` | `U:9927` | — | `port.operations` `stations` | section | CL.38a, built in the Squad windows. The second desk for it, in the trade window, still reads text |
 | 35 | A rig's posture, cab and loans | `E:9891-9902` | `U:8573-8605`, `:8732` | — | `port.operations` `rigs` | fields | CL.38b |
 | 36 | Captives aboard | `E:9906` | `U:8609` | — | `port.fleet` `captives` | section | CL.38b |
 | 37 | Pilot condition | `E:6310` | `U:4966` | — | `port.fleet` `crew_status` | fields | CL.38b |
@@ -295,10 +295,10 @@ The number after a function's name is its line.
 2. **A query holds a read context and no `Ctx`.** A function that takes `Ctx` only to read must first take
    `&impl Reads`. `read_held_in:2875` and `read_pool_in:2973` in `T/port_tick.rs` are the models.
 3. **Every gate has a row in one table.** A test of the unit runs the command behind each gate in the same world and
-   compares its refusal with the blocked text. The tables are `bay_gates.rs`, `operations_gates.rs` and
-   `people_gates.rs` in `crates/tacsim/tests/support/`, those of `port_feed_gates_jobs.rs` and
-   `port_feed_gates_finance.rs`, and `HELD_BY_A_TEST` in
-   `port_feed_rules.rs`, both in `crates/tacsim/tests/domain_economy/`. The last one names the test of a gate that has
+   compares its refusal with the blocked text. The tables are those of `gate_table.rs`, `bay_gates.rs`,
+   `operations_gates.rs` and `people_gates.rs` in `crates/tacsim/tests/support/`, those of `port_feed_gates_jobs.rs`
+   and `port_feed_gates_finance.rs`, and `HELD_BY_A_TEST` in `port_feed_rules.rs`, the last three in
+   `crates/tacsim/tests/domain_economy/`. The last one names the test of a gate that has
    one of its own, in any crate. `every_gate_of_a_sample_is_in_the_table` in `port_feed_rules.rs` reads them all: a
    `can_` or `may_` key in a sample file must be in exactly one of them.
 
@@ -338,10 +338,17 @@ what a login sends, a dozen feeds and 50 packs at the web's pace, with none refu
 contracts and orders, and a count of the records that each feed reads. It counts reads and not time.
 
 **As built.** The test pulls all seven port feeds, for a captain and for somebody with no business. Rig leases have an
-index by pilot too, debts one by party that has the finished ones last, and the register one of its rigs. `port.network`
-reads none of the records that the test counts, so of that feed it says nothing. These still read more than their
-reader has now:
+index by pilot too, debts one by party that has the finished ones last, and the register one of its rigs. Every section
+of later units is in the test too. The cost of a section that is null is not measured, so the test names those that
+are. Five are null for everybody there: `berth`, `simulator` and `simulator_history`, because
+nobody stands at a berth or a simulator, and `core_shop` and `end_user`, because that world has no launch. The last two
+have a test of their own in the world that has one, `a_pull_of_the_shop_does_not_read_the_dies_it_sold`: the shop looks
+for a die it can sell in its agent's stock, and no longer in the certificates of all dies that were ever cut. Of
+`port.network` the test counts only what the two relay sections read, so of the other sections of that feed it says
+nothing. These still read more than their reader has now:
 
+- *The fitting shop* keeps its offers and orders in memory for good, and `core_shop` goes over them all. No test counts
+  that.
 - *The board of `port.jobs`* reads every contract that Occator is a party to, the finished ones too, for each survey on
   offer: a finished survey takes the offer off the board, and only the contract says so there.
 - *Staff* act for every organization, so to find the ship that they command takes a walk of the whole register. With
@@ -475,6 +482,37 @@ use it (`import:240` in `T/launch/registration.rs`). It stays a typed command.
 **Test:** `domain_economy/in3_order_contract.rs` for a quote of 3 against three quotes of 1, `in10_pools.rs` for the
 next purchase, `domain_field/ex2b_core_resale.rs` for the offers, `domain_field/m8_end_user.rs` for the register. The
 tests of `T/minds/market_commands/` for each new act, once as a person and once for an organization.
+
+**As built.** The rules for a client are in the feed page, under
+[the works and the yard](../interface/08-panel-feeds.md#the-works-and-the-yard) and
+[the fitting shop](../interface/08-panel-feeds.md#the-fitting-shop). It differs from the table above in this:
+
+- `fund` stands in the row of the recipe that the client names, beside its `quote`, and not in `facilities`: its
+  price is the price of one recipe. `recipe` cuts the list to that one, so a quote does not send the menu again.
+- The daily cost of a facility left `facilities`. It is the operator's own cost, and no command tells it.
+- `bill[].private_offer` is the word `offer` in `next_purchase`, because a good can also be one that no ask offers
+  yet: then the first press lists it for the player, and the second buys it. Each line of a bill has a gate of its own.
+- A buyer who was short of credit was told that nobody sells the good. Now they are told that they are short.
+- `commission` has `is_done` and not the yard's inner `step`. The hull is named only while she is titled to the one
+  she was built for.
+- The offers of cores are found through a book of whom they name, kept in RAM. `object_id` of an offer is what the
+  commands take: the hull when she is sold with her core.
+- The number of `orders` also goes up when the works finds an order in another state than at its last look, so bought
+  goods and the start of the work are told, with some seconds' delay. No write of the contract tells either. The
+  record of a hull (`put` in `T/port/commission.rs`) counts too: the order is closed before the yard lays her up.
+- `mind.holdings` answers for an `organization` with the acts that the command takes `org=` for, and no others. Its
+  `offers` are those of licenses. The offers of a filed mind's charter (`+minds/charter/accept`) are not in it: the Roll
+  finds them by the filed number alone, so a list of them needs an index there. The seller is in none of them, as in
+  the command.
+- `mind.market` takes `organization` too, and its `own` is then the quotes that the reader made for that one, and all
+  of its purchases that wait. Another member's quote is not there, because only its maker can pay it.
+- The list of `offers` in `mind.holdings` passes over licenses whose offers have all expired. `more_offers` is also
+  true when the read had to end before the last license.
+- **The server and the gateway speak IPC 16**, because an older server cannot read the new requests.
+- The market's own read `mind_market_commands` is version 4, with two new kinds of question. The snapshot of what the
+  market registers (`ct0_registration.snap` in `T/composition/mind_commerce/`) was written again for it: seven lines, its
+  name in six places and its description in one.
+- **Still to do:** the terminal's market screen sends no `organization` yet.
 
 ### 3.7 CL.24 — `port.jobs`
 
@@ -611,6 +649,30 @@ in this:
 - **`recall::mining_hull_of` says again what `coop::mining_hull` says,** because another unit held `coop.rs`. The second
   should become one line that calls the first.
 
+**Parts c and d as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#salvage-and-fields). They differ from the table above in this:
+
+- **`parties[]` goes to the leader of a party and to nobody else in it.** `+field/mark` tells the letters to a leader
+  alone, and `+field` tells the others how many there are.
+- **`can_mark` is on each row of `parties[]`,** and null for the leader's own, because the command takes one letter.
+  Somebody who leads a party in two fields marks in the first. For the parties of the other field it is false, with a
+  text of its own.
+- **The server's copy of the marks has the ones that a field opens with too,** and after a restart it is read back out of
+  the field's snapshot. A copy of only what `+field/mark` sent would have shown "no mark" for the party over which the
+  field opened.
+- **`void_offer` is beside the rows,** because the field is over by then. It has a `change_count` as well. The changes
+  that a void cancels can be of two people, the leader and whoever organized their party, and `changes[]` has the
+  leader's own alone.
+- **`open_fields` no longer says when a field opened** (Q-53-32). Everybody who asks reads the row. The rule is one
+  function, `may_know` in `open_fields.rs`.
+- **A hint goes by what the reader's own row shows,** and not by who has a part in the record. A custodian does not hear
+  that evidence was handed to somebody else, and one side of a field does not hear that a unit of the other left it. So
+  the server keeps what it told last, by site and by reader, in memory.
+- **A field that opens at the site changes `can_file` and `can_contest` without a hint of `salvage`.** Those with
+  something there get one of `open_fields`.
+- **The next command closes a void offer without a hint.** It is the player's own act, and the client asks again after
+  each of those.
+
 ### 3.10 CL.27 — `party`
 
 New file `crates/mush-party/src/panel.rs`. The crate needs `mush-proto` as an ordinary dependency. Its `Cargo.toml`
@@ -652,7 +714,7 @@ would tell them. New sample file `party.json`.
 | **a. `my_orders`** (new) | the reader's orders, the newest first: `state` `open`, `paid` or `settled`, `contract_id`, good, quantity, price, total | `orders:1657` in `crates/mush-market/src/commands.rs` | `open_quotes` drops an order when it is paid, so it would vanish before the goods land. Paid ones do not go in there: a client in use reads each row of it as open |
 | **a. Debts** | `in_debts`; for a charge that repeats, "taken from your account when it falls due" | `owed:1386`, `payable:1418` in `T/surface/retrieval.rs` | §1.3 |
 | **b. Co-op** | `in_force`, `title_is_own`, `can_buy_out`, `can_release` with what is forfeited | `live:998`, `release_cmd:671` in `T/port/recall.rs`; `titled_to:649` in `coop.rs`; `plan_buyout:331` in `buyout.rs` | B-532 |
-| **b. `coop_offer`** (new) | stake, share, buyout, free ships, the ship's class and hold, `can_enroll` | `terms_lines:1223`, `free_hulls:888`, `plan_enrolment:1476` in `T/port/coop.rs` | |
+| **b. `coop_offer`** (new) | stake, share, buyout, how long a ship may lie idle, free ships, the ship's class and hold, `can_enroll` | `terms_lines:1223`, `free_hulls:888`, `plan_enrolment:1476` in `T/port/coop.rs` | |
 | **c. Contracts** | `parties[]`, `accepted_by_you`, what the reader pays and gets, the extended deadline, a party's own staff-only contract | `contract_show:5093`, `may_view_contract:129` in `contract_live.rs`; `effective_deadline:1396` in `contract.rs` | B-533, B-536, B-537 |
 | | `can_accept`, `can_dispute`, `can_agree`, `can_cancel`; `conditions[]` {`number`, `text`, `is_met`, `can_attest`} | `contract_accept:2280`, `contract_dispute:3570`, `contract_agree:3609`, `contract_cancel:4028`, `contract_attest:3128` | `number` counts from 0, as the command does |
 | **c. Obligations** | `can_advance`, `can_reinstate`, `can_cancel` | `obligation_advance:5631`, `obligation_reinstate:5767`, `obligation_cancel:5599` in `crates/mush-economy/src/commands.rs` | for the creditor; the clients offer them to the debtor |
@@ -676,9 +738,7 @@ this:
   is refused.
 - **`obligations` is marked by `ObligationChanged`,** which the economy emits when the kind of the status changes. A
   charge that is taken again, one that is missed again, the arrears that grow with it, and a new rate change no kind,
-  so nobody is told. **Part c must tell of each write of an obligation** that changes its amount, its `missed_total`
-  or its `next_due`, with an ear in `put_obligation` beside the event, or the inbox and the canon would have a line
-  for each payment. Until then the feed page says when a client asks again.
+  so nobody was told. Part c tells of each write.
 - **A side's latest price is that of a house's listing on the board,** and not that of the last week: a house in
   arrears records none though its bid stands, one that is sold out records its weeks, and `weekly_step` records a bid
   with the premium of the week though it leaves one at a steady factor as it was posted. `+market/history` prints that
@@ -695,8 +755,84 @@ this:
 - **The web and Unity history tabs ask for the port here alone.** The venue that a player picks beside them is of the
   public depth, which shows another port's bulletin.
 - **Of part b,** `in_force` is in (B-532). **Of part c,** the contracts have their parties, who has accepted, the
-  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537). `conditions[]` and
-  all the gates of contracts and obligations are still to do.
+  reader's money, the extended deadline and a party's own staff-only contract (B-533, B-536, B-537).
+
+**Part b as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-co-op). It
+differs from the table above in this:
+
+- **The offer is for everybody,** as `+coop` is, and not only for one who never signed: a captain whose charter ended may
+  sign again. `pays_stake` says whether the reader would get the stake, which an account gets once.
+- **`can_enroll` asks what `+coop/enroll` asks of any name,** the debts of the reader first. The command checks the name
+  itself when it is typed.
+- **The class and the hold are those of the ship that is next,** which can be a refitted one. They are null when none is
+  free.
+- **How long a ship may lie idle** before the Co-op takes her back is `dormancy_utc_secs`, a cost of joining that `+coop`
+  states too. It is the window that the recall itself goes by.
+- **What is forfeited** is the reaction mass and the crew-days aboard, `release_forfeits`. It is null once the charter
+  is over, because her hold is somebody else's then.
+- **`coop` is marked in `put_enrolment`,** and also when the lease changes its state, because a dispute writes nothing in
+  the books and `in_force` goes by it. A sale of a ship that was bought out is not told.
+- **The readiness report is in two:** `desk_readiness` has the lines that can close the desk, and a feed can ask it.
+  `readiness_in` adds the mills and the dispatchers, which never close it.
+- **Free ships are looked for among what the Trust owns.** They were looked for in the register of every ship that a
+  yard has built, so the offer cost more with the age of the world.
+
+**Part c as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-treasury).
+It differs from the table above in this:
+
+- **The gates are in the economy,** in `crates/mush-economy/src/gates.rs`: each asks the check that its command asks,
+  as somebody who has a world and no `Ctx` (`Asks`). `can_accept` also asks the engine whether it would post the
+  escrow, so it counts the money, the grant's limit and the room for a request. An account that needs signatures is no
+  reason against it.
+- **`can_decide` is two gates,** `can_approve` and `can_deny`: one who has signed can still deny.
+- **A request keeps what each account pays and whom the plan names** (`debits` and `payees` of `ApprovalRequest`). One
+  that is stored without them reads as one that does not say. The payee of `@econ/pay` is the number that the payer
+  typed. Its owner is named only to a reader who may look at that account, or a payment to any number would tell whose
+  it is. A debt that falls due, or a hold that is captured, has a number that the payer did not type. It is told only to
+  that reader, as `@obligation/show` has it.
+- **`needed_count` is of each account** and not of the request, because a payment can need signatures on two.
+- **`holds` has only what still stands,** so it has no `state`. Two indexes find it by account and by the two sides.
+- **`may_spend`** asks for the smallest sum. It has no text: `@econ/pay` hides what it refuses.
+- **Whoever shows a record hears of each write of it** (`on_written` of `EconomyObserver`), beside the events, which tell
+  of a change of state and go to the inbox and the canon. It gets no `Ctx`, so it can post nothing. An approval has no
+  event of its own. A closed action (a purchase of a license or a core, a fitting, a filing) installs its money with its
+  own commit, so the economy tells of those transactions when that commit is announced (`tell_posts`). An offer to renew
+  a license has no transaction, and is told of when it is paid.
+- **`credit` and the balance in `port.trade` have one mark between them,** in `panel_marks.rs` (CL.19b), which goes by
+  that same word on each write of the player's own account. So a freeze is told too.
+- **A port's fine has the namespace `tacsim.debt.fine`** and the cause `port_fine`. One that was levied before stays a
+  `charge`.
+- **A fact that only some may read** is "a restricted external fact" in `conditions[]` to everybody. Whether the reader is
+  one of them can be asked only by a command.
+- **Every signature that counts, and every gate, is asked again at each pull.** A pull reads no hold, request or debt that
+  is over.
+
+**Part d as built.** The rules for a client are in
+[the feed page](../interface/08-panel-feeds.md#the-goods-in-the-vaults). It differs from the table above in this:
+
+- **A lot is the word that the commands take,** in `lot`, as in the bay.
+- **Who reads what** is `may_view_vault_by_right` of the economy, which `@inv/show`, `@inv/lots` and `@vault/show` ask
+  too (`may_view_vault`). Staff may look into every vault, and have in their list what is theirs by right. `+locker`
+  tells only of the asker's own.
+- **The lots come by the index of CL.18 alone.** Where a walk would be needed, because the index is behind, the list
+  says that a record does not read.
+- **The gates are one function with the commands,** `check_lot_act` in `crates/mush-inventory/src/commands.rs`. The
+  commands asked before whether the lot is in reach and divides. They now ask also whether somebody holds it, whether
+  something would be left of it, and whether it was split and merged too often, and say so at once. They found that out
+  only when the act was prepared, with the same words. What only the preparation can see is not in the gate: the room of
+  a pool, a vault that is full of lots, and what the industry's own refit and core protocols have reserved.
+- **`can_merge` is null for a lot without another to merge it with.**
+- **A command on a lot can name the first 64 vaults that its actor may take from,** and staff may take from all. So a
+  gate of theirs says no in a vault of their own that comes later, as the command does. For anybody else the feed asks
+  only the vaults that it lists.
+- **The inventory tells whose lots changed** (`LotWatch`), and not `ActionStateChanged` as §4 has it: the index knows
+  where a lot lay before the commit and where it lies after. So the keys that a feed read need no keeping for this
+  section. A pool that changes alone is no news here. `ship` and `locker` of `port.trade` show pools too, so they
+  ask `changed_places` of the same crate (CL.19b).
+- **That a vault changes hands or its status is not told.** CL.48a adds the event for it, and has to mark `lots` with
+  `vaults`.
+- **Not in it:** `can_recover`, which is CL.48a's. A list of more than 192 lots is cut, and `@inv/lots` pages through
+  the rest.
 
 ### 3.12 CL.29 — `port.network`, the ticket and the scene
 
@@ -795,8 +931,8 @@ same store as the port feeds (CL.20).
 
 **A flag may cover less than the command checks, for two reasons only.** The rest of the check would build something or
 needs the act itself: `can_build`, `can_watch`, `can_replay`. Or the rest would give away what the command tells only to
-somebody who tries: `can_activate` and `can_lock` (§3.16), `can_discover` (§3.18). The table test names each of the six.
-The window shows the sentence when the server refuses all the same.
+somebody who tries: `can_activate` and `can_lock` (§3.16), `can_discover` and `can_refit` (§3.18). The table test names
+each of the seven. The window shows the sentence when the server refuses all the same.
 
 **A frame also speaks by what it stops saying, and by when the hint comes.** So a row that ends because of somebody
 else is held against the same question as a field: may this reader know that it happened? The order to wait for
@@ -955,6 +1091,65 @@ their row names nobody. `e7c10.rs` for b: the driver, somebody else to whom the 
 that is not at its place yet, and an offer that lapses while its seat is driven: the row stays, with `can_leave`. For
 the captain's ship: she is committed, she stands in the muster, and her next captain withdraws her.
 
+**Part a is built, 2026-12-23, with these differences:**
+- **The captain's ship is not in it.** The table in §1.3 names CL.45a for it. The list in §7.1 and the text above make it
+  a pull request of its own after part b, because it needs `crates/mush-composition/` and writes in the files of b.
+- `terms` has `other_readers` too. A visibility keeps the defenders of the time when it was set, so somebody who was
+  taken off the list still reads the notice, and no command said so.
+- `@op/terms` takes any number for a side or a defender. So a name in `terms` is null when the reader could not learn it
+  otherwise, or a declarer would read the names of hidden things by counting.
+- `can_activate` of an operation covers the money too: `may_place_hold` in `crates/mush-economy/src/api.rs` asks what the
+  placement of the hold asks. It leaves out the approval that an account's own rule can ask for, because the act itself
+  files that request.
+- `@op/activate` did not keep that request: it answered that the account could not fund the bond, and a refused command
+  writes nothing. It now says the number of the request, that nothing is reserved, and to use the command again once the
+  request is approved. When the economy keeps no more open requests of that player or for that account, it says that.
+- `can_declare` covers a full world too. The mint could not make room when one finished operation still had a driven seat
+  and another could go. It can now.
+- An operation that is being settled refuses to be conceded with a sentence of its own. The old one said that staff had been
+  told why, which was not so.
+- `@op/full` prints the terms on one line for whoever may set them, and the amount of the bond and who gets it on the
+  line of the bond, where both clients already show it. The answer of `@op/activate` names them too.
+- Of a notice the feed does not say that the operation is over, and neither does its place in the list: there the end of
+  the window decides, and not the state.
+- An operation that leaves the list because 64 newer ones are over is not hinted.
+- The hidden organization that declared a public operation keeps its number and loses its name. `@op/show` prints that
+  number to everybody already.
+
+**Part b and the captain's ship are built, 2026-12-23, with these differences:**
+- **They are commits of one branch, and the ship is one of its own.** The rule is `helm_holder` in `T/port/coop.rs`,
+  which the bay and the field ask already, so nothing changes in tacsim. `CampaignLink` hands it to the
+  campaign. The three places ask one function, `commands` in `crates/mush-campaign/src/captain.rs`.
+- **An organization's ship has a captain only from the filing of a passage until she docks,** by that same rule. So
+  nobody but staff can commit one that lies in port with nothing filed, and a pilot who has docked her reads the plan no
+  more. The declarer can always take her out.
+- **A seat that was driven at a restart is open again too.** `+seat/accept` took only one that was not activated yet.
+- `+seat/activate` on a seat whose taker is forgotten says to accept it again, and pages nobody.
+- To activate the seat that one drives already is refused. Before the tick had seen it driven, the command said the
+  same words and counted as done.
+- `+seat/activate` asks first whose the seat is. Somebody else read "You are already driving that seat." of a driven one.
+- **A seat that somebody gave up, or that was revoked, leaves the list.** It read as free, and nobody could accept it.
+  The commander offers another.
+- An offer whose operation is over cannot be accepted. The tick ended such a grant within a quarter of a minute.
+- `+seat/list` keeps its line for each seat, because both clients read it until CL.58, and has the rest in a second one.
+- The muster is asked for by the number of the operation, and is null when there is none that the reader may see. It
+  counts at most 64 stations, and those of the reader's units alone, so that others do not push theirs out.
+- `can_lock` leaves out one thing more: that somebody took a seat and does not drive it yet. The lock is refused then,
+  because nobody can say whose seat it will be.
+- A seat of an operation that a player may not read stays hidden from them, as before, also when `to:` names them. An
+  operation that was just declared is one of those: only its declarer reads it.
+- **A locked roster keeps the seats that were driven when it was locked.** A restart would else end each of them for
+  good, because a lock is never opened. Whoever takes one up again must have no other station on the roster by their
+  account, which is what the lock made sure of, and no other of those seats, or the first to come back could take them
+  all. The lock notes which seat was driven at each station, because two may be taken at one. A lock that is set again
+  counts the seats that are taken then.
+- **Whoever lost their connection and comes back can activate their seat again.** The epoch of a grant that the tick had
+  seen driven refused them until somebody revoked it, so no gate compares it any more: the focus says who drives.
+- The tick notes a seat as driven only when somebody drives it. The lease of its NPC, by which it went, outlives a
+  restart and every driver.
+- A driven seat whose offer lapsed was ended by the tick at a station of several channels. It stays now, as this section
+  wants.
+
 ### 3.17 CL.46 — `build`
 
 New file `crates/mush-worldgen/src/panel.rs`. The feed `worldgen.draft` is something else: it is pushed to staff who
@@ -975,6 +1170,28 @@ use `@gen`. Functions are in `proposal.rs` of that crate, or in `hydrate.rs` of 
 
 **Test:** `crates/mush-worldgen/tests/plan.rs`: a proposal that failed, one with a question that holds a dash, and one
 of another player.
+
+**Built 2026-12-24, with these differences:**
+- **`can_answer` is in the row of each question,** and not in that of the proposal. To answer again is a round of
+  feedback, and the first answer is none, so two questions of one proposal can have two answers.
+- **The list has no `pack`, `changes`, `findings`, `questions` or `feedback`,** which are null there. The rows of
+  `changes` say what each entry becomes, and leave out what stays.
+- **A place has an `id` too,** the word that `+build/place` takes for it. The command looks for a region, a locality and
+  then a neighborhood of the name, so a name alone can miss.
+- A request has `ticket_id` too, because the words of a reviewer who wants changes are in that ticket and nowhere else.
+  A proposal has `from_pack`, or what staff propose from a pack would have neither a kind nor a brief. `+build/status`
+  and `+build/show` print both.
+- **A proposal that nobody touched for a week does not count in `places`.** `+build/place` drops those of everybody
+  before it looks, and only a new proposal does that. With one site for the whole world, one forgotten proposal would
+  have kept the button off for all players for good.
+- The header has `max_brief_bytes` 4,096 and not the 8,192 of `MAX_BRIEF_BYTES`: each request of `+build/place` goes
+  through `mush-atlas`, which takes no more.
+- Staff read only their own here too. `+build/show` reads them everybody's.
+- The check that an old staff proposal is built by somebody who is still staff comes before the look at the ground now.
+  Somebody who may not build it could turn it from ready to "needs work" by trying.
+- An answer or a feedback that the proposal cannot take is refused for that before its length is looked at.
+- A request that leaves the list because 64 newer ones are over is told as well.
+- `gated`, which writes a flag and its reason, moved from the `campaign` feed to `panel_wire.rs`.
 
 ### 3.18 CL.47 — `port.network`: the relay foundry, the relief cruiser, the Isidis operation
 
@@ -1005,6 +1222,60 @@ no frame, by whoever starts first.
 **Test:** the tests in `T/relay_foundry.rs` for a, with an official, the owner of a pair and a stranger. The stranger
 stands at one end of a finished pair, and the other place is not in their frame.
 `domain_economy/op7_operation.rs` for b, through the notice, the window and the result.
+
+**Part a is built, with these differences:**
+- `order_id` is `work_order`, the word that the commands take. The number has 64 bits, and a JSON number loses its end.
+- `mount_here` is a list, `mounts_here`. Halves of several pairs can stand in one room, and each has its Discover.
+- A pair has two states, `to_collect` and `collected`, and each half says `is_installed`. A half can be sold, so a pair can
+  have two owners. A state of the whole pair would tell one of them what the other did.
+- So a pair is in the list of everybody who has it to collect or holds the title of a half of it, with their own halves
+  alone. `can_collect` is null once it is collected. Staff read only their own, though each command takes them for the owner.
+- **`is_relaying` is not for everybody.** `+relayfleet` does not print it. The other half of that pair stands at the Lunar
+  dock, where everybody can look at it. While the pair is aboard it goes to those who act for the Fleet or may know of
+  the link, by `discoverable:136`.
+- `can_refit` leaves out that the registry is full, because that tells how many private pairs there are. It is the seventh
+  flag that covers less than its command (§3.13). `refits` has rows for the cruiser's commander alone.
+- When the relay registry does not agree with the world, the commands said which pair is at fault. Now they say that it
+  needs repair, and the log has the rest.
+- **The commands give one answer now** to a number that nothing has and to somebody else's half: `/discover`, `/install`,
+  `/collect` and `+relayfleet/refit` did not. `/load` and `/unload` did already. `/discover` takes a half only when `look`
+  at its mount shows it, or a number could be tried for a hidden one. It also took the number of the other half, which
+  told whoever tried it which number that is. `/refit` asks for the command of the cruiser first.
+- `/claim` refuses an order whose pair is claimed already. Before, the repeat stayed among the proposals, and the next
+  claim of somebody else sent the first owner a hint.
+- `/load` says of a full bay what `+tv/lease` says of it.
+- A discovery gives the owner no hint, and changes nothing in their row.
+- The gates are rows of `gate_table.rs`, and `port_feed_gates_match_the_commands` in
+  `crates/tacsim/tests/domain_world/port_feed_gates_relay.rs` holds them to the commands. There is one such test for
+  each group of sections, and not one for all (§3, rule 3).
+- One new sample file, `port_network_foundry.json`.
+
+**Part b is built, with these differences:**
+- `outcome` is null until the operation is decided. While it settles the campaign can still abort it, and the arm at
+  Isidis waits for the same reason (doc 50b, item 4). `+operation` calls it decided already then, and when it has no outcome
+  yet it says that nothing changed at Isidis. That is a fault of the page, and it stays for now.
+- `holder` is `side`, `name`, `since_ic` and `terms_text`. `outcome` and `side` have the words of the record, `republic`,
+  `freeport` and `none`.
+- `for_operation` is the number of the operation, and null on every other job. The tag in the text of the board asks the
+  same function.
+- A row of `work` is a row of the board with the port of that board on it. The jobs come from the records of the Freeport's
+  arm, without the board of any port, and are ranked as the board is.
+- The page says of each escort where to take it, but `+escort/accept` takes one from anywhere. So `can_take` can be true
+  there from another port. A haul says no, and where its goods wait.
+- `bid` has the buyer and the good too, which the page names. `work` is empty and `bid` null once the window closes, as on the
+  page.
+- `can_sell` is for a sale of all that the bid takes, `+market/sell <listing_id>=all`. `bid_take` covers half of what that
+  command checks. So the checks of `sell_into_bid` up to the contract left the act, and `may_sell_all` in
+  `crates/mush-market/src/trade.rs` asks them all. Then it asks `may_offer_contract` in
+  `crates/mush-economy/src/contract_live.rs` what the offer of the contract asks first: is the economy frozen, or have the
+  seller or the buyer as many contracts as it allows? Last it asks whether the account of a house has room for one more
+  escrow. It cannot know of an act of the reader's that has not settled.
+- They read by a trait of their own, `Reads` in `crates/mush-inventory/src/reads.rs`, because the market has no edge to
+  tacsim, where the other one is.
+- `past` has the newest first, and the operation that is on or was last is not among them.
+- The gates are rows of `gate_table.rs`, where a step `*haul` of a path takes the rows of one `kind`.
+  `port_feed_gates_match_the_commands` in `domain_economy/op7_operation.rs` holds them to the commands, and the rest of the
+  section to the page. One new sample file, `port_network_isidis.json`.
 
 ### 3.19 CL.48 — assets, vaults and unit grants
 
@@ -1149,7 +1420,8 @@ changed for this reader.
 2. **The mark is made where the record is written,** beside the single writer (the table below). That writer knows
    whose record it is. A crate below tacsim does not know tacsim's sections. For its records tacsim listens to what
    that crate already tells: `ActionStateChanged` for goods, and an `EconomyObserver` for money
-   (`on_economic_event:52` in `crates/mush-economy/src/observer.rs`).
+   (`on_economic_event` in `crates/mush-economy/src/observer.rs`). An account or a hold is told of beside it, by
+   `on_written`, on each write.
 3. **A hint is itself a fact.** Who gets one is decided by the function that decides who reads the row. The sender of
    an order gets none when it arrives, or the leak of B-482 is back.
 4. A tick once a second **(provisional)** sends one keyframe to each reader with a mark. It holds every revision of
@@ -1163,6 +1435,7 @@ changed for this reader.
 1. Keep, for each section, the frame and its revision.
 2. When a hint shows another number than the one held: if the section is on screen, ask for it. If not, mark it old.
    Compare for "different" and not for "larger".
+   One section is asked for on a hint also when it is on no screen: `active_fields`, for the void offer (CL.38a).
 3. **Ask at four moments and no other:** when a tab opens, right after the player's own act, on a hint, and once when
    a time on screen has passed. There are no timers.
 4. An act that ends in a later tick, such as a purchase or a bay job, is shown by its hint.
@@ -1174,16 +1447,17 @@ changed for this reader.
 |---|---|---|
 | `port.fleet/hulls` | `put_voyage:3229` in `T/store.rs`, which every stage of a clearance and a launch goes through; `boundary:96` and `arrived:176` in `T/composition/sim_routes.rs`; each place in `T/space/` that puts her into `free_flights` or takes her out; `launch_hold:4432` in `voyage.rs`, which writes no record | whoever may see the hull |
 | `port.trade/ship`, for the voyage | the same places | everybody aboard, and whoever has her as their `ship` |
-| `port.trade/ship`, for the hold; `/locker`; `port.finance/lots` | `ActionStateChanged` for `inventory_pools` and `inventory_lot_tally` | who may view her stowage; the locker's owner; who may view the vault |
+| `port.trade/ship`, for the hold; `/locker` | `ActionStateChanged` for `inventory_pools` and `inventory_lot_tally` | who may view her stowage; the locker's owner |
+| `port.finance/lots` | the index of the lots by place, `LotWatch` in `crates/mush-inventory/src/places.rs` | who may view the vault |
 | `port.trade/berth` | `put_voyage` and `arrived` | those who stand in the gallery |
-| `port.trade/balance`, which is in the header and so in every answer; `port.finance/credit`, `/accounts`, `/holds` | `TransactionPosted` and `HoldChanged` | who may view the account |
+| `port.trade/balance`, which is in the header and so in every answer; `port.finance/credit`; `port.finance/accounts` and `/holds` | `on_written` of `EconomyObserver` (`Written::Account`, `Written::Hold`), in `panel_marks.rs` and in `port_finance_feed/changes.rs` | the owner of the account for the balance and the credit line; who may read the row for the other two |
 | `port.trade/open_quotes`; `port.finance/my_orders`, `/my_listings`, `/contracts`, `/obligations` | `ContractChanged` and `ObligationChanged` | the buyer; the seller; the parties |
 | `port.finance/approvals` | `put_approval:1895` in `crates/mush-economy/src/api.rs`. It needs an event of its own | who may decide |
 | `port.finance/coop`; `port.operations/license` | `put_enrolment:2700`, `put_licence:2730` in `T/store.rs` | the pilot; the holder |
 | `port.fleet/hulls`, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
-| `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the counter's own writes | as each row's reader |
+| `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the works' own look at an order's state and escrow (`step` in `T/port/works.rs`); the counter's own writes; `ActionStateChanged` for the offers of cores | as each row's reader |
 | `port.jobs/work` | `put` and `delete` in `T/services/haul.rs` and `escort.rs`, `put_retrieval` in `T/store.rs`; `ActionStateChanged` for the surveys, and `ContractChanged` for their pay; a docking with goods aboard | who posted it and who took it; of a docking the pilot |
 | `port.jobs/crew` | `ActionStateChanged` for the crew contracts; `ObligationChanged` for a wage and its debt | the employer |
 | `port.operations/rigs`, `/claims`, `/salvage` | `put_tv_lease:3065`, `put_tv_rec:3097` in `T/store.rs`; `ActionStateChanged` for tenure and sites | the lessee; the holder; the roles in `custody` |
@@ -1198,7 +1472,7 @@ changed for this reader.
 | `build/proposals`, `/standing` | `persist:742`, `del_proposal_keys:785` in `crates/mush-worldgen/src/proposal.rs`; `request:724`, `update_request:988`, `add_strike:547`, `set_cap:521` in `crates/mush-atlas/src/hydrate.rs` | the author. Planning ends minutes after the press, and today no client learns of it |
 | `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends for every change of an asset, a theft report too. It says neither which change nor to whom the thing was assigned before, so it gets both. `set_asset_frozen:1154` there sends nothing today, and needs it too | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |
 | `port.finance/vaults` | `create_vault:1134`, `set_vault_status:1257`, `rehome_vault:1286` in `crates/mush-economy/src/api.rs`. They need an event of their own | who may view the vault |
-| `port.network/relay_foundry` | `save:271` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | the one who acted, and the owner whom the receipt names. Somebody who only stands at a mount gets none |
+| `port.network/relay_foundry` | `save` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | each player whose own pair reads differently after the write. For the book, the officials who stand there, and the owner of the pair that was claimed. Somebody who only stands at a mount gets none |
 | `port.fleet/hulls`, for a voyage that stops | the two calls in `T/space/tick.rs:4452` and `:4580` | whoever may see the hull. The owner of her vaults gets one for `port.finance/vaults` too |
 
 `ActionStateChanged` already carries the keys of the records that changed (`crates/mush-core/src/module.rs:1021`), so
@@ -1436,6 +1710,42 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Lists | families `fieldAndRigs`, `stations` | families `autonomyAndCaptives`, `pilotCondition`, `miningClaims`; 13 hidden commands in all |
 | Tests | `fieldAndRigs.test.ts`, `TacSimFieldAndRigsTests`, the party cases of both Squad tests | the claims, condition and captives cases of `economy.test.ts`; `TacSimWaveOJAutonomyCaptivesAndRigPermsTests` |
 | Done when | a void offer stays open while the player goes through both tabs | a captive past the bound can ask for extraction on both clients |
+
+**Built, with these differences (CL.38a).** Each of these holds on all three clients where none is named:
+- **`parseStationLines` and its twin are left.** They are read by the trade window alone, whose files another lane held.
+  Everything that this desk does is in the Squad window now but for `@station/cancel`, which has no gate. So the desk in
+  the trade window can go whole, with the family `stations` and the hidden commands `+stations` and `@station/show`, and
+  CL.38a comes to `landed` then.
+- **The client knows of a void offer when no window is open.** It asks for `active_fields` from the first hint that names
+  the section, whatever is on the screen, because a question that some other window sends as a command would end the offer.
+  This is the one exception to rule 2 of §4. While an offer is open no client sends a question of its own, on any tab. The
+  hint comes up to a second after the offer, and a window that opens in that second can still end it.
+- An offer ends in the window with any command that the client sends, an order from the picture too, and when its ten IC
+  minutes are over by the clock of the answer. The client asks once after each.
+- The Squad window of the web, the Squad desk of the terminal and the World window of Unity open on the offer.
+- No party letter is picked any more. The leader has the marks beside each other party of the field, and nobody else has any.
+- To mark a contact or fire on one by its bearing has no gate. It opens a field, and inside one the server reads N, E, S and
+  W as parties. So it is off while a field holds the player, and also while nobody knows whether one does.
+- A lease and a return show what they cost from the row and take the second press. The preview lines and their Sign buttons
+  are gone. When the server does not say what one comes to, the button is off (Q-53-7). Each of them first settles every
+  rig of the player's that is past its term, and neither the price nor `return_terms` has that. So the clients
+  name each rig, what is owed for it, and the deposit that is lost when the account cannot pay. The sum of a lease is its
+  fee and deposit alone, because nothing is taken for a rig that the account cannot pay for. Both are off
+  while the list is cut, has a record that cannot be read, or does not say what is owed. The first Enter of the terminal
+  also asks for the server's own preview, as on its other desks.
+- **An act that ends or spends something goes out once.** Its button waits until the list has been read again. In the
+  terminal this holds for every row of the three desks that sends something.
+- `can_handoff` and `can_release` have buttons here for the first time. On a station that the player does not drive the
+  server says only "No such station.", so there are none there.
+- The name of a new party, who is invited and a role stay in their boxes until the feed has them. In the terminal the line
+  comes back with Up.
+- What a player may do with a rig or at a console goes by where they stand, and no hint tells of an arrival. So the clients
+  ask for `rigs` and `stations` again when the player comes to another room.
+- Posture, the plan and the way in and out of the bay have no gate. The web and Unity have their buttons as before. The
+  three for the posture are off while `+tv/<slot>` does not reach the rig. Clear Plan is off only when the number is
+  another rig's, because a lessee aboard clears their plan without the helm. The terminal never had them (Q-53-26).
+- `crew_status` is read by no desk of this part. It is of part b.
+- `+party`, `+field`, `+tv` and `+focus` are hidden no more. Who types one reads the answer in the log.
 
 ### 5.12 CL.39 — the Co-op and the treasury
 

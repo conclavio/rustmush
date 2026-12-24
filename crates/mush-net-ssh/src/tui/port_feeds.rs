@@ -31,6 +31,8 @@ pub const PANEL_CHANGED_FEED: &str = "panel.changed";
 pub const GATHER: Duration = Duration::from_millis(250);
 /// How long it waits for an answer.
 pub const ANSWER: Duration = Duration::from_secs(5);
+/// Stands among the windows for what [`PortFeedStore::watch`] has asked for.
+const WATCH: &str = "the client itself";
 /// The most sections it holds. Past it, one that no window shows is dropped: this process serves
 /// every player.
 const MAX_SLOTS: usize = 64;
@@ -130,6 +132,12 @@ impl Section {
     pub fn frame(&self) -> &Value {
         &self.frame
     }
+
+    /// The same, to tell one answer from the next.
+    #[must_use]
+    pub fn answer(&self) -> &Arc<Value> {
+        &self.frame
+    }
 }
 
 /// One section with one set of parameters.
@@ -217,6 +225,8 @@ impl Ask {
 pub struct PortFeedStore {
     /// What each open window shows, by the window's name.
     windows: HashMap<&'static str, Vec<PortSections>>,
+    /// What [`PortFeedStore::watch`] waits for.
+    watched: Vec<PortSections>,
     slots: Vec<Slot>,
     asks: Vec<Ask>,
     /// When the sections that are due are asked for.
@@ -248,6 +258,12 @@ impl PortFeedStore {
                 }
             }
         }
+    }
+
+    /// Sections that the client itself goes by, whatever is on the screen. They are asked for from the first
+    /// hint that names one of them, so nobody asks for what never changed.
+    pub fn watch(&mut self, sections: PortSections) {
+        self.watched.push(sections);
     }
 
     #[must_use]
@@ -341,6 +357,18 @@ impl PortFeedStore {
             if slot.number_in(revisions) != held {
                 slot.outdated();
             }
+        }
+        let is_named = |of: &PortSections| {
+            let mut keys = of.sections.iter().map(|s| format!("{}/{s}", of.feed));
+            keys.any(|key| revisions.get(key).is_some())
+        };
+        let watched = mem::take(&mut self.watched);
+        let (named, waits): (Vec<_>, Vec<_>) = watched.into_iter().partition(is_named);
+        self.watched = waits;
+        if !named.is_empty() {
+            let shown = self.windows.get(WATCH).into_iter().flatten().cloned();
+            let shown = shown.chain(named).collect();
+            self.show(WATCH, shown);
         }
     }
 
@@ -1205,14 +1233,14 @@ mod tests {
         );
     }
 
-    /// The party still reads text. When it has moved, the server notes no command here.
+    /// The homes still read text. When they have moved, the server notes no command here.
     #[test]
     fn the_recorded_server_notes_the_commands_that_a_window_sends_by_itself() {
         let mut server = RecordedServer::new();
         server.press(b"\x02");
-        assert_eq!(server.commands, ["+party"]);
-        server.pass(ANSWERED);
-        assert_eq!(asked(&mut server), []);
+        assert_eq!(server.commands, [""; 0]);
+        server.press(b"3");
+        assert_eq!(server.commands, ["+home", "+guest"]);
     }
 
     // ---- a key from its gate ----

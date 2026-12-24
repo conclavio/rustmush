@@ -1,0 +1,121 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "max_open_contracts": 16,
+  "now_ic": 612,
+  "now_utc": 612,
+  "open_contract_count": 0,
+  "params": {
+    "quantity": 1,
+    "recipe": "dray",
+    "sections": [
+      "recipes"
+    ]
+  },
+  "port": "stickney_port",
+  "port_name": "Stickney Yards",
+  "recipes": {
+    "works": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "yard": {
+      "rows": [
+        {
+          "booking_fee_minor": 163100,
+          "booking_fee_text": "1631.00cr",
+          "fee_minor": 2445900,
+          "fee_text": "24459.00cr",
+          "fund": {
+            "ic_days": 32,
+            "organizations": {
+              "rows": [
+                {
+                  "can_fund": true,
+                  "fund_blocked_text": null,
+                  "organization_id": 30,
+                  "organization_name": "Meridiani"
+                }
+              ],
+              "total": 1,
+              "truncated": false
+            },
+            "price_minor": 16558200,
+            "price_text": "165582.00cr"
+          },
+          "ic_days": 12,
+          "inputs": [
+            {
+              "good": "structural_alloys",
+              "good_label": "structural alloy stock",
+              "units": 163
+            },
+            {
+              "good": "industrial_parts",
+              "good_label": "yard fittings, crated",
+              "units": 55
+            },
+            {
+              "good": "tacsim.part.plant.hauler_mk1",
+              "good_label": "hauler power plant",
+              "units": 1
+            }
+          ],
+          "max_order_qty": 1,
+          "outputs": [
+            {
+              "good": "tacsim.hull_kit.dray",
+              "good_label": "Dray hull kit",
+              "units": 1
+            }
+          ],
+          "pack": "tacsim.industry.hulls",
+          "quote": {
+            "bill": [
+              {
+                "good": "structural_alloys",
+                "good_label": "structural alloy stock",
+                "units": 163
+              },
+              {
+                "good": "industrial_parts",
+                "good_label": "yard fittings, crated",
+                "units": 55
+              },
+              {
+                "good": "tacsim.part.plant.hauler_mk1",
+                "good_label": "hauler power plant",
+                "units": 1
+              }
+            ],
+            "booking_fee_minor": 163100,
+            "booking_fee_text": "1631.00cr",
+            "fee_minor": 2445900,
+            "fee_text": "24459.00cr",
+            "ic_days": 12,
+            "quantity": 1,
+            "work_units": 288
+          },
+          "quote_blocked_text": null,
+          "recipe": "dray",
+          "requires_heavy_yard": false,
+          "version": 3,
+          "work_units": 288
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    }
+  },
+  "revisions": {
+    "port.industry/recipes": 0
+  },
+  "schema": {
+    "id": "port.industry",
+    "version": 1
+  },
+  "started_utc": 612,
+  "storage_grace_ic_days": 28,
+  "venue": "stickney"
+}

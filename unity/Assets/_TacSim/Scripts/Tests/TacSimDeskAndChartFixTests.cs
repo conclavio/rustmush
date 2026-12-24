@@ -416,30 +416,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B337_MarkHostileAsksTwiceAndBothContactButtonsRestInsideAField()
-        {
-            var sent = new List<string>();
-            var modal = BuildSceneDesk(SceneIntelTab.FieldRigs, sent);
-            var mark = modal.FieldMarkHostileButtonForTests;
-            bool[] PartyMarks() => new[] { "HOSTILE", "FRIENDLY", "CLEAR" }.Select(l => Named(l).interactable).ToArray();
-            // Outside a field the server reads party E as east, and a hostile mark there opens a field.
-            CollectionAssert.AreEqual(new[] { false, false, false }, PartyMarks());
-            mark.onClick.Invoke();
-            CollectionAssert.IsEmpty(sent);
-            Assert.AreEqual("CONFIRM: OPEN FIELD N", mark.GetComponentInChildren<Text>().text);
-            mark.onClick.Invoke();
-            Assert.AreEqual("+field/mark n=hostile", sent[0]);
-
-            modal.IngestServerOutput("Field 7 is open on Ceres Basin: the ground there is tactical until it settles.");
-            Assert.IsFalse(mark.interactable);
-            Assert.IsFalse(modal.FieldOpenFireButtonForTests.interactable);
-            CollectionAssert.AreEqual(new[] { true, true, true }, PartyMarks());
-            modal.IngestServerOutput("No field holds a party of yours.");
-            Assert.IsTrue(mark.interactable);
-            Assert.IsTrue(modal.FieldOpenFireButtonForTests.interactable);
-        }
-
-        [Test]
         public void B343_WordsForOneProposalDoNotStayForTheNext()
         {
             var modal = BuildSceneDesk(SceneIntelTab.SiteBuilder, new List<string>());

@@ -2,7 +2,8 @@
 //! `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json` in
 //! `web/src/lib/fixtures/port/`, beside `port_trade.json`, `port_fleet_under_way.json` for the
 //! same captain once she has left, `port_network_operator.json` for a reader who acts for the
-//! relays' operator, `port_network_faction.json` for the one faction that she names, and
+//! relays' operator, `port_network_foundry.json` for an official of the relay foundry who owns pairs and commands the relief
+//! cruiser, `port_network_faction.json` for the one faction that she names, and
 //! `port_operations_ticket.json` for the one ticket that a prospector names. The other files there
 //! are written by the feeds' own tests, `port_operations_salvage.json` by `voyage`'s story of a
 //! hull under tow in space, and `port_network_law.json` by `domain_economy`'s story of a private sale.
@@ -12,11 +13,12 @@
 //! server renames, drops or gives another kind of value fails here first. Run with `TACSIM_BLESS=1` to rewrite the
 //! files from the live frames.
 //!
-//! **Seeds**: the holds' goods; the prospector's seat, their claim and the salvage they know of; the
-//! voice of the captain's faction and what the captain did for it, one order of theirs in flight, one
-//! they are under and a report to them. The rest is reached by commands.
+//! **Seeds**: the holds' goods; the pairs that the relay foundry made; the prospector's seat, their claim and the
+//! salvage they know of; the voice of the captain's faction and what the captain did for it, one order of theirs in
+//! flight, one they are under and a report to them. The rest is reached by commands.
 
 use super::*;
+use crate::driving_rig::read_lots_again;
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
 use serde_json::{Value, json};
 use tacsim::surface::claims::{BlockClaim, BlockKey, BlockTenure};
@@ -218,6 +220,66 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     mate
 }
 
+/// An official of the relay foundry who stands there, and has what the foundry and the cruiser can show: a pair to
+/// collect, one with a half put up in the room, and one that fits the cruiser, whom they command.
+fn foundry_business(rig: &mut Rig) -> ObjId {
+    let wright = pilot(rig, "Wright", 305);
+    let f = tacsim::relay_foundry::current(rig.tw.world());
+    let f = f.expect("the foundry").clone();
+    let program = tacsim::relay_mobile::current(rig.tw.world());
+    let (hull, fleet) = program.map(|p| (p.hull, p.fleet)).expect("the program");
+    for (org, power) in [
+        (f.owner, "economy.account.post"),
+        (f.owner, "vault.withdraw"),
+        (fleet, "economy.account.post"),
+    ] {
+        let line = format!("@org/grant {wright}={org} {power}");
+        let out = say(rig, GOD, &line);
+        assert!(out.contains("Granted "), "{line}: {out}");
+    }
+    let out = say(
+        rig,
+        GOD,
+        &format!("@asset/assign {hull}={wright} Fleet command"),
+    );
+    assert!(out.contains("Assigned"), "{out}");
+    let orders = [0xd1_u64, 0xd2, 0xd3];
+    let receipts = orders.map(|order| {
+        let receipt = tacsim::relay_foundry::Receipt {
+            order,
+            lot: LotId(90_100 + order),
+            owner: mush_org::PrincipalId::Object(wright),
+            actor: wright,
+        };
+        (order, receipt)
+    });
+    let book = tacsim::relay_foundry::Fabrications {
+        facility: f.facility,
+        stocked: true,
+        receipts: receipts.into(),
+        blanks: BTreeMap::new(),
+    };
+    let books = handles(&rig.tw).families.relay_fabrications;
+    put(rig, &books, &f.facility, book);
+    teleport(&mut rig.tw, wright, f.place);
+    for order in &orders[1..] {
+        let out = say(rig, wright, &format!("+relaypair/collect {order:016x}"));
+        assert!(out.contains("titled halves"), "{out}");
+    }
+    let made = tacsim::relay_foundry::current(rig.tw.world()).expect("the foundry");
+    let [half, _] = made.machines[&orders[1]].halves;
+    let mast = mush_core::ObjKind::Thing;
+    let mast = rig
+        .tw
+        .world_mut()
+        .create(mast, "Gallery mast", wright, Some(f.place));
+    let mast = mast.expect("a mount");
+    let line = format!("+relaypair/install {half}={mast} org:{}", fleet.0);
+    let out = say(rig, wright, &line);
+    assert!(out.contains("installed at"), "{line}: {out}");
+    wright
+}
+
 /// Twenty of the captain's alloys posted at Stickney as one lot, which is sold only whole; the
 /// command that takes it down again.
 fn posted_lot(rig: &mut Rig, captain: ObjId, hold: mush_economy::VaultId) -> String {
@@ -266,6 +328,77 @@ fn orders(rig: &mut Rig, captain: ObjId) {
     assert!(asked.contains("Quote #"), "{asked}");
 }
 
+/// An organization whose treasury the captain signs for with `mate`, and which wants a payment that one
+/// of them has signed. The captain has set money aside, and is offered a contract.
+fn treasury(rig: &mut Rig, captain: ObjId, mate: ObjId) {
+    let purser = pilot(rig, "Purser", 305);
+    for line in [
+        format!("@account/open #{}={}", purser.0, tacsim::CREDIT),
+        "@org/create Larkline".to_owned(),
+        format!("@org/grant #{}=Larkline economy.account.post", purser.0),
+        format!("@org/grant #{}=Larkline economy.account.approve", captain.0),
+        format!("@org/grant #{}=Larkline economy.account.view", captain.0),
+        format!("@org/grant #{}=Larkline economy.account.approve", mate.0),
+        format!("@account/open org:Larkline={}", tacsim::CREDIT),
+    ] {
+        let _ = say(rig, GOD, &line);
+    }
+    let own = |rig: &Rig, who| {
+        let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+        account.expect("an account").id
+    };
+    let (theirs, hers) = (own(rig, captain), own(rig, purser));
+    let lark = {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let accounts = economy.expect("the economy").snapshot().accounts();
+        accounts.map(|a| a.id).max().expect("the treasury")
+    };
+    let source = crate::driving_rig::port_map(&rig.tw, "ceres_port").treasury;
+    for line in [
+        format!("@econ/mint {}={} 5000000", source.expect("one"), lark.0),
+        format!("@econ/mint {}={} 50000", source.expect("one"), hers.0),
+        format!("@account/approval {}=100000 threshold:2", lark.0),
+    ] {
+        let _ = say(rig, GOD, &line);
+    }
+    let out = say(
+        rig,
+        purser,
+        &format!("@econ/pay {}={} 1250000", lark.0, theirs.0),
+    );
+    assert!(out.contains("Approval required: request #"), "{out}");
+    let request = {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let mut waiting = economy.expect("the economy").snapshot().pending_approvals();
+        waiting.next().expect("the request").id
+    };
+    let _ = say(rig, mate, &format!("@econ/approve {request}"));
+    let place = format!(
+        "@hold/place {}=15000 for=#{} the berth at Ceres",
+        theirs.0, purser.0
+    );
+    let out = say(rig, captain, &place);
+    assert!(out.contains("Reserved: hold #"), "{out}");
+    let out = say(rig, purser, "@contract/draft Letters to Ceres");
+    let id = out.split_once('#').map(|(_, rest)| rest);
+    let id = id.map(|rest| {
+        rest.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+    });
+    let id = id.unwrap_or_else(|| panic!("the contract: {out}"));
+    for line in [
+        format!("@contract/party {id}=#{}", captain.0),
+        format!("@contract/pay {id}={} 20000", hers.0),
+        format!("@contract/remainder {id}={}", theirs.0),
+        format!("@contract/condition {id}=attest party:#{}", captain.0),
+        format!("@contract/condition {id}=before 604800"),
+        format!("@contract/offer {id}"),
+    ] {
+        let _ = say(rig, purser, &line);
+    }
+}
+
 /// The first row of the list at `path`, which must have one: an empty list shows a client nothing.
 fn first<'a>(frame: &'a Value, path: &str) -> &'a Value {
     let row = frame.pointer(&format!("{path}/rows/0"));
@@ -303,8 +436,8 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "stations", "claims", "salvage", "open_fields", "active_fields",
-            "tickets", "notes",
+            "license", "end_user", "rigs", "stations", "claims", "salvage", "used_hulls",
+            "open_fields", "active_fields", "tickets", "notes",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -375,11 +508,12 @@ fn port_feed_samples_match_the_live_frames() {
 
     let every_network = json!({ "sections": [
         "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
+        "relay_foundry", "relay_fleet", "isidis_operation",
     ] });
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(
         tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-        json!({ "sections": ["facilities", "recipes", "orders", "bay"] }),
+        json!({ "sections": ["facilities", "recipes", "orders", "bay", "core_shop"] }),
     );
     let network = pull(
         tacsim::port_network_feed::PORT_NETWORK_FEED,
@@ -415,13 +549,21 @@ fn port_feed_samples_match_the_live_frames() {
     let pending = board.contains("paid purchases unavailable");
     assert_eq!(tariff["is_on_sale"], !pending, "{board}");
     let withdraw = posted_lot(&mut rig, captain, hold);
+    treasury(&mut rig, captain, mate);
+    // Two lots of metals beside the posted one, which can be made one.
+    seed_pool(&mut rig, hold, "metals", 8, LotId(90_012));
+    for _ in 0..2 {
+        let line = format!("@inv/crystallize #{}/metals=4/4", hold.0);
+        let _ = say(&mut rig, captain, &line);
+    }
+    read_lots_again(&mut rig.tw);
     let finance = support::pull_feed(
         &mut rig.tw,
         captain,
         tacsim::port_finance_feed::PORT_FINANCE_FEED,
         json!({ "sections": [
-            "credit", "accounts", "coop", "obligations", "contracts", "my_listings", "my_orders",
-            "market_history", "order_depth",
+            "credit", "accounts", "approvals", "holds", "lots", "coop", "coop_offer", "obligations",
+            "contracts", "my_listings", "my_orders", "market_history", "order_depth",
         ] }),
     );
     let _ = say(&mut rig, captain, &withdraw);
@@ -435,6 +577,9 @@ fn port_feed_samples_match_the_live_frames() {
 
     for list in [
         "accounts",
+        "approvals",
+        "holds",
+        "lots",
         "obligations",
         "contracts",
         "my_listings",
@@ -443,8 +588,20 @@ fn port_feed_samples_match_the_live_frames() {
     ] {
         let _ = first(&finance, &format!("/{list}"));
     }
+    let lots = finance["lots"]["rows"].as_array().expect("the lots").iter();
+    let lots: Vec<Value> = lots
+        .map(|lot| json!([lot["good"], lot["is_listed"], lot["can_merge"]]))
+        .collect();
+    let posted = json!(["structural_alloys", true, false]);
+    let loose = json!(["metals", false, true]);
+    assert_eq!(lots, [loose.clone(), loose, posted]);
     assert_eq!(finance["coop"]["status"], "active");
     assert_eq!(finance["coop"]["in_force"], true);
+    let request = &first(&finance, "/approvals")["accounts"][0];
+    let signed = [&request["approved_count"], &request["needed_count"]];
+    assert_eq!(signed, [&json!(1), &json!(2)], "{request}");
+    let offer = &first(&finance, "/contracts")["conditions"][0];
+    assert_eq!(offer["number"], 0, "{offer}");
     let states = finance["my_orders"]["rows"].as_array().expect("the orders");
     let states: Vec<&Value> = states.iter().map(|order| &order["state"]).collect();
     assert_eq!(states[0], "open", "{states:?}");
@@ -511,6 +668,26 @@ fn port_feed_samples_match_the_live_frames() {
         tacsim::port_network_feed::PORT_NETWORK_FEED,
         json!({ "sections": ["relays"] }),
     );
+
+    // ---- An official of the relay foundry, who owns three pairs and commands the relief cruiser ----
+    let wright = foundry_business(&mut rig);
+    let foundry = support::pull_feed(
+        &mut rig.tw,
+        wright,
+        tacsim::port_network_feed::PORT_NETWORK_FEED,
+        json!({ "sections": ["relay_foundry", "relay_fleet"] }),
+    );
+    let can = |path: &str, key: &str| {
+        let rows = foundry
+            .pointer(path)
+            .and_then(|list| list["rows"].as_array());
+        let rows = rows.unwrap_or_else(|| panic!("{path}: {foundry}")).iter();
+        rows.map(|row| row[key].clone()).collect::<Vec<_>>()
+    };
+    let collect = can("/relay_foundry/pairs", "can_collect");
+    assert_eq!(collect, [json!(true), Value::Null, Value::Null]);
+    let refit = can("/relay_fleet/refits", "can_refit");
+    assert_eq!(refit, [json!(false), json!(true)]);
 
     // ---- Her passenger aboard and her sailing plan at work ----
     passengers::invite(&mut rig, captain, traveler, booking);
@@ -585,6 +762,16 @@ fn port_feed_samples_match_the_live_frames() {
             "port_network_operator.json",
             &operator_view,
             &["/relays/representation", "/relays/pairs/rows/0/endpoints"],
+        ),
+        (
+            "port_network_foundry.json",
+            &foundry,
+            &[
+                "/relay_foundry/blanks",
+                "/relay_foundry/pairs/rows/1/halves",
+                "/relay_foundry/mounts_here/rows",
+                "/relay_fleet/payments",
+            ],
         ),
     ] {
         hold_sample(name, frame, shown).expect("the sample");

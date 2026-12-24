@@ -1214,9 +1214,9 @@ fn submit(ctx: &mut Ctx<'_>, job: &mut HaulJob) -> bool {
 }
 
 /// The last leg job `contract` landed.
-fn landed(ctx: &Ctx<'_>, contract: u64) -> Option<HaulLedger> {
-    let handles = ctx.w.module_state::<HaulHandles>()?;
-    match ctx.action_state(&handles.ledgers, &contract) {
+fn landed(ctx: &impl Reads, contract: u64) -> Option<HaulLedger> {
+    let handles = ctx.world().module_state::<HaulHandles>()?;
+    match ctx.record(&handles.ledgers, &contract) {
         Ok(Some(ledger)) if ledger.contract == contract => Some(ledger.clone()),
         _ => None,
     }
@@ -1626,9 +1626,9 @@ fn return_vault(job: &HaulJob) -> Option<u64> {
 /// (open, or closed and not yet pruned) whose load left that vault, or whose delivery or return
 /// landed in it, by the job's ledger and never by its stage, so a leg counts from the fire after
 /// it commits. A haul out of and back into the same vault counts on both sides.
-pub(crate) fn unsquared(ctx: &Ctx<'_>, vault: u64, good: &CanonicalId) -> Unsquared {
+pub(crate) fn unsquared(ctx: &impl Reads, vault: u64, good: &CanonicalId) -> Unsquared {
     let mut found = Unsquared::default();
-    let Some(book) = super::book(ctx.w) else {
+    let Some(book) = super::book(ctx.world()) else {
         return found;
     };
     for job in book.hauls.values().filter_map(Held::present) {
@@ -1682,49 +1682,53 @@ pub(crate) fn square(ctx: &mut Ctx<'_>, jobs: &[(u64, bool, bool)]) {
 /// **The hauls on `venue`'s board** (Q-48-12): each posted job, on its origin's board.
 #[must_use]
 pub fn services(w: &World, venue: &MarketId) -> Vec<mush_market::Service> {
-    let instrument = mush_economy::InstrumentId::new(crate::economy::CREDIT);
     live_hauls(w)
         .filter(|j| j.stage == HaulStage::Posted && j.origin.as_str() == venue.as_str())
-        .map(|j| mush_market::Service {
-            kind: mush_market::ServiceKind::Haul,
-            side: mush_market::ServiceSide::Wanted,
-            venue: venue.clone(),
-            poster: PrincipalId::Object(j.shipper),
-            poster_name: w
-                .get(j.shipper)
-                .map_or_else(|| SmolStr::new("someone"), |o| o.name.clone().into()),
-            subject: format!(
-                "carry {} {} to {}{}{}",
-                j.quantity,
-                label(w, &j.good),
-                super::venue_name(w, &j.destination),
-                // Doc 50 cut KC.3 (Q-50-8): the duty its hauler will meet at Kirkwood.
-                crate::space::duty::haul_clause(
-                    w,
-                    j.origin.as_str(),
-                    j.destination.as_str(),
-                    j.quantity.saturating_mul(
-                        w.module_state::<crate::store::TacsimStore>()
-                            .and_then(crate::store::TacsimStore::goods)
-                            .and_then(|g| g.good(&j.good))
-                            .map_or(0, |g| g.reference_major)
-                    )
-                ),
-                // Doc 50 cut OP.7 (Q-50-30): the operation's work says so on the board.
-                crate::op_page::job_tag(w, j.contract)
-            )
-            .into(),
-            pay: Amount::from_minor(j.fee_minor),
-            instrument: instrument.clone(),
-            negotiable: false,
-            bond: (j.bond_minor > 0).then(|| Amount::from_minor(j.bond_minor)),
-            term: mush_market::ServiceTerm::FromAcceptance {
-                ic_secs: HAUL_TERM_IC_DAYS.saturating_mul(DAY),
-            },
-            contract: Some(ContractId(j.contract)),
-            take: format!("+haul/accept {}", j.job()).into(),
-        })
+        .map(|j| service_of(w, j, venue.clone()))
         .collect()
+}
+
+/// A posted haul as the board of `venue` has it.
+pub(crate) fn service_of(w: &World, j: &HaulJob, venue: MarketId) -> mush_market::Service {
+    mush_market::Service {
+        kind: mush_market::ServiceKind::Haul,
+        side: mush_market::ServiceSide::Wanted,
+        venue,
+        poster: PrincipalId::Object(j.shipper),
+        poster_name: w
+            .get(j.shipper)
+            .map_or_else(|| SmolStr::new("someone"), |o| o.name.clone().into()),
+        subject: format!(
+            "carry {} {} to {}{}{}",
+            j.quantity,
+            label(w, &j.good),
+            super::venue_name(w, &j.destination),
+            // Doc 50 cut KC.3 (Q-50-8): the duty its hauler will meet at Kirkwood.
+            crate::space::duty::haul_clause(
+                w,
+                j.origin.as_str(),
+                j.destination.as_str(),
+                j.quantity.saturating_mul(
+                    w.module_state::<crate::store::TacsimStore>()
+                        .and_then(crate::store::TacsimStore::goods)
+                        .and_then(|g| g.good(&j.good))
+                        .map_or(0, |g| g.reference_major)
+                )
+            ),
+            // Doc 50 cut OP.7 (Q-50-30): the operation's work says so on the board.
+            crate::op_page::job_tag(w, j.contract)
+        )
+        .into(),
+        pay: Amount::from_minor(j.fee_minor),
+        instrument: mush_economy::InstrumentId::new(crate::economy::CREDIT),
+        negotiable: false,
+        bond: (j.bond_minor > 0).then(|| Amount::from_minor(j.bond_minor)),
+        term: mush_market::ServiceTerm::FromAcceptance {
+            ic_secs: HAUL_TERM_IC_DAYS.saturating_mul(DAY),
+        },
+        contract: Some(ContractId(j.contract)),
+        take: format!("+haul/accept {}", j.job()).into(),
+    }
 }
 
 // ---- the provider ---------------------------------------------------------------------------

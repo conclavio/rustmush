@@ -76,7 +76,6 @@ function openDesks(app: GameApp): void {
     "+core/offers",
     "+minds/holdings",
     "+works",
-    "+party",
   ]) {
     app.submit(command);
   }
@@ -88,7 +87,6 @@ function expectNoButtons(app: GameApp): void {
   expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toEqual([]);
   expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toEqual([]);
   expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).toBeNull();
-  expect(app.tacsim.squadAndLog.invitations).toEqual([]);
 }
 
 const TOKEN = "1796226999.0123456789abcdef0123456789abcdef";
@@ -181,14 +179,6 @@ describe("CL.0: the text fence", () => {
     expectNoButtons(app);
   });
 
-  it("still fills the panels that list a player's words", () => {
-    const { app, deliver } = connectedApp();
-    app.submit("+party");
-    deliver(sys([{ text: "Parties you are in:", tag: "system" }]));
-    deliver(sys(wrote("Core #99 is a trap", "  4 ", " — forming, led by Griefer")));
-    expect(app.tacsim.squadAndLog.parties.map((party) => party.name)).toEqual(["Core #99 is a trap"]);
-  });
-
   it("shows the answer to a command whose desk is gone, and keeps none of it (Q-53-35)", () => {
     const { app, deliver } = connectedApp();
     const offer = "Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551).";
@@ -226,7 +216,6 @@ describe("CL.0: the text fence", () => {
     expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toHaveLength(1);
     expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toHaveLength(1);
     expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).not.toBeNull();
-    expect(app.tacsim.squadAndLog.invitations).toHaveLength(1);
     // A chip and a job card still need the server's mark.
     expect(app.tacsim.chatOffers).toEqual([]);
     expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);

@@ -154,6 +154,7 @@ mod config;
 mod custody;
 mod declared;
 pub mod fold;
+mod gates;
 pub mod keys;
 mod module;
 mod notice;
@@ -181,16 +182,16 @@ pub use plan::{
     HoldOp, HoldRevision, NamedResource, PlanResult, Prepared, RequestedLine,
 };
 pub use record::{
-    Account, AccountStatus, AcquisitionRecord, Approval, ApprovalRequest, ApprovalRule,
-    ApprovalStatus, ApprovalWindow, AssetAssignment, AssetEffect, AssetEffectKind, AssetLifecycle,
-    CatalogRef, CausalRef, ContractStateKind, CreditPolicy, CustodyDirection, CustodyEffect,
-    CustodyRef, Decision, EconomicAsset, EconomicCause, EconomicEvent, EconomicTransaction,
-    EconomicVisibility, Encumbrance, ExternalRef, Hold, HoldEffect, HoldEffectKind, HoldPurpose,
-    HoldStatus, IdempotencyKey, IdempotencyRecord, InstrumentDef, InstrumentDisplay,
-    InstrumentKind, InstrumentStatus, JournalLine, MAX_APPROVAL_WINDOW_SECS, MAX_AUDIENCE,
-    MAX_EXTERNAL_REF_FIELD_BYTES, MAX_EXTERNAL_REF_ID_BYTES, MAX_SYMBOL_BYTES, NegativePolicy,
-    ObligationStatusKind, StolenReport, StolenVisibility, SymbolPosition, Vault, VaultStatus,
-    Verdict, object_principal,
+    Account, AccountStatus, AcquisitionRecord, Approval, ApprovalDebit, ApprovalPayee,
+    ApprovalRequest, ApprovalRule, ApprovalStatus, ApprovalWindow, AssetAssignment, AssetEffect,
+    AssetEffectKind, AssetLifecycle, CatalogRef, CausalRef, ContractStateKind, CreditPolicy,
+    CustodyDirection, CustodyEffect, CustodyRef, Decision, EconomicAsset, EconomicCause,
+    EconomicEvent, EconomicTransaction, EconomicVisibility, Encumbrance, ExternalRef, Hold,
+    HoldEffect, HoldEffectKind, HoldPurpose, HoldStatus, IdempotencyKey, IdempotencyRecord,
+    InstrumentDef, InstrumentDisplay, InstrumentKind, InstrumentStatus, JournalLine,
+    MAX_APPROVAL_WINDOW_SECS, MAX_AUDIENCE, MAX_EXTERNAL_REF_FIELD_BYTES,
+    MAX_EXTERNAL_REF_ID_BYTES, MAX_SYMBOL_BYTES, NegativePolicy, ObligationStatusKind,
+    StolenReport, StolenVisibility, SymbolPosition, Vault, VaultStatus, Verdict, object_principal,
 };
 pub use render::{render_amount, render_amount_on};
 // E6b: the new economy seams and types the ruleset half calls.
@@ -288,9 +289,9 @@ pub use sweep::SWEEP_TAG;
 pub use contract_live::{
     AcceptOutcome, AmendOutcome, AmendReoffer, ConsiderationSpec, ContractAmendment, ContractSpec,
     LeaseEnd, LeaseKey, LeaseSpec, accept_contract, amend_contract, cancel_contract,
-    contract_notice, deliver_settled, end_lease, may_view_contract, offer_contract, offer_lease,
-    pause_real_time_deadlines, refuse_contract, refuse_contract_offer, resume_real_time_deadlines,
-    stands_in_contract,
+    contract_notice, deliver_settled, end_lease, may_offer_contract, may_view_contract,
+    offer_contract, offer_lease, pause_real_time_deadlines, refuse_contract, refuse_contract_offer,
+    resume_real_time_deadlines, stands_in_contract,
 };
 // Doc 36 cut GC.6 (Q-36-24, Q-36-27): the salvage claim, an E4b2 contract with a `RealUtc`
 // contest window, and the registry's award of an uncontested claim's title.
@@ -314,7 +315,7 @@ pub use attest::{MAX_CANON_CONTRACTS_VISITED, MAX_OBSERVER_SETTLEMENTS_PER_EVENT
 pub use facts::scoped::{ContractFactScope, FactPurpose, ScopedFactContext, contract_fact};
 pub use facts::{FactProvider, FactState, FactTable, WorldFacts, has_fact_provider};
 pub use module::CANON_TAIL;
-pub use observer::{EconomyObserver, MAX_OBSERVER_DEPTH, ObserverTable, observer_depth};
+pub use observer::{EconomyObserver, MAX_OBSERVER_DEPTH, ObserverTable, Written, observer_depth};
 pub use sweep::MAX_REPUBLISH_PER_SWEEP;
 
 // E2b/E3b1 public surface.
@@ -329,7 +330,7 @@ pub use api::{
     contract_key, create_cadence, create_debt, create_debt_due, create_obligation,
     create_sanction_obligation, create_service_obligation, create_system_obligation, create_vault,
     cure_service_obligation, debts_of, debts_of_with, hold_key, idempotency_resolved,
-    instrument_key, is_engine_owned_reservation, issue_title, mark_canon_published,
+    instrument_key, is_engine_owned_reservation, issue_title, mark_canon_published, may_place_hold,
     obligation_key as obligation_doc_key, open_account, open_escalation, pay_debt,
     pay_sanction_debt, post, post_capability, register_instrument, rehome_vault, reinstate_debt,
     reinstate_obligation, reinstate_sanction_debt, resolve_idempotency, resume_obligation, reverse,
@@ -339,7 +340,7 @@ pub use api::{
 };
 pub use commands::{
     ASSET_PAGE_VISIT, may_view_account, may_view_account_by_right, may_view_asset, may_view_hold,
-    may_view_obligation, may_view_vault,
+    may_view_obligation, may_view_vault, may_view_vault_by_right,
 };
 pub use obligation::{Arrears, PLAYER_OWED_MIN_GRACE};
 // E6a step 1 (E5b-D36/D37): the parsing and existence-hiding helpers a ruleset
@@ -355,6 +356,11 @@ pub use commands::{
 pub use custody::{
     ContainerProvider, CustodyError, CustodyProvider, CustodyTable, EndpointState, VaultUse,
     endpoint_state, may_take_from_vault,
+};
+pub use gates::{
+    Asks, ContractAct, HoldAct, ObligationAct, approval_counts, condition_text,
+    hides_why_it_is_held, may_act_on_contract, may_act_on_hold, may_act_on_obligation, may_decide,
+    may_decide_by_right, may_know_org, may_spend_from, may_view_hold_by_right,
 };
 pub use module::{
     CHECKPOINT_REVIEW_ENTRIES, CHECKPOINT_REVIEW_SECS, EconomyModule, EconomyScopeUse,

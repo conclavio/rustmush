@@ -71,9 +71,6 @@ namespace TacSim.UI
         private const int MaxWhoRows = 14;
         private const int MaxMailRows = 10;
         private const int MaxChannelRows = 10;
-        private const int MaxPartyRows = 3;
-        private const int MaxInviteRows = 2;
-        private const int MaxBilletRows = 4;
         private const int MaxRouteRows = 4;
         private const int MaxCheckpointRows = 3;
         private const int MaxSeatRows = 4;
@@ -118,18 +115,6 @@ namespace TacSim.UI
             public string BoundEnvelopeId;
         }
 
-        private sealed class PooledBilletRow
-        {
-            public GameObject Root;
-            public Text Label;
-            public Button ActionBtn;
-            public Text ActionBtnLabel;
-            public string BoundUnit;
-            public string BoundStation;
-            public bool BoundFocused;
-            public bool BoundProxy;
-        }
-
         private sealed class PooledWhoRow
         {
             public GameObject Root;
@@ -138,27 +123,6 @@ namespace TacSim.UI
             public Button PageBtn;
             public Button MailBtn;
             public string BoundName;
-        }
-
-        private sealed class PooledPartyCard
-        {
-            public GameObject Root;
-            public Image Bg;
-            public Text Label;
-            public Button SelectBtn;
-            public Text SelectBtnLabel;
-            public Button LeaveBtn;
-            public Button DisbandBtn;
-            public string BoundPartyId;
-        }
-
-        private sealed class PooledInviteCard
-        {
-            public GameObject Root;
-            public Text Label;
-            public Button AcceptBtn;
-            public Button DeclineBtn;
-            public string BoundPartyId;
         }
 
         private sealed class PooledLawRow
@@ -211,6 +175,8 @@ namespace TacSim.UI
         private readonly PortFeedPane _ordersFeed = new PortFeedPane("port.network", "envelopes");
         private readonly PortFeedPane _salesFeed = new PortFeedPane("port.network", "law_receipts");
         private readonly PortFeedPane _notesFeed = new PortFeedPane("port.operations", "notes");
+        private readonly PortFeedPane _partyFeed = new PortFeedPane(TacSimSquadFeeds.PartyFeed, "parties", "invitations");
+        private readonly PortFeedPane _billetsFeed = new PortFeedPane(TacSimSquadFeeds.OperationsFeed, "stations");
         private MushWsClient _ws;
 
         private Font _font;
@@ -250,16 +216,21 @@ namespace TacSim.UI
         private readonly List<ComsysChannelInfo> _channels = new List<ComsysChannelInfo>();
         private string _selectedChannelName = string.Empty;
 
-        // Tab 3 & 4: Wave P Party/Squad, Black Box, Law Receipts & Captain's Notes
-        private readonly TacSimSquadAndLogState _squadState = new TacSimSquadAndLogState();
+        // Tab 3 & 4: Party/Squad, Black Box, Law Receipts & Captain's Notes
         private string _activeHullId = string.Empty;
         private InputField _partyCreateInput;
         private InputField _partyInviteInput;
         private InputField _partyRoleWhoInput;
         private InputField _partyRoleLabelInput;
-        private Text _partyEmptyText;
-        private readonly List<PooledInviteCard> _invitePool = new List<PooledInviteCard>(MaxInviteRows);
-        private readonly List<PooledPartyCard> _partyPool = new List<PooledPartyCard>(MaxPartyRows);
+        private Button _partyCreateBtn;
+        private TacSimActRows _partyRows;
+        /// <summary>The server can refuse a name, and somebody who is not found.</summary>
+        private readonly TacSimSentWords _sentParty = new TacSimSentWords(TacSimSquadFeeds.CreatedParties);
+        private readonly TacSimSentWords _sentInvite = new TacSimSentWords(TacSimSquadFeeds.InvitedPeople);
+        private readonly TacSimSentWords _sentRole = new TacSimSentWords(TacSimSquadFeeds.GivenRoles, nameTheirRow: true);
+        /// <summary>The answers whose invitations were reckoned, and when the next of them runs out.</summary>
+        private (JsonNode Parties, JsonNode Invitations) _partyTimesOf;
+        private float _askPartyAt = float.MaxValue;
 
         private TacSimReadingPane _blackBoxPane;
         private Text _lawEmptyText;
@@ -289,8 +260,7 @@ namespace TacSim.UI
         private Button _homeGuestAddBtn;
         private Button _homeGuestRemoveBtn;
         private string _selectedTenancyId = string.Empty;
-        private Text _billetsEmptyText;
-        private readonly List<PooledBilletRow> _billetPool = new List<PooledBilletRow>(MaxBilletRows);
+        private TacSimActRows _billetRows;
         private TacSimReadingPane _relayPane;
         private TacSimReadingPane _relayReceiptsPane;
 
@@ -335,7 +305,6 @@ namespace TacSim.UI
         public int ChannelCount => _channels.Count;
         public string ActiveMailFolder => _activeMailFolder;
         public string SelectedChannelName => _selectedChannelName;
-        public SquadAndLogSnapshot SquadState => _squadState.Snapshot;
         public QuartersAndRelaySnapshot QuartersRelayState => _quartersRelay.Snapshot;
         public TravelSeatsOrdersSnapshot TravelSeatsOrdersState => _travelSeatsOrders.Snapshot;
         public RelayFoundryAndMusterSnapshot RelayFoundryMusterState => _relayFoundryMuster.Snapshot;
@@ -436,30 +405,13 @@ namespace TacSim.UI
             _orderBodyInput.text = words;
             SubmitIssueOrder();
         }
-        public int VisibleBilletRowCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _billetPool.Count; i++)
-                    if (_billetPool[i].Root != null && _billetPool[i].Root.activeSelf) n++;
-                return n;
-            }
-        }
-        public bool ClickBilletActionForTests(int index)
-        {
-            if (index < 0 || index >= _billetPool.Count || _billetPool[index].Root == null || !_billetPool[index].Root.activeSelf)
-                return false;
-            var btn = _billetPool[index].ActionBtn;
-            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
         public bool TriggerHomeLeaveClickForTests()
         {
             HandleHomeLeaveClicked();
             return true;
         }
+        internal TacSimActRows PartyRowsForTests => _partyRows;
+        internal TacSimActRows BilletRowsForTests => _billetRows;
         public string BlackBoxSnapshot => _blackBoxPane.Shown;
         public string RelayReceiptsSnapshot => _relayReceiptsPane.Shown;
         /// <summary>What the next press of a report sends, and "" while none waits.</summary>
@@ -467,28 +419,6 @@ namespace TacSim.UI
         public string LawRowSnapshot(int index) => _lawPool[index].Label.text;
         public Button LawReportButtonForTests(int index) => _lawPool[index].ReportBtn;
         public string NoteRowSnapshot(int index) => _notePool[index].Label.text;
-
-        public int VisiblePartyCardCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _partyPool.Count; i++)
-                    if (_partyPool[i].Root != null && _partyPool[i].Root.activeSelf) n++;
-                return n;
-            }
-        }
-
-        public int VisibleInviteCardCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _invitePool.Count; i++)
-                    if (_invitePool[i].Root != null && _invitePool[i].Root.activeSelf) n++;
-                return n;
-            }
-        }
 
         public int VisibleLawReceiptCount
         {
@@ -522,16 +452,6 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool ClickInviteAcceptForTests(int index)
-        {
-            if (index < 0 || index >= _invitePool.Count || _invitePool[index].Root == null || !_invitePool[index].Root.activeSelf)
-                return false;
-            var btn = _invitePool[index].AcceptBtn;
-            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
         public void SetActiveHullId(string hullId)
         {
             _activeHullId = hullId ?? string.Empty;
@@ -543,6 +463,8 @@ namespace TacSim.UI
             if (roomId == _roomId) return;
             _roomId = roomId;
             _salesFeed.Refresh();
+            // Nor that they came to another console.
+            _billetsFeed.Refresh();
         }
 
         public static string FormatDurationShort(int seconds)
@@ -597,6 +519,18 @@ namespace TacSim.UI
             RefreshOrdersUi();
             RefreshSalesUi();
             RefreshNotesUi();
+            RefreshPartyUi();
+            RefreshBilletsUi();
+        }
+
+        /// <summary>
+        /// A hint comes a minute after an invitation has run out, so the window asks once by itself when the time passes.
+        /// </summary>
+        internal void Update()
+        {
+            if (!_partyFeed.IsShown || Time.unscaledTime < _askPartyAt) return;
+            _askPartyAt = float.MaxValue;
+            _partyFeed.Refresh();
         }
 
         /// <summary>Opens the parts of the tab that is on the screen, which asks for them, and closes the others.</summary>
@@ -606,8 +540,15 @@ namespace TacSim.UI
             _ordersFeed.Close();
             _salesFeed.Close();
             _notesFeed.Close();
+            _partyFeed.Close();
+            _billetsFeed.Close();
             if (!IsOpen) return;
-            if (ActiveTab == SocialModalTab.QuartersRelay) _relaysFeed.Show(_ws?.PortFeeds);
+            if (ActiveTab == SocialModalTab.PartySquad) _partyFeed.Show(_ws?.PortFeeds);
+            else if (ActiveTab == SocialModalTab.QuartersRelay)
+            {
+                _relaysFeed.Show(_ws?.PortFeeds);
+                _billetsFeed.Show(_ws?.PortFeeds);
+            }
             else if (ActiveTab == SocialModalTab.SeatsOrders)
             {
                 var all = JsonNode.NewObject();
@@ -628,11 +569,8 @@ namespace TacSim.UI
             _whoPool.Clear();
             _mailPool.Clear();
             _chanPool.Clear();
-            _invitePool.Clear();
-            _partyPool.Clear();
             _lawPool.Clear();
             _notePool.Clear();
-            _billetPool.Clear();
             _routePool.Clear();
             _checkpointPool.Clear();
             _seatPool.Clear();
@@ -717,7 +655,7 @@ namespace TacSim.UI
                 var row = new PooledWhoRow { Root = rowGo, Label = lbl };
                 row.InviteBtn = CreateButton(rowGo.transform, "INVITE", new Color(0.16f, 0.44f, 0.38f), () =>
                 {
-                    string cmd = TacSimSquadAndLogState.BuildPartyInviteCommand(row.BoundName);
+                    string cmd = TacSimSquadAndLogCommands.BuildPartyInviteCommand(row.BoundName);
                     if (!string.IsNullOrEmpty(cmd)) OnCommandRequested?.Invoke(cmd);
                 });
                 SetRect(row.InviteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-214f, 3f), new Vector2(-148f, -3f));
@@ -930,115 +868,20 @@ namespace TacSim.UI
 
             // Top bar: Form Party + Refresh
             _partyCreateInput = CreateInputField(body.transform, "New party / convoy name (e.g. Stickney Escort)...", new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(10f, -38f), new Vector2(-4f, -8f));
-            var createBtn = CreateButton(body.transform, "FORM PARTY", new Color(0.14f, 0.48f, 0.38f), SubmitCreateParty);
-            SetRect(createBtn.GetComponent<RectTransform>(), new Vector2(0.69f, 1f), new Vector2(0.84f, 1f), new Vector2(2f, -38f), new Vector2(-2f, -8f));
-            var refBtn = CreateButton(body.transform, "REFRESH", new Color(0.14f, 0.36f, 0.48f), RequestPartyRefresh);
+            _partyCreateBtn = CreateButton(body.transform, "FORM PARTY", new Color(0.14f, 0.48f, 0.38f), SubmitCreateParty);
+            SetRect(_partyCreateBtn.GetComponent<RectTransform>(), new Vector2(0.69f, 1f), new Vector2(0.84f, 1f), new Vector2(2f, -38f), new Vector2(-2f, -8f));
+            var refBtn = CreateButton(body.transform, "REFRESH", new Color(0.14f, 0.36f, 0.48f), _partyFeed.Refresh);
             SetRect(refBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 1f), new Vector2(1f, 1f), new Vector2(2f, -38f), new Vector2(-10f, -8f));
 
             // Middle: Pending Invitations + Active Parties
             var listPane = CreatePanel(body.transform, "PartyListPane", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 86f), new Vector2(-10f, -44f), new Color(0.02f, 0.05f, 0.09f, 0.90f));
-            var vlg = listPane.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 6f;
-            vlg.padding = new RectOffset(8, 8, 8, 8);
-            vlg.childControlWidth = true;
-            vlg.childControlHeight = false;
-            vlg.childForceExpandWidth = true;
-            vlg.childForceExpandHeight = false;
+            _partyRows = CreateActRows(listPane, 110, command => Act(command, _partyFeed), () => _partyFeed.View("parties"));
 
-            for (int i = 0; i < MaxInviteRows; i++)
-            {
-                var card = new PooledInviteCard();
-                var go = CreatePanel(listPane.transform, "InviteCard_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.22f, 0.26f, 0.95f));
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 40f);
-                var lbl = CreateText(go.transform, string.Empty, 12, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-168f, -2f));
-                card.AcceptBtn = CreateButton(go.transform, "ACCEPT", new Color(0.14f, 0.50f, 0.38f), () =>
-                {
-                    string cmd = TacSimSquadAndLogState.BuildPartyAcceptCommand(card.BoundPartyId);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        RequestPartyRefresh();
-                    }
-                });
-                SetRect(card.AcceptBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 5f), new Vector2(-84f, -5f));
-                card.DeclineBtn = CreateButton(go.transform, "DECLINE", new Color(0.48f, 0.18f, 0.20f), () =>
-                {
-                    string cmd = TacSimSquadAndLogState.BuildPartyDeclineCommand(card.BoundPartyId);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        RequestPartyRefresh();
-                    }
-                });
-                SetRect(card.DeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-80f, 5f), new Vector2(-6f, -5f));
-                card.Root = go;
-                card.Label = lbl;
-                go.SetActive(false);
-                _invitePool.Add(card);
-            }
-
-            for (int i = 0; i < MaxPartyRows; i++)
-            {
-                var card = new PooledPartyCard();
-                var go = CreatePanel(listPane.transform, "PartyCard_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.13f, 0.21f, 0.95f));
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 64f);
-                var lbl = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 4f), new Vector2(-240f, -4f));
-                card.SelectBtn = CreateButton(go.transform, "SELECT", new Color(0.14f, 0.34f, 0.46f), () =>
-                {
-                    if (!string.IsNullOrEmpty(card.BoundPartyId))
-                    {
-                        _selectedPartyId = card.BoundPartyId;
-                        RefreshUi();
-                    }
-                });
-                card.SelectBtnLabel = card.SelectBtn.GetComponentInChildren<Text>();
-                SetRect(card.SelectBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-234f, 14f), new Vector2(-164f, -14f));
-                card.LeaveBtn = CreateButton(go.transform, "LEAVE", new Color(0.36f, 0.28f, 0.14f), () =>
-                {
-                    string pid = card.BoundPartyId;
-                    string cmd = TacSimSquadAndLogState.BuildPartyLeaveCommand(pid);
-                    if (string.IsNullOrEmpty(cmd)) return;
-                    if (!_twice.Press(cmd, string.Empty, card.LeaveBtn, "LEAVE", "CONFIRM LEAVE"))
-                        return;
-                    OnCommandRequested?.Invoke(cmd);
-                    RequestPartyRefresh();
-                });
-                SetRect(card.LeaveBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-160f, 14f), new Vector2(-86f, -14f));
-                card.DisbandBtn = CreateButton(go.transform, "DISBAND", new Color(0.50f, 0.18f, 0.20f), () =>
-                {
-                    string pid = card.BoundPartyId;
-                    string cmd = TacSimSquadAndLogState.BuildPartyDisbandCommand(pid);
-                    if (string.IsNullOrEmpty(cmd)) return;
-                    if (!_twice.Press(cmd, string.Empty, card.DisbandBtn, "DISBAND", "CONFIRM DISBAND"))
-                        return;
-                    OnCommandRequested?.Invoke(cmd);
-                    RequestPartyRefresh();
-                });
-                SetRect(card.DisbandBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-82f, 14f), new Vector2(-6f, -14f));
-                card.Root = go;
-                card.Bg = go.GetComponent<Image>();
-                card.Label = lbl;
-                go.SetActive(false);
-                _partyPool.Add(card);
-            }
-
-            _partyEmptyText = CreateText(listPane.transform, "You are not currently in a party. Form a squadron above or accept an invitation.", 12, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.65f, 0.78f, 0.88f));
-            _partyEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 34f);
-
-            // Bottom bar: Invite Pilot & Assign Role
+            // Bottom bar: Invite Pilot & Assign Role, in the party that is the target
             var ctrlBar = CreatePanel(body.transform, "PartyControlBar", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(10f, 8f), new Vector2(-10f, 80f), new Color(0.05f, 0.10f, 0.16f, 0.94f));
-            _partyInviteInput = CreateInputField(ctrlBar.transform, "Pilot name to invite or kick...", new Vector2(0f, 0.52f), new Vector2(0.56f, 1f), new Vector2(8f, 3f), new Vector2(-4f, -4f));
+            _partyInviteInput = CreateInputField(ctrlBar.transform, "Pilot name to invite...", new Vector2(0f, 0.52f), new Vector2(0.78f, 1f), new Vector2(8f, 3f), new Vector2(-4f, -4f));
             _partyInviteBtn = CreateButton(ctrlBar.transform, "INVITE", new Color(0.14f, 0.48f, 0.38f), SubmitInvitePilot);
-            SetRect(_partyInviteBtn.GetComponent<RectTransform>(), new Vector2(0.57f, 0.52f), new Vector2(0.71f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
-            _partyUninviteBtn = CreateButton(ctrlBar.transform, "UNINVITE", new Color(0.32f, 0.28f, 0.40f), SubmitUninvitePilot);
-            SetRect(_partyUninviteBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 0.52f), new Vector2(0.86f, 1f), new Vector2(2f, 3f), new Vector2(-2f, -4f));
-            _partyKickBtn = CreateButton(ctrlBar.transform, "KICK", new Color(0.48f, 0.18f, 0.20f), SubmitKickPilot);
-            SetRect(_partyKickBtn.GetComponent<RectTransform>(), new Vector2(0.87f, 0.52f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-8f, -4f));
+            SetRect(_partyInviteBtn.GetComponent<RectTransform>(), new Vector2(0.79f, 0.52f), new Vector2(1f, 1f), new Vector2(2f, 3f), new Vector2(-8f, -4f));
 
             _partyRoleWhoInput = CreateInputField(ctrlBar.transform, "Member name...", new Vector2(0f, 0f), new Vector2(0.38f, 0.48f), new Vector2(8f, 4f), new Vector2(-4f, -3f));
             _partyRoleLabelInput = CreateInputField(ctrlBar.transform, "Role label (blank clears)...", new Vector2(0.39f, 0f), new Vector2(0.78f, 0.48f), new Vector2(2f, 4f), new Vector2(-4f, -3f));
@@ -1128,41 +971,11 @@ namespace TacSim.UI
             var bilPane = CreatePanel(body.transform, "BilletsPane", new Vector2(0.51f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var bilTitle = CreateText(bilPane.transform, "CONTROL BILLETS & FOCUS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
             SetRect(bilTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.72f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            var bilRefBtn = CreateButton(bilPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), () => OnCommandRequested?.Invoke("+stations"));
+            var bilRefBtn = CreateButton(bilPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), _billetsFeed.Refresh);
             SetRect(bilRefBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
             var bilList = CreatePanel(bilPane.transform, "BilletsList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
-            var bvlg = bilList.AddComponent<VerticalLayoutGroup>();
-            bvlg.spacing = 4f; bvlg.childControlWidth = true; bvlg.childControlHeight = false; bvlg.childForceExpandWidth = true; bvlg.childForceExpandHeight = false;
-
-            for (int i = 0; i < MaxBilletRows; i++)
-            {
-                var slot = new PooledBilletRow();
-                var go = CreatePanel(bilList.transform, "BilletRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 30f);
-                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-92f, -2f));
-                slot.ActionBtn = CreateButton(go.transform, "FOCUS", new Color(0.14f, 0.46f, 0.38f), () =>
-                {
-                    string cmd = slot.BoundFocused
-                        ? TacSimQuartersAndRelayState.BuildReleaseFocusCommand(slot.BoundProxy)
-                        : TacSimEconomyParsers.FormatStationFocusCommand(slot.BoundUnit, slot.BoundStation);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        OnCommandRequested?.Invoke("+stations");
-                    }
-                });
-                slot.ActionBtnLabel = slot.ActionBtn.GetComponentInChildren<Text>();
-                SetRect(slot.ActionBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-4f, -3f));
-                slot.Root = go;
-                slot.Label = lbl;
-                go.SetActive(false);
-                _billetPool.Add(slot);
-            }
-            _billetsEmptyText = CreateText(bilList.transform, "No active control billets held.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
-            _billetsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
+            _billetRows = CreateActRows(bilList, 60, command => Act(command, _billetsFeed), () => _billetsFeed.View("stations"));
 
             // Bottom: Corridor Relay Network, and the receipts of arrived traffic (+relay/receipts), which are only read
             var relayPane = CreatePanel(body.transform, "RelayPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1198,6 +1011,19 @@ namespace TacSim.UI
             var receiptsBtn = CreateButton(relayPane.transform, "READ RECEIPTS", new Color(0.14f, 0.44f, 0.48f), () => _relayReceiptsPane.Ask("+relay/receipts", OnCommandRequested));
             SetRect(receiptsBtn.GetComponent<RectTransform>(), new Vector2(0.6f, 1f), new Vector2(1f, 1f), new Vector2(2f, -50f), new Vector2(-6f, -28f));
             _relayReceiptsPane = CreateReadingPane(relayPane.transform, "RelayReceiptsReading", new Vector2(0.6f, 0f), Vector2.one, new Vector2(2f, 6f), new Vector2(-6f, -54f), "Press READ RECEIPTS to read what reached you over the relay.");
+        }
+
+        private TacSimActRows CreateActRows(GameObject viewport, int across, Action<string> send, Func<PortSectionView> view)
+        {
+            var rows = TacSimReadingPane.AddColumn(viewport, 4f, rowsHaveOwnHeight: true);
+            var line = CreateText(rows, "Loading...", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            line.horizontalOverflow = HorizontalWrapMode.Wrap;
+            line.rectTransform.sizeDelta = new Vector2(0f, 30f);
+            return new TacSimActRows(rows, line, across,
+                at => CreatePanel(at, "ActRow", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f)),
+                at => CreateText(at, string.Empty, 11, FontStyle.Normal, TextAnchor.UpperLeft, Color.white),
+                (at, press) => CreateButton(at, string.Empty, new Color(0.14f, 0.38f, 0.48f), press),
+                _twice, send, view);
         }
 
         private TacSimReadingPane CreateReadingPane(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, string intro)
@@ -1503,12 +1329,12 @@ namespace TacSim.UI
         private void EditNote(PooledNoteRow row)
         {
             _noteCatInput.text = row.Category;
-            _noteBodyInput.text = TacSimSquadAndLogState.OneLine(row.Words);
+            _noteBodyInput.text = TacSimSquadAndLogCommands.OneLine(row.Words);
         }
 
         private void DeleteNote(PooledNoteRow row)
         {
-            string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand(row.Category);
+            string cmd = TacSimSquadAndLogCommands.BuildNoteDeleteCommand(row.Category);
             if (_twice.Press(cmd, row.Category, waits => ShowDeleteWaits(row, waits))) Act(cmd, _notesFeed);
         }
 
@@ -1668,40 +1494,39 @@ namespace TacSim.UI
 
         private void ReadBlackBox()
         {
-            string cmd = TacSimSquadAndLogState.BuildBlackBoxCommand(_activeHullId, 24);
+            string cmd = TacSimSquadAndLogCommands.BuildBlackBoxCommand(_activeHullId, 24);
             if (cmd.Length == 0) _blackBoxPane.Say("No active titled or leased hull detected yet.");
             else _blackBoxPane.Ask(cmd, OnCommandRequested);
         }
 
-        private void RequestPartyRefresh()
+        /// <summary>Sends the words of a box. They stay in it until the parties have them, and go out once.</summary>
+        private void SendWords(TacSimSentWords sent, string command, string words, params InputField[] boxes)
         {
-            // Review B-186: Clear `_stream` before each `+party` so an invitations-only reply
-            // clears any stale party card from a previous query.
-            _squadState.PrepareFreshPartyQuery();
-            OnCommandRequested?.Invoke("+party");
+            if (string.IsNullOrEmpty(command) || sent.IsOut(_partyFeed.View("parties"))) return;
+            var typed = boxes.Select(box => box.text).ToArray();
+            Act(command, _partyFeed);
+            sent.Send(words, _partyFeed.View("parties"), () =>
+            {
+                if (!boxes.Select(box => box.text).SequenceEqual(typed)) return;
+                foreach (var box in boxes) box.text = string.Empty;
+            });
+            RefreshPartyUi();
         }
 
         private void SubmitCreateParty()
         {
-            if (_partyCreateInput == null) return;
-            string cmd = TacSimSquadAndLogState.BuildPartyCreateCommand(_partyCreateInput.text);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _partyCreateInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            RequestPartyRefresh();
+            if (!_partyCreateBtn.interactable) return;
+            string name = _partyCreateInput.text.Trim();
+            SendWords(_sentParty, TacSimSquadAndLogCommands.BuildPartyCreateCommand(name), name, _partyCreateInput);
         }
 
         private string _selectedPartyId = string.Empty;
         private Button _partyInviteBtn;
-        private Button _partyUninviteBtn;
-        private Button _partyKickBtn;
         private Button _partyRoleBtn;
 
-        public string SelectedPartyIdSnapshot => ResolveTargetPartyId() ?? string.Empty;
         public Button PartyInviteButtonForTests => _partyInviteBtn;
-        public Button PartyUninviteButtonForTests => _partyUninviteBtn;
-        public Button PartyKickButtonForTests => _partyKickBtn;
         public Button PartyRoleButtonForTests => _partyRoleBtn;
+        public Button PartyCreateButtonForTests => _partyCreateBtn;
 
         private Button _relayStockIssueBtn;
         public Button RelayStockIssueButtonForTests => _relayStockIssueBtn;
@@ -1709,100 +1534,35 @@ namespace TacSim.UI
         /// <summary>The second press of every button in this window that ends something.</summary>
         private readonly TacSimSecondPress _twice = new TacSimSecondPress();
 
-        public Button GetPartySelectButtonForTests(int index)
-        {
-            return index >= 0 && index < _partyPool.Count ? _partyPool[index].SelectBtn : null;
-        }
+        public string PartyInputsForTests => $"{_partyCreateInput.text}|{_partyInviteInput.text}|{_partyRoleWhoInput.text}|{_partyRoleLabelInput.text}";
 
-        public Button GetPartyLeaveButtonForTests(int index)
+        public void SetPartyInputsForTests(string inviteWho, string roleWho = null, string roleLabel = null, string newName = null)
         {
-            return index >= 0 && index < _partyPool.Count ? _partyPool[index].LeaveBtn : null;
-        }
-
-        public Button GetPartyDisbandButtonForTests(int index)
-        {
-            return index >= 0 && index < _partyPool.Count ? _partyPool[index].DisbandBtn : null;
-        }
-
-        public void SelectPartyForTests(string partyId)
-        {
-            _selectedPartyId = (partyId ?? string.Empty).Trim();
-            RefreshUi();
-        }
-
-        public void SetPartyInputsForTests(string inviteWho, string roleWho = null, string roleLabel = null)
-        {
+            if (newName != null) _partyCreateInput.text = newName;
             if (_partyInviteInput != null && inviteWho != null) _partyInviteInput.text = inviteWho;
             if (_partyRoleWhoInput != null && roleWho != null) _partyRoleWhoInput.text = roleWho;
             if (_partyRoleLabelInput != null && roleLabel != null) _partyRoleLabelInput.text = roleLabel;
         }
 
-        private string ResolveTargetPartyId()
+        /// <summary>The party that the boxes act on: the one that was chosen, or the first.</summary>
+        private JsonNode TargetParty()
         {
-            var parties = _squadState.Snapshot.Parties;
-            if (parties == null || parties.Count == 0)
-            {
-                _selectedPartyId = string.Empty;
-                return null;
-            }
-            if (!string.IsNullOrEmpty(_selectedPartyId))
-            {
-                for (int i = 0; i < parties.Count; i++)
-                {
-                    if (string.Equals(parties[i].Id, _selectedPartyId, StringComparison.OrdinalIgnoreCase))
-                        return parties[i].Id;
-                }
-            }
-            _selectedPartyId = parties[0].Id;
-            return _selectedPartyId;
+            var rows = TacSimFeedWords.Rows(_partyFeed.View("parties").Data);
+            return rows.Find(party => party.Str("id") == _selectedPartyId) ?? rows.FirstOrDefault() ?? JsonNode.Null;
         }
 
         private void SubmitInvitePilot()
         {
-            if (_partyInviteInput == null) return;
-            string pid = ResolveTargetPartyId();
-            string cmd = TacSimSquadAndLogState.BuildPartyInviteCommand(_partyInviteInput.text, pid);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _partyInviteInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            RequestPartyRefresh();
-        }
-
-        private void SubmitUninvitePilot()
-        {
-            if (_partyInviteInput == null) return;
-            string pid = ResolveTargetPartyId();
-            string cmd = TacSimSquadAndLogState.BuildPartyUninviteCommand(_partyInviteInput.text, pid);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _partyInviteInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            RequestPartyRefresh();
-        }
-
-        private void SubmitKickPilot()
-        {
-            if (_partyInviteInput == null) return;
-            string pid = ResolveTargetPartyId();
-            string cmd = TacSimSquadAndLogState.BuildPartyKickCommand(_partyInviteInput.text, pid);
-            if (string.IsNullOrEmpty(cmd)) return;
-            if (!_twice.Press(cmd, string.Empty, _partyKickBtn, "KICK", "CONFIRM KICK"))
-                return;
-            _partyInviteInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            RequestPartyRefresh();
+            if (!_partyInviteBtn.interactable) return;
+            string cmd = TacSimSquadAndLogCommands.BuildPartyInviteCommand(_partyInviteInput.text, TargetParty().Str("id"));
+            if (cmd.Length > 0) SendWords(_sentInvite, cmd, cmd.Substring("+party/invite ".Length), _partyInviteInput);
         }
 
         private void SubmitAssignRole()
         {
-            if (_partyRoleWhoInput == null) return;
-            string pid = ResolveTargetPartyId();
-            string role = _partyRoleLabelInput != null ? _partyRoleLabelInput.text : string.Empty;
-            string cmd = TacSimSquadAndLogState.BuildPartyRoleCommand(_partyRoleWhoInput.text, role, pid);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _partyRoleWhoInput.text = string.Empty;
-            if (_partyRoleLabelInput != null) _partyRoleLabelInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            RequestPartyRefresh();
+            if (!_partyRoleBtn.interactable) return;
+            string cmd = TacSimSquadAndLogCommands.BuildPartyRoleCommand(_partyRoleWhoInput.text, _partyRoleLabelInput.text, TargetParty().Str("id"));
+            if (cmd.Length > 0) SendWords(_sentRole, cmd, cmd.Substring("+party/role ".Length), _partyRoleWhoInput, _partyRoleLabelInput);
         }
 
         private void SubmitSaveNote()
@@ -1810,7 +1570,7 @@ namespace TacSim.UI
             if (_noteCatInput == null || _noteBodyInput == null) return;
             string category = _noteCatInput.text;
             string words = _noteBodyInput.text;
-            string cmd = TacSimSquadAndLogState.BuildNoteWriteCommand(category, words);
+            string cmd = TacSimSquadAndLogCommands.BuildNoteWriteCommand(category, words);
             if (string.IsNullOrEmpty(cmd)) return;
             Act(cmd, _notesFeed);
             _sentNote.Send(cmd.Substring("+note me/".Length), _notesFeed.View("notes"), () =>
@@ -1875,7 +1635,6 @@ namespace TacSim.UI
             _selectedTenancyId = string.Empty;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
-            _squadState.Reset();
             _quartersRelay.Reset();
             _travelSeatsOrders.Reset();
             _relayFoundryMuster.Reset();
@@ -1884,6 +1643,11 @@ namespace TacSim.UI
             _answerPane?.Clear();
             _sentOrder.Forget();
             _sentNote.Forget();
+            _sentParty.Forget();
+            _sentInvite.Forget();
+            _sentRole.Forget();
+            _partyRows?.Forget();
+            _billetRows?.Forget();
             // A note of the last character must not be saved as one of the next.
             if (_noteCatInput != null) _noteCatInput.text = string.Empty;
             if (_noteBodyInput != null) _noteBodyInput.text = string.Empty;
@@ -1934,11 +1698,9 @@ namespace TacSim.UI
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
                 case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
-                case SocialModalTab.PartySquad: RequestPartyRefresh(); break;
                 case SocialModalTab.QuartersRelay:
                     RequestHomeRefresh();
                     // The foundry and the fleet wait for a press of REFRESH.
-                    OnCommandRequested?.Invoke("+stations");
                     break;
                 case SocialModalTab.TravelWatch:
                     RequestTravelRefresh();
@@ -2044,50 +1806,30 @@ namespace TacSim.UI
         public bool IngestSystemLineScoped(
             string plain,
             string rich,
-            bool allowSquadAndLog,
             bool allowQuartersAndRelay,
             bool allowTravelSeatsOrders,
             bool allowRelayFoundryMuster)
         {
             return IngestSystemLineScoped(
                 plain, rich,
-                allowSquadAndLog, false,
                 allowQuartersAndRelay, false,
                 allowTravelSeatsOrders, false,
                 allowRelayFoundryMuster, false,
-                out _, out _);
+                out _);
         }
 
-        /// <summary>
-        /// Review B-165 &amp; B-189: Reports exact per-family silent consumption and whether the line
-        /// was consumed by a player-authored Sys stream (`+party`) so chat-offer scraping stays fenced.
-        /// </summary>
+        /// <summary>Review B-189: Reports exact per-family silent consumption.</summary>
         public bool IngestSystemLineScoped(
             string plain,
             string rich,
-            bool allowSquadAndLog, bool silentSquadAndLog,
             bool allowQuartersAndRelay, bool silentQuartersAndRelay,
             bool allowTravelSeatsOrders, bool silentTravelSeatsOrders,
             bool allowRelayFoundryMuster, bool silentRelayFoundryMuster,
-            out bool consumedBySilent,
-            out bool consumedByPlayerAuthored)
+            out bool consumedBySilent)
         {
             consumedBySilent = false;
-            consumedByPlayerAuthored = false;
             if (string.IsNullOrWhiteSpace(plain)) return false;
             bool consumed = false;
-            if (allowSquadAndLog)
-            {
-                bool wasPlayerAuthored = _squadState.IsInPlayerAuthoredStream;
-                if (_squadState.IngestOutput(plain))
-                {
-                    RefreshSquadAndLogUi();
-                    consumed = true;
-                    if (silentSquadAndLog) consumedBySilent = true;
-                    if (wasPlayerAuthored || _squadState.IsInPlayerAuthoredStream)
-                        consumedByPlayerAuthored = true;
-                }
-            }
             if (allowQuartersAndRelay && _quartersRelay.IngestOutput(plain))
             {
                 RefreshQuartersAndRelayUi();
@@ -2113,7 +1855,7 @@ namespace TacSim.UI
 
         public void IngestMailReadOutput(string plain, string rich)
         {
-            IngestSystemLineScoped(plain, rich, true, true, true, true);
+            IngestSystemLineScoped(plain, rich, true, true, true);
         }
 
         public void ApplyComsysPanel(JsonNode data)
@@ -2337,7 +2079,8 @@ namespace TacSim.UI
             RefreshWhoUi();
             RefreshMailUi();
             RefreshChannelsUi();
-            RefreshSquadAndLogUi();
+            RefreshPartyUi();
+            RefreshBilletsUi();
             RefreshQuartersAndRelayUi();
             RefreshRelayUi();
             RefreshTravelSeatsOrdersUi();
@@ -2656,93 +2399,51 @@ namespace TacSim.UI
                 _homePickBtnLabel.text = home != null ? HomeName(home) : (leases > 1 ? $"CHOOSE A HOME ({leases})" : "NO HOME");
             }
 
-            int shownBil = Mathf.Min(snap.Billets.Count, _billetPool.Count);
-            for (int i = 0; i < shownBil; i++)
-            {
-                var b = snap.Billets[i];
-                var slot = _billetPool[i];
-                slot.BoundUnit = b.UnitName;
-                slot.BoundStation = b.StationId;
-                slot.BoundFocused = b.IsFocused;
-                slot.BoundProxy = b.IsProxySeat;
-                string focTag = b.IsFocused ? " <color=#55FF99><b>[FOCUSED]</b></color>" : string.Empty;
-                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(b.UnitName)}</b> · {MushProtocol.EscapeUnityRichText(b.StationId)} <color=#8EB0CA>({MushProtocol.EscapeUnityRichText(b.Role)})</color>{focTag}";
-                if (slot.ActionBtnLabel != null)
-                    slot.ActionBtnLabel.text = b.IsFocused ? (b.IsProxySeat ? "LEAVE SEAT" : "RELEASE") : "FOCUS";
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownBil; i < _billetPool.Count; i++)
-                if (_billetPool[i].Root.activeSelf) _billetPool[i].Root.SetActive(false);
-            if (_billetsEmptyText != null)
-            {
-                _billetsEmptyText.text = !string.IsNullOrEmpty(snap.BilletsNotice)
-                    ? snap.BilletsNotice
-                    : "No active control billets held.";
-                _billetsEmptyText.gameObject.SetActive(shownBil == 0);
-            }
-
         }
 
-        private void RefreshSquadAndLogUi()
+        /// <summary>The stations that the player has a seat at.</summary>
+        private void RefreshBilletsUi()
         {
-            var snap = _squadState.Snapshot;
+            var view = _billetsFeed.View("stations");
+            _billetRows?.Draw(TacSimSquadFeeds.BilletCards(view.Data), TacSimSquadFeeds.ListLine(view, "You hold no billets."));
+        }
 
-            // 1. Invitations
-            int shownInv = Mathf.Min(snap.Invitations.Count, _invitePool.Count);
-            for (int i = 0; i < shownInv; i++)
-            {
-                var inv = snap.Invitations[i];
-                var slot = _invitePool[i];
-                slot.BoundPartyId = inv.PartyId;
-                slot.Label.text = $"<color=#66FFCC><b>INVITE #{MushProtocol.EscapeUnityRichText(inv.PartyId)}</b></color> <b>{MushProtocol.EscapeUnityRichText(inv.PartyName)}</b>  — from {MushProtocol.EscapeUnityRichText(inv.FromLeader)}";
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownInv; i < _invitePool.Count; i++)
-                if (_invitePool[i].Root.activeSelf) _invitePool[i].Root.SetActive(false);
+        private void RefreshPartyUi()
+        {
+            if (_partyRows == null) return;
+            var parties = _partyFeed.View("parties");
+            var invitations = _partyFeed.View("invitations");
+            _sentParty.Settle(parties);
+            _sentInvite.Settle(parties);
+            _sentRole.Settle(parties);
 
-            // 2. Active Parties
-            string activePartyId = ResolveTargetPartyId();
-            int shownParties = Mathf.Min(snap.Parties.Count, _partyPool.Count);
-            for (int i = 0; i < shownParties; i++)
-            {
-                var p = snap.Parties[i];
-                var slot = _partyPool[i];
-                slot.BoundPartyId = p.Id;
-                bool isSelected = !string.IsNullOrEmpty(activePartyId) &&
-                                  string.Equals(p.Id, activePartyId, StringComparison.OrdinalIgnoreCase);
-                if (slot.Bg != null)
-                    slot.Bg.color = isSelected ? new Color(0.10f, 0.24f, 0.36f, 0.98f) : new Color(0.06f, 0.13f, 0.21f, 0.95f);
-                if (slot.SelectBtnLabel != null)
-                    slot.SelectBtnLabel.text = isSelected ? "TARGET" : "SELECT";
-                var membersSb = new StringBuilder(128);
-                for (int m = 0; m < p.Members.Count; m++)
-                {
-                    if (m > 0) membersSb.Append(", ");
-                    membersSb.Append(MushProtocol.EscapeUnityRichText(p.Members[m].Name));
-                    if (!string.IsNullOrEmpty(p.Members[m].Role))
-                        membersSb.Append($" <color=#66EECC>[{MushProtocol.EscapeUnityRichText(p.Members[m].Role)}]</color>");
-                }
-                string invPart = p.Invited.Count > 0
-                    ? $"\n<color=#FFCC66>Invited:</color> {MushProtocol.EscapeUnityRichText(string.Join(", ", p.Invited))}"
-                    : string.Empty;
-                string statusCol = p.IsLocked ? "#FFBB55" : "#66EEAA";
-                slot.Label.text =
-                    $"<b>#{MushProtocol.EscapeUnityRichText(p.Id)} {MushProtocol.EscapeUnityRichText(p.Name)}</b>  <color={statusCol}>[{MushProtocol.EscapeUnityRichText(p.Status.ToUpperInvariant())}]</color> · Lead: <b>{MushProtocol.EscapeUnityRichText(p.Leader)}</b>\n" +
-                    $"Roster: {(membersSb.Length > 0 ? membersSb.ToString() : "(nobody)")}{invPart}";
-                slot.LeaveBtn.interactable = !p.IsLocked;
-                slot.DisbandBtn.interactable = !p.IsLocked;
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownParties; i < _partyPool.Count; i++)
-                if (_partyPool[i].Root.activeSelf) _partyPool[i].Root.SetActive(false);
+            var cards = TacSimSquadFeeds.InvitationCards(invitations);
+            // `+party` says nothing of invitations when there is none.
+            string line = invitations.Data != null && invitations.Data["rows"].IsArray ? TacSimFeedWords.CutLine(invitations.Data) : TacSimSquadFeeds.ListLine(invitations, null);
+            if (line != null && parties.Data != null) cards.Add(new TacSimActCard($"Invitations: {MushProtocol.EscapeUnityRichText(line)}"));
 
-            if (_partyEmptyText != null)
+            var target = TargetParty();
+            cards.AddRange(TacSimSquadFeeds.PartyCards(parties, target.Str("id", string.Empty), id =>
             {
-                _partyEmptyText.text = !string.IsNullOrEmpty(snap.PartyNotice)
-                    ? snap.PartyNotice
-                    : "You are not currently in a party. Form a squadron above or accept an invitation.";
-                _partyEmptyText.gameObject.SetActive(shownParties == 0 && shownInv == 0);
-            }
+                _selectedPartyId = id;
+                RefreshPartyUi();
+            }));
+            var create = parties.Frame != null ? PortGateButton.From(parties.Frame, "can_create") : default;
+            if (create.Reason != null) cards.Add(new TacSimActCard($"Form Party: {MushProtocol.EscapeUnityRichText(create.Reason)}"));
+            _partyRows.Draw(cards, TacSimSquadFeeds.ListLine(parties, "You are not in a party."));
+
+            _partyCreateBtn.interactable = create.Interactable && !_sentParty.IsOut(parties);
+            _partyInviteBtn.interactable = TacSimSquadFeeds.Invite(target).IsOn && !_sentInvite.IsOut(parties);
+            _partyRoleBtn.interactable = TacSimSquadFeeds.SetRole(target).IsOn && !_sentRole.IsOut(parties);
+
+            // An answer tells the time at which it was made, so its times are reckoned once, when it comes.
+            if (parties.Frame == null || invitations.Frame == null) return;
+            if (ReferenceEquals(parties.Frame, _partyTimesOf.Parties) && ReferenceEquals(invitations.Frame, _partyTimesOf.Invitations)) return;
+            _partyTimesOf = (parties.Frame, invitations.Frame);
+            // The newer of the two answers has the clock of now.
+            var newer = parties.Frame.Long("now_utc") > invitations.Frame.Long("now_utc") ? parties.Frame : invitations.Frame;
+            double? next = TacSimSquadFeeds.NextExpiry(parties.Data, invitations.Data, newer);
+            _askPartyAt = next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue;
         }
 
         /// <summary>The receipts of the player's private sales, and a report of the other side from its gate.</summary>
@@ -2761,7 +2462,7 @@ namespace TacSim.UI
                 string id = TacSimFeedWords.Of(r, "quote_id");
                 string other = r["counterparty"].Str("name");
                 bool toldPrice = !string.IsNullOrEmpty(other) && r["hands_over_goods"].Kind == JsonKind.Bool;
-                slot.Command = TacSimSquadAndLogState.BuildLawReportCommand(r.Str("quote_id"));
+                slot.Command = TacSimSquadAndLogCommands.BuildLawReportCommand(r.Str("quote_id"));
                 slot.Names = $"reports {other} for sale #{id}.{(r.Bool("hands_over_goods") ? " You hand over the goods you bought." : string.Empty)}";
 
                 var report = PortGateButton.From(r, "can_report");
@@ -2811,7 +2512,7 @@ namespace TacSim.UI
                 slot.DeleteBtn.gameObject.SetActive(erase.Offered);
                 slot.DeleteBtn.interactable = erase.Interactable;
                 ShowDeleteWaits(slot, false);
-                _twice.Redrawn(TacSimSquadAndLogState.BuildNoteDeleteCommand(slot.Category), slot.Category, waits => ShowDeleteWaits(slot, waits));
+                _twice.Redrawn(TacSimSquadAndLogCommands.BuildNoteDeleteCommand(slot.Category), slot.Category, waits => ShowDeleteWaits(slot, waits));
 
                 string approval = n["is_approved"].Kind != JsonKind.Bool ? "<color=#8EB0CA>[APPROVAL UNKNOWN]</color>"
                     : n.Bool("is_approved") ? "<color=#66EEAA>[APPROVED]</color>" : "<color=#FFCC66>[UNAPPROVED]</color>";

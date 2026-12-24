@@ -38,6 +38,31 @@ const ID_DOMAIN: &str = "inventory.id.v1";
 /// Canonical-encoding ceiling for an id derivation.
 const ID_BYTES: usize = 8 * 1024;
 
+/// What a split of `amount` off `lot` leaves in it, and the depth of the new lot.
+pub(crate) fn split_of(lot: &Lot, amount: u64) -> Result<(u64, u32), InventoryError> {
+    if amount == 0 {
+        return Err(InventoryError::Record(InventoryRecordError::ZeroQuantity));
+    }
+    let left = lot.quantity().checked_sub(amount);
+    let left = left
+        .filter(|left| *left > 0)
+        .ok_or(InventoryError::SplitTooLarge {
+            quantity: lot.quantity(),
+            requested: amount,
+        })?;
+    Ok((left, child_depth(lot.depth())?))
+}
+
+/// The depth of a lot that is made out of others, the deepest of them at `depth`.
+pub(crate) fn child_depth(depth: u32) -> Result<u32, InventoryError> {
+    let child = depth.checked_add(1);
+    child
+        .filter(|child| *child <= MAX_LINEAGE_DEPTH)
+        .ok_or(InventoryError::Record(InventoryRecordError::LineageDepth {
+            max: MAX_LINEAGE_DEPTH,
+        }))
+}
+
 /// The typed families this crate owns. Handles are capabilities: nothing outside
 /// an [`ActionTxn`] can write one, and every one is stamped with this crate's own
 /// `OwnerId`.
@@ -1697,26 +1722,7 @@ impl InventoryFamilies {
         self.require_divisible(&parent)?;
         self.require_unheld_lot(txn, lot)?;
         self.require_new_lot(txn, child)?;
-        if amount == 0 {
-            return Err(InventoryError::Record(InventoryRecordError::ZeroQuantity));
-        }
-        if amount >= parent.quantity() {
-            return Err(InventoryError::SplitTooLarge {
-                quantity: parent.quantity(),
-                requested: amount,
-            });
-        }
-        let remainder = parent
-            .quantity()
-            .checked_sub(amount)
-            .ok_or(InventoryError::Record(
-                InventoryRecordError::QuantityOverflow,
-            ))?;
-        let depth = parent.depth().checked_add(1).ok_or(InventoryError::Record(
-            InventoryRecordError::LineageDepth {
-                max: crate::record::MAX_LINEAGE_DEPTH,
-            },
-        ))?;
+        let (remainder, depth) = split_of(&parent, amount)?;
         let created = Lot::new(
             child,
             parent.endpoint(),
@@ -1983,11 +1989,7 @@ impl InventoryFamilies {
                 ))?;
             depth = depth.max(lot.depth());
         }
-        let depth = depth.checked_add(1).ok_or(InventoryError::Record(
-            InventoryRecordError::LineageDepth {
-                max: crate::record::MAX_LINEAGE_DEPTH,
-            },
-        ))?;
+        let depth = child_depth(depth)?;
         let created = Lot::new(
             child,
             endpoint,

@@ -39,9 +39,10 @@ use crate::record::{AudienceSpec, UnitRef};
 
 /// The largest number of live seat offers one operation may carry (§7).
 pub const MAX_SEAT_OFFERS_PER_OPERATION: usize = 32;
-/// How long an unaccepted seat offer stands, in seconds (§7's `SEAT_OFFER_TTL`,
-/// 7 days).
-pub const SEAT_OFFER_TTL_SECS: i64 = 7 * 24 * 60 * 60;
+/// How long an unaccepted seat offer stands, in IC seconds: 28 IC days, like the notice of an
+/// operation, because no wait on a player is shorter (doc 53 unit CL.45b). §7's `SEAT_OFFER_TTL` was
+/// 7 IC days, which are 7 real hours.
+pub const SEAT_OFFER_TTL_SECS: i64 = 28 * 24 * 60 * 60;
 /// The largest number of named crew one complement may carry (§7).
 pub const MAX_CREW_NAMED: usize = 16;
 /// The largest number of channels one seat scope may name. A seat's set is a
@@ -475,9 +476,9 @@ impl DriverToken {
 pub enum GrantState {
     /// Accepted, seizing nothing. **Accepting an offer does not take focus.**
     Dormant,
-    /// The lease landed; `epoch` is the unit's control generation the seat was
-    /// observed live under. A later bump makes it stale, which is the whole
-    /// revocation mechanism.
+    /// The lease landed while the seat was driven. It says nothing of now: whether somebody
+    /// drives the seat is the focus's to say. `epoch` is the unit's control generation then, and
+    /// is a record alone. Every crew member's focus bumps it, so no gate compares it.
     Active {
         /// The unit's control generation at activation.
         epoch: u64,
@@ -691,6 +692,10 @@ pub struct MusterSlot {
     pub station: SmolStr,
     /// What the slot resolved to.
     pub fill: SlotFill,
+    /// The seat by which somebody drove its NPC then. **Whose it was is not here**: the offer is
+    /// the commander's own.
+    #[serde(default)]
+    pub seat: Option<SeatOfferId>,
 }
 
 /// **One muster report** — an exempt workflow record written by a bounded pull
@@ -815,7 +820,8 @@ mod tests {
             operation: OperationId(3),
             audience: AudienceSpec::default(),
             eligibility: EligibilitySpec::default(),
-            expires: stamp(SEAT_OFFER_TTL_SECS),
+            // A literal: `SEAT_CONSENT_PIN` is the hash of it.
+            expires: stamp(604_800),
             scope: scope(),
             revocation: RevocationTerms {
                 by_commander: true,
@@ -975,11 +981,13 @@ mod tests {
                     unit: UnitRef(ObjId(10)),
                     station: SmolStr::new_static("pilot"),
                     fill: SlotFill::Vacant,
+                    seat: None,
                 },
                 MusterSlot {
                     unit: UnitRef(ObjId(10)),
                     station: SmolStr::new_static("gunner"),
                     fill: SlotFill::AiNpc,
+                    seat: None,
                 },
             ],
             accounts_distinct: Some(true),

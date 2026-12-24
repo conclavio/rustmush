@@ -40,10 +40,11 @@ use crate::plan::{
     ApprovalNeed, AssetOp, CustodyOp, EconomyError, EconomyPlan, HoldOp, PlanResult, Prepared,
 };
 use crate::record::{
-    Account, AccountStatus, AcquisitionRecord, ApprovalRule, AssetAssignment, AssetEffect,
-    AssetEffectKind, AssetLifecycle, CustodyDirection, CustodyEffect, EconomicAsset, EconomicCause,
-    EconomicTransaction, Encumbrance, ExternalRef, Hold, HoldEffect, HoldEffectKind, HoldStatus,
-    IdempotencyRecord, InstrumentStatus, JournalLine, Vault, VaultStatus,
+    Account, AccountStatus, AcquisitionRecord, ApprovalDebit, ApprovalPayee, ApprovalRequest,
+    ApprovalRule, AssetAssignment, AssetEffect, AssetEffectKind, AssetLifecycle, CustodyDirection,
+    CustodyEffect, EconomicAsset, EconomicCause, EconomicTransaction, Encumbrance, ExternalRef,
+    Hold, HoldEffect, HoldEffectKind, HoldPurpose, HoldStatus, IdempotencyRecord, InstrumentStatus,
+    JournalLine, Vault, VaultStatus,
 };
 use crate::snapshot::EconomySnapshot;
 
@@ -725,6 +726,55 @@ pub(crate) fn leaves_enough(
     Err(EconomyError::InsufficientAvailable(account.id))
 }
 
+/// Whether `account` has `amount` left to promise.
+pub(crate) fn covers_placement(account: &Account, amount: Amount) -> Result<(), EconomyError> {
+    let left = account
+        .available()
+        .and_then(|available| available.checked_sub(amount))
+        .ok_or(EconomyError::Overflow)?;
+    leaves_enough(account, left, true)
+}
+
+/// **What a placement of `amount` asks of its account, apart from the money**: that it is open, has
+/// a floor and room for a hold beside the `placed` that the same plan puts there, and is
+/// `actor`'s to spend from.
+pub(crate) fn placeable<'s>(
+    snapshot: &'s EconomySnapshot,
+    auth: &dyn AuthEval,
+    actor: &PrincipalId,
+    account: AccountId,
+    amount: Amount,
+    placed: usize,
+) -> Result<&'s Account, EconomyError> {
+    if amount.is_negative() || amount.is_zero() {
+        return Err(EconomyError::HoldAmountNotPositive);
+    }
+    let acct = snapshot
+        .account(account)
+        .ok_or(EconomyError::NoSuchAccount(account))?;
+    if acct.status != AccountStatus::Active {
+        return Err(EconomyError::InactiveAccount(account));
+    }
+    // Invariant 23: `CreditPolicy::permits` is vacuous on an unbounded
+    // floor, so a reservation there would reserve nothing at all - the
+    // account would still fund every debit that ignored it.
+    if acct.credit.floor.is_none() {
+        return Err(EconomyError::HoldOnUnboundedAccount(account));
+    }
+    if snapshot.active_holds_on(account) + placed >= MAX_ACTIVE_HOLDS_PER_ACCOUNT {
+        return Err(EconomyError::TooLarge(
+            "too many active holds on one account",
+        ));
+    }
+    // Invariant 25: a reservation is a PROMISE TO PAY, so it needs debit
+    // authority - asked as the negative probe, because crediting is free.
+    let probe = amount.checked_neg().ok_or(EconomyError::Overflow)?;
+    if !auth.authorize(actor, acct, probe) {
+        return Err(EconomyError::Unauthorized);
+    }
+    Ok(acct)
+}
+
 fn validate_inner(
     plan: &EconomyPlan,
     snapshot: &EconomySnapshot,
@@ -1009,7 +1059,7 @@ fn validate_inner(
             let amount = Amount::from_widened(captured).ok_or(EconomyError::Overflow)?;
             *entry = entry.checked_add(amount).ok_or(EconomyError::Overflow)?;
         }
-        evaluate_approvals(snapshot, env, hash, &approval_deltas)?
+        evaluate_approvals(snapshot, env, (plan, hash), &approval_deltas)?
     };
 
     // Canonical line order (matches the hash's total key) so the persisted entry is
@@ -1620,34 +1670,9 @@ fn resolve_hold_ops(
                 purpose,
                 expires,
             } => {
-                if amount.is_negative() || amount.is_zero() {
-                    return Err(EconomyError::HoldAmountNotPositive);
-                }
-                let acct = snapshot
-                    .account(*account)
-                    .ok_or(EconomyError::NoSuchAccount(*account))?;
-                if acct.status != AccountStatus::Active {
-                    return Err(EconomyError::InactiveAccount(*account));
-                }
-                // Invariant 23: `CreditPolicy::permits` is vacuous on an unbounded
-                // floor, so a reservation there would reserve nothing at all - the
-                // account would still fund every debit that ignored it.
-                if acct.credit.floor.is_none() {
-                    return Err(EconomyError::HoldOnUnboundedAccount(*account));
-                }
                 let mine = placed_count.entry(*account).or_insert(0);
+                placeable(snapshot, env.auth, actor, *account, *amount, *mine)?;
                 *mine += 1;
-                if snapshot.active_holds_on(*account) + *mine > MAX_ACTIVE_HOLDS_PER_ACCOUNT {
-                    return Err(EconomyError::TooLarge(
-                        "too many active holds on one account",
-                    ));
-                }
-                // Invariant 25: a reservation is a PROMISE TO PAY, so it needs debit
-                // authority - asked as the negative probe, because crediting is free.
-                let probe = amount.checked_neg().ok_or(EconomyError::Overflow)?;
-                if !env.auth.authorize(actor, acct, probe) {
-                    return Err(EconomyError::Unauthorized);
-                }
                 let id = HoldId(
                     env.next_hold_id
                         .checked_add(minted)
@@ -1941,9 +1966,32 @@ fn resolve_custody_ops(
 
 // ---- invariant 17: approval -----------------------------------------------
 
+/// **How many of the approvals of `request` count for `account`**, under its rule's policy as it is now.
+pub(crate) fn counting_approvals(
+    auth: &dyn AuthEval,
+    request: &ApprovalRequest,
+    account: &Account,
+    policy: &ApprovalPolicy,
+) -> usize {
+    // A5: re-qualify every recorded approver LIVE. An approver who has since lost
+    // the capability, the role, or their place in the named set stops counting —
+    // the approval is not a captured credential.
+    let mut qualified: BTreeSet<ObjId> = BTreeSet::new();
+    for approval in request.approvals.iter().take(MAX_APPROVERS_PER_REQUEST) {
+        // Four-eyes: the requester never approves their own request.
+        if request.requested_by == PrincipalId::Object(approval.approver) {
+            continue;
+        }
+        if auth.authorize_approver(approval.approver, account, policy) {
+            qualified.insert(approval.approver);
+        }
+    }
+    qualified.len()
+}
+
 /// How many approvals a policy demands. `OneAuthorizedActor` is inert (the one
 /// authorized actor is the poster) and is reported separately.
-fn required_approvals(policy: &ApprovalPolicy) -> Option<usize> {
+pub(crate) fn required_approvals(policy: &ApprovalPolicy) -> Option<usize> {
     match policy {
         ApprovalPolicy::OneAuthorizedActor => None,
         ApprovalPolicy::Threshold { approvals, .. }
@@ -1958,23 +2006,53 @@ fn required_approvals(policy: &ApprovalPolicy) -> Option<usize> {
 pub(crate) fn evaluate_source_approval(
     snapshot: &EconomySnapshot,
     env: &ValidateEnv<'_>,
-    hash: [u8; 32],
+    plan: &EconomyPlan,
     from: AccountId,
     debit: Amount,
 ) -> Result<Option<ApprovalNeed>, EconomyError> {
     let mut balance_deltas = BTreeMap::new();
     balance_deltas.insert(from, debit);
-    match evaluate_approvals(snapshot, env, hash, &balance_deltas) {
+    let hash = plan_hash(plan);
+    match evaluate_approvals(snapshot, env, (plan, hash), &balance_deltas) {
         Ok(_) => Ok(None),
         Err(Fail::NeedsApproval(need)) => Ok(Some(need)),
         Err(Fail::Refused(e)) => Err(e),
     }
 }
 
+/// Who or what `plan` pays, each once: the accounts that it credits, and the contracts and people that
+/// it reserves money for.
+fn payees_of(plan: &EconomyPlan) -> Vec<ApprovalPayee> {
+    // A capture has the number of the one who takes the money, which the payer has not typed.
+    let is_typed = plan.idempotency.namespace == crate::record::IdempotencyKey::COMMAND
+        && plan.hold_ops.is_empty();
+    let credited = plan.requested_lines.iter();
+    let credited = credited.filter(|line| !line.delta.is_negative());
+    let credited = credited.map(|line| ApprovalPayee::Account {
+        id: line.account,
+        is_typed,
+    });
+    let reserved = plan.hold_ops.iter().filter_map(|op| match op {
+        HoldOp::Place {
+            purpose: HoldPurpose::Escrow { contract },
+            ..
+        } => Some(ApprovalPayee::Contract(*contract)),
+        HoldOp::Place { beneficiary, .. } => beneficiary.clone().map(ApprovalPayee::Principal),
+        HoldOp::Capture { .. } | HoldOp::Release { .. } | HoldOp::Expire { .. } => None,
+    });
+    let mut payees = Vec::new();
+    for payee in credited.chain(reserved) {
+        if !payees.contains(&payee) {
+            payees.push(payee);
+        }
+    }
+    payees
+}
+
 fn evaluate_approvals(
     snapshot: &EconomySnapshot,
     env: &ValidateEnv<'_>,
-    hash: [u8; 32],
+    (plan, hash): (&EconomyPlan, [u8; 32]),
     balance_deltas: &BTreeMap<AccountId, Amount>,
 ) -> Result<Option<ApprovalRequestId>, Fail> {
     // Which accounts' rules fire? A rule escalates on the NET DEBIT: an account that
@@ -2032,10 +2110,19 @@ fn evaluate_approvals(
     if required.iter().all(|(_, _, n)| *n == 0) {
         return Ok(None);
     }
+    let debit_of = |account: &AccountId| {
+        let amount = balance_deltas.get(account)?.checked_neg()?;
+        Some(ApprovalDebit {
+            account: *account,
+            amount,
+        })
+    };
     let need = || {
         Fail::NeedsApproval(ApprovalNeed {
             plan_hash: hash,
             accounts: accounts.clone(),
+            debits: accounts.iter().filter_map(debit_of).collect(),
+            payees: payees_of(plan),
         })
     };
 
@@ -2055,23 +2142,7 @@ fn evaluate_approvals(
             return Err(need());
         }
         let account = snapshot.account(*account_id).expect("resolved above");
-        // A5: re-qualify every recorded approver LIVE. An approver who has since lost
-        // the capability, the role, or their place in the named set stops counting —
-        // the approval is not a captured credential.
-        let mut qualified: BTreeSet<ObjId> = BTreeSet::new();
-        for approval in request.approvals.iter().take(MAX_APPROVERS_PER_REQUEST) {
-            // Four-eyes: the requester never approves their own request.
-            if request.requested_by == PrincipalId::Object(approval.approver) {
-                continue;
-            }
-            if env
-                .auth
-                .authorize_approver(approval.approver, account, &rule.policy)
-            {
-                qualified.insert(approval.approver);
-            }
-        }
-        if qualified.len() < *n {
+        if counting_approvals(env.auth, request, account, &rule.policy) < *n {
             return Err(need());
         }
     }

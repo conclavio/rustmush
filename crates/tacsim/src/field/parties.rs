@@ -428,19 +428,7 @@ pub(crate) trait OperationReads {
     ) -> Option<&crate::detachment::sortie::OperationRecord>;
 }
 
-impl OperationReads for Ctx<'_> {
-    fn operation(
-        &self,
-        id: &crate::detachment::sortie::OperationId,
-    ) -> Option<&crate::detachment::sortie::OperationRecord> {
-        let handles = self
-            .w
-            .module_state::<crate::detachment::sortie::SortieHandles>()?;
-        self.action_state(&handles.operations, id).ok().flatten()
-    }
-}
-
-impl OperationReads for mush_core::HookReadContext<'_> {
+impl<R: crate::port_tick::Reads> OperationReads for R {
     fn operation(
         &self,
         id: &crate::detachment::sortie::OperationId,
@@ -448,7 +436,7 @@ impl OperationReads for mush_core::HookReadContext<'_> {
         let handles = self
             .world()
             .module_state::<crate::detachment::sortie::SortieHandles>()?;
-        self.action_state(&handles.operations, id).ok().flatten()
+        self.record(&handles.operations, id).ok().flatten()
     }
 }
 
@@ -539,10 +527,14 @@ pub(crate) fn led_now(
 /// letter order; the 38b review's F-08): a commander may lead a carrier's party of one and the
 /// operation it launched into the field at once.
 #[must_use]
-pub(crate) fn led_all(ctx: &Ctx<'_>, live: &super::FieldLive, actor: ObjId) -> Vec<PartyId> {
+pub(crate) fn led_all(
+    reads: &impl OperationReads,
+    live: &super::FieldLive,
+    actor: ObjId,
+) -> Vec<PartyId> {
     live.parties
         .iter()
-        .filter(|party| current_leader(ctx, party) == Some(actor))
+        .filter(|party| current_leader(reads, party) == Some(actor))
         .map(|party| party.party)
         .collect()
 }

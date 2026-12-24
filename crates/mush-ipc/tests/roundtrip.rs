@@ -71,8 +71,9 @@ fn version_is_present_and_travels_in_hello() {
     // 14 (doc 44 unit MW.24) adds the bare connection's two lifecycle frames,
     // the first bump inside the window.
     // 15 (EXT-P1-3) adds cross-generation web bearer-token revocation.
-    assert_eq!(IPC_VERSION, 15, "the boundary protocol version is pinned");
-    assert_eq!(IPC_MIN_PROTO, 14, "the window is exactly one step");
+    // 16 (doc 53 unit CL.23) adds the typed mind requests that the line alone had.
+    assert_eq!(IPC_VERSION, 16, "the boundary protocol version is pinned");
+    assert_eq!(IPC_MIN_PROTO, 15, "the window is exactly one step");
     assert_eq!(
         MAX_IN_FLIGHT_SERVICE_REQUESTS, 256,
         "service-request custody is a fixed cross-boundary contract"
@@ -463,7 +464,7 @@ fn licence_source_request_uses_v8_custody_and_closed_v7_request_cannot_decode_it
         serde_json::from_value::<OldMind>(value.get("request").expect("nested request").clone())
             .is_err()
     );
-    assert_eq!(IPC_VERSION, 15);
+    assert_eq!(IPC_VERSION, 16);
 }
 
 #[test]
@@ -501,7 +502,7 @@ fn attributed_remove_requires_new_closed_invoke_vocabulary()
         serde_json::from_slice::<mush_proto::InvokeResult>(&bytes)?,
         reply
     );
-    assert_eq!(IPC_VERSION, 15);
+    assert_eq!(IPC_VERSION, 16);
     Ok(())
 }
 

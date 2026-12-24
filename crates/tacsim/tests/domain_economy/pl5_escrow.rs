@@ -38,6 +38,7 @@ use tacsim::port::works::{AGENT_BUYS, BILL_COVERED, BUY_HELD, BUY_ON_BOARD, BUY_
 
 use crate::driving_rig::{Rig, hold_pool, ic_now, pilot, port_map, run, station_room, stocked};
 use crate::in10_pools::{days_on, fire_all, settle};
+use crate::port_feed_gates_works::{line_of, order_agrees, recipe_agrees};
 
 const STICKNEY: &str = "stickney_port";
 const ALLOYS: &str = "structural_alloys";
@@ -169,6 +170,17 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
     let out = run(&mut rig.tw, stranger, &format!("+works/buy {order}"));
     assert!(out.contains("You have no such order here."), "{out}");
     let before = posted(&rig, account);
+    // A client is shown the seller and the price of each short line before the press (doc 53 unit
+    // CL.23), and at every turn here the line that the command would refuse it with.
+    let seen = order_agrees(&mut rig, first, order);
+    assert_eq!(seen["can_buy"], true, "{seen}");
+    let alloys = line_of(&seen, ALLOYS)["next_purchase"].clone();
+    assert_eq!(alloys["quantity"], 5, "{alloys}");
+    assert_eq!(alloys["offer"], "open", "{alloys}");
+    let unit = alloys["unit_minor"].as_i64().expect("a price");
+    assert_eq!(alloys["total_minor"], 5 * unit, "{alloys}");
+    let carbon = line_of(&seen, CARBON)["next_purchase"].clone();
+    assert_eq!(carbon["offer"], "unlisted", "{carbon}");
 
     // A good asked here is bought from its standing ask alone: with Kasei's withdrawn, the buyer
     // waits for the clerk to list it again, and no private ask goes on Kasei's pool.
@@ -184,6 +196,9 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
         out.contains(&BUY_POOL.replace("{good}", ALLOYS)),
         "the buyer waits for the standing ask: {out}"
     );
+    let seen = order_agrees(&mut rig, first, order);
+    assert_eq!(line_of(&seen, ALLOYS)["can_buy"], false, "{seen}");
+    assert_eq!(line_of(&seen, CARBON)["can_buy"], true, "{seen}");
     assert!(
         fires_until(&mut rig, 20, |rig| kasei_alloys(rig).is_some()),
         "the clerk lists Kasei's alloys again"
@@ -191,13 +206,21 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
 
     // Kasei's alloys from its standing ask, straight into the escrow.
     let out = run(&mut rig.tw, first, &format!("+works/buy {order}"));
+    let word = |of: &serde_json::Value, key: &str| of[key].as_str().expect("a word").to_owned();
     assert!(
-        out.contains("You buy 5 structural_alloys from ")
-            && out.contains(&format!("order {order}")),
-        "{out}"
+        out.contains(&format!(
+            "You buy 5 structural_alloys from {} at {} each for order {order}",
+            word(&alloys, "seller_name"),
+            word(&alloys, "unit_text")
+        )),
+        "{alloys}: {out}"
     );
     let out = run(&mut rig.tw, first, &format!("+works/buy {order}"));
     assert!(out.contains(BUY_ON_BOARD), "one purchase at a time: {out}");
+    let seen = order_agrees(&mut rig, first, order);
+    for good in [ALLOYS, CARBON] {
+        assert_eq!(line_of(&seen, good)["buy_blocked_text"], BUY_ON_BOARD);
+    }
     assert!(
         fires_until(&mut rig, 200, |rig| hold_pool(&mut rig.tw, escrow, ALLOYS)
             == 5),
@@ -213,8 +236,12 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
     // ask at the bid first.
     let out = buy_settled(&mut rig, first, order);
     assert!(
-        out.contains("lists you 1 carbon_ore at ") && out.contains("buy again to take it"),
-        "{out}"
+        out.contains(&format!(
+            "{} lists you 1 carbon_ore at {} each",
+            word(&carbon, "seller_name"),
+            word(&carbon, "unit_text")
+        )) && out.contains("buy again to take it"),
+        "{carbon}: {out}"
     );
     settle(&mut rig, 2);
     // A player's private ask lapses in minutes, so another buyer of the pool waits no longer.
@@ -239,6 +266,11 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
         "a player's private ask lapses in ten minutes: {}",
         lapses - rig.tw.world().now()
     );
+    let seen = order_agrees(&mut rig, first, order);
+    let taken = &line_of(&seen, CARBON)["next_purchase"];
+    assert_eq!(taken["offer"], "private", "{taken}");
+    assert_eq!(taken["offer_expires_utc"], lapses, "{taken}");
+    assert_eq!(taken["unit_minor"], carbon["unit_minor"], "{taken}");
 
     // While it stands, a second buyer's carbon waits on the pool.
     let out = run(&mut rig.tw, second, "+works/order fittings");
@@ -253,6 +285,8 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
         out.contains(&BUY_HELD.replace("{good}", CARBON)),
         "another buyer's private ask holds the pool: {out}"
     );
+    let seen = order_agrees(&mut rig, second, theirs);
+    assert_eq!(line_of(&seen, CARBON)["can_buy"], false, "{seen}");
 
     let out = run(&mut rig.tw, first, &format!("+works/buy {order}"));
     assert!(out.contains("You buy 1 carbon_ore from "), "{out}");
@@ -267,6 +301,9 @@ async fn pl5_a_player_buys_a_works_bill_into_its_escrow_with_no_hold() {
         out.contains(&BILL_COVERED.replace("{n}", &order.to_string())),
         "{out}"
     );
+    let seen = order_agrees(&mut rig, first, order);
+    assert_eq!(seen["can_buy"], false, "{seen}");
+    assert_eq!(line_of(&seen, CARBON)["shortfall"], 0, "{seen}");
     assert!(
         fires_until(&mut rig, 60, |rig| trades(rig, first) == 2),
         "two trades on the tape: {}",
@@ -370,6 +407,18 @@ async fn pl5_a_house_orders_a_dray_with_no_hold() {
         "{out}"
     );
     assert!(house_pool(&rig, house).is_none(), "nothing is ordered");
+    // A client shows the officer the price before the press, and the deckhand no such thing (doc 53
+    // unit CL.23).
+    let fund = |rig: &mut Rig, who| recipe_agrees(rig, who, "yard", "dray", 1)["fund"].clone();
+    let terms = fund(&mut rig, officer);
+    let funder = &terms["organizations"]["rows"][0];
+    assert_eq!(funder["organization_id"], house.0, "{terms}");
+    assert_eq!(funder["can_fund"], false, "{terms}");
+    assert_eq!(fund(&mut rig, deckhand), serde_json::Value::Null);
+    // Staff act for every organization, and are officers of none.
+    let exchange = station_room(&rig.tw, STICKNEY, "room.p08_exchange");
+    crate::driving_rig::teleport(&mut rig.tw, GOD, exchange);
+    assert_eq!(fund(&mut rig, GOD), serde_json::Value::Null);
 
     // Staff fund the House (Q-48-55's income is EX.9's).
     let price = crate::driving_rig::staff_hand(&mut rig, |ctx| {
@@ -400,11 +449,18 @@ async fn pl5_a_house_orders_a_dray_with_no_hold() {
     let funded = available(&rig, treasury);
 
     // The officer orders; the House pays.
+    crate::port_feed_gates_works::recipe_sample(&mut rig, officer, "dray");
+    let terms = fund(&mut rig, officer);
+    assert_eq!(terms["organizations"]["rows"][0]["can_fund"], true);
+    assert_eq!(terms["price_minor"], price, "{terms}");
+    let days = terms["ic_days"].as_i64().expect("days");
     let out = run(&mut rig.tw, officer, "+yard/fund dray=org:Meridiani");
     assert!(
-        out.contains("Meridiani orders a dray at the yard for ")
-            && out.contains("paid from its treasury"),
-        "{out}"
+        out.contains(&format!(
+            "Meridiani orders a dray at the yard for {}, paid from its treasury",
+            terms["price_text"].as_str().expect("a price")
+        )) && out.contains(&format!("in about {days} IC days")),
+        "{terms}: {out}"
     );
     assert!(
         out.contains(AGENT_BUYS.split("{org}").next().expect("a head")),
@@ -417,6 +473,8 @@ async fn pl5_a_house_orders_a_dray_with_no_hold() {
         out.contains("The treasury has ") && out.contains("a dray costs "),
         "the first order's price is promised: {out}"
     );
+    let terms = fund(&mut rig, officer);
+    assert_eq!(terms["organizations"]["rows"][0]["can_fund"], false);
     assert_eq!(
         house_pool(&rig, house).map(|p| p.orders.len()),
         Some(1),
@@ -565,12 +623,23 @@ async fn pl5_a_player_buys_a_stores_part_by_a_private_lot_ask() {
         7_650_000,
     );
 
+    let next = |rig: &mut Rig, who, id| {
+        let seen = order_agrees(rig, who, id);
+        line_of(&seen, PLANT)["next_purchase"].clone()
+    };
+    let shown = next(&mut rig, first, order);
+    assert_eq!(shown["offer"], "unlisted", "{shown}");
+    assert_eq!(shown["quantity"], 1, "{shown}");
     let out = run(&mut rig.tw, first, &format!("+yard/buy {order}={PLANT}"));
+    let price = shown["unit_text"].as_str().expect("a price");
     assert!(
-        out.contains(&format!("lists you 1 {PLANT} at ")) && out.contains("buy again to take it"),
-        "{out}"
+        out.contains(&format!("lists you 1 {PLANT} at {price} each"))
+            && out.contains("buy again to take it"),
+        "{shown}: {out}"
     );
     settle(&mut rig, 2);
+    assert_eq!(next(&mut rig, first, order)["offer"], "private");
+    assert!(next(&mut rig, second, theirs).is_null());
     let out = run(&mut rig.tw, second, &format!("+yard/buy {theirs}={PLANT}"));
     assert!(
         out.contains(&BUY_HELD.replace("{good}", PLANT)),

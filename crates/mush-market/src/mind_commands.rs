@@ -66,8 +66,9 @@
 //! - `OwnOpen`: every funded purchase the actor has open (the `+minds/
 //!   holdings` waiting lines), with its listing's code, whatever the
 //!   listing's currency (a withdrawn listing's escrow is still the actor's).
-//! - `OwnQuotes` (17g C3a, the C3 plan §2.3): every quote on the actor's own
-//!   index row (at most `MAX_BUYER_QUOTES`), live or expired, newest first
+//! - `OwnQuotes` (17g C3a, the C3 plan §2.3): every quote that the actor made,
+//!   for themselves or for a named organization, on that buyer's index row
+//!   (at most `MAX_BUYER_QUOTES`), live or expired, newest first
 //!   (by `quoted_at_utc`, then token), each with its listing's code, frozen
 //!   price and expiry: the `mind.market` panel's own strip, which no other
 //!   kind answers (`OwnPurchase` is keyed by a code the panel does not
@@ -83,6 +84,15 @@
 //!   licence on which an offer naming the actor was found, so the step is
 //!   built on the offer's committed evidence and is no oracle for anyone
 //!   else (the C2d fix round's reviewers C2D-R2 and C2D-R3).
+//!
+//! - `OwnOffers` (doc 53 unit CL.23): the same offers on every license, for a
+//!   list of what the actor was offered: by license, on at most
+//!   `OWN_OFFER_LICENCES` of them, and whether there are more. A row whose
+//!   offers have all expired stays in the index, and is passed over.
+//! - `RenewalOffers { operations }` (doc 53 unit CL.23): the frozen terms of
+//!   those of the named renewals that are drafted offers to the actor, or to
+//!   an organization they read for: the renewal services' own holder rule. The
+//!   names are the pending operations that the Roll's paid holdings give.
 //!
 //! No own view carries the seller, an account, a digest or another buyer.
 //!
@@ -473,7 +483,17 @@ enum ReadKind {
     ResaleOffers {
         licence: LicenceId,
     },
-    OwnQuotes,
+    /// Doc 53 unit CL.23.
+    OwnOffers,
+    /// Doc 53 unit CL.23.
+    RenewalOffers {
+        operations: Vec<RenewalRef>,
+    },
+    OwnQuotes {
+        /// Doc 53 unit CL.23: as `OwnPurchase`'s.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        org: Option<mush_org::OrgId>,
+    },
     /// Doc 17h §3 M8f: GOD only (`procurement`).
     ProcurementListings {
         after: Option<CommitToken>,
@@ -541,8 +561,13 @@ impl MarketCommandRequest {
     /// 17g C3a: every quote on the actor's own index row, newest first.
     #[must_use]
     pub const fn own_quotes() -> Self {
+        Self::own_quotes_for(None)
+    }
+    /// Doc 53 unit CL.23: `own_quotes` for the organization `org`, as `own_purchase_for`.
+    #[must_use]
+    pub const fn own_quotes_for(org: Option<mush_org::OrgId>) -> Self {
         Self {
-            kind: ReadKind::OwnQuotes,
+            kind: ReadKind::OwnQuotes { org },
         }
     }
     /// 17g C2g: the actor's own quote and funded purchase on the listing
@@ -580,6 +605,21 @@ impl MarketCommandRequest {
     pub const fn resale_offers(licence: LicenceId) -> Self {
         Self {
             kind: ReadKind::ResaleOffers { licence },
+        }
+    }
+    /// Doc 53 unit CL.23: the live resale offers naming the actor, whatever the license.
+    #[must_use]
+    pub const fn own_offers() -> Self {
+        Self {
+            kind: ReadKind::OwnOffers,
+        }
+    }
+    /// Doc 53 unit CL.23: the terms of the drafted renewal offers among `operations`, at most
+    /// `MAX_RENEWAL_OFFERS` of them.
+    #[must_use]
+    pub const fn renewal_offers(operations: Vec<RenewalRef>) -> Self {
+        Self {
+            kind: ReadKind::RenewalOffers { operations },
         }
     }
     /// Whether the actor stands at an admitting counter.
@@ -805,6 +845,39 @@ impl ResaleOfferView {
     }
 }
 
+/// The licenses whose offers one `OwnOffers` read answers.
+pub const OWN_OFFER_LICENCES: usize = 32;
+/// The renewals one `RenewalOffers` read answers: more than one page of holdings has.
+pub const MAX_RENEWAL_OFFERS: usize = 32;
+
+/// Doc 53 unit CL.23: one renewal operation by its token, and which service's it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct RenewalRef {
+    /// Whether it renews a House Pin.
+    pub house: bool,
+    /// The operation, as the paid holding names it.
+    pub operation: CommitToken,
+}
+
+/// Doc 53 unit CL.23: one live seller offer naming the actor (`OwnOffers`): the license that it
+/// sells, its frozen price and when it expires, in world UTC seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct OwnOfferView {
+    pub licence: LicenceId,
+    pub price_minor: i64,
+    pub expires_at_utc: i64,
+}
+
+/// Doc 53 unit CL.23: a drafted renewal offer (`RenewalOffers`), as `+minds/renew` prints it: its
+/// frozen price, the length of the term it buys and when it closes, in world IC seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct RenewalOfferView {
+    pub operation: CommitToken,
+    pub price_minor: i64,
+    pub term_seconds: i64,
+    pub expires_ic: i64,
+}
+
 /// One result per request kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -825,6 +898,17 @@ pub enum MarketCommandResult {
     /// 17g C2g: `ResaleOffers`, in offer token order.
     ResaleOffers {
         offers: Vec<ResaleOfferView>,
+    },
+    /// Doc 53 unit CL.23: `OwnOffers`, by license and offer token.
+    OwnOffers {
+        offers: Vec<OwnOfferView>,
+        /// Whether the actor has offers on further licenses, or may have: the read ended
+        /// before their index did.
+        more: bool,
+    },
+    /// Doc 53 unit CL.23: `RenewalOffers`: only those that are a drafted offer to the actor.
+    RenewalOffers {
+        offers: Vec<RenewalOfferView>,
     },
     /// 17g C3a: `OwnQuotes`, newest first.
     OwnQuotes {
@@ -916,6 +1000,23 @@ impl MarketCommandResult {
             _ => None,
         }
     }
+    /// Doc 53 unit CL.23: every live offer naming the actor and whether there are more, or `None`
+    /// for another kind.
+    #[must_use]
+    pub fn into_own_offers(self) -> Option<(Vec<OwnOfferView>, bool)> {
+        match self {
+            Self::OwnOffers { offers, more } => Some((offers, more)),
+            _ => None,
+        }
+    }
+    /// Doc 53 unit CL.23: the drafted renewal offers, or `None` for another kind.
+    #[must_use]
+    pub fn into_renewal_offers(self) -> Option<Vec<RenewalOfferView>> {
+        match self {
+            Self::RenewalOffers { offers } => Some(offers),
+            _ => None,
+        }
+    }
     /// 17g C3a: the actor's own quotes, or `None` for another kind.
     #[must_use]
     pub fn into_own_quotes(self) -> Option<Vec<OwnQuoteRowView>> {
@@ -933,11 +1034,20 @@ pub struct MarketCommandReader {
     /// 17g C2g: the paid-resale families `ResaleOffers` reads, when the
     /// market composes paid resale (`Unavailable` otherwise).
     resale: Option<crate::mind_paid_resale::Families>,
+    /// Doc 53 unit CL.23: the renewal families `RenewalOffers` reads, those that compose.
+    renewals: RenewalFamilies,
     guard: EntitlementGuard,
     config: EntitlementConfig,
     /// Doc 44 MW.2: the Roll's writer, whose `sellable` the listing kinds ask.
     writer: EntitlementPurchaseWriter,
 }
+/// The renewal families of the two services, those that the market composes.
+#[derive(Clone)]
+pub(crate) struct RenewalFamilies {
+    pub(crate) personal: Option<crate::mind_renewal::Families>,
+    pub(crate) house: Option<crate::mind_house_renewal::Families>,
+}
+
 impl MarketCommandReader {
     /// TacSim's grant, computed from its own frozen manifest; the market's
     /// registration names exactly the same definition.
@@ -954,8 +1064,9 @@ pub(crate) fn descriptor(manifest: &DefinitionRef) -> Result<DefinitionDescripto
         DefinitionKind::new("owner_read").map_err(error)?,
         DefinitionId::new("mind_market_commands").map_err(error)?,
         // Doc 17h §3 M8f: 2 adds the GOD-only procurement kinds. Doc 44 MW.2:
-        // 3 makes "current" ask the Roll whether the listing can still be sold.
-        3,
+        // 3 makes "current" ask the Roll whether the listing can still be sold. Doc 53 unit
+        // CL.23: 4 adds the actor's own resale offers and the terms of their renewal offers.
+        4,
         serde_json::json!({
             "format": 1,
             "listings_per_page": LISTINGS_PER_PAGE,
@@ -977,6 +1088,8 @@ pub(crate) fn descriptor(manifest: &DefinitionRef) -> Result<DefinitionDescripto
                 "subjects": SELLABLE_SUBJECTS,
                 "reads": SELLABLE_READS,
             },
+            "own_offers": {"licences": OWN_OFFER_LICENCES, "seller": false},
+            "renewal_offers": {"operations": MAX_RENEWAL_OFFERS, "holder": "actor_or_read_for"},
             "manifest": manifest,
         }),
     )
@@ -995,11 +1108,13 @@ fn definition(manifest: &DefinitionRef) -> Result<DefinitionRef, ModError> {
 /// Register the read beside the entitlement families (the market's own
 /// `register`, only when entitlements are composed). Granted to TacSim.
 /// 17g C2g: `resale` is the paid-resale families when the market composes
-/// paid resale, so the market registers the read after them.
+/// paid resale, so the market registers the read after them, and after the
+/// renewals' (doc 53 unit CL.23).
 pub(crate) fn register(
     reg: &mut Registrar<'_>,
     families: Families,
     resale: Option<crate::mind_paid_resale::Families>,
+    renewals: RenewalFamilies,
     config: &EntitlementConfig,
     gate: Arc<dyn crate::VenueGate>,
 ) -> Result<(), ModError> {
@@ -1017,6 +1132,7 @@ pub(crate) fn register(
         MarketCommandReader {
             families,
             resale,
+            renewals,
             guard: EntitlementGuard::new(config.clone(), gate)?,
             config: config.clone(),
             writer: config.writer(),
@@ -1038,6 +1154,7 @@ impl OwnerReadService for MarketCommandReader {
             ctx,
             families: &self.families,
             resale: self.resale.as_ref(),
+            renewals: &self.renewals,
             writer: &self.writer,
         };
         answer(
@@ -1086,9 +1203,18 @@ pub(crate) fn answer<'a>(
         }
         ReadKind::ResaleOffers { licence } => resale_offers(source, own, licence)
             .map(|offers| MarketCommandResult::ResaleOffers { offers }),
-        ReadKind::OwnQuotes => {
-            own_quotes(source, own.actor).map(|quotes| MarketCommandResult::OwnQuotes { quotes })
+        ReadKind::OwnOffers => own_offers(source, own)
+            .map(|(offers, more)| MarketCommandResult::OwnOffers { offers, more }),
+        ReadKind::RenewalOffers { operations } => {
+            if operations.len() > MAX_RENEWAL_OFFERS {
+                return Err(OwnerReadError::Limit);
+            }
+            source
+                .renewal_offers(&operations)
+                .map(|offers| MarketCommandResult::RenewalOffers { offers })
         }
+        ReadKind::OwnQuotes { org } => own_quotes(source, own.actor, org)
+            .map(|quotes| MarketCommandResult::OwnQuotes { quotes }),
         ReadKind::AtCounter => Ok(MarketCommandResult::AtCounter { here: here() }),
         ReadKind::Listings { after } => {
             if !here() {
@@ -1154,7 +1280,43 @@ struct Lens<'c, 'a> {
     ctx: &'c OwnerReadContext<'a>,
     families: &'c Families,
     resale: Option<&'c crate::mind_paid_resale::Families>,
+    renewals: &'c RenewalFamilies,
     writer: &'c EntitlementPurchaseWriter,
+}
+impl Lens<'_, '_> {
+    /// The drafted offers among `tokens` of one renewal service's `families`, whose holder is the
+    /// actor or an organization they read for: the service's own test (`renewal_twin::service`).
+    fn drafted<I: crate::renewal_twin::Issuer>(
+        &self,
+        families: Option<&crate::renewal_twin::families::Families<I>>,
+        tokens: &[CommitToken],
+    ) -> Result<Vec<RenewalOfferView>, OwnerReadError> {
+        use crate::renewal_twin::records::OperationRow;
+        use mush_roll::commerce::renewal_twin::{Binding, records::RenewalStateV1};
+        let (Some(families), false) = (families, tokens.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let rows = self.ctx.action_states(&families.operations, tokens)?;
+        Ok(rows
+            .into_iter()
+            .flatten()
+            .filter(|row| {
+                let holder = row.binding().holder();
+                let (world, actor) = (self.ctx.world(), self.ctx.actor());
+                matches!(row.state(), RenewalStateV1::Drafted {})
+                    && mush_roll::commerce::org_holder::reads_as(world, holder, actor).is_ok()
+            })
+            .map(|row| {
+                let terms = crate::renewal_twin::service::offer_terms::<I>(row);
+                RenewalOfferView {
+                    operation: row.operation(),
+                    price_minor: terms.price_minor,
+                    term_seconds: terms.term_seconds,
+                    expires_ic: terms.expires_ic,
+                }
+            })
+            .collect())
+    }
 }
 impl<'a> ListingSource<'a> for Lens<'_, 'a> {
     fn scan(
@@ -1220,6 +1382,20 @@ pub(crate) trait OwnSource<'a> {
         buyer: ObjId,
         licence: LicenceId,
     ) -> Result<Option<&'a ResaleBuyerOffers>, OwnerReadError>;
+    /// Doc 53 unit CL.23: the buyer's index rows by license, at most `limit` of them past the
+    /// license `after`, and whether there are more. One read of `limit` + 1 rows.
+    fn offers_to(
+        &self,
+        buyer: ObjId,
+        after: Option<LicenceId>,
+        limit: usize,
+    ) -> Result<(Vec<&'a ResaleBuyerOffers>, bool), OwnerReadError>;
+    /// Doc 53 unit CL.23: the terms of the drafted offers among `operations` that are the actor's to
+    /// pay (one batched read for each service).
+    fn renewal_offers(
+        &self,
+        operations: &[RenewalRef],
+    ) -> Result<Vec<RenewalOfferView>, OwnerReadError>;
     /// The seller offer rows `tokens` name, in order (one batched read).
     fn resale_offers(
         &self,
@@ -1280,6 +1456,45 @@ impl<'a> OwnSource<'a> for Lens<'_, 'a> {
         let resale = self.resale.ok_or(OwnerReadError::Unavailable)?;
         self.ctx
             .action_state(resale.buyer_offers(), &(buyer, licence))
+    }
+    fn offers_to(
+        &self,
+        buyer: ObjId,
+        after: Option<LicenceId>,
+        limit: usize,
+    ) -> Result<(Vec<&'a ResaleBuyerOffers>, bool), OwnerReadError> {
+        let resale = self.resale.ok_or(OwnerReadError::Unavailable)?;
+        let theirs = ResaleBuyerOffers::prefix_of(buyer);
+        let after = after.map_or_else(
+            || theirs.clone(),
+            |licence| ResaleBuyerOffers::key_for(buyer, licence),
+        );
+        let page = self.ctx.scan_action_state(
+            resale.buyer_offers(),
+            Some(&after),
+            limit.saturating_add(1),
+        )?;
+        let mut rows: Vec<&'a ResaleBuyerOffers> = page
+            .entries()
+            .iter()
+            .take_while(|entry| entry.encoded_key().starts_with(&theirs))
+            .map(|entry| entry.value())
+            .collect();
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        Ok((rows, more))
+    }
+    fn renewal_offers(
+        &self,
+        operations: &[RenewalRef],
+    ) -> Result<Vec<RenewalOfferView>, OwnerReadError> {
+        let of = |house: bool| -> Vec<CommitToken> {
+            let theirs = operations.iter().filter(|renewal| renewal.house == house);
+            theirs.map(|renewal| renewal.operation).collect()
+        };
+        let mut offers = self.drafted(self.renewals.personal.as_ref(), &of(false))?;
+        offers.extend(self.drafted(self.renewals.house.as_ref(), &of(true))?);
+        Ok(offers)
     }
     fn resale_offers(
         &self,
@@ -1465,11 +1680,15 @@ pub(crate) fn own_open<'a>(
 /// 17g C3a: `OwnQuotes` (module doc): every quote on the actor's own index
 /// row, live or expired, newest first by `quoted_at_utc` then token, each
 /// with its listing's code. `own_rows` bounds them to `MAX_BUYER_QUOTES`.
+/// Doc 53 unit CL.23: on an organization's row another member's quote is
+/// theirs to fund (`own_purchase`), so it is not listed.
 pub(crate) fn own_quotes<'a>(
     source: &impl OwnSource<'a>,
     actor: ObjId,
+    org: Option<mush_org::OrgId>,
 ) -> Result<Vec<OwnQuoteRowView>, OwnerReadError> {
-    let (mut quotes, _) = own_rows(source, actor, None)?;
+    let (mut quotes, _) = own_rows(source, actor, org)?;
+    quotes.retain(|q| q.buyer().acting_character() == actor);
     quotes.sort_by_key(|q| std::cmp::Reverse((q.quoted_at_utc(), q.publication())));
     Ok(quotes
         .into_iter()
@@ -1493,9 +1712,80 @@ pub(crate) fn resale_offers<'a>(
     let Some(row) = source.buyer_offers(own.actor, licence)? else {
         return Ok(Vec::new());
     };
-    if row.buyer() != own.actor || row.licence() != licence {
+    if row.licence() != licence {
         return Err(OwnerReadError::Integrity);
     }
+    let live = live_offers(source, own, row)?;
+    if live.is_empty() {
+        return Ok(Vec::new());
+    }
+    let step = source.resale_step(licence)?;
+    Ok(live
+        .into_iter()
+        .map(|(offer, price_minor, expires_at_utc)| ResaleOfferView {
+            offer,
+            price_minor,
+            expires_at_utc,
+            step,
+        })
+        .collect())
+}
+
+/// Doc 53 unit CL.23: `OwnOffers` (module doc): the actor's own index rows and
+/// the offers that they name, with the checks of `resale_offers`. The Roll is
+/// not asked for the step, which only an acceptance needs. A row outlives its
+/// offers (`index::plan_offer` alone prunes them), so only one with a live
+/// offer counts toward the limit, and the read goes on past the others while
+/// its `Budget` lasts.
+pub(crate) fn own_offers<'a>(
+    source: &impl OwnSource<'a>,
+    own: Own,
+) -> Result<(Vec<OwnOfferView>, bool), OwnerReadError> {
+    let mut budget = Budget::new();
+    let mut offers = Vec::new();
+    let mut licences = 0_usize;
+    let mut after = None;
+    while budget.spend(1, OWN_OFFER_LICENCES + 1) {
+        let (rows, more) = source.offers_to(own.actor, after, OWN_OFFER_LICENCES)?;
+        for row in rows {
+            after = Some(row.licence());
+            if !budget.spend(1, row.offers().len()) {
+                return Ok((offers, true));
+            }
+            let live = live_offers(source, own, row)?;
+            if live.is_empty() {
+                continue;
+            }
+            if licences == OWN_OFFER_LICENCES {
+                return Ok((offers, true));
+            }
+            licences = licences.saturating_add(1);
+            offers.extend(
+                live.into_iter()
+                    .map(|(_, price_minor, expires_at_utc)| OwnOfferView {
+                        licence: row.licence(),
+                        price_minor,
+                        expires_at_utc,
+                    }),
+            );
+        }
+        if !more {
+            return Ok((offers, false));
+        }
+    }
+    Ok((offers, true))
+}
+
+/// The offers that `row` names and that have not expired: token, price and expiry.
+fn live_offers<'a>(
+    source: &impl OwnSource<'a>,
+    own: Own,
+    row: &ResaleBuyerOffers,
+) -> Result<Vec<(CommitToken, i64, i64)>, OwnerReadError> {
+    if row.buyer() != own.actor {
+        return Err(OwnerReadError::Integrity);
+    }
+    let licence = row.licence();
     let tokens: Vec<CommitToken> = row.offers().iter().copied().collect();
     let mut live = Vec::new();
     for (token, offer) in tokens.iter().zip(source.resale_offers(&tokens)?) {
@@ -1514,19 +1804,7 @@ pub(crate) fn resale_offers<'a>(
             ));
         }
     }
-    if live.is_empty() {
-        return Ok(Vec::new());
-    }
-    let step = source.resale_step(licence)?;
-    Ok(live
-        .into_iter()
-        .map(|(offer, price_minor, expires_at_utc)| ResaleOfferView {
-            offer,
-            price_minor,
-            expires_at_utc,
-            step,
-        })
-        .collect())
+    Ok(live)
 }
 
 fn view(row: &EntitlementListingV1) -> Result<PublicListingView, OwnerReadError> {

@@ -39,6 +39,7 @@ use mush_market::MarketStore;
 use mush_org::PrincipalId;
 use smol_str::SmolStr;
 
+use crate::port::board::money;
 use crate::port::coop::{
     BOOKS_UNREADABLE, Books, CHARTER_NOT_IN_FORCE, COUNTERSIGN, EndCause, Enrolment,
     EnrolmentStatus, NO_CHARTER, account_books, live_charter, money_minor, office_of,
@@ -324,17 +325,11 @@ struct BuyoutPlan {
     pilot_account: AccountId,
 }
 
-/// Checks 0–8 (lead ruling L14's order), read-only. `Err` carries the refusal.
+/// Checks 1–8 (lead ruling L14's order), read-only. `Err` carries the refusal.
 /// Doc 20 cut SM.3a adds check 5b, after nothing in flight and before the office:
 /// a rig in the hull's bay refuses [`BUYOUT_BAY`].
 #[allow(clippy::too_many_lines)] // one ordered check list
-fn plan_buyout(ctx: &Ctx<'_>) -> Result<BuyoutPlan, String> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
-    // 0. No argument.
-    if !ctx.args.raw().trim().is_empty() {
-        return Err(BUYOUT_USAGE.to_owned());
-    }
+fn plan_buyout(w: &World, actor: ObjId) -> Result<BuyoutPlan, String> {
     let Some(port) = programme_port(w) else {
         return Err(crate::port::coop::NOT_OPEN_HERE.to_owned());
     };
@@ -443,8 +438,8 @@ fn plan_buyout(ctx: &Ctx<'_>) -> Result<BuyoutPlan, String> {
         .ok_or_else(|| failed("the pilot's available"))?;
     if available.minor() < e.buyout_minor {
         return Err(BUYOUT_FUNDS
-            .replace("{buyout}", &money_minor(ctx, e.buyout_minor))
-            .replace("{available}", &money_minor(ctx, available.minor())));
+            .replace("{buyout}", &money(w, Amount::from_minor(e.buyout_minor)))
+            .replace("{available}", &money(w, available)));
     }
     Ok(BuyoutPlan {
         pilot_account: account.id,
@@ -452,6 +447,15 @@ fn plan_buyout(ctx: &Ctx<'_>) -> Result<BuyoutPlan, String> {
         trust,
         trust_account,
     })
+}
+
+/// **What `+coop/buyout` would answer `actor`.**
+///
+/// # Errors
+///
+/// The refusal.
+pub(crate) fn buyout_answer(w: &World, actor: ObjId) -> Result<(), String> {
+    plan_buyout(w, actor).map(drop)
 }
 
 /// **`+coop/buyout`** (doc 18 §4.1 "The buyout"; lead rulings L1, L14): every check
@@ -464,7 +468,11 @@ fn plan_buyout(ctx: &Ctx<'_>) -> Result<BuyoutPlan, String> {
 /// Every refusal is a [`CmdError`] line said to the actor.
 #[allow(clippy::too_many_lines)] // one ordered write list with each step's residue
 pub(crate) fn buyout_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let plan = plan_buyout(ctx).map_err(CmdError::msg)?;
+    // 0. No argument.
+    if !ctx.args.raw().trim().is_empty() {
+        return Err(CmdError::msg(BUYOUT_USAGE));
+    }
+    let plan = plan_buyout(ctx.w, ctx.actor).map_err(CmdError::msg)?;
     let actor = ctx.actor;
     let e = plan.enrolment;
     let price = Amount::from_minor(e.buyout_minor);

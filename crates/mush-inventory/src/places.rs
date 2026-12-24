@@ -10,12 +10,15 @@
 //! own census counts and each of them says itself that it lies there. Else it walks.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use mush_core::action_state::{ModuleActionStateReadError, StateFamilyId};
 use mush_core::module::WorldObserver;
 use mush_core::{CanonicalHash, Ctx, ReservationBookId, StateFamilyHandle, World, WorldEvent};
 
+use crate::lot_hold::LotHold;
 use crate::pool::InventoryFamilies;
+use crate::reads::Reads;
 use crate::record::{EndpointRef, Lot, LotId};
 use crate::store::{BOOT_SCAN_PAGE, InventoryStore, endpoint_of, parse_endpoint_text};
 
@@ -27,9 +30,10 @@ pub(crate) struct LotPlaces {
 }
 
 impl LotPlaces {
-    /// `lot` lies at `place` now, or is gone.
-    pub(crate) fn note(&mut self, lot: LotId, place: Option<EndpointRef>) {
-        if let Some(old) = self.of.remove(&lot)
+    /// `lot` lies at `place` now, or is gone. Where it lay before is given back.
+    pub(crate) fn note(&mut self, lot: LotId, place: Option<EndpointRef>) -> Option<EndpointRef> {
+        let old = self.of.remove(&lot);
+        if let Some(old) = old
             && let Some(lots) = self.at.get_mut(&old)
         {
             lots.remove(&lot);
@@ -41,6 +45,7 @@ impl LotPlaces {
             self.of.insert(lot, place);
             self.at.entry(place).or_default().insert(lot);
         }
+        old
     }
 
     /// The index of the whole family. A family that does not read gives an index that is behind.
@@ -58,13 +63,13 @@ impl LotPlaces {
 
 /// Every lot in the game, handed to `each` in lot order.
 fn walk<'a>(
-    ctx: &'a Ctx<'_>,
+    ctx: &'a impl Reads,
     families: &InventoryFamilies,
     mut each: impl FnMut(&'a Lot),
 ) -> Result<(), ModuleActionStateReadError> {
     let mut after = None;
     loop {
-        let page = ctx.scan_action_state(&families.lots, after.as_deref(), BOOT_SCAN_PAGE)?;
+        let page = ctx.page(&families.lots, after.as_deref(), BOOT_SCAN_PAGE)?;
         for entry in page.entries() {
             each(entry.value());
         }
@@ -75,10 +80,21 @@ fn walk<'a>(
     }
 }
 
-/// Keeps [`LotPlaces`] with each commit that touches a lot. It writes RAM only: an observer of this
-/// event must not persist.
+/// **Who is told that the lots in a vault are not what they were** (doc 53c §4): one came, went, was
+/// split or merged, or began or ceased to be held. The index tells it once for each vault that a
+/// commit touched. Composition-frozen ([`crate::InventoryModule::with_lot_watch`]); unwired, nobody
+/// is told.
+pub trait LotWatch: Send + Sync + std::fmt::Debug {
+    /// The lots at `endpoint` changed. It may write RAM only, as every observer of a commit.
+    fn lots_changed(&self, w: &mut World, endpoint: EndpointRef);
+}
+
+/// Keeps [`LotPlaces`] with each commit that touches a lot, and tells the [`LotWatch`]. It writes RAM
+/// only: an observer of this event must not persist.
 pub(crate) struct LotIndex {
     pub(crate) lots: StateFamilyHandle<LotId, Lot>,
+    pub(crate) lot_holds: StateFamilyHandle<LotId, LotHold>,
+    pub(crate) watch: Option<Arc<dyn LotWatch>>,
 }
 
 impl WorldObserver for LotIndex {
@@ -91,20 +107,34 @@ impl WorldObserver for LotIndex {
         else {
             return;
         };
-        if owner != self.lots.owner() || family != self.lots.descriptor().id() {
+        let of_lots = family == self.lots.descriptor().id();
+        let of_holds = family == self.lot_holds.descriptor().id();
+        if owner != self.lots.owner() || !(of_lots || of_holds) {
             return;
         }
+        let mut touched = BTreeSet::new();
         for key in keys {
             let Ok(id) = u64::from_str_radix(key, 16) else {
                 continue;
             };
             let lot = LotId(id);
+            if of_holds {
+                let store = ctx.w.module_state::<InventoryStore>();
+                touched.extend(store.and_then(|store| store.places.of.get(&lot)));
+                continue;
+            }
             let place = match ctx.action_state(&self.lots, &lot) {
                 Ok(record) => record.map(Lot::endpoint),
                 Err(_) => continue,
             };
             if let Some(store) = ctx.w.module_state_mut::<InventoryStore>() {
-                store.places.note(lot, place);
+                touched.extend(store.places.note(lot, place));
+                touched.extend(place);
+            }
+        }
+        if let Some(watch) = &self.watch {
+            for endpoint in touched {
+                watch.lots_changed(ctx.w, endpoint);
             }
         }
     }
@@ -197,14 +227,14 @@ pub fn indexed_lots_at<'a, E>(
 ///
 /// The endpoint's count or a lot does not read.
 pub fn lots_at<'a>(
-    ctx: &'a Ctx<'_>,
+    ctx: &'a impl Reads,
     families: &InventoryFamilies,
     endpoint: EndpointRef,
 ) -> Result<Vec<&'a Lot>, ModuleActionStateReadError> {
-    let count = ctx.action_state(&families.lot_census, &endpoint)?;
+    let count = ctx.record(&families.lot_census, &endpoint)?;
     let count = count.map_or(0, |census| census.get());
-    let get = |id| ctx.action_state(&families.lots, &id);
-    if let Some(lots) = indexed_lots_at(ctx.w, endpoint, count, get)? {
+    let get = |id| ctx.record(&families.lots, &id);
+    if let Some(lots) = indexed_lots_at(ctx.world(), endpoint, count, get)? {
         return Ok(lots);
     }
     let mut lots = Vec::new();

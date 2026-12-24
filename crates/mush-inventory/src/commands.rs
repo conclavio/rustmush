@@ -37,14 +37,15 @@ use mush_core::{
     ArgShape, CmdError, CommandCompatibility, CommandSpec, Ctx, IdempotencyKeyText, ModError,
     PerceivedRef, Registrar, StateFamilyHandle,
 };
+use mush_economy::VaultId;
 use serde_json::json;
 use smol_str::SmolStr;
 
-use crate::pool::InventoryFamilies;
+use crate::pool::{InventoryError, InventoryFamilies};
 use crate::provider::{
     InventoryVerb, action_ref, endpoint_status, endpoint_visible, endpoints_truncated,
 };
-use crate::record::{EndpointRef, INV_PAGE, LotId, MAX_LOT_PARENTS};
+use crate::record::{EndpointRef, INV_PAGE, Lot, LotId, MAX_LOT_PARENTS};
 use crate::store::InventoryStore;
 
 /// The one refusal an unviewable and an absent endpoint share, byte for byte.
@@ -157,9 +158,7 @@ fn parse_endpoint(text: &str) -> Option<EndpointRef> {
         .trim()
         .strip_prefix("vault#")
         .unwrap_or_else(|| text.trim().strip_prefix('#').unwrap_or_else(|| text.trim()));
-    body.parse::<u64>()
-        .ok()
-        .map(|id| EndpointRef(mush_economy::VaultId(id)))
+    body.parse::<u64>().ok().map(|id| EndpointRef(VaultId(id)))
 }
 
 /// Split `<endpoint>/<commodity>` into its two halves.
@@ -851,7 +850,7 @@ fn split(ctx: &mut Ctx<'_>, families: &InventoryFamilies) -> Result<(), CmdError
         .parse::<u64>()
         .map_err(|_| CmdError::msg("Usage: @inv/split <lot>=<n>"))?;
     let id = LotId::parse(&lot).ok_or_else(|| CmdError::msg(NO_SUCH_LOT))?;
-    let endpoint = divisible_lot_endpoint_text(ctx, families, id)?;
+    let endpoint = endpoint_text_of_lot(ctx, families, id, LotAct::Split(quantity))?;
     submit(
         ctx,
         InventoryVerb::Split,
@@ -878,27 +877,16 @@ fn merge(ctx: &mut Ctx<'_>, families: &InventoryFamilies) -> Result<(), CmdError
     let live = crate::provider::live_endpoints(ctx.w, ctx.actor);
     let mut resolved = Vec::with_capacity(ids.len());
     for id in &ids {
-        let Ok(Some(record)) = ctx.action_state(&families.lots, id) else {
-            return Err(CmdError::msg(NO_SUCH_LOT));
-        };
-        let endpoint = record.endpoint();
-        if !live.contains(&endpoint.vault()) {
-            return Err(CmdError::msg(NO_SUCH_LOT));
-        }
-        resolved.push((endpoint, record.commodity().clone()));
+        let lot = ctx.action_state(&families.lots, id).ok().flatten();
+        resolved.push(lot_in_reach(&live, lot).map_err(CmdError::msg)?);
     }
-    let first_endpoint = resolved[0].0;
-    for (endpoint, commodity) in &resolved {
-        if *endpoint != first_endpoint {
-            return Err(CmdError::msg(
-                crate::InventoryError::MergeMismatch.to_string(),
-            ));
+    let first_endpoint = resolved[0].endpoint();
+    for lot in resolved {
+        if lot.endpoint() != first_endpoint {
+            return Err(CmdError::msg(InventoryError::MergeMismatch.to_string()));
         }
-        if families.is_indivisible(commodity) {
-            return Err(CmdError::msg(
-                crate::InventoryError::Indivisible.to_string(),
-            ));
-        }
+        let held = is_held(ctx, families, lot.id());
+        check_lot_act(families, &live, lot, held, LotAct::Merge).map_err(CmdError::msg)?;
     }
     let endpoint = first_endpoint.vault().0.to_string();
     let list = ids
@@ -916,7 +904,7 @@ fn merge(ctx: &mut Ctx<'_>, families: &InventoryFamilies) -> Result<(), CmdError
 
 fn dissolve(ctx: &mut Ctx<'_>, families: &InventoryFamilies) -> Result<(), CmdError> {
     let id = LotId::parse(ctx.args.raw()).ok_or_else(|| CmdError::msg(NO_SUCH_LOT))?;
-    let endpoint = divisible_lot_endpoint_text(ctx, families, id)?;
+    let endpoint = endpoint_text_of_lot(ctx, families, id, LotAct::Dissolve)?;
     submit(
         ctx,
         InventoryVerb::Dissolve,
@@ -958,47 +946,90 @@ fn crystallize(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     )
 }
 
-/// The endpoint text a lot-shaped action's `endpoint` choice must carry: **the
-/// lot's own**, when it is one the actor may take from.
+/// **What `@inv` does to one lot.**
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LotAct {
+    /// `@inv/split` of so many units off it.
+    Split(u64),
+    /// `@inv/merge` of it with others.
+    Merge,
+    /// `@inv/dissolve` of it into its endpoint's pool.
+    Dissolve,
+}
+
+/// `lot`, when it is one of those that the asker's offer can name: it lies at one of their `live`
+/// endpoints ([`crate::live_endpoints`]).
+///
+/// It adds **no oracle**: a lot that does not exist, a lot at an endpoint the actor may not take
+/// from, and a lot the actor may not see all answer exactly [`NO_SUCH_LOT`], the same bytes,
+/// through this one expression.
+fn lot_in_reach<'a>(live: &[VaultId], lot: Option<&'a Lot>) -> Result<&'a Lot, &'static str> {
+    lot.filter(|lot| live.contains(&lot.endpoint().vault()))
+        .ok_or(NO_SUCH_LOT)
+}
+
+/// **Whether `act` would take `lot`**, in the words that its command refuses with before it submits
+/// anything. A feed asks it too. `live` are the asker's [`crate::live_endpoints`], `lot` is what is on
+/// record, and `held` whether somebody holds it ([`crate::LotHold`]).
+///
+/// The act itself is checked again when it is prepared, and refuses what only that can see: a pool
+/// with no room for a lot that is dissolved, an endpoint that is full of lots, and a lot that an
+/// industry's own refit or core protocol has reserved.
+///
+/// # Errors
+///
+/// The line that the asker reads.
+pub fn check_lot_act(
+    families: &InventoryFamilies,
+    live: &[VaultId],
+    lot: &Lot,
+    held: Result<bool, InventoryError>,
+    act: LotAct,
+) -> Result<(), String> {
+    lot_in_reach(live, Some(lot))?;
+    let check = || {
+        families.require_divisible(lot)?;
+        if held? {
+            return Err(InventoryError::ExactInput);
+        }
+        match act {
+            LotAct::Split(amount) => crate::pool::split_of(lot, amount).map(drop),
+            LotAct::Merge => crate::pool::child_depth(lot.depth()).map(drop),
+            LotAct::Dissolve => Ok(()),
+        }
+    };
+    check().map_err(|refusal| refusal.to_string())
+}
+
+/// Whether somebody holds `lot`.
+fn is_held(
+    ctx: &Ctx<'_>,
+    families: &InventoryFamilies,
+    lot: LotId,
+) -> Result<bool, InventoryError> {
+    let hold = ctx.action_state(&families.lot_holds, &lot);
+    hold.map(|hold| hold.is_some())
+        .map_err(|_| InventoryError::State)
+}
+
+/// The endpoint text a lot-shaped action's `endpoint` choice must carry: **the lot's own**, when
+/// `act` would take it.
 ///
 /// E7c2 fold C1. It used to return `live_endpoints(..).first()` — an arbitrary
 /// endpoint *of the actor's*, never the lot's — which is what made the `Choice`
 /// list decorative for `/split`, `/merge` and `/dissolve`: the offer authorised
 /// endpoint A while the mechanic went on to restructure or destroy a lot at
 /// endpoint B, anywhere in the world, by id.
-///
-/// It adds **no oracle**: a lot that does not exist, a lot at an endpoint the
-/// actor may not take from, and a lot the actor may not see all answer exactly
-/// [`NO_SUCH_LOT`], the same bytes, through this one expression.
-/// [`lot_endpoint_text`], refusing at once a lot of an indivisible good (doc 39 cut IN.2): the
-/// prepare refuses it too, but the holder reads why without waiting for the act.
-fn divisible_lot_endpoint_text(
+fn endpoint_text_of_lot(
     ctx: &Ctx<'_>,
     families: &InventoryFamilies,
-    lot: LotId,
+    id: LotId,
+    act: LotAct,
 ) -> Result<String, CmdError> {
-    let endpoint = lot_endpoint_text(ctx, families, lot)?;
-    if let Ok(Some(record)) = ctx.action_state(&families.lots, &lot)
-        && families.is_indivisible(record.commodity())
-    {
-        return Err(CmdError::msg(
-            crate::InventoryError::Indivisible.to_string(),
-        ));
-    }
-    Ok(endpoint)
-}
-
-fn lot_endpoint_text(
-    ctx: &Ctx<'_>,
-    families: &InventoryFamilies,
-    lot: LotId,
-) -> Result<String, CmdError> {
-    let Ok(Some(record)) = ctx.action_state(&families.lots, &lot) else {
-        return Err(CmdError::msg(NO_SUCH_LOT));
-    };
-    let endpoint = record.endpoint();
-    if !crate::provider::live_endpoints(ctx.w, ctx.actor).contains(&endpoint.vault()) {
-        return Err(CmdError::msg(NO_SUCH_LOT));
-    }
-    Ok(endpoint.vault().0.to_string())
+    let live = crate::provider::live_endpoints(ctx.w, ctx.actor);
+    let record = ctx.action_state(&families.lots, &id).ok().flatten();
+    let lot = lot_in_reach(&live, record).map_err(CmdError::msg)?;
+    let held = is_held(ctx, families, id);
+    check_lot_act(families, &live, lot, held, act).map_err(CmdError::msg)?;
+    Ok(lot.endpoint().vault().0.to_string())
 }
