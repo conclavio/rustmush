@@ -345,11 +345,15 @@ function wholeView(data: unknown, slot: Slot): SectionView {
 }
 
 /**
- * The number that a section goes by when nothing counts it, or null. Which work of the operation the player may take
- * depends on where their ship is docked. An answer's header has only the numbers of its own feed, so it is not there.
+ * The numbers that sections go by when nothing counts them. Which work of the operation the player may take depends on
+ * where their ship is docked. An answer's header has only the numbers of its own feed, so that one is not there. Whether
+ * they may ask for a site depends on their standing.
  */
-const goesBy = ({ feed, section }: Slot): string | null =>
-  feed === "port.network" && section === "isidis_operation" ? "port.trade/ship" : null;
+const GOES_BY: Readonly<Record<string, string>> = {
+  "port.network/isidis_operation": "port.trade/ship",
+  "build/places": "build/standing",
+};
+const goesBy = ({ feed, section }: Slot): string | null => GOES_BY[`${feed}/${section}`] ?? null;
 
 /**
  * The section's number. One that is not there has not changed, and its number is 0. The header of an

@@ -22,6 +22,14 @@ export function sample(file: string): Frame {
   return JSON.parse(readFileSync(path, "utf8")) as Frame;
 }
 
+/** The sample of `build` has one proposal whole. In a list the server leaves these out. */
+function listOfProposals(): Frame {
+  const frame = sample("build.json");
+  const proposals = frame["proposals"] as { rows: Frame[] };
+  const cut = { pack: null, changes: null, findings: null, questions: null, feedback: null };
+  return { ...frame, proposals: { ...proposals, rows: proposals.rows.map((row) => ({ ...row, ...cut })) } };
+}
+
 export class RecordedServer implements WebSocketLike {
   readyState = 0;
   onopen: (() => void) | null = null;
@@ -55,11 +63,13 @@ export class RecordedServer implements WebSocketLike {
     scenes: sample("scenes.json"),
     intel: sample("intel.json"),
     "tactics.contacts": sample("tactics_contacts.json"),
+    build: listOfProposals(),
   };
   /** The answers to a request that names one thing, by the parameter that names it. */
   readonly named: Record<string, Frame> = {
     faction: sample("port_network_faction.json"),
     ticket_id: sample("port_operations_ticket.json"),
+    proposal_id: sample("build.json"),
   };
   latencyMs = LATENCY_MS;
   /** Leave requests without an answer. */

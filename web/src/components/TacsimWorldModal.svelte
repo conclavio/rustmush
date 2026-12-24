@@ -1,8 +1,7 @@
 <script lang="ts">
   // The World window: factions, territory, the legal record with support tickets, the scene, intel and
-  // the site builder. The factions, regions, fines, tickets, scene and intel come from the server's feeds
-  // (doc 53 units CL.40a and CL.60), and so does the Isidis operation. The end-user register and the site
-  // builder still read printed text. What is only read (clocks, chronicle, legal record, recap, relationships, lore) is asked
+  // the site builder. All of it comes from the server's feeds (doc 53 units CL.40a, CL.60 and CL.61) but the
+  // end-user register, which still reads printed text. What is only read (clocks, chronicle, legal record, recap, relationships, lore) is asked
   // for with a button, and the server's words show below the window.
 
   import PortSection from "./PortSection.svelte";
@@ -27,12 +26,25 @@
     type TimestopAction,
   } from "$lib/tacsim/sceneAndNpcIntel";
   import {
-    buildProposalAnswerCommand,
-    buildProposalFeedbackCommand,
-    buildProposalGoCommand,
-    buildProposalPlaceCommand,
-    buildProposalWithdrawCommand,
-  } from "$lib/tacsim/worldgenBuilder";
+    answerCommand,
+    BUILD_FEED,
+    BUILD_SECTIONS,
+    feedbackCommand,
+    oneProposal,
+    placeCards,
+    placeCommand,
+    proposalCards,
+    proposalDetail,
+    proposalsWithBrief,
+    repliesWith,
+    requestCards,
+    requestsNote,
+    standingLine,
+    tooLong,
+    WHOSE_WORDS,
+    type BuildAct,
+    type PlaceCard,
+  } from "$lib/tacsim/siteBuilder";
   import { nextOperationTime, operationCard, OPERATION_SECTION, type WorkAct } from "$lib/tacsim/isidisOperation";
   import { whyOff } from "$lib/tacsim/squadFeeds";
   import {
@@ -85,11 +97,11 @@
   let activeTab = $state<WorldTab>("factions");
 
   const comp = $derived(app.tacsim.complianceAndTickets);
-  const wg = $derived(app.tacsim.worldgenBuilder);
   const presentNpcs = $derived(app.tacsim.visibleActors.filter((a) => a.isNpc));
 
   let selectedFaction = $state("");
   let selectedTicket = $state("");
+  let selectedProposal = $state("");
 
   /** What each tab reads. The other desks on a tab still ask with a command. */
   const TAB_SECTIONS: Partial<Record<WorldTab, readonly Shown[]>> = {
@@ -101,6 +113,7 @@
     ],
     scene: [[SCENES_FEED, [WHOLE]]],
     intel: [[INTEL_FEED, [WHOLE]]],
+    build: [[BUILD_FEED, BUILD_SECTIONS]],
   };
   const ofFaction = $derived<FeedParams>({ faction: selectedFaction });
   const ofTicket = $derived<FeedParams>({ ticket_id: Number(selectedTicket) });
@@ -111,6 +124,12 @@
   $effect(() =>
     activeTab === "compliance" && selectedTicket !== ""
       ? app.portFeeds.show(OPERATIONS_FEED, ["tickets"], ofTicket)
+      : undefined,
+  );
+  const ofProposal = $derived(oneProposal(selectedProposal));
+  $effect(() =>
+    activeTab === "build" && selectedProposal !== ""
+      ? app.portFeeds.show(BUILD_FEED, ["proposals"], ofProposal)
       : undefined,
   );
 
@@ -141,11 +160,14 @@
   $effect(() => {
     void placeId;
     if (activeTab === "territory") app.portFeeds.refresh(NETWORK_FEED, [OPERATION_SECTION]);
+    // The place where the player stands comes first.
+    if (activeTab === "build") app.portFeeds.refresh(BUILD_FEED, ["places"]);
   });
   const sceneView = $derived(app.portFeeds.view(SCENES_FEED, WHOLE));
   const inScene = $derived(sceneView.state === "data" && !sceneIsOver(sceneView.data));
   /** The scene that is over, or null. */
   const lastScene = $derived(sceneView.state === "data" && !inScene ? sceneView.data : null);
+  const proposalCount = $derived(proposalCards(held(BUILD_FEED, "proposals")).length);
   const intelCount = $derived(intelCards(held(INTEL_FEED, WHOLE), 0).length);
 
   /** Asks again for what the open tab shows. */
@@ -178,7 +200,6 @@
   let buildAnswerDrafts = $state<Record<string, string>>({});
   const twice = secondPress(() => app);
   const CLEAR_INTEL_NAMES = "clears your personal intel for good";
-  const WITHDRAW_NAMES = "withdraws the proposal";
   const SCENE_ENDS: Partial<Record<TimestopAction, string>> = {
     leave: "leaves the paused scene",
     end: "ends the scene for everyone in it",
@@ -202,10 +223,9 @@
     read(buildRecapCommand(page));
   }
 
-  /** The desks that still read printed text. */
+  /** The desk that still reads printed text. */
   function askInText(tab: WorldTab, force: boolean): void {
     if (tab === "compliance") app.tacsim.refreshEndUser(force);
-    else if (tab === "build") app.tacsim.refreshWorldgenBuilder(force);
   }
 
   function refreshCurrentTab(): void {
@@ -220,37 +240,67 @@
     askInText(tab, false);
   }
 
-  function submitBuildProposal(): void {
-    const cmd = buildProposalPlaceCommand(buildKind, buildWhere, buildProse);
-    if (!cmd) return;
+  /** Sends an act of the site builder. Each changes the proposals, the standing and the places. */
+  function actOnSites(cmd: string): void {
     onCmd(cmd);
-    buildProse = "";
-    setTimeout(() => app.tacsim.refreshWorldgenBuilder(true), 350);
+    app.portFeeds.refresh(BUILD_FEED, BUILD_SECTIONS);
   }
 
-  function submitBuildAnswer(proposalId: string, qNum: number): void {
-    const draft = buildAnswerDrafts[`${proposalId}/${qNum}`] ?? "";
-    const cmd = buildProposalAnswerCommand(proposalId, qNum, draft);
-    if (!cmd) return;
-    onCmd(cmd);
-    buildAnswerDrafts[`${proposalId}/${qNum}`] = "";
-    setTimeout(() => app.tacsim.inspectBuildProposal(proposalId), 350);
+  const sentBrief = sentWords(() => app.portFeeds.view(BUILD_FEED, "proposals"), proposalsWithBrief);
+  function submitBuildProposal(place: PlaceCard): void {
+    const brief = buildProse;
+    const cmd = placeCommand(buildKind, place.id, brief);
+    if (!cmd || sentBrief.out) return;
+    actOnSites(cmd);
+    sentBrief.send(wordsOf(cmd), () => {
+      if (buildProse === brief) buildProse = "";
+    });
+  }
+
+  const proposalView = $derived(app.portFeeds.view(BUILD_FEED, "proposals", ofProposal));
+  /** An answer or feedback, and an act on the proposal. Each goes out once. */
+  const sentToAgent = sentWords(() => proposalView, repliesWith);
+  const sentBuild = sentWords(() => proposalView, () => []);
+
+  function selectProposal(id: string): void {
+    if (id !== selectedProposal) {
+      sentToAgent.forget();
+      sentBuild.forget();
+    }
+    selectedProposal = id;
+  }
+
+  function submitBuildAnswer(proposalId: string, number: string): void {
+    const key = `${proposalId}/${number}`;
+    const draft = buildAnswerDrafts[key] ?? "";
+    const cmd = answerCommand(proposalId, number, draft);
+    if (!cmd || sentToAgent.out) return;
+    actOnSites(cmd);
+    sentToAgent.send(`${number}=${wordsOf(cmd)}`, () => {
+      if (buildAnswerDrafts[key] === draft) buildAnswerDrafts[key] = "";
+    });
   }
 
   function submitBuildFeedback(proposalId: string): void {
-    const cmd = buildProposalFeedbackCommand(proposalId, buildFeedbackDrafts[proposalId] ?? "");
-    if (!cmd) return;
-    onCmd(cmd);
-    buildFeedbackDrafts[proposalId] = "";
-    setTimeout(() => app.tacsim.inspectBuildProposal(proposalId), 350);
+    const draft = buildFeedbackDrafts[proposalId] ?? "";
+    const cmd = feedbackCommand(proposalId, draft);
+    if (!cmd || sentToAgent.out) return;
+    actOnSites(cmd);
+    sentToAgent.send(`=${wordsOf(cmd)}`, () => {
+      if (buildFeedbackDrafts[proposalId] === draft) buildFeedbackDrafts[proposalId] = "";
+    });
   }
 
-  function handleWithdrawProposal(proposalId: string): void {
-    const cmd = buildProposalWithdrawCommand(proposalId);
-    if (cmd && twice.press(cmd, WITHDRAW_NAMES)) {
-      onCmd(cmd);
-      setTimeout(() => app.tacsim.refreshWorldgenBuilder(true), 350);
-    }
+  function actOnProposal(it: BuildAct): void {
+    if (it.command === null || sentBuild.out || !twice.press(it.command, it.names)) return;
+    actOnSites(it.command);
+    sentBuild.send(it.command, () => {});
+  }
+
+  /** The words of a reviewer are in the ticket. */
+  function readTicket(id: string): void {
+    selectTab("compliance");
+    selectTicket(id);
   }
 
   function runTimestop(action: TimestopAction): void {
@@ -588,8 +638,8 @@
       onclick={() => selectTab("build")}
     >
       Site Builder
-      {#if wg.proposals.length > 0}
-        <span class="wm-pill">{wg.proposals.length}</span>
+      {#if proposalCount > 0}
+        <span class="wm-pill">{proposalCount}</span>
       {/if}
     </button>
   </nav>
@@ -1283,209 +1333,250 @@
             {/each}
           </div>
 
-          <form
-            class="wm-ticket-form"
-            onsubmit={(e) => {
-              e.preventDefault();
-              submitBuildProposal();
-            }}
-          >
-            <div class="wm-reply-bar">
-              <input
-                type="text"
-                class="wm-input"
-                maxlength="24"
-                placeholder="Site kind (e.g. shop, park)..."
-                aria-label="Site proposal kind"
-                bind:value={buildKind}
-              />
-              <input
-                type="text"
-                class="wm-input"
-                maxlength="48"
-                placeholder="Neighborhood (blank = here)"
-                aria-label="Site proposal neighborhood"
-                bind:value={buildWhere}
-              />
-            </div>
-            <div class="wm-reply-bar">
-              <input
-                type="text"
-                class="wm-input"
-                maxlength="400"
-                placeholder="Describe the site atmosphere, layout, and purpose..."
-                aria-label="Site proposal description"
-                bind:value={buildProse}
-              />
-              <button
-                type="submit"
-                class="wm-btn-accent"
-                disabled={!buildKind.trim() || !buildProse.trim()}
-              >
-                Propose
-              </button>
-            </div>
-          </form>
-
-          {#if wg.statusNotice}
-            <div class="wm-notice">{wg.statusNotice}</div>
-          {/if}
+          <PortSection view={app.portFeeds.view(BUILD_FEED, "places")} onRefresh={refreshFeeds}>
+            {#snippet children(places, frame)}
+              {@const cards = placeCards(places)}
+              {@const place = cards.find((card) => card.id === buildWhere) ?? cards[0]}
+              {#if !place}
+                <div class="wm-empty compact">{emptyLine(places, "No neighborhood takes sites now.")}</div>
+              {:else}
+                {@const long = tooLong(buildProse, frame["max_brief_bytes"])}
+                {@render told(cards.map((card) => card.line), false)}
+                <form
+                  class="wm-ticket-form"
+                  onsubmit={(e) => {
+                    e.preventDefault();
+                    submitBuildProposal(place);
+                  }}
+                >
+                  <div class="wm-reply-bar">
+                    <input
+                      type="text"
+                      class="wm-input"
+                      placeholder="Site kind, one word (e.g. shop, park)..."
+                      aria-label="Site proposal kind"
+                      bind:value={buildKind}
+                    />
+                    <select
+                      class="wm-input"
+                      aria-label="Site proposal neighborhood"
+                      bind:value={() => place.id, (id) => (buildWhere = id)}
+                    >
+                      {#each cards as card, i (i)}
+                        <option value={card.id}>{card.name}</option>
+                      {/each}
+                    </select>
+                  </div>
+                  <div class="wm-reply-bar">
+                    <input
+                      type="text"
+                      class="wm-input"
+                      placeholder="Describe the site atmosphere, layout, and purpose..."
+                      aria-label="Site proposal description"
+                      bind:value={buildProse}
+                    />
+                    {#if place.gate.offered}
+                      <button
+                        type="submit"
+                        class="wm-btn-accent"
+                        disabled={place.gate.disabled ||
+                          sentBrief.out ||
+                          long !== "" ||
+                          placeCommand(buildKind, place.id, buildProse) === null}
+                      >
+                        Propose
+                      </button>
+                    {/if}
+                  </div>
+                  {#each whyOff([{ ...place.gate, label: "Propose", command: null }]) as line (line)}
+                    <div class="wm-card-sub">{line}</div>
+                  {/each}
+                  {#if long}<div class="wm-card-sub">{long}</div>{/if}
+                </form>
+                {@render cut(places)}
+              {/if}
+            {/snippet}
+          </PortSection>
 
           <div class="wm-subhead">Your Proposals</div>
-          {#if wg.proposals.length === 0}
-            <div class="wm-empty compact">
-              No active site proposals yet. Submit a brief above to have the building agent plan it.
-            </div>
-          {:else}
-            <div class="wm-card-list">
-              {#each wg.proposals as prop (prop.id)}
-                <button
-                  type="button"
-                  class="wm-faction-card"
-                  class:selected={wg.selected?.id === prop.id}
-                  onclick={() => app.tacsim.inspectBuildProposal(prop.id)}
-                >
-                  <div class="wm-card-top">
-                    <span class="wm-card-name">Proposal #{prop.id}</span>
-                    <span
-                      class="wm-badge"
-                      class:member={prop.status.toLowerCase() === "ready"}
-                      class:warn={prop.status.toLowerCase().includes("answer") || prop.status.toLowerCase().includes("plan")}
+          <PortSection view={app.portFeeds.view(BUILD_FEED, "proposals")} onRefresh={refreshFeeds}>
+            {#snippet children(proposals)}
+              {@const cards = proposalCards(proposals)}
+              {#if cards.length === 0}
+                <div class="wm-empty compact">
+                  {emptyLine(proposals, "You have no proposal. Describe a site above, and the building agent plans it.")}
+                </div>
+              {:else}
+                <div class="wm-card-list">
+                  {#each cards as prop, i (i)}
+                    <button
+                      type="button"
+                      class="wm-faction-card"
+                      class:selected={selectedProposal === prop.id}
+                      onclick={() => selectProposal(prop.id)}
                     >
-                      {prop.status}
-                    </span>
-                  </div>
-                  <div class="wm-card-sub">{prop.summary}</div>
-                </button>
+                      <div class="wm-card-top">
+                        <span class="wm-card-name">{prop.title}</span>
+                        <span class="wm-badge {prop.tone}">{prop.status}</span>
+                      </div>
+                      <div class="wm-card-sub">{prop.asked}</div>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              {@render cut(proposals)}
+            {/snippet}
+          </PortSection>
+
+          <div class="wm-subhead">Your Standing</div>
+          <PortSection view={app.portFeeds.view(BUILD_FEED, "standing")} onRefresh={refreshFeeds}>
+            {#snippet children(standing)}
+              <div class="wm-card-sub">{standingLine(standing)}</div>
+              {#each requestCards(standing) as request, i (i)}
+                <div class="wm-standing-row">
+                  <span>{request.line}</span>
+                  {#if request.ticket}
+                    <button type="button" class="wm-btn-ghost" onclick={() => readTicket(request.ticket)}>
+                      Read Ticket #{request.ticket}
+                    </button>
+                  {/if}
+                </div>
               {/each}
-            </div>
-          {/if}
+              {#if requestsNote(standing)}<div class="wm-card-sub">{requestsNote(standing)}</div>{/if}
+            {/snippet}
+          </PortSection>
         </section>
 
         <section class="wm-pane detail">
-          <div class="wm-pane-title">
-            {wg.selected ? `Proposal #${wg.selected.id} — ${wg.selected.status}` : "Proposal Blueprint & Q&A"}
-          </div>
-          {#if !wg.selected}
+          {#if selectedProposal === ""}
+            <div class="wm-pane-title">Proposal Blueprint &amp; Q&amp;A</div>
             <div class="wm-empty compact">
-              Select one of your proposals on the left to inspect its pack, validator findings, and agent questions.
+              Select one of your proposals on the left to read its plan, what the check found, and what the building agent asks.
             </div>
           {:else}
-            {@const sel = wg.selected}
-            <div class="wm-dossier-block">
-              <div class="wm-dossier-line lead">
-                Author: {sel.author} · {sel.meta}
-              </div>
-              {#if sel.brief}
-                <div class="wm-dossier-line">{sel.brief}</div>
-              {/if}
-              {#if sel.packLine}
-                <div class="wm-dossier-line">{sel.packLine}</div>
-              {/if}
-              {#if sel.nextHint}
-                <div class="wm-dossier-line">Next step: {sel.nextHint}</div>
-              {/if}
-            </div>
+            <PortSection view={proposalView} onRefresh={refreshFeeds}>
+              {#snippet children(proposals, frame)}
+                {@const sel = proposalDetail(proposals)}
+                {#if !sel}
+                  <div class="wm-empty compact">You have no proposal #{selectedProposal}.</div>
+                {:else}
+                  <div class="wm-pane-title">{sel.title} — {sel.status}</div>
+                  <div class="wm-dossier-block">
+                    <div class="wm-dossier-line lead">{sel.asked}</div>
+                    {#each sel.lines as line, i (i)}
+                      <div class="wm-dossier-line">{line}</div>
+                    {/each}
+                  </div>
+                  <div class="wm-fine-actions">
+                    {#each [sel.build, sel.withdraw] as it (it.label)}
+                      {#if it.offered}
+                        {@const armed = twice.armed(it.command, it.names)}
+                        <button
+                          type="button"
+                          class={armed ? "wm-btn-danger" : "wm-btn-accent"}
+                          disabled={it.disabled || sentBuild.out}
+                          onclick={() => actOnProposal(it)}
+                        >
+                          {#if it.command !== null && sentBuild.words === it.command}
+                            {SENT}
+                          {:else}
+                            {armed ? `Confirm ${it.label}` : it.label}
+                          {/if}
+                        </button>
+                      {/if}
+                    {/each}
+                  </div>
+                  {#each sel.reasons as line (line)}
+                    <div class="wm-card-sub">{line}</div>
+                  {/each}
+                  <div class="wm-card-sub">{WHOSE_WORDS}</div>
 
-            <div class="wm-fine-actions">
-              {#if sel.status.toLowerCase() === "ready"}
-                <button
-                  type="button"
-                  class="wm-btn-accent"
-                  onclick={() => {
-                    const cmd = buildProposalGoCommand(sel.id);
-                    if (cmd) {
-                      onCmd(cmd);
-                      setTimeout(() => app.tacsim.refreshWorldgenBuilder(true), 350);
-                    }
-                  }}
-                >
-                  Build Site Now
-                </button>
-              {/if}
-              <button
-                type="button"
-                class="wm-btn-close"
-                onclick={() => handleWithdrawProposal(sel.id)}
-              >
-                {twice.armed(buildProposalWithdrawCommand(sel.id), WITHDRAW_NAMES) ? "Confirm Withdraw" : "Withdraw"}
-              </button>
-            </div>
-
-            {#if sel.questions.length > 0}
-              <div class="wm-subhead">Agent Questions</div>
-              <div class="wm-card-list">
-                {#each sel.questions as q (q.number)}
-                  <div class="wm-comment-card">
-                    <div class="wm-standing-row">
-                      <span>Q{q.number}. {q.text}</span>
-                      <span class="wm-badge" class:warn={q.unanswered} class:member={!q.unanswered}>
-                        {q.unanswered ? "Unanswered" : "Answered"}
-                      </span>
+                  {#if sel.questions === null}
+                    <div class="wm-subhead">The Building Agent Asks</div>
+                    <div class="wm-empty compact">{emptyLine(null, "")}</div>
+                  {:else if sel.questions.length > 0}
+                    <div class="wm-subhead">The Building Agent Asks</div>
+                    <div class="wm-card-list">
+                      {#each sel.questions as q, i (i)}
+                        {@const key = `${sel.id}/${q.number}`}
+                        {@const draft = buildAnswerDrafts[key] ?? ""}
+                        {@const long = tooLong(draft, frame["max_answer_bytes"])}
+                        <div class="wm-comment-card">
+                          <span>{q.number}. {q.text}</span>
+                          <p class="wm-prose">{q.answer}</p>
+                          <!-- Words that the server refused stay to be read, also when it takes none any more. -->
+                          {#if q.gate.offered && (!q.gate.disabled || draft)}
+                            <form
+                              class="wm-reply-bar"
+                              onsubmit={(e) => {
+                                e.preventDefault();
+                                submitBuildAnswer(sel.id, q.number);
+                              }}
+                            >
+                              <input
+                                type="text"
+                                class="wm-input"
+                                placeholder={`Answer question ${q.number}...`}
+                                aria-label={`Answer for proposal question ${q.number}`}
+                                bind:value={() => draft, (text) => (buildAnswerDrafts[key] = text)}
+                              />
+                              <button
+                                type="submit"
+                                class="wm-btn-accent"
+                                disabled={q.gate.disabled ||
+                                  sentToAgent.out ||
+                                  long !== "" ||
+                                  answerCommand(sel.id, q.number, draft) === null}
+                              >
+                                Answer
+                              </button>
+                            </form>
+                          {/if}
+                          {#if long}<div class="wm-card-sub">{long}</div>{/if}
+                        </div>
+                      {/each}
                     </div>
-                    {#if !q.unanswered}
-                      <p class="wm-prose">{q.answer}</p>
-                    {/if}
+                    {#if sel.questionsCut}<div class="wm-card-sub">{sel.questionsCut}</div>{/if}
+                  {/if}
+
+                  {#each sel.told as part (part.title)}
+                    <div class="wm-subhead">{part.title}</div>
+                    {@render told(part.lines, false)}
+                  {/each}
+
+                  {#if sel.feedback.offered && (!sel.feedback.disabled || buildFeedbackDrafts[sel.id])}
+                    {@const draft = buildFeedbackDrafts[sel.id] ?? ""}
+                    {@const long = tooLong(draft, frame["max_answer_bytes"])}
                     <form
                       class="wm-reply-bar"
                       onsubmit={(e) => {
                         e.preventDefault();
-                        submitBuildAnswer(sel.id, q.number);
+                        submitBuildFeedback(sel.id);
                       }}
                     >
                       <input
                         type="text"
                         class="wm-input"
-                        maxlength="400"
-                        placeholder={`Answer question #${q.number}...`}
-                        aria-label={`Answer for proposal question ${q.number}`}
-                        bind:value={
-                          () => buildAnswerDrafts[`${sel.id}/${q.number}`] ?? "",
-                          (text) => (buildAnswerDrafts[`${sel.id}/${q.number}`] = text)
-                        }
+                        placeholder="Tell the building agent what to change..."
+                        aria-label="Site proposal feedback"
+                        bind:value={() => draft, (text) => (buildFeedbackDrafts[sel.id] = text)}
                       />
-                      <button type="submit" class="wm-btn-accent">Answer</button>
+                      <button
+                        type="submit"
+                        class="wm-btn-ghost"
+                        disabled={sel.feedback.disabled ||
+                          sentToAgent.out ||
+                          long !== "" ||
+                          feedbackCommand(sel.id, draft) === null}
+                      >
+                        Send Feedback
+                      </button>
                     </form>
-                  </div>
-                {/each}
-              </div>
-            {/if}
-
-            {#if sel.findings.length > 0}
-              <div class="wm-subhead">Validator Findings ({sel.blockingFindings} blocking)</div>
-              <div class="wm-dossier-block">
-                {#each sel.findings as fl, fi (fi)}
-                  <div class="wm-dossier-line">{fl}</div>
-                {/each}
-              </div>
-            {/if}
-
-            <div class="wm-subhead">Steer Planning Feedback</div>
-            <form
-              class="wm-reply-bar"
-              onsubmit={(e) => {
-                e.preventDefault();
-                submitBuildFeedback(sel.id);
-              }}
-            >
-              <input
-                type="text"
-                class="wm-input"
-                maxlength="400"
-                placeholder="Request layout or tone adjustments..."
-                aria-label="Site proposal feedback"
-                bind:value={
-                  () => buildFeedbackDrafts[sel.id] ?? "", (text) => (buildFeedbackDrafts[sel.id] = text)
-                }
-              />
-              <button
-                type="submit"
-                class="wm-btn-ghost"
-                disabled={!buildFeedbackDrafts[sel.id]?.trim()}
-              >
-                Send Feedback
-              </button>
-            </form>
+                    {#if long}<div class="wm-card-sub">{long}</div>{/if}
+                  {/if}
+                {/if}
+              {/snippet}
+            </PortSection>
           {/if}
         </section>
       </div>
@@ -2032,15 +2123,6 @@
   .wm-chron-nav {
     display: flex;
     gap: 6px;
-  }
-
-  .wm-notice {
-    padding: 7px 10px;
-    border-radius: 6px;
-    background: rgba(42, 92, 126, 0.34);
-    border: 1px solid rgba(96, 204, 232, 0.32);
-    font-size: 0.8rem;
-    color: #ccefff;
   }
 
   .wm-empty {

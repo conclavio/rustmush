@@ -578,6 +578,7 @@ describe("a desk that has moved", () => {
     ],
     ["world", [/^Scene/], [{ feed: "scenes", params: {} }], []],
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
+    ["world", [/^Site Builder/], [{ feed: "build", params: { sections: ["proposals", "standing", "places"] } }], []],
     ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
     ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
     ["trade", [], [exchange, finance(["my_listings", "my_orders"])], []],

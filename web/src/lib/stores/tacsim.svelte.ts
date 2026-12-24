@@ -144,12 +144,6 @@ import {
   foldRelayFoundryAndMusterOutput,
   type RelayFoundryAndMusterState,
 } from "../tacsim/relayFoundryAndMuster";
-import {
-  buildProposalShowCommand,
-  emptyWorldgenBuilderState,
-  foldWorldgenBuilderOutput,
-  type WorldgenBuilderState,
-} from "../tacsim/worldgenBuilder";
 
 export const SCENE_3D_PREF_KEY = "rustmush.scene3d";
 export const PACK_IN_FLIGHT_TIMEOUT_MS = 5_000;
@@ -213,8 +207,7 @@ export type PendingSysParserFamily =
   | "quartersAndRelay"
   | "complianceAndTickets"
   | "travelSeatsOrders"
-  | "relayFoundryAndMuster"
-  | "worldgenBuilder";
+  | "relayFoundryAndMuster";
 
 export interface ObserveSysResult {
   consumedBySilentQuery: boolean;
@@ -413,7 +406,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
   else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
-  else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
   return out;
 }
 
@@ -537,8 +529,6 @@ export class TacsimPortStore {
   travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
   /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
-  /** Wave W: Structured Worldgen Site Builder (+build/status, /place, /show, /answer, /feedback, /go, /withdraw). */
-  worldgenBuilder = $state<WorldgenBuilderState>(emptyWorldgenBuilderState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
   #knownOfferActorNames = new Map<string, string>();
@@ -822,7 +812,6 @@ export class TacsimPortStore {
     this.complianceAndTickets = emptyComplianceAndTicketsState();
     this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
-    this.worldgenBuilder = emptyWorldgenBuilderState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
     this.roomView = null;
@@ -1512,12 +1501,6 @@ export class TacsimPortStore {
       this.relayFoundryAndMuster = nextRfm.next;
       if (nextRfm.changed) markConsumed(pRfm);
     }
-    const pBuild = pending("worldgenBuilder");
-    if (pBuild) {
-      const nextBuilder = foldWorldgenBuilderOutput(this.worldgenBuilder, line);
-      this.worldgenBuilder = nextBuilder.next;
-      if (nextBuilder.changed) markConsumed(pBuild);
-    }
     // Another person's words are kept from the voyage and from the offers.
     if (!serverLine) {
       if (!answersDesk) this.#showInDialog(line);
@@ -2017,16 +2000,6 @@ export class TacsimPortStore {
 
   refreshEndUser(force = false): void {
     this.#dispatchUiQuery("+enduser", force);
-  }
-
-  refreshWorldgenBuilder(force = false): void {
-    this.#dispatchUiQuery("+build/status", force);
-  }
-
-  inspectBuildProposal(id: string): void {
-    const cmd = buildProposalShowCommand(id);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
   }
 
   openInventoryModal(goodId?: string): void {

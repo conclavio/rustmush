@@ -194,7 +194,6 @@ describe("the desk that a reply feeds", () => {
     complianceAndTickets: ["+enduser", "+enduser/apply"],
     travelSeatsOrders: ["+travel", "+stakeout", "+intercept", "+seat", "+crewcall"],
     relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
-    worldgenBuilder: ["+build"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {
@@ -215,6 +214,7 @@ describe("the desk that a reply feeds", () => {
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
+      "+build", "+build/status", "+build/show 14", "+build/place shop=Hi",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
   });

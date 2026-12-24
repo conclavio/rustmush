@@ -204,39 +204,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     height.mockRestore();
   });
 
-  it("B-343: each site proposal keeps the words that were typed for it", async () => {
-    const { app, socket } = makeConnectedApp();
-    const onCmd = vi.fn();
-    let seq = 50;
-    render(TacsimWorldModal, { props: { app, onCmd, onClose: vi.fn() } });
-    await fireEvent.click(screen.getByRole("button", { name: /Site Builder/i }));
-    const show = async (id: number) => {
-      app.tacsim.inspectBuildProposal(String(id));
-      for (const text of [
-        `Proposal ${id} — needs answers — by Kira — $0.10 over 1 call(s)`,
-        "  questions:",
-        "    1. Who works here? — (unanswered)",
-      ])
-        socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
-      await tick();
-    };
-    const box = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
-    const drafts = () => [box("Answer for proposal question 1").value, box("Site proposal feedback").value];
-    await show(14);
-    await fireEvent.input(box("Answer for proposal question 1"), { target: { value: "Two cooks" } });
-    await fireEvent.input(box("Site proposal feedback"), { target: { value: "Add a back door" } });
-    await show(15);
-    expect(drafts()).toEqual(["", ""]);
-    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-    expect(onCmd).not.toHaveBeenCalled();
-    await show(14);
-    expect(drafts()).toEqual(["Two cooks", "Add a back door"]);
-    await fireEvent.click(screen.getByRole("button", { name: "Answer" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Send Feedback" }));
-    expect(onCmd.mock.calls).toEqual([["+build/answer 14/1=Two cooks"], ["+build/feedback 14=Add a back door"]]);
-    expect(drafts()).toEqual(["", ""]);
-  });
-
   it.each(["squad", "world", "avatar"] as const)("B-131: the %s desk shows what the server refused", async (kind) => {
     const { app, socket } = makeConnectedApp();
     app.tacsim.openModal(kind);
