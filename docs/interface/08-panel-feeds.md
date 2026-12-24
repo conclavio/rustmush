@@ -377,7 +377,7 @@ aboard, because fuel is bought there.
 
 | Key | Meaning |
 | --- | --- |
-| `can_depart`, `depart_blocked_text` | Whether `+ship/undock` with the same words takes her now, or the line with which it refuses. It is the departure's own check. From ashore it is always false |
+| `can_depart`, `depart_blocked_text` | Whether `+ship/undock` with the same words takes her now, or the line with which it refuses. It is the departure's own check. When the tank or the locker is short, a second line names the throttle that would do, or says what is missing. From ashore it is always false |
 | `plan_blocked_text` | Why there are no figures, for instance a rig that is out or a hold that is too heavy. Those that need a plan are then null |
 | `route`, `waypoints`, `throttle_permille` | The way she would take, the places that she calls at before the end, and the throttle. For a place in open space the server may choose a lower one than was asked |
 | `burn_t`, `crew_days`, `total_ic_secs`, `arrival_ic` | The fuel, the provisions and the time |

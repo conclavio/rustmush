@@ -3023,7 +3023,7 @@ fn ic11_a_house_that_cannot_pay_is_skipped() {
 
 /// **A depart short of fuel holds and burns nothing** (§1 lens 3; doc 18 §4.4 "holds
 /// with nothing burned, re-checked silently each fire, logged once"): the waiting
-/// note with `TANK_SHORT`'s sentence, logged and told once across ten fires, no
+/// note with `TANK_SHORT`'s sentence alone, logged and told once across ten fires, no
 /// clearance, no submission, the tank unchanged — then the tank topped up by hand and
 /// she files and burns by herself.
 #[test]
@@ -3044,6 +3044,16 @@ fn ic11_a_depart_short_of_fuel_holds_and_burns_nothing() {
     let (burn, tank) = plan_numbers(&plan, "Burn ", "(tank ").expect(&plan);
     assert!(tank < burn, "short: {tank} < {burn}");
     let _ = order(&mut rig, pilot, "depart stickney");
+    // B-575: the plan names the throttle that would do, for the passage and under the order.
+    let plan = run(&mut rig.tw, pilot, "+ship/plan stickney");
+    let named: Vec<&str> = plan
+        .lines()
+        .filter(|l| l.contains("Throttle: with the tank and locker as they stand, throttle="))
+        .collect();
+    let [passage, under_the_order] = named[..] else {
+        panic!("two Throttle: lines: {plan}");
+    };
+    assert_eq!(under_the_order, format!("    {passage}"), "{plan}");
     disconnect(&mut rig.tw, pilot);
     let mut submissions = 0;
     for _ in 0..10 {

@@ -1208,12 +1208,17 @@ fn ic9_undock_refusals_move_nothing() {
         out.contains("Plan for Stickney Yards, by way of Kirkwood Depot:"),
         "{out}"
     );
-    // Doc 19 cut A.8 (D-19-22): 52 t against today's 50 t is short, but the plan
-    // fits the tank and the locker filled to capacity, so no `Throttle:` line.
+    // B-575: 52 t against today's 50 t is short. A full tank would do as asked, so the
+    // `Throttle:` line is of the 50 t aboard.
     assert!(out.contains("(tank 50 t; 2 t short)"), "{out}");
+    let hint = throttle_lines(&out);
+    let [hint] = hint[..] else {
+        panic!("one Throttle: line: {out}");
+    };
+    let hint = hint.to_owned();
     assert!(
-        !out.lines().any(|l| l.starts_with("Throttle:")),
-        "a full tank fits: {out}"
+        hint.starts_with("Throttle: with the tank and locker as they stand, throttle="),
+        "{hint}"
     );
     let out = run(&mut rig.tw, pilot, "+ship/plan stickney throttle=100");
     assert!(out.contains("throttle= is 250 to 1000 permille"), "{out}");
@@ -1238,6 +1243,7 @@ fn ic9_undock_refusals_move_nothing() {
         ),
         "{out}"
     );
+    assert_eq!(throttle_lines(&out), [hint], "the plan's own line: {out}");
     assert_nothing_moved(&mut rig, hull, vault, (50, 19), None, &queued);
     // No route.
     let (out, queued) = undock(&mut rig, pilot, "+ship/undock pallas");
@@ -3318,8 +3324,8 @@ fn throttle_fits(line: &str) -> (u32, u64, u64, String) {
 /// and, the tank and the locker being full, the `Burn `, `Stores ` and `Passage `
 /// lines read the hint's own burn, crew-days and IC days. (The shipped epoch
 /// Ceres to Stickney plan printing none is asserted in
-/// `ic9_undock_flies_the_lane_and_docks_at_stickney`, and a plan short of today's
-/// tank but fitting a full one in `ic9_undock_refusals_move_nothing`.)
+/// `ic9_undock_flies_the_lane_and_docks_at_stickney`, and the line of a plan short of
+/// today's tank but fitting a full one in `ic9_undock_refusals_move_nothing`.)
 #[test]
 #[allow(clippy::too_many_lines)]
 fn a8_the_plan_names_the_throttle_that_fits() {

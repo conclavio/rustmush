@@ -2021,6 +2021,7 @@ pub(crate) fn plan_queue(
                             site,
                             &mut plan,
                         );
+                        let mut hint = None;
                         let hold = match held {
                             Ok(_) => String::new(),
                             Err(refused)
@@ -2034,6 +2035,17 @@ pub(crate) fn plan_queue(
                                 continue;
                             }
                             Err(refused) => {
+                                // B-575: the tank or the locker is short, and the plan's own
+                                // line names the throttle, for what the orders before leave.
+                                hint = crate::port::voyage::throttle_hint(
+                                    w,
+                                    goods,
+                                    &basis,
+                                    &run.readings,
+                                    routes,
+                                    def.site.is_some(),
+                                    site.map(|site| (site, &def.venue)),
+                                );
                                 format!("; it would hold: {}", inline_reason(&refused.line))
                             }
                         };
@@ -2043,6 +2055,7 @@ pub(crate) fn plan_queue(
                             plan.burn_t,
                             plan.crew_days
                         ));
+                        lines.extend(hint.map(|hint| format!("    {hint}")));
                         // Doc 50b (Q-50-8): the duty the queued departure will meet, under the
                         // terms as they stand now and what is aboard now.
                         if let Some(estimate) =

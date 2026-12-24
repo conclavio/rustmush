@@ -404,22 +404,24 @@ pub const TANK_SHORT: &str = "The plan for {port} burns {burn} t of reaction mas
 pub const STORES_SHORT: &str = "The passage to {port} needs {days} crew-days of stores; the locker holds {have}. Nothing was burned.";
 /// **`+ship/plan`'s `Throttle:` line** (doc 19 cut A.8, D-19-22): the highest
 /// throttle that fits the tank and the locker with both filled to capacity, printed
-/// only when the plan at the asked throttle does not — the line never starts with
+/// when the plan at the asked throttle does not — the line never starts with
 /// `Burn ` or `Stores `, so every reader of those lines stands.
 pub const THROTTLE_FITS: &str = "Throttle: with the tank and locker full, throttle={throttle} fits: burn {burn} t, {days} crew-days, {passage} IC days.";
 /// The same line when no throttle in the band fits.
 pub const THROTTLE_NONE: &str =
     "Throttle: no throttle from {min} permille fits this load even with the tank and locker full.";
-/// **The `Throttle:` line on a site's pad** (doc 20 cut SM.2, decision 7): nothing is
-/// sold on a pad, so the line reads the tank and the locker aboard, never filled — the
+/// **The `Throttle:` line for what is aboard**: at a port when full ones would do as asked
+/// (B-575), and on a site's pad (doc 20 cut SM.2, decision 7), where nothing is sold — the
 /// throttle the filing held the leg home back at (`SITE_HOME`) is one that fits.
-pub const THROTTLE_FITS_PAD: &str = "Throttle: with the tank and locker as they stand, throttle={throttle} fits: burn {burn} t, {days} crew-days, {passage} IC days.";
-/// The same line on a pad when no throttle from the landing floor fits.
-pub const THROTTLE_NONE_PAD: &str = "Throttle: no throttle from {min} permille fits this load with the tank and locker as they stand.";
+pub const THROTTLE_FITS_ABOARD: &str = "Throttle: with the tank and locker as they stand, throttle={throttle} fits: burn {burn} t, {days} crew-days, {passage} IC days.";
+/// The same line when no throttle from the landing floor fits: `{what}` (`this load`, or
+/// `the passage and the leg home` to a site), and at the throttle that comes nearest,
+/// `{throttle}`, what is `{missing}` (tonnes, crew-days, or both).
+pub const THROTTLE_NONE_ABOARD: &str = "Throttle: no throttle from {min} permille fits {what} with the tank and locker as they stand; at throttle={throttle} she is {missing} short.";
 /// **The `Throttle:` line for a site destination** (doc 20 cut SM.2, the lead's
 /// pre-commit item 2): the departure holds back the leg home (`SITE_HOME`), so the line
 /// names the highest throttle from the destination's landing floor at which the passage
-/// out and the leg home together fit: `{pools}` (`full`, or `as they stand` on a pad),
+/// out and the leg home together fit: `{pools}` (`full`, or `as they stand`),
 /// `{throttle}`, `{burn}` and `{home}` (tonnes out and held back), `{days}` and
 /// `{home_days}` (crew-days out and held back), `{passage}` (IC days).
 pub const THROTTLE_FITS_SITE: &str = "Throttle: with the tank and locker {pools}, throttle={throttle} fits the passage and the leg home: burn {burn} t and {home} t held back, {days} and {home_days} crew-days, {passage} IC days.";
@@ -2592,8 +2594,8 @@ fn plan_block(
         "Stores {} crew-days (locker {}; {locker}).",
         plan.crew_days, basis.locker
     ));
-    // Doc 19 cut A.8 (D-19-22): the throttle that would fit, when the asked one
-    // does not even with the tank and the locker full.
+    // Doc 19 cut A.8 (D-19-22), B-575: the throttle that would fit, when the asked one
+    // does not, with the tank and the locker full or else as they stand.
     // Doc 20 cut SM.2 (decision 7): on a site's pad the hint reads the pools aboard.
     let on_pad =
         matches!(berth_of(w, view.hull()), Berth::Docked { def, .. } if def.site.is_some());
@@ -2680,7 +2682,8 @@ fn plan_block(
     Ok(lines)
 }
 
-/// **The `Throttle:` line** ([`THROTTLE_FITS`], [`THROTTLE_NONE`]; doc 19 cut A.8,
+/// **The `Throttle:` line of `+ship/plan`, and of a live departure that is refused for a short
+/// tank or locker** ([`THROTTLE_FITS`], [`THROTTLE_NONE`]; doc 19 cut A.8,
 /// D-19-22): the plan is re-based with the tank and the locker filled to their
 /// capacities (today's pools swapped for the compartments' limits); when the plan
 /// at the asked throttle still burns more than the tank holds or needs more
@@ -2691,9 +2694,13 @@ fn plan_block(
 /// throttle's passage outlasts the locker). `None` when the plan fits as asked,
 /// or when nothing can be read.
 ///
+/// **B-575**: when full ones would do as asked and what is aboard does not, the line is of
+/// what is aboard ([`THROTTLE_FITS_ABOARD`], or [`THROTTLE_NONE_ABOARD`] with what is
+/// missing), for a captain with no money for fuel. No later day is looked for then: at a port
+/// she can bunker.
+///
 /// **Doc 20 cut SM.2** (decision 7): `on_pad` — the berth is a site's pad, where
-/// nothing is sold — reads the tank and the locker aboard instead of their capacities
-/// ([`THROTTLE_FITS_PAD`], [`THROTTLE_NONE_PAD`]), so a lift whose leg home overruns
+/// nothing is sold — reads the tank and the locker aboard alone, so a lift whose leg home overruns
 /// the tank at the asked throttle names the one that fits what she carries (the
 /// filing held that leg home back at its landing floor).
 ///
@@ -2720,10 +2727,19 @@ pub(crate) fn throttle_hint(
     site: Option<(&PortDef, &CanonicalId)>,
 ) -> Option<String> {
     use crate::port::chart::WINDOW_DAYS;
-    let pools = if on_pad { "as they stand" } else { "full" };
-    let line = match throttle_fit(w, goods, basis, readings, routes, on_pad, site, true)? {
-        ThrottleFit::Today(throttle, (plan, None)) => if on_pad {
-            THROTTLE_FITS_PAD
+    let fit = |aboard: bool, later: bool| {
+        throttle_fit(w, goods, basis, readings, routes, aboard, site, later)
+    };
+    let full = if on_pad { None } else { fit(false, true) };
+    let aboard = full.is_none();
+    let fit = match full {
+        Some(fit) => fit,
+        None => fit(true, on_pad)?,
+    };
+    let pools = if aboard { "as they stand" } else { "full" };
+    let line = match fit {
+        ThrottleFit::Today(throttle, (plan, None)) => if aboard {
+            THROTTLE_FITS_ABOARD
         } else {
             THROTTLE_FITS
         }
@@ -2744,16 +2760,40 @@ pub(crate) fn throttle_hint(
             .replace("{pools}", pools)
             .replace("{date}", &crate::sky::epoch_date(day))
             .replace("{offset}", &offset.to_string()),
-        ThrottleFit::Never(least) => match (site, on_pad) {
-            (Some(_), _) => THROTTLE_NONE_SITE,
-            (None, true) => THROTTLE_NONE_PAD,
-            (None, false) => THROTTLE_NONE,
+        // On a pad the days of the window were looked at too, so the line for a site says so.
+        ThrottleFit::Never(least, nearest) => match site {
+            Some(_) if on_pad || !aboard => THROTTLE_NONE_SITE.to_owned(),
+            None if !aboard => THROTTLE_NONE.to_owned(),
+            Some(_) | None => none_aboard(basis, site.is_some(), &nearest),
         }
         .replace("{min}", &least.to_string())
         .replace("{pools}", pools)
         .replace("{window}", &WINDOW_DAYS.to_string()),
     };
     Some(line)
+}
+
+/// [`THROTTLE_NONE_ABOARD`] but for its `{min}`: what the `nearest` reading needs and `basis` lacks.
+fn none_aboard(basis: &Basis, site: bool, (throttle, reading): &(u32, HintReading)) -> String {
+    let (burn, days) = reading_needs(reading);
+    let short = [
+        (burn.saturating_sub(basis.tank), "t of reaction mass"),
+        (days.saturating_sub(basis.locker), "crew-days of stores"),
+    ];
+    let missing: Vec<String> = short
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, unit)| format!("{n} {unit}"))
+        .collect();
+    let what = if site {
+        "the passage and the leg home"
+    } else {
+        "this load"
+    };
+    THROTTLE_NONE_ABOARD
+        .replace("{what}", what)
+        .replace("{throttle}", &throttle.to_string())
+        .replace("{missing}", &missing.join(" and "))
 }
 
 /// What [`throttle_fit`] found for a passage that does not fit as asked.
@@ -2763,12 +2803,13 @@ pub(crate) enum ThrottleFit {
     Today(u32, HintReading),
     /// None fits now. This one does so many IC days from now, at that IC moment.
     Later(u32, i64, i64),
-    /// None fits, from this one up.
-    Never(u32),
+    /// None fits, from this one up. The one that comes nearest, with the passage at it: the
+    /// fastest that the tank is enough for, or else the slowest, which burns least.
+    Never(u32, (u32, HintReading)),
 }
 
 /// **What [`throttle_hint`] says, as values**, by its rule. `port.passage` asks for the tank and the
-/// locker aboard (`on_pad`). A later day is looked for only with `later`: it is up to a year of plans.
+/// locker `aboard`, and not for full ones. A later day is looked for only with `later`: it is up to a year of plans.
 #[allow(clippy::too_many_arguments)] // the hint's whole context
 pub(crate) fn throttle_fit(
     w: &World,
@@ -2776,7 +2817,7 @@ pub(crate) fn throttle_fit(
     basis: &Basis,
     readings: &[gauges::Reading],
     routes: &[CanonicalId],
-    on_pad: bool,
+    aboard: bool,
     site: Option<(&PortDef, &CanonicalId)>,
     later: bool,
 ) -> Option<ThrottleFit> {
@@ -2801,8 +2842,8 @@ pub(crate) fn throttle_fit(
             })
             .min()
     };
-    let (tank_cap, locker_cap, payload) = if on_pad {
-        // On a pad: the pools as they stand, the payload as it is.
+    let (tank_cap, locker_cap, payload) = if aboard {
+        // The pools as they stand, the payload as it is.
         (basis.tank, basis.locker, basis.payload)
     } else {
         let tank_cap = capacity(compartment(&tank_row.stowage)?, tank_row)?;
@@ -2830,8 +2871,9 @@ pub(crate) fn throttle_fit(
     let lane = (&sky, pack);
     // One reading at `throttle`, `offset` IC days on: the passage out and, for a site, the
     // leg home it holds back — none when the passage out alone overruns the tank (the sum
-    // does then too, and the reserve's plans are spared).
-    let at = |throttle: u32, offset: i64| -> Option<HintReading> {
+    // does then too, and the reserve's plans are spared). `whole` spares nothing, for a reading
+    // whose figures are printed though it does not fit.
+    let read = |throttle: u32, offset: i64, whole: bool| -> Option<HintReading> {
         let mut b = full.clone();
         b.spec.drive.throttle_permille = throttle;
         b.depart_ic = offset
@@ -2839,11 +2881,11 @@ pub(crate) fn throttle_fit(
             .and_then(|secs| basis.depart_ic.checked_add(secs))?;
         let plan = plan_on_sky(lane, &b, routes).ok()?;
         let reserve = match site {
-            Some((def, from)) if plan.burn_t <= tank_cap => {
+            Some((def, from)) if whole || plan.burn_t <= tank_cap => {
                 // The arrival day's leg home first: the window's worst is at least it, so
                 // a reading that overruns on it is refused without the window's plans.
                 let first = site_reserve_on(w, lane, &b, &plan, def, from, 0, 0).ok()?;
-                if plan.burn_t.saturating_add(first.burn_t) > tank_cap {
+                if !whole && plan.burn_t.saturating_add(first.burn_t) > tank_cap {
                     Some(first)
                 } else {
                     Some(site_reserve_on(w, lane, &b, &plan, def, from, PLAN_WINDOW_DAYS, 0).ok()?)
@@ -2853,6 +2895,7 @@ pub(crate) fn throttle_fit(
         };
         Some((plan, reserve))
     };
+    let at = |throttle: u32, offset: i64| read(throttle, offset, false);
     let burn_fits = |reading: &HintReading| reading_needs(reading).0 <= tank_cap;
     let fits = |reading: &HintReading| {
         let (burn, days) = reading_needs(reading);
@@ -2871,11 +2914,14 @@ pub(crate) fn throttle_fit(
     let found = highest_fitting(lo, MAX_THROTTLE_PERMILLE, |t| {
         at(t, 0).is_some_and(|reading| burn_fits(&reading))
     })
-    .and_then(|throttle| Some((throttle, at(throttle, 0)?)))
-    .filter(|(_, reading)| fits(reading));
-    if let Some((throttle, reading)) = found {
-        return Some(ThrottleFit::Today(throttle, reading));
-    }
+    .and_then(|throttle| Some((throttle, at(throttle, 0)?)));
+    let nearest = match found {
+        Some((throttle, reading)) if fits(&reading) => {
+            return Some(ThrottleFit::Today(throttle, reading));
+        }
+        Some(tank_fits) => tank_fits,
+        None => (lo, read(lo, 0, true)?),
+    };
     // Nothing fits today: for a site, the floor on each later day of `+chart`'s window (the IC
     // year), when the sky moves (under a constant sky every day reads as today).
     let moving = w
@@ -2889,7 +2935,7 @@ pub(crate) fn throttle_fit(
         })
         .flatten();
     let Some(offset) = day else {
-        return Some(ThrottleFit::Never(lo));
+        return Some(ThrottleFit::Never(lo, nearest));
     };
     let day = offset
         .checked_mul(i64::from(DAY_SECS))
@@ -3954,13 +4000,14 @@ pub(crate) fn prepare_departure(
     let arrival = match hold_back(w, hull, &name, &basis, &port, def, site, &mut plan) {
         Ok(arrival) => arrival,
         Err(mut refused) => {
-            // The SM.2 fixer (the lead's item 2): a live departure for a site whose tank or
-            // locker cannot hold the leg home back names the throttle (or the day) that
-            // would. A queued depart's waiting note keeps the bare sentence: the hint moves
-            // with the sky, and a note is re-told whenever its text changes.
+            // The SM.2 fixer (the lead's item 2) and B-575: a live departure whose tank or
+            // locker is short names the throttle (or, for a site, the day) that would do, as
+            // `+ship/plan` does; none for a body in open space, where the server chooses it. A
+            // queued depart's waiting note keeps the bare sentence: the hint moves with the sky,
+            // and a note is re-told whenever its text changes.
             if queued == Queued::Live
                 && matches!(refused.kind, K::TankShort | K::StoresShort)
-                && let Some(site) = site
+                && bound.body.is_none()
                 && let Some(goods) = w.module_state::<TacsimStore>().and_then(TacsimStore::goods)
                 && let Ok(readings) = ship::readings_of(ctx, &view)
                 && let Some(hint) = throttle_hint(
@@ -3970,7 +4017,7 @@ pub(crate) fn prepare_departure(
                     &readings,
                     &bound.dest.routes,
                     def.site.is_some(),
-                    Some((site, &def.venue)),
+                    site.map(|site| (site, &def.venue)),
                 )
             {
                 refused.line = format!("{}\n{hint}", refused.line);

@@ -336,7 +336,7 @@ impl<'a> Voyage<'a> {
                 "crew_days": plan.crew_days,
                 "total_ic_secs": plan.total_s,
             }),
-            Some(ThrottleFit::Later(..) | ThrottleFit::Never(_)) | None => Value::Null,
+            Some(ThrottleFit::Later(..) | ThrottleFit::Never(..)) | None => Value::Null,
         }
     }
 

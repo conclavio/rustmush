@@ -10,6 +10,43 @@ fn feed_passage(rig: &mut Rig, who: ObjId, asked: serde_json::Value) -> serde_js
     support::pull_feed(&mut rig.tw, who, feed, asked)
 }
 
+/// B-575: `+ship/plan` and the refusal `why` have the same `Throttle:` line, and when it is of what is
+/// aboard it names the throttle that `port.passage` has, or what is missing when there is none.
+/// A body in open space has no such line, since the server chooses the throttle.
+fn hold_the_throttle_line(
+    rig: &mut Rig,
+    who: ObjId,
+    asked: &str,
+    (passage, why): (&serde_json::Value, &str),
+) {
+    let plan = run(&mut rig.tw, who, &format!("+ship/plan {asked}"));
+    let told = throttle_lines(why);
+    assert_eq!(told, throttle_lines(&plan), "{why}\n{plan}");
+    if !plan.starts_with("Plan for ") {
+        assert!(
+            told.is_empty(),
+            "no throttle for a body in open space: {why}"
+        );
+        return;
+    }
+    let [told] = told[..] else {
+        panic!("one Throttle: line: {why}");
+    };
+    if told.contains("the tank and locker full") {
+        return;
+    }
+    let fits = &passage["throttle_that_fits"];
+    if fits.is_object() {
+        let (throttle, burn) = (&fits["throttle_permille"], &fits["burn_t"]);
+        let aboard = format!("as they stand, throttle={throttle} fits");
+        assert!(told.contains(&aboard), "{told}: {fits}");
+        assert!(told.contains(&format!("burn {burn} t")), "{told}: {fits}");
+    } else {
+        assert!(told.contains("Throttle: no throttle from "), "{told}");
+        assert!(told.ends_with(" short."), "{told}");
+    }
+}
+
 /// Hold the verdict of `port.passage` for `to` to what `+ship/undock` then does: it takes her for the
 /// passage that the feed worked out, or refuses with the feed's line. Staff stand the clearance down
 /// again. Whether she was taken.
@@ -34,6 +71,7 @@ fn hold_the_passage(
     let (out, _) = undock(rig, who, &format!("+ship/undock {to}{typed}"));
     if let Some(why) = why {
         assert_eq!(out.trim(), why, "{to}");
+        hold_the_throttle_line(rig, who, &format!("{to}{typed}"), (passage, why));
         assert_eq!(voyage(&rig.tw, hull).and_then(|v| v.pending), None);
         return false;
     }

@@ -39,6 +39,12 @@ cargo, to the figures `+ship/plan` gives for the load you actually carry — and
 in a sailing plan, file the fuel and stores **before** the cargo buys, so the
 port keeps back the money the next departure needs (`help orders`).
 
+If you have no money left for the fuel, you are not stuck. A lower throttle burns
+less and takes longer: `+ship/plan <port>` names the highest one that what is
+aboard is enough for, and `+ship/undock <port> throttle=<permille>` leaves at it.
+When it says that no throttle fits, sell some of the cargo here: that pays for
+fuel, and a lighter ship burns less (`help ships`).
+
 ## Prices
 
 Prices are the boards' (`help ports`): they are posted by each house, they move
