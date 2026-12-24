@@ -39,6 +39,7 @@ function passage(voyage: Row, frame: Row, passed: number): BayLine[] {
 /** In how many seconds after the answer to ask again, or null when no leg has its end ahead. */
 export function nextLegIn(hulls: unknown, frame: Row): number | null {
   const legs = (listOf(hulls) ?? []).flatMap((row) => listOf(asRow(row["voyage"])["legs"]) ?? []);
-  const ahead = legs.flatMap((leg) => secondsTo(leg["due_ic"], frame["now_ic"], IC_RATE, 0) ?? []).filter((left) => left > 0);
+  const times = legs.flatMap((leg) => secondsTo(leg["due_ic"], frame["now_ic"], IC_RATE, 0) ?? []);
+  const ahead = times.map(Math.floor).filter((left) => left > 0);
   return ahead.length > 0 ? Math.min(...ahead) + MOVED_ON_SECS : null;
 }

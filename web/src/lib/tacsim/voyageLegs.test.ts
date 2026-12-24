@@ -30,7 +30,6 @@ describe("the legs of a passage", () => {
       ...lines.map(({ text, warn }) => (warn ? `! ${text}` : text)),
     ]);
     expect(said).toEqual(words);
-    const next = nextLegIn(view.data, view.frame);
-    expect(next === null ? null : Math.floor(next)).toBe(again);
+    expect(nextLegIn(view.data, view.frame)).toBe(again);
   });
 });

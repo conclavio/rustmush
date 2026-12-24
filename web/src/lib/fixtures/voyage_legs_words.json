@@ -20,7 +20,7 @@
     {"name":"her time had passed when the answer was made","sample":"port_fleet_under_way","passed":0,"again":null,
       "set":{"/hulls/rows/0/hull_id":"#449","/now_ic":100000,"/hulls/rows/0/voyage/legs/0/due_ic":99990},
       "words":["== The passage of the Passenger Moth (#449)","Leg 1 to Ceres Freeport: due now"]},
-    {"name":"less than a second is left","sample":"port_fleet_under_way","passed":0,"again":60,
+    {"name":"less than a second is left","sample":"port_fleet_under_way","passed":0,"again":null,
       "set":{"/hulls/rows/0/hull_id":"#449","/now_ic":100000,"/hulls/rows/0/voyage/legs/0/due_ic":100023},
       "words":["== The passage of the Passenger Moth (#449)","Leg 1 to Ceres Freeport: due now"]},
     {"name":"three legs, and one is behind her","sample":"port_fleet_under_way","passed":0,"again":160,
