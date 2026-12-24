@@ -491,8 +491,8 @@ fn offer_one(
     Ok((text, shown))
 }
 
-/// What `npc` answers when no quest of theirs is open for the one who asks: what else they have for
-/// them, by the check that makes their mark.
+/// What `npc` answers when they have no quest to offer the one who asks: the quests that are under way
+/// between them, else what else they have for them, by the check that makes their mark.
 ///
 /// # Errors
 ///
@@ -500,6 +500,12 @@ fn offer_one(
 fn no_quest(ctx: &Ctx<'_>, npc: ObjId, read: Read) -> Result<String, String> {
     if !close(ctx, ctx.actor, npc) || bases(ctx, npc, None, read).is_ok() {
         return Err(UNAVAILABLE.into());
+    }
+    let mut open = own_rows(ctx, npc, read)?;
+    open.retain(QuestRecord::is_active);
+    if !open.is_empty() {
+        let entries: Vec<_> = open.iter().map(|row| journal(ctx, row)).collect();
+        return Ok(entries.join("\n\n"));
     }
     crate::marks::said_of_service(ctx, ctx.actor, npc, read)
         .map(|service| format!("{NO_ERRAND}, but {service}"))
@@ -622,10 +628,11 @@ fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {
 
 fn status(ctx: &Ctx<'_>, npc: ObjId, selector: Option<&str>, read: Read) -> Result<String, String> {
     let mut own = own_rows(ctx, npc, read)?;
+    let has_open = own.iter().any(QuestRecord::is_active);
     own.retain(|row| selector.is_none_or(|key| row.definition.key == key));
     let mut parts: Vec<_> = own.iter().map(|row| journal(ctx, row)).collect();
     let offers = bases(ctx, npc, selector, read).unwrap_or_default();
-    if offers.is_empty() && !own.iter().any(QuestRecord::is_active) {
+    if offers.is_empty() && (parts.is_empty() || !has_open) {
         match no_quest(ctx, npc, read) {
             Ok(said) => parts.push(said),
             Err(why) if parts.is_empty() => return Err(why),
@@ -977,7 +984,9 @@ fn conversation_reply(
         return Ok(full);
     }
     let mut parts = Vec::new();
-    if !offering {
+    let offers = bases(ctx, npc, selector, Read::Conversation).unwrap_or_default();
+    // Somebody with no quest to offer answers with the ones that are under way.
+    if !offering || offers.is_empty() {
         for row in own_rows(ctx, npc, Read::Conversation)?
             .into_iter()
             .filter(|row| selector.is_none_or(|key| row.definition.key == key))
@@ -1010,16 +1019,14 @@ fn conversation_reply(
             ));
         }
     }
-    if let Ok(offers) = bases(ctx, npc, selector, Read::Conversation) {
-        for basis in offers {
-            let def = basis.definition;
-            let path = def
-                .choice
-                .as_ref()
-                .map(|choice| format!(" (path: {})", choice.path))
-                .unwrap_or_default();
-            parts.push(format!("Available: {}{path}\nRead the full offer: +quest/offer #{}={}\nOr call quest.offer with quest=\"{}\".", def.title, npc.0, def.key, def.key));
-        }
+    for basis in offers {
+        let def = basis.definition;
+        let path = def
+            .choice
+            .as_ref()
+            .map(|choice| format!(" (path: {})", choice.path))
+            .unwrap_or_default();
+        parts.push(format!("Available: {}{path}\nRead the full offer: +quest/offer #{}={}\nOr call quest.offer with quest=\"{}\".", def.title, npc.0, def.key, def.key));
     }
     Ok(compact_reply(npc, parts))
 }

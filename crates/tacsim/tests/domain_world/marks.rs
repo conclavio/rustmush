@@ -4,7 +4,7 @@
 //! The passage has its own story in `passengers`, the hire in `ex7_wages` and the guided quests in
 //! `quest_followups`.
 
-use super::onboarding_quests::{giver, visit};
+use super::onboarding_quests::{giver, pump, visit};
 use super::port_feed_samples::port_sample::hold_sample;
 use super::*;
 use serde_json::{Value, json};
@@ -220,4 +220,75 @@ fn a_traveler_without_a_quest_says_what_their_mark_says() {
     let _ = fire(&mut rig);
     assert_eq!(mark_over(&mut rig.tw, captain, leila), None);
     assert_eq!(said_of_work(&mut rig.tw, captain, leila), NO_ERRAND);
+}
+
+/// **Somebody with a quest under way says so when they are asked for work**, as their mark does, and
+/// not that they have no errand (review 53a B-569). That goes for whoever gave the quest and for
+/// whoever only takes it in.
+#[test]
+fn a_person_with_a_quest_under_way_names_it() {
+    const STEP: &str = "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll";
+    let mut rig = stocked();
+    let reader = pilot(&mut rig, "Reader", 931);
+    let maren = mush_atlas::travel::latched_object(
+        rig.tw.world(),
+        &mush_atlas::RecordKey::new(
+            cid("tacsim.quests.guided_onboarding"),
+            cid("npc.maren_halvorsen"),
+        ),
+    )
+    .expect("Maren gives the first quest of the tour");
+    visit(&mut rig, reader, maren);
+    pump(&mut rig);
+    let (offer, _) = command(
+        &mut rig,
+        reader,
+        &format!("+quest/offer #{}={STEP}", maren.0),
+    );
+    let accept = offer.lines().find(|line| line.starts_with("+quest/accept"));
+    let (out, queued) = command(&mut rig, reader, accept.expect("an offer"));
+    assert_eq!(queued.len(), 1, "{out}");
+    land_all(&mut rig, &queued);
+    pump(&mut rig);
+
+    // Under way, with nothing to do here: no mark, and she names it.
+    assert_eq!(mark_over(&mut rig.tw, reader, maren), None);
+    let to_check = format!("+quest/check #{}={STEP}", maren.0);
+    let said = said_of_work(&mut rig.tw, reader, maren);
+    assert!(said.contains(&to_check), "{said}");
+    assert!(!said.contains("no errand"), "{said}");
+
+    // Ready to hand in, to somebody who gives no quest of their own.
+    let ilse = giver(&rig.tw, "quest.oduya_first_hull");
+    let none = mush_core::Attr::json(json!([]), GOD);
+    rig.tw
+        .world_mut()
+        .set_attr(ilse, "quest:definition", none)
+        .unwrap();
+    visit(&mut rig, reader, ilse);
+    let _ = run(&mut rig.tw, reader, "+coop/enroll Mark Readers");
+    pump(&mut rig);
+    for (switch, line) in [
+        ("check", to_check),
+        ("finish", format!("+quest/finish #{}={STEP}", ilse.0)),
+    ] {
+        let mark = mark_over(&mut rig.tw, reader, ilse).expect("a quest to hand in");
+        assert_eq!(mark["marker"], "turn_in", "{mark}");
+        assert_eq!(
+            mark["command"],
+            format!("+quest/{switch} #{}={STEP}", ilse.0)
+        );
+        let said = said_of_work(&mut rig.tw, reader, ilse);
+        assert!(said.contains(&line), "{said}");
+        assert!(!said.contains("no errand"), "{said}");
+        let (answer, _) = command(&mut rig, reader, &format!("+quest/offer #{}", ilse.0));
+        assert!(answer.contains(&line), "{answer}");
+        let (out, queued) = command(&mut rig, reader, mark["command"].as_str().unwrap());
+        assert_eq!(queued.len(), 1, "{out}");
+        land_all(&mut rig, &queued);
+        pump(&mut rig);
+    }
+    assert_eq!(mark_over(&mut rig.tw, reader, ilse), None);
+    let (answer, _) = command(&mut rig, reader, &format!("+quest/offer #{}", ilse.0));
+    assert!(answer.contains(NO_ERRAND), "{answer}");
 }

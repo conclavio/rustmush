@@ -552,6 +552,12 @@ fn independent_quests_on_one_giver_require_explicit_selection() {
             .is_empty()
     );
     step(&mut rig, actor, npc, &first_key, "finish");
+    // Asked about a closed quest, they tell of that one alone, and never that they have no errand.
+    let (out, _) = command(&mut rig, actor, &format!("+quest #{}={first_key}", npc.0));
+    assert!(
+        out.contains("completed with") && !out.contains("no errand") && !out.contains(second_key),
+        "{out}"
+    );
     let (out, queued) = command(&mut rig, actor, &format!("+quest/abandon #{}", npc.0));
     assert_eq!(
         queued.len(),
@@ -833,18 +839,21 @@ fn large_npc_quest_catalog_returns_complete_private_commands_and_exact_selectors
     let (full_journal, queued) = command(&mut rig, actor, &format!("+quest #{}", npc.0));
     assert!(queued.is_empty());
     assert!(full_journal.len() > mush_core::MAX_INTERFACE_REPLY_BYTES);
-    let journal = read(&mut rig, "quest.status", json!({}));
-    assert_eq!(journal.audience, mush_core::ReplyAudience::Asker);
-    assert!(journal.text.len() <= mush_core::MAX_INTERFACE_REPLY_BYTES);
-    assert!(!journal.text.contains('…') && !journal.text.contains("..."));
-    for source in &sources {
-        assert!(
-            journal
-                .text
-                .contains(&format!("Read: +quest #{}={source}\n", npc.0)),
-            "{}",
-            journal.text
-        );
+    // With nothing left to offer, an offer answers with the journal too.
+    for ability in ["quest.status", "quest.offer"] {
+        let journal = read(&mut rig, ability, json!({}));
+        assert_eq!(journal.audience, mush_core::ReplyAudience::Asker);
+        assert!(journal.text.len() <= mush_core::MAX_INTERFACE_REPLY_BYTES);
+        assert!(!journal.text.contains('…') && !journal.text.contains("..."));
+        for source in &sources {
+            assert!(
+                journal
+                    .text
+                    .contains(&format!("Read: +quest #{}={source}\n", npc.0)),
+                "{}",
+                journal.text
+            );
+        }
     }
     let single = read(&mut rig, "quest.status", json!({"quest":sources[0]}));
     assert_eq!(single.audience, mush_core::ReplyAudience::Asker);
