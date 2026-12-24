@@ -24,6 +24,26 @@ import {
   updateProvingScenarioMode,
   updateRaiderParty,
 } from "./encounter-studio";
+import { ARENA_SCENARIO_PRESETS, applyArenaScenarioPreset } from "./arena-studio";
+import {
+  AMMUNITION_PRESETS,
+  COMPUTE_CORE_PRESETS,
+  POWER_PLANT_PRESETS,
+  RESOLUTION_CURVE_PRESETS,
+  buildAmmunitionPresetPatch,
+  buildComputeCorePresetPatch,
+  buildPowerPlantPresetPatch,
+  buildResolutionPresetPatch,
+} from "./ballistics-power-studio";
+import { GOOD_ARCHETYPE_PRESETS, stampGoodPreset } from "./goods-catalog-audit";
+import { GOVERNED_HARDWARE_PRESETS, applyGovernedHardwarePreset } from "./hardware-relay-studio";
+import { HULL_LAYUP_PRESETS, stampHullLayupPreset } from "./hull-layup-audit";
+import { INDUSTRY_RECIPE_PRESETS, stampIndustryRecipePreset } from "./industry-facility-audit";
+import { MINING_TOOL_PRESETS, applyMiningToolPreset } from "./resource-tool-audit";
+import { SENSOR_EW_PRESETS, applySensorEwPreset } from "./sensor-ew-matrix";
+import { SPACE_FIT_PRESETS, applySpaceFitPreset } from "./space-fit-audit";
+import { SPACE_MOUNT_PRESETS, applySpaceMountPreset } from "./space-mount-ballistics";
+import { WORKSHOP_TARIFF_PRESETS, applyWorkshopTariffPreset } from "./workshop-cab-audit";
 import { buildMindStarterTemplate, type MindStarterKind } from "./mind-script-editor";
 import { applyNpcModelToDoc, extractNpcModels, relocateNpcToPort, type NpcEditorModel } from "./npc-editor";
 import {
@@ -227,6 +247,61 @@ describe("the golden files of the studio's tools, which the server's Check reads
       ["healed", healEncounterSuite(broken, "raiders_table").doc],
       ["copied_and_stamped", every],
     ]);
+  });
+
+  it("component_presets", () => {
+    type Pack = { manifest: { id: string }; entries: Record<string, { def: Record<string, JsonValue> }> };
+    const cases: Array<{ name: string; files: unknown[] }> = [];
+    const add = (name: string, repo_path: string, edit: (doc: JsonValue, entry: string) => JsonValue) => {
+      const base = shipped(repo_path);
+      const { manifest, entries } = base as unknown as Pack;
+      const next = edit(base, Object.keys(entries ?? {})[0] ?? "");
+      // A preset writes the whole definition of the entry anew.
+      const written = (next as unknown as Pack).entries;
+      const adds = entries
+        ? Object.keys(written)
+            .filter((id) => JSON.stringify(written[id]) !== JSON.stringify(entries[id]))
+            .map((id) => ({ at: `/entries/${id}`, value: written[id] }))
+        : changes(base, next);
+      cases.push({ name, files: [{ id: manifest?.id ?? repo_path, repo_path, adds }] });
+    };
+    const patch = (values: Record<string, unknown>) => (doc: JsonValue, entry: string) => {
+      const next = structuredClone(doc) as unknown as Pack;
+      Object.assign(next.entries[entry]!.def, values);
+      return next as unknown as JsonValue;
+    };
+    for (const p of AMMUNITION_PRESETS) add(`ammunition ${p.id}`, "ammunition/ap_30.json", patch(buildAmmunitionPresetPatch(p.id)));
+    for (const p of COMPUTE_CORE_PRESETS) add(`core ${p.id}`, "cores/cores.json", patch(buildComputeCorePresetPatch(p.id)));
+    for (const p of POWER_PLANT_PRESETS) add(`plant ${p.id}`, "plants/plants.json", patch(buildPowerPlantPresetPatch(p.id)));
+    for (const p of RESOLUTION_CURVE_PRESETS)
+      add(`curve ${p.id}`, "resolution.json", (doc, entry) =>
+        patch(buildResolutionPresetPatch(p.id, (doc as unknown as Pack).entries[entry]!.def.error_terms))(doc, entry),
+      );
+    for (const p of SENSOR_EW_PRESETS)
+      add(`sensor ${p.id}`, "sensors/visual_mk1.json", (doc, entry) => applySensorEwPreset(doc, entry, p.id));
+    for (const p of SPACE_MOUNT_PRESETS)
+      add(`mount ${p.id}`, "space/mounts.json", (doc) =>
+        applySpaceMountPreset(doc, `tacsim.space_mount.${p.id}`, p.id),
+      );
+    for (const p of SPACE_FIT_PRESETS)
+      add(`fit ${p.id}`, "space/fits.json", (doc, entry) => applySpaceFitPreset(doc, entry, p.id));
+    for (const p of GOOD_ARCHETYPE_PRESETS) add(`good ${p.id}`, "market/goods.json", (doc) => stampGoodPreset(doc, p.id).doc);
+    for (const p of MINING_TOOL_PRESETS)
+      add(`tool ${p.id}`, `tools/${p.id.split("_")[0]!.replace("drill", "drill_core")}_mk1.json`, (doc) =>
+        applyMiningToolPreset(doc, p.id),
+      );
+    for (const p of INDUSTRY_RECIPE_PRESETS)
+      add(`recipe ${p.id}`, "industry/recipes-v2.json", (doc) => stampIndustryRecipePreset(doc, p.id).doc);
+    for (const p of HULL_LAYUP_PRESETS) add(`hull ${p.id}`, "industry/hulls-v2.json", (doc) => stampHullLayupPreset(doc, p.id).doc);
+    for (const p of WORKSHOP_TARIFF_PRESETS)
+      add(`tariff ${p.id}`, "market/workshop_tariff.json", (doc) => applyWorkshopTariffPreset(doc, p.id));
+    for (const p of GOVERNED_HARDWARE_PRESETS)
+      add(`cores ${p.id}`, "hardware/governed_hardware.json", (doc) =>
+        applyGovernedHardwarePreset(doc, "tacsim.hardware.catalogue", p.id),
+      );
+    for (const p of ARENA_SCENARIO_PRESETS)
+      add(`arena ${p.id}`, "arenas/proving_ground.json", (doc) => applyArenaScenarioPreset(doc, p.id));
+    hold("component_presets", { tool: "component_presets", cases });
   });
 
   it("proving_scenarios", () => {

@@ -12,7 +12,8 @@
 //! these only where it has no live one.
 //!
 //! The second test reads `trade_twin_parity.json`, which holds the two clients to the same sums, and
-//! holds it to the server's rules too, so that they cannot be wrong together.
+//! holds it to the server's rules too, so that they cannot be wrong together. [`studio_twin`] does the
+//! same for the content studio.
 
 #![cfg(test)]
 
@@ -26,7 +27,6 @@ use crate::arena::core::{ClassTable, CoreClass};
 use crate::definitions::Catalog;
 use crate::port;
 use crate::space::mining;
-use crate::space::weapons::{LaserMode, LaserModes, LaserMount};
 use crate::surface::{excursion, plan, tenure};
 
 /// A content file as JSON.
@@ -39,6 +39,8 @@ macro_rules! content {
 
 /// Minor units in a credit: the packs write whole credits, and the clients count minor units.
 const CREDIT: u64 = 100;
+
+mod studio_twin;
 
 type Table = serde_json::Map<String, Value>;
 
@@ -1225,60 +1227,4 @@ fn the_clients_shared_sums_follow_the_servers_rules() {
         signed(ask, "/expected_est_hold_proceeds_minor"),
         net - posting
     );
-}
-
-/// Two sections of the studio's shared file are rules of the server: how a shot's odds follow from its
-/// aim, and how a ship's laser weakens with range. The others hold the two clients only to each other.
-/// They are named in `studio_twin_unread.txt`, and that list may only get shorter (doc 53, CS.10): a
-/// new section needs a reader here, and one that gets a reader or goes leaves the list.
-#[test]
-fn the_studios_shared_odds_and_laser_ranges_follow_the_servers_rules() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/support/studio_twin_parity.json");
-    let golden: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("the file"))
-        .expect("studio_twin_parity.json is JSON");
-    let unread: Vec<&str> = golden
-        .as_object()
-        .expect("the sections")
-        .keys()
-        .map(String::as_str)
-        .filter(|key| !["description", "version", "hitCurve", "laserBallistics"].contains(key))
-        .collect();
-    let known: Vec<&str> = include_str!("../tests/support/studio_twin_unread.txt")
-        .lines()
-        .collect();
-    assert_eq!(
-        unread, known,
-        "a new section of the studio's file needs a reader in this test; take a section that has \
-         one, or that is gone, out of studio_twin_unread.txt"
-    );
-
-    let stock = content!("resolution.json")["entries"]["tacsim.resolution.stock"]["def"].take();
-    let odds: crate::definitions::resolution::ResolutionDef =
-        serde_json::from_value(stock).expect("the stock resolution");
-    let cases = rows(&golden, "/hitCurve/permilleCases");
-    assert!(!cases.is_empty());
-    for case in cases {
-        // The studio may ask below zero, where the server has no number: there the curve is at its start.
-        let aim = u32::try_from(at(case, "/xPermille").as_i64().expect("the aim")).unwrap_or(0);
-        assert_eq!(
-            u64::from(odds.hit_permille(aim)),
-            number(case, "/expected"),
-            "{case}"
-        );
-    }
-
-    let laser = at(&golden, "/laserBallistics");
-    let def = serde_json::from_value(at(laser, "/mountDef/family/laser").clone()).expect("a laser");
-    let mount = LaserMount::from_def("laser", &def, LaserModes::BOTH, LaserMode::Offense);
-    let points = rows(laser, "/expectedPoints");
-    assert!(!points.is_empty());
-    for point in points {
-        let range_m = number(point, "/rangeKm").cast_signed() * 1_000;
-        assert_eq!(
-            u64::from(mount.damage_at_range(range_m)),
-            number(point, "/damage"),
-            "{point}"
-        );
-    }
 }

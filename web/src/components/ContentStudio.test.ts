@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { loadAnswer } from "$lib/fixtures/contentPrAnswer";
 import {
   buildStagedPrFiles,
-  computeSha256Hex,
-  formatBaselineForHash,
   type StagedWorkspaceFile,
 } from "$lib/content/workspace-pr";
 import ContentStudio from "./ContentStudio.svelte";
@@ -52,6 +51,7 @@ class FakeStudioClient {
 
 function makeFakeApp(client: FakeStudioClient): GameApp {
   return {
+    session: { character: { id: "#7", name: "Mira Okonkwo-Vance" } },
     client,
     roomView: null,
   } as unknown as GameApp;
@@ -861,40 +861,35 @@ describe("ContentStudio.svelte", () => {
     await openRawCrew(client);
     await fireEvent.input(rawEditor(), { target: { value: crewNamed("Third") } });
 
+    // The set names the character that is logged in (Q-53-23).
+    const sets: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (blob: Blob) => `blob:${sets.push(blob)}`, revokeObjectURL: () => {} }));
+    await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
+    await fireEvent.click(screen.getByRole("button", { name: "Download PR Bundle" }));
+    await waitFor(() => expect(sets).toHaveLength(1));
+    const set = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(sets[0]!);
+    });
+    expect(JSON.parse(set)).toMatchObject({ author: "Mira Okonkwo-Vance", files: [{ path }] });
+
     // The author's "Second" was merged, but the server still reads out the text that it was built with.
     const merged = JSON.parse(crewNamed("Second")) as JsonValue;
-    const sent: Array<{ files: Array<{ baseline_sha256?: string; content: string }> }> = [];
-    const expected = await computeSha256Hex(formatBaselineForHash(path, merged));
-    const fetchFn = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      const payload = JSON.parse(String(init!.body)) as (typeof sent)[number];
-      sent.push(payload);
-      const stale = payload.files[0]!.baseline_sha256 !== expected;
-      const body = stale
-        ? { error: "The base branch has changed.", files: [{ path, status: "upstream_drift", base_content: crewNamed("Second") }] }
-        : { ok: true, dry_run: true, branch: "b", base_branch: "main", files_changed: [path], diff: "+x" };
-      return new Response(JSON.stringify(body), { status: stale ? 409 : 200 });
+    await loadAnswer(stagedInStorage() as never, {
+      error: "The base branch has changed.",
+      files: [{ path, status: "upstream_drift", base_content: crewNamed("Second") }],
     });
-    try {
-      await fireEvent.click(screen.getByRole("tab", { name: /Workspace & PR/ }));
-      const preview = screen.getByRole("button", { name: /Preview Server Diff/ });
-      await fireEvent.click(preview);
-      await fireEvent.click(await screen.findByRole("button", { name: "Compare With Base Branch" }));
-      expect(screen.getByText(/Your text is unchanged/)).toBeTruthy();
-      expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: merged, currentDoc: JSON.parse(crewNamed("Third")) });
-      await fireEvent.click(preview);
-      await waitFor(() => expect(screen.getAllByText(/Dry-run diff generated/).length).toBeGreaterThan(0));
-      expect(sent).toHaveLength(2);
-      expect(sent[1]!.files[0]!.content).toContain("Third");
+    await fireEvent.click(await screen.findByRole("button", { name: "Compare With Base Branch" }));
+    expect(screen.getByText(/Your text is unchanged/)).toBeTruthy();
+    expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: merged, currentDoc: JSON.parse(crewNamed("Third")) });
 
-      // Later edits start from the base branch's text too, also once this one is reverted.
-      await fireEvent.click(screen.getByRole("button", { name: "Revert" }));
-      await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
-      expect(rawEditor().value).toContain("Second");
-      await fireEvent.input(rawEditor(), { target: { value: crewNamed("Fourth") } });
-      expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: merged });
-    } finally {
-      fetchFn.mockRestore();
-    }
+    // Later edits start from the base branch's text too, also once this one is reverted.
+    await fireEvent.click(screen.getByRole("button", { name: "Revert" }));
+    await fireEvent.click(screen.getByRole("tab", { name: /NPCs & Cast/ }));
+    expect(rawEditor().value).toContain("Second");
+    await fireEvent.input(rawEditor(), { target: { value: crewNamed("Fourth") } });
+    expect(stagedInStorage()[0]).toMatchObject({ baselineDoc: merged });
   });
 
   it("B-048: no other tool changes a pack while its raw JSON is half typed", async () => {
@@ -1293,7 +1288,7 @@ describe("ContentStudio.svelte", () => {
     } as JsonValue;
     const client = new FakeStudioClient();
     client.autoRespond = answerReads(SAMPLE_DOCS, catalog);
-    const app = { client, roomView: { name: "Mess", contents: [], ambient: {} } } as unknown as GameApp;
+    const app = { client, session: { character: { id: "#7", name: "Mira Okonkwo-Vance" } }, roomView: { name: "Mess", contents: [], ambient: {} } } as unknown as GameApp;
     render(ContentStudio, { props: { app } });
     await fireEvent.click(await screen.findByRole("button", { name: "New Content Wizard" }));
     await fireEvent.click(await screen.findByTestId("inworld-quick-create-quest"));

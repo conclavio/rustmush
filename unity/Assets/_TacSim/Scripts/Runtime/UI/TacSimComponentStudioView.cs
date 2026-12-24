@@ -369,9 +369,6 @@ namespace TacSim.UI
             if (_shape == ComponentDocShape.ResourceTable)
             {
                 if (slot == 1) { PressRepair(TriggerNormalizeResourceCodes); return; }
-                if (slot == 2) { TriggerStampResourcePreset("raw_ore"); return; }
-                if (slot == 3) { TriggerStampResourcePreset("refined_alloy"); return; }
-                if (slot == 4) { TriggerStampResourcePreset("operational_spares"); return; }
             }
 
             if (_shape == ComponentDocShape.MindScript)
@@ -1777,16 +1774,7 @@ namespace TacSim.UI
                     bars.Add((list[i].Str("code", $"R{i}"), 0.65f, $"{list[i].Str("label", string.Empty)} [{list[i].Str("family", string.Empty)}]", new Color(0.32f, 0.62f, 0.88f)));
             }
             _detailText.text = resAudit.Findings.Count > 0 ? $"{resAudit.Findings[0].Code}: {resAudit.Findings[0].Message}" : "All resource codes and family cross-references verified.";
-            SetActionLabels("Fix Codes", "+ Raw Ore", "+ Alloy", "+ Spares");
-        }
-
-        public string TriggerStampResourcePreset(string presetId)
-        {
-            if (_doc == null || _shape != ComponentDocShape.ResourceTable || string.IsNullOrWhiteSpace(presetId)) return string.Empty;
-            var next = TacSimResourceToolAuditModel.StampResourcePreset(_doc, presetId, out string createdId, out string createdCode);
-            if (string.IsNullOrEmpty(createdId)) return string.Empty;
-            _onCommitDoc?.Invoke(next, $"Stamped resource preset '{presetId}' as {createdId} ({createdCode}).");
-            return createdId;
+            SetActionLabels("Fix Codes", null, null, null);
         }
 
         public void TriggerNormalizeResourceCodes()

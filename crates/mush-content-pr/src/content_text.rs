@@ -5,7 +5,7 @@
 //! [`patch_json_text`] applies the values it sends to the text on the base branch, so that a pull
 //! request moves only the lines that say something new.
 //!
-//! Nothing here knows of the web server, of git or of packs.
+//! Nothing here knows of git or of packs.
 
 use std::collections::BTreeMap;
 use std::ops::Range;

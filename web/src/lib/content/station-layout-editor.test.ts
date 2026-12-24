@@ -258,6 +258,28 @@ describe("Station Layout & Storefront Editor model", () => {
     expect(snapToGrid(113, 5)).toBe(115);
   });
 
+  it("writes no stock text into a person who is there already", () => {
+    type Npc = { room: string; tags?: string[]; profile: Record<string, unknown> };
+    const defOf = (doc: JsonValue, id: string) =>
+      (doc as unknown as { entries: Record<string, { def: Npc }> }).entries[id]!.def;
+    const place = { room: "room.c03_arrivals", tier: "minor" };
+    const bare = {
+      entries: { "npc.lee": { kind: "npc", def: { name: "Lee", tier: "minor", profile: { persona: "Quiet." } } } },
+    } as JsonValue;
+    const edit = { ...place, entryId: "npc.lee", name: "Lee", persona: "" };
+    const kept = defOf(upsertStationNpcInCastDoc(bare, "neighborhood.ceres_freeport", edit).doc, "npc.lee");
+    expect(kept.profile).toEqual({ persona: "Quiet." });
+    expect("tags" in kept).toBe(false);
+    expect(kept.room).toBe("room.c03_arrivals");
+
+    const added = { ...place, name: "Ash", persona: "" };
+    const made = defOf(upsertStationNpcInCastDoc(bare, "neighborhood.ceres_freeport", added).doc, "npc.ash");
+    expect(Object.keys(made.profile).sort()).toEqual([
+      "background", "does_not_know", "fallback", "knows", "persona", "speech_style",
+    ]);
+    expect(made.tags).toEqual(["corridor_trade"]);
+  });
+
   it("co-edits station NPCs in cast pack and storefront vendors in lane pack", () => {
     const npcResult = upsertStationNpcInCastDoc(sampleCastDoc(), "neighborhood.ceres_freeport", {
       name: "Mira Chen",

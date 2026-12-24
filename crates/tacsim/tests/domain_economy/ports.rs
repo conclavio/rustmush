@@ -346,7 +346,9 @@ fn report(tw: &mut TestWorld) -> String {
 
 /// The lane's bytes as JSON, edited by `edit`, at `version`, re-signed.
 fn lane_variant(version: u32, edit: impl FnOnce(&mut serde_json::Value)) -> String {
-    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: serde_json::Value =
+        serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+            .expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     edit(&mut doc);
@@ -1322,7 +1324,10 @@ fn ic3_a_frozen_economy_refuses_the_lane_before_anything_is_made() {
     let mut old = mush_atlas::starter::packs().expect("the starter packs");
     old.extend(boot_packs().expect("the game packs"));
     old.extend(station_packs().expect("the station packs"));
-    let mut tw = TestWorld::with_modules(support::roster_booting(config(), old));
+    let mut tw = TestWorld::with_modules(support::roster_booting(
+        config(),
+        support::that_an_old_world_can_hold(old),
+    ));
     no_refused_writes(&tw);
     assert_eq!(lane_latch(&tw), None);
     let pat = tw.spawn_player("Pat");
@@ -1465,7 +1470,10 @@ fn ic3_a_kept_world_with_eight_windows_open_still_applies_the_lane() {
     let mut old = mush_atlas::starter::packs().expect("the starter packs");
     old.extend(boot_packs().expect("the game packs"));
     old.extend(station_packs().expect("the station packs"));
-    let mut tw = TestWorld::with_modules(support::roster_booting(config(), old));
+    let mut tw = TestWorld::with_modules(support::roster_booting(
+        config(),
+        support::that_an_old_world_can_hold(old),
+    ));
     no_refused_writes(&tw);
     assert_eq!(lane_latch(&tw), None);
     let room = |tw: &TestWorld, pack: &str, entry: &str| -> ObjId {
