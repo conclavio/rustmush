@@ -515,6 +515,8 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     for untitled in ["hull_id", "hull_name"] {
         assert!(shown[untitled].is_null(), "{untitled}: {shown}");
     }
+    let told = |rig: &mut Rig| crate::gate_table::hints(&mut rig.tw, "port.industry/orders");
+    let _ = told(&mut rig);
     let halted = commission(&rig, escort_order);
     let half = halted.object().expect("the Thing is made");
     assert!(
@@ -536,6 +538,10 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     let shown = built_by(&mut rig, escort_order);
     assert_eq!(shown["is_done"], true, "{shown}");
     assert_eq!(shown["hull_name"], name_of(&rig, escort), "{shown}");
+    // The order was closed long before, so only the yard's own steps can tell them of her.
+    assert!(told(&mut rig).get(&captain).is_some_and(|n| *n > 0));
+    settle(&mut rig, 2);
+    assert!(told(&mut rig).is_empty(), "nothing more is told of her");
     assert_eq!(
         rig.tw.world().get(escort).and_then(|o| o.location),
         Some(floor),

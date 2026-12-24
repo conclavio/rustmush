@@ -623,7 +623,7 @@ fn contracts(w: &World) -> Vec<WorksContract> {
         .unwrap_or_default()
 }
 
-fn contract(w: &World, id: u64) -> Option<WorksContract> {
+pub(crate) fn contract(w: &World, id: u64) -> Option<WorksContract> {
     match w.module_state::<TacsimStore>()?.works_contract(id)? {
         WorksState::Present(c) => Some((**c).clone()),
         WorksState::Unreadable(_) => None,

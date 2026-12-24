@@ -44,7 +44,7 @@ pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     Ok(())
 }
 
-/// **`c` was written**: count the change for everybody who is on and reads its row.
+/// **`c`, or the record of its hull, was written**: count the change for everybody who is on and reads its row.
 pub(crate) fn order_changed(w: &mut World, c: &WorksContract) {
     let Some(orders) = w.module_state_mut::<OrdersSection>() else {
         return;
