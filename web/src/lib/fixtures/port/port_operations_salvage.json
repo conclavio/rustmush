@@ -11,7 +11,7 @@
   "port": null,
   "port_name": null,
   "revisions": {
-    "port.operations/salvage": 0
+    "port.operations/salvage": 3
   },
   "salvage": {
     "custody": {

@@ -2260,8 +2260,9 @@
   },
   "revisions": {
     "port.industry/bay": 0,
+    "port.industry/core_shop": 0,
     "port.industry/facilities": 0,
-    "port.industry/orders": 0,
+    "port.industry/orders": 5,
     "port.industry/recipes": 0
   },
   "schema": {

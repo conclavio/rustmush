@@ -1,8 +1,8 @@
 {
   "aboard_docked_port_name": null,
   "enabled": true,
-  "now_ic": 292685,
-  "now_utc": 292685,
+  "now_ic": 292721,
+  "now_utc": 292721,
   "params": {
     "sections": [
       "relay_foundry",
@@ -156,9 +156,14 @@
     "place_id": "#179",
     "place_name": "Visiting Berth Gallery"
   },
+  "revisions": {
+    "port.network/relay_fleet": 0,
+    "port.network/relay_foundry": 5
+  },
   "schema": {
     "id": "port.network",
     "version": 1
   },
+  "started_utc": 292637,
   "venue": "luna"
 }

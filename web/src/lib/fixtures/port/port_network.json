@@ -831,6 +831,8 @@
     "port.network/law_receipts": 0,
     "port.network/my_memberships": 0,
     "port.network/regions": 0,
+    "port.network/relay_fleet": 0,
+    "port.network/relay_foundry": 0,
     "port.network/relays": 0,
     "port.network/stances": 0
   },

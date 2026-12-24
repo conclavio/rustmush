@@ -276,13 +276,15 @@
   "revisions": {
     "port.operations/active_fields": 0,
     "port.operations/claims": 4,
+    "port.operations/end_user": 0,
     "port.operations/license": 1,
     "port.operations/notes": 0,
     "port.operations/open_fields": 0,
     "port.operations/rigs": 4,
     "port.operations/salvage": 0,
     "port.operations/stations": 0,
-    "port.operations/tickets": 0
+    "port.operations/tickets": 0,
+    "port.operations/used_hulls": 0
   },
   "rigs": {
     "bay": {
