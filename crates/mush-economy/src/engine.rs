@@ -1999,9 +1999,15 @@ pub(crate) fn evaluate_source_approval(
 /// Who or what `plan` pays, each once: the accounts that it credits, and the contracts and people that
 /// it reserves money for.
 fn payees_of(plan: &EconomyPlan) -> Vec<ApprovalPayee> {
+    // A capture has the number of the one who takes the money, which the payer has not typed.
+    let is_typed = plan.idempotency.namespace == crate::record::IdempotencyKey::COMMAND
+        && plan.hold_ops.is_empty();
     let credited = plan.requested_lines.iter();
     let credited = credited.filter(|line| !line.delta.is_negative());
-    let credited = credited.map(|line| ApprovalPayee::Account(line.account));
+    let credited = credited.map(|line| ApprovalPayee::Account {
+        id: line.account,
+        is_typed,
+    });
     let reserved = plan.hold_ops.iter().filter_map(|op| match op {
         HoldOp::Place {
             purpose: HoldPurpose::Escrow { contract },

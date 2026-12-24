@@ -355,7 +355,10 @@ pub(crate) fn cmd_key(ctx: &impl Asks) -> IdempotencyKey {
         .world()
         .module_state::<EconomyStore>()
         .map_or(0, EconomyStore::peek_next_transaction);
-    IdempotencyKey::new(SmolStr::new_static("cmd"), SmolStr::new(serial.to_string()))
+    IdempotencyKey::new(
+        SmolStr::new_static(IdempotencyKey::COMMAND),
+        SmolStr::new(serial.to_string()),
+    )
 }
 
 // ---- E3b1 shared parsing + the existence-hiding renderer ------------------

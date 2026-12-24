@@ -8483,7 +8483,11 @@ fn cl28c_a_request_says_how_much_goes_to_whom_and_who_may_sign_it() {
     assert!(asked.contains("Approval required"), "{asked}");
     let (request, may, counts) = request_gates(&mut tw, &players);
     assert_eq!(request.debits, debits(400));
-    assert_eq!(request.payees, [ApprovalPayee::Account(o.payee_acct)]);
+    let to_payee = |is_typed| {
+        let id = o.payee_acct;
+        [ApprovalPayee::Account { id, is_typed }]
+    };
+    assert_eq!(request.payees, to_payee(true));
     // Staff may decide everybody's, and it waits for none of them.
     assert_eq!(may, ["", "ad", "ad", "", "ad"]);
     let waits = |tw: &TestWorld, request: &mush_economy::ApprovalRequest| {

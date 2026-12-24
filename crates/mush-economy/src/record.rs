@@ -498,6 +498,10 @@ pub struct IdempotencyKey {
 }
 
 impl IdempotencyKey {
+    /// The namespace of what a player or staff ask of the economy with a command of its own, such as
+    /// `@econ/pay`. The accounts in such a plan are the ones that they typed.
+    pub(crate) const COMMAND: &'static str = "cmd";
+
     /// Construct a key.
     #[must_use]
     pub fn new(namespace: impl Into<SmolStr>, key: impl Into<SmolStr>) -> IdempotencyKey {
@@ -1037,7 +1041,13 @@ pub struct ApprovalDebit {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ApprovalPayee {
     /// An account.
-    Account(AccountId),
+    Account {
+        /// Which one.
+        id: AccountId,
+        /// Whether the payer typed its number. The plan of a debt, or of somebody who takes money
+        /// that was set aside, has the number of an account that the payer may not know.
+        is_typed: bool,
+    },
     /// The one that a reservation is made for.
     Principal(PrincipalId),
     /// A contract, which holds the money until it ends.

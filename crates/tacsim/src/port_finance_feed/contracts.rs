@@ -10,10 +10,9 @@ use mush_economy::{
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
-use super::{organization_name, whose_json};
+use super::whose_json;
 use crate::port_feed_wire::{
-    Reader, Share, capped, deadline_json, gate_json, hides_org, known_principal_json, merged,
-    principal_json,
+    Reader, Share, capped, deadline_json, gate_json, known_principal_json, merged,
 };
 use crate::port_trade_feed::format_price;
 
@@ -82,13 +81,7 @@ pub(super) fn contracts_in_view<'a>(
 fn parties_json(w: &World, reader: Reader, c: &EconomicContract) -> Vec<Value> {
     let party = |party: &PrincipalId| {
         let is_yours = reader.share(w, party).is_some();
-        let who = match party {
-            PrincipalId::Organization(id) if !hides_org(w, reader.actor, party) => merged(
-                principal_json(w, party),
-                json!({ "name": organization_name(w, *id) }),
-            ),
-            _ => known_principal_json(w, reader.actor, party),
-        };
+        let who = known_principal_json(w, reader.actor, party);
         let stands = json!({ "is_yours": is_yours, "has_accepted": c.accepted_by(party) });
         merged(who, stands)
     };

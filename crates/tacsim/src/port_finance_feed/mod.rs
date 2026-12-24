@@ -32,7 +32,7 @@ use mush_core::module::{ModError, Registrar};
 use mush_core::{CanonicalId, HookReadContext, ObjId, QueryHandler, World};
 use mush_economy::CatalogRef;
 use mush_market::{HISTORY_PERIODS, MarketStore, PERIOD_IC_SECS};
-use mush_org::{OrgId, OrgStore, PrincipalId};
+use mush_org::PrincipalId;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -51,10 +51,10 @@ use self::obligations::build_obligations_json;
 use self::order_depth::build_order_depth_json;
 use crate::client_sync::decode_closed_params;
 use crate::port_feed_wire::{
-    FeedFrame, Reader, Sections, disabled_frame, enabled_store, hides_org, merged, panel_reply,
+    FeedFrame, Reader, Sections, disabled_frame, enabled_store, hides_org, merged,
+    organization_name, panel_reply,
 };
 use crate::store::TacsimStore;
-use crate::surface::retrieval::principal_name;
 
 /// Pulled panel feed returning live credit accounts, Co-op statement, obligations, contracts, the
 /// reader's own listings and orders, 24-week price history, and venue order-book depth.
@@ -170,16 +170,6 @@ fn good_label(store: &TacsimStore, code: &str) -> String {
         .goods()
         .and_then(|g| CanonicalId::new(code).ok().and_then(|cid| g.good(&cid)))
         .map_or_else(|| code.to_owned(), |row| row.label.clone())
-}
-
-/// The organization's own name, which `@contract/show` gives to a party of its contract.
-fn organization_name(w: &World, id: OrgId) -> String {
-    w.module_state::<OrgStore>()
-        .and_then(|orgs| orgs.state().org(id))
-        .map_or_else(
-            || principal_name(w, &PrincipalId::Organization(id)),
-            |org| org.name.to_string(),
-        )
 }
 
 /// **Whose business a row is** (B-496): the reader's own, or that of the organization they act for,
@@ -460,7 +450,7 @@ mod tests {
         }
         let guild = tw
             .world()
-            .module_state::<OrgStore>()
+            .module_state::<mush_org::OrgStore>()
             .and_then(|orgs| orgs.state().orgs().find(|org| org.name == "Guild"))
             .ok_or("the guild")?;
         let (org, scope) = (PrincipalId::Organization(guild.id), guild.root_scope);

@@ -427,12 +427,29 @@ pub(crate) fn deadline_json(deadline: EconomicDeadline) -> Value {
     json!({ "clock": clock, "at": deadline.at })
 }
 
-/// [`principal_json`], without the number and the name of an organization that is hidden from `reader`.
+/// The organization's own name, which `@contract/show` gives to a party of its contract.
+pub(crate) fn organization_name(w: &World, id: OrgId) -> String {
+    w.module_state::<OrgStore>()
+        .and_then(|orgs| orgs.state().org(id))
+        .map_or_else(
+            || principal_name(w, &PrincipalId::Organization(id)),
+            |org| org.name.to_string(),
+        )
+}
+
+/// [`principal_json`] with an organization's own name, as the economy's commands give it. Of one that is
+/// hidden from `reader` it has neither the name nor the number.
 pub(crate) fn known_principal_json(w: &World, reader: ObjId, who: &PrincipalId) -> Value {
     if hides_org(w, reader, who) {
         return json!({ "kind": "organization", "id": Value::Null, "name": Value::Null });
     }
-    principal_json(w, who)
+    let known = principal_json(w, who);
+    match who {
+        PrincipalId::Organization(id) => {
+            merged(known, json!({ "name": organization_name(w, *id) }))
+        }
+        PrincipalId::Object(_) | PrincipalId::System(_) => known,
+    }
 }
 
 /// Whether `who` is an organization that must not be named to `reader`.

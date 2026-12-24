@@ -816,6 +816,44 @@ async fn a_treasury_tells_those_who_sign_for_it() {
     assert_eq!(heard.all(&mut rig), told(&taken));
     assert_eq!(agree(&mut rig, payee)["holds"]["total"], 0);
 
+    // ---- (3b) For an organization, by the name that @hold/show gives it ----
+    staff(&mut rig, "@org/create Finch");
+    let finch = {
+        let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+        let mut orgs = orgs.expect("the organizations").state().orgs();
+        orgs.find(|org| org.name == "Finch").expect("Finch").id
+    };
+    let finch = json!({ "kind": "organization", "id": finch.0, "name": "Finch" });
+    let place = |minor| format!("@hold/place {}={minor} for=org:Finch dues", lark.0);
+    let out = run(&mut rig.tw, purser, &place(4_000));
+    assert!(out.contains("Reserved: hold #"), "{out}");
+    let dues = only(&finance(&mut rig, purser, &["holds"]), "holds").clone();
+    assert_eq!(dues["beneficiary"], finch);
+    let show = format!("@hold/show {}", dues["id"]);
+    let shown = run(&mut rig.tw, purser, &show);
+    assert!(shown.contains("org:Finch"), "{shown}");
+    let out = run(&mut rig.tw, purser, &place(20_000));
+    assert!(out.contains("Approval required"), "{out}");
+    let waits = only(&finance(&mut rig, first, &["approvals"]), "approvals").clone();
+    assert_eq!(waits["payees"], json!([finch]));
+    let _ = press(&mut rig, first, &waits, "deny");
+
+    // ---- (3c) A debt that falls due: the payer has not typed its creditor's account ----
+    let owe = format!(
+        "@obligation/create {}={} 20000 every=100 start=1",
+        lark.0, to.0
+    );
+    staff(&mut rig, &owe);
+    settle(&mut rig);
+    let waits = only(&finance(&mut rig, first, &["approvals"]), "approvals").clone();
+    assert_eq!(waits["accounts"][0]["amount_minor"], 20_000, "{waits}");
+    let unnamed = json!([{ "kind": "account", "id": null, "name": null }]);
+    assert_eq!(waits["payees"], unnamed);
+    let every = json!({ "sections": ["approvals"], "include_every_organization": true });
+    let all = crate::support::pull_feed(&mut rig.tw, GOD, PORT_FINANCE_FEED, every);
+    let named = json!([{ "kind": "account", "id": to.0, "name": "Payee" }]);
+    assert_eq!(only(&all, "approvals")["payees"], named);
+
     // ---- (4) A contract, with a condition that one of its parties attests ----
     let from = own(&rig, stranger);
     let out = run(&mut rig.tw, stranger, "@contract/draft Errand");

@@ -3,9 +3,7 @@
 use std::cmp::Reverse;
 
 use mush_core::World;
-use mush_economy::{
-    AccountId, ApprovalPayee, ApprovalRequest, EconomySnapshot, EconomyStore, Verdict,
-};
+use mush_economy::{ApprovalPayee, ApprovalRequest, EconomySnapshot, EconomyStore, Verdict};
 use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
@@ -101,8 +99,9 @@ fn request_json(
     .fold(row, merged)
 }
 
-/// **Who or what is paid**, as the one who asked has named it. Whose an account is, is said only to
-/// somebody who may look at it: the payer gave its number, and may not know either.
+/// **Who or what is paid.** Whose an account is, is said only to somebody who may look at it, and its
+/// number also when the payer typed it. A debt has the number of its creditor's account, which
+/// `@obligation/show` keeps from them.
 fn payee_json(
     w: &World,
     economy: &EconomySnapshot,
@@ -110,16 +109,17 @@ fn payee_json(
     payee: &ApprovalPayee,
 ) -> Value {
     let who = reader.actor;
-    let owner = |id: AccountId| {
-        let account = economy.account(id);
-        account.filter(|_| mush_economy::may_view_account(w, who, id))
-    };
     match payee {
         ApprovalPayee::Principal(to) => known_principal_json(w, who, to),
-        ApprovalPayee::Account(id) => {
-            let owner = owner(*id).map(|account| known_principal_json(w, who, &account.owner));
-            let name = owner.map(|owner| owner["name"].clone());
-            json!({ "kind": "account", "id": id.0, "name": name })
+        ApprovalPayee::Account { id, is_typed } => {
+            let account = economy.account(*id);
+            let account = account.filter(|_| mush_economy::may_view_account(w, who, *id));
+            let owner = account.map(|account| known_principal_json(w, who, &account.owner));
+            json!({
+                "kind": "account",
+                "id": (*is_typed || account.is_some()).then_some(id.0),
+                "name": owner.map(|owner| owner["name"].clone()),
+            })
         }
         ApprovalPayee::Contract(id) => {
             let contract = economy.contract(*id);
