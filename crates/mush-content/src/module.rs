@@ -39,8 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::apply::{Appliers, ApplyError, ApplyReport, apply};
 use crate::latch::{Applied, Latches, NS};
-use crate::load_order::in_load_order;
-use crate::pack::{Pack, PackRequirement};
+use crate::pack::{Pack, PackRequirement, in_load_order};
 
 /// The content module's state slot: the latches this world holds and the appliers the
 /// composition root registered.
@@ -79,11 +78,7 @@ impl ContentModule {
     /// one may require a pack of a later one (doc 53, Q-53-25).
     #[must_use]
     pub fn with_boot_packs(mut self, packs: Vec<Pack>) -> ContentModule {
-        self.boot_packs = in_load_order(packs, |pack, other| {
-            let other = other.manifest().id();
-            let requires = pack.manifest().requires();
-            pack.manifest().id() != other && requires.iter().any(|pin| pin.id == *other)
-        });
+        self.boot_packs = in_load_order(packs);
         self
     }
 

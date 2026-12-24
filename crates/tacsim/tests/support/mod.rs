@@ -811,6 +811,17 @@ pub fn roster_booting(
     mods
 }
 
+/// `packs` without those that require a pack which is not among them. A world from before the mining sites
+/// or the relay depots has no people there, and a studio may add a cast to each (doc 53, Q-53-25).
+#[must_use]
+pub fn that_an_old_world_can_hold(packs: Vec<mush_content::Pack>) -> Vec<mush_content::Pack> {
+    let held: Vec<_> = packs.iter().map(|p| p.manifest().id().clone()).collect();
+    packs
+        .into_iter()
+        .filter(|p| p.manifest().requires().iter().all(|r| held.contains(&r.id)))
+        .collect()
+}
+
 /// The boot packs of a world that **took the OOC pack's version 7 and not the
 /// arena's version 3** (16b cut Z.3): the shipped starter area (twelve pods),
 /// the arena's ground, and [`arena_pack_v2`] (eight tanks). `starter_area`

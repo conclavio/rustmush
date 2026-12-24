@@ -4134,7 +4134,7 @@ impl Rig {
                 module: Some("content".into()),
                 typed_state: mush_core::ModuleActionState::unavailable(),
             };
-            for pack in packs {
+            for pack in mush_content::in_load_order(packs) {
                 let (latch, _) = mush_content::apply_pack(&mut ctx, &pack).unwrap();
                 assert!(
                     latch.anomaly().is_none(),
@@ -4172,6 +4172,11 @@ impl Rig {
             .map(|p| p.manifest().id().clone())
             .collect();
         packs.retain(|p| !new_ids.contains(p.manifest().id()));
+        // Nor the people of a relay depot.
+        packs.retain(|p| {
+            let requires = p.manifest().requires();
+            !requires.iter().any(|pin| new_ids.contains(&pin.id))
+        });
         let first_relay = serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).unwrap();
         put_older(&mut packs, [ceres_v2(), first_relay]);
         rig.apply_content(packs).await;

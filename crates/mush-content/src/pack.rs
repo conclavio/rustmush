@@ -753,6 +753,16 @@ pub fn check_requires(
     Ok(())
 }
 
+/// `packs` as they are written, but with each one behind those of them that it requires.
+#[must_use]
+pub fn in_load_order(packs: Vec<Pack>) -> Vec<Pack> {
+    crate::load_order::in_load_order(packs, |pack, other| {
+        let other = other.manifest().id();
+        let requires = pack.manifest().requires();
+        pack.manifest().id() != other && requires.iter().any(|pin| pin.id == *other)
+    })
+}
+
 /// The entry kinds the composed server can decode, declared by their owners at
 /// composition. A pack naming any other kind is refused at plan time, naming the entry.
 #[derive(Clone, Debug, Default)]

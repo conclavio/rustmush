@@ -2055,7 +2055,10 @@ fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
             old.push(mush_content::load_pack(json).expect("the cast pack verifies"));
         }
     }
-    let mut tw = TestWorld::with_modules(support::roster_booting(config(), old));
+    let mut tw = TestWorld::with_modules(support::roster_booting(
+        config(),
+        support::that_an_old_world_can_hold(old),
+    ));
     let version = |tw: &TestWorld| {
         content(tw)
             .latches
@@ -2213,7 +2216,10 @@ fn ic12_a_world_latched_at_the_old_station_versions_takes_the_new_through_plan_a
             old.push(mush_content::load_pack(json).expect("the cast pack verifies"));
         }
     }
-    let mut tw = TestWorld::with_modules(support::roster_booting(config(), old));
+    let mut tw = TestWorld::with_modules(support::roster_booting(
+        config(),
+        support::that_an_old_world_can_hold(old),
+    ));
     let version = |tw: &TestWorld, pack: &str| {
         content(tw)
             .latches
@@ -2329,7 +2335,10 @@ fn oduya_desk_upgrade_preserves_identity_location_inventory_and_memory() {
             packs.push(mush_content::load_pack(json).expect("published cast pack"));
         }
     }
-    let mut tw = TestWorld::with_modules(support::roster_booting(config(), packs));
+    let mut tw = TestWorld::with_modules(support::roster_booting(
+        config(),
+        support::that_an_old_world_can_hold(packs),
+    ));
     let oduya = obj(&tw, CERES_PACK, "npc.oduya");
     let moved_to = obj(&tw, CERES_PACK, "room.c04_concourse");
     tw.world_mut().move_to(oduya, moved_to).expect("off duty");

@@ -5203,12 +5203,13 @@ mod tests {
         else {
             return Err("expected Catalog response".into());
         };
+        // At least as many as when this was written: a set of the studio may add to each (Q-53-25).
         check!(
             catalog
                 .get("ports")
                 .and_then(Value::as_array)
                 // Doc 32 cut S.1: twelve with Urvara Reach; doc 50 cut OP.1: thirteen with Isidis.
-                .is_some_and(|a| a.len() == 13)
+                .is_some_and(|a| a.len() >= 13)
         );
         check!(
             catalog
@@ -5216,7 +5217,7 @@ mod tests {
                 .and_then(Value::as_array)
                 // Doc 50 cut OP.1: fifty-nine with the Isidis Concession's two;
                 // sixty with Maren Halvorsen in `tacsim.quests.guided_onboarding`.
-                .is_some_and(|a| a.len() == 60)
+                .is_some_and(|a| a.len() >= 60)
         );
         check!(
             catalog
@@ -5228,7 +5229,7 @@ mod tests {
                 // CO.10b: and the wrecker's kit; doc 48 unit PL.7: forty-nine with the three core
                 // modules; doc 48 unit PL.3: fifty-two with the three space munitions; doc 48
                 // unit PL.2b: fifty-three with the relay blank.
-                .is_some_and(|a| a.len() == 53)
+                .is_some_and(|a| a.len() >= 53)
         );
 
         // Read + Check a shipped campaign_seed pack (`tacsim.crew.ceres`) and a standalone table (`market/goods.json`)
@@ -6044,7 +6045,7 @@ mod tests {
                 .get("stations")
                 .and_then(Value::as_array)
                 .ok_or("missing stations array")?;
-            check_eq!(stations.len(), 17);
+            check!(stations.len() >= 17);
             let ceres = stations
                 .iter()
                 .find(|s| {
@@ -6828,7 +6829,7 @@ mod tests {
                 .get("stations")
                 .and_then(Value::as_array)
                 .ok_or("catalog missing stations array")?;
-            check_eq!(stations.len(), 17);
+            check!(stations.len() >= 17);
 
             let mut hub_count = 0_usize;
             let mut relay_count = 0_usize;
@@ -6906,7 +6907,7 @@ mod tests {
                 .filter_map(|p| p.get("id").and_then(Value::as_str))
                 .filter(|id| id.starts_with("region."))
                 .collect();
-            check_eq!(region_packs.len(), 15);
+            check!(region_packs.len() >= 15);
 
             for pack_id in [
                 "region.ceres_freeport",
