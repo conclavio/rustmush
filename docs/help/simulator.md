@@ -495,6 +495,13 @@ says which part. A running match
 has no replay — `Match 3 is still running.` — and neither has one the server
 restarted during, or one played before replays existed.
 
+The simulator's window has the same list on the web, and in the 3D client under
+History, with a Replay button for each match. Where a match has no replay, the
+button is off and the reason stands with it. On the TUI, `H` on the Sim tab of the
+port drawer opens the list: Enter watches the match under the cursor, and `r` asks
+for the list again. The game does not tell these windows of a new match, so press
+Refresh or `r` after one.
+
 A replay on a screen carries the score of the match, counted by the server, so every
 client shows the same: `5/9 shots hit (55%), 2 kills` for each tank, a line for
 each side, and the Top Gun. It is the whole match's wherever you stand in it, even

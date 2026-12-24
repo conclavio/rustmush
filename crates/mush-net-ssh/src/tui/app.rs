@@ -3261,7 +3261,7 @@ impl TuiApp {
                         },
                     );
                     self.panels.push_cockpit_reply(&plain);
-                    self.port_walk.observe_sys(&safe_plain);
+                    self.port_walk.show_in_drawer(&safe_plain);
                     // B-145: only feed space engagement log when in space context and not mail/recap.
                     // The last live frame is still held after the player leaves the ship. With no
                     // space around it the server answers `active: false`; a live frame has no such

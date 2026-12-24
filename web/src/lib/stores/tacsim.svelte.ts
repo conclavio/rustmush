@@ -58,9 +58,6 @@ import {
   startDeskList,
 } from "../tacsim/economyLines";
 import {
-  mergeSimHistoryReplays,
-  parseSimHistoryMatchLines,
-  type SimHistoryReplayEntry,
 } from "../tacsim/groundCombatTactics";
 import {
   areRoomsConnectedWithinHops,
@@ -235,8 +232,7 @@ export type PendingSysParserFamily =
   | "travelSeatsOrders"
   | "relayFoundryAndMuster"
   | "fieldAndRigs"
-  | "worldgenBuilder"
-  | "simHistory";
+  | "worldgenBuilder";
 
 /** The panels that list another person's words. */
 const PLAYER_TEXT_PANELS: ReadonlySet<PendingSysParserFamily> = new Set(["squadAndLog"]);
@@ -446,7 +442,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   }
   else if (head === "+build" || head.startsWith("+build/")) out.push("worldgenBuilder");
-  else if (head === "sim" && /^sim\s+history\b/i.test(trimmed)) out.push("simHistory");
   return out;
 }
 
@@ -644,8 +639,6 @@ export class TacsimPortStore {
   spaceBridgeSeat = $state<string | null>(null);
   /** False for a captain who has the command only because nobody holds it: there is nothing to vacate. */
   spaceSeatAssigned = $state(false);
-  /** Wave HZ: Recent arena match replay pills parsed from authoritative `SIM HISTORY` Sys lines. */
-  recentSimReplays = $state<SimHistoryReplayEntry[]>([]);
   lastSpaceCombatPulse = $state<{
     seq: number;
     kind: "railgun" | "torpedo" | "pdc" | "impact";
@@ -897,7 +890,6 @@ export class TacsimPortStore {
     this.spaceAutopilotDest = null;
     this.spaceBridgeSeat = null;
     this.spaceSeatAssigned = false;
-    this.recentSimReplays = [];
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
     this.#lastCombatRow = {};
@@ -1723,14 +1715,6 @@ export class TacsimPortStore {
       }
       this.spaceCombatTally = null;
     }
-    const pSimHist = this.#pendingQueryEntry("simHistory", now);
-    if (pSimHist) {
-      const simHist = parseSimHistoryMatchLines(line);
-      if (simHist.length > 0) {
-        this.recentSimReplays = mergeSimHistoryReplays(this.recentSimReplays, simHist);
-        markConsumed(pSimHist);
-      }
-    }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
     if (spaceEv !== null) this.#pushSpaceCombatEvent(spaceEv);
     if (!answersDesk) this.#showInDialog(line);
@@ -2068,7 +2052,9 @@ export class TacsimPortStore {
    * another room, and for a Refresh button.
    */
   requestPortTrade(): void {
-    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, ["balance", "listings", "market_bulletins", "ship", "locker", "simulator"]);
+    this.#hooks.refreshFeed?.(PORT_TRADE_FEED, [
+      "balance", "listings", "market_bulletins", "ship", "locker", "simulator", "simulator_history",
+    ]);
     this.#hooks.refreshFeed?.("port.finance", [
       "my_listings", "my_orders", "obligations", "market_history", "order_depth", "credit",
     ]);

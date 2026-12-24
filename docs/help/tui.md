@@ -130,7 +130,8 @@ From either mode:
   Ctrl-T       On the scene screen, open or close the drawer for the port
                service where you stand: the market, a locker, a sailing plan.
                `e` on its Trade tab opens the Exchange desk (see "The desks"
-               below).
+               below). `H` on its Sim tab lists the last matches and their
+               replays (`help simulator`).
   F10          The mind workshop.
   F11          Your quests.
   F12          The World Affairs desk (see "The desks" below); again to close

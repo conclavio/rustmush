@@ -175,6 +175,7 @@ namespace TacSim.UI
         {
             EconomyPanels?.FollowFeeds(feeds, IsTradePanelOpen ? ActiveTradeTab : (TradeTerminalTab?)null);
             CharacterSheet?.FollowFeeds(feeds);
+            Overlays?.FollowFeeds(feeds);
         }
 
         /// <summary>Takes in what the feeds have brought for the windows here.</summary>
@@ -183,6 +184,7 @@ namespace TacSim.UI
         {
             if (trade) NoteShipAndPort();
             EconomyPanels?.ReadFeeds(trade);
+            Overlays?.RefreshSimHistory();
             if (IsTradePanelOpen) RefreshTradeTerminal();
         }
 
