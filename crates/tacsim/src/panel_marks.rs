@@ -124,7 +124,8 @@ fn tell_voyage(w: &mut World, readers: &VoyageReaders) {
     }
 }
 
-/// **`hull`'s voyage changed, or where she is, or her launch is held**: for whoever reads it now.
+/// **`hull`'s voyage changed, or where she is, or her launch is held, or the yard refitted her**: for
+/// whoever reads it now. Her class stands in both rows.
 pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
     let readers = voyage_readers(w, hull);
     tell_voyage(w, &readers);

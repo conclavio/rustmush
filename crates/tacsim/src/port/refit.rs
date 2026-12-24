@@ -32,7 +32,7 @@ use mush_tactics::UnitMutationOp;
 use crate::port::bay_work::magazines;
 use crate::port::capacity::{format_m3, format_tonnes};
 use crate::port::coop::{
-    COUNTERSIGN, ProgrammePort, name_of, office_of, port_name, programme_port, say,
+    COUNTERSIGN, Helm, ProgrammePort, name_of, office_of, port_name, programme_port, say,
 };
 use crate::port::def::STANDARD_REFIT;
 use crate::port::ship::{Berth, HULL_CLASS_PROSPECTOR, HullView, berth_of, hull_view};
@@ -353,6 +353,29 @@ fn plan_refit_to(
     })
 }
 
+/// **What each `+coop/refit <word>` would answer `actor` now** (doc 53 unit CL.22b): the words of the
+/// programme's refits with the way back last, each with its refusal, or `None` where the yard would
+/// refit her. Empty where no yard refits. `helm` is what `helm_of` gives for `actor`.
+pub(crate) fn refit_refusals(
+    ctx: &impl Reads,
+    actor: ObjId,
+    helm: Option<Helm>,
+) -> Vec<(String, Option<String>)> {
+    let w = ctx.world();
+    let Some(port) = programme_port(w) else {
+        return Vec::new();
+    };
+    let hull = crate::port::recall::mining_hull_at(w, actor, helm);
+    let refits = &port.programme.refits;
+    let way_back = (!refits.is_empty()).then_some(STANDARD_REFIT);
+    let words = refits.keys().map(CanonicalId::as_str).chain(way_back);
+    let refusal = |word: &str| match &hull {
+        Ok(hull) => plan_refit_to(ctx, actor, &port, *hull, word).err(),
+        Err(line) => Some(line.clone()),
+    };
+    words.map(|word| (word.to_owned(), refusal(word))).collect()
+}
+
 /// **`+coop/refit prospector|standard`** (doc 20 §4.3, D-20-7): every check, then
 /// one write — the unit re-bound in place.
 ///
@@ -400,6 +423,7 @@ pub(crate) fn refit_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         );
         return Err(CmdError::msg(REFIT_FAILED.replace("{name}", &plan.name)));
     }
+    crate::panel_marks::voyage_changed(ctx.w, plan.hull);
     let template = if plan.standard {
         REFITTED_STANDARD
     } else {

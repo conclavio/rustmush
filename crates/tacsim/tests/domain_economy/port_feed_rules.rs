@@ -1251,6 +1251,42 @@ fn a_posture_is_told_to_the_one_who_commands_her() {
     }
 }
 
+/// **A refit is told to whoever reads her class**: her captain, her mate, who is elsewhere and has her in
+/// `port.fleet` alone, and a guest aboard, who has her in `port.trade` alone. A captain elsewhere is told nothing, and a refused refit nobody.
+#[test]
+fn a_refit_is_told_to_those_who_read_the_ship() {
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
+    let (stranger, _) = prospector(&mut rig, "Stranger", 302, "Grey Tern");
+    let hull = ObjId(row.hull);
+    let mate = beside(&mut rig, "Mate", stranger);
+    seat(&mut rig, hull, mate);
+    let guest = rig.tw.spawn_player("Guest");
+    let airlock = ObjId(row.rooms[&crate::driving_rig::cid("airlock")]);
+    teleport(&mut rig.tw, guest, airlock);
+    let desk = station_room(&rig.tw, "ceres_port", "room.c05_registry");
+    teleport(&mut rig.tw, captain, desk);
+    let people = [
+        ("captain", captain),
+        ("mate", mate),
+        ("guest", guest),
+        ("stranger", stranger),
+    ];
+    let sections = ["port.fleet/hulls", "port.trade/ship"];
+    let mut refit = |word: &str, said: &str| {
+        told(&mut rig, &people, &sections, |rig| {
+            let out = run(&mut rig.tw, captain, &format!("+coop/refit {word}"));
+            assert!(out.contains(said), "{out}");
+        })
+    };
+    assert_eq!(refit("prospector", "already"), []);
+    let read = [
+        ("port.fleet/hulls", vec!["captain", "mate"]),
+        ("port.trade/ship", vec!["captain", "guest"]),
+    ];
+    assert_eq!(refit("standard", "as a standard Dray"), read);
+}
+
 /// **A debt for a ship's berth is told to her owner**, when it is made and when it is paid. A mate who
 /// may see her reads no debts, and is told nothing. That a debt grows by one more day is not told.
 #[test]
@@ -1353,7 +1389,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 49] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 50] = [
     (
         "port.trade/simulator_history/matches/can_replay",
         "tacsim/tests/domain_arena/cockpit.rs",
@@ -1382,6 +1418,11 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 49] = [
         "port.fleet/hulls/can_unseal",
         MINDS,
         "mw13_a_filed_mind_sealed_aboard_flies_an_absent_pilots_ship_and_its_claim_closes_once",
+    ),
+    (
+        "port.fleet/hulls/refit/can_refit",
+        "tacsim/tests/domain_world/vehicles.rs",
+        "sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_from_the_desk",
     ),
     (
         "port.fleet/hulls/may_trade_hold",

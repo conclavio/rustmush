@@ -674,9 +674,18 @@ pub(crate) fn chartered_of(w: &World, actor: ObjId) -> Result<Enrolment, String>
 ///
 /// The refusal of a mining service.
 pub(crate) fn mining_hull_of(w: &World, actor: ObjId) -> Result<ObjId, String> {
-    use crate::port::coop::{Helm, Standing, helm_of};
+    mining_hull_at(w, actor, crate::port::coop::helm_of(w, actor))
+}
+
+/// [`mining_hull_of`] for a reader who has `helm`, the answer of `helm_of`, already.
+pub(crate) fn mining_hull_at(
+    w: &World,
+    actor: ObjId,
+    helm: Option<crate::port::coop::Helm>,
+) -> Result<ObjId, String> {
+    use crate::port::coop::{Helm, Standing};
     let no_charter = || NO_CHARTER.to_owned();
-    match helm_of(w, actor) {
+    match helm {
         Some(Helm {
             hull,
             standing: Standing::Title,

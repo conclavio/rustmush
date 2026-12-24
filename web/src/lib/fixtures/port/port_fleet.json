@@ -42,7 +42,6 @@
         "can_undock": false,
         "can_unseal": false,
         "class": "Dray",
-        "damage_summary": null,
         "hull_id": "#449",
         "hull_name": "Passenger Moth",
         "is_active": true,
@@ -153,10 +152,23 @@
         "port": "stickney_port",
         "port_name": "Stickney Yards",
         "posture": "return",
+        "refit": [
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Co-op refits the Passenger Moth docked at Ceres Freeport.",
+            "to": "prospector"
+          },
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Co-op refits the Passenger Moth docked at Ceres Freeport.",
+            "to": "standard"
+          }
+        ],
         "seal_blocked_text": "The Passenger Moth carries no core; her drive ROM flies a filed plan and decides nothing.",
         "set_posture_blocked_text": null,
         "standing": "charter",
         "status_line": "Passenger Moth (Dray): cleared for Ceres Freeport; the lock is sealing.",
+        "structure_damage": null,
         "undock_blocked_text": "The Passenger Moth already has clearance for Ceres Freeport; the lock is sealing.",
         "unit": "tacsim.unit.dray",
         "unseal_blocked_text": "The Passenger Moth has no mind sealed aboard to unseal.",

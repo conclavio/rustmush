@@ -8369,6 +8369,14 @@ fn a_pull_does_not_read_finished_business() {
     let passage = tacsim::port_passage_feed::PORT_PASSAGE_FEED;
     let voyage = support::pull_feed(&mut rig.tw, captain, passage, asked);
     assert!(voyage["passage"]["burn_t"].is_u64(), "it plans: {voyage}");
+    let asked = json!({ "sections": ["hulls"] });
+    let hulls = support::pull_feed(&mut rig.tw, captain, fleet, asked);
+    let refit = &hulls["hulls"]["rows"][0]["refit"];
+    assert_eq!(
+        refit.as_array().map(Vec::len),
+        Some(2),
+        "it asks the yard: {hulls}"
+    );
     let fresh_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
     for (feed, read) in &fresh[0] {
         assert!(*read > 0, "{feed}: {read}");

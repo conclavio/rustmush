@@ -240,7 +240,7 @@ with the data. These sections have a number:
 | `port.industry/core_shop` | The counter has taken an order of the player's, reached another stage of it or ended it, and an offer that names them was made, replaced, withdrawn or taken. A core that changes hands in another way is not told, nor what stands in the way of an act |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
 | `port.finance/credit` | As `port.trade/balance` |
-| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, or staff take her from the berth to which another flew her, she goes from the player's list, and that counts too. For the one who commands her, also when her `posture` changes and when something is written of her `mind`: a claim is asked for, admitted, given up, or closes, or her last passage is written up, which `can_seal` waits for. For those who read her `berth_arrears`, also when a debt in it is made, paid or ended. See below for what is not told |
+| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, or the Co-op's yard refits her, for everybody who may see her. When another officer of an organization is cleared to take its ship out, or staff take her from the berth to which another flew her, she goes from the player's list, and that counts too. For the one who commands her, also when her `posture` changes and when something is written of her `mind`: a claim is asked for, admitted, given up, or closes, or her last passage is written up, which `can_seal` waits for. For those who read her `berth_arrears`, also when a debt in it is made, paid or ended. See below for what is not told |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
 | `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
@@ -284,13 +284,15 @@ missed, and that its rate changed, as a locker's rent does with the goods in it.
 again one real minute after the `due` of each charge, because the server takes what is due every half minute,
 and when the player opens the desk. `can_pay` moves with the money in the account too, which is not told here.
 
-**Five things in `hulls` change without a hint too.** A debt in `berth_arrears` grows with each IC day that is
+**Six things in `hulls` change without a hint too.** A debt in `berth_arrears` grows with each IC day that is
 not paid. `can_pay` there goes by the money, so ask again when `port.finance/credit` changes. A `forecast` goes by
 the board, the hold and the money, and is as old as the frame: ask for it again when the player opens the plan.
 While something on the way holds a ship, her `arrival_ic` and each `due_ic` move back with the clock, and the hint
 comes when the inspection or the fight that held her is over. A `mind` is `"unfit"` from the moment when her core or her title changes, and the hint comes
 some seconds later, when its claim is closing. `can_seal` goes by her core, and by how many minds the player has
-sealed of late, which are not told either.
+sealed of late, which are not told either. Each `can_refit` goes by where the ship and the player are, by what is
+in her hold and her bay, and by her condition: ask again when `port.trade/ship` or `port.industry/bay` changes, and
+before the player presses the button.
 
 ### Sections with no number
 
@@ -412,6 +414,12 @@ there. It edits, launches or leaves that other ship, so send none for this row.
 - **`voyage.stopped_text`** says why her passage stopped, and is null for every other ship. She is
   `"elsewhere"` then, `passage` is null, and `legs` still shows how far she came, with no `due_ic`. She
   goes no further until she is towed in or staff place her.
+- **`refit`** is what the Co-op's yard would do with the commanded ship, and null in every other row. It has a
+  row for each `+coop/refit <to>`: `to` is `"prospector"` for a Dray-P, or `"standard"` for the way back.
+  `can_refit` is whether the yard does it now, and `refit_blocked_text` why not. It is never open for the fit that
+  she has. The list is empty where no yard refits. The yard takes no money and no time, and the command has
+  no step to confirm, so let the player confirm it.
+- **`structure_damage`** is the line that [the bay](#the-bay) has under this name. It never says that she is whole.
 - **`mind`** is the mind sealed aboard, as `+ship/mind` tells it of the commanded ship. It is null in every
   other row, and for a reader whom that command refuses. `state` is one of these:
 
@@ -1757,6 +1765,7 @@ cap is cut only when the frame is too large.
 | `market_history`, `order_depth` | 64 | By the good's code |
 | `asks`, `whole_lots` and `bids` of a good | 12 | Best price first. A bid with no `funded_qty` comes after the rest |
 | `port.fleet` `hulls` | 16 | `active_hull_id`, `commanded_hull_id`, own, lowest number |
+| `refit` of a ship | none | By its word, `"standard"` last. A plain array |
 | `steps` of a sailing plan | none | Still to do before finished, then queue order. `position` is the place in the queue, from 1 |
 | `recent_log` of a sailing plan or a rig | 8 | Newest line first |
 | `passengers` | 32 | Live before finished, newest |
