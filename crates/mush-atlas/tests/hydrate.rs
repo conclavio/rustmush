@@ -186,6 +186,28 @@ fn ask_kind(
     })
 }
 
+/// A request that is refused for its ground counts against the hour, after a restart too: dispatch
+/// drops the writes of a command that refuses, and this one stays.
+#[test]
+fn a_probe_of_taken_ground_is_written() {
+    let mut tw = town();
+    let [rae, bob] = ["Rae", "Bob"].map(|name| tw.spawn_player(name));
+    let ground = square(100.0, 100.0, 20.0);
+    ask(&mut tw, rae, Some(ground.clone())).expect("a park");
+    let _ = tw.take_module_ops();
+    let refused = with_ctx(&mut tw, bob, move |ctx| {
+        let asked = placement("site.shop", Some(ground));
+        let refused = hydrate::request(ctx, bob, &nb_key(), asked);
+        ctx.out.truncate_deferred(0);
+        refused
+    });
+    assert!(refused.is_err_and(|e| e.contains("spoken for")));
+    let key = format!("standing:{}", bob.0);
+    let ops = tw.take_module_ops();
+    let written = |op: &mush_core::ModuleOp| matches!(&op.op, ModuleWrite::JsonSet { key: k, .. } if k.as_str() == key);
+    assert!(ops.iter().any(written), "{key}: {ops:?}");
+}
+
 /// Run `f` inside a command context for `actor` and hand its value back.
 fn with_ctx<T: Send + 'static>(
     tw: &mut TestWorld,

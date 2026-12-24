@@ -1616,8 +1616,8 @@ async fn a_contract_is_accepted_for_the_party_in_its_row() {
 
 /// **Another rule for an account is told to those who signed and to those who sign now**, while a payment
 /// waits (doc 53c §4): the account, what is held on it and the payment go from the lists of the one and
-/// come into those of the other. So it is when nobody signs any more. For the account of a person the
-/// signers read the payment alone.
+/// come into those of the other. So it is when nobody signs any more, and for the account of a person too,
+/// on which nothing is held here.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn those_who_signed_and_those_who_sign_hear_of_another_rule() {
     let mut rig = stocked();
@@ -1651,7 +1651,7 @@ async fn those_who_signed_and_those_who_sign_hear_of_another_rule() {
             rows(&seen, "holds").len(),
         ]
     };
-    for (account, reads) in [(lark, [1, 1, 1]), (own, [0, 1, 0])] {
+    for (account, reads) in [(lark, [1, 1, 1]), (own, [1, 1, 0])] {
         let rule = |policy: &str| format!("@account/approval {}={policy}", account.0);
         let named = |who: ObjId| rule(&format!("10 named:1:#{}", who.0));
         let _ = rig.tw.exec_ok(GOD, &named(old));

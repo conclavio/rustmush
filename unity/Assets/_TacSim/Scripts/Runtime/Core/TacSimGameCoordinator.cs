@@ -55,6 +55,8 @@ namespace TacSim.Core
         private bool _pendingLeaveShipAtAirlock;
         private bool _awaitingInitialRoomSync;
         private bool _limboAutoEnterAttempted;
+        /// <summary>The room that was shown last is limbo, and the step out of it waits until no void offer is open.</summary>
+        private bool _limboStepWaits;
         private ulong _lastCelebratedSimDebriefMatchId;
         private MushRoomView _lastRoomView;
         private string _serverStationRoomEntry;
@@ -1178,10 +1180,13 @@ namespace TacSim.Core
 
         /// <summary>One save of the picked look for each session, when the server holds none.</summary>
         private bool _ownAvatarSent;
+        /// <summary>The picked look waits until no void offer is open.</summary>
+        private bool _ownAvatarWaits;
 
         /// <summary>Takes the server's look for this character, or the default after a reset (null).</summary>
         private void AdoptOwnAvatar(TacSimAvatarProfile look, string characterId)
         {
+            _ownAvatarWaits = false;
             string storedWire = look != null ? look.ToWireSpec() : string.Empty;
             if (look != null)
                 look.SaveLocal(characterId);
@@ -1211,7 +1216,8 @@ namespace TacSim.Core
             }
             string wire = (Hud?.CharacterSheet?.CommittedAvatarProfile ?? _activeAvatarProfile).ToWireSpec();
             if (wire == TacSimAvatarProfile.CreateDefault().ToWireSpec()) return;
-            if (Hud?.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
+            _ownAvatarWaits = MayHoldVoidOffer;
+            if (_ownAvatarWaits) return;
             _ownAvatarSent = true;
             string line = $"+avatar/set {wire}";
             OnCommandDispatched?.Invoke(line);
@@ -1372,6 +1378,7 @@ namespace TacSim.Core
             }
 
             FollowPortFeeds();
+            SendWhatWaited();
 
             if (Hud != null && SpaceStage != null)
             {
@@ -3239,6 +3246,7 @@ namespace TacSim.Core
             _pendingLeaveShipAtAirlock = false;
             _awaitingInitialRoomSync = true;
             _limboAutoEnterAttempted = false;
+            _limboStepWaits = false;
             _lastCelebratedSimDebriefMatchId = 0UL;
             _lastRoomView = null;
             _serverStationRoomEntry = null;
@@ -3365,6 +3373,7 @@ namespace TacSim.Core
                 Hud.SetLoginStatus($"Attaching WebSocket to <b>{safeChar}</b>...");
                 _pendingAvatarCharacterKey = chosen.Key ?? string.Empty;
                 _ownAvatarSent = false;
+                _ownAvatarWaits = false;
                 _activeAvatarPreset = avatar;
                 _activeAvatarProfile = TacSimAvatarProfile.LoadLocalOrDefault(avatar, chosen.Key);
                 bool pickedNow = _activeAvatarProfile.Archetype != avatar || !TacSimAvatarProfile.HasLocal(chosen.Key);
@@ -4608,6 +4617,36 @@ namespace TacSim.Core
             Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
+        /// <summary>While a void offer is open, the client sends no command that no person gave: it would drop the offer (Q-53-9).</summary>
+        private bool HoldsVoidOffer => Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer;
+
+        /// <summary>The same for what the client sends at a login, when the server may not have said yet whether there is one.</summary>
+        private bool MayHoldVoidOffer => Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.MayHoldVoidOffer;
+
+        /// <summary>The picked look and the step out of limbo, when they had to wait for a void offer.</summary>
+        private void SendWhatWaited()
+        {
+            bool wsReady = (_ws != null && _ws.IsConnected) || _simulateConnectedForTests;
+            if (!wsReady || (!_ownAvatarWaits && !_limboStepWaits) || MayHoldVoidOffer) return;
+            if (_ownAvatarWaits) AnswerNoStoredAvatar(_pendingAvatarCharacterKey);
+            if (_limboStepWaits) StepOutOfLimbo();
+        }
+
+        private void StepOutOfLimbo()
+        {
+            _limboStepWaits = false;
+            _limboAutoEnterAttempted = true;
+            _awaitingInitialRoomSync = false;
+            string ceresExitCmd = FindExitToCeresFreeport(_lastRoomView);
+            string safeRoom = MushProtocol.EscapeUnityRichText(_lastRoomView.Name);
+            string safeCmd = MushProtocol.EscapeUnityRichText(ceresExitCmd);
+            Hud.AppendLogLine($"<color=#88DDFF>[TRANSIT]</color> Stepping from <b>{safeRoom}</b> into Ceres Freeport ({safeCmd})...");
+            if (_ws != null && _ws.IsConnected)
+                _ws.SendLine(ceresExitCmd);
+            else
+                OnCommandDispatched?.Invoke(ceresExitCmd);
+        }
+
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
@@ -5322,10 +5361,8 @@ namespace TacSim.Core
 
             bool isTypedChat = Hud != null && Hud.IsSubmittingTypedChat;
             bool isSilentQuery = !isTypedChat && Hud != null && Hud.IsModalOpen && TacSimUiCommandSanitizer.IsBackgroundUiQuery(cmd);
-            // A query of the client's own would drop a void offer that is open (Q-53-9).
-            var fieldDesk = Hud != null ? Hud.SceneIntelModal : null;
-            if (isSilentQuery && fieldDesk != null && fieldDesk.HoldsVoidOffer) return;
-            fieldDesk?.CloseVoidOffer();
+            if (isSilentQuery && HoldsVoidOffer) return;
+            if (Hud != null) Hud.SceneIntelModal?.CloseVoidOffer();
             bool effectiveSilent = isSilentQuery && (Time.unscaledTime - _lastVisibleCommandUnscaled >= 2.0f);
             RecordOutboundPendingParsers(cmd, effectiveSilent);
             string safeCmd = MushProtocol.EscapeUnityRichText(cmd);
@@ -5589,6 +5626,7 @@ namespace TacSim.Core
         {
             string prevRoomId = _lastRoomView != null ? _lastRoomView.Id : null;
             _lastRoomView = rv;
+            _limboStepWaits = false;
             if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
             {
                 Hud?.ClearChatOffers();
@@ -5933,25 +5971,19 @@ namespace TacSim.Core
                 _serverShipCompartment = null;
 
                 bool wsReady = (_ws != null && _ws.IsConnected) || _simulateConnectedForTests;
-                if (wsReady && _awaitingInitialRoomSync && !_limboAutoEnterAttempted && IsLimboStartRoom(rv))
+                // FindExitToCeresFreeport gives null for every other room.
+                if (wsReady && _awaitingInitialRoomSync && !_limboAutoEnterAttempted && !string.IsNullOrEmpty(FindExitToCeresFreeport(rv)))
                 {
-                    string ceresExitCmd = FindExitToCeresFreeport(rv);
-                    if (!string.IsNullOrEmpty(ceresExitCmd))
+                    _limboStepWaits = MayHoldVoidOffer;
+                    if (!_limboStepWaits)
                     {
-                        _limboAutoEnterAttempted = true;
-                        _awaitingInitialRoomSync = false;
-                        string safeRoom = MushProtocol.EscapeUnityRichText(rv.Name);
-                        string safeCmd = MushProtocol.EscapeUnityRichText(ceresExitCmd);
-                        Hud.AppendLogLine($"<color=#88DDFF>[TRANSIT]</color> Stepping from <b>{safeRoom}</b> into Ceres Freeport ({safeCmd})...");
-                        if (_ws != null && _ws.IsConnected)
-                            _ws.SendLine(ceresExitCmd);
-                        else
-                            OnCommandDispatched?.Invoke(ceresExitCmd);
+                        StepOutOfLimbo();
                         return;
                     }
                 }
 
-                _awaitingInitialRoomSync = false;
+                // While the step waits, the next view of limbo is still the first.
+                _awaitingInitialRoomSync = _limboStepWaits;
                 Hud.UpdateTopBar($"{rv.Name.ToUpperInvariant()} [OUTSIDE PORT]", $"{_currentClockStr} | {_currentHullBadge}");
                 Hud.RefreshContextualQuickActions(string.Empty, false);
             }
