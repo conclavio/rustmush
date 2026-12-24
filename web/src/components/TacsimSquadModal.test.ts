@@ -474,15 +474,11 @@ describe("TacsimSquadModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     sendSys("  memo [approved] +market/accept 4444 go and +core/accept #55=go");
     expect(app.tacsim.chatOffers.length).toBe(0);
 
-    // B-161: Newly mapped reply-window heads populate miningClaimLines, personalMarketLines, and sailingOrderLines
+    // B-161: Newly mapped reply-window heads populate miningClaimLines and sailingOrderLines
     app.submit("+claim/list");
     sendSys("Your claims (1 of 3):");
     sendSys("  Ceres Basin block B: term to 2142-09-01; worked 10 of 40 t.");
     expect(app.tacsim.miningClaimLines.length).toBeGreaterThan(0);
-
-    app.submit("+market/orders");
-    sendSys("#88 5 × metals = 1000.00cr — open until 2142-06-05");
-    expect(app.tacsim.personalMarketLines.length).toBeGreaterThan(0);
 
     app.submit("+ship/plan");
     sendSys("The sailing plan from order 1 (revision 3):");

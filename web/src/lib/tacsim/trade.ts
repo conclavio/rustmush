@@ -70,14 +70,7 @@ export interface PortListingRow {
   isPersonal?: boolean;
   /** The server sells this lot only whole (`is_exact_lot`). */
   soldWhole?: boolean;
-}
-
-export interface OpenBuyerQuote {
-  quoteId: number;
-  listingId: number;
-  quantity: number;
-  unitPriceMinor: number;
-  totalMinor: number;
+  isPrivate?: boolean;
 }
 
 export interface BerthGallerySnapshot {
@@ -373,7 +366,6 @@ export interface PortTradeSnapshot {
   bids: PortListingRow[];
   hasMore: boolean;
   nextAfterId: number | null;
-  quotes: OpenBuyerQuote[];
   stowage: StowageSnapshot;
   /** Review B-174: True only when stowage came from an authoritative ship/stowage payload (never phantom 100t when ship is null). */
   hasAuthoritativeStowage?: boolean;
@@ -409,15 +401,6 @@ export interface PortTradeSnapshot {
     tournaments: SimulatorTournamentDrill[];
     lastDebrief?: SimulatorDebriefSummary | null;
   } | null;
-}
-
-export interface PendingQuoteLatch {
-  listingId: number;
-  quantity: number;
-  maxUnitPriceMinor: number;
-  maxTotalMinor: number;
-  preExistingQuoteIds: ReadonlySet<number>;
-  requestedAtMs: number;
 }
 
 /**
@@ -520,25 +503,6 @@ export function parseGoodsJson(rawJson: string): Map<string, GoodItemDef> {
   return out.size > 0 ? out : buildFallbackGoodsTable();
 }
 
-/**
- * The code of the good that the server prints as `name`, or null when no good is known by it. The server prints a
- * good's name from the goods table ("metal concentrate"), and no shipped name is its code (53a B-083).
- */
-export function goodCodeNamed(
-  name: string | null | undefined,
-  goodsById: ReadonlyMap<string, GoodItemDef> | null | undefined,
-): string | null {
-  const key = (name ?? "").trim().toLowerCase().replace(/^tacsim:/, "");
-  if (!key) return null;
-  for (const good of goodsById?.values() ?? []) {
-    const code = good.id.replace(/^tacsim:/i, "");
-    if (code.toLowerCase() === key || good.label.trim().toLowerCase() === key) return code;
-  }
-  // Until the pack with the whole table arrives, the bulk goods are known by the names above.
-  const bulk = canonicalCargoGoodSlug(name);
-  return bulk !== key.replace(/,.*$/, "").replace(/[\s-]+/g, "_") ? bulk : null;
-}
-
 export function emptyStowageSnapshot(): StowageSnapshot {
   return {
     cargoKg: 0,
@@ -560,13 +524,12 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
     venueLabel: "Port Commodity Exchange",
     portName: "",
     creditsMinor: 0,
-    creditsText: "0.00 Cr",
+    creditsText: "unknown",
     hasCreditBalance: false,
     asks: [],
     bids: [],
     hasMore: false,
     nextAfterId: null,
-    quotes: [],
     stowage: emptyStowageSnapshot(),
     hasAuthoritativeStowage: false,
     hullId: null,
@@ -582,6 +545,9 @@ export function emptyPortTradeSnapshot(): PortTradeSnapshot {
     simulator: null,
   };
 }
+
+/** Seconds of the game's clock in a real one: an IC day is a real hour. */
+export const IC_RATE = 24;
 
 export function formatMinorCredits(minor: number): string {
   const cr = minor / 100;
@@ -642,6 +608,7 @@ function parseListingRow(
     funded: asBool(r["funded"], true),
     isPersonal: asBool(r["is_personal"], false),
     soldWhole: asBool(r["is_exact_lot"], false),
+    isPrivate: asBool(r["is_private"], false),
   };
 }
 
@@ -651,7 +618,7 @@ function parseListingRow(
  * `fixtures/port/port_trade.json` is a real frame, held to the live shape by
  * tacsim's `port_trade_frame_matches_the_clients_shared_fixture`). 48e L8
  * (clients:G2): reads the server's exact keys — `balance_minor`, `port_name`,
- * `listings[].available_qty`, `next_after`, `open_quotes`, `ship.hull_name`,
+ * `listings[].available_qty`, `next_after`, `ship.hull_name`,
  * `ship.hull_id`, `ship.stowage`, `berth.docked_hulls` — cleanly.
  */
 export function decodePortTradeFeed(
@@ -707,14 +674,19 @@ export function decodePortTradeFeed(
     asStr(root["balance_text"]) ||
     (creditObj ? asStr(creditObj["text"]) : "") ||
     asStr(root["credits_text"]) ||
-    formatMinorCredits(creditsMinor);
+    (hasCreditBalance ? formatMinorCredits(creditsMinor) : previous.creditsText);
 
   const hasListingsField =
     Array.isArray(root["listings"]) ||
     Array.isArray(root["asks"]) ||
     Array.isArray(root["bids"]);
-  const asks: PortListingRow[] = appendPage || !hasListingsField ? [...previous.asks] : [];
-  const bids: PortListingRow[] = appendPage || !hasListingsField ? [...previous.bids] : [];
+  // The board and the locker are those of one port. In another one they are unread until an answer has them.
+  const held =
+    venueId === previous.venueId
+      ? previous
+      : { asks: [], bids: [], hasMore: false, nextAfterId: null, locker: null };
+  const asks: PortListingRow[] = appendPage || !hasListingsField ? [...held.asks] : [];
+  const bids: PortListingRow[] = appendPage || !hasListingsField ? [...held.bids] : [];
   const seenIds = new Set<number>([...asks.map((a) => a.listingId), ...bids.map((b) => b.listingId)]);
 
   for (const item of asArr(root["listings"]) ?? []) {
@@ -736,24 +708,6 @@ export function decodePortTradeFeed(
     if (parsed && !seenIds.has(parsed.listingId)) {
       seenIds.add(parsed.listingId);
       bids.push(parsed);
-    }
-  }
-
-  const quotes: OpenBuyerQuote[] = [];
-  const quotesArr = asArr(root["open_quotes"]) ?? asArr(root["quotes"]);
-  if (quotesArr) {
-    for (const qVal of quotesArr) {
-      const q = asObj(qVal);
-      if (!q) continue;
-      const quoteId = Math.trunc(asNum(q["quote_id"], asNum(q["id"], 0)));
-      const listingId = Math.trunc(asNum(q["listing_id"], asNum(q["listing"], 0)));
-      const quantity = Math.trunc(asNum(q["quantity"], asNum(q["qty"], 0)));
-      if (quoteId <= 0 || listingId <= 0 || quantity <= 0) continue;
-      const unitPriceMinor = Math.round(
-        asNum(q["unit_price_minor"], asNum(q["execution_price_minor"], 0)),
-      );
-      const totalMinor = Math.round(asNum(q["total_minor"], unitPriceMinor * quantity));
-      quotes.push({ quoteId, listingId, quantity, unitPriceMinor, totalMinor });
     }
   }
 
@@ -906,7 +860,10 @@ export function decodePortTradeFeed(
 
   let hasMore: boolean;
   let nextAfterId: number | null;
-  if ("next_after" in root) {
+  if (!hasListingsField) {
+    // An answer without the board says nothing of its pages.
+    ({ hasMore, nextAfterId } = held);
+  } else if ("next_after" in root) {
     const na = root["next_after"];
     if (typeof na === "number" && Number.isFinite(na) && na > 0) {
       hasMore = true;
@@ -1024,7 +981,7 @@ export function decodePortTradeFeed(
     marketBulletins = null;
   }
 
-  let locker: PortLockerSnapshot | null = previous.locker ?? null;
+  let locker: PortLockerSnapshot | null = held.locker ?? null;
   const lkObj = asObj(root["locker"]);
   if (lkObj) {
     const lkItems: CargoLine[] = [];
@@ -1069,7 +1026,6 @@ export function decodePortTradeFeed(
     bids,
     hasMore,
     nextAfterId,
-    quotes,
     stowage,
     hasAuthoritativeStowage,
     hullId: hullObj
@@ -1274,73 +1230,6 @@ export function formatOneClickAtomicBuyCommand(row: PortListingRow, quantity: nu
   const qty = Math.max(1, Math.min(row.quantity || quantity, Math.trunc(quantity)));
   const maxTotal = row.unitPriceMinor * qty;
   return `+market/buy #${row.listingId}=${qty} go max=${maxTotal}`;
-}
-
-export function beginOneClickBuy(
-  row: PortListingRow,
-  quantity: number,
-  nowMs: number,
-  existingQuotes: ReadonlyArray<Pick<OpenBuyerQuote, "quoteId">> = [],
-): { quoteCommand: string; latch: PendingQuoteLatch } | null {
-  if (row.listingId <= 0 || row.unitPriceMinor <= 0) return null;
-  const qty = Math.max(1, Math.min(row.quantity || quantity, Math.trunc(quantity)));
-  return {
-    quoteCommand: `+market/quote ${row.listingId}=${qty}`,
-    latch: {
-      listingId: row.listingId,
-      quantity: qty,
-      maxUnitPriceMinor: row.unitPriceMinor,
-      maxTotalMinor: row.unitPriceMinor * qty,
-      preExistingQuoteIds: new Set(existingQuotes.map((q) => q.quoteId)),
-      requestedAtMs: nowMs,
-    },
-  };
-}
-
-export function resolvePendingQuoteFromFeed(
-  snapshot: PortTradeSnapshot,
-  latch: PendingQuoteLatch | null,
-  nowMs: number,
-): { acceptCommand: string | null; priceWarning: string | null; clearLatch: boolean } {
-  if (!latch) return { acceptCommand: null, priceWarning: null, clearLatch: false };
-  if (nowMs - latch.requestedAtMs > 12_000) {
-    return { acceptCommand: null, priceWarning: null, clearLatch: true };
-  }
-
-  const freshMatches = snapshot.quotes.filter(
-    (q) =>
-      !latch.preExistingQuoteIds.has(q.quoteId) &&
-      q.listingId === latch.listingId &&
-      q.quantity === latch.quantity,
-  );
-  if (freshMatches.length === 0) {
-    return { acceptCommand: null, priceWarning: null, clearLatch: false };
-  }
-
-  const matched = freshMatches.reduce((best, q) => (q.quoteId > best.quoteId ? q : best));
-  const authorizedMaxTotal =
-    typeof latch.maxTotalMinor === "number" && Number.isFinite(latch.maxTotalMinor)
-      ? latch.maxTotalMinor
-      : latch.maxUnitPriceMinor * latch.quantity;
-
-  if (
-    matched.unitPriceMinor <= 0 ||
-    matched.totalMinor <= 0 ||
-    matched.unitPriceMinor > latch.maxUnitPriceMinor ||
-    matched.totalMinor > authorizedMaxTotal
-  ) {
-    return {
-      acceptCommand: null,
-      priceWarning: `Quote #${matched.quoteId} moved to ${formatMinorCredits(matched.unitPriceMinor)} (total ${formatMinorCredits(matched.totalMinor)}, above authorized ${formatMinorCredits(authorizedMaxTotal)}) — review before accepting.`,
-      clearLatch: true,
-    };
-  }
-
-  return {
-    acceptCommand: `+market/accept ${matched.quoteId}`,
-    priceWarning: null,
-    clearLatch: true,
-  };
 }
 
 export function formatOneClickSellCommand(
@@ -1903,9 +1792,9 @@ export function pickCheapestVendorAsk(
   return best;
 }
 
-export function formatRealTransitDuration(icSeconds: number, icRate = 24): string {
+export function formatRealTransitDuration(icSeconds: number, icRate = IC_RATE): string {
   if (!Number.isFinite(icSeconds) || icSeconds <= 0) return "";
-  const rate = icRate > 0 ? icRate : 24;
+  const rate = icRate > 0 ? icRate : IC_RATE;
   const realSec = Math.max(60, Math.round(icSeconds / rate));
   const totalMin = Math.round(realSec / 60);
   const hours = Math.floor(totalMin / 60);

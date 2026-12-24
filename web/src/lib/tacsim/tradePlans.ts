@@ -37,6 +37,7 @@ import {
   type SimulatorTournamentRow,
   titleCaseGoodSlug,
 } from "./trade";
+import type { MyListing } from "./tradeFeeds";
 
 export * from "./trade";
 
@@ -3631,35 +3632,18 @@ export interface PersonalListingBookAudit {
   suggestedRepriceCr: number;
 }
 
-function parseCreditsMajorToMinor(text: string | null | undefined): number {
-  if (!text) return 0;
-  const cleaned = text.replace(/,/g, "");
-  const m = /(\d+(?:\.\d+)?)/.exec(cleaned);
-  if (!m || !m[1]) return 0;
-  const val = Number.parseFloat(m[1]);
-  if (!Number.isFinite(val) || val <= 0) return 0;
-  return Math.round(val * 100);
-}
-
 /**
- * Wave NJ: Audits an active player-posted personal listing (`+market/mine`) against competing
+ * Wave NJ: Audits a listing of the player's own (`my_listings` of `port.finance`) against competing
  * live book orders (excluding the player's own listing ID) or port Daily Port Bulletins to
  * flag Top of Book, Tied, Undercut, or Outbid status and suggest an exact undercut reprice.
  */
 export function evaluatePersonalListingBookAudit(
-  listing: {
-    listingId: string;
-    side: "ask" | "bid";
-    itemName: string;
-    unitPriceText: string;
-    venue: string;
-  },
+  listing: Pick<MyListing, "listingId" | "side" | "goodId" | "unitPriceMinor" | "venue">,
   trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId"> | null | undefined,
 ): PersonalListingBookAudit | null {
-  const slug = canonicalCargoGoodSlug(listing.itemName);
-  if (!slug) return null;
-  const myPriceMinor = parseCreditsMajorToMinor(listing.unitPriceText);
-  if (myPriceMinor <= 0) return null;
+  const slug = canonicalCargoGoodSlug(listing.goodId);
+  const myPriceMinor = listing.unitPriceMinor;
+  if (!slug || myPriceMinor === null || myPriceMinor <= 0) return null;
   const myId = Number.parseInt(listing.listingId.trim().replace(/^#/, ""), 10);
   const hasMyId = Number.isFinite(myId) && myId > 0;
   const isBid = listing.side === "bid";
