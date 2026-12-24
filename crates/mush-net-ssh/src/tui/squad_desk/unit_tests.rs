@@ -260,7 +260,7 @@ fn a_field_shows_the_marks_to_its_leader_and_opens_no_other() {
     go_to(&mut server, "Party B: hostile");
     server.press(b"\r");
     server.press(b"clear\r");
-    assert_eq!(server.commands, ["+field/mark B=clear"]);
+    assert_eq!(server.commands, ["+field/mark occator_port#1/B=clear"]);
 
     let field = |change: fn(&mut Value)| {
         let mut server = RecordedServer::new();
@@ -282,6 +282,16 @@ fn a_field_shows_the_marks_to_its_leader_and_opens_no_other() {
     assert!(text.contains("The other parties: unknown"), "{text}");
     let text = field(|fields| fields["rows"][0]["parties"][1]["mark"] = Value::Null);
     assert!(text.contains("Party B: no mark"), "{text}");
+    for key in ["site", "ordinal"] {
+        let mut server = RecordedServer::new();
+        let fields = ["active_fields"];
+        holds(&mut server, "port_operations_field.json", &fields);
+        let fields = &mut frame(&mut server, OPERATIONS)["active_fields"];
+        without(&mut fields["rows"][0], key);
+        desk(&mut server, b"6");
+        go_to(&mut server, "Party B: hostile");
+        shows(&mut server, &["The server did not say which one it is."]);
+    }
     let text = field(|fields| {
         fields["rows"] = json!([]);
         fields["record_unreadable"] = json!(true);
@@ -296,12 +306,21 @@ fn a_field_shows_the_marks_to_its_leader_and_opens_no_other() {
 /// Outside a field both commands open one, and nobody knows it while the list is not there.
 #[test]
 fn a_contact_is_marked_only_when_no_field_is_known_to_hold_the_player() {
-    let mut server = RecordedServer::new();
-    desk(&mut server, b"6");
-    go_to(&mut server, "Open fire on a contact");
-    server.press(b"\r");
-    server.press(b"n\r");
-    assert_eq!(server.commands, ["+field/fire n"]);
+    for (row, typed, command) in [
+        ("Open fire on a contact", "n\r", "+field/fire n"),
+        (
+            "Mark a contact hostile",
+            "e near=hostile\r",
+            "+field/mark bearing e near=hostile",
+        ),
+    ] {
+        let mut server = RecordedServer::new();
+        desk(&mut server, b"6");
+        go_to(&mut server, row);
+        server.press(b"\r");
+        server.press(typed.as_bytes());
+        assert_eq!(server.commands, [command]);
+    }
     for change in [(|fields| *fields = json!({})) as fn(&mut Value), |fields| {
         fields["record_unreadable"] = json!(true)
     }] {
@@ -310,6 +329,42 @@ fn a_contact_is_marked_only_when_no_field_is_known_to_hold_the_player() {
         desk(&mut server, b"6");
         go_to(&mut server, "Open fire on a contact");
         shows(&mut server, &["It is not known whether you are in a field"]);
+    }
+}
+
+/// The list was read before a field opened or ended, and the next answer has not come, or the server refused it.
+#[test]
+fn an_old_list_of_fields_marks_nobody() {
+    const PARTY: (&str, &str) = ("Party B: hostile", "This list may be out of date");
+    const CONTACT: (&str, &str) = (
+        "Mark a contact hostile",
+        "It is not known whether you are in a field",
+    );
+    for (is_in_field, (row, why)) in [(true, PARTY), (false, CONTACT)] {
+        for refusal in [None, Some("You're doing that too fast.")] {
+            let mut server = RecordedServer::new();
+            if is_in_field {
+                let fields = ["active_fields"];
+                holds(&mut server, "port_operations_field.json", &fields);
+            }
+            desk(&mut server, b"6");
+            go_to(&mut server, row);
+            hides(&mut server, &[why]);
+            server.refusal = refusal;
+            server.change(&["port.operations/active_fields"]);
+            if refusal.is_some() {
+                server.pass(ANSWERED);
+            }
+            shows(&mut server, &[why]);
+            server.press(b"\r");
+            // The desk is still open: nothing went into the input box.
+            shows(&mut server, &["Squad & Ops", why]);
+            // The next answer opens it again.
+            server.refusal = None;
+            server.change(&["port.operations/active_fields"]);
+            server.pass(ANSWERED);
+            hides(&mut server, &[why]);
+        }
     }
 }
 

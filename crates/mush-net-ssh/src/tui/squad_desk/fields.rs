@@ -4,17 +4,19 @@
 use super::super::port_feeds::SectionView;
 use super::*;
 
-/// Inside a field the server refuses the fire, and reads N, E, S and W as parties.
+/// Inside a field the server refuses both.
 const IN_FIELD: &str =
     "This opens a field, and you are in one: mark a party of it, and fire from your cockpit.";
 const FIELD_UNKNOWN: &str = "It is not known whether you are in a field, and this opens one.";
+/// On the marks of the parties while their list is not the last word.
+const FIELD_OLD: &str = "This list may be out of date, and the letters go with the field.";
 
 pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
     let mut lines = feeds.void_offer.map_or_else(Vec::new, void);
     let fields = feeds.port.view(OPERATIONS, "active_fields", &Params::new());
     lines.extend(section_rows("Your Fields", fields, |section| {
         let empty = "No field holds a party of yours.";
-        grouped_rows(section.data(), empty, field)
+        grouped_rows(section.data(), empty, |row| field(row, section.old))
     }));
     lines.extend(contact_rows(fields));
     let open = feeds.port.view(OPERATIONS, "open_fields", &Params::new());
@@ -77,7 +79,7 @@ fn change(change: &Value) -> String {
     )
 }
 
-fn field(row: &Value) -> Vec<DeskLine<'_>> {
+fn field(row: &Value, old: bool) -> Vec<DeskLine<'_>> {
     let title = format!("Field #{}", word(row, "ordinal"));
     let mut lines = vec![DeskLine::Row(FeedRow {
         key: format!("field {}", word(row, "site")),
@@ -107,8 +109,7 @@ fn field(row: &Value) -> Vec<DeskLine<'_>> {
             if others.is_empty() {
                 lines.push(nobody("No other party is on the ground."));
             }
-            let site = word(row, "site");
-            lines.extend(others.into_iter().map(|party| mark(party, &site)));
+            lines.extend(others.into_iter().map(|party| mark(party, row, old)));
         }
     }
     lines
@@ -136,7 +137,8 @@ fn unit(row: &Value) -> String {
 }
 
 /// Another party of the field, for the leader of the player's own.
-fn mark<'a>(party: &Value, site: &str) -> DeskLine<'a> {
+fn mark<'a>(party: &Value, field: &Value, old: bool) -> DeskLine<'a> {
+    let site = word(field, "site");
     let letter = word(party, "party");
     let mark = match party.get("mark") {
         Some(Value::Null) => "no mark".to_owned(),
@@ -148,9 +150,10 @@ fn mark<'a>(party: &Value, site: &str) -> DeskLine<'a> {
     } else {
         ""
     };
-    let is_letter = letter.len() == 1 && letter.bytes().all(|b| b.is_ascii_uppercase());
+    let line = mark_party(field, &letter);
     let gate = match Gate::of(party, "can_mark") {
-        Gate::Open if !is_letter => {
+        Gate::Open if old => Gate::Shut(FIELD_OLD.to_owned()),
+        Gate::Open if line.is_none() => {
             Gate::Shut("The server did not say which one it is.".to_owned())
         }
         gate => gate,
@@ -160,7 +163,7 @@ fn mark<'a>(party: &Value, site: &str) -> DeskLine<'a> {
         gate => RowAct::Fill {
             gate,
             act: "Mark it in the input box: hostile, friendly or clear",
-            line: format!("+field/mark {letter}="),
+            line: line.unwrap_or_default(),
         },
     };
     act_row(
@@ -171,10 +174,21 @@ fn mark<'a>(party: &Value, site: &str) -> DeskLine<'a> {
     )
 }
 
+/// The start of the mark on a party. It names the field, because the line can wait in the box until the player
+/// stands in another one, or in none.
+fn mark_party(field: &Value, letter: &str) -> Option<String> {
+    let site = field["site"].as_str()?;
+    let ordinal = field["ordinal"].as_u64()?;
+    let is_id = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.';
+    let is_letter = letter.len() == 1 && letter.bytes().all(|b| b.is_ascii_uppercase());
+    (is_letter && !site.is_empty() && site.bytes().all(is_id))
+        .then(|| format!("+field/mark {site}#{ordinal}/{letter}="))
+}
+
 /// The commands on a contact outside a field. Both open one.
 fn contact_rows(fields: &SectionView) -> [DeskLine<'_>; 2] {
     let rows = match fields {
-        SectionView::Data(section) => section.data()["rows"]
+        SectionView::Data(section) if !section.old => section.data()["rows"]
             .as_array()
             .map(|rows| (rows.len(), section.data()["record_unreadable"] == true)),
         _ => None,
@@ -187,7 +201,7 @@ fn contact_rows(fields: &SectionView) -> [DeskLine<'_>; 2] {
     [
         (
             "Mark a contact hostile (<bearing> [<band>]=hostile)",
-            "mark",
+            "mark bearing",
         ),
         ("Open fire on a contact (<bearing> [<band>])", "fire"),
     ]
