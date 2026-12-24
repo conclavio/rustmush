@@ -245,7 +245,7 @@ mod tests {
 
     use mush_core::{Flags, ObjKind};
     use mush_economy::{
-        Account, AccountId, ContractState, EconomicContract, EconomicVisibility, Obligation,
+        Account, AccountId, Amount, ContractState, EconomicContract, EconomicVisibility, Obligation,
     };
     use mush_proto::PanelFrameKind;
     use smol_str::SmolStr;
@@ -421,6 +421,118 @@ mod tests {
         Ok(())
     }
 
+    /// The business of an organization is found for each of those who may follow it and for nobody
+    /// else, and a row that is theirs twice over is there once. Whoever is named to sign for an
+    /// account finds it while a request waits for them.
+    #[test]
+    fn an_officer_and_a_signer_find_the_business_of_an_organization_once() -> TestResult {
+        let mut tw = wired_world();
+        let [officer, signer, stranger] =
+            ["Officer", "Signer", "Stranger"].map(|name| tw.spawn_player(name));
+        let mut run = |line: &str| drop(tw.run(ObjId(1), line));
+        run("@org/create Guild");
+        for power in ["post", "view"] {
+            run(&format!(
+                "@org/grant #{}=Guild economy.account.{power}",
+                officer.0
+            ));
+        }
+        let guild = tw
+            .world()
+            .module_state::<OrgStore>()
+            .and_then(|orgs| orgs.state().orgs().find(|org| org.name == "Guild"))
+            .ok_or("the guild")?;
+        let (org, scope) = (PrincipalId::Organization(guild.id), guild.root_scope);
+        let own = PrincipalId::Object(officer);
+        let between = |id: u64, parties: Vec<PrincipalId>| {
+            let mut job = contract_of(id, parties[0].clone(), ContractState::Active);
+            job.consent.parties = parties;
+            job.consent_hash = mush_economy::consent_hash(&job.issuer, &job.consent);
+            job
+        };
+        let contracts = [
+            between(1_001, vec![own.clone(), org.clone()]),
+            between(1_002, vec![org.clone()]),
+            between(1_003, vec![PrincipalId::Object(signer)]),
+        ];
+        let debts = [
+            Obligation {
+                creditor: org.clone(),
+                ..debt_of(1_001, own.clone())
+            },
+            debt_of(1_002, org.clone()),
+            debt_of(1_003, PrincipalId::Object(signer)),
+        ]
+        .map(|debt| Obligation {
+            debit_account: AccountId(1_001),
+            credit_account: AccountId(1_002),
+            ..debt
+        });
+        let mut treasury = account_of(1_001, org)?;
+        treasury.scope = Some(scope);
+        treasury.approval = Some(mush_economy::ApprovalRule {
+            threshold: Amount::ZERO,
+            policy: mush_org::ApprovalPolicy::NamedSet {
+                approvals: 1,
+                actors: [signer].into(),
+            },
+            window: None,
+        });
+        let purse = account_of(1_002, own)?;
+        let mut docs = economy_docs(&[treasury, purse], &debts, &contracts)?;
+        boot_economy(&mut tw, docs.clone())?;
+        let request = mush_economy::ApprovalRequest {
+            id: mush_economy::ApprovalRequestId(1),
+            plan_hash: [7; 32],
+            accounts: vec![AccountId(1_001)],
+            requested_by: PrincipalId::Object(officer),
+            approvals: Vec::new(),
+            decisions: Vec::new(),
+            created_at: 0,
+            expires_at: i64::MAX,
+            status: mush_economy::ApprovalStatus::Pending,
+            revision: 1,
+        };
+
+        let ids = |tw: &mut mush_testkit::TestWorld,
+                   who,
+                   list: &str|
+         -> Result<Vec<u64>, Box<dyn std::error::Error>> {
+            let args = json!({ "sections": [list] });
+            let frame = pull(tw, who, PORT_FINANCE_FEED, args).ok_or("answers")?;
+            let mut ids: Vec<u64> = rows(&frame[list])?
+                .iter()
+                .filter_map(|row| row["id"].as_u64())
+                .collect();
+            ids.sort_unstable();
+            Ok(ids)
+        };
+        for (who, list, told) in [
+            (officer, "contracts", &[1_001, 1_002][..]),
+            (officer, "obligations", &[1_001, 1_002]),
+            (officer, "accounts", &[1_001, 1_002]),
+            (signer, "contracts", &[1_003]),
+            (signer, "obligations", &[1_003]),
+            // Nothing waits for their signature yet.
+            (signer, "accounts", &[]),
+            (stranger, "contracts", &[]),
+            (stranger, "obligations", &[]),
+            (stranger, "accounts", &[]),
+        ] {
+            check_eq!(
+                (who, list, &ids(&mut tw, who, list)?[..]),
+                (who, list, told)
+            );
+        }
+        let key = mush_economy::approval_key(request.id);
+        docs.push((key, serde_json::to_value(&request)?));
+        boot_economy(&mut tw, docs)?;
+        check_eq!(ids(&mut tw, signer, "accounts")?, [1_001]);
+        check_eq!(ids(&mut tw, officer, "accounts")?, [1_001, 1_002]);
+        check_eq!(ids(&mut tw, stranger, "accounts")?, Vec::<u64>::new());
+        Ok(())
+    }
+
     /// Load the economy's records as at a boot.
     pub(crate) fn load_economy(
         tw: &mut mush_testkit::TestWorld,
@@ -428,7 +540,18 @@ mod tests {
         debts: &[Obligation],
         contracts: &[EconomicContract],
     ) -> TestResult {
-        let mut kv: Vec<(SmolStr, Value)> = Vec::new();
+        boot_economy(tw, economy_docs(accounts, debts, contracts)?)
+    }
+
+    type Docs = Vec<(SmolStr, Value)>;
+
+    /// The documents of those records.
+    fn economy_docs(
+        accounts: &[Account],
+        debts: &[Obligation],
+        contracts: &[EconomicContract],
+    ) -> Result<Docs, serde_json::Error> {
+        let mut kv = Docs::new();
         for account in accounts {
             let key = mush_economy::account_key(account.id);
             kv.push((key, serde_json::to_value(account)?));
@@ -441,6 +564,10 @@ mod tests {
             let key = mush_economy::contract_key(contract.id);
             kv.push((key, serde_json::to_value(contract)?));
         }
+        Ok(kv)
+    }
+
+    fn boot_economy(tw: &mut mush_testkit::TestWorld, kv: Docs) -> TestResult {
         let boot = mush_core::ModuleBootData {
             kv,
             ..Default::default()

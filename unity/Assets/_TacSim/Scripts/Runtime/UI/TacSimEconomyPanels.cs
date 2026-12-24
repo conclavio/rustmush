@@ -561,21 +561,6 @@ namespace TacSim.UI
         public int ParsedMindProvingRunCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.ProvingRuns.Count : 0;
         public bool HasPendingReserveFile => LatestJourneyWorkshop != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.PendingReserveFileCommand);
         public bool HasPlannedJourneyCommit => LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.CommitDepartCommand);
-        // Wave OO: Sensor Contacts & Traffic (+contacts, +order/report, @prop/envelopes)
-        private GameObject _contactsTrafficPanel;
-        private InputField _contactIdInput;
-        private InputField _contactReportRecipientInput;
-        private InputField _propEnvelopeSubjectInput;
-        private Button _contactsScanBtn;
-        private Button _contactInspectBtn;
-        private Button _contactReportBtn;
-        private Button _propEnvelopesBtn;
-        private readonly Dictionary<string, Button> _envelopeAckBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        public ParsedContactsAndTrafficDesk LatestContactsAndTraffic { get; private set; } = new ParsedContactsAndTrafficDesk();
-        public string ContactsAndTrafficSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsContactsTrafficOpen => _contactsTrafficPanel != null && _contactsTrafficPanel.activeSelf;
-        public int ParsedSensorContactCount => LatestContactsAndTraffic != null ? LatestContactsAndTraffic.Contacts.Count : 0;
-        public int ParsedPropEnvelopeCount => LatestContactsAndTraffic != null ? LatestContactsAndTraffic.Envelopes.Count : 0;
         // Wave OP: Declared Operations (@op/*)
         private GameObject _campaignForcesOpsPanel;
         private InputField _opObjectiveInput;
@@ -2002,49 +1987,6 @@ namespace TacSim.UI
         {
             if (command.Length > 0) NotifyIndustryConfirm(command);
             else ShowConfirmText("Nothing was sent. Name the draft and its saved revision, and for an update the filed number. The draft's info gives its revision.");
-        }
-
-        public void SetContactsTrafficOpen(bool open)
-        {
-            if (_contactsTrafficPanel == null) return;
-            _contactsTrafficPanel.SetActive(open);
-            UpdateIndustryVerticalLayout();
-        }
-
-        public void SetContactsTrafficInputsForTests(
-            string contactId = "",
-            string recipient = "",
-            string envSubject = "me")
-        {
-            if (_contactIdInput != null) _contactIdInput.text = contactId ?? string.Empty;
-            if (_contactReportRecipientInput != null) _contactReportRecipientInput.text = recipient ?? string.Empty;
-            if (_propEnvelopeSubjectInput != null) _propEnvelopeSubjectInput.text = envSubject ?? "me";
-        }
-
-        public bool TriggerContactsTrafficActionForTests(string action, string envelopeId = "")
-        {
-            string key = (action ?? string.Empty).Trim().ToLowerInvariant();
-            Button btn = key switch
-            {
-                "contacts_scan" => _contactsScanBtn,
-                "contact_inspect" => _contactInspectBtn,
-                "contact_report" => _contactReportBtn,
-                "prop_envelopes" => _propEnvelopesBtn,
-                "envelope_ack" => _envelopeAckBtns.TryGetValue(envelopeId ?? string.Empty, out var ab) ? ab : null,
-                _ => null
-            };
-            if (btn == null || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        private string ResolveEffectiveSensorContactId()
-        {
-            if (_contactIdInput != null && !string.IsNullOrWhiteSpace(_contactIdInput.text))
-                return _contactIdInput.text.Trim();
-            if (LatestContactsAndTraffic != null && LatestContactsAndTraffic.Contacts.Count > 0)
-                return LatestContactsAndTraffic.Contacts[0].Id;
-            return string.Empty;
         }
 
         public void SetCampaignForcesOpsOpen(bool open)
@@ -3513,8 +3455,6 @@ namespace TacSim.UI
             _stationDrivingCancelBtn = null;
             if (_journeyMindPanel != null) _journeyMindPanel.SetActive(false);
             LatestJourneyWorkshop = new ParsedJourneyAndMindWorkshopDesk();
-            if (_contactsTrafficPanel != null) _contactsTrafficPanel.SetActive(false);
-            LatestContactsAndTraffic = new ParsedContactsAndTrafficDesk();
             if (_campaignForcesOpsPanel != null) _campaignForcesOpsPanel.SetActive(false);
             LatestCampaignForcesOps = new ParsedCampaignForcesAndOpsDesk();
             _profitAdvisorOpen = false;
@@ -3921,11 +3861,6 @@ namespace TacSim.UI
             if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = string.Empty;
             _opCardActivateBtns.Clear();
             _opCardConcedeBtns.Clear();
-            ContactsAndTrafficSummarySnapshot = string.Empty;
-            if (_contactIdInput != null) _contactIdInput.text = string.Empty;
-            if (_contactReportRecipientInput != null) _contactReportRecipientInput.text = string.Empty;
-            if (_propEnvelopeSubjectInput != null) _propEnvelopeSubjectInput.text = "me";
-            _envelopeAckBtns.Clear();
             JourneyWorkshopSummarySnapshot = string.Empty;
             _mindProveScenarioIndex = 1;
             _mindProveGames = 30;
@@ -4538,12 +4473,6 @@ namespace TacSim.UI
                 var rt = _journeyMindPanel.GetComponent<RectTransform>();
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 104f), new Vector2(0f, y));
                 y -= 108f;
-            }
-            if (_contactsTrafficPanel != null && _contactsTrafficPanel.activeSelf)
-            {
-                var rt = _contactsTrafficPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
-                y -= 42f;
             }
             if (_campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf)
             {
@@ -5856,17 +5785,6 @@ namespace TacSim.UI
                     _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindProvesCommand());
                 }
             });
-            CreateButton(topRow, "Contacts", new Color(0.20f, 0.36f, 0.44f), () =>
-            {
-                bool open = !IsContactsTrafficOpen;
-                SetContactsTrafficOpen(open);
-                if (open)
-                {
-                    _emitCommand?.Invoke(TacSimEconomyParsers.FormatContactsListCommand());
-                    string envCmd = TacSimEconomyParsers.FormatPropEnvelopesCommand(_propEnvelopeSubjectInput != null ? _propEnvelopeSubjectInput.text : "me");
-                    if (!string.IsNullOrEmpty(envCmd)) _emitCommand?.Invoke(envCmd);
-                }
-            });
             CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () =>
             {
                 bool open = !IsCampaignForcesOpsOpen;
@@ -6354,36 +6272,6 @@ namespace TacSim.UI
                 _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindDoctrineCommand(TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]));
             });
             _journeyMindPanel.SetActive(false);
-
-            // Wave OO: Sensor Contacts & Traffic (+contacts, +order/report, @prop/envelopes)
-            _contactsTrafficPanel = CreatePanel(IndustryTabBody.transform, "ContactsAndTrafficPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.05f, 0.14f, 0.22f, 0.96f));
-            var ctRow = CreateRow(_contactsTrafficPanel.transform, "SensorContactsRow", -32f, -4f);
-            _contactsScanBtn = CreateButton(ctRow, "Contacts", new Color(0.16f, 0.40f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatContactsListCommand()));
-            _contactIdInput = CreateMiniInput(ctRow, "Hex Id", string.Empty);
-            _contactReportRecipientInput = CreateMiniInput(ctRow, "Recipient", string.Empty);
-            _contactInspectBtn = CreateButton(ctRow, "Inspect", new Color(0.20f, 0.38f, 0.50f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatContactInspectCommand(ResolveEffectiveSensorContactId());
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _contactReportBtn = CreateConfirmButton(
-                ctRow,
-                "Share Report",
-                "CONFIRM SEND",
-                new Color(0.16f, 0.46f, 0.38f),
-                onFirstClickPreview: () => NotifyIndustryConfirm(TacSimEconomyParsers.FormatOrderReportCommand(
-                    _contactReportRecipientInput != null ? _contactReportRecipientInput.text : string.Empty,
-                    ResolveEffectiveSensorContactId())),
-                sends: () => TacSimEconomyParsers.FormatOrderReportCommand(
-                        _contactReportRecipientInput != null ? _contactReportRecipientInput.text : string.Empty,
-                        ResolveEffectiveSensorContactId()));
-            _propEnvelopeSubjectInput = CreateMiniInput(ctRow, "Subj", "me");
-            _propEnvelopesBtn = CreateButton(ctRow, "Envelopes", new Color(0.24f, 0.34f, 0.50f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatPropEnvelopesCommand(_propEnvelopeSubjectInput != null ? _propEnvelopeSubjectInput.text : "me");
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _contactsTrafficPanel.SetActive(false);
 
             // Wave OP: Declared Operations (@op/*)
             _campaignForcesOpsPanel = CreatePanel(IndustryTabBody.transform, "CampaignForcesAndOpsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.24f, 0.96f));
@@ -8072,7 +7960,6 @@ namespace TacSim.UI
             var mindMktDesk = TacSimEconomyParsers.ParseMindMarketLines(echoLines);
             var stationDesk = TacSimEconomyParsers.ParseStationLines(echoLines);
             var journeyMindDesk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(echoLines);
-            var contactsDesk = TacSimEconomyParsers.ParseContactsAndTrafficLines(echoLines);
             var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
             ParsedIndustryOrderCount = orders.Count;
             foreach (var order in orders) _orderIsAtYard[order.OrderId] = order.IsYard;
@@ -8085,7 +7972,7 @@ namespace TacSim.UI
             var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ulong data = TacSimDrawnData.Digest(
                 orders, slotsSummary, bay, core, latestQuote, commissioned, privateAsk, wrkDesk, autoDesk,
-                mindMktDesk, stationDesk, journeyMindDesk, contactsDesk, campaignDesk, _orderIsAtYard,
+                mindMktDesk, stationDesk, journeyMindDesk, campaignDesk, _orderIsAtYard,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
                 _lastParsedDebts, _lastJobsEchoLines, LatestHistory, LatestFleetCustody, _lastPersonalMarketDesk, LatestTreasuryDesk, LatestMarketDepth,
@@ -8121,9 +8008,6 @@ namespace TacSim.UI
             _mindProvingReportNextBtn = null;
             _mindProvingCancelBtns.Clear();
             _mindProvingForgetBtns.Clear();
-            LatestContactsAndTraffic = contactsDesk;
-            ContactsAndTrafficSummarySnapshot = string.Empty;
-            _envelopeAckBtns.Clear();
             LatestCampaignForcesOps = campaignDesk;
             CampaignForcesOpsSummarySnapshot = string.Empty;
             _opCardActivateBtns.Clear();
@@ -8483,7 +8367,7 @@ namespace TacSim.UI
                     _industrySlotsLabel.text = string.Empty;
             }
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !wrkDesk.HasData && !autoDesk.HasData && !mindMktDesk.HasData && !stationDesk.HasData && !journeyMindDesk.HasData && !contactsDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen)
+            if (orders.Count == 0 && !bay.HasReport && !core.HasData && latestQuote == null && commissioned == null && privateAsk == null && !wrkDesk.HasData && !autoDesk.HasData && !mindMktDesk.HasData && !stationDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -9541,47 +9425,6 @@ namespace TacSim.UI
                         string nextCmd = pr.NextCommand;
                         _mindProvingReportNextBtn = CreateButton(prc.transform, "NEXT P", new Color(0.18f, 0.38f, 0.50f), () => _emitCommand?.Invoke(nextCmd));
                         SetRect(_mindProvingReportNextBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-6f, -4f));
-                    }
-                }
-            }
-
-            // Wave OO: Sensor Contacts / Propagation Envelopes cards
-            if (contactsDesk.HasData)
-            {
-                var rcParts = new List<string>();
-                if (contactsDesk.Contacts.Count > 0) rcParts.Add($"Contacts: {contactsDesk.Contacts.Count}");
-                if (contactsDesk.Envelopes.Count > 0) rcParts.Add($"Envelopes: {contactsDesk.Envelopes.Count}");
-                ContactsAndTrafficSummarySnapshot = string.Join(" | ", rcParts);
-
-                for (int ci = 0; ci < contactsDesk.Contacts.Count; ci++)
-                {
-                    var ct = contactsDesk.Contacts[ci];
-                    string cid = ct.Id;
-                    var cc = CreateCardRow(_industryOrderCardsRoot, $"SensorContactCard_{cid}", ct.State == "held" ? new Color(0.08f, 0.24f, 0.26f, 0.95f) : new Color(0.24f, 0.18f, 0.12f, 0.95f), 36f);
-                    var cl = CreateText(cc.transform, $"[CONTACT {cid}] {ct.State.ToUpperInvariant()} · g{ct.Generation}r{ct.Revision} · {ct.Age} · {ct.Band} · {ct.Source}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(cl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-92f, -2f));
-                    var selBtn = CreateButton(cc.transform, "SELECT", new Color(0.18f, 0.36f, 0.48f), () =>
-                    {
-                        if (_contactIdInput != null) _contactIdInput.text = cid;
-                        _emitCommand?.Invoke(ct.InspectCommand);
-                    });
-                    SetRect(selBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-86f, 4f), new Vector2(-6f, -4f));
-                }
-
-                for (int ei = 0; ei < contactsDesk.Envelopes.Count; ei++)
-                {
-                    var env = contactsDesk.Envelopes[ei];
-                    string eid = env.Id;
-                    var ec = CreateCardRow(_industryOrderCardsRoot, $"PropEnvelopeCard_{eid}", new Color(0.12f, 0.20f, 0.32f, 0.95f), 38f);
-                    string payloadPart = !string.IsNullOrEmpty(env.Payload) ? $" \"{env.Payload}\"" : string.Empty;
-                    var el = CreateText(ec.transform, $"[ENV #{eid}] {env.State} r{env.Revision} · {env.Age} · from {env.From}{payloadPart}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(el.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-96f, -2f));
-                    if (!string.IsNullOrEmpty(env.AckCommand))
-                    {
-                        string ackCmd = env.AckCommand;
-                        var ackBtn = CreateButton(ec.transform, "ACK", new Color(0.16f, 0.48f, 0.36f), () => _emitCommand?.Invoke(ackCmd));
-                        SetRect(ackBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-90f, 4f), new Vector2(-6f, -4f));
-                        _envelopeAckBtns[eid] = ackBtn;
                     }
                 }
             }
@@ -11555,7 +11398,7 @@ namespace TacSim.UI
                 // Wave QE: Interplanetary Corridor Matrix & Provisions Endurance Planner + Two-Stage Entanglement Relay Chain & Coverage Planner
                 LatestInterplanetaryCorridors = TacSimEconomyParsers.BuildInterplanetaryCorridorMatrixPlanner(tradeForIndustry);
                 var icm = LatestInterplanetaryCorridors;
-                var icmc = CreateCardRow(_industryOrderCardsRoot, "InterplanetaryCorridorsCard", icm.Status == "stores_deep_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (icm.Status == "stores_core_ready" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.36f, 0.14f, 0.14f, 0.96f)), 40f);
+                var icmc = CreateCardRow(_industryOrderCardsRoot, "InterplanetaryCorridorsCard", icm.Status == "stores_deep_ready" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (icm.Status != "stores_low" ? new Color(0.28f, 0.20f, 0.12f, 0.96f) : new Color(0.36f, 0.14f, 0.14f, 0.96f)), 40f);
                 var icml = CreateText(icmc.transform, $"[CORRIDORS: {icm.StatusLabel}] {icm.AdvisoryNote}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                 SetRect(icml.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
                 string icmChartCmd = icm.CheckChartCommand;

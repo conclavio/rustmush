@@ -329,7 +329,7 @@ namespace TacSim.Tests
                 coord.Hud.ShowLoginOverlay(false);
                 var sent = new List<string>();
                 coord.OnCommandDispatched += sent.Add;
-                void Offer() => coord.Hud.SceneIntelModal.IngestServerOutputScoped(VoidOffer, null, false, false, false, true, false);
+                void Offer() => coord.Hud.SceneIntelModal.IngestServerOutput(VoidOffer);
 
                 Offer();
                 coord.Hud.SocialModal.SetOpen(true, SocialModalTab.PartySquad);
@@ -358,40 +358,6 @@ namespace TacSim.Tests
                 Time.unscaledTime += 26f;
                 coord.ExecutePlayerCommand("+party");
                 Assert.AreEqual(3, sent.Count);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
-        public void AFine_IsPaidOnTheSecondPress_WithItsAmountOnTheButton()
-        {
-            var root = new GameObject("FineRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                hud.SceneIntelModal.SetOpen(true);
-                var sent = new List<string>();
-                hud.SceneIntelModal.OnCommandRequested += sent.Add;
-                const string restriction = "Restrictions in force:\n  Martian Republic: trade refused. It lifts on paying fine #44.";
-                hud.SceneIntelModal.IngestServerOutput("Your record:\n" + restriction, string.Empty);
-                // No amount was read: the button asks for the record again and pays nothing.
-                Click(root, "READ FINE #44");
-                CollectionAssert.Contains(sent, "+record");
-                Assert.IsFalse(sent.Exists(c => c.StartsWith("+debts/pay")));
-
-                sent.Clear();
-                hud.SceneIntelModal.IngestServerOutput(
-                    "Your record:\nProven offenses:\n" +
-                    "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).\n" +
-                    restriction, string.Empty);
-                Click(root, "PAY FINE #44 (500.00cr)");
-                CollectionAssert.IsEmpty(sent);
-                Click(root, "CONFIRM PAY #44 (500.00cr)");
-                CollectionAssert.Contains(sent, "+debts/pay #44");
             }
             finally
             {

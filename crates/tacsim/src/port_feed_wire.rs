@@ -4,7 +4,7 @@
 //! `docs/interface/08-panel-feeds.md` states the rules for a client author. A shape that more than
 //! one feed sends is made here, so that the page stays true of them all.
 
-use mush_core::{CanonicalId, ObjId, World};
+use mush_core::{CanonicalId, ObjId, World, panel_changes};
 use mush_economy::{EconomicClock, EconomicDeadline};
 use mush_market::MarketId;
 use mush_org::{MembershipStatus, OrgId, OrgStore, PrincipalId};
@@ -131,6 +131,17 @@ impl Reader {
         }
     }
 
+    /// **Everybody whose business may be the reader's**: themselves, and each organization that
+    /// could let them act for it. A list looks up what each of these has, and [`Self::share`] then
+    /// says of every row whether it is the reader's. `None` when they asked for every
+    /// organization's, which only a walk of all there is can give.
+    pub(crate) fn parties(&self, w: &World) -> Option<Vec<PrincipalId>> {
+        if self.every_organization {
+            return None;
+        }
+        Some(crate::port::owned::parties_in_reach(w, self.actor))
+    }
+
     /// The share in a thing of an organization's, where `holds` is whether the reader has the power
     /// over that very thing.
     pub(crate) fn of_organization(&self, holds: impl FnOnce() -> bool) -> Option<Share> {
@@ -186,7 +197,31 @@ impl<'a> FeedFrame<'a> {
         let here = port_of_venue_word(w, frame.venue.as_ref().map(MarketId::as_str));
         frame.stand_at(here);
         frame.put("aboard_docked_port_name", json!(aboard_docked_port));
+        frame.put_revisions(w, actor, feed, None);
         frame
+    }
+
+    /// Say how often each section asked for has changed for the reader, by the count that
+    /// `panel.changed` sends, and when that count began. `in_header` is a section that the header
+    /// itself holds, so it is in every answer.
+    pub(crate) fn put_revisions(
+        &mut self,
+        w: &World,
+        actor: ObjId,
+        feed: &str,
+        in_header: Option<&str>,
+    ) {
+        let asked = self.sections.0.iter().flatten().map(String::as_str);
+        let revisions: Map<String, Value> = asked
+            .chain(in_header)
+            .map(|name| {
+                let section = format!("{feed}/{name}");
+                let changed = panel_changes::revision(w, actor, &section);
+                (section, json!(changed))
+            })
+            .collect();
+        self.put("revisions", Value::Object(revisions));
+        self.put("started_utc", json!(panel_changes::started_utc(w, actor)));
     }
 
     /// Put a header value, sent whatever sections are asked for.
@@ -577,6 +612,26 @@ pub(crate) mod test_rig {
         Ok(hull)
     }
 
+    /// Give the yard-built `ship` a room.
+    pub(crate) fn lay_room(
+        w: &mut World,
+        ship: ObjId,
+        name: &str,
+        room: ObjId,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let store = w.module_state_mut::<TacsimStore>().ok_or("the store")?;
+        let mut held = store.yard.owned.get(ship).ok_or("her row")?.clone();
+        let crate::port::owned::Held::Present(owned) = &mut held else {
+            return Err("her row does not read".into());
+        };
+        let crate::port::owned::OwnedBody::Ship(row) = &mut owned.body else {
+            return Err("a ship".into());
+        };
+        row.rooms.insert(CanonicalId::new(name)?, room.0);
+        store.yard.owned.insert(ship, held);
+        Ok(())
+    }
+
     /// `act`, run in a staff context.
     pub(crate) fn with_ctx<T>(
         tw: &mut TestWorld,
@@ -745,7 +800,8 @@ pub(crate) mod test_rig {
                         fields.contains_key("port") || fields.contains_key("site")
                     } else if key == "venue" {
                         // A price series names only its market.
-                        fields.contains_key("port") == fields.contains_key("port_name")
+                        let place = fields.contains_key("port") || fields.contains_key("site");
+                        place == fields.contains_key("port_name")
                     } else {
                         !ends(&["_at", "_s", "_major", "_port", "_entry", "_venue"])
                             && !matches!(key.as_str(), "since" | "ts" | "utc" | "ic" | "secs")
@@ -873,7 +929,7 @@ mod tests {
             ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
-                "license rigs claims salvage open_fields active_fields tickets notes",
+                "license rigs stations claims salvage open_fields active_fields tickets notes",
             ),
             (
                 "port.network",

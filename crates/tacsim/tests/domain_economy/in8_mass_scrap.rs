@@ -46,14 +46,14 @@ use crate::site_record_rig::{staff, staff_member};
 
 const STICKNEY: &str = "stickney_port";
 
-fn unit(rig: &Rig, hull: ObjId) -> mush_tactics::TacticalUnit {
+pub(crate) fn unit(rig: &Rig, hull: ObjId) -> mush_tactics::TacticalUnit {
     mush_tactics::module::unit_of(rig.tw.world(), hull)
         .cloned()
         .expect("a unit")
 }
 
 /// Staff damage through the unit's one plan path.
-fn damage(rig: &mut Rig, hull: ObjId, ops: Vec<UnitMutationOp>) {
+pub(crate) fn damage(rig: &mut Rig, hull: ObjId, ops: Vec<UnitMutationOp>) {
     let u = unit(rig, hull);
     let plan = UnitMutationPlan::new(ops, Some(u.revision()), None).expect("a plan");
     staff_hand(rig, |ctx| {
@@ -83,7 +83,7 @@ fn dent(rig: &mut Rig, hull: ObjId, mut points: i64) {
 }
 
 /// Staff put `who` in `room`: into a hull's interior space, or into a plain port room.
-fn put(rig: &mut Rig, who: ObjId, room: ObjId, interior: bool) {
+pub(crate) fn put(rig: &mut Rig, who: ObjId, room: ObjId, interior: bool) {
     staff_hand(rig, |ctx| {
         if interior {
             mush_sim::place_interior(ctx, who, room, None).expect("into the space");
@@ -139,7 +139,7 @@ pub(crate) fn record(rig: &Rig, hull: ObjId) -> tacsim::port::bay_work::BayHull 
 }
 
 /// A command, its submissions landed, then fires until `hull`'s record owes nothing.
-fn settled(rig: &mut Rig, who: ObjId, line: &str, hull: ObjId) -> String {
+pub(crate) fn settled(rig: &mut Rig, who: ObjId, line: &str, hull: ObjId) -> String {
     let out = run(&mut rig.tw, who, line);
     let queued = drain(&mut rig.tw);
     land_all(rig, &queued);
@@ -232,7 +232,7 @@ fn spare_of(rig: &Rig, schema: &str, except: &[ObjId]) -> ObjId {
 }
 
 /// `hull` titled to `pilot` by staff.
-fn title_to(rig: &mut Rig, hull: ObjId, pilot: ObjId) {
+pub(crate) fn title_to(rig: &mut Rig, hull: ObjId, pilot: ObjId) {
     let moved = run(
         &mut rig.tw,
         GOD,
@@ -250,7 +250,7 @@ fn title_to(rig: &mut Rig, hull: ObjId, pilot: ObjId) {
 
 /// **The captain's Dray-P at Ceres with a titled spare escort in its bay, and a titled heavy**
 /// (IN.1's seed: the heavy has no `logistics`, so staff put it in the bay at Stickney).
-fn two_titled_hulls(rig: &mut Rig) -> (ObjId, HullRow, ObjId, ObjId) {
+pub(crate) fn two_titled_hulls(rig: &mut Rig) -> (ObjId, HullRow, ObjId, ObjId) {
     let (pilot, row) = prospector(rig, "Pilot", 1, "Salt Moth");
     mint(rig, pilot);
     at_counter(rig, pilot);

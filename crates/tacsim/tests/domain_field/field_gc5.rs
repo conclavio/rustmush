@@ -20,12 +20,13 @@
 //! the pilot's crew record is the field's own check-in.
 
 use mush_core::ObjId;
+use serde_json::{Value, json};
 use tacsim::port::tv::TvLeaseStatus;
 use tacsim::surface::site_record::{KnownItem, KnownWhat};
 
 use crate::driving_rig::{
-    AHUNA, act_go, command, finish, hold_pool, launched, on_pad, on_pad_as, port_map, ramp_at, run,
-    seed_pool, stocked_tuned, store, to_cell,
+    AHUNA, act_go, command, finish, hold_pool, launched, map_frame, on_pad, on_pad_as, port_map,
+    ramp_at, run, seed_pool, stocked_tuned, store, to_cell,
 };
 use crate::field_gc4::{powerless, seconds_until, towing};
 use crate::field_host_rig::{second, site_record, tune};
@@ -158,7 +159,19 @@ fn gc5_a_casualty_left_behind_is_found_by_a_scan_and_brought_home() {
 
     // The pickup (Q-36-19): the crate's goods go from the spoil into the hopper.
     to_cell(&mut rig, wingman, crate_at);
+    // The map has the number that the command takes, and none for the wreck beside it: no line tells
+    // the captain whose it is (doc 53c, CL.26).
+    let map = map_frame(&mut rig, a, json!({ "view": "site" }));
+    let ground = map["site"]["ground"].as_array().expect("the ground");
+    let number = |what: &str| {
+        let row = ground.iter().find(|row| row["what"] == what);
+        row.unwrap_or_else(|| panic!("no {what}: {ground:?}"))["number"].clone()
+    };
+    assert_eq!(number("casualty"), Value::Null);
+    let named = format!("+tv/2 pickup {}", number("cargo"));
+    let named = run(&mut rig.tw, a, &named);
     let preview = run(&mut rig.tw, a, "+tv/2 pickup");
+    assert_eq!(named, preview);
     assert!(
         preview.contains("can take a crate of 2 metal_ore aboard"),
         "{preview}"
@@ -281,15 +294,12 @@ fn gc5_a_lease_rig_out_28_days_is_written_off_and_handed_back_when_loaded() {
         done,
         "written off: IC now {} (left {left}, bar {bar}), leases {:?}, units {:?}",
         rig.tw.world().world_ic_now().at,
-        store(&rig.tw)
-            .tv_leases_on(escort)
-            .cloned()
-            .collect::<Vec<_>>(),
+        store(&rig.tw).tv_lease_last_on(escort),
         units
     );
     let ended = store(&rig.tw)
-        .tv_leases_on(escort)
-        .find(|record| record.lease == lease.lease)
+        .tv_lease_last_on(escort)
+        .filter(|record| record.lease == lease.lease)
         .cloned()
         .expect("the record");
     assert_eq!(ended.status, TvLeaseStatus::Returned);

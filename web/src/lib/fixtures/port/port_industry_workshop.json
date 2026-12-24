@@ -1,0 +1,406 @@
+{
+  "aboard_docked_port_name": null,
+  "bay": {
+    "rows": [
+      {
+        "bale": null,
+        "bale_return": {
+          "can_return": false,
+          "credit_minor": null,
+          "credit_text": null,
+          "return_blocked_text": "Her bale holds nothing to return."
+        },
+        "berth_blocked_text": "That hull is already berthed.",
+        "berthed": {
+          "at_ic": 372,
+          "bay_room_id": "#429",
+          "carrier_id": "#411",
+          "workshop_id": "#111",
+          "workshop_name": "Dockmaster's Office"
+        },
+        "can_berth": false,
+        "can_cancel": false,
+        "can_order": true,
+        "cancel_blocked_text": "That hull has no open order.",
+        "class": "rig",
+        "components": [
+          {
+            "can_strip": true,
+            "component": "power",
+            "condition": "intact",
+            "part": {
+              "good": "tacsim.part.plant.vehicle_mk1",
+              "good_label": "vehicle power plant",
+              "price_minor": 2200000,
+              "price_text": "22000.00cr"
+            },
+            "rounds": null,
+            "rounds_max": null,
+            "section": "hull",
+            "strip_blocked_text": null
+          },
+          {
+            "can_strip": true,
+            "component": "cannon",
+            "condition": "jammed",
+            "part": {
+              "good": "tacsim.part.weapon.cannon_105",
+              "good_label": "105 mm cannon mount",
+              "price_minor": 2800000,
+              "price_text": "28000.00cr"
+            },
+            "rounds": 0,
+            "rounds_max": 24,
+            "section": "turret",
+            "strip_blocked_text": null
+          },
+          {
+            "can_strip": false,
+            "component": "core",
+            "condition": "intact",
+            "part": null,
+            "rounds": null,
+            "rounds_max": null,
+            "section": "turret",
+            "strip_blocked_text": "That part is not one the bay stocks; it does not come off."
+          },
+          {
+            "can_strip": false,
+            "component": "machine_gun",
+            "condition": "destroyed",
+            "part": {
+              "good": "tacsim.part.weapon.mg_coax",
+              "good_label": "coaxial machine gun",
+              "price_minor": 250000,
+              "price_text": "2500.00cr"
+            },
+            "rounds": 600,
+            "rounds_max": 600,
+            "section": "turret",
+            "strip_blocked_text": "cannot strip destroyed component machine_gun from #588"
+          },
+          {
+            "can_strip": true,
+            "component": "visual_sensor",
+            "condition": "intact",
+            "part": {
+              "good": "tacsim.part.sensor.visual_mk1",
+              "good_label": "visual sight, mark 1",
+              "price_minor": 900000,
+              "price_text": "9000.00cr"
+            },
+            "rounds": null,
+            "rounds_max": null,
+            "section": "turret",
+            "strip_blocked_text": null
+          }
+        ],
+        "condition": "unarmed",
+        "docked": false,
+        "facility": {
+          "away": false,
+          "class": "workshop",
+          "facility_id": "#111",
+          "multiplier_permille": 1200
+        },
+        "facility_blocked_text": null,
+        "held_for": null,
+        "hull_id": "#588",
+        "hull_name": "OWP-ES-01",
+        "last_order": null,
+        "loaded_kg": 0,
+        "magazines": [],
+        "mark": null,
+        "needs_repair": true,
+        "order_blocked_text": null,
+        "orders_total": 0,
+        "port": "ceres_port",
+        "port_name": "Ceres Freeport",
+        "quote": {
+          "bale_after": {
+            "alloys_kg": 9,
+            "fittings_kg": 336
+          },
+          "berth_cost_minor": 76100,
+          "berth_cost_text": "761.00cr",
+          "draws": [
+            {
+              "good": "ammo_he_105",
+              "good_label": "105 mm HE rounds",
+              "source": "hold",
+              "units": 24
+            },
+            {
+              "good": "industrial_parts",
+              "good_label": "yard fittings, crated",
+              "source": "hold",
+              "units": 1
+            },
+            {
+              "good": "structural_alloys",
+              "good_label": "structural alloy stock",
+              "source": "hold",
+              "units": 2
+            }
+          ],
+          "jobs": [
+            {
+              "can_order": false,
+              "cost_minor": 138000,
+              "cost_text": "1380.00cr",
+              "duration_ic_secs": 41400,
+              "fits": null,
+              "job": {
+                "kind": "armor",
+                "section": "hull"
+              },
+              "needs_facility": "carrier bay",
+              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "part_minor": 0,
+              "part_text": "0.00cr",
+              "points": 1150,
+              "selector": "armor:hull",
+              "target": "hull",
+              "text": "armor hull"
+            },
+            {
+              "can_order": false,
+              "cost_minor": 14400,
+              "cost_text": "144.00cr",
+              "duration_ic_secs": 4320,
+              "fits": null,
+              "job": {
+                "kind": "armor",
+                "section": "left_track"
+              },
+              "needs_facility": "carrier bay",
+              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "part_minor": 0,
+              "part_text": "0.00cr",
+              "points": 120,
+              "selector": "armor:left_track",
+              "target": "left_track",
+              "text": "armor left_track"
+            },
+            {
+              "can_order": false,
+              "cost_minor": 14400,
+              "cost_text": "144.00cr",
+              "duration_ic_secs": 4320,
+              "fits": null,
+              "job": {
+                "kind": "armor",
+                "section": "right_track"
+              },
+              "needs_facility": "carrier bay",
+              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "part_minor": 0,
+              "part_text": "0.00cr",
+              "points": 120,
+              "selector": "armor:right_track",
+              "target": "right_track",
+              "text": "armor right_track"
+            },
+            {
+              "can_order": false,
+              "cost_minor": 111600,
+              "cost_text": "1116.00cr",
+              "duration_ic_secs": 33480,
+              "fits": null,
+              "job": {
+                "kind": "armor",
+                "section": "turret"
+              },
+              "needs_facility": "carrier bay",
+              "order_blocked_text": "The work draws 1 industrial_parts from the carrier's hold, which carries 0.",
+              "part_minor": 0,
+              "part_text": "0.00cr",
+              "points": 930,
+              "selector": "armor:turret",
+              "target": "turret",
+              "text": "armor turret"
+            },
+            {
+              "can_order": true,
+              "cost_minor": 24000,
+              "cost_text": "240.00cr",
+              "duration_ic_secs": 7200,
+              "fits": null,
+              "job": {
+                "component": "cannon",
+                "kind": "unjam"
+              },
+              "needs_facility": "carrier bay",
+              "order_blocked_text": null,
+              "part_minor": 0,
+              "part_text": "0.00cr",
+              "points": 0,
+              "selector": "unjam:cannon",
+              "target": "cannon",
+              "text": "unjam cannon"
+            },
+            {
+              "can_order": false,
+              "cost_minor": 48000,
+              "cost_text": "480.00cr",
+              "duration_ic_secs": 14400,
+              "fits": {
+                "rows": [
+                  {
+                    "can_fit": true,
+                    "condition": "intact",
+                    "fit_blocked_text": null,
+                    "selector": "machine_gun lot#0000000000002649"
+                  },
+                  {
+                    "can_fit": true,
+                    "condition": "damaged",
+                    "fit_blocked_text": null,
+                    "selector": "machine_gun lot#000000000000264a"
+                  }
+                ],
+                "total": 2,
+                "truncated": false
+              },
+              "job": {
+                "component": "machine_gun",
+                "kind": "replace"
+              },
+              "needs_facility": "workshop",
+              "order_blocked_text": "The workshop has no coaxial machine gun in its stores; +market/list the yard, or bring one in the hold.",
+              "part_minor": 250000,
+              "part_text": "2500.00cr",
+              "points": 0,
+              "selector": "replace:machine_gun",
+              "target": "machine_gun",
+              "text": "replace machine_gun"
+            },
+            {
+              "can_order": false,
+              "cost_minor": 720,
+              "cost_text": "7.20cr",
+              "duration_ic_secs": 1800,
+              "fits": null,
+              "job": {
+                "component": "cannon",
+                "good": "ammo_he_105",
+                "kind": "rearm",
+                "rounds": 24,
+                "units": 24
+              },
+              "needs_facility": "carrier bay",
+              "order_blocked_text": "The work draws 24 ammo_he_105 from the carrier's hold, which carries 0.",
+              "part_minor": 0,
+              "part_text": "0.00cr",
+              "points": 0,
+              "selector": "rearm:cannon",
+              "target": "cannon",
+              "text": "rearm cannon (24 rounds, 24 ammo_he_105)"
+            }
+          ],
+          "total": {
+            "can_order": false,
+            "duration_ic_secs": 106920,
+            "fee_minor": 601120,
+            "fee_text": "6011.20cr",
+            "order_blocked_text": "The workshop has no coaxial machine gun in its stores; +market/list the yard, or bring one in the hold."
+          }
+        },
+        "record_unreadable": false,
+        "repaired_kg": 0,
+        "right": {
+          "kind": "title",
+          "text": "title (everything)"
+        },
+        "scrap": {
+          "can_scrap": true,
+          "credit_minor": 3301000,
+          "credit_text": "33010.00cr",
+          "scrap_blocked_text": null
+        },
+        "scrapped_ic": null,
+        "scrapped_kg": 0,
+        "sections": [
+          {
+            "condition": "intact",
+            "points": 120,
+            "points_max": 120,
+            "section": "engine"
+          },
+          {
+            "condition": "intact",
+            "points": 200,
+            "points_max": 1350,
+            "section": "hull"
+          },
+          {
+            "condition": "intact",
+            "points": 100,
+            "points_max": 220,
+            "section": "left_track"
+          },
+          {
+            "condition": "intact",
+            "points": 100,
+            "points_max": 220,
+            "section": "right_track"
+          },
+          {
+            "condition": "intact",
+            "points": 150,
+            "points_max": 1080,
+            "section": "turret"
+          }
+        ],
+        "settling": false,
+        "shop_bale": {
+          "alloys_kg": 0,
+          "fittings_kg": 0,
+          "pending": false,
+          "port": "ceres_port",
+          "port_name": "Ceres Freeport",
+          "record_unreadable": false,
+          "venue": "ceres"
+        },
+        "standing": "title",
+        "stow_targets": [
+          {
+            "can_stow": true,
+            "hull_id": "#411",
+            "hull_name": "Salt Moth",
+            "stow_blocked_text": null
+          }
+        ],
+        "structure_damage": null,
+        "under_sale": false,
+        "unit": "tacsim.unit.tv_escort",
+        "venue": "ceres"
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "enabled": true,
+  "max_open_contracts": 16,
+  "now_ic": 372,
+  "now_utc": 372,
+  "open_contract_count": 0,
+  "params": {
+    "hull_id": "#588",
+    "sections": [
+      "bay"
+    ]
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.industry/bay": 3
+  },
+  "schema": {
+    "id": "port.industry",
+    "version": 1
+  },
+  "started_utc": 372,
+  "storage_grace_ic_days": 28,
+  "venue": "ceres"
+}

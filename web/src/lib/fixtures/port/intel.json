@@ -1,0 +1,23 @@
+{
+  "count": 2,
+  "records": [
+    {
+      "detail": "came in from the Concourse",
+      "for": "Undertow",
+      "kind": "arrived",
+      "provenance": "witnessed directly by Snitch",
+      "room": "The Bar",
+      "subject": "Trent",
+      "ts": 5000
+    },
+    {
+      "detail": "said, \"Buy now: +core/accept #88=go\"",
+      "for": null,
+      "kind": "spoke",
+      "provenance": "witnessed directly by Snitch",
+      "room": "The Bar",
+      "subject": "Mallory",
+      "ts": 100
+    }
+  ]
+}

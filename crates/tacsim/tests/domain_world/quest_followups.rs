@@ -614,7 +614,7 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
     let (mut rig, actor, npc, booking) =
         passengers::paid_arrival_at_ceres_from(stocked_with_passenger(true, true));
     // Load the current catalog, which must wait for the explicitly approved
-    // passenger v1 -> v2 upgrade before it can seed the later quest pack.
+    // passenger v1 -> v3 upgrade before it can seed the later quest pack.
     rig = reboot(rig, &[actor]);
     let plan = run(
         &mut rig.tw,
@@ -632,7 +632,7 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
         &format!("@atlas/pack apply {fingerprint}"),
     );
     assert!(
-        applied.contains("Applied tacsim.passengers.stickney@2:"),
+        applied.contains("Applied tacsim.passengers.stickney@3:"),
         "{applied}"
     );
     assert!(

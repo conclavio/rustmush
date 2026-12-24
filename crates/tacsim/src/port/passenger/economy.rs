@@ -53,12 +53,14 @@ fn account_valid(account: &Account, npc: ObjId, def: &TravellerDef) -> bool {
         && account.credit == CreditPolicy::forbid()
         && account.approval.is_none()
 }
-/// Discover the retained one-shot funding obligation, never infer a fresh seed from balance.
+/// Discover the retained one-shot funding obligation, never infer a fresh seed from balance. It is
+/// settled for most of its life, and the traveler is its creditor.
 pub fn purse(w: &World, npc: ObjId, def: &TravellerDef) -> Option<AccountId> {
     let (debit, faucet) = treasury(w, def)?;
     let store = w.module_state::<EconomyStore>()?;
     let ns = namespace(def);
-    let mut seeds = store.snapshot().obligations().filter(
+    let traveler = PrincipalId::Object(npc);
+    let mut seeds = store.snapshot().obligations_of(&traveler, true).filter(
         |o| matches!(&o.cause,ObligationCause::Ruleset{namespace} if namespace.as_str()==ns),
     );
     let seed = seeds.next()?;

@@ -47,8 +47,9 @@ use mush_tactics::field_ops::{
 use smol_str::SmolStr;
 
 use super::act::{self, LotMint, OwedAct, OwedKind, PartProvenance};
-use super::{Act, BayHull, FacilityClass, NO_RIGHT, SETTLING, permits, record_of, right_of};
+use super::{Act, BayHull, FacilityClass, NO_RIGHT, SETTLING, permits, record_of, right_in};
 use crate::port::market::PortCapacity;
+use crate::port_tick::Reads;
 use crate::store::put_bay_hull;
 
 /// The bulk good scrap's structural mass becomes (Q-36-39).
@@ -60,8 +61,14 @@ pub const SCRAP_GRADE: u8 = 50;
 
 /// The record, a berthed workshop hull with no open order, no owed act and no scrapping, and
 /// the actor standing in its workshop with `act` in their right.
-fn ready(ctx: &mut Ctx<'_>, hull: ObjId, act: Act) -> Result<(BayHull, super::Facility), String> {
-    let record = record_of(ctx.w, hull).map_err(str::to_owned)?;
+fn ready(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    act: Act,
+) -> Result<(BayHull, super::Facility), String> {
+    let w = ctx.world();
+    let record = record_of(w, hull).map_err(str::to_owned)?;
     if record.open().is_some() {
         return Err(super::HELD_OPEN.to_owned());
     }
@@ -73,19 +80,19 @@ fn ready(ctx: &mut Ctx<'_>, hull: ObjId, act: Act) -> Result<(BayHull, super::Fa
     }
     // Doc 48 cut EX.2 (Q-48-52): no bait-and-strip; a hull being sold is neither stripped
     // nor broken up.
-    if super::under_sale(ctx.w, hull) {
+    if super::under_sale(w, hull) {
         return Err(super::UNDER_SALE.to_owned());
     }
-    let facility = super::facility_of(ctx.w, hull)?;
+    let facility = super::facility_of(w, hull)?;
     if facility.class != FacilityClass::Workshop {
         return Err(
             "Parts come off and hulls are broken up in a workshop; berth her first.".into(),
         );
     }
-    if ctx.w.get(ctx.actor).and_then(|o| o.location) != Some(facility.room) {
+    if w.get(actor).and_then(|o| o.location) != Some(facility.room) {
         return Err("That is done in the workshop the hull stands in.".to_owned());
     }
-    let right = right_of(ctx, hull).ok_or(NO_RIGHT)?;
+    let right = right_in(ctx, actor, hull).ok_or(NO_RIGHT)?;
     if !permits(right, act) {
         return Err(match act {
             Act::Scrap => "Only the hull's title holder may scrap it.".to_owned(),
@@ -94,7 +101,7 @@ fn ready(ctx: &mut Ctx<'_>, hull: ObjId, act: Act) -> Result<(BayHull, super::Fa
     }
     // Doc 36a P1-2: the lots go into the hold of the carrier she came off, which must still
     // serve her — never a salvor's hold after the claim is vacated.
-    super::berth_stands(ctx, ctx.actor, &record)?;
+    super::berth_stands(ctx, actor, &record)?;
     Ok((record, facility))
 }
 
@@ -108,13 +115,13 @@ fn ready(ctx: &mut Ctx<'_>, hull: ObjId, act: Act) -> Result<(BayHull, super::Fa
 ///
 /// The refusal, as a sentence carrying the hold's own line.
 fn hold_takes(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     vault: VaultId,
     lots: &[LotMint],
     rounds: &[act::GoodUnits],
 ) -> Result<(), String> {
     let endpoint = EndpointRef(vault);
-    let Some(plan) = PortCapacity.plan(ctx.w, endpoint) else {
+    let Some(plan) = PortCapacity.plan(ctx.world(), endpoint) else {
         return Ok(());
     };
     let mut bulk: BTreeMap<CanonicalId, u64> = BTreeMap::new();
@@ -219,70 +226,16 @@ fn provenance(
 ///
 /// The refusal, as a sentence; nothing is written on any.
 pub fn strip(ctx: &mut Ctx<'_>, hull: ObjId, part: &str) -> Result<LotId, String> {
-    let (record, facility) = ready(ctx, hull, Act::Strip)?;
-    let vault = super::source_hold(ctx.w, hull, &facility)?;
-    let (before, spec, anatomy) = super::unit_parts(ctx.w, hull)?;
-    let part = part.trim();
-    let slot = before
-        .components()
-        .map(|(id, _)| id.clone())
-        .find(|id| id.as_str() == part || id.as_str().ends_with(&format!(".{part}")))
-        .ok_or("That hull has no such part.")?;
-    let definition = before
-        .component(&slot)
-        .map(|c| c.definition.clone())
-        .ok_or("That hull has no such part.")?;
-    let part_row = crate::hardware::bay::part_of(ctx.w, &definition)
-        .ok_or("That part is not one the bay stocks; it does not come off.")?;
-    let at_ic = ctx.w.world_ic_now().at;
-    let (after, _, stripped) = WorkshopBook::new()
-        .strip_component(
-            &before,
-            &anatomy,
-            &slot,
-            ctx.actor,
-            &StripAuthorization::BayOrWorkshop {
-                custody: CustodyTitleStatus::ResolvedTitle { owner: ctx.actor },
-                has_explicit_owner_permission: true,
-            },
-            None,
-            at_ic,
-        )
-        .map_err(|e| e.to_string())?;
-    // The change is checked here and written when the mint lands (`land_mint`).
-    mush_tactics::field_ops::ic_condition_plan(
-        &before,
-        &after,
-        None,
-        Some(SmolStr::new_static("tacsim.bay.strip")),
-    )
-    .map_err(|e| e.to_string())?
-    .ok_or("Nothing came off.")?;
-    let act_no = super::next_act(ctx, &record);
-    let lot = act::lot_id(hull, act_no, 0)?;
-    let condition = stripped.condition;
-    let row = LotMint {
-        lot,
-        commodity: part_row.commodity,
-        quantity: 1,
-        grade: crate::hardware::bay::part_grade(condition == ComponentCondition::Intact),
-        part: Some(provenance(
-            lot,
-            &before,
-            &slot,
-            part_row.row,
-            condition,
-            ctx.actor,
-            at_ic,
-            false,
-        )),
-    };
-    // 48e review rounds:G12 (A-14: salvage conserves rounds) & HIGH-53: compute the part's whole
-    // units of rounds before the capacity pre-check so the hold's room counts both the part and
-    // its rounds together.
-    let rounds = stripped_rounds(ctx.w, &before, &spec, &anatomy, &slot);
-    hold_takes(ctx, vault, std::slice::from_ref(&row), &rounds)?;
-    let mut record = record;
+    let bench = strip_gate(ctx, ctx.actor, hull)?;
+    let Stripping {
+        act_no,
+        row,
+        rounds,
+    } = plan_strip(ctx, ctx.actor, hull, &bench, part)?;
+    let lot = row.lot;
+    let StripBench {
+        mut record, vault, ..
+    } = bench;
     // Doc 41 §4.6: a lot that comes off under a pending claim is listed under it, so the claim's
     // vacate flags it. Dormant on the ruled rights table (a salvor never strips, Q-36-33): no
     // path strips under a claim yet.
@@ -308,6 +261,135 @@ pub fn strip(ctx: &mut Ctx<'_>, hull: ObjId, part: &str) -> Result<LotId, String
         (vec![row], rounds, None),
     );
     Ok(lot)
+}
+
+/// **A hull that parts come off**, before the part is named.
+pub(crate) struct StripBench {
+    record: BayHull,
+    /// The hold that takes them.
+    vault: VaultId,
+    unit: mush_tactics::TacticalUnit,
+    spec: crate::definitions::UnitSpec,
+    anatomy: mush_tactics::field_ops::UnitAnatomyProfile,
+}
+
+/// **Whether `actor` may take any part off `hull` now**: the first half of [`strip`]'s refusals.
+/// [`plan_strip`] has the rest.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn strip_gate(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+) -> Result<StripBench, String> {
+    let (record, facility) = ready(ctx, actor, hull, Act::Strip)?;
+    let vault = super::source_hold(ctx.world(), hull, &facility)?;
+    let (unit, spec, anatomy) = super::unit_parts(ctx.world(), hull)?;
+    Ok(StripBench {
+        record,
+        vault,
+        unit,
+        spec,
+        anatomy,
+    })
+}
+
+/// **What taking one part off lays in the hold.**
+pub(crate) struct Stripping {
+    act_no: u32,
+    /// The part's lot.
+    row: LotMint,
+    /// The rounds that come off with it.
+    rounds: Vec<act::GoodUnits>,
+}
+
+/// **Whether `part` comes off now**: the second half of [`strip`]'s refusals.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn plan_strip(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+    bench: &StripBench,
+    part: &str,
+) -> Result<Stripping, String> {
+    let w = ctx.world();
+    let StripBench {
+        record,
+        vault,
+        unit: before,
+        spec,
+        anatomy,
+    } = bench;
+    let part = part.trim();
+    let slot = before
+        .components()
+        .map(|(id, _)| id.clone())
+        .find(|id| id.as_str() == part || id.as_str().ends_with(&format!(".{part}")))
+        .ok_or("That hull has no such part.")?;
+    let definition = before
+        .component(&slot)
+        .map(|c| c.definition.clone())
+        .ok_or("That hull has no such part.")?;
+    let part_row = crate::hardware::bay::part_of(w, &definition)
+        .ok_or("That part is not one the bay stocks; it does not come off.")?;
+    let at_ic = w.world_ic_now().at;
+    let (after, _, stripped) = WorkshopBook::new()
+        .strip_component(
+            before,
+            anatomy,
+            &slot,
+            actor,
+            &StripAuthorization::BayOrWorkshop {
+                custody: CustodyTitleStatus::ResolvedTitle { owner: actor },
+                has_explicit_owner_permission: true,
+            },
+            None,
+            at_ic,
+        )
+        .map_err(|e| e.to_string())?;
+    // The change is checked here and written when the mint lands (`land_mint`).
+    mush_tactics::field_ops::ic_condition_plan(
+        before,
+        &after,
+        None,
+        Some(SmolStr::new_static("tacsim.bay.strip")),
+    )
+    .map_err(|e| e.to_string())?
+    .ok_or("Nothing came off.")?;
+    let act_no = super::next_act(ctx, record);
+    let lot = act::lot_id(hull, act_no, 0)?;
+    let condition = stripped.condition;
+    let row = LotMint {
+        lot,
+        commodity: part_row.commodity,
+        quantity: 1,
+        grade: crate::hardware::bay::part_grade(condition == ComponentCondition::Intact),
+        part: Some(provenance(
+            lot,
+            before,
+            &slot,
+            part_row.row,
+            condition,
+            actor,
+            at_ic,
+            false,
+        )),
+    };
+    // 48e review rounds:G12 (A-14: salvage conserves rounds) & HIGH-53: compute the part's whole
+    // units of rounds before the capacity pre-check so the hold's room counts both the part and
+    // its rounds together.
+    let rounds = stripped_rounds(w, before, spec, anatomy, &slot);
+    hold_takes(ctx, *vault, std::slice::from_ref(&row), &rounds)?;
+    Ok(Stripping {
+        act_no,
+        row,
+        rounds,
+    })
 }
 
 /// **The rounds a stripped `slot` holds, as whole units of its munitions good** (48e review
@@ -461,14 +543,16 @@ fn references(w: &mush_core::World, hull_minor: u64) -> super::scrap::References
 /// **Settle or owe** a scrap's or a return's matter and its sale: with nothing to mint it lands
 /// now; otherwise the shop bale is held for this act and the mint into the holder's scrap vault
 /// is owed with its settlement.
-#[allow(clippy::too_many_arguments)]
 fn settle_or_owe(
     ctx: &mut Ctx<'_>,
-    record: BayHull,
-    (act_no, why): (u32, &str),
-    shop: super::ShopBale,
-    lots: Vec<LotMint>,
-    settle: super::scrap::Settlement,
+    Buying {
+        record,
+        act_no,
+        shop,
+        lots,
+        settle,
+    }: Buying,
+    why: &str,
 ) {
     let hull = record.hull;
     if lots.is_empty() {
@@ -501,27 +585,78 @@ fn settle_or_owe(
 /// # Errors
 ///
 /// The refusal, as a sentence; nothing is written on any.
-#[allow(clippy::too_many_lines)]
 pub fn scrap(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Scrapped, String> {
-    let (mut record, facility) = ready(ctx, hull, Act::Scrap)?;
-    let (stores, (operator, operator_account), shop, venue) = buyer(ctx.w, &facility)?;
+    let ScrapPlan {
+        mut buying,
+        change,
+        scrapped,
+    } = plan_scrap(ctx, ctx.actor, hull)?;
+    // Doc 48 cut EX.3: the holder's scrap vault, opened (or found) once nothing refuses.
+    let vault = super::scrap::open_scrap_vault(ctx, ctx.actor, &buying.settle.venue)?;
+    buying.settle.vault = vault.0;
+    if buying.lots.is_empty() {
+        // Nothing to lay in the stores: the hull is broken up now.
+        if let Some(change) = change {
+            mush_tactics::module::apply_plan(ctx, hull, &change).map_err(|e| e.to_string())?;
+        }
+        buying.record.scrapped_ic = Some(ctx.w.world_ic_now().at);
+        buying.record.berth = None;
+        put_bay_hull(ctx, &buying.record);
+    }
+    // Otherwise the breaking-up and the credit land with the mint (`land_mint`); the hull
+    // stands berthed and whole, and the shop bale held, until then.
+    settle_or_owe(ctx, buying, "scrap");
+    Ok(scrapped)
+}
+
+/// **What the workshop takes in and pays for**, worked out before anything is written.
+pub(crate) struct Buying {
+    record: BayHull,
+    act_no: u32,
+    /// The workshop's shop bale, as it stands.
+    shop: super::ShopBale,
+    /// The matter minted for the holder to sell.
+    lots: Vec<LotMint>,
+    /// The sale. Its `vault` is 0 until the command has opened the holder's.
+    settle: super::scrap::Settlement,
+}
+
+/// **What breaking a hull up comes to.**
+pub(crate) struct ScrapPlan {
+    buying: Buying,
+    /// The hull's change, when her unit has one.
+    change: Option<mush_tactics::UnitMutationPlan>,
+    /// What the holder is told and paid.
+    pub scrapped: Scrapped,
+}
+
+/// **What scrapping `hull` would come to for `actor` now, and why not**: [`scrap`]'s gate.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn plan_scrap(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> Result<ScrapPlan, String> {
+    let w = ctx.world();
+    let (record, facility) = ready(ctx, actor, hull, Act::Scrap)?;
+    let (stores, (operator, operator_account), shop, venue) = buyer(w, &facility)?;
     // The holder is paid on the board, into their own account.
-    holder_account(ctx.w, ctx.actor)?;
-    let (before, _, anatomy) = super::unit_parts(ctx.w, hull)?;
-    let at_ic = ctx.w.world_ic_now().at;
+    holder_account(w, actor)?;
+    let (before, _, anatomy) = super::unit_parts(w, hull)?;
+    let at_ic = w.world_ic_now().at;
     let assessment = assess_tactical_unit(&before, &anatomy);
     let (after, _) = WorkshopBook::new()
         .scrap_hull(
             &before,
             &anatomy,
-            ctx.actor,
-            &CustodyTitleStatus::ResolvedTitle { owner: ctx.actor },
+            actor,
+            &CustodyTitleStatus::ResolvedTitle { owner: actor },
             false,
             at_ic,
         )
         .map_err(|e| e.to_string())?;
     // Doc 39 cut IN.8 (§4.6): the yield at the design's own figures, over its structural cells.
-    let budget = crate::definitions::mass::hull_budget(ctx.w, hull);
+    let budget = crate::definitions::mass::hull_budget(w, hull);
     let yield_kg = budget.as_ref().map_or(0, |(_, budget)| {
         budget.scrap_yield_kg(super::scrap::surviving_points(&before))
     });
@@ -533,8 +668,7 @@ pub fn scrap(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Scrapped, String> {
         .with_multiplier_permille(facility.multiplier_permille)
         .map_err(|e| e.to_string())?
         .labor_cost_replace_component;
-    let goods = ctx
-        .w
+    let goods = w
         .module_state::<crate::store::TacsimStore>()
         .and_then(|store| store.goods());
     let mut parts = Vec::new();
@@ -550,12 +684,12 @@ pub fn scrap(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Scrapped, String> {
         let Some(definition) = before.component(slot).map(|c| c.definition.clone()) else {
             continue;
         };
-        let Some(part_row) = crate::hardware::bay::part_of(ctx.w, &definition) else {
+        let Some(part_row) = crate::hardware::bay::part_of(w, &definition) else {
             continue;
         };
         let intact = *condition == ComponentCondition::Intact;
         let part = super::scrap::PartIn {
-            reference_minor: super::part_price(ctx.w, hull, slot).map_or(0, |(_, _, price)| price),
+            reference_minor: super::part_price(w, hull, slot).map_or(0, |(_, _, price)| price),
             intact,
         };
         let value = super::scrap::part_value(part, removal);
@@ -583,26 +717,26 @@ pub fn scrap(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Scrapped, String> {
                 slot,
                 part_row.row,
                 *condition,
-                ctx.actor,
+                actor,
                 at_ic,
                 true,
             )),
         });
     }
     let hull_minor = budget.as_ref().map_or(0, |(design, budget)| {
-        crate::definitions::mass::reference_price_minor(ctx.w, design, budget)
+        crate::definitions::mass::reference_price_minor(w, design, budget)
     });
     let yield_kg = yield_kg.saturating_add(joins_bulk_kg);
-    let at = references(ctx.w, hull_minor);
+    let at = references(w, hull_minor);
     let terms = super::scrap::terms(at, yield_kg, &parts, removal, record.bale, shop.kg);
     let rows = super::scrap::sale_rows(&terms, at, record.bale, &part_values);
     let credit = super::scrap::rows_minor(&rows);
-    if !super::scrap::operator_covers(ctx.w, operator_account, credit) {
+    if !super::scrap::operator_covers(w, operator_account, credit) {
         return Err("The yard cannot pay for her just now; nothing is scrapped.".to_owned());
     }
     let mut lots = bulk_lots(hull, act_no, &terms)?;
     lots.extend(part_lots);
-    let plan = mush_tactics::field_ops::ic_condition_plan(
+    let change = mush_tactics::field_ops::ic_condition_plan(
         &before,
         &after,
         None,
@@ -623,13 +757,11 @@ pub fn scrap(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Scrapped, String> {
                 .map_or(0, |per| per.saturating_mul(l.quantity))
         })
         .fold(0_u64, u64::saturating_add);
-    // Doc 48 cut EX.3: the holder's scrap vault, opened (or found) once nothing refuses.
-    let vault = super::scrap::open_scrap_vault(ctx, ctx.actor, &venue)?;
     let settle = super::scrap::Settlement {
         credit_minor: credit,
         operator: operator.0,
         operator_account: operator_account.0,
-        vault: vault.0,
+        vault: 0,
         stores: stores.0,
         venue,
         rows,
@@ -651,19 +783,17 @@ pub fn scrap(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Scrapped, String> {
             .collect(),
         credit_minor: credit,
     };
-    if lots.is_empty() {
-        // Nothing to lay in the stores: the hull is broken up now.
-        if let Some(plan) = plan {
-            mush_tactics::module::apply_plan(ctx, hull, &plan).map_err(|e| e.to_string())?;
-        }
-        record.scrapped_ic = Some(at_ic);
-        record.berth = None;
-        put_bay_hull(ctx, &record);
-    }
-    // Otherwise the breaking-up and the credit land with the mint (`land_mint`); the hull
-    // stands berthed and whole, and the shop bale held, until then.
-    settle_or_owe(ctx, record, (act_no, "scrap"), shop, lots, settle);
-    Ok(scrapped)
+    Ok(ScrapPlan {
+        buying: Buying {
+            record,
+            act_no,
+            shop,
+            lots,
+            settle,
+        },
+        change,
+        scrapped,
+    })
 }
 
 /// **`+bay/return`** (doc 39 cut IN.8, §4.10): the title holder sells the hull's opened bale back
@@ -673,28 +803,46 @@ pub fn scrap(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Scrapped, String> {
 ///
 /// The refusal, as a sentence; nothing is written on any.
 pub fn return_bale(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Returned, String> {
-    let (record, facility) = ready(ctx, hull, Act::Scrap)?;
+    let (mut buying, returned) = plan_return(ctx, ctx.actor, hull)?;
+    let vault = super::scrap::open_scrap_vault(ctx, ctx.actor, &buying.settle.venue)?;
+    buying.settle.vault = vault.0;
+    settle_or_owe(ctx, buying, "return");
+    Ok(returned)
+}
+
+/// **What returning `hull`'s bale would come to for `actor` now, and why not**: [`return_bale`]'s
+/// gate.
+///
+/// # Errors
+///
+/// The refusal, as a sentence.
+pub(crate) fn plan_return(
+    ctx: &impl Reads,
+    actor: ObjId,
+    hull: ObjId,
+) -> Result<(Buying, Returned), String> {
+    let w = ctx.world();
+    let (record, facility) = ready(ctx, actor, hull, Act::Scrap)?;
     let Some(bale) = record.bale.filter(|bale| *bale != super::Bale::default()) else {
         return Err("Her bale holds nothing to return.".to_owned());
     };
-    let (stores, (operator, operator_account), shop, venue) = buyer(ctx.w, &facility)?;
-    holder_account(ctx.w, ctx.actor)?;
-    let at = references(ctx.w, 0);
+    let (stores, (operator, operator_account), shop, venue) = buyer(w, &facility)?;
+    holder_account(w, actor)?;
+    let at = references(w, 0);
     let terms = super::scrap::terms(at, 0, &[], 0, Some(bale), shop.kg);
     let rows = super::scrap::sale_rows(&terms, at, Some(bale), &[]);
     let credit = super::scrap::rows_minor(&rows);
-    if !super::scrap::operator_covers(ctx.w, operator_account, credit) {
+    if !super::scrap::operator_covers(w, operator_account, credit) {
         return Err("The yard cannot pay for her bale just now.".to_owned());
     }
     let act_no = super::next_act(ctx, &record);
     let lots = bulk_lots(hull, act_no, &terms)?;
     hold_takes(ctx, stores, &lots, &[])?;
-    let vault = super::scrap::open_scrap_vault(ctx, ctx.actor, &venue)?;
     let settle = super::scrap::Settlement {
         credit_minor: credit,
         operator: operator.0,
         operator_account: operator_account.0,
-        vault: vault.0,
+        vault: 0,
         stores: stores.0,
         venue,
         rows,
@@ -706,12 +854,19 @@ pub fn return_bale(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<Returned, String> {
         clear_bale: true,
         minted_kg: 0,
     };
-    settle_or_owe(ctx, record, (act_no, "return"), shop, lots, settle);
-    Ok(Returned {
+    let returned = Returned {
         bale,
         credit_minor: credit,
         minted: (terms.alloys_t, terms.fittings_t),
-    })
+    };
+    let buying = Buying {
+        record,
+        act_no,
+        shop,
+        lots,
+        settle,
+    };
+    Ok((buying, returned))
 }
 
 /// **A mint landed** (doc 36a §5.1): the change a strip or a scrap owes the hull is written

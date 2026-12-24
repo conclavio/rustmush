@@ -1697,16 +1697,6 @@ namespace TacSim.Net
             return req;
         }
 
-        public static JsonNode BuildUnitDesignCheckRequest(string unitId, uint version, JsonNode rules)
-        {
-            var req = JsonNode.NewObject();
-            req["op"] = JsonNode.FromString("check");
-            req["id"] = JsonNode.FromString(unitId ?? string.Empty);
-            req["version"] = JsonNode.FromULong(version == 0 ? 1u : version);
-            req["rules"] = rules != null ? rules.Clone() : JsonNode.NewObject();
-            return req;
-        }
-
         public static JsonNode BuildUnitDesignPublishRequest(string unitId, uint version, JsonNode rules, JsonNode look)
         {
             var req = JsonNode.NewObject();

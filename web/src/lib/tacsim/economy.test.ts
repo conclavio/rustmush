@@ -122,11 +122,7 @@ import {
   formatMindWithdrawCommand,
   parseJourneyAndMindWorkshopLines,
   formatContactInspectCommand,
-  foldContactsAndTrafficLines,
-  formatContactsListCommand,
-  parseContactsAndTrafficLines,
   formatOrderReportCommand,
-  formatPropEnvelopesCommand,
   foldCampaignForcesAndOpsLines,
   formatOpActivateCommand,
   formatOpConcedeFailureCommand,
@@ -320,7 +316,6 @@ import {
   bindsPlayer,
   resolveJobCommandWithHull,
   SIM_UNIT_CHASSIS,
-  SIMULATOR_CHASSIS_IDS,
   SURVEY_OFFERS,
   WORKS_RECIPES,
   YARD_RECIPES,
@@ -409,6 +404,15 @@ for (const entry of Object.values(
 )) {
   if (entry.kind === "port") CLEARED[entry.def.venue] = Object.keys(entry.def.routes);
 }
+/** The passages from Ceres in the chart that the server's own test writes: Stickney is 5 crew-days away, and Vesta. */
+const FROM_CERES = {
+  port: "ceres",
+  to: Object.fromEntries(
+    (JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/chart/sky_chart.json"), "utf8")) as {
+      chart: { routes: { venue: string; loaded: { total_s: number; crew_days: number } }[] };
+    }).chart.routes.map(({ venue, loaded }) => [venue, { secs: loaded.total_s, soloDays: loaded.crew_days }]),
+  ),
+};
 
 describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("parses canonical 24-week +market/history series into sparklines and ranges", () => {
@@ -451,15 +455,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(SURVEY_OFFERS.map((s) => s.id)).toEqual(["ahuna-a", "kerwan-f", "juling-k", "occator-p"]);
     expect(formatSurveyAcceptCommand("ahuna-a", true)).toBe("+survey/accept ahuna-a go");
     expect(formatSurveyAcceptCommand("kerwan-f", false)).toBe("+survey/accept kerwan-f");
-    // H-41: Simulator chassis list only includes server-valid SIM UNIT IDs
-    expect(SIMULATOR_CHASSIS_IDS.map((u) => u.id)).toEqual([
-      "line_tank",
-      "line_tank_laser",
-      "heavy_mk1",
-      "biped_mk1",
-      "biped_mk2",
-      "scout_mk1",
-    ]);
   });
 
   it("builds job lines only on a typed id, with a separate survey confirm (48e L8, clients:G6)", () => {
@@ -1294,6 +1289,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           bookDepthQty: 5,
           holdLoadQty: 5,
           estLoadProfitMinor: 75_000,
+          routeDays: null,
+          estBurnTonnes: null,
+          estTripCostMinor: null,
+          estNetLoadProfitMinor: null,
+          netProfitPerDayMinor: null,
         },
         {
           goodSlug: "metals",
@@ -1312,6 +1312,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
           bookDepthQty: 10,
           holdLoadQty: 10,
           estLoadProfitMinor: 100_000,
+          routeDays: null,
+          estBurnTonnes: null,
+          estTripCostMinor: null,
+          estNetLoadProfitMinor: null,
+          netProfitPerDayMinor: null,
         },
       ]),
     ).toHaveLength(0);
@@ -1684,7 +1689,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave NY: expands HISTORY_GOODS with raw ores & munitions, supports multi-venue history/jobs, remote quotes, and route+refining arbitrage economics", () => {
     // 1. All 4 raw ores & 7 munitions are in HISTORY_GOODS (and pinned against market/goods.json by existing test)
-    const codes = new Set(HISTORY_GOODS.map((g) => g.code));
+    const codes = new Set<string>(HISTORY_GOODS.map((g) => g.code));
     for (const expected of [
       "metal_ore",
       "ice_ore",
@@ -2488,38 +2493,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.provingReport?.lines).toContain("Win rate: 63.3% (19-11)");
   });
 
-  it("Wave OO: formats +contacts/+order/report/@prop/envelopes commands and parses replies", () => {
-    expect(formatContactsListCommand()).toBe("+contacts");
+  it("Wave OO: formats the commands on a sensor contact", () => {
     expect(formatContactInspectCommand("A1B2C3D4")).toBe("+contact a1b2c3d4");
     expect(formatContactInspectCommand("xyz")).toBeNull();
     expect(formatOrderReportCommand("#55", "a1b2c3d4e5f6")).toBe("+order/report #55=a1b2c3d4e5f6");
-    expect(formatPropEnvelopesCommand("me")).toBe("@prop/envelopes me");
-
-    const rawLines = [
-      "2 contact(s):",
-      "a1b2c3d4e5f6  gen 2 rev 7  held  12s  radar  local",
-      "998877665544  gen 1 rev 3  lost  stale  -  reported, 45s old",
-      '#14 rev 2 Delivered hops 1/6 age 30s from Fleet Command  "Hold orbit at Ceres"',
-      '#15 rev 1 Transmitted age 10s from You  "Contact sighted"',
-      "4 older record(s) not shown.",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldContactsAndTrafficLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    expect(foldContactsAndTrafficLines(folded, "Random chat line")).toBeNull();
-
-    const desk = parseContactsAndTrafficLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.contacts).toHaveLength(2);
-    expect(desk.contacts[0]?.state).toBe("held");
-    expect(desk.contacts[1]?.state).toBe("lost");
-    expect(desk.envelopes).toHaveLength(2);
-    expect(desk.envelopes[0]?.ackCommand).toBe("+orders/ack 14");
-    expect(desk.envelopes[1]?.ackCommand).toBeNull();
-    expect(desk.olderEnvelopesHidden).toBe(4);
   });
 
   it("Wave OP: formats @op commands and parses operation replies", () => {
@@ -3133,7 +3110,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(lk.bindingConstraint).toBe("Mass");
     expect(lk.dailyRentMinor).toBe(1_000);
     expect(lk.breakEvenHoldDays).toBe(80);
-    expect(lk.checkLockerCommand).toBe("+locker");
     expect(lk.openLockerCommand).toBeNull();
 
     // Arrears alert + checkDebtsCommand when arrears > 0
@@ -3298,7 +3274,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(preflight.haveProvisionsDays).toBe(20);
     expect(preflight.hullDamaged).toBe(true);
     expect(preflight.ordnanceShort).toBe(true);
-    expect(preflight.inspectBayCommand).toBe("+bay #77");
     expect(preflight.rearmBayCommand).toBe("+bay/order #77=rearm");
     expect(preflight.plotRouteCommand).toBe("+ship/plan stickney");
     expect(preflight.advisoryNote).toContain("Run +ship/plan stickney");
@@ -3421,7 +3396,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayDeal?.estNewBuildMaterialMinor).toBe(8_995_000);
     expect(drayDeal?.affordableNow).toBe(true);
     expect(salvage.refreshClaimsCommand).toBe("+salvage");
-    expect(salvage.refreshForSaleCommand).toBe("+salvage/forsale");
   });
 
   it("Wave PA: discovers 3-port triangle trade loops net of fuel/provisions/share and scores 24-week mean-reversion signals", () => {
@@ -3756,7 +3730,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portPlan.haulCount).toBe(1);
     expect(portPlan.escortCount).toBe(0);
     expect(portPlan.status).toBe("active_commitments");
-    expect(portPlan.findEscortsCommand).toBe("+market/jobs escort");
   });
 
   it("Wave PF: computes treasury free liquidity with governance priority and plans wreck recovery destination endpoints", () => {
@@ -3803,7 +3776,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrkPlan.status).toBe("wrecks_available");
     expect(wrkPlan.inspectDestPoolCommand).toBe("@inv/show 501");
     expect(wrkPlan.topWreckListLotsCommand).toBe("@inv/lots 810");
-    expect(wrkPlan.refreshWrecksCommand).toBe("@salvage/status");
   });
 
   it("reads the server's report of a sound hull as sound, and lets the yard refit her (B-034)", () => {
@@ -4330,7 +4302,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rel.craftableBlanksNow).toBe(2); // min(floor(4/2), 2) = 2
     expect(rel.craftablePairsNow).toBe(1); // min(1 blank, floor(2/2) boards) = 1
     expect(rel.status).toBe("ready_to_craft");
-    expect(rel.relayBlankDepthCommand).toBe("+market/depth tacsim:relay_blank");
   });
 
   it("Wave PO: compares rig lease deposits vs build BOM and computes exact 5%-fee + Co-op Bid vs Personal Ask break-even", () => {
@@ -4440,9 +4411,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(blocked.isidisImportDutyMinor).toBe(11_000);
     expect(blocked.restrictedStatus).toBe("blocked");
     expect(blocked.status).toBe("restricted_risk");
-    expect(blocked.checkTerritoryCommand).toBe("+territory");
-    expect(blocked.checkLawCommand).toBe("+law");
-    expect(blocked.checkLicenseCommand).toBe("+license");
 
     // An active license and a claim on the ground: the claim is not one on a strategic rock.
     const claimed = buildPolityCustomsDutyAdvisor(trade, "active", [
@@ -4488,7 +4456,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Calm sky fallback
     const calm = buildEmergencyReachPremiumAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, asks: [], bids: [] });
     expect(calm.status).toBe("calm_sky");
-    expect(calm.checkChartCommand).toBe("+chart");
     expect(calm.refreshBulletinCommand).toBe("+market");
   });
 
@@ -4533,13 +4500,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(intake.topAttentionRow?.worksRefinedValuePerOreMinor).toBe(8_800);
     expect(intake.topAttentionRow?.refinePremiumPerOreMinor).toBe(1_800);
     expect(intake.topAttentionRow?.worksQuoteCommand).toBe("+works/quote metals");
-    expect(intake.checkVendorsCommand).toBe("+market/vendors");
 
     // 2. Space Hull Ordnance & Defensive Screen Readiness Planner
     const drayOrd = buildSpaceOrdnanceReadinessAdvisor(trade);
     expect(drayOrd.fitId).toBe("dray_p");
-    expect(drayOrd.pdcRoundsCap).toBe(4_000);
-    expect(drayOrd.screenStopsLoneSalvoDefault).toBe(false);
     expect(drayOrd.status).toBe("restock_needed");
     expect(drayOrd.lines.length).toBe(1);
     expect(drayOrd.lines[0]!.goodSlug).toBe("pd_box");
@@ -4552,7 +4516,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Corvette fit checks all 3 munitions (12 pd_box, 24 spinal_round, 8 torpedo) + warship screen
     const corvOrd = buildSpaceOrdnanceReadinessAdvisor({ ...trade, hullUnit: "tacsim.unit.corvette" });
     expect(corvOrd.fitId).toBe("corvette");
-    expect(corvOrd.screenStopsLoneSalvoDefault).toBe(true);
     expect(corvOrd.lines.length).toBe(3);
     // Full reload: 12*25k (300k) + 24*60k (1,440k) + 8*400k (3,200k) = 4,940,000
     expect(corvOrd.fullReloadBuyCostMinor).toBe(4_940_000);
@@ -4589,17 +4552,13 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const orb = buildOrbitalClusterMiningPlanner(trade);
     expect(orb.isProspectorHull).toBe(true);
     expect(orb.status).toBe("prospector_ready");
-    expect(orb.maxCollectorDrones).toBe(4);
     expect(orb.rows.length).toBe(4);
     expect(orb.bestStrategicCluster?.clusterId).toBe("kirkwood_gap_3_1");
     expect(orb.bestStrategicCluster?.hasOpenStrategicRock).toBe(true);
-    expect(orb.bestStrategicCluster?.heatPerCycleClaimed).toBe(6);
     expect(orb.bestStrategicCluster?.heatPerCycleUnclaimed).toBe(24);
     expect(orb.bestStrategicCluster?.laserCyclesToFill).toBe(22);
     expect(orb.bestStrategicCluster?.fullHoldGrossMinor).toBe(720_000); // the bid wants 12 of 86: 12 * 60,000
     expect(orb.topAutopilotCommand).toBe("+helm/autopilot kirkwood_gap_3_1");
-    expect(orb.mineStatusCommand).toBe("+mine");
-    expect(orb.minePingCommand).toBe("+mine/ping");
 
     // Standard Dray gets refit warning
     const stdDray = buildOrbitalClusterMiningPlanner({ ...trade, hullClass: "Dray", hullUnit: "tacsim.unit.dray" });
@@ -4617,7 +4576,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(plants.topPlantCraftRow?.batchInputCostMinor).toBe(45_000);
     expect(plants.topPlantCraftRow?.batchSavingsMinor).toBe(2_455_000);
     expect(plants.topPlantCraftRow?.savingsPerWuMinor).toBe(40_916);
-    expect(plants.coreShopCommand).toBe("+core");
     expect(plants.topPlantQuoteCommand).toBe("+works/quote plant_light");
   });
 
@@ -4669,7 +4627,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(upkeep.lowestUpkeepFacility?.idleDailyCostMinor).toBe(12_287);
     expect(upkeep.lowestUpkeepFacility?.reopenReserve7dMinor).toBe(86_009);
     expect(upkeep.cashCoversReopenCount).toBe(3); // workshop (86,009) + refinery (93,681) + works (118,517) <= 120,000; yard & recovery > 120,000
-    expect(upkeep.listAccountsCommand).toBe("@account/list");
   });
 
   it("Wave PT: ranks all 7 surface mining sites by bankroll tier and audits hull resale admission gates + fuel/stores transfer value", () => {
@@ -4680,7 +4637,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(rich.affordableCount).toBe(7);
     expect(rich.recommendedSite?.portWord).toBe("occator");
     expect(rich.recommendedSite?.upfrontMinor).toBe(700_000);
-    expect(rich.recommendedSite?.workFloorTonnes).toBe(100);
     expect(rich.recommendedPlanCommand).toBe("+ship/plan occator");
 
     const starter = buildSurfaceMiningSiteDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, creditsMinor: 50_000 }, "none");
@@ -4732,12 +4688,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ready.status).toBe("ready_to_price");
     expect(ready.blockerCount).toBe(0);
     expect(ready.fuelAndStoresForfeitMinor).toBe(90_000); // 20*4k + 10*1k
-    expect(ready.listAssetsCommand).toBe("@asset/list");
-    expect(ready.inspectBayCommand).toBe("+bay ship");
-    expect(ready.checkCoreCommand).toBe("+core");
   });
 
-  it("Wave PU: tracks 73,130cr/day system export faucet sinks and computes exact Dray surface landing throttle floors + 250‰ eco fuel savings", () => {
+  it("Wave PU: tracks the system's export faucet sinks and computes exact Dray surface landing throttle floors + 250‰ eco fuel savings", () => {
     const trade = {
       venueId: "ceres", clearedVenues: CLEARED.ceres,
       portName: "Ceres Freeport",
@@ -4757,8 +4710,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     // 1. System Export Faucet Demand Sinks
     const sinks = buildExportFaucetDemandSinkAdvisor(trade);
-    expect(sinks.rows.length).toBe(8);
-    expect(sinks.totalSystemFaucetMinorPerDay).toBe(7_313_000); // 73,130cr/IC day exact sum!
+    // Luna's board uses provisions too, but posts no bid for them.
+    expect(sinks.rows.map((row) => row.goodSlug)).not.toContain("provisions");
+    expect(sinks.totalSystemFaucetMinorPerDay).toBe(7_297_000);
     expect(sinks.status).toBe("stowed_sink_match");
     // 20t structural_alloys stowed: Titan pays 760cr (1,520,000) > Deimos 460cr (920,000) -> matchedStowedSink = Titan!
     expect(sinks.matchedStowedSink?.portId).toBe("titan");
@@ -4802,7 +4756,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       portName: "Stickney Yards",
       creditsMinor: 300_000,
       stowage: {
-        provisionsCrewDays: 10, // needs 14 for 2 souls * 7d -> missing 4d!
+        provisionsCrewDays: 10, // needs 24 for 2 souls * 12d -> missing 14d!
       },
       asks: [
         { listingId: 1, goodId: "structural_alloys", unitPriceMinor: 40_000, quantity: 50 },
@@ -4815,31 +4769,33 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // 1. Entanglement Relay Service Tariff & Payback
     const relay = buildRelayServiceTariffAdvisor(trade);
     expect(relay.pairInputBomMinor).toBe(350_000); // 2*40k + 3*90k
-    expect(relay.relayPairCommand).toBe("+relaypair");
-    expect(relay.relayStockCommand).toBe("+relaypair");
-    expect(relay.relayFleetCommand).toBe("+relayfleet");
 
-    // 2. Passenger Cabin Berth & Provisions Margin (at Stickney -> Leila needs 4 more crew-days!)
-    const paxShort = buildPassengerBerthEconomicsAdvisor(trade);
+    // 2. Passenger Cabin Berth & Provisions Margin (at Stickney, 6 crew-days from Ceres in this chart)
+    const paxShort = buildPassengerBerthEconomicsAdvisor({ ...trade, passages: { port: "stickney", to: { ceres: { secs: 450_000, soloDays: 6 } } } });
     expect(paxShort.status).toBe("top_up_provisions");
     expect(paxShort.localTraveler?.id).toBe("leila");
     expect(paxShort.localTraveler?.hasFollowUpQuest).toBe(true);
-    expect(paxShort.localTraveler?.openingNetMarginMinor).toBe(23_000); // 30k - 7k
-    expect(paxShort.localTraveler?.maxNetMarginMinor).toBe(43_000); // 50k - 7k
-    expect(paxShort.missingProvisionsDays).toBe(4);
-    expect(paxShort.buyProvisionsPreviewCommand).toBe("+market/buy provisions 4");
-    expect(paxShort.checkPassageCommand).toBe("+passage");
-    expect(paxShort.checkShipCommand).toBe("+ship");
+    expect(paxShort.localTraveler?.openingNetMarginMinor).toBe(24_000); // 30k - 6k
+    expect(paxShort.localTraveler?.maxNetMarginMinor).toBe(44_000); // 50k - 6k
+    expect(paxShort.missingProvisionsDays).toBe(2);
+    expect(paxShort.buyProvisionsPreviewCommand).toBe("+market/buy provisions 2");
 
-    // With 20d provisions at Ceres -> Nadia ready to board!
+    // With 10d provisions at Ceres -> Nadia ready to board: two people take 5 each.
     const paxReady = buildPassengerBerthEconomicsAdvisor({
       venueId: "ceres", clearedVenues: CLEARED.ceres,
-      stowage: { provisionsCrewDays: 20 },
+      stowage: { provisionsCrewDays: 10 },
+      passages: FROM_CERES,
     });
     expect(paxReady.status).toBe("local_traveler_ready");
     expect(paxReady.localTraveler?.id).toBe("nadia");
     expect(paxReady.missingProvisionsDays).toBe(0);
     expect(paxReady.buyProvisionsPreviewCommand).toBe("");
+
+    // Before the chart of this port is read, nobody knows how long the passage takes: a fare, and no stores or order.
+    const unread = buildPassengerBerthEconomicsAdvisor({ venueId: "stickney", stowage: { provisionsCrewDays: 0 }, passages: FROM_CERES });
+    expect(unread).toMatchObject({ status: "passage_unknown", missingProvisionsDays: 0, buyProvisionsPreviewCommand: "" });
+    expect(unread.localTraveler).toMatchObject({ id: "leila", estTripDays: null, maxNetMarginMinor: null });
+    expect(unread.advisoryNote).not.toMatch(/\d+d|net/);
   });
 
   it("Wave PW: plans Ceres sortie crew & tender leases and compares port release fees, locker arrears & workshop tariffs", () => {
@@ -4857,10 +4813,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ceresReady.affordableFleetCount).toBe(2); // prospector 640k + tender 880k
     expect(ceresReady.canAffordTender).toBe(true);
     expect(ceresReady.tenderUpfrontMinor).toBe(880_000);
-    expect(ceresReady.tenderServiceReachMeters).toBe(15);
     expect(ceresReady.status).toBe("ceres_full_support_ready");
-    expect(ceresReady.checkCrewCommand).toBe("+sortie/crew");
-    expect(ceresReady.checkTvCommand).toBe("+tv");
 
     // Low cash at Ceres -> crew still 0cr, flags deposit gap to Tender
     const ceresLowCash = buildSortieCrewAndSupportAdvisor({
@@ -4885,15 +4838,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       },
       ceresBayReport,
     );
-    expect(ceresDivert.releaseFeeMinor).toBe(150_000);
     expect(ceresDivert.lockerDailyRentMinor).toBe(400);
     expect(ceresDivert.lockerRent7dMinor).toBe(2_800);
     expect(ceresDivert.laborQuoteMinor).toBe(120_000);
     expect(ceresDivert.stickneyLaborMinor).toBe(100_000);
     expect(ceresDivert.stickneyLaborSavingsMinor).toBe(20_000);
     expect(ceresDivert.status).toBe("divert_stickney_saves");
-    expect(ceresDivert.checkBayCommand).toBe("+bay ship");
-    expect(ceresDivert.checkLockerCommand).toBe("+locker");
     expect(ceresDivert.planWorkshopPortCommand).toBe("+ship/plan stickney");
 
     // Unpaid locker arrears triggers arrears_or_reserve_short warning
@@ -4912,7 +4862,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       creditsMinor: 300_000,
     });
     expect(lunaCase.status).toBe("no_local_workshop");
-    expect(lunaCase.localWorkshopBerths).toBe(0);
     // Luna clears for Deimos and Titan alone, and neither has a workshop.
     expect(lunaCase.planWorkshopPortCommand).toBe("");
   });
@@ -4928,14 +4877,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       ],
     });
     expect(ammoPlan.worksBatchBomMinor).toBe(55_000); // 40k + 5k + 10k
-    expect(ammoPlan.scoutFullLoadMarketMinor).toBe(338_000); // 240*12cr + 20*25cr = 3,380cr
-    expect(ammoPlan.lineTankFullLoadMarketMinor).toBe(650_000); // 40*150cr + 20*25cr = 6,500cr
-    expect(ammoPlan.heavyTankFullLoadMarketMinor).toBe(1_550_000); // 6,000 + 500 + 9,000 = 15,500cr
+    expect(ammoPlan.scoutFullLoadMarketMinor).toBe(159_000); // 120*12cr + 6*25cr = 1,590cr
+    expect(ammoPlan.lineTankFullLoadMarketMinor).toBe(375_000); // 24*150cr + 6*25cr = 3,750cr
+    expect(ammoPlan.heavyTankFullLoadMarketMinor).toBe(975_000); // 3,600 + 150 + 6,000 = 9,750cr
     expect(ammoPlan.bestCraftAmmo.batchSavingsMinor).toBe(545_000); // 600k - 55k
     expect(ammoPlan.status).toBe("restock");
     expect(ammoPlan.quoteWorksCommand).toBe(`+works/quote ${ammoPlan.bestCraftAmmo.worksRecipeId}`);
-    expect(ammoPlan.checkMarketCommand).toBe("+market");
-    expect(ammoPlan.checkBayCommand).toBe("+bay ship");
 
     // 2. Co-op Charter Dormancy & Release Forfeit Guard
     // At Ceres with empty hold & 50t propellant + 30d stores -> 230,000 minor (2,300cr) forfeit risk!
@@ -4952,13 +4899,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       activeCoop,
       null,
     );
-    expect(highForfeit.dormancyRealDays).toBe(7);
-    expect(highForfeit.dormancyIcDays).toBe(168);
     expect(highForfeit.blockerCount).toBe(0);
     expect(highForfeit.forfeitValueMinor).toBe(230_000); // 50*4,000 + 30*1,000
     expect(highForfeit.status).toBe("high_forfeit_exposure");
-    expect(highForfeit.checkCoopCommand).toBe("+coop");
-    expect(highForfeit.checkOrdersCommand).toBe("+ship/orders");
     expect(highForfeit.planCeresCommand).toBe("");
 
     // Away from Ceres with cargo -> release_blocked + planCeresCommand
@@ -4997,13 +4940,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(stowedOre.matchedStowedRow?.stowedRevenueMinor).toBe(700_000);
     expect(stowedOre.planBestMillCommand).toBe("+ship/plan stickney");
     expect(stowedOre.checkDepthCommand).toBe("+market/depth tacsim:strategic_ore");
-    expect(stowedOre.checkMarketCommand).toBe("+market");
 
     // Empty hold -> ranks by daily spread: Stickney metals 40t/d * 80cr = 320k/d. The volatiles bid there never refills.
     const emptyHold = buildProcessMillFeedstockAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(emptyHold.status).toBe("mill_arbitrage_open");
-    expect(emptyHold.topArbitrageRow.id).toBe("stickney_metals");
-    expect(emptyHold.topArbitrageRow.dailySpreadValueMinor).toBe(320_000);
+    expect(emptyHold.topArbitrageRow!.id).toBe("stickney_metals");
+    expect(emptyHold.topArbitrageRow!.dailySpreadValueMinor).toBe(320_000);
 
     // 2. Sensor & EW Refit Pod Comparison
     const ewPlan = buildSensorEwRefitAdvisor({
@@ -5022,8 +4964,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(ewPlan.topCraftPod.batchBuybackMarginMinor).toBe(13_960_000);
     expect(ewPlan.status).toBe("works_pod_margin");
     expect(ewPlan.quoteTopPodCommand).toBe("+works/quote pod_ecm");
-    expect(ewPlan.checkBayCommand).toBe("+bay ship");
-    expect(ewPlan.checkVendorsCommand).toBe("+market/vendors");
 
     // Stowed ECM pod flags 14,400cr buyback liquidation value
     const stowedPod = buildSensorEwRefitAdvisor({
@@ -5079,13 +5019,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       ],
     });
     expect(recPlan.rows).toHaveLength(5);
-    expect(recPlan.wreckerLeaseMinor).toBe(1_120_000);
     expect(recPlan.tychoCrawlerBomMinor).toBe(5_360_000);
     expect(recPlan.tychoLifterBomMinor).toBe(23_520_000); // (441 + 147) * 40k
     expect(recPlan.status).toBe("wrecker_lease_funded");
-    expect(recPlan.checkSalvageCommand).toBe("+salvage");
-    expect(recPlan.quoteCrawlerCommand).toBe("+yard/quote tycho_crawler");
-    expect(recPlan.checkTvCommand).toBe("+tv");
   });
 
   it("Wave QA: bills workshop labor tariff schedule from bay damage and computes governed core integration & die quotas", () => {
@@ -5100,7 +5036,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Missing pts = 100 + 100 = 200 (20k); 1 shell rebuild (80k); 1 comp repair (20k); 1 comp replace (40k); 20 rds rearm (500)
     // Total base = 160,500 minor; at Ceres 1.20x = 192,600 minor -> Stickney saves 32,100 minor!
     const labor = buildWorkshopLaborScheduleAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres }, damagedBay);
-    expect(labor.localMultiplierPermille).toBe(1_200);
     expect(labor.missingStructuralPoints).toBe(200);
     expect(labor.destroyedSectionsCount).toBe(1);
     expect(labor.damagedComponentsCount).toBe(1);
@@ -5110,8 +5045,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(labor.estimatedLocalLaborMinor).toBe(192_600);
     expect(labor.estimatedStickneySavingsMinor).toBe(32_100);
     expect(labor.status).toBe("active_damage_billed");
-    expect(labor.inspectBayCommand).toBe("+bay ship");
-    expect(labor.quoteBayCommand).toBe("+bay/quote ship");
     expect(labor.planWorkshopCommand).toBe("+ship/plan stickney");
 
     // 2. Governed Hardware Core Integration & Monthly Die Quota
@@ -5130,9 +5063,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const c3 = cores.rows[2]!;
     expect(c3.totalTurnkeyMinor).toBe(2_760_000);
     expect(c3.dieChainBomMinor).toBe(480_000); // 4*90k + 2*60k
-    expect(cores.checkCoreCommand).toBe("+core");
     expect(cores.quoteModuleCommand).toBe("+works/quote module_command");
-    expect(cores.checkMindsCommand).toBe("+minds");
   });
 
   it("Wave QB: flags surface raider fixtures & director triggers and plans core drill richness + survey mast battery budgets", () => {
@@ -5140,13 +5071,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atAhuna = buildSurfaceRaiderThreatAdvisor({ venueId: "ahuna", clearedVenues: CLEARED.ahuna });
     expect(atAhuna.isAtRaidedSite).toBe(true);
     expect(atAhuna.status).toBe("at_raided_site");
-    expect(atAhuna.activeSiteRaider?.organization).toBe("Skulk Syndicate");
-    expect(atAhuna.activeSiteRaider?.resolvePermille).toBe(400);
-    expect(atAhuna.directorFlightsTrigger).toBe(3);
-    expect(atAhuna.directorOreTriggerKg).toBe(1_000);
-    expect(atAhuna.directorCooldownIcHours).toBe(12);
-    expect(atAhuna.checkGroundChartCommand).toBe("+chart/ground");
-    expect(atAhuna.checkTvCommand).toBe("+tv");
     // A mining site clears for Ceres alone.
     expect(atAhuna.planSafeSiteCommand).toBe("");
 
@@ -5163,13 +5087,11 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         { listingId: 2, goodId: "strategic_ore", unitPriceMinor: 60_000, quantity: 12 },
       ],
     });
-    expect(drill.usableBatteryCu).toBe(95_000);
-    expect(drill.unloadRegainCu).toBe(8_300);
     expect(drill.richnessRows).toHaveLength(3);
-    // Rich: 4 cycles * 2,000 = 8,000 cu <= 8,300 unload regain (+300 cu self-sustaining!)
+    // Rich: 4 cycles * 2,000 = 8,000 cu <= 8,333 unload regain (+333 cu self-sustaining!)
     expect(drill.richnessRows[0]!.cyclesPerFullHopper).toBe(4);
     expect(drill.richnessRows[0]!.cuPerFullHopper).toBe(8_000);
-    expect(drill.richnessRows[0]!.netBatteryDeltaAfterUnloadCu).toBe(300);
+    expect(drill.richnessRows[0]!.netBatteryDeltaAfterUnloadCu).toBe(333);
     expect(drill.richnessRows[0]!.selfSustainingOnUnload).toBe(true);
     expect(drill.richnessRows[0]!.metalOreHourlyValueMinor).toBe(42_000); // 12*7k / 2.0h
     // Lean: 12 cycles * 2,000 = 24,000 cu (-15,700 cu deficit)
@@ -5177,9 +5099,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drill.richnessRows[2]!.selfSustainingOnUnload).toBe(false);
     expect(drill.bestOreSlug).toBe("strategic_ore");
     expect(drill.bestOreRichHopperMinor).toBe(720_000);
-    expect(drill.checkTvCommand).toBe("+tv");
-    expect(drill.checkSurveyCommand).toBe("+survey");
-    expect(drill.checkGroundChartCommand).toBe("+chart/ground");
   });
 
   it("quotes no Kirkwood duty on the interdiction card, since no feed says who holds the approach (B-108)", () => {
@@ -5199,8 +5118,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // The cargo at risk is valued at the catalog price: 80 t at 250 cr.
     const laden = buildSpaceInterdictionThreatAdvisor({ venueId: "ceres", stowage: { cargoLines: holds[2]! } });
     expect(laden.stowedCargoValueMinor).toBe(2_000_000);
-    const viaKirkwood = buildInterplanetaryCorridorMatrixPlanner(null).rows.find((r) => r.routeId === "ceres_stickney");
-    expect(viaKirkwood!.note).not.toContain("2%");
   });
 
   it("Wave QC: evaluates space interdiction threats & Kirkwood route exposure and schedules light vs heavy shipyard hull commissions", () => {
@@ -5215,14 +5132,9 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     expect(highRisk.status).toBe("kirkwood_exposure");
     expect(highRisk.stowedCargoValueMinor).toBe(1_080_000);
-    expect(highRisk.directTimeSavedHoursTenths).toBe(145); // 14.5h saved
+    // The chart gives one passage for a port, so the card says no time for the other.
+    expect(`${highRisk.statusLabel} ${highRisk.advisoryNote}`).not.toMatch(/\d(d|h)\b/);
     expect(highRisk.encounterCast).toHaveLength(3);
-    expect(highRisk.encounterCast[0]!.commander).toBe("Kaelen Vane");
-    expect(highRisk.encounterCast[0]!.spinalMuzzleKps).toBe(12);
-    expect(highRisk.encounterCast[1]!.laserMaxDamage).toBe(45);
-    expect(highRisk.encounterCast[2]!.spawnRangeKm).toBe(18);
-    expect(highRisk.checkChartCommand).toBe("+chart");
-    expect(highRisk.checkShipCommand).toBe("+ship");
     expect(highRisk.planDirectCommand).toBe("+ship/plan stickney");
 
     const fromStickney = buildSpaceInterdictionThreatAdvisor({ venueId: "stickney", clearedVenues: CLEARED.stickney });
@@ -5242,8 +5154,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     });
     expect(ceresYard.localYardCapability).toBe("light");
     expect(ceresYard.status).toBe("light_yard_only");
-    expect(ceresYard.lightHullCount).toBe(6);
-    expect(ceresYard.heavyHullCount).toBe(8);
     expect(ceresYard.eligibleHereCount).toBe(6);
     expect(ceresYard.recommendedHullId).toBe("tv_prospector");
     expect(ceresYard.quoteBestHullCommand).toBe("+yard/quote tv_prospector");
@@ -5266,7 +5176,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const lifterRow = stickneyYard.rows.find((r) => r.hullId === "tycho_lifter")!;
     expect(lifterRow.bomCostMinor).toBe(23_520_000); // (441+147)*40,000 = 235,200cr
     expect(lifterRow.leadTimeDaysTenths).toBe(300); // 720 WU = 30.0d
-    expect(stickneyYard.checkAlloysDepthCommand).toBe("+market/depth tacsim:structural_alloys");
   });
 
   it("Wave QD: ranks ground weapon mount Works margins & beam armor rule", () => {
@@ -5278,10 +5187,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(mounts.rows).toHaveLength(5);
     expect(mounts.topPerWuRecipeId).toBe("mount_mg");
     expect(mounts.topBatchRecipeId).toBe("mount_laser");
-    expect(mounts.beamArmorMultiplierPct).toBe(20);
-    expect(mounts.beamInternalMultiplierPct).toBe(100);
-    expect(mounts.laserHeatPerShot).toBe(20);
-    expect(mounts.laserHeatCeiling).toBe(60);
 
     const mg = mounts.rows.find((r) => r.recipeId === "mount_mg")!;
     expect(mg.bomCostMinor).toBe(40_000); // 1 industrial_part = 400cr
@@ -5295,27 +5200,27 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(laser.batchBuybackMinor).toBe(2_160_000); // 21,600cr
     expect(laser.batchOverInputsMinor).toBe(1_910_000); // 19,100cr before the works fee
     expect(mounts.quoteTopMarginCommand).toBe("+works/quote mount_mg");
-    expect(mounts.quoteLaserMountCommand).toBe("+works/quote mount_laser");
-    expect(mounts.checkBayCommand).toBe("+bay ship");
   });
 
-  it("Wave QE: maps all 9 interplanetary corridors vs stores endurance and plans the 2-stage Luna relay manufacturing chain", () => {
+  it("Wave QE: compares the chart's passages from here with the stores aboard and plans the 2-stage Luna relay manufacturing chain", () => {
     // 1. Interplanetary Corridor Matrix & Provisions Endurance
     const corridors = buildInterplanetaryCorridorMatrixPlanner({
       venueId: "ceres", clearedVenues: CLEARED.ceres,
-      stowage: { provisionsCrewDays: 30 },
+      stowage: { provisionsCrewDays: 4 },
+      passages: FROM_CERES,
     });
     expect(corridors.rows).toHaveLength(9);
     expect(corridors.status).toBe("stores_core_ready");
-    expect(corridors.soloClearedCount).toBe(6); // clears everything except Vesta (37d) & 2 Titan legs (75d, 79d)
-    expect(corridors.vestaTransitDaysTenths).toBe(362); // 36.2d
-    expect(corridors.titanReturnSavingsDaysTenths).toBe(38); // 3.8d saved via Voltaire
-    const titanOut = corridors.rows.find((r) => r.routeId === "aitken_ligeia")!;
-    expect(titanOut.soloProvisionsNeededDays).toBe(79);
-    expect(titanOut.twoCrewExceedsDrayLocker).toBe(true); // 158 > 120d
-    expect(corridors.checkChartCommand).toBe("+chart");
+    expect(corridors.soloClearedCount).toBe(7); // all but Vesta and Stickney, 5 days each
+    expect(corridors.rows[0]).toMatchObject({ toPort: "rheasilvia", transitDaysTenths: 47, soloProvisionsNeededDays: 5, twoCrewExceedsDrayLocker: false });
+    expect(corridors.advisoryNote).toContain("The longest now is Rheasilvia Commons: 4.7d one way");
+    expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 5 }, passages: FROM_CERES }).status).toBe("stores_deep_ready");
+    const far = { port: "luna", to: { titan: { secs: 6_000_000, soloDays: 70 } } };
+    expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 5 }, passages: far })).toMatchObject({
+      status: "stores_low", rows: [{ twoCrewExceedsDrayLocker: true }],
+    });
+    expect(buildInterplanetaryCorridorMatrixPlanner({ stowage: { provisionsCrewDays: 5 } })).toMatchObject({ status: "passages_unknown", rows: [] });
     expect(corridors.planCoreLegCommand).toBe("+ship/plan stickney");
-    expect(corridors.checkShipCommand).toBe("+ship");
 
     // 2. Two-Stage Entanglement Relay Chain & Exchange Coverage
     const relay = buildTwoStageRelayChainPlanner({ venueId: "luna", clearedVenues: CLEARED.luna });
@@ -5324,12 +5229,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(relay.stage1BlankBomMinor).toBe(170_000); // 2*40k + 90k = 1,700cr
     expect(relay.stage2AdditionalBomMinor).toBe(180_000); // 2*90k = 1,800cr
     expect(relay.totalChainBomMinor).toBe(350_000); // 3,500cr total
-    expect(relay.totalChainWorkUnits).toBe(168); // 7.0d
     expect(relay.nodes).toHaveLength(5);
-    expect(relay.titanHasPublicRelay).toBe(false);
-    expect(relay.checkRelayPairCommand).toBe("+relaypair");
-    expect(relay.checkRelayStockCommand).toBe("+relaypair");
-    expect(relay.checkRelayFleetCommand).toBe("+relayfleet");
   });
 
   it("Wave QF: compares power plant Works batch margins", () => {
@@ -5339,7 +5239,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       creditsMinor: 200_000, // 2,000cr
     });
     expect(plants.rows).toHaveLength(4);
-    expect(plants.nonBuildablePlantCount).toBe(2);
     expect(plants.topPerWuRecipeId).toBe("plant_light");
 
     const light = plants.rows.find((r) => r.recipeId === "plant_light")!;
@@ -5354,33 +5253,26 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(hauler.batchOverInputsMinor).toBe(470_000); // 18,000 - 13,300 = 4,700cr before the works fee
     expect(hauler.overInputsPerWuMinor).toBe(979); // ~9.79cr/WU
     expect(plants.quoteTopPlantCommand).toBe("+works/quote plant_light");
-    expect(plants.quoteVehiclePlantCommand).toBe("+works/quote plant_vehicle");
-    expect(plants.checkBayCommand).toBe("+bay ship");
   });
 
   it("Wave QG: estimates space ordnance Works reload savings and tracks corridor passenger fare margins & follow-ups", () => {
     // 1. Space Ordnance Works Production & Reload Cost Estimator
     const ord = buildSpaceOrdnanceWorksEstimator({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(ord.rows).toHaveLength(3);
-    expect(ord.sharedBatchBomMinor).toBe(60_500); // 400 + 45 + 160 = 605cr
+    expect(ord.sharedBatchBomMinor).toBe(55_000); // 400 + 50 + 100 = 550cr
     expect(ord.drayFullPdVendorMinor).toBe(200_000); // 8 * 250cr = 2,000cr
-    expect(ord.drayFullPdCraftedMinor).toBe(20_167); // ~201.67cr
+    expect(ord.drayFullPdCraftedMinor).toBe(18_333); // ~183.33cr
     expect(ord.corvetteFullReloadVendorMinor).toBe(4_940_000); // 3k + 14.4k + 32k = 49,400cr
     const torp = ord.rows.find((r) => r.recipeId === "torpedo")!;
     expect(torp.batchRefValueMinor).toBe(800_000); // 2 * 4,000cr = 8,000cr
-    expect(ord.quotePdBoxCommand).toBe("+works/quote pd_box");
-    expect(ord.quoteTorpedoCommand).toBe("+works/quote torpedo");
-    expect(ord.checkBayCommand).toBe("+bay ship");
 
     // 2. Corridor Passenger Fare Negotiation & Follow-Up Directory
-    const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres });
+    const atCeres = buildCorridorPassengerDirectoryAdvisor({ venueId: "ceres", clearedVenues: CLEARED.ceres, passages: FROM_CERES });
     expect(atCeres.status).toBe("local_traveler_available");
     expect(atCeres.localTraveler?.name).toBe("Nadia Okafor-Sato");
-    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(18_000); // 300 - 120 = 180cr
-    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(38_000); // 500 - 120 = 380cr
-    expect(atCeres.roundTripMaxNetMinor).toBe(76_000); // 760cr round-trip max net
-    expect(atCeres.checkPassageCommand).toBe("+passage");
-    expect(atCeres.checkQuestCommand).toBe("+quest");
+    expect(atCeres.localTraveler?.openingNetMarginMinor).toBe(25_000); // 300 - 50 = 250cr
+    expect(atCeres.localTraveler?.maxNetMarginMinor).toBe(45_000); // 500 - 50 = 450cr
+    expect(atCeres.roundTripMaxFareMinor).toBe(100_000); // both fares, 1,000cr
     expect(atCeres.planPassageLegCommand).toBe("+ship/plan stickney");
 
     const atStickney = buildCorridorPassengerDirectoryAdvisor({ venueId: "stickney", clearedVenues: CLEARED.stickney });
@@ -5393,9 +5285,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const drayP = buildDrayPBayPairingPlanner({ hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" });
     expect(drayP.isDrayP).toBe(true);
     expect(drayP.status).toBe("bay_equipped");
-    expect(drayP.drayPHoldTonnes).toBe(86);
-    expect(drayP.bayMassLimitTonnes).toBe(20);
-    expect(drayP.bayVolumeLimitM3).toBe(70);
     expect(drayP.drayPRailHeadroomKg).toBe(2_320);
     expect(drayP.pairings).toHaveLength(7);
     expect(drayP.validPairingCount).toBe(6);
@@ -5410,55 +5299,46 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(twoWreckers.fitsBay).toBe(false);
     expect(twoWreckers.massMarginTonnes).toBe(-4);
     expect(twoWreckers.volumeMarginM3).toBe(-2);
-    expect(drayP.checkTvCommand).toBe("+tv");
-    expect(drayP.checkShipCommand).toBe("+ship");
-    expect(drayP.checkCoopCommand).toBe("+coop");
   });
 
   it("Wave QJ: computes outer-system density-mix arbitrage loops, Concord Relief, and five-port bunkering/provisions price atlas", () => {
     // 1. Outer-System Grand Arbitrage & Concord Relief Planner
-    const atLuna = buildOuterSystemArbitragePlanner({ venueId: "luna", clearedVenues: CLEARED.luna });
+    const atLuna = buildOuterSystemArbitragePlanner({
+      venueId: "luna", clearedVenues: CLEARED.luna,
+      passages: { port: "luna", to: { deimos: { secs: 345_600, soloDays: 4 } } },
+    });
     expect(atLuna.atLunaReliefOffice).toBe(true);
     expect(atLuna.status).toBe("luna_relief_and_outbound");
-    expect(atLuna.concordReliefHullName).toBe("Long Vigil");
-    expect(atLuna.concordReliefUnit).toBe("halcyon");
-    expect(atLuna.concordReliefStakeMinor).toBe(100);
-    expect(atLuna.concordReliefSharePermille).toBe(0);
-    expect(atLuna.legs).toHaveLength(5);
+    expect(atLuna.legs).toHaveLength(4);
 
     const lunaDeimos = atLuna.legs.find((l) => l.id === "luna_deimos_mixed")!;
     expect(lunaDeimos.grossMarginMinor).toBe(1_160_000); // 11,600cr (40t boards + 60t alloys)
     expect(lunaDeimos.mixBonusMinor).toBe(220_000); // +2,200cr over pure boards
-    expect(lunaDeimos.marginPerIcDayMinor).toBe(138_095); // ~1,381 cr/IC-day
+    expect(lunaDeimos.marginPerIcDayMinor).toBe(290_000); // 4 days in this chart: 2,900 cr/IC-day
 
     const lunaTitan = atLuna.legs.find((l) => l.id === "luna_titan_mixed")!;
     expect(lunaTitan.grossMarginMinor).toBe(4_560_000); // 45,600cr
+    // The chart here has no passage to Titan now, so the card says no days for it.
+    expect(lunaTitan).toMatchObject({ transitDaysTenths: null, marginPerIcDayMinor: null });
     expect(lunaTitan.mixBonusMinor).toBe(960_000); // +9,600cr over pure alloys
 
     const titanDeimos = atLuna.legs.find((l) => l.id === "titan_deimos_mixed")!;
     expect(titanDeimos.grossMarginMinor).toBe(1_450_000); // 14,500cr (75t volatiles + 25t carbon)
-    expect(atLuna.checkMarketCommand).toBe("+market");
+    expect(titanDeimos.transitDaysTenths).toBeNull(); // the chart's passage to Deimos starts at Luna
     expect(atLuna.planTopRunCommand).toBe("+ship/plan deimos");
-    expect(atLuna.checkDepthBoardsCommand).toBe("+market/depth tacsim:instrument_boards");
 
     // 2. Five-Port Bunkering, Provisions & Emergency Scarcity Atlas
     const atTitan = buildFivePortPriceAtlas({ venueId: "titan", clearedVenues: CLEARED.titan });
     expect(atTitan.status).toBe("titan_provisions_premium");
     expect(atTitan.ports).toHaveLength(6);
     expect(atTitan.cheapestPropellantPortId).toBe("titan");
-    expect(atTitan.cheapestPropellantAskMinor).toBe(3_000); // 30cr
     expect(atTitan.costliestProvisionsPortId).toBe("titan");
-    expect(atTitan.costliestProvisionsAskMinor).toBe(2_000); // 20cr (2x)
     expect(atTitan.locker120dFillSavingsVsTitanMinor).toBe(120_000); // 1,200cr
     expect(atTitan.tank40tBunkerSavingsAtTitanMinor).toBe(120_000); // 1,200cr
-    expect(atTitan.uniformImpoundReleaseFeeMinor).toBe(150_000); // 1,500cr
 
     const isidis = atTitan.ports.find((p) => p.portId === "isidis")!;
     expect(isidis.propellantAskMinor).toBeNull();
     expect(isidis.provisionsAskMinor).toBeNull();
-    expect(atTitan.checkMarketVendorsCommand).toBe("+market/vendors");
-    expect(atTitan.checkPropellantDepthCommand).toBe("+market/depth tacsim:propellant");
-    expect(atTitan.checkProvisionsDepthCommand).toBe("+market/depth tacsim:provisions");
   });
 
   it("Wave QL: lists 3 Slack Line crew offers", () => {
@@ -5474,10 +5354,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const sana = atCeres.crew.find((c) => c.name === "Sana Okonkwo")!;
     expect(sana.missionScope).toBe("detachment_commander");
     const rook = atCeres.crew.find((c) => c.name === "Rook Adeyemi")!;
-    expect(rook.canMine).toBe(false);
-    expect(rook.canEscortCombat).toBe(true);
-    expect(atCeres.checkSortieCrewCommand).toBe("+sortie/crew");
-    expect(atCeres.checkTvCommand).toBe("+tv");
   });
 
   it("Wave QO: evaluates space PD torpedo screen leakage", () => {
@@ -5485,18 +5361,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const drayScreen = buildSpaceCombatMountAndScreenPlanner({ hullClass: "Dray", hullUnit: "tacsim.unit.dray" });
     expect(drayScreen.status).toBe("hauler_screen_leaks");
     expect(drayScreen.fits).toHaveLength(6);
-    expect(drayScreen.torpedoSalvoSize).toBe(2);
-    expect(drayScreen.torpedoWarheadDamage).toBe(180);
-    expect(drayScreen.laserDefenseRangeKm).toBe(45);
-    expect(drayScreen.rotaryEnvelopeMeters).toBe(4000);
-    expect(drayScreen.spinalStandardMuzzleKms).toBe(20);
-    expect(drayScreen.spinalRaiderMuzzleKms).toBe(12);
-    expect(drayScreen.fits.find((f) => f.fitId === "dray")!.stopsLoneTorpedoSalvoDefault).toBe(false);
-    expect(drayScreen.fits.find((f) => f.fitId === "halcyon")!.rotaryCount).toBe(4);
-    expect(drayScreen.fits.find((f) => f.fitId === "halcyon")!.stopsLoneTorpedoSalvoDefault).toBe(true);
-    expect(drayScreen.checkShipCommand).toBe("+ship");
-    expect(drayScreen.quotePdBoxCommand).toBe("+works/quote pd_box");
-    expect(drayScreen.quoteTorpedoCommand).toBe("+works/quote torpedo");
 
     const corvScreen = buildSpaceCombatMountAndScreenPlanner({ hullUnit: "tacsim.unit.corvette" });
     expect(corvScreen.status).toBe("warship_screen_sealed");
@@ -5511,9 +5375,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(atStickney.ceresLiquiditySharePct).toBe(54);
     expect(atStickney.deepestSingleBuyerOrgId).toBe("freeport_exchange");
     expect(atStickney.ports).toHaveLength(6);
-    expect(atStickney.checkMarketCommand).toBe("+market");
-    expect(atStickney.checkVendorsCommand).toBe("+market/vendors");
-    expect(atStickney.checkChartCommand).toBe("+chart");
 
     const atCeres = buildPortOrgLiquidityAtlas({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(atCeres.status).toBe("deep_liquidity_port");
@@ -5525,9 +5386,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(castTitan.currentPortEntry.portId).toBe("titan");
     expect(castTitan.currentPortEntry.npcCount).toBe(8);
     expect(castTitan.currentPortEntry.receivingContacts).toContain("Saoirse Tupou-Lindahl");
-    expect(castTitan.checkVendorsCommand).toBe("+market/vendors");
-    expect(castTitan.checkQuestCommand).toBe("+quest");
-    expect(castTitan.checkPassageCommand).toBe("+passage");
   });
 
   it("Wave QU: maps 11 outer-system bodies with 50 mg vs 500 mg landing ceilings", () => {
@@ -5541,12 +5399,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayOuter.drayLandableCount).toBe(4);
     expect(drayOuter.corvetteLandableCount).toBe(9);
     expect(drayOuter.currentHullLandableCount).toBe(4);
-    expect(drayOuter.bodies.find((b) => b.id === "io")?.surfaceMg).toBe(180);
-    expect(drayOuter.bodies.find((b) => b.id === "triton")?.surfaceMg).toBe(78);
-    expect(drayOuter.bodies.find((b) => b.id === "neptune")?.surfaceMg).toBe(1115);
-    expect(drayOuter.checkChartCommand).toBe("+chart");
-    expect(drayOuter.checkShipCommand).toBe("+ship");
-    expect(drayOuter.checkSurveyCommand).toBe("+survey");
 
     const corvOuter = buildOuterSystemBodiesAtlas({ hullUnit: "tacsim.unit.corvette" });
     expect(corvOuter.status).toBe("outer_moons_landable");
@@ -5559,36 +5411,19 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(drayP.status).toBe("bay_equipped_hull");
     expect(drayP.spacecraftCount).toBe(6);
     expect(drayP.activeEntry.hullId).toBe("dray_p");
-    expect(drayP.activeEntry.cargoMassT).toBe(86);
-    expect(drayP.activeEntry.cargoVolumeM3).toBe(103.2);
     expect(drayP.drayToDrayPCargoTradeoffT).toBe(14);
     expect(drayP.drayToDrayPCargoTradeoffM3).toBe(16.8);
-    expect(drayP.halcyonCrewDays).toBe(1200);
-    expect(drayP.halcyonBerths).toBe(8);
-    expect(drayP.checkShipCommand).toBe("+ship");
-    expect(drayP.checkBayCommand).toBe("+bay ship");
-    expect(drayP.checkPassageCommand).toBe("+passage");
 
     const dray = buildShipInteriorAndStowageAtlas({ hullClass: "Dray", hullUnit: "tacsim.unit.dray" });
     expect(dray.status).toBe("bulk_only_hull");
-    expect(dray.activeEntry.cargoMassT).toBe(100);
   });
 
   it("Wave QW: schedules workshop labor rates/turnarounds", () => {
     // 1. Bay Workshop Labor Tariff Schedule
     const stickneyTariff = buildWorkshopLaborTariffSchedule({ venueId: "stickney", clearedVenues: CLEARED.stickney });
     expect(stickneyTariff.status).toBe("base_rate_workshop");
-    expect(stickneyTariff.localMultiplierPermille).toBe(1000);
-    expect(stickneyTariff.baseHourlyRateCr).toBe(100);
-    expect(stickneyTariff.minMultiplierPermille).toBe(500);
-    expect(stickneyTariff.maxMultiplierPermille).toBe(2000);
-    expect(stickneyTariff.bayRefitFeeCeilingCr).toBe(1000);
     expect(stickneyTariff.localRefitCostCr).toBe(400);
     expect(stickneyTariff.operations).toHaveLength(5);
-    expect(stickneyTariff.operations.find((o) => o.id === "reconstruct_section")?.baseCostCr).toBe(800);
-    expect(stickneyTariff.checkBayCommand).toBe("+bay ship");
-    expect(stickneyTariff.quoteBayCommand).toBe("+bay/quote ship");
-    expect(stickneyTariff.checkMarketCommand).toBe("+market");
 
     const ceresTariff = buildWorkshopLaborTariffSchedule({ venueId: "ceres", clearedVenues: CLEARED.ceres });
     expect(ceresTariff.status).toBe("premium_rate_workshop");
@@ -5600,15 +5435,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const atTitan = buildRelayTrunkCoverageAtlas({ venueId: "titan", clearedVenues: CLEARED.titan });
     expect(atTitan.status).toBe("dark_port_private_relay_needed");
     expect(atTitan.isLocalPortCovered).toBe(false);
-    expect(atTitan.fixedTrunkPairCount).toBe(4);
-    expect(atTitan.fixedNodeCount).toBe(5);
     expect(atTitan.totalCoveredRooms).toBe(57);
-    expect(atTitan.trunkBytesPerIcSec).toBe(1024);
-    expect(atTitan.blankWorkUnits).toBe(48);
-    expect(atTitan.privatePairWorkUnits).toBe(120);
-    expect(atTitan.checkRelayPairCommand).toBe("+relaypair");
-    expect(atTitan.checkRelayFleetCommand).toBe("+relayfleet");
-    expect(atTitan.checkChartCommand).toBe("+chart");
 
     const atDeimos = buildRelayTrunkCoverageAtlas({ venueId: "deimos", clearedVenues: CLEARED.deimos });
     expect(atDeimos.status).toBe("covered_by_fixed_trunk");
@@ -5620,18 +5447,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const halcyon = buildSpaceRcsAndMagazineAtlas({ hullClass: "Halcyon", hullUnit: "tacsim.unit.halcyon" });
     expect(halcyon.status).toBe("warship_ordnance_fit");
     expect(halcyon.spaceFitCount).toBe(6);
-    expect(halcyon.mostAgileFitId).toBe("corvette");
-    expect(halcyon.halcyonSpinalMag).toBe(32);
-    expect(halcyon.halcyonTorpedoMag).toBe(16);
-    expect(halcyon.halcyonPdRoundsTotal).toBe(16000);
-    expect(halcyon.activeEntry.kgPerPulseBatch).toBe(2);
-    expect(halcyon.checkShipCommand).toBe("+ship");
-    expect(halcyon.checkBayCommand).toBe("+bay ship");
-    expect(halcyon.checkMarketCommand).toBe("+market");
 
     const drayP = buildSpaceRcsAndMagazineAtlas({ hullClass: "Dray-P", hullUnit: "tacsim.unit.dray_p" });
     expect(drayP.status).toBe("hauler_defense_fit");
-    expect(drayP.activeEntry.transMmpsPerFrame).toBe(32);
-    expect(drayP.drayPTransAdvantageMmps).toBe(2);
   });
 });

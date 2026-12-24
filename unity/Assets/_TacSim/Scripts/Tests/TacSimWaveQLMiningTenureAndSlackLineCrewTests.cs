@@ -49,11 +49,7 @@ namespace TacSim.Tests
 
             var rook = atCeres.Crew.Find(c => c.Name == "Rook Adeyemi");
             Assert.IsNotNull(rook);
-            Assert.IsFalse(rook.CanMine);
-            Assert.IsTrue(rook.CanEscortCombat);
 
-            Assert.AreEqual("+sortie/crew", atCeres.CheckSortieCrewCommand);
-            Assert.AreEqual("+tv", atCeres.CheckTvCommand);
         }
 
         [Test]

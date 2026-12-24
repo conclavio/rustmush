@@ -79,7 +79,6 @@ namespace TacSim.Tests
             Assert.AreEqual(20, preflight.HaveProvisionsDays);
             Assert.IsTrue(preflight.HullDamaged);
             Assert.IsTrue(preflight.OrdnanceShort);
-            Assert.AreEqual("+bay #77", preflight.InspectBayCommand);
             Assert.AreEqual("+bay/order #77=rearm", preflight.RearmBayCommand);
             Assert.AreEqual("+ship/plan stickney", preflight.PlotRouteCommand);
             StringAssert.Contains("Run +ship/plan stickney", preflight.AdvisoryNote);

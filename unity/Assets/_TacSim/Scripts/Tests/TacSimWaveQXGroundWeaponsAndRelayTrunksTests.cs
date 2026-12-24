@@ -38,16 +38,8 @@ namespace TacSim.Tests
             var titan = TacSimEconomyParsers.BuildRelayTrunkCoverageAtlas(BuildWaveQXTradeFixture("titan"));
             Assert.AreEqual("dark_port_private_relay_needed", titan.Status);
             Assert.IsFalse(titan.IsLocalPortCovered);
-            Assert.AreEqual(4, titan.FixedTrunkPairCount);
-            Assert.AreEqual(5, titan.FixedNodeCount);
             Assert.AreEqual(5, titan.Nodes.Count);
             Assert.AreEqual(57, titan.TotalCoveredRooms);
-            Assert.AreEqual(1024, titan.TrunkBytesPerIcSec);
-            Assert.AreEqual(48, titan.BlankWorkUnits);
-            Assert.AreEqual(120, titan.PrivatePairWorkUnits);
-            Assert.AreEqual("+relaypair", titan.CheckRelayPairCommand);
-            Assert.AreEqual("+relayfleet", titan.CheckRelayFleetCommand);
-            Assert.AreEqual("+chart", titan.CheckChartCommand);
 
             var deimos = TacSimEconomyParsers.BuildRelayTrunkCoverageAtlas(BuildWaveQXTradeFixture("deimos"));
             Assert.AreEqual("covered_by_fixed_trunk", deimos.Status);

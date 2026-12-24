@@ -7,14 +7,24 @@
     "truncated": false
   },
   "claims": {
+    "claims_held": 1,
+    "max_claims": 2,
     "record_unreadable": false,
+    "renew_fee_minor": 200000,
+    "renew_fee_text": "2000.00cr",
     "rows": [
       {
         "block": "C",
+        "can_contest": null,
+        "can_release": true,
+        "can_renew": false,
         "claim": {
+          "contest_until_ic": 2597004,
           "declared_ore": null,
           "epoch": 0,
           "fee_contract_id": 4,
+          "first_reading_ic": 4904,
+          "floor_t": 50,
           "holder": {
             "id": "#890",
             "kind": "object",
@@ -25,23 +35,35 @@
           "lapsing": false,
           "live": true,
           "player_held": true,
+          "record_unreadable": false,
           "registered_ic": 5004,
           "remaining_ic_secs": 604794,
           "term_end_ic": 609904,
-          "term_start_ic": 5004
+          "term_start_ic": 5004,
+          "worked_t": 0
         },
+        "contest_blocked_text": null,
         "paper": null,
         "place_id": "#394",
         "port_name": "Ahuna Flank",
         "record_unreadable": false,
-        "site": "ahuna_port"
+        "release_blocked_text": null,
+        "renew_blocked_text": "Block C at Ahuna Flank: worked 0 of 50 t this term, so it cannot be renewed; it lapses at 01-08 01:25.",
+        "site": "ahuna_port",
+        "venue": "ahuna"
       },
       {
         "block": "F",
+        "can_contest": null,
+        "can_release": null,
+        "can_renew": null,
         "claim": {
+          "contest_until_ic": null,
           "declared_ore": null,
           "epoch": 0,
           "fee_contract_id": null,
+          "first_reading_ic": null,
+          "floor_t": null,
           "holder": {
             "id": 4,
             "kind": "organization",
@@ -52,23 +74,35 @@
           "lapsing": false,
           "live": true,
           "player_held": false,
+          "record_unreadable": false,
           "registered_ic": 5098,
           "remaining_ic_secs": 3153599988,
           "term_end_ic": 3153605098,
-          "term_start_ic": 5098
+          "term_start_ic": 5098,
+          "worked_t": null
         },
+        "contest_blocked_text": null,
         "paper": null,
         "place_id": "#690",
         "port_name": "Occator Rim",
         "record_unreadable": false,
-        "site": "occator_port"
+        "release_blocked_text": null,
+        "renew_blocked_text": null,
+        "site": "occator_port",
+        "venue": "occator"
       },
       {
         "block": "G",
+        "can_contest": null,
+        "can_release": null,
+        "can_renew": null,
         "claim": {
+          "contest_until_ic": null,
           "declared_ore": null,
           "epoch": 0,
           "fee_contract_id": null,
+          "first_reading_ic": null,
+          "floor_t": null,
           "holder": {
             "id": 4,
             "kind": "organization",
@@ -79,16 +113,93 @@
           "lapsing": false,
           "live": true,
           "player_held": false,
+          "record_unreadable": false,
           "registered_ic": 5104,
           "remaining_ic_secs": 3153599994,
           "term_end_ic": 3153605104,
-          "term_start_ic": 5104
+          "term_start_ic": 5104,
+          "worked_t": null
         },
+        "contest_blocked_text": null,
         "paper": null,
         "place_id": "#691",
         "port_name": "Occator Rim",
         "record_unreadable": false,
-        "site": "occator_port"
+        "release_blocked_text": null,
+        "renew_blocked_text": null,
+        "site": "occator_port",
+        "venue": "occator"
+      }
+    ],
+    "sites": [
+      {
+        "commons_block_count": 0,
+        "open_block_count": 15,
+        "port_name": "Ahuna Flank",
+        "record_unreadable": false,
+        "site": "ahuna_port",
+        "venue": "ahuna"
+      },
+      {
+        "commons_block_count": 16,
+        "open_block_count": 0,
+        "port_name": "Freeport Commons",
+        "record_unreadable": false,
+        "site": "commons_port",
+        "venue": "commons"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 16,
+        "port_name": "Juling Shadow",
+        "record_unreadable": false,
+        "site": "juling_port",
+        "venue": "juling"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 16,
+        "port_name": "Kerwan Floor",
+        "record_unreadable": false,
+        "site": "kerwan_port",
+        "venue": "kerwan"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 12,
+        "port_name": "Occator Rim",
+        "record_unreadable": false,
+        "site": "occator_port",
+        "venue": "occator"
+      },
+      {
+        "commons_block_count": 16,
+        "open_block_count": 0,
+        "port_name": "Rheasilvia Commons",
+        "record_unreadable": false,
+        "site": "rheasilvia_port",
+        "venue": "rheasilvia"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 16,
+        "port_name": "Urvara Reach",
+        "record_unreadable": false,
+        "site": "urvara_port",
+        "venue": "urvara"
+      }
+    ],
+    "stake_fee_minor": 400000,
+    "stake_fee_text": "4000.00cr",
+    "stakes": [
+      {
+        "block": "K",
+        "can_stake": false,
+        "port_name": "Ahuna Flank",
+        "site": "ahuna_port",
+        "slot": 1,
+        "stake_blocked_text": "You have no reading of your own of block K since it last opened: scan, sound or core it first.",
+        "tv_id": "#564"
       }
     ],
     "total": 3,
@@ -97,15 +208,21 @@
   "enabled": true,
   "license": {
     "authorized": true,
+    "buy_blocked_text": null,
+    "can_buy": true,
     "entitlement_account_id": 40,
     "expires_ic": 14515572,
+    "fee_minor": 250000,
+    "fee_text": "2500.00cr",
     "first_bought_ic": 372,
+    "grace_ic_days": 28,
     "issuer": "freeport_registry",
     "lapses_ic": 16934772,
     "last_contract_id": 4,
     "record_unreadable": false,
     "remaining_ic_secs": 14510462,
     "status": "in_force",
+    "term_ic_days": 168,
     "terms_bought": 1
   },
   "notes": {
@@ -142,6 +259,7 @@
     "sections": [
       "license",
       "rigs",
+      "stations",
       "claims",
       "salvage",
       "open_fields",
@@ -152,24 +270,132 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.operations/active_fields": 0,
+    "port.operations/claims": 4,
+    "port.operations/license": 1,
+    "port.operations/notes": 0,
+    "port.operations/open_fields": 0,
+    "port.operations/rigs": 4,
+    "port.operations/salvage": 0,
+    "port.operations/stations": 0,
+    "port.operations/tickets": 0
+  },
   "rigs": {
+    "bay": {
+      "hull_id": "#411",
+      "hull_name": "Salt Moth",
+      "slots": [
+        {
+          "holder": "own",
+          "mark": "OWP-TV-01",
+          "slot": 1,
+          "tv_id": "#564"
+        },
+        {
+          "holder": "empty",
+          "mark": null,
+          "slot": 2,
+          "tv_id": null
+        }
+      ]
+    },
+    "bay_blocked_text": null,
+    "lease_offers": [
+      {
+        "can_lease": false,
+        "deposit_minor": 500000,
+        "deposit_text": "5000.00cr",
+        "design": null,
+        "fee_minor": 140000,
+        "fee_text": "1400.00cr",
+        "lease_blocked_text": "Occator leases its rigs into a bay docked at Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_prospector"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 1500000,
+        "deposit_text": "15000.00cr",
+        "design": "escort",
+        "fee_minor": 250000,
+        "fee_text": "2500.00cr",
+        "lease_blocked_text": "Occator leases its rigs into a bay docked at Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_escort"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 700000,
+        "deposit_text": "7000.00cr",
+        "design": "tender",
+        "fee_minor": 180000,
+        "fee_text": "1800.00cr",
+        "lease_blocked_text": "Occator leases its rigs into a bay docked at Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_tender"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 900000,
+        "deposit_text": "9000.00cr",
+        "design": "wrecker",
+        "fee_minor": 220000,
+        "fee_text": "2200.00cr",
+        "lease_blocked_text": "Occator leases its rigs into a bay docked at Ceres Freeport.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_wrecker"
+      }
+    ],
+    "quiet_soundings": false,
     "record_unreadable": false,
     "rows": [
       {
+        "cab": {
+          "board_blocked_text": "Unit must be in the selected carrier's actual vehicle bay.",
+          "can_board": false,
+          "can_leave": false,
+          "is_inside": false,
+          "leave_blocked_text": "You are not inside that rig.",
+          "station": null
+        },
+        "can_return": false,
+        "can_sign_loans": false,
+        "charge_pct": 100,
         "deposit_minor": 500000,
         "deposit_text": "5000.00cr",
         "ended_at_ic": null,
         "fee_minor": 140000,
         "fee_text": "1400.00cr",
+        "hopper_capacity_kg": 12000,
+        "hopper_kg": 0,
         "hull_id": "#411",
         "hull_name": "Salt Moth",
+        "is_reached_by_tv": true,
+        "lease_ended": false,
         "lease_id": 5,
         "leased_at_ic": 372,
+        "loans": [],
         "loans_issued": false,
         "mark": "OWP-TV-01",
+        "owed_minor": 0,
+        "owed_text": "0.00cr",
         "past_term": false,
+        "posture": "return",
+        "queued_unload": false,
         "remaining_term_ic_secs": 14510462,
         "repossessed": false,
+        "return_blocked_text": "Rig 1 is not in the Salt Moth's bay; it goes back to Occator from the bay.",
+        "return_terms": null,
+        "sign_loans_blocked_text": "The current lessee and Occator's lender must be at the actual counter.",
         "slot": 1,
         "standing": "lease",
         "status": "active",
@@ -204,9 +430,17 @@
           "waypoint_count": 2
         },
         "term_ends_ic": 14515572,
+        "terms_due": 0,
         "terms_paid": 1,
         "tv_id": "#564",
         "tv_name": "OWP-TV-01",
+        "where": {
+          "kind": "ground",
+          "port_name": "Ahuna Flank",
+          "ramp_m": 0,
+          "site": "ahuna_port",
+          "text": "on the ground at the stern ramp on Ahuna Flank"
+        },
         "wreck_aboard_ic": null,
         "written_off": false
       }
@@ -265,6 +499,28 @@
   "schema": {
     "id": "port.operations",
     "version": 1
+  },
+  "started_utc": 372,
+  "stations": {
+    "rows": [
+      {
+        "can_focus": false,
+        "can_handoff": false,
+        "can_release": false,
+        "directs_id": null,
+        "directs_name": null,
+        "focus_blocked_text": "You are not at Salt Moth's console; move there first.",
+        "handoff_blocked_text": "You are not driving `mate` there; +focus it first.",
+        "is_focused": false,
+        "release_blocked_text": "No such station.",
+        "role": "mate",
+        "station": "mate",
+        "unit_id": "#411",
+        "unit_name": "Salt Moth"
+      }
+    ],
+    "total": 1,
+    "truncated": false
   },
   "tickets": {
     "rows": [

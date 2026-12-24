@@ -26,11 +26,19 @@
     "truncated": false
   },
   "claims": {
+    "claims_held": null,
+    "max_claims": 2,
     "record_unreadable": false,
+    "renew_fee_minor": null,
+    "renew_fee_text": null,
     "rows": [
       {
         "block": "C",
+        "can_contest": null,
+        "can_release": null,
+        "can_renew": null,
         "claim": null,
+        "contest_blocked_text": null,
         "paper": {
           "contract_id": 9,
           "issuer": "pallas_syndicate",
@@ -41,7 +49,81 @@
         "place_id": "#5",
         "port_name": "Occator Rim",
         "record_unreadable": false,
-        "site": "occator_port"
+        "release_blocked_text": null,
+        "renew_blocked_text": null,
+        "site": "occator_port",
+        "venue": "occator"
+      }
+    ],
+    "sites": [
+      {
+        "commons_block_count": 0,
+        "open_block_count": 16,
+        "port_name": "Ahuna Flank",
+        "record_unreadable": false,
+        "site": "ahuna_port",
+        "venue": "ahuna"
+      },
+      {
+        "commons_block_count": 16,
+        "open_block_count": 0,
+        "port_name": "Freeport Commons",
+        "record_unreadable": false,
+        "site": "commons_port",
+        "venue": "commons"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 16,
+        "port_name": "Juling Shadow",
+        "record_unreadable": false,
+        "site": "juling_port",
+        "venue": "juling"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 16,
+        "port_name": "Kerwan Floor",
+        "record_unreadable": false,
+        "site": "kerwan_port",
+        "venue": "kerwan"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 12,
+        "port_name": "Occator Rim",
+        "record_unreadable": false,
+        "site": "occator_port",
+        "venue": "occator"
+      },
+      {
+        "commons_block_count": 16,
+        "open_block_count": 0,
+        "port_name": "Rheasilvia Commons",
+        "record_unreadable": false,
+        "site": "rheasilvia_port",
+        "venue": "rheasilvia"
+      },
+      {
+        "commons_block_count": 0,
+        "open_block_count": 16,
+        "port_name": "Urvara Reach",
+        "record_unreadable": false,
+        "site": "urvara_port",
+        "venue": "urvara"
+      }
+    ],
+    "stake_fee_minor": null,
+    "stake_fee_text": null,
+    "stakes": [
+      {
+        "block": null,
+        "can_stake": false,
+        "port_name": null,
+        "site": null,
+        "slot": 1,
+        "stake_blocked_text": "The Registry could not take that; nothing was paid.",
+        "tv_id": "#7"
       }
     ],
     "total": 1,
@@ -59,24 +141,109 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.operations/active_fields": 0,
+    "port.operations/claims": 0,
+    "port.operations/rigs": 0
+  },
   "rigs": {
+    "bay": null,
+    "bay_blocked_text": "The Brine Lark has no vehicle bay; +coop/refit prospector at the neighborhood.ceres_freeport.room.c05_registry in Ceres Freeport fits one.",
+    "lease_offers": [
+      {
+        "can_lease": false,
+        "deposit_minor": 500000,
+        "deposit_text": "500000",
+        "design": null,
+        "fee_minor": 140000,
+        "fee_text": "140000",
+        "lease_blocked_text": "The Brine Lark has no vehicle bay; +coop/refit prospector at the neighborhood.ceres_freeport.room.c05_registry in Ceres Freeport fits one.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_prospector"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 1500000,
+        "deposit_text": "1500000",
+        "design": "escort",
+        "fee_minor": 250000,
+        "fee_text": "250000",
+        "lease_blocked_text": "The Brine Lark has no vehicle bay; +coop/refit prospector at the neighborhood.ceres_freeport.room.c05_registry in Ceres Freeport fits one.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_escort"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 700000,
+        "deposit_text": "700000",
+        "design": "tender",
+        "fee_minor": 180000,
+        "fee_text": "180000",
+        "lease_blocked_text": "The Brine Lark has no vehicle bay; +coop/refit prospector at the neighborhood.ceres_freeport.room.c05_registry in Ceres Freeport fits one.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_tender"
+      },
+      {
+        "can_lease": false,
+        "deposit_minor": 900000,
+        "deposit_text": "900000",
+        "design": "wrecker",
+        "fee_minor": 220000,
+        "fee_text": "220000",
+        "lease_blocked_text": "The Brine Lark has no vehicle bay; +coop/refit prospector at the neighborhood.ceres_freeport.room.c05_registry in Ceres Freeport fits one.",
+        "mark": null,
+        "slot": null,
+        "term_ic_days": 168,
+        "unit": "tacsim.unit.tv_wrecker"
+      }
+    ],
+    "quiet_soundings": false,
     "record_unreadable": false,
     "rows": [
       {
+        "cab": {
+          "board_blocked_text": "Carrier interior unavailable.",
+          "can_board": false,
+          "can_leave": false,
+          "is_inside": false,
+          "leave_blocked_text": "You are not inside that rig.",
+          "station": null
+        },
+        "can_return": false,
+        "can_sign_loans": false,
+        "charge_pct": null,
         "deposit_minor": 500000,
         "deposit_text": "500000",
         "ended_at_ic": null,
         "fee_minor": 140000,
         "fee_text": "140000",
+        "hopper_capacity_kg": null,
+        "hopper_kg": null,
         "hull_id": "#3",
         "hull_name": "Salt Moth",
+        "is_reached_by_tv": false,
+        "lease_ended": true,
         "lease_id": 1,
         "leased_at_ic": 100,
+        "loans": null,
         "loans_issued": true,
         "mark": "OWP-TV-01",
+        "owed_minor": 0,
+        "owed_text": "0",
         "past_term": false,
-        "remaining_term_ic_secs": 10000,
+        "posture": "return",
+        "queued_unload": false,
+        "remaining_term_ic_secs": 0,
         "repossessed": false,
+        "return_blocked_text": "Occator could not complete it; nothing of the lease or the return was signed.",
+        "return_terms": null,
+        "sign_loans_blocked_text": "The lessor has not appointed an equipment lender.",
         "slot": 1,
         "standing": "lease",
         "status": "active",
@@ -127,27 +294,52 @@
           "waypoint_count": 0
         },
         "term_ends_ic": 10000,
+        "terms_due": 0,
         "terms_paid": 1,
         "tv_id": "#4",
         "tv_name": "OWP-TV-01",
+        "where": null,
         "wreck_aboard_ic": null,
         "written_off": false
       },
       {
+        "cab": {
+          "board_blocked_text": "+tv/1 names OWP-TV-01 in the Salt Moth's bay.",
+          "can_board": false,
+          "can_leave": false,
+          "is_inside": false,
+          "leave_blocked_text": "You are not inside that rig.",
+          "station": null
+        },
+        "can_return": null,
+        "can_sign_loans": null,
+        "charge_pct": 100,
         "deposit_minor": null,
         "deposit_text": null,
         "ended_at_ic": null,
         "fee_minor": null,
         "fee_text": null,
+        "hopper_capacity_kg": null,
+        "hopper_kg": null,
         "hull_id": "#6",
         "hull_name": "Brine Lark",
+        "is_reached_by_tv": true,
+        "lease_ended": null,
         "lease_id": null,
         "leased_at_ic": null,
+        "loans": null,
         "loans_issued": null,
         "mark": "SYN-02",
+        "owed_minor": null,
+        "owed_text": null,
         "past_term": null,
+        "posture": "return",
+        "queued_unload": false,
         "remaining_term_ic_secs": null,
         "repossessed": null,
+        "return_blocked_text": null,
+        "return_terms": null,
+        "sign_loans_blocked_text": null,
         "slot": 1,
         "standing": "title",
         "status": null,
@@ -187,9 +379,17 @@
           "waypoint_count": 0
         },
         "term_ends_ic": null,
+        "terms_due": null,
         "terms_paid": null,
         "tv_id": "#7",
         "tv_name": "SYN-02",
+        "where": {
+          "kind": "away",
+          "port_name": null,
+          "ramp_m": null,
+          "site": null,
+          "text": "not in the Brine Lark's bay"
+        },
         "wreck_aboard_ic": null,
         "written_off": null
       }
@@ -201,5 +401,6 @@
     "id": "port.operations",
     "version": 1
   },
+  "started_utc": 0,
   "venue": null
 }

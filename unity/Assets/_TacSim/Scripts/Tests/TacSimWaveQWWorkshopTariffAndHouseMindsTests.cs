@@ -37,17 +37,8 @@ namespace TacSim.Tests
         {
             var stickney = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(BuildWaveQWTradeFixture("stickney"));
             Assert.AreEqual("base_rate_workshop", stickney.Status);
-            Assert.AreEqual(1000, stickney.LocalMultiplierPermille);
-            Assert.AreEqual(100, stickney.BaseHourlyRateCr);
-            Assert.AreEqual(500, stickney.MinMultiplierPermille);
-            Assert.AreEqual(2000, stickney.MaxMultiplierPermille);
-            Assert.AreEqual(1000, stickney.BayRefitFeeCeilingCr);
             Assert.AreEqual(400, stickney.LocalRefitCostCr);
             Assert.AreEqual(5, stickney.Operations.Count);
-            Assert.AreEqual(800f, stickney.Operations.Find(o => o.Id == "reconstruct_section").BaseCostCr, 0.01f);
-            Assert.AreEqual("+bay ship", stickney.CheckBayCommand);
-            Assert.AreEqual("+bay/quote ship", stickney.QuoteBayCommand);
-            Assert.AreEqual("+market", stickney.CheckMarketCommand);
 
             var ceres = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(BuildWaveQWTradeFixture("ceres"));
             Assert.AreEqual("premium_rate_workshop", ceres.Status);

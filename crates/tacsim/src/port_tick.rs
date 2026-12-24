@@ -2943,12 +2943,12 @@ fn tally_value(
 ///
 /// [`PoolReadError`], as its variants say.
 pub fn read_available(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     endpoint: mush_inventory::record::EndpointRef,
     commodity: &CanonicalId,
 ) -> Result<u64, PoolReadError> {
     let Some(inventory) = ctx
-        .w
+        .world()
         .module_state::<PortHandles>()
         .and_then(|handles| handles.inventory.as_ref())
     else {
@@ -2957,10 +2957,10 @@ pub fn read_available(
     let key = mush_inventory::pool_key(endpoint, commodity)
         .map_err(|error| PoolReadError::Key(error.to_string()))?;
     let scalar = ctx
-        .action_state(&inventory.pools, &key)
+        .record(&inventory.pools, &key)
         .map_err(|error| pool_read_error(&error))?;
     let book = ctx
-        .action_state(&inventory.books, &key)
+        .record(&inventory.books, &key)
         .map_err(|error| pool_read_error(&error))?;
     match (scalar, book) {
         (None, None) => Ok(0),

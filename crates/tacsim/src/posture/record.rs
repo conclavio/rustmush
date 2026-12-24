@@ -47,6 +47,9 @@ pub fn of(w: &World, unit: ObjId) -> Posture {
 /// The unit is not an object of the world.
 pub fn set(ctx: &mut Ctx<'_>, unit: ObjId, posture: Posture) -> Result<bool, String> {
     let changed = write(ctx.w, unit, posture)?;
+    if changed {
+        crate::port_operations_feed::rig_changed(ctx.w, unit);
+    }
     // Told whether or not the record moved: a field that missed the last word hears this one.
     crate::field::posture::sync(ctx);
     Ok(changed)

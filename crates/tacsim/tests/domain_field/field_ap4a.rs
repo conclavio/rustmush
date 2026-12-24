@@ -376,6 +376,24 @@ async fn ap4a_a_hired_crews_slot_takes_no_posture_order() {
         "nothing was issued"
     );
     assert_eq!(held(&field.rig, rig2), Posture::Return);
+    // The captain flies rig 1, so `+tv/<n>` works that rig and no other of theirs. The feed says so
+    // of each (doc 53c, CL.26a).
+    let frame = crate::support::pull_feed(
+        &mut field.rig.tw,
+        captain,
+        tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
+        serde_json::json!({ "sections": ["rigs"] }),
+    );
+    let rows = frame["rigs"]["rows"].as_array().expect("the rigs");
+    let reached: Vec<_> = rows.iter().map(|row| &row["is_reached_by_tv"]).collect();
+    assert_eq!(reached, [true, false], "{frame}");
+    let [flown, other] =
+        [1, 2].map(|n| run(&mut field.rig.tw, captain, &format!("+tv/{n} posture")));
+    assert!(flown.contains("Rig 1"), "{flown}");
+    let none = tacsim::port::tv::NO_RIG
+        .replace("{n}", "2")
+        .replace("{name}", "Salt Moth");
+    assert_eq!(other.trim(), none);
     // A word that is no posture, and an order to every slot, are refused too.
     for (words, why) in [
         ("1 POSTURE FLEE", POSTURE_WORDS),

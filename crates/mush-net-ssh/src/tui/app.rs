@@ -52,6 +52,7 @@ use super::chat_offers::{
     should_always_show_sys_in_scrollback,
 };
 use super::cockpit_text;
+use super::desk::{DeskFeeds, DeskOutcome, DeskTab};
 use super::keys::{Arrow, Key, KeyParser, MouseButton, MouseEvent, MouseKind};
 use super::market::{HOLDINGS_FEED, MARKET_FEED, MarketDesk, MarketPane};
 use super::mind_workshop::MindWorkshop;
@@ -84,6 +85,8 @@ use super::screen::{
     KeyBinding, LocalAction, MARKET_SCREEN, PaneContent, PaneId, PaneSlot, PaneSpec, QUARRY_SCREEN,
     Screen, ScreenId, builtin_screens, validate_screens,
 };
+use super::squad_desk::{SquadDeskState, SquadDeskTab};
+use super::world_desk::{WorldDeskState, WorldDeskTab};
 use crate::line::LineBuffer;
 
 /// Scrollback ring depth (entries, pre-wrap; matches the web client).
@@ -799,9 +802,9 @@ pub struct TuiApp {
     /// Wave N: Server-synced 3D Character Avatar Customizer modal + room avatar tint cache.
     avatar_modal: super::avatar_modal::AvatarModalState,
     /// Waves O, R, T, W: Tabbed World Affairs Desk modal.
-    world_desk: super::world_desk::WorldDeskState,
+    world_desk: WorldDeskState,
     /// Waves P, Q, S, U, V: Tabbed Squad & Operations Desk modal.
-    squad_desk: super::squad_desk::SquadDeskState,
+    squad_desk: SquadDeskState,
     /// Click hit-test caches refreshed on each paint for SGR mouse interactions.
     last_action_bar_hits: Option<ActionBarHits>,
     last_offer_bar_hits: Option<OfferBarHits>,
@@ -1202,8 +1205,8 @@ impl TuiApp {
             osc52_bytes: Vec::new(),
             space_log: super::space_tactics::SpaceEngagementLog::default(),
             avatar_modal: super::avatar_modal::AvatarModalState::default(),
-            world_desk: super::world_desk::WorldDeskState::default(),
-            squad_desk: super::squad_desk::SquadDeskState::default(),
+            world_desk: WorldDeskState::default(),
+            squad_desk: SquadDeskState::default(),
             last_action_bar_hits: None,
             last_offer_bar_hits: None,
             last_tab_hits: None,
@@ -2594,9 +2597,13 @@ impl TuiApp {
 
     /// **The clock of the port feeds** (doc 53 unit CL.20c), on each tick of the pump's frame clock:
     /// the requests to send now, and whether to repaint. A desk that reads a feed says here what it
-    /// shows, with [`PortFeedStore::show`], and an empty list while it is closed. None does yet.
+    /// shows, with [`PortFeedStore::show`], and an empty list while it is closed.
     #[must_use]
     pub fn port_feeds_tick(&mut self, now: Instant) -> (Vec<PortRequest>, bool) {
+        self.port_feeds
+            .show(WorldDeskTab::DESK, self.world_desk.shown());
+        self.port_feeds
+            .show(SquadDeskTab::DESK, self.squad_desk.shown());
         self.port_feeds.tick(now)
     }
 
@@ -2678,6 +2685,15 @@ impl TuiApp {
             }
             OutputEvent::Room(view) => {
                 let prev_room_id = self.room.as_ref().map(|r| r.id.clone());
+                // Members of a scene and staff in its room are told when it changes. Nobody tells staff
+                // who walk in or out, so ask when the room shows another one, or none.
+                let scene_of = |room: &RoomView| room.ambient.get("scene").map(|s| s["id"].clone());
+                let was = self.room.as_ref().map(&scene_of);
+                if was.is_some_and(|was| was != scene_of(view))
+                    && (self.manifest.panels.is_empty() || manifest_has(&self.manifest, "scenes"))
+                {
+                    queries.push(("scenes".to_owned(), Value::Object(serde_json::Map::new())));
+                }
                 self.room = Some(view.clone());
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
@@ -2688,6 +2704,9 @@ impl TuiApp {
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
                 {
+                    // A private sale is reported at its own port, and no hint says that the player came
+                    // to it.
+                    self.port_feeds.refresh("port.network", &["law_receipts"]);
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();
@@ -3205,8 +3224,9 @@ impl TuiApp {
                     if in_space && !looks_like_untrusted_sys_block(&safe_plain) {
                         self.space_log.observe_sys(&safe_plain);
                     }
-                    self.world_desk.observe_sys_line(&safe_plain);
-                    self.squad_desk.observe_sys_line(&safe_plain);
+                    // As it came: `sanitize` would join its lines, and the desk cleans each by itself.
+                    self.world_desk.observe_sys_line(&plain);
+                    self.squad_desk.observe_sys_line(&plain);
                     // Wave A + B-25: suppress non-urgent `Sys` tables from polluting
                     // scrollback ONLY while a desk/drawer that consumes them is open
                     // and a background UI hydration query is active.
@@ -3368,6 +3388,7 @@ impl TuiApp {
                 self.workshop.reset();
                 self.market.reset();
                 self.port_feeds.clear();
+                self.panels.forget_ended_scene();
                 self.avatar_modal.reset();
                 self.port_walk.observe_avatar_tints(None, HashMap::new());
                 self.chat_offers.clear();
@@ -4252,25 +4273,42 @@ impl TuiApp {
             );
             return;
         }
-        let (queries, commands, prefill) = if self.world_desk.open {
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            now: self.now(),
+        };
+        let out = if self.world_desk.open {
             if key == Key::F(12) {
                 self.world_desk.close();
                 return;
             }
-            let out = self.world_desk.handle_key(key);
-            (out.silent_queries, out.commands, out.prefill_input)
+            self.world_desk.handle_key(key, feeds)
         } else {
             if key == Key::Ctrl('b') {
                 self.squad_desk.close();
                 return;
             }
-            let out = self.squad_desk.handle_key(key);
-            (out.silent_queries, out.commands, out.prefill_input)
+            self.squad_desk.handle_key(key, feeds)
         };
-        for cmd in queries.into_iter().chain(commands) {
+        self.desk_outcome(out, r);
+    }
+
+    /// What a desk asks for. A command goes out before the questions about what it did.
+    fn desk_outcome(&mut self, out: DeskOutcome, r: &mut InputResult) {
+        for cmd in out.silent_queries.into_iter().chain(out.commands) {
             self.submit_ui_command(cmd, r);
         }
-        if let Some(prefill) = prefill {
+        for shown in out.refresh {
+            self.port_feeds.refresh(shown.feed, shown.sections);
+        }
+        for feed in out.panels {
+            if self.manifest.panels.is_empty() || manifest_has(&self.manifest, feed) {
+                let everything = Value::Object(serde_json::Map::new());
+                r.push_query((feed_query(feed).to_owned(), everything));
+            }
+        }
+        if let Some(prefill) = out.prefill_input {
             self.mode = Mode::Input;
             self.line.set(&prefill);
         }
@@ -4733,12 +4771,8 @@ impl TuiApp {
         if self.world_desk.open {
             self.world_desk.close();
         } else {
-            let queries = self
-                .world_desk
-                .open_on(super::world_desk::WorldDeskTab::Factions);
-            for q in queries {
-                self.submit_ui_command(q, r);
-            }
+            let out = self.world_desk.open_on(WorldDeskTab::default());
+            self.desk_outcome(out, r);
         }
     }
 
@@ -4750,12 +4784,8 @@ impl TuiApp {
         if self.squad_desk.open {
             self.squad_desk.close();
         } else {
-            let queries = self
-                .squad_desk
-                .open_on(super::squad_desk::SquadDeskTab::Party);
-            for q in queries {
-                self.submit_ui_command(q, r);
-            }
+            let out = self.squad_desk.open_on(SquadDeskTab::default());
+            self.desk_outcome(out, r);
         }
     }
 
@@ -9025,14 +9055,7 @@ impl TuiApp {
         {
             self.avatar_modal.draw(frame, area);
         }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.world_desk.draw(frame, area);
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.squad_desk.draw(frame, area);
-        }
+        self.draw_desks(frame, area);
         // An ask the engine has already expired is never painted: it would
         // stand in front of every live one behind it (I10).
         self.evict_expired_requests(now);
@@ -9591,6 +9614,20 @@ impl TuiApp {
     /// Pending OSC 52 clipboard escape sequences waiting for the next paint.
     pub fn take_osc52_bytes(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.osc52_bytes)
+    }
+
+    /// The World Affairs desk or the Squad desk, when one is open and nothing waits for an answer.
+    fn draw_desks(&self, frame: &mut Frame<'_>, area: Rect) {
+        if self.answering.is_some() || self.input_mode != InputMode::Normal {
+            return;
+        }
+        let feeds = DeskFeeds {
+            port: &self.port_feeds,
+            panels: &self.panels,
+            now: self.now(),
+        };
+        self.world_desk.draw(frame, area, feeds);
+        self.squad_desk.draw(frame, area, feeds);
     }
 
     /// Queue `text` for host clipboard copy via OSC 52 and emit a brief local notice.
@@ -10220,14 +10257,7 @@ impl TuiApp {
         {
             self.avatar_modal.draw(frame, area);
         }
-        if self.world_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.world_desk.draw(frame, area);
-        }
-        if self.squad_desk.open && self.answering.is_none() && self.input_mode == InputMode::Normal
-        {
-            self.squad_desk.draw(frame, area);
-        }
+        self.draw_desks(frame, area);
         self.evict_expired_requests(now);
         if self.answering.is_none() && !self.requests.is_empty() {
             self.draw_request(frame, area);
@@ -22412,13 +22442,13 @@ mod tests {
         let r = app.feed_input(b"\x1b[24~3");
         assert!(r.submit.contains(&"+enduser".to_string()), "{:?}", r.submit);
         let before = app.scrollback.len();
-        app.apply_event(&OutputEvent::Sys(RichText::plain("No debts.")));
+        app.apply_event(&OutputEvent::Sys(RichText::plain("Not registered.")));
         assert_eq!(
             app.scrollback.len(),
             before,
             "a query's answer is the desk's"
         );
-        let r = app.feed_input(b"jjj\r");
+        let r = app.feed_input(b"jj\r");
         assert_eq!(r.submit, ["+enduser/apply"]);
         app.apply_event(&OutputEvent::Sys(RichText::plain(
             "The Registry registers you as a Class III end user for 500.00 cr, once. To register, type: +enduser/apply go",

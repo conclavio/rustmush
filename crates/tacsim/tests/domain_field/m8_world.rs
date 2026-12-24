@@ -3251,6 +3251,7 @@ pub(crate) fn into_field_rig_kept(world: M8World) -> (crate::driving_rig::Rig, K
             store,
             typed,
             commerce: None,
+            announces: false,
         },
         Kept {
             oracle,

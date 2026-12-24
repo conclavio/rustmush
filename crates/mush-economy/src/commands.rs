@@ -610,9 +610,8 @@ pub fn may_view_account_by_right(w: &World, actor: ObjId, id: AccountId) -> bool
         return false;
     }
     let now = w.now();
-    snap.approvals().any(|r| {
-        r.status == ApprovalStatus::Pending && now < r.expires_at && r.accounts.contains(&id)
-    })
+    snap.pending_approvals()
+        .any(|r| now < r.expires_at && r.accounts.contains(&id))
 }
 
 /// Render an account id **through the view gate** — the one masking rule the whole

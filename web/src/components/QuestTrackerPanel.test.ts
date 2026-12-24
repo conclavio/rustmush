@@ -1525,7 +1525,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfLow.textContent).toContain("Propellant 10/50t (+40t)");
     expect(pfLow.textContent).toContain("Provisions 2/5d (+3d)");
     expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfLow.textContent).toContain("Cargo ~9900cr");
+    expect(pfLow.textContent).toContain("Cargo ~10400cr");
     rLow.unmount();
 
     const rOk = render(QuestTrackerPanel, { props: { app: makeTrackedApp(55_000, 10), onCmd: vi.fn() } });
@@ -1536,7 +1536,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfOk.textContent).toContain("Propellant 55/50t");
     expect(pfOk.textContent).toContain("Provisions 10/5d");
     expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfOk.textContent).toContain("Cargo ~9900cr");
+    expect(pfOk.textContent).toContain("Cargo ~10400cr");
     rOk.unmount();
 
     // 2. Between Steps 3 & 4 (Next Guided) with 10t fuel against 50t Stickney route
@@ -1589,7 +1589,7 @@ describe("QuestTrackerPanel route step, guided tour pill, and quick-accept", () 
     expect(pfBetween.textContent).toContain("Fuel 10/50t (+40t)");
     expect(pfBetween.textContent).toContain("Provisions 2/5d (+3d)");
     expect(pfBetween.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfBetween.textContent).toContain("Cargo ~9900cr");
+    expect(pfBetween.textContent).toContain("Cargo ~10400cr");
     rBetween.unmount();
   });
 

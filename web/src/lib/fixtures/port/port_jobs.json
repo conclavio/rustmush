@@ -355,10 +355,17 @@
   },
   "port": "ceres_port",
   "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.jobs/board": 0,
+    "port.jobs/crew": 0,
+    "port.jobs/crew_for_hire": 0,
+    "port.jobs/work": 8
+  },
   "schema": {
     "id": "port.jobs",
     "version": 1
   },
+  "started_utc": 382,
   "venue": "ceres",
   "work": {
     "record_unreadable": false,

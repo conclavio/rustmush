@@ -2071,8 +2071,8 @@ fn counts_as_trade(c: &EconomicContract) -> bool {
 fn party_at_cap(store: &EconomyStore, party: &PrincipalId) -> bool {
     store
         .snapshot()
-        .live_contracts()
-        .filter(|c| c.state.is_live() && c.consent.parties.contains(party))
+        .contracts_of(party, false)
+        .filter(|c| c.state.is_live())
         .count()
         >= MAX_LIVE_CONTRACTS_PER_PARTY
 }
@@ -7877,10 +7877,8 @@ pub fn job_bond(fee: Amount) -> Option<Amount> {
 fn job_budget_spent(store: &EconomyStore, principal: &PrincipalId) -> bool {
     store
         .snapshot()
-        .live_contracts()
-        .filter(|c| {
-            c.state.is_live() && job_shape(c).is_some() && c.consent.parties.contains(principal)
-        })
+        .contracts_of(principal, false)
+        .filter(|c| c.state.is_live() && job_shape(c).is_some())
         .count()
         >= MAX_LIVE_JOBS_PER_PRINCIPAL
 }

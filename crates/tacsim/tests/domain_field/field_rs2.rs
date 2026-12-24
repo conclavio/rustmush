@@ -163,7 +163,20 @@ async fn bay_on(ground: &Ground) {
     );
     assert!(ceres < stickney, "nearest first: {line}");
 
-    // (2) The replace refused with that line.
+    // (2) The replace refused with that line. A client is told so (doc 53 unit CL.22), and that
+    // nobody is paid here.
+    let (seen, _) = crate::bay_gates::agree(&mut rig.tw, a, escort);
+    assert_eq!(seen["facility"]["away"], true, "{seen}");
+    let shown = &seen["quote"];
+    assert!(shown["total"]["fee_minor"].is_null(), "{shown}");
+    let jobs = shown["jobs"].as_array().expect("the jobs");
+    assert!(
+        jobs.iter().all(|job| job["cost_minor"].is_null()),
+        "{shown}"
+    );
+    let replace = jobs.iter().find(|job| job["job"]["kind"] == "replace");
+    let why = replace.and_then(|job| job["order_blocked_text"].as_str());
+    assert_eq!(why, Some(line.as_str()), "{shown}");
     let refused = run(&mut rig.tw, a, &format!("+bay/order #{}=replace", escort.0));
     assert!(refused.contains(&line), "{refused}");
     assert!(order_of(&rig, escort).is_none(), "nothing was taken");

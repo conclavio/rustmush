@@ -278,7 +278,7 @@ fn verified_side_obj(ctx: &Ctx<'_>, doc: &OperationDoc, obj: mush_core::ObjId) -
             });
             staked
                 || snapshot
-                    .contracts()
+                    .live_contracts()
                     .filter(|c| {
                         c.consent.managed.is_none()
                             && matches!(

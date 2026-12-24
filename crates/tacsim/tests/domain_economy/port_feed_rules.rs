@@ -14,7 +14,13 @@ use mush_org::PrincipalId;
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
-use crate::driving_rig::{Rig, board, prospector, run, station_room, stocked};
+use crate::co9_house_hulls::{MARK, laid_up};
+use crate::driving_rig::{
+    Rig, board, cid, command, file_and_launch, land_all, load, open_site, pilot, prospector, run,
+    seed_pool, station_room, stocked, sweep, teleport, to_ic,
+};
+use crate::hull_resale_ex2::{self, owner_of_her};
+use crate::in5_production::{fire_landing, mint, storefront};
 
 fn pull(rig: &mut Rig, who: ObjId, feed: &'static str, args: Value) -> Value {
     crate::support::pull_feed(&mut rig.tw, who, feed, args)
@@ -556,7 +562,9 @@ fn an_empty_request_gets_the_header_alone() {
         "params",
         "port",
         "port_name",
+        "revisions",
         "schema",
+        "started_utc",
         "venue",
     ];
     for (feed, more) in [
@@ -630,7 +638,9 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_the_old_ones() {
         "enabled",
         "params",
         "port_name",
+        "revisions",
         "schema",
+        "started_utc",
         "venue",
     ];
     for (section, sent) in [
@@ -652,7 +662,8 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_the_old_ones() {
         let mut all = [&header[..], sent].concat();
         all.sort_unstable();
         assert_eq!(keys(&frame), all, "{section}");
-        for key in all.into_iter().filter(|key| *key != "params") {
+        let asked_alone = ["params", "revisions", "started_utc"];
+        for key in all.into_iter().filter(|key| !asked_alone.contains(key)) {
             assert_eq!(frame[key], whole[key], "{section}: {key}");
         }
     }
@@ -661,4 +672,596 @@ fn port_trade_sends_the_named_sections_and_without_a_list_all_the_old_ones() {
         crate::support::query(&mut rig.tw, captain, feed, unknown),
         None
     );
+}
+
+// ---- who is told that a section changed (doc 53, unit CL.19b) ---------------------
+
+/// The sections that a voyage changes, and those that a purchase does.
+const VOYAGE: [&str; 3] = ["port.fleet/hulls", "port.trade/ship", "port.trade/berth"];
+const PURCHASE: [&str; 5] = [
+    "port.trade/open_quotes",
+    "port.trade/balance",
+    "port.finance/credit",
+    "port.trade/ship",
+    "port.trade/locker",
+];
+
+/// The people of a story by name.
+type People<'a> = &'a [(&'static str, ObjId)];
+/// Of each section that changed for somebody, for whom.
+type Told = Vec<(&'static str, Vec<&'static str>)>;
+
+/// The number of `section` that the next `panel.changed` frame of `who` carries.
+fn number(rig: &Rig, who: ObjId, section: &str) -> u64 {
+    mush_core::panel_changes::revision(rig.tw.world(), who, section)
+}
+
+/// Who of `people` is told, while `act` runs, that one of `sections` changed.
+fn told(
+    rig: &mut Rig,
+    people: People<'_>,
+    sections: &[&'static str],
+    act: impl FnOnce(&mut Rig),
+) -> Told {
+    let numbers = |rig: &Rig| -> Vec<Vec<u64>> {
+        let of = |section: &str| {
+            people
+                .iter()
+                .map(|(_, who)| number(rig, *who, section))
+                .collect()
+        };
+        sections.iter().map(|section| of(section)).collect()
+    };
+    let before = numbers(rig);
+    act(rig);
+    let mut told = Vec::new();
+    for ((section, before), after) in sections.iter().zip(before).zip(numbers(rig)) {
+        let changed = people.iter().zip(before).zip(after);
+        let names: Vec<&str> = changed
+            .filter(|((_, before), after)| before != after)
+            .map(|(((name, _), _), _)| *name)
+            .collect();
+        if !names.is_empty() {
+            told.push((*section, names));
+        }
+    }
+    told
+}
+
+/// A player of `name` in the room of `with`.
+fn beside(rig: &mut Rig, name: &str, with: ObjId) -> ObjId {
+    let room = rig.tw.world().get(with).and_then(|o| o.location);
+    let who = rig.tw.spawn_player(name);
+    rig.tw
+        .world_mut()
+        .move_to(who, room.expect("a room"))
+        .expect("there");
+    who
+}
+
+/// Give `who` the mate's station aboard `hull`.
+fn seat(rig: &mut Rig, hull: ObjId, who: ObjId) {
+    crate::support::with_ctx(&mut rig.tw, |ctx| {
+        let station = mush_sim::StationId::new("mate").expect("a station id");
+        let channels = [mush_core::ChannelId::new("comms").expect("a channel id")].into();
+        mush_sim::declare_station(ctx, hull, &station, "mate", &channels, None, 1)
+            .expect("the station");
+        mush_sim::commands::assign_station(ctx, hull, &station, who).expect("the seat");
+    });
+}
+
+/// Who of `people` reads `hull` in `port.fleet` when they ask for her.
+fn readers(rig: &mut Rig, people: People<'_>, hull: ObjId) -> Vec<&'static str> {
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = json!({ "sections": ["hulls"], "hull_id": hull.to_string() });
+    let mut names = Vec::new();
+    for (name, who) in people {
+        if pull(rig, *who, feed, asked.clone())["hulls"]["total"] == 1 {
+            names.push(*name);
+        }
+    }
+    names
+}
+
+/// **A voyage is told to those who read it.** Her captain and her mate read her in `port.fleet`, and
+/// they are told of each stage. A guest aboard reads her passage in `port.trade` alone. Who stands in
+/// the gallery sees her go and come, but nobody there learns that she was cleared, and when she comes
+/// home dark only the staff there are told of her. A captain elsewhere is told nothing, and a refused
+/// command tells nobody.
+#[test]
+fn a_voyage_is_told_to_those_who_read_it() {
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
+    let (stranger, _) = prospector(&mut rig, "Stranger", 302, "Grey Tern");
+    let (bystander, _) = prospector(&mut rig, "Bystander", 303, "Slow Heron");
+    let hull = ObjId(row.hull);
+    load(&mut rig, &row, 40, 40, 9_100);
+    board(&mut rig, captain);
+    let gallery = station_room(&rig.tw, "ceres_port", "room.c01_berth_gallery");
+    teleport(&mut rig.tw, bystander, gallery);
+    let (mate, guest) = (
+        beside(&mut rig, "Mate", captain),
+        beside(&mut rig, "Guest", captain),
+    );
+    seat(&mut rig, hull, mate);
+    let clerk = beside(&mut rig, "Clerk", bystander);
+    let staff = rig.tw.world_mut().get_mut(clerk).expect("a player");
+    staff.powers.insert(mush_core::Powers::SIM_ADMIN);
+    let _ = open_site(&mut rig, "ahuna_port");
+    let people = [
+        ("captain", captain),
+        ("mate", mate),
+        ("guest", guest),
+        ("bystander", bystander),
+        ("clerk", clerk),
+        ("stranger", stranger),
+    ];
+    let read = readers(&mut rig, &people, hull);
+    assert_eq!(read, ["captain", "mate", "clerk"]);
+    rig.announces = true;
+    let her_own = ("port.fleet/hulls", read);
+    let aboard = ("port.trade/ship", vec!["captain", "mate", "guest"]);
+
+    let refused = told(&mut rig, &people, &VOYAGE, |rig| {
+        let out = run(&mut rig.tw, captain, "+ship/undock nowhere");
+        assert!(!out.contains("Clearance filed"), "{out}");
+    });
+    assert_eq!(refused, []);
+
+    let mut burn = Vec::new();
+    let cleared = told(&mut rig, &people, &VOYAGE, |rig| {
+        let (out, queued) = command(rig, captain, "+ship/undock ahuna");
+        assert!(out.contains("Clearance filed for "), "{out}");
+        burn = queued;
+    });
+    assert_eq!(cleared, [her_own.clone(), aboard.clone()]);
+    // The burn takes her reaction mass, and a guest does not read what is in her tank.
+    let burned = told(&mut rig, &people, &VOYAGE, |rig| land_all(rig, &burn));
+    assert_eq!(burned, [("port.trade/ship", vec!["captain", "mate"])]);
+    let left = told(&mut rig, &people, &VOYAGE, fire_landing);
+    let gone = ("port.trade/berth", vec!["bystander", "clerk"]);
+    assert_eq!(left, [her_own.clone(), aboard.clone(), gone]);
+    // The next fire notes in her voyage record that the pilot was told. It has no news for the gallery,
+    // and then all is quiet.
+    let noted = told(&mut rig, &people, &VOYAGE, fire_landing);
+    assert_eq!(noted, [her_own.clone(), aboard.clone()]);
+    let at_sea = told(&mut rig, &people, &VOYAGE, fire_landing);
+    assert_eq!(at_sea, []);
+    let arrival = |rig: &Rig| {
+        let book = rig.tw.world().module_state::<mush_sim::JourneyBook>();
+        let journey = book.and_then(|book| book.get(hull)).expect("a journey");
+        journey.arrival_at().expect("an arrival")
+    };
+    let settled = told(&mut rig, &people, &VOYAGE, |rig| {
+        let at = arrival(rig);
+        let _ = to_ic(rig, at);
+    });
+    assert_eq!(settled, [her_own.clone(), aboard.clone()]);
+
+    let _ = file_and_launch(&mut rig, captain, hull, "+ship/lift ceres");
+    fire_landing(&mut rig);
+    let ship = rig.tw.world_mut().get_mut(hull).expect("the ship");
+    ship.flags.insert(mush_core::Flags::DARK);
+    let home = told(&mut rig, &people, &VOYAGE, |rig| {
+        let at = arrival(rig);
+        let _ = to_ic(rig, at);
+    });
+    let seen = ("port.trade/berth", vec!["clerk"]);
+    assert_eq!(home, [her_own, aboard, seen]);
+}
+
+/// **When one officer of an organization takes its ship, the others are told that she is gone from
+/// their list**: once each, for the sections where they had her. The roster of every port's gallery
+/// shows whoever stands there which ship is theirs, so it changes for them too, wherever she is. When
+/// she docks she is everybody's again. Whoever does not act for the organization is told nothing at any stage.
+#[test]
+fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
+    let mut rig = stocked();
+    let house = "Meridiani";
+    let _ = run(&mut rig.tw, GOD, &format!("@org/create {house}"));
+    let seed = format!("@tacsim/port seed ceres_port dray {MARK}=org:{house}");
+    let _ = run(&mut rig.tw, GOD, &seed);
+    let record = laid_up(&mut rig);
+    let hull = record.object().expect("the Dray");
+    let hold = mush_economy::VaultId(record.hold.expect("her hold"));
+    for (good, tonnes, lot) in [("propellant", 60, 9_900), ("provisions", 40, 9_901)] {
+        seed_pool(&mut rig, hold, good, tonnes, mush_inventory::LotId(lot));
+    }
+    let gallery = station_room(&rig.tw, "ceres_port", "room.c01_berth_gallery");
+    let away = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let far = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
+    let mut people = Vec::new();
+    for (n, (name, room, office)) in [
+        ("flyer", gallery, true),
+        ("officer", away, true),
+        ("second", gallery, true),
+        ("yard", far, true),
+        ("stranger", gallery, false),
+        ("far stranger", far, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let who = pilot(&mut rig, name, 11 + i64::try_from(n).expect("small"));
+        teleport(&mut rig.tw, who, room);
+        if office {
+            let line = format!("@org/grant #{}={house} economy.account.post", who.0);
+            let out = run(&mut rig.tw, GOD, &line);
+            assert!(out.contains("Granted "), "{out}");
+        }
+        people.push((name, who));
+    }
+    let flyer = people[0].1;
+    board(&mut rig, flyer);
+    let all = vec!["flyer", "officer", "second", "yard"];
+    assert_eq!(readers(&mut rig, &people, hull), all);
+    rig.announces = true;
+
+    let numbers = |rig: &Rig| VOYAGE.map(|section| number(rig, people[1].1, section));
+    let before = numbers(&rig);
+    let mut burn = Vec::new();
+    let cleared = told(&mut rig, &people, &VOYAGE, |rig| {
+        let (out, queued) = command(rig, flyer, "+ship/undock stickney");
+        assert!(out.contains("Clearance filed for "), "{out}");
+        burn = queued;
+    });
+    let hers = [
+        ("port.fleet/hulls", all.clone()),
+        ("port.trade/ship", all.clone()),
+        ("port.trade/berth", vec!["second", "yard"]),
+    ];
+    assert_eq!(cleared, hers);
+    assert_eq!(numbers(&rig), [before[0] + 1, before[1] + 1, before[2]]);
+    assert_eq!(readers(&mut rig, &people, hull), ["flyer"]);
+
+    let _ = told(&mut rig, &people, &VOYAGE, |rig| land_all(rig, &burn));
+    let left = told(&mut rig, &people, &VOYAGE, fire_landing);
+    let of_flyer = |section| (section, vec!["flyer"]);
+    assert_eq!(
+        left,
+        [
+            of_flyer("port.fleet/hulls"),
+            of_flyer("port.trade/ship"),
+            ("port.trade/berth", vec!["second", "stranger"]),
+        ]
+    );
+    let arrival = rig
+        .tw
+        .world()
+        .module_state::<mush_sim::JourneyBook>()
+        .and_then(|book| book.get(hull)?.arrival_at())
+        .expect("an arrival");
+    let docked = told(&mut rig, &people, &VOYAGE, |rig| {
+        let _ = to_ic(rig, arrival);
+    });
+    let [hulls, ship, _] = hers;
+    let berth = ("port.trade/berth", vec!["second", "yard", "far stranger"]);
+    assert_eq!(docked, [hulls, ship, berth]);
+    assert_eq!(readers(&mut rig, &people, hull), all);
+}
+
+/// **A purchase is told to its buyer**, when it is agreed, when the goods land and when it is paid:
+/// their open quotes, their money and their hold. Another captain at the same counter is told nothing.
+/// Goods in a locker are told to its owner while they stand at its port.
+#[test]
+fn a_purchase_is_told_to_its_buyer() {
+    let mut rig = stocked();
+    let (buyer, _) = prospector(&mut rig, "Buyer", 301, "Quiet Finch");
+    let (rival, _) = prospector(&mut rig, "Rival", 302, "Grey Tern");
+    let walker = pilot(&mut rig, "Walker", 303);
+    let opened = format!("@account/open #{}=tacsim.credit", walker.0);
+    let _ = run(&mut rig.tw, GOD, &opened);
+    let exchange = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    for who in [buyer, rival, walker] {
+        teleport(&mut rig.tw, who, exchange);
+    }
+    let people = [("buyer", buyer), ("rival", rival), ("walker", walker)];
+    rig.announces = true;
+    let money = |who: &'static str| {
+        [
+            ("port.trade/balance", vec![who]),
+            ("port.finance/credit", vec![who]),
+        ]
+    };
+    for (name, who) in people {
+        let paid = told(&mut rig, &people, &PURCHASE, |rig| {
+            let _ = mint(rig, who);
+        });
+        assert_eq!(paid, money(name));
+    }
+
+    let listing = |rig: &Rig| {
+        let house = storefront(rig, "ceres_port", "freeport_exchange");
+        let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+        market
+            .lot_listing_of(mush_inventory::EndpointRef(house), &cid("metals"))
+            .expect("the exchange lists metals")
+    };
+    let accept = |rig: &mut Rig, who: ObjId, expected: Told| {
+        let line = format!("+market/quote {}=2", listing(rig));
+        let quoted = run(&mut rig.tw, who, &line);
+        assert!(quoted.contains("Quote #"), "{quoted}");
+        let quote = {
+            let market = rig.tw.world().module_state::<MarketStore>().expect("one");
+            let who = PrincipalId::Object(who);
+            let quotes = market.quotes_of_buyer(&who);
+            quotes.map(|quote| quote.id).max().expect("a quote")
+        };
+        let mut draw = Vec::new();
+        let agreed = told(rig, &people, &PURCHASE, |rig| {
+            let (out, queued) = command(rig, who, &format!("+market/accept {quote}"));
+            assert!(!queued.is_empty(), "{out}");
+            draw = queued;
+        });
+        assert_eq!(agreed, expected);
+        draw
+    };
+    let of_buyer = [
+        vec![("port.trade/open_quotes", vec!["buyer"])],
+        money("buyer").to_vec(),
+    ];
+    let draw = accept(&mut rig, buyer, of_buyer.concat());
+    let landed = told(&mut rig, &people, &PURCHASE, |rig| land_all(rig, &draw));
+    assert_eq!(landed, [("port.trade/ship", vec!["buyer"])]);
+    // The sweep settles the contract, and the money that was held is paid.
+    let settled = (0..12).find_map(|_| {
+        let heard = told(&mut rig, &people, &PURCHASE, |rig| sweep(&mut rig.tw, 31));
+        let quotes = |(section, _): &(&str, Vec<&str>)| *section == "port.trade/open_quotes";
+        heard.iter().any(quotes).then_some(heard)
+    });
+    assert_eq!(settled, Some(of_buyer.concat()));
+
+    // Without a ship the goods go into a locker.
+    let _ = run(&mut rig.tw, walker, "+locker/open");
+    let of_walker = [
+        vec![("port.trade/open_quotes", vec!["walker"])],
+        money("walker").to_vec(),
+    ];
+    let draw = accept(&mut rig, walker, of_walker.concat());
+    let landed = told(&mut rig, &people, &PURCHASE, |rig| land_all(rig, &draw));
+    assert_eq!(landed, [("port.trade/locker", vec!["walker"])]);
+    // At another port they read the locker there, and this one is no news.
+    let draw = accept(&mut rig, walker, of_walker.concat());
+    let abroad = station_room(&rig.tw, "stickney_port", "room.p08_exchange");
+    teleport(&mut rig.tw, walker, abroad);
+    let _ = run(&mut rig.tw, walker, "+locker/open");
+    let landed = told(&mut rig, &people, &PURCHASE, |rig| land_all(rig, &draw));
+    assert_eq!(landed, []);
+}
+
+/// **A purchase that falls through is told to its buyer too**, who gets the money back that was held.
+/// The seller had no quote of their own.
+#[test]
+fn a_purchase_that_falls_through_is_told_to_its_buyer() {
+    let mut rig = stocked();
+    let (seller, row) = owner_of_her(&mut rig, "Seller", 301, "Quiet Finch");
+    let (buyer, _) = prospector(&mut rig, "Buyer", 302, "Grey Tern");
+    hull_resale_ex2::mint(&mut rig, buyer, 100_000_000);
+    let listing = hull_resale_ex2::list(&mut rig, seller, ObjId(row.hull));
+    let (said, quote) = hull_resale_ex2::quote(&mut rig, buyer, listing);
+    let quote = quote.unwrap_or_else(|| panic!("a quote: {said}"));
+    let (said, contract) = hull_resale_ex2::accept(&mut rig, buyer, quote);
+    let contract = contract.unwrap_or_else(|| panic!("a contract: {said}"));
+    let people = [("seller", seller), ("buyer", buyer)];
+    let heard = told(&mut rig, &people, &PURCHASE, |rig| {
+        let _ = run(&mut rig.tw, GOD, &format!("@contract/cancel #{contract}"));
+    });
+    let sections = [
+        "port.trade/open_quotes",
+        "port.trade/balance",
+        "port.finance/credit",
+    ];
+    assert_eq!(heard, sections.map(|section| (section, vec!["buyer"])));
+}
+
+/// **A sailing plan is told to its author**, who alone reads it. The hour at which she leaves is in
+/// the ship's status line, so the mate is told of that, and a guest aboard of nothing. An order that is
+/// refused tells nobody.
+#[test]
+fn a_sailing_plan_is_told_to_its_author() {
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
+    board(&mut rig, captain);
+    let (mate, guest) = (
+        beside(&mut rig, "Mate", captain),
+        beside(&mut rig, "Guest", captain),
+    );
+    seat(&mut rig, ObjId(row.hull), mate);
+    let people = [("captain", captain), ("mate", mate), ("guest", guest)];
+    for (order, readers) in [
+        ("sell no_such_good all", vec![]),
+        ("depart stickney at=+2h", vec!["captain", "mate"]),
+        ("buy structural_alloys 5 max=400", vec!["captain"]),
+        ("pause", vec!["captain", "mate"]),
+    ] {
+        let heard = told(&mut rig, &people, &VOYAGE, |rig| {
+            let _ = run(&mut rig.tw, captain, &format!("+ship/order {order}"));
+        });
+        let expected = if readers.is_empty() {
+            vec![]
+        } else {
+            vec![("port.fleet/hulls", readers)]
+        };
+        assert_eq!(heard, expected, "{order}");
+    }
+}
+
+/// **The header of an answer carries the numbers of the next `panel.changed` frame** for the sections
+/// in it, with the second at which their count began. So does `port.trade` for one that has the list,
+/// and the balance, which its header holds, is always among them.
+#[test]
+fn the_header_carries_the_numbers_of_its_sections() {
+    let mut rig = stocked();
+    let captain = captain_at_the_exchange(&mut rig);
+    let _ = mint(&mut rig, captain);
+    let began = mush_core::panel_changes::started_utc(rig.tw.world(), captain);
+    assert!(began.is_some_and(|at| at > 0));
+    let [fleet, finance, trade] = [
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        tacsim::port_finance_feed::PORT_FINANCE_FEED,
+        tacsim::client_sync::PORT_TRADE_FEED,
+    ];
+    for (feed, asked, sent) in [
+        (fleet, json!([]), &[][..]),
+        (fleet, json!(["hulls"]), &["port.fleet/hulls"]),
+        (
+            finance,
+            json!(["credit", "coop"]),
+            &["port.finance/credit", "port.finance/coop"],
+        ),
+        (trade, json!([]), &["port.trade/balance"]),
+        (
+            trade,
+            json!(["ship"]),
+            &["port.trade/balance", "port.trade/ship"],
+        ),
+    ] {
+        let frame = pull(&mut rig, captain, feed, json!({ "sections": asked }));
+        let numbers = sent
+            .iter()
+            .map(|section| ((*section).to_owned(), json!(number(&rig, captain, section))));
+        let expected: serde_json::Map<String, Value> = numbers.collect();
+        assert_eq!(
+            frame["revisions"],
+            Value::Object(expected),
+            "{feed} {asked}"
+        );
+        assert_eq!(frame["started_utc"], json!(began), "{feed}");
+    }
+    assert!(number(&rig, captain, "port.trade/balance") > 0);
+}
+
+/// The gates of no table: what they are, and the test that holds each to its command, or to who may do
+/// it where no command answers.
+const HELD_BY_A_TEST: [(&str, &str, &str); 26] = [
+    (
+        "port.trade/simulator_history/matches/can_replay",
+        "tacsim/tests/domain_arena/cockpit.rs",
+        "cl49_the_last_matches_say_which_of_them_sim_replay_shows",
+    ),
+    ("port.industry/facilities/works/may_order", WORKS, PRECHECKS),
+    ("port.industry/facilities/yard/may_order", WORKS, PRECHECKS),
+    (
+        "port.industry/facilities/works/may_order_for_operator",
+        BALANCE,
+        MOTHBALLS,
+    ),
+    (
+        "port.industry/facilities/yard/may_order_for_operator",
+        BALANCE,
+        MOTHBALLS,
+    ),
+    ("port.industry/orders/can_deliver", ORDERS, COLLEAGUE),
+    ("port.industry/orders/can_collect", ORDERS, COLLEAGUE),
+    ("port.industry/orders/can_cancel", ORDERS, COLLEAGUE),
+    ("port.fleet/hulls/can_order", PASSENGERS, SHIP),
+    ("port.fleet/hulls/can_undock", PASSENGERS, SHIP),
+    (
+        "port.fleet/hulls/may_trade_hold",
+        "tacsim/src/port_fleet_feed/hulls.rs",
+        "a_pilot_without_office_is_told_that_the_ship_does_not_read",
+    ),
+    (
+        "port.network/relays/pairs/can_use",
+        "mush-server/tests/split_boundary/relay_registry.rs",
+        "port_network_says_when_a_link_does_not_serve_the_reader",
+    ),
+    (
+        "port.network/envelopes/can_acknowledge",
+        "tacsim/src/port_network_feed/envelopes.rs",
+        "what_a_reader_can_acknowledge_is_what_the_command_takes",
+    ),
+    (
+        "port.network/law_receipts/can_report",
+        "tacsim/tests/domain_economy/port_feed_gates_law.rs",
+        "port_feed_gates_match_the_commands",
+    ),
+    (
+        "port.operations/notes/can_edit",
+        "mush-jobs/tests/jobs.rs",
+        "own_notes_are_those_of_the_character_and_say_what_the_note_command_would",
+    ),
+    (
+        "port.operations/notes/can_delete",
+        "mush-jobs/tests/jobs.rs",
+        "own_notes_are_those_of_the_character_and_say_what_the_note_command_would",
+    ),
+    (
+        "port.network/my_memberships/can_read_intel",
+        "tacsim/src/port_network_feed/mod.rs",
+        "faction_lists_are_cut_at_their_caps_and_count_only_what_is_listed",
+    ),
+    ("party/can_create", PARTY, PARTY_GATES),
+    ("party/parties/can_invite", PARTY, PARTY_GATES),
+    ("party/parties/can_uninvite", PARTY, PARTY_GATES),
+    ("party/parties/can_set_role", PARTY, PARTY_GATES),
+    ("party/parties/can_leave", PARTY, PARTY_GATES),
+    ("party/parties/can_disband", PARTY, PARTY_GATES),
+    ("party/parties/members/can_kick", PARTY, PARTY_GATES),
+    ("party/invitations/can_accept", PARTY, PARTY_GATES),
+    ("party/invitations/can_decline", PARTY, PARTY_GATES),
+];
+const WORKS: &str = "tacsim/tests/domain_economy/security_t1b_port.rs";
+const PRECHECKS: &str =
+    "high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders";
+const BALANCE: &str = "tacsim/tests/domain_economy/ex9_balance.rs";
+const MOTHBALLS: &str = "ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs";
+const ORDERS: &str = "tacsim/tests/domain_economy/in3_order_contract.rs";
+const COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_order";
+const PASSENGERS: &str = "tacsim/tests/domain_world/passengers.rs";
+const SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
+const PARTY: &str = "mush-party/tests/e6a_party.rs";
+const PARTY_GATES: &str = "every_gate_answers_as_its_command_does";
+
+/// **Every `can_` and `may_` in the clients' samples is held to its command** (doc 53c §3, rule 3): it
+/// has a row in exactly one of the tables, and no row is of a gate that no sample shows. A gate that
+/// is asked by a test of its own names it, and that test is there.
+#[test]
+fn every_gate_of_a_sample_is_in_the_table() {
+    use crate::gate_names::{name_of, names_in};
+    use std::collections::BTreeSet;
+
+    let bay = crate::bay_gates::GATES.map(|(path, act, _)| name_of("port.industry/bay", path, act));
+    let operations =
+        crate::operations_gates::GATES.map(|(path, act, ..)| name_of("port.operations", path, act));
+    let jobs = crate::port_feed_gates_jobs::GATES
+        .map(|(section, _, path, act, _)| name_of("port.jobs", &format!("{section}/{path}"), act));
+    let finance = crate::port_feed_gates_finance::GATES
+        .map(|(section, act, _)| name_of("port.finance", section, act));
+    let people =
+        crate::people_gates::GATES.map(|(section, act, ..)| name_of("port.fleet", section, act));
+    let own = HELD_BY_A_TEST.map(|(gate, ..)| gate.to_owned());
+    let tables: [(&str, BTreeSet<String>); 6] = [
+        ("bay_gates.rs", bay.into()),
+        ("operations_gates.rs", operations.into()),
+        ("port_feed_gates_jobs.rs", jobs.into()),
+        ("port_feed_gates_finance.rs", finance.into()),
+        ("people_gates.rs", people.into()),
+        ("HELD_BY_A_TEST", own.into()),
+    ];
+
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let samples = crates.join("../web/src/lib/fixtures/port");
+    let mut shown = Vec::new();
+    for file in std::fs::read_dir(samples).expect("the samples") {
+        let path = file.expect("a sample").path();
+        let text = std::fs::read_to_string(&path).expect("the sample");
+        let sample: Value = serde_json::from_str(&text).expect("json");
+        // `port_industry_bay.json` is of `port.industry`. One of them has no header to say so.
+        let name = path.file_stem().and_then(|name| name.to_str());
+        let words = name.expect("a name").split('_').take(2);
+        names_in(&sample, &words.collect::<Vec<_>>().join("."), &mut shown);
+    }
+    let shown: BTreeSet<String> = shown.into_iter().collect();
+    for gate in &shown {
+        let of = tables.iter().filter(|(_, gates)| gates.contains(gate));
+        let of: Vec<&str> = of.map(|(table, _)| *table).collect();
+        assert_eq!(of.len(), 1, "{gate} is in {of:?}");
+    }
+    let rows: BTreeSet<String> = tables.into_iter().flat_map(|(_, gates)| gates).collect();
+    assert_eq!(rows, shown, "a row is of a gate that no sample shows");
+    for (gate, file, test) in HELD_BY_A_TEST {
+        let text = std::fs::read_to_string(crates.join(file)).expect("the test's file");
+        assert!(text.contains(&format!("fn {test}(")), "{gate}: {test}");
+    }
 }

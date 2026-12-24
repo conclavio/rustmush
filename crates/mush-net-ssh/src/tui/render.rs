@@ -1457,6 +1457,10 @@ pub fn render_scene_rows(data: &Value, ctx: &RenderCtx<'_>) -> PaneRows {
         clean(&format!("{} \u{00b7} {}", s("kind"), s("status"))),
         system,
     ))));
+    // Nobody is asked to act in one that is over.
+    if s("status") == "closed" {
+        return PaneRows { rows };
+    }
     rows.push(PaneRow::plain(Line::from(Span::raw(format!(
         "round {}  turn {}",
         n("round"),

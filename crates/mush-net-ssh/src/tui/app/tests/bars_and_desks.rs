@@ -188,10 +188,10 @@ fn milestone1_modal_suspends_and_restores_kitty_picture_and_chat_offers_work() {
     // ONLY while a desk is open to consume it, and still lets refusals/arrivals through.
     let mut r3 = InputResult::default();
     app.handle_key(Key::F(12), &mut r3); // open World Affairs Desk
-    app.submit_ui_command("+factions".to_string(), &mut r3);
+    app.submit_ui_command("+build".to_string(), &mut r3);
     let before = app.scrollback.len();
     app.apply_event(&OutputEvent::Sys(RichText::plain(
-        "Factions in the Inner Belt: Ceres Freeport",
+        "Your site proposals: a cantina",
     )));
     assert_eq!(
         app.scrollback.len(),
@@ -291,7 +291,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
     assert!(app.pixel_active());
     assert_eq!(app.pixel_kind(), PictureKind::StationWalk);
 
-    // F12 opens World Affairs Desk, suspends Kitty picture, hydrates silently
+    // F12 opens World Affairs Desk and suspends the Kitty picture, and it sends no command
     let mut r_world = InputResult::default();
     app.handle_key(Key::F(12), &mut r_world);
     assert!(app.world_desk.open);
@@ -299,8 +299,7 @@ fn milestone5_desks_avatar_sync_and_port_trade_v2_work_end_to_end() {
         !app.pixel_active(),
         "World Affairs Desk must suspend Kitty graphic"
     );
-    assert!(r_world.submit.contains(&"+factions".to_string()));
-    assert!(r_world.submit.contains(&"+standing".to_string()));
+    assert_eq!(r_world.submit, [""; 0]);
     app.handle_key(Key::Esc, &mut r_world);
     assert!(!app.world_desk.open);
     assert!(

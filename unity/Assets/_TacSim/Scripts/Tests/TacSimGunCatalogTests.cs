@@ -78,7 +78,6 @@ namespace TacSim.Tests
                 var doc = Read(file);
                 var report = TacSimGroundWeaponAuditModel.AnalyzePackReadiness(doc);
                 Assert.AreEqual((0, 0, 0), (report.WeaponErrorCount, report.WeaponWarningCount, report.AutoFixableCount), file);
-                AssertUnchanged(file, doc, TacSimGroundWeaponAuditModel.HealPack(doc).Changed);
             }
             foreach (string file in FilesIn("ammunition").Concat(FilesIn("cores")).Concat(FilesIn("plants")).Append("resolution.json"))
             {
@@ -99,17 +98,10 @@ namespace TacSim.Tests
             var mounts = Read("space/mounts.json");
             var mountReport = TacSimSpaceMountBallisticsModel.AnalyzePackReadiness(mounts);
             Assert.AreEqual((0, 0), (mountReport.TotalErrors, mountReport.AutoFixableCount));
-            AssertUnchanged("space/mounts.json", mounts, TacSimSpaceMountBallisticsModel.HealPack(mounts).Changed);
 
             var fits = Read("space/fits.json");
             var fitReport = TacSimSpaceFitAuditModel.AnalyzePackReadiness(fits, new List<StudioUnitCatalogEntry>());
             Assert.AreEqual((0, 0), (fitReport.TotalErrors, fitReport.AutoFixableCount));
-            AssertUnchanged("space/fits.json", fits, TacSimSpaceFitAuditModel.HealPack(fits, new List<StudioUnitCatalogEntry>()).Changed);
-            foreach (var kv in fits["entries"].AsObject())
-            {
-                Assert.AreEqual(fits.ToJson(), TacSimSpaceFitAuditModel.RepairSpaceFit(fits, kv.Key, out int count).ToJson(), kv.Key);
-                Assert.AreEqual(0, count, kv.Key);
-            }
 
             void AssertUnchanged(string file, JsonNode doc, bool changed)
             {
@@ -256,17 +248,6 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { "INVALID_LASER_MODE" }, Codes(Corvette(slot => slot.RemoveKey("mode"))));
             CollectionAssert.AreEqual(new[] { "INVALID_LASER_MODE" }, Codes(Corvette(slot => slot["modes"] = JsonNode.NewArray())));
             CollectionAssert.AreEqual(new[] { "LASER_HAS_MAGAZINE" }, Codes(Corvette(slot => slot["magazine"] = JsonNode.FromLong(5))));
-            CollectionAssert.IsEmpty(Codes(TacSimSpaceFitAuditModel.RepairSpaceFit(bare, CorvetteFitId, out _)));
-
-            // The healer that swaps an unknown mount for a laser takes the old magazine off.
-            var swapped = TacSimSpaceFitAuditModel.HealPack(Corvette(slot =>
-            {
-                slot["mount"] = JsonNode.FromString("tacsim.space_mount.laser_mk9");
-                slot["magazine"] = JsonNode.FromLong(5);
-            }), new List<StudioUnitCatalogEntry>());
-            Assert.IsTrue(swapped.Changed);
-            CollectionAssert.IsEmpty(Codes(swapped.Doc));
-
             static JsonNode Corvette(Action<JsonNode> change)
             {
                 var doc = Read("space/fits.json");
@@ -337,18 +318,12 @@ namespace TacSim.Tests
             var slot = DefOf(doc, GunboatFitId)["mounts"][0];
             Assert.AreEqual(1, TacSimSpaceFitAuditModel.Analyze(DefOf(doc, GunboatFitId), guns).DefenseLasers
                 - TacSimSpaceFitAuditModel.Analyze(DefOf(doc, GunboatFitId)).DefenseLasers);
-            Assert.AreEqual(doc.ToJson(), TacSimSpaceFitAuditModel.RepairSpaceFit(doc, GunboatFitId, out int kept, guns).ToJson());
-            Assert.AreEqual(0, kept);
 
-            // A row that no known pack declares: nothing is said of the slot, and it stays as it is.
+            // A row that no known pack declares: nothing is said of the slot.
             slot.RemoveKey("mode");
             slot["magazine"] = JsonNode.FromLong(5);
-            Assert.AreEqual(doc.ToJson(), TacSimSpaceFitAuditModel.RepairSpaceFit(doc, GunboatFitId, out _).ToJson());
             CollectionAssert.IsEmpty(Codes(null));
             CollectionAssert.AreEqual(new[] { "INVALID_LASER_MODE", "LASER_HAS_MAGAZINE" }, Codes(guns));
-            var mended = DefOf(TacSimSpaceFitAuditModel.RepairSpaceFit(doc, GunboatFitId, out _, guns), GunboatFitId)["mounts"][0];
-            Assert.AreEqual((false, "defence"), (mended.ContainsKey("magazine"), mended.Str("mode")));
-
             // The loader takes only the modes that the row works in.
             var defenceOnly = HeavyBeamPack();
             DefOf(defenceOnly, HeavyBeamId)["family"]["laser"]["modes"].RemoveKey("offence");
@@ -358,7 +333,6 @@ namespace TacSim.Tests
             slot["mode"] = JsonNode.FromString("offence");
             CollectionAssert.IsEmpty(Codes(guns));
             CollectionAssert.AreEqual(new[] { "INVALID_LASER_MODE" }, Codes(narrow));
-            Assert.AreEqual("defence", DefOf(TacSimSpaceFitAuditModel.RepairSpaceFit(doc, GunboatFitId, out _, narrow), GunboatFitId)["mounts"][0].Str("mode"));
 
             List<string> Codes(GunCatalog catalog) =>
                 TacSimSpaceFitAuditModel.Analyze(DefOf(doc, GunboatFitId), catalog).Findings
@@ -670,22 +644,10 @@ namespace TacSim.Tests
                     if (entry == GunboatFitId)
                     {
                         Assert.AreEqual(0, view.LastSpaceFitPackReadiness.TotalErrors);
-                        Assert.IsFalse(view.TriggerHealSpaceFitPack().Changed);
-                        Assert.AreEqual(0, view.TriggerRepairSpaceFit());
-                        Assert.IsNull(committed);
-
-                        var faulty = doc.Clone();
-                        DefOf(faulty, GunboatFitId)["mounts"][0].RemoveKey("mode");
-                        view.Refresh(faulty, entry, catalog, guns);
-                        Assert.AreEqual(1, view.TriggerRepairSpaceFit());
-                        Assert.AreEqual(doc.ToJson(), committed.ToJson());
                     }
                     else
                     {
                         CollectionAssert.IsEmpty(view.LastGroundWeaponPackReadiness.UnknownAmmoWeaponIds);
-                        // The heal adds the pin that the gun lacks, and keeps the gun's shell.
-                        view.TriggerHealGroundWeaponArsenal();
-                        Assert.AreEqual(NewGunPack("tacsim.pack.he_120").ToJson(), committed.ToJson());
                     }
                 }
             }

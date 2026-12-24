@@ -60,7 +60,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SpaceFitAuditFlagsBrokenModesEmptyMagazinesNonPositiveRcsAndMendsOnlyWhatTheLoaderRefuses()
+        public void SpaceFitAuditFlagsBrokenModesEmptyMagazinesAndNonPositiveRcs()
         {
             var doc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
@@ -98,15 +98,6 @@ namespace TacSim.Tests
             Assert.IsTrue(before.Findings.Exists(f => f.Code == "NON_POSITIVE_RCS_RATE"));
             Assert.AreEqual(1, before.TorpedoTubes);
             Assert.AreEqual(1, before.SpinalGuns);
-
-            var healed = TacSimSpaceFitAuditModel.RepairSpaceFit(doc, "tacsim.space_fit.corvette", out int fixedCount);
-            Assert.AreEqual(5, fixedCount);
-            var after = TacSimSpaceFitAuditModel.Analyze(healed["entries"]["tacsim.space_fit.corvette"]["def"]);
-            Assert.IsFalse(after.Findings.Exists(f => f.Severity == "error"));
-            // Empty magazines and no decoys are legal, so they stay as the author wrote them.
-            var mended = healed["entries"]["tacsim.space_fit.corvette"]["def"];
-            Assert.AreEqual(0, mended.Int("decoys", -1));
-            for (int i = 1; i < 4; i++) Assert.AreEqual(0, mended["mounts"][i].Int("magazine", -1));
         }
 
         [Test]
@@ -144,7 +135,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SpaceFitPackReadinessAndHealerWireThroughComponentStudioView()
+        public void SpaceFitPackReadinessShowsInComponentStudioView()
         {
             var emptyPack = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
@@ -159,10 +150,6 @@ namespace TacSim.Tests
             Assert.AreEqual(0, emptyRep.FitCount);
             Assert.AreEqual(0, emptyRep.ReadinessScore);
             Assert.AreEqual(2, emptyRep.UncoveredShipUnitIds.Count);
-
-            var emptyHeal = TacSimSpaceFitAuditModel.HealPack(emptyPack, catalog.Units);
-            Assert.IsFalse(emptyHeal.Changed, "The healer adds no fit.");
-            Assert.AreSame(emptyPack, emptyHeal.Doc);
 
             var brokenPack = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""tacsim.pack.space_fits"", ""version"": 1, ""kind"": ""rules_definition"", ""requires"": [] },
@@ -182,8 +169,7 @@ namespace TacSim.Tests
             }");
 
             var parent = new GameObject("SpaceFitViewTest");
-            JsonNode committed = null;
-            var view = new TacSimComponentStudioView(parent.transform, null, (next, _) => committed = next);
+            var view = new TacSimComponentStudioView(parent.transform, null, (_, __) => { });
             view.Refresh(brokenPack, "tacsim.space_fit.dray", catalog);
 
             Assert.IsNotNull(view.LastSpaceFitPackReadiness);
@@ -191,15 +177,6 @@ namespace TacSim.Tests
             Assert.Greater(view.LastSpaceFitPackReadiness.AutoFixableCount, 0);
             StringAssert.Contains($"Fleet advice score {view.LastSpaceFitPackReadiness.ReadinessScore}%", view.TelemetryText);
 
-            var viewHeal = view.TriggerHealSpaceFitPack();
-            Assert.IsNotNull(viewHeal);
-            Assert.IsTrue(viewHeal.Changed);
-            Assert.IsNotNull(committed);
-            Assert.AreEqual(0, viewHeal.RepairedFitFields, "An empty magazine is legal.");
-
-            view.Refresh(committed, "tacsim.space_fit.dray", catalog);
-            Assert.AreEqual(0, view.LastSpaceFitPackReadiness.TotalErrors);
-            Assert.AreEqual(0, view.LastSpaceFitPackReadiness.AutoFixableCount);
             Assert.IsNotNull(view.LastCatalogSpaceOrdnanceSuite);
             Assert.AreEqual(1, view.LastCatalogSpaceOrdnanceSuite.TotalFits);
             StringAssert.Contains("Space Ordnance Matrix: advice score", view.TelemetryText);

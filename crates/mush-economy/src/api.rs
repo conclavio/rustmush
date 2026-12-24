@@ -3017,17 +3017,12 @@ pub fn player_obligations_of(
     };
     let mut out: Vec<crate::obligation::Obligation> = store
         .snapshot()
-        .obligations()
+        .open_obligations_of(debtor)
         .filter(|o| {
             &o.debtor == debtor
                 && o.arrears
                     .as_ref()
                     .is_some_and(|a| a.namespace.as_str() == namespace)
-                && !matches!(
-                    o.status,
-                    crate::obligation::ObligationStatus::Cancelled
-                        | crate::obligation::ObligationStatus::Satisfied
-                )
         })
         .cloned()
         .collect();
@@ -3140,7 +3135,7 @@ pub fn debts_of_with(
     };
     let mut out: Vec<crate::obligation::Obligation> = store
         .snapshot()
-        .obligations()
+        .open_obligations_of(debtor)
         .filter(|o| &o.debtor == debtor && owed_one_term(o))
         .filter(|o| match &o.cause {
             crate::obligation::ObligationCause::Ruleset { namespace } => {

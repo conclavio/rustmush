@@ -8,7 +8,7 @@ namespace TacSim.Tests
     public sealed class TacSimQuartersAndRelayTests
     {
         [Test]
-        public void QuartersAndRelayParser_ParsesHomeBilletsRelayAndEnforcesCommandHygiene()
+        public void QuartersAndRelayParser_ParsesHomeBilletsAndEnforcesCommandHygiene()
         {
             var state = new TacSimQuartersAndRelayState();
             state.PrepareFreshHomeQuery();
@@ -35,15 +35,6 @@ namespace TacSim.Tests
             Assert.IsFalse(state.Snapshot.Billets[1].IsFocused);
             Assert.IsTrue(state.Snapshot.Billets[2].IsProxySeat);
 
-            Assert.IsTrue(state.IngestOutput(
-                "Relay board v2: explicit operator grants are noncommercial courtesy.\n" +
-                "Retail tariff v3: Standard 25 / Priority 90 minor credits per 128-byte unit. +relay/outbox; +relay/quote\n" +
-                "Online; your class standard; service Served; ceres-stickney rev 4 window 00:00-24:00"));
-
-            Assert.AreEqual(1, state.Snapshot.RelayLinks.Count);
-            Assert.AreEqual("Served", state.Snapshot.RelayLinks[0].ServiceState);
-            StringAssert.DoesNotContain("+relay/outbox", state.Snapshot.RelayTariffLine);
-
             // Command validation & silent query classification
             Assert.AreEqual("+guest add Ilse home=#14", TacSimQuartersAndRelayState.BuildGuestAddCommand("Ilse", "14"));
             Assert.AreEqual(string.Empty, TacSimQuartersAndRelayState.BuildGuestAddCommand("Bad\n@shutdown", "14"));
@@ -56,7 +47,7 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+guest"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+stations"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+focus"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay/receipts"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+home/leave #14"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+guest add Ilse"));
@@ -65,7 +56,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void SocialModal_QuartersRelayTab_HydratesHomeBilletsRelayAndArmsMoveOutConfirmation()
+        public void SocialModal_QuartersRelayTab_HydratesHomeBilletsAndArmsMoveOutConfirmation()
         {
             var rootGo = new GameObject("WaveQSocialQuartersRelayRoot");
             try
@@ -77,20 +68,15 @@ namespace TacSim.Tests
                 hud.SocialModal.OnCommandRequested += c => sent.Add(c);
 
                 hud.SocialModal.SetOpen(true, SocialModalTab.QuartersRelay);
-                CollectionAssert.Contains(sent, "+home");
-                CollectionAssert.Contains(sent, "+stations");
-                CollectionAssert.Contains(sent, "+relay");
-                CollectionAssert.DoesNotContain(sent, "+relay/receipts", "the receipts are only read, so they wait for a press");
+                CollectionAssert.AreEqual(new[] { "+home", "+stations" }, sent, "the relay board is a feed, and its receipts wait for a press");
 
                 hud.SocialModal.IngestMailReadOutput(
                     "Tenancy #14 — Berth Suite 4B (property #3) · active\n  tenants: Nadia\n  guests: Leila\n" +
-                    "Your billets:\n  Phoenix (#77) — `helm` (pilot) [FOCUSED]\n  Rig 1 (#88) — `drill` (operator)\n" +
-                    "Relay board v2: explicit operator grants.\nOnline; your class standard; service Served; ceres-stickney rev 4",
+                    "Your billets:\n  Phoenix (#77) — `helm` (pilot) [FOCUSED]\n  Rig 1 (#88) — `drill` (operator)",
                     string.Empty);
 
                 StringAssert.Contains("Berth Suite 4B", hud.SocialModal.HomeSummarySnapshot);
                 Assert.AreEqual(2, hud.SocialModal.VisibleBilletRowCount);
-                StringAssert.Contains("SERVED", hud.SocialModal.RelayBoardSnapshot);
 
                 // Click focus on unfocused billet & release on focused billet
                 sent.Clear();

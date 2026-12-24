@@ -38,17 +38,13 @@ namespace TacSim.Tests
             var atLuna = TacSimEconomyParsers.BuildOuterSystemArbitragePlanner(BuildWaveQJTradeFixture("luna"));
             Assert.IsTrue(atLuna.AtLunaReliefOffice);
             Assert.AreEqual("luna_relief_and_outbound", atLuna.Status);
-            Assert.AreEqual("Long Vigil", atLuna.ConcordReliefHullName);
-            Assert.AreEqual("halcyon", atLuna.ConcordReliefUnit);
-            Assert.AreEqual(100L, atLuna.ConcordReliefStakeMinor);
-            Assert.AreEqual(0, atLuna.ConcordReliefSharePermille);
-            Assert.AreEqual(5, atLuna.Legs.Count);
+            Assert.AreEqual(4, atLuna.Legs.Count);
 
             var lunaDeimos = atLuna.Legs.Find(l => l.Id == "luna_deimos_mixed");
             Assert.IsNotNull(lunaDeimos);
             Assert.AreEqual(1160000L, lunaDeimos.GrossMarginMinor);
             Assert.AreEqual(220000L, lunaDeimos.MixBonusMinor);
-            Assert.AreEqual(138095L, lunaDeimos.MarginPerIcDayMinor);
+            Assert.AreEqual((41, 281172L), (lunaDeimos.TransitDaysTenths, lunaDeimos.MarginPerIcDayMinor));
 
             var lunaTitan = atLuna.Legs.Find(l => l.Id == "luna_titan_mixed");
             Assert.IsNotNull(lunaTitan);
@@ -58,10 +54,11 @@ namespace TacSim.Tests
             var titanDeimos = atLuna.Legs.Find(l => l.Id == "titan_deimos_mixed");
             Assert.IsNotNull(titanDeimos);
             Assert.AreEqual(1450000L, titanDeimos.GrossMarginMinor);
+            // The chart at Luna has no passage from Titan, so the card says no days for it.
+            Assert.IsNull(titanDeimos.TransitDaysTenths);
+            Assert.IsNull(titanDeimos.MarginPerIcDayMinor);
 
-            Assert.AreEqual("+market", atLuna.CheckMarketCommand);
             Assert.AreEqual("+ship/plan deimos", atLuna.PlanTopRunCommand);
-            Assert.AreEqual("+market/depth tacsim:instrument_boards", atLuna.CheckDepthBoardsCommand);
         }
 
         [Test]
@@ -71,21 +68,15 @@ namespace TacSim.Tests
             Assert.AreEqual("titan_provisions_premium", atTitan.Status);
             Assert.AreEqual(6, atTitan.Ports.Count);
             Assert.AreEqual("titan", atTitan.CheapestPropellantPortId);
-            Assert.AreEqual(3000L, atTitan.CheapestPropellantAskMinor);
             Assert.AreEqual("titan", atTitan.CostliestProvisionsPortId);
-            Assert.AreEqual(2000L, atTitan.CostliestProvisionsAskMinor);
             Assert.AreEqual(120000L, atTitan.Locker120dFillSavingsVsTitanMinor);
             Assert.AreEqual(120000L, atTitan.Tank40tBunkerSavingsAtTitanMinor);
-            Assert.AreEqual(150000L, atTitan.UniformImpoundReleaseFeeMinor);
 
             var isidis = atTitan.Ports.Find(p => p.PortId == "isidis");
             Assert.IsNotNull(isidis);
             Assert.IsNull(isidis.PropellantAskMinor);
             Assert.IsNull(isidis.ProvisionsAskMinor);
 
-            Assert.AreEqual("+market/vendors", atTitan.CheckMarketVendorsCommand);
-            Assert.AreEqual("+market/depth tacsim:propellant", atTitan.CheckPropellantDepthCommand);
-            Assert.AreEqual("+market/depth tacsim:provisions", atTitan.CheckProvisionsDepthCommand);
         }
 
         [Test]

@@ -16,6 +16,7 @@ use tacsim::port::HullRow;
 use tacsim::port::bay_work::OrderStatus;
 use tacsim::port::bay_work::magazines::{Magazine, SHORT_OF_ROUNDS, magazines};
 
+use crate::bay_gates::agree;
 use crate::bay_gc8::{damage, mint, order_of, section_id, unit};
 use crate::driving_rig::{
     Rig, advance_to, board, cid, fire, hold_pool, hold_vault_of, land_quietly, pilot, port_map,
@@ -190,6 +191,28 @@ async fn cc7b_a_dray_rearms_her_point_defence_from_her_hold_and_the_stores() {
         "{quote}"
     );
 
+    // Doc 53 unit CL.22: a client is shown the same, and what the rounds cost her.
+    let (seen, _) = agree(&mut rig.tw, pilot, hull);
+    let short = &seen["magazines"][0];
+    assert_eq!(short["mount"], "pdc_dorsal", "{seen}");
+    assert_eq!(short["good"], "pd_box");
+    assert_eq!(short["rounds"], stow - 1_500);
+    assert_eq!(short["rounds_max"], stow);
+    let shown = &seen["quote"];
+    let drawn = |source: &str| {
+        let rows = shown["draws"].as_array().expect("the draws").iter();
+        let rows = rows.filter(|row| row["source"] == source);
+        rows.map(|row| row["units"].as_u64()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (drawn("hold"), drawn("stores")),
+        (vec![Some(1)], vec![Some(2)])
+    );
+    let rearm = &shown["jobs"][0];
+    assert_eq!(rearm["selector"], "magazine:pdc_dorsal", "{shown}");
+    assert_eq!(rearm["part_minor"], 2 * price(&rig, "pd_box"));
+    let fee = shown["total"]["fee_minor"].as_i64();
+
     let before = steady(&mut rig);
     let funds = available(&rig, pilot);
     let taken = run(&mut rig.tw, pilot, &format!("+bay/order #{}=rearm", hull.0));
@@ -198,6 +221,7 @@ async fn cc7b_a_dray_rearms_her_point_defence_from_her_hold_and_the_stores() {
         taken.contains("Bought from the workshop's stores: 2 pd_box."),
         "{taken}"
     );
+    assert_eq!(fee, Some(order_of(&rig, hull).fee_minor));
     let order = order_of(&rig, hull);
     let bought = 2 * price(&rig, "pd_box");
     assert_eq!(
@@ -322,6 +346,12 @@ async fn cc7b_a_rearm_her_hold_and_the_stores_cannot_cover_is_refused() {
     seed_hold(&mut rig, &row, "pd_box", 1, 9_301);
     board(&mut rig, pilot);
     let funds = available(&rig, pilot);
+    // Doc 53 unit CL.22: the job has its labor's price, and none for rounds that nobody has.
+    let (seen, _) = agree(&mut rig.tw, pilot, hull);
+    let rearm = &seen["quote"]["jobs"][0];
+    assert_eq!(rearm["can_order"], false, "{rearm}");
+    assert!(rearm["cost_minor"].is_i64() && rearm["part_minor"].is_null());
+    assert!(seen["quote"]["total"]["fee_minor"].is_null(), "{seen}");
     let refused = run(&mut rig.tw, pilot, &format!("+bay/order #{}=rearm", hull.0));
     let at = stores(&rig);
     let in_store = hold_pool(&mut rig.tw, at, "pd_box");

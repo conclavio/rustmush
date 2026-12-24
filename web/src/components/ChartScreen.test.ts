@@ -704,7 +704,7 @@ describe("ChartScreen quest destination guidance", () => {
     chart.applyKeyframe(raw);
     const quests = new QuestsStore();
 
-    // 1. Low fuel (20/50t) + low stores (2/5d) + 30t Metals + 10t Water Ice -> warns shortfall AND shows Cargo ~9900cr
+    // 1. Low fuel (20/50t) + low stores (2/5d) + 30t Metals + 10t Water Ice -> warns shortfall AND shows Cargo ~10400cr
     const lowStowage = {
       cargoKg: 40_000,
       cargoMaxKg: 100_000,
@@ -735,7 +735,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(stickneyBtn1.textContent).toContain("~4h 08m real");
     expect(stickneyBtn1.textContent).toContain("Fuel 20/50t (+30t)");
     expect(stickneyBtn1.textContent).toContain("Stores 2/5d (+3d)");
-    expect(stickneyBtn1.textContent).toContain("Cargo ~9900cr");
+    expect(stickneyBtn1.textContent).toContain("Cargo ~10400cr");
     r1.unmount();
 
     // 2. Fueled (55/50t) & provisioned (10/5d) -> points at +ship/plan
@@ -756,7 +756,7 @@ describe("ChartScreen quest destination guidance", () => {
     expect(stickneyBtn2.textContent).toContain("~4h 08m real");
     expect(stickneyBtn2.textContent).toContain("[RUN +SHIP/PLAN] empty hull 50t");
     expect(stickneyBtn2.querySelector(".ok")).toBeNull();
-    expect(stickneyBtn2.textContent).toContain("Cargo ~9900cr");
+    expect(stickneyBtn2.textContent).toContain("Cargo ~10400cr");
   });
 
   it("Wave C: renders Map Route & Preflight Drawer with clickable SVG body, bulletin payout, and 1-click inline turnaround", async () => {

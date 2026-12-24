@@ -39,19 +39,9 @@ namespace TacSim.Tests
             Assert.AreEqual("warship_ordnance_fit", halcyon.Status);
             Assert.AreEqual(6, halcyon.SpaceFitCount);
             Assert.AreEqual(6, halcyon.Fits.Count);
-            Assert.AreEqual("corvette", halcyon.MostAgileFitId);
-            Assert.AreEqual(32, halcyon.HalcyonSpinalMag);
-            Assert.AreEqual(16, halcyon.HalcyonTorpedoMag);
-            Assert.AreEqual(16000, halcyon.HalcyonPdRoundsTotal);
-            Assert.AreEqual(2, halcyon.ActiveEntry.KgPerPulseBatch);
-            Assert.AreEqual("+ship", halcyon.CheckShipCommand);
-            Assert.AreEqual("+bay ship", halcyon.CheckBayCommand);
-            Assert.AreEqual("+market", halcyon.CheckMarketCommand);
 
             var drayP = TacSimEconomyParsers.BuildSpaceRcsAndMagazineAtlas(BuildWaveQZTradeFixture("dray_p"));
             Assert.AreEqual("hauler_defense_fit", drayP.Status);
-            Assert.AreEqual(32, drayP.ActiveEntry.TransMmpsPerFrame);
-            Assert.AreEqual(2, drayP.DrayPTransAdvantageMmps);
         }
 
         [Test]

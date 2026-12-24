@@ -21,13 +21,13 @@ use crate::driving_rig::{
 use crate::ex6_haul::{account, mint};
 use crate::ex7_wages::{MENDES, OKONKWO, day, npc};
 
-use crate::port_sample;
+use crate::gate_names::{at, gates_in};
 use crate::support::{NO_ERRAND, mark_over, said_of_work};
 
 /// Every gate of the feed: its section, the kind of its row (none where all rows are of one), where in
 /// the row it stands, its act, and the command that asks the same. A name in braces is a field beside
 /// the gate or of the row.
-const GATES: [(&str, &str, &str, &str, &str); 14] = [
+pub(crate) const GATES: [(&str, &str, &str, &str, &str); 14] = [
     ("board", "haul", "", "take", "+haul/accept {job} go"),
     (
         "board",
@@ -76,36 +76,6 @@ struct Offer {
     command: String,
     /// The line with which it would be refused, none when it would be taken.
     blocked: Option<String>,
-}
-
-/// Everything at `path` in `v`, where `*` is each item of a list.
-fn at<'a>(v: &'a Value, path: &str) -> Vec<&'a Value> {
-    let steps = path.split('/').filter(|step| !step.is_empty());
-    steps.fold(vec![v], |found, step| {
-        let inner = |v: &'a Value| -> Vec<&'a Value> {
-            match v {
-                Value::Array(items) if step == "*" => items.iter().collect(),
-                Value::Object(fields) => fields.get(step).into_iter().collect(),
-                _ => Vec::new(),
-            }
-        };
-        found.into_iter().flat_map(inner).collect()
-    })
-}
-
-/// How many gates `v` has, whatever they are called and wherever they stand.
-fn gates_in(v: &Value) -> usize {
-    match v {
-        Value::Array(items) => items.iter().map(gates_in).sum(),
-        Value::Object(fields) => fields
-            .iter()
-            .map(|(key, v)| {
-                let gate = key.starts_with("can_") || key.starts_with("may_");
-                usize::from(gate && !v.is_null()) + gates_in(v)
-            })
-            .sum(),
-        _ => 0,
-    }
 }
 
 fn rows<'a>(frame: &'a Value, section: &str) -> &'a [Value] {
@@ -560,7 +530,7 @@ async fn port_feed_gates_match_the_commands() {
         "{sortie}"
     );
     assert_eq!(sortie["escort"]["hull_name"], "Poster Moth");
-    port_sample::hold_sample("port_jobs.json", &seen, &[]).expect("the sample");
+    crate::port_sample::hold_sample("port_jobs.json", &seen, &[]).expect("the sample");
     let _ = drain(&mut rig.tw);
     let (out, _) = command(&mut rig, guard, &offered(&seen, "+survey/cancel"));
     assert!(out.contains("Cancellation of"), "{out}");
@@ -575,7 +545,7 @@ async fn port_feed_gates_match_the_commands() {
         .expect("a number")
         .parse()
         .expect("one");
-    port_sample::hold_sample(
+    crate::port_sample::hold_sample(
         "port_jobs_passage.json",
         &seen,
         &["/board/rows/0/passage/to"],
@@ -806,7 +776,7 @@ fn port_feed_gates_match_the_commands_for_a_hire() {
         "/crew_for_hire/rows/0/payee",
         "/board/rows/0",
     ];
-    port_sample::hold_sample("port_jobs_crew.json", &sample, &shown).expect("the sample");
+    crate::port_sample::hold_sample("port_jobs_crew.json", &sample, &shown).expect("the sample");
     // The index of the hires, filled at a boot, finds the same.
     let mut rig = crate::driving_rig::reboot(rig, &[who, walker]);
     let mut heard = Heard::default();

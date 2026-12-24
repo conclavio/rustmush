@@ -61,20 +61,21 @@ mod tests {
         assert_eq!(packs[4].manifest().id().as_str(), SAFE_PASSAGE_PACK);
         assert_eq!(packs[5].manifest().id().as_str(), SURVEY_WORK_PACK);
         // The three packs whose instructions name a `go` line moved to version 2 with their
-        // wording (the 2026-11-24 playtest); the rest are at 1.
+        // wording (the 2026-11-24 playtest). Every pack that needs Stickney Yards moved one more
+        // when Stickney went to version 5 (B-570).
         let versions: Vec<u32> = packs.iter().map(|p| p.manifest().version()).collect();
-        assert_eq!(versions, [1, 2, 2, 1, 1, 2]);
+        assert_eq!(versions, [2, 3, 3, 1, 2, 3]);
         assert_eq!(
             packs[0].manifest().digest().to_hex(),
-            "301e09f0fa594021b296a2ec356d54a64dc117345084e3b1c4d15dc99804aa48"
+            "4ec35e4f19e82d4040c4facf7d363285933dd91d1268bccb35c22576c4b598d1"
         );
         assert_eq!(
             packs[1].manifest().digest().to_hex(),
-            "28df05748cea045a81c2d98b712f2bd58d6f1010abe5ff52d61d6a3fe06ace26"
+            "a654803cbb00352d2ac552e80b376f38bce0093879eae3b45262cbaad591ff82"
         );
         assert_eq!(
             packs[2].manifest().digest().to_hex(),
-            "11ebc86cf02e4276474755824fd2acb62dbf62948152263226dc3c6e5baba4ac"
+            "ca9fb3a65b4b8e0fd92a5a2a87dc59d17e12f8da7ba7f4b451bf6f0635da9d32"
         );
         assert_eq!(
             packs[3].manifest().digest().to_hex(),
@@ -82,18 +83,18 @@ mod tests {
         );
         assert_eq!(
             packs[4].manifest().digest().to_hex(),
-            "ca683a10cc932f89affa4ad5ff731d89c2d66759ae865bda8c2bee29ddeeb059"
+            "594421e542bcd2536c37acb0d7395130c45dabea6c0bd80da9fe55d420c100d2"
         );
         assert_eq!(
             packs[5].manifest().digest().to_hex(),
-            "a1a48dc6fecc292d89ecaf177f19a82106234c6afb04783ab5b957236d2710ed"
+            "2d8c174fb4672963a435b47459e6456ba1dc1c335aa6f9825e959758ac29a154"
         );
         assert!(
             packs[1]
                 .manifest()
                 .requires()
                 .iter()
-                .any(|r| r.id.as_str() == PASSENGER_PACK && r.version == 1)
+                .any(|r| r.id.as_str() == PASSENGER_PACK && r.version == 2)
         );
         assert!(
             !packs[0]
@@ -206,7 +207,7 @@ mod tests {
                 .iter()
                 .any(
                     |dependency| dependency.id.as_str() == "tacsim.passengers.stickney"
-                        && dependency.version == 2
+                        && dependency.version == 3
                 )
         );
         for (entry, path, room) in [
@@ -272,7 +273,7 @@ mod tests {
                 .iter()
                 .map(|dependency| { (dependency.id.as_str(), dependency.version) })
                 .collect::<Vec<_>>(),
-            vec![("neighborhood.ceres_freeport", 4), (PASSENGER_PACK, 1)]
+            vec![("neighborhood.ceres_freeport", 4), (PASSENGER_PACK, 2)]
         );
         let def = pack
             .entry(&CanonicalId::new("quest.ma_safe_passage").unwrap())
@@ -302,7 +303,7 @@ mod tests {
                 .iter()
                 .map(|dependency| (dependency.id.as_str(), dependency.version))
                 .collect::<Vec<_>>(),
-            vec![("neighborhood.ceres_freeport", 4), (PACK, 2)]
+            vec![("neighborhood.ceres_freeport", 4), (PACK, 3)]
         );
         let def = pack
             .entry(&CanonicalId::new("quest.qureshi_signed_work").unwrap())
@@ -329,7 +330,7 @@ mod tests {
         assert_eq!(packs.len(), 1);
         let pack = &packs[0];
         assert_eq!(pack.manifest().id().as_str(), GUIDED_ONBOARDING_PACK);
-        assert_eq!(pack.manifest().version(), 4);
+        assert_eq!(pack.manifest().version(), 5);
         assert_eq!(pack.entries().len(), 8);
         let maren = pack
             .entry(&CanonicalId::new("npc.maren_halvorsen").unwrap())

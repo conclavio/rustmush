@@ -1,7 +1,8 @@
 //! Occator explicitly lends operational rights through the real Org registry.
 //! Economic lease consent is a condition on that loan, never permission itself.
 use super::{PortMap, def::VehiclesDef};
-use mush_core::{Ctx, ObjId, ObjKind};
+use crate::port_tick::Reads;
+use mush_core::{Ctx, ObjId, ObjKind, World};
 use mush_org::unit_authority::reader::{
     UnitAuthorityRequest, UnitAuthorityResponse, UnitGrantDraft, UnitGrantMutation,
 };
@@ -128,13 +129,12 @@ pub(crate) fn boot(ctx: &mut Ctx<'_>) {
 }
 
 fn reader(
-    ctx: &Ctx<'_>,
+    w: &World,
 ) -> Result<
     mush_core::read_service::OwnerReadHandle<mush_org::unit_authority::reader::UnitAuthorityReader>,
     String,
 > {
-    ctx.w
-        .module_state::<crate::detachment::planning::PlanningHandles>()
+    w.module_state::<crate::detachment::planning::PlanningHandles>()
         .and_then(|h| h.unit_authority_reader.clone())
         .ok_or_else(|| "Unit authority unavailable.".into())
 }
@@ -144,14 +144,14 @@ const MIN_LOAN_REAL_SECS: i64 = 60;
 /// Maximum real-time duration for a single rig operational loan window (`P2-TSW-18`: 30 real days).
 const MAX_LOAN_REAL_SECS: i64 = 30 * 86_400;
 
-fn all_grants(ctx: &Ctx<'_>) -> Result<Vec<UnitGrant>, String> {
-    let reader = reader(ctx)?;
+fn all_grants(ctx: &impl Reads) -> Result<Vec<UnitGrant>, String> {
+    let reader = reader(ctx.world())?;
     let mut out = Vec::new();
     let mut after = 0;
     // The registry itself holds at most 1,024 rows; each attributed page is 32.
     for _ in 0..32 {
         let UnitAuthorityResponse::Grants { grants, more } = ctx
-            .read_owner(&reader, UnitAuthorityRequest::List { after })
+            .owner(&reader, UnitAuthorityRequest::List { after })
             .map_err(|e| e.to_string())?
         else {
             return Err("Unit loans unavailable.".into());
@@ -178,33 +178,12 @@ const MAX_PENDING_LOAN_REVOKES: usize = 1_024;
 /// `TacsimStore::rig_loan_grants`, queuing dead-lease grants into `pending_loan_revokes`
 /// (`P2-TSW-18`).
 pub(crate) fn observe_actor_loans(ctx: &mut Ctx<'_>) {
-    let Some((_, organization)) = lessor_lender(ctx.w) else {
+    let Some(organization) = lessor_lender(ctx.w).map(|(_, organization)| organization) else {
         return;
     };
-    let Ok(grants) = all_grants(ctx) else {
+    let Ok((alive, dead)) = seen_loans(&*ctx, organization) else {
         return;
     };
-    let now = ctx.w.now();
-    let mut alive: Vec<(u64, u64)> = Vec::new();
-    let mut dead: Vec<u64> = Vec::new();
-    for g in grants {
-        if g.status != UnitGrantStatus::Active || g.valid_until.is_some_and(|end| now >= end) {
-            continue;
-        }
-        if let UnitGrantParent::LeasedOrganizationGrant {
-            organization: org,
-            lease: bound,
-            ..
-        } = &g.parent
-            && *org == organization
-        {
-            if lease_is_dead(ctx.w, organization, bound) {
-                dead.push(g.id.0);
-            } else {
-                alive.push((bound.contract, g.id.0));
-            }
-        }
-    }
     let Some(store) = ctx.w.module_state_mut::<crate::TacsimStore>() else {
         return;
     };
@@ -222,6 +201,39 @@ pub(crate) fn observe_actor_loans(ctx: &mut Ctx<'_>) {
     for grant_id in dead {
         queue_revoke(store, grant_id);
     }
+}
+
+/// The loans still in force that the reader sees: those of a lease that stands, each with the
+/// lease's number, and those that outlived theirs.
+#[allow(clippy::type_complexity)]
+fn seen_loans(
+    ctx: &impl Reads,
+    organization: OrgId,
+) -> Result<(Vec<(u64, u64)>, Vec<u64>), String> {
+    let w = ctx.world();
+    let now = w.now();
+    let mut alive: Vec<(u64, u64)> = Vec::new();
+    let mut dead: Vec<u64> = Vec::new();
+    let grants = all_grants(ctx)?;
+    for g in grants {
+        if g.status != UnitGrantStatus::Active || g.valid_until.is_some_and(|end| now >= end) {
+            continue;
+        }
+        if let UnitGrantParent::LeasedOrganizationGrant {
+            organization: org,
+            lease: bound,
+            ..
+        } = &g.parent
+            && *org == organization
+        {
+            if lease_is_dead(w, organization, bound) {
+                dead.push(g.id.0);
+            } else {
+                alive.push((bound.contract, g.id.0));
+            }
+        }
+    }
+    Ok((alive, dead))
 }
 
 fn queue_revoke(store: &mut crate::TacsimStore, grant_id: u64) {
@@ -271,11 +283,35 @@ fn drain_one_pending_revoke(ctx: &mut Ctx<'_>) {
     }
 }
 
-fn loans(ctx: &Ctx<'_>, lease: &UnitLeaseBinding) -> Result<Vec<UnitGrant>, String> {
+/// The loans recorded over `lease`. P2-TSW-18: expired loans from an earlier term of a renewed
+/// lease are pruned on re-issue, while explicitly revoked loans on this lease remain visible and
+/// block self-renewal.
+fn loans(ctx: &impl Reads, lease: &UnitLeaseBinding) -> Result<Vec<UnitGrant>, String> {
+    let now = ctx.world().now();
     Ok(all_grants(ctx)?
         .into_iter()
         .filter(|g| matches!(&g.parent, UnitGrantParent::LeasedOrganizationGrant { lease: bound, .. } if bound == lease))
+        .filter(|g| {
+            g.status == UnitGrantStatus::Revoked || g.valid_until.is_none_or(|end| now < end)
+        })
         .collect())
+}
+
+/// Whether the reader may use `capability` on `unit` now.
+fn allowed(ctx: &impl Reads, unit: ObjId, capability: UnitCapability) -> Result<bool, String> {
+    let request = UnitAuthorityRequest::Authorize {
+        unit,
+        capability,
+        delegate: false,
+        mission: None,
+    };
+    match ctx
+        .owner(&reader(ctx.world())?, request)
+        .map_err(|e| e.to_string())?
+    {
+        UnitAuthorityResponse::Authority { allowed } => Ok(allowed),
+        _ => Err("Unit authority unavailable.".into()),
+    }
 }
 
 /// Compute a bounded real-UTC expiry (`valid_until`) matching the rig lease's current term end
@@ -335,7 +371,7 @@ fn submit_revoke(
     if ctx.authoritative_pending(agent) {
         return Err("Occator's lender has an action pending; retry shortly.".into());
     }
-    let reader = reader(ctx)?;
+    let reader = reader(ctx.w)?;
     let mut fire = crate::port_tick::Fire::new(BTreeMap::new());
     fire.as_principal(ctx, agent, agent, |ctx| {
         mush_org::unit_authority::runtime::submit_from(
@@ -359,7 +395,7 @@ pub(crate) fn revoke_lease_loans(ctx: &mut Ctx<'_>, lease_id: u64, unit: ObjId, 
     // Also capture any matching grants directly visible to the current caller (even if the
     // caller's lease record just transitioned to Returned/Forfeited).
     let mut found: Vec<u64> = Vec::new();
-    if let Ok(grants) = all_grants(ctx) {
+    if let Ok(grants) = all_grants(&*ctx) {
         let now = ctx.w.now();
         for g in grants {
             if g.status == UnitGrantStatus::Active
@@ -431,24 +467,24 @@ pub(crate) fn sweep_stale_loans(ctx: &mut Ctx<'_>) {
 }
 
 fn selected(
-    ctx: &Ctx<'_>,
+    w: &World,
+    actor: ObjId,
     named: Option<u8>,
 ) -> Result<(super::tv::TvLease, LoanRoots, OrgId, ObjId), String> {
     let selected = {
-        let port = super::coop::programme_port(ctx.w).ok_or("Rig lessor unavailable.")?;
+        let port = super::coop::programme_port(w).ok_or("Rig lessor unavailable.")?;
         let def = port
             .def
             .vehicles
             .as_deref()
             .filter(|d| d.id.as_str() == POOL)
             .ok_or("Rig lessor unavailable.")?;
-        let store = ctx
-            .w
+        let store = w
             .module_state::<crate::TacsimStore>()
             .ok_or("Rig leases unavailable.")?;
         let leases = store
-            .tv_leases_of(ctx.actor)
-            .filter(|r| r.live() && named.is_none_or(|n| n == r.slot))
+            .tv_leases_live_of(actor)
+            .filter(|r| named.is_none_or(|n| n == r.slot))
             .cloned()
             .collect::<Vec<_>>();
         let [rental] = leases.as_slice() else {
@@ -466,7 +502,7 @@ fn selected(
             .orgs
             .get(&def.org)
             .ok_or("Rig lessor unavailable.")?;
-        let counter = super::vendor::role_room(ctx.w, port.def, &def.counter)
+        let counter = super::vendor::role_room(w, port.def, &def.counter)
             .ok_or("Rig counter unavailable.")?;
         (rental.clone(), roots, OrgId(org.org), counter)
     };
@@ -474,14 +510,14 @@ fn selected(
 }
 
 fn binding(
-    ctx: &Ctx<'_>,
+    w: &World,
+    actor: ObjId,
     rental: &super::tv::TvLease,
     organization: OrgId,
 ) -> Result<UnitLeaseBinding, String> {
     rental.check()?;
     let lease = {
-        let economy = ctx
-            .w
+        let economy = w
             .module_state::<mush_economy::EconomyStore>()
             .ok_or("Lease contract unavailable.")?;
         let contract = economy
@@ -491,17 +527,48 @@ fn binding(
         UnitLeaseBinding {
             contract: rental.lease,
             unit: rental.tv,
-            tenant: ctx.actor,
+            tenant: actor,
             consent_hash: contract.consent_hash,
         }
     };
     use mush_org::unit_authority::UnitAuthorityFacts;
-    if !mush_economy::unit_authority::EconomyUnitAuthorityFacts::new(ctx.w)
+    if !mush_economy::unit_authority::EconomyUnitAuthorityFacts::new(w)
         .equipment_lease(organization, &lease)
     {
         return Err("The actual equipment lease is not active.".into());
     }
     Ok(lease)
+}
+
+/// The agreement of this lease was recorded once, and is not recorded again.
+const LOANS_ON_RECORD: &str = "The existing equipment loan needs lender review.";
+/// Loans of an earlier lease are still being withdrawn.
+const LOANS_CLOSING: &str = "Occator's lender is closing an earlier rig loan; retry shortly.";
+
+/// Whether `actor` and Occator's lender can sign the loans of `rental` now, both at `counter`.
+fn may_sign(
+    w: &World,
+    actor: ObjId,
+    rental: &super::tv::TvLease,
+    roots: &LoanRoots,
+    counter: ObjId,
+) -> Result<(), String> {
+    if rental.loans_issued {
+        return Err(LOANS_ON_RECORD.into());
+    }
+    if rental.status != super::tv::TvLeaseStatus::Active
+        || w.get(actor).and_then(|o| o.location) != Some(counter)
+        || !w.get(roots.agent).is_some_and(|o| {
+            o.kind == ObjKind::Npc
+                && !o.flags.contains(mush_core::Flags::GOING)
+                && o.location == Some(counter)
+        })
+    {
+        return Err(
+            "The current lessee and Occator's lender must be at the actual counter.".into(),
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
@@ -525,34 +592,13 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
             return Err(usage.into());
         }
     }
-    let (rental, roots, organization, counter) = selected(ctx, named)?;
+    let (rental, roots, organization, counter) = selected(ctx.w, ctx.actor, named)?;
     observe_actor_loans(ctx);
-    let lease = binding(ctx, &rental, organization)?;
-    let now = ctx.w.now();
-    // P2-TSW-18: expired loans from an earlier term of a renewed lease are pruned on re-issue,
-    // while explicitly revoked loans on this lease remain visible and block self-renewal.
-    let current: Vec<UnitGrant> = loans(ctx, &lease)?
-        .into_iter()
-        .filter(|g| {
-            g.status == UnitGrantStatus::Revoked || g.valid_until.is_none_or(|end| now < end)
-        })
-        .collect();
+    let lease = binding(ctx.w, ctx.actor, &rental, organization)?;
+    let current = loans(&*ctx, &lease)?;
     if !current.is_empty() {
         for grant in &current {
-            let UnitAuthorityResponse::Authority { allowed } = ctx
-                .read_owner(
-                    &reader(ctx)?,
-                    UnitAuthorityRequest::Authorize {
-                        unit: rental.tv,
-                        capability: grant.capability,
-                        delegate: false,
-                        mission: None,
-                    },
-                )
-                .map_err(|e| e.to_string())?
-            else {
-                return Err("Unit authority unavailable.".into());
-            };
+            let allowed = allowed(&*ctx, rental.tv, grant.capability)?;
             super::coop::say(
                 ctx,
                 format!(
@@ -577,7 +623,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
                     .collect::<BTreeSet<_>>()
                     != BTreeSet::from(CAPS))
         {
-            return Err("The existing equipment loan needs lender review.".into());
+            return Err(LOANS_ON_RECORD.into());
         }
         if go {
             super::coop::say(
@@ -591,7 +637,7 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
     // independent of global `UnitGrantRegistry::pruned` removing revoked or expired grant rows.
     if rental.loans_issued {
         if go {
-            return Err("The existing equipment loan needs lender review.".into());
+            return Err(LOANS_ON_RECORD.into());
         }
         super::coop::say(
             ctx,
@@ -612,6 +658,70 @@ pub(crate) fn command(ctx: &mut Ctx<'_>) -> Result<(), String> {
     issue(ctx, &rental, roots, organization, counter, lease)
 }
 
+/// One operational loan of a rented rig.
+pub(crate) struct Loan {
+    /// The number of its grant.
+    pub grant: u64,
+    /// What it lets the lessee do.
+    pub capability: UnitCapability,
+    /// Whether they may now.
+    pub allowed: bool,
+    /// Whether they may let somebody else.
+    pub delegable: bool,
+}
+
+/// **Occator's loans of one rented rig**, as `+tv/<n>/permissions` tells them.
+pub(crate) struct RigLoans {
+    /// The loans on record.
+    pub loans: Vec<Loan>,
+    /// Whether `+tv/<n>/permissions go` records the agreement now. `None` once it is on record.
+    pub offer: Option<Result<(), String>>,
+}
+
+/// The loans of `rental`, which `actor` leases.
+///
+/// # Errors
+///
+/// The refusal of the command.
+pub(crate) fn rig_loans(
+    ctx: &impl Reads,
+    actor: ObjId,
+    rental: &super::tv::TvLease,
+) -> Result<RigLoans, String> {
+    use crate::field::crew::{Gate, refusal};
+    let w = ctx.world();
+    if let Some(line) = refusal(w, actor, Gate::Operate) {
+        return Err(line);
+    }
+    let (rental, roots, organization, counter) = selected(w, actor, Some(rental.slot))?;
+    let on_record = loans(ctx, &binding(w, actor, &rental, organization)?)?
+        .into_iter()
+        .map(|grant| {
+            Ok(Loan {
+                grant: grant.id.0,
+                capability: grant.capability,
+                allowed: allowed(ctx, rental.tv, grant.capability)?,
+                delegable: grant.delegable,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let sign = || {
+        may_sign(w, actor, &rental, &roots, counter)?;
+        let queued = w
+            .module_state::<crate::TacsimStore>()
+            .is_some_and(|store| !store.pending_loan_revokes.is_empty());
+        if queued || !seen_loans(ctx, organization)?.1.is_empty() {
+            return Err(LOANS_CLOSING.to_owned());
+        }
+        Ok(())
+    };
+    let offer = (on_record.is_empty() && !rental.loans_issued).then(sign);
+    Ok(RigLoans {
+        loans: on_record,
+        offer,
+    })
+}
+
 fn issue(
     ctx: &mut Ctx<'_>,
     rental: &super::tv::TvLease,
@@ -620,21 +730,7 @@ fn issue(
     counter: ObjId,
     lease: UnitLeaseBinding,
 ) -> Result<(), String> {
-    if rental.loans_issued {
-        return Err("The existing equipment loan needs lender review.".into());
-    }
-    if rental.status != super::tv::TvLeaseStatus::Active
-        || ctx.w.get(ctx.actor).and_then(|o| o.location) != Some(counter)
-        || !ctx.w.get(roots.agent).is_some_and(|o| {
-            o.kind == ObjKind::Npc
-                && !o.flags.contains(mush_core::Flags::GOING)
-                && o.location == Some(counter)
-        })
-    {
-        return Err(
-            "The current lessee and Occator's lender must be at the actual counter.".into(),
-        );
-    }
+    may_sign(ctx.w, ctx.actor, rental, &roots, counter)?;
     // P2-TSW-18: prevent rapid lease/return cycles faster than the tick sweep from accumulating
     // unrevoked dead-lease loans. Observe any grants visible to this tenant, queue dead ones,
     // and revoke one immediately if any dead-lease revocation is queued.
@@ -645,7 +741,7 @@ fn issue(
         .is_some_and(|store| !store.pending_loan_revokes.is_empty());
     if has_pending {
         drain_one_pending_revoke(ctx);
-        return Err("Occator's lender is closing an earlier rig loan; retry shortly.".into());
+        return Err(LOANS_CLOSING.into());
     }
     let valid_until = Some(loan_valid_until(ctx.w, rental));
     let drafts = CAPS
@@ -674,7 +770,7 @@ fn issue(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let reader = reader(ctx)?;
+    let reader = reader(ctx.w)?;
     let mut fire = crate::port_tick::Fire::new(BTreeMap::new());
     fire.as_principal(ctx, roots.agent, roots.agent, |ctx| {
         mush_org::unit_authority::runtime::submit_from(

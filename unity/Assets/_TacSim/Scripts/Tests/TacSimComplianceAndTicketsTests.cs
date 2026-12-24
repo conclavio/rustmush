@@ -8,24 +8,9 @@ namespace TacSim.Tests
     public sealed class TacSimComplianceAndTicketsTests
     {
         [Test]
-        public void ComplianceAndTicketsParser_ParsesRecordEndUserTicketsAndValidatesCommands()
+        public void ComplianceAndTicketsParser_ParsesTheEndUserRegisterAndValidatesCommands()
         {
             var state = new TacSimComplianceAndTicketsState();
-            state.PrepareFreshRecordQuery();
-            Assert.IsTrue(state.IngestOutput(
-                "Proven offenses:\n" +
-                "  Martian Republic: restricted sale, proven by witness, 2142-06-01 IC; fine #44 unpaid.\n" +
-                "Restrictions in force:\n" +
-                "  Martian Republic: its boards refuse your trade in restricted goods. It lifts on paying fine #44, #45.\n" +
-                "Your standing where an offense is proven (paying a fine restores none of it):\n" +
-                "  Martian Republic: -15.\n" +
-                "The Registry holds the core fitted on the Phoenix impounded."));
-
-            Assert.AreEqual(1, state.Snapshot.Offenses.Count);
-            Assert.AreEqual(1, state.Snapshot.Restrictions.Count);
-            Assert.AreEqual(2, state.Snapshot.Restrictions[0].UnpaidFineIds.Count);
-            Assert.AreEqual("44", state.Snapshot.Restrictions[0].UnpaidFineIds[0]);
-
             Assert.IsTrue(state.IngestOutput(
                 "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once."));
             Assert.AreEqual(EndUserRegistryStatus.Unlisted, state.Snapshot.EndUserStatus);
@@ -40,22 +25,6 @@ namespace TacSim.Tests
             Assert.AreEqual(EndUserRegistryStatus.Registered, state.Snapshot.EndUserStatus);
             Assert.AreEqual("309", state.Snapshot.EndUserAccountId);
 
-            Assert.IsTrue(state.IngestOutput(
-                " Job  Queue    Status       Title                          Opener / Assignee\n" +
-                "  12  REQ      Open         Stuck at Stickney dock         Nadia / -"));
-            Assert.AreEqual(1, state.Snapshot.Tickets.Count);
-            Assert.AreEqual("12", state.Snapshot.Tickets[0].Id);
-            Assert.AreEqual("Stuck at Stickney dock", state.Snapshot.Tickets[0].Title);
-
-            Assert.IsTrue(state.IngestOutput(
-                "Job 12 [REQ] -- Stuck at Stickney dock\n" +
-                "Status: Open   Opener: Nadia   Assignee: (none)\n" +
-                "Opened: 10m ago   Updated: 5m ago\n" +
-                "Comments:\n" +
-                "  1. Nadia (10m ago): Airlock clamps stuck."));
-            Assert.IsNotNull(state.Snapshot.SelectedTicket);
-            Assert.AreEqual(1, state.Snapshot.SelectedTicket.Comments.Count);
-
             Assert.AreEqual("+debts/pay #44", TacSimComplianceAndTicketsState.BuildPayFineCommand("44"));
             Assert.AreEqual("+request Berth=Clamps stuck", TacSimComplianceAndTicketsState.BuildNewRequestCommand("Berth", "Clamps stuck"));
             Assert.AreEqual("+job/comment #12=Still stuck", TacSimComplianceAndTicketsState.BuildTicketCommentCommand("12", "Still stuck"));
@@ -63,15 +32,15 @@ namespace TacSim.Tests
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+record"), "the player asks for it, so it shows");
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+enduser"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+enduser/show"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+jobs"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+job #12"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+jobs"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+job #12"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+enduser/apply go"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+request Bug=Help"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+job/comment #12=Hi"));
         }
 
         [Test]
-        public void SceneIntelModal_RecordTicketsTab_HydratesRecordEndUserAndTickets()
+        public void SceneIntelModal_RecordTicketsTab_HydratesTheEndUserRegister()
         {
             var rootGo = new GameObject("WaveRComplianceModalRoot");
             try
@@ -84,33 +53,14 @@ namespace TacSim.Tests
 
                 hud.SceneIntelModal.SetOpen(true);
                 hud.SceneIntelModal.SelectTab(SceneIntelTab.RecordTickets);
-                CollectionAssert.DoesNotContain(sent, "+record", "the record is only read, so it waits for a press");
-                CollectionAssert.Contains(sent, "+enduser");
-                CollectionAssert.Contains(sent, "+jobs");
+                CollectionAssert.AreEqual(new[] { "+enduser" }, sent);
 
                 hud.SceneIntelModal.IngestServerOutput(
-                    "Your record:\nProven offenses:\n" +
-                    "  Martian Republic: a sale of restricted goods, proven by a port audit, Day 12 08:30 IC; fine #44 of 500.00cr, past its grace: it holds your hull at its ports until paid (+debts/pay 44).\n" +
-                    "Restrictions in force:\n  Martian Republic: trade refused. It lifts on paying fine #44.\n" +
-                    "The Registry holds the core fitted on the Phoenix impounded.\n" +
-                    "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once.\n" +
-                    " Job  Queue    Status       Title                          Opener / Assignee\n" +
-                    "  12  REQ      Open         Stuck at Stickney dock         Nadia / -",
-                    string.Empty);
-
+                    "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once.");
                 StringAssert.Contains("UNLISTED", hud.SceneIntelModal.EndUserSummarySnapshot);
-                Assert.AreEqual(1, hud.SceneIntelModal.VisibleTicketRowCount);
-
                 sent.Clear();
-                // Review T-15 / B-28: First click arms confirmation; second click executes `+debts/pay #44`.
-                Assert.IsTrue(hud.SceneIntelModal.ClickPayFirstFineForTests());
-                CollectionAssert.DoesNotContain(sent, "+debts/pay #44");
-                Assert.IsTrue(hud.SceneIntelModal.ClickPayFirstFineForTests());
                 hud.SceneIntelModal.ClickEndUserActionForTests();
-                Assert.IsTrue(hud.SceneIntelModal.ClickTicketRowForTests(0));
-                CollectionAssert.Contains(sent, "+debts/pay #44");
-                CollectionAssert.Contains(sent, "+enduser/apply");
-                CollectionAssert.Contains(sent, "+job #12");
+                CollectionAssert.AreEqual(new[] { "+enduser/apply" }, sent);
             }
             finally
             {

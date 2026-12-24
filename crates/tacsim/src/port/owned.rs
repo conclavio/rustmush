@@ -23,7 +23,7 @@
 //! contract's shape; an unreadable one is held (its hull reads as no register row) until staff
 //! repair it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mush_core::{CanonicalId, Ctx, ModuleWrite, ObjId, World};
 use mush_economy::EconomyStore;
@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::TacsimStore;
 use crate::port::map::{HullRow, RigRow};
+use crate::port::register::Register;
 use crate::surface::act::{Where, where_is};
 use crate::surface::excursion::{TvRec, TvRecState};
 
@@ -202,7 +203,7 @@ impl<T> Held<T> {
 #[derive(Clone, Debug, Default)]
 pub struct YardBook {
     /// The register, by hull.
-    pub(crate) owned: BTreeMap<ObjId, Held<OwnedHull>>,
+    pub(crate) owned: Register,
     /// The provenance, by order.
     pub(crate) provenance: BTreeMap<u64, Held<HullProvenance>>,
     /// The commissions, by order.
@@ -343,14 +344,61 @@ pub(crate) fn load(store: &mut TacsimStore, key: &str, value: &serde_json::Value
 /// **The register row of `obj`** (a ship or a rig), if it read.
 #[must_use]
 pub fn owned(w: &World, obj: ObjId) -> Option<&OwnedHull> {
-    book(w)?.owned.get(&obj)?.present()
+    book(w)?.owned.get(obj)?.present()
 }
 
-/// **Every register row that read**, in hull order.
+/// **Every register row that read**, in hull order. The rows of craft that are gone stay, so this
+/// grows with the age of the world.
 pub fn rows(w: &World) -> impl Iterator<Item = &OwnedHull> {
     book(w)
         .into_iter()
-        .flat_map(|book| book.owned.values().filter_map(Held::present))
+        .flat_map(|book| book.owned.iter().filter_map(|(_, held)| held.present()))
+}
+
+/// **Every yard-built rig whose register row reads**, in order.
+pub(crate) fn rigs(w: &World) -> impl Iterator<Item = ObjId> + '_ {
+    book(w).into_iter().flat_map(|book| book.owned.rigs())
+}
+
+/// **Everybody whose title may be `actor`'s to act on**: themselves, and each organization that
+/// could let them act for it.
+pub(crate) fn parties_in_reach(w: &World, actor: ObjId) -> Vec<PrincipalId> {
+    let organizations = w
+        .module_state::<mush_org::OrgStore>()
+        .map(|orgs| orgs.state().orgs_in_reach(actor))
+        .unwrap_or_default();
+    std::iter::once(PrincipalId::Object(actor))
+        .chain(organizations.into_iter().map(PrincipalId::Organization))
+        .collect()
+}
+
+/// **The register rows that may be `pilot`'s**, in hull order: of no other is the craft
+/// [`titled_for`] them, and no other may they [take out](may_take_out). It looks up what each of
+/// the parties holds. Staff act for every organization, so to them it gives the whole register.
+fn rows_in_reach(w: &World, pilot: ObjId) -> Vec<&OwnedHull> {
+    if crate::commands::is_staff(w, pilot) {
+        return rows(w).collect();
+    }
+    let Some(economy) = w.module_state::<EconomyStore>() else {
+        return Vec::new();
+    };
+    let held: BTreeSet<ObjId> = parties_in_reach(w, pilot)
+        .iter()
+        .flat_map(|party| economy.snapshot().assets_of(party))
+        .filter(|asset| asset.lifecycle == mush_economy::AssetLifecycle::Active)
+        .map(|asset| asset.object)
+        .collect();
+    held.into_iter()
+        .filter_map(|craft| owned(w, craft))
+        .collect()
+}
+
+/// **Every commissioned ship that may be `pilot`'s**, in hull order ([`rows_in_reach`]).
+pub(crate) fn ships_in_reach(w: &World, pilot: ObjId) -> Vec<ObjId> {
+    let rows = rows_in_reach(w, pilot).into_iter();
+    rows.filter(|row| row.ship().is_some())
+        .map(|row| row.hull)
+        .collect()
 }
 
 /// **The craft whose register rows do not read and that `pilot` would otherwise trade from or
@@ -360,9 +408,8 @@ pub(crate) fn dark_hulls_of(w: &World, pilot: ObjId) -> Vec<ObjId> {
     use crate::port::coop::{Standing, helm_of, programme_titles};
     let mut dark: Vec<ObjId> = book(w)
         .into_iter()
-        .flat_map(|book| book.owned.iter())
-        .filter(|(hull, held)| held.present().is_none() && may_take_out(w, **hull, pilot))
-        .map(|(hull, _)| *hull)
+        .flat_map(|book| book.owned.dark())
+        .filter(|hull| may_take_out(w, *hull, pilot))
         .collect();
     let commanded = dark.first().copied().filter(|hull| {
         helm_of(w, pilot).is_none_or(|helm| {
@@ -400,13 +447,10 @@ pub fn rig_row(w: &World, tv: ObjId) -> Option<&RigRow> {
 /// **The commissioned ship `room` belongs to**, its row and the room's template id.
 #[must_use]
 pub fn ship_of_room(w: &World, room: ObjId) -> Option<(&OwnedHull, &HullRow, CanonicalId)> {
-    rows(w).find_map(|owned| {
-        let row = owned.ship()?;
-        row.rooms
-            .iter()
-            .find(|(_, obj)| **obj == room.0)
-            .map(|(tid, _)| (owned, row, tid.clone()))
-    })
+    let owned = owned(w, book(w)?.owned.ship_of_room(room)?)?;
+    let row = owned.ship()?;
+    let (tid, _) = row.rooms.iter().find(|(_, obj)| **obj == room.0)?;
+    Some((owned, row, tid.clone()))
 }
 
 /// **One provenance**, if it read.
@@ -514,7 +558,7 @@ pub fn org_flyer(w: &World, hull: ObjId) -> Option<ObjId> {
 /// [`may_take_out`], less an organization's ship another member is flying ([`org_flyer`]).
 #[must_use]
 pub fn helm_hulls(w: &World, pilot: ObjId) -> Vec<ObjId> {
-    ships(w)
+    ships_in_reach(w, pilot)
         .into_iter()
         .filter(|hull| may_take_out(w, *hull, pilot))
         .filter(|hull| org_flyer(w, *hull).is_none_or(|flyer| flyer == pilot))
@@ -601,7 +645,8 @@ fn riding_slot(w: &World, tv: ObjId, carrier: ObjId, pilot: ObjId) -> u8 {
         .map(|record| record.slot)
         .collect();
     let (mut kept, mut fresh) = (Vec::new(), Vec::new());
-    for rig in rows(w)
+    for rig in rows_in_reach(w, pilot)
+        .into_iter()
         .filter(|row| row.rig().is_some())
         .map(|row| row.hull)
     {
@@ -671,8 +716,7 @@ pub fn title_view(w: &World, tv: ObjId) -> Option<crate::port::tv::TvLease> {
 /// **Every titled rig's view on `carrier`** — `live_on_hull`'s register arm.
 #[must_use]
 pub fn title_views_on(w: &World, carrier: ObjId) -> Vec<crate::port::tv::TvLease> {
-    rows(w)
-        .filter_map(|row| row.rig().map(|_| row.hull))
+    rigs(w)
         .filter(|tv| home_of(w, *tv).is_some_and(|(on, _)| on == carrier))
         .filter_map(|tv| title_view(w, tv))
         .collect()
@@ -682,7 +726,8 @@ pub fn title_views_on(w: &World, carrier: ObjId) -> Vec<crate::port::tv::TvLease
 /// `actor` of every commissioned rig riding a bay.
 #[must_use]
 pub fn title_views_for(w: &World, actor: ObjId) -> Vec<crate::port::tv::TvLease> {
-    rows(w)
+    rows_in_reach(w, actor)
+        .into_iter()
         .filter_map(|row| row.rig().map(|_| row.hull))
         .filter_map(|tv| title_view_for(w, tv, actor))
         .collect()
@@ -697,14 +742,13 @@ pub(crate) fn title_views_dark(w: &World, pilot: ObjId) -> bool {
             && w.module_state::<TacsimStore>()
                 .is_some_and(|store| matches!(store.tv_rec(tv), Some(TvRecState::Unreadable)))
     };
+    let rigs = rows_in_reach(w, pilot).into_iter();
+    let rigs = rigs.filter(|row| row.rig().is_some() && lost(row.hull));
     book(w)
         .into_iter()
-        .flat_map(|book| &book.owned)
-        .filter(|(craft, held)| {
-            held.present()
-                .is_none_or(|row| row.rig().is_some() && lost(**craft))
-        })
-        .any(|(craft, _)| titled_for(w, *craft, pilot))
+        .flat_map(|book| book.owned.dark())
+        .chain(rigs.map(|row| row.hull))
+        .any(|craft| titled_for(w, craft, pilot))
 }
 
 /// **A carrier `obj`'s title holder holds docked at port `entry`** (doc 39 cut IN.9): the
@@ -715,18 +759,18 @@ pub fn titled_carrier_at(w: &World, obj: ObjId, entry: &CanonicalId) -> Option<O
     owned(w, obj)?;
     let economy = w.module_state::<EconomyStore>()?;
     let owner = economy.snapshot().asset(obj)?.title_owner.clone();
-    let mut hulls: Vec<ObjId> = crate::port::coop::programme_ports(w)
+    let listed: BTreeSet<ObjId> = crate::port::coop::programme_ports(w)
         .iter()
         .flat_map(|port| port.map.hulls.iter().map(|row| ObjId(row.hull)))
-        .chain(ships(w))
         .collect();
-    hulls.sort();
-    hulls.into_iter().find(|hull| {
-        economy
-            .snapshot()
-            .asset(*hull)
-            .is_some_and(|asset| asset.title_owner == owner)
-            && matches!(crate::port::ship::berth_of(w, *hull),
+    let titled = economy.snapshot().assets_of(&owner);
+    let ships = titled
+        .map(|asset| asset.object)
+        .filter(|hull| listed.contains(hull) || ship_row(w, *hull).is_some());
+    ships
+        .filter(|hull| {
+            matches!(crate::port::ship::berth_of(w, *hull),
                 crate::port::ship::Berth::Docked { map, .. } if &map.entry == entry)
-    })
+        })
+        .min()
 }

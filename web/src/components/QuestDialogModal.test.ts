@@ -1392,10 +1392,10 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfLow.textContent).toContain("✗ Propellant 10/50t (+40t)");
     expect(pfLow.textContent).toContain("✗ Provisions 2/5d (+3d)");
     expect(pfLow.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfLow.textContent).toContain("Cargo ~9900cr");
+    expect(pfLow.textContent).toContain("Cargo ~10400cr");
     lowView.unmount();
 
-    // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN], never green, with 55/50t, 10/5d, real ETA, & Cargo ~9900cr
+    // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN], never green, with 55/50t, 10/5d, real ETA, & Cargo ~10400cr
     quests.openQuestDialog(GUIDED_TOUR_KEYS[2]!);
     const okView = render(QuestDialogModal, { app: makeApp(55_000, 10), onCmd: vi.fn() });
     const pfOk = screen.getByLabelText("quest sailing preflight");
@@ -1405,7 +1405,7 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
     expect(pfOk.textContent).toContain("Propellant 55/50t");
     expect(pfOk.textContent).toContain("Provisions 10/5d");
     expect(pfOk.textContent).toContain("~4h 08m real (~4.1d)");
-    expect(pfOk.textContent).toContain("Cargo ~9900cr");
+    expect(pfOk.textContent).toContain("Cargo ~10400cr");
     okView.unmount();
   });
 

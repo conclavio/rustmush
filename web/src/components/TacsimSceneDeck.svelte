@@ -121,6 +121,7 @@
     type SpaceManeuver,
     type SpaceSubsystemDamageItem,
   } from "$lib/tacsim/space-fire";
+  import { LICENSE_FEE } from "$lib/tacsim/reference";
   import { parseAccountStandingLines } from "$lib/tacsim/economyLines";
   import {
     bulletinSaleValueMinor,
@@ -1889,7 +1890,7 @@
   );
   const twice = secondPress(() => app);
   const LICENSE_BUY = "+license/buy go";
-  const LICENSE_NAMES = "spends 2,500cr on a prospecting license";
+  const LICENSE_NAMES = `spends ${LICENSE_FEE} on a prospecting license`;
   $effect(() => {
     if (spaceHullWrecked || dockingActive) twice.disarm();
   });
@@ -2140,7 +2141,7 @@
     }
     return {
       tone: "bad" as const,
-      pillLabel: `${lic.badgeLabel || "No License"} (2,500cr)`,
+      pillLabel: `${lic.badgeLabel || "No License"} (${LICENSE_FEE})`,
       buttonLabel: "Buy License",
       command: "+license/buy go",
       disabled: false,
@@ -2943,6 +2944,7 @@
                     {@const isActiveFam = selectedMineFamily
                       ? selectedMineFamily === fOpt.familyToken
                       : fOpt.isPrimaryDefault}
+                    {@const bid = fOpt.bestBidMinor > 0 ? `${Math.floor(fOpt.bestBidMinor / 100)}cr/t` : "no bid now"}
                     <button
                       type="button"
                       class="oc-fam-chip"
@@ -2950,14 +2952,14 @@
                       class:top={fOpt.isTopValue}
                       aria-pressed={isActiveFam}
                       disabled={spaceHullWrecked || dockingActive}
-                      title={`Target ${fOpt.oreLabel} (${Math.floor(fOpt.bestBidMinor / 100)}cr/t @ ${fOpt.bestPortLabel})`}
+                      title={`Target ${fOpt.oreLabel} (${bid}${fOpt.bestPortLabel && ` @ ${fOpt.bestPortLabel}`})`}
                       onclick={() => {
                         if (!spaceHullWrecked && !dockingActive) {
                           selectedMineFamily = fOpt.familyToken;
                         }
                       }}
                     >
-                      {fOpt.oreLabel} ({Math.floor(fOpt.bestBidMinor / 100)}cr/t){#if fOpt.isTopValue}{" "}★{/if}
+                      {fOpt.oreLabel} ({bid}){#if fOpt.isTopValue}{" "}★{/if}
                     </button>
                   {/each}
                 </div>
@@ -3143,8 +3145,8 @@
                   disabled={orbitalLicenseReadiness.disabled}
                   title={isPaidLicense
                     ? (twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                        ? "Confirm spending 2,500cr (+license/buy go)"
-                        : "Click twice to confirm spending 2,500cr (+license/buy go)")
+                        ? `Confirm spending ${LICENSE_FEE} (+license/buy go)`
+                        : `Click twice to confirm spending ${LICENSE_FEE} (+license/buy go)`)
                     : (orbitalLicenseReadiness.command ?? "Prospecting license suspended by Registry")}
                   onclick={() => {
                     if (orbitalLicenseReadiness.disabled || !orbitalLicenseReadiness.command) return;
@@ -3153,7 +3155,7 @@
                   }}
                 >
                   {isPaidLicense && twice.armed(LICENSE_BUY, LICENSE_NAMES)
-                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (2,500cr)`
+                    ? `Confirm ${orbitalLicenseReadiness.buttonLabel} (${LICENSE_FEE})`
                     : orbitalLicenseReadiness.buttonLabel}
                 </button>
               {/if}

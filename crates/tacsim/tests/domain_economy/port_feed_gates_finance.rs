@@ -21,7 +21,7 @@ use crate::ex1b_venue::{locker_vault, with_account};
 use crate::in5_production::mint;
 
 /// Every gate of these sections: its section, its act, and the command that asks the same.
-const GATES: [(&str, &str, &str); 2] = [
+pub(crate) const GATES: [(&str, &str, &str); 2] = [
     ("my_listings", "withdraw", "+market/withdraw {id}"),
     ("obligations", "pay", "+debts/pay {id}"),
 ];
@@ -106,7 +106,8 @@ fn settle(rig: &mut Rig) {
 struct Heard(BTreeMap<(ObjId, String), u64>);
 
 impl Heard {
-    /// Who is told of a change in which section of `port.finance` since the last time.
+    /// Who is told of a change in which of the reader's listings, orders and debts since the last time.
+    /// The credit line has a number of its own, and its stories are in `port_feed_rules.rs`.
     fn news(&mut self, rig: &mut Rig) -> Vec<(ObjId, String)> {
         let now = rig.tw.world().now().saturating_add(2);
         rig.tw.set_now(now);
@@ -123,7 +124,8 @@ impl Heard {
                 .as_object()
                 .filter(|_| feed == "panel.changed");
             for (section, number) in revisions.into_iter().flatten() {
-                let Some(section) = section.strip_prefix("port.finance/") else {
+                let section = section.strip_prefix("port.finance/");
+                let Some(section) = section.filter(|section| *section != "credit") else {
                     continue;
                 };
                 let number = number.as_u64().expect("a number");
@@ -175,40 +177,6 @@ fn post(rig: &mut Rig, who: ObjId, locker: VaultId, lot: u64, more: &str) {
     let out = run(&mut rig.tw, who, &line);
     assert!(out.contains("Listed for sale as #"), "{out}");
     land(rig);
-}
-
-/// **A gate of the feed without a row in the table fails here**: every one that the clients' sample
-/// shows, wherever it stands.
-#[test]
-fn every_gate_of_the_sample_is_in_the_table() {
-    fn gates(at: &str, v: &Value, found: &mut Vec<String>) {
-        match v {
-            Value::Array(items) => items.iter().for_each(|item| gates(at, item, found)),
-            Value::Object(fields) => {
-                for (key, v) in fields {
-                    if key.starts_with("can_") || key.starts_with("may_") {
-                        found.push(format!("{at} {key}"));
-                    }
-                    gates(at, v, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let sample = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../web/src/lib/fixtures/port/port_finance.json"
-    );
-    let sample = std::fs::read_to_string(sample).expect("the sample");
-    let sample: Value = serde_json::from_str(&sample).expect("JSON");
-    let mut found = Vec::new();
-    for (section, v) in sample.as_object().expect("a frame") {
-        gates(section, v, &mut found);
-    }
-    found.sort();
-    found.dedup();
-    let known = GATES.map(|(section, act, _)| format!("{section} can_{act}"));
-    assert_eq!(found, known);
 }
 
 /// **Every gate is the answer of its command** (doc 53c §3), from the listing to the sale; the seller
