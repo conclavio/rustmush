@@ -1083,8 +1083,9 @@ And B waits for A, and A arrives somewhere else: the `watch` of B and its revisi
 - **`+intercept/release` ends one's own order first, whoever holds the other by then,** so that `waiting_for` can
   always be ended. It takes whatever one waits for or holds, the vehicle of a hidden road too, so that every row can
   be ended.
-- **A hold is a row only while its maker stands there.** When they leave a checkpoint where somebody else stays, the
-  hold goes on in their name. A row, or a hint at its end, would tell them from afar when the other goes on.
+- **A hold is of somebody who stands there.** When its maker leaves a checkpoint where somebody else stays, the hold is that
+  one's from then on, with the row, and they can end it (2026-12-24). It went on in the name of the first, who could let the
+  traveler go from anywhere and learned by the answer whether they still stood there.
 - **`vehicle_here` names the vehicles of public roads alone,** and to staff every one, as `+intercept` does. `+travel`
   takes the same function now, so it no longer names the vehicle of a hidden road.
 - **`can_watch` does not say that too many watch already.** That is 256 for the whole world, and the frame of a stranger

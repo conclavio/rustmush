@@ -1127,7 +1127,7 @@ one object each, and `journey` is null when the player is on no journey. Staff t
 | `watching` | Null, or the `checkpoint` where the player watches, and the `ways` that pass it. Somebody who steps off a vehicle there watches too, because whatever comes stops for them. `+stakeout/end` ends it |
 | `checkpoints` | What `+stakeout` lists from here, with a `name` and `ways`. `can_watch` is about `+stakeout <name>`, with `watch_blocked_text` beside it |
 | `waiting_for` | Null, or whom the player waits for by `+intercept`, as `{ "id": "#12", "name": "Ann" }`. `+intercept/release <id>` ends it |
-| `holding` | What the player holds where they stand: `id`, `name`, the place `at`, and `by`, `"intercept"` or `"stakeout"`. `+intercept/release <id>` lets it go |
+| `holding` | What the player holds where they stand: `id`, `name`, the place `at`, and `by`, `"intercept"` or `"stakeout"`. `+intercept/release <id>` lets it go. A hold by a stake-out goes over to somebody else at the checkpoint when its maker leaves |
 | `ends_utc` of a row of `holding` | When a hold by `+intercept` ends by itself, 10 minutes after it began. It is null for a hold by a stake-out, which lasts as long as somebody stays at the checkpoint: say that |
 | `vehicle_here` | Null, or the vehicle that stands where the player does, with its `id` and `name`. `can_hold` is about `+intercept <id>`, with `hold_blocked_text` beside it |
 

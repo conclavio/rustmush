@@ -242,8 +242,8 @@ fn watched(st: &AtlasState, who: ObjId, here: Option<ObjId>) -> Option<&RecordKe
     st.travel.patch_at(here)
 }
 
-/// What `who` holds where they stand. A hold goes on when its maker leaves a checkpoint and somebody
-/// else stays there. From then on its end is not theirs to learn.
+/// What `who` holds where they stand. When they leave a checkpoint and somebody else stays there, the
+/// hold is that one's, and its end is not theirs to learn.
 fn holding(st: &AtlasState, w: &World, who: ObjId, here: Option<ObjId>) -> Vec<Value> {
     if here.is_none() {
         return Vec::new();

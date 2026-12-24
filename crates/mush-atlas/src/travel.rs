@@ -1239,6 +1239,54 @@ pub fn watcher_at_except(
     })
 }
 
+/// **A hold by a stake-out is of somebody who stands there.** When its maker is gone from
+/// `checkpoint`, or is `leaving` it, the hold goes over to whoever stays: they read it, and can let
+/// the traveler go.
+fn hand_on_holds(ctx: &mut Ctx<'_>, checkpoint: &RecordKey, leaving: Option<ObjId>) {
+    let handed: Vec<JourneyRec> = state_of(ctx)
+        .and_then(|st| {
+            let heir = watcher_at_except(st, ctx.w, checkpoint, leaving)?;
+            let held = st.travel.journeys.values().filter_map(|j| {
+                let JourneyState::Held {
+                    by: HoldReason::Watch { by },
+                    since,
+                } = &j.state
+                else {
+                    return None;
+                };
+                let is_here =
+                    matches!(j.here(), Some(Node::Checkpoint { key }) if key == checkpoint);
+                if !is_here || (Some(*by) != leaving && is_held_by(st, ctx.w, j, *by)) {
+                    return None;
+                }
+                let state = JourneyState::Held {
+                    by: HoldReason::Watch { by: heir },
+                    since: since.clone(),
+                };
+                Some(JourneyRec { state, ..j.clone() })
+            });
+            Some(held.collect())
+        })
+        .unwrap_or_default();
+    for journey in handed {
+        put_journey(ctx, journey);
+    }
+}
+
+/// Whether `who` holds `j` and stands where it is stopped. **Not by the name alone**: whoever has left
+/// is not told whether it still stands there.
+pub(crate) fn is_held_by(st: &AtlasState, w: &World, j: &JourneyRec, who: ObjId) -> bool {
+    matches!(&j.state, JourneyState::Held { by, .. } if by.by() == who)
+        && is_stopped_at(st, j, w.get(who).and_then(|o| o.location))
+}
+
+/// Whether `j` is held in `room`.
+pub(crate) fn is_stopped_at(st: &AtlasState, j: &JourneyRec, room: Option<ObjId>) -> bool {
+    matches!(j.state, JourneyState::Held { .. })
+        && room.is_some()
+        && j.here().and_then(|node| node_room(st, node)) == room
+}
+
 /// Where someone leaving a patch on foot ends up: where they came from, else the
 /// first end of a road through the checkpoint, else Limbo.
 fn way_back(st: &AtlasState, w: &World, checkpoint: &RecordKey, from: Option<ObjId>) -> ObjId {
@@ -2746,6 +2794,12 @@ fn sweep_patches(ctx: &mut Ctx<'_>) {
             tracing::debug!(journey = %id, %error, "atlas: an unwatched hold stayed");
         }
     }
+    let watched: Vec<RecordKey> = state_of(ctx)
+        .map(|st| st.travel.patches.keys().cloned().collect())
+        .unwrap_or_default();
+    for key in watched {
+        hand_on_holds(ctx, &key, None);
+    }
     // HIGH-38: drop pending intercepts whose actor is gone or left their room,
     // and lift HoldReason::Intercept journeys when the interceptor left, is gone,
     // or exceeded MAX_INTERCEPT_HOLD_REAL_S.
@@ -2882,6 +2936,7 @@ pub fn end_watch(ctx: &mut Ctx<'_>, who: ObjId, walk_back: bool) -> Result<(), S
             tracing::debug!(journey = %id, %error, "atlas: a held traveler stayed after its watcher left");
         }
     }
+    hand_on_holds(ctx, &watch.checkpoint, Some(who));
     if let Some((patch, back)) = back_target
         && ctx.w.move_to(who, back).is_ok()
     {

@@ -2374,8 +2374,9 @@ fn the_feed_does_not_tell_that_a_hidden_road_exists() {
     assert_eq!(feed(&mut tw, zed), before[0]);
 }
 
-/// Bob's hold goes on when Bob leaves the checkpoint and Carol stays there. From then on Bob reads
-/// nothing of it, and does not learn when it ends.
+/// Bob's hold goes on when Bob leaves the checkpoint and Carol stays there, and is Carol's from then
+/// on: she reads it and can end it. Bob reads nothing of it, does not learn when it ends, and cannot
+/// ask by letting go of what he does not hold.
 #[test]
 fn a_holder_who_has_left_does_not_learn_when_the_hold_ends() {
     let mut tw = valley();
@@ -2395,20 +2396,60 @@ fn a_holder_who_has_left_does_not_learn_when_the_hold_ends() {
     assert!(is_held(&tw, alice), "Carol stands there");
     let before = feed(&mut tw, bob);
     assert_eq!(before["watch"]["holding"]["total"], 0);
+    let hers = feed(&mut tw, carol)["watch"]["holding"]["rows"][0].clone();
+    assert_eq!(
+        (&hers["name"], &hers["by"]),
+        (&json!("Alice"), &json!("stakeout"))
+    );
+    let held = feed(&mut tw, alice)["journey"]["held"].clone();
+    assert_eq!(held["by_name"], "Carol");
+    let release = format!("+intercept/release {alice}");
+    let not_his = "You are not holding or waiting for that traveler.";
+    assert_eq!(run(&mut tw, bob, &release), not_his);
+    assert!(is_held(&tw, alice));
 
     // An order to wait is all that they read of Alice, so that is what they end.
     let _ = run(&mut tw, bob, "+intercept Alice");
     assert_eq!(feed(&mut tw, bob)["watch"]["waiting_for"]["name"], "Alice");
-    let out = run(&mut tw, bob, &format!("+intercept/release {alice}"));
+    let out = run(&mut tw, bob, &release);
     assert_eq!(out, "You stop waiting for the Alice.");
     assert!(is_held(&tw, alice));
     let before = feed(&mut tw, bob);
     assert_eq!(before["watch"]["waiting_for"], Value::Null);
 
-    let _ = run(&mut tw, carol, "+stakeout/end");
-    let _ = tick_at(&mut tw, T0 + 64);
+    let out = run(&mut tw, carol, &release);
+    assert!(out.ends_with("You let the Alice go on."), "{out}");
     assert!(!is_held(&tw, alice));
     assert_eq!(feed(&mut tw, bob), before);
+}
+
+/// A hold ends for its maker when they walk away, and not only with their stake-out: a passenger who
+/// stood at the checkpoint has none. Until the sweep hands the hold on, its name alone opens nothing.
+#[test]
+fn whoever_walked_away_from_a_hold_has_none() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let alice = online(&mut tw, "Alice", west_gate);
+    let bob = online(&mut tw, "Bob", west_gate);
+    let carol = online(&mut tw, "Carol", west_gate);
+    for who in [bob, carol] {
+        let _ = run(&mut tw, who, "+stakeout First Milestone");
+    }
+    let _ = run(&mut tw, alice, "+travel East End");
+    let _ = tick_at(&mut tw, T0 + 60);
+    // Alice is hidden, so that only a hold would let Bob name them.
+    let world = tw.world_mut();
+    world
+        .set_flag(alice, mush_core::Flags::DARK, true)
+        .expect("it");
+    world.move_to(bob, west_gate).expect("moves");
+    let release = format!("+intercept/release {alice}");
+    assert_eq!(run(&mut tw, bob, &release), "No such traveler.");
+    assert!(is_held(&tw, alice));
+    let _ = tick_at(&mut tw, T0 + 62);
+    assert_eq!(feed(&mut tw, carol)["watch"]["holding"]["total"], 1);
+    let out = run(&mut tw, carol, &release);
+    assert!(out.ends_with("You let the Alice go on."), "{out}");
 }
 
 fn has_error(events: &[(Audience, OutputEvent)]) -> bool {
