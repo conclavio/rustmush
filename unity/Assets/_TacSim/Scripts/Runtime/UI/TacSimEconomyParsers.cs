@@ -389,7 +389,17 @@ namespace TacSim.UI
         /// multiplies the price that it was sent. Zero when there is no price, or less than half a minor unit.
         /// </summary>
         public static long UnitPriceMinor(decimal priceCredits) =>
-            priceCredits <= 0m ? 0L : (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+            priceCredits <= 0m || priceCredits > MostMinor / 100L ? 0L : (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+
+        /// <summary>What so many units cost at the price that goes out. 0 when that is more than can be reckoned with.</summary>
+        public static long TotalMinor(long quantity, decimal priceCredits)
+        {
+            long unit = UnitPriceMinor(priceCredits);
+            return unit <= 0L || quantity <= 0L || quantity > MostMinor / unit ? 0L : quantity * unit;
+        }
+
+        /// <summary>A thousandth of what a long holds, because a fee is reckoned in thousandths of the price.</summary>
+        private const long MostMinor = long.MaxValue / 1000L;
 
         public static string FormatPersonalPostCommand(
             string targetLotOrHull,
@@ -432,7 +442,7 @@ namespace TacSim.UI
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
             if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
             long minor = UnitPriceMinor(priceCredits);
-            if (quantity < 1 || minor <= 0L || intoVaultId == 0UL) return string.Empty;
+            if (TotalMinor(quantity, priceCredits) <= 0L || intoVaultId == 0UL) return string.Empty;
             var sb = new System.Text.StringBuilder(96);
             sb.Append("+market/bid tacsim:").Append(cleanGood)
               .Append(" qty=").Append(quantity)

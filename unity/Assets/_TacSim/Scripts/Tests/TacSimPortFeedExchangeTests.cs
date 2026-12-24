@@ -766,6 +766,21 @@ namespace TacSim.Tests
             StringAssert.Contains($" qty=1000 price={price} ", _sent.Single());
         }
 
+        [TestCase("1000", "99999999999999999999999999")]
+        [TestCase("2000000000", "200000000")]
+        public void ABidBeyondEveryNumberIsOff_AndTheLineBelowItFollows(string quantity, string price)
+        {
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = "1";
+            StringAssert.Contains("ESCROW: 1000.00cr", Desk.BidEscrowHintSnapshot);
+            boxes[0].text = quantity;
+            boxes[1].text = price;
+            StringAssert.DoesNotContain("ESCROW", Desk.BidEscrowHintSnapshot);
+            Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
+            Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalBidCommand("metals", int.Parse(quantity), decimal.Parse(price), 77UL));
+        }
+
         [Test]
         public void ABidThatTheBalanceCoversOnlyByItsTypedPriceIsOff()
         {

@@ -1233,7 +1233,7 @@ namespace TacSim.UI
             long? pieces = target.StartsWith("#", StringComparison.Ordinal) ? 1L : size?.IsNumber == true ? size.AsLong() : (long?)null;
             return pieces.HasValue
                 ? string.Format(CultureInfo.InvariantCulture, "{0:0.00}cr",
-                    TacSimTradeAndShipState.PersonalListingFeeMinor(pieces.Value * TacSimEconomyParsers.UnitPriceMinor(CreditsIn(_postPriceInput))) / 100m)
+                    TacSimTradeAndShipState.PersonalListingFeeMinor(TacSimEconomyParsers.TotalMinor(pieces.Value, CreditsIn(_postPriceInput))) / 100m)
                 : string.Format(CultureInfo.InvariantCulture, "{0:0.#}%, at least {1:0.00}cr",
                     TacSimTradeAndShipState.PersonalListingFeePermille / 10m, TacSimTradeAndShipState.PersonalListingFeeFloorMinor / 100m);
         }
@@ -1723,7 +1723,7 @@ namespace TacSim.UI
         private long BidEscrowMinor()
         {
             int qty = _bidQtyInput != null && int.TryParse(_bidQtyInput.text.Trim(), out int q) ? Math.Max(0, q) : 0;
-            return qty * TacSimEconomyParsers.UnitPriceMinor(CreditsIn(_bidPriceInput));
+            return TacSimEconomyParsers.TotalMinor(qty, CreditsIn(_bidPriceInput));
         }
 
         public void RefreshPersonalBidEscrowPreview()
