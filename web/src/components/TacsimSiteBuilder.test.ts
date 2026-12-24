@@ -87,6 +87,7 @@ it("shows the proposals, the standing and the places, and asks for one whole whe
   ]) {
     expect(body()).toContain(line);
   }
+  expect([button("Build It").disabled, button("Withdraw").disabled]).toEqual([true, false]);
   expect(server.commands).toEqual([]);
 });
 

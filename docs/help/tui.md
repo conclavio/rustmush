@@ -213,6 +213,13 @@ On the World Affairs desk:
   over stays until another begins, so that you can read who agreed to its end.
   Staff see the scene of the room they stand in. If they come after its end,
   they read it with `+scene`.
+- **Site Studio**: your proposals for sites (`help build`). Enter on one shows its
+  plan, what the check found, why it failed or needs work, and what the building
+  agent asks. The rows below it answer a question, send feedback, build the site
+  or withdraw the proposal. Then the neighborhoods that take sites, where Enter
+  puts `+build/place` in the box, and how many requests you have left. What a
+  reviewer wrote is in the ticket that a request names, on the tab
+  **Compliance**.
 
 On the Squad desk:
 

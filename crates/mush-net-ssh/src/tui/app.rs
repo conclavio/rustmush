@@ -2775,6 +2775,8 @@ impl TuiApp {
                     // Nor that they came to another cab, counter or console.
                     self.port_feeds
                         .refresh("port.operations", &["rigs", "stations"]);
+                    // The place where the player stands comes first in the site builder.
+                    self.port_feeds.refresh("build", &["places"]);
                     // B-60: clear stale room-scoped chat offers on room change.
                     self.chat_offers.clear();
                     self.known_offer_actors.clear();

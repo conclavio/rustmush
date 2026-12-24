@@ -173,10 +173,13 @@ impl Slot {
 
     /// The number that a section goes by when nothing counts it. Which work of the operation the player
     /// may take depends on where their ship is docked. An answer's header has only the numbers of its own
-    /// feed, so it is not there.
+    /// feed, so that one is not there. Whether they may ask for a site depends on their standing.
     fn goes_by(&self) -> Option<&'static str> {
-        let operation = self.feed == "port.network" && self.section == "isidis_operation";
-        operation.then_some("port.trade/ship")
+        match (self.feed, self.section) {
+            ("port.network", "isidis_operation") => Some("port.trade/ship"),
+            ("build", "places") => Some("build/standing"),
+            _ => None,
+        }
     }
 
     /// The section's number. One that is not there has not changed, and its number is 0. The header

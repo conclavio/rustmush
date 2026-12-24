@@ -1,10 +1,10 @@
 //! **World Affairs desk** (`F12`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 units CL.40a and CL.60): the factions with the reader's standing and
-//!   the dossier of one, the Isidis operation, the territory, the debts and fines, the support tickets with the thread of one, the
-//!   scene, and the informants' briefings.
+//! - **From the game's feeds** (doc 53 units CL.40a, CL.60 and CL.61): the factions with the reader's standing
+//!   and the dossier of one, the Isidis operation, the territory, the debts and fines, the support tickets with
+//!   the thread of one, the scene, the informants' briefings, and the site builder.
 //! - **As the words of a command**, when the player asks: the clocks, the chronicle, the legal record, the
-//!   recap, what a contact thinks and knows, the end-user register and the site proposals.
+//!   recap, what a contact thinks and knows, and the end-user register.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -15,10 +15,14 @@ use super::desk::{
     age, column, cut_note, list_rows, note, prose, rows_of, section_rows, span_words, word,
 };
 use super::port_feeds::{Gate, Params, PortSections, SectionView, section_lines};
+use super::render::clean;
 
 mod isidis;
 #[cfg(test)]
 mod isidis_tests;
+mod site_builder;
+#[cfg(test)]
+mod site_builder_tests;
 
 /// The World Affairs desk.
 pub type WorldDeskState = DeskState<WorldDeskTab>;
@@ -62,12 +66,11 @@ impl DeskTab for WorldDeskTab {
         }
     }
 
-    /// The end-user register waits for its section (53c CL.36), and the site builder for its feed (CL.61).
+    /// The end-user register waits for its section (53c CL.36).
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
-            Self::Factions | Self::Territory | Self::SceneIntel => &[],
+            Self::Factions | Self::Territory | Self::SceneIntel | Self::SiteStudio => &[],
             Self::Compliance => &["+enduser"],
-            Self::SiteStudio => &["+build", "+build/status"],
         }
     }
 
@@ -77,7 +80,8 @@ impl DeskTab for WorldDeskTab {
             Self::Territory => &TERRITORY_ACTIONS,
             Self::Compliance => &COMPLIANCE_ACTIONS,
             Self::SceneIntel => &SCENE_INTEL_ACTIONS,
-            Self::SiteStudio => &SITE_STUDIO_ACTIONS,
+            // Each act is on the row of its proposal or its place.
+            Self::SiteStudio => &[],
         }
     }
 
@@ -104,7 +108,8 @@ impl DeskTab for WorldDeskTab {
                 shown.extend(opened.map(|id| with(OPERATIONS, tickets, one_ticket(id))));
                 shown
             }
-            Self::SceneIntel | Self::SiteStudio => Vec::new(),
+            Self::SceneIntel => Vec::new(),
+            Self::SiteStudio => site_builder::shows(opened),
         }
     }
 
@@ -133,7 +138,7 @@ impl DeskTab for WorldDeskTab {
                 lines.extend(intel(feeds));
                 lines
             }
-            Self::SiteStudio => Vec::new(),
+            Self::SiteStudio => site_builder::lines(feeds, opened),
         }
     }
 
@@ -237,51 +242,6 @@ const SCENE_INTEL_ACTIONS: [DeskAction; 5] = [
     DeskAction {
         label: "Contact Lore...",
         command: "+npc/lore ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-];
-
-const SITE_STUDIO_ACTIONS: [DeskAction; 7] = [
-    DeskAction {
-        label: "List Site Proposals",
-        command: "+build",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Proposal Status",
-        command: "+build/status",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Inspect Active Proposal",
-        command: "+build/show",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Start New Site Proposal...",
-        command: "+build/place ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Answer Proposal Prompt...",
-        command: "+build/answer ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Submit Proposal (+build/go)...",
-        command: "+build/go ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Withdraw Proposal...",
-        command: "+build/withdraw ",
         prefill_only: true,
         confirm_required: false,
     },
@@ -1095,7 +1055,7 @@ mod tests {
     // ---- opening ----
 
     /// The done test of CL.40a: a tab that has moved sends no command. The register of end users is the
-    /// one that waits (CL.36), and the site builder is a desk of its own (CL.61).
+    /// one that waits (CL.36).
     #[test]
     fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
         let network = |sections: Value| ("port.network", json!({ "sections": sections }));
@@ -1127,6 +1087,12 @@ mod tests {
         server.press(b"4");
         server.pass(ANSWERED);
         assert_eq!(server.queries, ["scenes", "intel.list"]);
+        assert_eq!(server.commands, [""; 0]);
+
+        server.press(b"5");
+        server.pass(ANSWERED);
+        let sites = json!({ "sections": ["proposals", "standing", "places"] });
+        assert_eq!(asked(&mut server), [("build", sites)]);
         assert_eq!(server.commands, [""; 0]);
 
         server.press(b"3");
@@ -1874,9 +1840,6 @@ mod tests {
             "+jobs",
             "+recap",
             "+recap/archive",
-            "+build",
-            "+build/status",
-            "+build/show",
         ];
         for &tab in WorldDeskTab::ALL {
             for query in tab.refresh_queries() {

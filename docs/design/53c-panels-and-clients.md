@@ -133,8 +133,8 @@ touches the third and B-535 the seventh.
 | The relay card says "0 of 0" to everybody who is no official. The server told them no count | `TacsimSquadModal.svelte:930`; `TacSimSocialAndMailModal.cs:2511` | CL.59 |
 | A decided Isidis operation stays "Active" on the web and "LIVE OPERATION" in Unity, for months | the two readers, which are gone | CL.60, built |
 | The minutes left of a voyage are 24 times too many: the card adds IC seconds and calls them real | `buildCarrierJourneyAdvisor:16245` in `economy.ts`; `U:16498` | CL.53 |
-| A dash inside a question of the building agent makes the desk take it as answered. In Unity the player can then not answer it | `worldgenBuilder.ts:129`; `TacSimWorldgenBuilderParser.cs:78` | CL.61 |
-| Why a proposal failed, how many requests are left and what a review said show neither on the web nor in Unity | the same two files | CL.61 |
+| A dash inside a question of the building agent makes the desk take it as answered. In Unity the player can then not answer it | the two readers, which are gone | CL.61, built |
+| Why a proposal failed, how many requests are left and what a review said show neither on the web nor in Unity | the same two | CL.61, built |
 | For 4 seconds after a letter is opened, Unity writes every line of the game into the letter | `TacSimSocialAndMailModal.cs:735`, `:2014` | CL.62 |
 
 ## 2. The desks
@@ -248,7 +248,7 @@ client reads its text any more.
 | 86 | Pool ledger and reservations of a vault | `economyLines.ts:2199-2205` | `U:8164-8188` | — | the reply itself | text | CL.54a |
 | 87 | Carrier journeys | `economyLines.ts:2688-2697` | `U:10504-10522` | — | `port.fleet` `hulls` | fields | CL.53 |
 | 88 | Simulator history | — | — | — | `port.trade` `simulator_history` | section | CL.52, built |
-| 89 | Site builder | `worldgenBuilder.ts:124-129` | `TacSimWorldgenBuilderParser.cs:61-78` | raw | `build` | feed | CL.61 |
+| 89 | Site builder | — | — | — | `build` | feed | CL.61, built |
 | 90 | A letter in Unity's mail reader. The web and the terminal show it in the log | — | `TacSimSocialAndMailModal.cs:1934` | — | `mail`, with `message_id` | fields | CL.62 |
 
 **Not desks.** These listen to every line.
@@ -1932,6 +1932,32 @@ Of the small desks this one matters most to a player today.
 | Tests | `worldgenBuilder.test.ts`, `TacSimWorldgenBuilderTests` |
 | Done when | a question that holds a dash can be answered; a proposal that failed says why; a plan that is finished shows without a press |
 
+**Built, with these differences.** The words are the same on all three clients, and each has the same tests against
+`build.json`. That sample has one proposal whole. For the list, the tests take from it the five parts that §3.17 says
+are null there.
+- The terminal did not send `+build` twice only: it had seven rows that sent or prepared a command, with the number left to
+  the player. They are gone. Each act stands under its proposal or on its place, with its gate and its number.
+- **An answer, feedback and a brief go out whole.** The web and Unity cut them at 400 characters without a word. Now they count
+  the bytes, as the server does, and the button is off with the two numbers when there are too many. The words stay in the
+  box until the feed has them, because the server can refuse them. In the terminal a refused line comes back with Up.
+- **Each question has a button of its own,** also one that is answered. Unity had one button that took the first open question.
+  Its one box serves every question and the feedback, as before, and empties when another proposal is opened. The web keeps
+  the words for each question and each proposal.
+- **Build It takes a second press now** (Q-53-7), because nobody can withdraw a proposal that is built. Withdraw had one
+  already. Both name the proposal and what it ends, and go out once. A brief, an answer and feedback take one press.
+- A place comes from the list and goes out by its `id`. The kind is one word; two words turn the button off, where before
+  the second one was dropped. In the terminal, Enter on a place puts `+build/place shop <id>=` in the box, and the player
+  changes the word. It cannot leave a gap in the middle of a line.
+- **The words of a reviewer are in the ticket.** The web and Unity have a button on the request that opens it on the tab of the
+  tickets. The terminal names the ticket and the tab.
+- **No hint tells of `places`** (§4), but `can_place` depends on the player's standing. So the clients ask for the places when
+  the number of `build/standing` changes, when the player comes to another room, after their own act, and on Refresh. The
+  limits that go by the clock show after a Refresh only.
+- The page says once that the names in the plan, the findings and the questions are the words of the building agent, which
+  is a model, or of a player. No client reads anything from them.
+- What staff ask for without a request has no review, so Build It does not promise one there.
+- `+build`, `+build/status` and `+build/show` are hidden no more. Who types one reads the answer in the log.
+
 ### 5.24 CL.62 — the ways in, and the letter
 
 The last unit of the second chain. By now no desk of the two windows reads a line.
@@ -2234,7 +2260,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
 | **CL.59** | Relay foundry and relief cruiser (§5.21) | the Squad files; three cards in the trade files | CL.40, CL.47a |
 | **CL.60** | The Isidis operation (§5.22): **built** | the World files | CL.40, CL.47b |
-| **CL.61** | The site builder (§5.23) | the World files | CL.40, CL.46 |
+| **CL.61** | The site builder (§5.23): **built** | the World files | CL.40, CL.46 |
 | **CL.62** | The ways in, and the letter (§5.24) | the World and Squad files | CL.38a, CL.40, CL.51, CL.56 to CL.61 |
 | **CL.41** | Last (§5.25) | the stores and coordinators of all three clients | every other unit of this list |
 

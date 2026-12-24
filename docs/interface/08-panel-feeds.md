@@ -1085,7 +1085,9 @@ a `state`:
 
 **`places`** are the neighborhoods that take sites. `used` of `allowed` sites stand there or are spoken for,
 by anybody. `id` is the word for the command, because another place can have the same name. No hint tells of this
-section: ask for it when the desk opens and after the player's own act, and give them a Refresh button.
+section: ask for it when the desk opens and after the player's own act, and give them a Refresh button. `can_place`
+depends on the player's standing and `is_here` on where they are: ask when `build/standing` changes too, and when
+the player comes to another room.
 
 `max_brief_bytes` and `max_answer_bytes` in the header are the most that the commands take. The second is for
 feedback too. They count bytes and not characters.

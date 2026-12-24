@@ -13,7 +13,7 @@ const MOVED_ON_SECS: i64 = 60;
 
 /// Nobody agrees to what they were not told (Q-53-7).
 const UNPRICED: &str = "The server did not say all of its terms.";
-const UNNAMED: &str = "The server did not say which one it is.";
+pub(super) const UNNAMED: &str = "The server did not say which one it is.";
 
 pub(super) fn lines(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
     let view = network(feeds, SECTION);
@@ -279,7 +279,7 @@ fn work(held: &Value) -> Vec<DeskLine<'_>> {
 }
 
 /// `command` goes out on the second press, and only when the player reads every figure that they agree to.
-fn takes(gate: Gate, act: String, command: Option<String>, complete: bool) -> RowAct {
+pub(super) fn takes(gate: Gate, act: String, command: Option<String>, complete: bool) -> RowAct {
     let (gate, command) = match (gate, command) {
         (Gate::NotOffered, _) => return RowAct::Read,
         (Gate::Open, None) => (Gate::Shut(UNNAMED.to_owned()), String::new()),

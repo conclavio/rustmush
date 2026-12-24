@@ -68,6 +68,12 @@ impl RecordedServer {
         for name in ["scenes", "intel", "party"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }
+        // The sample has one proposal whole. In a list the server leaves these out.
+        let mut build = sample("build.json");
+        for key in ["pack", "changes", "findings", "questions", "feedback"] {
+            build["proposals"]["rows"][0][key] = Value::Null;
+        }
+        frames.insert("build".to_owned(), build);
         let mut trade = sample("port_trade.json");
         // This sample answers a request that named no section, so it does not say which it has.
         trade["params"] = json!({ "sections": [
@@ -94,6 +100,7 @@ impl RecordedServer {
             named: BTreeMap::from([
                 ("faction", sample("port_network_faction.json")),
                 ("ticket_id", sample("port_operations_ticket.json")),
+                ("proposal_id", sample("build.json")),
             ]),
             latency: LATENCY,
             silent: false,
