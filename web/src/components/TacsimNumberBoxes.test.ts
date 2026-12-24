@@ -7,12 +7,16 @@ import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
+import { heldFeeds } from "$lib/fixtures/heldFeeds";
+import { shipWith } from "$lib/fixtures/hulls";
 import { GameApp } from "$lib/game.svelte";
 
 function open(modal: "sailing" | "trade", onCmd = vi.fn()): void {
   const app = new GameApp();
   app.tacsim.selectedDestination = "stickney";
   app.tacsim.activeModal = modal;
+  // No step can be filed before the sailing plan was read.
+  Object.assign(app, { portFeeds: heldFeeds({ "port.fleet/hulls": shipWith() }) });
   render(TacsimPortModals, { props: { app, onCmd } });
 }
 
