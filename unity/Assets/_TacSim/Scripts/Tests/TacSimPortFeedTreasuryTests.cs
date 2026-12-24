@@ -177,6 +177,42 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void TheVehicleBaySellsATermOfTheLicenseWithTheServersPrice_AndOnce()
+        {
+            var license = Section("port.operations", "license");
+            OpenClient();
+            Follow();
+            var bay = new GameObject("Bay").AddComponent<TacSim.World.WorldInteractable>();
+            bay.kind = TacSim.World.InteractableKind.VehicleBayRig;
+            _coord.TriggerWorldInteractableForTests(bay);
+            Object.DestroyImmediate(bay.gameObject);
+            var hud = _coord.Hud;
+            StringAssert.Contains("License: not read yet", hud.DetailModalBodySnapshot);
+            Follow();
+            StringAssert.Contains("License: in force, ", hud.DetailModalBodySnapshot);
+            hud.AppendModalResponseLine("The clerk looks up.");
+            _sent.Clear();
+            Assert.IsTrue(hud.TriggerDetailModalButtonContaining("EXTEND LICENSE"));
+            StringAssert.Contains($"Press again to send: pays {license.Str("fee_text")} for {license.Str("term_ic_days")} IC days of the prospecting license", hud.DetailModalBodySnapshot);
+            StringAssert.Contains("The clerk looks up.", hud.DetailModalBodySnapshot);
+            Set(license, @"{""fee_text"":""7.00cr""}");
+            Hint("license", "port.operations");
+            Assert.IsFalse(hud.DetailLicense.Press(), "the figures are not those of the first press");
+            StringAssert.Contains("pays 7.00cr", hud.DetailModalBodySnapshot);
+            CollectionAssert.IsEmpty(_sent);
+            Assert.IsTrue(hud.DetailLicense.Press());
+            for (int press = 0; press < 3; press++) Assert.IsFalse(hud.DetailLicense.Press(), "it waits for the feed");
+            CollectionAssert.AreEqual(new[] { "+license/buy go" }, _sent);
+            Set(license, @"{""can_buy"":false,""buy_blocked_text"":""The Registry has suspended it.""}");
+            Hint("license", "port.operations");
+            StringAssert.Contains("EXTEND LICENSE: The Registry has suspended it.", hud.DetailModalBodySnapshot);
+            // Another window has no license, and its words are its own.
+            hud.ShowDetailModal("PLAQUE", "In memory of the first crew.");
+            Hint("license", "port.operations");
+            Assert.AreEqual("In memory of the first crew.", hud.DetailModalBodySnapshot);
+        }
+
+        [Test]
         public void ALicenseThatDoesNotReadIsNoMissingOne()
         {
             Set(Section("port.operations", "license"), @"{""record_unreadable"":true,""status"":null,""authorized"":null}");

@@ -23447,7 +23447,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+tv/1 mine go", c3);
                 StringAssert.Contains("carbon ore", l3);
 
-                // 3. Activate Step 6 Surface Mining quest -> Rosalind's NPC modal surfaces 1-click +license/buy go and +tv/lease go
+                // 3. Activate Step 6 Surface Mining quest -> Rosalind's NPC modal has the license and +tv/lease go
                 coord.Hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(@"{
                     ""schema"": 1,
                     ""active"": [{
@@ -23476,14 +23476,11 @@ namespace TacSim.Tests
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
                 Assert.IsNotNull(openNpcMethod);
                 openNpcMethod.Invoke(coord, new object[] { rosWi });
-                // Q-53-7: the first press asks the server for its price, the second pays it.
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
-                CollectionAssert.AreEqual(new[] { "+license/buy" }, sent);
-                Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Buy Mining License"));
-                CollectionAssert.AreEqual(new[] { "+license/buy", "+license/buy go" }, sent);
+                // The license has a button once it was read (TacSimPortFeedTreasuryTests).
+                StringAssert.Contains("License: not read yet", coord.Hud.DetailModalBodySnapshot);
+                Assert.IsFalse(coord.Hud.TriggerDetailModalButtonContaining("BUY LICENSE"));
 
-                sent.Clear();
-                openNpcMethod.Invoke(coord, new object[] { rosWi });
+                // Q-53-7: the first press asks the server for its price, the second pays it.
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));
                 CollectionAssert.AreEqual(new[] { "+tv/lease" }, sent);
                 Assert.IsTrue(coord.Hud.TriggerDetailModalButtonContaining("Lease Surface Rig"));

@@ -3769,14 +3769,14 @@ namespace TacSim.Core
                                 }
                                 if (!bayMining.ScanDone)
                                 {
-                                    bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                                    bayActions.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
                                     bayActions.Add(("Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                                 }
                             }
                         }
                         bayActions.Add(("Launch Down Stern Ramp", () => ExecutePlayerCommand("surface:launch")));
                         if (!hasBayQuest || bayMining.ScanDone)
-                            bayActions.Add(("Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                            bayActions.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
                         bayActions.Add(("Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         bayActions.Add(("Return to Hold", () => ExecutePlayerCommand("+tv/bay out")));
                         Hud.ShowDetailModal(
@@ -4173,7 +4173,7 @@ namespace TacSim.Core
                         !qMining.MineDone;
                     if (ShouldShowRosalindProspectorPrep(name, hasPreMineQuest, ShipInterior?.LoadedUnitId))
                     {
-                        topics.Add(("[PROSPECTING] Buy Mining License", () => Hud.QuoteThenGo("+license/buy")));
+                        topics.Add((TacSimDetailLicense.Buy, () => Hud.DetailLicense.Press()));
                         topics.Add(("[PROSPECTING] Lease Surface Rig", () => Hud.QuoteThenGo("+tv/lease")));
                         topics.Add(("[PROSPECTING] Ground Chart", () => ExecutePlayerCommand("+chart/ground")));
                     }

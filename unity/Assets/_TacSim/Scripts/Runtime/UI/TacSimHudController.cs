@@ -172,6 +172,8 @@ namespace TacSim.UI
 
         internal TacSimCoopOffer CoopOffer => _coopOffer ??= new TacSimCoopOffer(this);
         private TacSimCoopOffer _coopOffer;
+        internal TacSimDetailLicense DetailLicense => _detailLicense ??= new TacSimDetailLicense(this, () => _boundTradeState?.Charter);
+        private TacSimDetailLicense _detailLicense;
 
         /// <summary>Asks for the parts of the port feeds that the windows here show. It runs in every frame.</summary>
         public void FollowPortFeeds(PortFeedStore feeds)
@@ -182,7 +184,7 @@ namespace TacSim.UI
             bool sheet = CharacterSheet != null && CharacterSheet.IsOpen;
             bool advisor = IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Industry && EconomyPanels.IsProfitAdvisorOpen;
             _boundTradeState?.Charter.Follow(feeds, sheet || advisor,
-                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense));
+                sheet || advisor || (SolarMap != null && SolarMap.IsOpen) || (Overlays != null && Overlays.ShowsLicense) || DetailLicense.IsOpen);
             CoopOffer.Follow(feeds);
         }
 
@@ -195,6 +197,7 @@ namespace TacSim.UI
             Overlays?.RefreshSimHistory();
             SolarMap?.ReadLicense();
             CoopOffer.Draw();
+            DetailLicense.Draw();
             if (IsTradePanelOpen) RefreshTradeTerminal();
         }
 
@@ -11305,6 +11308,7 @@ namespace TacSim.UI
                 }
             }
             RefreshModalOfferRow();
+            DetailLicense.Open();
         }
 
         private static bool NpcNamesMatch(string candidate, string target)
@@ -11518,14 +11522,18 @@ namespace TacSim.UI
         {
             if (_modalBaseIntro == words) return;
             _modalBaseIntro = words;
-            _modalBodyText.text = words;
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_modalBodyText.rectTransform);
+            float scrolled = _modalScrollRect != null ? _modalScrollRect.verticalNormalizedPosition : 0f;
+            RenderModalBodyText();
+            if (_modalScrollRect != null) _modalScrollRect.verticalNormalizedPosition = scrolled;
         }
+
+        internal string DetailModalWords => _modalBaseIntro;
 
         internal void SendCommand(string command) => OnCommandSubmitted?.Invoke(command);
 
-        internal bool IsDetailModalOpenFor(string commandPrefix) =>
-            _modalPanel != null && _modalPanel.activeSelf && _modalCommandPrefix == commandPrefix;
+        internal bool IsDetailModalOpen => _modalPanel != null && _modalPanel.activeSelf;
+
+        internal bool IsDetailModalOpenFor(string commandPrefix) => IsDetailModalOpen && _modalCommandPrefix == commandPrefix;
 
         internal Button DetailModalButton(string label)
         {
