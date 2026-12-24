@@ -715,7 +715,8 @@ starts and logs each one, or can no longer tell whose they are:
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
 the reason, in the words of the command. Where the table names no feed it is `port.industry`.
 [The bay](#the-bay), [`port.operations`](#rigs-billets-claims-and-the-license),
-[`port.jobs`](#jobs-and-crew) and [`party`](#parties) have a table of their own each:
+[`port.jobs`](#jobs-and-crew) and [`party`](#parties) have a table of their own each, and the
+[orders of the bridge](#what-the-reader-may-order) are a list in `space.cockpit`:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -1261,6 +1262,62 @@ charter, a title or a passage gives a person aboard her the command, or takes it
 One change waits for the next frame: the right to fly a ship comes or goes because a grant is given or taken back,
 or because an assignment to her reaches its end. It can change who has the command of that ship, or of another ship
 that the person is aboard.
+
+### What the reader may order
+
+`orders` has a row for each order that makes sense for the reader in this `mode`. An order with no row makes
+none, so a client offers no control for it.
+
+| Key | Meaning |
+| --- | --- |
+| `orders[].order` | The line that gives the order, up to what the player picks. `+helm/heading` stands for `+helm/heading 90`, and `+helm/thrust 0` is the whole line |
+| `orders[].can_give` | The answer of the command's own check, for the reader and now. Null when this frame cannot say |
+| `orders[].refusal` | Only when `can_give` is false: the place, from 0, of the reason in `order_refusals` |
+| `order_refusals` | The lines with which the commands would refuse. Each is there once, however many rows point to it |
+
+| When | Rows |
+| --- | --- |
+| Always | `+helm/station`. A person with no station gives no other order, and has no other row |
+| Not `adrift` | `+helm/emcon` |
+| `passage` | `+helm/decouple`, `+helm/dock` |
+| `free_flight` | `+helm/heading`, `+helm/roll`, `+helm/guidance`, `+helm/thrust`, `+helm/thrust 0`, `+helm/burn`, `+helm/autopilot`, `+helm/dock`, `+tac/hail` |
+| `cluster` | `+helm/autopilot`, `+helm/approach`, `+helm/match`, `+tac/hail`, `+mine/ping`, `+mine/stake`, `+mine/contest`, `+mine/laser`, `+mine/drones` |
+| `bubble` | `+helm/heading`, `+helm/roll`, `+helm/thrust`, `+helm/thrust 0`, `+helm/repair`, `+helm/coolant`, `+tac/scan`, `+tac/lock`, `+tac/hail`, `+tac/beam`, `+tac/torp`, `+tac/railgun`, `+tac/pdc`, `+tac/decoy` |
+| `bubble`, with a lock | `+tac/lock off` |
+| `bubble`, with `picket.hailed` | `+helm/submit`, `+helm/run` |
+| A derelict is in `contacts` | `+helm/approach derelict`, `+helm/dock derelict`, `+helm/tow` |
+| A docking session is open | `+helm/dock abort` |
+| `tow` or `clamp` is set | `+helm/tow release`, and `+helm/tow` until the derelict is on the line |
+
+**A row does not judge what the player still has to pick.** The command judges the port, the rock, the contact
+and the number, with what they cost, when the line is sent. So a line can be refused although its row says yes:
+
+- `+helm/dock` does not say how near the port is, because no frame comes as a ship on a passage closes on it.
+- `+helm/autopilot`, `+helm/burn` and, in free flight, `+helm/thrust` do not say whether the tank and the locker
+  are enough for the way that is picked.
+- A command that puts something on record can ask for a moment while an earlier one is still on its way.
+
+**Some rows are about one thing:**
+
+- `+tac/beam`, `+tac/torp` and `+tac/railgun` are about the lock. They say no while no mount can fire at it, and
+  the reason counts the seconds.
+- In a bubble `+helm/thrust` is about a burn without `force`.
+- `+helm/approach derelict` and `+helm/dock derelict` are about the first derelict in `contacts`.
+- `+mine/laser` and `+mine/drones` are about the rock that she is matched to, and one drone. Whether the hold has
+  room is read only in a frame that the server sends by itself. In an answer to a `PanelSubscribe`, `can_give` is
+  null when all but that is right. The next frame, a second later, says it.
+- `+helm/match` says no while drones are out. The command would still take the rock that she is matched to.
+
+**These orders have their answer elsewhere,** and so no row:
+
+| Order | The answer |
+| --- | --- |
+| `+helm/guidance intercept`, `+helm/guidance match` in a bubble | `bridge.can_intercept`, `bridge.can_match` |
+| `+helm/station off` | `bridge.assigned` |
+| `+helm/dock tape`, and the single pulses of `+helm/dock` | The row of `+helm/dock abort` |
+| `+ship/undock`, `+ship/order` | `can_undock` and `can_order` in [`port.fleet`](#a-ship-and-her-crew) |
+
+`+helm/status`, `+tac/status` and `+mine/status` only read, and have no row either.
 
 ### The shots of a fight
 
