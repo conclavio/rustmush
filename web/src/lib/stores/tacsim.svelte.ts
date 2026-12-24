@@ -118,23 +118,11 @@ import {
 } from "../tacsim/space-fire";
 import { spaceOrderGate } from "../tacsim/spaceOrders";
 import {
-  emptyQuartersAndRelayState,
-  foldQuartersAndRelayOutput,
-  prepareFreshHome,
-  type QuartersAndRelayState,
-} from "../tacsim/quartersAndRelay";
-import {
   emptyComplianceAndTicketsState,
   foldComplianceAndTicketsOutput,
   type ComplianceAndTicketsState,
 } from "../tacsim/complianceAndTickets";
 import {
-  emptyTravelSeatsOrdersState,
-  foldTravelSeatsOrdersOutput,
-  type TravelSeatsOrdersState,
-} from "../tacsim/travelSeatsOrders";
-import {
-  buildMusterCommand,
   emptyRelayFoundryAndMusterState,
   foldRelayFoundryAndMusterOutput,
   type RelayFoundryAndMusterState,
@@ -198,9 +186,7 @@ export type PendingSysParserFamily =
   | "accountStanding"
   | "pilotCondition"
   | "miningClaims"
-  | "quartersAndRelay"
   | "complianceAndTickets"
-  | "travelSeatsOrders"
   | "relayFoundryAndMuster";
 
 export interface ObserveSysResult {
@@ -392,13 +378,9 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "+registry" ||
     head.startsWith("+registry/")
   ) out.push("miningClaims");
-  // Review B-161: Include `+guest`/`+guest/*`.
-  else if (head === "+home" || head.startsWith("+home/") || head === "+guest" || head.startsWith("+guest/")) out.push("quartersAndRelay");
   else if (head === "+stations") out.push("stations");
   else if (head === "+enduser" || head.startsWith("+enduser/")) out.push("complianceAndTickets", "coreDesk");
-  // Review B-161: Include `+intercept`/`+intercept/*`, `+crewcall`/`+crewcall/*`.
-  else if (head === "+travel" || head.startsWith("+travel/") || head === "+stakeout" || head.startsWith("+stakeout/") || head === "+intercept" || head.startsWith("+intercept/") || head === "+seat" || head.startsWith("+seat/") || head === "+crewcall" || head.startsWith("+crewcall/")) out.push("travelSeatsOrders");
-  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/") || head === "+muster" || head.startsWith("+muster/")) out.push("relayFoundryAndMuster");
+  else if (head === "+relaypair" || head.startsWith("+relaypair/") || head === "+relayfleet" || head.startsWith("+relayfleet/")) out.push("relayFoundryAndMuster");
   else if (head === "+tv" || head.startsWith("+tv/")) out.push("autonomyAndCaptives");
   return out;
 }
@@ -515,13 +497,9 @@ export class TacsimPortStore {
   pilotConditionLines = $state<string[]>([]);
   /** Wave M: Latest `+claim/list` & `+registry <site>` lines for Mining Claims Portfolio. */
   miningClaimLines = $state<string[]>([]);
-  /** Wave Q: Structured Quarters/Guests (+home). */
-  quartersAndRelay = $state<QuartersAndRelayState>(emptyQuartersAndRelayState());
   /** Wave R: Class III End-User Registry (+enduser). */
   complianceAndTickets = $state<ComplianceAndTicketsState>(emptyComplianceAndTicketsState());
-  /** Wave S: Structured Atlas Travel (+travel/+stakeout/+intercept) and Proxy Seats (+seat/*). */
-  travelSeatsOrders = $state<TravelSeatsOrdersState>(emptyTravelSeatsOrdersState());
-  /** Wave U: Structured Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet), and Operation Muster (+muster). */
+  /** Wave U: Structured Lunar Relay Foundry (+relaypair) and Mobile Relay Fleet (+relayfleet). */
   relayFoundryAndMuster = $state<RelayFoundryAndMusterState>(emptyRelayFoundryAndMusterState());
   /** Offers parsed from live NPC dialogue / server notices (passage, crew, quests). */
   chatOffers = $state<ChatOfferAction[]>([]);
@@ -802,9 +780,7 @@ export class TacsimPortStore {
     this.accountStandingLines = [];
     this.pilotConditionLines = [];
     this.miningClaimLines = [];
-    this.quartersAndRelay = emptyQuartersAndRelayState();
     this.complianceAndTickets = emptyComplianceAndTicketsState();
-    this.travelSeatsOrders = emptyTravelSeatsOrdersState();
     this.relayFoundryAndMuster = emptyRelayFoundryAndMusterState();
     this.chatOffers = [];
     this.#knownOfferActorNames.clear();
@@ -1449,23 +1425,11 @@ export class TacsimPortStore {
     }
     // From here on each fold's state is kept also when it did not take the line: an unknown heading ends the list
     // that it was in. The rows that follow belong to another answer.
-    const pQuarters = pending("quartersAndRelay");
-    if (pQuarters) {
-      const nextQuarters = foldQuartersAndRelayOutput(this.quartersAndRelay, line);
-      this.quartersAndRelay = nextQuarters.next;
-      if (nextQuarters.changed) markConsumed(pQuarters);
-    }
     const pComp = pending("complianceAndTickets");
     if (pComp) {
       const nextComp = foldComplianceAndTicketsOutput(this.complianceAndTickets, line);
       this.complianceAndTickets = nextComp.next;
       if (nextComp.changed) markConsumed(pComp);
-    }
-    const pTso = pending("travelSeatsOrders");
-    if (pTso) {
-      const nextTso = foldTravelSeatsOrdersOutput(this.travelSeatsOrders, line);
-      this.travelSeatsOrders = nextTso.next;
-      if (nextTso.changed) markConsumed(pTso);
     }
     const pRfm = pending("relayFoundryAndMuster");
     if (pRfm) {
@@ -1917,33 +1881,9 @@ export class TacsimPortStore {
     }
   }
 
-  refreshTravelSeatsOrders(scope: "all" | "travel" | "command", force = false): void {
-    if (scope === "all" || scope === "travel") {
-      this.#dispatchUiQuery("+travel/status", force);
-      this.#dispatchUiQuery("+travel", force);
-      this.#dispatchUiQuery("+stakeout", force);
-    }
-    if (scope === "all" || scope === "command") {
-      this.#dispatchUiQuery("+seat/list", force);
-    }
-  }
-
-  refreshQuartersAndRelay(scope: "all" | "quarters" | "relay", force = false): void {
-    if (scope === "all" || scope === "quarters") {
-      if (this.#dispatchUiQuery("+home", force)) {
-        this.quartersAndRelay = prepareFreshHome(this.quartersAndRelay);
-      }
-    }
-    if (scope === "all" || scope === "relay") {
-      this.#dispatchUiQuery("+relaypair", force);
-      this.#dispatchUiQuery("+relayfleet", force);
-    }
-  }
-
-  inspectOperationMuster(opId: string): void {
-    const cmd = buildMusterCommand(opId, false);
-    if (!cmd) return;
-    this.#dispatchUiQuery(cmd, true);
+  refreshRelayFoundry(force = false): void {
+    this.#dispatchUiQuery("+relaypair", force);
+    this.#dispatchUiQuery("+relayfleet", force);
   }
 
   refreshEndUser(force = false): void {

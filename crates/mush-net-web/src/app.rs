@@ -97,32 +97,11 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
         ));
     let (bug_report_submit, bug_limiter_gc) = rate_limit(bug_report_submit, &state.config);
 
-    let content_pr_submit = Router::new()
-        .route(
-            "/api/content-studio/repo-status",
-            get(crate::content_pr::repo_status),
-        )
-        .route(
-            "/api/content-studio/pr",
-            post(crate::content_pr::submit_content_pr),
-        )
-        .route(
-            "/api/content-studio/preflight",
-            post(crate::content_pr::preflight_content_pr),
-        )
-        .layer(DefaultBodyLimit::max(
-            crate::content_pr::CONTENT_PR_BODY_LIMIT_BYTES,
-        ));
-    let (content_pr_submit, content_pr_limiter_gc) = rate_limit(content_pr_submit, &state.config);
-
     let mut gcs: Vec<LimiterGc> = Vec::new();
     if let Some(gc) = limiter_gc {
         gcs.push(gc);
     }
     if let Some(gc) = bug_limiter_gc {
-        gcs.push(gc);
-    }
-    if let Some(gc) = content_pr_limiter_gc {
         gcs.push(gc);
     }
     let combined_limiter_gc: Option<LimiterGc> = if gcs.is_empty() {
@@ -164,19 +143,20 @@ pub(crate) fn build(hooks: Arc<dyn WebHooks>, config: WebConfig) -> (Router, Opt
         non_upgrade =
             non_upgrade.layer(middleware::from_fn_with_state(req_timeout, request_timeout));
     }
-    // Keep `/ws` and `/api/content-studio/*` outside the 30 s `request_timeout`
-    // middleware: WS is governed by ping/pong timeouts, and Content Studio git/PR
-    // operations manage their own per-command timeouts + worktree cleanup guards
-    // inside spawned tasks (B-110) while remaining rate-limited (B-111). Only the
-    // read of a request body has the same limit there (`content_pr::Authorized`).
+    // `/ws` stays outside the `request_timeout` middleware: the ping and pong timeouts govern it.
     let ws_routes = Router::new().route("/ws", get(ws::ws_route));
 
     // P2-EDGE-2: check `is_ip_blocked` across ALL routes (static assets,
-    // `/healthz`, `/metrics`, `/api/auth/*`, `/api/content-studio/*`, and `/ws`),
+    // `/healthz`, `/metrics`, `/api/auth/*`, and `/ws`),
     // running before body parsing, rate limiting, and route handlers.
-    let app = security_headers(non_upgrade.merge(content_pr_submit).merge(ws_routes).layer(
-        middleware::from_fn_with_state(state.clone(), auth::reject_blocked_ip),
-    ))
+    let app = security_headers(
+        non_upgrade
+            .merge(ws_routes)
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::reject_blocked_ip,
+            )),
+    )
     .layer(TraceLayer::new_for_http().make_span_with(scrubbed_span))
     .with_state(state);
     (app, combined_limiter_gc)
@@ -426,7 +406,6 @@ pub async fn serve_with_shutdown_bound_on(
         max_keepalive_requests: config.max_keepalive_requests,
         max_conn_age: Duration::from_millis(config.max_http_conn_age_ms),
     };
-    crate::content_pr::spawn_leftover_sweep(&config);
     let (app, limiter_gc) = build(hooks, config);
 
     // Rate-limiter GC: drop per-IP buckets that have fully replenished.

@@ -173,7 +173,10 @@ fn ud3_a_published_design_is_kept_never_republished_and_loads_after_a_restart() 
     let shown = texts(&tw.run(GOD, &format!("@design/show {ID}")));
     assert!(shown.contains("tacsim.pack.design.laser_tank"), "{shown}");
     assert!(
-        shown.contains("tacsim.pack.laser_mk1@1"),
+        shown.contains(&format!(
+            "tacsim.pack.laser_mk1@{}",
+            crate::support::version_of(tacsim::definitions::content::LASER_MK1_JSON)
+        )),
         "its requires: {shown}"
     );
 

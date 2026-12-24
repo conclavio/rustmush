@@ -631,8 +631,9 @@ fn adding_followups_preserves_a_completed_historical_single_quest_and_its_passen
         GOD,
         &format!("@atlas/pack apply {fingerprint}"),
     );
+    let shipped = crate::support::version_of(tacsim::port::passenger::content::JSON);
     assert!(
-        applied.contains("Applied tacsim.passengers.stickney@3:"),
+        applied.contains(&format!("Applied tacsim.passengers.stickney@{shipped}:")),
         "{applied}"
     );
     assert!(

@@ -58,7 +58,7 @@ describe("Content Studio store & export helpers (CS.0a)", () => {
     expect(redone).toEqual({ version: 2 });
   });
 
-  it("formats historical snapshot paths and new-pack Rust registration snippets (D-34-5, D-34-6)", () => {
+  it("formats historical snapshot paths and says what a new pack needs (D-34-5, D-34-6)", () => {
     expect(historicalSnapshotPath("passengers/stickney.json", 1)).toBe(
       "passengers/stickney_v1.json",
     );
@@ -69,8 +69,17 @@ describe("Content Studio store & export helpers (CS.0a)", () => {
       "relays/luna_ceres-v1.json",
     );
     const snippet = newPackRegistrationSnippet("tacsim.quests.ceres_arc", "quests/ceres_arc.json");
-    expect(snippet).toContain('pub const TACSIM_QUESTS_CERES_ARC_PACK: &str = "tacsim.quests.ceres_arc";');
-    expect(snippet).toContain("TACSIM_WRITE_CONTENT=1 cargo test -p tacsim");
+    // Q-53-25: a list in a data file ships it, so no Rust is left to write.
+    expect(snippet).toContain("crates/tacsim/content/quests/ceres_arc.json");
+    expect(snippet).toContain("crates/tacsim/content/shipped.json");
+    expect(snippet).not.toContain("include_str!");
+    // The encounter wizard gives its table an id like a pack's, and the table is none.
+    for (const path of ["field/ambush.json", "minds/picket.manifest.json"]) {
+      const said = newPackRegistrationSnippet("tacsim.field.ambush", path);
+      expect(said).toContain(path);
+      expect(said).toContain("a developer names it in the code");
+      expect(said).not.toContain("shipped.json");
+    }
   });
 
   it("parses units, enriched station floors/items/rects, and filters packs by tab", () => {

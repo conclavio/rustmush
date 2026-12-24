@@ -5,46 +5,19 @@ import {
   buildGuestRemoveCommand,
   buildHomeLeaveCommand,
   buildStationCommand,
-  emptyQuartersAndRelayState,
-  foldQuartersAndRelayOutput,
-  prepareFreshHome,
 } from "./quartersAndRelay";
 
-describe("quartersAndRelay parsers, safe commands, and silent query rules", () => {
-  it("parses +home tenancies, guests, notices, and guest-only invitations", () => {
-    let state = prepareFreshHome(emptyQuartersAndRelayState());
-    state =
-      foldQuartersAndRelayOutput(
-        state,
-        [
-          "Tenancy #14 — Berth Suite 4B (property #3) · active",
-          "  tenants: Nadia, Mitya",
-          "  guests: Leila, Dov",
-          "  waiting for you: Rent due in 2 days.",
-          "Foundry Loft: you are a guest here.",
-        ].join("\n"),
-      ).next;
-
-    expect(state.tenancies).toHaveLength(2);
-    expect(state.tenancies[0]).toMatchObject({
-      tenancyId: "14",
-      propertyName: "Berth Suite 4B",
-      propertyId: "3",
-      status: "active",
-      tenants: ["Nadia", "Mitya"],
-      guests: ["Leila", "Dov"],
-      pendingNotice: "Rent due in 2 days.",
-      isGuestOnly: false,
-    });
-    expect(state.tenancies[1]).toMatchObject({
-      propertyName: "Foundry Loft",
-      isGuestOnly: true,
-    });
-
-    expect(buildGuestAddCommand("Ilse", "14")).toBe("+guest add Ilse home=#14");
-    expect(buildGuestRemoveCommand("Dov", "14")).toBe("+guest remove Dov home=#14");
-    expect(buildHomeLeaveCommand("14")).toBe("+home/leave #14");
+describe("the commands of a home and of a station", () => {
+  it("names the home, and a guest who goes, by number", () => {
+    expect(buildGuestAddCommand(" Ilse ", "14")).toBe("+guest add Ilse home=#14");
     expect(buildGuestAddCommand("Bad\n@shutdown", "14")).toBeNull();
+    expect(buildGuestRemoveCommand("#11", "14")).toBe("+guest remove #11 home=#14");
+    expect(buildHomeLeaveCommand("14")).toBe("+home/leave #14");
+    // The game would take the only home, and a word for a name.
+    expect(buildGuestAddCommand("Ilse", "unknown")).toBeNull();
+    expect(buildGuestRemoveCommand("unknown", "14")).toBeNull();
+    expect(buildGuestRemoveCommand("#11", "unknown")).toBeNull();
+    expect(buildHomeLeaveCommand("unknown")).toBeNull();
   });
 
   it("names a unit by its number", () => {
@@ -55,19 +28,11 @@ describe("quartersAndRelay parsers, safe commands, and silent query rules", () =
     expect(buildStationCommand("+focus", "Rig 1 (#88)", "drill/x")).toBeNull();
   });
 
-  it("silences only read-only quarters/billets queries and never silences mutations", () => {
-    expect(isBackgroundUiQuery("+home")).toBe(true);
-    expect(isBackgroundUiQuery("+guest")).toBe(true);
+  it("hides no command whose desk reads a feed", () => {
     // The trade window still asks for it.
     expect(isBackgroundUiQuery("+stations")).toBe(true);
-    expect(isBackgroundUiQuery("+focus")).toBe(false);
-    expect(isBackgroundUiQuery("+relay")).toBe(false);
-    expect(isBackgroundUiQuery("+relay/receipts")).toBe(false);
-
-    expect(isBackgroundUiQuery("+home/leave #14")).toBe(false);
-    expect(isBackgroundUiQuery("+guest add Ilse")).toBe(false);
-    expect(isBackgroundUiQuery("+focus Phoenix/helm")).toBe(false);
-    expect(isBackgroundUiQuery("+focus/release")).toBe(false);
-    expect(isBackgroundUiQuery("+relay/buy 9")).toBe(false);
+    for (const typed of ["+home", "+guest", "+home/leave #14", "+focus", "+focus/release", "+relay", "+relay/receipts", "+relay/buy 9"]) {
+      expect(isBackgroundUiQuery(typed), typed).toBe(false);
+    }
   });
 });

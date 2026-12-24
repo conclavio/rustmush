@@ -1166,7 +1166,7 @@ one open document, such as `Heal Graph` for an arena and `Normalize Raiders` (53
 4. **The parity corpora.** `studio_twin_parity.json` (1.3 MB, 163 keys) and `trade_twin_parity.json` (6
    groups of cases). No Rust file reads either one. They prove that web equals Unity.
    *2026-12-23 (CL.6): `crates/tacsim/src/client_reference.rs` now works out every group of the second file by
-   the server's rules, and two sections of the first.*
+   the server's rules, and two sections of the first. The first has only sections that Rust reads since CS.10c.*
 5. **Wave tests.** 325 Unity test files are named for a wave. They assert the literals the wave added,
    so a wrong number passes in both clients.
 
@@ -1307,7 +1307,7 @@ to 12-20 and red on 12-21. Together they name ten tests. One failed on 12-16 and
 | Space frames blessed by Rust | `crates/tacsim/tests/domain_world/voyage.rs:18697` | working | nowhere |
 | Studio outputs through the Rust loaders | `crates/tacsim/src/content_studio.rs:6454` | working for 20 files; the repair writers are mostly not covered | nowhere |
 | Engine formulas pinned for the studio | `content_studio.rs:6538` | partly: three points of the hit curve, the beam-against-armor figure, one jamming case and a few goods figures | nowhere |
-| Twin golden files | `crates/tacsim/tests/support/studio_twin_parity.json`, `web/src/lib/fixtures/trade_twin_parity.json` | the trade file has a Rust reader since CL.6; of the studio file two sections have one, and CS.10 has the rest | 53c §5.27 |
+| Twin golden files | `crates/tacsim/tests/support/studio_twin_parity.json`, `web/src/lib/fixtures/trade_twin_parity.json` | each section has a Rust reader: of the trade file since CL.6, of the studio's since CS.10c | 53c §5.27 |
 | Client verb contract | `crates/mush-contract-tests/tests/engine_contracts/client_verbs.rs:39` | working; verbs and switches only | doc 43 TS.7 |
 | Flake list and its red nightly | `crates/mush-contract-tests/flaky-known.toml` | not kept up: the job is red and no row was added | doc 51 Q-51-5, Q-51-8 |
 
@@ -1800,10 +1800,10 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CS.6** | Every generator proven by the real loader, and the staff check that can stop the world (B-024) | the loader test in `content_studio.rs`; `crates/tacsim/src/field/raiders.rs`, before CS.8; `studio-wizards.ts`; `storefront-bundle.ts`; `workspace-quality-rollup.ts` and the healers | — | The default output of all twelve wizards passes the Rust loaders, or the wizard is hidden. Healing or resaving each shipped file changes nothing |
 | **CS.7** | The workspace stops losing work (53a §2, batch 4) | `StationLayoutStudio.svelte`; `station-layout-editor.ts`; `workspace-pr.ts`; `ContentStudio.svelte` | — | An edit in one tab survives every other tab, a reload and a slow reply |
 | **CS.8** | Check judges the set; Publish says what it did | `content_studio.rs`, split into registry, audit, check and publish; `crates/tacsim/src/field/raiders.rs`; the studio types in `invoke.rs` | Q-53-20, Q-53-21, Q-53-22; CS.6 | A station the atlas command would refuse is refused at Check. An edited mind passes with its manifest. Each document's Publish names one of four outcomes, and a test reads the running game back. Healers change only what Q-53-21 allows, and show it first. No input panics |
-| **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit |
-| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models; `studio_twin_parity.json` | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). **The web half (CS.10a) was built 2026-12-23:** the table below the units says which editor stays. **The Unity half (CS.10b) was built 2026-12-23.** **Left:** `studio_twin_unread.txt` is to become empty: each section of the studio's golden file has a Rust reader or is deleted (Q-53-5, 53c §5.27) |
+| **CS.9** | The way to the repository | `content_pr.rs` or its successor; `workspace-pr.ts`; `docs/ops.md` | Q-53-23, Q-53-25; CS.7 | A one-price edit gives a one-line diff. A stale base is refused. The change names its author. A studio pull request passes the tests with no Rust edit. **Built 2026-12-23:** the notes on CS.9 below the units |
+| **CS.10** | One editor for each kind, and a Unity studio that can reach all it holds | the editors under `web/src/components/`; `TacSimContentStudioModal.cs` and its models; `studio_twin_parity.json` | Q-53-24, Q-53-26; CS.8 | Each file kind has one editor on each client. Every Unity studio method is reached from its window or deleted. A control is added only once the fault behind it is mended (53a §1). **The web half (CS.10a) was built 2026-12-23:** the table below the units says which editor stays. **The Unity half (CS.10b) was built 2026-12-23.** **The shared numbers (CS.10c) were done 2026-12-23:** Rust reads every section of the studio's golden file (Q-53-5), and the notes below the units name what is left |
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
-| **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again. **Built 2026-12-23**, but for 157 sections of the studio's golden file, which CS.10 has (53c §5.27) |
+| **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again. **Built 2026-12-23.** CS.10c did the other 157 sections of the studio's golden file (53c §5.27) |
 | **CL.7** | Server figures for passages, and a plan filed whole | `client_sync.rs`; `port/chart_panel.rs`; `port/orders.rs`; the planners | Q-53-1, Q-53-8; CL.5 | The clients hold no route table. The preflight agrees with the departure check for every destination. The autopilot returns |
 | **CL.8** | One space cockpit frame, with mode, orders and combat rows | `crates/tacsim/src/space/commands.rs`, `bubble.rs`, `tick.rs`; the three clients' space files | Q-53-1, Q-53-15, Q-53-16; CL.2 | One typed struct fills all five modes. No client offers an order the list refuses. No client reads a sentence to learn state. **Built 2026-12-23 (CL.8a):** the one struct, with `mode`, the reader's own station, the guidance mode, the autopilot, the tow and the clamp. `adrift`, for a wreck, is a sixth mode. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#the-bridge-in-spacecockpit). **Built 2026-12-23 (CL.8b):** in an encounter the server steers `intercept` and `match` against the lock ([guidance.rs](../../crates/tacsim/src/space/guidance.rs)), the frame says whether each may be ordered now and why not, and `+helm/thrust` and `+helm/burn` take ahead, astern, port, starboard, up and down, relative to the ship. **Built 2026-12-23 (CL.8c):** the combat rows ([combat_rows.rs](../../crates/tacsim/src/space/combat_rows.rs)): launch, hit with its section, stop and disabled, for each crew by what their sensors hold, in the frame and once in text. The web and Unity count them and show the hit mark from them, and the terminal's log takes them. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#the-shots-of-a-fight). A railgun round that misses makes no row, because Q-53-16 names no such row. **Built 2026-12-24 (CL.8d, the server):** the list of orders ([orders.rs](../../crates/tacsim/src/space/orders.rs)): a row for each order that makes sense in the mode, with the answer of the command's own check and its line. The checks stand in functions that the commands share, and a test runs the command behind each row. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#what-the-reader-may-order). **Built 2026-12-24 (CL.8e, the clients):** every control of the bridge takes its state from the row of its order, on the web, in Unity and in the terminal ([spaceOrders.ts](../../web/src/lib/tacsim/spaceOrders.ts), [TacSimSpaceOrders.cs](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceOrders.cs), [space_orders.rs](../../crates/mush-net-ssh/src/tui/space_orders.rs)). A control without a row is not drawn, or stays dark where it has a fixed place. A key or a click whose order is off says why and sends nothing. What a player types goes to the server as it is. The rules that the clients reckoned for the same question are gone. The space log says what changed from one frame to the next, and reads no line. The web takes the assay of a rock from `space.holotank`. Two tables that all three clients read in their tests hold the two rules: `bridge_orders.json` and `bridge_changes.json` of `web/src/lib/fixtures/space`. **Left:** Unity still reads the assay of `+mine/ping` from text, in `TacSimTradeAndShipState.cs`. It goes with the mining claims beside it, in CL.38b |
 | **CL.9** | Desk queries | a query for each desk in the order of Q-53-2; the matching tabs | Q-53-2, Q-53-9; CL.7 | Opening a moved tab sends no command and does not touch idle time. Its parsers are gone |
@@ -1814,6 +1814,46 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section. **The look half is built 2026-12-23** (CL.14a): `look` asks a module for the line at each look, and only a player with a saved look has one. The sheet and the avatar window of each client show both parts. The clients drew some looks in different ways, and now follow the sample: the terminal's suit and trim, the web's mask, hood, hair and small pieces, and Unity's suits, hair and eyes. No outfit or swatch is named for a fleet or a side. The look is stored as `tacsim:avatar`, in the game's own namespace: no lock reads it, and a script reads it only when its owner may examine the player. **The marks half is built 2026-12-23** (CL.14b): the feed `tacsim.marks` (`marks.rs`) holds one mark for each person, with the command that it leads to. A quest's mark comes from the checks of `+quest/finish`, `+quest/offer` and `+quest/check`, the `$` from `may_offer`, which is the check of `+passage/offer`, and the `#` from the list of `+sortie/crew`. So only a captain with a ship alongside sees a `$`. A quest under way with nothing to do here has no mark any more. **B-569 is mended with it:** a person who gives quests, or takes them in, names the quest that is under way with the one who asks. With none open they say what else they have, by the check of their mark, or that they have no errand. Their card and their talk window have the mark, the server's line and its act, and no quest. |
 | **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22 and 2026-12-23** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.49 MB. The studios, the windows over the scene with their parsers and planners (`economy.ts`, `tradePlans.ts`), and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. `long-files.toml` lists the 22 files above 10,000 lines, tests included |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
+
+**The way to the repository (CS.9, by Q-53-23 and Q-53-25).**
+- **A program and no CI job.** GitHub takes at most 64 KB as the input of a job, and the lane pack alone has 275 KB.
+  So a job could take a set only from a branch that somebody had pushed already. The program is
+  `content-pr` (`crates/mush-content-pr/`), and [ops.md](../ops.md#content-pull-requests) says who runs it and with
+  what. The three routes, their token and their settings are gone from the web listener.
+- **The clients keep what they showed.** The program writes its answer in the form that the routes had, and each client
+  reads it back. An answer about other files than the staged ones is not shown.
+- **"Signed" is read as it is elsewhere in the studio:** every pack of the set carries the digest that Check gave it, and
+  the program verifies it. The set as a whole has no signature. One would need a key in the game server.
+- **The author's name is text that the set holds.** The program does not check it, and says so in no other way than the
+  line itself. The key that sent the set is the proof, on a machine that takes sets over SSH.
+- **One data file,** `crates/tacsim/content/shipped.json`, holds the pins of all pack files, of the goods table and of the three
+  tools, and the lists of the packs that the game loads. The program refuses content that moves without its version, and
+  so does the test over the folder. The build writes the lists into the code.
+- **Tests that build an old version** of the lane, of Ceres or of Stickney start from a copy of it. They started from the
+  shipped file, so every edit of that file broke them. The test of the gallery windows (B-570) starts from copies of the
+  eleven packs that it raised.
+- **`passengers/stickney_v1.json` is the text that shipped.** B-570 had signed it again under version 1, to pin the new
+  Stickney Yards. A test that needs it beside newer packs moves the pins in its own copy.
+- **A trial** raised all 96 packs that can be raised, edited four of them, and added a quest pack and a unit
+  through the program. The game built. The tests of `tacsim`, and those of the server's boot and relays, passed but for
+  the first gap. The gap of the samples is what failed on the web and in the test of Check.
+- **A second trial** added the first cast of a mining site and of a relay depot, and a quest pack named `salvage_v1`. The
+  boot puts each pack behind those that it requires, and the tests of an old world leave out the people of a place that it
+  did not have. The tests of `tacsim`, and those of the server's boot, relays and studio, passed but for the next gap.
+- **Both studios hold a set back** when a changed text has the version that ships, and one action raises the versions.
+- **Gap:** a new person moves the object ids that come after them, and a fight in a test may then go another way. With the
+  casts of the second trial, `gc11_a_scheduled_raid_arrives_declares_and_leaves_with_its_losses` failed in each run.
+- **Gap:** some tests list the units of the game by class or by what `SIM UNIT` offers. So a new vehicle fails one test,
+  and a new unit that an arena can field fails about eight. A developer adds it to those lists.
+- **Gap:** the governed hardware pack stays at version 1. The economy takes a core recipe at no other version.
+- **Gap:** a new mind, relay, arena or crew pack is pinned, and a developer still names it in the code. So is a new look, by one
+  row in `crates/mush-pixel/src/look.rs`.
+- **Gap:** five web tests hold a copy or a sample of shipped content. Two of them, and one Rust test that reads a sample, are
+  mended by `UPDATE_STUDIO_FIXTURES=1`.
+- **Gap:** `web/src/lib/tacsim/reference.json` is written from the packs (CL.6). A set that changes a price, a recipe or a
+  unit in it fails the test `client_reference`, until somebody writes the file again with `TACSIM_BLESS=1`.
+- **Gap:** a test that holds a number or a text of the design fails when a set changes it. That is its purpose, and it
+  needs a developer.
 
 **Which editor a file has on the web (CS.10a, by Q-53-24).** "Check" is the server's in every row, unless it
 says otherwise.
@@ -1883,6 +1923,25 @@ winner of the same name.
     from the staged cast, and lists who would move first (B-156).
   - A change to one part of a person or a shop wrote stock text into the parts that were left out.
   - The relay service opened on the Corridor tab, which cannot edit it.
+
+**The shared numbers of the studio (CS.10c, by Q-53-5).** The golden file had 159 sections, and Rust read two.
+- **Nine sections stay, and Rust reads each:** the odds of a shot, a beam against armor, a ship's laser, the
+  sights under jamming (two), the relay service, the price of a refit, the governed cores, and the passages between
+  outer bodies. The list of unread sections is gone: a section without a reader fails the test.
+- **88 sections are dropped.** They held reports of the studio, and both clients have other tests of the functions.
+- **62 sections are advice** that no rule of the server decides, and each held the only test of some function of one
+  client or of both. They are in `web/src/lib/fixtures/studio_advice_parity.json`. That file holds the web and Unity to
+  the same answer, and does not show that the answer is right. **Open:** by the letter of Q-53-5 they would be
+  dropped too, and about 125 functions would then have no test.
+- **The presets of the components go through the server's Check** (`studio_presets/component_presets.json`), as those of
+  the encounter tools did before.
+- **Faults found by the new readers, and mended:** both clients said that rubble dims a sight, and on the server it
+  does not. The munitions good named no ammunition, so the server refused it. The three buttons that added a
+  resource are gone, because the server fixes the commodity families at ten.
+- **Copied diff text is a patch that git accepts** (B-396). It is in the studio's own layout, so it does not fit a file
+  that was laid out by hand. The set for `content-pr` does. What Unity's File Diff shows with a filter is only for reading.
+- **The studio sends no request that B-420 could limit.** CS.9 took those routes away.
+- **The last hold of an arena can be removed on both clients.** The ground is then fought to elimination.
 
 ### 7.2 Waves and chains
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isBackgroundUiQuery } from "./chatOffers";
 import {
-  buildMusterCommand,
+  buildMusterLockCommand,
   buildRelayFleetConsentCommand,
   buildRelayFleetFundCommand,
   buildRelayFleetRefitCommand,
@@ -15,7 +15,7 @@ import {
 } from "./relayFoundryAndMuster";
 
 describe("relayFoundryAndMuster (Wave U)", () => {
-  it("folds +relaypair, +relayfleet, and +muster output accurately", () => {
+  it("folds +relaypair and +relayfleet output accurately", () => {
     let state = emptyRelayFoundryAndMusterState();
     state = foldRelayFoundryAndMusterOutput(
       state,
@@ -43,22 +43,6 @@ describe("relayFoundryAndMuster (Wave U)", () => {
     expect(state.fleetHullId).toBe("701");
     expect(state.treasuryPayments).toBe(4);
     expect(state.postmasterConsent).toBe(true);
-
-    state = foldRelayFoundryAndMusterOutput(
-      state,
-      [
-        "Muster for operation op12 (roster locked):",
-        "  Phoenix `helm` — a player character",
-        "  Phoenix `sensors` — VACANT",
-        "1 vacancy(ies) — the operation stands.",
-      ].join("\n"),
-    ).next;
-    expect(state.hasMusterData).toBe(true);
-    expect(state.musterOperationId).toBe("op12");
-    expect(state.rosterLocked).toBe(true);
-    expect(state.vacancies).toBe(1);
-    expect(state.musterSlots).toHaveLength(2);
-    expect(state.musterSlots[1]?.isVacant).toBe(true);
   });
 
   it("builds safe commands and classifies silent read-only queries", () => {
@@ -75,15 +59,14 @@ describe("relayFoundryAndMuster (Wave U)", () => {
       "+relayfleet/refit wo#0123456789abcdef",
     );
     expect(buildRelayFleetRemoveCommand()).toBe("+relayfleet/remove");
-    expect(buildMusterCommand("12", false)).toBe("+muster op12");
-    expect(buildMusterCommand("op12", true)).toBe("+muster/lock op12");
+    expect(buildMusterLockCommand("12")).toBe("+muster/lock op12");
     expect(buildRelayFleetRefitCommand("short")).toBeNull();
 
     expect(isBackgroundUiQuery("+relaypair")).toBe(true);
     expect(isBackgroundUiQuery("+relaypair/stock")).toBe(false);
     expect(isBackgroundUiQuery("+relayfleet")).toBe(true);
     expect(isBackgroundUiQuery("+relayfleet/fund")).toBe(false);
-    expect(isBackgroundUiQuery("+muster op12")).toBe(true);
+    expect(isBackgroundUiQuery("+muster op12")).toBe(false);
     expect(isBackgroundUiQuery("+muster/lock op12")).toBe(false);
   });
 });

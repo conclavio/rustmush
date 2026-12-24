@@ -1867,37 +1867,23 @@ export function upsertStationNpcInCastDoc(
     entryId = `npc.${slugifyStationToken(entryId, "clerk")}`;
   }
 
-  const existing = asObj(asObj(entries[entryId])?.def);
-  const existingProfile = asObj(existing?.profile) ?? {};
-
-  const nextBackground =
-    params.background !== undefined && params.background.trim().length > 0
-      ? params.background.trim()
-      : asStr(existingProfile.background) ||
-        "Assigned to the station desk and familiar with port traffic.";
-  const nextSpeechStyle =
-    params.speechStyle !== undefined && params.speechStyle.trim().length > 0
-      ? params.speechStyle.trim()
-      : asStr(existingProfile.speech_style) || "Concise, direct dockside register.";
-
-  const profile: Record<string, unknown> = {
-    ...existingProfile,
-    persona:
-      params.persona.trim() ||
-      asStr(existingProfile.persona) ||
-      "Practical station specialist who keeps the ledger moving.",
-    background: nextBackground,
-    speech_style: nextSpeechStyle,
-    knows: Array.isArray(existingProfile.knows)
-      ? existingProfile.knows
-      : ["Station berth procedures and local desk postings."],
-    does_not_know: Array.isArray(existingProfile.does_not_know)
-      ? existingProfile.does_not_know
-      : ["Unpublished council deliberations."],
-    fallback: Array.isArray(existingProfile.fallback)
-      ? existingProfile.fallback
-      : ["Check the public board for current figures."],
+  const entry = asObj(entries[entryId]);
+  const existing = asObj(entry?.def);
+  const profile: Record<string, unknown> = { ...(asObj(existing?.profile) ?? {}) };
+  // The stock texts are a start for a new person. One who exists gets only what the author gives.
+  const write = (key: string, text: string | undefined, stock: string): void => {
+    const given = text?.trim();
+    if (given) profile[key] = given;
+    else if (!entry) profile[key] = stock;
   };
+  write("persona", params.persona, "Practical station specialist who keeps the ledger moving.");
+  write("background", params.background, "Assigned to the station desk and familiar with port traffic.");
+  write("speech_style", params.speechStyle, "Concise, direct dockside register.");
+  if (!entry) {
+    profile.knows = ["Station berth procedures and local desk postings."];
+    profile.does_not_know = ["Unpublished council deliberations."];
+    profile.fallback = ["Check the public board for current figures."];
+  }
   if (params.interfaces !== undefined) {
     if (params.interfaces.length > 0) profile.interfaces = [...params.interfaces];
     else delete profile.interfaces;
@@ -1922,7 +1908,7 @@ export function upsertStationNpcInCastDoc(
     tier: normalizedTier,
     profile,
   };
-  if (!Array.isArray(def.tags)) def.tags = ["corridor_trade"];
+  if (!entry) def.tags = ["corridor_trade"];
 
   entries[entryId] = { kind: "npc", def };
   return { doc: next as JsonValue, entryId };
