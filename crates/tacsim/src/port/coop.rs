@@ -46,8 +46,10 @@ use crate::port::apply::{credit_scale, minor_of, room_by_key};
 use crate::port::def::{PortDef, ProgrammeDef, room_key};
 use crate::port::map::{HullRow, PortMap, PortMapState};
 use crate::port::readiness::{
-    Binding, LineState, Readiness, ReadinessLine, readiness_in, report_ports,
+    Binding, LineState, Readiness, ReadinessLine, desk_readiness, report_ports,
 };
+use crate::port::ship::HULL_CLASS;
+use crate::port_tick::Reads;
 use crate::store::{TacsimStore, put_enrolment};
 
 /// The verb.
@@ -850,10 +852,17 @@ pub fn hull_is_free(w: &World, port: &ProgrammePort<'_>, row: &HullRow) -> bool 
 /// Doc 39 cut IN.10 (§4.7, Q-39-34): the programme rows, then the Trust's built hulls of the
 /// programme's unit — register rows (`crate::port::owned`) the house ferry brought home — under
 /// the same [`hull_is_free`] rule. A built hull is never a programme row, so the pool of eight
-/// stays the seed and the applier's preflight never sees a ninth.
+/// stays the seed and the applier's preflight never sees a ninth. They are looked for among what
+/// the Trust holds title to, which a free hull must be, and not in the register of every yard's.
 #[must_use]
 pub fn free_hulls<'a>(w: &'a World, port: &ProgrammePort<'a>) -> Vec<&'a HullRow> {
-    let mut rows: Vec<&'a HullRow> = programme_rows(w, port)
+    let (Some(trust), Some(economy)) = (port.trust(), w.module_state::<EconomyStore>()) else {
+        return Vec::new();
+    };
+    let mut rows: Vec<&'a HullRow> = economy
+        .snapshot()
+        .assets_of(&trust)
+        .filter_map(|asset| row_of(w, port, asset.object))
         .filter(|row| hull_is_free(w, port, row))
         .collect();
     rows.sort_by_key(|row| row.hull);
@@ -1442,18 +1451,57 @@ pub fn recharter_hint(w: &World) -> Option<String> {
     )
 }
 
+/// **What a captain who signs now gets and owes**, in minor units: what the desk quotes, and what
+/// [`plan_enrolment`] freezes on the papers.
+pub(crate) struct Offer {
+    /// The working cash that the Trust pays a new captain, once.
+    pub(crate) stake_minor: i64,
+    /// What the Trust keeps above every stake.
+    floor_minor: i64,
+    /// The price of the hull.
+    pub(crate) buyout_minor: i64,
+    /// The Co-op's share of trading margin.
+    pub(crate) share_permille: u32,
+}
+
+/// The [`Offer`] of `programme`. `None` when its amounts overflow the credit's scale.
+pub(crate) fn offer_of(w: &World, programme: &ProgrammeDef) -> Option<Offer> {
+    let scale = credit_scale(w);
+    Some(Offer {
+        stake_minor: minor_of(programme.stake_major, scale)?,
+        floor_minor: minor_of(programme.floor_major, scale)?,
+        buyout_minor: minor_of(programme.buyout_major, scale)?,
+        share_permille: signing_share_permille(w, programme.share_permille),
+    })
+}
+
+/// **What `+coop/enroll` would answer `actor` for a name that is free and well formed.**
+///
+/// # Errors
+///
+/// The refusal.
+pub(crate) fn enrol_answer(ctx: &impl Reads, actor: ObjId) -> Result<(), String> {
+    if let Some(line) = crate::surface::retrieval::desk_line(ctx.world(), actor) {
+        return Err(line);
+    }
+    plan_enrolment(ctx, actor, None).map(drop)
+}
+
 /// Steps 1–9: every check and every resolution, read-only. `Err` carries the
-/// refusal text.
+/// refusal text. Without a name `typed` the checks are those that no name can pass, and the ship is
+/// called by her class.
 #[allow(clippy::too_many_lines)]
-fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
-    let w: &World = ctx.w;
-    let actor = ctx.actor;
+fn plan_enrolment(
+    ctx: &impl Reads,
+    actor: ObjId,
+    typed: Option<&str>,
+) -> Result<EnrolPlan, String> {
+    let w = ctx.world();
     let Some(port) = programme_port(w) else {
         return Err(NOT_OPEN_HERE.to_owned());
     };
     // 1. The name is given.
-    let raw = ctx.args.raw().trim();
-    if raw.is_empty() {
+    if typed == Some("") {
         return Err(NAME_USAGE.to_owned());
     }
     // 2. At the office.
@@ -1491,32 +1539,30 @@ fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
         return Err(ENROLLED_ONCE.to_owned());
     }
     // 5. The readiness gate (L1).
-    let report = readiness_in(ctx);
+    let report = desk_readiness(ctx);
     if let Err(line) = enrol_gate(&report) {
         tracing::info!(line = %line.text, "tacsim: +coop/enroll is closed by the readiness gate");
         return Err(NOT_OPEN.to_owned());
     }
     // 6. The name.
-    let name = check_hull_name(w, &port, raw).map_err(str::to_owned)?;
+    let name = match typed {
+        Some(raw) => check_hull_name(w, &port, raw).map_err(str::to_owned)?,
+        None => HULL_CLASS.to_owned(),
+    };
     // 7. The hull.
     let Some(row) = free_hulls(w, &port).first().copied() else {
         return Err(no_hull(w, &port));
     };
     // 8. The capital (`pool_can_fund`'s shape).
-    let scale = credit_scale(w);
     let programme = port.programme;
-    let (Some(new_stake_minor), Some(floor_minor), Some(buyout_minor)) = (
-        minor_of(programme.stake_major, scale),
-        minor_of(programme.floor_major, scale),
-        minor_of(programme.buyout_major, scale),
-    ) else {
+    let Some(offer) = offer_of(w, programme) else {
         tracing::error!("tacsim: +coop/enroll: the program's amounts overflow the credit scale");
         return Err(FAILED.to_owned());
     };
     // A re-charter pays no stake, so it needs none of the programme's capital.
     let (stake_minor, staked_now) = match first_stake {
         Some(first) => (first, 0),
-        None => (new_stake_minor, new_stake_minor),
+        None => (offer.stake_minor, offer.stake_minor),
     };
     let Some(economy) = w.module_state::<EconomyStore>() else {
         tracing::error!("tacsim: +coop/enroll: the economy is not composed");
@@ -1531,7 +1577,7 @@ fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
         .account(trust_account)
         .and_then(Account::available)
         .and_then(|available| available.minor().checked_sub(staked_now))
-        .is_some_and(|left| left >= floor_minor);
+        .is_some_and(|left| left >= offer.floor_minor);
     if !funded {
         return Err(NO_CAPITAL.to_owned());
     }
@@ -1614,8 +1660,8 @@ fn plan_enrolment(ctx: &Ctx<'_>) -> Result<EnrolPlan, String> {
         gallery_name,
         name,
         stake_minor,
-        buyout_minor,
-        share_permille: signing_share_permille(w, programme.share_permille),
+        buyout_minor: offer.buyout_minor,
+        share_permille: offer.share_permille,
         programme: programme.id.clone(),
         pack: port.pack.clone(),
         entry: port.entry.clone(),
@@ -1720,7 +1766,8 @@ fn enrol(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if crate::surface::retrieval::refused_at_desk(ctx) {
         return Ok(());
     }
-    let plan = plan_enrolment(ctx).map_err(CmdError::msg)?;
+    let plan =
+        plan_enrolment(ctx, ctx.actor, Some(ctx.args.raw().trim())).map_err(CmdError::msg)?;
     let actor = ctx.actor;
     // 10a. The pilot's account, when absent (D-18-6).
     let existing = crate::port::credit::own_account(ctx.w, actor).map(|a| a.id);
@@ -2029,6 +2076,7 @@ impl EconomyObserver for CoopObserver {
                 }
                 // In every state: a disputed lease is no live charter either.
                 if let Some((hull, tenant)) = charter {
+                    crate::port_finance_feed::coop_changed(ctx.w, tenant);
                     crate::space::commands::push_helm_panels(ctx, hull, |_, _, person| {
                         person == tenant
                     });

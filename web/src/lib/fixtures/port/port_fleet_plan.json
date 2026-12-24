@@ -26,6 +26,7 @@
         "hull_id": "#449",
         "hull_name": "Passenger Moth",
         "is_active": true,
+        "is_captain": true,
         "is_commanded": true,
         "leave_blocked_text": null,
         "mark": "FPC-D-0403",
@@ -160,7 +161,7 @@
                 "skip_blocked_text": null,
                 "state": "pending",
                 "strike_blocked_text": null,
-                "summary": "depart for Ceres Freeport at 11:19 UTC today, via Kirkwood Depot",
+                "summary": "depart for Ceres Freeport at 11:23 UTC today, via Kirkwood Depot",
                 "venue": "stickney",
                 "what": {
                   "crew_ids": [
@@ -169,7 +170,7 @@
                   "daily_utc_secs": null,
                   "daily_utc_text": null,
                   "kind": "depart",
-                  "not_before_utc": 299951,
+                  "not_before_utc": 300227,
                   "on_fail": "hold",
                   "throttle_permille": null,
                   "to": {
@@ -229,8 +230,8 @@
     "truncated": false
   },
   "no_ship_text": null,
-  "now_ic": 292751,
-  "now_utc": 292751,
+  "now_ic": 293027,
+  "now_utc": 293027,
   "params": {
     "sections": [
       "hulls"

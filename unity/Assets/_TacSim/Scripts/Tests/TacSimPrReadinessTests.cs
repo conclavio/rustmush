@@ -25,7 +25,7 @@ namespace TacSim.Tests
                 Id = "tacsim.pack.line_tank",
                 RepoPath = "units/line_tank.json",
                 BaselinePrettyJson = @"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""Old"" } } } }",
-                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 4, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""New prose"" } } } }"),
+                CurrentDoc = JsonNode.Parse(@"{ ""manifest"": { ""id"": ""tacsim.pack.line_tank"", ""version"": 5, ""requires"": [] }, ""entries"": { ""tacsim.unit.line_tank"": { ""def"": { ""note"": ""New prose"" } } } }"),
                 IsChecked = true,
                 Digest = "abcdef1234",
             };
@@ -307,7 +307,7 @@ namespace TacSim.Tests
 
                 var before = modal.AnalyzeWorkspaceReleasePrep();
                 Assert.IsTrue(before.NeedsAutoPrep);
-                CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport" }, before.LatchedNeedsBumpIds);
+                CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport", "tacsim.cast.ceres_freeport" }, before.LatchedNeedsBumpIds);
                 CollectionAssert.AreEqual(new[] { "neighborhood.ceres_freeport" }, before.LatchedNeedsSnapshotIds);
                 Assert.AreEqual(1, before.ProjectedDriftedPinCount);
                 CollectionAssert.AreEqual(new[] { "tacsim.pack.noop" }, before.UnchangedPrunableIds);
@@ -315,8 +315,9 @@ namespace TacSim.Tests
                 var res = modal.TriggerPrepareWorkspaceForPr();
                 Assert.IsTrue(res.Prepared);
                 Assert.AreEqual(1, res.PrunedIds.Count);
-                Assert.AreEqual(1, res.BumpedVersions.Count);
+                Assert.AreEqual(2, res.BumpedVersions.Count);
                 Assert.AreEqual(5, res.BumpedVersions[0].ToVersion);
+                Assert.AreEqual(2, res.BumpedVersions[1].ToVersion);
                 Assert.AreEqual(1, res.SnapshotsEnabledIds.Count);
                 Assert.AreEqual(1, res.PinsSyncedCount);
                 Assert.AreEqual(2, modal.Workspace.Count);
@@ -365,13 +366,20 @@ namespace TacSim.Tests
                 // 53a, B-044 and B-045: they come as a bundle with the baselines, and the program puts it into the checkout.
                 // Windows PowerShell reads such a script as ANSI text, and the author may have to edit the bundle in it.
                 var bundle = Regex.Match(signedExp.PowershellScript, @"\[IO\.File\]::WriteAllText\(\$bundle, '(\{[\x20-\x7e]+\})'\)\n(.*)\ngit add -- ");
-                Assert.AreEqual(TacSimContentPrCoordinator.ApplyBundleProgram + " $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", bundle.Groups[2].Value);
+                Assert.AreEqual(TacSimContentPrCoordinator.ContentPrProgram + " apply $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", bundle.Groups[2].Value);
                 var files = JsonNode.Parse(bundle.Groups[1].Value.Replace("''", "'"))["files"];
                 Assert.AreEqual(64, files[0].Str("baseline_sha256").Length);
                 StringAssert.Contains("Dock 5\\u2019s ''Rim''", bundle.Groups[1].Value);
                 StringAssert.Contains("Dock 5’s 'Rim'", files[0].Str("content"));
                 Assert.AreEqual(snapshot, files[1].Str("path"));
-                StringAssert.Contains($"> \"$bundle\"\n{TacSimContentPrCoordinator.ApplyBundleProgram} \"$bundle\" .\ngit add -- ", signedExp.BashScript);
+                StringAssert.Contains($"> \"$bundle\"\n{TacSimContentPrCoordinator.ContentPrProgram} apply \"$bundle\" .\ngit add -- ", signedExp.BashScript);
+                // The program moves the pins too, and each commit says who wrote it (Q-53-23).
+                foreach (string script in new[] { signedExp.BashScript, signedExp.PowershellScript })
+                {
+                    Assert.AreEqual(2, Regex.Matches(script, "^git add -- .*'crates/tacsim/content/shipped.json'", RegexOptions.Multiline).Count);
+                    Assert.AreEqual(2, Regex.Matches(script, "^git commit -m '[^\n]*' -m 'Written in the Content Studio by: nobody named'", RegexOptions.Multiline).Count);
+                }
+                Assert.AreEqual("Written in the Content Studio by: Mira O'Dell", TacSimContentPrCoordinator.WrittenBy(" Mira \n O'Dell "));
                 // A wave that is refused stops the script with nothing pushed, so the script can be run again.
                 foreach (string script in new[] { signedExp.BashScript, signedExp.PowershellScript })
                 {
@@ -385,6 +393,35 @@ namespace TacSim.Tests
             {
                 UnityEngine.Object.DestroyImmediate(modalGo);
             }
+        }
+
+        // The web test of the same name holds the same rows (`pr-readiness.test.ts`).
+        [Test]
+        public void AChangedTextUnderTheVersionThatShipsBlocks_AndPrepareRaisesIt()
+        {
+            StagedContentFile Staged(string id, string path, string before, string after) =>
+                new StagedContentFile { Id = id, RepoPath = path, BaselinePrettyJson = before, CurrentDoc = JsonNode.Parse(after), IsChecked = true };
+            const string pack = @"{ ""manifest"": { ""id"": ""tacsim.pack.unlatched"", ""version"": 3, ""requires"": [] }, ""entries"": { ""a"": { ""note"": ""old"" } } }";
+            var files = new List<StagedContentFile>
+            {
+                Staged("tacsim.pack.unlatched", "units/unlatched.json", pack, pack.Replace("old", "new")),
+                Staged("market/goods.json", "market/goods.json", @"{ ""version"": 10, ""price"": 4 }", @"{ ""version"": 10, ""price"": 5 }"),
+                // No pin holds this one, so its version may stay.
+                Staged("market/workshop_tariff.json", "market/workshop_tariff.json", @"{ ""version"": 1, ""rate"": 4 }", @"{ ""version"": 1, ""rate"": 5 }"),
+            };
+            StudioPrReadinessGate GateOf(List<StagedContentFile> staged) =>
+                TacSimPrReadinessModel.Evaluate(staged).Gates.Find(g => g.Id == "version");
+            Assert.AreEqual("block", GateOf(files).Status);
+            StringAssert.Contains("tacsim.pack.unlatched ships at version 3; market/goods.json ships at version 10.", GateOf(files).Detail);
+            // A new text keeps its version.
+            Assert.AreEqual("pass", GateOf(new List<StagedContentFile> { files[2], Staged("tacsim.pack.unlatched", "units/unlatched.json", string.Empty, pack) }).Status);
+
+            var res = TacSimPrReadinessModel.PrepareWorkspaceForPr(files);
+            Assert.AreEqual(2, res.BumpedVersions.Count);
+            Assert.AreEqual(11, res.Files.Find(f => f.Id == "market/goods.json").CurrentDoc.Int("version", 0));
+            Assert.AreEqual(4, res.Files.Find(f => f.Id == "tacsim.pack.unlatched").CurrentVersion);
+            Assert.AreEqual("pass", GateOf(res.Files).Status);
+            Assert.IsFalse(TacSimPrReadinessModel.PrepareWorkspaceForPr(res.Files).Prepared);
         }
 
         [Test]

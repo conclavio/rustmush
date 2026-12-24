@@ -31,6 +31,8 @@ pub const PANEL_CHANGED_FEED: &str = "panel.changed";
 pub const GATHER: Duration = Duration::from_millis(250);
 /// How long it waits for an answer.
 pub const ANSWER: Duration = Duration::from_secs(5);
+/// Stands among the windows for what [`PortFeedStore::watch`] has asked for.
+const WATCH: &str = "the client itself";
 /// The most sections it holds. Past it, one that no window shows is dropped: this process serves
 /// every player.
 const MAX_SLOTS: usize = 64;
@@ -130,6 +132,12 @@ impl Section {
     pub fn frame(&self) -> &Value {
         &self.frame
     }
+
+    /// The same, to tell one answer from the next.
+    #[must_use]
+    pub fn answer(&self) -> &Arc<Value> {
+        &self.frame
+    }
 }
 
 /// One section with one set of parameters.
@@ -163,9 +171,23 @@ impl Slot {
         self.want();
     }
 
+    /// The number that a section goes by when nothing counts it. Which work of the operation the player
+    /// may take depends on where their ship is docked. An answer's header has only the numbers of its own
+    /// feed, so that one is not there. Whether they may ask for a site depends on their standing.
+    fn goes_by(&self) -> Option<&'static str> {
+        match (self.feed, self.section) {
+            ("port.network", "isidis_operation") => Some("port.trade/ship"),
+            ("build", "places") => Some("build/standing"),
+            _ => None,
+        }
+    }
+
     /// The section's number. One that is not there has not changed, and its number is 0. The header
     /// of an answer may leave out the feed's name.
     fn number_in(&self, revisions: &Value) -> u64 {
+        if let Some(other) = self.goes_by() {
+            return revisions[other].as_u64().unwrap_or(0);
+        }
         let number = |section: &str| {
             let told = revisions.get(format!("{}/{section}", self.feed));
             let told = told.or_else(|| revisions.get(section));
@@ -217,6 +239,8 @@ impl Ask {
 pub struct PortFeedStore {
     /// What each open window shows, by the window's name.
     windows: HashMap<&'static str, Vec<PortSections>>,
+    /// What [`PortFeedStore::watch`] waits for.
+    watched: Vec<PortSections>,
     slots: Vec<Slot>,
     asks: Vec<Ask>,
     /// When the sections that are due are asked for.
@@ -248,6 +272,12 @@ impl PortFeedStore {
                 }
             }
         }
+    }
+
+    /// Sections that the client itself goes by, whatever is on the screen. They are asked for from the first
+    /// hint that names one of them, so nobody asks for what never changed.
+    pub fn watch(&mut self, sections: PortSections) {
+        self.watched.push(sections);
     }
 
     #[must_use]
@@ -301,7 +331,8 @@ impl PortFeedStore {
             if slot.ask == Some(id) {
                 slot.ask = None;
             }
-            slot.revision = slot.number_in(revisions);
+            let told = slot.goes_by().map_or(revisions, |_| &ask.revisions);
+            slot.revision = slot.number_in(told);
             slot.view = match frame.get(slot.section) {
                 _ if off => SectionView::NotHere,
                 Some(Value::Null) => SectionView::NotHere,
@@ -341,6 +372,18 @@ impl PortFeedStore {
             if slot.number_in(revisions) != held {
                 slot.outdated();
             }
+        }
+        let is_named = |of: &PortSections| {
+            let mut keys = of.sections.iter().map(|s| format!("{}/{s}", of.feed));
+            keys.any(|key| revisions.get(key).is_some())
+        };
+        let watched = mem::take(&mut self.watched);
+        let (named, waits): (Vec<_>, Vec<_>) = watched.into_iter().partition(is_named);
+        self.watched = waits;
+        if !named.is_empty() {
+            let shown = self.windows.get(WATCH).into_iter().flatten().cloned();
+            let shown = shown.chain(named).collect();
+            self.show(WATCH, shown);
         }
     }
 
@@ -1205,14 +1248,14 @@ mod tests {
         );
     }
 
-    /// The party still reads text. When it has moved, the server notes no command here.
+    /// The relief cruiser still reads text. When it has moved, the server notes no command here.
     #[test]
     fn the_recorded_server_notes_the_commands_that_a_window_sends_by_itself() {
         let mut server = RecordedServer::new();
         server.press(b"\x02");
-        assert_eq!(server.commands, ["+party"]);
-        server.pass(ANSWERED);
-        assert_eq!(asked(&mut server), []);
+        assert_eq!(server.commands, [""; 0]);
+        server.press(b"5");
+        assert!(server.commands.contains(&"+relayfleet".to_owned()));
     }
 
     // ---- a key from its gate ----

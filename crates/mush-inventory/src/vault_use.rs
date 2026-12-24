@@ -8,9 +8,9 @@ use mush_core::HookReadContext;
 use mush_economy::Vault;
 
 use crate::module::InventoryHandles;
-use crate::pool::pool_key;
+use crate::places::pools_at;
 use crate::record::{EndpointRef, NS};
-use crate::store::{BOOT_SCAN_PAGE, InventoryStore, endpoint_of};
+use crate::store::InventoryStore;
 
 /// The refusal to close a vault with goods in it: `{vault}`.
 pub const VAULT_HOLDS_GOODS: &str = "Goods still lie in that vault. Move or sell them first: @inv/show {vault} and @inv/lots {vault} list them.";
@@ -38,7 +38,8 @@ impl mush_economy::VaultUse for GoodsInVault {
 
 /// **Whether any goods lie at `at`**: a lot, or a pool of any commodity that is not at zero. A
 /// reserved unit is still in its pool, so it counts. `None` when a record does not read.
-fn holds_goods(read: &HookReadContext<'_>, at: EndpointRef) -> Option<bool> {
+#[must_use]
+pub fn holds_goods(read: &HookReadContext<'_>, at: EndpointRef) -> Option<bool> {
     let world = read.world();
     let families = &world.module_state::<InventoryHandles>()?.0;
     if world.module_state::<InventoryStore>()?.is_quarantined(at) {
@@ -48,26 +49,11 @@ fn holds_goods(read: &HookReadContext<'_>, at: EndpointRef) -> Option<bool> {
     if lots.is_some_and(|census| census.get() > 0) {
         return Some(true);
     }
-    // A pool's key is a hash, so only its book says where it is.
-    let mut after = None;
-    loop {
-        let page = read
-            .scan_action_state(&families.books, after.as_deref(), BOOT_SCAN_PAGE)
-            .ok()?;
-        for entry in page.entries() {
-            let resource = entry.value().resource();
-            if endpoint_of(resource.subject.clone()) != Some(at) {
-                continue;
-            }
-            let key = pool_key(at, &resource.id).ok()?;
-            let pool = read.action_state(&families.pools, &key).ok()??;
-            if pool.current() > 0 {
-                return Some(true);
-            }
-        }
-        after = page.next_after().cloned();
-        if after.is_none() {
-            return Some(false);
+    for key in pools_at(read, families, at).ok()? {
+        let pool = read.action_state(&families.pools, &key).ok()??;
+        if pool.current() > 0 {
+            return Some(true);
         }
     }
+    Some(false)
 }

@@ -60,16 +60,9 @@ namespace TacSim.UI
                 case "+sortie/crew":
                 case "+sortie/contract":
                 case "+coop/statement":
-                case "+operation":
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":
-                case "+travel/status":
-                case "+seat/list":
-                case "+crewcall/list":
-                case "+muster":
-                case "+build/status":
-                case "+build/show":
                 case "@account/list":
                 case "@account/show":
                 case "@econ/approvals":
@@ -109,17 +102,8 @@ namespace TacSim.UI
                 case "+escort":
                 case "+survey":
                 case "+passage":
-                case "+party":
-                case "+home":
-                case "+guest":
-                case "+focus":
-                case "+travel":
-                case "+stakeout":
                 case "+relaypair":
                 case "+relayfleet":
-                case "+field":
-                case "+tv":
-                case "+build":
                 case "+ship/mind":
                 case "+ship/posture":
                 case "+tv/permissions":

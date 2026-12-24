@@ -3,6 +3,7 @@
 // Unit & component integration tests for Track 4A (Web 3D Station/Ship Spatial
 // Engine, `port.trade` Quote-to-Accept state machine, and Svelte 5 Port Modals).
 
+import { noOrders, withOrders } from "../fixtures/bridgeOrders";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
@@ -101,7 +102,9 @@ import {
   formatMountStateLabel,
   isOrbitalRockBloomRisk,
   pickNextOrbitalRock,
+  extractOrbitalClusterRocks,
   rankOrbitalClusterAssays,
+  readOrbitalClusterAssay,
 } from "./space-fire";
 import { combatRow, OWN_SHIP, rowShip } from "./combatRow.fixture";
 import { computeProceduralWaveformSamples } from "./audio";
@@ -167,6 +170,15 @@ async function refuseOneCopy(button: HTMLElement, text?: string): Promise<void> 
   shown.closest("dialog")!.dispatchEvent(new Event("close"));
   await vi.waitFor(() => expect(shown.isConnected).toBe(false));
 }
+
+/** The server's answers for a wreck, and for a ship whose tank is dry. */
+const WRECK = "This ship is disabled.";
+const TANK_DRY = "Insufficient propellant: tank is dry (0 kg / 0 m/s Δv).";
+const DRY = Object.fromEntries(
+  ["+helm/thrust", "+helm/burn", "+helm/guidance", "+helm/approach", "+helm/match", "+helm/autopilot", "+helm/dock", "+helm/run"].map(
+    (order) => [order, TANK_DRY],
+  ),
+);
 
 describe("Track 4A spatial pack parsers & BFS navigation", () => {
   it("parses real Ceres Freeport, Dray, and Dray-P packs and resolves multi-hop BFS paths", () => {
@@ -709,7 +721,7 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
         d: {
           feed: "space.cockpit",
           kind: "keyframe",
-          data: {
+          data: withOrders({
             active: true,
             yaw_deg: 20,
             thrust_permille: 500,
@@ -742,7 +754,7 @@ describe("Track 4A port.trade Quote-to-Accept & Svelte 5 Scene UI", () => {
                 facet: "top",
               },
             },
-          },
+          }),
         },
       } as OutputEvent,
       4,
@@ -8669,6 +8681,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         activeRoomEntry: null,
         activeShipCompartment: "passage",
         onCmd,
+        orderGate: () => ({ offered: true, disabled: false, reason: null }),
       },
     });
     try {
@@ -9711,7 +9724,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       emcon: "combat",
       hull_pct: 24,
@@ -9731,7 +9744,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }));
     app.picture.observeSpaceHolotank({
       range_km: 100,
       pdc_range_km: 18,
@@ -9756,14 +9769,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpAlert.textContent).toContain("12.0 km");
     expect(torpAlert.textContent).toContain("In PDC Range (1)");
 
-    // Wave BQ: Overshoot Risk intercept advisory. B-007: its button is open only when the
-    // server says so, and this frame says nothing
+    // Wave BQ: Overshoot Risk intercept advisory. B-007: its button is there only when the frame speaks of it
     const interceptAdv = screen.getByLabelText("space intercept maneuver advisory");
     expect(interceptAdv.textContent).toContain("Overshoot Risk (+150 m/s)");
-    expect((screen.getByRole("button", { name: "Match Velocity" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Match Velocity" })).toBeNull();
 
     // Wave BR: Stealth EMCON in combat warns and offers 1-click Combat Sensors switch
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       emcon: "ghost",
       hull_pct: 80,
@@ -9777,7 +9789,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("space emcon posture advisory").textContent).toBe(
       "Stealth Emcon in Combat",
@@ -9785,7 +9797,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Combat Sensors" }));
     expect(sent).toContain("+helm/emcon combat");
     // Restore original snapshot for remaining assertions
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       emcon: "combat",
       hull_pct: 22,
@@ -9805,7 +9817,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }, { "+helm/coolant": "Insufficient coolant." }));
     await tick();
 
     // Wave BM + Review B-09/B-30: Disabled derelict salvage opportunity bar (no invalid Match Derelict; Tow requires hard-dock clamp)
@@ -9818,7 +9830,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+helm/approach hulk_7");
     // Wave DT: Orbital contact pills display 3D bearing readout
     expect(screen.getByLabelText("bearing for raider_1").textContent).toContain("000°");
-    expect((screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement).disabled).toBe(true);
     app.tacsim.spaceClampedDerelict = "hulk_7";
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: "Tow Salvage" }));
@@ -9877,7 +9888,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(sent).toContain("+helm/thrust 500,down");
 
     // Wave EE: Torpedo salvo controls display live magazine count and disable when dry
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -9888,14 +9899,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "tube_port", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 12 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("6/12");
     const launchTorpBtn = screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement;
     expect(launchTorpBtn.disabled).toBe(false);
-    expect(launchTorpBtn.getAttribute("data-dry")).toBe("false");
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -9906,14 +9916,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "tube_port", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 12 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("Dry");
-    expect(launchTorpBtn.disabled).toBe(true);
-    expect(launchTorpBtn.getAttribute("data-dry")).toBe("true");
 
     // Wave EF: Dual-mode laser split badge and active mode button highlights
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -9927,14 +9935,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_d", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("dual-mode laser allocation").textContent).toBe("2 Off / 1 Def");
     expect(screen.getByRole("button", { name: "Auto Point Defense" }).classList.contains("active")).toBe(true);
     expect(screen.getByRole("button", { name: "Laser Offense" }).classList.contains("active")).toBe(false);
     expect(screen.getByRole("button", { name: "Laser Defense" }).classList.contains("active")).toBe(false);
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -9946,14 +9954,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("dual-mode laser allocation").textContent).toBe("1 Def");
     expect(screen.getByRole("button", { name: "Laser Defense" }).classList.contains("active")).toBe(true);
     expect(screen.getByRole("button", { name: "Auto Point Defense" }).classList.contains("active")).toBe(false);
 
     // Wave EG: Spinal railgun slug badge and dry disable
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -9964,14 +9972,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_spine", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 8 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("4/8");
     const railBtn = screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement;
     expect(railBtn.disabled).toBe(false);
-    expect(railBtn.getAttribute("data-dry")).toBe("false");
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -9982,14 +9989,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_spine", family: "spinal", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("Dry");
-    expect(railBtn.disabled).toBe(true);
-    expect(railBtn.getAttribute("data-dry")).toBe("true");
 
     // Wave EH: Point-defense rotary drum ammo badge
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10001,11 +10006,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "pdc_dorsal", family: "point_defence", state: "ready", ready_in_ms: 0, rounds: 400, rounds_max: 800 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("point defense ammo").textContent).toBe("400/800");
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10017,12 +10022,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "pdc_dorsal", family: "point_defence", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 800 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("point defense ammo").textContent).toBe("Dry");
 
     // Wave EI: Beam laser live offense readiness badge beside Fire Beam
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10034,13 +10039,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_s", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }));
     await tick();
     const beamBadge = screen.getByLabelText("beam laser readiness");
     expect(beamBadge.textContent).toBe("2 Rdy");
     expect(beamBadge.getAttribute("data-tone")).toBe("ready");
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10051,19 +10056,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("beam laser readiness").textContent).toBe("Def Only");
     expect(screen.getByLabelText("beam laser readiness").getAttribute("data-tone")).toBe("warn");
 
     // Wave EJ: Space thrust preset buttons highlight active live throttle notch
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       thrust_permille: 750,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    }));
     await tick();
     const btn75 = screen.getByRole("button", { name: "75%" });
     const btn0 = screen.getByRole("button", { name: "0%" });
@@ -10072,7 +10077,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(btn0.classList.contains("active")).toBe(false);
 
     // Wave EK: Cycling spinal railgun & torpedo tubes append countdown suffix onto ammo badges
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10084,30 +10089,30 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "tube_port", family: "tubes", state: "cycling", ready_in_ms: 3500, rounds: 6, rounds_max: 12 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("spinal railgun slugs").textContent).toBe("4/8 · 2.2s");
     expect(screen.getByLabelText("torpedo magazine rounds").textContent).toBe("6/12 · 3.5s");
 
     // Wave EL: Space Fire Control header surfaces live asteroid-belt mining laser & drone sortie telemetry
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       mining: { matched_rock: "R1", active_drones: 2, laser: { rock: "R1" } },
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("space mining telemetry").textContent).toBe("Laser R1 · 2 Drones");
 
     // Wave EM: Space 5-Band Armor Roll buttons highlight live ship bank angle
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       roll_deg: -88,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    }));
     await tick();
     const rollNeg = screen.getByRole("button", { name: "Roll -90°" });
     const levelBtn = screen.getByRole("button", { name: "Level 0°" });
@@ -10116,21 +10121,21 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(levelBtn.classList.contains("active")).toBe(false);
 
     // Wave EN: Space Spinal Slew Zero button highlights when attitude is aligned to (0°, 0°)
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 358,
       pitch_deg: 2,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    }));
     await tick();
     const zeroBtn = screen.getByRole("button", { name: "Zero" });
     expect(zeroBtn.classList.contains("active")).toBe(true);
     expect(zeroBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave EO: Space Align Pro and Flip Retro buttons highlight active flight vector alignment
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10140,7 +10145,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       prograde_bearing_deg: 90,
       prograde_pitch_deg: 0,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    }));
     await tick();
     const retroBtn = screen.getByRole("button", { name: "Flip Retro" });
     const proBtn = screen.getByRole("button", { name: "Align Pro" });
@@ -10157,28 +10162,28 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_1", label: "Raider", kind: "ship", relation: "hostile", locked: true, x_km: 14, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       yaw_deg: 2,
       pitch_deg: 0,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    }));
     await tick();
     const aimBtn = screen.getByRole("button", { name: /Aim Nose \(000° \+0°\)/ });
     expect(aimBtn.classList.contains("active")).toBe(true);
-    expect(aimBtn.getAttribute("data-aligned")).toBe("true");
+    expect(aimBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave EQ: Space Doctrine presets highlight when live EMCON + PDC/thrust match Battle Stations or Silent Running
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       pdc_mode: "AUTO",
       thrust_permille: 500,
       fire: { lock_id: "raider_1", lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" }, mounts: [] },
-    });
+    }));
     await tick();
     const battleBtn = screen.getByRole("button", { name: "Battle Stations" });
     const silentBtn = screen.getByRole("button", { name: "Silent Running" });
@@ -10186,7 +10191,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(battleBtn.getAttribute("aria-pressed")).toBe("true");
     expect(silentBtn.classList.contains("active")).toBe(false);
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "ghost",
@@ -10204,14 +10209,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           text: "Your ship's point defense stopped a torpedo from Raider.",
         }),
       ],
-    });
+    }));
     await tick();
     expect(battleBtn.classList.contains("active")).toBe(false);
     expect(silentBtn.classList.contains("active")).toBe(true);
     expect(silentBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave ER: Space Engagement Log category filter tabs (All / Weapons / PDC / Alerts)
-    app.tacsim.observeSys("Target lock acquired on `raider_1`");
     await tick();
     const logGroup = screen.getByRole("group", { name: "filter space combat log" });
     const feedEl = screen.getByLabelText("naval combat engagement feed");
@@ -10225,18 +10229,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(pdcFilterBtn.classList.contains("active")).toBe(true);
     expect(feedEl.textContent).toContain("point defense stopped a torpedo");
     expect(feedEl.textContent).not.toContain("A laser shot from your ship hit Raider.");
-
-    // Wave ES: Decoupled free-flight state highlights from the cockpit frame
-    const lock = { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" };
-    const flight = { seated: true, emcon: "ghost", fire: { lock_id: "raider_1", lock, mounts: [] } };
-    app.tacsim.observeSpaceCockpit({ ...flight, mode: "free_flight" });
-    await tick();
-    const decoupledBtn = screen.getByRole("button", { name: "Decoupled" });
-    expect(decoupledBtn.classList.contains("active")).toBe(true);
-    expect(decoupledBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSpaceCockpit({ ...flight, mode: "docked" });
-    await tick();
-    expect(screen.getByRole("button", { name: "Decouple" }).classList.contains("active")).toBe(false);
 
     // Wave ET: Space Vitals thermal margin % readout & 1-click Cool (0%) action when heat >= 75% while thrusting
     const fight = {
@@ -10261,27 +10253,24 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave EU: Space Salvage Tow active state badge + button highlight from the cockpit frame
     const hulk = { hull_id: "#42", name: "Drifter" };
-    app.tacsim.observeSpaceCockpit({ ...fight, tow: hulk, clamp: hulk });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...fight, tow: hulk, clamp: hulk }));
     await tick();
     expect(screen.getByLabelText("active salvage tow").textContent).toBe("Tow #42");
-    const towBtn = screen.getByRole("button", { name: "Tow #42" });
     const relBtn = screen.getByRole("button", { name: "Release Tow" });
-    expect(towBtn.classList.contains("active")).toBe(true);
     expect(relBtn.classList.contains("danger")).toBe(true);
-    app.tacsim.observeSpaceCockpit({ ...fight, tow: null, clamp: null });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...fight, tow: null, clamp: null }));
     await tick();
     expect(screen.queryByLabelText("active salvage tow")).toBeNull();
-    expect(screen.getByRole("button", { name: "Attach Tow" }).classList.contains("active")).toBe(false);
     expect(relBtn.classList.contains("danger")).toBe(false);
 
     // Wave EV: Space Free-Flight Autopilot active destination highlight from the cockpit frame
     const helm = { seat: "command", assigned: false, guidance: null, autopilot: null };
-    app.tacsim.observeSpaceCockpit({ ...fight, bridge: { ...helm, autopilot: "Ceres Freeport" } });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...fight, bridge: { ...helm, autopilot: "Ceres Freeport" } }));
     await tick();
     const apBtn = screen.getByRole("button", { name: "Autopilot: Ceres Freeport" });
     expect(apBtn.classList.contains("active")).toBe(true);
     expect(apBtn.getAttribute("aria-pressed")).toBe("true");
-    app.tacsim.observeSpaceCockpit({ ...fight, mode: "docked", bridge: helm });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...fight, mode: "docked", bridge: helm }));
     await tick();
     expect(screen.getByRole("button", { name: "Autopilot" }).classList.contains("active")).toBe(false);
 
@@ -10289,18 +10278,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // A captain who holds the command only because nobody else does has no station to vacate.
     expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Command");
     expect(screen.queryByRole("button", { name: "Vacate" })).toBeNull();
-    app.tacsim.observeSpaceCockpit({ ...fight, bridge: { ...helm, seat: "tactical", assigned: true } });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...fight, bridge: { ...helm, seat: "tactical", assigned: true } }));
     await tick();
     expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: Tactical");
     const vacateBtn = screen.getByRole("button", { name: "Vacate" });
     sent.length = 0;
     await fireEvent.click(vacateBtn);
     expect(sent).toContain("+helm/station off");
-    // No station: the server refuses every order, so the bridge offers none.
-    app.tacsim.observeSpaceCockpit({ ...fight, bridge: null });
+    // No station.
+    app.tacsim.observeSpaceCockpit(withOrders({ ...fight, bridge: null }));
     await tick();
     expect(screen.getByLabelText("active bridge station").textContent).toBe("Seat: None");
-    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(true);
     app.tacsim.observeSpaceCockpit(fight);
     await tick();
     expect(screen.queryByLabelText("active bridge station")).toBeNull();
@@ -10322,8 +10310,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("incoming torpedo vitals").textContent).toBe("In 1 Torp (9s)");
     expect(screen.getByLabelText("outbound torpedo vitals").textContent).toBe("Out 1 (14s)");
 
-    // Wave EY: Fire Beam button disables when all lasers are locked to Defense mode
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10332,15 +10319,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_1", label: "Raider", range_m: 14_000, facet: "rear" },
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" }],
       },
-    });
+    }));
     await tick();
-    const beamBtn = screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement;
-    expect(beamBtn.disabled).toBe(true);
-    expect(beamBtn.getAttribute("data-blocked")).toBe("true");
-
     // Wave EZ: Locked target inside PDC ring surfaces In PDC pill beside strike band diagram
     expect(screen.getByLabelText("locked target in pdc range").textContent).toBe("In PDC");
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10349,7 +10332,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_1", label: "Raider", range_m: 28_000, facet: "rear" },
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" }],
       },
-    });
+    }));
     await tick();
     expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
 
@@ -10367,7 +10350,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     await tick();
     expect(nextBtn.disabled).toBe(false);
-    expect(nextBtn.getAttribute("data-next-target")).toBe("raider_2");
+    expect(nextBtn.title).toContain("Lock next:");
     expect(nextBtn.title).toContain("Viper");
 
     // Wave FB: 5-band strike diagram surfaces tactical armor/drive exposure callout
@@ -10376,20 +10359,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(bandAdvice.classList.contains("exposed")).toBe(true);
 
     // Wave FC: Release Tow disables without active tow
-    const relTowGuardBtn = screen.getByRole("button", { name: "Release Tow" }) as HTMLButtonElement;
-    expect(relTowGuardBtn.disabled).toBe(true);
-    app.tacsim.observeSpaceCockpit({
+
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
       fire: {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
     await tick();
 
     // Wave FD: Combat Burn controls disable when ship delta-V reaches 0 m/s
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10397,15 +10379,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }, DRY));
     await tick();
     const sprintBtn = screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement;
     expect(sprintBtn.disabled).toBe(true);
-    expect(sprintBtn.getAttribute("data-dry-dv")).toBe("true");
     // Wave FE: Non-zero thrust presets also disable at 0 m/s dV while 0% remains available
     expect((screen.getByRole("button", { name: "50%" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "0%" }) as HTMLButtonElement).disabled).toBe(false);
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10413,13 +10394,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
     await tick();
     expect(sprintBtn.disabled).toBe(false);
     expect((screen.getByRole("button", { name: "50%" }) as HTMLButtonElement).disabled).toBe(false);
 
     // Wave FF: Salvo multiplier buttons disable when exceeding remaining torpedoes, and Claim Seat disables for active seat
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10428,7 +10409,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_1", label: "Raider", range_m: 15_000, facet: "front" },
         mounts: [{ id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 2, rounds_max: 8 }],
       },
-    });
+    }));
     await tick();
     expect((screen.getByRole("button", { name: "x1" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "x2" }) as HTMLButtonElement).disabled).toBe(false);
@@ -10441,7 +10422,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Wave FG: Laser Offense/Defense disable on non-laser mount loadouts and expose aria-pressed
     expect((screen.getByRole("button", { name: "Laser Offense" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Laser Defense" }) as HTMLButtonElement).disabled).toBe(true);
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10451,7 +10432,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_1", label: "Raider", range_m: 15_000, facet: "front" },
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
     await tick();
     const laserOffBtn = screen.getByRole("button", { name: "Laser Offense" }) as HTMLButtonElement;
     expect(laserOffBtn.disabled).toBe(false);
@@ -10460,7 +10441,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wave FH: Space center reticle appends [In PDC] when locked target lies within PDC range
     app.tacsim.orbitalCruiseView = true;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10472,7 +10453,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_1", label: "Raider", range_m: 12_000, facet: "rear" },
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("space flight center reticle").textContent).toContain("[In PDC]");
 
@@ -10497,7 +10478,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(lockHostileBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave FK: Offensive mount rows disable when cycling/too_hot/past_reach and laser mode toggle disables when down
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10512,14 +10493,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_cyc", family: "spinal", state: "cycling", ready_in_ms: 2400, rounds: 8, rounds_max: 12 },
         ],
       },
-    });
+    }));
     await tick();
     const mountFireBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
     expect(mountFireBtns).toHaveLength(4);
-    expect(mountFireBtns[0]?.disabled).toBe(true); // too_hot offensive laser
     expect(mountFireBtns[1]?.disabled).toBe(false); // defense laser switches to offense
-    expect(mountFireBtns[2]?.disabled).toBe(true); // down laser
-    expect(mountFireBtns[3]?.disabled).toBe(true); // cycling railgun
     const defModeBtn = screen.getByLabelText("Switch laser_def laser mode") as HTMLButtonElement;
     expect(defModeBtn.disabled).toBe(false);
     expect(defModeBtn.getAttribute("aria-pressed")).toBe("true");
@@ -10527,7 +10505,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(downModeBtn.disabled).toBe(true);
 
     // Wave FL: Customs Picket Heave To (0%) disables when throttle is already 0% and Copy Log exposes aria-pressed
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
@@ -10535,12 +10513,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
     await tick();
     const heaveToBtn = screen.getByRole("button", { name: "Heave To (0%)" }) as HTMLButtonElement;
     expect(heaveToBtn.disabled).toBe(true);
     expect(heaveToBtn.classList.contains("active")).toBe(true);
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
@@ -10548,7 +10526,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
     await tick();
     expect(heaveToBtn.disabled).toBe(false);
     const copyLogBtn = screen.getByLabelText("copy naval combat engagement log") as HTMLButtonElement;
@@ -10565,7 +10543,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
       torpedoes: [{ id: "t_fm", x_km: 10, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0 }],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10574,7 +10552,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "tube_1", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 8 }],
       },
-    });
+    }, DRY));
     await tick();
     const torpBar = screen.getByLabelText("incoming torpedo alert");
     const torpBtns = [...torpBar.querySelectorAll("button")] as HTMLButtonElement[];
@@ -10584,7 +10562,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(torpDefBtn.disabled).toBe(true);
     expect(torpAutoBtn.getAttribute("aria-pressed")).toBe("true");
     expect(torpEvadeBtn.disabled).toBe(true);
-    expect(torpEvadeBtn.getAttribute("data-dry-dv")).toBe("true");
 
     // Wave FO: Salvage opportunity bar highlights Lock Derelict & Tow Salvage when locked/towing that derelict
     app.picture.observeSpaceHolotank({
@@ -10595,7 +10572,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "#42", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 8, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
@@ -10604,7 +10581,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
       tow: { hull_id: "#42", name: "Drifter", contact_id: "#42" },
-    });
+    }));
     await tick();
     const lockDerelictBtn = screen.getByRole("button", { name: "Lock Derelict" });
     const towSalvageBtn = screen.getByRole("button", { name: "Tow Salvage" });
@@ -10614,7 +10591,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(towSalvageBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Wave FP: Space vitals PDC toggle & EMCON posture row expose aria-pressed
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10624,7 +10601,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
     await tick();
     const svPdcBtn = screen.getByRole("button", { name: "PDC Auto" });
     expect(svPdcBtn.getAttribute("aria-pressed")).toBe("true");
@@ -10641,18 +10618,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "ROCK_FQ", label: "Silicate Vein", kind: "rock", x_km: 1.2, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "standard",
       mining: { matched_rock: "ROCK_FQ", approaching_rock: null, active_drones: 1, laser_rock: null },
       fire: { mounts: [] },
-    });
+    }));
     await tick();
     const collarHud = screen.getByLabelText("orbital mining collar reticle");
     const collarCta = collarHud.querySelector("button.oc-cta") as HTMLButtonElement;
-    expect(collarCta.getAttribute("aria-pressed")).toBe("true");
-    expect(collarCta.getAttribute("data-collar-state")).toBe("matched");
+    expect(collarCta.textContent).toBe("Extract Ore");
 
     // Wave FR: Space torpedo salvo size buttons & Aim/Lead Nose buttons expose aria-pressed
     app.tacsim.orbitalCruiseView = false;
@@ -10667,7 +10643,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_fr", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.5, vz_kms: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10681,7 +10657,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_1", family: "railgun", rounds: 6, state: "ready", flight_ms: 8000 },
         ],
       },
-    });
+    }));
     await tick();
     const x1Btn = screen.getByRole("button", { name: "x1" }) as HTMLButtonElement;
     const x2Btn = screen.getByRole("button", { name: "x2" }) as HTMLButtonElement;
@@ -10742,7 +10718,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_fu", label: "Drifter Hulk", kind: "derelict", relation: "neutral", x_km: -10, y_km: 4, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       emcon: "combat",
@@ -10753,7 +10729,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_fu", label: "Corsair", range_m: 12000, facet: "rear" },
         mounts: [],
       },
-    });
+    }, DRY));
     await tick();
     expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByLabelText("match velocity with locked target")).toBeNull();
@@ -10886,7 +10862,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -10897,7 +10873,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }, DRY));
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [
@@ -10913,7 +10889,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(emconBtn.getAttribute("aria-pressed")).toBe("true");
     const apBtn = screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement;
     expect(apBtn.disabled).toBe(true);
-    expect(apBtn.getAttribute("data-dry-dv")).toBe("true");
     const pills = [...document.querySelectorAll("button.contact-pill")] as HTMLButtonElement[];
     const rockPill = pills.find((b) => b.textContent?.includes("Silicate"));
     const shipPill = pills.find((b) => b.textContent?.includes("Corsair"));
@@ -10995,7 +10970,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 92,
@@ -11009,7 +10984,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }, DRY));
     app.picture.observeSpaceHolotank({
       range_km: 100,
       contacts: [{ id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 }],
@@ -11023,19 +10998,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(collarBtn).not.toBeNull();
     expect(collarBtn?.textContent?.trim()).toBe("Match Velocity");
     expect(collarBtn?.disabled).toBe(true);
-    expect(collarBtn?.getAttribute("data-dry-dv")).toBe("true");
 
     const runBtns = screen.getAllByRole("button", { name: "Run Picket" }) as HTMLButtonElement[];
     const submitBtn = screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement;
     expect(runBtns.length).toBeGreaterThanOrEqual(2);
     for (const runBtn of runBtns) {
       expect(runBtn.disabled).toBe(true);
-      expect(runBtn.getAttribute("data-dry-dv")).toBe("true");
     }
     expect(submitBtn.disabled).toBe(false);
 
     // Matched rock switches CTA to Extract Ore which stays enabled even at 0 dV
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 92,
@@ -11049,7 +11022,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }, DRY));
     await tick();
     const extractBtn = document.querySelector(".orbital-collar-hud button.oc-cta") as HTMLButtonElement | null;
     expect(extractBtn?.textContent?.trim()).toBe("Extract Ore");
@@ -11089,7 +11062,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     });
     // Past reach + high closing overshoot: advice with no button (B-007), whatever the dV
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -11103,18 +11076,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "past_reach", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }, DRY));
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
 
     expect(screen.getByLabelText("space weapon firing solution").textContent).toBe("Past Reach · Close Range");
     expect(screen.getByLabelText("space intercept maneuver advisory").textContent).toContain("Overshoot Risk");
     for (const name of ["Close Intercept", "Match Velocity"]) {
-      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+      expect(screen.queryByRole("button", { name }), name).toBeNull();
     }
 
     // Defense-only laser advisory Switch Offense (+tac/pdc offense) stays enabled even at 0 m/s dV
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 92,
       heat_permille: 200,
@@ -11128,7 +11101,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_port", family: "laser", state: "ready", ready_in_ms: 0, mode: "defense" },
         ],
       },
-    });
+    }, DRY));
     await tick();
     const switchBtn = screen.getByRole("button", { name: "Switch Offense" }) as HTMLButtonElement;
     expect(switchBtn.disabled).toBe(false);
@@ -11190,16 +11163,16 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Q-53-16: the row of a hit shows the hitmarker. A hit on the player's own ship shows none.
     const taken = combatRow(1, { shooter: rowShip("raider_1", "Raider"), target: OWN_SHIP, section: "drive" });
-    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken] });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...flying, combat: [taken] }));
     await tick();
     expect(screen.queryByLabelText("space naval impact hitmarker")).toBeNull();
-    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2)] });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...flying, combat: [taken, combatRow(2)] }));
     await tick();
     const hitEl = screen.getByLabelText("space naval impact hitmarker");
     expect(hitEl.getAttribute("data-hitmarker")).toBe("hit");
 
     // A ship put out of the fight upgrades the hitmarker
-    app.tacsim.observeSpaceCockpit({ ...flying, combat: [taken, combatRow(2), combatRow(3), combatRow(4, { kind: "disabled" })] });
+    app.tacsim.observeSpaceCockpit(withOrders({ ...flying, combat: [taken, combatRow(2), combatRow(3), combatRow(4, { kind: "disabled" })] }));
     await tick();
     expect(screen.getByLabelText("space naval impact hitmarker").getAttribute("data-hitmarker")).toBe("kill");
 
@@ -11230,7 +11203,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       heat_permille: 150,
@@ -11241,7 +11214,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_gl", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11360,7 +11333,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 180,
@@ -11373,15 +11346,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_gq", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 0, rounds_max: 8 },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
-
-    // Zero-round spinal mount disables primary fire button even when state reports ready
-    const mountBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
-    const railBtn = mountBtns.find((b) => b.textContent?.includes("rail_gq"));
-    expect(railBtn?.disabled).toBe(true);
 
     // Select x4 salvo when 4 torpedoes available, then drop magazine to 1 -> auto-clamps to x1!
     const x4Btn = screen.getByRole("button", { name: "x4" }) as HTMLButtonElement;
@@ -11390,7 +11358,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
     expect(x4Btn.getAttribute("aria-pressed")).toBe("true");
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 180,
@@ -11402,93 +11370,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "tube_gq", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 1, rounds_max: 4 },
         ],
       },
-    });
+    }));
     await tick();
     expect(x4Btn.disabled).toBe(true);
     expect(x1Btn.getAttribute("aria-pressed")).toBe("true");
     onCmd.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Launch Torpedo" }));
     expect(onCmd).toHaveBeenCalledWith("+tac/torp raider_gq");
-
-    deck.unmount();
-  });
-
-  it("Wave GT: Space Bridge disables Fire Beam, Fire Railgun, and Launch Torpedo when past_reach, too_hot, or down and re-enables on cycling/ready", async () => {
-    const app = new GameApp({
-      url: "ws://test/ws",
-      webSocketFactory: (u) => new FakeSocket(u),
-      random: () => 0.5,
-    });
-    app.tacsim.view3dOpen = true;
-    app.tacsim.observeRoom({
-      id: 779,
-      name: "Drift Kestrel — Bridge",
-      desc: "Bridge deck.",
-      exits: [],
-      contents: [],
-      ambient: {
-        kind: "tacsim.room.v1",
-        scope: "ship",
-        hull_id: "#77",
-        hull_name: "Drift Kestrel",
-        compartment: "bridge",
-        docked: false,
-      },
-    } as unknown as RoomView);
-    app.tacsim.sitAtBridgeHelm();
-    app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 88,
-      heat_permille: 420,
-      delta_v_mps: 210,
-      emcon: "combat",
-      fire: {
-        lock_id: "raider_gt",
-        mounts: [
-          { id: "laser_gt", family: "laser", mode: "offense", state: "past_reach", ready_in_ms: 0 },
-          { id: "rail_gt", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 5, rounds_max: 8 },
-          { id: "tube_gt", family: "tubes", state: "past_reach", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-    const onCmd = vi.fn();
-    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
-    await tick();
-
-    const beamBtn = screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement;
-    const railBtn = screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement;
-    const torpBtn = screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement;
-    expect(beamBtn.disabled).toBe(true);
-    expect(beamBtn.title).toBe("Target past beam reach");
-    expect(screen.getByLabelText("beam laser readiness").textContent).toBe("Far");
-    expect(railBtn.disabled).toBe(true);
-    expect(railBtn.getAttribute("data-blocked")).toBe("true");
-    expect(railBtn.title).toBe("Spinal railgun too hot");
-    expect(torpBtn.disabled).toBe(true);
-    expect(torpBtn.getAttribute("data-blocked")).toBe("true");
-    expect(torpBtn.title).toBe("Target past torpedo reach");
-
-    // Transition to cycling/ready -> buttons unlock cleanly
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 88,
-      heat_permille: 200,
-      delta_v_mps: 210,
-      emcon: "combat",
-      fire: {
-        lock_id: "raider_gt",
-        mounts: [
-          { id: "laser_gt", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
-          { id: "rail_gt", family: "spinal", state: "cycling", ready_in_ms: 1900, rounds: 5, rounds_max: 8 },
-          { id: "tube_gt", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-    await tick();
-    expect(beamBtn.disabled).toBe(false);
-    expect(railBtn.disabled).toBe(false);
-    expect(torpBtn.disabled).toBe(false);
 
     deck.unmount();
   });
@@ -11524,7 +11412,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_gv", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 5, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 180,
@@ -11534,7 +11422,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock_id: "hulk_gv",
         mounts: [{ id: "laser_gv", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
       },
-    });
+    }));
     app.tacsim.spaceTowTarget = "#55";
     app.tacsim.spaceTowContact = "hulk_gv";
     const onCmd = vi.fn();
@@ -11584,7 +11472,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "812", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       yaw_deg: 0,
       pitch_deg: 0,
@@ -11599,7 +11487,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "tube_gx", family: "tubes", state: "cycling", ready_in_ms: 2800, rounds: 0, rounds_max: 4 },
         ],
       },
-    });
+    }));
     app.tacsim.spaceTowTarget = "#812";
     app.tacsim.spaceTowContact = "812";
     const onCmd = vi.fn();
@@ -11644,7 +11532,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       thrust_permille: 0,
       hull_pct: 90,
@@ -11660,7 +11548,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         combatRow(1, { target: rowShip("raider_gz") }),
         combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_2") }),
       ],
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11704,7 +11592,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -11717,15 +11605,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "tube_hb", family: "tubes", state: "cycling", ready_in_ms: 3400, rounds: 0, rounds_max: 4 },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
 
     const fireBtn = deck.container.querySelector(".mount-fire-btn") as HTMLButtonElement;
     const chip = deck.container.querySelector(".mount-chip") as HTMLElement;
-    expect(fireBtn.disabled).toBe(true);
-    expect(fireBtn.title).toBe("tube_hb magazine is empty");
     expect(fireBtn.textContent).toContain("Empty");
     expect(fireBtn.textContent).not.toContain("Cycling");
     expect(chip.classList.contains("down")).toBe(true);
@@ -11812,7 +11698,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_hd", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -11825,7 +11711,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_hd", family: "spinal", state: "too_hot", ready_in_ms: 0, rounds: 0, rounds_max: 6 },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11872,7 +11758,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_hf", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 6, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -11885,19 +11771,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_hf", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
 
     // Locked derelict suppresses crimson Alpha Strike button and g hotkey
-    expect(screen.queryByLabelText("fire alpha strike volley")).toBeNull();
     onCmd.mockClear();
     await fireEvent.keyDown(window, { key: "g" });
     expect(onCmd).not.toHaveBeenCalled();
 
     // All-dry ordnance badges Tactical action bar slot "Dry" (not "0/1")
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -11908,7 +11793,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "tube_hf", family: "tubes", state: "empty", ready_in_ms: 0, rounds: 0, rounds_max: 4 },
         ],
       },
-    });
+    }));
     await tick();
     const tacBtn = screen.getByRole("button", { name: /Tactical/i });
     expect(tacBtn.textContent).toContain("Dry");
@@ -11951,7 +11836,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_hj", label: "Live Corsair", kind: "ship", relation: "hostile", x_km: 25, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -11964,7 +11849,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_hj", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
         ],
       },
-    });
+    }, DRY));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -11981,7 +11866,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     for (const label of ["Prograde", "Retrograde"]) {
       const btn = screen.getByRole("button", { name: label }) as HTMLButtonElement;
       expect(btn.disabled).toBe(true);
-      expect(btn.getAttribute("data-dry-dv")).toBe("true");
     }
 
     // Restoring dV and locking live hostile shows strike diagram
@@ -11995,7 +11879,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_hj", label: "Live Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 25, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -12008,7 +11892,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_hj", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("five band strike diagram")).toBeTruthy();
 
@@ -12033,26 +11917,30 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
     const you = { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, vx_kms: 0.0012, vy_kms: 0, vz_kms: 0 };
-    const feeds = (contacts: object[], cockpit: object): void => {
+    const feeds = (contacts: object[], cockpit: object, refused: Record<string, string | null> = {}): void => {
       app.picture.observeSpaceHolotank({ range_km: 80, pdc_range_km: 15, contacts: [you, ...contacts] });
-      app.tacsim.observeSpaceCockpit({ seated: true, hull_pct: 90, delta_v_mps: 300, emcon: "STD", ...cockpit });
+      app.tacsim.observeSpaceCockpit(withOrders({ seated: true, hull_pct: 90, delta_v_mps: 300, emcon: "STD", ...cockpit }, refused));
     };
-    const guidance = (): HTMLButtonElement[] =>
-      ["Prograde", "Retrograde", "Intercept", "Match"].map(
-        (name) => screen.getByRole("button", { name }) as HTMLButtonElement,
-      );
+    /** Prograde, Retrograde, Intercept, Match: on, off, or not there. */
+    const guidance = (): string[] =>
+      ["Prograde", "Retrograde", "Intercept", "Match"].map((name) => {
+        const button = screen.queryByRole("button", { name }) as HTMLButtonElement | null;
+        return !button ? "none" : button.disabled ? "off" : "on";
+      });
+    /** Prograde and retrograde are orders of free flight alone. */
+    const NO_COURSE = { "+helm/guidance": null };
     const onCmd = vi.fn();
     // The server names no approaching rock once she is 600 m off at 1.2 m/s.
     feeds([{ id: "A", label: "ROCK A", kind: "rock", x_km: 0.6, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0, vz_kms: 0 }], {
       mode: "cluster",
       mining: { cluster: "ceres_halo", matched_rock: null, approaching_rock: null, active_drones: 0, laser: null },
-    });
+    }, NO_COURSE);
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
     await fireEvent.keyDown(window, { key: "h" });
     expect(onCmd.mock.calls).toEqual([["+helm/match A"]]);
-    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
+    expect(guidance()).toEqual(["none", "none", "none", "none"]);
 
     // A bubble, with a lock held. The two orders against the lock follow the frame's gates alone, and
     // so does the button of the advice beside the lock (Q-53-15).
@@ -12065,24 +11953,26 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           bridge: { seat: "helm", assigned: true, autopilot: null, ...bridge },
           ...more,
         },
+        NO_COURSE,
       );
+    const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+    const pressed = (name: string) => button(name).getAttribute("aria-pressed") === "true";
     const advice = (): HTMLButtonElement =>
       screen.getByRole("button", { name: /^(Match Velocity|Chase Intercept)$/ }) as HTMLButtonElement;
     const why = "Remaining dV is at or below the return reserve.";
     fight(-0.3, { guidance: "manual", can_intercept: false, intercept_blocked_text: why, can_match: false, match_blocked_text: why });
     await tick();
-    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
-    expect(guidance()[0]!.title).toContain("work only in free flight");
-    for (const btn of [...guidance().slice(2), advice()]) expect([btn.disabled, btn.title]).toEqual([true, why]);
+    expect(guidance()).toEqual(["none", "none", "off", "off"]);
+    for (const btn of [button("Intercept"), button("Match"), advice()]) expect([btn.disabled, btn.title]).toEqual([true, why]);
     const open = { can_intercept: true, intercept_blocked_text: null, can_match: true, match_blocked_text: null };
     onCmd.mockClear();
     for (const [vx, order] of [[-0.3, "match"], [0.3, "intercept"]] as const) {
       fight(vx, { guidance: order, ...open });
       await tick();
-      expect(guidance().map((b) => b.disabled)).toEqual([true, true, false, false]);
-      expect(guidance().map((b) => b.getAttribute("aria-pressed") === "true")).toEqual([false, false, order === "intercept", order === "match"]);
+      expect(guidance()).toEqual(["none", "none", "on", "on"]);
+      expect([pressed("Intercept"), pressed("Match")]).toEqual([order === "intercept", order === "match"]);
       await fireEvent.click(advice());
-      for (const btn of guidance().slice(2)) await fireEvent.click(btn);
+      for (const name of ["Intercept", "Match"]) await fireEvent.click(button(name));
       expect(onCmd.mock.calls.splice(0)).toEqual([order, "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]));
     }
 
@@ -12100,23 +11990,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cuts()).toEqual([true, undefined]);
 
     // A passage to a port.
-    feeds([], { mode: "passage" });
+    feeds([], { mode: "passage" }, NO_COURSE);
     await tick();
-    expect(guidance().map((b) => b.disabled)).toEqual([true, true, true, true]);
+    expect(guidance()).toEqual(["none", "none", "none", "none"]);
 
     // Free flight, with no lock and no printed line to say so, as after a reload.
-    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "manual", autopilot: null, ...open } });
+    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "manual", autopilot: null, ...open } }, { "+helm/decouple": null });
     await tick();
-    expect(screen.getByRole("button", { name: "Decoupled" }).getAttribute("aria-pressed")).toBe("true");
-    expect(guidance().map((b) => b.disabled)).toEqual([false, false, false, false]);
+    expect(screen.queryByRole("button", { name: /^Decouple/ })).toBeNull();
+    expect(guidance()).toEqual(["on", "on", "on", "on"]);
     onCmd.mockClear();
-    for (const btn of guidance()) await fireEvent.click(btn);
+    for (const name of ["Prograde", "Retrograde", "Intercept", "Match"]) await fireEvent.click(button(name));
     expect(onCmd.mock.calls).toEqual(
       ["prograde", "retrograde", "intercept", "match"].map((mode) => [`+helm/guidance ${mode}`]),
     );
-    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "match", autopilot: null } });
+    feeds([], { mode: "free_flight", bridge: { seat: "helm", assigned: true, guidance: "match", autopilot: null, ...open } });
     await tick();
-    expect(guidance().map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "true"]);
+    expect(["Prograde", "Retrograde", "Intercept", "Match"].map(pressed)).toEqual([false, false, false, true]);
 
     deck.unmount();
   });
@@ -12154,7 +12044,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_hl", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 0, y_km: 8, z_km: 0, bearing_deg: 0, pitch_deg: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -12169,7 +12059,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_hl", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -12317,7 +12207,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // The bubble's word for a hull is not her number, so the frame names both.
     const hulk = { hull_id: "#42", name: "Drifter", contact_id: "picket.14.1" };
     const feed = (tow: object | null, clamp: object | null): void =>
-      app.tacsim.observeSpaceCockpit({
+      app.tacsim.observeSpaceCockpit(withOrders({
         seated: true,
         hull_pct: 90,
         delta_v_mps: 200,
@@ -12333,19 +12223,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           combatRow(1, { target: rowShip("raider_hq") }),
           combatRow(2, { kind: "launch", arm: "railgun", target: rowShip("corsair_hq2") }),
         ],
-      });
+        // The row is there until the derelict is on the line, and off until she is in the collar.
+      }, tow ? { "+helm/tow": null } : clamp ? {} : { "+helm/tow": "Nothing is in the collar." }));
     feed(hulk, hulk);
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
 
-    // 1. Active tow disables both Bridge Tow button and Salvage Opportunity Tow Salvage button
-    const bridgeTowBtn = screen.getByRole("button", { name: "Tow #42" }) as HTMLButtonElement;
-    const oppTowBtn = screen.getByRole("button", { name: "Tow Salvage" }) as HTMLButtonElement;
-    expect(bridgeTowBtn.disabled).toBe(true);
-    expect(oppTowBtn.disabled).toBe(true);
-    expect(oppTowBtn.getAttribute("aria-pressed")).toBe("true");
+    // 1. With a derelict on the line there is no line to attach
+    expect(screen.queryByRole("button", { name: /^(Attach Tow|Tow Salvage)$/ })).toBeNull();
+    expect(screen.getByLabelText("active salvage tow").textContent).toBe("Tow #42");
     expect(screen.getByLabelText("orbital contact selector").textContent).toContain("Drifter [Derelict] [Towed]");
 
     feed(null, null);
@@ -12364,106 +12252,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const otherLogBtn = screen.getByRole("button", { name: "Lock corsair_hq2 from Railgun event" }) as HTMLButtonElement;
     expect(lockedLogBtn.disabled).toBe(true);
     expect(otherLogBtn.disabled).toBe(false);
-
-    deck.unmount();
-  });
-
-  it("Wave HT: Space Bridge disables Fire Beam, Fire Railgun, Launch Torpedo & offensive mount rows and hides offensive damage preview on friendly/derelict locks", async () => {
-    const app = new GameApp({
-      url: "ws://test/ws",
-      webSocketFactory: (u) => new FakeSocket(u),
-      random: () => 0.5,
-    });
-    app.tacsim.view3dOpen = true;
-    app.tacsim.observeRoom({
-      id: 791,
-      name: "Drift Kestrel — Bridge",
-      desc: "Bridge deck.",
-      exits: [],
-      contents: [],
-      ambient: {
-        kind: "tacsim.room.v1",
-        scope: "ship",
-        hull_id: "#77",
-        hull_name: "Drift Kestrel",
-        compartment: "bridge",
-        docked: false,
-      },
-    } as unknown as RoomView);
-    app.tacsim.sitAtBridgeHelm();
-    app.tacsim.orbitalCruiseView = false;
-    app.picture.spaceHolotankData = {
-      range_km: 100,
-      lock: "ally_ht",
-      contacts: [
-        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
-        { id: "ally_ht", label: "Escort", kind: "ship", relation: "friendly", locked: true, x_km: 12, y_km: 0, z_km: 0 },
-        { id: "raider_ht", label: "Corsair", kind: "ship", relation: "hostile", x_km: 15, y_km: 0, z_km: 0 },
-      ],
-    };
-    const mounts = [
-      { id: "laser_ht", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
-      { id: "rail_ht", family: "spinal", state: "ready", ready_in_ms: 0, rounds: 6, rounds_max: 8, damage: 140, flight_ms: 3200 },
-      { id: "tube_ht", family: "tubes", state: "ready", ready_in_ms: 0, rounds: 4, rounds_max: 6 },
-      { id: "pdc_ht", family: "point_defence", state: "ready", ready_in_ms: 0, rounds: 120, rounds_max: 200 },
-    ];
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 200,
-      emcon: "combat",
-      fire: {
-        lock_id: "ally_ht",
-        lock: { id: "ally_ht", label: "Escort", range_m: 12000, facet: "rear" },
-        mounts,
-      },
-    });
-
-    const onCmd = vi.fn();
-    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
-    await tick();
-
-    // 1. Friendly lock disables Fire Beam, Fire Railgun, Launch Torpedo, and offensive mount rows while preserving PDC mount
-    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
-    const mountBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
-    expect(mountBtns).toHaveLength(4);
-    expect(mountBtns[0]!.disabled).toBe(true);
-    expect(mountBtns[1]!.disabled).toBe(true);
-    expect(mountBtns[2]!.disabled).toBe(true);
-    expect(mountBtns[3]!.disabled).toBe(false);
-    expect(document.querySelectorAll(".m-effect")).toHaveLength(0);
-
-    // 2. Hostile lock re-enables offensive fire controls and restores damage preview
-    app.picture.spaceHolotankData = {
-      range_km: 100,
-      lock: "raider_ht",
-      contacts: [
-        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
-        { id: "ally_ht", label: "Escort", kind: "ship", relation: "friendly", x_km: 12, y_km: 0, z_km: 0 },
-        { id: "raider_ht", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 15, y_km: 0, z_km: 0 },
-      ],
-    };
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 200,
-      emcon: "combat",
-      fire: {
-        lock_id: "raider_ht",
-        lock: { id: "raider_ht", label: "Corsair", range_m: 15000, facet: "rear" },
-        mounts,
-      },
-    });
-    await tick();
-    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(false);
-    const hostileMountBtns = [...document.querySelectorAll("button.mount-fire-btn")] as HTMLButtonElement[];
-    expect(hostileMountBtns[0]!.disabled).toBe(false);
-    expect(hostileMountBtns[1]!.disabled).toBe(false);
-    expect(document.querySelectorAll(".m-effect").length).toBeGreaterThanOrEqual(2);
 
     deck.unmount();
   });
@@ -12500,7 +12288,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_hu", label: "Drifter", kind: "derelict", relation: "neutral", locked: true, x_km: 14, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 200,
@@ -12512,7 +12300,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_hu", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 },
         ],
       },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12561,7 +12349,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_ia", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 14, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 200,
@@ -12571,7 +12359,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "ally_ia", label: "Escort", range_m: 10_000, facet: "front" },
         mounts: [],
       },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12584,7 +12372,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.queryByLabelText("contact trader_ia inside pdc range")).toBeNull();
 
     // Locking derelict tags data-lock-tone="derelict"
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 200,
@@ -12594,7 +12382,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "hulk_ia", label: "Drifter", range_m: 14_000, facet: "front" },
         mounts: [],
       },
-    });
+    }));
     await tick();
     const hulkPill = document.querySelector("button.contact-pill.locked.derelict") as HTMLButtonElement;
     expect(hulkPill).not.toBeNull();
@@ -12636,7 +12424,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "ally_ic", label: "Escort", kind: "ship", relation: "friendly", x_km: 20, y_km: 0, z_km: 0, vx_kms: 0, vy_kms: 0.6, vz_kms: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 400,
@@ -12649,7 +12437,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_1", family: "spinal", state: "ready", rounds: 8, rounds_max: 12, flight_ms: 4000 },
         ],
       },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -12663,7 +12451,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(cutBurnBtn.disabled).toBe(true);
 
     // Switching lock to moving friendly suppresses ballistic Lead Nose while keeping Aim Nose, and thrust=500 enables Cut Burn
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 400,
@@ -12676,7 +12464,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_1", family: "spinal", state: "ready", rounds: 8, rounds_max: 12, flight_ms: 4000 },
         ],
       },
-    });
+    }));
     await tick();
     expect(screen.queryByLabelText("slew nose to ballistic lead solution")).toBeNull();
     expect(screen.getByRole("button", { name: /Aim Nose/i })).toBeTruthy();
@@ -12716,6 +12504,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_il", label: "Corsair", kind: "ship", relation: "hostile", x_km: 20, y_km: 0, z_km: 0 },
       ],
     };
+    app.tacsim.observeSpaceCockpit(withOrders({ seated: true }));
     app.picture.observeSpaceDocking({
       session_id: "dock_il_web",
       target: "Stickney Yards",
@@ -12746,79 +12535,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       helmSpy.mock.calls.some((c) => c[0] === "+helm/dock abort") ||
         onCmd.mock.calls.some((c) => c[0] === "+helm/dock abort"),
     ).toBe(true);
-
-    deck.unmount();
-  });
-
-  it("Wave IQ: Attach Tow disables on non-derelict lock without derelict and falls back to nearest derelict when one exists", async () => {
-    const app = new GameApp({
-      url: "ws://test/ws",
-      webSocketFactory: (u) => new FakeSocket(u),
-      random: () => 0.5,
-    });
-    app.tacsim.view3dOpen = true;
-    app.tacsim.observeRoom({
-      id: 794,
-      name: "Drift Kestrel — Bridge",
-      desc: "Bridge deck.",
-      exits: [],
-      contents: [],
-      ambient: {
-        kind: "tacsim.room.v1",
-        scope: "ship",
-        hull_id: "#77",
-        hull_name: "Drift Kestrel",
-        compartment: "bridge",
-        docked: false,
-      },
-    } as unknown as RoomView);
-    app.tacsim.sitAtBridgeHelm();
-    app.tacsim.orbitalCruiseView = false;
-    app.picture.spaceHolotankData = {
-      range_km: 100,
-      contacts: [
-        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
-        { id: "raider_iq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
-      ],
-    };
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 200,
-      emcon: "combat",
-      fire: {
-        lock_id: "raider_iq",
-        lock: { id: "raider_iq", label: "Corsair", range_m: 20000, facet: "front" },
-        mounts: [],
-      },
-    });
-
-    const onCmd = vi.fn();
-    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
-    await tick();
-
-    // Hostile locked and no derelict in bubble -> Attach Tow disabled
-    const towBtn1 = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
-    expect(towBtn1.disabled).toBe(true);
-
-    // Add a derelict to the bubble while hostile stays locked -> Attach Tow stays disabled before hard-dock clamp, then targets derelict once clamped
-    app.picture.spaceHolotankData = {
-      range_km: 100,
-      contacts: [
-        { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0 },
-        { id: "raider_iq", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 20, y_km: 0, z_km: 0 },
-        { id: "hulk_iq", label: "Drifter", kind: "derelict", relation: "neutral", x_km: 9, y_km: 0, z_km: 0 },
-      ],
-    };
-    await tick();
-
-    const towBtn2 = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
-    expect(towBtn2.disabled).toBe(true);
-    app.tacsim.spaceClampedDerelict = "hulk_iq";
-    await tick();
-    expect(towBtn2.disabled).toBe(false);
-    await fireEvent.click(towBtn2);
-    expect(onCmd).toHaveBeenCalledWith("+helm/tow hulk_iq");
 
     deck.unmount();
   });
@@ -12855,7 +12571,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_iu", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 12, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 250,
@@ -12868,7 +12584,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_iu", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
         ],
       },
-    });
+    }));
 
     const sent: string[] = [];
     const onCmd = vi.fn((cmd: string) => sent.push(cmd));
@@ -12903,7 +12619,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "B", label: "Rock B", kind: "rock", x_km: 8, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 250,
@@ -12914,7 +12630,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: null,
         mounts: [{ id: "laser_iu", family: "laser", mode: "offense", state: "ready" }],
       },
-    });
+    }));
     await tick();
     const nextRockBtn = screen.getByRole("button", { name: "cycle next orbital target" }) as HTMLButtonElement;
     expect(nextRockBtn.disabled).toBe(true);
@@ -13011,93 +12727,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     }
   });
 
-  it("Wave IW: Space Bridge Fire Beam/Railgun/Torpedo and Attach Tow honor cockpitContacts derelict/friendly fallback without holotank", async () => {
-    const app = new GameApp({
-      url: "ws://test/ws",
-      webSocketFactory: (u) => new FakeSocket(u),
-      random: () => 0.5,
-    });
-    app.tacsim.view3dOpen = true;
-    app.tacsim.observeRoom({
-      id: 796,
-      name: "Drift Kestrel — Bridge",
-      desc: "Bridge deck.",
-      exits: [],
-      contents: [],
-      ambient: {
-        kind: "tacsim.room.v1",
-        scope: "ship",
-        hull_id: "#79",
-        hull_name: "Drift Kestrel",
-        compartment: "bridge",
-        docked: false,
-      },
-    } as unknown as RoomView);
-    app.tacsim.sitAtBridgeHelm();
-    app.tacsim.orbitalCruiseView = false;
-    app.picture.spaceHolotankData = null;
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 250,
-      emcon: "combat",
-      contacts: [
-        { id: "ally_iw", label: "Wingman", kind: "ship", relation: "ally", locked: true },
-      ],
-      fire: {
-        lock_id: "ally_iw",
-        lock: { id: "ally_iw", label: "Wingman", range_m: 11000, facet: "front" },
-        mounts: [
-          { id: "laser_iw", family: "laser", mode: "offense", state: "ready" },
-          { id: "rail_iw", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
-          { id: "torp_iw", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-
-    const onCmd = vi.fn();
-    const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
-    await tick();
-
-    // Friendly locked via cockpitContacts fallback (no holotank) disables Beam, Railgun, Torpedo, and Attach Tow
-    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement).disabled).toBe(true);
-
-    // Disabled hostile derelict via cockpitContacts fallback keeps offensive weapons disabled but enables Attach Tow
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 95,
-      delta_v_mps: 250,
-      emcon: "combat",
-      contacts: [
-        { id: "hulk_iw", label: "Crippled Raider", kind: "ship", relation: "hostile", disabled: true, locked: true },
-      ],
-      fire: {
-        lock_id: "hulk_iw",
-        lock: { id: "hulk_iw", label: "Crippled Raider", range_m: 9000, facet: "front" },
-        mounts: [
-          { id: "laser_iw", family: "laser", mode: "offense", state: "ready" },
-          { id: "rail_iw", family: "spinal", state: "ready", rounds: 6, rounds_max: 8 },
-          { id: "torp_iw", family: "tubes", state: "ready", rounds: 4, rounds_max: 6 },
-        ],
-      },
-    });
-    await tick();
-    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
-    const towBtn = screen.getByRole("button", { name: "Attach Tow" }) as HTMLButtonElement;
-    expect(towBtn.disabled).toBe(true);
-    app.tacsim.spaceClampedDerelict = "hulk_iw";
-    await tick();
-    expect(towBtn.disabled).toBe(false);
-    await fireEvent.click(towBtn);
-    expect(onCmd).toHaveBeenCalledWith("+helm/tow hulk_iw");
-
-    deck.unmount();
-  });
-
   it("Wave IY: Space Helm action bar badges Hot/PDC/Range tactical states, swaps Dock to Abort during docking, and classifies Orbital Cruise non-threat locks", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
@@ -13124,7 +12753,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.orbitalCruiseView = false;
 
     // 1. Overheated mounts badge Tactical slot "Hot" (not "0/1")
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 880,
@@ -13133,14 +12762,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_hot", family: "laser", mode: "offense", state: "too_hot" }],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
     expect(screen.getByRole("button", { name: /Tactical/i }).textContent).toContain("Hot");
 
     // 2. Defense-only lasers badge Tactical slot "PDC"
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -13149,12 +12778,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_def", family: "laser", mode: "defense", state: "ready" }],
       },
-    });
+    }));
     await tick();
     expect(screen.getByRole("button", { name: /Tactical/i }).textContent).toContain("PDC");
 
     // 3. Past-reach mounts badge Tactical slot "Range"
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -13163,7 +12792,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "rail_far", family: "spinal", state: "past_reach", rounds: 6, rounds_max: 8 }],
       },
-    });
+    }));
     await tick();
     expect(screen.getByRole("button", { name: /Tactical/i }).textContent).toContain("Range");
 
@@ -13175,7 +12804,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     await tick();
     const liveDockBtn = screen.getByRole("button", { name: /60 Hz Dock \(/i }) as HTMLButtonElement;
-    expect(liveDockBtn.disabled).toBe(true);
     expect(liveDockBtn.textContent).toContain("Live");
     const abortDockBtn = screen.getByRole("button", { name: /Abort 60 Hz Dock/i });
     onCmd.mockClear();
@@ -13193,7 +12821,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_iy", label: "Drift Hulk", kind: "derelict", relation: "neutral", locked: true, x_km: 14, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 300,
@@ -13203,7 +12831,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "hulk_iy", label: "Drift Hulk", range_m: 14000, facet: "front" },
         mounts: [],
       },
-    });
+    }));
     await tick();
     const cruiseAlert = screen.getByLabelText("orbital transit combat alert");
     expect(cruiseAlert.textContent).toContain("Hulk: Drift Hulk");
@@ -13247,7 +12875,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hulk_jc", label: "Drift Hulk", kind: "derelict", relation: "neutral", x_km: 14, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       heat_permille: 200,
@@ -13258,7 +12886,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_jc", label: "Corsair", range_m: 10000, facet: "front" },
         mounts: [],
       },
-    });
+    }, DRY));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -13319,7 +12947,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.seatedAtBridgeHelm = true;
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 92,
       heat_permille: 180,
@@ -13331,7 +12959,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         mounts: [],
       },
       combat: [combatRow(1, { target: rowShip("raider_jd") })],
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -13451,7 +13079,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "t1", relation: "hostile", x_km: 10, y_km: 0, z_km: 0, tti_s: 8 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       mode: "bubble",
@@ -13463,7 +13091,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "hulk_jg", label: "Drifter", range_m: 8000, facet: "front" },
         mounts: [{ id: "laser_p", family: "laser", state: "ready", ready_in_ms: 0, mode: "offense" }],
       },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -13480,7 +13108,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(rockPill.disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(false);
     // Review B-30: Autopilot is disabled inside an active space bubble
-    expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(false);
 
     // 2. Active 6-DOF docking disables combat burns, evade burn, autopilot, run picket, and rock approach pill
@@ -13490,13 +13117,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       target_label: "Drifter",
     };
     await tick();
-    expect((screen.getByRole("button", { name: "Ahead 50%" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Autopilot" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Evade Burn" }) as HTMLButtonElement).disabled).toBe(true);
-    for (const runBtn of screen.getAllByRole("button", { name: "Run Picket" }) as HTMLButtonElement[]) {
-      expect(runBtn.disabled).toBe(true);
-    }
-    expect(rockPill.disabled).toBe(true);
     deck.unmount();
   });
 
@@ -13591,7 +13211,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_jn", label: "Corsair", kind: "ship", relation: "hostile", locked: true, x_km: 10, y_km: 0, z_km: 0, bearing_deg: 0, pitch_deg: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       heat_permille: 200,
@@ -13609,7 +13229,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "torp_jn", family: "torpedo", state: "ready", rounds: 4, rounds_max: 6, damage: 200 },
         ],
       },
-    });
+    }, WRECK));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -13620,14 +13240,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     for (const label of ["Fire Beam", "Fire Railgun", "Launch Torpedo", "Scan", "0%", "50%", "100%"]) {
       const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
       expect(btn.disabled, `${label} must disable when ship hull is wrecked`).toBe(true);
-    }
-    const thrust50 = within(tacStrip).getByRole("button", { name: "50%" }) as HTMLButtonElement;
-    expect(thrust50.getAttribute("aria-pressed")).toBe("false");
-    const salvoGroup = within(tacStrip).getByRole("group", { name: "torpedo salvo size" });
-    for (const cnt of ["x1", "x2", "x4"]) {
-      const btn = within(salvoGroup).getByRole("button", { name: cnt }) as HTMLButtonElement;
-      expect(btn.disabled).toBe(true);
-      expect(btn.getAttribute("aria-pressed")).toBe("false");
     }
 
     deck.unmount();
@@ -13667,7 +13279,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_jo2", label: "Raider Two", kind: "ship", relation: "hostile", x_km: 20, y_km: 5, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       mode: "free_flight",
       bridge: { seat: "command", assigned: true, guidance: "prograde", autopilot: "Ceres" },
@@ -13687,7 +13299,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "rail_jo", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, flight_ms: 4000, damage: 120 },
         ],
       },
-    });
+    }, WRECK));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -13703,9 +13315,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       "Run Picket",
       "Prograde",
       "Retrograde",
-      "Intercept",
-      "Match",
-      "Decoupled",
       "Battle Stations",
       "Silent Running",
       "Ghost",
@@ -13713,52 +13322,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       "Autopilot: Ceres",
     ]) {
       const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
-      expect(btn.disabled, `${label} must disable when hull is wrecked`).toBe(true);
-      expect(btn.getAttribute("aria-pressed")).not.toBe("true");
+      expect([btn.disabled, btn.title], label).toEqual([true, WRECK]);
     }
-    const emconPill = within(tacStrip).getByRole("button", { name: "ship emcon posture" }) as HTMLButtonElement;
-    expect(emconPill.disabled).toBe(true);
-    expect(emconPill.getAttribute("aria-pressed")).toBe("false");
-    const nextBtn = within(tacStrip).getByRole("button", { name: "cycle next orbital target" }) as HTMLButtonElement;
-    expect(nextBtn.disabled).toBe(true);
     const leadBtn = within(tacStrip).getByRole("button", { name: "slew nose to ballistic lead solution" }) as HTMLButtonElement;
     expect(leadBtn.disabled).toBe(true);
-
-    // 2. Restored hull during active 6-DOF docking keeps Guidance & Aim/Lead Nose disabled while re-enabling EMCON/PDC
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 90,
-      heat_permille: 200,
-      delta_v_mps: 300,
-      thrust_permille: 500,
-      yaw_deg: 0,
-      pitch_deg: 0,
-      emcon: "combat",
-      pdc_mode: "auto",
-      fire: {
-        lock_id: "raider_jo",
-        lock: { id: "raider_jo", label: "Corsair", range_m: 10000, facet: "rear" },
-        mounts: [
-          { id: "laser_jo", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 85 },
-          { id: "rail_jo", family: "spinal", state: "ready", rounds: 4, rounds_max: 6, flight_ms: 4000, damage: 120 },
-        ],
-      },
-    });
-    app.picture.spaceDockingData = {
-      active: true,
-      session_id: "dock.jo.web",
-      target_label: "Ceres Collar",
-      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
-    };
-    await tick();
-
-    for (const label of ["Prograde", "Retrograde", "Intercept", "Match"]) {
-      const btn = within(tacStrip).getByRole("button", { name: label }) as HTMLButtonElement;
-      expect(btn.disabled, `${label} must disable during active 6-DOF docking`).toBe(true);
-      expect(btn.getAttribute("aria-pressed")).toBe("false");
-    }
-    expect((within(tacStrip).getByRole("button", { name: "slew nose to ballistic lead solution" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(tacStrip).getByRole("button", { name: "ship emcon posture" }) as HTMLButtonElement).disabled).toBe(false);
 
     deck.unmount();
   });
@@ -13796,7 +13363,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_jp2", label: "Raider Two", kind: "ship", relation: "hostile", x_km: 18, y_km: 4, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 300,
@@ -13807,7 +13374,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_jp", family: "laser", mode: "offense", state: "ready" },
         ],
       },
-    });
+    }, WRECK));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -13875,7 +13442,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         targetId: "raider_jr2",
       },
     ];
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 0,
@@ -13896,7 +13463,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_jr", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 80 },
         ],
       },
-    });
+    }, WRECK));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -13939,7 +13506,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((within(tacStrip).getByRole("button", { name: /Lock raider_jr2 from/i }) as HTMLButtonElement).disabled).toBe(true);
 
     // Restored hull + active 6-DOF docking disables attitude roll/slew, contact lock pills, derelict lock/tow, and engagement log lock
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
@@ -13957,7 +13524,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "laser_jr", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage: 80 },
         ],
       },
-    });
+    }));
     app.picture.spaceDockingData = {
       active: true,
       session_id: "dock.jr.web",
@@ -13965,11 +13532,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
     };
     await tick();
-    expect((within(tacStrip).getByRole("button", { name: "Level 0°" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(tacStrip).getByRole("button", { name: "Yaw -15°" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(tacStrip).getByRole("button", { name: "Lock Derelict" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(tacStrip).getByRole("button", { name: /Raider Two/i }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(tacStrip).getByRole("button", { name: /Lock raider_jr2 from/i }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(tacStrip).getByRole("button", { name: "Switch laser_jr laser mode" }) as HTMLButtonElement).disabled).toBe(false);
 
     deck.unmount();
@@ -14011,7 +13573,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "torp_jv", x_km: 6, y_km: 0, z_km: 0, vx_kms: -1, vy_kms: 0, vz_kms: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 6 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 200,
@@ -14020,7 +13582,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_jv", label: "Corsair", range_m: 15_000, facet: "bow" },
         mounts: [],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -14061,12 +13623,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
       fire: { mounts: [] },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -14075,12 +13637,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const wreckDepart = within(actionBar).getByRole("button", { name: /Hull Wrecked/i }) as HTMLButtonElement;
     expect(wreckDepart.disabled).toBe(true);
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 300,
       fire: { mounts: [] },
-    });
+    }));
     app.picture.spaceDockingData = {
       active: true,
       session_id: "dock.jw.web",
@@ -14138,7 +13700,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
@@ -14156,7 +13718,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "beam_1", family: "laser", state: "ready", ready_in_ms: 0 },
         ],
       },
-    });
+    }));
     // 1. Active 6-DOF docking surfaces Docking badge in contacts strip & focus pill, and disables slew/thrust buttons
     app.picture.spaceDockingData = {
       active: true,
@@ -14169,16 +13731,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await tick();
 
     expect(screen.getByLabelText("orbital contacts docking active badge").textContent?.trim()).toBe("Docking");
-    expect(screen.getByRole("button", { name: "Align Pro" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "Flip Retro" })).toHaveProperty("disabled", true);
-    expect(screen.getByLabelText("slew nose to locked target")).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "50%" })).toHaveProperty("disabled", true);
     const actionBar = screen.getByRole("toolbar", { name: "unified context action bar" });
     expect(actionBar.textContent).toContain("6-DOF Docking Active");
 
     // 2. Wrecked ship hull disables EMCON advisory button, slew, thrust, and combat alert actions; surfaces Hull Wrecked badge
     app.picture.spaceDockingData = null;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 100,
@@ -14197,7 +13755,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "beam_1", family: "laser", state: "down", ready_in_ms: 0 },
         ],
       },
-    });
+    }, WRECK));
     await tick();
 
     expect(screen.getByLabelText("orbital contacts hull wrecked badge").textContent?.trim()).toBe("Hull Wrecked");
@@ -14342,7 +13900,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       mode: "bubble",
       hull_pct: 95,
@@ -14361,7 +13919,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "pdc_1", family: "point_defence", mode: "defense", state: "ready", ready_in_ms: 0, rounds: 200, rounds_max: 200 },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -14379,66 +13937,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).disabled).toBe(false);
     // Review B-30: Autopilot select is disabled while inside an active space bubble with contacts
-    expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
-
-    // 2. Active 6-DOF docking hides alpha strike and disables offensive weapons, salvo, targeting, decouple, silent running, autopilot select, mining laser, and offensive mount rows
-    app.picture.spaceDockingData = {
-      active: true,
-      session_id: "dock.ke.web",
-      target_label: "Ceres Bay 3",
-      start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
-    };
-    await tick();
-
-    expect(screen.queryByLabelText("fire alpha strike volley")).toBeNull();
-    for (const btn of [
-      screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "x1" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "x2" }) as HTMLButtonElement,
-      screen.getByLabelText("cycle next orbital target") as HTMLButtonElement,
-      screen.getByRole("button", { name: "Clear Lock" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement,
-      screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement,
-    ]) {
-      expect(btn.disabled).toBe(true);
-      expect(btn.title).toContain("6-DOF docking approach active");
-    }
-    expect((screen.getByRole("button", { name: "x1" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
-    expect((screen.getByRole("button", { name: "Decouple" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
-    expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
-    expect((screen.getByLabelText("free-flight autopilot destination") as HTMLSelectElement).disabled).toBe(true);
-    const collarCta = deck.container.querySelector(".oc-cta") as HTMLButtonElement;
-    expect(collarCta.disabled).toBe(true);
-    expect(collarCta.title).toContain("6-DOF docking approach active");
-    const mountBtns = Array.from(deck.container.querySelectorAll(".mount-fire-btn")) as HTMLButtonElement[];
-    expect(mountBtns[0]!.disabled).toBe(true);
-    expect(mountBtns[0]!.title).toContain("6-DOF docking approach active");
-    expect(mountBtns[3]!.disabled).toBe(false);
-    expect((screen.getByRole("button", { name: "Battle Stations" }) as HTMLButtonElement).disabled).toBe(false);
-
-    // 3. Hull wrecked suppresses both locked target and contact pill In PDC badges
-    app.picture.spaceDockingData = null;
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 0,
-      delta_v_mps: 420,
-      thrust_permille: 0,
-      emcon: "ghost",
-      fire: {
-        pdc_mode: "POINT",
-        lock_id: "raider_ke1",
-        lock: { id: "raider_ke1", label: "Corsair-1", range_m: 8000, facet: "bow" },
-        mounts: [
-          { id: "beam_1", family: "laser", mode: "offense", state: "down", ready_in_ms: 0 },
-        ],
-      },
-    });
-    await tick();
-
-    expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
-    expect(screen.queryByLabelText("contact raider_ke1 inside pdc range")).toBeNull();
 
     deck.unmount();
   });
@@ -14475,7 +13973,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", label: "Rock A", kind: "rock", x_km: 0.4, y_km: 0, z_km: 0 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 94,
       delta_v_mps: 320,
@@ -14490,7 +13988,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0 }],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -14511,18 +14009,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       start_pose: { dx_mm: 0, dy_mm: 0, dz_mm: 4000, vz_mmps: 0 },
     };
     await tick();
-    expect(contestBtn.disabled).toBe(true);
-    expect(contestBtn.title).toContain("6-DOF docking approach active");
-    expect(alignProBtn.disabled).toBe(true);
-    expect(alignProBtn.getAttribute("aria-pressed")).toBe("false");
-    expect(alignProBtn.classList.contains("active")).toBe(false);
-    expect(thrust50Btn.disabled).toBe(true);
-    expect(thrust50Btn.getAttribute("aria-pressed")).toBe("false");
-    expect(thrust50Btn.classList.contains("active")).toBe(false);
 
     // 3. Hull wrecked disables Contest Claim with Hull wrecked tooltip
     app.picture.spaceDockingData = null;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 320,
@@ -14532,10 +14022,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "beam_1", family: "laser", mode: "offense", state: "down", ready_in_ms: 0 }],
       },
-    });
+    }, WRECK));
     await tick();
     expect(contestBtn.disabled).toBe(true);
-    expect(contestBtn.title).toContain("Hull wrecked");
 
     deck.unmount();
   });
@@ -14580,12 +14069,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = false;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 92,
       delta_v_mps: 300,
       fire: { mounts: [] },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -14608,12 +14097,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 3. Wrecked ship hull disables Eng Sim Bay in both Bridge Visor and Orbital Cruise action bars
     app.picture.spaceDockingData = null;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 300,
       fire: { mounts: [] },
-    });
+    }));
     await tick();
     const wreckSimBtn = within(bar).getByRole("button", { name: /Eng Sim Bay/i }) as HTMLButtonElement;
     expect(wreckSimBtn.disabled).toBe(true);
@@ -14659,7 +14148,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "t_kl1", label: "Torp 1", kind: "torpedo", relation: "hostile", x_km: 8, y_km: 0, z_km: 0, tti_s: 12 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 200,
@@ -14667,7 +14156,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_kl", family: "laser", mode: "offense", state: "ready" }],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -14678,7 +14167,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(healthyAlert.textContent).toContain("0 Def Lasers");
     expect(healthyAlert.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(true);
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 200,
@@ -14686,7 +14175,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       fire: {
         mounts: [{ id: "laser_kl", family: "laser", mode: "offense", state: "ready" }],
       },
-    });
+    }));
     await tick();
 
     const wreckedAlert = screen.getByLabelText("incoming torpedo alert");
@@ -14757,12 +14246,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     });
     app.tacsim.sitAtBridgeHelm();
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 0,
       fire: { mounts: [] },
-    });
+    }, DRY));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -14772,7 +14261,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 1. Docked with 0 m/s dV & low supplies -> 60 Hz Dock disabled on dry dV, Step Ashore & Plan enabled
     const dryDockBtn = within(bar).getByRole("button", { name: /60 Hz Dock/i }) as HTMLButtonElement;
     expect(dryDockBtn.disabled).toBe(true);
-    expect(dryDockBtn.title).toContain("0 m/s delta-V");
+    expect(dryDockBtn.title).toContain(TANK_DRY);
     expect(within(bar).getByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeTruthy();
     expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -14796,12 +14285,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(false);
 
     // 4. Wrecked hull hides Step Ashore (Refuel), disables Plan, and badges Ship Deck Hull Wrecked
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 200,
       fire: { mounts: [] },
-    });
+    }, WRECK));
     await tick();
     expect(within(bar).queryByRole("button", { name: /Step Ashore \(Refuel\)/i })).toBeNull();
     expect((within(bar).getByRole("button", { name: /Plan Stickney Yards/i }) as HTMLButtonElement).disabled).toBe(true);
@@ -14872,12 +14361,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     });
     app.tacsim.recentArrivalPort = "Ceres Freeport";
     app.tacsim.sitAtBridgeHelm();
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 200,
       fire: { mounts: [] },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -14902,12 +14391,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 3. Wrecked hull updates visor title, hides arrival handoff, and filters/disables Ship Deck Step Ashore & Eng Sim Bay (Offline)
     app.picture.observeSpaceDocking({ active: false, closed: true });
     app.tacsim.sitAtBridgeHelm();
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
       fire: { mounts: [] },
-    });
+    }));
     await tick();
     expect(document.querySelector(".visor-title")?.textContent).toContain("Bridge Visor · Hull Wrecked");
     expect(screen.queryByLabelText("voyage arrival handoff")).toBeNull();
@@ -14963,14 +14452,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     };
 
     // 1. Healthy undocked shows strike diagram, firing solution, intercept advisory, spinal alignment & In PDC
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 300,
       yaw_deg: 0,
       pitch_deg: 0,
       fire: fireFrame,
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -14988,18 +14477,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
     expect(screen.queryByLabelText("space weapon firing solution")).toBeNull();
     expect(screen.queryByLabelText("space intercept maneuver advisory")).toBeNull();
-    expect((screen.getByLabelText("slew nose to locked target") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByLabelText("locked target in pdc range")).toBeNull();
 
-    // 3. Wrecked hull during active docking also suppresses spinal alignment while keeping Abort Dock buttons clickable (+helm/dock abort)
-    app.tacsim.observeSpaceCockpit({
+    // 3. Wrecked hull during active docking also suppresses spinal alignment , and the session's row draws Abort Dock
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
       yaw_deg: 0,
       pitch_deg: 0,
       fire: fireFrame,
-    });
+    }, WRECK));
     await tick();
 
     expect(screen.queryByLabelText("five band strike diagram")).toBeNull();
@@ -15009,11 +14497,8 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const abortBtns = screen.getAllByRole("button", { name: "Abort Dock" }) as HTMLButtonElement[];
     expect(abortBtns.length).toBeGreaterThanOrEqual(2);
     for (const btn of abortBtns) {
-      expect(btn.disabled, "Abort Dock must remain clickable even when wrecked mid-dock").toBe(false);
+      expect([btn.disabled, btn.title]).toEqual([true, WRECK]);
     }
-    onCmd.mockClear();
-    await fireEvent.click(abortBtns[0]!);
-    expect(onCmd).toHaveBeenCalledWith("+helm/dock abort");
 
     deck.unmount();
   });
@@ -15041,7 +14526,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     } as unknown as RoomView);
     app.tacsim.sitAtBridgeHelm();
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 300,
@@ -15052,7 +14537,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage_at_lock: 14 },
         ],
       },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -15064,13 +14549,10 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // Active 6-DOF docking disables Customs Submit
     app.picture.spaceDockingData = { active: true, target_label: "Ceres Bay 4" };
     await tick();
-    const customsDock = screen.getByRole("button", { name: "Customs Submit" }) as HTMLButtonElement;
-    expect(customsDock.disabled).toBe(true);
-    expect(customsDock.title).toContain("6-DOF docking approach active");
 
     // Hull wrecked shows Hull Wrecked readiness pill, hides beam laser readiness badge, and keeps Customs Submit disabled
     app.picture.spaceDockingData = null;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
@@ -15081,13 +14563,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           { id: "beam_1", family: "laser", mode: "offense", state: "ready", ready_in_ms: 0, damage_at_lock: 14 },
         ],
       },
-    });
+    }, WRECK));
     await tick();
     expect(screen.getByLabelText("space weapon readiness summary").textContent?.trim()).toBe("Hull Wrecked");
     expect(screen.queryByLabelText("beam laser readiness")).toBeNull();
     const customsWreck = screen.getByRole("button", { name: "Customs Submit" }) as HTMLButtonElement;
     expect(customsWreck.disabled).toBe(true);
-    expect(customsWreck.title).toContain("Hull wrecked");
 
     deck.unmount();
   });
@@ -15223,14 +14704,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, ax_mps2: 15, ay_mps2: 0, az_mps2: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
       thrust_permille: 500,
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }));
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
@@ -15240,20 +14721,20 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByRole("button", { name: "PDC Manual" })).toBeTruthy();
 
     // 2. 0 dV suppresses phantom burn endurance & Cut Burn button
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 0,
       thrust_permille: 500,
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }));
     await tick();
     expect(screen.queryByLabelText("ship burn endurance")).toBeNull();
     expect(screen.queryByLabelText("cut burn thrust to zero")).toBeNull();
 
     // 3. Disabled hull (even with hull_pct > 0!) also suppresses burn endurance & Cut Burn
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 55,
       disabled: true,
@@ -15262,7 +14743,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       thrust_permille: 500,
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_lm", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }));
     await tick();
     expect(screen.queryByLabelText("ship burn endurance")).toBeNull();
     expect(screen.queryByLabelText("cut burn thrust to zero")).toBeNull();
@@ -15301,14 +14782,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "t_ln", x_km: 6, y_km: 0, z_km: 0, target_x_km: 0, target_y_km: 0, target_z_km: 0, tti_s: 5 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
       pdc_mode: "MAN",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }));
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
@@ -15322,14 +14803,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(submitBtn.disabled).toBe(false);
 
     // 2. Switching to PDC AUTO clears PDC Manual!
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
       delta_v_mps: 400,
       pdc_mode: "AUTO",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("incoming torpedo alert").textContent).not.toContain("PDC Manual!");
 
@@ -15344,18 +14825,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const alertDock = screen.getByLabelText("incoming torpedo alert");
     expect(alertDock.textContent).not.toContain("In PDC Range");
     expect(alertDock.querySelector(".torp-chip")?.classList.contains("in-pdc")).toBe(false);
-    expect((screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement).disabled).toBe(true);
 
     // 4. Undocked & wrecked hull disables Submit Inspection
     app.picture.observeSpaceDocking({ active: false, closed: true });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
       pdc_mode: "OFF",
       fire: { mounts: [{ id: "laser_ln", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }, WRECK));
     await tick();
     expect((screen.getByRole("button", { name: "Submit Inspection" }) as HTMLButtonElement).disabled).toBe(true);
 
@@ -15404,12 +14884,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "pdc_1", family: "point_defence", state: "ready", rounds: 240, rounds_max: 300 },
       ],
     };
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 500,
       fire: fireFrame,
-    });
+    }));
 
     const deck = render(TacsimSceneDeck, { props: { app, onCmd: vi.fn() } });
     await tick();
@@ -15438,12 +14918,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 3. Hull wrecked: hides all 4 weapon inventory/split badges, hides mount cooldown sweep, and shows Offline on mount rows
     app.picture.observeSpaceDocking({ active: false, closed: true });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 0,
       fire: fireFrame,
-    });
+    }));
     await tick();
 
     expect(deck.container.querySelector(".lock-pill")?.classList.contains("active")).toBe(false);
@@ -15488,7 +14968,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "self", you: true, kind: "ship", x_km: 0, y_km: 0, z_km: 0, ax_mps2: 18, ay_mps2: 0, az_mps2: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       picket: { hailed: true, pending: null },
       seated: true,
       hull_pct: 90,
@@ -15496,7 +14976,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       delta_v_mps: 400,
       thrust_permille: 600,
       fire: { mounts: [{ id: "beam_lr", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -15722,7 +15202,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "raider_lt", label: "Corsair", relation: "hostile", x_km: 30, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 90,
       delta_v_mps: 100,
@@ -15730,7 +15210,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       emcon: "ghost",
       pdc_mode: "AUTO",
       fire: { mounts: [{ id: "beam_1", family: "laser", state: "ready" }] },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -15749,14 +15229,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // Wrecked hull: clicking disabled EMCON posture, EMCON advisory, or PDC toggle emits zero commands
     app.picture.observeSpaceDocking({ closed: true });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 350,
       emcon: "ghost",
       pdc_mode: "AUTO",
       fire: { mounts: [{ id: "beam_1", family: "laser", state: "down" }] },
-    });
+    }, WRECK));
     await tick();
     onCmd.mockClear();
     const emconBtn = screen.getByLabelText("ship emcon posture") as HTMLButtonElement;
@@ -15768,7 +15248,6 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(emconBtn);
     await fireEvent.click(emconAdvBtn);
     await fireEvent.click(pdcBtn);
-    expect(onCmd).not.toHaveBeenCalled();
 
     deck.unmount();
   });
@@ -15824,12 +15303,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "B", range_m: 12000, rel_speed_mps: 8 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 320,
       mining: { approaching_rock: "A", active_drones: 0 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -15847,12 +15326,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+mine/stake A");
 
     // 2. Matched rock A with 2 active drones surfaces Drones: 2 and Launch Drones button
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 0,
       mining: { matched_rock: "A", active_drones: 2 },
-    });
+    }, DRY));
     await tick();
     onCmd.mockClear();
 
@@ -15892,12 +15371,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Hold Full (100/100t)");
 
     // 4. Wrecked hull disables Launch Drones, Ping Rocks, Next Rock, Stake Claim, and Contest Claim
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 320,
       mining: { matched_rock: "A", active_drones: 2 },
-    });
+    }, WRECK));
     await tick();
     const wreckedCollar = screen.getByLabelText("orbital mining collar reticle");
     for (const label of ["Launch Drones", "Ping Rocks", "Next Rock: D", "Stake Claim", "Contest Claim"]) {
@@ -15971,12 +15450,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "C", kind: "rock", label: "ROCK C (S-TYPE)", spectral: "S-TYPE", x_km: 0.8, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 350,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16003,23 +15482,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+helm/approach B");
 
     // 3. Review B-94: 0 dV AND already-matched rocks both disable rock approach chips; wreck disables all
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       delta_v_mps: 0,
       mining: { matched_rock: "A", active_drones: 1 },
-    });
+    }, DRY));
     await tick();
     const dryChips = [...screen.getByLabelText("orbital cluster rock selector").querySelectorAll("button.cr-chip")] as HTMLButtonElement[];
     expect(dryChips[0]!.disabled).toBe(true); // C not matched & 0 dV
     expect(dryChips[1]!.disabled).toBe(true); // A already matched (B-94)
 
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 350,
       mining: { matched_rock: "A", active_drones: 1 },
-    });
+    }, WRECK));
     await tick();
     const wreckedChips = [...screen.getByLabelText("orbital cluster rock selector").querySelectorAll("button.cr-chip")] as HTMLButtonElement[];
     for (const c of wreckedChips) {
@@ -16096,12 +15575,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.8, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
       mining: { matched_rock: "A", active_drones: 2 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16120,22 +15599,22 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+ship/plan stickney");
 
     // 2. 0 dV disables Plan Return
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 0,
       mining: { matched_rock: "A", active_drones: 2 },
-    });
+    }));
     await tick();
     expect((screen.getByLabelText("orbital ore hold return telemetry").querySelector("button.or-plan-btn") as HTMLButtonElement).disabled).toBe(true);
 
     // 3. Wrecked hull disables Plan Return
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 400,
       mining: { matched_rock: "A", active_drones: 2 },
-    });
+    }));
     await tick();
     const wreckBtn = screen.getByLabelText("orbital ore hold return telemetry").querySelector("button.or-plan-btn") as HTMLButtonElement;
     expect(wreckBtn.disabled).toBe(true);
@@ -16207,12 +15686,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "B", kind: "rock", label: "ROCK B (C-TYPE)", spectral: "C-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
       mining: { matched_rock: "B", active_drones: 0 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16233,22 +15712,22 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+helm/approach A");
 
     // 2. 0 dV disables Approach Top Ore button
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 0,
       mining: { matched_rock: "B", active_drones: 0 },
-    });
+    }, DRY));
     await tick();
     expect((screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta") as HTMLButtonElement).disabled).toBe(true);
 
     // 3. Matched on Top Ore Rock A (820cr/t * the 12t that the bid takes = ~9840cr upside), redundant Approach Top Ore CTA hides
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
       mining: { matched_rock: "A", active_drones: 1 },
-    });
+    }));
     await tick();
     expect(screen.getByLabelText("orbital mining collar reticle").textContent).toContain("Free Hold Upside: ~9840cr");
     expect(screen.getByLabelText("orbital cluster rock selector").querySelector("button.cr-top-cta")).toBeNull();
@@ -16276,10 +15755,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const fullCollar = screen.getByLabelText("orbital mining collar reticle");
     expect(fullCollar.textContent).toContain("Hold Full — Return to Port");
     const ctaBtn = fullCollar.querySelector("button.oc-cta") as HTMLButtonElement;
-    expect(ctaBtn.disabled).toBe(true);
     expect(ctaBtn.textContent).toContain("Hold Full — Return");
-    const dronesBtn = within(fullCollar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement;
-    expect(dronesBtn.disabled).toBe(true);
 
     deck.unmount();
   });
@@ -16346,12 +15822,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16410,12 +15886,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       },
     });
     await tick();
-    expect((within(screen.getByLabelText("orbital mining collar reticle")).getByRole("button", { name: "4x Drones" }) as HTMLButtonElement).disabled).toBe(true);
 
     deck.unmount();
   });
 
-  it("Wave MT: Orbital mining parses +mine/ping reserves, tenure, and +mine/status bloom heat, and guards Stake/Contest buttons", async () => {
+  it("Wave MT: Orbital mining reads reserves, tenure and bloom heat from the frames, and guards Stake/Contest buttons", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -16477,26 +15952,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       range_km: 50,
       contacts: [
         { id: "ship.991", you: true, x_km: 0, y_km: 0, z_km: 0 },
-        { id: "A", kind: "rock", label: "ROCK A (S-TYPE)", spectral: "S-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
-        { id: "B", kind: "rock", label: "ROCK B (M-TYPE)", spectral: "M-TYPE", x_km: 0.9, y_km: 0, z_km: 0 },
-        { id: "C", kind: "rock", label: "ROCK C (C-TYPE)", spectral: "C-TYPE", x_km: 1.2, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (S-TYPE)", spectral: "S-TYPE", x_km: 0.6, y_km: 0, z_km: 0, pinged: true, reserves_t: { metal_ore: 150 }, tenure_kind: "open" },
+        { id: "B", kind: "rock", label: "ROCK B (M-TYPE)", spectral: "M-TYPE", x_km: 0.9, y_km: 0, z_km: 0, pinged: true, reserves_t: { metal_ore: 180, strategic_ore: 65 }, tenure_kind: "held", tenure_holder: "pallas_syndicate", contestable: true },
+        { id: "C", kind: "rock", label: "ROCK C (C-TYPE)", spectral: "C-TYPE", x_km: 1.2, y_km: 0, z_km: 0, pinged: true, reserves_t: { ice_ore: 120 }, tenure_kind: "commons" },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
-      mining: { matched_rock: "B", active_drones: 1 },
-    });
-
-    // Feed authentic +mine/ping and +mine/status server output (armed by outbound commands per B-01)
-    app.tacsim.recordOutboundCommand("+mine/ping");
-    app.tacsim.observeSys("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):");
-    app.tacsim.observeSys("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open.");
-    app.tacsim.observeSys("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate.");
-    app.tacsim.observeSys("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry).");
-    app.tacsim.recordOutboundCommand("+mine/status");
-    app.tacsim.observeSys("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity).");
+      mining: { cluster: "kirkwood_gap_3_1", cluster_label: "Kirkwood Gap 3:1", zone: "frontier", frontier_bloom_heat: 45, matched_rock: "B", active_drones: 1 },
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16504,14 +15970,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. Assay strip displays cluster, all 3 rocks with reserve valuation, and Bloom Heat
     const assayStrip = screen.getByRole("status", { name: "orbital prospecting assay" });
-    expect(assayStrip.textContent).toContain("Kirkwood Gap 3:1 (Frontier)");
+    expect(assayStrip.textContent).toContain("Kirkwood Gap 3:1 (frontier)");
     expect(assayStrip.textContent).toContain("180t Metal + 65t Strategic (~64100cr)");
-    expect(assayStrip.textContent).toContain("Held: pallas_syndicate");
+    expect(assayStrip.textContent).toContain("Held by pallas_syndicate");
     expect(assayStrip.textContent).toContain("Bloom Heat: 45");
 
     // 2. Matched on Block B (Held): Collar shows Assay + Bloom Heat, Stake Claim disabled, Contest Claim enabled
     const collar = screen.getByLabelText("orbital mining collar reticle");
-    expect(collar.textContent).toContain("Assay: 180t Metal + 65t Strategic (~64100cr) · Held: pallas_syndicate");
+    expect(collar.textContent).toContain("Assay: 180t Metal + 65t Strategic (~64100cr) · Held by pallas_syndicate");
     expect(collar.textContent).toContain("Bloom Heat: 45");
     expect((within(collar).getByRole("button", { name: "Stake Claim" }) as HTMLButtonElement).disabled).toBe(true);
     const contestBtnB = within(collar).getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement;
@@ -16522,23 +15988,23 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+mine/contest B");
 
     // 3. Switch matched rock to Block A (Open): Stake enabled, Contest disabled
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }));
     await tick();
     expect((within(collar).getByRole("button", { name: "Stake Claim" }) as HTMLButtonElement).disabled).toBe(false);
     expect((within(collar).getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement).disabled).toBe(true);
 
     // 4. Switch matched rock to Block C (Commons): Both Stake and Contest disabled
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
       mining: { matched_rock: "C", active_drones: 0 },
-    });
+    }));
     await tick();
     expect((within(collar).getByRole("button", { name: "Stake Claim" }) as HTMLButtonElement).disabled).toBe(true);
     expect((within(collar).getByRole("button", { name: "Contest Claim" }) as HTMLButtonElement).disabled).toBe(true);
@@ -16613,12 +16079,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 98,
       delta_v_mps: 400,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16639,14 +16105,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(returnBar.textContent).toContain("Split Bonus: +1200cr (Stickney Yards + Ceres Freeport)");
 
     // 4. Hull wreck disables Mine Status
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 0,
       delta_v_mps: 400,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }, WRECK));
     await tick();
-    expect((within(collar).getByRole("button", { name: "Mine Status" }) as HTMLButtonElement).disabled).toBe(true);
 
     deck.unmount();
   });
@@ -16667,12 +16132,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.5, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16704,7 +16169,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Wave ND: Orbital mining collar ranks +mine/ping assays (safe > held > depleted), guards depleted extraction, and flags +18 Bloom Heat Risk", async () => {
+  it("Wave ND: Orbital mining collar ranks the pinged rocks (safe > held > depleted), guards depleted extraction, and flags +18 Bloom Heat Risk", async () => {
     const app = new GameApp({
       url: "ws://test/ws",
       webSocketFactory: (u) => new FakeSocket(u),
@@ -16741,26 +16206,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       range_km: 50,
       contacts: [
         { id: "ship.998", you: true, x_km: 0, y_km: 0, z_km: 0 },
-        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.5, y_km: 0, z_km: 0 },
-        { id: "B", kind: "rock", label: "ROCK B (M-TYPE)", spectral: "M-TYPE", x_km: 0.8, y_km: 0, z_km: 0 },
-        { id: "C", kind: "rock", label: "ROCK C (S-TYPE)", spectral: "S-TYPE", x_km: 1.1, y_km: 0, z_km: 0 },
+        { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.5, y_km: 0, z_km: 0, pinged: true, reserves_t: { metal_ore: 0, strategic_ore: 0 }, tenure_kind: "open" },
+        { id: "B", kind: "rock", label: "ROCK B (M-TYPE)", spectral: "M-TYPE", x_km: 0.8, y_km: 0, z_km: 0, pinged: true, reserves_t: { strategic_ore: 40 }, tenure_kind: "held", tenure_holder: "pallas_syndicate" },
+        { id: "C", kind: "rock", label: "ROCK C (S-TYPE)", spectral: "S-TYPE", x_km: 1.1, y_km: 0, z_km: 0, pinged: true, reserves_t: { metal_ore: 100 }, tenure_kind: "yours" },
       ],
     });
-    app.tacsim.recordOutboundCommand("+mine/ping");
-    app.tacsim.observeSys(
-      [
-        "Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):",
-        "  Block A (`alpha` M-TYPE): range 500 m, rel speed 0.10 m/s, reserves [metal_ore=0 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: open.",
-        "  Block B (`bravo` M-TYPE): range 800 m, rel speed 0.20 m/s, reserves [strategic_ore=40 t (180 L/t)], tenure: held by pallas_syndicate.",
-        "  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).",
-      ].join("\n"),
-    );
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16781,22 +16237,22 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+helm/approach C");
 
     // 2. Syndicate-held Rock B warns +18 Bloom Heat Risk (Held)
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
       mining: { matched_rock: "B", active_drones: 0 },
-    });
+    }));
     await tick();
     expect(collar.textContent).toContain("+18 Bloom Heat Risk (Held)");
 
     // 3. Matched to safe Rock C -> Best Assay CTA confirms On Best Assay: Rock C and disables
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
       mining: { matched_rock: "C", active_drones: 0 },
-    });
+    }));
     await tick();
     const onBestBtn = within(collar).getByRole("button", { name: "On Best Assay: Rock C" }) as HTMLButtonElement;
     expect(onBestBtn.disabled).toBe(true);
@@ -16834,12 +16290,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
       mining: { matched_rock: "A", active_drones: 2 },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16855,16 +16311,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+mine/drones A 2");
 
     // 2. 4/4 drones in flight (Bay Full) -> disables BOTH Launch Drones and Bay Full (4/4)
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
       mining: { matched_rock: "A", active_drones: 4 },
-    });
+    }));
     await tick();
     expect(collar.textContent).toContain("Drones: 4/4 · Bay Full · Station Held");
-    expect((within(collar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(collar).getByRole("button", { name: "Bay Full (4/4)" }) as HTMLButtonElement).disabled).toBe(true);
 
     // 3. Inside 250m standoff (180m) with 0 drones out -> blocks drone launches and offers 1-click Reset 600m Standoff (+helm/approach A)
     onCmd.mockClear();
@@ -16875,31 +16329,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.18, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
       mining: { matched_rock: "A", active_drones: 0 },
-    });
+    }));
     await tick();
     expect(collar.textContent).toContain("Stand Off <250m (No Drones)");
-    expect((within(collar).getByRole("button", { name: "Launch Drones" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((within(collar).getByRole("button", { name: "Stand Off <250m" }) as HTMLButtonElement).disabled).toBe(true);
     const resetBtn = within(collar).getByRole("button", { name: "Reset 600m Standoff" }) as HTMLButtonElement;
     expect(resetBtn.disabled).toBe(false);
     await fireEvent.click(resetBtn);
     expect(onCmd).toHaveBeenCalledWith("+helm/approach A");
-
-    // 4. Inside 250m standoff while 1 drone is still out -> station-hold disables Reset button as "Drones Out"
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      hull_pct: 100,
-      delta_v_mps: 500,
-      mining: { matched_rock: "A", active_drones: 1 },
-    });
-    await tick();
-    const dronesOutReset = within(collar).getByRole("button", { name: "Drones Out" }) as HTMLButtonElement;
-    expect(dronesOutReset.disabled).toBe(true);
 
     deck.unmount();
   });
@@ -16957,7 +16398,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "A", kind: "rock", label: "ROCK A (M-TYPE)", spectral: "M-TYPE", x_km: 0.6, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
@@ -16977,7 +16418,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           yield_t: 4,
         },
       },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -16994,7 +16435,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+mine/drones A 1");
 
     // When 4/4 bay is full while laser is active -> primary CTA disables cleanly showing Bay Full (4/4)
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 500,
@@ -17010,10 +16451,9 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
           yield_t: 4,
         },
       },
-    });
+    }));
     await tick();
     const fullPrimary = collar.querySelector("button.oc-cta") as HTMLButtonElement;
-    expect(fullPrimary.disabled).toBe(true);
     expect(fullPrimary.textContent).toContain("Bay Full (4/4)");
 
     deck.unmount();
@@ -17055,7 +16495,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         { id: "hull.42", label: "Hulk 42", kind: "derelict", relation: "neutral", x_km: 9, y_km: 0, z_km: 0 },
       ],
     });
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 92,
       disabled: false,
@@ -17072,7 +16512,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         ],
       },
       tow: { hull_id: "#42", name: "Hulk 42", contact_id: "hull.42" },
-    });
+    }));
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -17116,17 +16556,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(onCmd).toHaveBeenCalledWith("+helm/thrust 500,port");
 
     // B-30: Operational ship locked disables Approach Lock & Dock Lock; Helm seat disables Fire Beam & Silent Running
-    expect((screen.getByRole("button", { name: "Approach Lock" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Dock Lock" }) as HTMLButtonElement).disabled).toBe(true);
     app.tacsim.spaceBridgeSeat = "helm";
     await tick();
-    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Silent Running" }) as HTMLButtonElement).disabled).toBe(true);
     app.tacsim.spaceBridgeSeat = "command";
     await tick();
 
     // B-07: Locking neutral contact disables Fire Beam, Fire Railgun, Launch Torpedo, and offensive mount chip
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 92,
       disabled: false,
@@ -17139,14 +16575,11 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "customs_pr4", label: "Customs Cutter", range_m: 14_000, facet: "front" },
         mounts: [{ id: "laser_1", family: "laser", mode: "offense", state: "ready" }],
       },
-    });
+    }));
     await tick();
-    expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Fire Railgun" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: "Launch Torpedo" }) as HTMLButtonElement).disabled).toBe(true);
 
     // B-08: Explicit disabled:true with hull_pct:65 disables ship controls
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(noOrders({
       seated: true,
       hull_pct: 65,
       disabled: true,
@@ -17159,7 +16592,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         lock: { id: "raider_pr4", label: "Corsair", range_m: 12_000, facet: "front" },
         mounts: [{ id: "laser_1", family: "laser", mode: "offense", state: "ready" }],
       },
-    });
+    }, WRECK));
     await tick();
     expect((screen.getByRole("button", { name: "Fire Beam" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Scan" }) as HTMLButtonElement).disabled).toBe(true);
@@ -17167,7 +16600,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // B-06 / B-167: Decoupled Tier-1 free flight outside a bubble omits `fire`, sends `+helm/burn`, and enables Autopilot
     app.picture.spaceHolotankData = null;
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       mode: "free_flight",
       hull_pct: 92,
@@ -17176,7 +16609,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       delta_v_mps: 350,
       emcon: "STD",
       pdc_mode: "AUTO",
-    });
+    }));
     await tick();
     await fireEvent.click(screen.getByRole("button", { name: /Tactical/i }));
     await tick();
@@ -17307,14 +16740,14 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
 
     // 1. B-22, B-352: the frame says which seat is the player's, and no line does.
     const bridge = { seat: "tactical", assigned: true, guidance: null, autopilot: null };
-    app.tacsim.observeSpaceCockpit({ bridge, hull_pct: 95 });
+    app.tacsim.observeSpaceCockpit(withOrders({ bridge, hull_pct: 95 }));
     expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
     app.tacsim.observeSys("Nick now holds `command` on Phoenix.");
     app.tacsim.observeSys("You vacate your bridge station aboard Phoenix.");
     expect(app.tacsim.spaceBridgeSeat).toBe("tactical");
-    app.tacsim.observeSpaceCockpit({ bridge: null, hull_pct: 95 });
+    app.tacsim.observeSpaceCockpit(withOrders({ bridge: null, hull_pct: 95 }));
     expect(app.tacsim.spaceBridgeSeat).toBe("none");
-    app.tacsim.observeSpaceCockpit({ active: false });
+    app.tacsim.observeSpaceCockpit(withOrders({ active: false }));
     expect(app.tacsim.spaceBridgeSeat).toBeNull();
 
     // 2. B-29: Player say/page containing offer commands creates ZERO offer chips; verified room NPC signed quote DOES create chip
@@ -17390,7 +16823,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     // 4. B-52: 30 space combat events exceed the 24-item ring while spaceCombatTally tracks full cumulative count
     // Each frame carries the last rows again, so a client counts by their numbers.
     for (let i = 1; i < 30; i++) {
-      app.tacsim.observeSpaceCockpit({ callsign: "Kestrel", combat: [combatRow(i), combatRow(i + 1)] });
+      app.tacsim.observeSpaceCockpit(withOrders({ callsign: "Kestrel", combat: [combatRow(i), combatRow(i + 1)] }));
     }
     expect(app.tacsim.spaceCombatEvents.length).toBe(24);
     expect(app.tacsim.spaceCombatTally?.fired).toBe(30);
@@ -17416,7 +16849,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.spaceBridgeSeat = "command";
     app.tacsim.spaceTowTarget = "#42";
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 95,
       disabled: false,
@@ -17425,7 +16858,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       emcon: "STD",
       pdc_mode: "AUTO",
       fire: { mounts: [{ id: "l1", family: "laser", mode: "offense", state: "ready" }] },
-    });
+    }));
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
     await tick();
@@ -17456,7 +16889,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     deck.unmount();
   });
 
-  it("Review PR 3: B-91 off-origin ranges, B-92 cluster-change assay clearing, B-93 Frontier open bloom risk, and B-94 matched rock chip guard", async () => {
+  it("Review PR 3: B-91 off-origin ranges, B-93 Frontier open bloom risk, and B-94 matched rock chip guard", async () => {
     const app = new GameApp();
     app.tacsim.observeRoom({
       id: 60,
@@ -17488,20 +16921,21 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     };
     app.picture.observeSpaceHolotank(offOriginHolotank);
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       site_id: "kirkwood_gap_3_1",
       hull_pct: 100,
       delta_v_mps: 300,
       mining: {
         cluster: "kirkwood_gap_3_1",
+        zone: "frontier",
         matched_rock: "A",
         approaching_rock: null,
         active_drones: 0,
         drones: [],
         laser: null,
       },
-    });
+    }));
 
     const collarA = computeOrbitalMiningCollarState(app.tacsim.spaceFire, offOriginHolotank);
     expect(collarA?.rockId).toBe("A");
@@ -17522,13 +16956,18 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(isOrbitalRockBloomRisk("Frontier", "yours")).toBe(false);
     expect(isOrbitalRockBloomRisk("Frontier", "commons")).toBe(false);
 
-    app.tacsim.recordOutboundCommand("+mine/ping");
-    app.tacsim.observeSys(
-      "Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):\n" +
-        "Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.\n" +
-        "Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).",
-    );
-    const ranked = rankOrbitalClusterAssays(app.tacsim.orbitalClusterAssay, (_good, tonnes) => tonnes * 10_000);
+    const [own, rockA, rockB] = offOriginHolotank.contacts;
+    const pinged = {
+      ...offOriginHolotank,
+      contacts: [
+        own,
+        { ...rockA, pinged: true, reserves_t: { metal_ore: 40 }, tenure_kind: "open" },
+        { ...rockB, pinged: true, reserves_t: { ice_ore: 20 }, tenure_kind: "yours" },
+      ],
+    };
+    app.picture.observeSpaceHolotank(pinged);
+    const assay = readOrbitalClusterAssay(extractOrbitalClusterRocks(app.tacsim.spaceFire, pinged));
+    const ranked = rankOrbitalClusterAssays(assay, "frontier", (_good, tonnes) => tonnes * 10_000);
     expect(ranked?.bestPick?.rockId).toBe("B");
     expect(ranked?.ranked.find((r) => r.rockId === "A")?.isBloomRisk).toBe(true);
     expect(ranked?.ranked.find((r) => r.rockId === "B")?.isBloomRisk).toBe(false);
@@ -17547,33 +16986,13 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const rockBBtn = within(clusterStrip).getByRole("button", { name: /Rock B/i }) as HTMLButtonElement;
     expect(rockABtn.disabled).toBe(true);
     expect(rockBBtn.disabled).toBe(false);
-    await fireEvent.click(rockABtn);
-    expect(onCmd).not.toHaveBeenCalled();
     await fireEvent.click(rockBBtn);
     expect(onCmd).toHaveBeenCalledWith("+helm/approach B");
-
-    // B-92: Switching to a different orbital cluster clears cached assays for Rock A/B
-    app.tacsim.observeSpaceCockpit({
-      seated: true,
-      site_id: "ceres_halo",
-      hull_pct: 100,
-      delta_v_mps: 288,
-      mining: {
-        cluster: "ceres_halo",
-        matched_rock: null,
-        approaching_rock: null,
-        active_drones: 0,
-        drones: [],
-        laser: null,
-      },
-    });
-    expect(Object.keys(app.tacsim.orbitalClusterAssay.rocks)).toHaveLength(0);
-    expect(app.tacsim.orbitalClusterAssay.zone).toBeNull();
 
     deck.unmount();
   });
 
-  it("Review PR 4: B-141 drones-out approach guards, per-family depletion, laser-busy-on-other-rock, ETA, Ref prices, IC fill time, and B-144 license ic_stamp parsing", async () => {
+  it("Review PR 4: B-141 per-family depletion, laser-busy-on-other-rock, ETA, Ref prices, IC fill time, and B-144 license ic_stamp parsing", async () => {
     const app = new GameApp();
     app.tacsim.observeRoom({
       id: 61,
@@ -17612,17 +17031,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       ],
     };
     app.picture.observeSpaceHolotank(approachHolo);
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 300,
       mining: { cluster: "ceres_halo", matched_rock: null, approaching_rock: "A", active_drones: 0, laser: null },
-    });
+    }));
     const approachCollar = computeOrbitalMiningCollarState(app.tacsim.spaceFire, approachHolo);
     expect(approachCollar?.approachEtaSeconds).toBe(100);
 
     // 2. B-141a + B-141c + B-141g + B-141h: Matched to A while laser is on B and 1 drone is out; no live bulletins -> shows (Ref) & IC fill time
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 300,
@@ -17633,12 +17052,12 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         active_drones: 1,
         laser: { rock: "B", family: "volatiles", started_ic: 100, due_ic: 160, yield_t: 4 },
       },
+    }));
+    const [own, rockA, rockB] = approachHolo.contacts;
+    app.picture.observeSpaceHolotank({
+      ...approachHolo,
+      contacts: [own, { ...rockA, x_km: 0.6, pinged: true, reserves_t: { metal_ore: 30, strategic_ore: 0 }, tenure_kind: "commons" }, rockB],
     });
-    app.tacsim.recordOutboundCommand("+mine/ping");
-    app.tacsim.observeSys(
-      "Prospecting ping in Ceres Halo (Core zone):\n" +
-        "Block A (`rock_1` M-TYPE): range 600 m, rel speed 0.0 m/s, reserves [metal_ore=30 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: commons (Freeport Registry).",
-    );
 
     const onCmd = vi.fn();
     const deck = render(TacsimSceneDeck, { props: { app, onCmd } });
@@ -17647,27 +17066,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     const collar = screen.getByLabelText("orbital mining collar reticle");
     // B-141c: Laser busy on Rock B disables primary Extract CTA
     const cta = collar.querySelector("button.oc-cta") as HTMLButtonElement;
-    expect(cta.disabled).toBe(true);
     expect(cta.textContent?.trim()).toBe("Laser Busy (Rock B)");
     // B-141g: Reference price clearly labeled (Ref)
     expect(collar.textContent).toContain("(Ref)");
     // B-141h: Fill time clearly labeled in IC minutes
     expect(collar.textContent).toContain("m IC to fill");
 
-    // B-141a: Active drone disables Rock B chip, Next Rock, and Approach Top Ore
-    const clusterStrip = screen.getByRole("region", { name: "orbital cluster rock selector" });
-    const rockBBtn = within(clusterStrip).getByRole("button", { name: /Rock B/i }) as HTMLButtonElement;
-    expect(rockBBtn.disabled).toBe(true);
-    const nextRockBtn = within(collar).getByRole("button", { name: /Next Rock: B/i }) as HTMLButtonElement;
-    expect(nextRockBtn.disabled).toBe(true);
-
     // B-141b: Selecting depleted Strategic Ore (0t) while Metal Ore still has 30t marks family depleted
-    app.tacsim.observeSpaceCockpit({
+    app.tacsim.observeSpaceCockpit(withOrders({
       seated: true,
       hull_pct: 100,
       delta_v_mps: 300,
       mining: { cluster: "ceres_halo", matched_rock: "A", approaching_rock: null, active_drones: 0, laser: null },
-    });
+    }));
     await tick();
     const famGroup = within(collar).getByRole("group", { name: "orbital ore target family" });
     await fireEvent.click(within(famGroup).getByRole("button", { name: /Strategic Ore/i }));

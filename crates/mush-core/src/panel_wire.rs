@@ -50,7 +50,8 @@
 //! - Give each list to [`capped`], or a frame that is too large cannot be cut. A list whose record can
 //!   fail to read goes through [`marked`] too.
 //! - A row, a total and a flag are given by the function that decides them for the command. A flag
-//!   `can_x` has its reason beside it, `x_blocked_text`: [`gated`] writes both.
+//!   `can_x` has its reason beside it, `x_blocked_text`: [`gate_json`] makes the two, and [`gated`] puts them
+//!   into a row.
 
 use std::fmt::Display;
 
@@ -340,14 +341,23 @@ fn measure(v: &Value, at: &mut String, longest: &mut Option<(usize, String)>) ->
     }
 }
 
-/// `row` with a flag `can_x` for each act, and beside it the line with which the command would refuse,
-/// or null.
+/// **A gate**: `can_<act>` and `<act>_blocked_text`, from the answer of the act's own check. Both are null
+/// for an act that there is no command for, or that is not the reader's to do there.
+pub fn gate_json<E: Display>(act: &str, answer: Option<Result<(), E>>) -> Value {
+    let blocked = match &answer {
+        Some(Err(refusal)) => Some(refusal.to_string()),
+        Some(Ok(())) | None => None,
+    };
+    json!({
+        format!("can_{act}"): answer.map(|answer| answer.is_ok()),
+        format!("{act}_blocked_text"): blocked,
+    })
+}
+
+/// `row` with a [`gate_json`] for each act.
 pub fn gated<E: Display, const N: usize>(row: Value, gates: [(&str, Result<(), E>); N]) -> Value {
-    gates.into_iter().fold(row, |mut row, (act, gate)| {
-        let text = gate.err().map(|refusal| refusal.to_string());
-        row[format!("can_{act}")] = json!(text.is_none());
-        row[format!("{act}_blocked_text")] = json!(text);
-        row
+    gates.into_iter().fold(row, |row, (act, gate)| {
+        merged(row, gate_json(act, Some(gate)))
     })
 }
 

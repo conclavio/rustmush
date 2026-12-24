@@ -21,8 +21,21 @@ namespace TacSim.Tests
             Assert.That(diff.UnifiedText, Does.Contain("+  \"berths\": 3"));
         }
 
+        /// <summary>The web test feeds such patches to git (B-396).</summary>
         [Test]
-        public void BuildPrPayloadAndParseResponses_RoundTripsCleanly()
+        public void ComputeUnifiedDiff_CountsTheContextInTheHunk()
+        {
+            string path = "crates/tacsim/content/minds/m.rhai";
+            var middle = TacSimContentPrCoordinator.ComputeUnifiedDiff("a\nb\nc\nd\ne\nf\n\nh\n", "a\nb\nc\nd\nE\nE2\nf\n\nh\n", "minds/m.rhai");
+            Assert.AreEqual(
+                "--- a/" + path + "\n+++ b/" + path + "\n@@ -2,7 +2,8 @@\n b\n c\n d\n-e\n+E\n+E2\n f\n \n h\n",
+                middle.UnifiedText);
+            var added = TacSimContentPrCoordinator.ComputeUnifiedDiff("", "a\nb\n", "minds/m.rhai");
+            Assert.AreEqual("--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,2 @@\n+a\n+b\n", added.UnifiedText);
+        }
+
+        [Test]
+        public void BuildSetAndParseAnswers_RoundTripsCleanly()
         {
             var ws = new ContentWorkspaceChangeSet();
             ws.StageEdit(
@@ -31,21 +44,19 @@ namespace TacSim.Tests
                 JsonNode.Parse(@"{""label"":""Dray""}"),
                 JsonNode.Parse(@"{""label"":""Dray Mk2""}"));
 
-            var req = TacSimContentPrCoordinator.BuildPrRequestPayload(
+            var set = JsonNode.Parse(TacSimContentPrCoordinator.BuildOfflineBundleJson(
                 ws,
+                "Mira Okonkwo-Vance",
                 "dray-mk2",
                 "feat(content): upgrade Dray",
                 "Edited in Unity Content Studio",
-                "main",
-                dryRun: true);
+                "main"));
 
-            Assert.AreEqual("dray-mk2", req.Str("branch_slug"));
-            Assert.AreEqual(true, req.Bool("dry_run"));
-            Assert.AreEqual(1, req["files"].Count);
-            Assert.AreEqual("crates/tacsim/content/units/dray.json", req["files"][0].Str("path"));
-
-            Assert.AreEqual("https://game.example.com", TacSimContentPrCoordinator.DeriveHttpBaseUrl("wss://game.example.com/ws"));
-            Assert.AreEqual("http://127.0.0.1:8080", TacSimContentPrCoordinator.DeriveHttpBaseUrl("ws://127.0.0.1:8080/ws"));
+            Assert.AreEqual(1, set.Int("schema"));
+            Assert.AreEqual("Mira Okonkwo-Vance", set.Str("author"));
+            Assert.AreEqual("content-studio/dray-mk2", set.Str("branch"));
+            Assert.AreEqual(1, set["files"].Count);
+            Assert.AreEqual("crates/tacsim/content/units/dray.json", set["files"][0].Str("path"));
 
             var prResp = ContentPrResponse.Parse(JsonNode.Parse(@"{
                 ""ok"": true,
@@ -76,17 +87,6 @@ namespace TacSim.Tests
             }"));
             foreach (string part in new[] { "Pushed 1 file(s)", "timed out after 60s", "Next: gh pr create", "is written whole" })
                 Assert.That(pushedOnly.Describe(), Does.Contain(part));
-
-            var status = ContentRepoStatus.Parse(JsonNode.Parse(@"{
-                ""enabled"": true,
-                ""base_branch"": ""main"",
-                ""head_sha"": ""cf2939d"",
-                ""push_enabled"": false,
-                ""allowlist"": [""crates/tacsim/content/""],
-                ""open_studio_branches"": [""content-studio/dray-mk2""]
-            }"));
-            Assert.IsTrue(status.Enabled);
-            Assert.AreEqual(1, status.OpenStudioBranches.Count);
         }
 
         [Test]
@@ -103,30 +103,29 @@ namespace TacSim.Tests
             ws.StageEdit("tacsim.pack.dray", "units/dray.json", unitBefore, unitDraft);
             ws.Get("tacsim.pack.dray").SignedDoc = unitSigned;
 
-            var prPayload = TacSimContentPrCoordinator.BuildPrRequestPayload(ws, "rhai-and-signed", "Test", "Body", "main", dryRun: true);
-            Assert.AreEqual(2, prPayload["files"].Count);
+            var files = TacSimContentPrCoordinator.BuildPreflightFiles(ws.GetAllFiles());
+            Assert.AreEqual(2, files.Count);
 
             string rhaiContent = string.Empty;
             string unitContent = string.Empty;
-            for (int i = 0; i < prPayload["files"].Count; i++)
+            for (int i = 0; i < files.Count; i++)
             {
-                string p = prPayload["files"][i].Str("path", string.Empty);
-                if (p.EndsWith(".rhai")) rhaiContent = prPayload["files"][i].Str("content", string.Empty);
-                if (p.EndsWith("dray.json")) unitContent = prPayload["files"][i].Str("content", string.Empty);
+                string p = files[i].Str("path", string.Empty);
+                if (p.EndsWith(".rhai")) rhaiContent = files[i].Str("content", string.Empty);
+                if (p.EndsWith("dray.json")) unitContent = files[i].Str("content", string.Empty);
             }
             Assert.AreEqual("fn think(s) { trace(\"v2\"); }\n", rhaiContent);
             Assert.IsFalse(rhaiContent.Contains("mind_script"));
             Assert.IsTrue(unitContent.Contains("signed_sha256"));
 
-            var pfPayload = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
             string rhaiBaseSha = string.Empty;
             bool hasLegacyBaseContent = false;
-            for (int i = 0; i < pfPayload["files"].Count; i++)
+            for (int i = 0; i < files.Count; i++)
             {
-                if (pfPayload["files"][i].Str("path", string.Empty).EndsWith(".rhai"))
+                if (files[i].Str("path", string.Empty).EndsWith(".rhai"))
                 {
-                    rhaiBaseSha = pfPayload["files"][i].Str("baseline_sha256", string.Empty);
-                    hasLegacyBaseContent = pfPayload["files"][i].ContainsKey("baseline_content");
+                    rhaiBaseSha = files[i].Str("baseline_sha256", string.Empty);
+                    hasLegacyBaseContent = files[i].ContainsKey("baseline_content");
                 }
             }
             Assert.IsFalse(hasLegacyBaseContent, "B-113: preflight should send baseline_sha256 instead of duplicating baseline_content.");
@@ -163,10 +162,10 @@ namespace TacSim.Tests
             var ws = new ContentWorkspaceChangeSet();
             ws.StageEdit("minds/picket.rhai", "minds/picket.rhai", null, rawBaselineStage.CurrentDoc);
             ws.Get("minds/picket.rhai").BaselinePrettyJson = "fn think(v) { hold(); }";
-            var preflight = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main");
+            var files = TacSimContentPrCoordinator.BuildPreflightFiles(ws.GetAllFiles());
             Assert.AreEqual(
                 TacSimContentPrCoordinator.ComputeSha256Hex("fn think(v) { hold(); }\n"),
-                preflight["files"][0].Str("baseline_sha256", string.Empty));
+                files[0].Str("baseline_sha256", string.Empty));
 
             // New pack registration snippets, combined diff, and ClearWorkspace modal parity
             var ws2 = new ContentWorkspaceChangeSet();
@@ -200,35 +199,27 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B71_EndpointSafetyAndWsDerivation_RefusesPlainHttpOnRemoteHosts()
+        public void AnAnswerIsReadOnlyWhenItIsAboutTheFilesOfTheWorkspace()
         {
-            Assert.IsTrue(TacSimContentPrCoordinator.IsSafePrEndpoint("https://game.example.com", out _));
-            Assert.IsTrue(TacSimContentPrCoordinator.IsSafePrEndpoint("http://127.0.0.1:8080", out _));
-            Assert.IsTrue(TacSimContentPrCoordinator.IsSafePrEndpoint("http://localhost:8080", out _));
-            Assert.IsFalse(TacSimContentPrCoordinator.IsSafePrEndpoint("http://game.example.com", out string err));
-            Assert.That(err, Does.Contain("Refused insecure http://"));
+            // `an_answer_says_which_files_it_is_about` in crates/mush-content-pr holds the program to this hash.
+            var files = JsonNode.Parse(@"[{""path"":""crates/tacsim/content/units/dray.json"",""content"":""{}\n""}]");
+            Assert.AreEqual("65d084186999d3a2e2f50a1fca0bcbe536434063ce0d935b56077178977ff01c", TacSimContentPrCoordinator.FilesSha256(files));
 
-            var submitRes = TacSimContentPrCoordinator.SubmitPrAsync(
-                "http://remote.example.com",
-                "a-very-long-bearer-token-at-least-32-chars",
-                JsonNode.NewObject()).GetAwaiter().GetResult();
-            Assert.IsFalse(submitRes.Ok);
-            Assert.That(submitRes.Error, Does.Contain("Refused insecure http://"));
+            var ws = new ContentWorkspaceChangeSet();
+            ws.StageEdit("tacsim.pack.dray", "units/dray.json", JsonNode.Parse(@"{""label"":""Dray""}"), JsonNode.Parse(@"{""label"":""Dray Mk2""}"));
+            string about = TacSimContentPrCoordinator.FilesSha256(TacSimContentPrCoordinator.BuildPreflightFiles(ws.GetAllFiles()));
+            string text = $"{{\"ok\":true,\"files_sha256\":\"{about}\"}}\n";
+            Assert.IsTrue(TacSimContentPrCoordinator.TryReadAnswer(text, ws, out var answer, out _));
+            Assert.IsTrue(answer.Bool("ok"));
 
-            var ws = new TacSim.Net.MushWsClient();
-            var authField = typeof(TacSim.Net.MushWsClient).GetField("_activeAuth", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            authField.SetValue(ws, new TacSim.Net.MushAuthSession { BaseHttpUrl = "wss://studio.example.com/ws", Token = "tok" });
-            var modalGo = new UnityEngine.GameObject("TestModalRemoteUrl");
-            try
+            foreach (string other in new[] { null, "", "no JSON", "[]", "{}" })
             {
-                var modal = modalGo.AddComponent<TacSimContentStudioModal>();
-                modal.BindClient(ws);
-                Assert.AreEqual("https://studio.example.com", modal.PrBaseUrl);
+                Assert.IsFalse(TacSimContentPrCoordinator.TryReadAnswer(other, ws, out _, out string none));
+                Assert.That(none, Does.Contain("no answer of content-pr"));
             }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(modalGo);
-            }
+            ws.StageEdit("tacsim.pack.dray", "units/dray.json", JsonNode.Parse(@"{""label"":""Dray""}"), JsonNode.Parse(@"{""label"":""Dray Mk3""}"));
+            Assert.IsFalse(TacSimContentPrCoordinator.TryReadAnswer(text, ws, out _, out string error));
+            Assert.That(error, Does.Contain("other files"));
         }
 
         [Test]
@@ -305,22 +296,19 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B044_PrSubmissionAndTheOfflineBundleSendTheBaseline()
+        public void B044_TheSetSendsTheBaseline()
         {
             var ws = new ContentWorkspaceChangeSet();
-            // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-net-web/tests holds
-            // the server to this same document and hash.
+            // `content_pr_takes_a_client_hash_of_whole_number_floats` in crates/mush-content-pr/tests holds
+            // the program to this same document and hash.
             var doc = JsonNode.Parse(@"{ ""b"": [10.0, -0.5, 0.0, 12, 0.000063129, -1.5e-7, 2e22], ""a"": { ""9"": 1.25, ""10"": ""caf\u00e9"" } }");
             ws.StageEdit("tacsim.pack.dray", "units/dray.json", doc, JsonNode.Parse(@"{""label"":""Dray Mk2""}"));
-            var file = TacSimContentPrCoordinator.BuildPrRequestPayload(ws, "dray", "t", "b", "main", dryRun: false)["files"][0];
+            var files = JsonNode.Parse(TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, "Mira", "dray", "t", "b", "main"))["files"];
+            Assert.AreEqual(1, files.Count);
+            var file = files[0];
             Assert.AreEqual("crates/tacsim/content/units/dray.json", file.Str("path"));
             Assert.AreEqual("deb4a117b88c55182e3feea84bee06212918918f5b3355ce2b0a1c89a74490d2", file.Str("baseline_sha256"));
             Assert.That(file.Str("content"), Does.Contain("Dray Mk2"));
-
-            // The program that applies a bundle holds it to the rules of the server.
-            var bundled = JsonNode.Parse(TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, "dray", "t", "b", "main"))["files"];
-            Assert.AreEqual(1, bundled.AsArray().Count);
-            Assert.AreEqual(file.ToPrettyJson(), bundled[0].ToPrettyJson());
         }
 
         [Test]
@@ -392,7 +380,7 @@ namespace TacSim.Tests
             var ws = new ContentWorkspaceChangeSet();
             ws.StageEdit("dep", "cast/dep.json", PackDoc("dep", 5, Pin("left", 1)), PackDoc("dep", 6, Pin("left", 1)), 6);
             ws.SetPreserveHistorical("dep", true);
-            var files = TacSimContentPrCoordinator.BuildPreflightRequestPayload(ws, "main")["files"];
+            var files = TacSimContentPrCoordinator.BuildPreflightFiles(ws.GetAllFiles());
             Assert.AreEqual("crates/tacsim/content/cast/dep-v5.json", files[1].Str("path"));
             Assert.AreEqual("crates/tacsim/content/cast/dep-v5.json", TacSimContentPrCoordinator.BuildStagedPrFiles(ws.GetAllFiles())[1].path);
 
@@ -442,10 +430,9 @@ namespace TacSim.Tests
         {
             var ws = new ContentWorkspaceChangeSet();
             ws.StageEdit("tacsim.pack.dray", "units/dray.json", PackDoc("tacsim.pack.dray", 1, ""), PackDoc("tacsim.pack.dray", 2, "", "new"));
-            string bundle = TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, " Dray: Mk 2 ", "t", "b", "main");
+            string bundle = TacSimContentPrCoordinator.BuildOfflineBundleJson(ws, "Mira", " Dray: Mk 2 ", "t", "b", "main");
             var node = JsonNode.Parse(bundle);
             Assert.AreEqual("content-studio/dray-mk-2", node.Str("branch"));
-            Assert.IsFalse(node.ContainsKey("branch_slug") || node.ContainsKey("dry_run"));
         }
 
         [TestCase("0.000063129", "0.000063129")]

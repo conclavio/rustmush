@@ -1,0 +1,146 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "history_period_ic_secs": 604800,
+  "history_window_periods": 24,
+  "lots": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "can_dissolve": true,
+        "can_merge": true,
+        "can_recover": true,
+        "can_split": true,
+        "dissolve_blocked_text": null,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "grade": 2,
+        "is_listed": false,
+        "is_personal": true,
+        "lost_ship_id": "#411",
+        "lot": "lot#00000000000000b1",
+        "merge_blocked_text": null,
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 2,
+        "recover_blocked_text": null,
+        "recover_into": [
+          {
+            "vault_id": 162,
+            "vault_name": "locker at ceres"
+          }
+        ],
+        "split_blocked_text": null,
+        "vault_id": 161,
+        "vault_name": "FPC-D-0401 hold"
+      },
+      {
+        "can_dissolve": true,
+        "can_merge": true,
+        "can_recover": true,
+        "can_split": true,
+        "dissolve_blocked_text": null,
+        "good": "metals",
+        "good_label": "metal concentrate",
+        "grade": 2,
+        "is_listed": false,
+        "is_personal": true,
+        "lost_ship_id": "#411",
+        "lot": "lot#00000000000000b2",
+        "merge_blocked_text": null,
+        "organization_id": null,
+        "organization_name": null,
+        "quantity": 2,
+        "recover_blocked_text": null,
+        "recover_into": [
+          {
+            "vault_id": 162,
+            "vault_name": "locker at ceres"
+          }
+        ],
+        "split_blocked_text": null,
+        "vault_id": 161,
+        "vault_name": "FPC-D-0401 hold"
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "now_ic": 427,
+  "now_utc": 427,
+  "params": {
+    "sections": [
+      "vaults",
+      "lots"
+    ]
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.finance/lots": 2,
+    "port.finance/vaults": 2
+  },
+  "schema": {
+    "id": "port.finance",
+    "version": 1
+  },
+  "started_utc": 390,
+  "vaults": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "can_close": false,
+        "close_blocked_text": "That is Grey Tern's hold. It stays with the ship, empty or not.",
+        "has_goods": true,
+        "hull_id": "#411",
+        "hull_name": "Grey Tern",
+        "is_personal": true,
+        "kind": "lost_ship",
+        "last_seen": {
+          "place_name": "Ceres Freeport",
+          "site": null
+        },
+        "objects": {
+          "rows": [],
+          "total": 0,
+          "truncated": false
+        },
+        "organization_id": null,
+        "organization_name": null,
+        "status": "active",
+        "vault_id": 161,
+        "vault_name": "FPC-D-0401 hold"
+      },
+      {
+        "can_close": false,
+        "close_blocked_text": "That is your only locker at its market, so it stays. An empty one costs nothing.",
+        "has_goods": false,
+        "hull_id": null,
+        "hull_name": null,
+        "is_personal": true,
+        "kind": "locker",
+        "last_seen": null,
+        "objects": {
+          "rows": [
+            {
+              "can_withdraw": true,
+              "object_id": "#836",
+              "object_name": "ring",
+              "withdraw_blocked_text": null
+            }
+          ],
+          "total": 1,
+          "truncated": false
+        },
+        "organization_id": null,
+        "organization_name": null,
+        "status": "active",
+        "vault_id": 162,
+        "vault_name": "locker at ceres"
+      }
+    ],
+    "total": 2,
+    "truncated": false
+  },
+  "venue": "ceres"
+}

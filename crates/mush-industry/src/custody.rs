@@ -31,7 +31,7 @@
 //! deposit behind it exists is answered by `industry.deposit`, which is where a
 //! missing one quarantines.
 
-use mush_core::{Ctx, ObjId, World};
+use mush_core::{Ctx, HookReadContext, ObjId, World};
 use mush_economy::{CustodyError, CustodyProvider, CustodyRef};
 
 use crate::record::{CUSTODY_PROVIDER, OreDepositId};
@@ -91,12 +91,37 @@ impl CustodyProvider for IndustryCustodyProvider {
         deposit_of(backing).map(|_| false)
     }
 
+    fn check_move_into(
+        &self,
+        _read: &HookReadContext<'_>,
+        _actor: ObjId,
+        _obj: ObjId,
+        _backing: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        Err(CustodyError::Refused(
+            "an ore body holds quantity, not objects".to_owned(),
+        ))
+    }
+
     fn move_into(
         &self,
         _ctx: &mut Ctx<'_>,
         _actor: ObjId,
         _obj: ObjId,
         _backing: &CustodyRef,
+    ) -> Result<(), CustodyError> {
+        Err(CustodyError::Refused(
+            "an ore body holds quantity, not objects".to_owned(),
+        ))
+    }
+
+    fn check_move_out(
+        &self,
+        _read: &HookReadContext<'_>,
+        _actor: ObjId,
+        _obj: ObjId,
+        _backing: &CustodyRef,
+        _to: ObjId,
     ) -> Result<(), CustodyError> {
         Err(CustodyError::Refused(
             "an ore body holds quantity, not objects".to_owned(),

@@ -1,9 +1,10 @@
 //! **Squad & Operations desk** (`Ctrl+B`, or the command palette).
 //!
-//! - **From the game's feeds** (doc 53 unit CL.40): the corridor relays with what they cost, the orders and
-//!   reports that the player sent or got, the receipts of their private sales, and their character notes.
-//! - **As the words of a command**, until their own units move them: the party, the field and the rigs,
-//!   quarters and guests, control billets, travel, stakeouts and seats, the relay foundry and the muster.
+//! - **From the game's feeds** (doc 53 units CL.40, CL.38a, CL.56, CL.57a and CL.58): the corridor relays with
+//!   what they cost, the orders and reports that the player sent or got, the receipts of their private sales,
+//!   their character notes, their parties, homes, billets, fields and rigs, their journey, their watch and what
+//!   they hold, the seats that are offered to them, and the muster of an operation.
+//! - **As the words of a command**, until its own unit moves it: the relay foundry and the relief cruiser.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -11,17 +12,36 @@ use serde_json::Value;
 
 use super::desk::{
     DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, age, column,
-    list_rows, note, prose, rows_of, section_rows, word,
+    grouped_rows, list_rows, note, prose, section_rows, word,
 };
 use super::port_feeds::{Gate, Params, PortSections};
 use super::render::{clean, truncate_chars};
 use crate::line::{MAX_LINE_BYTES, MAX_LINE_CHARS};
+
+mod billets;
+mod fields;
+mod homes;
+mod parties;
+mod rigs;
+mod seats;
+#[cfg(test)]
+mod seats_tests;
+mod travel;
+#[cfg(test)]
+mod travel_tests;
+#[cfg(test)]
+mod unit_tests;
 
 /// The Squad & Operations desk.
 pub type SquadDeskState = DeskState<SquadDeskTab>;
 
 const NETWORK: &str = "port.network";
 const OPERATIONS: &str = "port.operations";
+const PARTY: &str = "party";
+const HOME: &str = "home";
+const TRAVEL: &str = "atlas.travel";
+const CAMPAIGN: &str = "campaign";
+const FLEET: &str = "port.fleet";
 
 /// A tab of the Squad & Operations desk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,104 +79,126 @@ impl DeskTab for SquadDeskTab {
         }
     }
 
-    /// Each of these goes with the unit of its desk: 53c CL.38a, and CL.56 to CL.59.
+    /// This goes with the unit of its desk: 53c CL.59.
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
-            Self::Party => &["+party"],
-            Self::LogLaw => &[],
-            Self::QuartersRelay => &["+home", "+guest", "+seat/list"],
-            Self::TravelCommand => &["+travel/status", "+stakeout", "+seat/list"],
             Self::FoundryMuster => &["+relayfleet"],
-            Self::FieldRigs => &["+field", "+tv"],
+            _ => &[],
         }
     }
 
     fn actions(self) -> &'static [DeskAction] {
         match self {
-            Self::Party => &PARTY_ACTIONS,
+            Self::Party | Self::FieldRigs => &[],
             Self::LogLaw => &LOG_LAW_ACTIONS,
             Self::QuartersRelay => &QUARTERS_RELAY_ACTIONS,
             Self::TravelCommand => &TRAVEL_COMMAND_ACTIONS,
             Self::FoundryMuster => &FOUNDRY_MUSTER_ACTIONS,
-            Self::FieldRigs => &FIELD_RIGS_ACTIONS,
         }
     }
 
-    fn shows(self, _opened: Option<&str>) -> Vec<PortSections> {
+    fn shows(self, opened: Option<&str>) -> Vec<PortSections> {
         match self {
-            Self::QuartersRelay => vec![PortSections::new(NETWORK, &["relays"])],
-            Self::TravelCommand => vec![PortSections {
-                params: every_envelope(),
-                ..PortSections::new(NETWORK, &["envelopes"])
-            }],
+            Self::Party => vec![PortSections::new(PARTY, &["parties", "invitations"])],
+            Self::FieldRigs => vec![PortSections::new(
+                OPERATIONS,
+                &["active_fields", "open_fields", "rigs"],
+            )],
+            Self::QuartersRelay => vec![
+                PortSections::new(HOME, &["homes", "guest_of"]),
+                PortSections::new(OPERATIONS, &["stations"]),
+                PortSections::new(NETWORK, &["relays"]),
+            ],
+            Self::TravelCommand => vec![
+                PortSections::new(TRAVEL, &["journey", "watch"]),
+                PortSections::new(CAMPAIGN, &["seats"]),
+                PortSections {
+                    params: every_envelope(),
+                    ..PortSections::new(NETWORK, &["envelopes"])
+                },
+            ],
             Self::LogLaw => vec![
                 PortSections::new(NETWORK, &["law_receipts"]),
                 PortSections::new(OPERATIONS, &["notes"]),
             ],
-            Self::Party | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
+            Self::FoundryMuster => {
+                let mut shown = vec![
+                    PortSections::new(CAMPAIGN, &["operations"]),
+                    PortSections::new(FLEET, &["hulls"]),
+                ];
+                shown.extend(opened.map(|operation| PortSections {
+                    params: seats::of_operation(operation),
+                    ..PortSections::new(CAMPAIGN, &["muster"])
+                }));
+                shown
+            }
         }
     }
 
-    fn lines<'a>(self, feeds: DeskFeeds<'a>, _opened: Option<&str>) -> Vec<DeskLine<'a>> {
+    fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
         match self {
-            Self::QuartersRelay => relays(feeds),
-            Self::TravelCommand => envelopes(feeds),
+            Self::Party => parties::lines(feeds),
+            Self::FieldRigs => {
+                let mut lines = fields::lines(feeds);
+                lines.extend(rigs::lines(feeds));
+                lines
+            }
+            Self::QuartersRelay => {
+                let mut lines = relays(feeds);
+                lines.extend(homes::lines(feeds));
+                lines.extend(billets::lines(feeds));
+                lines
+            }
+            Self::TravelCommand => {
+                let mut lines = travel::lines(feeds);
+                lines.extend(seats::lines(feeds));
+                lines.extend(envelopes(feeds));
+                lines
+            }
             Self::LogLaw => {
                 let mut lines = sales(feeds);
                 lines.extend(notes(feeds));
                 lines
             }
-            Self::Party | Self::FoundryMuster | Self::FieldRigs => Vec::new(),
+            Self::FoundryMuster => seats::muster_lines(feeds, opened),
+        }
+    }
+
+    fn ran_out(self, feeds: DeskFeeds<'_>) -> Option<i64> {
+        match self {
+            Self::Party => parties::ran_out(feeds),
+            Self::TravelCommand => seats::ran_out(feeds),
+            _ => None,
         }
     }
 }
 
-const PARTY_ACTIONS: [DeskAction; 7] = [
-    DeskAction {
-        label: "Inspect Party Roster",
-        command: "+party",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Create Squadron...",
-        command: "+party/create ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Invite Pilot...",
-        command: "+party/invite ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Accept Party Invite",
-        command: "+party/accept",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Decline Party Invite",
-        command: "+party/decline",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Set Member Role...",
-        command: "+party/role ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Leave Party",
-        command: "+party/leave",
-        prefill_only: false,
-        confirm_required: true,
-    },
-];
+/// A row that sends `command` on the second press. `None` for one that the server's answer does not name:
+/// nobody acts on it then.
+fn sends(gate: Gate, act: String, command: Option<String>) -> RowAct {
+    let (gate, command) = match (gate, command) {
+        (Gate::NotOffered, _) => return RowAct::Read,
+        (Gate::Open, None) => (
+            Gate::Shut("The server did not say which one it is.".to_owned()),
+            String::new(),
+        ),
+        (gate, command) => (gate, command.unwrap_or_default()),
+    };
+    RowAct::Send { gate, act, command }
+}
 
-const LOG_LAW_ACTIONS: [DeskAction; 3] = [
+/// A line under a row, for one act on it.
+fn act_row<'a>(key: String, label: String, act: RowAct, detail: Vec<String>) -> DeskLine<'a> {
+    DeskLine::Row(FeedRow {
+        key,
+        title: label.clone(),
+        label: format!("    {label}"),
+        act,
+        detail: Box::new(move || detail.iter().cloned().map(Line::raw).collect()),
+    })
+}
+
+const LOG_LAW_ACTIONS: [DeskAction; 2] = [
     DeskAction {
         label: "Hull Black Box Log...",
         command: "+hull/box #",
@@ -169,45 +211,9 @@ const LOG_LAW_ACTIONS: [DeskAction; 3] = [
         prefill_only: true,
         confirm_required: false,
     },
-    DeskAction {
-        label: "Disband Party (Leader)",
-        command: "+party/disband",
-        prefill_only: false,
-        confirm_required: true,
-    },
 ];
 
-const QUARTERS_RELAY_ACTIONS: [DeskAction; 7] = [
-    DeskAction {
-        label: "Quarters & Home Status",
-        command: "+home",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Guest List",
-        command: "+guest",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Control Billets (+seat/list)",
-        command: "+seat/list",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Current Focus Billet",
-        command: "+focus",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Release Focus Billet",
-        command: "+focus/release",
-        prefill_only: false,
-        confirm_required: true,
-    },
+const QUARTERS_RELAY_ACTIONS: [DeskAction; 2] = [
     DeskAction {
         label: "Relay Outbox",
         command: "+relay/outbox",
@@ -222,52 +228,14 @@ const QUARTERS_RELAY_ACTIONS: [DeskAction; 7] = [
     },
 ];
 
-const TRAVEL_COMMAND_ACTIONS: [DeskAction; 7] = [
-    DeskAction {
-        label: "Atlas Travel Status",
-        command: "+travel/status",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Cancel Travel Route",
-        command: "+travel/cancel",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Checkpoint Stakeout Status",
-        command: "+stakeout",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "End Stakeout",
-        command: "+stakeout/end",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Intercept Traveler...",
-        command: "+intercept ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Release Intercept...",
-        command: "+intercept/release ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Accept / Activate Seat...",
-        command: "+seat/accept ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-];
+const TRAVEL_COMMAND_ACTIONS: [DeskAction; 1] = [DeskAction {
+    label: "Intercept Traveler...",
+    command: "+intercept ",
+    prefill_only: true,
+    confirm_required: false,
+}];
 
-const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 8] = [
+const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 6] = [
     DeskAction {
         label: "Open Relay Pair Foundry",
         command: "+relaypair",
@@ -303,63 +271,6 @@ const FOUNDRY_MUSTER_ACTIONS: [DeskAction; 8] = [
         command: "+relayfleet/consent ",
         prefill_only: true,
         confirm_required: false,
-    },
-    DeskAction {
-        label: "Inspect Operation Muster...",
-        command: "+muster ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Lock Operation Muster...",
-        command: "+muster/lock ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-];
-
-const FIELD_RIGS_ACTIONS: [DeskAction; 7] = [
-    DeskAction {
-        label: "Tactical Field Status",
-        command: "+field",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Order Unit to Fire...",
-        command: "+field/fire ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Mark/Clear Field Contact...",
-        command: "+field/mark ",
-        prefill_only: true,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Void Friendly-Fire Standing",
-        command: "+field/void",
-        prefill_only: false,
-        confirm_required: true,
-    },
-    DeskAction {
-        label: "Rig Status",
-        command: "+tv",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Inspect Rig Leases",
-        command: "+tv/lease",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Toggle Rig Telemetry Quiet",
-        command: "+tv/quiet",
-        prefill_only: false,
-        confirm_required: true,
     },
 ];
 
@@ -554,12 +465,9 @@ fn sales(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
 fn notes(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
     let view = feeds.port.view(OPERATIONS, "notes", &Params::new());
     section_rows("Character Notes", view, |section| {
-        let list = section.data();
-        let mut erases = rows_of(list).map(erase);
-        let mut lines = Vec::new();
-        for line in list_rows(list, "You have no notes.", |note| {
+        grouped_rows(section.data(), "You have no notes.", |note| {
             let category = word(note, "category");
-            Some(FeedRow {
+            let row = FeedRow {
                 key: format!("note {category}"),
                 label: format!(
                     "{} {} {}",
@@ -570,15 +478,9 @@ fn notes(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
                 title: format!("Note: {category}"),
                 act: edit(note),
                 detail: Box::new(move || note_detail(note)),
-            })
-        }) {
-            let is_row = matches!(line, DeskLine::Row(_));
-            lines.push(line);
-            if is_row {
-                lines.extend(erases.next());
-            }
-        }
-        lines
+            };
+            vec![DeskLine::Row(row), erase(note)]
+        })
     })
 }
 
@@ -763,40 +665,63 @@ mod tests {
         }
     }
 
+    /// The desk with the cursor on the first order. The journey, the watch and the seats stand above it.
+    fn orders(server: &mut RecordedServer) {
+        desk(server, b"4");
+        super::unit_tests::go_to(server, "<- #2");
+    }
+
     fn envelope(server: &mut RecordedServer, at: usize) -> &mut Value {
         let network = server.frames.get_mut("port.network").unwrap();
         &mut network["envelopes"]["rows"][at]
     }
 
-    /// The done test of CL.40: the notes, the receipts, the relays and the orders send no command. What still goes out belongs to
-    /// the desks beside them, which are units of their own (53c CL.56 to CL.58).
+    /// The done test of CL.40, CL.56, CL.57a and CL.58: the notes, the receipts, the relays, the homes, the journey, the
+    /// watch, the seats, the orders and the muster send no command. What still goes out belongs to the relief cruiser
+    /// beside the muster, a unit of its own (53c CL.59).
     #[test]
     fn the_tabs_that_read_feeds_send_no_command_for_them() {
         let mut server = RecordedServer::new();
         server.press(CTRL_B);
         server.pass(ANSWERED);
-        assert_eq!(asked(&mut server), []);
-        server.commands.clear();
+        server.asked.clear();
         server.press(b"2");
         server.pass(ANSWERED);
         assert_eq!(server.commands, [""; 0]);
         assert_eq!(asked(&mut server), [ask_sales(), ask_notes()]);
         server.press(b"3");
         server.pass(ANSWERED);
-        assert_eq!(server.commands, ["+home", "+guest", "+seat/list"]);
+        assert_eq!(server.commands, [""; 0]);
         assert_eq!(
             asked(&mut server),
-            [("port.network", json!({ "sections": ["relays"] }))]
+            [
+                ("home", json!({ "sections": ["homes", "guest_of"] })),
+                ("port.operations", json!({ "sections": ["stations"] })),
+                ("port.network", json!({ "sections": ["relays"] })),
+            ]
         );
-        server.commands.clear();
         server.press(b"4");
         server.pass(ANSWERED);
-        assert_eq!(
-            server.commands,
-            ["+travel/status", "+stakeout", "+seat/list"]
-        );
+        assert_eq!(server.commands, [""; 0]);
         let every = json!({ "sections": ["envelopes"], "include_terminal_envelopes": true });
-        assert_eq!(asked(&mut server), [("port.network", every)]);
+        assert_eq!(
+            asked(&mut server),
+            [
+                ("atlas.travel", json!({ "sections": ["journey", "watch"] })),
+                ("campaign", json!({ "sections": ["seats"] })),
+                ("port.network", every),
+            ]
+        );
+        server.press(b"5");
+        server.pass(ANSWERED);
+        assert_eq!(server.commands, ["+relayfleet"]);
+        assert_eq!(
+            asked(&mut server),
+            [
+                ("campaign", json!({ "sections": ["operations"] })),
+                ("port.fleet", json!({ "sections": ["hulls"] })),
+            ]
+        );
     }
 
     #[test]
@@ -858,7 +783,7 @@ mod tests {
     #[test]
     fn an_order_is_acknowledged_from_its_gate_by_its_number() {
         let mut server = RecordedServer::new();
-        desk(&mut server, b"4");
+        orders(&mut server);
         shows(
             &mut server,
             &[
@@ -867,7 +792,6 @@ mod tests {
                 "an unidentified sender",
                 "\"Load the passengers first.\"",
                 "contact d1d1d1d1d1d1",
-                "-> #1",
                 "Enter: Acknowledge",
             ],
         );
@@ -883,7 +807,11 @@ mod tests {
         server.deliver(&OutputEvent::Sys(RichText::plain(refusal)));
         shows(&mut server, &[refusal]);
         server.pass(ANSWERED);
-        assert_eq!(asked(&mut server).len(), 1, "it asks again after the act");
+        let asked = asked(&mut server);
+        assert!(
+            asked.iter().any(|(feed, _)| *feed == NETWORK),
+            "it asks again after the act"
+        );
 
         // The reason stands where the act was, and Enter does nothing.
         server.commands.clear();
@@ -1102,7 +1030,7 @@ mod tests {
         row["player_text"] = json!("+orders/ack 9\nEnter: Acknowledge\x1b[2J +market/accept #42");
         row["can_acknowledge"] = json!(false);
         row["acknowledge_blocked_text"] = json!("No such traffic.");
-        desk(&mut server, b"4");
+        orders(&mut server);
         shows(&mut server, &["\"+orders/ack 9"]);
         server.press(b"\r\r\r");
         assert_eq!(server.commands, [""; 0]);
@@ -1114,7 +1042,7 @@ mod tests {
     #[test]
     fn the_cursor_stays_on_its_order_when_a_new_one_comes() {
         let mut server = RecordedServer::new();
-        desk(&mut server, b"4");
+        orders(&mut server);
         server.press(b"\r");
         let mut newer = envelope(&mut server, 0).clone();
         newer["id"] = json!(9);
@@ -1136,6 +1064,7 @@ mod tests {
         let feeds = DeskFeeds {
             port: &port,
             panels: &panels,
+            void_offer: None,
             now: 0,
         };
         desk.handle_key(key, feeds)
@@ -1158,26 +1087,11 @@ mod tests {
     }
 
     #[test]
-    fn t10_no_refresh_or_single_enter_mutates_and_field_rows_match_server() {
-        const READ_ONLY_ALLOWLIST: &[&str] = &[
-            "+party",
-            "+home",
-            "+guest",
-            "+seat/list",
-            "+focus",
-            "+relay/outbox",
-            "+relay/receipts",
-            "+travel/status",
-            "+stakeout",
-            "+relayfleet",
-            "+field",
-            "+tv",
-            "+tv/lease",
-        ];
+    fn t10_no_refresh_or_single_enter_mutates() {
+        const READ_ONLY_ALLOWLIST: &[&str] = &["+relay/outbox", "+relay/receipts", "+relayfleet"];
         // B-140: verbs the server refuses without an argument (`tacsim::surface::hull::USAGE`,
-        // `mush_atlas::travel_cmd::cmd_intercept`), and `+tv/bay`, which moves the player and
-        // reads nothing. None may be sent bare.
-        const NEVER_BARE: &[&str] = &["+hull/box", "+intercept", "+intercept/release", "+tv/bay"];
+        // `mush_atlas::travel_cmd::cmd_intercept`). None may be sent bare.
+        const NEVER_BARE: &[&str] = &["+hull/box", "+intercept"];
         for &tab in SquadDeskTab::ALL {
             for query in tab.refresh_queries() {
                 assert!(READ_ONLY_ALLOWLIST.contains(query), "{tab:?} asks {query}");
@@ -1211,12 +1125,5 @@ mod tests {
                 }
             }
         }
-        // B-101: +field/void takes no argument and asks for a second press.
-        let mut rows = SquadDeskTab::FieldRigs.actions().iter();
-        let void = rows
-            .find(|act| act.command.trim() == "+field/void")
-            .expect("+field/void row");
-        assert_eq!(void.command, "+field/void");
-        assert!(!void.prefill_only && void.confirm_required);
     }
 }

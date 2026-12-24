@@ -45,6 +45,7 @@
         "hull_id": "#449",
         "hull_name": "Passenger Moth",
         "is_active": true,
+        "is_captain": true,
         "is_commanded": true,
         "leave_blocked_text": "The Passenger Moth has clearance; the lock is sealed.",
         "mark": "FPC-D-0403",
@@ -69,12 +70,12 @@
           "inflight": {
             "attempt": 1,
             "contract_id": null,
-            "issued_ic": 292757,
+            "issued_ic": 293033,
             "line": null,
             "qty": 0,
             "quote_id": null,
             "restaged": 0,
-            "staged_utc": 292757,
+            "staged_utc": 293033,
             "step_id": 4,
             "ticket": "449:2",
             "want": 0
@@ -188,23 +189,23 @@
           "pending": {
             "attempt": 1,
             "carried_rig_count": 0,
-            "filed_ic": 292757,
-            "filed_utc": 292757,
+            "filed_ic": 293033,
+            "filed_utc": 293033,
             "held_text": null,
             "left_behind_count": 0,
             "occupants": 2,
-            "payload_kg": 129784,
+            "payload_kg": 137784,
             "pilot_id": "#895",
             "plan": {
               "burn_t": 41,
               "crew_days": 8,
-              "depart_ic": 292757,
+              "depart_ic": 293033,
               "landed_crew_days": 0,
               "law": "flip",
               "leg_count": 1,
               "route": "stickney_ceres_direct",
               "throttle_permille": 1000,
-              "total_ic_secs": 277714
+              "total_ic_secs": 280702
             },
             "seq": 2,
             "step_id": 4,
@@ -223,8 +224,8 @@
     "truncated": false
   },
   "no_ship_text": null,
-  "now_ic": 292757,
-  "now_utc": 292757,
+  "now_ic": 293033,
+  "now_utc": 293033,
   "params": {
     "sections": [
       "hulls",
@@ -264,7 +265,7 @@
         "npc_name": "Leila Mensah-Kovács",
         "paid": false,
         "phase": "aboard",
-        "remaining_deadline_ic_secs": 31535694,
+        "remaining_deadline_ic_secs": 31535418,
         "to": {
           "port": "ceres_port",
           "port_name": "Ceres Freeport",

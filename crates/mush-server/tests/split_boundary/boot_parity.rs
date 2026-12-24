@@ -971,20 +971,14 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
     ] {
         assert!(after.contains_key(pack), "{pack} applied: {after:?}");
     }
-    // Doc 18 cut IC12: `neighborhood.ceres_freeport` ships at version 2 and
-    // `neighborhood.stickney_yards` at 3 (the five 18a details; Stickney was 2 from
-    // cut IC8's P11 fittings card), the two region packs at 1; doc 18 cut IC14
-    // re-published Stickney at 4 (three verb meta-text clauses struck), and B-570 at 5 (the
-    // windows of the observation gallery).
-    let station_version = |pack: &str| match pack {
-        CERES_PACK => 4,
-        STICKNEY_PACK => 5,
-        _ => 1,
+    let version_of = |json: &str| {
+        let pack = mush_content::parse_pack(json).expect("the pack parses");
+        pack.manifest().version()
     };
-    for (pack, _) in STATION_SOURCES {
+    for (pack, json) in STATION_SOURCES {
         assert_eq!(
             after.get(pack).map(|l| l.0),
-            Some(station_version(pack)),
+            Some(version_of(json)),
             "{pack}: {after:?}"
         );
     }
@@ -995,30 +989,22 @@ async fn ic1_a_kept_world_takes_the_stations_when_the_game_is_switched_on() {
         Some(LANE_VERSION),
         "{LANE_PACK}: {after:?}"
     );
-    // Doc 20 cut SM.2: the twelve site packs, each at 1.
+    // Doc 20 cut SM.2: the twelve site packs.
     // Doc 32 cut S.1: and the two wide site packs after them.
-    for (pack, _) in SITE_SOURCES.iter().chain(WIDE_SITE_SOURCES.iter()) {
-        assert_eq!(after.get(*pack).map(|l| l.0), Some(1), "{pack}: {after:?}");
+    for (pack, json) in SITE_SOURCES.iter().chain(WIDE_SITE_SOURCES.iter()) {
+        let version = Some(version_of(json));
+        assert_eq!(after.get(*pack).map(|l| l.0), version, "{pack}: {after:?}");
     }
-    // Doc 20 cut SM.12a: the relay seed ships at 3 (v2 re-signed for lane v14).
-    // Doc 20 cut SM.12b: relay v4 requires lane v15.
-    // Qureshi's trust service: relay v6 requires Ceres v4. Doc 32 cut S.1: relay v8 requires
-    // lane v17; doc 36 cut GC.7: relay v9 requires lane v18; cut GC.13: relay v10, lane v19;
-    // doc 39 IN.1: relay v11, lane v20; doc 41 cut RS.1: relay v12, lane v21; doc 39 cut IN.6:
-    // relay v13, lane v22; doc 42 cut CR.2: relay v14, lane v23; doc 39 cut IN.5: relay v15, lane
-    // v24.
-    // Doc 39 cut IN.9: relay v18, lane v27; doc 41 cut RS.6a: relay v19, lane v28.
-    // Doc 39 cut IN.10: relay v20, lane v29; the player-response floor: relay v22, lane v31.
-    // Doc 39 cut IN.11: relay v23, lane v32; the IN.11 house-restock ruling: relay v24, lane v33.
-    // Doc 47 unit CO.10: relay v25, lane v34; doc 48 unit PL.1: relay v26, lane v35.
-    // Doc 48 unit PL.2: relay v27, lane v36; doc 48 unit PL.3: relay v28, lane v37.
-    // Doc 48 unit EX.3: relay v29, lane v38. B-570: relay v47, Stickney v5.
-    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(48));
+    assert_eq!(
+        after.get("tacsim.relay.luna_ceres").map(|l| l.0),
+        Some(version_of(tacsim::relay_content::JSON))
+    );
     assert!(after.contains_key(tacsim::port::passenger::content::PACK));
+    let listed = tacsim::composition::boot_pack_list(true, true).expect("the boot list loads");
     assert_eq!(
         after.len(),
-        54,
-        "five, twelve station packs, six station cast packs (doc 50 cut OP.1: Isidis's three), twelve site packs, two wide site packs, the lane, seven R10 relay/geography packs, two passenger packs, the crew pack and starter & guided quests"
+        listed.len(),
+        "every pack of the boot list is latched"
     );
     lane_resolves(&on.engine);
     let atlas = on

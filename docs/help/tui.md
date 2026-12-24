@@ -197,7 +197,11 @@ On the World Affairs desk:
   speaks for it too, and an officer its pools (`help faction`). The end of a
   long charter and the faction's accounts are in `+faction <name>`, which
   **Read Charter & Accounts** puts in the box.
-- **Clocks & Map**: who holds which territory, since when, and who contests it.
+- **Clocks & Map**: the operation for the Isidis Concession, with its times, what
+  is at stake, who holds the Concession now, and the operations before it. While
+  it goes on, the hauls, the escorts and the bid that count for it are below, and
+  Enter takes one (`help ports`). Then who holds which territory, since when, and
+  who contests it.
 - **Compliance**: what you owe, fines too, and the tickets that you opened or
   that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
   every comment, yours and theirs, in the order in which they were written.
@@ -209,17 +213,50 @@ On the World Affairs desk:
   over stays until another begins, so that you can read who agreed to its end.
   Staff see the scene of the room they stand in. If they come after its end,
   they read it with `+scene`.
+- **Site Studio**: your proposals for sites (`help build`). Enter on one shows its
+  plan, what the check found, why it failed or needs work, and what the building
+  agent asks. The rows below it answer a question, send feedback, build the site
+  or withdraw the proposal. Then the neighborhoods that take sites, where Enter
+  puts `+build/place` in the box, and how many requests you have left. What a
+  reviewer wrote is in the ticket that a request names, on the tab
+  **Compliance**.
 
 On the Squad desk:
 
+- **Party**: the invitations you hold and the parties you are in, with who is in
+  them and whom they invited. The rows below each do what you may do there:
+  accept or decline, take somebody out, leave, disband. **Invite somebody**,
+  **Set a role** and **Form a party** put the command in the box.
 - **Log & Law**: the receipts of your private sales of restricted goods, and
   your character notes. Enter on a receipt reports the other side (`help law`).
   The first Enter shows what that costs you. Enter on a note puts it in the
   box, where you change and send it. The row below it deletes the note.
 - **Quarters & Relay**: the relays you know of and what a message costs
-  (`help relay`).
-- **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
-  waits for you acknowledges it.
+  (`help relay`), your homes with who lives there and who may come in, the
+  places that let you in as a guest, and the stations you have a seat at.
+  **Admit a guest** puts the command in the box. Enter on a guest sends them
+  away, wherever they are. **Move out** says when it ends the home for everybody.
+  From a station's rows you take control of it, ask for a handoff, or give your
+  control up.
+- **Travel & Cmd**: your journey, with the time to the next checkpoint and to
+  the end, and what turning back does. Below it the checkpoint you watch and
+  those you could watch from here, the vehicle that stands where you are, whom
+  you wait for and what you hold (`help travel`). Enter ends or begins each. A
+  hold by `+intercept` shows when it ends. Then the seats of operations that are
+  offered to you, each with its unit, the NPC you would direct and the task.
+  Enter accepts one, activates one you took, or gives up the one you drive. A
+  seat you give up does not come back. Last the orders and reports you sent or
+  got. Enter on one that waits for you acknowledges it.
+- **Foundry & Muster**: the operations whose plan you may read. Enter on one
+  shows who is at each station of your units there, and which stations are
+  vacant. If you declared it, you commit your ship to it here and lock its
+  roster. Nothing says when somebody sits down, so press `r` to look again. Below
+  are the commands of the relay foundry and the relief cruiser.
+- **Field & Rigs**: the fields that hold a party of yours. Its leader sees the
+  others and what each is marked, and Enter on one puts `+field/mark` in the box
+  (`help field`). Below are all open fields, your rigs with their leases, and
+  what Occator leases. When a void is on offer the desk opens here, with the
+  void on top. No tab uses that offer up.
 
 The Exchange desk has the lists that go with the board of the port drawer. It
 asks for each by itself, and again when something of yours has changed or has
@@ -243,8 +280,10 @@ run out:
 `+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
 and `+credit` print the same in the scrollback (`help exchange`).
 
-Paying, withdrawing, taking a price, acknowledging, reporting and deleting take a
-second Enter: the first one says what the second will do. Where you cannot do
+Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
+that a row of the Squad desk sends take a second Enter: the first one says what
+the second will do. It goes out once: the row waits until the game has told the
+list again. Where you cannot do
 it, the reason stands in its place. What other people wrote in an order, a
 ticket or a note is only shown, whatever it looks like. "unknown" means that
 the game did not say, not that there is none.

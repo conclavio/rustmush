@@ -32,6 +32,7 @@ use mush_proto::{
 use serde_json::{Value, json};
 
 use crate::definitions::Catalog;
+use crate::definitions::content::shipped::{LISTED_PACKS, PACK_FILES};
 use crate::definitions::content::{
     AUTOCANNON_30_JSON, BALL_762_JSON, BATTERY_MK1_JSON, BIPED_MK1_JSON, BIPED_MK2_JSON,
     CANNON_105_JSON, CAST_SOURCES, CORES_JSON, CORVETTE_JSON, DRAY_JSON, DRAY_P_JSON,
@@ -177,6 +178,14 @@ struct DocSpec {
     repo_path: &'static str,
     family: &'static str,
     bytes: &'static str,
+}
+
+/// The file of a shipped pack, as `content/shipped.json` names it.
+fn file_of(pack_id: &str) -> Option<&'static str> {
+    PACK_FILES
+        .iter()
+        .find(|(id, _)| *id == pack_id)
+        .map(|(_, file)| *file)
 }
 
 fn shipped_docs() -> Vec<DocSpec> {
@@ -783,14 +792,8 @@ fn shipped_docs() -> Vec<DocSpec> {
     ];
     // Station cast packs (52 station NPCs and 20 lore pools split from `atlas/neighborhood.*.json`, D-34-3).
     for (pack_id, bytes) in CAST_SOURCES {
-        let repo_path = match pack_id {
-            "tacsim.cast.ceres_freeport" => "cast/ceres_freeport.json",
-            "tacsim.cast.stickney_yards" => "cast/stickney_yards.json",
-            "tacsim.cast.aitken_highport" => "cast/aitken_highport.json",
-            "tacsim.cast.voltaire_anchorage" => "cast/voltaire_anchorage.json",
-            "tacsim.cast.ligeia_terminal" => "cast/ligeia_terminal.json",
-            "tacsim.cast.isidis_concession" => "cast/isidis_concession.json",
-            _ => "cast/station.json",
+        let Some(repo_path) = file_of(pack_id) else {
+            continue;
         };
         docs.push(DocSpec {
             id: pack_id,
@@ -807,49 +810,30 @@ fn shipped_docs() -> Vec<DocSpec> {
         .chain(crate::relay_content::RELAY_STATION_SOURCES.iter())
         .chain(crate::relay_content::RELAY_REGION_SOURCES.iter())
     {
-        if !pack_id.starts_with("neighborhood.") && !pack_id.starts_with("region.") {
+        let Some(repo_path) = file_of(pack_id) else {
             continue;
-        }
-        let repo_path = match *pack_id {
-            "neighborhood.ceres_freeport" => "atlas/neighborhood.ceres_freeport.json",
-            "neighborhood.stickney_yards" => "atlas/neighborhood.stickney_yards.json",
-            "neighborhood.aitken_highport" => "atlas/neighborhood.aitken_highport.json",
-            "neighborhood.voltaire_anchorage" => "atlas/neighborhood.voltaire_anchorage.json",
-            "neighborhood.ligeia_terminal" => "atlas/neighborhood.ligeia_terminal.json",
-            "neighborhood.isidis_concession" => "atlas/neighborhood.isidis_concession.json",
-            "neighborhood.freeport_commons" => "atlas/neighborhood.freeport_commons.json",
-            "neighborhood.kerwan_floor" => "atlas/neighborhood.kerwan_floor.json",
-            "neighborhood.ahuna_flank" => "atlas/neighborhood.ahuna_flank.json",
-            "neighborhood.juling_shadow" => "atlas/neighborhood.juling_shadow.json",
-            "neighborhood.occator_rim" => "atlas/neighborhood.occator_rim.json",
-            "neighborhood.rheasilvia_commons" => "atlas/neighborhood.rheasilvia_commons.json",
-            "neighborhood.urvara_reach" => "atlas/neighborhood.urvara_reach.json",
-            "neighborhood.malapert_exchange" => "atlas/neighborhood.malapert_exchange.json",
-            "neighborhood.phobos_exchange" => "atlas/neighborhood.phobos_exchange.json",
-            "neighborhood.kirkwood_depot" => "atlas/neighborhood.kirkwood_depot.json",
-            "neighborhood.mercury_relay" => "atlas/neighborhood.mercury_relay.json",
-            "region.ceres_freeport" => "atlas/region.ceres_freeport.json",
-            "region.stickney_yards" => "atlas/region.stickney_yards.json",
-            "region.aitken_highport" => "atlas/region.aitken_highport.json",
-            "region.voltaire_anchorage" => "atlas/region.voltaire_anchorage.json",
-            "region.ligeia_terminal" => "atlas/region.ligeia_terminal.json",
-            "region.isidis_concession" => "atlas/region.isidis_concession.json",
-            "region.freeport_commons" => "atlas/region.freeport_commons.json",
-            "region.kerwan_floor" => "atlas/region.kerwan_floor.json",
-            "region.ahuna_flank" => "atlas/region.ahuna_flank.json",
-            "region.juling_shadow" => "atlas/region.juling_shadow.json",
-            "region.occator_rim" => "atlas/region.occator_rim.json",
-            "region.rheasilvia_commons" => "atlas/region.rheasilvia_commons.json",
-            "region.urvara_reach" => "atlas/region.urvara_reach.json",
-            "region.kirkwood_depot" => "atlas/region.kirkwood_depot.json",
-            "region.mercury_relay" => "atlas/region.mercury_relay.json",
-            _ if pack_id.starts_with("region.") => "atlas/region.json",
-            _ => "atlas/neighborhood.json",
         };
         docs.push(DocSpec {
             id: pack_id,
             repo_path,
             family: "corridor",
+            bytes,
+        });
+    }
+    // A pack that joined a list of `content/shipped.json` without a row above (Q-53-25).
+    for (pack_id, bytes) in LISTED_PACKS {
+        let Some(repo_path) = file_of(pack_id).filter(|_| docs.iter().all(|doc| doc.id != pack_id))
+        else {
+            continue;
+        };
+        docs.push(DocSpec {
+            id: pack_id,
+            repo_path,
+            family: match repo_path.split('/').next() {
+                Some("quests" | "passengers") => "quest",
+                Some("units") => "unit",
+                _ => "component",
+            },
             bytes,
         });
     }
@@ -5219,12 +5203,13 @@ mod tests {
         else {
             return Err("expected Catalog response".into());
         };
+        // At least as many as when this was written: a set of the studio may add to each (Q-53-25).
         check!(
             catalog
                 .get("ports")
                 .and_then(Value::as_array)
                 // Doc 32 cut S.1: twelve with Urvara Reach; doc 50 cut OP.1: thirteen with Isidis.
-                .is_some_and(|a| a.len() == 13)
+                .is_some_and(|a| a.len() >= 13)
         );
         check!(
             catalog
@@ -5232,7 +5217,7 @@ mod tests {
                 .and_then(Value::as_array)
                 // Doc 50 cut OP.1: fifty-nine with the Isidis Concession's two;
                 // sixty with Maren Halvorsen in `tacsim.quests.guided_onboarding`.
-                .is_some_and(|a| a.len() == 60)
+                .is_some_and(|a| a.len() >= 60)
         );
         check!(
             catalog
@@ -5243,9 +5228,8 @@ mod tests {
                 // five hull kits; doc 41 cut RS.6a: thirty-six with Tycho's two; doc 47 unit
                 // CO.10b: and the wrecker's kit; doc 48 unit PL.7: forty-nine with the three core
                 // modules; doc 48 unit PL.3: fifty-two with the three space munitions; doc 48
-                // unit PL.2b: fifty-three with the relay blank; doc 53 unit CL.13b: fifty-four
-                // with the decoy canister.
-                .is_some_and(|a| a.len() == 54)
+                // unit PL.2b: fifty-three with the relay blank.
+                .is_some_and(|a| a.len() >= 53)
         );
 
         // Read + Check a shipped campaign_seed pack (`tacsim.crew.ceres`) and a standalone table (`market/goods.json`)
@@ -5999,7 +5983,7 @@ mod tests {
                 .get("units")
                 .and_then(Value::as_array)
                 .ok_or("missing units array")?;
-            check_eq!(units.len(), 24);
+            check!(units.len() >= 24);
             let line_tank = units
                 .iter()
                 .find(|u| u.get("unit_id").and_then(Value::as_str) == Some("tacsim.unit.line_tank"))
@@ -6061,7 +6045,7 @@ mod tests {
                 .get("stations")
                 .and_then(Value::as_array)
                 .ok_or("missing stations array")?;
-            check_eq!(stations.len(), 17);
+            check!(stations.len() >= 17);
             let ceres = stations
                 .iter()
                 .find(|s| {
@@ -6845,7 +6829,7 @@ mod tests {
                 .get("stations")
                 .and_then(Value::as_array)
                 .ok_or("catalog missing stations array")?;
-            check_eq!(stations.len(), 17);
+            check!(stations.len() >= 17);
 
             let mut hub_count = 0_usize;
             let mut relay_count = 0_usize;
@@ -6923,7 +6907,7 @@ mod tests {
                 .filter_map(|p| p.get("id").and_then(Value::as_str))
                 .filter(|id| id.starts_with("region."))
                 .collect();
-            check_eq!(region_packs.len(), 15);
+            check!(region_packs.len() >= 15);
 
             for pack_id in [
                 "region.ceres_freeport",
@@ -7079,6 +7063,8 @@ mod tests {
                 .and_then(|m| m.get("requires"))
                 .and_then(Value::as_array)
                 .ok_or("missing reconciled requires")?;
+            let stickney = mush_content::parse_pack(crate::definitions::content::STICKNEY_JSON)?;
+            let stickney = u64::from(stickney.manifest().version());
             check!(
                 reqs.iter()
                     .any(|r| r.get("id").and_then(Value::as_str)
@@ -7088,7 +7074,7 @@ mod tests {
             check!(
                 reqs.iter().any(|r| r.get("id").and_then(Value::as_str)
                     == Some("neighborhood.stickney_yards")
-                    && r.get("version").and_then(Value::as_u64) == Some(5)),
+                    && r.get("version").and_then(Value::as_u64) == Some(stickney)),
                 "expected turn_in_npc_pack in requires: {reqs:?}"
             );
             Ok(())

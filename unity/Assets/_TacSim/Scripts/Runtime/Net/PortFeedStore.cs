@@ -77,7 +77,7 @@ namespace TacSim.Net
         /// <summary>The server's reason, in the words of the command, or null. Plain text.</summary>
         public readonly string Reason;
 
-        private PortGateButton(bool offered, bool interactable, string reason)
+        internal PortGateButton(bool offered, bool interactable, string reason)
         {
             Offered = offered;
             Interactable = interactable;
@@ -228,6 +228,8 @@ namespace TacSim.Net
         private long? _startedUtc;
         private JsonNode _revisions = JsonNode.Null;
         private bool _viewsChanged;
+        /// <summary>What <see cref="Watch"/> waits for.</summary>
+        private readonly List<(string Feed, string Section)> _watched = new List<(string Feed, string Section)>();
 
         /// <summary>A view has changed. It comes from <see cref="Tick"/>, so once a frame at most.</summary>
         public event Action OnViewsChanged;
@@ -272,6 +274,12 @@ namespace TacSim.Net
                 foreach (var slot in slots) slot.Shown--;
             };
         }
+
+        /// <summary>
+        /// A section that the client itself goes by, whatever is on the screen. It is asked for from the first hint that names
+        /// it, so nobody asks for one that never changed.
+        /// </summary>
+        public void Watch(string feed, string section) => _watched.Add((feed, section));
 
         public PortSectionView View(string feed, string section, JsonNode queryParams = null) =>
             Find(feed, section, queryParams)?.View ?? PortSectionView.Loading;
@@ -329,7 +337,7 @@ namespace TacSim.Net
             foreach (var slot in ask.Slots)
             {
                 if (slot.Ask == ask) slot.Ask = null;
-                slot.Revision = NumberOf(revisions, slot);
+                slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
                 SetView(slot, ViewOf(frame, off, slot));
             }
         }
@@ -349,6 +357,11 @@ namespace TacSim.Net
             {
                 long held = slot.Ask != null ? NumberOf(slot.Ask.Revisions, slot) : slot.Revision;
                 if (NumberOf(revisions, slot) != held) Outdated(slot);
+            }
+            foreach (var (feed, section) in _watched.FindAll(w => revisions.ContainsKey($"{w.Feed}/{w.Section}")))
+            {
+                _watched.Remove((feed, section));
+                Show(feed, new[] { section });
             }
         }
 
@@ -519,8 +532,23 @@ namespace TacSim.Net
         /// </summary>
         private static long NumberOf(JsonNode revisions, Slot slot)
         {
-            var told = revisions[$"{slot.Feed}/{slot.Section}"];
+            var told = revisions[GoesBy(slot) ?? $"{slot.Feed}/{slot.Section}"];
             return (told.IsNull ? revisions[slot.Section] : told).AsStrictLong();
+        }
+
+        /// <summary>
+        /// The number that a section goes by when nothing counts it, or null. Which work of the operation the player may take
+        /// depends on where their ship is docked. An answer's header has only the numbers of its own feed, so that one is
+        /// not there. Whether they may ask for a site depends on their standing.
+        /// </summary>
+        private static string GoesBy(Slot slot)
+        {
+            switch ($"{slot.Feed}/{slot.Section}")
+            {
+                case "port.network/isidis_operation": return "port.trade/ship";
+                case "build/places": return "build/standing";
+                default: return null;
+            }
         }
 
         private static string KeyOf(JsonNode queryParams) =>

@@ -530,7 +530,15 @@ fn transitively_deferred_boot_packs_require_exact_checked_predecessors() {
         ("wrong-version", 2, false, false, false, true),
         ("wrong-digest", 1, true, false, false, true),
         ("held", 1, false, true, false, true),
-        ("wrong-order", 1, false, false, true, true),
+        // The module puts each pack behind those that it requires.
+        (
+            "written-before-its-requirement",
+            1,
+            false,
+            false,
+            true,
+            true,
+        ),
         ("not-opted-in", 1, false, false, false, false),
     ] {
         let base = load_pack(&signed("base", 1, "{}")).unwrap();
@@ -570,8 +578,9 @@ fn transitively_deferred_boot_packs_require_exact_checked_predecessors() {
         }
         let result =
             engine.modules_loaded(boot, &mut Outbox::new(), &mut mush_core::Effects::new());
-        assert_eq!(result.is_ok(), case == "valid", "{case}: {result:?}");
-        if case == "valid" {
+        let valid = matches!(case, "valid" | "written-before-its-requirement");
+        assert_eq!(result.is_ok(), valid, "{case}: {result:?}");
+        if valid {
             let state = engine
                 .world
                 .module_state::<mush_content::ContentState>()

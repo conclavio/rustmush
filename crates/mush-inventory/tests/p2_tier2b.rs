@@ -444,6 +444,16 @@ impl MovePolicy for SpyMovePolicy {
         }
         Ok(())
     }
+
+    fn admit_recovery(
+        &self,
+        w: &World,
+        actor: ObjId,
+        from: EndpointRef,
+        to: EndpointRef,
+    ) -> Result<(), String> {
+        self.admit(w, actor, from, to)
+    }
 }
 
 /// `P2-MOD-51`: `@inv/move` must authorize both endpoints (and require live status) BEFORE

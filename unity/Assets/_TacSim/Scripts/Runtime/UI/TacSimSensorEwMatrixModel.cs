@@ -332,7 +332,7 @@ namespace TacSim.UI
             ("road", 0),
             ("ground", 0),
             ("grass", 0),
-            ("rubble", 10),
+            ("rubble", 0),
             ("woods_light", 25),
             ("woods_heavy", 60),
         };

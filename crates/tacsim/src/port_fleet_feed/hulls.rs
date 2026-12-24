@@ -14,7 +14,7 @@ use crate::port::apply::{credit_scale, minor_of};
 use crate::port::berth::{berth_debtor_for, berth_debts};
 use crate::port::board::{label_of, money};
 use crate::port::chart::ChartRateLimiter;
-use crate::port::coop::{name_of, titled_to};
+use crate::port::coop::{helm_holder, name_of, titled_to};
 use crate::port::epoch::record_at;
 use crate::port::executor::{self, Trade};
 use crate::port::orders::{
@@ -709,6 +709,8 @@ fn build_hull_json(
         "standing": sails.standing(hull).standing_word,
         "is_active": active == Some(hull),
         "is_commanded": is_commanded,
+        // The campaign's own rule for whose ship she is to commit (doc 53 unit CL.58).
+        "is_captain": helm_holder(w, hull) == Some(actor),
         "berth_state": berth_state(w, hull, &berth),
         "aboard": voyage::aboard(w, hull, actor),
         "berth_arrears": build_berth_arrears_json(w, actor, hull),

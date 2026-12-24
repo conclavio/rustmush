@@ -1,6 +1,6 @@
-//! **The lane's newest strip chain** (doc 43 cut TS.8): what lanes v17–v56 added, stripped
-//! newest first, so a suite that rebuilds an older lane from the shipped one calls one function
-//! and a lane bump extends one chain.
+//! **The lane's newest strip chain** (doc 43 cut TS.8): what lanes v17–v54 added, stripped
+//! newest first, so a suite that rebuilds an older lane calls one function. They start from a copy of
+//! lane v55 ([`base`]), so a newer lane needs no new strip here.
 //!
 //! The one copy: tacsim's suites reach it through `support` (`sites::strip_sites` and
 //! `drones` call [`strip_wide_sites`]), and mush-server's `split_boundary` binary
@@ -8,6 +8,20 @@
 //! digests. It needs nothing but `serde_json`, so it stays includable from another crate.
 
 use serde_json::Value;
+
+/// The version of the lane that the strips below start from.
+const BASE_VERSION: u32 = 55;
+
+/// The text to build `version` of the lane from. Every strip undoes what was added up to
+/// [`BASE_VERSION`], so an older version is built from a copy of that one, and an edit of the shipped
+/// lane moves no published digest (doc 53, Q-53-25). A newer one starts from `shipped`.
+pub fn base(version: u32, shipped: &'static str) -> &'static str {
+    if version < BASE_VERSION {
+        include_str!("history/lane_v55.json")
+    } else {
+        shipped
+    }
+}
 
 /// **Doc 32 cut S.1: the 512 site's rows** — Urvara Reach's place, its two routes and its port.
 pub const WIDE_SITE_ROWS: [&str; 4] = [
@@ -45,36 +59,10 @@ pub const SEEDED_PARTS: [(&str, &str, u64); 18] = [
     ("stickney_yards", "tacsim.part.plant.hauler_mk1", 6),
 ];
 
-/// **Doc 53 unit CL.13b (lane v56): Stickney Yards' decoy canisters taken out**: the process, the
-/// stock row and the ask, so a strip chain rebuilds a lane before v56 (idempotent). The chain's
-/// head.
-pub fn strip_decoy_canisters(doc: &mut Value) {
-    let Some(vendors) = doc
-        .get_mut("entries")
-        .and_then(|e| e.get_mut("stickney_port"))
-        .and_then(|e| e.get_mut("def"))
-        .and_then(|d| d.get_mut("vendors"))
-        .and_then(Value::as_array_mut)
-    else {
-        return;
-    };
-    for vendor in vendors
-        .iter_mut()
-        .filter(|vendor| vendor["org"] == "stickney_yards")
-    {
-        for (rows, key) in [("stock", "good"), ("asks", "good"), ("mill", "into")] {
-            if let Some(rows) = vendor.get_mut(rows).and_then(Value::as_array_mut) {
-                rows.retain(|row| row[key] != "decoy_canister");
-            }
-        }
-    }
-}
-
 /// **Wave 168's direct Ceres↔Stickney routes (lane v55): `ceres_stickney_direct` and
 /// `stickney_ceres_direct` taken out** of the entries and port route lists, so a strip chain
-/// rebuilds a lane before v55 (idempotent); lane v56's [`strip_decoy_canisters`] first.
+/// rebuilds a lane before v55 (idempotent). The chain's head.
 pub fn strip_direct_ceres_stickney(doc: &mut Value) {
-    strip_decoy_canisters(doc);
     if let Some(entries) = doc.get_mut("entries").and_then(Value::as_object_mut) {
         entries.remove("ceres_stickney_direct");
         entries.remove("stickney_ceres_direct");

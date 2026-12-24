@@ -89,6 +89,7 @@
         "hull_id": "#3",
         "hull_name": "Salt Moth",
         "is_active": true,
+        "is_captain": true,
         "is_commanded": true,
         "leave_blocked_text": "You are being processed at Ceres Freeport; about 25 IC h.",
         "mark": "SYN-01",

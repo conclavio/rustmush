@@ -54,7 +54,7 @@
       "count": 1,
       "kind": "hit",
       "section": "hull",
-      "seq": 75972001,
+      "seq": 75990001,
       "shooter": {
         "id": "picket.14.1",
         "name": "Interdictor Picket",
@@ -73,7 +73,7 @@
       "count": 2,
       "kind": "launch",
       "section": null,
-      "seq": 75972002,
+      "seq": 75990002,
       "shooter": {
         "id": "picket.14.1",
         "name": "Interdictor Picket",
@@ -92,7 +92,7 @@
       "count": 1,
       "kind": "hit",
       "section": "drive",
-      "seq": 75972003,
+      "seq": 75990003,
       "shooter": null,
       "stopped_by": null,
       "target": {
@@ -197,6 +197,93 @@
   "hull_pct": 91,
   "hull_status": "operational",
   "mode": "bubble",
+  "order_refusals": [
+    "Only the ship's captain or command station may assign bridge stations.",
+    "Your bridge station (tactical) does not control the movement channel.",
+    "Your bridge station (tactical) does not control the damage_control channel.",
+    "Your bridge station (tactical) does not control the damage_control or movement channel.",
+    "No torpedo left her tubes: she carries none.",
+    "No round left her spinal gun: she carries none."
+  ],
+  "orders": [
+    {
+      "can_give": false,
+      "order": "+helm/station",
+      "refusal": 0
+    },
+    {
+      "can_give": true,
+      "order": "+helm/emcon"
+    },
+    {
+      "can_give": false,
+      "order": "+helm/heading",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/roll",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/thrust",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/thrust 0",
+      "refusal": 1
+    },
+    {
+      "can_give": false,
+      "order": "+helm/repair",
+      "refusal": 2
+    },
+    {
+      "can_give": false,
+      "order": "+helm/coolant",
+      "refusal": 3
+    },
+    {
+      "can_give": true,
+      "order": "+tac/scan"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/lock"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/lock off"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/hail"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/beam"
+    },
+    {
+      "can_give": false,
+      "order": "+tac/torp",
+      "refusal": 4
+    },
+    {
+      "can_give": false,
+      "order": "+tac/railgun",
+      "refusal": 5
+    },
+    {
+      "can_give": true,
+      "order": "+tac/pdc"
+    },
+    {
+      "can_give": true,
+      "order": "+tac/decoy"
+    }
+  ],
   "patches": [],
   "pdc_mode": "MAN",
   "picket": {

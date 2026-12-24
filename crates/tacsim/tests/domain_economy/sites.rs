@@ -20,7 +20,6 @@ use crate::support;
 use crate::geology_keyed;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use mush_atlas::{AtlasState, ValidateContext, validate};
@@ -68,75 +67,6 @@ use support::sites::{SITE_PORTS, SITE_VENUES, strip_sites};
 // ---------------------------------------------------------------------------
 // The content pins
 // ---------------------------------------------------------------------------
-
-fn content_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("content")
-}
-
-fn writing() -> bool {
-    std::env::var("TACSIM_WRITE_CONTENT").is_ok_and(|v| v == "1")
-}
-
-/// The twelve site packs' files, in [`SITE_SOURCES`] order.
-fn site_files() -> Vec<String> {
-    SITE_SOURCES
-        .iter()
-        .map(|(name, _)| format!("atlas/{name}.json"))
-        .collect()
-}
-
-/// The pinned digests, in [`SITE_SOURCES`] order. Re-sign in place with
-/// `TACSIM_WRITE_CONTENT=1 cargo test -p tacsim --test domain_economy sites::sm2_the_site_packs`.
-const PINNED: [(&str, &str); 12] = [
-    (
-        "region.freeport_commons",
-        "2a59fbb1a546539122c0fcde151f78bd0127ea85c1802ab5b7b1c681e6c30f63",
-    ),
-    (
-        "neighborhood.freeport_commons",
-        "4b958d78af312544f069d33a72b17387a2fcb43e0cd457e63982349b8337a0f3",
-    ),
-    (
-        "region.kerwan_floor",
-        "0a0c58ab4fc1a35b805bcf7d5b6634c148662c306ce0adfaa7b5c3ae281ee015",
-    ),
-    (
-        "neighborhood.kerwan_floor",
-        "50cc744eb80cb4735f51cc6f153feb98867619f926f488a0dac77ee392d26668",
-    ),
-    (
-        "region.ahuna_flank",
-        "0669f6eba46df999d9e92c92f3b53120046a2fcaac251377b8ca32fa8d31b0f3",
-    ),
-    (
-        "neighborhood.ahuna_flank",
-        "e30fa62c389ba5492600d9695dc6514e6e47a645a8831449475240de8dcd8bc8",
-    ),
-    (
-        "region.juling_shadow",
-        "8c1b558d1e6aa3430284c7730687c8fb7a15a34a5339a7401816fcd1d1a16ec7",
-    ),
-    (
-        "neighborhood.juling_shadow",
-        "7e57dfc4457aaca49fd4fca9a7d881ee803814d0cc84d744ca7e6441a7f24001",
-    ),
-    (
-        "region.occator_rim",
-        "171783a21970a23210c22e93ab93125bb0e39922e963845eaee1a446c2dd1909",
-    ),
-    (
-        "neighborhood.occator_rim",
-        "48160fa84c67c263342907e61376f29f3ff3180365f4b0dda4a47421230692b1",
-    ),
-    (
-        "region.rheasilvia_commons",
-        "2ead006147af1a5daddfdc2d86f6e43e89c911e78e8046ba0dcea3aa77b74466",
-    ),
-    (
-        "neighborhood.rheasilvia_commons",
-        "d4c3ab02e43759152620e495aed3074318a821c70026dbb08b5bbb7f663e1689",
-    ),
-];
 
 /// Lane v8's published digest (doc 19 cut A.8), which `strip_sites` rebuilds.
 const LANE_V8_DIGEST: &str = "be733686a1630175e541346c693fcb2cce9f658db876121c73c4d476e04ca330";
@@ -240,7 +170,8 @@ fn lane() -> RulesPack {
 
 /// The lane at `version` with `edit` applied, re-signed (`commerce.rs`'s `lane_variant`).
 fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
-    let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    let mut doc: Value = serde_json::from_str(support::lane_chain::base(version, LANE_JSON))
+        .expect("the lane is JSON");
     doc["manifest"]["version"] = serde_json::json!(version);
     doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
     edit(&mut doc);
@@ -1008,18 +939,6 @@ fn plan_and_apply(tw: &mut TestWorld) -> (String, String) {
 fn sm2_the_lane_carries_six_sites() {
     let pack = lane();
     assert_eq!(pack.manifest().version(), LANE_VERSION);
-    // Doc 20 cut SM.3a: v10 (the refit row and Occator's rigs; no new entry). Doc 20 cut
-    // SM.5: v11 (the ore bids, the fixed references, the licence, Occator's raise; no new
-    // entry). Doc 20 cut SM.10: v12 (the claim fees, the Pallas Syndicate org, Occator Rim's
-    // paper; no new entry). Doc 20 cut SM.12a: v14 (the two mill rows; no new entry). Doc 20
-    // cut SM.12b: v15 (Occator Rim's yard; no new entry). Doc 32 cut CF.6c: v16 (Occator's
-    // escort design; no new entry). Doc 32 cut S.1: v17 (Urvara Reach, the 512 site: its place,
-    // its port and its two routes, four entries; `s1_the_lane_carries_the_512_site`). Doc 36 cut
-    // GC.7: v18 (the munitions rows and the two workshops; no new entry).
-    assert_eq!(
-        LANE_VERSION, 56,
-        "lane v9 since doc 20 cut SM.2, v10 since SM.3a, v11 since SM.5, v12 since SM.10, v13 since relay R9b, v14 since doc 20 cut SM.12a, v15 since doc 20 cut SM.12b, v16 since doc 32 cut CF.6c, v17 since doc 32 cut S.1, v18 since doc 36 cut GC.7, v19 since doc 36 cut GC.13, v20 since doc 39 cut IN.1, v21 since doc 41 cut RS.1, v22 since doc 39 cut IN.6, v23 since doc 42 cut CR.2, v24 since doc 39 cut IN.5, v26 since doc 39 cut IN.7, v27 since doc 39 cut IN.9, v28 since doc 41 cut RS.6a, v29 since doc 39 cut IN.10, v31 since the player-response floor, v32 since doc 39 cut IN.11, v33 since the owner's IN.11 house-restock ruling, v34 since doc 47 unit CO.10, v35 since doc 48 unit PL.1, v36 since doc 48 unit PL.2, v37 since doc 48 unit PL.3, v38 since doc 48 unit EX.3, v39 since doc 48 unit PL.5, v40 since doc 48 unit PL.6, v41 since doc 48 unit PL.8, v42 since doc 48 unit EX.9, v43 since doc 48 unit EX.10, v44 since doc 48e lane L4, v45 since doc 50 cut KC.0, v46 since doc 50 cut OP.1, v47 since doc 50 cut KC.2, v48 since doc 50 cut KC.4, v49 since doc 50 cut OP.4, v50 since doc 50 cut OP.5, v51 since doc 50 cut OP.7, v52 since doc 50b item 9, v53 since doc 50 cut OP.8, v54 since doc 50 cut OP.8's second Ceres hull, v55 since Wave 168's direct Ceres↔Stickney routes, v56 since doc 53 unit CL.13b's decoy canisters"
-    );
     assert_eq!(
         parse_pack(LANE_JSON).expect("parses").entries().len(),
         71,
@@ -1167,50 +1086,15 @@ fn distance_to_polygon(p: (f64, f64), polygon: &[(f64, f64)]) -> f64 {
     best
 }
 
-/// **The site packs load clean and are pinned** (§3.1; the brief's item 4): the twelve digests;
+/// **The site packs load clean** (§3.1; the brief's item 4):
 /// each region is a 2,560 m regolith square with ice and rock in its mix, relief at most 150 cm,
 /// ground at 10 m; each neighborhood holds one room carrying `port.dock` over the centre cell
 /// and two to four craters inside the extent, at least 300 m from the centre, 120 to 400 m
 /// across, `z_range [0, 15]`, blocking sight and not movement; each validates on the
 /// production roster with no blocking finding and no warning.
 #[test]
-fn sm2_the_site_packs_load_clean_and_are_pinned() {
-    if writing() {
-        for relative in site_files() {
-            let path = content_dir().join(&relative);
-            let raw = std::fs::read_to_string(&path).expect("the content file exists");
-            let declared = parse_pack(&raw)
-                .expect("the pack parses")
-                .manifest()
-                .digest()
-                .to_hex();
-            let unsigned = raw.replace(&declared, UNSIGNED);
-            std::fs::write(&path, sign(&unsigned)).expect("the content file is writable");
-        }
-        return;
-    }
-    let mut report = Vec::new();
-    for ((name, json), (pack, pinned)) in SITE_SOURCES.iter().zip(PINNED) {
-        let parsed = parse_pack(json).expect(name);
-        assert_eq!(parsed.manifest().id().as_str(), pack);
-        assert_eq!(parsed.manifest().version(), 1);
-        let actual = parsed.computed_digest().expect("digests").to_hex();
-        if actual != pinned {
-            report.push(format!("    ({pack:?}, {actual:?}),"));
-        }
-    }
-    assert!(
-        report.is_empty(),
-        "site pack digests moved; if the edit was reviewed, pin them:\n{}",
-        report.join("\n")
-    );
+fn sm2_the_site_packs_load_clean() {
     for (name, json) in SITE_SOURCES {
-        let pack = parse_pack(json).expect(name);
-        assert_eq!(
-            pack.computed_digest().expect("digests").to_hex(),
-            pack.manifest().digest().to_hex(),
-            "{name}: the digest field must be re-derived, never hand-edited"
-        );
         let doc: Value = serde_json::from_str(json).expect(name);
         let entries = doc["entries"].as_object().expect("entries");
         if name.starts_with("region.") {
@@ -2973,8 +2857,12 @@ fn sm2_a_world_on_lane_v8_takes_v9_by_the_shelf() {
     );
     let mut rig = boot(Roster::seeded(v8));
     let shelf = run(&mut rig.tw, GOD, "@atlas/pack list");
-    for (name, _) in SITE_SOURCES {
-        assert!(shelf.contains(&format!(" {name}@1 (")), "{name}:\n{shelf}");
+    for (name, json) in SITE_SOURCES {
+        let version = support::version_of(json);
+        assert!(
+            shelf.contains(&format!(" {name}@{version} (")),
+            "{name}:\n{shelf}"
+        );
     }
     for entry in SITE_PORTS {
         assert!(

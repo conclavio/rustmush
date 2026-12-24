@@ -3,7 +3,7 @@
 //!
 //! Ten files under `crates/tacsim/content/` (the cores pack, 17b cut M3.1, the
 //! tenth), `include_str!`ed here and pinned
-//! by digest in `crates/tacsim/tests/content.rs`, in the shape
+//! by digest in `crates/tacsim/content/shipped.json`, in the shape
 //! `mush_atlas::starter` already uses for the lot: **the game's own content
 //! loads on every boot without an operator naming a path**.
 //!
@@ -33,6 +33,11 @@
 //! of the catalog by `(id, version)`, so the definitions are registered once.
 //!
 //! # What ships, and through which latch
+//!
+//! `content/shipped.json` lists the packs that the game loads, and pins each of them to
+//! a version and a digest (doc 53, Q-53-25). A new unit, station, cast or quest pack ships with one row
+//! there. [`fielded_sources`], [`station_packs`] and [`cast_packs`] read those lists. The table is the
+//! stock game's list, [`SOURCES`].
 //!
 //! | file | pack | kind | applied |
 //! |---|---|---|---|
@@ -106,7 +111,7 @@
 //!
 //! **Doc 20 cut SM.3a** adds the terrain vehicle — class `vehicle`, stowage-only
 //! logistics, no drive — and its carrier, the Dray-P (the Dray with a two-rig
-//! vehicle bay), as [`EXTENSIONS_VEHICLES`], fielded after the
+//! vehicle bay), fielded after the
 //! Dray and never in an arena:
 //!
 //! | file | pack | kind | applied |
@@ -167,6 +172,12 @@
 
 use crate::config::PackSource;
 
+/// The lists of `content/shipped.json` (doc 53, Q-53-25), as `build.rs` writes them: a pack ships with
+/// one row of data there.
+pub(crate) mod shipped {
+    include!(concat!(env!("OUT_DIR"), "/shipped.rs"));
+}
+
 /// `crates/tacsim/content/ammunition/he_105.json`.
 pub const HE_105_JSON: &str = include_str!("../../content/ammunition/he_105.json");
 /// `crates/tacsim/content/ammunition/ball_762.json`.
@@ -216,12 +227,6 @@ pub const WINTER_VALLEY_ATLAS_PACK: &str = "tacsim.winter_valley";
 pub const WINTER_VALLEY_PACK: &str = "tacsim.pack.winter_valley";
 /// The second shipped arena definition (`tacsim.arena.winter_valley`, doc 30 cut WG.5).
 pub const WINTER_VALLEY: &str = "tacsim.arena.winter_valley";
-/// **The second shipped arena** (doc 30 §9, Q-30-7; cut WG.5): the Winter Pack
-/// valley draft (`winter_valley`) built through `ground-pack build`.
-pub const EXTENSIONS_WINTER_VALLEY: [(&str, &str); 1] = [(
-    "tacsim/content/arenas/winter_valley.json",
-    WINTER_VALLEY_JSON,
-)];
 
 /// `crates/tacsim/content/ground/mars_canyon.draft.json` (doc 30 §9, Q-30-7).
 pub const MARS_CANYON_DRAFT_JSON: &str =
@@ -237,10 +242,6 @@ pub const MARS_CANYON_ATLAS_PACK: &str = "tacsim.mars_canyon";
 pub const MARS_CANYON_PACK: &str = "tacsim.pack.mars_canyon";
 /// The first non-temperate biome arena definition (`tacsim.arena.mars_canyon`, doc 30 Q-30-7).
 pub const MARS_CANYON: &str = "tacsim.arena.mars_canyon";
-/// **The first non-temperate biome arena** (doc 30 §9, Q-30-7): the generator's
-/// `mars_canyon` draft built through `ground-pack build`.
-pub const EXTENSIONS_MARS_CANYON: [(&str, &str); 1] =
-    [("tacsim/content/arenas/mars_canyon.json", MARS_CANYON_JSON)];
 
 // ---------------------------------------------------------------------------
 // The trade run's five IC stations (doc 18 §4.5, §4.7; cut IC1; doc 19 cut A.8)
@@ -310,20 +311,8 @@ pub const ISIDIS_JSON: &str =
 /// added the three moon stations, doc 50 cut OP.1 the Isidis Concession): each region
 /// before its neighborhood, Ceres first — Stickney's and the moon stations' NPCs draw the `corridor_trade` and
 /// `tycho` pools Ceres' pack authors (each lore tag is owned by exactly one pack).
-pub const STATION_SOURCES: [(&str, &str); 12] = [
-    (CERES_REGION_PACK, CERES_REGION_JSON),
-    (CERES_PACK, CERES_JSON),
-    (STICKNEY_REGION_PACK, STICKNEY_REGION_JSON),
-    (STICKNEY_PACK, STICKNEY_JSON),
-    (AITKEN_REGION_PACK, AITKEN_REGION_JSON),
-    (AITKEN_PACK, AITKEN_JSON),
-    (VOLTAIRE_REGION_PACK, VOLTAIRE_REGION_JSON),
-    (VOLTAIRE_PACK, VOLTAIRE_JSON),
-    (LIGEIA_REGION_PACK, LIGEIA_REGION_JSON),
-    (LIGEIA_PACK, LIGEIA_JSON),
-    (ISIDIS_REGION_PACK, ISIDIS_REGION_JSON),
-    (ISIDIS_PACK, ISIDIS_JSON),
-];
+pub const STATION_SOURCES: [(&str, &str); shipped::STATION_SOURCES.len()] =
+    shipped::STATION_SOURCES;
 /// Ceres Freeport's cast pack (`tacsim.cast.ceres_freeport`, doc 34 cut CS.0b, D-34-3).
 pub const CAST_CERES_PACK: &str = "tacsim.cast.ceres_freeport";
 /// Stickney Yards' cast pack (`tacsim.cast.stickney_yards`, doc 34 cut CS.0b, D-34-3).
@@ -351,14 +340,7 @@ pub const CAST_ISIDIS_JSON: &str = include_str!("../../content/cast/isidis_conce
 /// The six station cast packs in `requires` order (doc 34 cut CS.0b, D-34-3; doc 50 cut
 /// OP.1 added the Isidis Concession's): Ceres first because Stickney and the moon stations draw `corridor_trade` and `tycho`
 /// lore pools authored in `tacsim.cast.ceres_freeport`.
-pub const CAST_SOURCES: [(&str, &str); 6] = [
-    (CAST_CERES_PACK, CAST_CERES_JSON),
-    (CAST_STICKNEY_PACK, CAST_STICKNEY_JSON),
-    (CAST_AITKEN_PACK, CAST_AITKEN_JSON),
-    (CAST_VOLTAIRE_PACK, CAST_VOLTAIRE_JSON),
-    (CAST_LIGEIA_PACK, CAST_LIGEIA_JSON),
-    (CAST_ISIDIS_PACK, CAST_ISIDIS_JSON),
-];
+pub const CAST_SOURCES: [(&str, &str); shipped::CAST_SOURCES.len()] = shipped::CAST_SOURCES;
 /// Freeport Commons's region pack (Ceres; doc 20 cut SM.2).
 pub const COMMONS_REGION_PACK: &str = "region.freeport_commons";
 /// Freeport Commons: a mining site's pad (doc 20 cut SM.2, §3.1).
@@ -417,20 +399,7 @@ pub const RHEASILVIA_JSON: &str =
 /// Each is a 2,560 m surface region and one pad room carrying `port.dock`; they ride
 /// [`station_packs`] after [`STATION_SOURCES`], so every place that applies the lane
 /// has their pads first.
-pub const SITE_SOURCES: [(&str, &str); 12] = [
-    (COMMONS_REGION_PACK, COMMONS_REGION_JSON),
-    (COMMONS_PACK, COMMONS_JSON),
-    (KERWAN_REGION_PACK, KERWAN_REGION_JSON),
-    (KERWAN_PACK, KERWAN_JSON),
-    (AHUNA_REGION_PACK, AHUNA_REGION_JSON),
-    (AHUNA_PACK, AHUNA_JSON),
-    (JULING_REGION_PACK, JULING_REGION_JSON),
-    (JULING_PACK, JULING_JSON),
-    (OCCATOR_REGION_PACK, OCCATOR_REGION_JSON),
-    (OCCATOR_PACK, OCCATOR_JSON),
-    (RHEASILVIA_REGION_PACK, RHEASILVIA_REGION_JSON),
-    (RHEASILVIA_PACK, RHEASILVIA_JSON),
-];
+pub const SITE_SOURCES: [(&str, &str); shipped::SITE_SOURCES.len()] = shipped::SITE_SOURCES;
 /// Urvara Reach's region pack (Ceres; doc 32 cut S.1): a 5,120 m region, so a 512 site.
 pub const URVARA_REGION_PACK: &str = "region.urvara_reach";
 /// Urvara Reach: the first 512 site's pad (doc 32 cut S.1, §19).
@@ -443,10 +412,8 @@ pub const URVARA_JSON: &str = include_str!("../../content/atlas/neighborhood.urv
 /// shipped 2,560 m — Urvara Reach, 5,120 m, so 512 cells a side. Kept apart from
 /// [`SITE_SOURCES`] so the twelve 2,560 m packs and every pin over them stay as they were; they
 /// ride [`station_packs`] right after them.
-pub const WIDE_SITE_SOURCES: [(&str, &str); 2] = [
-    (URVARA_REGION_PACK, URVARA_REGION_JSON),
-    (URVARA_PACK, URVARA_JSON),
-];
+pub const WIDE_SITE_SOURCES: [(&str, &str); shipped::WIDE_SITE_SOURCES.len()] =
+    shipped::WIDE_SITE_SOURCES;
 /// The rooms each site pack makes: the pad (doc 20 §3.1).
 pub const SITE_ROOMS: usize = 1;
 /// The rooms Ceres Freeport's pack makes (18a §1.3).
@@ -816,11 +783,6 @@ pub const TV_ESCORT_PACK: &str = "tacsim.pack.tv_escort";
 /// arena. Occator leases it into a Dray-P's bay for escort work (`+tv/lease escort`).
 pub const TV_ESCORT: &str = "tacsim.unit.tv_escort";
 
-/// **The armed lease's design, one unit schema and no row of its own** (doc 32 cut CF.6c),
-/// fielded **last**, after every earlier table, so none moves.
-pub const EXTENSIONS_ESCORT: [(&str, &str); 1] =
-    [("tacsim/content/units/tv_escort.json", TV_ESCORT_JSON)];
-
 /// `crates/tacsim/content/units/tv_tender.json` (doc 41 cut RS.1).
 pub const TV_TENDER_JSON: &str = include_str!("../../content/units/tv_tender.json");
 
@@ -832,11 +794,6 @@ pub const TV_TENDER_PACK: &str = "tacsim.pack.tv_tender";
 /// `logistics.tender`, and the `recovery_optimized` tow coupling (3×, Q-41-27). Class `vehicle`,
 /// never fielded in an arena. Occator leases it into a Dray-P's bay (`+tv/lease tender`).
 pub const TV_TENDER: &str = "tacsim.unit.tv_tender";
-
-/// **The tender, one unit schema and no row of its own** (doc 41 cut RS.1), fielded **last**,
-/// after every earlier table, so none moves.
-pub const EXTENSIONS_TENDER: [(&str, &str); 1] =
-    [("tacsim/content/units/tv_tender.json", TV_TENDER_JSON)];
 
 /// `crates/tacsim/content/units/tycho_crawler.json` (doc 41 cut RS.6a).
 pub const TYCHO_CRAWLER_JSON: &str = include_str!("../../content/units/tycho_crawler.json");
@@ -860,16 +817,6 @@ pub const TYCHO_LIFTER_PACK: &str = "tacsim.pack.tycho_lifter";
 /// fielded.
 pub const TYCHO_LIFTER: &str = "tacsim.unit.tycho_lifter";
 
-/// **Tycho's two designs, two unit schemas and no row of their own** (doc 41 cut RS.6a), fielded
-/// **last**, after every earlier table, so none moves.
-pub const EXTENSIONS_TYCHO: [(&str, &str); 2] = [
-    (
-        "tacsim/content/units/tycho_crawler.json",
-        TYCHO_CRAWLER_JSON,
-    ),
-    ("tacsim/content/units/tycho_lifter.json", TYCHO_LIFTER_JSON),
-];
-
 /// `crates/tacsim/content/units/tv_wrecker.json` (doc 47 unit CO.10).
 pub const TV_WRECKER_JSON: &str = include_str!("../../content/units/tv_wrecker.json");
 
@@ -883,11 +830,6 @@ pub const TV_WRECKER_PACK: &str = "tacsim.pack.tv_wrecker";
 /// arena. Occator leases it into a Dray-P's bay (`+tv/lease wrecker`).
 pub const TV_WRECKER: &str = "tacsim.unit.tv_wrecker";
 
-/// **The wrecker, one unit schema and no row of its own** (doc 47 unit CO.10), fielded **last**,
-/// after every earlier table, so none moves.
-pub const EXTENSIONS_WRECKER: [(&str, &str); 1] =
-    [("tacsim/content/units/tv_wrecker.json", TV_WRECKER_JSON)];
-
 /// `crates/tacsim/content/units/raider_heavy.json` (doc 49 unit CC.6; Q-49-11).
 pub const RAIDER_HEAVY_JSON: &str = include_str!("../../content/units/raider_heavy.json");
 
@@ -898,11 +840,6 @@ pub const RAIDER_HEAVY_PACK: &str = "tacsim.pack.raider_heavy";
 /// the corvette stood. Her sections, drive, stowage and interior are the corvette's; her fit is
 /// `tacsim.space_fit.raider_heavy`. Class `capital`, so never fielded in a ground arena.
 pub const RAIDER_HEAVY: &str = "tacsim.unit.raider_heavy";
-
-/// **The belt raider, one unit schema and no row of its own** (doc 49 unit CC.6), fielded after
-/// every earlier table, so none moves.
-pub const EXTENSIONS_RAIDER_HEAVY: [(&str, &str); 1] =
-    [("tacsim/content/units/raider_heavy.json", RAIDER_HEAVY_JSON)];
 
 /// `crates/tacsim/content/space/mounts.json` (doc 49 unit CC.6): the space mount rows.
 pub const SPACE_MOUNTS_JSON: &str = include_str!("../../content/space/mounts.json");
@@ -916,14 +853,6 @@ pub const SPACE_FITS_JSON: &str = include_str!("../../content/space/fits.json");
 /// The hull fits' pack id.
 pub const SPACE_FITS_PACK: &str = "tacsim.pack.space_fits";
 
-/// **Space content as data** (doc 49 unit CC.6; Q-49-11): the mount rows and the fits that name
-/// them, in `requires` order, fielded **last**, after every unit a fit names. Neither pack
-/// mints a definition (`crate::definitions::space_mount`), so the registry is unmoved.
-pub const EXTENSIONS_SPACE: [(&str, &str); 2] = [
-    ("tacsim/content/space/mounts.json", SPACE_MOUNTS_JSON),
-    ("tacsim/content/space/fits.json", SPACE_FITS_JSON),
-];
-
 /// `crates/tacsim/content/units/corvette.json` (doc 35b cut SF.R12).
 pub const CORVETTE_JSON: &str = include_str!("../../content/units/corvette.json");
 
@@ -935,11 +864,6 @@ pub const CORVETTE_PACK: &str = "tacsim.pack.corvette";
 /// corvettes and non-picket interdiction cutters, class `capital`, so never
 /// fielded in a ground arena.
 pub const CORVETTE: &str = "tacsim.unit.corvette";
-
-/// **The customs patrol corvette, one unit schema and no row of its own** (doc 35b cut SF.R12),
-/// fielded **last**, after every earlier table, so none moves.
-pub const EXTENSIONS_CORVETTE: [(&str, &str); 1] =
-    [("tacsim/content/units/corvette.json", CORVETTE_JSON)];
 
 /// `crates/tacsim/content/units/dray_p.json` (doc 20 cut SM.3a).
 pub const DRAY_P_JSON: &str = include_str!("../../content/units/dray_p.json");
@@ -953,26 +877,6 @@ pub const DRAY_P_PACK: &str = "tacsim.pack.dray_p";
 /// `hauler`, never fielded in an arena. `+coop/refit prospector` re-binds a
 /// chartered Dray to it in place (`crate::port::refit`).
 pub const DRAY_P: &str = "tacsim.unit.dray_p";
-
-/// **The terrain vehicle and its carrier, two unit schemas and no weapon,
-/// ammunition or sensor row of their own** (doc 20 cut SM.3a; §4.1, §4.3).
-///
-/// A table of its **own**, for the reason [`EXTENSIONS_BIPED`] gives: its
-/// acceptance states the whole of what it adds (the TV, class `vehicle`, and
-/// the Dray-P, class `hauler`) and no earlier table's count moves. The TV
-/// requires the stock sight, the Dray-P nothing; it is fielded **after**
-/// [`EXTENSIONS_HAULER`], so every earlier table keeps its
-/// place. Both are fielded into the catalog (each binds and mints a
-/// `DefinitionRef`; the Dray-P has a burn-table row, the drive-less TV none) and
-/// **neither is ever fielded in an arena**: `UnitClass::fieldable` is false for
-/// both classes.
-pub const EXTENSIONS_VEHICLES: [(&str, &str); 2] = [
-    (
-        "tacsim/content/units/tv_prospector.json",
-        TV_PROSPECTOR_JSON,
-    ),
-    ("tacsim/content/units/dray_p.json", DRAY_P_JSON),
-];
 
 // ---------------------------------------------------------------------------
 // The terrain vehicle's tools (doc 20 cut SM.3a; §4.1)
@@ -1111,15 +1015,10 @@ pub const LANE_PACK: &str = "tacsim.lane.ceres_phobos";
 /// S.1), lane v18 ↔ relay v9 (doc 36 cut GC.7), lane v19 ↔ relay v10 (doc 36 cut GC.13), lane v20 ↔ relay v11 (doc 39 cuts IN.1 and IN.4), lane v21 ↔ relay v12 (doc 41 cut RS.1), lane v22 ↔ relay v13 (doc 39 cut IN.6), lane v23 ↔ relay v14 (doc 42 cut CR.2), lane v24 ↔ relay v15 (doc 39 cut IN.5), lane v31 ↔ relay v22 (the player-response floor; IN.11 holds lane v30 ↔ relay v21), lane v34 ↔ relay v25 (doc 47 unit CO.10), lane v35 ↔ relay v26 (doc 48 unit PL.1), lane v36 ↔ relay v27 (doc 48 unit PL.2), lane v37 ↔ relay v28 (doc 48 unit PL.3), lane v38 ↔ relay v29 (doc 48 unit EX.3), lane v39 ↔ relay v30 (doc 48 unit PL.5), lane v40 ↔ relay v31 (doc 48 unit PL.6), lane v41 ↔ relay v32 (doc 48 unit PL.8), lane v42 ↔ relay v33 (doc 48 unit EX.9), lane v43 ↔ relay v34 (doc 48 unit EX.10), lane v44 ↔ relay v35 (doc 48e lane L4), lane v45 ↔ relay v36 (doc 50 cut KC.0), lane v46 ↔ relay v37 (doc 50 cut OP.1), lane v47 ↔ relay v38 (doc 50 cut KC.2), lane v48 ↔ relay v39 (doc 50 cut KC.4), lane v49 ↔ relay v40 (doc 50 cut OP.4), lane v50 ↔ relay v41 (doc 50 cut OP.5), lane v51 ↔ relay v42 (doc 50 cut OP.7), lane v52 ↔ relay v43 (doc 50b item 9), lane v53 ↔ relay v44 (doc 50 cut OP.8 retune), lane v54 ↔ relay v45 (doc 50 cut OP.8's second Ceres hull), lane v55 ↔ relay v46 (Wave 168), lane v56 ↔ relay v48 (doc 53 unit CL.13b; relay v47 is B-570's), entries unchanged. The relay code reads any version from 2 as the full star
 /// (`relay_world`'s `full_star`, `relay_content`'s upgrade preflight), so a kept world
 /// whose relay latch stays at an older version — `@atlas/pack plan` reads "Nothing to
-/// do." when no entry differs — keeps its star. The pins that move with it are the
-/// relay digest in `mush-server/tests/split_boundary/relay_registry.rs`, the relay version in
-/// `tests/stations.rs` and `mush-server/tests/split_boundary/boot_parity.rs`, the lane requirement in
-/// `tests/stations.rs`, and the kept-world upgrade test in `relay_registry.rs`
-/// (`sm12b_a_kept_v13_star_takes_lane_v15_and_relay_v6`), whose
-/// `lane_v13` rebuilds the
-/// published v13 by stripping every row added since: the next lane cut strips its own
-/// rows there too and extends the test to its versions.
-pub const LANE_VERSION: u32 = 56;
+/// do." when no entry differs — keeps its star. `content/shipped.json` pins both, and this constant is
+/// read from it. The kept-world upgrade test in `relay_registry.rs`
+/// (`sm12b_a_kept_v13_star_takes_lane_v15_and_relay_v6`) rebuilds its old lanes from a copy of v55.
+pub const LANE_VERSION: u32 = shipped::LANE_VERSION;
 /// `crates/tacsim/content/lane/ceres_phobos.json`.
 pub const LANE_JSON: &str = include_str!("../../content/lane/ceres_phobos.json");
 /// The lane as one source, in apply order.
@@ -1140,7 +1039,7 @@ pub const LANE_SOURCES: [(&str, &str); 1] = [("tacsim/content/lane/ceres_phobos.
 /// sized as the munitions rows are (provisional).
 pub const INDUSTRY_RECIPES_PACK: &str = "tacsim.industry.recipes";
 /// The pack's shipped version.
-pub const INDUSTRY_RECIPES_VERSION: u32 = 6;
+pub const INDUSTRY_RECIPES_VERSION: u32 = shipped::INDUSTRY_RECIPES_VERSION;
 /// `crates/tacsim/content/industry/recipes-v2.json`.
 pub const INDUSTRY_RECIPES_JSON: &str = include_str!("../../content/industry/recipes-v2.json");
 /// The outbound route: Ceres Freeport by Kirkwood Depot to Stickney Yards.
@@ -1155,7 +1054,7 @@ pub const LANE_ROUTE_BACK: &str = "stickney_ceres";
 /// # Errors
 ///
 /// A message naming the file when the shipped pack does not verify — a build
-/// error, since `crates/tacsim/tests/lane.rs` pins its digest.
+/// error, since `content/shipped.json` pins its digest.
 pub fn lane_packs() -> Result<Vec<mush_content::Pack>, String> {
     LANE_SOURCES
         .iter()
@@ -1230,21 +1129,7 @@ pub fn extension_sources_of(rows: &[(&str, &str)]) -> Vec<PackSource> {
 ///
 /// **Doc 39 cut IN.1** puts the plants pack ([`PLANTS`]) after it, before every chassis, each of
 /// which requires it for its power component's plant.
-pub const SOURCES: [(&str, &str); 10] = [
-    ("tacsim/content/ammunition/he_105.json", HE_105_JSON),
-    ("tacsim/content/ammunition/ball_762.json", BALL_762_JSON),
-    ("tacsim/content/weapons/cannon_105.json", CANNON_105_JSON),
-    ("tacsim/content/weapons/mg_coax.json", MG_COAX_JSON),
-    ("tacsim/content/sensors/visual_mk1.json", VISUAL_MK1_JSON),
-    ("tacsim/content/cores/cores.json", CORES_JSON),
-    ("tacsim/content/plants/plants.json", PLANTS_JSON),
-    ("tacsim/content/units/line_tank.json", LINE_TANK_JSON),
-    ("tacsim/content/resolution.json", RESOLUTION_JSON),
-    (
-        "tacsim/content/arenas/proving_ground.json",
-        PROVING_GROUND_JSON,
-    ),
-];
+pub const SOURCES: [(&str, &str); shipped::SOURCES.len()] = shipped::SOURCES;
 
 /// The shipped packs as sources [`crate::verify_sources`] reads exactly as it
 /// reads an operator's.
@@ -1288,12 +1173,12 @@ pub fn sources() -> Vec<PackSource> {
 /// requires nothing. It is in the catalog and
 /// never in an arena (class `hauler`; doc 18 §4.2, D-18-29).
 ///
-/// **Doc 20 cut SM.3a** appends [`EXTENSIONS_VEHICLES`] after that:
+/// **Doc 20 cut SM.3a** appends two more after that:
 /// the terrain vehicle requires the stock sight (in [`SOURCES`]), the Dray-P
 /// nothing. Both are in the catalog and never
 /// in an arena (classes `vehicle` and `hauler`; D-20-6, D-20-7).
 ///
-/// Every later table follows in the order of the array below.
+/// Every later pack follows in the order of the list `fielded` of `content/shipped.json`.
 ///
 /// Named `<built-in …>` like [`sources`], and not `<extension …>` like
 /// [`extension_sources_of`]: through this route every table is shipped content
@@ -1301,42 +1186,14 @@ pub fn sources() -> Vec<PackSource> {
 #[must_use]
 pub fn fielded_sources() -> Vec<PackSource> {
     let mut out = sources();
-    for table in [
-        EXTENSIONS.as_slice(),
-        EXTENSIONS_BIPED.as_slice(),
-        EXTENSIONS_THERMAL.as_slice(),
-        EXTENSIONS_ECM.as_slice(),
-        EXTENSIONS_ECCM.as_slice(),
-        EXTENSIONS_TARGET.as_slice(),
-        EXTENSIONS_ORDNANCE.as_slice(),
-        EXTENSIONS_CHASSIS.as_slice(),
-        EXTENSIONS_DRONE.as_slice(),
-        EXTENSIONS_HAULER.as_slice(),
-        EXTENSIONS_VEHICLES.as_slice(),
-        &[(
-            "units/halcyon.json",
-            include_str!("../../content/units/halcyon.json"),
-        )],
-        &[(
-            "units/relay_station.json",
-            include_str!("../../content/units/relay_station.json"),
-        )],
-        EXTENSIONS_WINTER_VALLEY.as_slice(),
-        EXTENSIONS_MARS_CANYON.as_slice(),
-        EXTENSIONS_ESCORT.as_slice(),
-        EXTENSIONS_CORVETTE.as_slice(),
-        EXTENSIONS_TENDER.as_slice(),
-        EXTENSIONS_TYCHO.as_slice(),
-        EXTENSIONS_WRECKER.as_slice(),
-        // Doc 49 unit CC.6: the belt raider's unit file, then space content as data.
-        EXTENSIONS_RAIDER_HEAVY.as_slice(),
-        EXTENSIONS_SPACE.as_slice(),
-    ] {
-        out.extend(table.iter().map(|(name, bytes)| PackSource {
-            name: format!("<built-in {name}>"),
-            bytes: (*bytes).to_string(),
-        }));
-    }
+    out.extend(
+        shipped::FIELDED_SOURCES
+            .iter()
+            .map(|(name, bytes)| PackSource {
+                name: format!("<built-in {name}>"),
+                bytes: (*bytes).to_string(),
+            }),
+    );
     out
 }
 
@@ -1472,8 +1329,7 @@ pub fn station_with_cast_value(
 /// # Errors
 ///
 /// A message naming the pack when a shipped pack does not verify — a build error,
-/// since `crates/tacsim/tests/stations.rs` pins the twelve station digests and
-/// `crates/tacsim/tests/sites.rs` the twelve site digests.
+/// since `content/shipped.json` pins them.
 pub fn station_packs() -> Result<Vec<mush_content::Pack>, String> {
     STATION_SOURCES
         .iter()

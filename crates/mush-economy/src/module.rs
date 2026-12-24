@@ -312,6 +312,11 @@ pub struct EconomyStore {
     pub(crate) boot_checkpoint_ms: u64,
     pub(crate) next_account: u64,
     pub(crate) next_transaction: u64,
+    /// The first transaction whose records the observers have not heard of yet
+    /// ([`crate::observer::tell_posts`]). RAM-only: nobody was on before the boot.
+    pub(crate) next_untold: u64,
+    /// The vaults that a closed sale handed over since then, as they were before it.
+    pub(crate) untold_vaults: Vec<Vault>,
     /// The vault-id allocator (E3b1); never reused, resumed from `meta` floored at
     /// one past every journal-derived custody effect.
     pub(crate) next_vault: u64,
@@ -807,6 +812,8 @@ impl EconomyStore {
             escalations: p.escalations,
             next_account: p.next_account,
             next_transaction: p.next_transaction,
+            next_untold: p.next_transaction,
+            untold_vaults: Vec::new(),
             next_vault: p.next_vault,
             next_approval: p.next_approval,
             next_hold: p.next_hold,
@@ -2531,6 +2538,11 @@ impl GameModule for EconomyModule {
         // the store-read seam (H1); this is where the page comes back.
         reg.store_read_completion(Arc::new(crate::commands::EconomyArchiveRead))?;
         reg.subscribe(WorldEventKind::ObjDestroyed, Arc::new(on_obj_destroyed));
+        // A closed action writes its money as part of its own commit, which has no `Ctx`.
+        reg.subscribe(
+            WorldEventKind::ActionStateChanged,
+            Arc::new(|ctx: &mut Ctx<'_>, _: &WorldEvent| crate::observer::tell_posts(ctx.w)),
+        );
         // E4c §6.1 item 2: the canon attestation observer. The economy subscribes
         // to **core's** event, never to `mush-canon` — the dependency runs the other
         // way, and canon's own RAM-tail-only queryability does not matter because
@@ -2897,7 +2909,9 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     };
     let obj = *obj;
     let principal = mush_org::PrincipalId::Object(obj);
-    let (accounts, assets, vaults): (Vec<Account>, Vec<crate::record::EconomicAsset>, Vec<Vault>) = {
+    // Each asset as it was before, and as it is now.
+    type Assets = Vec<(crate::record::EconomicAsset, crate::record::EconomicAsset)>;
+    let (accounts, assets, vaults): (Vec<Account>, Assets, Vec<Vault>) = {
         let Some(store) = ctx.w.module_state_mut::<EconomyStore>() else {
             return;
         };
@@ -2949,13 +2963,14 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
         let mut assets = Vec::new();
         for id in touched {
             if let Some(a) = store.snapshot.asset_mut(id) {
+                let before = a.clone();
                 // The latch is doc authority: it must NOT disturb a journal-authority
                 // field. Bumping `revision` here would make the healthy doc disagree
                 // with the journal at its own claimed sequence, and the next boot
                 // would read the freeze itself as drift (D-E3-1 / C2).
                 a.frozen = true;
                 a.frozen_reason = Some(SmolStr::new_static("object-destroyed"));
-                assets.push(a.clone());
+                assets.push((before, a.clone()));
             }
         }
         let backed: Vec<VaultId> = [CustodyRef::Container(obj), CustodyRef::SpatialInterior(obj)]
@@ -2976,12 +2991,17 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
     };
     for a in &accounts {
         crate::api::persist_account(ctx.out, a);
+        crate::observer::written(ctx.w, crate::observer::Written::Account(a));
     }
-    for a in &assets {
-        crate::api::persist_asset(ctx.out, a);
+    for (before, asset) in &assets {
+        crate::api::persist_asset(ctx.out, asset);
+        let before = Some(before);
+        crate::observer::written(ctx.w, crate::observer::Written::Asset { asset, before });
     }
-    for v in &vaults {
-        crate::api::persist_vault(ctx.out, v);
+    for vault in &vaults {
+        crate::api::persist_vault(ctx.out, vault);
+        let before = None;
+        crate::observer::written(ctx.w, crate::observer::Written::Vault { vault, before });
     }
 }
 

@@ -26,6 +26,7 @@
         "hull_id": "#412",
         "hull_name": "Salt Moth",
         "is_active": true,
+        "is_captain": true,
         "is_commanded": true,
         "leave_blocked_text": "The Salt Moth is not at a berth; the lock stays sealed.",
         "mark": "FPC-D-0401",
@@ -68,7 +69,7 @@
           "departed": {
             "burn_t": 52,
             "crew_days": 5,
-            "depart_ic": 372,
+            "depart_ic": 390,
             "from": {
               "port": "ceres_port",
               "port_name": "Ceres Freeport",
@@ -108,8 +109,8 @@
     "truncated": false
   },
   "no_ship_text": null,
-  "now_ic": 155172,
-  "now_utc": 415,
+  "now_ic": 155190,
+  "now_utc": 433,
   "params": {
     "sections": [
       "hulls"
@@ -124,6 +125,6 @@
     "id": "port.fleet",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "venue": null
 }

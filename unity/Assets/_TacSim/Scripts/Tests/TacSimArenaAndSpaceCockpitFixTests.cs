@@ -237,7 +237,7 @@ namespace TacSim.Tests
             space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
                 { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.2, ""vy_kms"": 0, ""vz_kms"": 0 },
                 { ""id"": ""raider"", ""relation"": ""hostile"", ""locked"": true, ""x_km"": 20, ""y_km"": 0, ""z_km"": 0, ""vx_kms"": 0.7, ""vy_kms"": 0, ""vz_kms"": 0 } ] }"));
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""thrust_permille"": 100,
+            space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""thrust_permille"": 100,
                 ""yaw_deg"": 90, ""pitch_deg"": 0, ""emcon"": """ + emcon + @""",
                 ""fire"": { ""lock_id"": ""raider"", ""lock"": { ""id"": ""raider"", ""label"": ""Raider"", ""range_m"": 20000, ""facet"": ""front"" },
                     ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""past_reach"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
@@ -266,7 +266,7 @@ namespace TacSim.Tests
                     + @", ""vy_kms"": " + Part(1) + @", ""vz_kms"": " + Part(2) + " }";
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [" + own + (free ? "" :
                     @", { ""id"": ""raider"", ""relation"": ""hostile"", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 }") + "] }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""],
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""],
                     ""yaw_deg"": " + row.Int("yaw_deg", 0) + @", ""pitch_deg"": " + row.Int("pitch_deg", 0)
                     + ", " + Bridge(row.Str("guidance", "manual"), null) + (free ? @", ""mode"": ""free_flight"" }" : @", ""mode"": ""bubble"", ""fire"": { ""mounts"": [] } }")));
                 hud.Overlays.RefreshSpaceFireCard();
@@ -315,9 +315,9 @@ namespace TacSim.Tests
             CollectionAssert.DoesNotContain(Labels(), "BURN +5");
 
             // Out of the fight the card stays up for a damaged system.
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""active"": false }"));
             space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""refused"": true }"));
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""free_flight"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""] }"));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""free_flight"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""crits"": [""drive""] }"));
             Assert.IsFalse(space.IsInActiveSpaceBubble());
             CollectionAssert.IsSubsetOf(new[] { "BURN +5", "BRK -5" }, Labels());
         }
@@ -339,7 +339,11 @@ namespace TacSim.Tests
             overlays.OnCommandRequested += sent.Add;
             void Frame(string picket)
             {
-                space.ApplyCockpitFeed(JsonNode.Parse(PicketFrame(picket)));
+                // The server lists the two orders while a hail stands, and refuses them once one is given.
+                bool hailed = picket != null && picket.Contains("true"), given = picket != null && !picket.Contains("null");
+                string reason = !hailed ? null : "Customs has your answer.";
+                var frame = JsonNode.Parse(PicketFrame(picket));
+                space.ApplyCockpitWithOrders(hailed && !given ? frame : frame.WithOrders(("+helm/submit", reason), ("+helm/run", reason)));
                 overlays.RefreshSpaceFireCard();
             }
             string Words() => ((Text)typeof(TacSimMissionOverlays)
@@ -367,36 +371,12 @@ namespace TacSim.Tests
             Assert.IsFalse(overlays.IsSpaceRowTacSubmitPicketInteractable);
             Assert.IsFalse(overlays.IsSpaceRowTacRunPicketInteractable);
 
-            // A server without the field: no banner, and the orders of the row stay open.
             Frame(null);
             Assert.IsFalse(overlays.IsSpacePicketAlertVisible);
-            Assert.IsTrue(overlays.IsSpaceRowTacSubmitPicketInteractable);
-            Assert.IsTrue(overlays.IsSpaceRowTacRunPicketInteractable);
 
             Frame(@"{ ""hailed"": true, ""pending"": null }");
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""active"": false }"));
             Assert.IsFalse(space.PicketHailed, "A client that left the ship holds no picket");
-        }
-
-        [Test]
-        public void B116_ThePicketsLinesMakeLogRowsAndNoBanner()
-        {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var overlays = coord.Hud.Overlays;
-            const string hail = "[RADIO +0.020s light-lag (6000 m)] Republic Customs Corvette: \"Heave-to under 10 m/s";
-            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Actor = new MushObjRef { Id = "#9", Name = "Kestrel" }, Text = hail });
-            Assert.AreEqual("ALL", overlays.GetSpaceLogFilterLabelForTests(0));
-            coord.SimulateServerNarrativeForTests(new MushNarrativeEvent { Kind = "emit", Text = hail });
-            coord.SimulateServerSystemLineForTests(hail);
-            Assert.AreEqual("ALL (1)", overlays.GetSpaceLogFilterLabelForTests(0));
-            Assert.IsFalse(overlays.IsSpacePicketAlertVisible);
-
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParsePicketEvent("[PICKET] Republic Customs Corvette `customs_1` inspected `carrier_1` manifest: customs clearance granted.", out var ev));
-            Assert.AreEqual(("PICKET", "#88CCEE", "customs_1"), (ev.Tag, ev.ToneHex, ev.TargetId));
-            Assert.IsTrue(TacSimSpaceCombatTactics.TryParsePicketEvent("[SPACE] Interdiction contact cleared; local bubble closed and transit burn resumed.", out ev));
-            Assert.AreEqual("CONTACT", ev.Tag);
-            Assert.IsFalse(TacSimSpaceCombatTactics.TryParsePicketEvent("[RADIO +0.020s light-lag (6000 m)] Kestrel: \"Republic Customs Corvette: heave to for the customs picket.\"", out _));
         }
 
         [Test]
@@ -407,27 +387,24 @@ namespace TacSim.Tests
             overlays.SetHelmSeatedVisible(true);
             var sent = new List<string>();
             overlays.OnCommandRequested += sent.Add;
-            void Frame(string bubble)
+            void Frame(params (string order, string reason)[] refused)
             {
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""propellant_kg"": 4000,
-                    ""decoys_remaining"": 4, ""active_decoy_ms"": 0, ""crits"": [""drive""]" + bubble + " }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""heat_permille"": 900, ""propellant_kg"": 4000,
+                    ""decoys_remaining"": 4, ""active_decoy_ms"": 0, ""crits"": [""drive""] }")
+                    .WithOrders(refused));
                 overlays.RefreshSpaceFireCard();
             }
-            Frame(@", ""bubble_active"": false");
+            Frame(("+helm/coolant", null), ("+tac/decoy", null), ("+helm/repair", null));
             Assert.IsFalse(overlays.IsSpaceCoolantInteractable);
             Assert.IsFalse(overlays.IsSpaceDecoyInteractable);
             Assert.IsFalse(overlays.IsSpaceCritRepairInteractable);
             Assert.IsFalse(overlays.TryTriggerSpaceCoolant() || overlays.TryTriggerSpaceDecoy() || overlays.TryTriggerSpaceCritRepair("drive"));
             CollectionAssert.IsEmpty(sent);
-            StringAssert.Contains("COOLANT, DECOY: COMBAT BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
-            Assert.AreEqual("COOLANT", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
-            foreach (string bubble in new[] { @", ""bubble_active"": true", "" })
-            {
-                Frame(bubble);
-                StringAssert.DoesNotContain("BUBBLE ONLY", overlays.SpaceEngineeringSummarySnapshot);
-                Assert.AreEqual("BLOWDOWN!", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
-                Assert.IsTrue(overlays.IsSpaceCoolantInteractable && overlays.IsSpaceDecoyInteractable && overlays.IsSpaceCritRepairInteractable, bubble);
-            }
+            foreach (string field in new[] { "_spaceCoolantBtn", "_spaceDecoyBtn", "_spaceCritRepairBtn" })
+                Assert.IsFalse(OverlayButton(overlays, field).gameObject.activeSelf, field);
+            Frame();
+            Assert.AreEqual("BLOWDOWN!", OverlayButton(overlays, "_spaceCoolantBtn").GetComponentInChildren<Text>().text);
+            Assert.IsTrue(overlays.IsSpaceCoolantInteractable && overlays.IsSpaceDecoyInteractable && overlays.IsSpaceCritRepairInteractable);
         }
 
         [Test]
@@ -436,7 +413,7 @@ namespace TacSim.Tests
             var space = SpaceFight();
             var overlays = BuildHud(null, space).Overlays;
             overlays.SetHelmSeatedVisible(true);
-            space.ApplyCockpitFeed(JsonNode.Parse(WebFixture("space", "space_cluster_cockpit.json").Replace("\"bloom_permille\": 0", "\"bloom_permille\": 900")));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(WebFixture("space", "space_cluster_cockpit.json").Replace("\"bloom_permille\": 0", "\"bloom_permille\": 900")));
             Assert.AreEqual(900, space.MiningBloomPermille);
             overlays.UpdateOrbitalTargetReadout("A", null, "A", string.Empty, null, 400.0, 0.2);
             StringAssert.Contains("Mining Bloom: 90%", overlays.OrbitalCollarSnapshot);
@@ -451,7 +428,7 @@ namespace TacSim.Tests
             overlays.SetHelmSeatedVisible(true);
             void Frame(string rest)
             {
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""propellant_kg"": 4000, " + rest + " }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""propellant_kg"": 4000, " + rest + " }"));
                 overlays.RefreshSpaceFireCard();
             }
             Frame(@"""bubble_active"": false, ""crits"": [], ""damaged_subsystems"": [""drive""], ""patches"": []");
@@ -472,7 +449,7 @@ namespace TacSim.Tests
             var space = SpaceFight();
             var alarms = new List<string>();
             space.OnSpaceCriticalAlarm += alarms.Add;
-            void Frame(int hullPct, string rest) => space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": " + hullPct + ", " + rest + " }"));
+            void Frame(int hullPct, string rest) => space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": " + hullPct + ", " + rest + " }"));
             const string docked = @"""bubble_active"": false, ""crits"": [], ""damaged_subsystems"": [""sensor""], ""patches"": []";
             Frame(90, docked);
             CollectionAssert.IsEmpty(alarms, "on boarding a ship with an old fault");
@@ -491,7 +468,7 @@ namespace TacSim.Tests
             var space = SpaceFight();
             foreach (var (held, next) in new[] { ("STD", "combat"), ("COMBAT", "ghost"), ("GHOST", "passive"), ("PASSIVE", "standard") })
             {
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""hull_pct"": 90, ""emcon"": """ + held + @""" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""hull_pct"": 90, ""emcon"": """ + held + @""" }"));
                 Assert.AreEqual(next, TacSimSpaceCombatTactics.NextSpaceEmconPosture(space.EmconPosture), held);
             }
         }
@@ -611,7 +588,8 @@ namespace TacSim.Tests
             })
                 coord.SimulateServerSystemLineForTests(line);
             Assert.AreEqual(string.Empty, coord.Hud.Overlays.SpaceCombatTallySnapshot);
-            Assert.AreEqual("PDC AUTO-INTERCEPT ON", coord.Hud.FloatingCallouts.LastShownText, "The gauges page is no intercept");
+            Assert.AreEqual("ALL", coord.Hud.Overlays.GetSpaceLogFilterLabelForTests(0), "The log reads no line (CL.8e)");
+            Assert.AreEqual(string.Empty, coord.Hud.FloatingCallouts.LastShownText);
         }
 
         private static string CombatRow(int seq, string kind, string arm, bool own, string target, string stoppedBy = "", int count = 1)
@@ -707,6 +685,7 @@ namespace TacSim.Tests
             {
                 "space.cockpit",
                 JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""mode"": """ + mode + @""", " + Bridge("manual", blocked) + " }")
+                    .WithOrders(mode == "free_flight" ? System.Array.Empty<(string, string)>() : new (string, string)[] { ("+helm/guidance", null) })
             });
             string Decouple() => coord.Hud.Overlays.SpaceDecoupleButtonLabelSnapshot;
 
@@ -749,7 +728,7 @@ namespace TacSim.Tests
 
             string Frame(string guidance) => @"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""emcon"": ""combat"", "
                 + Bridge(guidance, null) + @", ""fire"": { ""lock_id"": ""raider"", ""lock"": { ""id"": ""raider"", ""label"": ""Raider"", ""range_m"": 12000, ""facet"": ""front"" }, ""mounts"": [] } }";
-            space.ApplyCockpitFeed(JsonNode.Parse(Frame("intercept")));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(Frame("intercept")).WithOrders(("+helm/guidance", null)));
             hud.Overlays.RefreshSpaceFireCard();
             Assert.AreEqual("intercept", space.GuidanceMode);
             Assert.IsTrue(hud.Overlays.ClickSpaceAdvisoryActionForTests());
@@ -768,7 +747,7 @@ namespace TacSim.Tests
             // She coasts, and the order against her lock can still be ended with the thrust.
             foreach (var (guidance, live) in new[] { ("intercept", true), ("match", true), ("manual", false) })
             {
-                space.ApplyCockpitFeed(JsonNode.Parse(Frame(guidance).Replace(@"""hull_pct""", @"""thrust_permille"": 0, ""hull_pct""")));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(Frame(guidance).Replace(@"""hull_pct""", @"""thrust_permille"": 0, ""hull_pct""")));
                 hud.UpdateHelmStatus(space.ThrottlePermille, space.EmconPosture, space);
                 hud.Overlays.RefreshSpaceFireCard();
                 Assert.AreEqual(live, hud.GetHelmOpsButtonInteractableForTests("0%"), guidance);
@@ -815,13 +794,13 @@ namespace TacSim.Tests
             }
 
             // Pressed at the last moment of a run: the next one starts clean.
-            space.StartDockingFromFeed(Run(1));
+            space.StartDockingWithOrders(Run(1));
             Hud();
             Assert.IsTrue(coord.Hud.GetDockingButtonInteractableForTests("abort"));
             Assert.IsTrue(space.TriggerDockingAbort());
             Assert.IsTrue(space.TriggerDockingDampenerToggle());
-            space.StartDockingFromFeed(JsonNode.Parse(@"{ ""closed"": true, ""outcome"": ""clamped"" }"));
-            space.StartDockingFromFeed(Run(2));
+            space.StartDockingWithOrders(JsonNode.Parse(@"{ ""closed"": true, ""outcome"": ""clamped"" }"));
+            space.StartDockingWithOrders(Run(2));
             Assert.IsFalse(space.HasPendingDockingAbort);
             Assert.IsFalse(space.HasPendingDampenerToggle);
 
@@ -832,7 +811,7 @@ namespace TacSim.Tests
             Assert.IsFalse(space.TriggerDockingAbort());
             Assert.IsFalse(space.ProcessDockingHotkeys(keyXDown: false, keyGDown: false, keyBackspaceDown: true));
             Assert.IsFalse(space.HasPendingDockingAbort);
-            space.StartDockingFromFeed(Run(3));
+            space.StartDockingWithOrders(Run(3));
             Hud();
             Assert.IsTrue(coord.Hud.GetDockingButtonInteractableForTests("abort"));
         }
@@ -859,7 +838,7 @@ namespace TacSim.Tests
             coord.OnCommandDispatched += sent.Add;
             string cluster = WebFixture("space", "space_cluster_holotank.json");
             space.ApplyHolotankFeed(JsonNode.Parse(cluster));
-            space.ApplyCockpitFeed(JsonNode.Parse(
+            space.ApplyCockpitWithOrders(JsonNode.Parse(
                 WebFixture("space", "space_cluster_cockpit.json").Replace(@"""matched_rock"": null", @"""matched_rock"": ""A""")));
             Assert.IsTrue(space.IsVelocityMatchedToRock("A"));
 
@@ -870,8 +849,11 @@ namespace TacSim.Tests
 
             space.ApplyHolotankFeed(JsonNode.Parse(cluster.Replace(@"""contacts"": [", @"""contacts"": [ { ""id"": ""raider_b314"", ""kind"": ""ship"", ""x_km"": 15, ""y_km"": 0, ""z_km"": 0 },")));
             coord.CycleTargetForTest(1);
+            Assert.IsEmpty(sent);
+            Assert.AreEqual(TacSimSpaceOrders.NoSuchOrder, coord.Hud.FloatingCallouts.LastShownText, "A cluster takes no lock");
+            space.AllowOrders();
             coord.CycleTargetForTest(1);
-            CollectionAssert.AreEqual(new[] { "+tac/lock raider_b314", "+tac/lock raider_b314" }, sent);
+            CollectionAssert.AreEqual(new[] { "+tac/lock raider_b314" }, sent);
         }
 
         [Test]
@@ -881,7 +863,7 @@ namespace TacSim.Tests
             coord.EnsureSubsystems();
             var space = coord.SpaceStage;
             space.ApplyHolotankFeed(JsonNode.Parse(WebFixture("space", "space_cluster_holotank.json")));
-            void Matched(string rock) => space.ApplyCockpitFeed(JsonNode.Parse(
+            void Matched(string rock) => space.ApplyCockpitWithOrders(JsonNode.Parse(
                 WebFixture("space", "space_cluster_cockpit.json").Replace(@"""matched_rock"": null", @"""matched_rock"": " + rock)));
 
             Matched("null");
@@ -936,7 +918,7 @@ namespace TacSim.Tests
             }
             void Wrecked()
             {
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""disabled"": true, ""hull_status"": ""disabled"" }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 0, ""disabled"": true, ""hull_status"": ""disabled"" }"));
                 Assert.IsTrue(space.IsHullWrecked);
                 Assert.AreEqual("HULL WRECKED", Chart());
             }
@@ -978,7 +960,7 @@ namespace TacSim.Tests
             Assert.AreEqual(0, CockpitsAsked());
 
             Wrecked();
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""active"": false }"));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""active"": false }"));
             Assert.IsFalse(space.IsHullWrecked);
         }
 
@@ -991,12 +973,12 @@ namespace TacSim.Tests
             hud.CommandPalette.BindWorldSources(null, null, null, space);
             string[] pdc = { "+tac/pdc offense", "+tac/pdc manual", "+tac/pdc point", "+tac/pdc auto" };
 
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500, ""bubble_active"": false }"));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500 }").WithOrders(("+tac/pdc", null)));
             var free = HelmPalette(hud, "");
             CollectionAssert.IsEmpty(free.Intersect(pdc));
             CollectionAssert.Contains(free, "+helm/decouple");
 
-            space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""bubble_active"": true, ""fire"": { ""mounts"": [] } }"));
+            space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""mode"": ""bubble"", ""hull_pct"": 90, ""delta_v_mps"": 500, ""fire"": { ""mounts"": [] } }").WithOrders(("+helm/decouple", null)));
             var fight = HelmPalette(hud, "");
             CollectionAssert.IsSubsetOf(pdc, fight);
             CollectionAssert.DoesNotContain(fight, "+helm/decouple");
@@ -1085,8 +1067,8 @@ namespace TacSim.Tests
             {
                 space.ApplyHolotankFeed(JsonNode.Parse(@"{ ""range_km"": 100, ""contacts"": [
                     { ""id"": ""self"", ""you"": true, ""x_km"": 0, ""y_km"": 0, ""z_km"": 0 },
-                    { ""id"": """ + id + @""", ""kind"": ""ship"", ""relation"": """ + relation + @""", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 } ] }"));
-                space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500,
+                    { ""id"": """ + id + @""", ""kind"": ""ship"", ""locked"": true, ""relation"": """ + relation + @""", ""x_km"": 20, ""y_km"": 0, ""z_km"": 0 } ] }"));
+                space.ApplyCockpitWithOrders(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 90, ""delta_v_mps"": 500,
                     ""fire"": { ""mounts"": [{ ""id"": ""laser_1"", ""family"": ""laser"", ""state"": ""ready"", ""ready_in_ms"": 0, ""mode"": ""offense"" }] } }"));
                 overview.SyncOverview(TacSimActiveStage.ShipHelmSeated, false, forceImmediate: true);
             }

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 using TacSim.Core;
 using TacSim.Net;
 using TacSim.World;
@@ -27,7 +26,7 @@ namespace TacSim.Space
 
     public struct SpaceCombatEventItem
     {
-        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "impact" | "report" | "lock" | "picket" | "warning" | "helm"
+        public string Kind;     // "beam" | "railgun" | "torpedo" | "pdc" | "pdc_mode" | "impact" | "report" | "lock" | "picket" | "warning" | "helm"
         public string ToneHex;  // Unity rich text hex color
         public string Tag;      // Short badge text
         public string Summary;  // Concise engagement line
@@ -245,23 +244,6 @@ namespace TacSim.Space
             return $"+helm/thrust 500,{Against(ownVelocityUnityMps.z)},{Against(ownVelocityUnityMps.x)},{Against(ownVelocityUnityMps.y)}";
         }
 
-        /// <summary>
-        /// Review B-196 / B-30: Mirrors `BridgeRole::channel_names` in `crates/tacsim/src/space/commands.rs`.
-        /// The station `none` controls nothing. Before a frame says which one the player holds, all are open.
-        /// </summary>
-        public static bool BridgeSeatHasChannel(string seat, string channel)
-        {
-            string norm = (seat ?? string.Empty).Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(norm) || norm == "command") return true;
-            string ch = (channel ?? string.Empty).Trim().ToLowerInvariant();
-            if (norm == "helm") return ch == "movement";
-            if (norm == "tactical") return ch == "sensors" || ch == "fire";
-            if (norm == "ew") return ch == "sensors";
-            if (norm == "engineering") return ch == "damage_control";
-            if (norm == "flight_ops") return ch == "flight_ops";
-            return false;
-        }
-
         public static string BuildSalvageTowCommand(string targetId, bool release = false)
         {
             if (release) return "+helm/tow release";
@@ -416,52 +398,62 @@ namespace TacSim.Space
             };
         }
 
-        private static string ExtractBacktickToken(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return string.Empty;
-            int first = text.IndexOf('`');
-            if (first < 0) return string.Empty;
-            int second = text.IndexOf('`', first + 1);
-            if (second <= first + 1) return string.Empty;
-            return text.Substring(first + 1, second - first - 1).Trim();
-        }
-
-        private static string Truncate(string text, int maxLen)
-        {
-            if (string.IsNullOrEmpty(text) || text.Length <= maxLen) return text ?? string.Empty;
-            return text.Substring(0, maxLen - 1).TrimEnd() + "…";
-        }
-
-        // What the server says of a customs picket or an interdiction. From the start of the line, because another
-        // ship's hail may carry any words.
-        private static readonly Regex RxPicketLine = new Regex(
-            @"^\[SPACE\] (?:Interdiction contact |Drive offline; hull adrift|Backup mind: heaving to for the customs picket)|" +
-            @"^(?:\d\d:\d\d UTC )?\[PICKET\] |" +
-            @"^\[RADIO [^\]]*\] Republic Customs Corvette: ""Heave-to under |" +
-            @"^Must heave-to under .* before submitting to customs inspection|^Republic Customs ");
-        private static readonly Regex RxPicketWarn = new Regex("heave-to under|not cleared", RegexOptions.IgnoreCase);
-        private static readonly Regex RxContactLine = new Regex(@"^\[SPACE\] (?:Interdiction|Drive offline)");
-        private static readonly Regex RxLineTag = new Regex(@"^\[[^\]]*\] ");
-        private static readonly Regex RxCorvetteId = new Regex(@"Corvette `([^`]+)`");
-
         /// <summary>
-        /// Makes the log row of a customs or interdiction line. The banner does not read it: it follows
-        /// `space.cockpit.picket` (B-116). The web's `parsePicketEvent` holds the same rule.
+        /// What the log says of the change from one `space.cockpit` to the next: an encounter, customs, the lock, point
+        /// defense and the helm. A key that a frame leaves out is unknown, and unknown is no change. No line of text is
+        /// read. The web's `cockpitChanges` holds the same rule, and all clients read
+        /// `web/src/lib/fixtures/space/bridge_changes.json` in their tests.
         /// </summary>
-        public static bool TryParsePicketEvent(string plainLine, out SpaceCombatEventItem ev)
+        public static List<SpaceCombatEventItem> CockpitChanges(JsonNode was, JsonNode now)
         {
-            ev = default;
-            string line = (plainLine ?? string.Empty).Trim();
-            if (!RxPicketLine.IsMatch(line)) return false;
-            ev = new SpaceCombatEventItem
+            var events = new List<SpaceCombatEventItem>();
+            if (was == null || !was.IsObject || now == null || !now.IsObject) return events;
+            if (was.Str("callsign") != now.Str("callsign")) return events;
+            const string Info = "#88CCEE", Warn = "#FFCC55";
+            void Say(string kind, string tone, string tag, string summary, string target = "") => events.Add(
+                new SpaceCombatEventItem { Kind = kind, ToneHex = tone, Tag = tag, Summary = summary, TargetId = target });
+            static string Changed(JsonNode a, JsonNode b, string key)
             {
-                Kind = "picket",
-                ToneHex = RxPicketWarn.IsMatch(line) ? "#FFCC55" : "#88CCEE",
-                Tag = RxContactLine.IsMatch(line) ? "CONTACT" : "PICKET",
-                Summary = Truncate(RxLineTag.Replace(line, string.Empty).Replace("`", string.Empty), 56),
-                TargetId = RxCorvetteId.Match(line).Groups[1].Value
-            };
-            return true;
+                string from = a.Str(key), to = b.Str(key);
+                return from != null && to != null && from != to ? to : null;
+            }
+
+            string mode = Changed(was, now, "mode");
+            if (mode == "bubble") Say("picket", Warn, "Contact", "Contact: the ship is in an encounter.");
+            else if (mode == "adrift") Say("picket", Warn, "Contact", "Drive offline. The hull is adrift.");
+            else if (mode != null && was.Str("mode") == "bubble") Say("picket", Info, "Contact", "The encounter is over.");
+
+            JsonNode oldPicket = was["picket"], picket = now["picket"];
+            if (oldPicket.IsObject && picket.IsObject)
+            {
+                string before = oldPicket.Str("pending"), pending = picket.Str("pending");
+                if (!picket.Bool("hailed"))
+                {
+                    if (oldPicket.Bool("hailed")) Say("picket", Info, "Picket", "The customs picket no longer holds the ship.");
+                }
+                else if (pending == "submit" && before != "submit")
+                    Say("picket", Info, "Picket", "Inspection ordered: hold your heave-to for the ruling.");
+                else if (pending == "run" && before != "run")
+                    Say("picket", Warn, "Picket", "Run ordered: the corvette is logging it.");
+                else if (!oldPicket.Bool("hailed"))
+                    Say("picket", Warn, "Picket", "Customs hails: heave to under 10 m/s and submit for inspection.");
+            }
+
+            JsonNode oldFire = was["fire"], fire = now["fire"];
+            if (oldFire.IsObject && fire.IsObject && oldFire.Str("lock_id") != fire.Str("lock_id"))
+            {
+                string id = fire.Str("lock_id");
+                if (id == null) Say("lock", "#FFEE66", "Lock", "Target lock cleared.");
+                else Say("lock", "#FFEE66", "Lock", $"Target lock on {fire["lock"].Str("label", id)}.", id);
+            }
+
+            string pdc = Changed(was, now, "pdc_mode");
+            if (pdc != null) Say("pdc_mode", "#55EEFF", "Point Def", $"Point defense is {(pdc == "AUTO" ? "automatic" : "manual")}.");
+            string emcon = Changed(was, now, "emcon")?.ToLowerInvariant();
+            if (emcon != null) Say("helm", Info, "Helm", $"EMCON is {(emcon == "std" ? "standard" : emcon)}.");
+            string guidance = Changed(was["bridge"], now["bridge"], "guidance");
+            if (guidance != null) Say("helm", Info, "Helm", $"Guidance is {guidance}.");
+            return events;
         }
 
         /// <summary>The words of the customs banner for a ship that a picket holds.</summary>
@@ -471,72 +463,6 @@ namespace TacSim.Space
             "run" => "PICKET: Run ordered: the corvette is logging it",
             _ => "PICKET: Heave to under 10 m/s and submit"
         };
-
-        /// <summary>
-        /// Makes the log's event of a line that answers an order: a refused shot, a lock, a point defense mode, a
-        /// guidance mode. No line says what a shot did. The rows of the frame do (<see cref="SpaceCombatRow"/>).
-        /// </summary>
-        public static bool TryParseSpaceCombatEvent(string plainLine, out SpaceCombatEventItem ev)
-        {
-            ev = default;
-            if (string.IsNullOrWhiteSpace(plainLine)) return false;
-            string line = plainLine.Trim();
-            string low = line.ToLowerInvariant();
-            string target = ExtractBacktickToken(line);
-
-            if (low.Contains("pdc auto-intercept"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "pdc",
-                    ToneHex = "#55EEFF",
-                    Tag = "PDC",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.StartsWith("no torpedo left", StringComparison.Ordinal) || low.StartsWith("no round left", StringComparison.Ordinal) ||
-                low.StartsWith("no laser fired", StringComparison.Ordinal))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "warning",
-                    ToneHex = "#FFCC55",
-                    Tag = "HOLD",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (low.Contains("target lock acquired") || low.Contains("target lock cleared"))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "lock",
-                    ToneHex = "#FFEE66",
-                    Tag = "LOCK",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = target
-                };
-                return true;
-            }
-            if (TryParsePicketEvent(line, out ev))
-                return true;
-            if (low.StartsWith("emcon posture set:", StringComparison.Ordinal) || low.StartsWith("helm guidance mode set:", StringComparison.Ordinal))
-            {
-                ev = new SpaceCombatEventItem
-                {
-                    Kind = "helm",
-                    ToneHex = "#88CCEE",
-                    Tag = "HELM",
-                    Summary = Truncate(line.Replace("`", string.Empty), 56),
-                    TargetId = string.Empty
-                };
-                return true;
-            }
-            return false;
-        }
 
         public static string FormatDockingClosureAlert(long closureMmps, long rangeZMm)
         {

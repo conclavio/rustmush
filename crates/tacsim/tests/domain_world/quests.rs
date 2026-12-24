@@ -181,12 +181,13 @@ fn passenger_v1_paid_journey_survives_explicit_quest_pack_upgrade() {
         GOD,
         &format!("@atlas/pack apply {fingerprint}"),
     );
+    let shipped = crate::support::version_of(tacsim::port::passenger::content::JSON);
     assert!(
-        applied.contains(&format!("Applied {PACK}@3:")),
+        applied.contains(&format!("Applied {PACK}@{shipped}:")),
         "{plan}\n{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!(version(&rig), 3);
+    assert_eq!(version(&rig), shipped);
     assert_eq!(
         mush_atlas::travel::latched_object(
             rig.tw.world(),

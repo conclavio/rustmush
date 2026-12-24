@@ -39,7 +39,7 @@ namespace TacSim.Tests
         public bool Silent;
         /// <summary>Refuse every request with this line.</summary>
         public string Refusal;
-        /// <summary>Put the sections' numbers into the header of an answer. The sample's own never go out.</summary>
+        /// <summary>Put the numbers of the feed's own sections into the header of an answer. The sample's own never go out.</summary>
         public bool NumbersInHeader;
         public long StartedUtc = 1_797_967_200;
         /// <summary>How often each section has changed, as `panel.changed` counts it.</summary>
@@ -52,6 +52,10 @@ namespace TacSim.Tests
         {
             foreach (string name in new[] { "industry", "finance", "fleet", "operations", "network" })
                 Frames["port." + name] = Sample($"port_{name}.json");
+            Frames["party"] = Sample("party.json");
+            Frames["home"] = Sample("home.json");
+            Frames["atlas.travel"] = Sample("atlas_travel.json");
+            Frames["campaign"] = Sample("campaign.json");
             // This sample answers a request that named no section, so it does not say which it has.
             Frames["port.trade"] = Sample("port_trade.json");
             Frames["port.trade"]["params"] = Sections(TradeSections);
@@ -198,7 +202,8 @@ namespace TacSim.Tests
             if (NumbersInHeader)
             {
                 data["started_utc"] = JsonNode.FromLong(StartedUtc);
-                data["revisions"] = Revisions.Clone();
+                var own = Revisions.AsObject().Where(pair => pair.Key.StartsWith(feed + "/", StringComparison.Ordinal));
+                data["revisions"] = Object(own.Select(pair => (pair.Key, pair.Value)).ToArray());
             }
             return Object(("t", JsonNode.FromString("panel")), ("d", PanelOf(feed, "keyframe", data)));
         }

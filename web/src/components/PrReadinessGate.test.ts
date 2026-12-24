@@ -126,7 +126,7 @@ describe("WorkspacePrDrawer PR Readiness Gate & Structured Notes", () => {
     });
 
     const bar = getByTestId("pr-release-prep-bar");
-    expect(bar.textContent).toContain("Bump Needed: 1");
+    expect(bar.textContent).toContain("Bump Needed: 2");
     expect(bar.textContent).toContain("Pin Drift: 1");
 
     await fireEvent.click(getByTestId("pr-auto-prep-btn"));
@@ -138,7 +138,10 @@ describe("WorkspacePrDrawer PR Readiness Gate & Structured Notes", () => {
       nextDoc: { manifest: { version: number; requires?: Array<{ id: string; version: number }> } };
     }>;
     expect(updates.find((u) => u.id === "neighborhood.ceres_freeport")?.nextDoc.manifest.version).toBe(5);
-    expect(updates.find((u) => u.id === "tacsim.cast.ceres_freeport")?.nextDoc.manifest.requires?.[0]?.version).toBe(5);
+    expect(updates.find((u) => u.id === "tacsim.cast.ceres_freeport")?.nextDoc.manifest).toMatchObject({
+      version: 2,
+      requires: [{ version: 5 }],
+    });
     expect(onStatus).toHaveBeenCalledWith(expect.stringContaining("Prepared PR workspace"));
   });
 });

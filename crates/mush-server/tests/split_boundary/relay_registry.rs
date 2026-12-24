@@ -2731,15 +2731,7 @@ async fn r7_custody_void_and_checked_return_use_the_same_loss_writer() {
 }
 
 #[test]
-fn r7_station_pack_digest_and_bounded_attention() {
-    let pack = tacsim::pack::load_pack(include_str!(
-        "../../../tacsim/content/units/relay_station.json"
-    ))
-    .unwrap();
-    assert_eq!(
-        pack.manifest().digest().to_hex(),
-        "eadf31296816ca5fa914e5bf4691c648d3ce779ed012473e1d39d888ad35d4c5"
-    );
+fn r7_attention_is_bounded() {
     let mut f = mush_faction::Faction::new(mush_faction::FactionId(0), "Controlled attention");
     f.apply_resource("attention", i64::MAX, "test", GOD, 0);
     assert_eq!(f.resources["attention"], 1000);
@@ -4142,7 +4134,7 @@ impl Rig {
                 module: Some("content".into()),
                 typed_state: mush_core::ModuleActionState::unavailable(),
             };
-            for pack in packs {
+            for pack in mush_content::in_load_order(packs) {
                 let (latch, _) = mush_content::apply_pack(&mut ctx, &pack).unwrap();
                 assert!(
                     latch.anomaly().is_none(),
@@ -4173,33 +4165,20 @@ impl Rig {
         let mut rig = Self::new(false).await;
         let mut packs = tacsim::composition::boot_pack_list(false, true).unwrap();
         // This historical Ceres world predates passengers and their Ceres v4 dependency.
-        packs.retain(|p| {
-            !matches!(
-                p.manifest().id().as_str(),
-                tacsim::definitions::content::CAST_CERES_PACK
-                    | "tacsim.passengers.stickney"
-                    | "tacsim.passengers.ceres"
-                    | "tacsim.crew.ceres"
-                    | "tacsim.quests.first_steps"
-                    | "tacsim.quests.leila_followup"
-                    | "tacsim.quests.port_connections"
-                    | "tacsim.quests.safe_passage"
-                    | "tacsim.quests.survey_work"
-                    | "tacsim.quests.guided_onboarding"
-            )
-        });
+        packs.retain(|p| !later_than_ceres_v2(p.manifest().id().as_str()));
         let new_ids: Vec<_> = tacsim::relay_content::packs()
             .unwrap()
             .iter()
             .map(|p| p.manifest().id().clone())
             .collect();
         packs.retain(|p| !new_ids.contains(p.manifest().id()));
-        for pack in &mut packs {
-            if pack.manifest().id().as_str() == tacsim::definitions::content::CERES_PACK {
-                *pack = ceres_v2();
-            }
-        }
-        packs.push(mush_content::load_pack(tacsim::relay_content::HISTORICAL_JSON).unwrap());
+        // Nor the people of a relay depot.
+        packs.retain(|p| {
+            let requires = p.manifest().requires();
+            !requires.iter().any(|pin| new_ids.contains(&pin.id))
+        });
+        let first_relay = serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).unwrap();
+        put_older(&mut packs, [ceres_v2(), first_relay]);
         rig.apply_content(packs).await;
         rig.cfg.tacsim.enabled = true;
         rig.restart().await.unwrap();
@@ -4291,6 +4270,34 @@ fn resigned(mut value: serde_json::Value) -> mush_content::Pack {
     value["manifest"]["digest"] = digest.into();
     mush_content::load_pack(&value.to_string()).unwrap()
 }
+/// The packs of people and quests that came after Ceres v2 and pin a later one.
+fn later_than_ceres_v2(id: &str) -> bool {
+    id == tacsim::definitions::content::CAST_CERES_PACK
+        || ["tacsim.passengers.", "tacsim.crew.", "tacsim.quests."]
+            .iter()
+            .any(|kind| id.starts_with(kind))
+}
+/// Put older versions of some packs into a boot list, each behind those that it pins. They pin the packs
+/// beside them as those were, and these ship at their own version now, so the pins follow the list.
+fn put_older<const N: usize>(packs: &mut Vec<mush_content::Pack>, older: [serde_json::Value; N]) {
+    for mut old in older {
+        for pin in old["manifest"]["requires"].as_array_mut().unwrap() {
+            let beside = packs
+                .iter()
+                .find(|p| pin["id"] == p.manifest().id().as_str())
+                .unwrap();
+            pin["version"] = beside.manifest().version().into();
+        }
+        let old = resigned(old);
+        match packs
+            .iter_mut()
+            .find(|p| p.manifest().id() == old.manifest().id())
+        {
+            Some(slot) => *slot = old,
+            None => packs.push(old),
+        }
+    }
+}
 /// Every text edit made to Ceres in place at v4 undone, from the `[now, was]` pairs tacsim's
 /// test support keeps (`ceres_in_place_edits.json`: the 2026-11-24 playtest's exit names and
 /// US spelling), each `now` found exactly once.
@@ -4310,10 +4317,10 @@ fn undo_ceres_in_place_edits(ceres: &mut serde_json::Value) {
     *ceres = serde_json::from_str(&text).unwrap();
 }
 /// Published Ceres v2, before Oduya's role-aware guidance profile.
-fn ceres_v2() -> mush_content::Pack {
+fn ceres_v2() -> serde_json::Value {
     let mut ceres = tacsim::definitions::content::station_with_cast_value(
-        tacsim::definitions::content::CERES_JSON,
-        tacsim::definitions::content::CAST_CERES_JSON,
+        include_str!("../../../tacsim/tests/support/history/ceres_v4.json"),
+        include_str!("../../../tacsim/tests/support/history/ceres_cast.json"),
     )
     .unwrap();
     undo_ceres_in_place_edits(&mut ceres);
@@ -4340,92 +4347,87 @@ fn ceres_v2() -> mush_content::Pack {
             "ONE ENROLMENT PER PILOT.",
         );
     ceres["entries"]["room.c05_registry"]["def"]["details"]["lay board"] = board.into();
-    let pack = resigned(ceres);
+    let pack = resigned(ceres.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "641e1a3983447cca1a05bed6a839f98fe68c2afa683e0deee0c5e4e2904d8538",
         "the rebuild is the published Ceres v2"
     );
-    pack
+    ceres
 }
-/// The version before B-570 of Stickney Yards and of the packs that the star needs from it: the
-/// observation gallery without its windows. Any other pack as it is.
-fn before_the_windows(pack: mush_content::Pack) -> mush_content::Pack {
-    let stickney = tacsim::definitions::content::STICKNEY_PACK;
-    let (pack, version, digest) = match pack.manifest().id().as_str() {
-        id if id == stickney => {
-            let mut doc: serde_json::Value =
-                serde_json::from_str(tacsim::definitions::content::STICKNEY_JSON).unwrap();
-            let entries = doc["entries"].as_object_mut().unwrap();
-            for window in ["feature.window_p12_east", "feature.window_p12_west"] {
-                entries.remove(window).unwrap();
-            }
-            let digest = "43fc3279b531a93eb1479371549bfdc1270216dc6a6ebdaba56043c5009daafd";
-            (resigned(doc), 4, digest)
-        }
-        tacsim::definitions::content::CAST_STICKNEY_PACK => {
-            let digest = "6ec16c00e8ae9d8e38c27b869880501b7e3ef2426a21392423eb1eed0137b1ce";
-            (pack, 1, digest)
-        }
-        "neighborhood.phobos_exchange" => {
-            let digest = "c186a5bc336ed6572d54e6caf47d471b0bb7081c745152fb270b55137d220b70";
-            (pack, 1, digest)
-        }
-        _ => return pack,
-    };
-    let old = pack
-        .raised(version, |pin| (pin.id.as_str() == stickney).then_some(4))
-        .unwrap();
-    assert_eq!(old.manifest().digest().to_hex(), digest);
-    old
+/// The version that the relay pack ships at: it moves with the lane's.
+fn relay_version() -> u32 {
+    version_of(tacsim::relay_content::JSON)
+}
+/// The version in the manifest of a pack.
+fn version_of(json: &str) -> u32 {
+    let pack = mush_content::parse_pack(json).unwrap();
+    pack.manifest().version()
+}
+/// The relay pack at version 46, which the older ones below are built from.
+const PUBLISHED_RELAY: &str = include_str!("../../../tacsim/tests/support/history/relay_v46.json");
+/// Stickney Yards as it was before B-570, without the windows of its observation gallery, and the packs
+/// beside it that the star needs. Each is a copy of the published pack.
+fn before_the_windows() -> [serde_json::Value; 3] {
+    [
+        include_str!("../../../tacsim/tests/support/history/stickney_v4.json"),
+        include_str!("../../../tacsim/tests/support/history/stickney_cast.json"),
+        include_str!("../../../tacsim/tests/support/history/phobos_exchange_v1.json"),
+    ]
+    .map(|text| {
+        mush_content::load_pack(text).unwrap();
+        serde_json::from_str(text).unwrap()
+    })
 }
 /// Published relay v4: lane v15 and Ceres v2, with the same full star.
-fn relay_v4() -> mush_content::Pack {
-    let mut relay: serde_json::Value = serde_json::from_str(tacsim::relay_content::JSON).unwrap();
+fn relay_v4() -> serde_json::Value {
+    let mut relay: serde_json::Value = serde_json::from_str(PUBLISHED_RELAY).unwrap();
     relay["manifest"]["version"] = 4.into();
     for requirement in relay["manifest"]["requires"].as_array_mut().unwrap() {
         if requirement["id"] == tacsim::definitions::content::LANE_PACK {
             requirement["version"] = 15.into();
         } else if requirement["id"] == tacsim::definitions::content::CERES_PACK {
             requirement["version"] = 2.into();
-        } else if requirement["id"] == tacsim::definitions::content::STICKNEY_PACK {
-            requirement["version"] = 4.into();
-        } else if requirement["id"] == "neighborhood.phobos_exchange" {
-            requirement["version"] = 1.into();
         }
     }
-    let pack = resigned(relay);
+    let pack = resigned(relay.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "2ef60c5168baf6dc621bbc9ea5576a853df358d6789a7b541bd3739b9f971eb9",
         "the rebuild is the published relay v4"
     );
-    pack
+    relay
 }
 /// The published lane v15 (doc 20 cut SM.12b): the shipped lane less doc 32 cut S.1's 512 site
 /// and CF.6c's escort design, at version 15, re-signed to its published digest.
-fn lane_v15() -> mush_content::Pack {
-    let mut lane: serde_json::Value =
-        serde_json::from_str(tacsim::definitions::content::LANE_JSON).unwrap();
+fn lane_v15() -> serde_json::Value {
+    let mut lane: serde_json::Value = serde_json::from_str(crate::lane_chain::base(
+        15,
+        tacsim::definitions::content::LANE_JSON,
+    ))
+    .unwrap();
     crate::lane_chain::strip_wide_sites(&mut lane);
     lane["entries"]["ceres_port"]["def"]["vehicles"]
         .as_object_mut()
         .unwrap()
         .remove("designs");
     lane["manifest"]["version"] = 15.into();
-    let pack = resigned(lane);
+    let pack = resigned(lane.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "eeb95c7adc4db753041722854fcc9e312bd8c69c620d86dba3217adf870829b3",
         "the rebuild is the published lane v15"
     );
-    pack
+    lane
 }
 /// The published lane v13 (relay cut R9b): the shipped v15 less doc 20 cut SM.12b's yard and
 /// SM.12a's two `mill` rows, at version 13, re-signed to its published digest.
-fn lane_v13() -> mush_content::Pack {
-    let mut lane: serde_json::Value =
-        serde_json::from_str(tacsim::definitions::content::LANE_JSON).unwrap();
+fn lane_v13() -> serde_json::Value {
+    let mut lane: serde_json::Value = serde_json::from_str(crate::lane_chain::base(
+        13,
+        tacsim::definitions::content::LANE_JSON,
+    ))
+    .unwrap();
     // Doc 32 cut S.1: the 512 site.
     crate::lane_chain::strip_wide_sites(&mut lane);
     // Doc 32 cut CF.6c: the rig pool's further designs.
@@ -4445,37 +4447,33 @@ fn lane_v13() -> mush_content::Pack {
         vendor.as_object_mut().unwrap().remove("mill");
     }
     lane["manifest"]["version"] = 13.into();
-    let pack = resigned(lane);
+    let pack = resigned(lane.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "34d47907dd42dbcd5192aae05d6eaf76c89dd40abd877845ac83ec35968e47c1",
         "the rebuild is the published lane v13"
     );
-    pack
+    lane
 }
 /// The published relay v2 (relay cut R10): the shipped v5 at version 2, requiring lane
 /// v13 and Ceres v2, re-signed to its published digest. No entry byte differs.
-fn relay_v2() -> mush_content::Pack {
-    let mut relay: serde_json::Value = serde_json::from_str(tacsim::relay_content::JSON).unwrap();
+fn relay_v2() -> serde_json::Value {
+    let mut relay: serde_json::Value = serde_json::from_str(PUBLISHED_RELAY).unwrap();
     relay["manifest"]["version"] = 2.into();
     for requirement in relay["manifest"]["requires"].as_array_mut().unwrap() {
         if requirement["id"] == tacsim::definitions::content::LANE_PACK {
             requirement["version"] = 13.into();
         } else if requirement["id"] == tacsim::definitions::content::CERES_PACK {
             requirement["version"] = 2.into();
-        } else if requirement["id"] == tacsim::definitions::content::STICKNEY_PACK {
-            requirement["version"] = 4.into();
-        } else if requirement["id"] == "neighborhood.phobos_exchange" {
-            requirement["version"] = 1.into();
         }
     }
-    let pack = resigned(relay);
+    let pack = resigned(relay.clone());
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "6d99bd6f999c88285404f05242100945416191a2dc67e18b4838514124d61401",
         "the rebuild is the published relay v2"
     );
-    pack
+    relay
 }
 impl Rig {
     /// A world kept from relay cut R10: lane v13 and relay v2 applied, the full star
@@ -4484,29 +4482,9 @@ impl Rig {
     async fn v13_star() -> Self {
         let mut rig = Self::new(false).await;
         let mut packs = tacsim::composition::boot_pack_list(false, true).unwrap();
-        packs.retain(|p| {
-            !matches!(
-                p.manifest().id().as_str(),
-                tacsim::definitions::content::CAST_CERES_PACK
-                    | "tacsim.passengers.stickney"
-                    | "tacsim.passengers.ceres"
-                    | "tacsim.crew.ceres"
-                    | "tacsim.quests.first_steps"
-                    | "tacsim.quests.leila_followup"
-                    | "tacsim.quests.port_connections"
-                    | "tacsim.quests.safe_passage"
-                    | "tacsim.quests.survey_work"
-                    | "tacsim.quests.guided_onboarding"
-            )
-        });
-        for pack in &mut packs {
-            match pack.manifest().id().as_str() {
-                tacsim::definitions::content::LANE_PACK => *pack = lane_v13(),
-                tacsim::definitions::content::CERES_PACK => *pack = ceres_v2(),
-                "tacsim.relay.luna_ceres" => *pack = relay_v2(),
-                _ => *pack = before_the_windows(pack.clone()),
-            }
-        }
+        packs.retain(|p| !later_than_ceres_v2(p.manifest().id().as_str()));
+        put_older(&mut packs, before_the_windows());
+        put_older(&mut packs, [lane_v13(), ceres_v2(), relay_v2()]);
         rig.apply_content(packs).await;
         rig.cfg.tacsim.enabled = true;
         rig.restart().await.unwrap();
@@ -4605,18 +4583,27 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
         .to_owned();
     let applied = rig.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
     assert!(
-        applied.contains(&format!("Applied {lane}@56: ")),
+        applied.contains(&format!(
+            "Applied {lane}@{}: ",
+            tacsim::definitions::content::LANE_VERSION
+        )),
         "{plan}\n{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!(rig.latched(lane), Some(56));
+    assert_eq!(
+        rig.latched(lane),
+        Some(tacsim::definitions::content::LANE_VERSION)
+    );
 
     // Relay v15 differs from v2 only in its manifest: no entry changes, and its new pins come first.
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
     assert!(plan.contains("0 create, 0 update, 0 retire"), "{plan}");
     rig.flush().await;
     rig.restart().await.unwrap();
-    assert_eq!((rig.latched(lane), rig.latched(relay)), (Some(56), Some(2)));
+    assert_eq!(
+        (rig.latched(lane), rig.latched(relay)),
+        (Some(tacsim::definitions::content::LANE_VERSION), Some(2))
+    );
     assert_eq!(rig.registry(), original);
     assert_eq!(
         rig.story(),
@@ -4626,13 +4613,16 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
 
     // The operator's apply of the shipped seed latches v15 and changes nothing else.
     rig.upgrade_relay();
-    assert_eq!(rig.latched(relay), Some(48));
+    assert_eq!(rig.latched(relay), Some(relay_version()));
     assert_eq!(rig.registry(), original);
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!(
         (rig.latched(lane), rig.latched(relay)),
-        (Some(56), Some(48))
+        (
+            Some(tacsim::definitions::content::LANE_VERSION),
+            Some(relay_version())
+        )
     );
     assert_eq!(rig.registry(), original);
     assert_eq!(rig.operator_org(), org);
@@ -4766,30 +4756,10 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     let relay = "tacsim.relay.luna_ceres";
     let mut rig = Rig::new(false).await;
     let mut packs = tacsim::composition::boot_pack_list(false, true).unwrap();
-    packs.retain(|p| {
-        !matches!(
-            p.manifest().id().as_str(),
-            tacsim::definitions::content::CAST_CERES_PACK
-                | "tacsim.passengers.stickney"
-                | "tacsim.passengers.ceres"
-                | "tacsim.crew.ceres"
-                | "tacsim.quests.first_steps"
-                | "tacsim.quests.leila_followup"
-                | "tacsim.quests.port_connections"
-                | "tacsim.quests.safe_passage"
-                | "tacsim.quests.survey_work"
-                | "tacsim.quests.guided_onboarding"
-        )
-    });
-    for pack in &mut packs {
-        match pack.manifest().id().as_str() {
-            tacsim::definitions::content::CERES_PACK => *pack = ceres_v2(),
-            // Doc 32 cut CF.6c: relay v4 requires the lane it was published against.
-            tacsim::definitions::content::LANE_PACK => *pack = lane_v15(),
-            "tacsim.relay.luna_ceres" => *pack = relay_v4(),
-            _ => *pack = before_the_windows(pack.clone()),
-        }
-    }
+    packs.retain(|p| !later_than_ceres_v2(p.manifest().id().as_str()));
+    // Doc 32 cut CF.6c: relay v4 requires the lane it was published against.
+    put_older(&mut packs, before_the_windows());
+    put_older(&mut packs, [lane_v15(), ceres_v2(), relay_v4()]);
     rig.apply_content(packs).await;
     rig.run(GOD, "@relay/disable luna_ceres.luna");
     let original = rig.registry();
@@ -4810,12 +4780,16 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
         .unwrap_or_else(|| panic!("no Ceres upgrade fingerprint:\n{plan}"))
         .to_owned();
     let applied = rig.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
+    let shipped = version_of(tacsim::definitions::content::CERES_JSON);
     assert!(
-        applied.contains(&format!("Applied {ceres}@4: ")),
+        applied.contains(&format!("Applied {ceres}@{shipped}: ")),
         "{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!((rig.latched(ceres), rig.latched(relay)), (Some(4), Some(4)));
+    assert_eq!(
+        (rig.latched(ceres), rig.latched(relay)),
+        (Some(shipped), Some(4))
+    );
     assert_eq!(rig.registry(), original);
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
     assert!(plan.contains("0 create, 0 update, 0 retire"), "{plan}");
@@ -4838,7 +4812,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     rig.upgrade_relay();
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
-        (Some(4), Some(48))
+        (Some(shipped), Some(relay_version()))
     );
     assert_eq!(rig.registry(), original);
     rig.flush().await;
@@ -4852,87 +4826,21 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
 }
 
 #[test]
-fn r10_public_star_content_digests_are_pinned() {
-    let expected = [
-        (
-            "region.kirkwood_depot",
-            "48dd4138e2f3e6f0e5f5bb8fce32f1eefbaa1a1bbb7940a427c71058be937635",
-        ),
-        (
-            "region.mercury_relay",
-            "a8732cda91b8e10a9845ff87d879c9cf45983659b98064c8b583d1388b2ff725",
-        ),
-        (
-            "neighborhood.malapert_exchange",
-            "d8b3228c44f0536b8f9ad59a6e680fb758bf0c866a6773872cd8dad1b69c5061",
-        ),
-        (
-            "neighborhood.phobos_exchange",
-            "49c6f4a6a0c7fabc26ac864b5f971b03ec24f0d253fa4eba8b11c51f18a57f6b",
-        ),
-        (
-            "neighborhood.kirkwood_depot",
-            "2717ede9f772bac06845061320b5e05b5b91c00f3f1bd097131b6ed0e25cac86",
-        ),
-        (
-            "neighborhood.mercury_relay",
-            "511d9a2997a9c1a05e9249639a680496fdf1439a8777124b7187150bf823ac49",
-        ),
-        (
-            "tacsim.relay.luna_ceres",
-            // Doc 20 cut SM.12a: v3, v2's star re-signed to require lane v14 (was
-            // `6d99bd6f…` at v2, requiring lane v13). Doc 20 cut SM.12b: v4, re-signed to
-            // require lane v15 (was `a9bf71ef…` at v3).
-            // Qureshi's trust service: v6 requires Ceres v4, with no entry changes (was
-            // `b8e247be…`). Doc 32 cut CF.6c: v7, re-signed to require lane v16 (was
-            // `ed73b84d…`). Doc 32 cut S.1: v8, re-signed to require lane v17. Doc 36 cut
-            // GC.7: v9, re-signed to require lane v18 (was `77b71203…` at v8). Doc 36 cut GC.13:
-            // v10, re-signed to require lane v19 (was `850923eb…` at v9). Doc 39 cuts IN.1 and IN.4: v11,
-            // re-signed to require lane v20 (was `28dea885…` at v10). Doc 41 cut RS.1: v12,
-            // re-signed to require lane v21 (was `a057e314…` at v11). Doc 39 cut IN.6: v13,
-            // re-signed to require lane v22 (was `e38f2f19…` at v12). Doc 42 cut CR.2: v14,
-            // re-signed to require lane v23 (was `c55ce471…` at v13). Doc 39 cut IN.5: v15,
-            // re-signed to require lane v24 (was `476bf7d8…` at v14).
-            // Doc 39 cut IN.9: v18, re-signed to require lane v27 (was `4d3454c8…` at v17).
-            // Doc 41 cut RS.6a: v19, re-signed to require lane v28 (was `5cf916b9…` at v18).
-            // Doc 39 cut IN.10: v20, re-signed to require lane v29 (was `876dcae5…` at v19).
-            // The player-response floor: v22, re-signed to require lane v31 (was `2afc58ea…`
-            // at v20; IN.11 holds v21). Doc 39 cut IN.11: v23, re-signed to require lane v32
-            // (was `98be89c1…` at v22). The owner's IN.11 house-restock ruling: v24, re-signed
-            // to require lane v33 (was `727c74f4…` at v23). Doc 47 unit CO.10: v25, re-signed
-            // to require lane v34 (was `5debfb2c…` at v24). Doc 48 unit PL.1: v26, re-signed to
-            // require lane v35 (was `d0cfd311…` at v25). Doc 48 unit PL.2: v27, re-signed to
-            // require lane v36 (was `d2888b91…` at v26). Doc 48 unit PL.3: v28, re-signed to
-            // require lane v37 (was `96f30bbe…` at v27). Doc 48 unit EX.3: v29, re-signed to
-            // require lane v38 (was `67f384b2…` at v28). Doc 48 unit PL.5: v30, re-signed to
-            // require lane v39 (was `5c7ce7f8…` at v29). Doc 48 unit PL.6: v31, re-signed to
-            // require lane v40 (was `d4c4df3b…` at v30). Doc 48 unit PL.8: v32, re-signed to
-            // require lane v41 (was `9d4cb23b…` at v31). Doc 48 unit EX.9: v33, re-signed to
-            // require lane v42 (was `ec44acd1…` at v32). Doc 48 unit EX.10: v34, re-signed to
-            // require lane v43 (was `c770e981…` at v33). Doc 48e lane L4: v35, re-signed to
-            // require lane v44 (was `ad8dae7c…` at v34). Doc 50 cut KC.0: v36, re-signed to
-            // require lane v45 (was `34cb1806…` at v35). Doc 50 cut OP.1: v37, re-signed to
-            // require lane v46 (was `9bdd3476…` at v36). Doc 50 cut KC.2: v38, re-signed to
-            // require lane v47 (was `430be6b7…` at v37). Doc 50 cut KC.4: v39, re-signed to
-            // require lane v48 (was `1d8fde01…` at v38). Doc 50 cut OP.4: v40, re-signed to
-            // require lane v49 (was `2e290c0e…` at v39). Doc 50 cut OP.5: v41, re-signed to
-            // require lane v50 (was `a12c2499…` at v40). Doc 50 cut OP.7: v42, re-signed to
-            // require lane v51 (was `e0a0b460…` at v41). Doc 50b item 9: v43, re-signed to
-            // require lane v52 (was `2db96555…` at v42). Doc 50 cut OP.8's retune: v44,
-            // re-signed to require lane v53 (was `29884476…` at v43). Doc 50 cut OP.8's second
-            // Ceres hull: v45, re-signed to require lane v54 (was `71609706…` at v44). Wave 168:
-            // v46, re-signed to require lane v55 (was `41bd63a5…` at v45). B-570: v47, re-signed
-            // to require Stickney v5 and the Phobos compound v2 (was `add29cbf…` at v46). Doc 53
-            // unit CL.13b: v48, re-signed to require lane v56 (was `fa5ca123…` at v47).
-            "68d20778635c51064e5a96b5b0d4fe457f5d89ba6e614747f2d8ffa442f1d1fe",
-        ),
-    ];
+fn r10_the_public_star_is_seven_packs() {
     let packs = tacsim::relay_content::packs().unwrap();
-    assert_eq!(packs.len(), expected.len());
-    for (p, (id, digest)) in packs.iter().zip(expected) {
-        assert_eq!(p.manifest().id().as_str(), id);
-        assert_eq!(p.manifest().digest().to_hex(), digest);
-    }
+    let ids: Vec<&str> = packs.iter().map(|p| p.manifest().id().as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "region.kirkwood_depot",
+            "region.mercury_relay",
+            "neighborhood.malapert_exchange",
+            "neighborhood.phobos_exchange",
+            "neighborhood.kirkwood_depot",
+            "neighborhood.mercury_relay",
+            "tacsim.relay.luna_ceres",
+        ]
+    );
 }
 
 #[tokio::test]

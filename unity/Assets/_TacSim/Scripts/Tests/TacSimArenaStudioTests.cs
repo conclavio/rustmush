@@ -216,8 +216,12 @@ namespace TacSim.Tests
             var disconnected = TacSimArenaStudioModel.ToggleWaypointEdge(reconnected, "muster_blue", "muster_red");
             Assert.AreEqual(0, TacSimArenaStudioModel.Analyze(disconnected).WaypointEdgeCount);
 
-            // Hold modes: cannot remove the sole mode; the server refuses a second hold (B-407).
-            Assert.AreSame(doc, TacSimArenaStudioModel.RemoveHoldMode(doc, 0));
+            // A ground without a hold is fought to elimination, and its file names no modes. The server
+            // refuses a second hold (B-407).
+            var bare = TacSimArenaStudioModel.RemoveHoldMode(doc, 0);
+            Assert.IsFalse(bare["entries"]["tacsim.arena.proving_ground"]["def"].ContainsKey("modes"));
+            Assert.AreEqual(0, TacSimArenaStudioModel.Analyze(bare).Objectives.Count);
+            Assert.AreEqual(1, TacSimArenaStudioModel.Analyze(TacSimArenaStudioModel.AddHoldMode(bare, "The Ford", 5, 90000)).Objectives.Count);
             Assert.AreSame(doc, TacSimArenaStudioModel.AddHoldMode(doc, "The Ford", 5, 90000));
             var two = doc.Clone();
             var modes = two["entries"]["tacsim.arena.proving_ground"]["def"]["modes"];

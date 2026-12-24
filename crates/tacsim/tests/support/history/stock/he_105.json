@@ -1,0 +1,21 @@
+{
+  "manifest": {
+    "id": "tacsim.pack.he_105",
+    "version": 1,
+    "kind": "rules_definition",
+    "digest": "bd7fc2de0c682e84fe204a28f86cc23e0b0df02c84da4e16a0926fec5a6806cc",
+    "requires": []
+  },
+  "entries": {
+    "tacsim.ammunition.he_105": {
+      "kind": "ammunition",
+      "def": {
+        "label": "105 mm HE",
+        "damage": 120,
+        "penetration_class": "he",
+        "count_per_load": 24,
+        "note": "Doc 49 unit CC.2's load (Q-49-22): 24 rounds, six minutes of fire at the cannon's 15,000 ms cycle. 120 damage is cut C's, chosen against the line tank's own armour: four rounds through its 400 cm front hull facet and one more through its 200 internals, three through a 250 side, and two through the 150 rear."
+      }
+    }
+  }
+}

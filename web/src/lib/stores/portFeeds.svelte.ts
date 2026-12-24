@@ -100,6 +100,8 @@ export class PortFeedStore {
   /** The last `panel.changed`, and null before the first one of a connection. */
   #startedUtc: number | null = null;
   #revisions: Json = {};
+  /** What {@link watch} waits for. */
+  #watched: (readonly [feed: string, section: string])[] = [];
 
   /** `send` puts one request on the wire. Its answer comes back to `answer` with the same `ask`. */
   constructor(private send: (ask: number, feed: string, params: Json) => void) {}
@@ -122,6 +124,14 @@ export class PortFeedStore {
   showAll(shown: readonly Shown[]): () => void {
     const closes = shown.map((sections) => this.show(...sections));
     return () => closes.forEach((close) => close());
+  }
+
+  /**
+   * A section that the client itself goes by, whatever is on the screen. It is asked for from the first hint that
+   * names it, so nobody asks for one that never changed.
+   */
+  watch(feed: string, section: string): void {
+    this.#watched.push([feed, section]);
   }
 
   view(feed: string, section: string, params: FeedParams = {}): SectionView {
@@ -183,7 +193,7 @@ export class PortFeedStore {
     this.#close(ask);
     for (const slot of ask.slots) {
       if (slot.ask === ask) slot.ask = null;
-      slot.revision = numberOf(asObj(frame["revisions"]) ?? ask.revisions, slot);
+      slot.revision = numberOf((goesBy(slot) ? null : asObj(frame["revisions"])) ?? ask.revisions, slot);
       this.#views.set(slot.key, sectionView(frame, off, slot));
     }
     return true;
@@ -210,6 +220,11 @@ export class PortFeedStore {
       const held = slot.ask ? numberOf(slot.ask.revisions, slot) : slot.revision;
       if (numberOf(revisions, slot) !== held) this.#outdated(slot);
     }
+    this.#watched = this.#watched.filter(([feed, section]) => {
+      const waits = !(`${feed}/${section}` in revisions);
+      if (!waits) this.show(feed, [section]);
+      return waits;
+    });
   }
 
   /** A new login. The requests of the last one are never answered, and what is held may be old. */
@@ -330,11 +345,22 @@ function wholeView(data: unknown, slot: Slot): SectionView {
 }
 
 /**
+ * The numbers that sections go by when nothing counts them. Which work of the operation the player may take depends on
+ * where their ship is docked. An answer's header has only the numbers of its own feed, so that one is not there. Whether
+ * they may ask for a site depends on their standing.
+ */
+const GOES_BY: Readonly<Record<string, string>> = {
+  "port.network/isidis_operation": "port.trade/ship",
+  "build/places": "build/standing",
+};
+const goesBy = ({ feed, section }: Slot): string | null => GOES_BY[`${feed}/${section}`] ?? null;
+
+/**
  * The section's number. One that is not there has not changed, and its number is 0. The header of an
  * answer may leave out the feed's name.
  */
 function numberOf(revisions: Json, slot: Slot): number {
-  const told = revisions[`${slot.feed}/${slot.section}`] ?? revisions[slot.section];
+  const told = revisions[goesBy(slot) ?? `${slot.feed}/${slot.section}`] ?? revisions[slot.section];
   return typeof told === "number" ? told : 0;
 }
 
