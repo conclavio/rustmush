@@ -29,6 +29,8 @@ namespace TacSim.UI
             public Transform Strip;
             public string Words = string.Empty;
             public readonly List<Slot> Slots = new List<Slot>();
+            public InputField Box;
+            public TacSimActCard Card;
         }
 
         private sealed class Slot
@@ -48,6 +50,7 @@ namespace TacSim.UI
         private readonly TacSimSecondPress _twice;
         private readonly Action<string> _send;
         private readonly Func<PortSectionView> _view;
+        private readonly Func<Transform, InputField> _newBox;
         private readonly TacSimSentWords _sent = new TacSimSentWords((_, _) => new List<string>());
         private string _sentCommand;
         private IReadOnlyList<TacSimActCard> _cards = new List<TacSimActCard>();
@@ -58,11 +61,13 @@ namespace TacSim.UI
         /// <param name="across">About how many characters go on one line.</param>
         /// <param name="send">Sends a command and asks again for what it changes.</param>
         /// <param name="view">The list that an act waits for.</param>
+        /// <param name="newBox">For a list with cards that take a number.</param>
         public TacSimActRows(
             RectTransform rows, Text listLine, int across,
             Func<Transform, GameObject> newPanel, Func<Transform, Text> newText, Func<Transform, Action, Button> newButton,
-            TacSimSecondPress twice, Action<string> send, Func<PortSectionView> view)
+            TacSimSecondPress twice, Action<string> send, Func<PortSectionView> view, Func<Transform, InputField> newBox = null)
         {
+            _newBox = newBox;
             _rows = rows;
             _listLine = listLine;
             _across = across;
@@ -80,6 +85,9 @@ namespace TacSim.UI
         /// <summary>The buttons that show with this label, from the top.</summary>
         public List<Button> Buttons(string label) => _pool.Where(row => row.Root.activeSelf).SelectMany(row => row.Slots)
             .Where(slot => slot.Button.gameObject.activeSelf && slot.Label.text == label).Select(slot => slot.Button).ToList();
+
+        /// <summary>The boxes that show, from the top.</summary>
+        public List<InputField> Boxes => _pool.Where(row => row.Root.activeSelf && row.Box != null && row.Box.gameObject.activeSelf).Select(row => row.Box).ToList();
 
         /// <summary>Another character plays.</summary>
         public void Forget() => _sent.Forget();
@@ -115,10 +123,29 @@ namespace TacSim.UI
                 slot.Button.interactable = slot.Act.IsOn && !(ends && waits);
                 slot.Label.text = ends && waits && slot.Act.Command == _sentCommand ? "SENT" : slot.Act.Label;
             }
+            DrawBox(row, card);
             Resize(row, row.Words);
             foreach (var slot in row.Slots.Where(slot => slot.Act?.Names != null && slot.Act.IsOn))
                 _twice.Redrawn(slot.Act.Command, slot.Act.Names, armed => ShowArmed(slot, armed));
             row.Root.SetActive(true);
+        }
+
+        private void DrawBox(Row row, TacSimActCard card)
+        {
+            row.Card = card;
+            if (card.Input == null || _newBox == null)
+            {
+                if (row.Box != null) row.Box.gameObject.SetActive(false);
+                return;
+            }
+            if (row.Box == null)
+            {
+                row.Box = _newBox(row.Strip);
+                row.Box.onEndEdit.AddListener(typed => row.Card.OnInput?.Invoke(typed));
+            }
+            row.Box.gameObject.SetActive(true);
+            if (row.Box.placeholder is Text label) label.text = card.InputLabel;
+            if (row.Box.text != card.Input) row.Box.text = card.Input;
         }
 
         private void Press(Slot slot)
@@ -151,7 +178,7 @@ namespace TacSim.UI
         {
             row.Label.text = words;
             int lines = Tags.Replace(words, string.Empty).Split('\n').Sum(line => 1 + line.Length / _across);
-            bool acts = row.Slots.Exists(slot => slot.Act != null);
+            bool acts = row.Slots.Exists(slot => slot.Act != null) || (row.Box != null && row.Box.gameObject.activeSelf);
             row.Strip.gameObject.SetActive(acts);
             row.Root.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 8f + LineHeight * lines + (acts ? ButtonsHeight : 0f));
             row.Label.rectTransform.offsetMin = new Vector2(8f, acts ? ButtonsHeight : 2f);

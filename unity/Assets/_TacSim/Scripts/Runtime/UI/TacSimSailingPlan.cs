@@ -163,7 +163,7 @@ namespace TacSim.UI
         }
 
         /// <summary>What `+ship/plan` says that a buy or a sale would do now.</summary>
-        private static string ForecastWords(JsonNode row)
+        internal static string ForecastWords(JsonNode row)
         {
             var it = row["forecast"];
             if (row.ContainsKey("forecast") && it.IsNull) return string.Empty;

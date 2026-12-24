@@ -47,6 +47,11 @@ namespace TacSim.UI
     {
         public string Text;
         public readonly List<TacSimAct> Acts = new List<TacSimAct>();
+        /// <summary>What a box in the row holds, or null for a row without one.</summary>
+        public string Input;
+        public string InputLabel;
+        /// <summary>Takes what was typed, when the player leaves the box.</summary>
+        public Action<string> OnInput;
         /// <summary>Buttons of the window that belong to it and stand somewhere else. Their reasons stand here too.</summary>
         public readonly List<TacSimAct> Elsewhere = new List<TacSimAct>();
 
