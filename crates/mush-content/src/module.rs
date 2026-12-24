@@ -39,6 +39,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::apply::{Appliers, ApplyError, ApplyReport, apply};
 use crate::latch::{Applied, Latches, NS};
+use crate::load_order::in_load_order;
 use crate::pack::{Pack, PackRequirement};
 
 /// The content module's state slot: the latches this world holds and the appliers the
@@ -73,11 +74,16 @@ impl ContentModule {
         self
     }
 
-    /// The packs to apply on a first boot, in order (`requires` order: a pack after
-    /// the packs it names).
+    /// The packs to apply on a first boot, in order. A pack that stands before one that it
+    /// requires goes behind it: the lists of the game follow each other, and a new pack of
+    /// one may require a pack of a later one (doc 53, Q-53-25).
     #[must_use]
     pub fn with_boot_packs(mut self, packs: Vec<Pack>) -> ContentModule {
-        self.boot_packs = packs;
+        self.boot_packs = in_load_order(packs, |pack, other| {
+            let other = other.manifest().id();
+            let requires = pack.manifest().requires();
+            pack.manifest().id() != other && requires.iter().any(|pin| pin.id == *other)
+        });
         self
     }
 

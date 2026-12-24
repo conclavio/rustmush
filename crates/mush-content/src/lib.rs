@@ -28,6 +28,7 @@
 
 pub mod apply;
 pub mod latch;
+mod load_order;
 pub mod module;
 pub mod pack;
 pub mod shipped;

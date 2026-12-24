@@ -1282,6 +1282,49 @@ fn ic1_a_fresh_world_boots_the_stations() {
 // 8. A kept world
 // ---------------------------------------------------------------------------
 
+/// The first cast of a mining site and of a relay depot, as the studio makes one (doc 53, Q-53-25). Each
+/// joins the list of casts, which stands before the sites and the depots in the boot list.
+#[test]
+fn a_new_cast_of_a_site_or_a_depot_boots_behind_its_rooms() {
+    let new_cast = |slug: &str, room: &str| {
+        let home = format!("neighborhood.{slug}");
+        let mut doc: Value =
+            serde_json::from_str(tacsim::definitions::content::CAST_ISIDIS_JSON).expect("a cast");
+        let mut clerk = doc["entries"]["npc.achterberg"].clone();
+        clerk["def"]["room"] = room.into();
+        clerk["def"]["room_pack"] = home.as_str().into();
+        clerk["def"]["tags"] = serde_json::json!([]);
+        clerk["def"]["name"] = format!("Clerk {slug}").into();
+        doc["entries"] = serde_json::json!({ "npc.clerk": clerk });
+        doc["manifest"]["id"] = format!("tacsim.cast.{slug}").into();
+        doc["manifest"]["requires"] = serde_json::json!([{ "id": home, "version": 1 }]);
+        doc["manifest"]["digest"] = UNSIGNED.into();
+        mush_content::load_pack(&sign(&doc.to_string())).expect("the new cast verifies")
+    };
+    let mut packs = tacsim::composition::boot_pack_list(true, true).expect("the boot list loads");
+    let casts_end = packs
+        .iter()
+        .rposition(|pack| pack.manifest().id().as_str().starts_with("tacsim.cast."))
+        .expect("a cast");
+    let new = [
+        ("occator_rim", "room.pad"),
+        ("kirkwood_depot", "room.counter"),
+    ];
+    for (slug, room) in new {
+        packs.insert(casts_end + 1, new_cast(slug, room));
+    }
+    // The production roster, with the content module of these packs in the place of its own.
+    let mut mods = production_roster_with_starter(config());
+    mods.pop();
+    mods.extend(support::roster_booting(config(), packs).pop());
+    let tw = TestWorld::with_modules(mods);
+    for (slug, room) in new {
+        let clerk = obj(&tw, &format!("tacsim.cast.{slug}"), "npc.clerk");
+        let home = obj(&tw, &format!("neighborhood.{slug}"), room);
+        assert_eq!(location(&tw, clerk), Some(home), "{slug}");
+    }
+}
+
 #[test]
 fn ic1_a_kept_world_takes_the_stations_at_its_next_boot() {
     // First boot: the old list, the starter's three and the proving ground's two.

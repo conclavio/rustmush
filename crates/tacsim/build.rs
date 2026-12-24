@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+#[path = "../mush-content/src/load_order.rs"]
+mod load_order;
+
 /// The constant that each list becomes, and whether its rows are named by pack id or by file.
 const LISTS: [(&str, &str, bool); 7] = [
     ("stock", "SOURCES", false),
@@ -51,24 +54,6 @@ fn listed(content: &Path, file: &Value) -> Listed {
     }
 }
 
-/// The list as it is written, but with each pack behind the packs of the list that it requires: a new
-/// pack joins the end, and an older one may require it.
-fn in_load_order(mut waiting: Vec<Listed>) -> Vec<Listed> {
-    let mut ordered = Vec::with_capacity(waiting.len());
-    while !waiting.is_empty() {
-        let next = waiting
-            .iter()
-            .position(|pack| {
-                !waiting
-                    .iter()
-                    .any(|other| other.id != pack.id && pack.requires.contains(&other.id))
-            })
-            .expect("content/shipped.json lists packs that require each other");
-        ordered.push(waiting.remove(next));
-    }
-    ordered
-}
-
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it"));
     let content = manifest.join("content");
@@ -85,7 +70,10 @@ fn main() {
     let mut all = Vec::new();
     for (list, name, by_id) in LISTS {
         let files = lists[list].as_array().expect("a list of files");
-        let packs = in_load_order(files.iter().map(|file| listed(&content, file)).collect());
+        let packs = files.iter().map(|file| listed(&content, file)).collect();
+        let packs = load_order::in_load_order(packs, |pack: &Listed, other| {
+            other.id != pack.id && pack.requires.contains(&other.id)
+        });
         let _ = writeln!(
             out,
             "/// The list `{list}` of `content/shipped.json`, in load order.\npub const {name}: [(&str, &str); {}] = [",
