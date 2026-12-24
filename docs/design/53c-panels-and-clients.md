@@ -234,8 +234,8 @@ client reads its text any more.
 | 72 | One's journey: by road, aboard a vehicle or a ship | — | — | — | `atlas.travel` `journey` | feed | CL.57a, built |
 | 73 | The roads out of here, and setting out on one | — | — | — | nothing: no pack has a road that a player can take | deleted (Q-53-35) | CL.57b, built |
 | 74 | Stakeout and interception | — | — | — | `atlas.travel` `watch` | feed | CL.57a, built |
-| 75 | Seats of an operation, offered and driven | `travelSeatsOrders.ts:246-251` | `TacSimTravelSeatsOrdersParser.cs:163-175` | raw | `campaign` `seats` | feed | CL.58 |
-| 76 | Muster and roster lock | `relayFoundryAndMuster.ts:165-167` | `TacSimRelayFoundryAndMusterParser.cs:95-103` | prefilled rows | `campaign` `muster` | feed | CL.58 |
+| 75 | Seats of an operation, offered and driven | — | — | — | `campaign` `seats` | feed | CL.58, built |
+| 76 | Muster and roster lock | — | — | — | `campaign` `muster`, with `operations` to choose from | feed | CL.58, built |
 | 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
 | 78 | Order of battle | `economyLines.ts:3198-3203` | `U:11435-11444` | — | nothing: no pack authors a kind of formation, so nobody can make one, staff included | delete (Q-53-35) | CL.55b |
 | 79 | Sale of one object to a vendor | `economyLines.ts:2370` | `U:8977` | — | nothing: the server refuses it to everybody | delete (Q-53-35) | CL.55b |
@@ -1912,6 +1912,35 @@ Two parts, as in CL.55, and for the same reason.
 | Lists | family `travelSeatsOrders`; 3 hidden commands |
 | Tests | the seat cases of the same two files; the muster cases of `relayFoundryAndMuster.test.ts` and `TacSimRelayFoundryAndMusterTests` |
 | Done when | after a reload the driver of a seat can still leave it, also when its offer has lapsed; a seat that somebody else took has no Activate button; the seat names the unit, the NPC and the task |
+
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **A seat has the one button of its state:** Accept while it is open, Activate once it is the player's, Leave Seat while they
+  drive it, and none when somebody else has it. The other gates of a row are false for a reason that says nothing there.
+- **Leave Seat asks twice, and so does Activate while the player drives another seat,** because whoever gives a seat up cannot
+  accept it again (§3.16, Q-53-7). The second press names the seat that goes. The billets have the same Leave Seat, for a member
+  of the crew whom the player directs, and it asks twice there too.
+- **An offer shows how long it still runs, in the player's own hours.** No hint says that it has run out, so the window asks
+  once by itself then. A driven seat has no such time.
+- **The operations to choose from are those of which the player reads the plan.** One that is resolved or aborted is not
+  listed, and neither is one of which they read only the notice. Nothing is chosen when the tab opens, so the muster is asked
+  for on the press.
+- **The declarer commits their ship from the same list** (Q-53-36). The button is there while `port.fleet` says that they
+  command a ship which is not in the operation. It is drawn from `can_join`, and off with the reason. Whether she is in another
+  operation the server says when it refuses. For any other unit, and to take one out, there is the desk of the declared
+  operations.
+- **An operation without a station says which of two it is:** none of the player's units is in it, or none of them has a
+  station yet, and then it names `+helm/station`.
+- A line under the muster says that nothing tells when somebody sits down or leaves. Refresh asks for it again, and so does
+  each act on a seat.
+- A roster that is locked has no Lock button. The command would take a second lock, which nobody needs from here.
+- In the terminal the seats stand on Travel & Cmd and the muster on Foundry & Muster. Enter on an operation shows its muster.
+- **The family `travelSeatsOrders` is gone.** Its files keep the commands of a seat, a journey, a watch and an order, and the
+  command of the lock is in `relayFoundryAndMuster.ts` and its twin. The family `relayFoundryAndMuster` has the foundry and
+  the cruiser alone in it, for CL.59.
+- `+seat/list`, `+crewcall/list` and `+muster` are hidden no more. Who types one reads the answer in the log. `+seat/decline`
+  still answers who types it, and has no button.
+- **A test of the World window used the seats** to show that the refresh after a refused command hides nothing. It uses the
+  relay foundry now.
 
 ### 5.21 CL.59 — the relay foundry and the relief cruiser
 

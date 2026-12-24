@@ -231,8 +231,16 @@ On the Squad desk:
   the end, and what turning back does. Below it the checkpoint you watch and
   those you could watch from here, the vehicle that stands where you are, whom
   you wait for and what you hold (`help travel`). Enter ends or begins each. A
-  hold by `+intercept` shows when it ends. Then the orders and reports you sent
-  or got. Enter on one that waits for you acknowledges it.
+  hold by `+intercept` shows when it ends. Then the seats of operations that are
+  offered to you, each with its unit, the NPC you would direct and the task.
+  Enter accepts one, activates one you took, or gives up the one you drive. A
+  seat you give up does not come back. Last the orders and reports you sent or
+  got. Enter on one that waits for you acknowledges it.
+- **Foundry & Muster**: the operations whose plan you may read. Enter on one
+  shows who is at each station of your units there, and which stations are
+  vacant. If you declared it, you commit your ship to it here and lock its
+  roster. Nothing says when somebody sits down, so press `r` to look again. Below
+  are the commands of the relay foundry and the relief cruiser.
 - **Field & Rigs**: the fields that hold a party of yours. Its leader sees the
   others and what each is marked, and Enter on one puts `+field/mark` in the box
   (`help field`). Below are all open fields, your rigs with their leases, and

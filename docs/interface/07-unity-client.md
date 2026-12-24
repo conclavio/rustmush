@@ -83,7 +83,7 @@ A window that is already open still closes on its key, except G while docking.
 | The simulator's cockpit, and its replays | `OocArenaController`, `TacSimReplayControlsHud` |
 
 **How the desks get their data.** Most panels read [a feed](08-panel-feeds.md). The others send a command,
-such as `+seat/list` or `+operation`, and read the text of the reply (the `*Parser.cs` files). So a change to the
+such as `+works` or `+operation`, and read the text of the reply (the `*Parser.cs` files). So a change to the
 wording of a reply can empty a desk, in this client and in the web client. Change both parsers with the
 wording.
 
