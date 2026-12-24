@@ -18,8 +18,8 @@ namespace TacSim.UI
         private string _words;
         /// <summary>Rows with the same words that were there before. They do not say that these were taken.</summary>
         private List<string> _before;
-        /// <summary>The list as it stood when they went out. Its trouble is from before.</summary>
-        private PortSectionView _atSend;
+        /// <summary>The request that had failed when they went out, or 0. Its trouble is from before.</summary>
+        private int _failedAtSend;
         private Action _taken;
 
         public TacSimSentWords(Func<string, JsonNode, List<string>> rowsWith, bool nameTheirRow = false)
@@ -38,7 +38,7 @@ namespace TacSim.UI
         {
             _words = words;
             _before = view.Data != null && !_nameTheirRow ? _rowsWith(words, view.Data) : new List<string>();
-            _atSend = view;
+            _failedAtSend = view.FailedAsk;
             _taken = taken;
         }
 
@@ -55,9 +55,9 @@ namespace TacSim.UI
 
         /// <summary>
         /// Whether they are still on the way. The button is off until then, so that they go out once. They can go out again
-        /// when the read after them failed.
+        /// when a read after them failed. The answer to an older read says nothing of that.
         /// </summary>
-        public bool IsOut(PortSectionView view) => _words != null && (view.Trouble == null || view == _atSend);
+        public bool IsOut(PortSectionView view) => _words != null && (view.Trouble == null || view.FailedAsk == _failedAtSend);
     }
 
     /// <summary>
