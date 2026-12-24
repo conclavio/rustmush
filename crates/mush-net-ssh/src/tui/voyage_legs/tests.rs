@@ -103,13 +103,62 @@ fn the_sailing_tab_shows_each_leg_and_why_a_ship_stopped_and_sends_no_command() 
 
     let mut server = tab(frame(&json!({ "sample": "port_fleet_stopped" })), clock);
     let screen = server.screen();
-    assert!(
-        screen.contains("Her passage stopped: carrier hull"),
-        "{screen}"
-    );
+    assert!(screen.contains(&stopped()), "{screen}");
     let mut server = tab(frame(&json!({ "sample": "port_fleet" })), clock);
     let screen = server.screen();
     assert!(!screen.contains("The passage of"), "{screen}");
+}
+
+/// Why the ship of the sample stopped, as every client says it.
+fn stopped() -> String {
+    let sample = sample("port_fleet_stopped.json");
+    let why = word(&sample["hulls"]["rows"][0]["voyage"], "stopped_text");
+    format!("Her passage stopped: {why}")
+}
+
+/// The rows of the drawer as it is under the station walk: three fifths of the 120-column floor.
+fn docked(server: &mut RecordedServer, height: u16) -> Vec<String> {
+    use ratatui::{Terminal, backend::TestBackend, buffer::Cell};
+    server.screen();
+    let mut term = Terminal::new(TestBackend::new(120, height)).expect("a terminal");
+    let walk = &server.app.port_walk;
+    term.draw(|f| walk.draw_bottom_panel(f, f.area(), true, &|_| {}))
+        .expect("a picture");
+    let cells = term.backend().buffer().content();
+    let rows = cells.chunks(120).map(|row| {
+        let row: String = row[..71].iter().map(Cell::symbol).collect();
+        row.trim_matches(['║', ' ']).to_owned()
+    });
+    rows.collect()
+}
+
+#[test]
+fn the_drawer_under_the_walk_wraps_the_reason_and_keeps_the_plan_and_the_chosen_port() {
+    let fleet = || {
+        let mut fleet = frame(&json!({ "sample": "port_fleet_stopped" }));
+        let ship = fleet["hulls"]["rows"][0].clone();
+        fleet["hulls"]["rows"] = json!(vec![ship; 4]);
+        fleet
+    };
+    let mut server = tab(fleet(), || 0);
+    let whole = docked(&mut server, 34).join(" ");
+    assert_eq!(whole.matches(&stopped()).count(), 4, "{whole}");
+    assert!(!whole.contains("no room here"), "{whole}");
+
+    // At 34 rows the picture and the bar of keys leave it these eight.
+    let mut chosen = Vec::new();
+    let plan = "You have filed no sailing plan for the Salt Moth.";
+    for keys in [&b""[..], b"\x1b[B", b"r"] {
+        server.press(keys);
+        let low = docked(&mut server, 8);
+        let more = low
+            .iter()
+            .any(|row| row.contains("Lines about passages with no room here: "));
+        assert!(more && low.iter().any(|row| row == plan), "{low:#?}");
+        let port = low.iter().find(|row| row.starts_with("> "));
+        chosen.push(port.unwrap_or_else(|| panic!("{low:#?}")).clone());
+    }
+    assert_ne!(chosen[0], chosen[1]);
 }
 
 #[test]

@@ -2277,6 +2277,10 @@ A small unit for a gap of the trade chain. All three clients use this desk today
   the function that the travel desk has, from `due_ic` and `now_ic`, less the time since the answer. When that time is over it
   says "due now". A leg without a time says that it is unknown.
 - **A ship that stopped shows `stopped_text`,** the legs that she passed and the ones not reached.
+- **In the terminal a long line wraps,** and the legs take the rows that the filed plan, the check of the departure and the chosen
+  port leave free. The lower edge of the drawer says how many lines have no room. Under the station walk on a terminal of 34 rows
+  that can be all of them, and the wide drawer without the walk has more rows.
+- **In Unity the times are drawn anew each second,** and a price limit that the player is typing stays as it is.
 - **When the end of a leg has passed for a minute the ships are asked for once more.** No hint tells that a picket holds her,
   and the real answer is then a later time. Nothing is asked when the answer itself says that the time is over.
 - **The length of a leg does not show.** The old desk had it in IC seconds, and the time of arrival tells more.

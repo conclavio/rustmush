@@ -3,6 +3,7 @@
 
 use super::super::exchange_desk::ExchangeTab;
 use super::super::port_feeds::{Gate, SectionView, section_lines};
+use super::super::render::wrap_spans;
 use super::super::sailing_plan::SailingPlan;
 use super::super::voyage_legs::{self, LegLine};
 use super::*;
@@ -12,7 +13,7 @@ use super::*;
 pub(super) struct FiledPlan {
     plan: SailingPlan,
     /// Why there is none to show, or that this one may be out of date.
-    notes: Vec<Line<'static>>,
+    pub(super) notes: Vec<Line<'static>>,
     /// The passages of the player's ships, leg by leg.
     legs: Vec<LegLine>,
     /// The last end of a leg that has passed and was asked about.
@@ -30,22 +31,24 @@ impl FiledPlan {
         self.plan.departs
     }
 
-    /// The passages, and the first lines of the plan.
+    /// The first lines of the plan.
     pub(super) fn lines(&self, width: usize) -> Vec<Line<'static>> {
         let words = [&self.plan.title, &self.plan.next_due];
         let words = words.into_iter().filter(|line| !line.is_empty());
         let style = Style::default().fg(Color::Yellow);
-        let words = words.map(|line| Line::styled(truncate_str(line, width), style));
-        let legs = self.legs.iter().map(|(line, warns)| {
-            let color = if *warns { Color::LightRed } else { Color::Gray };
-            Line::styled(truncate_str(line, width), Style::default().fg(color))
-        });
-        self.notes
-            .iter()
-            .cloned()
-            .chain(legs)
-            .chain(words)
+        words
+            .map(|line| Line::styled(truncate_str(line, width), style))
             .collect()
+    }
+
+    /// The passages, leg by leg.
+    pub(super) fn leg_lines(&self, width: usize) -> Vec<Line<'static>> {
+        let lines = self.legs.iter().flat_map(|(line, warns)| {
+            let color = if *warns { Color::LightRed } else { Color::Gray };
+            let line = Span::styled(line.clone(), Style::default().fg(color));
+            wrap_spans(&[line], width)
+        });
+        lines.map(Line::from).collect()
     }
 }
 

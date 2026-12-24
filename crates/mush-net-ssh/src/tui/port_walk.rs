@@ -9225,6 +9225,8 @@ impl PortWalkState {
                             .add_modifier(Modifier::BOLD),
                     )));
                 }
+                lines.extend(self.filed.notes.iter().cloned());
+                let legs_at = lines.len();
                 lines.extend(self.filed.lines(inner_w));
                 let ore_stowed = self.quest_mining_ore_stowed();
                 let push_preflight = |lines: &mut Vec<Line<'static>>| {
@@ -9395,6 +9397,18 @@ impl PortWalkState {
                     push_preflight(&mut lines);
                 }
                 lines.extend(self.departure_lines(inner_w));
+                // The port that the keys act on keeps its row.
+                let free = main_budget.saturating_sub(lines.len() + 1);
+                let mut legs = self.filed.leg_lines(inner_w);
+                if legs.len() > free {
+                    // On the edge of the drawer, where it takes no row.
+                    let more = legs.len() - free;
+                    let more = format!(" Lines about passages with no room here: {more} ");
+                    let edge = Rect::new(inner.x, inner.bottom(), inner.width, 1);
+                    frame.render_widget(Line::raw(more), edge);
+                    legs.truncate(free);
+                }
+                lines.splice(legs_at..legs_at, legs);
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
                 let ordered = self.sailing_ports();
                 let current = self.sail_to();
