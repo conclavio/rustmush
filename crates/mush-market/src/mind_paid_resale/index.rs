@@ -48,7 +48,12 @@ impl ResaleBuyerOffers {
     /// The row key, `{buyer:020}/licence/{licence:016x}`.
     #[must_use]
     pub fn key_for(buyer: ObjId, licence: LicenceId) -> String {
-        format!("{:020}/{}", buyer.0, licence.key())
+        format!("{}{}", Self::prefix_of(buyer), licence.key())
+    }
+    /// What the keys of all of `buyer`'s rows begin with, and no other's.
+    #[must_use]
+    pub fn prefix_of(buyer: ObjId) -> String {
+        format!("{:020}/", buyer.0)
     }
     #[must_use]
     pub fn key(&self) -> String {

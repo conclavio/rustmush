@@ -1,0 +1,31 @@
+{
+  "aboard_docked_port_name": "Ahuna Flank",
+  "enabled": true,
+  "end_user": {
+    "apply_blocked_text": null,
+    "can_apply": true,
+    "entitlement_account_id": null,
+    "fee_minor": 250000,
+    "fee_text": "2500.00cr",
+    "status": "unlisted",
+    "status_text": "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once."
+  },
+  "now_ic": 4492,
+  "now_utc": 4492,
+  "params": {
+    "sections": [
+      "end_user"
+    ]
+  },
+  "port": null,
+  "port_name": null,
+  "revisions": {
+    "port.operations/end_user": 0
+  },
+  "schema": {
+    "id": "port.operations",
+    "version": 1
+  },
+  "started_utc": 372,
+  "venue": null
+}

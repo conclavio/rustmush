@@ -8017,9 +8017,29 @@ const FINISHED: u64 = 5_000;
 /// and for whether she can be lent.
 const MAX_READS_A_CRAFT: u64 = 15;
 
+/// The sections that this world has for nobody, so the test says nothing of their cost: it has no
+/// launch, and no reader stands in a berth gallery or at a simulator.
+/// `a_pull_of_the_shop_does_not_read_the_dies_it_sold` measures the fitting shop and the register.
+const NOT_HERE: [&str; 5] = [
+    "core_shop",
+    "end_user",
+    "berth",
+    "simulator",
+    "simulator_history",
+];
+/// The sections that a pilot with no business has none of, and those of staff.
+const STRANGER_HAS_NONE: &[&str] = &["ship", "credit", "coop"];
+const STAFF_HAVE_NONE: &[&str] = &["locker", "credit", "coop"];
+
 /// **The records that a pull of each feed reads for `who`**, every section asked for, and what is
-/// over too when `finished`.
-fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static str, u64> {
+/// over too when `finished`. A section is null only if it is one of `has_none` or [`NOT_HERE`]: the
+/// cost of a null one is not measured.
+fn feed_reads(
+    rig: &mut Rig,
+    who: ObjId,
+    has_none: &[&str],
+    finished: bool,
+) -> BTreeMap<&'static str, u64> {
     let feeds: [(&'static str, &[&str], &[&str]); 7] = [
         (
             tacsim::client_sync::PORT_TRADE_FEED,
@@ -8029,6 +8049,7 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
                 "berth",
                 "market_bulletins",
                 "simulator",
+                "simulator_history",
                 "open_quotes",
                 "listings",
             ],
@@ -8049,13 +8070,16 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
             tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
             &[
                 "license",
+                "end_user",
                 "rigs",
                 "stations",
                 "claims",
                 "salvage",
+                "used_hulls",
                 "open_fields",
                 "active_fields",
                 "tickets",
+                "notes",
             ],
             &[
                 "include_lapsed_claims",
@@ -8072,6 +8096,10 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
                 "my_memberships",
                 "regions",
                 "stances",
+                "law_receipts",
+                "relay_foundry",
+                "relay_fleet",
+                "isidis_operation",
             ],
             &["include_terminal_envelopes"],
         ),
@@ -8082,7 +8110,7 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
         ),
         (
             tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-            &["facilities", "recipes", "orders", "bay"],
+            &["facilities", "recipes", "orders", "bay", "core_shop"],
             &["include_closed"],
         ),
         (
@@ -8110,7 +8138,11 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
         let _ = mush_core::read_count::take();
         let frame = support::pull_feed(&mut rig.tw, who, feed, args);
         let read = mush_core::read_count::take();
-        assert!(sections.iter().all(|name| frame.get(name).is_some()));
+        for name in sections {
+            let null = frame.get(*name).expect("the section").is_null();
+            let named = NOT_HERE.contains(name) || has_none.contains(name);
+            assert_eq!(null, named, "{feed} {name} for #{}: {frame}", who.0);
+        }
         println!(
             "cost_lane: {feed} finished={finished} reads {read} records for #{}",
             who.0
@@ -8306,7 +8338,7 @@ fn a_pull_does_not_read_finished_business() {
 
     let mut rig = reboot_with_lots(rig);
     let fleet = tacsim::port_fleet_feed::PORT_FLEET_FEED;
-    let mut reads = vec![feed_reads(&mut rig, captain, false)[fleet]];
+    let mut reads = vec![feed_reads(&mut rig, captain, &[], false)[fleet]];
     let ships = port_map(&rig.tw, "ceres_port").hulls.into_iter();
     let ships = ships.map(|row| row.hull).filter(|hull| *hull != ship.hull);
     // The programme's list of ships has no rig: that is seen without a walk of the register.
@@ -8315,7 +8347,7 @@ fn a_pull_does_not_read_finished_business() {
     for craft in spare {
         let line = format!("@asset/transfer #{craft}=#{}", captain.0);
         let _ = run(&mut rig.tw, GOD, &line);
-        reads.push(feed_reads(&mut rig, captain, false)[fleet]);
+        reads.push(feed_reads(&mut rig, captain, &[], false)[fleet]);
     }
     assert_eq!(reads.len(), 4);
     let each: Vec<u64> = reads.windows(2).map(|pair| pair[1] - pair[0]).collect();
@@ -8323,15 +8355,13 @@ fn a_pull_does_not_read_finished_business() {
     assert!(each.iter().all(|more| few.contains(more)), "{reads:?}");
 
     let fresh = [
-        feed_reads(&mut rig, captain, false),
-        feed_reads(&mut rig, stranger, true),
+        feed_reads(&mut rig, captain, &[], false),
+        feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
     ];
     let industry = tacsim::port_industry_feed::PORT_INDUSTRY_FEED;
-    let fresh_staff = feed_reads(&mut rig, GOD, false)[industry];
-    // What `port.network` sends is in none of the tables that count.
-    let network = tacsim::port_network_feed::PORT_NETWORK_FEED;
+    let fresh_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
     for (feed, read) in &fresh[0] {
-        assert_eq!(*read > 0, *feed != network, "{feed}: {read}");
+        assert!(*read > 0, "{feed}: {read}");
     }
     for n in 1..=FINISHED {
         let id = 1_000_000 + n;
@@ -8392,8 +8422,8 @@ fn a_pull_does_not_read_finished_business() {
     assert!(mush_core::read_count::take() >= FINISHED);
 
     let old = [
-        feed_reads(&mut rig, captain, false),
-        feed_reads(&mut rig, stranger, true),
+        feed_reads(&mut rig, captain, &[], false),
+        feed_reads(&mut rig, stranger, STRANGER_HAS_NONE, true),
     ];
     assert_eq!(old, fresh, "a pull reads what is over");
     let w = rig.tw.world();
@@ -8403,13 +8433,13 @@ fn a_pull_does_not_read_finished_business() {
         .map(|view| tacsim::port::vehicle::rigs_in_bay(w, &view).len())
         .sum();
     assert!(stowed > 2, "{stowed} rigs in bays");
-    let old_staff = feed_reads(&mut rig, GOD, false)[industry];
+    let old_staff = feed_reads(&mut rig, GOD, STAFF_HAVE_NONE, false)[industry];
     assert!(
         old_staff <= fresh_staff + 2 * FINISHED,
         "staff read {fresh_staff} and then {old_staff}, with {stowed} rigs in bays"
     );
     // The count does see those tables: the captain's own finished business is read when asked for.
-    let all = feed_reads(&mut rig, captain, true);
+    let all = feed_reads(&mut rig, captain, &[], true);
     for feed in [
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         tacsim::port_industry_feed::PORT_INDUSTRY_FEED,

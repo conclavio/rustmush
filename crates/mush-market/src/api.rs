@@ -13,6 +13,7 @@ use mush_economy::{
     AccountId, AccountStatus, Amount, CatalogRef, EconomicClock, EconomicDeadline, EconomyStore,
     InstrumentId, VaultId, VaultStatus,
 };
+use mush_inventory::Reads;
 use mush_org::{OrgId, PrincipalId};
 use smol_str::SmolStr;
 
@@ -118,12 +119,12 @@ pub fn is_staff(w: &World, who: ObjId) -> bool {
 /// rule is "the principal's own live account in this instrument, lowest id first".
 #[must_use]
 pub fn principal_account(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     instrument: &InstrumentId,
     who: &PrincipalId,
 ) -> Option<AccountId> {
     let personal = matches!(who, PrincipalId::Object(_));
-    ctx.w
+    ctx.world()
         .module_state::<EconomyStore>()?
         .snapshot()
         .accounts_of(who)
@@ -137,8 +138,8 @@ pub fn principal_account(
 
 /// The instrument one account holds.
 #[must_use]
-pub fn account_instrument(ctx: &Ctx<'_>, account: AccountId) -> Option<InstrumentId> {
-    ctx.w
+pub fn account_instrument(ctx: &impl Reads, account: AccountId) -> Option<InstrumentId> {
+    ctx.world()
         .module_state::<EconomyStore>()?
         .snapshot()
         .account(account)

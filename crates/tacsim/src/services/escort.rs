@@ -1693,36 +1693,40 @@ fn withdraw_cmd(ctx: &mut Ctx<'_>, rest: &str, go: bool) -> Result<String, Strin
 /// **The escorts on `venue`'s board** (Q-48-12): each posted job, where it was posted.
 #[must_use]
 pub fn services(w: &World, venue: &MarketId) -> Vec<mush_market::Service> {
-    let instrument = mush_economy::InstrumentId::new(crate::economy::CREDIT);
     live_escorts(w)
         .filter(|j| j.stage == EscortStage::Posted && j.venue.as_str() == venue.as_str())
-        .map(|j| mush_market::Service {
-            kind: mush_market::ServiceKind::Escort,
-            side: mush_market::ServiceSide::Wanted,
-            venue: venue.clone(),
-            poster: PrincipalId::Object(j.poster),
-            poster_name: w
-                .get(j.poster)
-                .map_or_else(|| SmolStr::new("someone"), |o| o.name.clone().into()),
-            subject: format!(
-                "escort {} on {}{}",
-                name(w, j.protected),
-                journey_words(w, &j.journey),
-                // Doc 50 cut OP.7 (Q-50-30): the operation's work says so on the board.
-                crate::op_page::job_tag(w, j.contract)
-            )
-            .into(),
-            pay: Amount::from_minor(j.fee_minor),
-            instrument: instrument.clone(),
-            negotiable: false,
-            bond: (j.bond_minor > 0).then(|| Amount::from_minor(j.bond_minor)),
-            term: mush_market::ServiceTerm::FromAcceptance {
-                ic_secs: ESCORT_TERM_IC_DAYS.saturating_mul(DAY),
-            },
-            contract: Some(ContractId(j.contract)),
-            take: format!("+escort/accept {} with=<hull>", j.job()).into(),
-        })
+        .map(|j| service_of(w, j, venue.clone()))
         .collect()
+}
+
+/// A posted escort as the board of `venue` has it.
+pub(crate) fn service_of(w: &World, j: &EscortJob, venue: MarketId) -> mush_market::Service {
+    mush_market::Service {
+        kind: mush_market::ServiceKind::Escort,
+        side: mush_market::ServiceSide::Wanted,
+        venue,
+        poster: PrincipalId::Object(j.poster),
+        poster_name: w
+            .get(j.poster)
+            .map_or_else(|| SmolStr::new("someone"), |o| o.name.clone().into()),
+        subject: format!(
+            "escort {} on {}{}",
+            name(w, j.protected),
+            journey_words(w, &j.journey),
+            // Doc 50 cut OP.7 (Q-50-30): the operation's work says so on the board.
+            crate::op_page::job_tag(w, j.contract)
+        )
+        .into(),
+        pay: Amount::from_minor(j.fee_minor),
+        instrument: mush_economy::InstrumentId::new(crate::economy::CREDIT),
+        negotiable: false,
+        bond: (j.bond_minor > 0).then(|| Amount::from_minor(j.bond_minor)),
+        term: mush_market::ServiceTerm::FromAcceptance {
+            ic_secs: ESCORT_TERM_IC_DAYS.saturating_mul(DAY),
+        },
+        contract: Some(ContractId(j.contract)),
+        take: format!("+escort/accept {} with=<hull>", j.job()).into(),
+    }
 }
 
 #[cfg(test)]

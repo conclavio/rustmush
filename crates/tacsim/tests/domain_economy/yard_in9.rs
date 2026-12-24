@@ -425,6 +425,16 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     // Doc 48 unit PL.7 (Q-48-48): her stock core bills its module.
     assert!(quote.contains(&format!("1 {LINE_MODULE}")), "{quote}");
     let escort_order = booked(&mut rig, captain, "+yard/order tv_escort");
+    // A client reads of the hull that an order made while she is titled to whom she was built for
+    // (doc 53 unit CL.23), and nothing of one before the yard has made her.
+    let built_by = |rig: &mut Rig, id: u64| {
+        crate::port_feed_gates_works::order_agrees(rig, captain, id)["commission"].clone()
+    };
+    let shown = built_by(&mut rig, dray_order);
+    assert_eq!(shown["mark"], "SYB-01", "{shown}");
+    assert_eq!(shown["hull_id"], dray.to_string(), "{shown}");
+    assert_eq!(shown["is_ship"], true, "{shown}");
+    assert!(built_by(&mut rig, escort_order).is_null());
 
     // ---- (3) The bill, from the Dray-P's hold, in two deliveries ----
     seed_pool(&mut rig, hold, ALLOYS, 3, LotId(9_710));
@@ -499,6 +509,14 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
         tacsim::port::commission::advance(ctx, escort_order, 2)
     });
     assert_eq!(stopped, Ok(Step::Titled), "staff stop her before the title");
+    let shown = built_by(&mut rig, escort_order);
+    assert_eq!(shown["mark"], "SYB-02", "{shown}");
+    assert_eq!(shown["is_done"], false, "{shown}");
+    for untitled in ["hull_id", "hull_name"] {
+        assert!(shown[untitled].is_null(), "{untitled}: {shown}");
+    }
+    let told = |rig: &mut Rig| crate::gate_table::hints(&mut rig.tw, "port.industry/orders");
+    let counted = told(&mut rig)[&captain];
     let halted = commission(&rig, escort_order);
     let half = halted.object().expect("the Thing is made");
     assert!(
@@ -517,6 +535,13 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     assert_eq!(done.step, Step::Done, "resumed and finished: {done:?}");
     let escort = done.object().expect("the escort");
     assert_eq!(titled(&rig, escort), PrincipalId::Object(captain));
+    let shown = built_by(&mut rig, escort_order);
+    assert_eq!(shown["is_done"], true, "{shown}");
+    assert_eq!(shown["hull_name"], name_of(&rig, escort), "{shown}");
+    // The order was closed long before, so only the yard's own steps can tell them of her.
+    assert!(told(&mut rig)[&captain] > counted);
+    settle(&mut rig, 2);
+    assert!(told(&mut rig).is_empty(), "nothing more is told of her");
     assert_eq!(
         rig.tw.world().get(escort).and_then(|o| o.location),
         Some(floor),

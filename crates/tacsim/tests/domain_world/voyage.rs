@@ -10322,6 +10322,17 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
     // B-513 and B-514: the salvor's feed has the hull, in space and at no site, with the end of the
     // contest window on the real clock. The other tug saw the tow, so her pilot has a part in it too,
     // and somebody with none reads nothing, staff or not.
+    let told = crate::operations_gates::hints(&mut rig.tw);
+    for who in told.keys() {
+        let counts = told[who].contains_key("salvage");
+        assert_eq!(counts, [pilot_a, pilot_b].contains(who), "{told:?}");
+    }
+    assert!([pilot_a, pilot_b].iter().all(|who| told.contains_key(who)));
+    for (who, act) in [(pilot_a, "can_file"), (pilot_b, "can_contest")] {
+        let frame = crate::operations_gates::Seen::default().agree(&mut rig.tw, who);
+        let row = &frame["salvage"]["custody"]["rows"][0];
+        assert_eq!(row[act], act == "can_contest", "{row}");
+    }
     let held = feed_salvage(&mut rig, pilot_a);
     let row = &held["salvage"]["custody"]["rows"][0];
     assert_eq!(row["hull_id"], raider_hull.to_string(), "{held}");
@@ -10451,16 +10462,27 @@ fn sfr19_one_salvage_path_unifies_space_derelict_claims_with_gc6_and_economy() {
         contest_out.contains("You file your contest of the claim on the Belt Raider."),
         "expected +salvage/contest output, got: {contest_out}"
     );
+    // The salvor has read her black box, but the claim is their own.
+    let own = run(
+        &mut rig.tw,
+        pilot_a,
+        &format!("+salvage/contest #{} go", raider_hull.0),
+    );
+    assert!(own.contains("is your own"), "{own}");
     // She is at the port now. Who holds only evidence reads of the claim what `+salvage` prints.
     let brought_in = feed_salvage(&mut rig, pilot_a);
     let row = &brought_in["salvage"]["custody"]["rows"][0];
     assert_eq!(row["in_space"], false, "{row}");
     assert_eq!(row["site"], "stickney_port", "{row}");
     assert_eq!(row["recovered_by_id"], hull_a.to_string(), "{row}");
-    let told = feed_salvage(&mut rig, pilot_b);
+    let told = crate::operations_gates::Seen::default().agree(&mut rig.tw, pilot_b);
     let row = &told["salvage"]["custody"]["rows"][0];
     assert_eq!(row["roles"], serde_json::json!(["evidence"]), "{told}");
     assert_eq!(row["claim_contest_count"], 1, "{row}");
+    // Their contest stands, and there is no second one on the same evidence.
+    assert_eq!(row["can_contest"], false, "{row}");
+    let said = row["contest_blocked_text"].as_str().expect("a reason");
+    assert!(said.contains("on that ground already"), "{said}");
     assert_eq!(row["claim_window_ends_utc"], deadline_real_s, "{row}");
     for withheld in ["carrier_id", "recovered_by_id", "recovered_ic", "left_ic"] {
         assert!(row[withheld].is_null(), "{withheld}: {row}");
@@ -15981,6 +16003,11 @@ fn publish_revision(rig: &mut Rig, who: ObjId, name: &str, source: &str) -> (u64
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         if let Some(found) = saved(rig) {
+            // The space tick runs each second and the port's each fifth, so the count of the turns
+            // also says which of the two is due first in the step after them. With the port's first,
+            // one step of six hours launched a ship and brought her to a cluster near the port. A
+            // [`fire`] has both due, and then each begins its period anew.
+            let _ = fire_quietly(rig);
             return found;
         }
         assert!(

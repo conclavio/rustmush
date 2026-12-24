@@ -23,12 +23,16 @@ mod claim_rig;
 mod custody_rig;
 #[path = "support/field/driving_rig.rs"]
 mod driving_rig;
+#[path = "support/error_log.rs"]
+mod error_log;
 #[path = "support/field/field_host_rig.rs"]
 mod field_host_rig;
 #[path = "support/field/field_raiders_rig.rs"]
 mod field_raiders_rig;
 #[path = "support/gate_names.rs"]
 mod gate_names;
+#[path = "support/gate_table.rs"]
+mod gate_table;
 #[path = "support/geology_keyed.rs"]
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]
@@ -177,6 +181,8 @@ mod port_feed_gates_jobs;
 mod port_feed_gates_law;
 #[path = "domain_economy/port_feed_gates_operations.rs"]
 mod port_feed_gates_operations;
+#[path = "domain_economy/port_feed_gates_works.rs"]
+mod port_feed_gates_works;
 #[path = "domain_economy/port_feed_rules.rs"]
 mod port_feed_rules;
 #[path = "domain_economy/port_security_rs7.rs"]

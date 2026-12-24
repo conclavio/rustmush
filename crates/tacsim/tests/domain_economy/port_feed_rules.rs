@@ -1138,7 +1138,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 48] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 45] = [
     (
         "port.trade/simulator_history/matches/can_replay",
         "tacsim/tests/domain_arena/cockpit.rs",
@@ -1156,9 +1156,6 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 48] = [
         BALANCE,
         MOTHBALLS,
     ),
-    ("port.industry/orders/can_deliver", ORDERS, COLLEAGUE),
-    ("port.industry/orders/can_collect", ORDERS, COLLEAGUE),
-    ("port.industry/orders/can_cancel", ORDERS, COLLEAGUE),
     ("port.fleet/hulls/can_order", PASSENGERS, SHIP),
     ("port.fleet/hulls/can_undock", PASSENGERS, SHIP),
     (
@@ -1265,8 +1262,6 @@ const PRECHECKS: &str =
     "high51_works_book_prechecks_prevent_object_vault_leaks_and_cap_open_orders";
 const BALANCE: &str = "tacsim/tests/domain_economy/ex9_balance.rs";
 const MOTHBALLS: &str = "ex9_the_running_cost_follows_the_work_and_an_insolvent_house_mothballs";
-const ORDERS: &str = "tacsim/tests/domain_economy/in3_order_contract.rs";
-const COLLEAGUE: &str = "b484_a_colleague_is_told_what_they_may_do_with_an_order";
 const PASSENGERS: &str = "tacsim/tests/domain_world/passengers.rs";
 const SHIP: &str = "the_feed_says_which_ship_the_commands_take_and_why_not";
 const PARTY: &str = "mush-party/tests/e6a_party.rs";
@@ -1286,7 +1281,21 @@ const BUILD_GATES: &str = "every_build_gate_answers_as_its_command_does";
 #[test]
 fn every_gate_of_a_sample_is_in_the_table() {
     use crate::gate_names::{name_of, names_in};
+    use crate::gate_table::{CORE_SHOP, END_USER, ISIDIS, ORDER, RECIPE, RELAY};
     use std::collections::BTreeSet;
+
+    let works = [
+        ("port.industry/orders", ORDER.as_slice()),
+        ("port.industry/recipes/yard", &RECIPE),
+        ("port.industry/core_shop", &CORE_SHOP),
+        ("port.operations/end_user", &END_USER),
+        ("port.network", &RELAY),
+        ("port.network/isidis_operation", &ISIDIS),
+    ];
+    let works = works.into_iter().flat_map(|(section, gates)| {
+        let gates = gates.iter();
+        gates.map(move |(path, act, _)| name_of(section, path, act))
+    });
 
     let bay = crate::bay_gates::GATES.map(|(path, act, _)| name_of("port.industry/bay", path, act));
     let operations =
@@ -1298,7 +1307,8 @@ fn every_gate_of_a_sample_is_in_the_table() {
     let people =
         crate::people_gates::GATES.map(|(section, act, ..)| name_of("port.fleet", section, act));
     let own = HELD_BY_A_TEST.map(|(gate, ..)| gate.to_owned());
-    let tables: [(&str, BTreeSet<String>); 6] = [
+    let tables: [(&str, BTreeSet<String>); 7] = [
+        ("gate_table.rs", works.collect()),
         ("bay_gates.rs", bay.into()),
         ("operations_gates.rs", operations.into()),
         ("port_feed_gates_jobs.rs", jobs.into()),

@@ -1399,6 +1399,8 @@ impl GameModule for TacsimRuleset {
         // Doc 35 cut SF.R10 (`35b` §5 #6): re-assert custody marks for any active space bubbles
         // after `field::boot::phase` so mid-bubble restarts retain unit custody on close.
         space::reacquire_custody_after_boot(ctx);
+        // Doc 53c unit CL.26: what the sites hold now, so that only what changes later is told.
+        port_operations_feed::loaded(ctx);
         match_::selection_refs::reconcile(ctx);
         let ejected = match_::cockpit::eject_all_at_boot(ctx);
         if !ejected.is_empty() {

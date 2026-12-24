@@ -80,6 +80,14 @@ impl Reader {
         })
     }
 
+    /// `actor` as anybody reads: what is theirs, and what they hold a power over by right.
+    pub(crate) const fn own(actor: ObjId) -> Self {
+        Self {
+            actor,
+            every_organization: false,
+        }
+    }
+
     /// Whose business `who`'s is to the reader, `None` when it is not shown to them.
     pub(crate) fn share(&self, w: &World, who: &PrincipalId) -> Option<Share> {
         match who {
@@ -615,7 +623,7 @@ mod tests {
         let mut tw = wired_world();
         let alice = tw.spawn_player("Alice");
         for (feed, sections) in [
-            ("port.industry", "facilities recipes orders bay"),
+            ("port.industry", "facilities recipes orders bay core_shop"),
             (
                 "port.finance",
                 "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
@@ -626,11 +634,12 @@ mod tests {
             ),
             (
                 "port.operations",
-                "license rigs stations claims salvage open_fields active_fields tickets notes",
+                "license end_user rigs stations claims salvage used_hulls open_fields active_fields tickets notes",
             ),
             (
                 "port.network",
-                "relays envelopes factions my_memberships regions stances law_receipts",
+                "relays envelopes factions my_memberships regions stances law_receipts relay_foundry \
+                 relay_fleet isidis_operation",
             ),
             ("port.jobs", "board work crew_for_hire crew"),
         ] {

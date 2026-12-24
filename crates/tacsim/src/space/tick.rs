@@ -2430,6 +2430,7 @@ pub fn persist_space_state(ctx: &mut Ctx<'_>) {
             store.space_state_held = true;
         }
     }
+    crate::port_operations_feed::space_saved(ctx);
 }
 
 /// Hydrate [`SpaceBubbleBook`], [`SalvageClaimBook`], `mush-sim` [`mush_sim::tick::StandingOrderBook`],
