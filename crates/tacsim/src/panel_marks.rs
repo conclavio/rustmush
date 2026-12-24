@@ -340,8 +340,8 @@ fn money_moved(w: &mut World) {
     }
 }
 
-/// **The economy's word on a player's money, their purchases and their berths.** The composition wires it before
-/// the market's own observer, which forgets a purchase that fell through.
+/// **The economy's word on a player's money, their purchases and their berths.** The composition
+/// wires it before the market's own observer, which forgets a purchase that fell through.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PanelMoney;
 
