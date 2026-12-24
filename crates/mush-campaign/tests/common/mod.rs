@@ -17,6 +17,7 @@ use mush_core::{
 use mush_org::CapabilityId;
 use mush_proto::OutputEvent;
 use mush_testkit::{TestWorld, text_of};
+use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 pub const NS: &str = "sim";
@@ -484,4 +485,46 @@ pub fn fire(tw: &mut TestWorld) {
     let t = tw.world().now() + period + 1;
     tw.set_now(t);
     let _ = tw.fire_due(t.saturating_mul(1_000));
+}
+
+/// The seats, as `who` reads them, and how often they have changed for them.
+pub fn seats(tw: &mut TestWorld, who: ObjId) -> (Vec<Value>, Value) {
+    let frame = ask(tw, who, json!({ "sections": ["seats"] })).expect("the feed answers");
+    let rows = frame["seats"]["rows"].as_array().expect("a list").clone();
+    assert_eq!(frame["seats"]["total"], json!(rows.len()));
+    (rows, frame["revisions"]["campaign/seats"].clone())
+}
+
+/// The one seat that `who` reads.
+pub fn seat_row(tw: &mut TestWorld, who: ObjId) -> Value {
+    let (rows, _) = seats(tw, who);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    rows[0].clone()
+}
+
+/// The state of a seat and its three flags: accept, activate, leave.
+pub fn stands(row: &Value) -> (&str, [bool; 3]) {
+    let state = row["state"].as_str().expect("a word");
+    let flags = ["can_accept", "can_activate", "can_leave"];
+    (
+        state,
+        flags.map(|flag| row[flag].as_bool().expect("a flag")),
+    )
+}
+
+pub type Kv = BTreeMap<SmolStr, Vec<(SmolStr, Value)>>;
+
+/// The server starts again over the documents of this world, with `edit` made to them. Who drives
+/// what (a RAM slot that boot never hydrates) and the log of who took a seat are not among them.
+pub fn restart(tw: &mut TestWorld, audit: &TestAudit, edit: impl FnOnce(&mut Kv)) {
+    let mut kv = BTreeMap::new();
+    fold_kv(tw, &mut kv);
+    edit(&mut kv);
+    audit.0.lock().expect("the rows").clear();
+    *tw.world_mut()
+        .module_state_mut::<mush_sim::FocusState>()
+        .expect("focus state") = mush_sim::FocusState::default();
+    reboot(tw, &kv);
+    fire(tw);
+    drain(tw);
 }

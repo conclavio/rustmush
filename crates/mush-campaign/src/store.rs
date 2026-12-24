@@ -1073,6 +1073,18 @@ pub(crate) fn put_seat_offer(ctx: &mut Ctx<'_>, offer: SeatOffer) -> bool {
 /// exactly the "documentation only" shape cut 9's fold struck. A NEW grant past
 /// the cap is refused here, at the one write path.
 pub(crate) fn put_seat_grant(ctx: &mut Ctx<'_>, grant: SeatGrant) -> bool {
+    let seats = crate::panel::seats_read(ctx.w, grant.operation);
+    put_seat_grant_since(ctx, grant, &seats)
+}
+
+/// [`put_seat_grant`] at the end of a longer act: `seats` is what was read before its first write.
+/// **Whoever stands a seat down reads them first**, because without the focus the row of a driven
+/// seat is gone already when the grant is written.
+pub(crate) fn put_seat_grant_since(
+    ctx: &mut Ctx<'_>,
+    grant: SeatGrant,
+    seats: &crate::panel::SeatRows,
+) -> bool {
     if grant.check().is_err() {
         return false;
     }
@@ -1083,14 +1095,13 @@ pub(crate) fn put_seat_grant(ctx: &mut Ctx<'_>, grant: SeatGrant) -> bool {
         return false;
     }
     let operation = grant.operation;
-    let seats = crate::panel::seats_read(ctx.w, operation);
     let key = seat_grant_key(operation, grant.offer);
     let value = serde_json::to_value(&grant).unwrap_or(serde_json::Value::Null);
     if let Some(store) = ctx.w.module_state_mut::<CampaignStore>() {
         store.install_seat_grant(grant);
     }
     push(ctx.out, ModuleWrite::JsonSet { key, value });
-    crate::panel::mark_seats(ctx.w, operation, &seats);
+    crate::panel::mark_seats(ctx.w, operation, seats);
     true
 }
 

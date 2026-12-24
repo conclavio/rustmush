@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use mush_campaign::OperationId;
+use mush_campaign::{OperationId, SeatOfferId};
 use mush_core::{
     CanonicalId, ChannelId, CommitToken, GOD, IdempotencyKey, IdempotencyKeyText, IdempotencyScope,
     LIMBO, ModuleOp, ModuleWrite, ObjId, ObjKind, OfferExecutionContext, OfferKeyRing, OfferSecret,
@@ -670,6 +670,93 @@ fn vf_d1a_focus_release_from_a_seat_is_refused_and_the_seat_gives_back_whole() {
     ));
 }
 
+/// The driver drives a seat on the Scout, whose watch has the lease, and the tick has seen it.
+fn active_seat(tw: &mut TestWorld, fx: &Fx) -> (OperationId, ObjId, ObjId, SeatOfferId) {
+    pulse(tw, fx);
+    let op = operation(tw, fx);
+    arm_offer_keys(tw);
+    let (scout, watch) = single_channel_unit(tw, fx, op, "Scout");
+    let seat = offer(tw, fx, op, scout, watch, "movement");
+    ok(tw, fx.driver, &format!("+seat/accept {}/{}", op.0, seat.0));
+    let line = format!("+seat/activate {}/{}", op.0, seat.0);
+    ok(tw, fx.driver, &line);
+    let handoff = drain(tw)
+        .into_iter()
+        .find(|s| s.actor == watch)
+        .expect("the activation staged the NPC's handoff request");
+    drive_submit(tw, &handoff, 51).expect("the handoff request resolves");
+    assert!(apply_due_handoff(tw, 53), "the due apply must run");
+    fire(tw);
+    assert!(
+        matches!(
+            grant_state(tw, op, seat),
+            Some(mush_campaign::GrantState::Active { .. })
+        ),
+        "the hazard needs a PROMOTED grant, not a dormant one: {:?}",
+        grant_state(tw, op, seat)
+    );
+    (op, scout, watch, seat)
+}
+
+/// **A driver who lost their connection takes their seat up again**, also when the tick had seen
+/// them drive it. Nobody else can.
+#[test]
+fn a_driver_who_comes_back_takes_their_seat_up_again() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let (op, scout, watch, seat) = active_seat(&mut tw, &fx);
+    let line = format!("+seat/activate {}/{}", op.0, seat.0);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    disconnect(&mut tw, fx.driver, 3);
+    drain(&mut tw);
+    fire(&mut tw);
+    tw.connect(fx.driver);
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("yours", [false, true, false]));
+    let refused = err(&mut tw, fx.commander, &line);
+    assert_eq!(refused.trim(), mush_campaign::NO_SUCH_SEAT);
+    ok(&mut tw, fx.driver, &line);
+    drain(&mut tw);
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("driving", [false, false, true]));
+    assert_eq!(granted(&tw, watch, scout, "pilot"), vec!["movement"]);
+}
+
+/// **A seat is not driven because its NPC has the lease.** The lease outlives a restart and every
+/// driver. So whoever accepts a seat after one, and waits, can still activate it.
+#[test]
+fn the_tick_does_not_take_a_lease_for_a_driver() {
+    for restarted in [false, true] {
+        let audit = Arc::new(TestAudit::default());
+        let (mut tw, fx) = scene(audit.clone());
+        let (op, scout, watch, mut seat) = active_seat(&mut tw, &fx);
+        if restarted {
+            restart(&mut tw, &audit, |_| {});
+        } else {
+            ok(&mut tw, fx.driver, "+seat/leave");
+            drain(&mut tw);
+            seat = offer(&mut tw, &fx, op, scout, watch, "movement");
+        }
+        let line = |verb: &str| format!("+seat/{verb} {}/{}", op.0, seat.0);
+        ok(&mut tw, fx.driver, &line("accept"));
+        fire(&mut tw);
+        let movement = ChannelId::new("movement").expect("a channel");
+        assert_eq!(
+            mush_sim::channel_lease_holder(tw.world(), scout, &movement),
+            Some(PrincipalId::Object { id: watch }),
+            "{restarted}"
+        );
+        let state = grant_state(&tw, op, seat);
+        assert_eq!(
+            state,
+            Some(mush_campaign::GrantState::Dormant),
+            "{restarted}"
+        );
+        let row = seat_row(&mut tw, fx.driver);
+        assert_eq!(stands(&row), ("yours", [false, true, false]), "{restarted}");
+        ok(&mut tw, fx.driver, &line("activate"));
+    }
+}
+
 /// **D1(b). A released `Active` seat is never stranded behind staff.**
 ///
 /// On a SINGLE-channel unit the K6 lease really lands and the campaign tick
@@ -681,36 +768,7 @@ fn vf_d1a_focus_release_from_a_seat_is_refused_and_the_seat_gives_back_whole() {
 #[test]
 fn vf_d1b_a_released_active_seat_is_never_stranded_behind_staff() {
     let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
-    pulse(&mut tw, &fx);
-    let op = operation(&mut tw, &fx);
-    arm_offer_keys(&mut tw);
-    let (scout, watch) = single_channel_unit(&mut tw, &fx, op, "Scout");
-    let seat = offer(&mut tw, &fx, op, scout, watch, "movement");
-    ok(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/accept {}/{}", op.0, seat.0),
-    );
-    ok(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/activate {}/{}", op.0, seat.0),
-    );
-    let handoff = drain(&mut tw)
-        .into_iter()
-        .find(|s| s.actor == watch)
-        .expect("the activation staged the NPC's handoff request");
-    drive_submit(&mut tw, &handoff, 51).expect("the handoff request resolves");
-    assert!(apply_due_handoff(&mut tw, 53), "the due apply must run");
-    fire(&mut tw);
-    assert!(
-        matches!(
-            grant_state(&tw, op, seat),
-            Some(mush_campaign::GrantState::Active { .. })
-        ),
-        "the hazard needs a PROMOTED grant, not a dormant one: {:?}",
-        grant_state(&tw, op, seat)
-    );
+    let (op, scout, watch, seat) = active_seat(&mut tw, &fx);
 
     let refused = err(&mut tw, fx.driver, "+focus/release");
     assert!(refused.contains("+seat/leave"), "{refused}");

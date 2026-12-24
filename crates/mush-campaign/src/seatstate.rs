@@ -16,8 +16,11 @@ use std::collections::BTreeMap;
 use mush_core::{AccountId, ObjId, SeatAudit, World};
 use smol_str::SmolStr;
 
+use crate::ids::OperationId;
 use crate::record::{OperationDoc, UnitRef};
-use crate::seat::{GrantState, MAX_MUSTER_SLOTS, MusterReport, MusterSlot, SlotFill};
+use crate::seat::{
+    GrantState, MAX_MUSTER_SLOTS, MusterReport, MusterSlot, SeatGrant, SeatOffer, SlotFill,
+};
 use crate::store::CampaignStore;
 
 /// The composition-installed seat-attribution log, held in world state on
@@ -153,6 +156,28 @@ pub(crate) fn proxy_focus_of(w: &World, who: ObjId) -> Option<(ObjId, String)> {
         .then(|| (focus.unit, focus.station.as_str().to_owned()))
 }
 
+/// The focus by which somebody directs the NPC of `grant`, if somebody does.
+fn focus_on<'w>(w: &'w World, grant: &SeatGrant) -> Option<&'w mush_sim::ActiveFocus> {
+    w.module_state::<mush_sim::FocusState>()?
+        .focus_of_actor(grant.actor.0)
+        .filter(|focus| focus.proxy)
+}
+
+/// Whether a character of `who`'s account sits at a station of a unit of `operation`. **Of their
+/// own account alone**, so the answer tells nobody who plays whom.
+pub(crate) fn has_a_station(w: &World, operation: OperationId, who: ObjId) -> bool {
+    let doc = w
+        .module_state::<CampaignStore>()
+        .and_then(|store| store.operation(operation));
+    let (Some(doc), Some(account)) = (doc, account_of(w, who)) else {
+        return false;
+    };
+    let units: Vec<UnitRef> = doc.runtime.participants.iter().map(|p| p.unit).collect();
+    places_of(w, &units).iter().any(|(unit, station)| {
+        seat_holder(w, unit.0, station).and_then(|holder| account_of(w, holder)) == Some(account)
+    })
+}
+
 /// Who, if anybody, holds `unit`'s `station` right now — cut 5's billet, read
 /// from the published spatial state.
 fn seat_holder(w: &World, unit: ObjId, station: &str) -> Option<ObjId> {
@@ -200,13 +225,14 @@ pub(crate) fn take_muster(
         .map_or(1, |store| store.muster_cycle.saturating_add(1));
     let taken_at = w.world_ic_now();
     // The grants this operation carries, so a human-directed NPC is recognised
-    // as one rather than as an AI.
+    // as one rather than as an AI. Not one whose taker a restart forgot: nobody has that seat.
     let driven: BTreeMap<(u32, String), ()> = w
         .module_state::<CampaignStore>()
         .map(|store| {
             store
                 .seat_grants()
                 .filter(|grant| grant.operation == doc.id() && !grant.state.is_terminal())
+                .filter(|grant| audit_knows(w, grant.driver.0.as_str()))
                 .filter_map(|grant| {
                     store
                         .seat_offer(grant.operation, grant.offer)
@@ -302,28 +328,36 @@ const fn next_seat_cursor((op, offer): (u64, u64)) -> (u64, u64) {
 /// `checked_apply_handoff` has not run when the command returns and there is no
 /// world-side seam on a scheduled authoritative commit (the cut-6 kernel fact).
 /// The epoch recorded is the unit's control generation the seat was observed
-/// live under — the exact value `World::channel_grant_is_current` compares, so a
-/// revocation's bump makes it stale by construction. **B11 (fold):** that was
-/// the justification and there was no comparison anywhere — the only match on
-/// the variant discarded the payload. `seatcmd::seat_activate` compares it now,
-/// and a grant recorded under a generation the unit has bumped past is stale.
+/// live under.
 ///
 /// Bounded on grants **promoted** with a rotating `(operation, offer)` cursor
 /// (P2-MOD-58); unactivated dormant grants are skipped before consuming budget
 /// so they can never starve promotion of active seats. A re-run past the applied
 /// point is a no-op, so a reboot re-running the sweep changes nothing.
 pub(crate) fn observe_activations(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usize {
-    observe_activations_with(ctx, budget, mush_sim::channel_lease_holder)
+    observe_activations_with(ctx, budget, holds_the_controls)
+}
+
+/// Whether the seat of `grant` is driven by whoever took it, and its NPC has the lease. **The lease
+/// alone says neither**: it outlives a restart and every driver, and an NPC has it under AI control.
+fn holds_the_controls(w: &World, grant: &SeatGrant, offer: &SeatOffer) -> bool {
+    let scope = &offer.scope;
+    let is_driven = focus_on(w, grant).is_some_and(|focus| {
+        focus.unit == scope.unit.0
+            && focus.station.as_str() == scope.station
+            && audit_is(w, grant.driver.0.as_str(), focus.account)
+    });
+    let channel = scope.channels.iter().next();
+    let holder = channel
+        .and_then(|name| mush_core::ChannelId::new(name.as_str()))
+        .and_then(|channel| mush_sim::channel_lease_holder(w, scope.unit.0, &channel));
+    is_driven && holder == Some(mush_core::PrincipalId::Object { id: grant.actor.0 })
 }
 
 fn observe_activations_with(
     ctx: &mut mush_core::Ctx<'_>,
     budget: usize,
-    holder_of: impl Fn(
-        &mush_core::World,
-        ObjId,
-        &mush_core::ChannelId,
-    ) -> Option<mush_core::PrincipalId>,
+    is_held: impl Fn(&World, &SeatGrant, &SeatOffer) -> bool,
 ) -> usize {
     if budget == 0 {
         return 0;
@@ -338,12 +372,7 @@ fn observe_activations_with(
             .filter(|grant| matches!(grant.state, GrantState::Dormant))
             .filter_map(|grant| {
                 let offer = store.seat_offer(grant.operation, grant.offer)?;
-                let channel_name = offer.scope.channels.iter().next()?;
-                let channel = mush_core::ChannelId::new(channel_name.as_str())?;
-                let unit = offer.scope.unit.0;
-                let held_by_seat = holder_of(ctx.w, unit, &channel)
-                    == Some(mush_core::PrincipalId::Object { id: grant.actor.0 });
-                held_by_seat.then(|| (grant.clone(), unit))
+                is_held(ctx.w, grant, offer).then(|| (grant.clone(), offer.scope.unit.0))
             })
             .collect();
         let chosen: Vec<(crate::seat::SeatGrant, ObjId)> = eligible
@@ -382,8 +411,8 @@ fn observe_activations_with(
     promoted
 }
 
-/// Expire every dormant grant whose offer has lapsed, and every grant on a
-/// terminal operation. **A `Dormant` grant on an aborted operation expires
+/// Expire every dormant grant whose offer has lapsed while nobody drives its NPC, and every grant
+/// on a terminal operation. **A `Dormant` grant on an aborted operation expires
 /// rather than surviving to a later one.** Bounded on grants **worked** with a
 /// rotating `(operation, offer)` cursor (P2-MOD-58).
 ///
@@ -432,7 +461,12 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
                 let offer_lapsed = store
                     .seat_offer(grant.operation, grant.offer)
                     .is_none_or(|offer| offer.is_expired(&now));
-                operation_over || (matches!(grant.state, GrantState::Dormant) && offer_lapsed)
+                // A driven seat stays `Dormant` at a station of several channels, which has no
+                // lease to see.
+                operation_over
+                    || (matches!(grant.state, GrantState::Dormant)
+                        && offer_lapsed
+                        && focus_on(ctx.w, grant).is_none())
             })
             .map(|grant| {
                 let target = store
@@ -458,13 +492,10 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
                 break;
             }
             if seat_is_live(ctx, grant) {
-                let resolved_unit = target.as_ref().map(|(u, _)| *u).or_else(|| {
-                    ctx.w
-                        .module_state::<mush_sim::FocusState>()
-                        .and_then(|state| state.focus_of_actor(grant.actor.0))
-                        .filter(|focus| focus.proxy)
-                        .map(|focus| focus.unit)
-                });
+                let resolved_unit = target
+                    .as_ref()
+                    .map(|(u, _)| *u)
+                    .or_else(|| focus_on(ctx.w, grant).map(|focus| focus.unit));
                 if let Some(unit) = resolved_unit
                     && mush_sim::deployed::is_custodied(ctx.w, unit)
                 {
@@ -490,6 +521,7 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
     let mut expired = 0usize;
     let mut stood_down: std::collections::BTreeSet<ObjId> = std::collections::BTreeSet::new();
     for (grant, target) in stale {
+        let seats = crate::panel::seats_read(ctx.w, grant.operation);
         if seat_is_live(ctx, &grant) {
             // One staged submit per actor per drain: a second live seat on the
             // same NPC waits for the next fire rather than voiding this one.
@@ -503,7 +535,7 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
         let token = grant.driver.0.to_string();
         let mut done = grant;
         done.state = GrantState::Expired;
-        if crate::store::put_seat_grant(ctx, done) {
+        if crate::store::put_seat_grant_since(ctx, done, &seats) {
             audit_forget(ctx, &token);
             expired += 1;
         }
@@ -515,13 +547,7 @@ pub(crate) fn expire_grants(ctx: &mut mush_core::Ctx<'_>, budget: usize) -> usiz
 /// carries a proxy focus (an `Active` grant across a restart has the billet and
 /// the narrowing but no focus, and must still be stood down).
 fn seat_is_live(ctx: &mush_core::Ctx<'_>, grant: &crate::seat::SeatGrant) -> bool {
-    if matches!(grant.state, GrantState::Active { .. }) {
-        return true;
-    }
-    ctx.w
-        .module_state::<mush_sim::FocusState>()
-        .and_then(|state| state.focus_of_actor(grant.actor.0))
-        .is_some_and(|focus| focus.proxy)
+    matches!(grant.state, GrantState::Active { .. }) || focus_on(ctx.w, grant).is_some()
 }
 
 /// Stand one expiring seat down through the ONE seam. `false` = the revoke
@@ -532,11 +558,7 @@ fn release_expiring_seat(
     target: Option<(ObjId, SmolStr)>,
 ) -> bool {
     let target = target.or_else(|| {
-        ctx.w
-            .module_state::<mush_sim::FocusState>()
-            .and_then(|state| state.focus_of_actor(grant.actor.0))
-            .filter(|focus| focus.proxy)
-            .map(|focus| (focus.unit, SmolStr::new(focus.station.as_str())))
+        focus_on(ctx.w, grant).map(|focus| (focus.unit, SmolStr::new(focus.station.as_str())))
     });
     let refused = match target {
         // **16b cut T.3, admission site 6 of 6** (doc 16 §3.1 "Custody"): the
@@ -584,18 +606,16 @@ pub fn unit_of(unit: UnitRef) -> ObjId {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeSet;
 
-    use mush_core::{ChannelId, ClockRef, ClockStamp, Ctx, GOD, ObjId, Outbox, PrincipalId};
+    use mush_core::{ClockRef, ClockStamp, Ctx, GOD, ObjId, Outbox};
     use mush_testkit::TestWorld;
     use smol_str::SmolStr;
 
     use super::*;
-    use crate::ids::OperationId;
     use crate::record::AudienceSpec;
     use crate::seat::{
-        DriverToken, EligibilitySpec, FallbackSpec, RevocationTerms, SeatOffer, SeatOfferId,
-        SeatScope,
+        DriverToken, EligibilitySpec, FallbackSpec, RevocationTerms, SeatOfferId, SeatScope,
     };
 
     fn stamp(at: i64) -> ClockStamp {
@@ -654,8 +674,7 @@ mod tests {
     fn p2_mod_58_observe_activations_skips_unactivated_and_rotates_cursor()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut tw = TestWorld::with_modules(vec![Box::new(crate::CampaignModule::new())]);
-        let movement = ChannelId::new("movement").ok_or("channel id")?;
-        let mut leases: BTreeMap<(ObjId, ChannelId), PrincipalId> = BTreeMap::new();
+        let mut leases: BTreeSet<ObjId> = BTreeSet::new();
 
         // 1. Seed 32 unactivated dormant grants on op 1 (no lease held), followed
         //    by 1 live dormant grant on op 2 whose lease IS held.
@@ -694,10 +713,7 @@ mod tests {
                 &mut ctx,
                 make_grant(OperationId(2), SeatOfferId(1), live_npc),
             );
-            leases.insert(
-                (live_unit, movement.clone()),
-                PrincipalId::Object { id: live_npc },
-            );
+            leases.insert(live_npc);
         }
 
         let promoted = {
@@ -712,8 +728,8 @@ mod tests {
                 module: Some(SmolStr::new(crate::store::NS)),
                 typed_state: mush_core::ModuleActionState::unavailable(),
             };
-            observe_activations_with(&mut ctx, crate::MAX_SEATS_PER_FIRE, |_, unit, chan| {
-                leases.get(&(unit, chan.clone())).cloned()
+            observe_activations_with(&mut ctx, crate::MAX_SEATS_PER_FIRE, |_, grant, _| {
+                leases.contains(&grant.actor.0)
             })
         };
         if promoted != 1 {
@@ -755,7 +771,7 @@ mod tests {
                     &mut ctx,
                     make_grant(OperationId(op_n), SeatOfferId(1), npc),
                 );
-                leases.insert((unit, movement.clone()), PrincipalId::Object { id: npc });
+                leases.insert(npc);
             }
         }
         let (first_batch, second_batch) = {
@@ -770,11 +786,11 @@ mod tests {
                 module: Some(SmolStr::new(crate::store::NS)),
                 typed_state: mush_core::ModuleActionState::unavailable(),
             };
-            let a = observe_activations_with(&mut ctx, 2, |_, unit, chan| {
-                leases.get(&(unit, chan.clone())).cloned()
+            let a = observe_activations_with(&mut ctx, 2, |_, grant, _| {
+                leases.contains(&grant.actor.0)
             });
-            let b = observe_activations_with(&mut ctx, 2, |_, unit, chan| {
-                leases.get(&(unit, chan.clone())).cloned()
+            let b = observe_activations_with(&mut ctx, 2, |_, grant, _| {
+                leases.contains(&grant.actor.0)
             });
             (a, b)
         };

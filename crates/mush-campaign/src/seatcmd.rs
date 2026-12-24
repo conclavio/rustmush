@@ -44,7 +44,8 @@ use crate::seat::{
     SeatOfferId, SeatScope, SlotFill, seat_consent_hash,
 };
 use crate::store::{
-    CampaignStore, persist_meta, put_crew, put_muster, put_seat_grant, put_seat_offer,
+    CampaignStore, persist_meta, put_crew, put_muster, put_seat_grant, put_seat_grant_since,
+    put_seat_offer,
 };
 
 /// The one refusal for a seat a viewer may not see, may not take, or that does
@@ -495,7 +496,7 @@ pub(crate) fn accept_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<Ac
     // **A9(2): a locked roster is a gate now.** `MusterReport.locked` had no
     // reader anywhere, so C23A/C24A's "an account may materially assist only one
     // side" was enforced nowhere and nothing re-checked after `+muster/lock`.
-    roster_gate(w, offer.operation)?;
+    roster_gate(w, who, offer)?;
     // **B7: a grant whose token has no audit row** — the state EVERY restart produces, since the
     // log is process-local by design — is accepted again: the token is re-minted and the row
     // re-recorded over it. Doc 53 unit CL.45b: one that was being driven too. Boot gave its
@@ -533,6 +534,9 @@ pub(crate) fn activate_gate(
         .module_state::<CampaignStore>()
         .and_then(|store| store.seat_grant(offer.operation, offer.id))
         .ok_or_else(no_seat)?;
+    // Before the next one, or a player whom the lock shuts out is sent to an accept that it
+    // refuses too.
+    roster_gate(w, who, offer)?;
     // **A grant whose audit row is missing refuses activation** — it never activates
     // un-attributed (R3/R7). It paged staff too, though every restart of the server leaves every
     // grant so and whoever took the seat can mend it themselves.
@@ -555,25 +559,10 @@ pub(crate) fn activate_gate(
     if !crate::seatstate::audit_is(w, grant.driver.0.as_str(), account) {
         return Err(no_seat());
     }
-    match grant.state {
-        GrantState::Dormant => {}
-        // A revoked grant can never be re-activated, and an expired one is gone.
-        GrantState::Revoked | GrantState::Expired => return Err(no_seat()),
-        // **B11 gives `epoch` its reader.** §3.10 B7 justified the payload as
-        // "the exact value `World::channel_grant_is_current` compares, so a
-        // revocation's bump makes it stale by construction" — and no comparison
-        // existed anywhere. It exists here: a grant recorded live under an epoch
-        // the unit has since bumped past is STALE, not drivable.
-        GrantState::Active { epoch } => {
-            let current = w
-                .module_state::<mush_sim::SpatialState>()
-                .map_or(0, |state| state.control_generation(offer.scope.unit.0));
-            return Err(if current == epoch {
-                already_driving()
-            } else {
-                no_seat()
-            });
-        }
+    // A revoked grant can never be re-activated, and an expired one is gone. One that is `Active`
+    // can: whoever took it lost their connection for good, came back, and drives nothing.
+    if grant.state.is_terminal() {
+        return Err(no_seat());
     }
     // **B14: asked of WORLD state, not of the grant document.**
     // `Active` is written only by the 15 s campaign tick, so for up to one whole
@@ -583,7 +572,7 @@ pub(crate) fn activate_gate(
     if crate::seatstate::proxy_focus_of(w, who).is_some_and(|(unit, station)| {
         unit == offer.scope.unit.0 && station == offer.scope.station.as_str()
     }) {
-        return Err(already_driving());
+        return Err(CmdError::msg("You are already driving that seat."));
     }
     // **A12: "frozen at acceptance" is enforced.** `seat_accept` copies the
     // offer's hash into the grant and cut 10 then checked only
@@ -598,12 +587,7 @@ pub(crate) fn activate_gate(
     {
         return Err(no_seat());
     }
-    roster_gate(w, offer.operation)?;
     Ok(grant.clone())
-}
-
-fn already_driving() -> CmdError {
-    CmdError::msg("You are already driving that seat.")
 }
 
 /// The seat that `who` could leave now. `+seat/leave` names none: it is the one they drive.
@@ -713,10 +697,33 @@ pub(crate) fn roster_locked(w: &World, operation: OperationId) -> bool {
         .is_some_and(|report| report.locked)
 }
 
-fn roster_gate(w: &World, operation: OperationId) -> Result<(), CmdError> {
-    if roster_locked(w, operation) {
+/// What a locked roster refuses: every seat but one that was driven when it was locked and that
+/// nobody gave up since. **Whoever drove that one takes it up again** after a restart of the server
+/// or a lost connection. After a restart nobody knows who they were, so what the lock made sure of
+/// is asked again: that their account has no other station on the roster.
+fn roster_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<(), CmdError> {
+    let Some(store) = w.module_state::<CampaignStore>() else {
+        return Ok(());
+    };
+    let Some(report) = store.latest_muster(offer.operation).filter(|r| r.locked) else {
+        return Ok(());
+    };
+    let is_taken = store
+        .seat_grant(offer.operation, offer.id)
+        .is_some_and(|grant| !grant.state.is_terminal());
+    let was_driven = report.slots.iter().any(|slot| {
+        slot.fill == SlotFill::HumanDirectedNpc
+            && slot.unit == offer.scope.unit
+            && slot.station == offer.scope.station
+    });
+    if !is_taken || !was_driven {
         return Err(CmdError::msg(
             "That operation's roster is locked; no further seat can be taken on it.",
+        ));
+    }
+    if crate::seatstate::has_a_station(w, offer.operation, who) {
+        return Err(CmdError::msg(
+            "That operation's roster is locked, and your account has another station on it.",
         ));
     }
     Ok(())
@@ -900,6 +907,7 @@ fn active_grant_of(w: &World, who: ObjId) -> Option<&SeatGrant> {
 fn stand_down(ctx: &mut Ctx<'_>, grant: &SeatGrant, offer: &SeatOffer) -> Result<(), CmdError> {
     custody_gate(ctx.w, offer)?;
     let station = mush_sim::StationId::new(offer.scope.station.as_str()).ok_or_else(no_seat)?;
+    let seats = crate::panel::seats_read(ctx.w, grant.operation);
     mush_sim::request_seat_activation(
         ctx,
         &SeatRequest::Revoke {
@@ -912,7 +920,7 @@ fn stand_down(ctx: &mut Ctx<'_>, grant: &SeatGrant, offer: &SeatOffer) -> Result
     let mut done = grant.clone();
     done.state = GrantState::Revoked;
     crate::seatstate::audit_forget(ctx, done.driver.0.as_str());
-    put_seat_grant(ctx, done);
+    put_seat_grant_since(ctx, done, &seats);
     Ok(())
 }
 

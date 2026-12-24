@@ -521,18 +521,18 @@ owner = "sim"
 reason = "Shared campaign harness: wires the sim's account oracle so `+focus` resolves."
 
 [[site]]
+module = "mush-campaign/tests::common"
+accessor = "World::module_state_mut"
+slot = "FocusState"
+owner = "sim"
+reason = "Shared campaign harness: a restart forgets who drives what, which is a RAM slot of the sim."
+
+[[site]]
 module = "mush-campaign/tests::e7c10"
 accessor = "World::module_state_mut"
 slot = "ControlLeaseView"
 owner = "sim"
 reason = "E7 cut 10: drives the sim's control-lease view to set up a seat case."
-
-[[site]]
-module = "mush-campaign/tests::e7c10"
-accessor = "World::module_state_mut"
-slot = "FocusState"
-owner = "sim"
-reason = "E7 cut 10: sets the sim's focus state a campaign command then reads."
 
 [[site]]
 module = "mush-campaign/tests::e7r2"

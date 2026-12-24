@@ -2797,59 +2797,24 @@ fn vf_b10_a_grant_past_the_per_operation_cap_is_refused() {
     assert!(refused.contains("seat offers"), "{refused}");
 }
 
-/// **B11. A grant recorded under a stale epoch is refused.** §3.10 B7 justified
-/// `Active { epoch }` as "the exact value `World::channel_grant_is_current`
-/// compares, so a revocation's bump makes it stale by construction" — and no
-/// such comparison existed anywhere in the tree.
+/// **B11. The epoch of an `Active` grant decides nothing.** Each crew member's focus bumps it, so
+/// under an old one the driver read "No such seat." of the seat that they were driving. What
+/// happens to such a grant when nobody drives it any more is in `e7c11.rs`.
 #[test]
-fn vf_b11_a_grant_recorded_under_a_stale_epoch_is_refused() {
+fn vf_b11_a_driver_under_an_old_epoch_still_drives() {
     let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
-    let op = operation(&mut tw, &fx);
-    let seat = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
-    ok(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/accept {}/{}", op.0, seat.0),
-    );
-    ok(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/activate {}/{}", op.0, seat.0),
-    );
-    drain(&mut tw);
-    let now = tw
-        .world()
-        .module_state::<mush_sim::SpatialState>()
-        .map(|state| state.control_generation(fx.atlas))
-        .expect("a control generation");
-    // The `Dormant -> Active` promotion is the tick's own pull over a live
-    // lease; what B11 is about is the RECORD, so it is written through the
-    // grant's own strict wire and re-read at boot.
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    let now = epoch_of(&tw, fx.ace, fx.atlas, "pilot").expect("a grant");
     let mut kv = BTreeMap::new();
     fold_kv(&mut tw, &mut kv);
-    patch_grant_state(&mut kv, op, seat, now);
-    reboot(&mut tw, &kv);
-    assert!(matches!(
-        grant_state(&tw, op, seat),
-        Some(GrantState::Active { .. })
-    ));
-    // A grant whose epoch IS the unit's current control generation is live…
-    let live = err(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/activate {}/{}", op.0, seat.0),
-    );
-    assert!(live.contains("already driving"), "{live}");
-    // …and the same record under a generation the unit has bumped past is
-    // STALE, which is exactly what §3.10 B7 claimed and nothing compared.
-    patch_grant_state(&mut kv, op, seat, now.saturating_sub(1));
-    reboot(&mut tw, &kv);
-    let stale = err(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/activate {}/{}", op.0, seat.0),
-    );
-    assert_eq!(stale.trim(), mush_campaign::NO_SUCH_SEAT, "{stale}");
+    for epoch in [now, now - 1] {
+        patch_grant_state(&mut kv, op, SeatOfferId(1), epoch);
+        reboot(&mut tw, &kv);
+        let state = grant_state(&tw, op, SeatOfferId(1));
+        assert_eq!(state, Some(GrantState::Active { epoch }));
+        let refused = err(&mut tw, fx.driver, &format!("+seat/activate {}/1", op.0));
+        assert_eq!(refused.trim(), "You are already driving that seat.");
+    }
 }
 
 /// **B14. A second activate before the tick is a no-op.** `Active` is written
@@ -3428,52 +3393,10 @@ fn p2_mod_81_seat_decline_enforces_may_take_seat_without_existence_oracle() {
 // The `campaign` feed: `seats` and `muster` (doc 53 unit CL.45b)
 // ===========================================================================
 
-/// The seats, as `who` reads them, and how often they have changed for them.
-fn seats(tw: &mut TestWorld, who: ObjId) -> (Vec<Value>, Value) {
-    let frame = ask(tw, who, json!({ "sections": ["seats"] })).expect("the feed answers");
-    let rows = frame["seats"]["rows"].as_array().expect("a list").clone();
-    assert_eq!(frame["seats"]["total"], json!(rows.len()));
-    (rows, frame["revisions"]["campaign/seats"].clone())
-}
-
-/// The one seat that `who` reads.
-fn seat_row(tw: &mut TestWorld, who: ObjId) -> Value {
-    let (rows, _) = seats(tw, who);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    rows[0].clone()
-}
-
 /// The muster of `op`, as `who` reads it.
 fn muster(tw: &mut TestWorld, who: ObjId, op: u64) -> Value {
     let args = json!({ "sections": ["muster"], "operation": op });
     ask(tw, who, args).expect("the feed answers")["muster"].clone()
-}
-
-/// The state of a seat and its three flags: accept, activate, leave.
-fn stands(row: &Value) -> (&str, [bool; 3]) {
-    let state = row["state"].as_str().expect("a word");
-    let flags = ["can_accept", "can_activate", "can_leave"];
-    (
-        state,
-        flags.map(|flag| row[flag].as_bool().expect("a flag")),
-    )
-}
-
-type Kv = BTreeMap<SmolStr, Vec<(SmolStr, Value)>>;
-
-/// The server starts again over the documents of this world, with `edit` made to them. Who drives
-/// what (a RAM slot that boot never hydrates) and the log of who took a seat are not among them.
-fn restart(tw: &mut TestWorld, audit: &TestAudit, edit: impl FnOnce(&mut Kv)) {
-    let mut kv = BTreeMap::new();
-    fold_kv(tw, &mut kv);
-    edit(&mut kv);
-    audit.0.lock().expect("the rows").clear();
-    *tw.world_mut()
-        .module_state_mut::<mush_sim::FocusState>()
-        .expect("focus state") = mush_sim::FocusState::default();
-    reboot(tw, &kv);
-    fire(tw);
-    drain(tw);
 }
 
 /// **Each reader is told how a seat stands for them, and nobody whose a taken one is.** What it
@@ -3575,12 +3498,84 @@ fn a_seat_whose_taker_is_forgotten_is_open_again() {
             assert_eq!(refused.trim(), row["activate_blocked_text"], "{driven}");
             assert!(refused.contains("Accept it again first"), "{refused}");
         }
+        // Nobody directs its NPC, and the muster says so. So it stops no lock either.
+        let read = muster(&mut tw, fx.commander, op.0);
+        assert_eq!(read["slots"]["rows"][0]["filled_by"], "ai_npc", "{driven}");
         ok(&mut tw, fx.driver, &line("accept"));
         ok(&mut tw, fx.driver, &line("activate"));
         drain(&mut tw);
         let row = seat_row(&mut tw, fx.driver);
         assert_eq!(stands(&row), ("driving", [false, false, true]), "{driven}");
         assert_eq!(granted(&tw, fx.ace, fx.atlas, "pilot"), vec!["movement"]);
+    }
+}
+
+/// **A locked roster keeps the seats that were driven when it was locked**, also over a restart:
+/// whoever drove one takes it up again. No other seat opens, and nobody drives one whose account has
+/// another station there, which is what the lock made sure of.
+#[test]
+fn a_seat_that_was_driven_at_the_lock_is_taken_up_again() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    // Another one at the same station, which nobody had taken by then.
+    offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    restart(&mut tw, &audit, |_| {});
+
+    let line = |verb: &str| format!("+seat/{verb} {}/1", op.0);
+    let read = |tw: &mut TestWorld| {
+        let rows = seats(tw, fx.driver).0;
+        let mut rows = rows.into_iter();
+        let mut next = || rows.next().expect("two seats");
+        let (mine, other) = (next(), next());
+        assert_eq!(stands(&other), ("open", [false; 3]));
+        assert_eq!(
+            other["accept_blocked_text"],
+            "That operation's roster is locked; no further seat can be taken on it."
+        );
+        mine
+    };
+    assert_eq!(stands(&read(&mut tw)), ("open", [true, false, false]));
+    let refused = err(&mut tw, fx.driver, &line("activate"));
+    assert!(refused.contains("Accept it again first"), "{refused}");
+
+    // Meanwhile a character of the driver's account has sat down at the other unit.
+    let pilot = |verb: &str| format!("@spatial/{verb} #{}=pilot", fx.locust.0);
+    ok(&mut tw, GOD, &pilot("unassign"));
+    ok(
+        &mut tw,
+        GOD,
+        &format!("{},#{}", pilot("assign"), fx.driver.0),
+    );
+    let row = read(&mut tw);
+    assert_eq!(stands(&row), ("open", [false; 3]));
+    let refused = err(&mut tw, fx.driver, &line("accept"));
+    assert!(
+        refused.contains("your account has another station"),
+        "{refused}"
+    );
+    assert_eq!(refused.trim(), row["accept_blocked_text"]);
+    ok(&mut tw, GOD, &pilot("unassign"));
+
+    ok(&mut tw, fx.driver, &line("accept"));
+    ok(&mut tw, fx.driver, &line("activate"));
+    drain(&mut tw);
+    assert_eq!(stands(&read(&mut tw)), ("driving", [false, false, true]));
+}
+
+/// A lock that is set after a restart, while nobody has the seat, shuts it. Both verbs say that: to
+/// accept it again first would be refused too.
+#[test]
+fn a_lock_after_a_restart_shuts_a_forgotten_seat() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    restart(&mut tw, &audit, |_| {});
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    for verb in ["accept", "activate"] {
+        let refused = err(&mut tw, fx.driver, &format!("+seat/{verb} {}/1", op.0));
+        assert!(refused.contains("no further seat"), "{verb}: {refused}");
     }
 }
 
@@ -3603,6 +3598,7 @@ fn a_lapsed_offer_is_gone_and_a_driven_seat_is_not() {
     assert_eq!(seats(&mut tw, fx.driver).0.len(), 2);
     let later = later + 86_400;
     tw.set_now(later);
+    fire(&mut tw);
     let row = seat_row(&mut tw, fx.driver);
     assert_eq!(stands(&row), ("driving", [false, false, true]));
     assert!(ok(&mut tw, fx.driver, "+seat/list").contains("You are driving it."));
@@ -3770,7 +3766,7 @@ fn taken(tw: &mut TestWorld, fx: &Fx, verbs: &[&str]) -> OperationId {
 }
 
 /// Who reads, a refusal that one of their gates must hold, and the world.
-const CASES: [(&str, &str, Case); 14] = [
+const CASES: [(&str, &str, Case); 16] = [
     (
         "the driver of an open seat",
         "driving no seat",
@@ -3807,6 +3803,27 @@ const CASES: [(&str, &str, Case); 14] = [
         "Accept it again",
         |tw, fx, audit| {
             let op = taken(tw, fx, &["accept"]);
+            restart(tw, audit, |_| {});
+            (fx.driver, op)
+        },
+    ),
+    (
+        "whoever drove it, after a lost connection",
+        "driving no seat",
+        |tw, fx, _| {
+            let op = taken(tw, fx, &["accept", "activate"]);
+            disconnect(tw, fx.driver, 3);
+            drain(tw);
+            tw.connect(fx.driver);
+            (fx.driver, op)
+        },
+    ),
+    (
+        "whoever drove it at the lock, after a restart",
+        "Accept it again",
+        |tw, fx, audit| {
+            let op = taken(tw, fx, &["accept", "activate"]);
+            ok(tw, fx.commander, &format!("+muster/lock {}", op.0));
             restart(tw, audit, |_| {});
             (fx.driver, op)
         },
@@ -4028,6 +4045,39 @@ fn a_seat_is_told_to_whoever_reads_it() {
             assert_eq!(old.1 != new.1, expected, "{what}: {name}: {new:?}");
             assert_eq!(old.0 != new.0, expected, "{what}: {name}: {new:?}");
         }
+    }
+}
+
+/// **The end of a driven seat is told to whoever drove it**, also when its row stood for the drive
+/// alone: its offer has lapsed, or its operation is over.
+#[test]
+fn the_end_of_a_driven_seat_is_told_to_its_driver() {
+    type End = fn(&mut TestWorld, &Fx, OperationId);
+    let ends: [(&str, End); 3] = [
+        ("they leave it", |tw, fx, _| {
+            ok(tw, fx.driver, "+seat/leave");
+        }),
+        ("the commander revokes it", |tw, fx, op| {
+            ok(tw, fx.commander, &format!("@seat/revoke {}/1", op.0));
+        }),
+        ("its operation is over", |tw, _, op| {
+            ok(tw, GOD, &format!("@op/resolve {}=abort", op.0));
+            for _ in 0..6 {
+                fire(tw);
+            }
+        }),
+    ];
+    for (what, end) in ends {
+        let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+        let op = taken(&mut tw, &fx, &["accept", "activate"]);
+        let lapsed = tw.world().now() + mush_campaign::SEAT_OFFER_TTL_SECS;
+        tw.set_now(lapsed);
+        let (rows, before) = seats(&mut tw, fx.driver);
+        assert_eq!(rows[0]["state"], "driving", "{what}");
+        end(&mut tw, &fx, op);
+        let (rows, after) = seats(&mut tw, fx.driver);
+        assert_eq!(rows, Vec::<Value>::new(), "{what}");
+        assert_ne!(before, after, "{what}");
     }
 }
 

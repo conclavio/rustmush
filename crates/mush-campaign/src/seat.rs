@@ -476,9 +476,9 @@ impl DriverToken {
 pub enum GrantState {
     /// Accepted, seizing nothing. **Accepting an offer does not take focus.**
     Dormant,
-    /// The lease landed; `epoch` is the unit's control generation the seat was
-    /// observed live under. A later bump makes it stale, which is the whole
-    /// revocation mechanism.
+    /// The lease landed while the seat was driven. It says nothing of now: whether somebody
+    /// drives the seat is the focus's to say. `epoch` is the unit's control generation then, and
+    /// is a record alone. Every crew member's focus bumps it, so no gate compares it.
     Active {
         /// The unit's control generation at activation.
         epoch: u64,
