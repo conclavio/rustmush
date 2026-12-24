@@ -569,9 +569,9 @@ pub(crate) fn activate_gate(
     // period a second `+seat/activate` passed every check and re-ran the focus
     // bump — and `cgen` is per UNIT, so each re-run staled every OTHER crew
     // member's captured intents as well as the driver's own.
-    if crate::seatstate::proxy_focus_of(w, who).is_some_and(|(unit, station)| {
-        unit == offer.scope.unit.0 && station == offer.scope.station.as_str()
-    }) {
+    if crate::seatstate::proxy_focus_of(w, who)
+        .is_some_and(|focus| crate::seatstate::is_drive_of(focus, grant, offer))
+    {
         return Err(CmdError::msg("You are already driving that seat."));
     }
     // **A12: "frozen at acceptance" is enforced.** `seat_accept` copies the
@@ -893,17 +893,14 @@ fn seat_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// leaver's own grant stayed re-activatable. The grant is resolved through the
 /// audit seam now: it must be the caller's OWN.
 fn active_grant_of(w: &World, who: ObjId) -> Option<&SeatGrant> {
-    let (unit, station) = crate::seatstate::proxy_focus_of(w, who)?;
-    let account = crate::seatstate::account_of(w, who)?;
+    let focus = crate::seatstate::proxy_focus_of(w, who)?;
     let store = w.module_state::<CampaignStore>()?;
     store.seat_grants().find(|grant| {
         !grant.state.is_terminal()
             && store
                 .seat_offer(grant.operation, grant.offer)
-                .is_some_and(|offer| {
-                    offer.scope.unit.0 == unit && offer.scope.station.as_str() == station
-                })
-            && crate::seatstate::audit_is(w, grant.driver.0.as_str(), account)
+                .is_some_and(|offer| crate::seatstate::is_drive_of(focus, grant, offer))
+            && crate::seatstate::audit_is(w, grant.driver.0.as_str(), focus.account)
     })
 }
 

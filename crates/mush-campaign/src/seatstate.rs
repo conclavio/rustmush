@@ -142,16 +142,25 @@ pub(crate) fn account_of(w: &World, who: ObjId) -> Option<AccountId> {
         .and_then(|oracle| oracle.account_of(who))
 }
 
-/// The `(unit, station)` an account is currently driving **through a proxy
-/// seat**, if any. An ordinary `+focus` is not one.
-pub(crate) fn proxy_focus_of(w: &World, who: ObjId) -> Option<(ObjId, String)> {
+/// What an account is currently driving **through a proxy
+/// seat**, if anything. An ordinary `+focus` is not one.
+pub(crate) fn proxy_focus_of(w: &World, who: ObjId) -> Option<&mush_sim::ActiveFocus> {
     let account = account_of(w, who)?;
-    let focus = w
-        .module_state::<mush_sim::FocusState>()?
-        .focus_of_account(account)?;
-    focus
-        .proxy
-        .then(|| (focus.unit, focus.station.as_str().to_owned()))
+    w.module_state::<mush_sim::FocusState>()?
+        .focus_of_account(account)
+        .filter(|focus| focus.proxy)
+}
+
+/// Whether `focus` is the drive of the seat of `grant` and `offer`. **The NPC is a part of the
+/// question**: two seats may be offered at one station, each for an NPC of its own.
+pub(crate) fn is_drive_of(
+    focus: &mush_sim::ActiveFocus,
+    grant: &SeatGrant,
+    offer: &SeatOffer,
+) -> bool {
+    focus.actor == grant.actor.0
+        && focus.unit == offer.scope.unit.0
+        && focus.station.as_str() == offer.scope.station
 }
 
 /// The focus by which somebody directs the NPC of `grant`, if somebody does.
@@ -261,11 +270,13 @@ pub(crate) fn take_muster(
                     .and_then(|state| state.focus_of_actor(actor))
                     .filter(|focus| focus.proxy)
                     .map(|focus| focus.account);
-                // Several seats may be taken at one station. This is the one that is driven.
+                // Several seats may be taken at one station, by one account too. This is the one
+                // that is driven.
                 seat = account
                     .and_then(|id| {
-                        here.iter()
-                            .find(|grant| audit_is(w, grant.driver.0.as_str(), id))
+                        here.iter().find(|grant| {
+                            grant.actor.0 == actor && audit_is(w, grant.driver.0.as_str(), id)
+                        })
                     })
                     .map(|grant| grant.offer);
                 accounts.push(account);
@@ -350,9 +361,7 @@ pub(crate) fn observe_activations(ctx: &mut mush_core::Ctx<'_>, budget: usize) -
 fn holds_the_controls(w: &World, grant: &SeatGrant, offer: &SeatOffer) -> bool {
     let scope = &offer.scope;
     let is_driven = focus_on(w, grant).is_some_and(|focus| {
-        focus.unit == scope.unit.0
-            && focus.station.as_str() == scope.station
-            && audit_is(w, grant.driver.0.as_str(), focus.account)
+        is_drive_of(focus, grant, offer) && audit_is(w, grant.driver.0.as_str(), focus.account)
     });
     let channel = scope.channels.iter().next();
     let holder = channel

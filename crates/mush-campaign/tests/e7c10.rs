@@ -3603,6 +3603,50 @@ fn a_lock_keeps_the_seat_that_was_driven_and_not_another_at_its_station() {
     assert_eq!(stands(&row), ("open", [true, false, false]));
 }
 
+/// **Two seats at one station with two NPCs, and one player took both.** What they drive is the seat
+/// of the NPC that they direct: they can leave it, and go over from it to another, and it is the one
+/// that a lock keeps.
+#[test]
+fn a_seat_is_told_from_another_at_its_station_by_its_npc() {
+    // The wrong NPC was offered first, and the right one after it.
+    let both = |audit: &Arc<TestAudit>| {
+        let (mut tw, fx) = scene(audit.clone());
+        let op = operation(&mut tw, &fx);
+        offer(&mut tw, &fx, op, fx.atlas, fx.duce, "movement");
+        offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+        offer(&mut tw, &fx, op, fx.locust, fx.duce, "movement");
+        let line = |verb: &str, id: u64| format!("+seat/{verb} {}/{id}", op.0);
+        for (verb, id) in [("accept", 1), ("accept", 2), ("activate", 2)] {
+            ok(&mut tw, fx.driver, &line(verb, id));
+        }
+        drain(&mut tw);
+        (tw, fx, op)
+    };
+    let audit = Arc::new(TestAudit::default());
+
+    let (mut tw, fx, op) = both(&audit);
+    let row = seat_row_of(&mut tw, fx.driver, 2);
+    assert_eq!(stands(&row), ("driving", [false, false, true]));
+    let row = seat_row_of(&mut tw, fx.driver, 1);
+    assert_eq!(stands(&row), ("yours", [false, true, false]));
+    ok(&mut tw, fx.driver, "+seat/leave");
+    let state = |tw: &TestWorld, id: u64| grant_state(tw, op, SeatOfferId(id));
+    assert_eq!(state(&tw, 2), Some(GrantState::Revoked));
+    assert_eq!(state(&tw, 1), Some(GrantState::Dormant));
+
+    let (mut tw, fx, op) = both(&audit);
+    ok(&mut tw, fx.driver, &format!("+seat/accept {}/3", op.0));
+    ok(&mut tw, fx.driver, &format!("+seat/activate {}/3", op.0));
+    drain(&mut tw);
+    let row = seat_row_of(&mut tw, fx.driver, 3);
+    assert_eq!(stands(&row), ("driving", [false, false, true]));
+
+    let (mut tw, fx, op) = both(&audit);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    let report = camp(&tw).latest_muster(op).expect("a report");
+    assert_eq!(report.slots[0].seat, Some(SeatOfferId(2)));
+}
+
 /// **After a restart nobody takes two seats of a locked roster**: the other one is left for whoever
 /// drove it.
 #[test]
