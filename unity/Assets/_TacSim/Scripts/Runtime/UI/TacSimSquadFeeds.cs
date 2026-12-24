@@ -340,10 +340,10 @@ namespace TacSim.UI
         }
 
         /// <summary>A card for each field that holds a party of the player's, and for its leader one for each other party.</summary>
-        public static List<TacSimActCard> FieldCards(JsonNode fields)
+        public static List<TacSimActCard> FieldCards(PortSectionView fields)
         {
             var cards = new List<TacSimActCard>();
-            foreach (var row in TacSimFeedWords.Rows(fields))
+            foreach (var row in TacSimFeedWords.Rows(fields.Data))
             {
                 string units = row["party_units"].IsArray
                     ? string.Join(" · ", Array(row["party_units"]).Select(UnitWords))
@@ -354,7 +354,7 @@ namespace TacSim.UI
                     : others.Count == 0 ? "\nNo other party is on the ground." : string.Empty;
                 cards.Add(new TacSimActCard(
                     $"<color=#FFCC66><b>Field #{Of(row, "ordinal")} is open on {Of(row, "port_name")}</b></color>\nYour party is <b>{Of(row, "party")}</b>; {Of(row, "party_count")} parties are on the ground.\n{units}{parties}"));
-                cards.AddRange(others.Select(MarkCard));
+                cards.AddRange(others.Select(party => MarkCard(party, row, fields.Old)));
             }
             return cards;
         }
@@ -370,7 +370,7 @@ namespace TacSim.UI
             return notes.Count > 0 ? $"{name} ({string.Join(", ", notes)})" : name;
         }
 
-        private static TacSimActCard MarkCard(JsonNode party)
+        private static TacSimActCard MarkCard(JsonNode party, JsonNode field, bool old)
         {
             string letter = party.Str("party");
             string mark = Of(party, "mark", "no mark");
@@ -378,8 +378,9 @@ namespace TacSim.UI
             // With this, a cleared mark is hostile again.
             string stance = party.Bool("is_hostile_by_stance") ? ", which an organization of yours declared" : string.Empty;
             var gate = PortGateButton.From(party, "can_mark");
-            TacSimAct Mark(string label, string word) =>
-                TacSimAct.From(label, gate, TacSimFieldAndRigsCommands.BuildFieldMarkPartyCommand(letter, word));
+            TacSimAct Mark(string label, string word) => old && gate.Interactable
+                ? TacSimAct.Off(label, "This list may be out of date, and the letters go with the field.")
+                : TacSimAct.From(label, gate, TacSimFieldAndRigsCommands.BuildFieldMarkPartyCommand(field.Str("site"), field.Long("ordinal"), letter, word));
             return new TacSimActCard($"Party {Of(party, "party")}: <color={color}><b>{mark}</b></color>{stance}",
                 Mark("HOSTILE", "hostile"), Mark("FRIENDLY", "friendly"), Mark("CLEAR MARK", "clear"));
         }
@@ -394,13 +395,13 @@ namespace TacSim.UI
         }
 
         /// <summary>
-        /// Why no contact can be marked or fired on from the window, or null. Both open a field. Inside one the server refuses
-        /// the fire, and reads N, E, S and W as parties.
+        /// Why no contact can be marked or fired on from the window, or null. Both open a field, and inside one the server
+        /// refuses both.
         /// </summary>
         public static string NoContactAct(PortSectionView fields)
         {
             const string unknown = "It is not known whether you are in a field, and this opens one.";
-            if (fields.Data == null || !fields.Data["rows"].IsArray) return unknown;
+            if (fields.Data == null || fields.Old || !fields.Data["rows"].IsArray) return unknown;
             if (TacSimFeedWords.Rows(fields.Data).Count > 0)
                 return "This opens a field, and you are in one: mark a party of it, and fire from your cockpit.";
             return fields.Data.Bool("record_unreadable") ? unknown : null;

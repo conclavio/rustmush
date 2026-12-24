@@ -1776,7 +1776,7 @@ namespace TacSim.UI
             var fields = _fieldsFeed.View("active_fields");
             var cards = new List<TacSimActCard>();
             if (_voidOffer?.Offer != null) cards.Add(TacSimSquadFeeds.VoidCard(_voidOffer.Offer));
-            cards.AddRange(TacSimSquadFeeds.FieldCards(fields.Data));
+            cards.AddRange(TacSimSquadFeeds.FieldCards(fields));
             string line = TacSimSquadFeeds.ListLine(fields, "No field holds a party of yours.");
             if (line != null) cards.Add(new TacSimActCard(MushProtocol.EscapeUnityRichText(line)));
             cards.Add(new TacSimActCard(TacSimSquadFeeds.OpenFieldsLine(_fieldsFeed.View("open_fields"))));

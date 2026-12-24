@@ -244,7 +244,7 @@ namespace TacSim.Tests
             Assert.IsFalse(World.FieldMarkHostileButtonForTests.interactable);
             Assert.IsFalse(World.FieldOpenFireButtonForTests.interactable);
             Press("FRIENDLY");
-            CollectionAssert.AreEqual(new[] { "+field/mark B=friendly" }, _sent);
+            CollectionAssert.AreEqual(new[] { "+field/mark occator_port#1/B=friendly" }, _sent);
 
             var other = Row("port.operations", "active_fields", 0)["parties"][1];
             Set(other, "can_mark", "false");
@@ -257,6 +257,72 @@ namespace TacSim.Tests
             _server.Change("port.operations/active_fields");
             Answered();
             StringAssert.Contains("The leader of your party marks the others.", Fields);
+        }
+
+        [Test]
+        public void AFieldWithoutItsSiteOrItsNumberMarksNobody([Values("site", "ordinal")] string key)
+        {
+            OpenClient();
+            Holds("port_operations_field.json", "active_fields");
+            Row("port.operations", "active_fields", 0).RemoveKey(key);
+            Open(SceneIntelTab.FieldRigs);
+            StringAssert.Contains("HOSTILE, FRIENDLY, CLEAR MARK: The server did not say which one it is.", Fields);
+        }
+
+        [Test]
+        public void AnOldOrARefusedListOfTheFieldsMarksNobody([Values] bool isRefused)
+        {
+            const string old = "HOSTILE, FRIENDLY, CLEAR MARK: This list may be out of date, and the letters go with the field.";
+            OpenClient();
+            Holds("port_operations_field.json", "active_fields");
+            var list = _server.Frames["port.operations"]["active_fields"];
+            Set(list, "void_offer", "null");
+            var field = list["rows"];
+            Open(SceneIntelTab.FieldRigs);
+            StringAssert.DoesNotContain(old, Fields);
+
+            // The field settled, and the next answer has not come, or the server refused it.
+            void Changed(JsonNode rows)
+            {
+                list["rows"] = rows;
+                _server.Refusal = isRefused ? "You're doing that too fast." : null;
+                _server.Change("port.operations/active_fields");
+                if (isRefused) Answered();
+            }
+            void Heard()
+            {
+                _server.Refusal = null;
+                _server.Change("port.operations/active_fields");
+                Answered();
+            }
+            Changed(JsonNode.NewArray());
+            StringAssert.Contains(old, Fields);
+            Press("FRIENDLY");
+            Heard();
+            StringAssert.Contains("No field holds a party of yours.", Fields);
+
+            // The next field opens, and the old list still says that there is none.
+            Press("E");
+            World.FieldMarkHostileButtonForTests.onClick.Invoke();
+            Changed(field);
+            Assert.IsFalse(World.FieldMarkHostileButtonForTests.interactable);
+            Assert.IsFalse(World.FieldOpenFireButtonForTests.interactable);
+            World.FieldMarkHostileButtonForTests.onClick.Invoke();
+            CollectionAssert.IsEmpty(_sent);
+            Heard();
+            Press("FRIENDLY");
+            CollectionAssert.AreEqual(new[] { "+field/mark occator_port#1/B=friendly" }, _sent);
+        }
+
+        [Test]
+        public void AContactIsMarkedByItsBearingOnOpenGround()
+        {
+            OpenClient();
+            Open(SceneIntelTab.FieldRigs);
+            Press("E");
+            World.FieldMarkHostileButtonForTests.onClick.Invoke();
+            World.FieldMarkHostileButtonForTests.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+field/mark bearing e=hostile" }, _sent);
         }
 
         [Test]
