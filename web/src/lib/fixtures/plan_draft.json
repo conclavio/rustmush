@@ -2,7 +2,8 @@
   "about": [
     "A sailing plan that is filed whole, in the same words on the web and in Unity (doc 53 unit CL.34).",
     "`orders` are commands of a client and what they are on the desk: the order, the word of its limit, and the limit.",
-    "Each case is a sample file of fixtures/port/, with the values of `set` put into it."
+    "Each case is a sample file of fixtures/port/, with the values of `set` put into it.",
+    "`may_be_filed` stands before the summary when no answer came to `file` and the plan is another one now."
   ],
   "orders": [
     ["+ship/order buy metals 20 max=210 short=hold","buy metals 20 short=hold","max","210"],
@@ -10,6 +11,7 @@
     ["+ship/order sell metals all min=250","sell metals all","min","250"],
     ["+ship/order depart ceres at=+2h via=kirkwood","depart ceres at=+2h via=kirkwood","",""]
   ],
+  "may_be_filed": "The sailing plan has changed since these orders were sent, so they may be filed already. Look at the plan before you file them again.",
   "limits": {"good":["","1","450"],"bad":["0","-5","12.5","ten"]},
   "cases": [
     {"name":"a check with a buy","sample":"port_plan",

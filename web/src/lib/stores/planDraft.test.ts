@@ -12,6 +12,7 @@ type Row = Record<string, unknown>;
 interface Case { name: string; sample: string; set?: Row; says: Row & { rows: string[][] | null } }
 const words = JSON.parse(readFileSync(resolve(process.cwd(), "src/lib/fixtures/plan_draft.json"), "utf8")) as {
   orders: [string, string, string, string][];
+  may_be_filed: string;
   limits: { good: string[]; bad: string[] };
   cases: Case[];
 };
@@ -102,6 +103,48 @@ describe("filing it", () => {
     draft.setLimit(2, "");
     draft.check();
     expect(sent.at(-1)).toBe("+ship/order check buy metals 20 short=hold max=180; depart stickney; sell metals all");
+  });
+
+  it("does not file a plan again by itself when the answer to it was lost", () => {
+    const plain = { act_kind: "plain", most_minor: null };
+    draft.start("Loop", ["+ship/order depart ceres"]);
+    answer(plain);
+    vi.advanceTimersByTime(PLAN_ANSWER_MS);
+    draft.check();
+    answer({ ...plain, rev: 5 });
+    expect(sent.filter((line) => line.includes(" file "))).toHaveLength(1);
+    expect(draft.words).toBe(`${words.may_be_filed} It buys nothing.`);
+    // It stays said through another check, until the player files the orders after all.
+    draft.check();
+    answer({ ...plain, rev: 5 });
+    expect([draft.canFile, draft.words.startsWith(words.may_be_filed)]).toEqual([true, true]);
+    draft.file();
+    answer({ rev: 6 });
+    expect([sent.at(-1), draft.words]).toEqual(["+ship/order file rev=5 from=stickney depart ceres", "Filed on the sailing plan."]);
+  });
+
+  it("files it after all when the plan is still the one that it was made for", () => {
+    draft.start("Loop", ["+ship/order depart ceres"]);
+    answer({ act_kind: "plain" });
+    vi.advanceTimersByTime(PLAN_ANSWER_MS);
+    draft.check();
+    answer({ act_kind: "plain" });
+    expect(sent.at(-1)).toBe("+ship/order file rev=4 from=stickney depart ceres");
+    expect(draft.state).toBe("filing");
+  });
+
+  it("takes a late answer to a plan that was filed, and none to a check", () => {
+    draft.start("Metals", RUN);
+    vi.advanceTimersByTime(PLAN_ANSWER_MS);
+    answer();
+    expect(draft.state).toBe("no_answer");
+    draft.check();
+    answer();
+    draft.file();
+    vi.advanceTimersByTime(PLAN_ANSWER_MS);
+    expect(draft.state).toBe("no_answer");
+    answer();
+    expect([draft.state, draft.words]).toEqual(["filed", "Filed on the sailing plan."]);
   });
 
   it("takes no answer to another plan, and says when none came", () => {

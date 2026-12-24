@@ -28,7 +28,7 @@ namespace TacSim.Tests
         }
 
         /// <summary>What the server answers to the last command, with the orders that were sent.</summary>
-        internal static JsonNode AnswerTo(string line, string actKind = "spending", string from = "stickney", int refused = -1)
+        internal static JsonNode AnswerTo(string line, string actKind = "spending", string from = "stickney", int refused = -1, long rev = 4)
         {
             var words = line.Split(' ').ToList();
             string act = words[1];
@@ -44,7 +44,7 @@ namespace TacSim.Tests
             }
             frame["act"] = JsonNode.FromString(act);
             frame["filed"] = JsonNode.Parse(act == "file" ? "true" : "false");
-            frame["rev"] = JsonNode.FromLong(4);
+            frame["rev"] = JsonNode.FromLong(rev);
             frame["refused_count"] = JsonNode.FromLong(refused < 0 ? 0 : 1);
             frame["act_kind"] = JsonNode.FromString(actKind);
             frame["from"] = JsonNode.Parse(from == null ? @"{ ""venue"": null }" : $@"{{ ""venue"": ""{from}"" }}");
@@ -128,6 +128,59 @@ namespace TacSim.Tests
             _draft.SetLimit(2, "");
             _draft.Check();
             Assert.AreEqual("+ship/order check buy metals 20 short=hold max=180; depart stickney; sell metals all", _sent[1]);
+        }
+
+        private void NoAnswerComes()
+        {
+            _now += TacSimPlanDraft.AnswerSecs;
+            _draft.Tick();
+            Assert.AreEqual(TacSimPlanDraft.Stage.NoAnswer, _draft.State);
+        }
+
+        [Test]
+        public void DoesNotFileAPlanAgainByItself_WhenTheAnswerToItWasLost()
+        {
+            string mayBeFiled = File.Str("may_be_filed");
+            _draft.Start("Loop", new[] { "+ship/order depart ceres" });
+            _draft.Observe(AnswerTo(_sent.Last(), "plain"));
+            NoAnswerComes();
+            for (int i = 0; i < 2; i++)
+            {
+                _draft.Check();
+                _draft.Observe(AnswerTo(_sent.Last(), "plain", rev: 5));
+                Assert.AreEqual(1, _sent.Count(line => line.Contains(" file ")));
+                Assert.AreEqual((true, mayBeFiled + " It buys nothing."), (_draft.CanFile, _draft.Words));
+            }
+            _draft.File();
+            Assert.AreEqual("+ship/order file rev=5 from=stickney depart ceres", _sent.Last());
+            _draft.Observe(AnswerTo(_sent.Last(), rev: 6));
+            Assert.AreEqual("Filed on the sailing plan.", _draft.Words);
+        }
+
+        [Test]
+        public void FilesItAfterAll_WhenThePlanIsStillTheOneThatItWasMadeFor()
+        {
+            _draft.Start("Loop", new[] { "+ship/order depart ceres" });
+            _draft.Observe(AnswerTo(_sent.Last(), "plain"));
+            NoAnswerComes();
+            _draft.Check();
+            _draft.Observe(AnswerTo(_sent.Last(), "plain"));
+            Assert.AreEqual((TacSimPlanDraft.Stage.Filing, "+ship/order file rev=4 from=stickney depart ceres"), (_draft.State, _sent.Last()));
+        }
+
+        [Test]
+        public void TakesALateAnswerToAPlanThatWasFiled_AndNoneToACheck()
+        {
+            _draft.Start("Metals", Run);
+            NoAnswerComes();
+            _draft.Observe(AnswerTo(_sent.Last()));
+            Assert.AreEqual(TacSimPlanDraft.Stage.NoAnswer, _draft.State);
+            _draft.Check();
+            _draft.Observe(AnswerTo(_sent.Last()));
+            _draft.File();
+            NoAnswerComes();
+            _draft.Observe(AnswerTo(_sent.Last()));
+            Assert.AreEqual((TacSimPlanDraft.Stage.Filed, "Filed on the sailing plan."), (_draft.State, _draft.Words));
         }
 
         [Test]

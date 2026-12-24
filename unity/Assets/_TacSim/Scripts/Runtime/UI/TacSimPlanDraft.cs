@@ -99,6 +99,8 @@ namespace TacSim.UI
     public sealed class TacSimPlanDraft
     {
         public const string Feed = "port.plan";
+        /// <summary>No answer came to a plan that was sent to be filed, and the sailing plan is another one now.</summary>
+        public const string MayBeFiled = "The sailing plan has changed since these orders were sent, so they may be filed already. Look at the plan before you file them again.";
         /// <summary>How long it waits for the frame.</summary>
         public const float AnswerSecs = 5f;
 
@@ -109,6 +111,9 @@ namespace TacSim.UI
         private readonly Action _changed;
         private List<string> _sent = new List<string>();
         private float _givesUpAt;
+        /// <summary>The orders were filed for <see cref="_lostRev"/> and no answer came. It holds until the server says what became of them.</summary>
+        private bool _lost;
+        private long? _lostRev;
 
         public string Label { get; private set; } = string.Empty;
         public List<TacSimDraftOrder> Orders { get; private set; } = new List<TacSimDraftOrder>();
@@ -140,7 +145,7 @@ namespace TacSim.UI
                     case Stage.Filing: return "It was sent.";
                     case Stage.NoAnswer: return "The game did not answer. The log has what it said.";
                     case Stage.Draft: return HasBadLimit ? "A price limit is a whole number of credits, or nothing." : "Nothing is filed yet.";
-                    default: return Answer?.Summary ?? string.Empty;
+                    default: return (_lost ? MayBeFiled + " " : string.Empty) + (Answer?.Summary ?? string.Empty);
                 }
             }
         }
@@ -150,6 +155,7 @@ namespace TacSim.UI
         {
             if (commands.Count == 0) return;
             Label = label;
+            _lost = false;
             Orders = commands.Select(TacSimDraftOrder.Of).ToList();
             State = Stage.Draft;
             Check();
@@ -175,12 +181,14 @@ namespace TacSim.UI
         public void File()
         {
             if (!CanFile) return;
+            _lost = false;
             Transmit(Stage.Filing, $"file{(Answer.Rev.HasValue ? $" rev={Answer.Rev}" : string.Empty)}{(string.IsNullOrEmpty(Answer.From) ? string.Empty : $" from={Answer.From}")}");
         }
 
         public void Close()
         {
             Orders = new List<TacSimDraftOrder>();
+            _lost = false;
             Answer = null;
             Label = string.Empty;
             State = Stage.Draft;
@@ -191,6 +199,7 @@ namespace TacSim.UI
         public void Tick()
         {
             if (!IsBusy || _now() < _givesUpAt) return;
+            if (State == Stage.Filing) (_lost, _lostRev) = (true, Answer?.Rev);
             State = Stage.NoAnswer;
             _changed();
         }
@@ -200,13 +209,16 @@ namespace TacSim.UI
         {
             var answer = TacSimPlanAnswer.Read(frame);
             string act = frame.Str("act");
-            if (answer == null || !IsBusy || act != (State == Stage.Checking ? "check" : "file")) return;
+            // The answer to a plan that was filed counts even when it comes late.
+            bool late = State == Stage.NoAnswer && _lost;
+            if (answer == null || !(IsBusy || late) || act != (State == Stage.Checking ? "check" : "file")) return;
             var typed = frame["orders"].AsArray()?.ConvertAll(row => row.Str("typed_text")) ?? new List<string>();
             if (typed.Count > 0 && !typed.SequenceEqual(_sent)) return;
             Answer = answer;
             State = answer.Filed ? Stage.Filed : Stage.Checked;
-            // A plan that spends nothing needs no second press.
-            if (act == "check" && answer.Good && !answer.Spends) File();
+            if (act == "file" || _lostRev == answer.Rev) _lost = false;
+            // A plan that spends nothing needs no second press, unless it may be filed already.
+            if (act == "check" && answer.Good && !answer.Spends && !_lost) File();
             _changed();
         }
 

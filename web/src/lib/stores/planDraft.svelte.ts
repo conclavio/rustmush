@@ -9,6 +9,9 @@ import { forecastWords } from "../tacsim/forecast";
 import { asRow, listOf, numberIn, said, type Row } from "../tacsim/worldFeeds";
 
 export const PLAN_FEED = "port.plan";
+/** No answer came to a plan that was sent to be filed, and the sailing plan is another one now. */
+export const MAY_BE_FILED =
+  "The sailing plan has changed since these orders were sent, so they may be filed already. Look at the plan before you file them again.";
 /** How long the store waits for the frame. */
 export const PLAN_ANSWER_MS = 5_000;
 
@@ -94,6 +97,8 @@ export class PlanDraftStore {
   answer = $state<PlanAnswer | null>(null);
   state = $state<State>("draft");
   #sent: string[] = [];
+  /** The orders were filed for this revision and no answer came. It holds until the server says what became of them. */
+  #lost = $state<{ rev: number | null } | null>(null);
   #timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private send: (command: string) => void) {}
@@ -127,7 +132,7 @@ export class PlanDraftStore {
       case "draft":
         return this.badLimit ? "A price limit is a whole number of credits, or nothing." : "Nothing is filed yet.";
     }
-    return this.answer?.summary ?? "";
+    return `${this.#lost ? `${MAY_BE_FILED} ` : ""}${this.answer?.summary ?? ""}`;
   }
 
   /** Puts a run of `+ship/order` commands here and asks what it would do. */
@@ -156,11 +161,13 @@ export class PlanDraftStore {
   file(): void {
     if (!this.canFile || !this.answer) return;
     const { rev, from } = this.answer;
+    this.#lost = null;
     this.#transmit("filing", `file${rev === null ? "" : ` rev=${rev}`}${from === null ? "" : ` from=${from}`}`);
   }
 
   close(): void {
     this.#stop();
+    this.#lost = null;
     this.orders = [];
     this.answer = null;
     this.state = "draft";
@@ -171,21 +178,27 @@ export class PlanDraftStore {
   observe(raw: unknown): void {
     const act = asRow(raw)["act"];
     const answer = planAnswer(raw);
-    if (!answer || !this.busy || act !== (this.state === "checking" ? "check" : "file")) return;
+    // The answer to a plan that was filed counts even when it comes late.
+    const late = this.state === "no_answer" && this.#lost !== null;
+    if (!answer || !(this.busy || late) || act !== (this.state === "checking" ? "check" : "file")) return;
     const typed = (listOf(asRow(raw)["orders"]) ?? []).map((row) => row["typed_text"]);
     if (typed.length > 0 && typed.join(";") !== this.#sent.join(";")) return;
     this.#stop();
     this.answer = answer;
     this.state = answer.filed ? "filed" : "checked";
-    // A plan that spends nothing needs no second press.
-    if (act === "check" && answer.good && !answer.spends) this.file();
+    if (act === "file" || this.#lost?.rev === answer.rev) this.#lost = null;
+    // A plan that spends nothing needs no second press, unless it may be filed already.
+    if (act === "check" && answer.good && !answer.spends && !this.#lost) this.file();
   }
 
   #transmit(state: State, act: string): void {
     this.#stop();
     this.state = state;
     this.#sent = this.orders.map(orderText);
-    this.#timer = setTimeout(() => (this.state = "no_answer"), PLAN_ANSWER_MS);
+    this.#timer = setTimeout(() => {
+      if (this.state === "filing") this.#lost = { rev: this.answer?.rev ?? null };
+      this.state = "no_answer";
+    }, PLAN_ANSWER_MS);
     this.send(`+ship/order ${act} ${this.#sent.join("; ")}`);
   }
 
