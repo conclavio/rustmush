@@ -217,7 +217,7 @@ mod tests {
 
         let w = &tw.engine().world;
         // Bob (recipient) sees ONLY the delivered envelope (#2), NEVER in-flight (#1).
-        let bob_frame = build_port_network_frame(w, bob, &every());
+        let bob_frame = build_port_network_frame(None, w, bob, &every());
         let bob_envs = bob_frame["envelopes"]["rows"]
             .as_array()
             .ok_or("missing bob envelopes")?;
@@ -227,7 +227,7 @@ mod tests {
         check_eq!(bob_envs[0]["state"], json!("delivered"));
 
         // Alice (issuer) sees both #1 and #2 as "transmitted" (NEVER "delivered" before ACK).
-        let alice_frame = build_port_network_frame(w, alice, &every());
+        let alice_frame = build_port_network_frame(None, w, alice, &every());
         let alice_envs = alice_frame["envelopes"]["rows"]
             .as_array()
             .ok_or("missing alice envelopes")?;
@@ -243,7 +243,7 @@ mod tests {
             include_terminal_envelopes: Some(all),
             ..every()
         };
-        let frame = build_port_network_frame(&tw.engine().world, who, &params);
+        let frame = build_port_network_frame(None, &tw.engine().world, who, &params);
         frame["envelopes"]["rows"]
             .as_array()
             .cloned()

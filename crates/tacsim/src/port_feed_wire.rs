@@ -120,8 +120,8 @@ impl Reader {
         })
     }
 
-    /// `actor`, who asked for no more than their own business.
-    pub(crate) const fn plain(actor: ObjId) -> Self {
+    /// `actor` as anybody reads: what is theirs, and what they hold a power over by right.
+    pub(crate) const fn own(actor: ObjId) -> Self {
         Self {
             actor,
             every_organization: false,
@@ -929,7 +929,7 @@ mod tests {
         let mut tw = wired_world();
         let alice = tw.spawn_player("Alice");
         for (feed, sections) in [
-            ("port.industry", "facilities recipes orders bay"),
+            ("port.industry", "facilities recipes orders bay core_shop"),
             (
                 "port.finance",
                 "credit accounts coop obligations contracts my_listings my_orders market_history order_depth",
@@ -937,11 +937,12 @@ mod tests {
             ("port.fleet", "hulls passengers captives crew_status"),
             (
                 "port.operations",
-                "license rigs stations claims salvage used_hulls open_fields active_fields tickets notes",
+                "license end_user rigs stations claims salvage used_hulls open_fields active_fields tickets notes",
             ),
             (
                 "port.network",
-                "relays envelopes factions my_memberships regions stances law_receipts",
+                "relays envelopes factions my_memberships regions stances law_receipts relay_foundry \
+                 relay_fleet",
             ),
             ("port.jobs", "board work crew_for_hire crew"),
         ] {

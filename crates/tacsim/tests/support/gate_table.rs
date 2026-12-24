@@ -1,5 +1,5 @@
-//! **The gates of the works, the yard, the fitting shop and the end-user register, held to their
-//! commands** (doc 53c §3, rule 3), and what a story asks of such a table: what a `can_*` says no to is
+//! **The gates of the works, the yard, the fitting shop, the end-user register and the relay foundry, held to
+//! their commands** (doc 53c §3, rule 3), and what a story asks of such a table: what a `can_*` says no to is
 //! refused by the command behind it, with the same words. The stories ask it at the turns of their own
 //! worlds.
 
@@ -57,6 +57,39 @@ pub(crate) const CORE_SHOP: [Gate; 7] = [
 
 /// The gate of `end_user` in `port.operations`.
 pub(crate) const END_USER: [Gate; 1] = [("", "apply", "+enduser/apply")];
+
+/// Every gate of `relay_foundry` and `relay_fleet` in `port.network`.
+pub(crate) const RELAY: [Gate; 9] = [
+    ("/relay_foundry", "issue_stock", "+relaypair/stock"),
+    (
+        "/relay_foundry/pairs/rows/*",
+        "collect",
+        "+relaypair/collect {work_order}",
+    ),
+    (
+        "/relay_foundry/pairs/rows/*/halves/*",
+        "load",
+        "+relaypair/load {id}",
+    ),
+    (
+        "/relay_foundry/pairs/rows/*/halves/*",
+        "unload",
+        "+relaypair/unload {id}",
+    ),
+    (
+        "/relay_foundry/mounts_here/rows/*",
+        "discover",
+        "+relaypair/discover {half_id}",
+    ),
+    ("/relay_fleet", "fund", "+relayfleet/fund"),
+    ("/relay_fleet", "consent", "+relayfleet/consent yes"),
+    ("/relay_fleet", "remove", "+relayfleet/remove"),
+    (
+        "/relay_fleet/refits/rows/*",
+        "refit",
+        "+relayfleet/refit {work_order}",
+    ),
+];
 
 /// One act that a feed speaks of.
 pub(crate) struct Offer {

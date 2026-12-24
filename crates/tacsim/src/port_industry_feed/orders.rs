@@ -56,7 +56,7 @@ pub(crate) fn order_changed(w: &mut World, c: &WorksContract) {
     let readers: Vec<ObjId> = w
         .connected()
         .filter(|reader| {
-            let reader = Reader::plain(*reader);
+            let reader = Reader::own(*reader);
             share_in_order(w, reader, Some(c.requester), Some(&c.beneficiary)).is_some()
         })
         .collect();

@@ -655,6 +655,16 @@ impl<'a> HookReadContext<'a> {
         can_perceive(reg, self.world, observer, subject, self.typed_state.lens())
     }
 
+    /// Whether `looker` finds `item` by looking at `holder`, a thing near them, as `look` has it
+    /// (`false` when no registry is attached).
+    #[must_use]
+    pub fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        let lens = self.typed_state.lens();
+        self.registry.is_some_and(|reg| {
+            crate::commands::look::look_shows(reg, self.world, looker, holder, item, lens)
+        })
+    }
+
     #[must_use]
     pub const fn typed_state_available(&self) -> bool {
         self.typed_state.is_available()
@@ -6407,6 +6417,13 @@ impl Ctx<'_> {
             subject,
             self.typed_state.lens(),
         )
+    }
+
+    /// Whether `looker` finds `item` by looking at `holder`, a thing near them, as `look` has it.
+    #[must_use]
+    pub fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        let lens = self.typed_state.lens();
+        crate::commands::look::look_shows(self.reg, self.w, looker, holder, item, lens)
     }
 
     /// Resolve ruleset-agnostic concealment with this command's live typed state.

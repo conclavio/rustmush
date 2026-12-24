@@ -27,6 +27,8 @@ mod field_host_rig;
 mod field_raiders_rig;
 #[path = "support/gate_names.rs"]
 mod gate_names;
+#[path = "support/gate_table.rs"]
+mod gate_table;
 #[path = "support/geology_keyed.rs"]
 mod geology_keyed;
 #[path = "support/field/grounds_rig.rs"]

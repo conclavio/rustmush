@@ -8070,6 +8070,8 @@ fn feed_reads(rig: &mut Rig, who: ObjId, finished: bool) -> BTreeMap<&'static st
                 "regions",
                 "stances",
                 "law_receipts",
+                "relay_foundry",
+                "relay_fleet",
             ],
             &["include_terminal_envelopes"],
         ),

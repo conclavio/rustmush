@@ -395,7 +395,9 @@
       "my_memberships",
       "regions",
       "stances",
-      "law_receipts"
+      "law_receipts",
+      "relay_foundry",
+      "relay_fleet"
     ]
   },
   "port": "stickney_port",
@@ -619,6 +621,62 @@
     ],
     "total": 4,
     "truncated": false
+  },
+  "relay_fleet": {
+    "can_consent": false,
+    "can_fund": false,
+    "can_remove": false,
+    "consent_blocked_text": "The Postmaster's Exchange authority is required",
+    "consent_given": false,
+    "fund_blocked_text": "Fleet treasury authority required",
+    "hull_id": "#663",
+    "hull_name": "Long Vigil",
+    "is_mounted": false,
+    "is_refitted": false,
+    "is_relaying": false,
+    "payments": {
+      "made": 0,
+      "needed": 6,
+      "next_ic": null,
+      "unit_minor": 1000000,
+      "unit_text": "10000.00cr"
+    },
+    "refits": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "remove_blocked_text": "Assigned Fleet command and organization authority are required",
+    "repair_text": null,
+    "step_count": 8,
+    "steps_done": 0
+  },
+  "relay_foundry": {
+    "blanks": null,
+    "can_issue_stock": null,
+    "facility_id": "#807",
+    "facility_name": "Lunar entanglement foundry",
+    "is_commissioned": true,
+    "is_ready": true,
+    "issue_stock_blocked_text": null,
+    "mounts_here": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "owner": {
+      "id": 17,
+      "kind": "organization",
+      "name": "Concord Orbital Access"
+    },
+    "pairs": {
+      "record_unreadable": false,
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "place_id": "#179",
+    "place_name": "Visiting Berth Gallery"
   },
   "relays": {
     "pairs": {
