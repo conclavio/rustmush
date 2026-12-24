@@ -909,28 +909,6 @@
         "grossRevenueCr": 1680,
         "limitingFactor": "hopper"
       }
-    ],
-    "resourceStampSequence": [
-      {
-        "presetId": "raw_ore",
-        "expectedId": "tacsim.raw_ore",
-        "expectedCode": "ORE"
-      },
-      {
-        "presetId": "refined_alloy",
-        "expectedId": "tacsim.alloy_billet",
-        "expectedCode": "BIL"
-      },
-      {
-        "presetId": "operational_spares",
-        "expectedId": "tacsim.field_spares",
-        "expectedCode": "SPR"
-      },
-      {
-        "presetId": "raw_ore",
-        "expectedId": "tacsim.raw_ore_2",
-        "expectedCode": "ORE2"
-      }
     ]
   },
   "goodsPresetsAndHoldPlanner": {

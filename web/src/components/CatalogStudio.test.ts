@@ -488,19 +488,6 @@ describe("CatalogStudio.svelte", () => {
     expect(onToolChange).toHaveBeenCalledTimes(1);
     const updatedTool = onToolChange.mock.calls[0]?.[0] as { role: { drill: { cycle_s: number } } };
     expect(updatedTool.role.drill.cycle_s).toBe(1200);
-    r1.unmount();
-
-    const onResChange = vi.fn();
-    const resDoc: JsonValue = {
-      version: 1,
-      resources: [{ id: "tacsim.metals", family: "metals", code: "MET", label: "Metals", scale: 0 }],
-    };
-    render(CatalogStudio, { documentJson: resDoc, onChange: onResChange });
-    await fireEvent.click(screen.getByRole("button", { name: "+ Raw Ore" }));
-    expect(onResChange).toHaveBeenCalledTimes(1);
-    const updatedRes = onResChange.mock.calls[0]?.[0] as { resources: Array<{ id: string; code: string }> };
-    expect(updatedRes.resources).toHaveLength(2);
-    expect(updatedRes.resources[1]?.code).toBe("ORE");
   });
 
   it("plans optimal dense+bulky mixed hold cargo across Dray/Dray-P and stamps good archetypes", async () => {

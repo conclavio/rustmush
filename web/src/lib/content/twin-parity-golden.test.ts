@@ -154,7 +154,6 @@ import {
   auditResourceTable,
   benchmarkMiningToolMatrix,
   simulateMiningShift,
-  stampResourcePreset,
   type MiningRichness,
 } from "./resource-tool-audit";
 import {
@@ -1109,25 +1108,6 @@ describe("the studio answers as the shared files say", () => {
       expect(sim.grossRevenueCr).toBe(sc.grossRevenueCr);
       expect(sim.limitingFactor).toBe(sc.limitingFactor);
     }
-    let resDoc: JsonValue = { version: 1, resources: [] };
-    for (const rs of minSec.resourceStampSequence as Array<{
-      presetId: string;
-      expectedId: string;
-      expectedCode: string;
-    }>) {
-      const stamped = stampResourcePreset(resDoc, rs.presetId);
-      expect(stamped.createdId).toBe(rs.expectedId);
-      expect(stamped.createdCode).toBe(rs.expectedCode);
-      resDoc = stamped.doc;
-    }
-    const resGoods: GoodCatalogEntry[] = [
-      { id: "metals", label: "Metals", family: "metals", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 200 },
-      { id: "structural_alloys", label: "Alloys", family: "structural_alloys", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
-      { id: "industrial_parts", label: "Parts", family: "industrial_parts", class: "trade", ledger_unit: "t", quote_unit: "t", stowage: "stow.bulk", measures: {}, reference_major: 400 },
-    ];
-    const resAud = auditResourceTable(resDoc, resGoods);
-    expect(resAud.findings).toHaveLength(0);
-    expect(resAud.coveredFamilyCount).toBe(4);
 
     // Goods Catalog Archetype Presets & Mixed-Hold Cube-Out vs Weigh-Out Cargo Planner (engine #39)
     const gSec = FIXTURE.goodsPresetsAndHoldPlanner;

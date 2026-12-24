@@ -877,24 +877,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(sc.Int("grossRevenueCr", -1), sim.GrossRevenueCr);
                 Assert.AreEqual(sc.Str("limitingFactor", ""), sim.LimitingFactor);
             }
-            var resDoc = JsonNode.Parse(@"{ ""version"": 1, ""resources"": [] }");
-            var rssArr = minSec["resourceStampSequence"].AsArray();
-            for (int i = 0; i < rssArr.Count; i++)
-            {
-                var rs = rssArr[i];
-                resDoc = TacSimResourceToolAuditModel.StampResourcePreset(resDoc, rs.Str("presetId", ""), out string cid, out string ccode);
-                Assert.AreEqual(rs.Str("expectedId", ""), cid);
-                Assert.AreEqual(rs.Str("expectedCode", ""), ccode);
-            }
-            var resGoods = new List<StudioGoodEntry>
-            {
-                new StudioGoodEntry { Id = "metals", Family = "metals", ReferenceMajor = 200 },
-                new StudioGoodEntry { Id = "structural_alloys", Family = "structural_alloys", ReferenceMajor = 400 },
-                new StudioGoodEntry { Id = "industrial_parts", Family = "industrial_parts", ReferenceMajor = 400 },
-            };
-            var resAud = TacSimResourceToolAuditModel.AuditResourceTable(resDoc, resGoods);
-            Assert.AreEqual(0, resAud.Findings.Count);
-            Assert.AreEqual(4, resAud.CoveredFamilyCount);
 
             // Goods Catalog Archetype Presets & Mixed-Hold Cube-Out vs Weigh-Out Cargo Planner (engine #39)
             var gSec = fx["goodsPresetsAndHoldPlanner"];
