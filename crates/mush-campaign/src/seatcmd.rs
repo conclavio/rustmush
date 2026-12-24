@@ -983,10 +983,15 @@ pub(crate) fn cmd_seat_staff(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// seat to its declared fallback **at a safe boundary**.
 fn seat_revoke(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (operation, id) = parse_seat_ref(ctx.args.raw())?;
-    render::visible_operation(ctx.w, operation, ctx.actor).ok_or_else(no_seat)?;
+    // By the terms, as [`standing_of`] asks: a seat is known by its offer before the notice is given.
     let offer = ctx
         .w
         .module_state::<CampaignStore>()
+        .filter(|store| {
+            store
+                .operation(operation)
+                .is_some_and(|doc| render::lens_by_terms(ctx.w, doc, ctx.actor) != Lens::Hidden)
+        })
         .and_then(|store| store.seat_offer(operation, id))
         .cloned()
         .ok_or_else(no_seat)?;

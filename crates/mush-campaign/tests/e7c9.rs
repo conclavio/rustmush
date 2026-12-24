@@ -5634,3 +5634,48 @@ fn a_request_without_a_section_gets_the_header_alone() {
     );
     assert!(ask(&mut tw, ann, json!({ "sections": ["formations"] })).is_none());
 }
+
+/// **An officer of the unit's formation revokes a seat before the activation too.** They read no more
+/// than the notice of the operation, which is not given yet, and they know the seat by its offer. Of
+/// a covert operation they know no seat.
+#[test]
+fn an_officer_revokes_a_seat_of_an_operation_that_is_only_declared() {
+    let (mut tw, fx) = common::scene_with(
+        mush_campaign::CampaignModule::new()
+            .with_seat_audit(Arc::new(common::TestAudit::default()))
+            .with_formation_kinds(Arc::new(TestKinds)),
+    );
+    let op = common::operation(&mut tw, &fx);
+    common::offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    ok(&mut tw, fx.driver, &format!("+seat/accept {}/1", op.0));
+
+    ok(&mut tw, GOD, "@org/create Ironhold");
+    let store = tw.world().module_state::<mush_org::OrgStore>();
+    let org = store.and_then(|store| store.state().orgs().next());
+    let scope = org.expect("one org").root_scope;
+    ok(&mut tw, GOD, &format!("@force/create lance={}", scope.0));
+    let node = camp(&tw).formations().next().expect("node").id;
+    ok(&mut tw, GOD, &format!("@force/assign {node}={}", fx.atlas));
+    let grant = format!("=Ironhold force.assign scope={}", scope.0);
+    ok(&mut tw, GOD, &format!("@org/grant {}{grant}", fx.bystander));
+
+    let revoke = format!("@seat/revoke {}/1", op.0);
+    for (visibility, revoked) in [("covert", false), ("public", true)] {
+        let terms = format!("@op/terms {}/visibility={visibility}", op.0);
+        ok(&mut tw, fx.commander, &terms);
+        let show = format!("@op/show {}", op.0);
+        assert_eq!(err(&mut tw, fx.bystander, &show), NO_SUCH_OPERATION);
+        if revoked {
+            ok(&mut tw, fx.bystander, &revoke);
+        } else {
+            let refused = err(&mut tw, fx.bystander, &revoke);
+            assert_eq!(refused, mush_campaign::NO_SUCH_SEAT);
+        }
+        let state = common::grant_state(&tw, op, mush_campaign::SeatOfferId(1));
+        assert_eq!(
+            state == Some(mush_campaign::GrantState::Revoked),
+            revoked,
+            "{visibility}"
+        );
+    }
+}
