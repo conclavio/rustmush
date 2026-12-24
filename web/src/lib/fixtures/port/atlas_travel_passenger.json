@@ -1,0 +1,54 @@
+{
+  "enabled": true,
+  "journey": {
+    "arrival_ic": null,
+    "at": "Water Tower",
+    "can_cancel": false,
+    "cancel_blocked_text": "You are not traveling.",
+    "destination": null,
+    "held": {
+      "by_name": "Watcher",
+      "since_ic": 1218
+    },
+    "kind": "vehicle",
+    "next": {
+      "due_ic": null,
+      "name": "Forecourt & Bus Stop"
+    },
+    "turns_back": false,
+    "vehicle": "Studio Tour Bus",
+    "way": "Studio Tour"
+  },
+  "now_ic": 1218,
+  "now_utc": 1218,
+  "params": {
+    "sections": [
+      "journey",
+      "watch"
+    ]
+  },
+  "revisions": {
+    "atlas.travel/journey": 5,
+    "atlas.travel/watch": 6
+  },
+  "schema": {
+    "id": "atlas.travel",
+    "version": 1
+  },
+  "started_utc": 1000,
+  "watch": {
+    "checkpoints": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "holding": {
+      "rows": [],
+      "total": 0,
+      "truncated": false
+    },
+    "vehicle_here": null,
+    "waiting_for": null,
+    "watching": null
+  }
+}

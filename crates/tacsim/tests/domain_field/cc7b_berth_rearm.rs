@@ -158,8 +158,8 @@ async fn cc7b_a_dray_rearms_her_point_defence_from_her_hold_and_the_stores() {
     let full = held(&rig, hull);
     assert_eq!(
         full.keys().map(String::as_str).collect::<Vec<_>>(),
-        ["pdc_dorsal", "pdc_ventral"],
-        "the Dray's magazines are her two rotaries: she carries no tubes"
+        ["decoys", "pdc_dorsal", "pdc_ventral"],
+        "the Dray's magazines are her two rotaries and her decoys: she carries no tubes"
     );
     let stow = full["pdc_dorsal"].stow;
     assert!(
@@ -261,6 +261,43 @@ async fn cc7b_a_dray_rearms_her_point_defence_from_her_hold_and_the_stores() {
         "before {before:?}, after {census_after:?}"
     );
     assert_eq!(census_after["balance"], before["balance"]);
+}
+
+/// **Doc 53 Q-53-13: spent decoys stay spent until a workshop loads more**, whole and for its
+/// labor alone: the goods table has no canister to draw or to buy.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn cl13_a_rearm_loads_her_decoy_canisters() {
+    let mut rig = stocked();
+    let (pilot, row) = chartered(&mut rig, "Pilot", 1, "Salt Moth");
+    let hull = ObjId(row.hull);
+    let stow = held(&rig, hull)["decoys"].stow;
+    spend(&mut rig, hull, &[("decoys", stow - 3)]);
+    board(&mut rig, pilot);
+
+    let quote = run(&mut rig.tw, pilot, &format!("+bay #{}", hull.0));
+    assert!(quote.contains("rearm decoys (3 canisters)"), "{quote}");
+    let (seen, _) = agree(&mut rig.tw, pilot, hull);
+    let rack = seen["magazines"].as_array().and_then(|rows| rows.last());
+    let rack = rack.expect("her canisters");
+    assert_eq!(rack["mount"], "decoys", "{seen}");
+    assert_eq!(rack["good"], serde_json::Value::Null);
+    assert_eq!(
+        (&rack["rounds"], &rack["rounds_max"]),
+        (&(stow - 3).into(), &stow.into())
+    );
+
+    let taken = run(&mut rig.tw, pilot, &format!("+bay/order #{}=rearm", hull.0));
+    assert!(taken.contains("taken in the workshop"), "{taken}");
+    let order = order_of(&rig, hull);
+    assert!(order.goods.is_empty() && order.store_goods.is_empty());
+    assert_eq!(
+        order.fee_minor,
+        i64::try_from(labour(&rig, hull, 3)).expect("a fee")
+    );
+    let _ = to_ic(&mut rig, order.due_ic + 60);
+    let _ = to_ic(&mut rig, order.due_ic + 600);
+    assert_eq!(order_of(&rig, hull).status, OrderStatus::Done);
+    assert_eq!(held(&rig, hull)["decoys"].left, stow);
 }
 
 /// **A hull with tubes** (the corvette's fit on her unit): torpedoes from her hold and from the

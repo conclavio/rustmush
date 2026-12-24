@@ -66,47 +66,6 @@ pub(crate) fn refine_ledger(rig: &Rig) -> Option<tacsim::port::mill::MillLedger>
         .cloned()
 }
 
-/// A `MakeWriter` that collects formatted log lines (`boot_parity.rs`'s).
-#[derive(Clone, Default)]
-struct Capture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl Capture {
-    fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().expect("the capture buffer")).into_owned()
-    }
-}
-
-impl std::io::Write for Capture {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .lock()
-            .expect("the capture buffer")
-            .extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Capture {
-    type Writer = Capture;
-    fn make_writer(&'a self) -> Capture {
-        self.clone()
-    }
-}
-
-/// A dispatcher writing errors into `capture`.
-fn capture_dispatch(capture: Capture) -> tracing::Dispatch {
-    tracing::Dispatch::new(
-        tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_max_level(tracing::Level::ERROR)
-            .with_writer(capture)
-            .finish(),
-    )
-}
-
 pub(crate) fn market(rig: &Rig) -> &MarketStore {
     rig.tw
         .world()
@@ -390,8 +349,8 @@ pub(crate) fn stores(rig: &Rig, entry: &str, local: &str) -> Option<VaultId> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[allow(clippy::too_many_lines)]
 async fn in5_concentrate_refined_at_kasei_becomes_fittings_sold_at_ceres() {
-    let capture = Capture::default();
-    let dispatch = capture_dispatch(capture.clone());
+    let capture = crate::error_log::Capture::default();
+    let dispatch = crate::error_log::capture_dispatch(capture.clone());
     let _guard = tracing::dispatcher::set_default(&dispatch);
     let mut rig = stocked();
 

@@ -27,6 +27,7 @@ use std::sync::Arc;
 use mush_campaign::{GrantState, OperationId, SeatOfferId};
 use mush_core::{ChannelId, GOD, ObjId, ObjKind, SeatAudit};
 use mush_testkit::TestWorld;
+use serde_json::{Value, json};
 use smol_str::SmolStr;
 
 // ---- rig ------------------------------------------------------------------
@@ -400,7 +401,13 @@ fn e7c10_k3b_a_dormant_grant_refuses_activation_after_its_row_is_gone() {
         fx.driver,
         &format!("+seat/activate {}/{}", op.0, seat.0),
     );
-    assert!(refused.contains("no attribution"), "{refused}");
+    assert!(
+        refused.contains(&format!(
+            "Accept it again first: `+seat/accept {}/{}`",
+            op.0, seat.0
+        )),
+        "{refused}"
+    );
     assert_eq!(grant_state(&tw, op, seat), Some(GrantState::Dormant));
     assert!(
         granted(&tw, fx.ace, fx.atlas, "pilot").len() == 2,
@@ -1961,7 +1968,8 @@ fn vf_a5_leaving_revokes_only_your_own_grant_and_forgets_only_your_own_row() {
 /// channel set, `channel_grant_is_current` per channel, and the document's bytes.
 #[test]
 fn vf_a6_a_restart_returns_an_orphaned_seat_to_the_stations_own_channels() {
-    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
     let op = operation(&mut tw, &fx);
     let seat = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
     ok(
@@ -1976,14 +1984,7 @@ fn vf_a6_a_restart_returns_an_orphaned_seat_to_the_stations_own_channels() {
     );
     drain(&mut tw);
     assert_eq!(granted(&tw, fx.ace, fx.atlas, "pilot"), vec!["movement"]);
-    let mut kv = BTreeMap::new();
-    fold_kv(&mut tw, &mut kv);
-    // A restart: `FocusState` is a RAM slot boot never hydrates, so a fresh
-    // process is exactly "that slot empty, the documents on disk".
-    *tw.world_mut()
-        .module_state_mut::<mush_sim::FocusState>()
-        .expect("focus state") = mush_sim::FocusState::default();
-    reboot(&mut tw, &kv);
+    restart(&mut tw, &audit, |_| {});
     assert_eq!(
         granted(&tw, fx.ace, fx.atlas, "pilot"),
         vec!["fire".to_owned(), "movement".to_owned()],
@@ -2414,12 +2415,11 @@ fn vf_k7_the_area_refusal_is_byte_identical_to_the_existence_hiding_refusal() {
     assert_eq!(area, absent, "the area refusal is a position oracle");
 }
 
-/// **K8a. `+seat/list` shows only your own audience, and a revoked seat reads as
-/// FREE.** `taken` was `grant.is_some()`, true for `Revoked` and `Expired` too,
-/// so a freed seat read as taken for ever and a revocation was invisible to the
-/// crew call it frees.
+/// **K8a. `+seat/list` shows only your own audience, and a revoked seat is gone from it.**
+/// `taken` was `grant.is_some()`, true for `Revoked` and `Expired` too, so it read as taken for
+/// ever; and then it read as free, though nobody could accept it any more (doc 53 unit CL.45b).
 #[test]
-fn vf_k8a_seat_list_shows_only_your_own_audience_and_a_revoked_seat_reads_as_free() {
+fn vf_k8a_seat_list_shows_only_your_own_audience_and_no_revoked_seat() {
     let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
     let op = operation(&mut tw, &fx);
     let seat = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
@@ -2445,12 +2445,16 @@ fn vf_k8a_seat_list_shows_only_your_own_audience_and_a_revoked_seat_reads_as_fre
         &format!("@seat/revoke {}/{}", op.0, seat.0),
     );
     drain(&mut tw);
-    let listed = ok(&mut tw, fx.driver, "+seat/list");
-    assert!(listed.contains("station `pilot`"), "{listed}");
-    assert!(
-        !listed.contains("(taken)"),
-        "a revoked seat still reads as taken: {listed}"
+    assert_eq!(
+        ok(&mut tw, fx.driver, "+seat/list").trim(),
+        "No seats are offered to you."
     );
+    let refused = err(
+        &mut tw,
+        fx.driver,
+        &format!("+seat/accept {}/{}", op.0, seat.0),
+    );
+    assert_eq!(refused.trim(), mush_campaign::NO_SUCH_SEAT);
     // …and the stranger still sees nothing at all.
     assert_eq!(
         ok(&mut tw, fx.bystander, "+seat/list").trim(),
@@ -2793,59 +2797,24 @@ fn vf_b10_a_grant_past_the_per_operation_cap_is_refused() {
     assert!(refused.contains("seat offers"), "{refused}");
 }
 
-/// **B11. A grant recorded under a stale epoch is refused.** §3.10 B7 justified
-/// `Active { epoch }` as "the exact value `World::channel_grant_is_current`
-/// compares, so a revocation's bump makes it stale by construction" — and no
-/// such comparison existed anywhere in the tree.
+/// **B11. The epoch of an `Active` grant decides nothing.** Each crew member's focus bumps it, so
+/// under an old one the driver read "No such seat." of the seat that they were driving. What
+/// happens to such a grant when nobody drives it any more is in `e7c11.rs`.
 #[test]
-fn vf_b11_a_grant_recorded_under_a_stale_epoch_is_refused() {
+fn vf_b11_a_driver_under_an_old_epoch_still_drives() {
     let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
-    let op = operation(&mut tw, &fx);
-    let seat = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
-    ok(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/accept {}/{}", op.0, seat.0),
-    );
-    ok(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/activate {}/{}", op.0, seat.0),
-    );
-    drain(&mut tw);
-    let now = tw
-        .world()
-        .module_state::<mush_sim::SpatialState>()
-        .map(|state| state.control_generation(fx.atlas))
-        .expect("a control generation");
-    // The `Dormant -> Active` promotion is the tick's own pull over a live
-    // lease; what B11 is about is the RECORD, so it is written through the
-    // grant's own strict wire and re-read at boot.
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    let now = epoch_of(&tw, fx.ace, fx.atlas, "pilot").expect("a grant");
     let mut kv = BTreeMap::new();
     fold_kv(&mut tw, &mut kv);
-    patch_grant_state(&mut kv, op, seat, now);
-    reboot(&mut tw, &kv);
-    assert!(matches!(
-        grant_state(&tw, op, seat),
-        Some(GrantState::Active { .. })
-    ));
-    // A grant whose epoch IS the unit's current control generation is live…
-    let live = err(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/activate {}/{}", op.0, seat.0),
-    );
-    assert!(live.contains("already driving"), "{live}");
-    // …and the same record under a generation the unit has bumped past is
-    // STALE, which is exactly what §3.10 B7 claimed and nothing compared.
-    patch_grant_state(&mut kv, op, seat, now.saturating_sub(1));
-    reboot(&mut tw, &kv);
-    let stale = err(
-        &mut tw,
-        fx.driver,
-        &format!("+seat/activate {}/{}", op.0, seat.0),
-    );
-    assert_eq!(stale.trim(), mush_campaign::NO_SUCH_SEAT, "{stale}");
+    for epoch in [now, now - 1] {
+        patch_grant_state(&mut kv, op, SeatOfferId(1), epoch);
+        reboot(&mut tw, &kv);
+        let state = grant_state(&tw, op, SeatOfferId(1));
+        assert_eq!(state, Some(GrantState::Active { epoch }));
+        let refused = err(&mut tw, fx.driver, &format!("+seat/activate {}/1", op.0));
+        assert_eq!(refused.trim(), "You are already driving that seat.");
+    }
 }
 
 /// **B14. A second activate before the tick is a no-op.** `Active` is written
@@ -2877,11 +2846,12 @@ fn vf_b14_a_second_activate_before_the_tick_is_a_no_op() {
     drain(&mut tw);
     // No fire between: the grant is still `Dormant`, which is the whole window.
     assert_eq!(grant_state(&tw, op, seat), Some(GrantState::Dormant));
-    ok(
+    let second = err(
         &mut tw,
         fx.driver,
         &format!("+seat/activate {}/{}", op.0, seat.0),
     );
+    assert_eq!(second.trim(), "You are already driving that seat.");
     assert_eq!(
         epoch_of(&tw, fx.ace, fx.atlas, "pilot"),
         Some(epoch),
@@ -3417,4 +3387,856 @@ fn p2_mod_81_seat_decline_enforces_may_take_seat_without_existence_oracle() {
         &format!("+seat/decline {}/{}", op.0, seat.0),
     );
     assert_eq!(expired, mush_campaign::NO_SUCH_SEAT);
+}
+
+// ===========================================================================
+// The `campaign` feed: `seats` and `muster` (doc 53 unit CL.45b)
+// ===========================================================================
+
+/// The muster of `op`, as `who` reads it.
+fn muster(tw: &mut TestWorld, who: ObjId, op: u64) -> Value {
+    let args = json!({ "sections": ["muster"], "operation": op });
+    ask(tw, who, args).expect("the feed answers")["muster"].clone()
+}
+
+/// The seat `id`, of the several that `who` reads.
+fn seat_row_of(tw: &mut TestWorld, who: ObjId, id: u64) -> Value {
+    let mut rows = seats(tw, who).0.into_iter();
+    rows.find(|row| row["seat_id"] == id).expect("that seat")
+}
+
+/// **Each reader is told how a seat stands for them, and nobody whose a taken one is.** What it
+/// asks of them is in the row and in `+seat/list`.
+#[test]
+fn the_feed_says_how_a_seat_stands_for_its_reader() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = operation(&mut tw, &fx);
+    let now = tw.world().world_ic_now().at;
+    let seat = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    let line = |verb: &str| format!("+seat/{verb} {}/{}", op.0, seat.0);
+
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(
+        row,
+        json!({
+            "operation_id": op.0,
+            "seat_id": seat.0,
+            "state": "open",
+            "unit_name": "Atlas",
+            "npc_name": "Ace",
+            "station": "pilot",
+            "mission_order": "hold the refinery",
+            // 28 IC days.
+            "expires_ic": now + 2_419_200,
+            "can_accept": true,
+            "accept_blocked_text": null,
+            "can_activate": false,
+            "activate_blocked_text": "No such seat.",
+            "can_leave": false,
+            "leave_blocked_text": "You are driving no seat.",
+        })
+    );
+    let listed = ok(&mut tw, fx.driver, "+seat/list");
+    let told = "It is open. It directs Ace on Atlas, and is offered for 28 more IC days 0 hours. \
+                The order: hold the refinery";
+    assert!(listed.contains(told), "{listed}");
+    // Somebody to whom it is not offered reads no seat, though the operation is public.
+    assert_eq!(seats(&mut tw, fx.bystander).0, Vec::<Value>::new());
+
+    ok(&mut tw, fx.driver, &line("accept"));
+    let mine = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&mine), ("yours", [false, true, false]));
+    let theirs = seat_row(&mut tw, fx.commander);
+    assert_eq!(stands(&theirs), ("taken", [false; 3]));
+    assert!(ok(&mut tw, fx.driver, "+seat/list").contains("(taken)\n    You took it."));
+    let listed = ok(&mut tw, fx.commander, "+seat/list");
+    assert!(listed.contains("(taken)\n    Somebody else has it."));
+
+    ok(&mut tw, fx.driver, &line("activate"));
+    drain(&mut tw);
+    let mine = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&mine), ("driving", [false, false, true]));
+    assert_eq!(
+        mine["activate_blocked_text"],
+        "You are already driving that seat."
+    );
+    // Nothing tells the commander who has it, nor that it is driven now.
+    assert_eq!(seat_row(&mut tw, fx.commander), theirs);
+    for told in [theirs.to_string(), ok(&mut tw, fx.commander, "+seat/list")] {
+        assert!(!told.contains("Driver"), "{told}");
+    }
+
+    ok(&mut tw, fx.driver, "+seat/leave");
+    drain(&mut tw);
+    for who in [fx.driver, fx.commander] {
+        assert_eq!(seats(&mut tw, who).0, Vec::<Value>::new());
+    }
+}
+
+/// **After a restart whoever took a seat takes it again**, one that they drove too, because the
+/// server no longer knows whose it was. To activate it first says so.
+#[test]
+fn a_seat_whose_taker_is_forgotten_is_open_again() {
+    for driven in [false, true] {
+        let audit = Arc::new(TestAudit::default());
+        let (mut tw, fx) = scene(audit.clone());
+        let op = operation(&mut tw, &fx);
+        let seat = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+        let line = |verb: &str| format!("+seat/{verb} {}/{}", op.0, seat.0);
+        ok(&mut tw, fx.driver, &line("accept"));
+        let epoch = driven.then(|| {
+            ok(&mut tw, fx.driver, &line("activate"));
+            drain(&mut tw);
+            epoch_of(&tw, fx.ace, fx.atlas, "pilot").expect("a grant")
+        });
+        restart(&mut tw, &audit, |kv| {
+            // As the campaign's tick writes it once it sees the seat driven.
+            if let Some(epoch) = epoch {
+                patch_grant_state(kv, op, seat, epoch);
+            }
+        });
+
+        for who in [fx.driver, fx.commander] {
+            let row = seat_row(&mut tw, who);
+            assert_eq!(stands(&row), ("open", [true, false, false]), "{driven}");
+            let refused = err(&mut tw, who, &line("activate"));
+            assert_eq!(refused.trim(), row["activate_blocked_text"], "{driven}");
+            assert!(refused.contains("Accept it again first"), "{refused}");
+        }
+        // Nobody directs its NPC, and the muster says so. So it stops no lock either.
+        let read = muster(&mut tw, fx.commander, op.0);
+        assert_eq!(read["slots"]["rows"][0]["filled_by"], "ai_npc", "{driven}");
+        ok(&mut tw, fx.driver, &line("accept"));
+        ok(&mut tw, fx.driver, &line("activate"));
+        drain(&mut tw);
+        let row = seat_row(&mut tw, fx.driver);
+        assert_eq!(stands(&row), ("driving", [false, false, true]), "{driven}");
+        assert_eq!(granted(&tw, fx.ace, fx.atlas, "pilot"), vec!["movement"]);
+    }
+}
+
+/// **A locked roster keeps the seats that were driven when it was locked**, also over a restart:
+/// whoever drove one takes it up again. No other seat opens, and nobody drives one whose account has
+/// another station there, which is what the lock made sure of.
+#[test]
+fn a_seat_that_was_driven_at_the_lock_is_taken_up_again() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    // Another one at the same station, which nobody had taken by then.
+    offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    restart(&mut tw, &audit, |_| {});
+
+    let line = |verb: &str| format!("+seat/{verb} {}/1", op.0);
+    let read = |tw: &mut TestWorld| {
+        let rows = seats(tw, fx.driver).0;
+        let mut rows = rows.into_iter();
+        let mut next = || rows.next().expect("two seats");
+        let (mine, other) = (next(), next());
+        assert_eq!(stands(&other), ("open", [false; 3]));
+        assert_eq!(
+            other["accept_blocked_text"],
+            "That operation's roster is locked; no further seat can be taken on it."
+        );
+        mine
+    };
+    assert_eq!(stands(&read(&mut tw)), ("open", [true, false, false]));
+    let refused = err(&mut tw, fx.driver, &line("activate"));
+    assert!(refused.contains("Accept it again first"), "{refused}");
+
+    // Meanwhile a character of the driver's account has sat down at the other unit.
+    let pilot = |verb: &str| format!("@spatial/{verb} #{}=pilot", fx.locust.0);
+    ok(&mut tw, GOD, &pilot("unassign"));
+    ok(
+        &mut tw,
+        GOD,
+        &format!("{},#{}", pilot("assign"), fx.driver.0),
+    );
+    let row = read(&mut tw);
+    assert_eq!(stands(&row), ("open", [false; 3]));
+    let refused = err(&mut tw, fx.driver, &line("accept"));
+    assert!(
+        refused.contains("your account has another station"),
+        "{refused}"
+    );
+    assert_eq!(refused.trim(), row["accept_blocked_text"]);
+    ok(&mut tw, GOD, &pilot("unassign"));
+
+    ok(&mut tw, fx.driver, &line("accept"));
+    ok(&mut tw, fx.driver, &line("activate"));
+    drain(&mut tw);
+    assert_eq!(stands(&read(&mut tw)), ("driving", [false, false, true]));
+}
+
+/// **Of two seats at one station the lock keeps the one that was driven.** Whoever had taken the
+/// other cannot follow its driver into the roster, also not after a restart.
+#[test]
+fn a_lock_keeps_the_seat_that_was_driven_and_not_another_at_its_station() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept"]);
+    offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    let line = |verb: &str, id: u64| format!("+seat/{verb} {}/{id}", op.0);
+    ok(&mut tw, fx.commander, &line("accept", 2));
+    ok(&mut tw, fx.commander, &line("activate", 2));
+    drain(&mut tw);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    disconnect(&mut tw, fx.commander, 2);
+    drain(&mut tw);
+    tw.connect(fx.commander);
+
+    let shut = "That operation's roster is locked; no further seat can be taken on it.";
+    let row = seat_row_of(&mut tw, fx.driver, 1);
+    assert_eq!(stands(&row), ("yours", [false; 3]));
+    assert_eq!(row["activate_blocked_text"], shut);
+    let refused = err(&mut tw, fx.driver, &line("activate", 1));
+    assert_eq!(refused.trim(), shut);
+    ok(&mut tw, fx.commander, &line("activate", 2));
+    drain(&mut tw);
+
+    restart(&mut tw, &audit, |_| {});
+    let refused = err(&mut tw, fx.driver, &line("accept", 1));
+    assert_eq!(refused.trim(), shut);
+    let row = seat_row_of(&mut tw, fx.commander, 2);
+    assert_eq!(stands(&row), ("open", [true, false, false]));
+}
+
+/// **After a restart nobody takes two seats of a locked roster**: the other one is left for whoever
+/// drove it.
+#[test]
+fn the_first_to_come_back_does_not_take_every_seat_of_a_locked_roster() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    offer(&mut tw, &fx, op, fx.locust, fx.duce, "movement");
+    let line = |verb: &str, id: u64| format!("+seat/{verb} {}/{id}", op.0);
+    ok(&mut tw, fx.commander, &line("accept", 2));
+    ok(&mut tw, fx.commander, &line("activate", 2));
+    drain(&mut tw);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    restart(&mut tw, &audit, |_| {});
+
+    ok(&mut tw, fx.driver, &line("accept", 1));
+    let row = seat_row_of(&mut tw, fx.driver, 2);
+    assert_eq!(stands(&row), ("open", [false; 3]));
+    let refused = err(&mut tw, fx.driver, &line("accept", 2));
+    assert!(
+        refused.contains("your account has another station"),
+        "{refused}"
+    );
+    assert_eq!(refused.trim(), row["accept_blocked_text"]);
+    for (who, seat) in [(fx.driver, 1), (fx.commander, 2)] {
+        if who == fx.commander {
+            ok(&mut tw, who, &line("accept", seat));
+        }
+        ok(&mut tw, who, &line("activate", seat));
+        drain(&mut tw);
+        let row = seat_row_of(&mut tw, who, seat);
+        assert_eq!(stands(&row), ("driving", [false, false, true]));
+    }
+}
+
+/// A lock that is set after a restart, while nobody has the seat, shuts it. Both verbs say that: to
+/// accept it again first would be refused too.
+#[test]
+fn a_lock_after_a_restart_shuts_a_forgotten_seat() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    restart(&mut tw, &audit, |_| {});
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    for verb in ["accept", "activate"] {
+        let refused = err(&mut tw, fx.driver, &format!("+seat/{verb} {}/1", op.0));
+        assert!(refused.contains("no further seat"), "{verb}: {refused}");
+    }
+}
+
+/// **An offer stands 28 IC days, and lapses. The seat that somebody drives stays until they leave
+/// it**, also when its operation is over: its row is the only place that says they can.
+#[test]
+fn a_lapsed_offer_is_gone_and_a_driven_seat_is_not() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = operation(&mut tw, &fx);
+    let driven = offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    offer(&mut tw, &fx, op, fx.locust, fx.duce, "movement");
+    let driven = format!("{}/{}", op.0, driven.0);
+    ok(&mut tw, fx.driver, &format!("+seat/accept {driven}"));
+    ok(&mut tw, fx.driver, &format!("+seat/activate {driven}"));
+    drain(&mut tw);
+
+    // 27 IC days later both still stand.
+    let later = tw.world().now() + 27 * 86_400;
+    tw.set_now(later);
+    assert_eq!(seats(&mut tw, fx.driver).0.len(), 2);
+    let later = later + 86_400;
+    tw.set_now(later);
+    fire(&mut tw);
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("driving", [false, false, true]));
+    assert!(ok(&mut tw, fx.driver, "+seat/list").contains("You are driving it."));
+    assert_eq!(seats(&mut tw, fx.commander).0, Vec::<Value>::new());
+
+    ok(&mut tw, GOD, &format!("@op/resolve {}=abort", op.0));
+    let row = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&row), ("driving", [false, false, true]));
+    ok(&mut tw, fx.driver, "+seat/leave");
+    assert_eq!(seats(&mut tw, fx.driver).0, Vec::<Value>::new());
+}
+
+/// **Two flags say less than their command, and only the command says the rest.** Asked for without
+/// a word, the first would tell when a hidden unit arrives, and the second who plays whom.
+#[test]
+fn a_flag_tells_neither_where_a_unit_is_nor_who_plays_whom() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = operation(&mut tw, &fx);
+    let elsewhere = tw
+        .world_mut()
+        .create(ObjKind::Room, "Elsewhere", GOD, None)
+        .unwrap();
+    let line = format!(
+        "+seat/offer {}/#{}/pilot=#{},movement,to:#{},area:#{}",
+        op.0, fx.atlas.0, fx.ace.0, fx.driver.0, elsewhere.0
+    );
+    ok(&mut tw, fx.commander, &line);
+    ok(&mut tw, fx.driver, &format!("+seat/accept {}/1", op.0));
+    let away = seat_row(&mut tw, fx.driver);
+    assert_eq!(stands(&away), ("yours", [false, true, false]));
+    err(&mut tw, fx.driver, &format!("+seat/activate {}/1", op.0));
+    tw.world_mut().move_to(fx.atlas, elsewhere).unwrap();
+    assert_eq!(seat_row(&mut tw, fx.driver), away);
+
+    // The two pilots are two characters of one account.
+    let alt = tw.spawn_player("Alt");
+    tw.world_mut().move_to(alt, fx.field).unwrap();
+    let account = fx.oracle.0.lock().unwrap()[&fx.bystander];
+    fx.oracle.0.lock().unwrap().insert(alt, account);
+    ok(
+        &mut tw,
+        GOD,
+        &format!("@op/withdraw {}=#{}", op.0, fx.atlas.0),
+    );
+    let jeep = tw
+        .world_mut()
+        .create(ObjKind::Thing, "Jeep", fx.commander, Some(fx.field))
+        .unwrap();
+    bind(&mut tw, jeep, "sim.participant");
+    for line in [
+        format!("@spatial/place/domain #{}=0", jeep.0),
+        format!("@spatial/station #{}=pilot,pilot,channels:movement", jeep.0),
+        format!("@spatial/unassign #{}=pilot", fx.locust.0),
+        format!("@spatial/assign #{}=pilot,#{}", fx.locust.0, fx.bystander.0),
+        format!("@spatial/assign #{}=pilot,#{}", jeep.0, alt.0),
+        format!("@op/join {}=#{}", op.0, jeep.0),
+    ] {
+        ok(&mut tw, GOD, &line);
+    }
+    let read = muster(&mut tw, fx.commander, op.0);
+    assert_eq!(read["can_lock"], true, "{read}");
+    let refused = err(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    assert!(refused.contains("one account"), "{refused}");
+}
+
+/// **The muster has the units that its reader commands**, and is nothing at all to somebody who may
+/// not read the plan. A lock shuts every seat, and is told to whoever is offered one.
+#[test]
+fn the_muster_is_of_the_readers_own_units() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = operation(&mut tw, &fx);
+    name_defender(&mut tw, &fx, op, fx.bystander);
+    offer(&mut tw, &fx, op, fx.atlas, fx.ace, "movement");
+    let line = format!("@spatial/unassign #{}=pilot", fx.locust.0);
+    ok(&mut tw, GOD, &line);
+    let unit = |id: ObjId, name: &str| json!({ "id": id.to_string(), "name": name });
+    assert_eq!(
+        muster(&mut tw, fx.commander, op.0),
+        json!({
+            "operation_id": op.0,
+            "is_locked": false,
+            "vacancies": 1,
+            "slots": { "total": 2, "truncated": false, "rows": [
+                { "unit": unit(fx.atlas, "Atlas"), "station": "pilot", "filled_by": "ai_npc" },
+                { "unit": unit(fx.locust, "Locust"), "station": "pilot", "filled_by": "vacant" },
+            ] },
+            "can_lock": true,
+            "lock_blocked_text": null,
+        })
+    );
+    // A named defender reads the plan, and not one unit of the other side's.
+    let theirs = muster(&mut tw, fx.bystander, op.0);
+    assert_eq!(theirs["slots"]["total"], 0);
+    assert_eq!(
+        (&theirs["vacancies"], &theirs["can_lock"]),
+        (&json!(0), &json!(false))
+    );
+    // The driver reads the notice alone. There is no operation 99.
+    assert_eq!(muster(&mut tw, fx.driver, op.0), Value::Null);
+    assert_eq!(muster(&mut tw, fx.commander, 99), Value::Null);
+    let bare = ask(&mut tw, fx.commander, json!({ "sections": ["muster"] })).expect("it");
+    assert_eq!(bare["muster"], Value::Null);
+
+    let (_, before) = seats(&mut tw, fx.driver);
+    ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+    assert_eq!(muster(&mut tw, fx.commander, op.0)["is_locked"], true);
+    let (rows, after) = seats(&mut tw, fx.driver);
+    assert_eq!(stands(&rows[0]), ("open", [false; 3]));
+    assert_ne!(before, after);
+}
+
+/// **A muster is of 64 stations at most, of those that its reader commands.** Another's ship with as
+/// many does not push the reader's own out.
+#[test]
+fn a_full_ship_of_somebody_else_does_not_fill_the_readers_muster() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = operation_bare(&mut tw, &fx);
+    let hulk = tw
+        .world_mut()
+        .create(ObjKind::Thing, "Hulk", fx.bystander, Some(fx.field))
+        .unwrap();
+    bind(&mut tw, hulk, "sim.participant");
+    ok(&mut tw, GOD, &format!("@spatial/place/domain {hulk}=0"));
+    for n in 0..mush_campaign::MAX_MUSTER_SLOTS {
+        let line = format!("@spatial/station {hulk}=s{n},gunner,channels:fire");
+        ok(&mut tw, GOD, &line);
+    }
+    for unit in [hulk, fx.atlas] {
+        ok(&mut tw, GOD, &format!("@op/join {}={unit}", op.0));
+    }
+    let mine = &muster(&mut tw, fx.commander, op.0)["slots"];
+    assert_eq!(mine["rows"][0]["unit"]["name"], "Atlas");
+    assert_eq!(
+        (&mine["total"], &mine["truncated"]),
+        (&json!(1), &json!(false))
+    );
+    let shown = ok(&mut tw, fx.commander, &format!("+muster {}", op.0));
+    assert!(shown.contains("  Atlas `pilot`"), "{shown}");
+    let all = &muster(&mut tw, GOD, op.0)["slots"];
+    assert_eq!(
+        (&all["total"], &all["truncated"]),
+        (&json!(65), &json!(true))
+    );
+}
+
+/// Builds one case of [`every_seat_gate_answers_as_its_command_does`] and says who reads it, and
+/// which operation's muster.
+type Case = fn(&mut TestWorld, &Fx, &TestAudit) -> (ObjId, OperationId);
+
+/// An operation with one seat, offered to the driver.
+fn offered(tw: &mut TestWorld, fx: &Fx) -> OperationId {
+    let op = operation(tw, fx);
+    offer(tw, fx, op, fx.atlas, fx.ace, "movement");
+    op
+}
+
+/// [`offered`], and the driver has done each of `verbs` with it.
+fn taken(tw: &mut TestWorld, fx: &Fx, verbs: &[&str]) -> OperationId {
+    let op = offered(tw, fx);
+    for verb in verbs {
+        ok(tw, fx.driver, &format!("+seat/{verb} {}/1", op.0));
+        drain(tw);
+    }
+    op
+}
+
+/// Who reads, a refusal that one of their gates must hold, and the world.
+const CASES: [(&str, &str, Case); 16] = [
+    (
+        "the driver of an open seat",
+        "driving no seat",
+        |tw, fx, _| (fx.driver, offered(tw, fx)),
+    ),
+    ("the commander", "driving no seat", |tw, fx, _| {
+        (fx.commander, offered(tw, fx))
+    }),
+    ("whoever took it", "No such seat.", |tw, fx, _| {
+        (fx.driver, taken(tw, fx, &["accept"]))
+    }),
+    ("somebody else", "No such seat.", |tw, fx, _| {
+        (fx.commander, taken(tw, fx, &["accept"]))
+    }),
+    ("whoever drives it", "already driving that", |tw, fx, _| {
+        (fx.driver, taken(tw, fx, &["accept", "activate"]))
+    }),
+    (
+        "somebody else than drives it",
+        "No such seat.",
+        |tw, fx, _| (fx.commander, taken(tw, fx, &["accept", "activate"])),
+    ),
+    (
+        "whoever drives another",
+        "driving another seat",
+        |tw, fx, _| {
+            let op = taken(tw, fx, &["accept", "activate"]);
+            offer(tw, fx, op, fx.locust, fx.duce, "movement");
+            (fx.driver, op)
+        },
+    ),
+    (
+        "whoever took it, after a restart",
+        "Accept it again",
+        |tw, fx, audit| {
+            let op = taken(tw, fx, &["accept"]);
+            restart(tw, audit, |_| {});
+            (fx.driver, op)
+        },
+    ),
+    (
+        "whoever drove it, after a lost connection",
+        "driving no seat",
+        |tw, fx, _| {
+            let op = taken(tw, fx, &["accept", "activate"]);
+            disconnect(tw, fx.driver, 3);
+            drain(tw);
+            tw.connect(fx.driver);
+            (fx.driver, op)
+        },
+    ),
+    (
+        "whoever drove it at the lock, after a restart",
+        "Accept it again",
+        |tw, fx, audit| {
+            let op = taken(tw, fx, &["accept", "activate"]);
+            ok(tw, fx.commander, &format!("+muster/lock {}", op.0));
+            restart(tw, audit, |_| {});
+            (fx.driver, op)
+        },
+    ),
+    ("a locked roster", "roster is locked", |tw, fx, _| {
+        let op = offered(tw, fx);
+        ok(tw, fx.commander, &format!("+muster/lock {}", op.0));
+        (fx.driver, op)
+    }),
+    (
+        "somebody without an account",
+        "no account on record",
+        |tw, fx, _| {
+            let op = offered(tw, fx);
+            fx.oracle.0.lock().expect("the map").remove(&fx.driver);
+            (fx.driver, op)
+        },
+    ),
+    (
+        "terms that no longer hash",
+        "no longer match",
+        |tw, fx, audit| {
+            let op = offered(tw, fx);
+            restart(tw, audit, |kv| {
+                let key = mush_campaign::seat_offer_key(op, SeatOfferId(1));
+                let entries = kv.get_mut("campaign").expect("the documents");
+                let offer = entries.iter_mut().find(|(k, _)| *k == key);
+                offer.expect("the offer").1["scope"]["mission_order"] = json!("something else");
+            });
+            (fx.driver, op)
+        },
+    ),
+    ("a unit that an arena holds", "deployed", |tw, fx, _| {
+        let op = taken(tw, fx, &["accept", "activate"]);
+        let mark = mush_sim::DeployedMark::new(42, "arena");
+        mush_sim::deployed::mark(tw.world_mut(), fx.atlas, mark);
+        (fx.driver, op)
+    }),
+    (
+        "a unit of somebody else's",
+        "outside your command",
+        |tw, fx, _| {
+            let op = offered(tw, fx);
+            let unit = tw
+                .world_mut()
+                .create(ObjKind::Thing, "Jeep", fx.bystander, Some(fx.field));
+            ok(tw, GOD, &format!("@op/join {}={}", op.0, unit.expect("it")));
+            (fx.commander, op)
+        },
+    ),
+    (
+        "an operation that is over",
+        "No such operation.",
+        |tw, fx, _| {
+            let op = offered(tw, fx);
+            ok(tw, GOD, &format!("@op/resolve {}=abort", op.0));
+            for _ in 0..6 {
+                fire(tw);
+                drain(tw);
+            }
+            (fx.commander, op)
+        },
+    ),
+];
+
+/// Every `can_` of a seat and of the muster is what its command does in the same world, and the text
+/// beside a false one is the line that the command refuses with. Each is seen both open and shut.
+/// **`can_leave` is the exception in the row of a seat that the reader does not drive:**
+/// `+seat/leave` names none, and leaves the one that they do.
+#[test]
+fn every_seat_gate_answers_as_its_command_does() {
+    let world = |case: Case| {
+        let audit = Arc::new(TestAudit::default());
+        let (mut tw, fx) = scene(audit.clone());
+        let (reader, op) = case(&mut tw, &fx, &audit);
+        (tw, reader, op)
+    };
+    let mut seen = BTreeSet::new();
+    for (name, refusal, case) in CASES {
+        let (mut tw, reader, op) = world(case);
+        let mut gates = Vec::new();
+        let mut add = |of: &Value, act: &str, command: String| {
+            let can = of[format!("can_{act}")].as_bool().expect("a gate");
+            let text = of[format!("{act}_blocked_text")].clone();
+            assert_eq!(can, text.is_null(), "{name}: {act}: {text}");
+            gates.push((act.to_owned(), can, text, command));
+        };
+        for row in seats(&mut tw, reader).0 {
+            let id = format!("{}/{}", row["operation_id"], row["seat_id"]);
+            add(&row, "accept", format!("+seat/accept {id}"));
+            add(&row, "activate", format!("+seat/activate {id}"));
+            add(&row, "leave", "+seat/leave".to_owned());
+        }
+        let read = muster(&mut tw, reader, op.0);
+        if !read.is_null() {
+            add(&read, "lock", format!("+muster/lock {}", op.0));
+        }
+        let held = |(_, _, text, _): &(String, bool, Value, String)| {
+            text.as_str().is_some_and(|text| text.contains(refusal))
+        };
+        assert!(gates.iter().any(held), "{name}: {gates:?}");
+        for (act, can, text, command) in gates {
+            seen.insert((act.clone(), can));
+            if text == "You are driving another seat." {
+                continue;
+            }
+            let (mut tw, reader, _) = world(case);
+            let (did, answer) = run(&mut tw, reader, &command);
+            // Whose the seats of the roster are only the act asks: here one is taken and not driven.
+            if act == "lock" && answer.contains("The account oracle cannot answer") {
+                assert!(can && name.contains("else"), "{name}: {answer}");
+                continue;
+            }
+            assert_eq!(did, can, "{name}: {act}, {command}: {answer}");
+            if let Some(text) = text.as_str() {
+                assert_eq!(answer.trim(), text, "{name}: {act}");
+            }
+        }
+    }
+    let both = ["accept", "activate", "leave", "lock"]
+        .into_iter()
+        .flat_map(|act| [(act.to_owned(), false), (act.to_owned(), true)]);
+    assert_eq!(seen, both.collect());
+}
+
+/// `panel.changed` counts `campaign/seats` for whoever has other seats after a write, and for nobody
+/// else.
+#[test]
+fn a_seat_is_told_to_whoever_reads_it() {
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = operation(&mut tw, &fx);
+    let people = [
+        ("commander", fx.commander),
+        ("driver", fx.driver),
+        ("bystander", fx.bystander),
+    ];
+    type Act<'a> = &'a dyn Fn(&mut TestWorld);
+    let say = |who: ObjId, line: String| {
+        move |tw: &mut TestWorld| {
+            tw.run(who, &line);
+            drain(tw);
+        }
+    };
+    let seat = |who: ObjId, verb: &str| say(who, format!("+seat/{verb} {}/1", op.0));
+    let story: [(&str, Act<'_>, &str); 14] = [
+        (
+            "a seat is offered",
+            &|tw| {
+                offer(tw, &fx, op, fx.atlas, fx.ace, "movement");
+            },
+            "commander driver",
+        ),
+        ("the bystander tries it", &seat(fx.bystander, "accept"), ""),
+        ("the driver declines", &seat(fx.driver, "decline"), ""),
+        (
+            "and takes it",
+            &seat(fx.driver, "accept"),
+            "commander driver",
+        ),
+        (
+            "the commander tries it",
+            &seat(fx.commander, "activate"),
+            "",
+        ),
+        ("time passes", &fire, ""),
+        // To the commander it is as taken as before.
+        (
+            "the driver activates it",
+            &seat(fx.driver, "activate"),
+            "driver",
+        ),
+        ("and again", &seat(fx.driver, "activate"), ""),
+        ("time passes again", &fire, ""),
+        (
+            "the driver leaves",
+            &say(fx.driver, "+seat/leave".into()),
+            "commander driver",
+        ),
+        (
+            "another seat is offered",
+            &|tw| {
+                offer(tw, &fx, op, fx.locust, fx.duce, "movement");
+            },
+            "commander driver",
+        ),
+        (
+            "the operation is hidden",
+            &say(
+                fx.commander,
+                format!("@op/terms {}/visibility=covert", op.0),
+            ),
+            "driver",
+        ),
+        (
+            "and shown",
+            &say(
+                fx.commander,
+                format!("@op/terms {}/visibility=public", op.0),
+            ),
+            "driver",
+        ),
+        (
+            "it is over",
+            &|tw| {
+                ok(tw, GOD, &format!("@op/resolve {}=abort", op.0));
+                for _ in 0..6 {
+                    fire(tw);
+                }
+            },
+            "commander driver",
+        ),
+    ];
+    for (what, act, told) in story {
+        let before = people.map(|(_, who)| seats(&mut tw, who));
+        act(&mut tw);
+        for ((name, who), old) in people.into_iter().zip(before) {
+            let new = seats(&mut tw, who);
+            let expected = told.split_whitespace().any(|one| one == name);
+            assert_eq!(old.1 != new.1, expected, "{what}: {name}: {new:?}");
+            assert_eq!(old.0 != new.0, expected, "{what}: {name}: {new:?}");
+        }
+    }
+}
+
+/// **The end of a driven seat is told to whoever drove it**, also when its row stood for the drive
+/// alone: its offer has lapsed, or its operation is over.
+#[test]
+fn the_end_of_a_driven_seat_is_told_to_its_driver() {
+    type End = fn(&mut TestWorld, &Fx, OperationId);
+    let ends: [(&str, End); 3] = [
+        ("they leave it", |tw, fx, _| {
+            ok(tw, fx.driver, "+seat/leave");
+        }),
+        ("the commander revokes it", |tw, fx, op| {
+            ok(tw, fx.commander, &format!("@seat/revoke {}/1", op.0));
+        }),
+        ("its operation is over", |tw, _, op| {
+            ok(tw, GOD, &format!("@op/resolve {}=abort", op.0));
+            for _ in 0..6 {
+                fire(tw);
+            }
+        }),
+    ];
+    for (what, end) in ends {
+        let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+        let op = taken(&mut tw, &fx, &["accept", "activate"]);
+        let lapsed = tw.world().now() + mush_campaign::SEAT_OFFER_TTL_SECS;
+        tw.set_now(lapsed);
+        let (rows, before) = seats(&mut tw, fx.driver);
+        assert_eq!(rows[0]["state"], "driving", "{what}");
+        end(&mut tw, &fx, op);
+        let (rows, after) = seats(&mut tw, fx.driver);
+        assert_eq!(rows, Vec::<Value>::new(), "{what}");
+        assert_ne!(before, after, "{what}");
+    }
+}
+
+// ===========================================================================
+// A captain's own ship (doc 53 Q-53-36)
+// ===========================================================================
+
+/// The rule for these tests: the captain of a unit is the player aboard.
+fn player_aboard(w: &mush_core::World, unit: ObjId) -> Option<ObjId> {
+    let is_player = |id: &ObjId| w.get(*id).is_some_and(|o| o.kind == ObjKind::Player);
+    w.contents_of(unit).iter().copied().find(is_player)
+}
+
+/// **A captain commits the ship that they command and do not own**, reads her in the muster, and
+/// offers a seat on her. Whoever is her captain next reads the plan and can take her out, and the
+/// one before them cannot any more.
+#[test]
+fn a_captain_commits_their_ship_and_the_next_one_withdraws_her() {
+    let (mut tw, fx) = scene_with(
+        mush_campaign::CampaignModule::new()
+            .with_seat_audit(Arc::new(TestAudit::default()))
+            .with_captain(player_aboard),
+    );
+    let ship = tw
+        .world_mut()
+        .create(ObjKind::Thing, "Salt Moth", GOD, Some(fx.field))
+        .unwrap();
+    bind(&mut tw, ship, "sim.participant");
+    for line in [
+        format!("@spatial/place/domain #{}=0", ship.0),
+        format!("@spatial/station #{}=helm,helm,channels:movement", ship.0),
+    ] {
+        ok(&mut tw, GOD, &line);
+    }
+    ok(&mut tw, fx.bystander, "@op/declare hold the refinery");
+    let op = OperationId(1);
+    let join = format!("@op/join 1=#{}", ship.0);
+    let withdraw = format!("@op/withdraw 1=#{}", ship.0);
+    // She is not theirs yet.
+    err(&mut tw, fx.bystander, &join);
+    tw.world_mut().move_to(fx.bystander, ship).unwrap();
+    ok(&mut tw, fx.bystander, &join);
+    assert!(
+        camp(&tw)
+            .operation(op)
+            .unwrap()
+            .runtime
+            .holds(mush_campaign::UnitRef(ship))
+    );
+    let read = muster(&mut tw, fx.bystander, 1);
+    assert_eq!(read["slots"]["rows"][0]["unit"]["name"], "Salt Moth");
+    assert_eq!(
+        (&read["slots"]["total"], &read["can_lock"]),
+        (&json!(1), &json!(true))
+    );
+    // The NPC of a seat must be one that the captain controls.
+    let mate = tw
+        .world_mut()
+        .create(ObjKind::Npc, "Mate", fx.bystander, Some(fx.field))
+        .unwrap();
+    let seat = |npc: ObjId| format!("+seat/offer 1/#{}/helm=#{},movement", ship.0, npc.0);
+    err(&mut tw, fx.bystander, &seat(fx.ace));
+    ok(&mut tw, fx.bystander, &seat(mate));
+
+    // To anybody else the operation does not exist.
+    let operations = |tw: &mut TestWorld, who: ObjId| {
+        let frame = ask(tw, who, json!({ "sections": ["operations"] })).expect("it");
+        frame["operations"]["rows"]
+            .as_array()
+            .expect("a list")
+            .clone()
+    };
+    assert_eq!(operations(&mut tw, fx.driver), Vec::<Value>::new());
+    err(&mut tw, fx.driver, &withdraw);
+    tw.world_mut().move_to(fx.bystander, fx.field).unwrap();
+    tw.world_mut().move_to(fx.driver, ship).unwrap();
+    let rows = operations(&mut tw, fx.driver);
+    assert_eq!(
+        (&rows[0]["lens"], &rows[0]["units"][0]["name"]),
+        (&json!("plan"), &json!("Salt Moth"))
+    );
+    assert_eq!(muster(&mut tw, fx.driver, 1)["slots"]["total"], 1);
+    // The declarer still reads their plan, and nothing more of a ship that is not theirs.
+    assert_eq!(operations(&mut tw, fx.bystander)[0]["units"], json!([]));
+    assert_eq!(muster(&mut tw, fx.bystander, 1)["slots"]["total"], 0);
+    ok(&mut tw, fx.driver, &withdraw);
+    assert_eq!(operations(&mut tw, fx.driver), Vec::<Value>::new());
 }

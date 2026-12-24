@@ -150,6 +150,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("space_threat_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("yard_sched_quote", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("yard_sched_alloys", string.Empty));
+                BookFeed.AssertShows(hud, emitted, "structural_alloys");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("yard_sched_plan", string.Empty));
 
                 CollectionAssert.AreEqual(
@@ -159,7 +160,6 @@ namespace TacSim.Tests
                         "+ship",
                         "+ship/plan stickney",
                         "+yard/quote tv_escort",
-                        "+market/depth tacsim:structural_alloys",
                         "+ship/plan stickney"
                     },
                     emitted);

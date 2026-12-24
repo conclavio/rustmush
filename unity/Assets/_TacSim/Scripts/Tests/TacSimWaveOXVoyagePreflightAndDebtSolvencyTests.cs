@@ -61,11 +61,8 @@ namespace TacSim.Tests
             "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30"
         };
 
-        private static readonly string[] DebtEchoLines =
-        {
-            "#19 1,000.00cr to Ceres Port (due) — +debts/pay 19",
-            "#42 3,000.00cr to Co-op Trust (delinquent) — +debts/pay 42"
-        };
+        private static JsonNode Debts => BookFeed.List(
+            BookFeed.Debt(19, 100000, "Ceres Port"), BookFeed.Debt(42, 300000, "Co-op Trust", "delinquent"), BookFeed.Debt(50, 777, "Ceres Port", canPay: false));
 
         [Test]
         public void Parsers_PreflightClearsNothingAndDelinquentFirstDebtSolvency()
@@ -89,7 +86,7 @@ namespace TacSim.Tests
             Assert.AreEqual("plan_required", fueled.Status);
             Assert.AreEqual("Run +ship/plan", fueled.StatusLabel);
 
-            var debts = TacSimEconomyParsers.ParseDebtLines(DebtEchoLines, out _);
+            var debts = TacSimMarketBooks.DebtsOf(Debts).FindAll(debt => debt.IsPaidByHand);
             var solvency = TacSimEconomyParsers.BuildDebtSolvencyPlan(debts, trade);
             Assert.AreEqual("delinquent_urgent", solvency.Status);
             Assert.AreEqual(1, solvency.DelinquentCount);
@@ -114,7 +111,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.History, DebtEchoLines);
+                BookFeed.Give(panels, TradeTerminalTab.History, ("obligations", Debts));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, DamagedBayLines);
                 panels.SetProfitAdvisorOpen(true);
                 panels.SetPreflightTargetForTests("stickney");
@@ -134,7 +131,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("solvency_refresh", string.Empty));
-                Assert.AreEqual("+debts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
 
                 int beforePay = emitted.Count;
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("solvency_pay_priority", string.Empty));

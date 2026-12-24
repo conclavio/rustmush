@@ -5259,6 +5259,15 @@ async fn r9a_paid_manufacture_survives_restart_and_installs_once() {
     );
     assert_eq!(pool(&mut rig.tw, f.vault, "relay_blank"), 7);
     assert_eq!(pool(&mut rig.tw, f.vault, "instrument_boards"), 0);
+    // A second claim is refused before anything is proposed or submitted.
+    let again = run(
+        &mut rig,
+        who,
+        &format!("+relaypair/claim {order}={}", lot.0),
+    )
+    .await;
+    assert!(again.contains("claimed already"), "{again}");
+    assert!(drain_players(&mut rig).await.is_empty());
     restart(&mut rig, |tw| {
         tw.engine()
             .action_state()

@@ -10,6 +10,7 @@
         "bond_minor": null,
         "bond_text": null,
         "can_take": false,
+        "for_operation": null,
         "is_negotiable": true,
         "job": "#801",
         "kind": "passage",

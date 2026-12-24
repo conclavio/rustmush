@@ -166,10 +166,18 @@ impl Slot {
     /// The section's number. One that is not there has not changed, and its number is 0. The header
     /// of an answer may leave out the feed's name.
     fn number_in(&self, revisions: &Value) -> u64 {
-        let told = revisions.get(format!("{}/{}", self.feed, self.section));
-        told.or_else(|| revisions.get(self.section))
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
+        let number = |section: &str| {
+            let told = revisions.get(format!("{}/{section}", self.feed));
+            let told = told.or_else(|| revisions.get(section));
+            told.and_then(Value::as_u64).unwrap_or(0)
+        };
+        // The balance is in the header of `port.trade` and no section of its own. A window that shows
+        // the wallet shows the ship's gauges with it. Both numbers only go up, and so does their sum.
+        if self.feed == PORT_TRADE_FEED && self.section == "ship" {
+            number("ship") + number("balance")
+        } else {
+            number(self.section)
+        }
     }
 }
 
@@ -260,27 +268,30 @@ impl PortFeedStore {
         }
     }
 
-    /// The answer to request `id`: a frame, or the server's line of refusal.
-    pub fn answer(&mut self, id: u64, event: &OutputEvent) {
+    /// The answer to request `id`: a frame, or the server's line of refusal. True for a frame that it
+    /// has taken.
+    pub fn answer(&mut self, id: u64, event: &OutputEvent) -> bool {
         let Some(at) = self.asks.iter().position(|ask| ask.id == id) else {
-            return;
+            return false;
         };
         let ask = &self.asks[at];
         let frame = match event {
             OutputEvent::Sys(text) => {
-                return self.fail(id, &Trouble::Refused(clean(&text.to_plain_text())));
+                self.fail(id, &Trouble::Refused(clean(&text.to_plain_text())));
+                return false;
             }
             OutputEvent::Panel { data, .. } if data["schema"]["id"] == ask.feed => data,
-            _ => return,
+            _ => return false,
         };
         if frame["schema"]["version"] != version_of(ask.feed) {
             // The TUI runs in the gateway, and a new connection gets the newest one.
             let text = "This connection is older than the game. Connect again to read this.";
-            return self.fail(id, &Trouble::Refused(text.to_owned()));
+            self.fail(id, &Trouble::Refused(text.to_owned()));
+            return false;
         }
         let off = frame["enabled"] == false;
         if !off && frame["params"] != ask.request().params {
-            return;
+            return false;
         }
         let ask = self.asks.remove(at);
         let frame = Arc::new(frame.clone());
@@ -305,6 +316,7 @@ impl PortFeedStore {
                 }),
             };
         }
+        !off
     }
 
     /// A `panel.changed` frame: ask again for what is on the screen, and mark the rest old.
@@ -824,15 +836,18 @@ mod tests {
         assert!(!data(&server, "port.trade", "ship").old);
         let screen = server.screen();
         let id = server.asked[0].id;
+        let mut late = server.frames["port.trade"].clone();
+        late["ship"]["hull_name"] = json!("Copperfinch");
         for event in [
-            panel("port.trade", server.frames["port.trade"].clone()),
+            panel("port.trade", late),
             OutputEvent::Sys(RichText::plain(TOO_FAST)),
         ] {
             let event = Box::new(event);
             server.deliver(&OutputEvent::Reply { id, event });
         }
-        // Half of `port.trade` would empty the market for everything that reads the whole feed.
-        assert_eq!(server.app.panels().get("port.trade"), None);
+        // The voyage bar goes by the last answer that was taken.
+        let ship = &server.app.panels().get("port.trade").unwrap()["ship"];
+        assert_eq!(ship["hull_name"], "Salt Moth");
         assert_eq!(server.screen(), screen);
     }
 

@@ -715,27 +715,19 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
 const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+market/jobs",
-    "+market/history",
-    "+market/depth",
-    "+market/mine",
-    "+market/orders",
-    "+market/list",
     "+works",
     "+yard",
     "+core",
     "+core/offers",
     "+bay",
-    "+debts",
     "+ship/orders",
     "+ship/hold",
-    "+credit",
     "+license",
     "+salvage/jobs",
     "+sortie/crew",
     "+sortie/contract",
     "+sortie/condition",
     "+coop/statement",
-    "+locker",
     "+operation",
     "+stations",
     "+enduser",
@@ -934,7 +926,8 @@ mod tests {
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
         assert!(is_background_ui_query("+works"));
-        assert!(is_background_ui_query("+market/history tacsim:metals"));
+        assert!(is_background_ui_query("+market/jobs haul"));
+        assert!(!is_background_ui_query("+market/history tacsim:metals"));
         assert!(is_background_ui_query("+party"));
         assert!(!is_background_ui_query("+party/create Red Wing"));
         assert!(!is_background_ui_query("+haul/deliver 1 go"));

@@ -15,14 +15,15 @@
 //! a post-hoc BUILD ticket for the record; a player's request activates through
 //! `mush_atlas::hydrate::activate`, pending review.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mush_atlas::hydrate::{self, ProposeRequest, ProposeScope, ProposeSource, Requested};
 use mush_atlas::place::PlaceRef;
+use mush_atlas::record::NeighborhoodRec;
 use mush_atlas::{AtlasState, Finding, Polygon2, RecordKey, Theme, ValidateContext, ValidateScope};
-use mush_content::{ContentState, Pack, PackKind, Step};
+use mush_content::{Applied, ContentState, Pack, PackKind, Plan, RawEntry, Step};
 use mush_core::{CanonicalId, Ctx, Deferred, Effect, ModuleOp, ModuleWrite, ObjId, World};
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
@@ -267,6 +268,17 @@ impl ProposalStatus {
         }
     }
 
+    /// Why it failed or needs work.
+    #[must_use]
+    pub fn message(&self) -> Option<&str> {
+        match self {
+            ProposalStatus::NeedsWork { message } | ProposalStatus::Failed { message, .. } => {
+                Some(message)
+            }
+            _ => None,
+        }
+    }
+
     /// Whether the proposal is still being worked.
     #[must_use]
     pub fn open(&self) -> bool {
@@ -508,12 +520,16 @@ fn open_eviction_key(rec: &ProposalRec, now: i64) -> Option<(u8, u8, i64, u64)> 
     Some((tier, staff_rank, rec.updated, rec.id))
 }
 
-/// Evict stale open proposals (`now - updated >= STALE_PROPOSAL_TTL_SECS`) from
-/// `proposals` and return the removed records.
+/// Whether the next proposal that anybody makes drops this one.
+fn is_stale(rec: &ProposalRec, now: i64) -> bool {
+    rec.status.open() && now.saturating_sub(rec.updated) >= STALE_PROPOSAL_TTL_SECS
+}
+
+/// Evict stale open proposals ([`is_stale`]) from `proposals` and return the removed records.
 fn prune_stale_open_map(proposals: &mut BTreeMap<u64, ProposalRec>, now: i64) -> Vec<ProposalRec> {
     let stale_ids: Vec<u64> = proposals
         .values()
-        .filter(|r| r.status.open() && now.saturating_sub(r.updated) >= STALE_PROPOSAL_TTL_SECS)
+        .filter(|r| is_stale(r, now))
         .map(|r| r.id)
         .collect();
     let mut removed = Vec::with_capacity(stale_ids.len());
@@ -552,8 +568,11 @@ fn prune_open_to_capacity_map(
 
 /// Prune excess terminal (`Withdrawn` / `Applied`) proposals from `proposals`
 /// down to at most `max_retained`, evicting `Withdrawn` before `Applied` and
-/// oldest `updated` first. Returns the pruned proposal ids.
-fn prune_terminal_map(proposals: &mut BTreeMap<u64, ProposalRec>, max_retained: usize) -> Vec<u64> {
+/// oldest `updated` first. Returns the pruned proposals.
+fn prune_terminal_map(
+    proposals: &mut BTreeMap<u64, ProposalRec>,
+    max_retained: usize,
+) -> Vec<ProposalRec> {
     let mut prunable: Vec<(u8, i64, u64)> = proposals
         .values()
         .filter_map(|r| {
@@ -572,9 +591,7 @@ fn prune_terminal_map(proposals: &mut BTreeMap<u64, ProposalRec>, max_retained: 
     let excess = prunable.len().saturating_sub(max_retained);
     let mut evicted = Vec::with_capacity(excess);
     for (_, _, id) in prunable.into_iter().take(excess) {
-        if proposals.remove(&id).is_some() {
-            evicted.push(id);
-        }
+        evicted.extend(proposals.remove(&id));
     }
     evicted
 }
@@ -657,12 +674,12 @@ pub(crate) fn hydrate_boot_full(kv: &[(SmolStr, serde_json::Value)]) -> BootProp
             }
         }
     }
-    for id in prune_terminal_map(&mut proposals, MAX_RETAINED_TERMINAL_PROPOSALS) {
-        dropped.push(proposal_key(id));
+    for rec in prune_terminal_map(&mut proposals, MAX_RETAINED_TERMINAL_PROPOSALS) {
+        dropped.push(proposal_key(rec.id));
     }
     if proposals.len() > MAX_PROPOSALS {
-        for id in prune_terminal_map(&mut proposals, 0) {
-            dropped.push(proposal_key(id));
+        for rec in prune_terminal_map(&mut proposals, 0) {
+            dropped.push(proposal_key(rec.id));
         }
     }
     if proposals.len() > MAX_PROPOSALS {
@@ -722,7 +739,11 @@ pub fn hydrate_boot(
 // ---------------------------------------------------------------------------
 
 fn state<'a>(ctx: &'a Ctx<'_>) -> Result<&'a WorldgenState, String> {
-    ctx.state::<WorldgenState>()
+    world_state(ctx.w)
+}
+
+fn world_state(w: &World) -> Result<&WorldgenState, String> {
+    w.module_state::<WorldgenState>()
         .ok_or_else(|| "The worldgen module is not composed on this server.".to_string())
 }
 
@@ -738,7 +759,7 @@ fn state_mut<'a>(ctx: &'a mut Ctx<'_>) -> Result<&'a mut WorldgenState, String> 
         .ok_or_else(|| "The worldgen module is not composed on this server.".to_string())
 }
 
-/// Write a proposal through.
+/// Write a proposal through, and tell its author.
 pub fn persist(ctx: &mut Ctx<'_>, rec: &ProposalRec) {
     match serde_json::to_value(rec) {
         Ok(value) => ctx.persist(ModuleOp {
@@ -750,6 +771,7 @@ pub fn persist(ctx: &mut Ctx<'_>, rec: &ProposalRec) {
         }),
         Err(error) => tracing::error!(%error, "worldgen: a proposal would not serialize"),
     }
+    crate::panel::mark_proposals(ctx.w, rec.author);
 }
 
 fn persist_meta(ctx: &mut Ctx<'_>) {
@@ -782,14 +804,15 @@ fn persist_meta(ctx: &mut Ctx<'_>) {
     }
 }
 
-fn del_proposal_keys(ctx: &mut Ctx<'_>, ids: &[u64]) {
-    for &id in ids {
+fn del_proposal_keys(ctx: &mut Ctx<'_>, evicted: &[ProposalRec]) {
+    for rec in evicted {
         ctx.persist(ModuleOp {
             ns: SmolStr::new_static(NS),
             op: ModuleWrite::Del {
-                key: proposal_key(id),
+                key: proposal_key(rec.id),
             },
         });
+        crate::panel::mark_proposals(ctx.w, rec.author);
     }
 }
 
@@ -804,15 +827,14 @@ fn finish_evicted_open(ctx: &mut Ctx<'_>, evicted: Vec<ProposalRec>) {
     if evicted.is_empty() {
         return;
     }
-    let ids: Vec<u64> = evicted.iter().map(|r| r.id).collect();
     if let Ok(st) = state_mut(ctx) {
-        for &id in &ids {
-            if let Some(token) = st.active_plan_runs.remove(&id) {
+        for rec in &evicted {
+            if let Some(token) = st.active_plan_runs.remove(&rec.id) {
                 cancel_run_token(token);
             }
         }
     }
-    del_proposal_keys(ctx, &ids);
+    del_proposal_keys(ctx, &evicted);
     for rec in &evicted {
         if let Some(req_id) = rec.request_id() {
             // Release any backing hydration request slot/footprint using staff
@@ -837,22 +859,66 @@ fn prune_open_for_capacity(ctx: &mut Ctx<'_>, now: i64, target_len: usize) {
     finish_evicted_open(ctx, evicted);
 }
 
-fn open_proposals_for(st: &WorldgenState, author: ObjId) -> usize {
+fn open_proposals_for(st: &WorldgenState, author: ObjId, now: i64) -> usize {
     st.proposals
         .values()
-        .filter(|p| p.author == author && p.status.open())
+        .filter(|p| p.author == author && p.status.open() && !is_stale(p, now))
         .count()
+}
+
+/// The proposals of `who`: those still being worked first, then the last touched.
+pub(crate) fn proposals_of(st: &WorldgenState, who: ObjId) -> Vec<&ProposalRec> {
+    let mut mine: Vec<&ProposalRec> = st.proposals.values().filter(|p| p.author == who).collect();
+    mine.sort_by_key(|p| (!p.status.open(), std::cmp::Reverse(p.updated)));
+    mine
 }
 
 fn check_player_create_gates(st: &WorldgenState, author: ObjId, now: i64) -> Result<(), String> {
     check_create_rate(st, author, now)?;
-    let open = open_proposals_for(st, author);
+    let open = open_proposals_for(st, author, now);
     if open >= MAX_OPEN_PROPOSALS_PER_PLAYER {
         return Err(format!(
             "You already have {open} open proposals (limit {MAX_OPEN_PROPOSALS_PER_PLAYER}). Finish (+build/go) or withdraw (+build/withdraw) one first."
         ));
     }
     Ok(())
+}
+
+/// Whether the book has room, once everything that [`create`] may drop is gone: what stays is a run
+/// that began within the hour.
+fn book_gate(st: &WorldgenState, now: i64) -> Result<(), String> {
+    let kept = (st.proposals.values())
+        .filter(|p| p.status.open() && open_eviction_key(p, now).is_none())
+        .count();
+    if kept >= MAX_PROPOSALS {
+        return Err("The proposal book is full; ask staff to clear old ones.".to_string());
+    }
+    Ok(())
+}
+
+/// **Whether `who` could place a request in `nb` now**, or the line with which [`place`] refuses.
+/// `stale` is [`stale_requests`], because the command drops those first.
+pub(crate) fn place_gate(
+    w: &World,
+    atlas: &AtlasState,
+    who: ObjId,
+    nb: &NeighborhoodRec,
+    stale: &BTreeSet<String>,
+) -> Result<(), String> {
+    let st = world_state(w)?;
+    if !mush_atlas::is_staff(w, who) {
+        check_player_create_gates(st, who, w.now())?;
+    }
+    hydrate::request_gate(w, atlas, who, nb, stale)?;
+    book_gate(st, w.now())
+}
+
+/// The requests that go with the proposals which the next [`place`] of anybody drops as stale.
+pub(crate) fn stale_requests(st: &WorldgenState, now: i64) -> BTreeSet<String> {
+    let stale = st.proposals.values().filter(|p| is_stale(p, now));
+    stale
+        .filter_map(|p| p.request_id().map(str::to_string))
+        .collect()
 }
 
 fn recent_times(history: &[i64], now: i64, window: i64) -> Vec<i64> {
@@ -946,11 +1012,9 @@ pub fn create(
             prune_open_for_capacity(ctx, now, MAX_PROPOSALS.saturating_sub(1));
         }
     }
+    book_gate(state(ctx)?, now)?;
     let rec = {
         let st = state_mut(ctx)?;
-        if st.proposals.len() >= MAX_PROPOSALS {
-            return Err("The proposal book is full; ask staff to clear old ones.".to_string());
-        }
         let id = st.next_proposal.max(1);
         st.next_proposal = id.saturating_add(1);
         let rec = ProposalRec {
@@ -1259,16 +1323,8 @@ pub fn snapshot_for(ctx: &Ctx<'_>, rec: &ProposalRec) -> Result<PlanSnapshot, St
 /// A message.
 pub fn start_run(ctx: &mut Ctx<'_>, id: u64) -> Result<ProposalRec, String> {
     let rec = get(ctx, id)?;
-    if !rec.status.open() {
-        return Err(format!("Proposal {id} is {}.", rec.status.label()));
-    }
-    let cap = state(ctx)?.plan.cap_usd;
-    if rec.cost_usd >= cap {
-        return Err(format!(
-            "Proposal {id} has spent its cap (${:.2} of ${cap:.2}); staff can raise it or start another.",
-            rec.cost_usd
-        ));
-    }
+    open_gate(&rec)?;
+    spend_gate(state(ctx)?, &rec)?;
     let rec = update(ctx, id, |r| {
         r.revision = r.revision.saturating_add(1);
         r.status = ProposalStatus::Planning;
@@ -1409,6 +1465,140 @@ pub fn on_outcome(ctx: &mut Ctx<'_>, outcome: PlanOutcome) {
     ctx.out.info(rec.author, line);
 }
 
+// The gates of `+build`. They take the record and no `Ctx`: each verb asks its gate first, and the
+// panel feed asks the same one. Who may read the record at all is [`authorize`]'s to say.
+
+fn open_gate(rec: &ProposalRec) -> Result<(), String> {
+    if rec.status.open() {
+        return Ok(());
+    }
+    Err(format!("Proposal {} is {}.", rec.id, rec.status.label()))
+}
+
+/// Whether the proposal has money left for another run.
+fn spend_gate(st: &WorldgenState, rec: &ProposalRec) -> Result<(), String> {
+    let cap = st.plan.cap_usd;
+    if rec.cost_usd < cap {
+        return Ok(());
+    }
+    Err(format!(
+        "Proposal {} has spent its cap (${:.2} of ${cap:.2}); staff can raise it or start another.",
+        rec.id, rec.cost_usd
+    ))
+}
+
+fn round_gate(rec: &ProposalRec) -> Result<(), String> {
+    if rec.feedback.len() < MAX_FEEDBACK {
+        return Ok(());
+    }
+    Err(format!(
+        "Proposal {} has had its {MAX_FEEDBACK} rounds of feedback; start another.",
+        rec.id
+    ))
+}
+
+/// Whether the author may steer it at all. `wait` is what to do while a run is under way.
+fn steer_gate(rec: &ProposalRec, wait: &str) -> Result<(), String> {
+    open_gate(rec)?;
+    let id = rec.id;
+    match rec.status {
+        ProposalStatus::Planning => Err(format!("Proposal {id} is being planned; {wait}.")),
+        ProposalStatus::Capped => Err(format!(
+            "Proposal {id} has spent its cap; staff can raise it or start another."
+        )),
+        ProposalStatus::Failed {
+            retryable: false, ..
+        } => Err(format!(
+            "Proposal {id} failed permanently and cannot be retried."
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Whether question `n` can be answered now, and whether that counts as a round of feedback.
+pub(crate) fn answer_gate(st: &WorldgenState, rec: &ProposalRec, n: u32) -> Result<bool, String> {
+    steer_gate(rec, "answer when it asks")?;
+    let Some(existing_q) = rec.questions.iter().find(|q| q.n == n) else {
+        return Err(format!("Proposal {} has no question {n}.", rec.id));
+    };
+    let already_answered = existing_q.answer.is_some();
+    let will_rerun = rec.unanswered() == 0 || (!already_answered && rec.unanswered() == 1);
+    // Re-answering an already-answered question (or answering outside
+    // `NeedsAnswers`) when all questions are answered would trigger a new
+    // planning run just like feedback; enforce `MAX_FEEDBACK` so `+build/answer`
+    // cannot bypass the feedback round cap (P2-MOD-87).
+    let counts_as_feedback =
+        will_rerun && (already_answered || rec.status != ProposalStatus::NeedsAnswers);
+    if counts_as_feedback {
+        round_gate(rec)?;
+    }
+    if will_rerun {
+        spend_gate(st, rec)?;
+    }
+    Ok(counts_as_feedback)
+}
+
+pub(crate) fn feedback_gate(st: &WorldgenState, rec: &ProposalRec) -> Result<(), String> {
+    steer_gate(rec, "wait for it")?;
+    round_gate(rec)?;
+    spend_gate(st, rec)
+}
+
+pub(crate) fn withdraw_gate(w: &World, rec: &ProposalRec, actor: ObjId) -> Result<(), String> {
+    open_gate(rec)?;
+    if rec.author != actor || mush_atlas::is_staff(w, actor) {
+        return Ok(());
+    }
+    let st = world_state(w)?;
+    let recent_wd = (st.withdraw_history.get(&actor))
+        .map(|wd| recent_times(wd, w.now(), PROPOSAL_WINDOW_SECS).len())
+        .unwrap_or_default();
+    if recent_wd >= MAX_WITHDRAWS_PER_PLAYER_WINDOW {
+        return Err(format!(
+            "You have withdrawn {recent_wd} proposals in the last hour (limit {MAX_WITHDRAWS_PER_PLAYER_WINDOW}). Wait before withdrawing another, or ask staff."
+        ));
+    }
+    Ok(())
+}
+
+/// The pack that [`go`] would build, when the proposal is ready and `actor` may build it. Whether
+/// the ground still takes it is found out by [`go`] alone.
+pub(crate) fn build_gate<'a>(
+    w: &World,
+    rec: &'a ProposalRec,
+    actor: ObjId,
+) -> Result<&'a Pack, String> {
+    let id = rec.id;
+    if rec.status != ProposalStatus::Ready {
+        return Err(format!(
+            "Proposal {id} is {}; only a ready proposal is built.",
+            rec.status.label()
+        ));
+    }
+    let pack = rec
+        .pack
+        .as_ref()
+        .ok_or_else(|| format!("Proposal {id} carries no pack."))?;
+    if rec.request_id().is_some() {
+        return Ok(pack);
+    }
+    if !rec.staff {
+        return Err(
+            "Only staff apply a proposal live; a player's site goes through a request.".to_string(),
+        );
+    }
+    if !mush_atlas::is_staff(w, actor) {
+        // S8.4 (14a #4): `rec.staff` is provenance — who prepared the plan
+        // and under what authority — never a lasting grant. The one applying
+        // must hold staff authority *now*; the record stays `Ready` for a
+        // builder who does, or for this author once re-promoted.
+        return Err(format!(
+            "Proposal {id} was prepared with staff authority you no longer hold; a builder who has it can take it, or it can go through a request."
+        ));
+    }
+    Ok(pack)
+}
+
 /// `+build/answer <id>/<n>=<text>`: record an answer; when none is left open,
 /// run again.
 ///
@@ -1424,58 +1614,10 @@ pub fn answer(
 ) -> Result<String, String> {
     let rec = get(ctx, id)?;
     authorize(ctx, &rec, actor)?;
-    if !rec.status.open() {
-        return Err(format!("Proposal {id} is {}.", rec.status.label()));
-    }
-    if rec.status == ProposalStatus::Planning {
-        return Err(format!(
-            "Proposal {id} is being planned; answer when it asks."
-        ));
-    }
-    if rec.status == ProposalStatus::Capped {
-        return Err(format!(
-            "Proposal {id} has spent its cap; staff can raise it or start another."
-        ));
-    }
-    if matches!(
-        rec.status,
-        ProposalStatus::Failed {
-            retryable: false,
-            ..
-        }
-    ) {
-        return Err(format!(
-            "Proposal {id} failed permanently and cannot be retried."
-        ));
-    }
+    let counts_as_feedback = answer_gate(state(ctx)?, &rec, n)?;
     let text = text.trim();
     if text.is_empty() || text.len() > MAX_ANSWER_BYTES {
         return Err(format!("An answer is 1 to {MAX_ANSWER_BYTES} bytes."));
-    }
-    let Some(existing_q) = rec.questions.iter().find(|q| q.n == n) else {
-        return Err(format!("Proposal {id} has no question {n}."));
-    };
-    let already_answered = existing_q.answer.is_some();
-    let will_rerun = rec.unanswered() == 0 || (!already_answered && rec.unanswered() == 1);
-    // Re-answering an already-answered question (or answering outside
-    // `NeedsAnswers`) when all questions are answered would trigger a new
-    // planning run just like feedback; enforce `MAX_FEEDBACK` so `+build/answer`
-    // cannot bypass the feedback round cap (P2-MOD-87).
-    let counts_as_feedback =
-        will_rerun && (already_answered || rec.status != ProposalStatus::NeedsAnswers);
-    if counts_as_feedback && rec.feedback.len() >= MAX_FEEDBACK {
-        return Err(format!(
-            "Proposal {id} has had its {MAX_FEEDBACK} rounds of feedback; start another."
-        ));
-    }
-    if will_rerun {
-        let cap = state(ctx)?.plan.cap_usd;
-        if rec.cost_usd >= cap {
-            return Err(format!(
-                "Proposal {id} has spent its cap (${:.2} of ${cap:.2}); staff can raise it or start another.",
-                rec.cost_usd
-            ));
-        }
     }
     let text = text.to_string();
     let feedback_note = counts_as_feedback.then(|| format!("Q{n}: {text}"));
@@ -1506,43 +1648,10 @@ pub fn answer(
 pub fn feedback(ctx: &mut Ctx<'_>, id: u64, actor: ObjId, text: &str) -> Result<String, String> {
     let rec = get(ctx, id)?;
     authorize(ctx, &rec, actor)?;
-    if !rec.status.open() {
-        return Err(format!("Proposal {id} is {}.", rec.status.label()));
-    }
-    if rec.status == ProposalStatus::Planning {
-        return Err(format!("Proposal {id} is being planned; wait for it."));
-    }
-    if rec.status == ProposalStatus::Capped {
-        return Err(format!(
-            "Proposal {id} has spent its cap; staff can raise it or start another."
-        ));
-    }
-    if matches!(
-        rec.status,
-        ProposalStatus::Failed {
-            retryable: false,
-            ..
-        }
-    ) {
-        return Err(format!(
-            "Proposal {id} failed permanently and cannot be retried."
-        ));
-    }
+    feedback_gate(state(ctx)?, &rec)?;
     let text = text.trim();
     if text.is_empty() || text.len() > MAX_ANSWER_BYTES {
         return Err(format!("Feedback is 1 to {MAX_ANSWER_BYTES} bytes."));
-    }
-    if rec.feedback.len() >= MAX_FEEDBACK {
-        return Err(format!(
-            "Proposal {id} has had its {MAX_FEEDBACK} rounds of feedback; start another."
-        ));
-    }
-    let cap = state(ctx)?.plan.cap_usd;
-    if rec.cost_usd >= cap {
-        return Err(format!(
-            "Proposal {id} has spent its cap (${:.2} of ${cap:.2}); staff can raise it or start another.",
-            rec.cost_usd
-        ));
     }
     let text = text.to_string();
     update(ctx, id, move |r| r.feedback.push(text))?;
@@ -1558,23 +1667,9 @@ pub fn feedback(ctx: &mut Ctx<'_>, id: u64, actor: ObjId, text: &str) -> Result<
 pub fn withdraw(ctx: &mut Ctx<'_>, id: u64, actor: ObjId) -> Result<String, String> {
     let rec = get(ctx, id)?;
     authorize(ctx, &rec, actor)?;
-    if !rec.status.open() {
-        return Err(format!("Proposal {id} is {}.", rec.status.label()));
-    }
+    withdraw_gate(ctx.w, &rec, actor)?;
     let now = ctx.w.now();
     let is_staff = mush_atlas::is_staff(ctx.w, actor);
-    if !is_staff && rec.author == actor {
-        let st = state(ctx)?;
-        if let Some(wd) = st.withdraw_history.get(&actor) {
-            let recent_wd = recent_times(wd, now, PROPOSAL_WINDOW_SECS);
-            if recent_wd.len() >= MAX_WITHDRAWS_PER_PLAYER_WINDOW {
-                return Err(format!(
-                    "You have withdrawn {} proposals in the last hour (limit {MAX_WITHDRAWS_PER_PLAYER_WINDOW}). Wait before withdrawing another, or ask staff.",
-                    recent_wd.len()
-                ));
-            }
-        }
-    }
     // STRAG-M9: bump revision and signal the cancellation token so any in-flight
     // or queued off-loop LLM planning job stops immediately without spending more
     // rounds or budget.
@@ -1626,16 +1721,7 @@ fn authorize(ctx: &Ctx<'_>, rec: &ProposalRec, actor: ObjId) -> Result<(), Strin
 pub fn go(ctx: &mut Ctx<'_>, id: u64, actor: ObjId) -> Result<String, String> {
     let rec = get(ctx, id)?;
     authorize(ctx, &rec, actor)?;
-    if rec.status != ProposalStatus::Ready {
-        return Err(format!(
-            "Proposal {id} is {}; only a ready proposal is built.",
-            rec.status.label()
-        ));
-    }
-    let pack = rec
-        .pack
-        .clone()
-        .ok_or_else(|| format!("Proposal {id} carries no pack."))?;
+    let pack = build_gate(ctx.w, &rec, actor)?.clone();
     // Re-validate against the world as it stands now: the run's context was a
     // snapshot, and the ground may have moved.
     {
@@ -1674,15 +1760,7 @@ pub fn go(ctx: &mut Ctx<'_>, id: u64, actor: ObjId) -> Result<String, String> {
             made.site,
             made.job.map(|j| format!(" (job {j})")).unwrap_or_default()
         )
-    } else if rec.staff && !mush_atlas::is_staff(ctx.w, actor) {
-        // S8.4 (14a #4): `rec.staff` is provenance — who prepared the plan
-        // and under what authority — never a lasting grant. The one applying
-        // must hold staff authority *now*; the record stays `Ready` for a
-        // builder who does, or for this author once re-promoted.
-        return Err(format!(
-            "Proposal {id} was prepared with staff authority you no longer hold; a builder who has it can take it, or it can go through a request."
-        ));
-    } else if rec.staff {
+    } else {
         let (applied, report) =
             mush_content::module::apply_pack(ctx, &pack).map_err(|e| e.to_string())?;
         if let Some(anomaly) = &report.anomaly {
@@ -1702,10 +1780,6 @@ pub fn go(ctx: &mut Ctx<'_>, id: u64, actor: ObjId) -> Result<String, String> {
             job.map(|j| format!("; ticket {j} filed for the record"))
                 .unwrap_or_default()
         )
-    } else {
-        return Err(
-            "Only staff apply a proposal live; a player's site goes through a request.".to_string(),
-        );
     };
     update(ctx, id, |r| {
         r.status = ProposalStatus::Applied {
@@ -1720,6 +1794,16 @@ pub fn go(ctx: &mut Ctx<'_>, id: u64, actor: ObjId) -> Result<String, String> {
     }
     prune_proposals(ctx, MAX_RETAINED_TERMINAL_PROPOSALS);
     Ok(line)
+}
+
+/// The neighborhood that `who` stands in.
+pub(crate) fn neighborhood_here<'a>(
+    w: &World,
+    atlas: &'a AtlasState,
+    who: ObjId,
+) -> Option<&'a NeighborhoodRec> {
+    let room = w.get(who).and_then(|o| o.location)?;
+    atlas.records.neighborhood_of_room(room)
 }
 
 /// `+build/place <kind> [<where>]=<prose>`: reserve the ground and start planning.
@@ -1768,14 +1852,9 @@ pub fn place(
                 }
                 None => return Err(format!("No place called {name:?}.")),
             },
-            None => {
-                let here = ctx.w.get(actor).and_then(|o| o.location);
-                here.and_then(|room| atlas.records.neighborhood_of_room(room))
-                    .map(|n| n.key.clone())
-                    .ok_or_else(|| {
-                        "You are on no neighborhood; name one to build in.".to_string()
-                    })?
-            }
+            None => neighborhood_here(ctx.w, atlas, actor)
+                .map(|n| n.key.clone())
+                .ok_or_else(|| "You are on no neighborhood; name one to build in.".to_string())?,
         }
     };
     let now = ctx.w.now();
@@ -1907,6 +1986,19 @@ pub fn propose_hook(ctx: &mut Ctx<'_>, req: ProposeRequest) -> Result<String, St
 // Views
 // ---------------------------------------------------------------------------
 
+/// What an entry of a pack is called, in the words of whoever wrote the pack.
+pub(crate) fn entry_name(entry: &RawEntry) -> Option<&str> {
+    entry.def().get("name").and_then(|n| n.as_str())
+}
+
+/// What `pack` would change of the one that stands under its id, and that one. None when it is new.
+pub(crate) fn pack_changes<'a>(w: &'a World, pack: &Pack) -> Option<(&'a Applied, Plan)> {
+    let content = w.module_state::<ContentState>()?;
+    let previous = content.latches.applied(pack.manifest().id())?;
+    let plan = mush_content::plan(pack, Some(previous)).ok()?;
+    Some((previous, plan))
+}
+
 /// `+build/show <id>`.
 #[must_use]
 pub fn show_lines(ctx: &Ctx<'_>, rec: &ProposalRec) -> Vec<String> {
@@ -1932,9 +2024,7 @@ pub fn show_lines(ctx: &Ctx<'_>, rec: &ProposalRec) -> Vec<String> {
             lines.push(format!("  request {id}: a {kind} — {prose}"));
         }
     }
-    if let ProposalStatus::NeedsWork { message } | ProposalStatus::Failed { message, .. } =
-        &rec.status
-    {
+    if let Some(message) = rec.status.message() {
         lines.push(format!("  {message}"));
     }
     if let Some(pack) = &rec.pack {
@@ -1954,19 +2044,13 @@ pub fn show_lines(ctx: &Ctx<'_>, rec: &ProposalRec) -> Vec<String> {
                 .join(", ")
         ));
         for (id, entry) in pack.entries() {
-            let name = entry
-                .def()
-                .get("name")
-                .and_then(|n| n.as_str())
+            let name = entry_name(entry)
                 .map(|n| format!(" — {n}"))
                 .unwrap_or_default();
             lines.push(format!("    {id} ({}){name}", entry.kind()));
         }
         // The diff against the latch, when the pack is a new version of one.
-        if let Some(content) = ctx.state::<ContentState>()
-            && let Some(previous) = content.latches.applied(pack.manifest().id())
-            && let Ok(plan) = mush_content::plan(pack, Some(previous))
-        {
+        if let Some((previous, plan)) = pack_changes(ctx.w, pack) {
             lines.push(format!(
                 "  against {}@{}: {} create, {} update, {} retire, {} unchanged",
                 previous.pack(),
@@ -2027,12 +2111,7 @@ pub fn show_lines(ctx: &Ctx<'_>, rec: &ProposalRec) -> Vec<String> {
 pub fn status_lines(ctx: &Ctx<'_>, actor: ObjId) -> Vec<String> {
     let mut lines = Vec::new();
     if let Ok(st) = state(ctx) {
-        let mut mine: Vec<&ProposalRec> = st
-            .proposals
-            .values()
-            .filter(|p| p.author == actor)
-            .collect();
-        mine.sort_by_key(|p| (!p.status.open(), std::cmp::Reverse(p.updated)));
+        let mine = proposals_of(st, actor);
         if mine.is_empty() {
             lines.push("No proposals of yours.".to_string());
         } else {

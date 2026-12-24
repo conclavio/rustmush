@@ -15,7 +15,6 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#15",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       completed: [
         { key: GUIDED_TOUR_KEYS[0], title: "First Papers at the Registry" },
       ],
@@ -305,21 +304,20 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
 
   it("updates header crest and resets abandon confirmation when switching multi-quest NPC tabs, and supports permanent decline in Quest Log Available tab", async () => {
     const quests = new QuestsStore();
-    quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#18",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       active: [
         {
           key: "side.in_progress",
@@ -1417,7 +1415,6 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#99",
       room_name: "Bridge",
-      room_markers: [],
       active: [],
       available: [],
       completed: [
@@ -1498,7 +1495,6 @@ describe("QuestDialogModal guided corridor tour roadmap", () => {
       schema: 1,
       room_id: "#99",
       room_name: "Bridge",
-      room_markers: [],
       active: [
         {
           key: GUIDED_TOUR_KEYS[1]!,

@@ -5,6 +5,8 @@
 //! `port_passage.json` and `port_passage_site.json` for a voyage before it is filed, `port_plan.json` and
 //! `port_plan_refused.json` for the answers to a plan that is checked or filed whole,
 //! `port_network_operator.json` for a reader who acts for the relays' operator,
+//! `port_network_foundry.json` for an official of the relay foundry who owns pairs and commands the
+//! relief cruiser,
 //! `port_network_faction.json` for the one faction that she names, and `port_operations_ticket.json` for
 //! the one ticket that a prospector names. The other files there are written by the feeds' own tests,
 //! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space,
@@ -16,9 +18,9 @@
 //! server renames, drops or gives another kind of value fails here first. Run with `TACSIM_BLESS=1` to rewrite the
 //! files from the live frames.
 //!
-//! **Seeds**: the holds' goods; the prospector's seat, their claim and the salvage they know of; the
-//! voice of the captain's faction and what the captain did for it, one order of theirs in flight, one
-//! they are under and a report to them. The rest is reached by commands.
+//! **Seeds**: the holds' goods; the pairs that the relay foundry made; the prospector's seat, their claim and the
+//! salvage they know of; the voice of the captain's faction and what the captain did for it, one order of theirs in
+//! flight, one they are under and a report to them. The rest is reached by commands.
 
 use super::*;
 use mush_propagation::{Envelope, EnvelopeState, PropagationStore};
@@ -222,6 +224,66 @@ fn network_business(rig: &mut Rig, captain: ObjId) -> ObjId {
     mate
 }
 
+/// An official of the relay foundry who stands there, and has what the foundry and the cruiser can show: a pair to
+/// collect, one with a half put up in the room, and one that fits the cruiser, whom they command.
+fn foundry_business(rig: &mut Rig) -> ObjId {
+    let wright = pilot(rig, "Wright", 305);
+    let f = tacsim::relay_foundry::current(rig.tw.world());
+    let f = f.expect("the foundry").clone();
+    let program = tacsim::relay_mobile::current(rig.tw.world());
+    let (hull, fleet) = program.map(|p| (p.hull, p.fleet)).expect("the program");
+    for (org, power) in [
+        (f.owner, "economy.account.post"),
+        (f.owner, "vault.withdraw"),
+        (fleet, "economy.account.post"),
+    ] {
+        let line = format!("@org/grant {wright}={org} {power}");
+        let out = say(rig, GOD, &line);
+        assert!(out.contains("Granted "), "{line}: {out}");
+    }
+    let out = say(
+        rig,
+        GOD,
+        &format!("@asset/assign {hull}={wright} Fleet command"),
+    );
+    assert!(out.contains("Assigned"), "{out}");
+    let orders = [0xd1_u64, 0xd2, 0xd3];
+    let receipts = orders.map(|order| {
+        let receipt = tacsim::relay_foundry::Receipt {
+            order,
+            lot: LotId(90_100 + order),
+            owner: mush_org::PrincipalId::Object(wright),
+            actor: wright,
+        };
+        (order, receipt)
+    });
+    let book = tacsim::relay_foundry::Fabrications {
+        facility: f.facility,
+        stocked: true,
+        receipts: receipts.into(),
+        blanks: BTreeMap::new(),
+    };
+    let books = handles(&rig.tw).families.relay_fabrications;
+    put(rig, &books, &f.facility, book);
+    teleport(&mut rig.tw, wright, f.place);
+    for order in &orders[1..] {
+        let out = say(rig, wright, &format!("+relaypair/collect {order:016x}"));
+        assert!(out.contains("titled halves"), "{out}");
+    }
+    let made = tacsim::relay_foundry::current(rig.tw.world()).expect("the foundry");
+    let [half, _] = made.machines[&orders[1]].halves;
+    let mast = mush_core::ObjKind::Thing;
+    let mast = rig
+        .tw
+        .world_mut()
+        .create(mast, "Gallery mast", wright, Some(f.place));
+    let mast = mast.expect("a mount");
+    let line = format!("+relaypair/install {half}={mast} org:{}", fleet.0);
+    let out = say(rig, wright, &line);
+    assert!(out.contains("installed at"), "{line}: {out}");
+    wright
+}
+
 /// Twenty of the captain's alloys posted at Stickney as one lot, which is sold only whole; the
 /// command that takes it down again.
 fn posted_lot(rig: &mut Rig, captain: ObjId, hold: mush_economy::VaultId) -> String {
@@ -319,8 +381,8 @@ fn port_feed_samples_match_the_live_frames() {
         digger,
         tacsim::port_operations_feed::PORT_OPERATIONS_FEED,
         json!({ "sections": [
-            "license", "rigs", "stations", "claims", "salvage", "open_fields", "active_fields",
-            "tickets", "notes",
+            "license", "end_user", "rigs", "stations", "claims", "salvage", "used_hulls",
+            "open_fields", "active_fields", "tickets", "notes",
         ] }),
     );
     let telemetry = &first(&operations, "/rigs")["telemetry"];
@@ -434,11 +496,12 @@ fn port_feed_samples_match_the_live_frames() {
 
     let every_network = json!({ "sections": [
         "relays", "envelopes", "factions", "my_memberships", "regions", "stances", "law_receipts",
+        "relay_foundry", "relay_fleet", "isidis_operation",
     ] });
     let mut pull = |feed, asked| support::pull_feed(&mut rig.tw, captain, feed, asked);
     let industry = pull(
         tacsim::port_industry_feed::PORT_INDUSTRY_FEED,
-        json!({ "sections": ["facilities", "recipes", "orders", "bay"] }),
+        json!({ "sections": ["facilities", "recipes", "orders", "bay", "core_shop"] }),
     );
     let network = pull(
         tacsim::port_network_feed::PORT_NETWORK_FEED,
@@ -570,6 +633,26 @@ fn port_feed_samples_match_the_live_frames() {
         tacsim::port_network_feed::PORT_NETWORK_FEED,
         json!({ "sections": ["relays"] }),
     );
+
+    // ---- An official of the relay foundry, who owns three pairs and commands the relief cruiser ----
+    let wright = foundry_business(&mut rig);
+    let foundry = support::pull_feed(
+        &mut rig.tw,
+        wright,
+        tacsim::port_network_feed::PORT_NETWORK_FEED,
+        json!({ "sections": ["relay_foundry", "relay_fleet"] }),
+    );
+    let can = |path: &str, key: &str| {
+        let rows = foundry
+            .pointer(path)
+            .and_then(|list| list["rows"].as_array());
+        let rows = rows.unwrap_or_else(|| panic!("{path}: {foundry}")).iter();
+        rows.map(|row| row[key].clone()).collect::<Vec<_>>()
+    };
+    let collect = can("/relay_foundry/pairs", "can_collect");
+    assert_eq!(collect, [json!(true), Value::Null, Value::Null]);
+    let refit = can("/relay_fleet/refits", "can_refit");
+    assert_eq!(refit, [json!(false), json!(true)]);
 
     // ---- Her passenger aboard and her sailing plan at work ----
     passengers::invite(&mut rig, captain, traveler, booking);
@@ -710,6 +793,16 @@ fn port_feed_samples_match_the_live_frames() {
             "port_network_operator.json",
             &operator_view,
             &["/relays/representation", "/relays/pairs/rows/0/endpoints"],
+        ),
+        (
+            "port_network_foundry.json",
+            &foundry,
+            &[
+                "/relay_foundry/blanks",
+                "/relay_foundry/pairs/rows/1/halves",
+                "/relay_foundry/mounts_here/rows",
+                "/relay_fleet/payments",
+            ],
         ),
     ] {
         hold_sample(name, frame, shown).expect("the sample");

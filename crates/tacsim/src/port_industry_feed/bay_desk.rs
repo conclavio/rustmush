@@ -38,7 +38,7 @@ pub(super) const DESK: [&str; 10] = [
 ];
 
 /// `can_<act>` and `<act>_blocked_text`.
-fn gate<T>(act: &str, answer: &Result<T, String>) -> Value {
+pub(super) fn gate<T>(act: &str, answer: &Result<T, String>) -> Value {
     json!({
         (format!("can_{act}")): answer.is_ok(),
         (format!("{act}_blocked_text")): answer.as_ref().err(),
@@ -325,7 +325,7 @@ pub(super) fn build_magazines_json(w: &World, store: &TacsimStore, hull: ObjId) 
         .map(|magazine| {
             let good = store
                 .goods()
-                .and_then(|goods| goods.munitions_for(magazine.ammunition));
+                .and_then(|goods| goods.munitions_for(magazine.ammunition?));
             json!({
                 "mount": magazine.mount,
                 "good": good.map(|good| good.id.as_str()),

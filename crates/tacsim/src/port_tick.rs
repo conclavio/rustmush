@@ -2216,6 +2216,7 @@ fn port_tick(ctx: &mut Ctx<'_>, _tag: &str, _scene: Option<SceneId>) {
     // Doc 50 cut OP.4: the tank farm's reading and the Freeport arm's posts.
     crate::stockpile::tick(ctx);
     crate::quest::tick(ctx);
+    crate::marks::push_changed(ctx);
     let Some(slot) = ctx.w.module_state_mut::<PortTickState>() else {
         return;
     };
@@ -2658,6 +2659,16 @@ pub enum PoolReadError {
     Corrupt,
 }
 
+/// Which books a question is answered from.
+#[derive(Clone, Copy)]
+pub(crate) enum Read {
+    /// The owner's own records, for a command, a feed and a mark.
+    Current,
+    /// The game's copies of them, for a conversation. It runs for the NPC module, which may not read
+    /// the owner's records.
+    Conversation,
+}
+
 /// **What the port's records are read through**: a command's or the tick's context, or the one a
 /// panel feed is pulled with. A rule written over it answers both, so what a feed says an order may
 /// do is what the command does with it.
@@ -2713,6 +2724,8 @@ pub trait Reads {
     ) -> Result<S::Output, mush_core::read_service::OwnerReadError>;
     /// Whether `observer` may perceive `subject`.
     fn perceives(&self, observer: ObjId, subject: ObjId) -> bool;
+    /// Whether `looker` finds `item` by looking at `holder`, a thing near them, as `look` has it.
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool;
 }
 
 impl Reads for Ctx<'_> {
@@ -2764,6 +2777,10 @@ impl Reads for Ctx<'_> {
     fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
         self.can_perceive(observer, subject)
     }
+
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        Ctx::look_shows(self, looker, holder, item)
+    }
 }
 
 impl Reads for mush_core::HookReadContext<'_> {
@@ -2814,6 +2831,10 @@ impl Reads for mush_core::HookReadContext<'_> {
 
     fn perceives(&self, observer: ObjId, subject: ObjId) -> bool {
         self.can_perceive(observer, subject)
+    }
+
+    fn look_shows(&self, looker: ObjId, holder: ObjId, item: ObjId) -> bool {
+        mush_core::HookReadContext::look_shows(self, looker, holder, item)
     }
 }
 

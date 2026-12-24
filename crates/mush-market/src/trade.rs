@@ -34,6 +34,7 @@ use mush_economy::{
     ContractState, Deliverable, EconomicClock, EconomicDeadline, EconomicVisibility, EconomyStore,
     EvidenceKind, Expiry, InstrumentId, OutcomeTerms, PayoutShare, Share, TypedCondition,
 };
+use mush_inventory::Reads;
 use mush_org::PrincipalId;
 use smol_str::SmolStr;
 
@@ -299,6 +300,91 @@ pub struct QuoteRequest {
     pub presence: crate::module::Presence,
 }
 
+/// **Whether `buyer` may be quoted `listing` at all**, whatever the quantity: [`quote`] asks this
+/// first, and a feed that shows an ask before the purchase asks it too. Whether the listing still
+/// has the goods and its hold is what a quote finds.
+///
+/// # Errors
+///
+/// [`MarketError`], as [`quote`]'s.
+pub fn may_quote(
+    w: &World,
+    buyer: ObjId,
+    listing: ListingId,
+    presence: crate::module::Presence,
+) -> Result<(), MarketError> {
+    quotable(w, buyer, listing, presence).map(drop)
+}
+
+/// The listing, when `actor` may be quoted it.
+fn quotable(
+    w: &World,
+    actor: ObjId,
+    listing: ListingId,
+    presence: crate::module::Presence,
+) -> Result<Listing, MarketError> {
+    let buyer = PrincipalId::Object(actor);
+    let store = w.module_state::<MarketStore>();
+    let Some(listing) = store.and_then(|s| s.listing(listing).cloned()) else {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    };
+    // The existence-hiding gate comes first, and it is the same answer a nonexistent
+    // listing gets.
+    if !may_view_listing(w, actor, &listing) {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    }
+    // Doc 18 cut IC8 (lead ruling L14): a standing bid buys and sells nothing, so it is
+    // never quoted — refused before any write (the lapsed-quote sweep of `quote` writes).
+    if listing.source.is_wanted() {
+        return Err(MarketError::bad(WANTED_IS_A_BID));
+    }
+    // Doc 48 cut EX.1a (Q-48-5, doc 48a A-14): a private offer is quoted to its one buyer
+    // and nobody else. Its seller and staff may see it; neither may take it up.
+    if listing.private_to.as_ref().is_some_and(|to| *to != buyer) {
+        return Err(MarketError::bad(crate::seller::PRIVATE_TO_OTHER));
+    }
+    if listing.is_personal() {
+        // A personal seller has no vendor row (Q-48-44). Their own listing is theirs to
+        // withdraw, not to buy; and a seller gone stops honouring it, as a retired vendor
+        // does.
+        if mush_economy::acts_for(w, actor, &listing.seller) {
+            return Err(MarketError::bad(
+                crate::seller::OWN_LISTING.replace("{listing}", &listing.id.0.to_string()),
+            ));
+        }
+        if !crate::seller::personal_trading(w, &listing) {
+            return Err(MarketError::bad(STALE_QUOTE));
+        }
+    } else {
+        let Some(vendor) = store.and_then(|s| s.vendor(listing.vendor)) else {
+            return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+        };
+        // A retired vendor and an organization DL-06 has stopped both refuse the same
+        // way — one `STALE_QUOTE`, one family (independent verify fold, M4).
+        if !vendor.is_trading() || !crate::api::org_may_trade(w, vendor.org) {
+            return Err(MarketError::bad(STALE_QUOTE));
+        }
+    }
+    // **The presence gate** (doc 18 §4.3, cut IC7): a governed venue says in its own
+    // words why the asker cannot trade there, and no quote is written. No gate is the
+    // pre-IC7 behaviour exactly.
+    if let Some(gate) = crate::module::venue_gate(w) {
+        gate.admit(w, actor, &listing.market, None, presence)
+            .map_err(|r| MarketError::bad(r.line))?;
+    }
+    // Doc 50 unit LW.1 (Q-50-65): the public board asks the law of the buyer too.
+    if let Ok(commodity) = mush_core::CanonicalId::new(listing.catalog.code.as_str()) {
+        crate::module::law_of_trade(
+            w,
+            &buyer,
+            &listing.market,
+            &commodity,
+            listing.private_to.is_some(),
+        )?;
+    }
+    Ok(listing)
+}
+
 /// **Issue a quote** (B6, B7, B8).
 ///
 /// A maker's budgets are checked **here**, before the quote is issued — never at
@@ -313,71 +399,7 @@ pub struct QuoteRequest {
 /// [`MarketError`]; render it with [`crate::refuse_market`].
 pub fn quote(ctx: &mut Ctx<'_>, req: &QuoteRequest) -> Result<QuoteId, MarketError> {
     let buyer = PrincipalId::Object(ctx.actor);
-    let Some(listing) = ctx
-        .w
-        .module_state::<MarketStore>()
-        .and_then(|s| s.listing(req.listing).cloned())
-    else {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    };
-    // The existence-hiding gate comes first, and it is the same answer a nonexistent
-    // listing gets.
-    if !may_view_listing(ctx.w, ctx.actor, &listing) {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    }
-    // Doc 18 cut IC8 (lead ruling L14): a standing bid buys and sells nothing, so it is
-    // never quoted — refused before any write (the lapsed-quote sweep below writes).
-    if listing.source.is_wanted() {
-        return Err(MarketError::bad(WANTED_IS_A_BID));
-    }
-    // Doc 48 cut EX.1a (Q-48-5, doc 48a A-14): a private offer is quoted to its one buyer
-    // and nobody else. Its seller and staff may see it; neither may take it up.
-    if listing.private_to.as_ref().is_some_and(|to| *to != buyer) {
-        return Err(MarketError::bad(crate::seller::PRIVATE_TO_OTHER));
-    }
-    if listing.is_personal() {
-        // A personal seller has no vendor row (Q-48-44). Their own listing is theirs to
-        // withdraw, not to buy; and a seller gone stops honouring it, as a retired vendor
-        // does.
-        if mush_economy::acts_for(ctx.w, ctx.actor, &listing.seller) {
-            return Err(MarketError::bad(
-                crate::seller::OWN_LISTING.replace("{listing}", &listing.id.0.to_string()),
-            ));
-        }
-        if !crate::seller::personal_trading(ctx.w, &listing) {
-            return Err(MarketError::bad(STALE_QUOTE));
-        }
-    } else {
-        let Some(vendor) = ctx
-            .w
-            .module_state::<MarketStore>()
-            .and_then(|s| s.vendor(listing.vendor).cloned())
-        else {
-            return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-        };
-        // A retired vendor and an organization DL-06 has stopped both refuse the same
-        // way — one `STALE_QUOTE`, one family (independent verify fold, M4).
-        if !vendor.is_trading() || !crate::api::org_may_trade(ctx.w, vendor.org) {
-            return Err(MarketError::bad(STALE_QUOTE));
-        }
-    }
-    // **The presence gate** (doc 18 §4.3, cut IC7): a governed venue says in its own
-    // words why the asker cannot trade there, and no quote is written. No gate is the
-    // pre-IC7 behaviour exactly.
-    if let Some(gate) = crate::module::venue_gate(ctx.w) {
-        gate.admit(ctx.w, ctx.actor, &listing.market, None, req.presence)
-            .map_err(|r| MarketError::bad(r.line))?;
-    }
-    // Doc 50 unit LW.1 (Q-50-65): the public board asks the law of the buyer too.
-    if let Ok(commodity) = mush_core::CanonicalId::new(listing.catalog.code.as_str()) {
-        crate::module::law_of_trade(
-            ctx.w,
-            &buyer,
-            &listing.market,
-            &commodity,
-            listing.private_to.is_some(),
-        )?;
-    }
+    let listing = quotable(ctx.w, ctx.actor, req.listing, req.presence)?;
     let Some(entry) = ctx
         .w
         .module_state::<MarketStore>()
@@ -2229,7 +2251,7 @@ pub struct BidSale {
 /// as the house's money is, so the same goods can never be sold a second time beside a
 /// frozen sale; a resolution settles (stamped, so no longer pending) or refunds
 /// (terminal, the bid restored).
-pub(crate) fn delivery_pending(ctx: &Ctx<'_>, q: &Quote) -> bool {
+pub(crate) fn delivery_pending(ctx: &impl Reads, q: &Quote) -> bool {
     let (Some(lot), Some(contract)) = (&q.lot, q.contract) else {
         return false;
     };
@@ -2237,7 +2259,7 @@ pub(crate) fn delivery_pending(ctx: &Ctx<'_>, q: &Quote) -> bool {
         return false;
     }
     let Some(state) = ctx
-        .w
+        .world()
         .module_state::<EconomyStore>()
         .and_then(|s| s.snapshot().contract(contract).map(|c| c.state))
     else {
@@ -2247,16 +2269,16 @@ pub(crate) fn delivery_pending(ctx: &Ctx<'_>, q: &Quote) -> bool {
         return false;
     }
     let disputed = matches!(state, ContractState::Disputed);
-    if !disputed && lot.draw_by.is_none_or(|by| ctx.w.now() > by) {
+    if !disputed && lot.draw_by.is_none_or(|by| ctx.world().now() > by) {
         return false;
     }
     let Some(marker) = lot.marker.as_ref() else {
         return true;
     };
-    let Some(families) = crate::module::lot_supply(ctx.w) else {
+    let Some(families) = crate::module::lot_supply(ctx.world()) else {
         return true;
     };
-    !matches!(ctx.action_state(&families.applied, marker), Ok(Some(_)))
+    !matches!(ctx.record(&families.applied, marker), Ok(Some(_)))
 }
 
 /// **Who buys through a standing bid** (doc 18 cut IC10; doc 48 cut EX.1a): a house's
@@ -2272,9 +2294,9 @@ enum BidBuyer {
 /// The bid's buyer, and whether the actor may sell into it: a [`trading_buyer`], whose personal
 /// bid is not the actor's own, and which, when private, names the actor (doc 48 cut EX.1a,
 /// Q-48-5).
-fn bid_buyer(ctx: &Ctx<'_>, listing: &Listing) -> Result<BidBuyer, MarketError> {
+fn bid_buyer(ctx: &impl Reads, actor: ObjId, listing: &Listing) -> Result<BidBuyer, MarketError> {
     if listing.is_personal() {
-        if mush_economy::acts_for(ctx.w, ctx.actor, &listing.seller) {
+        if mush_economy::acts_for(ctx.world(), actor, &listing.seller) {
             return Err(MarketError::bad(
                 crate::seller::OWN_LISTING.replace("{listing}", &listing.id.0.to_string()),
             ));
@@ -2282,12 +2304,12 @@ fn bid_buyer(ctx: &Ctx<'_>, listing: &Listing) -> Result<BidBuyer, MarketError> 
         if listing
             .private_to
             .as_ref()
-            .is_some_and(|to| *to != PrincipalId::Object(ctx.actor))
+            .is_some_and(|to| *to != PrincipalId::Object(actor))
         {
             return Err(MarketError::bad(crate::seller::PRIVATE_TO_OTHER));
         }
     }
-    trading_buyer(ctx.w, listing)
+    trading_buyer(ctx.world(), listing)
 }
 
 /// The bid's buyer, whoever sells into it: a house that trades, or a personal bidder who may
@@ -2428,7 +2450,7 @@ fn personal_bid_room(
 
 /// [`personal_bid_room`] with what lies there now, for a seller.
 fn personal_bid_fits(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     vault: mush_economy::VaultId,
     commodity: &mush_core::CanonicalId,
     quantity: u64,
@@ -2437,7 +2459,7 @@ fn personal_bid_fits(
         crate::lot::held_balance(ctx, mush_inventory::EndpointRef(vault), c)
             .map_err(|()| CapacityReadError)
     };
-    personal_bid_room(ctx.w, vault, commodity, quantity, &mut read_pool)
+    personal_bid_room(ctx.world(), vault, commodity, quantity, &mut read_pool)
 }
 
 /// A sale's refusal for want of room.
@@ -2487,7 +2509,7 @@ fn sale_name(quote: QuoteId, listing: ListingId, memo: Option<&SmolStr>) -> Smol
 ///
 /// [`SOURCE_UNREADABLE`] when the pool cannot be read — refused, never read as zero.
 fn held_for_sale(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     actor: ObjId,
     source: mush_inventory::EndpointRef,
     commodity: &mush_core::CanonicalId,
@@ -2495,7 +2517,7 @@ fn held_for_sale(
 ) -> Result<u64, MarketError> {
     // Doc 39 cut IN.11: an indivisible good is held as its free lots, never as a pool; doc 48
     // unit PL.8: those the bidding house takes.
-    if crate::module::sells_as_lots(ctx.w, commodity) {
+    if crate::module::sells_as_lots(ctx.world(), commodity) {
         let lots = sale_lots(ctx, actor, source, commodity, takes)?;
         return Ok(u64::try_from(lots.len()).unwrap_or(0));
     }
@@ -2504,7 +2526,7 @@ fn held_for_sale(
     };
     let seller = PrincipalId::Object(actor);
     let in_flight = ctx
-        .w
+        .world()
         .module_state::<MarketStore>()
         .map(|s| {
             s.quotes_of_seller(&seller)
@@ -2527,7 +2549,7 @@ fn held_for_sale(
 /// holding, and [`NOT_AS_HELD`] for a seller who holds lots of the good there but none the house
 /// takes, so the refusal says why rather than that nothing is held.
 fn held_as_taken(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     actor: ObjId,
     source: mush_inventory::EndpointRef,
     commodity: &mush_core::CanonicalId,
@@ -2543,11 +2565,11 @@ fn held_as_taken(
 /// **The house's rule on a lot's grade** (doc 48 unit PL.8): a port institution's bid asks the
 /// gate ([`crate::module::VenueGate::house_takes`]); any other bid takes every grade.
 fn house_rule<'g>(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     gate: Option<&'g std::sync::Arc<dyn crate::module::VenueGate>>,
     listing: &Listing,
 ) -> Option<&'g std::sync::Arc<dyn crate::module::VenueGate>> {
-    gate.filter(|g| g.port_seller(ctx.w, &listing.market, &listing.seller))
+    gate.filter(|g| g.port_seller(ctx.world(), &listing.market, &listing.seller))
 }
 
 /// **A sale of an indivisible good names one lot** (doc 39 cut IN.11).
@@ -2557,18 +2579,18 @@ pub const ONE_LOT_A_SALE: &str = "A part sells one at a time: sell 1.";
 /// by no lot hold (a listing, an order) and named by none of the seller's sales still in
 /// flight, in lot order. Doc 48 unit PL.8: of a grade the buyer `takes`.
 fn sale_lots(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     actor: ObjId,
     source: mush_inventory::EndpointRef,
     commodity: &mush_core::CanonicalId,
     takes: &dyn Fn(u8) -> bool,
 ) -> Result<Vec<mush_inventory::LotId>, MarketError> {
-    let Some(families) = crate::module::lot_supply(ctx.w) else {
+    let Some(families) = crate::module::lot_supply(ctx.world()) else {
         return Err(MarketError::bad(SOURCE_UNREADABLE));
     };
     let seller = PrincipalId::Object(actor);
     let flying: std::collections::BTreeSet<mush_inventory::LotId> = ctx
-        .w
+        .world()
         .module_state::<MarketStore>()
         .map(|s| {
             s.quotes_of_seller(&seller)
@@ -2589,7 +2611,7 @@ fn sale_lots(
                 // A hold the market's context cannot read is not read as one (the stock
                 // clerk's rule); the Deliver prepare refuses a held lot inside its transaction.
                 && ctx
-                    .action_state(&families.lot_holds, &lot.id())
+                    .record(&families.lot_holds, &lot.id())
                     .ok()
                     .flatten()
                     .is_none()
@@ -2645,21 +2667,21 @@ impl BidTake {
 ///
 /// [`MarketError`], exactly as [`sell_into_bid`] refuses at those steps.
 pub fn bid_take(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
+    actor: ObjId,
     listing: ListingId,
     source: Option<mush_inventory::EndpointRef>,
     presence: crate::module::Presence,
 ) -> Result<BidTake, MarketError> {
-    let actor = ctx.actor;
     // 1.
     let Some(listing) = ctx
-        .w
+        .world()
         .module_state::<MarketStore>()
         .and_then(|s| s.listing(listing).cloned())
     else {
         return Err(MarketError::NoStanding(NO_SUCH_LISTING));
     };
-    if !may_view_listing(ctx.w, actor, &listing) {
+    if !may_view_listing(ctx.world(), actor, &listing) {
         return Err(MarketError::NoStanding(NO_SUCH_LISTING));
     }
     let Supply::Wanted {
@@ -2672,9 +2694,9 @@ pub fn bid_take(
     };
     let commodity = commodity.0;
     // 2.
-    let bidder = bid_buyer(ctx, &listing)?;
+    let bidder = bid_buyer(ctx, actor, &listing)?;
     // 3.
-    if crate::projection::lapsed(listing.expires.at, listing.expires.clock, ctx.w.now()) {
+    if crate::projection::lapsed(listing.expires.at, listing.expires.clock, ctx.world().now()) {
         return Err(MarketError::bad(BID_LAPSED));
     }
     // 5.
@@ -2682,22 +2704,22 @@ pub fn bid_take(
         return Err(MarketError::bad(GRADED_BID));
     }
     // 7.
-    let gate = crate::module::venue_gate(ctx.w);
+    let gate = crate::module::venue_gate(ctx.world());
     let Some(source) = source.or_else(|| {
         gate.as_ref()
-            .and_then(|g| g.endpoint_for(ctx.w, actor, &listing.market, presence))
+            .and_then(|g| g.endpoint_for(ctx.world(), actor, &listing.market, presence))
     }) else {
         return Err(MarketError::bad(NAME_SOURCE));
     };
-    if !mush_inventory::may_take(ctx.w, actor, source) || source.vault() == vault {
+    if !mush_inventory::may_take(ctx.world(), actor, source) || source.vault() == vault {
         return Err(MarketError::NoStanding(NO_SUCH_LISTING));
     }
     // 8.
     if let Some(gate) = &gate {
-        gate.admit(ctx.w, actor, &listing.market, Some(source), presence)
+        gate.admit(ctx.world(), actor, &listing.market, Some(source), presence)
             .map_err(|r| MarketError::bad(r.line))?;
-        if gate.port_seller(ctx.w, &listing.market, &listing.seller)
-            && !gate.governed(ctx.w, source)
+        if gate.port_seller(ctx.world(), &listing.market, &listing.seller)
+            && !gate.governed(ctx.world(), source)
         {
             return Err(MarketError::bad(HOLD_ONLY_SOURCE));
         }
@@ -2707,20 +2729,20 @@ pub fn bid_take(
     let takes = |grade: u8| rule.is_none_or(|g| g.house_takes(&commodity, grade));
     let held = held_as_taken(ctx, actor, source, &commodity, &takes)?;
     if matches!(bidder, BidBuyer::Personal) {
-        personal_bid_receives(ctx.w, &listing, vault)?;
+        personal_bid_receives(ctx.world(), &listing, vault)?;
     }
     // Step 10's funds, read as a count.
-    let house_units = funded_units(ctx.w, &listing, &bidder);
+    let house_units = funded_units(ctx.world(), &listing, &bidder);
     // The listing line's own name: the catalogue entry's, else its code.
     let name = ctx
-        .w
+        .world()
         .module_state::<MarketStore>()
         .and_then(|s| s.entry_of(&listing.catalog).map(|e| e.name.to_string()))
         .unwrap_or_else(|| listing.catalog.code.to_string());
     let mut take = BidTake {
         listing: listing.id,
         name,
-        house: crate::seller::seller_name(ctx.w, &listing),
+        house: crate::seller::seller_name(ctx.world(), &listing),
         price: listing.price,
         remaining: listing.quantity,
         held,
@@ -2736,6 +2758,397 @@ pub fn bid_take(
         }
     }
     Ok(take)
+}
+
+/// A bid that a sale is asked into ([`asked_bid`]).
+struct AskedBid {
+    listing: Listing,
+    /// Where the goods go.
+    vault: mush_economy::VaultId,
+    commodity: mush_core::CanonicalId,
+    bidder: BidBuyer,
+}
+
+/// **Steps 1 to 5 of [`sell_into_bid`]**: the bid, its buyer, its deadline, the quantity and the
+/// grade.
+fn asked_bid(
+    ctx: &impl Reads,
+    actor: ObjId,
+    req: &BidSaleRequest,
+) -> Result<AskedBid, MarketError> {
+    // 1. The listing, viewable, and a bid — one answer for absent and unviewable.
+    let Some(listing) = ctx
+        .world()
+        .module_state::<MarketStore>()
+        .and_then(|s| s.listing(req.listing).cloned())
+    else {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    };
+    if !may_view_listing(ctx.world(), actor, &listing) {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    }
+    let Supply::Wanted {
+        vault,
+        commodity,
+        min_grade,
+    } = listing.source.clone()
+    else {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    };
+    let commodity = commodity.0;
+    // 2. The house trades (doc 48 cut EX.1a: or the personal bidder may, and the seller
+    // may sell into it: not their own bid, and the one seller a private bid names).
+    let bidder = bid_buyer(ctx, actor, &listing)?;
+    // 3. The deadline.
+    if crate::projection::lapsed(listing.expires.at, listing.expires.clock, ctx.world().now()) {
+        return Err(MarketError::bad(BID_LAPSED));
+    }
+    // 4. The quantity, against the intake still wanted.
+    let quantity = req.quantity;
+    if quantity == 0 || quantity > crate::record::MAX_QUANTITY {
+        return Err(MarketError::bad("That is not a quantity this market buys."));
+    }
+    if listing.quantity == 0 {
+        return Err(MarketError::bad(NOT_BUYING));
+    }
+    if quantity > listing.quantity {
+        return Err(MarketError::bad(
+            OVER_INTAKE.replace("{remaining}", &listing.quantity.to_string()),
+        ));
+    }
+    // 5. Pool stock carries no grade (tacsim posts 0).
+    if min_grade > 0 {
+        return Err(MarketError::bad(GRADED_BID));
+    }
+    Ok(AskedBid {
+        listing,
+        vault,
+        commodity,
+        bidder,
+    })
+}
+
+/// What a sale into a bid settles on, before anything is written ([`agreed_sale`]).
+struct AgreedSale {
+    source: mush_inventory::EndpointRef,
+    /// The lot itself, of an indivisible good.
+    sold_lot: Option<mush_inventory::LotId>,
+    gross: Amount,
+    /// The buyer's account.
+    payer: mush_economy::AccountId,
+    instrument: InstrumentId,
+    proceeds: crate::module::Proceeds,
+    payouts: Vec<PayoutShare>,
+    /// The venue's cut and levy.
+    fee_total: i64,
+    /// What the seller gets.
+    net: Amount,
+}
+
+/// **Steps 7 to 14 of [`sell_into_bid`]**: the seller's goods, the port's rules, the buyer's money,
+/// the seller's account and the split.
+#[allow(clippy::too_many_lines)] // the checks of one act, in their order
+fn agreed_sale(
+    ctx: &impl Reads,
+    actor: ObjId,
+    req: &BidSaleRequest,
+    bid: &AskedBid,
+) -> Result<AgreedSale, MarketError> {
+    let AskedBid {
+        listing,
+        vault,
+        commodity,
+        bidder,
+    } = bid;
+    let (vault, quantity) = (*vault, req.quantity);
+    // 7. The source: named, else the gate's placement; held by the seller; not the
+    // house's own vault.
+    let gate = crate::module::venue_gate(ctx.world());
+    let Some(source) = req.source.or_else(|| {
+        gate.as_ref()
+            .and_then(|g| g.endpoint_for(ctx.world(), actor, &listing.market, req.presence))
+    }) else {
+        return Err(MarketError::bad(NAME_SOURCE));
+    };
+    if !mush_inventory::may_take(ctx.world(), actor, source) || source.vault() == vault {
+        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
+    }
+    // 8. The presence gate in its own words (NOT_IN_PORT, HOLD_UNDER_WAY,
+    // HOLD_ELSEWHERE — the cross-port sale — and NOT_YOUR_CHARTER), then the port's
+    // hold-only rule.
+    if let Some(gate) = &gate {
+        gate.admit(
+            ctx.world(),
+            actor,
+            &listing.market,
+            Some(source),
+            req.presence,
+        )
+        .map_err(|r| MarketError::bad(r.line))?;
+        if gate.port_seller(ctx.world(), &listing.market, &listing.seller)
+            && !gate.governed(ctx.world(), source)
+        {
+            return Err(MarketError::bad(HOLD_ONLY_SOURCE));
+        }
+    }
+    // 8b. Doc 50 unit LW.1 (Q-50-34): the law of the venue for the good, asked of the seller
+    // into a public bid.
+    crate::module::law_of_trade(
+        ctx.world(),
+        &PrincipalId::Object(actor),
+        &listing.market,
+        commodity,
+        listing.private_to.is_some(),
+    )?;
+    // 9. Somebody answers the fact the contract is gated on.
+    if !mush_economy::has_fact_provider(ctx.world(), mush_inventory::NS) {
+        return Err(MarketError::bad(UNSETTLEABLE));
+    }
+    // 10. The house can fund the whole sale. Doc 48 cut EX.1a: a personal bid pays out of
+    // its own escrow, which must still cover it.
+    let gross = i64::try_from(quantity)
+        .ok()
+        .and_then(|q| listing.price.minor().checked_mul(q))
+        .map(Amount::from_minor)
+        .ok_or_else(|| MarketError::bad(UNSETTLEABLE))?;
+    match bidder {
+        BidBuyer::House(vendor) => {
+            if available_of(ctx.world(), vendor.account)
+                .is_none_or(|available| available < gross.minor())
+            {
+                return Err(MarketError::bad(UNFUNDED));
+            }
+        }
+        BidBuyer::Personal => {
+            if !crate::seller::bid_funds(ctx.world(), listing, quantity)
+                || !crate::seller::bidder_holds_vault(ctx.world(), &listing.seller, vault)
+            {
+                return Err(MarketError::bad(crate::seller::BIDDER_NOT_BUYING));
+            }
+            // Doc 48e (exchange G11; 48d H-01): the bid's destination takes delivery here and
+            // now (a hold whose hull has sailed, or berths at another port, takes nothing).
+            if let Some(gate) = gate.as_ref() {
+                gate.receives_at(
+                    ctx.world(),
+                    &listing.market,
+                    mush_inventory::EndpointRef(vault),
+                )
+                .map_err(|r| MarketError::bad(r.line))?;
+            }
+            personal_bid_fits(ctx, vault, commodity, quantity).map_err(no_room)?;
+        }
+    }
+    // 11. Over-selling: the pool, less every sale from it still in flight. Doc 48 unit PL.8: the
+    // lots a port house's bid takes.
+    let rule = house_rule(ctx, gate.as_ref(), listing);
+    let takes = |grade: u8| rule.is_none_or(|g| g.house_takes(commodity, grade));
+    let held = held_as_taken(ctx, actor, source, commodity, &takes)?;
+    let seller = PrincipalId::Object(actor);
+    if held < quantity {
+        return Err(MarketError::bad(
+            SELL_SHORT
+                .replace("{held}", &held.to_string())
+                .replace("{qty}", &quantity.to_string()),
+        ));
+    }
+    // Doc 39 cut IN.11: an indivisible good sells one lot a sale, the lot itself handed over.
+    let sold_lot = if crate::module::sells_as_lots(ctx.world(), commodity) {
+        if quantity != 1 {
+            return Err(MarketError::bad(ONE_LOT_A_SALE));
+        }
+        Some(
+            sale_lots(ctx, actor, source, commodity, &takes)?
+                .first()
+                .copied()
+                .ok_or_else(|| MarketError::bad(SOURCE_UNREADABLE))?,
+        )
+    } else {
+        None
+    };
+    // 12. The seller's account, in the house's instrument.
+    let Some(payer) = ctx
+        .world()
+        .module_state::<MarketStore>()
+        .and_then(|s| crate::seller::seller_account(s, listing))
+    else {
+        return Err(MarketError::bad(UNSETTLEABLE));
+    };
+    let Some(instrument) = crate::api::account_instrument(ctx, payer) else {
+        return Err(MarketError::bad(UNSETTLEABLE));
+    };
+    let Some(seller_account) = principal_account(ctx, &instrument, &seller) else {
+        return Err(MarketError::bad(
+            "You need an account before a vendor can pay you.",
+        ));
+    };
+    // 13. Standing sales against this house, and the store's own caps.
+    let standing = ctx
+        .world()
+        .module_state::<MarketStore>()
+        .map(|s| {
+            s.quotes_of_seller(&seller)
+                .filter(|q| {
+                    q.buyer == listing.seller
+                        && q.activated
+                        && q.settled.is_none()
+                        && q.lot.as_ref().is_some_and(|l| l.kind == PaidKind::Deliver)
+                })
+                .filter_map(|q| q.contract)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|c| {
+            ctx.world()
+                .module_state::<EconomyStore>()
+                .and_then(|s| s.snapshot().contract(*c).map(|k| !k.state.is_terminal()))
+                .unwrap_or(false)
+        })
+        .count();
+    if standing >= MAX_OPEN_SELLS_PER_VENDOR {
+        return Err(MarketError::bad(
+            "You have as many offers standing with that vendor as it takes at once; let one \
+             complete or cancel it.",
+        ));
+    }
+    if ctx
+        .world()
+        .module_state::<MarketStore>()
+        .is_none_or(|s| s.quotes.len() >= MAX_QUOTES)
+    {
+        return Err(MarketError::bad("The market is busy; try later."));
+    }
+    // 14. The proceeds policy, its split validated (unwired: no cuts, basis 0).
+    let proceeds = match crate::module::proceeds_policy(ctx.world()) {
+        None => crate::module::Proceeds::default(),
+        Some(policy) => {
+            let terms = crate::module::SaleTerms {
+                seller: &seller,
+                source,
+                house: &listing.seller,
+                market: &listing.market,
+                listing: listing.id,
+                commodity,
+                quantity,
+                price: listing.price,
+                gross,
+            };
+            let p = policy
+                .proceeds(ctx.world(), &terms)
+                .map_err(|r| MarketError::bad(r.line))?;
+            if !proceeds_valid(ctx, &p, &instrument, gross) {
+                tracing::error!(
+                    listing = listing.id.0,
+                    "market: a proceeds policy returned a split the market cannot settle"
+                );
+                return Err(MarketError::bad(UNSETTLEABLE));
+            }
+            p
+        }
+    };
+    // Doc 48e (exchange G4; Q-48-8): a sale into a person's bid pays the venue's cut and levy,
+    // as a sale off a person's ask does; a house's bid pays neither.
+    let fee_rows = match bidder {
+        BidBuyer::Personal => crate::fees::bid_fee_rows(ctx.world(), listing, gross),
+        BidBuyer::House(_) => Vec::new(),
+    };
+    let Some(payouts) =
+        crate::fees::bid_sale_payouts(seller_account, gross, &fee_rows, &proceeds.cuts)
+    else {
+        return Err(MarketError::bad(UNSETTLEABLE));
+    };
+    let Some(fee_total) = fee_rows
+        .iter()
+        .try_fold(0_i64, |sum, (_, a)| sum.checked_add(a.minor()))
+    else {
+        return Err(MarketError::bad(UNSETTLEABLE));
+    };
+    let Some(cut_total) = proceeds
+        .cuts
+        .iter()
+        .try_fold(fee_total, |sum, c| sum.checked_add(c.amount.minor()))
+    else {
+        return Err(MarketError::bad(UNSETTLEABLE));
+    };
+    let Some(net_minor) = gross.minor().checked_sub(cut_total).filter(|n| *n >= 0) else {
+        return Err(MarketError::bad(UNSETTLEABLE));
+    };
+    let net = Amount::from_minor(net_minor);
+    Ok(AgreedSale {
+        source,
+        sold_lot,
+        gross,
+        payer,
+        instrument,
+        proceeds,
+        payouts,
+        fee_total,
+        net,
+    })
+}
+
+/// **What `+market/sell <listing>=all` sells** (doc 20 cut SM.5): what the bid takes now, read through
+/// the same steps as the preview. Nothing to take is refused with the reason.
+///
+/// # Errors
+///
+/// [`MarketError`], as [`bid_take`]'s, and when the bid takes nothing.
+pub(crate) fn all_it_takes(
+    ctx: &impl Reads,
+    actor: ObjId,
+    listing: ListingId,
+    source: Option<mush_inventory::EndpointRef>,
+    presence: crate::module::Presence,
+) -> Result<u64, MarketError> {
+    let take = bid_take(ctx, actor, listing, source, presence)?;
+    let units = take.take();
+    if units == 0 {
+        return Err(MarketError::bad(if take.remaining == 0 {
+            NOT_BUYING
+        } else if take.house_units == 0 {
+            UNFUNDED
+        } else {
+            SELL_NONE_HELD
+        }));
+    }
+    Ok(units)
+}
+
+/// **Whether `+market/sell <listing>=all` is taken from `actor` now**, and how many units it sells: the
+/// command's own checks, the room for one more contract, and for the escrow of a house in its account. It
+/// cannot know of an act of theirs that has not landed.
+///
+/// # Errors
+///
+/// [`MarketError`], as the command refuses.
+pub fn may_sell_all(
+    ctx: &impl Reads,
+    actor: ObjId,
+    listing: ListingId,
+    presence: crate::module::Presence,
+) -> Result<u64, MarketError> {
+    let quantity = all_it_takes(ctx, actor, listing, None, presence)?;
+    let req = BidSaleRequest {
+        listing,
+        quantity,
+        source: None,
+        presence,
+    };
+    let bid = asked_bid(ctx, actor, &req)?;
+    agreed_sale(ctx, actor, &req, &bid)?;
+    let seller = PrincipalId::Object(actor);
+    mush_economy::may_offer_contract(ctx.world(), &seller, &bid.listing.seller)
+        .map_err(MarketError::Contract)?;
+    // The house's own accept, which places its escrow.
+    if let BidBuyer::House(vendor) = &bid.bidder
+        && ctx.world().module_state::<EconomyStore>().is_none_or(|s| {
+            s.snapshot().active_holds_on(vendor.account)
+                >= mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT
+        })
+    {
+        return Err(MarketError::bad(HOUSE_CANNOT_PAY));
+    }
+    Ok(quantity)
 }
 
 /// **The one sale-into-a-bid path** (doc 18 §4.3 "Bids that take real lots", D-18-26;
@@ -2764,50 +3177,7 @@ pub fn bid_take(
 #[allow(clippy::too_many_lines)]
 pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale, MarketError> {
     let actor = ctx.actor;
-    // 1. The listing, viewable, and a bid — one answer for absent and unviewable.
-    let Some(listing) = ctx
-        .w
-        .module_state::<MarketStore>()
-        .and_then(|s| s.listing(req.listing).cloned())
-    else {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    };
-    if !may_view_listing(ctx.w, actor, &listing) {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    }
-    let Supply::Wanted {
-        vault,
-        commodity,
-        min_grade,
-    } = listing.source.clone()
-    else {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    };
-    let commodity = commodity.0;
-    // 2. The house trades (doc 48 cut EX.1a: or the personal bidder may, and the seller
-    // may sell into it: not their own bid, and the one seller a private bid names).
-    let bidder = bid_buyer(ctx, &listing)?;
-    // 3. The deadline.
-    if crate::projection::lapsed(listing.expires.at, listing.expires.clock, ctx.w.now()) {
-        return Err(MarketError::bad(BID_LAPSED));
-    }
-    // 4. The quantity, against the intake still wanted.
-    let quantity = req.quantity;
-    if quantity == 0 || quantity > crate::record::MAX_QUANTITY {
-        return Err(MarketError::bad("That is not a quantity this market buys."));
-    }
-    if listing.quantity == 0 {
-        return Err(MarketError::bad(NOT_BUYING));
-    }
-    if quantity > listing.quantity {
-        return Err(MarketError::bad(
-            OVER_INTAKE.replace("{remaining}", &listing.quantity.to_string()),
-        ));
-    }
-    // 5. Pool stock carries no grade (tacsim posts 0).
-    if min_grade > 0 {
-        return Err(MarketError::bad(GRADED_BID));
-    }
+    let bid = asked_bid(ctx, actor, req)?;
     // 6. IC8's seam: a queued submission this step means the leg could not be staged.
     if ctx.authoritative_pending(actor) {
         return Err(MarketError::bad(SELL_BUSY));
@@ -2819,210 +3189,25 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
     if ctx.authoritative_queue_full() {
         return Err(MarketError::bad(SELL_QUEUE_FULL));
     }
-    // 7. The source: named, else the gate's placement; held by the seller; not the
-    // house's own vault.
-    let gate = crate::module::venue_gate(ctx.w);
-    let Some(source) = req.source.or_else(|| {
-        gate.as_ref()
-            .and_then(|g| g.endpoint_for(ctx.w, actor, &listing.market, req.presence))
-    }) else {
-        return Err(MarketError::bad(NAME_SOURCE));
-    };
-    if !mush_inventory::may_take(ctx.w, actor, source) || source.vault() == vault {
-        return Err(MarketError::NoStanding(NO_SUCH_LISTING));
-    }
-    // 8. The presence gate in its own words (NOT_IN_PORT, HOLD_UNDER_WAY,
-    // HOLD_ELSEWHERE — the cross-port sale — and NOT_YOUR_CHARTER), then the port's
-    // hold-only rule.
-    if let Some(gate) = &gate {
-        gate.admit(ctx.w, actor, &listing.market, Some(source), req.presence)
-            .map_err(|r| MarketError::bad(r.line))?;
-        if gate.port_seller(ctx.w, &listing.market, &listing.seller)
-            && !gate.governed(ctx.w, source)
-        {
-            return Err(MarketError::bad(HOLD_ONLY_SOURCE));
-        }
-    }
-    // 8b. Doc 50 unit LW.1 (Q-50-34): the law of the venue for the good, asked of the seller
-    // into a public bid.
-    crate::module::law_of_trade(
-        ctx.w,
-        &PrincipalId::Object(actor),
-        &listing.market,
-        &commodity,
-        listing.private_to.is_some(),
-    )?;
-    // 9. Somebody answers the fact the contract is gated on.
-    if !mush_economy::has_fact_provider(ctx.w, mush_inventory::NS) {
-        return Err(MarketError::bad(UNSETTLEABLE));
-    }
-    // 10. The house can fund the whole sale. Doc 48 cut EX.1a: a personal bid pays out of
-    // its own escrow, which must still cover it.
-    let gross = i64::try_from(quantity)
-        .ok()
-        .and_then(|q| listing.price.minor().checked_mul(q))
-        .map(Amount::from_minor)
-        .ok_or_else(|| MarketError::bad(UNSETTLEABLE))?;
-    match &bidder {
-        BidBuyer::House(vendor) => {
-            if available_of(ctx.w, vendor.account).is_none_or(|available| available < gross.minor())
-            {
-                return Err(MarketError::bad(UNFUNDED));
-            }
-        }
-        BidBuyer::Personal => {
-            if !crate::seller::bid_funds(ctx.w, &listing, quantity)
-                || !crate::seller::bidder_holds_vault(ctx.w, &listing.seller, vault)
-            {
-                return Err(MarketError::bad(crate::seller::BIDDER_NOT_BUYING));
-            }
-            // Doc 48e (exchange G11; 48d H-01): the bid's destination takes delivery here and
-            // now (a hold whose hull has sailed, or berths at another port, takes nothing).
-            if let Some(gate) = gate.as_ref() {
-                gate.receives_at(ctx.w, &listing.market, mush_inventory::EndpointRef(vault))
-                    .map_err(|r| MarketError::bad(r.line))?;
-            }
-            personal_bid_fits(ctx, vault, &commodity, quantity).map_err(no_room)?;
-        }
-    }
-    // 11. Over-selling: the pool, less every sale from it still in flight. Doc 48 unit PL.8: the
-    // lots a port house's bid takes.
-    let rule = house_rule(ctx, gate.as_ref(), &listing);
-    let takes = |grade: u8| rule.is_none_or(|g| g.house_takes(&commodity, grade));
-    let held = held_as_taken(ctx, actor, source, &commodity, &takes)?;
-    let seller = PrincipalId::Object(actor);
-    if held < quantity {
-        return Err(MarketError::bad(
-            SELL_SHORT
-                .replace("{held}", &held.to_string())
-                .replace("{qty}", &quantity.to_string()),
-        ));
-    }
-    // Doc 39 cut IN.11: an indivisible good sells one lot a sale, the lot itself handed over.
-    let sold_lot = if crate::module::sells_as_lots(ctx.w, &commodity) {
-        if quantity != 1 {
-            return Err(MarketError::bad(ONE_LOT_A_SALE));
-        }
-        Some(
-            sale_lots(ctx, actor, source, &commodity, &takes)?
-                .first()
-                .copied()
-                .ok_or_else(|| MarketError::bad(SOURCE_UNREADABLE))?,
-        )
-    } else {
-        None
-    };
-    // 12. The seller's account, in the house's instrument.
-    let Some(payer) = ctx
-        .w
-        .module_state::<MarketStore>()
-        .and_then(|s| crate::seller::seller_account(s, &listing))
-    else {
-        return Err(MarketError::bad(UNSETTLEABLE));
-    };
-    let Some(instrument) = crate::api::account_instrument(ctx, payer) else {
-        return Err(MarketError::bad(UNSETTLEABLE));
-    };
-    let Some(seller_account) = principal_account(ctx, &instrument, &seller) else {
-        return Err(MarketError::bad(
-            "You need an account before a vendor can pay you.",
-        ));
-    };
-    // 13. Standing sales against this house, and the store's own caps.
+    let AgreedSale {
+        source,
+        sold_lot,
+        gross,
+        payer,
+        instrument,
+        proceeds,
+        payouts,
+        fee_total,
+        net,
+    } = agreed_sale(ctx, actor, req, &bid)?;
+    let AskedBid {
+        listing,
+        vault,
+        commodity,
+        bidder,
+    } = bid;
+    let (quantity, seller) = (req.quantity, PrincipalId::Object(actor));
     let house = listing.seller.clone();
-    let standing = ctx
-        .w
-        .module_state::<MarketStore>()
-        .map(|s| {
-            s.quotes_of_seller(&seller)
-                .filter(|q| {
-                    q.buyer == house
-                        && q.activated
-                        && q.settled.is_none()
-                        && q.lot.as_ref().is_some_and(|l| l.kind == PaidKind::Deliver)
-                })
-                .filter_map(|q| q.contract)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|c| {
-            ctx.w
-                .module_state::<EconomyStore>()
-                .and_then(|s| s.snapshot().contract(*c).map(|k| !k.state.is_terminal()))
-                .unwrap_or(false)
-        })
-        .count();
-    if standing >= MAX_OPEN_SELLS_PER_VENDOR {
-        return Err(MarketError::bad(
-            "You have as many offers standing with that vendor as it takes at once; let one \
-             complete or cancel it.",
-        ));
-    }
-    if ctx
-        .w
-        .module_state::<MarketStore>()
-        .is_none_or(|s| s.quotes.len() >= MAX_QUOTES)
-    {
-        return Err(MarketError::bad("The market is busy; try later."));
-    }
-    // 14. The proceeds policy, its split validated (unwired: no cuts, basis 0).
-    let proceeds = match crate::module::proceeds_policy(ctx.w) {
-        None => crate::module::Proceeds::default(),
-        Some(policy) => {
-            let seller = PrincipalId::Object(actor);
-            let terms = crate::module::SaleTerms {
-                seller: &seller,
-                source,
-                house: &listing.seller,
-                market: &listing.market,
-                listing: listing.id,
-                commodity: &commodity,
-                quantity,
-                price: listing.price,
-                gross,
-            };
-            let p = policy
-                .proceeds(ctx.w, &terms)
-                .map_err(|r| MarketError::bad(r.line))?;
-            if !proceeds_valid(ctx, &p, &instrument, gross) {
-                tracing::error!(
-                    listing = listing.id.0,
-                    "market: a proceeds policy returned a split the market cannot settle"
-                );
-                return Err(MarketError::bad(UNSETTLEABLE));
-            }
-            p
-        }
-    };
-    // Doc 48e (exchange G4; Q-48-8): a sale into a person's bid pays the venue's cut and levy,
-    // as a sale off a person's ask does; a house's bid pays neither.
-    let fee_rows = match bidder {
-        BidBuyer::Personal => crate::fees::bid_fee_rows(ctx.w, &listing, gross),
-        BidBuyer::House(_) => Vec::new(),
-    };
-    let Some(payouts) =
-        crate::fees::bid_sale_payouts(seller_account, gross, &fee_rows, &proceeds.cuts)
-    else {
-        return Err(MarketError::bad(UNSETTLEABLE));
-    };
-    let Some(fee_total) = fee_rows
-        .iter()
-        .try_fold(0_i64, |sum, (_, a)| sum.checked_add(a.minor()))
-    else {
-        return Err(MarketError::bad(UNSETTLEABLE));
-    };
-    let Some(cut_total) = proceeds
-        .cuts
-        .iter()
-        .try_fold(fee_total, |sum, c| sum.checked_add(c.amount.minor()))
-    else {
-        return Err(MarketError::bad(UNSETTLEABLE));
-    };
-    let Some(net_minor) = gross.minor().checked_sub(cut_total).filter(|n| *n >= 0) else {
-        return Err(MarketError::bad(UNSETTLEABLE));
-    };
-    let net = Amount::from_minor(net_minor);
     // 15. The quote id, the window and cutoff, and the marker id.
     let Some(quote) = ctx
         .w
@@ -3249,7 +3434,7 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
 /// and paying an existing account in the sale's instrument, Σ cuts ≤ gross, and the
 /// line and memo inside their caps.
 fn proceeds_valid(
-    ctx: &Ctx<'_>,
+    ctx: &impl Reads,
     p: &crate::module::Proceeds,
     instrument: &InstrumentId,
     gross: Amount,

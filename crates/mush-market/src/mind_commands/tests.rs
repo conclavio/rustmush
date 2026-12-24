@@ -37,6 +37,8 @@ struct Memory {
     operations: BTreeMap<CommitToken, EntitlementPurchaseV1>,
     buyer_offers: BTreeMap<(ObjId, LicenceId), ResaleBuyerOffers>,
     offers: BTreeMap<CommitToken, MindPaidResaleOffer>,
+    /// Doc 53 unit CL.23: the drafted renewals that are the actor's to pay.
+    renewals: BTreeMap<CommitToken, RenewalOfferView>,
     step: Option<ResaleKind>,
     reads: RefCell<Vec<(&'static str, usize)>>,
     steps: RefCell<usize>,
@@ -85,6 +87,30 @@ impl<'a> OwnSource<'a> for &'a Memory {
     ) -> Result<Option<&'a ResaleBuyerOffers>, OwnerReadError> {
         self.reads.borrow_mut().push(("buyer_offers", 1));
         Ok(self.buyer_offers.get(&(buyer, licence)))
+    }
+    fn offers_to(
+        &self,
+        buyer: ObjId,
+        after: Option<LicenceId>,
+        limit: usize,
+    ) -> Result<(Vec<&'a ResaleBuyerOffers>, bool), OwnerReadError> {
+        self.reads.borrow_mut().push(("offers_to", limit));
+        let theirs = ResaleBuyerOffers::prefix_of(buyer);
+        let mut rows = self
+            .buyer_offers
+            .values()
+            .filter(|row| row.key().starts_with(&theirs) && after < Some(row.licence()));
+        let page: Vec<_> = rows.by_ref().take(limit).collect();
+        Ok((page, rows.next().is_some()))
+    }
+    fn renewal_offers(
+        &self,
+        operations: &[RenewalRef],
+    ) -> Result<Vec<RenewalOfferView>, OwnerReadError> {
+        Ok(operations
+            .iter()
+            .filter_map(|renewal| self.renewals.get(&renewal.operation).copied())
+            .collect())
     }
     fn resale_offers(
         &self,
@@ -1023,6 +1049,35 @@ fn market_command_reader_lists_only_the_actors_resale_offers() -> TestResult {
             .unwrap_or(0);
         check!(longest < 64, "a digest-length run in {text}");
     }
+    // Doc 53 unit CL.23: all of them at once, by license, for a list: those of another buyer and
+    // the expired ones are not there, and no step is asked of the Roll.
+    let all = |actor: u32| -> Result<_, Box<dyn std::error::Error>> {
+        let asked = MarketCommandRequest::own_offers();
+        let answered = answer(&source, own(actor), || false, &config, asked)?;
+        Ok(answered.into_own_offers().ok_or("own offers")?)
+    };
+    let steps = *memory.steps.borrow();
+    let view = |n: u64, price_minor, expires_at_utc| -> TestResult<OwnOfferView> {
+        Ok(OwnOfferView {
+            licence: licence(n)?,
+            price_minor,
+            expires_at_utc,
+        })
+    };
+    check_eq!(
+        all(8)?,
+        (
+            vec![
+                view(41, 21, now + 600)?,
+                view(41, 500, now + 1_201)?,
+                view(42, 21, now + 600)?,
+            ],
+            false
+        )
+    );
+    check_eq!(all(9)?, (vec![view(41, 21, now + 600)?], false));
+    check_eq!(all(10)?, (Vec::new(), false));
+    check_eq!(*memory.steps.borrow(), steps);
     // A row naming an offer to another buyer is corrupt.
     memory.buyer_offers.insert(
         (me, licence(44)?),
@@ -1039,6 +1094,64 @@ fn market_command_reader_lists_only_the_actors_resale_offers() -> TestResult {
         ),
         Err(OwnerReadError::Integrity)
     );
+    check_eq!(
+        answer(
+            &source,
+            own(8),
+            || true,
+            &config,
+            MarketCommandRequest::own_offers()
+        ),
+        Err(OwnerReadError::Integrity)
+    );
+    Ok(())
+}
+
+/// Doc 53 unit CL.23: `OwnOffers` answers at most `OWN_OFFER_LICENCES` licenses and says that there
+/// are more. A license whose offers have all expired keeps its row, takes no place among them, and
+/// hides no later one: the read goes on to the end of its budget. `RenewalOffers` takes at most
+/// `MAX_RENEWAL_OFFERS` names.
+#[test]
+fn market_command_reader_bounds_a_list_of_offers() -> TestResult {
+    use crate::mind_paid_resale::{command_buyer_offers, command_offer};
+    let config = crate::mind_entitlement::tests::command_config(400)?;
+    let me = ObjId(8);
+    // Offers on `lapsed` licenses that have expired, then on `live` ones that have not: how many
+    // are answered, and whether there are more.
+    let offered = |lapsed: usize, live: usize| -> TestResult<(usize, bool)> {
+        let mut memory = Memory::default();
+        for n in 0..lapsed + live {
+            let licence = 41 + u64::try_from(n)?;
+            let expires = if n < lapsed { 0 } else { 600 };
+            // The fixture's licenses were born of token 1.
+            let id = u8::try_from(n + 2)?;
+            let offer = command_offer(id, me, licence, 21, own(8).now + expires)?;
+            let row = command_buyer_offers(me, licence, &[offer.operation()])?;
+            memory.offers.insert(offer.operation(), offer);
+            memory
+                .buyer_offers
+                .insert((me, LicenceId::new(licence)?), row);
+        }
+        let asked = MarketCommandRequest::own_offers();
+        let answered = answer(&&memory, own(8), || true, &config, asked)?;
+        let (offers, more) = answered.into_own_offers().ok_or("own offers")?;
+        Ok((offers.len(), more))
+    };
+    let most = OWN_OFFER_LICENCES;
+    check_eq!(offered(0, most)?, (most, false));
+    check_eq!(offered(0, most + 1)?, (most, true));
+    check_eq!(offered(most, 1)?, (1, false));
+    check_eq!(offered(3 * most, most)?, (most, false));
+    check_eq!(offered(253, 1)?, (0, true), "the budget ends first");
+    let memory = Memory::default();
+    let ask = |request| answer(&&memory, own(8), || true, &config, request);
+    let named = RenewalRef {
+        house: false,
+        operation: CommitToken::from_bytes([1; 16]),
+    };
+    let ask = |n: usize| ask(MarketCommandRequest::renewal_offers(vec![named; n]));
+    check!(ask(MAX_RENEWAL_OFFERS).is_ok());
+    check_eq!(ask(MAX_RENEWAL_OFFERS + 1), Err(OwnerReadError::Limit));
     Ok(())
 }
 
@@ -1549,20 +1662,20 @@ fn org_own_purchase_funds_the_actors_own_quote() -> TestResult {
     let (a, b, c) = (ObjId(51), ObjId(52), ObjId(53));
     let mut memory = Memory::default();
     memory.add(current_listing_fixture(&config, listed)?);
-    let mut quote_as = |n: u8, acting: ObjId, at: i64| -> TestResult<CommitToken> {
+    let mut quote_as = |n: u8, acting: ObjId, at: i64, until: i64| -> TestResult<CommitToken> {
         let quote = Box::new(command_org_quote(
             token([n, 0, 0, 0], 1),
             listed,
             (org, acting),
             at,
-            1_200,
+            until,
         )?);
         let publication = quote.publication();
         memory.quotes.insert(publication, *quote);
         Ok(publication)
     };
-    let mine = quote_as(0xd0, a, 900)?;
-    let theirs = quote_as(0xd1, b, 950)?;
+    let mine = quote_as(0xd0, a, 900, 1_200)?;
+    let theirs = quote_as(0xd1, b, 950, 1_300)?;
     memory
         .orgs
         .insert(org, command_org_index(org, &[mine, theirs])?);
@@ -1590,6 +1703,24 @@ fn org_own_purchase_funds_the_actors_own_quote() -> TestResult {
     );
     check_eq!(quote_of(b)?, Some(theirs), "B funds B's");
     check_eq!(quote_of(c)?, None, "C quoted nothing to fund");
+    // Doc 53 unit CL.23: the list of them for a panel is of the same ones, and none is a personal
+    // quote. One who does not act for the organization is refused.
+    let listed_to = |actor: ObjId, org| {
+        let asked = MarketCommandRequest::own_quotes_for(org);
+        answer(&source, own(actor.0), || true, &config, asked)
+    };
+    let times = |actor, org| -> TestResult<Vec<i64>> {
+        let quotes = listed_to(actor, org)?.into_own_quotes().ok_or("quotes")?;
+        Ok(quotes.iter().map(OwnQuoteRowView::expires_at_utc).collect())
+    };
+    check_eq!(times(a, Some(org))?, vec![1_200]);
+    check_eq!(times(b, Some(org))?, vec![1_300]);
+    check_eq!(times(c, Some(org))?, Vec::<i64>::new());
+    check_eq!(times(a, None)?, Vec::<i64>::new());
+    check_eq!(
+        listed_to(ObjId(54), Some(org)),
+        Err(OwnerReadError::Refused)
+    );
     Ok(())
 }
 

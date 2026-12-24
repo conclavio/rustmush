@@ -54,27 +54,6 @@ pub(crate) fn broke(rig: &mut Rig, who: ObjId) {
     assert_eq!(balance(rig, account), 0);
 }
 
-/// The `#` marks `viewer`'s quest panel puts over people for hire where they stand.
-fn hire_marks(rig: &mut Rig, viewer: ObjId) -> Vec<String> {
-    let panel =
-        crate::support::pull_feed(&mut rig.tw, viewer, "tacsim.quests", serde_json::json!({}));
-    panel["room_markers"]
-        .as_array()
-        .expect("the room's marks")
-        .iter()
-        .filter(|mark| mark["marker"] == "crew_hire")
-        .map(|mark| {
-            assert!(
-                mark["quest_title"]
-                    .as_str()
-                    .is_some_and(|line| line.starts_with("Available for crew (")),
-                "{mark}"
-            );
-            mark["npc_id"].as_str().expect("whose mark").to_owned()
-        })
-        .collect()
-}
-
 /// An IC day at 24:1, real seconds.
 pub(crate) const IC_DAY_REAL: i64 = 3_600;
 /// The shipped rating, a unit operator.
@@ -338,8 +317,20 @@ fn ex7_a_hired_hand_loses_the_mark_over_them() {
         .expect("Mendes stands in the Slack Line");
     for captain in [who, other] {
         teleport(&mut rig.tw, captain, room);
-        let marks = hire_marks(&mut rig, captain);
-        assert!(marks.contains(&format!("#{}", mendes.0)), "{marks:?}");
+        let mark = crate::support::mark_over(&mut rig.tw, captain, mendes).expect("a mark");
+        assert_eq!(mark["marker"], "crew_hire", "{mark}");
+        assert!(
+            mark["title"]
+                .as_str()
+                .is_some_and(|line| line.starts_with("Available for crew (")),
+            "{mark}"
+        );
+        let offers = run(
+            &mut rig.tw,
+            captain,
+            mark["command"].as_str().expect("a command"),
+        );
+        assert!(offers.contains(MENDES), "{offers}");
     }
 
     hire(&mut rig, who, mendes);
@@ -349,8 +340,10 @@ fn ex7_a_hired_hand_loses_the_mark_over_them() {
         "Mendes has not boarded yet"
     );
     for captain in [who, other] {
-        let marks = hire_marks(&mut rig, captain);
-        assert!(!marks.contains(&format!("#{}", mendes.0)), "{marks:?}");
+        assert_eq!(
+            crate::support::mark_over(&mut rig.tw, captain, mendes),
+            None
+        );
         let offers = run(&mut rig.tw, captain, "+sortie/crew");
         assert!(!offers.contains(MENDES), "{offers}");
     }

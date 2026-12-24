@@ -9,7 +9,7 @@ use crate::attr::{AttrFlags, AttrValue};
 use crate::cmd::{CmdError, CommandSpec, Ctx, Registry, RegistryError};
 use crate::flags::{Flags, Powers, Role};
 use crate::matchit::{MatchErr, is_nearby, match_object, match_object_visible};
-use crate::module::{HookPoint, perceives_via};
+use crate::module::{HookPoint, appearance_line, perceives_via};
 use crate::obj::{ObjId, ObjKind};
 use crate::output::{Outbox, name_span};
 use crate::perm;
@@ -143,9 +143,60 @@ fn look_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     }
 }
 
+/// What `look <target>` lists inside a target that is no room: the contents of a **thing** that is not
+/// `OPAQUE` (a shop shelf), and an actor's carry only for whoever controls them.
+fn contents_in_view(
+    reg: &Registry,
+    w: &World,
+    looker: ObjId,
+    target: ObjId,
+    lens: crate::action_state::TypedStateLens<'_>,
+) -> Vec<ObjId> {
+    let Some(o) = w.get(target) else {
+        return Vec::new();
+    };
+    let shown = !o.contents.is_empty()
+        && !o.flags.contains(Flags::OPAQUE)
+        && (o.kind == ObjKind::Thing || perm::controls(w, looker, target));
+    if !shown {
+        return Vec::new();
+    }
+    let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
+    o.contents
+        .iter()
+        .copied()
+        .filter(|&c| {
+            w.get(c).is_some_and(|co| {
+                !co.flags.contains(Flags::GOING)
+                    && (!co.flags.contains(Flags::DARK)
+                        || see_hidden
+                        || perm::controls(w, looker, c))
+            }) && perceives_via(reg.hooks(HookPoint::Perceive), w, looker, c, lens)
+        })
+        .collect()
+}
+
+/// Whether `looker` finds `item` by looking at `holder`, a thing near them: `look <holder>` takes it and
+/// lists the item.
+pub(crate) fn look_shows(
+    reg: &Registry,
+    w: &World,
+    looker: ObjId,
+    holder: ObjId,
+    item: ObjId,
+    lens: crate::action_state::TypedStateLens<'_>,
+) -> bool {
+    is_nearby(w, looker, holder)
+        && look_target_visible(reg, w, looker, holder, false, lens)
+        && contents_in_view(reg, w, looker, holder, lens).contains(&item)
+}
+
 /// Show one object to a looker: rooms render as a full [`mush_proto::RoomView`];
 /// everything else shows its desc plus (for non-`OPAQUE` **things**)
-/// contents. An actor's carry is private — `look <player>` never lists
+/// contents. A player with a saved look shows the game's line about it first
+/// ([`appearance_line`]), and the desc they wrote on a line of its own below.
+/// That line starts with the game's words, or a player could write one that
+/// reads as the game's. An actor's carry is private — `look <player>` never lists
 /// another character's inventory unless the looker controls them
 /// (`inventory` is how you see your own).
 fn look_at(
@@ -161,44 +212,27 @@ fn look_at(
         show_room(reg, w, looker, target, out, lens);
         return;
     }
-    let desc =
-        attr_text(w, target, "desc").unwrap_or_else(|| "You see nothing special.".to_string());
-    out.to_actor(
-        looker,
-        OutputEvent::Sys(
-            RichText::new()
-                .span(name_span(w, target))
-                .text(" -- ")
-                .tagged(mush_proto::PLAYER_TEXT_TAG, desc),
-        ),
-    );
-    // Visible contents of things (a shop shelf); actors' carry only shows
-    // to whoever controls them.
-    let contents_visible = !o.contents.is_empty()
-        && !o.flags.contains(Flags::OPAQUE)
-        && (o.kind == ObjKind::Thing || perm::controls(w, looker, target));
-    if contents_visible {
-        let see_hidden = perm::has_power(w, looker, Powers::SEE_HIDDEN);
-        let visible_contents: Vec<ObjId> = o
-            .contents
-            .iter()
-            .copied()
-            .filter(|&c| {
-                w.get(c).is_some_and(|co| {
-                    !co.flags.contains(Flags::GOING)
-                        && (!co.flags.contains(Flags::DARK)
-                            || see_hidden
-                            || perm::controls(w, looker, c))
-                }) && perceives_via(reg.hooks(HookPoint::Perceive), w, looker, c, lens)
-            })
-            .collect();
-        if !visible_contents.is_empty() {
-            let mut text = RichText::plain("Contents:");
-            for c in visible_contents {
-                text = text.text(" ").span(name_span(w, c));
-            }
-            out.to_actor(looker, OutputEvent::Sys(text));
+    let head = RichText::new().span(name_span(w, target)).text(" -- ");
+    let desc = attr_text(w, target, "desc");
+    if let Some(line) = appearance_line(reg, w, target, lens) {
+        out.to_actor(looker, OutputEvent::Sys(head.text(line)));
+        if let Some(desc) = desc {
+            out.player_text_to_actor(looker, "system", "In their own words: ", &desc, "");
         }
+    } else {
+        let desc = desc.unwrap_or_else(|| "You see nothing special.".to_string());
+        out.to_actor(
+            looker,
+            OutputEvent::Sys(head.tagged(mush_proto::PLAYER_TEXT_TAG, desc)),
+        );
+    }
+    let contents = contents_in_view(reg, w, looker, target, lens);
+    if !contents.is_empty() {
+        let mut text = RichText::plain("Contents:");
+        for c in contents {
+            text = text.text(" ").span(name_span(w, c));
+        }
+        out.to_actor(looker, OutputEvent::Sys(text));
     }
 }
 
@@ -384,7 +418,9 @@ pub(super) fn register(reg: &mut Registry) -> Result<(), RegistryError> {
             aliases: vec!["l".into()],
             help: "look [<target>]  --  With no argument, show your current room: \
                    description, visible contents, and exits (DARK and OPAQUE are \
-                   honored). With a target, show that object's description; \
+                   honored). With a target, show that object's description. For \
+                   a player with a saved look, a line from the game about the \
+                   look comes first, and the player's own words below it. \
                    \"look <keyword>\" also finds room details stored in \
                    detail:<keyword> attributes."
                 .into(),

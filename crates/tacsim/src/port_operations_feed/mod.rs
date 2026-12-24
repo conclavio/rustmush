@@ -1,5 +1,6 @@
 //! **Structured port operations, prospecting license, rigs, billets, mining claims,
-//! surveyed salvage, active fields, player tickets and character notes feed** (`port.operations`).
+//! surveyed salvage, restored hulls for sale, open and active fields, player tickets and character
+//! notes feed** (`port.operations`).
 //!
 //! Pull-only panel feed for graphical and TUI clients (Web, Unity URP, SSH TUI),
 //! served exclusively over authenticated `PanelSubscribe` queries so clients can
@@ -14,7 +15,10 @@
 //!   objective staff truth (Q-CF-28) and are NEVER projected here.
 //! - `salvage.known_salvage` includes ONLY the actor's own surveyed `KnownSalvage`
 //!   row; `salvage.custody` includes ONLY the hulls `+salvage` lists for the actor
-//!   (`claim_roles`), and what that command does not print goes to the custodian.
+//!   (`claim_roles`), and what that command does not print goes to the custodian. Whether the reader
+//!   may file or contest a claim goes to the reader alone, by the command's own check.
+//! - `used_hulls` is what `+salvage/forsale` lists for anybody.
+//! - `open_fields` go to everybody who asks (Q-53-32), with neither who opened one nor when.
 //! - `claims` project ONLY public `BlockTenure` metadata (never pocket counts or
 //!   ore reserves).
 //! - `rigs` include ONLY the rigs the actor leases and those they hold the title of
@@ -31,7 +35,11 @@
 //!   reader may renew, release or contest it goes to the reader alone, by the command's own check.
 //! - `active_fields` include ONLY running fields where the actor leads a party now
 //!   (as `+field` asks it), pilots a unit, or is crew aboard an admitted
-//!   carrier. A captive, a passenger or a visitor aboard one gets nothing.
+//!   carrier. A captive, a passenger or a visitor aboard one gets nothing. The letters of the other
+//!   parties, and the marks on them, go to the leader who may mark them: never one side's to the other
+//!   (Q-CF-7). A void is offered to the one leader who may take it.
+//! - **A hint is a fact too.** A reader is told of a change of their own rows, and never that somebody
+//!   else's part of the same record changed.
 //! - `tickets` include ONLY those opened by or assigned to the actor, and so does the thread of the
 //!   one that `ticket_id` names.
 //! - `notes` are the actor's own as `mush_jobs::own_notes` gives them. A staff-only note is in no
@@ -44,13 +52,16 @@
 
 mod active_fields;
 mod claims;
+mod end_user;
 mod license;
 mod notes;
 mod open_fields;
 mod rigs;
 mod salvage;
+mod site_changes;
 mod stations;
 mod tickets;
+mod used_hulls;
 
 use std::cell::LazyCell;
 use std::sync::Arc;
@@ -65,14 +76,18 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use self::active_fields::build_active_fields_json;
+pub(crate) use self::active_fields::{field_written, void_changed};
 use self::claims::build_claims_json;
+use self::end_user::build_end_user_json;
 use self::license::build_license_json;
 use self::notes::build_notes_json;
 use self::open_fields::build_open_fields_json;
 use self::rigs::build_rigs_json;
 use self::salvage::build_salvage_json;
+pub(crate) use self::site_changes::{loaded, space_saved};
 use self::stations::build_stations_json;
 use self::tickets::build_tickets_json;
+use self::used_hulls::build_used_hulls_json;
 use crate::port::board::money;
 use crate::port::families::PortHandles;
 use crate::port::readiness::report_ports;
@@ -86,20 +101,22 @@ use crate::surface::claims::BlockKey;
 use crate::surface::site_record::{SiteKey, SiteRecord};
 
 /// Pulled panel feed returning live operations state (prospecting license,
-/// terrain vehicles, public mining claims, actor-scoped salvage/custody,
-/// active fields, actor-scoped tickets and the actor's own notes).
+/// terrain vehicles, public mining claims, actor-scoped salvage/custody, hulls for sale,
+/// open and active fields, actor-scoped tickets and the actor's own notes).
 pub const PORT_OPERATIONS_FEED: &str = "port.operations";
 
 /// Schema version for `port.operations`.
 pub const PORT_OPERATIONS_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 9] = [
+pub(crate) const SECTIONS: [&str; 11] = [
     "license",
+    "end_user",
     "rigs",
     "stations",
     "claims",
     "salvage",
+    "used_hulls",
     "open_fields",
     "active_fields",
     "tickets",
@@ -136,21 +153,34 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         license: reg.panel_section("port.operations/license")?,
         rigs: reg.panel_section("port.operations/rigs")?,
         claims: reg.panel_section("port.operations/claims")?,
+        salvage: reg.panel_section("port.operations/salvage")?,
+        open_fields: reg.panel_section("port.operations/open_fields")?,
+        active_fields: reg.panel_section("port.operations/active_fields")?,
     };
     reg.state(counted);
+    reg.state(site_changes::SitesTold::default());
+    reg.state(active_fields::FieldsTold::default());
     reg.subscribe(WorldEventKind::ActionStateChanged, Arc::new(TenureChanged));
+    reg.subscribe(
+        WorldEventKind::ActionStateChanged,
+        Arc::new(site_changes::SiteChanged),
+    );
     drop(reg.panel_feed(PORT_OPERATIONS_FEED)?);
     reg.query_handler(PORT_OPERATIONS_FEED, Arc::new(PortOperationsQuery))?;
     Ok(())
 }
 
 /// The sections that `panel.changed` counts here. `stations` has no hint: most of its changes are the
-/// reader's own act, and nothing tells of a seat that a captain or staff gives or takes away.
+/// reader's own act, and nothing tells of a seat that a captain or staff gives or takes away. Neither has
+/// `used_hulls`, which is public and slow, nor `tickets`, where a reply of staff comes with a notice.
 #[derive(Clone)]
 struct Counted {
     license: PanelSectionHandle,
     rigs: PanelSectionHandle,
     claims: PanelSectionHandle,
+    salvage: PanelSectionHandle,
+    open_fields: PanelSectionHandle,
+    active_fields: PanelSectionHandle,
 }
 
 impl Counted {
@@ -382,6 +412,7 @@ fn build_port_operations_frame(
     let sites = collect_site_entries(w, store, params.site.as_deref());
 
     frame.section("license", || build_license_json(w, store, actor, now_ic));
+    frame.section("end_user", || build_end_user_json(w, actor));
     frame.section("rigs", || {
         let returned = params.include_returned_leases.unwrap_or(false);
         build_rigs_json(ctx, w, store, actor, now_ic, returned)
@@ -397,7 +428,10 @@ fn build_port_operations_frame(
     frame.section("salvage", || {
         build_salvage_json(ctx, w, store, actor, &records, params.site.as_deref())
     });
-    frame.section("open_fields", || build_open_fields_json(w, &records));
+    frame.section("used_hulls", || build_used_hulls_json(w, actor));
+    frame.section("open_fields", || {
+        build_open_fields_json(ctx, w, actor, &records)
+    });
     frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
     frame.section("tickets", || {
         let closed = params.include_closed_tickets.unwrap_or(false);
@@ -499,7 +533,17 @@ mod tests {
         )?;
 
         let operation = operation_of(alice, carrier, &[alice])?;
-        let live = field_of(&operation, alice, carrier, vec![alice])?;
+        let mut live = field_of(&operation, alice, carrier, vec![alice])?;
+        let [us, them] = [0, 1].map(crate::arena::PartyId::nth);
+        let (us, them) = (us.ok_or("party A")?, them.ok_or("party B")?);
+        live.parties.push(crate::field::FieldParty {
+            party: them,
+            key: crate::field::PartyKey::Unit { unit: ObjId(950) },
+            leader: None,
+            stance_hostile: Vec::new(),
+            director: false,
+        });
+        let marked = live.field.site.clone();
         let operations = tw
             .world()
             .module_state::<SortieHandles>()
@@ -509,7 +553,26 @@ mod tests {
         commit(&mut tw, &operations, &operation.id.clone(), operation)?;
         if let Some(book) = tw.world_mut().module_state_mut::<FieldBook>() {
             book.host_for_test(live);
+            let mark = crate::arena::party::Mark::Hostile;
+            book.note_mark(&marked, (us, them), Some(mark));
         }
+        // After an earlier field, a friend was fired on.
+        test_rig::with_ctx(&mut tw, |ctx| {
+            let faction = mush_faction::ensure_faction(ctx, "Skulk Syndicate")?;
+            let cause = crate::field::standing::cause_prefix(&marked, 1);
+            mush_faction::record_voidable_standing(
+                ctx,
+                &format!("{cause}ab:{}:950", alice.0),
+                alice,
+                &[mush_faction::StandingEffect { faction, delta: -4 }],
+                "Fire by party A on party B.",
+                Some(alice),
+                Some(mush_faction::VoidWindow {
+                    opened_at: ctx.w.now(),
+                    until_ic: now + 600,
+                }),
+            )
+        })?;
         let args = json!({ "sections": ["rigs", "claims", "active_fields"] });
         let frame = pull(&mut tw, alice, args).ok_or("the feed answers")?;
         check_eq!(name_faults(&frame), Vec::<String>::new());
@@ -522,6 +585,8 @@ mod tests {
                 "/rigs/rows/0/telemetry/run",
                 "/claims/rows/0/paper",
                 "/active_fields/rows/0/party_units",
+                "/active_fields/rows/0/parties/1/mark",
+                "/active_fields/void_offer/changes/0/effects",
             ],
         )?;
         Ok(())

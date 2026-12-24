@@ -796,6 +796,17 @@ pub(crate) fn land_receipt(
     land_both(rig, submit).map(|(receipt, _, _)| receipt)
 }
 
+/// [`land_receipt`], announced as the world task's commit pipeline announces it
+/// (`install_composed_action_announcing`), for a story of what listens to it.
+pub(crate) fn land_announced(
+    rig: &mut Rig,
+    submit: &AuthoritativeSubmit,
+) -> Result<Option<String>, String> {
+    let token = next_token();
+    let key = IdempotencyKey::Request(RequestUid::from_bytes(token));
+    land_keyed(rig, submit, key, true).map(|(receipt, _, _)| receipt)
+}
+
 /// **[`land_receipt`]'s outcome, with the act's commit token** (doc 17h cut M8g G1): what names a
 /// listing, a quote or a funded purchase to the step after it.
 pub(crate) fn land_commit(
@@ -809,7 +820,13 @@ pub(crate) fn land_commit(
 /// rating steps, the author service's save — the launch story's `install_submit`): the
 /// idempotency key is the caller's, as the world task lands an observed submission.
 pub(crate) fn land_service(rig: &mut Rig, submit: &AuthoritativeSubmit) -> Result<(), String> {
-    land_keyed(rig, submit, IdempotencyKey::Caller(submit.key.clone())).map(|_| ())
+    land_keyed(
+        rig,
+        submit,
+        IdempotencyKey::Caller(submit.key.clone()),
+        false,
+    )
+    .map(|_| ())
 }
 
 fn land_both(
@@ -821,6 +838,7 @@ fn land_both(
         rig,
         submit,
         IdempotencyKey::Request(RequestUid::from_bytes(token)),
+        false,
     )
 }
 
@@ -828,6 +846,7 @@ fn land_keyed(
     rig: &mut Rig,
     submit: &AuthoritativeSubmit,
     key: IdempotencyKey,
+    announce: bool,
 ) -> Result<(Option<String>, serde_json::Value, CommitToken), String> {
     let token = match &key {
         IdempotencyKey::Request(request) => *request.as_bytes(),
@@ -906,7 +925,7 @@ fn land_keyed(
         .and_then(|projected| projected.map(|result| result.summary().to_owned()));
     let outcome = output.outcome().data().clone();
     let (writes, install) = prepared.into_parts();
-    if rig.announces {
+    if announce || rig.announces {
         let _ = tw.install_composed_action_announcing(install);
     } else {
         tw.engine_mut()

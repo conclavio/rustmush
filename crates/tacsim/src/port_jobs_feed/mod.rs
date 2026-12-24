@@ -30,6 +30,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use self::board::build_board_json;
+pub(crate) use self::board::open_jobs_json;
 use self::crew::build_crew_json;
 use self::crew_for_hire::build_crew_for_hire_json;
 use self::work::build_work_json;

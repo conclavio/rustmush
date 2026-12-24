@@ -1422,6 +1422,8 @@ impl MarketDesk {
         let Some(form) = self.form.as_ref() else {
             return;
         };
+        // The screen acts for the character alone.
+        let organization = None;
         let (action, closing) = match form {
             Form::Notice { .. } => {
                 self.form = None;
@@ -1438,19 +1440,28 @@ impl MarketDesk {
                     return;
                 };
                 let action = match BUY_STEPS.get(*step).map(|(s, _)| *s) {
-                    Some(BuyStep::Pay) => MarketAction::Pay { code },
-                    Some(BuyStep::Complete) => MarketAction::Complete { code },
-                    Some(BuyStep::Refund) => MarketAction::Refund { code },
-                    _ => MarketAction::Quote { code },
+                    Some(BuyStep::Pay) => MarketAction::Pay { code, organization },
+                    Some(BuyStep::Complete) => MarketAction::Complete { code, organization },
+                    Some(BuyStep::Refund) => MarketAction::Refund { code, organization },
+                    _ => MarketAction::Quote { code, organization },
                 };
                 (action, None)
             }
             Form::Renew { licence, step, .. } => {
                 let licence = *licence;
                 let action = match RENEW_STEPS.get(*step).map(|(s, _)| *s) {
-                    Some(RenewStep::Pay) => MarketAction::RenewPay { licence },
-                    Some(RenewStep::Decline) => MarketAction::RenewDecline { licence },
-                    _ => MarketAction::Renew { licence },
+                    Some(RenewStep::Pay) => MarketAction::RenewPay {
+                        licence,
+                        organization,
+                    },
+                    Some(RenewStep::Decline) => MarketAction::RenewDecline {
+                        licence,
+                        organization,
+                    },
+                    _ => MarketAction::Renew {
+                        licence,
+                        organization,
+                    },
                 };
                 (action, None)
             }

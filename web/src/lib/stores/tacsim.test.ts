@@ -4,16 +4,14 @@
 // `{ op: "pack", id }`; anything else is the manifest again. The store asks for
 // each pack once, so a manifest repeat asks for nothing and a missing pack is
 // never re-asked.
-// clients:G5 — a `+market/history` reply is a heading and up to 24 week rows;
-// the store keeps the whole reply, however many other lines the log shows.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { RoomView } from "../proto";
 import { classifyPendingParserFamilies, TacsimPortStore, type PendingSysParserFamily } from "./tacsim.svelte";
-import { parseMarketHistoryLines } from "../tacsim/economy";
 
 type Call = [string, Record<string, unknown> | undefined];
 
@@ -32,40 +30,81 @@ function storeWithCalls(): { store: TacsimPortStore; calls: Call[] } {
 }
 
 describe("further market pages (B-475)", () => {
-  const { store, calls } = storeWithCalls();
-  const page = (venue: string, next: number | null, ...ids: number[]) =>
+  const { store } = storeWithCalls();
+  /** The answer to a request for the page after a listing, or for the first page. */
+  const page = (after: number | null, next: number | null, ...ids: number[]) =>
     store.observePortTrade({
-      enabled: true,
-      venue,
+      params: after === null ? { sections: ["listings"] } : { after, sections: ["listings"] },
+      venue: "ceres",
       next_after: next,
       listings: ids.map((id) => ({ id, side: id % 2 ? "ask" : "bid", good: "metals", available_qty: 5, unit_price_minor: 100 })),
     });
   const listed = () => [...store.trade.asks, ...store.trade.bids].map((r) => r.listingId).sort((a, b) => b - a);
-  const loadMore = () => {
-    store.requestPortTrade(store.trade.nextAfterId!);
-    return calls.at(-1)![1]!["after"];
-  };
 
-  it("keeps page 1 when the reply to a refresh lands before page 2, or page 2 is answered twice", () => {
-    page("ceres", 30, 51, 40, 30);
-    expect([loadMore(), loadMore()]).toEqual([30, 30]);
-    store.requestPortTrade();
-    page("ceres", 30, 61, 40, 30);
-    expect(listed()).toEqual([61, 40, 30]);
-    page("ceres", 21, 25, 21);
-    expect(listed()).toEqual([61, 40, 30, 25, 21]);
-    // A third press lands between the two answers to the first ones.
-    expect(loadMore()).toBe(21);
-    page("ceres", 21, 25, 21);
-    page("ceres", null, 11, 10);
-    expect(listed()).toEqual([61, 40, 30, 25, 21, 11, 10]);
+  it("puts each page under the ones before it, once, and begins again with the first", () => {
+    page(null, 30, 51, 40, 30);
+    store.loadMoreListings();
+    expect(store.tradePage).toBe(30);
+    page(30, 21, 25, 21);
+    page(30, 21, 25, 21);
+    expect(listed()).toEqual([51, 40, 30, 25, 21]);
+    // An answer with other sections leaves the board and its pages as they are.
+    store.observePortTrade({ params: { sections: ["ship"] }, venue: "ceres", ship: null });
+    expect(listed()).toEqual([51, 40, 30, 25, 21]);
+    store.loadMoreListings();
+    expect(store.tradePage).toBe(21);
 
-    page("ceres", 30, 61, 40, 30);
-    expect(listed()).toEqual([61, 40, 30]);
-    // Another port's list is no further page, although its ids are lower.
-    page("stickney", null, 9, 8);
-    page("stickney", null, 8);
-    expect(listed()).toEqual([8]);
+    // The board is read again, and a new listing has moved its pages: the old page would leave a gap.
+    page(null, 40, 61, 51, 40);
+    expect(store.tradePage).toBeNull();
+    page(21, null, 11, 10);
+    expect(listed()).toEqual([61, 51, 40]);
+  });
+});
+
+describe("what comes with a hint", () => {
+  it("calls the first hold that it reads no purchase, and the goods that land later one", () => {
+    const { store } = storeWithCalls();
+    const ship = (kg: number) => ({ hull_id: "#1", docked: true, stowage: { tank_kg: kg, tank_limit_kg: 80_000, items: [] } });
+    const texts = () => store.tradeDeltas.map((delta) => delta.text);
+    store.observePortTrade({ params: { sections: ["simulator"] }, balance_minor: 50_000, simulator: null });
+    store.observePortTrade({ params: { sections: ["ship"] }, balance_minor: 50_000, ship: ship(20_000) });
+    expect(texts()).toEqual([]);
+    store.observePortTrade({ params: { sections: ["ship"] }, balance_minor: 40_000, ship: ship(30_000) });
+    expect(texts()).toEqual(["-100.00cr", "+10t Propellant"]);
+  });
+
+  it("asks for the simulator alone on a line, and only while a player stands in its lobby", () => {
+    const refreshed: [string, readonly string[]][] = [];
+    const store = new TacsimPortStore({
+      hasPanel: () => true,
+      subscribePanel: () => true,
+      refreshFeed: (feed, sections) => refreshed.push([feed, sections]),
+      sendCommand: () => {},
+      selfCharacterId: () => null,
+    });
+    const line = () => store.observeNarrative({ kind: "emit", text: "A pod hums." });
+    line();
+    store.activeModal = "trade";
+    line();
+    expect(refreshed).toEqual([]);
+    store.activeModal = null;
+    store.serverStationRoomEntry = "room.simulator_lobby";
+    line();
+    line();
+    expect(refreshed).toEqual([["port.trade", ["simulator"]]]);
+    expect(store.roomSections).toEqual(["simulator"]);
+    store.serverStationRoomEntry = "room.c05_berth_gallery";
+    expect(store.roomSections).toContain("berth");
+    // Another room can be another port, with a board of its own. The same room again is none.
+    const room = (id: string) => store.observeRoom({ id, name: "A room", desc: [], contents: [], exits: [], ambient: {} } as unknown as RoomView);
+    room("#1");
+    room("#1");
+    expect(refreshed).toHaveLength(1);
+    room("#2");
+    expect(refreshed.slice(1).map(([feed]) => feed)).toEqual(["port.trade", "port.finance"]);
+    // The simulator center and the bay of a ship have lists of their own.
+    expect(refreshed[1]![1]).toContain("simulator_history");
   });
 });
 
@@ -126,43 +165,11 @@ describe("tacsim.content pack sync (48e L8, clients:G1)", () => {
   });
 });
 
-describe("+market/history capture (48e L8, clients:G5)", () => {
-  it("keeps a 24-week reply whole, heading and newest week included", () => {
-    const { store } = storeWithCalls();
-    store.openModal("trade");
-    store.recordOutboundCommand("+market/history volatiles");
-    store.observeSys("You check the board.");
-    store.observeSys("House prices of Volatiles here, by IC week, newest first (24):");
-    store.observeSys("  this IC week: ask 100.00 cr, bid 90.00 cr");
-    store.observeSys("  last IC week: ask 99.00 cr, bid 89.00 cr");
-    for (let n = 2; n < 24; n += 1) {
-      store.observeSys(`  ${n} IC weeks ago: ask ${(100 - n).toFixed(2)} cr, bid 80.00 cr`);
-    }
-    store.observeSys("Margit says, \"Anything else?\"");
-
-    const parsed = parseMarketHistoryLines(store.marketHistoryLines);
-    expect(parsed.goodLabel).toBe("Volatiles");
-    expect(parsed.rowsNewestFirst).toHaveLength(24);
-    expect(parsed.latestAsk).toBe("100.00 cr");
-
-    // A new heading starts a fresh reply: an earlier good's rows are gone.
-    store.observeSys("House prices of Metals here, by IC week, newest first (1):");
-    store.observeSys("  this IC week: ask 210.00 cr, bid 190.00 cr");
-    store.observeSys("  last IC week: ask 1.00 cr, bid 1.00 cr");
-    const metals = parseMarketHistoryLines(store.marketHistoryLines);
-    expect(metals.goodLabel).toBe("Metals");
-    expect(metals.rowsNewestFirst.map((r) => r.askText)).toEqual(["210.00 cr"]);
-  });
-});
-
 describe("the desk that a reply feeds", () => {
   // Every parser family with the verbs that print its lines. A new family does not compile without a row.
   const VERBS: Record<PendingSysParserFamily, string[]> = {
-    marketHistory: ["+market/history volatiles"],
-    marketDepth: ["+market/depth volatiles"],
     jobBoard: ["+market/jobs", "+sortie/crew"],
     industry: ["+works", "+works/order", "+yard", "+yard/order"],
-    debts: ["+debts", "+debts/pay 1"],
     sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
     coopStatement: ["+coop", "+coop/statement"],
     activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
@@ -176,12 +183,10 @@ describe("the desk that a reply feeds", () => {
     stations: ["@station/show", "+stations"],
     journeyWorkshop: ["@journey", "@mind", "@mind/show 1"],
     campaignForcesOps: ["@op", "@op/full op1"],
-    personalMarket: ["+market/mine", "+market/quote 1", "+market/orders"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
-    marketDirectory: ["+market/show 1"],
     bayReport: ["+bay", "+bay/order #1=all"],
     coreDesk: ["+core", "+core/offers", "+enduser", "+enduser/show", "+enduser/apply"],
-    accountStanding: ["+credit", "+license", "+license/buy"],
+    accountStanding: ["+license", "+license/buy"],
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
     orbitalAssay: ["+mine/status"],
@@ -193,7 +198,6 @@ describe("the desk that a reply feeds", () => {
     relayFoundryAndMuster: ["+relaypair", "+relayfleet", "+muster"],
     fieldAndRigs: ["+field", "+tv", "+tv/1"],
     worldgenBuilder: ["+build"],
-    simHistory: ["sim history"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {
@@ -209,7 +213,10 @@ describe("the desk that a reply feeds", () => {
       "+factions", "+faction Concord", "+standing", "+territory", "+relay", "+orders", "+orders/ack #1", "+order Ann=Go",
       "+record", "+jobs", "+job #1", "+request Lamp=Out", "+scene", "+timestop", "+intel", "+contacts", "+contact a1b2",
       "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
-      "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88",
+      "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
+      "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
+      "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
+      "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);
   });

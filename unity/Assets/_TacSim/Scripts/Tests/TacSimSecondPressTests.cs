@@ -42,7 +42,7 @@ namespace TacSim.Tests
 
         /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
         internal static void ReadEmptyPlan(TacSimTradeAndShipState trade) =>
-            trade.IngestServerLine("No sailing plan is filed for the Starling.", 1f, out _);
+            trade.IngestServerLine("No sailing plan is filed for the Starling.");
 
         [Test]
         public void SendsOnlyTheCommandThatWaited_WithTheWordsItWasShownWith()
@@ -261,7 +261,7 @@ namespace TacSim.Tests
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 CollectionAssert.AreEqual(new[] { "+ship/orders", "+ship/orders" }, sent, "B-133");
                 Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
-                trade.IngestServerLine("The sailing plan from order 2, as it stands now:", 1f, out _);
+                trade.IngestServerLine("The sailing plan from order 2, as it stands now:");
                 Assert.IsFalse(trade.SailingPlanRead, "this header leaves out the orders before it");
                 ReadEmptyPlan(trade);
                 Assert.IsTrue(trade.SailingPlanRead);
@@ -288,7 +288,7 @@ namespace TacSim.Tests
                 for (int i = 0; i < filed.Length; i++)
                 {
                     string line = $"Order {i + 1} filed: {filed[i]}.";
-                    trade.IngestServerLine(line, 1f, out _);
+                    trade.IngestServerLine(line);
                     hud.BatchQueue.ObserveServerLine(line);
                 }
                 sent.Clear();
@@ -339,7 +339,7 @@ namespace TacSim.Tests
                 coord.ExecutePlayerCommand("+party");
                 CollectionAssert.AreEqual(new[] { "+field/void", "+party" }, sent);
 
-                // The trade window asks the server for its own rows when it opens.
+                // The sailing tab still asks the server for its rows with a command.
                 typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", Private).SetValue(coord, true);
                 var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", Private).GetValue(coord);
                 var wire = new List<string>();
@@ -352,7 +352,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.Hud.SceneIntelModal.HoldsVoidOffer);
                 coord.Hud.SceneIntelModal.CloseVoidOffer();
                 open.Invoke(coord, new object[] { "SAILING PLAN", true });
-                CollectionAssert.AreEqual(new[] { "+credit", "+ship", "+ship/orders" }, wire);
+                CollectionAssert.AreEqual(new[] { "+ship/orders" }, wire);
 
                 Offer();
                 Time.unscaledTime += 26f;
@@ -477,7 +477,7 @@ namespace TacSim.Tests
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(PortFeed("Kestrel"));
-            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.", 1f, out _);
+            trade.IngestServerLine("Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.");
             Assert.IsTrue(trade.HasActiveVoyage);
             foreach (string line in new[]
             {
@@ -490,12 +490,12 @@ namespace TacSim.Tests
                 "Lark (Dray): cleared for Stickney; the lock is sealing."
             })
             {
-                trade.IngestServerLine(line, 2f, out _);
+                trade.IngestServerLine(line);
                 Assert.AreEqual("Ceres", trade.VoyageDestination, line);
                 Assert.AreEqual("3.0", trade.VoyageEtaIcDays, line);
                 Assert.IsFalse(TacSimTradeAndShipState.IsHullAtPortLine(line, trade.ShipHullName), line);
             }
-            trade.IngestServerLine("Kestrel docks at Ceres.", 3f, out _);
+            trade.IngestServerLine("Kestrel docks at Ceres.");
             Assert.IsFalse(trade.HasActiveVoyage);
         }
 

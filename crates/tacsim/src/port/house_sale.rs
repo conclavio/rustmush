@@ -20,7 +20,7 @@ use mush_economy::{
 use mush_org::PrincipalId;
 use smol_str::SmolStr;
 
-use crate::port::coop::money_minor;
+use crate::port::board::money;
 use crate::surface::retrieval::{acts_for, port_name, principal_name, split_go};
 
 /// **The sale's window**, real seconds: the house's acceptance is immediate; an hour bounds a
@@ -65,6 +65,13 @@ pub struct Listing {
     pub account: AccountId,
     /// Her price, minor units: her design's reference price.
     pub price_minor: u64,
+}
+
+impl Listing {
+    /// Her price as the books hold money.
+    pub(crate) fn price(&self) -> Amount {
+        Amount::from_minor(i64::try_from(self.price_minor).unwrap_or(i64::MAX))
+    }
 }
 
 /// The sale contract's name for `hull`: attribution only, never what marks a sale live.
@@ -146,6 +153,13 @@ pub fn for_sale(w: &World) -> Vec<Listing> {
     listings
 }
 
+/// **What `+salvage/forsale` lists**: the hulls [`for_sale`] that nobody is buying yet.
+pub(crate) fn on_offer(w: &World) -> impl Iterator<Item = Listing> {
+    for_sale(w)
+        .into_iter()
+        .filter(|listing| !pending(w, listing.hull, &listing.house))
+}
+
 /// **The sale contract**: the market's one asset sale (doc 48 cut EX.2,
 /// [`mush_market::asset_sale_spec`]; the buyout's shape), the house selling. Pure, so the
 /// shape is tested without a world.
@@ -164,7 +178,7 @@ pub(crate) fn sale_spec(
         seller_account: listing.account,
         buyer: PrincipalId::Object(buyer),
         buyer_account,
-        price: Amount::from_minor(i64::try_from(listing.price_minor).unwrap_or(i64::MAX)),
+        price: listing.price(),
         deadline: now.saturating_add(SALE_WINDOW_SECS),
         others: Vec::new(),
         facts: Vec::new(),
@@ -186,19 +200,14 @@ fn say(ctx: &mut Ctx<'_>, text: String) {
 ///
 /// None today; the signature is the switch table's.
 pub(crate) fn forsale_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let lines: Vec<String> = for_sale(ctx.w)
-        .into_iter()
-        .filter(|l| !pending(ctx.w, l.hull, &l.house))
+    let lines: Vec<String> = on_offer(ctx.w)
         .map(|l| {
             FORSALE_LINE
                 .replace("{hull}", &format!("#{}", l.hull.0))
                 .replace("{name}", &named(ctx.w, l.hull))
                 .replace("{house}", &principal_name(ctx.w, &l.house))
                 .replace("{port}", &port_name(ctx.w, &l.port))
-                .replace(
-                    "{price}",
-                    &money_minor(ctx, i64::try_from(l.price_minor).unwrap_or(i64::MAX)),
-                )
+                .replace("{price}", &money(ctx.w, l.price()))
         })
         .collect();
     let text = if lines.is_empty() {
@@ -208,6 +217,43 @@ pub(crate) fn forsale_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     };
     say(ctx, text);
     Ok(())
+}
+
+/// **Whether `listing`'s hull is `who`'s to buy**: what `+salvage/buy` asks before it shows the sale.
+fn buyable(w: &World, who: ObjId, listing: &Listing) -> Result<(), String> {
+    if pending(w, listing.hull, &listing.house) {
+        return Err(SALE_PENDING.replace("{name}", &named(w, listing.hull)));
+    }
+    if acts_for(w, who, &listing.house) {
+        return Err(OWN_SALE.replace("{house}", &principal_name(w, &listing.house)));
+    }
+    Ok(())
+}
+
+/// The account `who` pays `listing`'s price from, or the line that refuses.
+fn payer(w: &World, who: ObjId, listing: &Listing) -> Result<AccountId, String> {
+    let account = crate::port::credit::own_account(w, who)
+        .ok_or_else(|| "You hold no credit account to pay from.".to_owned())?;
+    let available = account.available().unwrap_or(Amount::ZERO);
+    if available < listing.price() {
+        return Err(BUY_FUNDS
+            .replace("{name}", &named(w, listing.hull))
+            .replace("{price}", &money(w, listing.price()))
+            .replace("{available}", &money(w, available)));
+    }
+    Ok(account.id)
+}
+
+/// **Whether `+salvage/buy <hull> go` would file the sale** of `listing`'s hull to `who`, for a panel.
+///
+/// # Errors
+///
+/// The line with which the command refuses.
+pub(crate) fn may_buy(w: &World, who: ObjId, listing: &Listing) -> Result<(), String> {
+    use crate::field::crew::{Gate, refusal};
+    refusal(w, who, Gate::Operate).map_or(Ok(()), Err)?;
+    buyable(w, who, listing)?;
+    payer(w, who, listing).map(drop)
 }
 
 /// **`+salvage/buy <hull> [go]`**: preview the sale, or with `go` file it — offered and escrowed
@@ -235,14 +281,8 @@ pub(crate) fn buy_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         .ok_or_else(not_for_sale)?;
     let name = named(ctx.w, hull);
     let house = principal_name(ctx.w, &listing.house);
-    if pending(ctx.w, hull, &listing.house) {
-        return Err(CmdError::msg(SALE_PENDING.replace("{name}", &name)));
-    }
-    if acts_for(ctx.w, ctx.actor, &listing.house) {
-        return Err(CmdError::msg(OWN_SALE.replace("{house}", &house)));
-    }
-    let price_minor = i64::try_from(listing.price_minor).unwrap_or(i64::MAX);
-    let price = money_minor(ctx, price_minor);
+    buyable(ctx.w, ctx.actor, &listing).map_err(CmdError::msg)?;
+    let price = money(ctx.w, listing.price());
     if !go {
         let line = BUY_PREVIEW
             .replace("{house}", &house)
@@ -252,17 +292,7 @@ pub(crate) fn buy_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         say(ctx, line);
         return Ok(());
     }
-    let account = crate::port::credit::own_account(ctx.w, ctx.actor)
-        .ok_or_else(|| CmdError::msg("You hold no credit account to pay from."))?;
-    let available = account.available().map_or(0, Amount::minor);
-    if available < price_minor {
-        return Err(CmdError::msg(
-            BUY_FUNDS
-                .replace("{name}", &name)
-                .replace("{price}", &price)
-                .replace("{available}", &money_minor(ctx, available)),
-        ));
-    }
+    let account = payer(ctx.w, ctx.actor, &listing).map_err(CmdError::msg)?;
     if !crate::port::market::PortPartyCaps.has_cap(ctx.w, &listing.house, PartyCap::Accept) {
         tracing::error!(
             hull = hull.0,
@@ -270,7 +300,7 @@ pub(crate) fn buy_cmd(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         );
         return Err(CmdError::msg(SALE_FAILED));
     }
-    let spec = sale_spec(account.id, &listing, ctx.actor, ctx.w.now());
+    let spec = sale_spec(account, &listing, ctx.actor, ctx.w.now());
     let id = mush_economy::offer_contract(ctx, spec).map_err(|error| {
         tracing::error!(%error, hull = hull.0, "tacsim: +salvage/buy: the sale was not offered");
         CmdError::msg(SALE_FAILED)

@@ -535,7 +535,7 @@ pub(super) fn run_quote(ctx: &mut Ctx<'_>, selection: &BuySelection) -> Result<O
 /// 17g C3a: what the four buy steps select, a listing code as `+minds`
 /// prints it (`parse_buy`; the typed `ListingCode`, `typed`). M8c B3: and
 /// the organisation of a trailing `org=<org>`, as typed (`org_for` resolves
-/// it when the step runs); the typed steps act for the character alone.
+/// it when the step runs); a typed step names it by its number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct BuySelection {
     pub(super) code: String,

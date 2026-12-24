@@ -1611,6 +1611,8 @@ fn lift_marks(ctx: &mut Ctx<'_>, site: &CanonicalId, leader: ObjId) {
         );
         if offered.is_err() {
             tracing::warn!(site = %site, "tacsim: a yielded raider's mark could not be lifted; the field was busy");
+        } else if let Some(book) = ctx.w.module_state_mut::<super::FieldBook>() {
+            book.note_mark(site, (by, of), None);
         }
     }
     tracing::info!(site = %site, leader = leader.0, "tacsim: the last of a raider's crews yielded; its leader's marks are lifted");

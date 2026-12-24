@@ -1,0 +1,169 @@
+{
+  "aboard_docked_port_name": null,
+  "enabled": true,
+  "now_ic": 292721,
+  "now_utc": 292721,
+  "params": {
+    "sections": [
+      "relay_foundry",
+      "relay_fleet"
+    ]
+  },
+  "port": "luna_port",
+  "port_name": "Aitken Highport",
+  "relay_fleet": {
+    "can_consent": false,
+    "can_fund": true,
+    "can_remove": false,
+    "consent_blocked_text": "The Postmaster's Exchange authority is required",
+    "consent_given": false,
+    "fund_blocked_text": null,
+    "hull_id": "#663",
+    "hull_name": "Long Vigil",
+    "is_mounted": false,
+    "is_refitted": false,
+    "is_relaying": false,
+    "payments": {
+      "made": 0,
+      "needed": 6,
+      "next_ic": null,
+      "unit_minor": 1000000,
+      "unit_text": "10000.00cr"
+    },
+    "refits": {
+      "rows": [
+        {
+          "can_refit": false,
+          "refit_blocked_text": "Refit needs both titled, usable halves on the Lunar dock, an idle cruiser and Fleet authority",
+          "work_order": "wo#00000000000000d2"
+        },
+        {
+          "can_refit": true,
+          "refit_blocked_text": null,
+          "work_order": "wo#00000000000000d3"
+        }
+      ],
+      "total": 2,
+      "truncated": false
+    },
+    "remove_blocked_text": "Fleet refit absent",
+    "repair_text": null,
+    "step_count": 8,
+    "steps_done": 0
+  },
+  "relay_foundry": {
+    "blanks": {
+      "fabricated": 3,
+      "issued": 8,
+      "limit": 13,
+      "received": 0,
+      "record_unreadable": false,
+      "stock_issued": true
+    },
+    "can_issue_stock": false,
+    "facility_id": "#807",
+    "facility_name": "Lunar entanglement foundry",
+    "is_commissioned": true,
+    "is_ready": true,
+    "issue_stock_blocked_text": "The relay registry can host 13 private pairs, and the foundry has issued 8 blanks for them; it takes no more.",
+    "mounts_here": {
+      "rows": [
+        {
+          "can_discover": true,
+          "discover_blocked_text": null,
+          "half_id": "#901",
+          "name": "Relay pair 00000000000000d2 half 1 (5 tonnes)"
+        }
+      ],
+      "total": 1,
+      "truncated": false
+    },
+    "owner": {
+      "id": 17,
+      "kind": "organization",
+      "name": "Concord Orbital Access"
+    },
+    "pairs": {
+      "record_unreadable": false,
+      "rows": [
+        {
+          "can_collect": true,
+          "collect_blocked_text": null,
+          "halves": [],
+          "state": "to_collect",
+          "work_order": "wo#00000000000000d1"
+        },
+        {
+          "can_collect": null,
+          "collect_blocked_text": null,
+          "halves": [
+            {
+              "can_load": false,
+              "can_unload": false,
+              "id": "#901",
+              "is_aboard": false,
+              "is_installed": true,
+              "load_blocked_text": "No usable titled relay cargo.",
+              "place_name": "Visiting Berth Gallery",
+              "unload_blocked_text": "No usable titled relay cargo."
+            },
+            {
+              "can_load": true,
+              "can_unload": false,
+              "id": "#902",
+              "is_aboard": false,
+              "is_installed": false,
+              "load_blocked_text": null,
+              "place_name": "Visiting Berth Gallery",
+              "unload_blocked_text": "Relay cargo is not aboard this carrier"
+            }
+          ],
+          "state": "collected",
+          "work_order": "wo#00000000000000d2"
+        },
+        {
+          "can_collect": null,
+          "collect_blocked_text": null,
+          "halves": [
+            {
+              "can_load": true,
+              "can_unload": false,
+              "id": "#903",
+              "is_aboard": false,
+              "is_installed": false,
+              "load_blocked_text": null,
+              "place_name": "Visiting Berth Gallery",
+              "unload_blocked_text": "Relay cargo is not aboard this carrier"
+            },
+            {
+              "can_load": true,
+              "can_unload": false,
+              "id": "#904",
+              "is_aboard": false,
+              "is_installed": false,
+              "load_blocked_text": null,
+              "place_name": "Visiting Berth Gallery",
+              "unload_blocked_text": "Relay cargo is not aboard this carrier"
+            }
+          ],
+          "state": "collected",
+          "work_order": "wo#00000000000000d3"
+        }
+      ],
+      "total": 3,
+      "truncated": false
+    },
+    "place_id": "#179",
+    "place_name": "Visiting Berth Gallery"
+  },
+  "revisions": {
+    "port.network/relay_fleet": 0,
+    "port.network/relay_foundry": 5
+  },
+  "schema": {
+    "id": "port.network",
+    "version": 1
+  },
+  "started_utc": 292637,
+  "venue": "luna"
+}
