@@ -8360,6 +8360,25 @@ fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
     refuse_second_laser(&session)?;
 
+/// The tonnes of `family` left in the deposit of the rock `spec`, or the refusal of a rock that
+/// is worked out.
+pub(super) fn refuse_empty_deposit(
+    ctx: &Ctx<'_>,
+    rock_vault: mush_economy::VaultId,
+    spec: &super::mining::ClusterRockSpec,
+    family: crate::surface::OreFamily,
+) -> Result<u64, CmdError> {
+    let avail_t = super::mining::rock_uncommitted_pool_tonnes(ctx, rock_vault, family);
+    if avail_t == 0 {
+        return Err(CmdError::msg(format!(
+            "Block {} `{}` deposit is exhausted (0 t remaining).",
+            spec.letter,
+            crate::surface::opening::ore_good(family)
+        )));
+    }
+    Ok(avail_t)
+}
+
     let family = match parts.get(1) {
         Some(tok) => {
             let fam = super::mining::parse_ore_family(tok).ok_or_else(|| {
@@ -8385,14 +8404,7 @@ fn mine_laser(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .vaults
         .get(&spec.letter)
         .ok_or_else(|| CmdError::msg("Rock deposit vault is not laid up."))?;
-    let avail_t = super::mining::rock_uncommitted_pool_tonnes(ctx, rock_vault, family);
-    if avail_t == 0 {
-        return Err(CmdError::msg(format!(
-            "Block {} `{}` deposit is exhausted (0 t remaining).",
-            spec.letter,
-            crate::surface::opening::ore_good(family)
-        )));
-    }
+    let avail_t = refuse_empty_deposit(ctx, rock_vault, spec, family)?;
 
     let now_ic = ctx.w.world_ic_now().at;
     let due_ic = now_ic.saturating_add(super::mining::LASER_CYCLE_IC_SECS);
@@ -8573,14 +8585,7 @@ fn mine_drones(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .vaults
         .get(&spec.letter)
         .ok_or_else(|| CmdError::msg("Rock deposit vault is not laid up."))?;
-    let avail_t = super::mining::rock_uncommitted_pool_tonnes(ctx, rock_vault, family);
-    if avail_t == 0 {
-        return Err(CmdError::msg(format!(
-            "Block {} `{}` deposit is exhausted (0 t remaining).",
-            spec.letter,
-            crate::surface::opening::ore_good(family)
-        )));
-    }
+    let avail_t = refuse_empty_deposit(ctx, rock_vault, spec, family)?;
 
     let now_ic = ctx.w.world_ic_now().at;
     let is_frontier_unleased = cluster.zone() == super::mining::ClusterZone::Frontier

@@ -65,7 +65,7 @@ fn frame_of(rig: &mut Rig, who: ObjId) -> Value {
 
 /// Ask `who`'s row of `order`, run its command as they would, and hold one against the other.
 /// Answers the line that refused.
-fn hold(rig: &mut Rig, who: ObjId, order: &str) -> Option<String> {
+pub(super) fn hold(rig: &mut Rig, who: ObjId, order: &str) -> Option<String> {
     let frame = frame_of(rig, who);
     let refusal = rows(&frame)
         .remove(order)

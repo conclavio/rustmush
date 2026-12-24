@@ -123,8 +123,8 @@ impl Bridge<'_> {
 }
 
 /// The orders of `hull` for `reader`, who is aboard her. `frame` is their frame, finished but for
-/// this list, and says what is there to give an order about. Only `ctx` reads what a hold is filled
-/// with.
+/// this list, and says what is there to give an order about. Only `ctx` reads what a hold and a
+/// rock are filled with.
 pub(crate) fn orders_for(
     w: &World,
     hull: ObjId,
@@ -259,23 +259,37 @@ fn cluster_orders(bridge: &Bridge<'_>, ctx: Option<&Ctx<'_>>, list: &mut OrderLi
         cmd::require_match(session, rock, before)?;
         Ok(rock)
     };
-    let hold = Once::new();
-    let hold = || {
-        let ctx = ctx?;
-        Some(once(&hold, || cmd::refuse_full_hold(ctx, hull).map(|_| ())))
+    let site = w
+        .module_state::<SpaceBubbleBook>()
+        .and_then(|book| book.cluster_sites.get(&session.cluster));
+    // What both ask last: room in the hold, and ore in the rock, of whichever family.
+    let ore = Once::new();
+    let ore = || {
+        let (ctx, rock) = (ctx?, rock?);
+        let rock_vault = *site?.vaults.get(&rock.letter)?;
+        let left = |family| cmd::refuse_empty_deposit(ctx, rock_vault, rock, family).map(|_| ());
+        Some(once(&ore, || {
+            let _ = cmd::refuse_full_hold(ctx, hull)?;
+            let main = left(rock.spectral.primary_family());
+            let mut families = rock.spectral.families().iter();
+            if main.is_err() && families.any(|&family| left(family).is_ok()) {
+                return Ok(());
+            }
+            main
+        }))
     };
     let answer = bridge
         .may_prospect(&["flight_ops", "fire"])
         .and_then(|()| cmd::require_prospector(w, hull, cmd::LASER_REQUIRES))
         .and_then(|()| matched(cmd::BEFORE_LASER))
         .and_then(|_| cmd::refuse_second_laser(session));
-    list.row_with("+mine/laser", answer, hold);
+    list.row_with("+mine/laser", answer, ore);
     let answer = bridge
         .may_prospect(&["flight_ops"])
         .and_then(|()| cmd::require_prospector(w, hull, cmd::DRONES_REQUIRE))
         .and_then(|()| matched(cmd::BEFORE_DRONES))
         .and_then(|rock| cmd::drone_slots(session, rock, 1).map(|_| ()));
-    list.row_with("+mine/drones", answer, hold);
+    list.row_with("+mine/drones", answer, ore);
 }
 
 fn bubble_orders(bridge: &Bridge<'_>, frame: &CockpitFrame, list: &mut OrderList) {

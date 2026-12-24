@@ -12126,6 +12126,11 @@ fn sfr23_mining_and_sensing_remainders() {
             .is_some(),
         "the emptying draw marks Block A worked out"
     );
+    // Doc 53 unit CL.8d: so the rows of both ways to mine it say that nothing is left.
+    for order in ["+mine/laser", "+mine/drones"] {
+        let line = orders::hold(&mut rig, pilot_1, order).expect("nothing is left");
+        assert!(line.contains("deposit is exhausted"), "{line}");
+    }
 
     // 5. Disconnect `pilot_2` (`Inbound::ConnDown` with `DisconnectKind::Lost`) while `hull_2` is in
     //    `kirkwood_gap_3_1` and verify `execute_linkdead_return_journey` launches `hull_2` back to
