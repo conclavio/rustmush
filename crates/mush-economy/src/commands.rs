@@ -352,8 +352,12 @@ pub fn parse_account(s: &str) -> Option<AccountId> {
 /// two identical `@econ/pay`s both post (different keys), while an ambiguously-acked
 /// retry of the SAME post (same key) dedups.
 pub(crate) fn cmd_key(ctx: &impl Asks) -> IdempotencyKey {
-    let serial = ctx
-        .world()
+    next_key(ctx.world())
+}
+
+/// [`cmd_key`] from the world alone.
+pub(crate) fn next_key(w: &World) -> IdempotencyKey {
+    let serial = w
         .module_state::<EconomyStore>()
         .map_or(0, EconomyStore::peek_next_transaction);
     IdempotencyKey::new(

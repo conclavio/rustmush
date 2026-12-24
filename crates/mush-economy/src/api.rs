@@ -1606,6 +1606,25 @@ fn judge(
 /// not refused, as long as there is room for its request.
 pub(crate) fn would_post(ctx: &impl Asks, plan: &EconomyPlan) -> Result<(), EconomyError> {
     let w = ctx.world();
+    let Some(need) = would_need(w, plan)? else {
+        return Ok(());
+    };
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(EconomyError::EconomyFrozen)?;
+    let live = store.snapshot().live_approval_for_hash(&need.plan_hash);
+    if live.is_some_and(|request| w.now() < request.expires_at) {
+        return Ok(());
+    }
+    check_room_to_ask(store, &need, &plan.actor, w.now())
+}
+
+/// The approval that [`post`] would ask for before it takes `plan`, `None` when it takes it at
+/// once, and its refusal otherwise.
+pub(crate) fn would_need(
+    w: &World,
+    plan: &EconomyPlan,
+) -> Result<Option<Box<ApprovalNeed>>, EconomyError> {
     let store = w
         .module_state::<EconomyStore>()
         .ok_or(EconomyError::EconomyFrozen)?;
@@ -1614,14 +1633,8 @@ pub(crate) fn would_post(ctx: &impl Asks, plan: &EconomyPlan) -> Result<(), Econ
         providers: store.facts(),
     };
     match judge(w, plan, &WorldAuth { w }, &facts, &[])?.0 {
-        PlanResult::Post(_) | PlanResult::AlreadyPosted(_) => Ok(()),
-        PlanResult::NeedsApproval(need) => {
-            let live = store.snapshot().live_approval_for_hash(&need.plan_hash);
-            if live.is_some_and(|request| w.now() < request.expires_at) {
-                return Ok(());
-            }
-            check_room_to_ask(store, &need, &plan.actor, w.now())
-        }
+        PlanResult::Post(_) | PlanResult::AlreadyPosted(_) => Ok(None),
+        PlanResult::NeedsApproval(need) => Ok(Some(need)),
         PlanResult::Refused(e) => Err(e),
     }
 }

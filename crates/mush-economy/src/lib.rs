@@ -289,9 +289,9 @@ pub use sweep::SWEEP_TAG;
 pub use contract_live::{
     AcceptOutcome, AmendOutcome, AmendReoffer, ConsiderationSpec, ContractAmendment, ContractSpec,
     LeaseEnd, LeaseKey, LeaseSpec, accept_contract, amend_contract, cancel_contract,
-    contract_notice, deliver_settled, end_lease, may_offer_contract, may_view_contract,
-    offer_contract, offer_lease, pause_real_time_deadlines, refuse_contract, refuse_contract_offer,
-    resume_real_time_deadlines, stands_in_contract,
+    contract_notice, deliver_settled, end_lease, may_offer_contract, may_place_escrow,
+    may_view_contract, offer_contract, offer_lease, pause_real_time_deadlines, refuse_contract,
+    refuse_contract_offer, resume_real_time_deadlines, stands_in_contract,
 };
 // Doc 36 cut GC.6 (Q-36-24, Q-36-27): the salvage claim, an E4b2 contract with a `RealUtc`
 // contest window, and the registry's award of an uncontested claim's title.

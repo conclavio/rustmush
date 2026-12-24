@@ -40,7 +40,7 @@ use crate::api::{self, PostAuth, PostOutcome};
 use crate::clock::{EconomicClock, EconomicDeadline, EconomicSchedule};
 use crate::commands::{
     asset_target, cmd_key, emit_list, info, is_admin, is_hidden, mask_account, may_view_account,
-    may_view_asset, may_view_vault, money_on, money_on_or, parse_account, parse_amount,
+    may_view_asset, may_view_vault, money_on, money_on_or, next_key, parse_account, parse_amount,
     parse_deadline, parse_opts, parse_principal, parse_scope, parse_vault_id, refusal,
     refusal_named, refuse, refuse_if_frozen, refuse_named, render_principal,
 };
@@ -2302,11 +2302,12 @@ pub(crate) fn would_accept(ctx: &impl Asks, c: &EconomicContract) -> Result<(), 
     let party = check_accept(ctx, c)?;
     let actor = PrincipalId::Object(ctx.asker());
     let asked = check_acceptance(ctx, c, &party, &actor).and_then(|()| {
-        let ops = escrow_ops(c, &considerations_of(c, &party));
+        let ops = escrow_ops(c.id, &considerations_of(c, &party));
         if ops.is_empty() {
             return Ok(());
         }
-        let plan = escrow_plan(ctx, c, actor, 0, ops);
+        let visibility = c.consent.visibility.clone();
+        let plan = escrow_plan(ctx.world(), c.id, visibility, actor, 0, ops);
         api::would_post(ctx, &plan).map_err(ContractError::Refused)
     });
     asked.map_err(|e| accept_refusal(ctx, c, &e))
@@ -2502,7 +2503,7 @@ fn accept_core_backed(
         .w
         .module_state::<EconomyStore>()
         .map_or(0, EconomyStore::peek_next_hold);
-    let escrow_ops = escrow_ops(&c, &considerations);
+    let escrow_ops = escrow_ops(c.id, &considerations);
     let predicted: Vec<HoldId> = if backing.is_none() {
         (0..considerations.len())
             .map(|i| HoldId(floor.saturating_add(u64::try_from(i).unwrap_or(u64::MAX))))
@@ -2525,7 +2526,8 @@ fn accept_core_backed(
         Vec::new()
     } else {
         let serial = ctx.w.next_correlation_id();
-        let mut plan = escrow_plan(ctx, &c, actor, serial, escrow_ops);
+        let visibility = c.consent.visibility.clone();
+        let mut plan = escrow_plan(ctx.w, id, visibility, actor, serial, escrow_ops);
         plan.hold_ops.extend(backing_ops);
         plan.hold_ops.extend(remainder_op);
         let mut committed = c.clone();
@@ -2629,8 +2631,8 @@ fn considerations_of(c: &EconomicContract, party: &PrincipalId) -> Vec<Considera
         .collect()
 }
 
-/// The escrow of `c` for each of the `considerations`.
-fn escrow_ops(c: &EconomicContract, considerations: &[Consideration]) -> Vec<HoldOp> {
+/// The escrow of `contract` for each of the `considerations`.
+fn escrow_ops(contract: ContractId, considerations: &[Consideration]) -> Vec<HoldOp> {
     considerations
         .iter()
         .map(|x| HoldOp::Place {
@@ -2640,7 +2642,7 @@ fn escrow_ops(c: &EconomicContract, considerations: &[Consideration]) -> Vec<Hol
             // `System` principal, staff included), so this escrow is capturable
             // and releasable only through `ContractAuth`.
             beneficiary: Some(api::contract_principal()),
-            purpose: HoldPurpose::Escrow { contract: c.id },
+            purpose: HoldPurpose::Escrow { contract },
             // No deadline: the CONTRACT's deadline governs, and a hold that aged
             // out on its own would break an agreement that was still standing.
             expires: None,
@@ -2650,20 +2652,21 @@ fn escrow_ops(c: &EconomicContract, considerations: &[Consideration]) -> Vec<Hol
 
 /// The plan that places the escrow of an acceptance.
 fn escrow_plan(
-    ctx: &impl Asks,
-    c: &EconomicContract,
+    w: &World,
+    contract: ContractId,
+    visibility: EconomicVisibility,
     actor: PrincipalId,
     serial: u64,
     escrow_ops: Vec<HoldOp>,
 ) -> EconomyPlan {
     let mut plan = EconomyPlan::new(
-        cmd_key(ctx),
+        next_key(w),
         actor,
         EconomicCause::Command { serial },
         Vec::new(),
     );
-    plan.visibility = c.consent.visibility.clone();
-    plan.description = format!("escrow for contract {}", c.id);
+    plan.visibility = visibility;
+    plan.description = format!("escrow for contract {contract}");
     plan.hold_ops = escrow_ops;
     plan
 }
@@ -6101,6 +6104,40 @@ pub fn may_offer_contract(
         return Err(ContractError::TooLarge(PARTY_CAP_REFUSAL));
     }
     Ok(())
+}
+
+/// **Whether `payer`'s escrow of `amount` from `account` would be placed now**, were they to accept
+/// the next contract themselves or by standing, drawn from the hold `against` when it is named. A
+/// caller asks it before [`offer_contract`]: once a contract is offered its other party is told of
+/// it, so a payer who cannot pay must be found out first. `false` when a rule of the account would
+/// ask for an approval first.
+///
+/// # Errors
+///
+/// As [`accept_contract`] and [`accept_contract_standing`] refuse for the money.
+pub fn may_place_escrow(
+    w: &World,
+    payer: &PrincipalId,
+    account: AccountId,
+    amount: Amount,
+    against: Option<HoldId>,
+) -> Result<bool, ContractError> {
+    let id = ContractId(thawed(w)?.peek_next_contract());
+    let owed = [Consideration {
+        from: payer.clone(),
+        account,
+        amount,
+    }];
+    let mut ops = escrow_ops(id, &owed);
+    if let Some(hold) = against {
+        let (release, remainder) = backed_ops(&standing_backing(w, hold, payer)?, &owed)?;
+        ops.extend(release);
+        ops.extend(remainder);
+    }
+    let visibility = EconomicVisibility::Parties;
+    let plan = escrow_plan(w, id, visibility, payer.clone(), 0, ops);
+    let need = api::would_need(w, &plan).map_err(ContractError::Refused)?;
+    Ok(need.is_none())
 }
 
 /// Who a programmatic offer is issued by: the actor, or the compartment's

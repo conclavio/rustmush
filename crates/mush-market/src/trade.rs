@@ -1023,6 +1023,19 @@ pub fn accept_at(
         accepted_at,
         draw_by.map(|_| (q.id, accepted_at)),
     );
+    // The seller is told of a contract as soon as it is offered, so a buyer who cannot pay is
+    // refused before that.
+    match mush_economy::may_place_escrow(ctx.w, &q.buyer, buyer_account, total, None) {
+        Ok(true) => {}
+        Ok(false) => return Err(MarketError::bad(BUY_NEEDS_APPROVAL)),
+        Err(e) => {
+            return Err(MarketError::bad(own_accept_refusal(
+                &e,
+                q.id,
+                BUY_NOT_AGREED,
+            )));
+        }
+    }
     let contract = mush_economy::offer_contract(ctx, spec).map_err(MarketError::Contract)?;
     // **The link is written before either acceptance** (independent verify fold, R9a).
     // It used to be written after `accept_contract_as` returned, so `by_quote_contract`
@@ -1052,7 +1065,7 @@ pub fn accept_at(
             let _ = mush_economy::cancel_contract(ctx, contract);
             return Err(MarketError::bad(own_accept_refusal(
                 &e,
-                contract,
+                q.id,
                 BUY_NOT_AGREED,
             )));
         }
@@ -2114,7 +2127,7 @@ pub const SELL_NOT_AGREED: &str = "That sale cannot be agreed right now. Nothing
 /// is not a refusal and never reaches here.
 fn own_accept_refusal(
     e: &mush_economy::ContractError,
-    contract: ContractId,
+    quote: QuoteId,
     other: &'static str,
 ) -> &'static str {
     use mush_economy::{ContractError, EconomyError};
@@ -2124,7 +2137,7 @@ fn own_accept_refusal(
         ) => CANNOT_COVER,
         _ => {
             tracing::info!(
-                contract = contract.0,
+                quote = quote.0,
                 error = %e,
                 "market: a party's own acceptance was refused"
             );
@@ -2845,8 +2858,8 @@ struct AgreedSale {
     net: Amount,
 }
 
-/// **Steps 7 to 14 of [`sell_into_bid`]**: the seller's goods, the port's rules, the buyer's money,
-/// the seller's account and the split.
+/// **Steps 7 to 14 of [`sell_into_bid`]**: the seller's goods, the port's rules, the seller's account,
+/// the split and the buyer's money.
 #[allow(clippy::too_many_lines)] // the checks of one act, in their order
 fn agreed_sale(
     ctx: &impl Reads,
@@ -3074,6 +3087,17 @@ fn agreed_sale(
         return Err(MarketError::bad(UNSETTLEABLE));
     };
     let net = Amount::from_minor(net_minor);
+    // The buyer is told of a contract as soon as it is offered, so whether their escrow would be
+    // placed is asked before that.
+    let (against, cannot_pay) = match bidder {
+        BidBuyer::House(_) => (None, HOUSE_CANNOT_PAY),
+        BidBuyer::Personal => (listing.escrow, crate::seller::BIDDER_NOT_BUYING),
+    };
+    if !mush_economy::may_place_escrow(ctx.world(), &listing.seller, payer, gross, against)
+        .is_ok_and(|at_once| at_once)
+    {
+        return Err(MarketError::bad(cannot_pay));
+    }
     Ok(AgreedSale {
         source,
         sold_lot,
@@ -3115,8 +3139,8 @@ pub(crate) fn all_it_takes(
 }
 
 /// **Whether `+market/sell <listing>=all` is taken from `actor` now**, and how many units it sells: the
-/// command's own checks, the room for one more contract, and for the escrow of a house in its account. It
-/// cannot know of an act of theirs that has not landed.
+/// command's own checks, and the room for one more contract. It cannot know of an act of theirs that has
+/// not landed.
 ///
 /// # Errors
 ///
@@ -3139,15 +3163,6 @@ pub fn may_sell_all(
     let seller = PrincipalId::Object(actor);
     mush_economy::may_offer_contract(ctx.world(), &seller, &bid.listing.seller)
         .map_err(MarketError::Contract)?;
-    // The house's own accept, which places its escrow.
-    if let BidBuyer::House(vendor) = &bid.bidder
-        && ctx.world().module_state::<EconomyStore>().is_none_or(|s| {
-            s.snapshot().active_holds_on(vendor.account)
-                >= mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT
-        })
-    {
-        return Err(MarketError::bad(HOUSE_CANNOT_PAY));
-    }
     Ok(quantity)
 }
 
@@ -3349,7 +3364,7 @@ pub fn sell_into_bid(ctx: &mut Ctx<'_>, req: &BidSaleRequest) -> Result<BidSale,
             let _ = mush_economy::cancel_contract(ctx, contract);
             return Err(MarketError::bad(own_accept_refusal(
                 &e,
-                contract,
+                quote,
                 SELL_NOT_AGREED,
             )));
         }
