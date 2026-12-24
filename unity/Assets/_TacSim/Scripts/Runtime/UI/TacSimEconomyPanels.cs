@@ -416,11 +416,8 @@ namespace TacSim.UI
         private Button _rulesPackListBtn;
         private Button _rulesPackShowBtn;
         public bool IsCorridorAtlasOpen => _corridorAtlasPanel != null && _corridorAtlasPanel.activeSelf;
-        // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
-        private GameObject _journeyMindPanel;
-        private InputField _journeyCarrierInput;
-        private InputField _journeyRouteInput;
-        private InputField _journeyLegsInput;
+        // The proving bench, with the doctrine library
+        private GameObject _benchPanel;
         private InputField _mindDraftInput;
         private InputField _mindOpponentInput;
         private int _mindProveScenarioIndex = 1; // MUSTER
@@ -429,20 +426,13 @@ namespace TacSim.UI
         private int _mindDoctrineIndex;
         private Text _mindProveScenarioBtnLbl;
         private Text _mindDoctrineBtnLbl;
-        private Button _journeyListBtn;
-        private Button _journeyPlanBtn;
-        private Button _journeyCommitPlannedBtn;
         private Button _mindProveBtn;
         private Button _mindDoctrineReadBtn;
         private Button _mindProvingReportNextBtn;
         private readonly Dictionary<string, Button> _mindProvingCancelBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
         private readonly Dictionary<string, Button> _mindProvingForgetBtns = new Dictionary<string, Button>(StringComparer.Ordinal);
-        public ParsedJourneyDesk LatestJourneyWorkshop { get; private set; } = new ParsedJourneyDesk();
-        public string JourneyWorkshopSummarySnapshot { get; private set; } = string.Empty;
-        public bool IsJourneyWorkshopOpen => _journeyMindPanel != null && _journeyMindPanel.activeSelf;
-        public int ParsedJourneyCount => LatestJourneyWorkshop != null ? LatestJourneyWorkshop.Journeys.Count : 0;
+        public bool IsBenchOpen => _benchPanel != null && _benchPanel.activeSelf;
         public int ParsedMindProvingRunCount => ProvingRuns.Count;
-        public bool HasPlannedJourneyCommit => LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.CommitDepartCommand);
         // Wave OP: Declared Operations (@op/*)
         private GameObject _campaignForcesOpsPanel;
         private InputField _opObjectiveInput;
@@ -578,11 +568,6 @@ namespace TacSim.UI
         private readonly Dictionary<string, Button> _wreckLogListLotsBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
         public TreasuryLiquidityAdvisorPlan LatestTreasuryLiquidity { get; private set; }
         public WreckRecoveryLogisticsPlan LatestWreckRecoveryLogistics { get; private set; }
-        // Wave PG: Carrier Journey Departure Readiness Advisor
-        private Button _journeyAdvRefreshBtn;
-        private Button _journeyAdvShowBtn;
-        private Button _journeyAdvCommitBtn;
-        public CarrierJourneyAdvisorPlan LatestCarrierJourneyAdvisor { get; private set; }
         // Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer
         private Button _spreadMatrixRefreshBtn;
         private readonly Dictionary<string, Button> _spreadMatrixDepthBtns = new Dictionary<string, Button>(StringComparer.OrdinalIgnoreCase);
@@ -1412,17 +1397,14 @@ namespace TacSim.UI
             UpdateIndustryVerticalLayout();
         }
 
-        public void SetJourneyWorkshopOpen(bool open)
+        public void SetBenchOpen(bool open)
         {
-            if (_journeyMindPanel == null) return;
-            _journeyMindPanel.SetActive(open);
+            if (_benchPanel == null) return;
+            _benchPanel.SetActive(open);
             UpdateIndustryVerticalLayout();
         }
 
-        public void SetJourneyWorkshopInputsForTests(
-            string carrier = "",
-            string routeId = "ceres_stickney",
-            string legsSpec = "",
+        public void SetBenchInputsForTests(
             string draftName = "",
             string opponent = "Standard/Line",
             int proveGames = 30,
@@ -1430,9 +1412,6 @@ namespace TacSim.UI
             int proveTeamSize = 1,
             int doctrineIndex = 0)
         {
-            if (_journeyCarrierInput != null) _journeyCarrierInput.text = carrier ?? string.Empty;
-            if (_journeyRouteInput != null) _journeyRouteInput.text = routeId ?? string.Empty;
-            if (_journeyLegsInput != null) _journeyLegsInput.text = legsSpec ?? string.Empty;
             if (_mindDraftInput != null) _mindDraftInput.text = draftName ?? string.Empty;
             if (_mindOpponentInput != null) _mindOpponentInput.text = opponent ?? string.Empty;
             _mindProveGames = Mathf.Clamp(proveGames, 10, 100);
@@ -1445,14 +1424,11 @@ namespace TacSim.UI
                 _mindDoctrineBtnLbl.text = $"Doc: {TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]}";
         }
 
-        public bool TriggerJourneyWorkshopActionForTests(string action, string runId = "")
+        public bool TriggerBenchActionForTests(string action, string runId = "")
         {
             string key = (action ?? string.Empty).Trim().ToLowerInvariant();
             Button btn = key switch
             {
-                "journey_list" => _journeyListBtn,
-                "journey_plan" => _journeyPlanBtn,
-                "journey_commit_planned" => _journeyCommitPlannedBtn,
                 "mind_prove" => _mindProveBtn,
                 "mind_doctrine" => _mindDoctrineReadBtn,
                 "report_next" => _mindProvingReportNextBtn,
@@ -1463,17 +1439,6 @@ namespace TacSim.UI
             if (btn == null || !btn.interactable) return false;
             btn.onClick.Invoke();
             return true;
-        }
-
-        private string ResolveEffectiveJourneyCarrier()
-        {
-            if (_journeyCarrierInput != null && !string.IsNullOrWhiteSpace(_journeyCarrierInput.text))
-                return _journeyCarrierInput.text.Trim();
-            if (LatestJourneyWorkshop?.JourneyDetail != null && !string.IsNullOrEmpty(LatestJourneyWorkshop.JourneyDetail.Carrier))
-                return LatestJourneyWorkshop.JourneyDetail.Carrier;
-            if (LatestJourneyWorkshop != null && LatestJourneyWorkshop.Journeys.Count > 0)
-                return LatestJourneyWorkshop.Journeys[0].Carrier;
-            return string.Empty;
         }
 
         private string ResolveEffectiveMindDraft()
@@ -1632,9 +1597,6 @@ namespace TacSim.UI
                 "wreck_log_vaults" => _wreckLogVaultsBtn,
                 "wreck_log_dest" => _wreckLogInspectDestBtn,
                 "wreck_log_lots" => _wreckLogListLotsBtns.TryGetValue(k, out var wll) ? wll : null,
-                "journey_adv_refresh" => _journeyAdvRefreshBtn,
-                "journey_adv_show" => _journeyAdvShowBtn,
-                "journey_adv_commit" => _journeyAdvCommitBtn,
                 "spread_matrix_refresh" => _spreadMatrixRefreshBtn,
                 "spread_matrix_depth" => _spreadMatrixDepthBtns.TryGetValue(k, out var smd) ? smd : null,
                 "spread_matrix_source" => _spreadMatrixSourceBtns.TryGetValue(k, out var sms) ? sms : null,
@@ -2694,8 +2656,7 @@ namespace TacSim.UI
             if (_wreckLedgerPanel != null) _wreckLedgerPanel.SetActive(false);
             if (_autonomyCaptivesPanel != null) _autonomyCaptivesPanel.SetActive(false);
             if (_corridorAtlasPanel != null) _corridorAtlasPanel.SetActive(false);
-            if (_journeyMindPanel != null) _journeyMindPanel.SetActive(false);
-            LatestJourneyWorkshop = new ParsedJourneyDesk();
+            if (_benchPanel != null) _benchPanel.SetActive(false);
             if (_campaignForcesOpsPanel != null) _campaignForcesOpsPanel.SetActive(false);
             LatestCampaignForcesOps = new ParsedCampaignForcesAndOpsDesk();
             _profitAdvisorOpen = false;
@@ -2794,10 +2755,6 @@ namespace TacSim.UI
             _wreckLogVaultsBtn = null;
             _wreckLogInspectDestBtn = null;
             _wreckLogListLotsBtns.Clear();
-            LatestCarrierJourneyAdvisor = null;
-            _journeyAdvRefreshBtn = null;
-            _journeyAdvShowBtn = null;
-            _journeyAdvCommitBtn = null;
             LatestCommoditySpreadMatrix = null;
             LatestSupplyChainBottleneck = null;
             _spreadMatrixRefreshBtn = null;
@@ -3018,19 +2975,14 @@ namespace TacSim.UI
             if (_opWithdrawUnitInput != null) _opWithdrawUnitInput.text = string.Empty;
             _opCardActivateBtns.Clear();
             _opCardConcedeBtns.Clear();
-            JourneyWorkshopSummarySnapshot = string.Empty;
             _mindProveScenarioIndex = 1;
             _mindProveGames = 30;
             _mindProveTeamSize = 1;
             _mindDoctrineIndex = 0;
             if (_mindProveScenarioBtnLbl != null) _mindProveScenarioBtnLbl.text = "MUSTER 1v1";
             if (_mindDoctrineBtnLbl != null) _mindDoctrineBtnLbl.text = "Doc: Line";
-            if (_journeyCarrierInput != null) _journeyCarrierInput.text = string.Empty;
-            if (_journeyRouteInput != null) _journeyRouteInput.text = "ceres_stickney";
-            if (_journeyLegsInput != null) _journeyLegsInput.text = string.Empty;
             if (_mindDraftInput != null) _mindDraftInput.text = string.Empty;
             if (_mindOpponentInput != null) _mindOpponentInput.text = "Standard/Line";
-            _journeyCommitPlannedBtn = null;
             _mindProvingReportNextBtn = null;
             _mindProvingCancelBtns.Clear();
             _mindProvingForgetBtns.Clear();
@@ -3583,11 +3535,11 @@ namespace TacSim.UI
                 if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
                 y -= 76f;
             }
-            if (_journeyMindPanel != null && _journeyMindPanel.activeSelf)
+            if (_benchPanel != null && _benchPanel.activeSelf)
             {
-                var rt = _journeyMindPanel.GetComponent<RectTransform>();
-                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 72f), new Vector2(0f, y));
-                y -= 76f;
+                var rt = _benchPanel.GetComponent<RectTransform>();
+                if (rt != null) SetRect(rt, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, y - 38f), new Vector2(0f, y));
+                y -= 42f;
             }
             if (_campaignForcesOpsPanel != null && _campaignForcesOpsPanel.activeSelf)
             {
@@ -4533,12 +4485,7 @@ namespace TacSim.UI
             CreateButton(topRow, "Atlas/Clock", new Color(0.26f, 0.34f, 0.52f), () => SetCorridorAtlasOpen(!IsCorridorAtlasOpen));
             CreateButton(topRow, "Mind Market", new Color(0.32f, 0.24f, 0.50f), () => OpenMindTerminal(MindTerminalTab.Market));
             CreateButton(topRow, "Mind Workshop", new Color(0.26f, 0.26f, 0.50f), () => OpenMindTerminal(MindTerminalTab.Workshop));
-            CreateButton(topRow, "Journeys/Bench", new Color(0.24f, 0.32f, 0.52f), () =>
-            {
-                bool open = !IsJourneyWorkshopOpen;
-                SetJourneyWorkshopOpen(open);
-                if (open) _emitCommand?.Invoke(TacSimEconomyParsers.FormatJourneyListCommand());
-            });
+            CreateButton(topRow, "Mind Bench", new Color(0.24f, 0.32f, 0.52f), () => SetBenchOpen(!IsBenchOpen));
             CreateButton(topRow, "Operations", new Color(0.26f, 0.30f, 0.48f), () =>
             {
                 bool open = !IsCampaignForcesOpsOpen;
@@ -4738,31 +4685,12 @@ namespace TacSim.UI
             });
             _corridorAtlasPanel.SetActive(false);
 
-            // Wave ON: Carrier Journeys & Mind Workshop / Registry Filing / Proving / Doctrine Desk
-            _journeyMindPanel = CreatePanel(IndustryTabBody.transform, "JourneyAndMindWorkshopPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.22f, 0.96f));
-            var jmRow1 = CreateRow(_journeyMindPanel.transform, "JourneyControlRow", -32f, -4f);
-            _journeyListBtn = CreateButton(jmRow1, "Journeys", new Color(0.18f, 0.36f, 0.48f), () => _emitCommand?.Invoke(TacSimEconomyParsers.FormatJourneyListCommand()));
-            _journeyCarrierInput = CreateMiniInput(jmRow1, "Carrier #", string.Empty);
-            _journeyRouteInput = CreateMiniInput(jmRow1, "Route id", "ceres_stickney");
-            _journeyLegsInput = CreateMiniInput(jmRow1, "Staff legs", string.Empty);
-            CreateButton(jmRow1, "Show", new Color(0.16f, 0.38f, 0.46f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatJourneyShowCommand(ResolveEffectiveJourneyCarrier());
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-            _journeyPlanBtn = CreateButton(jmRow1, "Dry-Run", new Color(0.20f, 0.40f, 0.50f), () =>
-            {
-                string cmd = TacSimEconomyParsers.FormatJourneyPlanCommand(
-                    ResolveEffectiveJourneyCarrier(),
-                    _journeyRouteInput != null ? _journeyRouteInput.text : string.Empty,
-                    _journeyLegsInput != null ? _journeyLegsInput.text : string.Empty);
-                if (!string.IsNullOrEmpty(cmd)) _emitCommand?.Invoke(cmd);
-            });
-
-            var jmRow3 = CreateRow(_journeyMindPanel.transform, "MindProveDoctrineRow", -66f, -36f);
-            _mindDraftInput = CreateMiniInput(jmRow3, "Your mind", string.Empty);
-            _mindOpponentInput = CreateMiniInput(jmRow3, "Opponent", "Standard/Line");
-            var scenBtn = CreateButton(jmRow3, "MUSTER 1v1", new Color(0.22f, 0.34f, 0.48f), () =>
+            // The proving bench, with the doctrine library
+            _benchPanel = CreatePanel(IndustryTabBody.transform, "MindBenchPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -170f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.22f, 0.96f));
+            var benchRow = CreateRow(_benchPanel.transform, "MindProveDoctrineRow", -34f, -4f);
+            _mindDraftInput = CreateMiniInput(benchRow, "Your mind", string.Empty);
+            _mindOpponentInput = CreateMiniInput(benchRow, "Opponent", "Standard/Line");
+            var scenBtn = CreateButton(benchRow, "MUSTER 1v1", new Color(0.22f, 0.34f, 0.48f), () =>
             {
                 _mindProveScenarioIndex = (_mindProveScenarioIndex + 1) % TacSimEconomyParsers.MindProvingScenarios.Length;
                 if (_mindProveScenarioBtnLbl != null)
@@ -4770,7 +4698,7 @@ namespace TacSim.UI
             });
             _mindProveScenarioBtnLbl = scenBtn.GetComponentInChildren<Text>();
             _mindProveBtn = CreateConfirmButton(
-                jmRow3,
+                benchRow,
                 "Prove",
                 "CONFIRM RUN",
                 new Color(0.16f, 0.46f, 0.40f),
@@ -4787,18 +4715,18 @@ namespace TacSim.UI
                         TacSimEconomyParsers.MindProvingScenarios[_mindProveScenarioIndex],
                         _mindProveTeamSize),
                 onSent: () => _provingFeed.Refresh());
-            var docCycBtn = CreateButton(jmRow3, "Doc: Line", new Color(0.24f, 0.30f, 0.46f), () =>
+            var docCycBtn = CreateButton(benchRow, "Doc: Line", new Color(0.24f, 0.30f, 0.46f), () =>
             {
                 _mindDoctrineIndex = (_mindDoctrineIndex + 1) % TacSimEconomyParsers.MindDoctrinePresets.Length;
                 if (_mindDoctrineBtnLbl != null)
                     _mindDoctrineBtnLbl.text = $"Doc: {TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]}";
             });
             _mindDoctrineBtnLbl = docCycBtn.GetComponentInChildren<Text>();
-            _mindDoctrineReadBtn = CreateButton(jmRow3, "Read Doc", new Color(0.20f, 0.36f, 0.50f), () =>
+            _mindDoctrineReadBtn = CreateButton(benchRow, "Read Doc", new Color(0.20f, 0.36f, 0.50f), () =>
             {
                 _emitCommand?.Invoke(TacSimEconomyParsers.FormatMindDoctrineCommand(TacSimEconomyParsers.MindDoctrinePresets[_mindDoctrineIndex]));
             });
-            _journeyMindPanel.SetActive(false);
+            _benchPanel.SetActive(false);
 
             // Wave OP: Declared Operations (@op/*)
             _campaignForcesOpsPanel = CreatePanel(IndustryTabBody.transform, "CampaignForcesAndOpsPanel", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -204f), new Vector2(0f, -132f), new Color(0.06f, 0.12f, 0.24f, 0.96f));
@@ -5303,7 +5231,7 @@ namespace TacSim.UI
                 _pricesOf["good"] = JsonNode.FromString(SelectedHistoryGood);
             }
             _pricesFeed.Follow(books, feeds, _pricesOf);
-            bool bench = tab == TradeTerminalTab.Industry && IsJourneyWorkshopOpen;
+            bool bench = tab == TradeTerminalTab.Industry && IsBenchOpen;
             _provingFeed.Follow(bench, feeds);
             _reportFeed.Follow(bench && _reportOf != null, feeds, _reportOf);
             FollowBay(tab == TradeTerminalTab.Industry, feeds);
@@ -6232,15 +6160,14 @@ namespace TacSim.UI
         {
             var wrkDesk = TacSimEconomyParsers.ParseWreckAndLedgerLines(echoLines);
             var autoDesk = TacSimEconomyParsers.ParseAutonomyAndCaptivesLines(echoLines);
-            var journeyMindDesk = TacSimEconomyParsers.ParseJourneyLines(echoLines);
             var campaignDesk = TacSimEconomyParsers.ParseCampaignForcesAndOpsLines(echoLines);
             var custodyDesk = TacSimEconomyParsers.ParseFleetCustodyLines(echoLines);
             ulong data = TacSimDrawnData.Digest(
                 BayDrawnFrom(), WorksDrawnFrom(), MindDrawnFrom(), YardDrawnFrom(), wrkDesk, autoDesk,
-                journeyMindDesk, campaignDesk,
+                campaignDesk,
                 _resolveTradeState != null ? _resolveTradeState() : null,
                 // What the advisor takes from the other tabs, and what the player chose.
-                IsJourneyWorkshopOpen ? DrawnFrom(_provingFeed) : null, IsJourneyWorkshopOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
+                IsBenchOpen ? DrawnFrom(_provingFeed) : null, IsBenchOpen && _reportOf != null ? DrawnFrom(_reportFeed) : null,
                 _lastParsedDebts, JobsAdvisorDrawnFrom(), LatestHistory, LatestFleetCustody, _lastPersonalMarketDesk, LatestTreasuryDesk, LatestMarketDepth,
                 _profitAdvisorOpen, PassageDrawn(), _selectedIndustryCategory, _bomRecipeId, _bomBatches, _preflightDestPortId,
                 custodyDesk,
@@ -6253,9 +6180,6 @@ namespace TacSim.UI
             WreckAndLedgerSummarySnapshot = string.Empty;
             LatestAutonomyDesk = autoDesk;
             AutonomySummarySnapshot = string.Empty;
-            LatestJourneyWorkshop = journeyMindDesk;
-            JourneyWorkshopSummarySnapshot = string.Empty;
-            _journeyCommitPlannedBtn = null;
             _mindProvingReportNextBtn = null;
             _mindProvingCancelBtns.Clear();
             _mindProvingForgetBtns.Clear();
@@ -6334,9 +6258,6 @@ namespace TacSim.UI
             _wreckLogVaultsBtn = null;
             _wreckLogInspectDestBtn = null;
             _wreckLogListLotsBtns.Clear();
-            _journeyAdvRefreshBtn = null;
-            _journeyAdvShowBtn = null;
-            _journeyAdvCommitBtn = null;
             _spreadMatrixRefreshBtn = null;
             _spreadMatrixDepthBtns.Clear();
             _spreadMatrixSourceBtns.Clear();
@@ -6509,7 +6430,7 @@ namespace TacSim.UI
             _spaceRcsMarketBtn = null;
             
             if (_industryOrderCardsRoot == null || _industryOrderCardsPanel == null) return;
-            if (!_bayFeed.IsShown && !wrkDesk.HasData && !autoDesk.HasData && !journeyMindDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen && !IsJourneyWorkshopOpen)
+            if (!_bayFeed.IsShown && !wrkDesk.HasData && !autoDesk.HasData && !campaignDesk.HasData && !_profitAdvisorOpen && !IsBenchOpen)
             {
                 UpdateIndustryVerticalLayout();
                 return;
@@ -6664,34 +6585,7 @@ namespace TacSim.UI
                 }
             }
 
-            // Wave ON: Carrier Journeys & Mind Workshop / Proving / Doctrine cards
-            if (journeyMindDesk.HasData)
-            {
-                var jmParts = new List<string>();
-                if (journeyMindDesk.Journeys.Count > 0) jmParts.Add($"Journeys: {journeyMindDesk.Journeys.Count}");
-                if (journeyMindDesk.JourneyDetail != null) jmParts.Add($"{(journeyMindDesk.JourneyDetail.IsPlanned ? "Plan" : "Journey")}: {journeyMindDesk.JourneyDetail.Carrier}");
-                if (ProvingRuns.Count > 0) jmParts.Add($"Runs: {ProvingRuns.Count}");
-                JourneyWorkshopSummarySnapshot = string.Join(" | ", jmParts);
-
-                if (journeyMindDesk.JourneyDetail != null)
-                {
-                    var jd = journeyMindDesk.JourneyDetail;
-                    string tag = jd.IsPlanned ? "PLANNED DRY-RUN" : $"JOURNEY #{jd.Id}";
-                    string anom = !string.IsNullOrEmpty(jd.Anomaly) ? $" · ANOMALY: {jd.Anomaly}" : string.Empty;
-                    var jdc = CreateCardRow(_industryOrderCardsRoot, $"JourneyDetailCard_{jd.Id}", !string.IsNullOrEmpty(jd.Anomaly) ? new Color(0.36f, 0.16f, 0.14f, 0.96f) : new Color(0.08f, 0.22f, 0.34f, 0.96f), 40f);
-                    var jdl = CreateText(jdc.transform, $"[{tag}] {jd.Carrier} on `{jd.RouteId}` · {jd.State} ({jd.Cursor}/{jd.TotalLegs} legs){anom}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                    SetRect(jdl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-132f, -2f));
-                    if (!string.IsNullOrEmpty(jd.CommitDepartCommand))
-                    {
-                        string commitCmd = jd.CommitDepartCommand;
-                        _journeyCommitPlannedBtn = CreateConfirmButton(jdc.transform, "COMMIT GO", "CONFIRM", new Color(0.14f, 0.48f, 0.34f),
-                            () => NotifyIndustryConfirm(commitCmd),
-                            () => commitCmd);
-                        SetRect(_journeyCommitPlannedBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-126f, 4f), new Vector2(-6f, -4f));
-                    }
-                }
-            }
-            if (IsJourneyWorkshopOpen) DrawProvingBench();
+            if (IsBenchOpen) DrawProvingBench();
 
             // Wave OP: Declared Operations cards
             if (campaignDesk.HasData)
@@ -7452,30 +7346,6 @@ namespace TacSim.UI
                     var lBtn = CreateButton(wsc.transform, "WRECK LOTS", new Color(0.16f, 0.46f, 0.36f), () => _emitCommand?.Invoke(lCmd));
                     SetRect(lBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 3f), new Vector2(-6f, -3f));
                     _wreckLogListLotsBtns[wid] = lBtn;
-                }
-
-                // Wave PG: Carrier Journey Departure Readiness Advisor
-                LatestCarrierJourneyAdvisor = TacSimEconomyParsers.BuildCarrierJourneyAdvisor(journeyMindDesk);
-                var cja = LatestCarrierJourneyAdvisor;
-                var cjac = CreateCardRow(_industryOrderCardsRoot, "CarrierJourneyAdvisorCard", cja.Status == "en_route" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f), 40f);
-                var cjal = CreateText(cjac.transform, $"[JOURNEY: {cja.StatusLabel}] {(string.IsNullOrEmpty(cja.CurrentCarrier) ? "Carrier" : cja.CurrentCarrier)} · Leg {cja.CursorLeg}/{cja.TotalLegs} · ~{Math.Round(cja.RemainingTransitSeconds / 60.0)}m rem", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
-                SetRect(cjal.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-296f, -2f));
-                string jRefCmd = cja.RefreshJourneysCommand;
-                _journeyAdvRefreshBtn = CreateButton(cjac.transform, "JOURNEYS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jRefCmd));
-                SetRect(_journeyAdvRefreshBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-290f, 4f), new Vector2(-206f, -4f));
-                if (!string.IsNullOrEmpty(cja.ShowTopJourneyCommand))
-                {
-                    string jShCmd = cja.ShowTopJourneyCommand;
-                    _journeyAdvShowBtn = CreateButton(cjac.transform, "SHOW", new Color(0.20f, 0.36f, 0.50f), () => _emitCommand?.Invoke(jShCmd));
-                    SetRect(_journeyAdvShowBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-200f, 4f), new Vector2(-128f, -4f));
-                }
-                if (!string.IsNullOrEmpty(cja.CommitDepartCommand))
-                {
-                    string jComCmd = cja.CommitDepartCommand;
-                    _journeyAdvCommitBtn = CreateConfirmButton(cjac.transform, "DEPART", "CONFIRM", new Color(0.14f, 0.50f, 0.34f),
-                        () => NotifyIndustryConfirm(jComCmd),
-                        () => jComCmd);
-                    SetRect(_journeyAdvCommitBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-122f, 4f), new Vector2(-6f, -4f));
                 }
 
                 // Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer

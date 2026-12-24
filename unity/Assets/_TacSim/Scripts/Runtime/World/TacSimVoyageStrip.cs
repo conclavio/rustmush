@@ -61,9 +61,15 @@ namespace TacSim.World
         private static string Arrives(TacSimTradeAndShipState ship, float unscaledTimeS)
         {
             long left = ship.GetRemainingRealSeconds(unscaledTimeS);
-            if (left > 0L) return $"arrives in {TacSimTradeAndShipState.FormatRealCountdown(left)}";
-            if (left == 0L) return "due now";
-            return string.IsNullOrEmpty(ship.VoyageEtaIcDays) ? "arrival time unknown" : $"arrives in {ship.VoyageEtaIcDays} IC days";
+            return left < 0L && !string.IsNullOrEmpty(ship.VoyageEtaIcDays) ? $"arrives in {ship.VoyageEtaIcDays} IC days" : ArrivesIn(left < 0L ? (double?)null : left);
+        }
+
+        /// <summary><paramref name="left"/> real seconds in words, or that nobody knows. A time that has passed is never one that is ahead.</summary>
+        internal static string ArrivesIn(double? left)
+        {
+            if (left == null) return "arrival time unknown";
+            long whole = (long)Math.Floor(left.Value);
+            return whole > 0L ? $"arrives in {TacSimTradeAndShipState.FormatRealCountdown(whole)}" : "due now";
         }
     }
 }

@@ -17,7 +17,7 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimTradeHelpAndIndustryRedrawTests
     {
-        private static readonly string[] JourneyReport = { "Carrier journey #4 for Phoenix on route `ceres_stickney` — Cruising, leg 0/2." };
+        private static readonly string[] OperationReport = { "Operation op4: window 1000-2000, notice 500." };
 
         private static void GiveBay(TacSimEconomyPanels panels) => BookFeed.Give(panels, TradeTerminalTab.Industry,
             ("bay", BookFeed.List(TacSimBayRows.Row(@"""hull_id"":""#99""", TacSimBayRows.Job("armor:hull", 120), TacSimBayRows.Job("mend:drive", 600)))));
@@ -100,7 +100,7 @@ namespace TacSim.Tests
                         BookFeed.Give(panels, tab, ("board", BookFeed.List(JobRows.Haul("metals", 3_000, 1_200))));
                     if (tab == TradeTerminalTab.Industry)
                     {
-                        foreach (string line in JourneyReport) coord.SimulateServerSystemLineForTests(line);
+                        foreach (string line in OperationReport) coord.SimulateServerSystemLineForTests(line);
                         GiveBay(panels);
                         panels.BayPickForTests("armor:hull").onClick.Invoke();
                     }
@@ -166,7 +166,7 @@ namespace TacSim.Tests
                 var hud = OpenIndustry(root, emitted, trade);
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
-                var lines = new List<string>(JourneyReport);
+                var lines = new List<string>(OperationReport);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 GiveBay(panels);
                 panels.SetProfitAdvisorOpen(true);
@@ -186,7 +186,7 @@ namespace TacSim.Tests
                 drawn = panels.IndustryDrawCount;
 
                 // A line that the desk reads draws it again.
-                lines.Add("  ANOMALY: Gravity well shear");
+                lines.Add("Operation op5: window 3000-4000, notice 2500.");
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn + 1, panels.IndustryDrawCount);
 
@@ -199,9 +199,9 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(false);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 panels.ResetSessionState();
-                Assert.IsNull(FindPart(root, "JourneyDetailCard_4"));
+                Assert.IsNull(FindPart(root, "CampaignOpCard_op4"));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-                Assert.IsNotNull(FindPart(root, "JourneyDetailCard_4"));
+                Assert.IsNotNull(FindPart(root, "CampaignOpCard_op4"));
             }
             finally
             {

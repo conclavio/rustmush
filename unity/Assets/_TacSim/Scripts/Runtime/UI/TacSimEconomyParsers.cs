@@ -4012,7 +4012,7 @@ namespace TacSim.UI
         }
 
         // -------------------------------------------------------------------
-        // Wave ON: Carrier Journeys (@journey/*) & Mind Workshop / Proving / Doctrine (@mind/*)
+        // Wave ON: Mind Proving / Doctrine (@mind/*)
         // -------------------------------------------------------------------
 
         public static readonly string[] MindDoctrinePresets = new[]
@@ -4048,26 +4048,6 @@ namespace TacSim.UI
             if (Regex.IsMatch(clean, @"[\s""\\]"))
                 return "\"" + clean.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
             return clean;
-        }
-
-        public static string FormatJourneyListCommand() => "@journey";
-
-        public static string FormatJourneyShowCommand(string carrier)
-        {
-            string c = CleanSingleLineToken(carrier, 64);
-            if (string.IsNullOrEmpty(c) || c.IndexOf('=') >= 0) return string.Empty;
-            return $"@journey/show {c}";
-        }
-
-        /// <summary>An authored route goes by its id alone; the server takes a place list only from staff, for a route of their own.</summary>
-        public static string FormatJourneyPlanCommand(string carrier, string routeId, string legsSpec)
-        {
-            string c = CleanSingleLineToken(carrier, 64);
-            string r = CleanSingleLineToken(routeId, 64);
-            string l = CleanSingleLineToken(legsSpec, 160);
-            if (string.IsNullOrEmpty(c) || string.IsNullOrEmpty(r)) return string.Empty;
-            if (c.IndexOf('=') >= 0 || Regex.IsMatch(r, @"\s")) return string.Empty;
-            return $"@journey/plan {c}={r} {l}".TrimEnd();
         }
 
         public static string FormatMindDoctrineCommand(string preset = "")
@@ -4120,166 +4100,6 @@ namespace TacSim.UI
         {
             string id = CleanPositiveIntStr(runId);
             return string.IsNullOrEmpty(id) ? string.Empty : $"@mind/forget {id}";
-        }
-
-        private static readonly Regex RxJourneyListRow = new Regex(
-            @"^#(\d+)\s+(.+?)\s+on\s+`([^`]+)`\s+[—-]\s+(.+?),\s+leg\s+(\d+)/(\d+)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxJourneyDetailHead = new Regex(
-            @"^(Carrier|Planned)\s+journey\s+#(\d+)\s+for\s+(.+?)\s+on\s+route\s+`([^`]+)`\s+[—-]\s+(.+?),\s+leg\s+(\d+)/(\d+)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxJourneyLegRow = new Regex(
-            @"^(\*)?\s*leg\s+(\d+)\s*(?:→|->)\s*(.+?)\s+\((\d+)s,\s+IC\s+([^)]+)\)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxJourneyDest = new Regex(
-            @"^destination:\s+(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxJourneyAnomaly = new Regex(
-            @"^ANOMALY:\s+(.+)$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxJourneyCommitHint = new Regex(
-            @"^Nothing was written\.\s+(@journey/depart\s+#\d+=\S.+?)\s+commits it\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxJourneyDepartReceipt = new Regex(
-            @"^.+?\s+departs on journey\s+#\d+:\s+\d+\s+leg\(s\),\s+\d+\s+record\(s\)\s+aboard,\s+due at IC\s+.+\.$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        public static ParsedJourneyDesk ParseJourneyLines(IEnumerable<string> lines)
-        {
-            var desk = new ParsedJourneyDesk();
-            if (lines == null) return desk;
-
-            var journeyMap = new Dictionary<string, ParsedCarrierJourneyRow>(StringComparer.Ordinal);
-            var journeyOrder = new List<string>();
-
-            foreach (string rawLine in lines)
-            {
-                if (string.IsNullOrWhiteSpace(rawLine)) continue;
-                string stripped = TacSimEconomyPanels.StripRichTags(rawLine);
-                string[] sublines = stripped.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int si = 0; si < sublines.Length; si++)
-                {
-                    string s = sublines[si].Trim();
-                    if (string.IsNullOrEmpty(s)) continue;
-
-                    if (string.Equals(s, "No carrier journeys.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        journeyMap.Clear();
-                        journeyOrder.Clear();
-                        desk.JourneysEmpty = true;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-                    if (string.Equals(s, "No journey.", StringComparison.OrdinalIgnoreCase))
-                    {
-                        desk.JourneyDetail = null;
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-                    if (string.Equals(s, "Carrier journeys:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        journeyMap.Clear();
-                        journeyOrder.Clear();
-                        desk.JourneysEmpty = false;
-                        continue;
-                    }
-
-                    var mJRow = RxJourneyListRow.Match(s);
-                    if (mJRow.Success)
-                    {
-                        desk.JourneysEmpty = false;
-                        string id = mJRow.Groups[1].Value;
-                        string carrier = mJRow.Groups[2].Value.Trim();
-                        int.TryParse(mJRow.Groups[5].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cur);
-                        int.TryParse(mJRow.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tot);
-                        if (!journeyMap.ContainsKey(id)) journeyOrder.Add(id);
-                        journeyMap[id] = new ParsedCarrierJourneyRow
-                        {
-                            Id = id,
-                            Carrier = carrier,
-                            RouteId = mJRow.Groups[3].Value.Trim(),
-                            State = mJRow.Groups[4].Value.Trim(),
-                            Cursor = cur,
-                            TotalLegs = tot,
-                            ShowCommand = $"@journey/show {carrier}"
-                        };
-                        continue;
-                    }
-
-                    var mJDet = RxJourneyDetailHead.Match(s);
-                    if (mJDet.Success)
-                    {
-                        int.TryParse(mJDet.Groups[6].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cur);
-                        int.TryParse(mJDet.Groups[7].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tot);
-                        desk.JourneyDetail = new ParsedCarrierJourneyDetail
-                        {
-                            IsPlanned = string.Equals(mJDet.Groups[1].Value, "Planned", StringComparison.OrdinalIgnoreCase),
-                            Id = mJDet.Groups[2].Value,
-                            Carrier = mJDet.Groups[3].Value.Trim(),
-                            RouteId = mJDet.Groups[4].Value.Trim(),
-                            State = mJDet.Groups[5].Value.Trim(),
-                            Cursor = cur,
-                            TotalLegs = tot
-                        };
-                        continue;
-                    }
-
-                    var mJLeg = RxJourneyLegRow.Match(s);
-                    if (mJLeg.Success && desk.JourneyDetail != null)
-                    {
-                        int.TryParse(mJLeg.Groups[2].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx);
-                        int.TryParse(mJLeg.Groups[4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int secs);
-                        desk.JourneyDetail.Legs.Add(new ParsedCarrierJourneyLeg
-                        {
-                            Completed = mJLeg.Groups[1].Success && !string.IsNullOrEmpty(mJLeg.Groups[1].Value),
-                            Index = idx > 0 ? idx : desk.JourneyDetail.Legs.Count + 1,
-                            Place = mJLeg.Groups[3].Value.Trim(),
-                            Secs = secs,
-                            DueIc = mJLeg.Groups[5].Value.Trim()
-                        });
-                        continue;
-                    }
-
-                    var mJDest = RxJourneyDest.Match(s);
-                    if (mJDest.Success && desk.JourneyDetail != null)
-                    {
-                        desk.JourneyDetail.Destination = mJDest.Groups[1].Value.Trim();
-                        continue;
-                    }
-
-                    var mJAnom = RxJourneyAnomaly.Match(s);
-                    if (mJAnom.Success && desk.JourneyDetail != null)
-                    {
-                        desk.JourneyDetail.Anomaly = mJAnom.Groups[1].Value.Trim();
-                        continue;
-                    }
-
-                    var mJCommit = RxJourneyCommitHint.Match(s);
-                    if (mJCommit.Success)
-                    {
-                        if (desk.JourneyDetail != null)
-                            desk.JourneyDetail.CommitDepartCommand = mJCommit.Groups[1].Value.Trim();
-                        desk.LatestNotice = s;
-                        continue;
-                    }
-
-                    if (RxJourneyDepartReceipt.IsMatch(s))
-                    {
-                        desk.LatestNotice = s;
-                        if (desk.JourneyDetail != null && desk.JourneyDetail.IsPlanned)
-                            desk.JourneyDetail.CommitDepartCommand = string.Empty;
-                        continue;
-                    }
-
-                }
-            }
-
-            for (int i = 0; i < journeyOrder.Count; i++) desk.Journeys.Add(journeyMap[journeyOrder[i]]);
-
-            desk.HasData = desk.Journeys.Count > 0 ||
-                           desk.JourneysEmpty ||
-                           desk.JourneyDetail != null ||
-                           !string.IsNullOrEmpty(desk.LatestNotice);
-            return desk;
         }
 
         // -------------------------------------------------------------------
@@ -7887,85 +7707,6 @@ namespace TacSim.UI
                 plan.AdvisoryNote = "Run @salvage/status to scan nearby wreck endpoints or check vaults for destination stowage.";
             }
             return plan;
-        }
-
-        // ── Wave PG: Carrier Journey Departure Readiness Advisor ──
-
-        public static CarrierJourneyAdvisorPlan BuildCarrierJourneyAdvisor(
-            ParsedJourneyDesk journeyDesk)
-        {
-            var journeys = journeyDesk?.Journeys;
-            var detail = journeyDesk?.JourneyDetail;
-
-            bool hasPlanned = detail != null && detail.IsPlanned;
-            string anomaly = detail != null ? (detail.Anomaly ?? string.Empty).Trim() : string.Empty;
-            bool hasAnomaly = !string.IsNullOrEmpty(anomaly);
-            string carrier = (detail != null && !string.IsNullOrEmpty(detail.Carrier))
-                ? detail.Carrier
-                : (journeys != null && journeys.Count > 0 ? journeys[0].Carrier : string.Empty);
-            string routeId = (detail != null && !string.IsNullOrEmpty(detail.RouteId))
-                ? detail.RouteId
-                : (journeys != null && journeys.Count > 0 ? journeys[0].RouteId : string.Empty);
-            string dest = detail != null ? detail.Destination : string.Empty;
-            int cursor = detail != null ? detail.Cursor : (journeys != null && journeys.Count > 0 ? journeys[0].Cursor : 0);
-            int totalLegs = detail != null ? detail.TotalLegs : (journeys != null && journeys.Count > 0 ? journeys[0].TotalLegs : 0);
-            int remLegs = Math.Max(0, totalLegs - cursor);
-
-            int remSecs = 0;
-            if (detail?.Legs != null)
-            {
-                for (int i = 0; i < detail.Legs.Count; i++)
-                    if (!detail.Legs[i].Completed && detail.Legs[i].Secs > 0) remSecs += detail.Legs[i].Secs;
-            }
-
-            string commitCmd = detail != null ? detail.CommitDepartCommand : string.Empty;
-            string showCmd = (journeys != null && journeys.Count > 0 && !string.IsNullOrEmpty(journeys[0].ShowCommand))
-                ? journeys[0].ShowCommand
-                : (!string.IsNullOrEmpty(carrier) ? $"@journey/show {carrier}" : string.Empty);
-
-            string status = "idle";
-            string statusLabel = "No Active Journey";
-            string note = "Run @journey to check carrier transit schedules or plot a multi-leg departure.";
-
-            if (hasAnomaly)
-            {
-                status = "anomaly";
-                statusLabel = "Journey Anomaly";
-                note = $"Active journey anomaly reported: {anomaly}.";
-            }
-            else if (hasPlanned && !string.IsNullOrEmpty(commitCmd))
-            {
-                // Nothing on the client can clear a departure, so a planned journey is never shown as ready.
-                status = "planned_unchecked";
-                statusLabel = "Planned — Check Supplies";
-                note = $"Planned route {routeId} ({remLegs} leg(s), ~{TacSimTradeAndShipState.RoundHalfUp(remSecs / 60.0)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.";
-            }
-            else if ((journeys != null && journeys.Count > 0) || (detail != null && !detail.IsPlanned))
-            {
-                status = "en_route";
-                statusLabel = $"In Transit ({cursor}/{totalLegs})";
-                note = $"{(string.IsNullOrEmpty(carrier) ? "Carrier" : carrier)} on {(string.IsNullOrEmpty(routeId) ? "route" : routeId)} — {remLegs} leg(s) remaining (~{TacSimTradeAndShipState.RoundHalfUp(remSecs / 60.0)}m).";
-            }
-
-            return new CarrierJourneyAdvisorPlan
-            {
-                ActiveJourneyCount = journeys != null ? journeys.Count : 0,
-                HasPlannedJourney = hasPlanned,
-                HasAnomaly = hasAnomaly,
-                AnomalyText = anomaly,
-                CurrentCarrier = carrier,
-                RouteId = routeId,
-                Destination = dest,
-                CursorLeg = cursor,
-                TotalLegs = totalLegs,
-                RemainingLegs = remLegs,
-                RemainingTransitSeconds = remSecs,
-                Status = status,
-                StatusLabel = statusLabel,
-                AdvisoryNote = note,
-                ShowTopJourneyCommand = showCmd,
-                CommitDepartCommand = commitCmd
-            };
         }
 
         // ── Wave PH: System-Wide Commodity Spread Matrix & Industrial Supply-Chain Bottleneck Analyzer ──
@@ -15121,50 +14862,6 @@ namespace TacSim.UI
         public List<ParsedShipCaptiveRow> Captives { get; } = new List<ParsedShipCaptiveRow>();
     }
 
-    public sealed class ParsedCarrierJourneyRow
-    {
-        public string Id = string.Empty;
-        public string Carrier = string.Empty;
-        public string RouteId = string.Empty;
-        public string State = string.Empty;
-        public int Cursor;
-        public int TotalLegs;
-        public string ShowCommand = string.Empty;
-    }
-
-    public sealed class ParsedCarrierJourneyLeg
-    {
-        public int Index;
-        public bool Completed;
-        public string Place = string.Empty;
-        public int Secs;
-        public string DueIc = string.Empty;
-    }
-
-    public sealed class ParsedCarrierJourneyDetail
-    {
-        public bool IsPlanned;
-        public string Id = string.Empty;
-        public string Carrier = string.Empty;
-        public string RouteId = string.Empty;
-        public string State = string.Empty;
-        public int Cursor;
-        public int TotalLegs;
-        public string Destination = string.Empty;
-        public string Anomaly = string.Empty;
-        public string CommitDepartCommand = string.Empty;
-        public List<ParsedCarrierJourneyLeg> Legs { get; } = new List<ParsedCarrierJourneyLeg>();
-    }
-
-    public sealed class ParsedJourneyDesk
-    {
-        public bool HasData;
-        public bool JourneysEmpty;
-        public ParsedCarrierJourneyDetail JourneyDetail;
-        public string LatestNotice = string.Empty;
-        public List<ParsedCarrierJourneyRow> Journeys { get; } = new List<ParsedCarrierJourneyRow>();
-    }
-
     public sealed class ParsedCampaignOperationRow
     {
         public string Id = string.Empty;
@@ -15976,27 +15673,6 @@ namespace TacSim.UI
         public string InspectDestPoolCommand = string.Empty;
         public string TopWreckListLotsCommand = string.Empty;
         public List<WreckRecoverySiteSummary> Sites { get; } = new List<WreckRecoverySiteSummary>();
-    }
-
-    public sealed class CarrierJourneyAdvisorPlan
-    {
-        public int ActiveJourneyCount;
-        public bool HasPlannedJourney;
-        public bool HasAnomaly;
-        public string AnomalyText = string.Empty;
-        public string CurrentCarrier = string.Empty;
-        public string RouteId = string.Empty;
-        public string Destination = string.Empty;
-        public int CursorLeg;
-        public int TotalLegs;
-        public int RemainingLegs;
-        public int RemainingTransitSeconds;
-        public string Status = "idle";
-        public string StatusLabel = "No Active Journey";
-        public string AdvisoryNote = string.Empty;
-        public string RefreshJourneysCommand = "@journey";
-        public string ShowTopJourneyCommand = string.Empty;
-        public string CommitDepartCommand = string.Empty;
     }
 
     public sealed class ParsedFleetAssetRow

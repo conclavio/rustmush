@@ -209,20 +209,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ADryRunOfALaneRoute_OffersNoDeparture()
-        {
-            string end = One("mush-sim/src/commands.rs", @"""(Nothing was written\. \{end\})""");
-            string why = One("tacsim/src/port/voyage.rs", @"LANE_UNPLANNED: &str =\s*""([^""]+)""").Replace("{route}", "ceres_stickney");
-            const string Planned = "Planned journey #0 for Lark on route `staff_hop` — Cruising, leg 0/2.";
-            var panels = Open(TradeTerminalTab.Industry, Trade(), Planned, end.Replace("{end}", "@journey/depart #77=staff_hop commits it."));
-            Assert.IsNotNull(Find("COMMIT GO"));
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { Planned.Replace("staff_hop", "ceres_stickney"), end.Replace("{end}", why) });
-            Assert.IsTrue(Shows("[PLANNED DRY-RUN] Lark on `ceres_stickney`"));
-            Assert.IsNull(Find("COMMIT GO"), "B-242");
-            Assert.IsTrue(Shows(why), "the tab says why");
-        }
-
-        [Test]
         public void EachContractKeepsTheConditionTypedForIt()
         {
             string[] contracts = { @"#12 ""Tow"" — active (2 parties)", @"#31 ""Lease"" — active (2 parties)" };

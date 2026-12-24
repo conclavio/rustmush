@@ -977,7 +977,7 @@ namespace TacSim.Tests
                 {""run"":9,""state"":""complete"",""games"":30,""can_cancel"":false,""can_forget"":true}]}");
             _server.Frames["mind.bulk run"] = JsonNode.Parse(@"{""schema"":{""id"":""mind.bulk"",""version"":1},""runs"":[],""report"":{""run"":9,""page"":1,""pages"":2,""lines"":[""Win rate: 63.3% (19-11)"",""Seeds: 15""]}}");
             OpenTrade(TradeTerminalTab.Industry);
-            Desk.SetJourneyWorkshopOpen(true);
+            Desk.SetBenchOpen(true);
             _sent.Clear();
             Follow();
             CollectionAssert.Contains(_server.Asked, "mind.bulk {}");

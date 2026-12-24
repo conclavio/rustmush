@@ -67,9 +67,6 @@ namespace TacSim.UI
                 case "@inv/show":
                 case "@inv/reservations":
                 case "+ship/captives":
-                case "@journey":
-                case "@journey/show":
-                case "@journey/plan":
                 case "@op/list":
                 case "@op/show":
                 case "@op/brief":

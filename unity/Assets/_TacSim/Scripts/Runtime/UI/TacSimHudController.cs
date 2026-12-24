@@ -180,8 +180,9 @@ namespace TacSim.UI
             bool trades = IsTradePanelOpen && (ActiveTradeTab == TradeTerminalTab.Sailing || ActiveTradeTab == TradeTerminalTab.Exchange || ActiveTradeTab == TradeTerminalTab.Industry);
             PlanDraft.Tick();
             _hullsFeed.Follow(trades || (CharacterSheet?.IsOpen ?? false) || (OpsDirectory?.IsOpen ?? false), feeds);
-            if (Time.unscaledTime < _askForecastsAt) return;
-            _askForecastsAt = float.MaxValue;
+            if (Time.unscaledTime >= _drawLegsAt && IsTradePanelOpen && ActiveTradeTab == TradeTerminalTab.Sailing) DrawSailingPlan();
+            if (Time.unscaledTime < _askHullsAt) return;
+            _askHullsAt = float.MaxValue;
             _hullsFeed.Refresh();
         }
 
@@ -205,8 +206,10 @@ namespace TacSim.UI
         }
 
         private PortSectionView _hullsView = PortSectionView.Loading;
-        /// <summary>When a player who asked too often gets the forecasts of the plan again.</summary>
-        private float _askForecastsAt = float.MaxValue;
+        /// <summary>When a player who asked too often gets the forecasts of the plan again, or the end of a leg has passed.</summary>
+        private float _askHullsAt = float.MaxValue;
+        /// <summary>When the times of a passage read anew.</summary>
+        private float _drawLegsAt = float.MaxValue;
         /// <summary>The filed sailing plan of the ship that the player commands.</summary>
         public TacSimSailingPlan SailingPlan { get; private set; } = new TacSimSailingPlan();
 
@@ -215,7 +218,11 @@ namespace TacSim.UI
             if (ReferenceEquals(view, _hullsView)) return;
             _hullsView = view;
             SailingPlan = TacSimSailingPlan.Read(view);
-            _askForecastsAt = !view.Old && SailingPlan.ForecastsInSecs is long secs ? Time.unscaledTime + secs : float.MaxValue;
+            double since = TacSimTravelFeeds.SecondsSince(view.Frame, Time.unscaledTime);
+            double? leg = view.Data == null ? null : TacSimVoyageLegs.NextIn(view.Data, view.Frame) - since;
+            _drawLegsAt = leg.HasValue ? Time.unscaledTime : float.MaxValue;
+            _askHullsAt = !view.Old && SailingPlan.ForecastsInSecs is long secs ? Time.unscaledTime + secs : float.MaxValue;
+            if (!view.Old && leg > 0) _askHullsAt = Math.Min(_askHullsAt, Time.unscaledTime + (float)leg.Value);
             if (EconomyPanels != null) EconomyPanels.SailingPlan = SailingPlan;
             CharacterSheet?.ShowSailingPlan(SailingPlan);
             OpsDirectory?.ShowSailingPlan(SailingPlan);
@@ -10595,6 +10602,9 @@ namespace TacSim.UI
             _boundTradeState.TryPlanProfit(SailingPlan.Steps, out _, out _, out string profit);
             var cards = _hullsView.State == PortSectionState.Data ? SailingPlan.Cards(profit) : new List<TacSimActCard> { new TacSimActCard("Filed sailing plan") };
             cards[0].Acts.Add(new TacSimAct { Label = "Refresh", Local = _hullsFeed.Refresh });
+            if (_hullsView.Data != null)
+                cards.InsertRange(0, TacSimVoyageLegs.Cards(_hullsView.Data, _hullsView.Frame, TacSimTravelFeeds.SecondsSince(_hullsView.Frame, Time.unscaledTime)));
+            if (_drawLegsAt < float.MaxValue) _drawLegsAt = Time.unscaledTime + 1f;
             cards.InsertRange(0, PlanDraft.Cards());
             _sailingPlanRows.Draw(cards, _hullsView.Notice);
             _sailingOrdersCardsPanel.SetActive(true);
