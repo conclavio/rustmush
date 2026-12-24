@@ -6573,20 +6573,6 @@ namespace TacSim.Tests
             Assert.AreEqual("104", squad.Snapshot.PendingReportPreviewQuote);
             Assert.AreEqual("+law/report 104 go", TacSimSquadAndLogState.BuildLawReportCommand(squad.Snapshot.PendingReportPreviewQuote, confirm: true));
 
-            // B-16: Real +territory holding with comma-formatted IC date (`March 1, 2350`)
-            var affairs = new TacSimWorldAffairsState();
-            affairs.IngestOutput(string.Join("\n", new[]
-            {
-                "Territory:",
-                "  Isidis Concession — Ceres Freeport (de facto since March 1, 2350, contested by Martian Republic); Martian Republic (de jure since January 1, 2348)"
-            }));
-            Assert.AreEqual(1, affairs.Snapshot.Territories.Count);
-            Assert.AreEqual(2, affairs.Snapshot.Territories[0].Holdings.Count);
-            Assert.AreEqual("de facto", affairs.Snapshot.Territories[0].Holdings[0].Kind);
-            Assert.AreEqual("March 1, 2350", affairs.Snapshot.Territories[0].Holdings[0].SinceDate);
-            Assert.IsTrue(affairs.Snapshot.Territories[0].IsContested);
-            Assert.AreEqual("January 1, 2348", affairs.Snapshot.Territories[0].Holdings[1].SinceDate);
-
             // B-14: Escort take command replaces `<hull>` and refuses unresolved `<...>` placeholders
             Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));

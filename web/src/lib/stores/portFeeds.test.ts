@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PortWindow from "../fixtures/PortWindow.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "../fixtures/recordedServer";
-import { ANSWER_MS, GATHER_MS, gateButton, type SectionView } from "./portFeeds.svelte";
+import TacsimPortModals from "../../components/TacsimPortModals.svelte";
+import { ANSWER_MS, GATHER_MS, gateButton, WHOLE, type SectionView } from "./portFeeds.svelte";
 
 const ANSWERED_MS = GATHER_MS + LATENCY_MS;
 
@@ -52,11 +53,11 @@ describe("asking", () => {
 
   it("reads every section of every sample file", () => {
     for (const [feed, frame] of Object.entries(server.frames)) {
-      const { sections } = frame["params"] as { sections: string[] };
+      const { sections } = (frame?.["params"] ?? { sections: [WHOLE] }) as { sections: string[] };
       feeds().show(feed, sections);
       vi.advanceTimersByTime(ANSWERED_MS);
       for (const section of sections) {
-        const sent = frame[section];
+        const sent = section === WHOLE ? frame : frame![section];
         expect(view(feed, section), `${feed} ${section}`).toMatchObject(
           sent === null ? { state: "not_here" } : { state: "data", data: sent },
         );
@@ -118,6 +119,59 @@ describe("asking", () => {
     vi.advanceTimersByTime(ANSWERED_MS);
     expect(server.asked.at(-1)!.params).toEqual({ sections: ["orders"] });
     expect(data("port.industry", "orders").old).toBe(false);
+  });
+});
+
+describe("a feed that has no sections", () => {
+  it("is asked for whole and kept whole, and null says that nothing is there", () => {
+    feeds().show("scenes", [WHOLE]);
+    feeds().show("intel", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toEqual([
+      { feed: "scenes", params: {} },
+      { feed: "intel", params: {} },
+    ]);
+    expect(data("intel", WHOLE).data).toEqual(sample("intel.json"));
+    expect(data("scenes", WHOLE).data).toEqual(sample("scenes.json"));
+
+    server.frames["scenes"] = null;
+    feeds().refresh("scenes", [WHOLE]);
+    expect(data("scenes", WHOLE).old).toBe(true);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(view("scenes", WHOLE)).toEqual({ state: "not_here" });
+  });
+
+  it("takes a frame that the server pushes, before anybody asked too", () => {
+    const push = (frame: unknown) => server.deliver("panel", { feed: "scenes", kind: "keyframe", data: frame });
+    push(sample("scenes.json"));
+    expect(data("scenes", WHOLE)).toMatchObject({ data: sample("scenes.json"), old: false });
+    push(null);
+    expect(view("scenes", WHOLE)).toEqual({ state: "not_here" });
+    expect(server.asked).toEqual([]);
+  });
+
+  it("keeps the last push of a scene that is over, until another one begins", () => {
+    const push = (frame: unknown) => server.deliver("panel", { feed: "scenes", kind: "keyframe", data: frame });
+    const over = { ...sample("scenes.json"), status: "closed" };
+    push(over);
+    server.frames["scenes"] = null;
+    feeds().show("scenes", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toHaveLength(1);
+    expect(data("scenes", WHOLE)).toMatchObject({ data: over, old: false });
+    push(sample("scenes.json"));
+    expect(data("scenes", WHOLE).data).toEqual(sample("scenes.json"));
+  });
+
+  it("shows a refusal and a lost answer like any other section", () => {
+    server.refusal = "No such panel.";
+    feeds().show("intel", [WHOLE]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(view("intel", WHOLE)).toEqual({ state: "refused", text: "No such panel." });
+    server.silent = true;
+    feeds().refresh("intel", [WHOLE]);
+    vi.advanceTimersByTime(GATHER_MS + 2 * ANSWER_MS);
+    expect(view("intel", WHOLE)).toEqual({ state: "no_answer" });
   });
 });
 
@@ -472,6 +526,52 @@ describe("a window", () => {
     await pass(ANSWERED_MS);
     expect(list("hulls")).toBe(filled);
     expect(read("hulls").textContent).toContain("This may be out of date. You're doing that too fast.");
+  });
+});
+
+// Doc 53c §5.1: a tab is done when opening it sends no command. A command that is left here belongs to a
+// desk on the same tab that another unit moves.
+describe("a desk that has moved", () => {
+  const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
+  const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
+  it.each<["world" | "squad" | "trade", (string | RegExp)[], object[], string[]]>([
+    ["world", [], [network("factions", "my_memberships")], []],
+    ["world", [/^Territory/], [network("regions")], ["+operation"]],
+    [
+      "world",
+      [/^Record/],
+      [
+        { feed: "port.finance", params: { sections: ["obligations"] } },
+        { feed: "port.operations", params: { sections: ["tickets"], include_closed_tickets: true } },
+      ],
+      ["+enduser"],
+    ],
+    ["world", [/^Scene/], [{ feed: "scenes", params: {} }], []],
+    ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
+    ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
+    ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
+    ["trade", ["Works & Yard", "Contacts"], [{ feed: "tactics.contacts", params: {} }, envelopes], []],
+  ])("opens %s %s with one request and no command of its own", async (kind, way, asked, commands) => {
+    server.app.tacsim.openModal(kind);
+    render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
+    const pass = async () => {
+      await tick();
+      vi.advanceTimersByTime(ANSWERED_MS);
+      await tick();
+    };
+    if (way.length > 0) await pass();
+    for (const [step, name] of way.entries()) {
+      if (step === way.length - 1) {
+        server.asked.length = 0;
+        server.commands.length = 0;
+      }
+      screen.getByRole("button", { name }).click();
+      await tick();
+    }
+    await pass();
+    await pass();
+    expect(server.asked).toEqual(asked);
+    expect(server.commands).toEqual(commands);
   });
 });
 

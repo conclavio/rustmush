@@ -48,7 +48,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void ParsesProxySeatsAndCommandEnvelopes()
+        public void ParsesProxySeats()
         {
             var state = new TacSimTravelSeatsOrdersState();
             Assert.IsTrue(state.IngestOutput(
@@ -71,18 +71,6 @@ namespace TacSim.Tests
             Assert.AreEqual("seat4", state.Snapshot.ActiveSeatId);
             Assert.AreEqual("Elena Vance", state.Snapshot.ActiveSeatNpc);
             Assert.AreEqual("helm", state.Snapshot.ActiveSeatStation);
-
-            state.PrepareFreshOrdersQuery();
-            Assert.IsTrue(state.IngestOutput(
-                "-> #10 rev 1 Transmitted age 12s from Cmdr Vance  \"Hold station\"\n" +
-                "<- #11 rev 2 Delivered hops 1/6 age 4s from Fleet Ops  \"Burn to Stickney\"\n" +
-                "Standing order: revision 2 — \"Burn to Stickney\"  (from Fleet Ops)"));
-            Assert.AreEqual(2, state.Snapshot.Envelopes.Count);
-            Assert.IsFalse(state.Snapshot.Envelopes[0].CanAcknowledge);
-            Assert.IsTrue(state.Snapshot.Envelopes[1].CanAcknowledge);
-            Assert.AreEqual("1/6", state.Snapshot.Envelopes[1].Hops);
-            Assert.AreEqual(1, state.Snapshot.StandingOrders.Count);
-            Assert.AreEqual("Fleet Ops", state.Snapshot.StandingOrders[0].Source);
         }
 
         [Test]
@@ -107,13 +95,13 @@ namespace TacSim.Tests
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+stakeout Gate Seven"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+seat/list"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+seat/accept op12/seat4"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+orders"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+orders"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+orders/ack #11"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+order Phoenix=Go"));
         }
 
         [Test]
-        public void SocialModalTravelAndOrdersTabsWireLiveButtons()
+        public void SocialModalTravelAndSeatsTabsWireLiveButtons()
         {
             var host = new GameObject("WaveSModalHost");
             try
@@ -130,25 +118,21 @@ namespace TacSim.Tests
                     "Checkpoints you could watch from here:\n" +
                     "  Gate Seven               on the North Ridge Road\n" +
                     "Seats offered to you:\n" +
-                    "  seat4 — operation op12, station `helm`\n" +
-                    "<- #11 rev 2 Delivered hops 1/6 age 4s from Fleet Ops  \"Burn to Stickney\"",
+                    "  seat4 — operation op12, station `helm`",
                     null);
 
                 Assert.AreEqual(1, modal.VisibleRouteRowCount);
                 Assert.AreEqual(1, modal.VisibleCheckpointRowCount);
                 Assert.AreEqual(1, modal.VisibleSeatRowCount);
-                Assert.AreEqual(1, modal.VisibleEnvelopeRowCount);
 
                 sent.Clear();
                 Assert.IsTrue(modal.ClickRouteDepartForTests(0));
                 Assert.IsTrue(modal.ClickCheckpointWatchForTests(0));
                 Assert.IsTrue(modal.ClickSeatPrimaryForTests(0));
-                Assert.IsTrue(modal.ClickEnvelopeAckForTests(0));
 
                 CollectionAssert.Contains(sent, "+travel Stickney Depot/foot");
                 CollectionAssert.Contains(sent, "+stakeout Gate Seven");
                 CollectionAssert.Contains(sent, "+seat/accept op12/seat4");
-                CollectionAssert.Contains(sent, "+orders/ack #11");
             }
             finally
             {

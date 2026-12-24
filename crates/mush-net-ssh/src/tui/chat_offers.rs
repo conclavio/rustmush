@@ -736,21 +736,13 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+sortie/condition",
     "+coop/statement",
     "+locker",
-    "+factions",
-    "+faction",
-    "+standing",
-    "+territory",
     "+operation",
     "+stations",
     "+enduser",
     "+enduser/show",
-    "+jobs",
-    "+job",
     "+travel/status",
     "+seat/list",
     "+crewcall/list",
-    "+timestop/who",
-    "+intel",
     "+claim/list",
     "+registry",
     "+build/status",
@@ -767,11 +759,8 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+home",
     "+guest",
     "+focus",
-    "+relay",
     "+travel",
     "+stakeout",
-    "+orders",
-    "+scene",
     "+relayfleet",
     "+field",
     "+tv",
@@ -944,7 +933,7 @@ mod tests {
 
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
-        assert!(is_background_ui_query("+factions"));
+        assert!(is_background_ui_query("+works"));
         assert!(is_background_ui_query("+market/history tacsim:metals"));
         assert!(is_background_ui_query("+party"));
         assert!(!is_background_ui_query("+party/create Red Wing"));
@@ -957,9 +946,7 @@ mod tests {
         assert!(should_always_show_sys_in_scrollback(
             "Berth clamps engaged at Stickney Yards."
         ));
-        assert!(!should_always_show_sys_in_scrollback(
-            "Factions in the Inner Belt:"
-        ));
+        assert!(!should_always_show_sys_in_scrollback("Your work orders:"));
     }
 
     #[test]

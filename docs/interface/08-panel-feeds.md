@@ -45,6 +45,17 @@ it is about:
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
 `crates/mush-party/tests/e6a_party.rs` holds it to the server in the same way.
 
+`port_trade.json` is the sample of [`port.trade`](#porttrade), and answers a request that names no section, which
+this older feed answers whole. A test in `crates/tacsim/tests/domain_economy/coop.rs` holds it to the server.
+
+Three older feeds have samples there too, each held by a test beside its feed:
+
+| File | Shows | Test |
+| --- | --- | --- |
+| `scenes.json`, `scenes_participant.json` | One scene, to its facilitator with the `votes`, and to a participant without | `crates/mush-scenes/tests/e6b_seal.rs` |
+| `intel.json` | A record of the reader's own, and one that a faction shares | `crates/mush-npc/src/query.rs` |
+| `tactics_contacts.json` | A contact that is held and one that is lost | `crates/mush-propagation/tests/e7c7.rs` |
+
 Some objects have a `kind`, and other keys for each one. These kinds are in no sample:
 
 | Object | `kind` | Keys beside it |
@@ -1058,8 +1069,17 @@ has `message` beside the list:
 
 ## scenes
 
-`scenes` is pushed to each member of a scene when something in it changes, and it can be asked for. It
-has no `params` and no sections. Two of its keys follow the rules above:
+`scenes` is pushed to each member of a scene when something in it changes, and to the staff who stand in
+its room. It can be asked for. It has no `params` and no sections.
+
+- **The answer is the scene that the reader is in.** Staff who are in none get the scene of the room they
+  stand in, because they can end it. Everybody else gets null. Nobody tells staff who walk in or out, so
+  ask again when `ambient.scene` of their room names another scene, or none. The lists of `participants`
+  and `observers` say whether the reader is in it.
+- **A scene that is over** is pushed with the `status` `"closed"`, and again with each answer that comes
+  late, but only to somebody who is in no other scene by then. An answer never has it.
+
+Two of its keys follow the rules above:
 
 - **`pause_reason`** is `"facilitator"` when the facilitator or staff paused the scene, and
   `"server_restart"` when the server did as it came back. Then nothing goes on until the facilitator
