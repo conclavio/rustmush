@@ -1302,9 +1302,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+home" || head.StartsWith("+home/") || head == "+guest" || head.StartsWith("+guest/"))
-                Arm("quartersAndRelay");
-            else if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
+            if (head == "+travel" || head.StartsWith("+travel/") || head == "+stakeout" || head.StartsWith("+stakeout/") || head == "+intercept" || head.StartsWith("+intercept/") || head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
                 Arm("travelSeatsOrders");
             else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
                 Arm("relayFoundryMuster");
@@ -6556,7 +6554,6 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowQuarters = TryGetPendingParser("quartersAndRelay", out bool silentQuarters);
             bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
@@ -6572,7 +6569,7 @@ namespace TacSim.Core
             // A line the server opens and a person's words close still fills the panels that list such words
             // (ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowQuarters = allowRfm = allowWorld = allowBuild = allowQuests = false;
+                allowRfm = allowWorld = allowBuild = allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
@@ -6580,7 +6577,6 @@ namespace TacSim.Core
             {
                 Hud.SocialModal.IngestSystemLineScoped(
                     plainLine, richMarkup,
-                    allowQuarters, silentQuarters,
                     allowTravel, silentTravel,
                     allowRfm, silentRfm,
                     out bool socialSilent);

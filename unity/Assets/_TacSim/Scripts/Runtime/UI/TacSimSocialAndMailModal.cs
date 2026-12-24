@@ -176,6 +176,7 @@ namespace TacSim.UI
         private readonly PortFeedPane _salesFeed = new PortFeedPane("port.network", "law_receipts");
         private readonly PortFeedPane _notesFeed = new PortFeedPane("port.operations", "notes");
         private readonly PortFeedPane _partyFeed = new PortFeedPane(TacSimSquadFeeds.PartyFeed, "parties", "invitations");
+        private readonly PortFeedPane _homeFeed = new PortFeedPane(TacSimSquadFeeds.HomeFeed, "homes", "guest_of");
         private readonly PortFeedPane _billetsFeed = new PortFeedPane(TacSimSquadFeeds.OperationsFeed, "stations");
         private MushWsClient _ws;
 
@@ -251,15 +252,12 @@ namespace TacSim.UI
         private readonly List<PooledNoteRow> _notePool = new List<PooledNoteRow>();
 
         // Tab 5: Wave Q Quarters, Control Billets & Corridor Relay Network
-        private readonly TacSimQuartersAndRelayState _quartersRelay = new TacSimQuartersAndRelayState();
-        private Text _homeSummaryText;
+        private TacSimActRows _homeRows;
         private InputField _homeGuestInput;
-        private Button _homeLeaveBtn;
-        private Button _homePickBtn;
-        private Text _homePickBtnLabel;
-        private Button _homeGuestAddBtn;
-        private Button _homeGuestRemoveBtn;
+        private Button _homeAdmitBtn;
         private string _selectedTenancyId = string.Empty;
+        /// <summary>The server can refuse somebody who is not found, or who lives there.</summary>
+        private readonly TacSimSentWords _sentGuest = new TacSimSentWords(TacSimSquadFeeds.AdmittedGuests);
         private TacSimActRows _billetRows;
         private TacSimReadingPane _relayPane;
         private TacSimReadingPane _relayReceiptsPane;
@@ -305,7 +303,6 @@ namespace TacSim.UI
         public int ChannelCount => _channels.Count;
         public string ActiveMailFolder => _activeMailFolder;
         public string SelectedChannelName => _selectedChannelName;
-        public QuartersAndRelaySnapshot QuartersRelayState => _quartersRelay.Snapshot;
         public TravelSeatsOrdersSnapshot TravelSeatsOrdersState => _travelSeatsOrders.Snapshot;
         public RelayFoundryAndMusterSnapshot RelayFoundryMusterState => _relayFoundryMuster.Snapshot;
         public string MusterSnapshot => _musterSummaryText != null ? _musterSummaryText.text : string.Empty;
@@ -393,7 +390,6 @@ namespace TacSim.UI
             btn.onClick.Invoke();
             return true;
         }
-        public string HomeSummarySnapshot => _homeSummaryText != null ? _homeSummaryText.text : string.Empty;
         public string RelayBoardSnapshot => _relayPane.Shown;
         public string AnswerSnapshot => _answerPane.Shown;
         public string StandingOrdersSnapshot => _standingOrdersPane.Shown;
@@ -405,11 +401,9 @@ namespace TacSim.UI
             _orderBodyInput.text = words;
             SubmitIssueOrder();
         }
-        public bool TriggerHomeLeaveClickForTests()
-        {
-            HandleHomeLeaveClicked();
-            return true;
-        }
+        internal TacSimActRows HomeRowsForTests => _homeRows;
+        public Button HomeAdmitButtonForTests => _homeAdmitBtn;
+        public InputField HomeGuestInputForTests => _homeGuestInput;
         internal TacSimActRows PartyRowsForTests => _partyRows;
         internal TacSimActRows BilletRowsForTests => _billetRows;
         public string BlackBoxSnapshot => _blackBoxPane.Shown;
@@ -520,6 +514,7 @@ namespace TacSim.UI
             RefreshSalesUi();
             RefreshNotesUi();
             RefreshPartyUi();
+            RefreshHomeUi();
             RefreshBilletsUi();
         }
 
@@ -541,11 +536,13 @@ namespace TacSim.UI
             _salesFeed.Close();
             _notesFeed.Close();
             _partyFeed.Close();
+            _homeFeed.Close();
             _billetsFeed.Close();
             if (!IsOpen) return;
             if (ActiveTab == SocialModalTab.PartySquad) _partyFeed.Show(_ws?.PortFeeds);
             else if (ActiveTab == SocialModalTab.QuartersRelay)
             {
+                _homeFeed.Show(_ws?.PortFeeds);
                 _relaysFeed.Show(_ws?.PortFeeds);
                 _billetsFeed.Show(_ws?.PortFeeds);
             }
@@ -944,28 +941,20 @@ namespace TacSim.UI
             var body = CreatePanel(parent, "TabQuartersRelay", Vector2.zero, Vector2.one, new Vector2(16f, 58f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
             _tabBodies[5] = body;
 
-            // Top-left: Quarters & Guest Access (+home / +guest)
+            // Top-left: Quarters & Guest Access
             var homePane = CreatePanel(body.transform, "QuartersPane", new Vector2(0f, 0.48f), new Vector2(0.50f, 1f), new Vector2(8f, 4f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var homeTitle = CreateText(homePane.transform, "QUARTERS & GUEST ACCESS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.84f));
             SetRect(homeTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.68f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            var homeRefBtn = CreateButton(homePane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestHomeRefresh);
+            var homeRefBtn = CreateButton(homePane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), _homeFeed.Refresh);
             SetRect(homeRefBtn.GetComponent<RectTransform>(), new Vector2(0.70f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
-            _homeSummaryText = CreateText(homePane.transform, "Click REFRESH to inspect your residence tenancy and guest list.", 11, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _homeSummaryText.supportRichText = true;
-            _homeSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_homeSummaryText.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 72f), new Vector2(-8f, -28f));
+            var homeList = CreatePanel(homePane.transform, "HomeList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 38f), new Vector2(-6f, -28f), Color.clear);
+            _homeRows = CreateActRows(homeList, 60, command => Act(command, _homeFeed), () => _homeFeed.View("homes"));
 
-            _homeGuestInput = CreateInputField(homePane.transform, "Guest name...", new Vector2(0f, 0f), new Vector2(0.58f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
-            _homeGuestAddBtn = CreateButton(homePane.transform, "ADD", new Color(0.14f, 0.48f, 0.38f), () => SubmitGuestChange(add: true));
-            SetRect(_homeGuestAddBtn.GetComponent<RectTransform>(), new Vector2(0.59f, 0f), new Vector2(0.77f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
-            _homeGuestRemoveBtn = CreateButton(homePane.transform, "REMOVE", new Color(0.38f, 0.28f, 0.16f), () => SubmitGuestChange(add: false));
-            SetRect(_homeGuestRemoveBtn.GetComponent<RectTransform>(), new Vector2(0.78f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
-            _homePickBtn = CreateButton(homePane.transform, "NO HOME", new Color(0.14f, 0.38f, 0.48f), PickNextTenancy);
-            _homePickBtnLabel = _homePickBtn.GetComponentInChildren<Text>();
-            SetRect(_homePickBtn.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0.42f, 0f), new Vector2(6f, 38f), new Vector2(-2f, 66f));
-            _homeLeaveBtn = CreateButton(homePane.transform, "MOVE OUT", new Color(0.50f, 0.18f, 0.20f), HandleHomeLeaveClicked);
-            SetRect(_homeLeaveBtn.GetComponent<RectTransform>(), new Vector2(0.43f, 0f), new Vector2(1f, 0f), new Vector2(2f, 38f), new Vector2(-6f, 66f));
+            // Lets somebody into the home that is the target
+            _homeGuestInput = CreateInputField(homePane.transform, "Guest name...", new Vector2(0f, 0f), new Vector2(0.76f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
+            _homeAdmitBtn = CreateButton(homePane.transform, "ADMIT", new Color(0.14f, 0.48f, 0.38f), SubmitAdmitGuest);
+            SetRect(_homeAdmitBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
 
             // Top-right: Control Billets & Foreground Focus (+stations / +focus)
             var bilPane = CreatePanel(body.transform, "BilletsPane", new Vector2(0.51f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1424,12 +1413,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke(cmd);
         }
 
-        private void RequestHomeRefresh()
-        {
-            _quartersRelay.PrepareFreshHomeQuery();
-            OnCommandRequested?.Invoke("+home");
-        }
-
         private void RequestRelayRefresh()
         {
             _relaysFeed.Refresh();
@@ -1437,59 +1420,19 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke("+relayfleet");
         }
 
-        private List<HomeTenancyEntry> OwnedTenancies()
+        private void SubmitAdmitGuest()
         {
-            var owned = new List<HomeTenancyEntry>();
-            var list = _quartersRelay.Snapshot.Tenancies;
-            for (int i = 0; i < list.Count; i++)
-                if (!list[i].IsGuestOnly && !string.IsNullOrEmpty(list[i].TenancyId))
-                    owned.Add(list[i]);
-            return owned;
-        }
-
-        /// <summary>The home these buttons act on: the only lease, or the one the player chose of several.</summary>
-        private HomeTenancyEntry ChosenTenancy()
-        {
-            var owned = OwnedTenancies();
-            if (owned.Count == 1) return owned[0];
-            return owned.Find(t => string.Equals(t.TenancyId, _selectedTenancyId, StringComparison.Ordinal));
-        }
-
-        private void PickNextTenancy()
-        {
-            var owned = OwnedTenancies();
-            if (owned.Count == 0) return;
-            int at = owned.FindIndex(t => string.Equals(t.TenancyId, _selectedTenancyId, StringComparison.Ordinal));
-            _selectedTenancyId = owned[(at + 1) % owned.Count].TenancyId;
-            _twice.Disarm();
-            RefreshQuartersAndRelayUi();
-        }
-
-        private static string HomeName(HomeTenancyEntry home) => $"{home.PropertyName} #{home.TenancyId}";
-
-        private void SubmitGuestChange(bool add)
-        {
-            if (_homeGuestInput == null) return;
-            string tid = ChosenTenancy()?.TenancyId;
-            if (tid == null && OwnedTenancies().Count > 1) return;
-            string cmd = add
-                ? TacSimQuartersAndRelayState.BuildGuestAddCommand(_homeGuestInput.text, tid)
-                : TacSimQuartersAndRelayState.BuildGuestRemoveCommand(_homeGuestInput.text, tid);
-            if (string.IsNullOrEmpty(cmd)) return;
-            _homeGuestInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            RequestHomeRefresh();
-        }
-
-        private void HandleHomeLeaveClicked()
-        {
-            var home = ChosenTenancy();
-            if (home == null) return;
-            string cmd = TacSimQuartersAndRelayState.BuildHomeLeaveCommand(home.TenancyId);
-            string name = HomeName(home);
-            if (!_twice.Press(cmd, name, _homeLeaveBtn, "MOVE OUT", $"CONFIRM: LEAVE {name}")) return;
-            OnCommandRequested?.Invoke(cmd);
-            RequestHomeRefresh();
+            if (!_homeAdmitBtn.interactable) return;
+            string whom = _homeGuestInput.text.Trim();
+            string id = TacSimSquadFeeds.TargetHome(_homeFeed.View("homes").Data, _selectedTenancyId).Str("tenancy_id");
+            string cmd = TacSimHomeCommands.BuildGuestAddCommand(whom, id);
+            if (cmd.Length == 0) return;
+            Act(cmd, _homeFeed);
+            _sentGuest.Send($"{id} {whom}", _homeFeed.View("homes"), () =>
+            {
+                if (_homeGuestInput.text.Trim() == whom) _homeGuestInput.text = string.Empty;
+            });
+            RefreshHomeUi();
         }
 
         private void ReadBlackBox()
@@ -1635,7 +1578,6 @@ namespace TacSim.UI
             _selectedTenancyId = string.Empty;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
-            _quartersRelay.Reset();
             _travelSeatsOrders.Reset();
             _relayFoundryMuster.Reset();
             _blackBoxPane?.Clear();
@@ -1646,7 +1588,9 @@ namespace TacSim.UI
             _sentParty.Forget();
             _sentInvite.Forget();
             _sentRole.Forget();
+            _sentGuest.Forget();
             _partyRows?.Forget();
+            _homeRows?.Forget();
             _billetRows?.Forget();
             // A note of the last character must not be saved as one of the next.
             if (_noteCatInput != null) _noteCatInput.text = string.Empty;
@@ -1693,15 +1637,12 @@ namespace TacSim.UI
             // Review B-188: Throttle automatic open/tab-switch refreshes per tab so rapid clicks
             // never burst into the server's rate limiter.
             if (!ConsumeAutoRefreshSlot(ActiveTab)) return;
+            // The foundry and the fleet, on the tab of the homes, wait for a press of REFRESH.
             switch (ActiveTab)
             {
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
                 case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
-                case SocialModalTab.QuartersRelay:
-                    RequestHomeRefresh();
-                    // The foundry and the fleet wait for a press of REFRESH.
-                    break;
                 case SocialModalTab.TravelWatch:
                     RequestTravelRefresh();
                     break;
@@ -1806,13 +1747,11 @@ namespace TacSim.UI
         public bool IngestSystemLineScoped(
             string plain,
             string rich,
-            bool allowQuartersAndRelay,
             bool allowTravelSeatsOrders,
             bool allowRelayFoundryMuster)
         {
             return IngestSystemLineScoped(
                 plain, rich,
-                allowQuartersAndRelay, false,
                 allowTravelSeatsOrders, false,
                 allowRelayFoundryMuster, false,
                 out _);
@@ -1822,7 +1761,6 @@ namespace TacSim.UI
         public bool IngestSystemLineScoped(
             string plain,
             string rich,
-            bool allowQuartersAndRelay, bool silentQuartersAndRelay,
             bool allowTravelSeatsOrders, bool silentTravelSeatsOrders,
             bool allowRelayFoundryMuster, bool silentRelayFoundryMuster,
             out bool consumedBySilent)
@@ -1830,12 +1768,6 @@ namespace TacSim.UI
             consumedBySilent = false;
             if (string.IsNullOrWhiteSpace(plain)) return false;
             bool consumed = false;
-            if (allowQuartersAndRelay && _quartersRelay.IngestOutput(plain))
-            {
-                RefreshQuartersAndRelayUi();
-                consumed = true;
-                if (silentQuartersAndRelay) consumedBySilent = true;
-            }
             if (allowTravelSeatsOrders && _travelSeatsOrders.IngestOutput(plain))
             {
                 RefreshTravelSeatsOrdersUi();
@@ -1855,7 +1787,7 @@ namespace TacSim.UI
 
         public void IngestMailReadOutput(string plain, string rich)
         {
-            IngestSystemLineScoped(plain, rich, true, true, true);
+            IngestSystemLineScoped(plain, rich, true, true);
         }
 
         public void ApplyComsysPanel(JsonNode data)
@@ -2081,7 +2013,7 @@ namespace TacSim.UI
             RefreshChannelsUi();
             RefreshPartyUi();
             RefreshBilletsUi();
-            RefreshQuartersAndRelayUi();
+            RefreshHomeUi();
             RefreshRelayUi();
             RefreshTravelSeatsOrdersUi();
             RefreshOrdersUi();
@@ -2353,52 +2285,26 @@ namespace TacSim.UI
             if (cut != null) lines.Add(cut);
         }
 
-        private void RefreshQuartersAndRelayUi()
+        /// <summary>The homes that the player lives in, their guests, and the places that let the player in.</summary>
+        private void RefreshHomeUi()
         {
-            var snap = _quartersRelay.Snapshot;
-
-            if (_homeSummaryText != null)
+            if (_homeRows == null) return;
+            var homes = _homeFeed.View("homes");
+            _sentGuest.Settle(homes);
+            var target = TacSimSquadFeeds.TargetHome(homes.Data, _selectedTenancyId);
+            var cards = TacSimSquadFeeds.HomeCards(homes.Data, target.Str("tenancy_id", string.Empty), id =>
             {
-                if (snap.Tenancies.Count == 0)
-                {
-                    _homeSummaryText.text = !string.IsNullOrEmpty(snap.HomeNotice)
-                        ? MushProtocol.EscapeUnityRichText(snap.HomeNotice)
-                        : "Click REFRESH to inspect your residence tenancy and guest list.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(256);
-                    for (int i = 0; i < snap.Tenancies.Count; i++)
-                    {
-                        var t = snap.Tenancies[i];
-                        if (t.IsGuestOnly)
-                        {
-                            sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(t.PropertyName)}</b> <color=#88CCEE>[GUEST]</color>");
-                        }
-                        else
-                        {
-                            sb.AppendLine($"• <b>{MushProtocol.EscapeUnityRichText(t.PropertyName)}</b> <color=#66EEAA>[#{t.TenancyId} · {MushProtocol.EscapeUnityRichText(t.Status.ToUpperInvariant())}]</color>");
-                            if (t.Tenants.Count > 0)
-                                sb.AppendLine($"   Tenants: {MushProtocol.EscapeUnityRichText(string.Join(", ", t.Tenants))}");
-                            sb.AppendLine($"   Guests: {(t.Guests.Count > 0 ? MushProtocol.EscapeUnityRichText(string.Join(", ", t.Guests)) : "none")}");
-                            if (!string.IsNullOrEmpty(t.PendingNotice))
-                                sb.AppendLine($"   <color=#FFCC66>Notice: {MushProtocol.EscapeUnityRichText(t.PendingNotice)}</color>");
-                        }
-                    }
-                    _homeSummaryText.text = sb.ToString().TrimEnd();
-                }
-            }
-            if (_homeLeaveBtn != null)
-            {
-                int leases = OwnedTenancies().Count;
-                var home = ChosenTenancy();
-                _homeLeaveBtn.interactable = home != null;
-                _homeGuestAddBtn.interactable = home != null || leases == 0;
-                _homeGuestRemoveBtn.interactable = home != null || leases == 0;
-                _homePickBtn.interactable = leases > 1;
-                _homePickBtnLabel.text = home != null ? HomeName(home) : (leases > 1 ? $"CHOOSE A HOME ({leases})" : "NO HOME");
-            }
+                _selectedTenancyId = id;
+                RefreshHomeUi();
+            });
+            string line = TacSimFeedWords.ListLine(homes, "You have no home.");
+            if (line != null && homes.Data != null) cards.Add(new TacSimActCard(MushProtocol.EscapeUnityRichText(line)));
+            if (target.IsNull && cards.Exists(card => card.Elsewhere.Count > 0)) cards.Add(new TacSimActCard("ADMIT: Select one of your homes first."));
+            var places = _homeFeed.View("guest_of");
+            cards.AddRange(TacSimSquadFeeds.GuestCards(places.Data));
+            _homeRows.Draw(cards, homes.Data == null ? line : TacSimFeedWords.ListLine(places, "You have no standing invitation."));
 
+            _homeAdmitBtn.interactable = TacSimSquadFeeds.Admit(target).IsOn && !_sentGuest.IsOut(homes);
         }
 
         /// <summary>The stations that the player has a seat at.</summary>

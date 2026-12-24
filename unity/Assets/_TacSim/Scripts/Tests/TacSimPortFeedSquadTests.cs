@@ -197,8 +197,8 @@ namespace TacSim.Tests
             Assert.IsFalse(World.HoldsVoidOffer);
             CollectionAssert.IsEmpty(World.FieldRowsForTests.Buttons("VOID FRIENDLY FIRE"));
             Time.unscaledTime += 60f;
-            Squad.SetOpen(true, SocialModalTab.QuartersRelay);
-            CollectionAssert.AreEqual(new[] { "+field/void", "+home" }, _sent, "nothing waits any more");
+            Squad.SetOpen(true, SocialModalTab.SeatsOrders);
+            CollectionAssert.AreEqual(new[] { "+field/void", "+seat/list" }, _sent, "nothing waits any more");
         }
 
         [Test]

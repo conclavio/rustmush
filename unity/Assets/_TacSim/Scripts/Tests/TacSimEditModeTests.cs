@@ -46378,7 +46378,7 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+home", isSilent: true);
+                coord.RecordOutboundPendingParsers("+seat/list", isSilent: true);
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46558,12 +46558,7 @@ namespace TacSim.Tests
             Assert.AreEqual("91", world.Snapshot.Operation.OpenWork[0].JobId);
             Assert.AreEqual("+market/sell 91=all", TacSim.UI.TacSimWorldAffairsState.BuildOperationAcceptCommand(world.Snapshot.Operation.OpenWork[0], "#12"));
 
-            // B-185: +home funding/inspection, +relaypair uncommissioned, +relayfleet absent
-            var qr = new TacSim.UI.TacSimQuartersAndRelayState();
-            Assert.IsTrue(qr.IngestOutput("Tenancy #12 — Hab 4B (property #301) · active"));
-            Assert.IsTrue(qr.IngestOutput("  funding: auto-pay active (50.00cr/mo)"));
-            Assert.IsTrue(qr.IngestOutput("  inspection: passed"));
-
+            // B-185: +relaypair uncommissioned, +relayfleet absent
             var rfm = new TacSim.UI.TacSimRelayFoundryAndMusterState();
             Assert.IsTrue(rfm.IngestOutput("The lunar relay foundry has not been commissioned yet."));
             Assert.IsTrue(rfm.IngestOutput("Fleet program not present."));
@@ -46599,13 +46594,15 @@ namespace TacSim.Tests
                 sceneModal.RigBayOutButtonForTests.onClick.Invoke();
                 CollectionAssert.AreEqual(new[] { "+tv/bay out" }, sceneCmds);
 
-                // B-188: SocialModal Quarters tab sends one command, and throttles bounce
+                // B-188: SocialModal throttles bounce, and its Quarters tab does not burst foundry/fleet queries
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
-                CollectionAssert.AreEqual(new[] { "+home" }, socialCmds, "B-188: QuartersRelay auto-open must not burst foundry/fleet queries");
+                CollectionAssert.IsEmpty(socialCmds);
+                socialModal.SelectTab(TacSim.UI.SocialModalTab.SeatsOrders, autoRefresh: true);
+                CollectionAssert.AreEqual(new[] { "+seat/list" }, socialCmds);
                 socialCmds.Clear();
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
-                socialModal.SelectTab(TacSim.UI.SocialModalTab.QuartersRelay, autoRefresh: true);
+                socialModal.SelectTab(TacSim.UI.SocialModalTab.SeatsOrders, autoRefresh: true);
                 Assert.AreEqual(0, socialCmds.Count, "B-188: Rapid tab bounce on SocialModal must be throttled");
             }
             finally
@@ -46660,11 +46657,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — silent quarters query must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+home", isSilent: true);
+                // B-189: Per-family silent isolation — silent seats query must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+seat/list", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent quarters window");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent seats window");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

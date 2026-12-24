@@ -109,8 +109,6 @@ namespace TacSim.UI
                 case "+escort":
                 case "+survey":
                 case "+passage":
-                case "+home":
-                case "+guest":
                 case "+travel":
                 case "+stakeout":
                 case "+relaypair":
