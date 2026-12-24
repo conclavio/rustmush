@@ -2560,3 +2560,46 @@ fn sm5_sell_all_with_nothing_held_refuses() {
     );
     no_settlement_pages(&r.tw);
 }
+
+/// **`may_sell_all` is the answer of `=all`** (doc 53c §3.18), which a panel asks: what the command refuses in the
+/// seller's place, at the house's till or by the port's own split it refuses in the same words, and what it lets
+/// through sells as many.
+#[test]
+fn cl47b_the_gate_of_a_sale_is_the_commands_own() {
+    type Stage = fn(&mut Rig);
+    let away: Stage = |r| {
+        r.tw.world_mut().move_to(r.pat, r.corridor).expect("out");
+    };
+    let split: Stage = |r| r.policy.lock().expect("policy").mode = Mode::Refuse;
+    let poor = Opts {
+        house_funds: 0,
+        ..Opts::default()
+    };
+    let unheard = Opts {
+        inventory_facts: false,
+        ..Opts::default()
+    };
+    for (opts, stage, sells) in [
+        (Opts::default(), (|_| ()) as Stage, Some(HELD)),
+        (Opts::default(), away, None),
+        (Opts::default(), split, None),
+        (poor, |_| (), None),
+        (unheard, |_| (), None),
+    ] {
+        let mut r = rig_with(opts);
+        stage(&mut r);
+        let (seller, bid) = (r.pat, r.bid);
+        let told = with_probe(&mut r.tw, seller, move |ctx| {
+            mush_market::may_sell_all(ctx, seller, bid, Presence::Here).map_err(|e| e.to_string())
+        });
+        assert_eq!(told.clone().ok(), sells, "{told:?}");
+        let line = format!("+market/sell {}=all", r.bid);
+        match told {
+            Ok(units) => {
+                let said = ok(&mut r.tw, seller, &line);
+                assert!(said.contains(&format!("sold {units}:")), "{said}");
+            }
+            Err(why) => assert_eq!(err(&mut r.tw, seller, &line).trim(), why),
+        }
+    }
+}
