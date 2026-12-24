@@ -929,6 +929,7 @@ fn mind_market_reads_are_closed_and_bounded() {
         id: 9,
         q: Query::MindMarket(MindMarketRequest::Listings {
             after: Some(ListingCode::try_from("0a1b2c3d").expect("a code")),
+            organization: None,
         }),
     };
     roundtrip(&listings);
@@ -957,6 +958,7 @@ fn mind_market_reads_are_closed_and_bounded() {
     );
     roundtrip(&Query::MindMarket(MindMarketRequest::Listings {
         after: None,
+        organization: Some(9),
     }));
     roundtrip(&Query::MindMarket(MindMarketRequest::Holdings {
         section: MindHoldingsSection::Owner,

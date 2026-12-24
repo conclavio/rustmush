@@ -1006,9 +1006,12 @@ impl<A: AuthBackend + 'static> WebHooks for WebBridge<A> {
                 // reads, each forwarded to its same-named feed query with
                 // the closed request's own fields (the code already decoded
                 // as a `ListingCode`, the cursor as a `u64`).
-                Query::MindMarket(MindMarketRequest::Listings { after }) => (
+                Query::MindMarket(MindMarketRequest::Listings {
+                    after,
+                    organization,
+                }) => (
                     SmolStr::new_static("mind.market"),
-                    serde_json::json!({ "after": after }),
+                    serde_json::json!({ "after": after, "organization": organization }),
                 ),
                 Query::MindMarket(MindMarketRequest::Holdings {
                     section,

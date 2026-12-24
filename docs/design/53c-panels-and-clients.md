@@ -421,11 +421,16 @@ tests of `T/minds/market_commands/` for each new act, once as a person and once 
 - The offers of cores are found through a book of whom they name, kept in RAM. `object_id` of an offer is what the
   commands take: the hull when she is sold with her core.
 - The number of `orders` also goes up when the works finds an order in another state than at its last look, so bought
-  goods and the start of the work are told, with some seconds' delay. No write of the contract tells either.
+  goods and the start of the work are told, with some seconds' delay. No write of the contract tells either. The
+  record of a hull (`put` in `T/port/commission.rs`) counts too: the order is closed before the yard lays her up.
 - `mind.holdings` answers for an `organization` with the acts that the command takes `org=` for, and no others. Its
   `offers` are those of licenses. The offers of a filed mind's charter (`+minds/charter/accept`) are not in it: the Roll
   finds them by the filed number alone, so a list of them needs an index there. The seller is in none of them, as in
   the command.
+- `mind.market` takes `organization` too, and its `own` is then the quotes that the reader made for that one, and all
+  of its purchases that wait. Another member's quote is not there, because only its maker can pay it.
+- The list of `offers` in `mind.holdings` passes over licenses whose offers have all expired. `more_offers` is also
+  true when the read had to end before the last license.
 - **The server and the gateway speak IPC 16**, because an older server cannot read the new requests.
 - **Still to do:** the header's `revisions` for these sections, with CL.19b. The terminal's market screen sends no
   `organization` yet.

@@ -12,7 +12,8 @@
 //!   listing has is `notice` = `NO_LISTING` over the first page), each row
 //!   named as `ROW` names it (`market::names`); and, at a counter or away,
 //!   the actor's own quotes (the market read's `OwnQuotes`, 17g C3a) and
-//!   waiting purchases (`OwnOpen`, `holdings::waiting`).
+//!   waiting purchases (`OwnOpen`, `holdings::waiting`). Doc 53 unit CL.23:
+//!   with `organization`, those for it, to one who acts for it.
 //! - `mind.holdings` (`HoldingsPanel`): one section of the actor's holdings,
 //!   through the very functions `+minds/holdings owner|paid <cursor>` read
 //!   (`holdings::owner_section`, `paid_section`), with the actions the
@@ -84,6 +85,8 @@ const MAX_KEYFRAME_BYTES: usize = 32 * 1024;
 #[serde(deny_unknown_fields)]
 pub(super) struct ListingsParams {
     pub(super) after: Option<ListingCode>,
+    /// Doc 53 unit CL.23: for whom the reader buys, an organization by its number.
+    pub(super) organization: Option<u64>,
 }
 /// `mind.holdings`'s params.
 #[derive(Debug, Deserialize)]
@@ -156,29 +159,46 @@ impl QueryHandler for MarketPanel {
         args: &Value,
     ) -> Result<OutputEvent, RichText> {
         let request: ListingsParams = params(ctx.world(), actor, args)?;
-        let data = match listings(ctx, request.after.as_ref()) {
+        let org = request.organization.map(mush_org::OrgId);
+        let data = match listings(ctx, actor, request.after.as_ref(), org) {
             Ok(data) => data,
+            // The market is open, and the actor has no say for that organization.
+            Err(refusal) if refusal.word == "NOT_FOR_ORG" => {
+                market_keyframe(true, Some(&refusal.text), &[], None, own_strip(&[], &[], 0))
+            }
             Err(_) => closed_market(),
         };
-        keyframe(MARKET_FEED, data)
+        let whose = json!({ "organization": request.organization });
+        keyframe(MARKET_FEED, merged(whose, data))
     }
 }
 
 /// The open `mind.market` keyframe, or a `NOT_OPEN` refusal for the closed
 /// one (no slot, no market read, or a read that cannot run).
-fn listings(ctx: &HookReadContext<'_>, after: Option<&ListingCode>) -> Result<Value, Refusal> {
+///
+/// Doc 53 unit CL.23: with `org`, the own strip is the organization's, by the
+/// rule of `+minds/buy <code> org=<org>`.
+fn listings(
+    ctx: &HookReadContext<'_>,
+    actor: ObjId,
+    after: Option<&ListingCode>,
+    org: Option<mush_org::OrgId>,
+) -> Result<Value, Refusal> {
     let slot = super::slot(ctx.world())?;
     let market = slot.market.as_ref().ok_or_else(Refusal::not_open)?;
+    if let Some(org) = org {
+        super::org_standing(ctx.world(), actor, org, super::OrgScope::Root)?;
+    }
     // `AtCounter` first (the C3 plan §2.3); the own strip is read at a
     // counter or away.
     let here = super::market::here(ctx, market)?;
     let now = ctx.world().now();
     let quotes = ctx
-        .read_owner(market, MarketCommandRequest::own_quotes())
+        .read_owner(market, MarketCommandRequest::own_quotes_for(org))
         .ok()
         .and_then(mush_market::mind_commands::MarketCommandResult::into_own_quotes)
         .ok_or_else(Refusal::not_open)?;
-    let waiting = super::holdings::waiting(ctx, market, None)?;
+    let waiting = super::holdings::waiting(ctx, market, org)?;
     let quotes: Vec<QuoteFacts> = quotes.iter().map(QuoteFacts::of).collect();
     let own = own_strip(&quotes, &waiting, now);
     if !here {
@@ -346,7 +366,7 @@ pub(super) fn closed_market() -> Value {
         Some(words::NOT_OPEN),
         &[],
         None,
-        json!({"quotes": [], "waiting": []}),
+        own_strip(&[], &[], 0),
     )
 }
 

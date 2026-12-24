@@ -2463,6 +2463,12 @@ fn panel_params_refuse_malformed_requests_and_non_players() -> TestResult {
         Some(Some("feed0001".to_owned()))
     );
     check_eq!(
+        params::<ListingsParams>(tw.world(), player, &json!({"organization": 9}))
+            .ok()
+            .and_then(|p| p.organization),
+        Some(9)
+    );
+    check_eq!(
         holdings(tw.world(), player, &json!({"section": "paid", "after": 7})).ok(),
         Some((MindHoldingsSection::Paid, Some(7)))
     );

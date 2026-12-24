@@ -52,6 +52,18 @@ const NOT_OPEN: &str = "The mind market is not open here.";
 /// The gateway's refusal of a request `InvokeRequest::validate` refuses, before forwarding
 /// (`bridge_common.rs` `invoke`).
 const GATEWAY_INVALID: &str = "Invalid, oversized or rate-limited request.";
+/// The keys of a `mind.holdings` keyframe.
+const HOLDINGS_KEYS: [&str; 9] = [
+    "schema",
+    "open",
+    "notice",
+    "section",
+    "rows",
+    "after",
+    "organization",
+    "offers",
+    "more_offers",
+];
 /// The most a market keyframe may be (17g C3a `MAX_KEYFRAME_BYTES`).
 const MAX_KEYFRAME_BYTES: usize = 32 * 1024;
 
@@ -401,7 +413,15 @@ async fn mind_market_listings_and_holdings_cross_the_web_bridge_as_closed_keyfra
     let market = keyframe(
         reply(&mut rig.own, 41).await?,
         "mind.market",
-        &["schema", "open", "notice", "rows", "after", "own"],
+        &[
+            "schema",
+            "open",
+            "notice",
+            "rows",
+            "after",
+            "own",
+            "organization",
+        ],
     );
     assert_eq!(market["open"], false);
     assert_eq!(market["notice"], NOT_OPEN);
@@ -419,7 +439,7 @@ async fn mind_market_listings_and_holdings_cross_the_web_bridge_as_closed_keyfra
     let holdings = keyframe(
         reply(&mut rig.own, 42).await?,
         "mind.holdings",
-        &["schema", "open", "notice", "section", "rows", "after"],
+        &HOLDINGS_KEYS,
     );
     assert_eq!(holdings["open"], false);
     assert_eq!(holdings["notice"], NOT_OPEN);
@@ -438,7 +458,7 @@ async fn mind_market_listings_and_holdings_cross_the_web_bridge_as_closed_keyfra
     let paid = keyframe(
         reply(&mut rig.own, 43).await?,
         "mind.holdings",
-        &["schema", "open", "notice", "section", "rows", "after"],
+        &HOLDINGS_KEYS,
     );
     assert_eq!(paid["section"], "paid");
     assert_eq!(paid["notice"], NOT_OPEN);
@@ -448,14 +468,17 @@ async fn mind_market_listings_and_holdings_cross_the_web_bridge_as_closed_keyfra
     assert_eq!(
         rig.link.market_queries(),
         vec![
-            ("mind.market".to_owned(), json!({ "after": null })),
             (
-                "mind.holdings".to_owned(),
-                json!({ "section": "owner", "after": null })
+                "mind.market".to_owned(),
+                json!({ "after": null, "organization": null })
             ),
             (
                 "mind.holdings".to_owned(),
-                json!({ "section": "paid", "after": 42 })
+                json!({ "section": "owner", "after": null, "organization": null })
+            ),
+            (
+                "mind.holdings".to_owned(),
+                json!({ "section": "paid", "after": 42, "organization": null })
             ),
         ]
     );
