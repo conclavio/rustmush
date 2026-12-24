@@ -4,7 +4,7 @@
 // the same words, and `fixtures/jobs_desk_words.json` holds them to that. The rules are those of `bayDesk.ts`.
 
 import { gateButton, type FeedParams, type GateButton } from "../stores/portFeeds.svelte";
-import { act, type BayAct, type BayGroup, type BayLine, creditsText, deed, icTime, line, price, priced } from "./bayDesk";
+import { act, type BayAct, type BayGroup, type BayLine, deed, icTime, line, price, priced } from "./bayDesk";
 import { asRow, cutLine, listOf, numberIn, said, UNKNOWN, type Row } from "./worldFeeds";
 
 export const JOBS_FEED = "port.jobs";
@@ -15,6 +15,9 @@ export const boardOf = (venue: string, kind: string): FeedParams => ({ ...(venue
 
 /** A page to somebody. The press writes its first words in the input line, and the player says the rest. */
 export const isPageTo = (command: string): boolean => command.startsWith("page ");
+
+/** Whether a card's command only prints what the Jobs & Crew tab shows. The press opens the tab in its place. */
+export const opensJobs = (command: string): boolean => ["+passage", "+salvage", "+sortie/crew", "+survey"].includes(command);
 
 const DAY = 86_400;
 const CUT_RECORD = "A record cannot be read, so there can be more.";
@@ -123,7 +126,7 @@ function details(row: Row): BayLine[] {
 function pays(row: Row): string {
   const daily = asRow(row["term"])["kind"] === "daily" ? " an IC day" : "";
   const perTonne = numberIn(aboutOf(row)["pay_per_tonne_minor"]);
-  const rate = perTonne === null ? "" : `, ${creditsText(perTonne)} a tonne`;
+  const rate = perTonne === null ? "" : `, ${(perTonne / 100).toFixed(2)}cr a tonne`;
   const talk = row["is_negotiable"] === true ? ", to be agreed" : "";
   const bond = row["bond_minor"] === null ? "" : ` The bond is ${price(row, "bond", false)}.`;
   return `${row["side"] === "offered" ? "Asks" : "Pays"} ${price(row, "pay", false)}${daily}${rate}${talk}.${bond}`;

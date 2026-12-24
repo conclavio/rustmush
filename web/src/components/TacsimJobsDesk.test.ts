@@ -221,6 +221,15 @@ describe("the cards of the profit advisor", () => {
     expect(server.commands).toEqual(["+escort/accept 20 with=#468 go"]);
   });
 
+  it("open the tab in place of a command that prints the same", async () => {
+    await openTab("Works & Yard");
+    await fireEvent.click(screen.getByRole("button", { name: "Smelt & Route Advisor" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Crew Terms" }));
+    await pass();
+    expect(box("crew for hire")).toBeTruthy();
+    expect(server.commands).toEqual([]);
+  });
+
   it("say what the crew costs, and that it was not read", async () => {
     jobs()["crew"] = sample("port_jobs_crew.json")["crew"];
     await openTab("Works & Yard");

@@ -40,7 +40,7 @@
     resolveQuestPreflightDestination,
   } from "$lib/stores/quests.svelte";
   import { featureSwitches } from "$lib/tacsim/featureSwitches";
-  import { FLEET_FEED, jobFacts, JOBS_FEED, rosterFacts } from "$lib/tacsim/jobsDesk";
+  import { FLEET_FEED, jobFacts, JOBS_FEED, opensJobs, rosterFacts } from "$lib/tacsim/jobsDesk";
   import { CONSTANTS, UNITS } from "$lib/tacsim/reference";
   import { TRADE_HELP_PAGES, type TradeTab } from "$lib/tacsim/tradeHelp";
   import {
@@ -435,6 +435,7 @@
     // What an order takes is on the works desk, where the player books it too.
     const recipe = quotedIn(cmd);
     if (recipe) return askQuote(recipe.recipe, recipe.quantity);
+    if (opensJobs(cmd)) return openTrade("jobs");
     app.tacsim.logAsk(cmd);
     (onSilentCmd ?? sendCmd)(cmd);
   }

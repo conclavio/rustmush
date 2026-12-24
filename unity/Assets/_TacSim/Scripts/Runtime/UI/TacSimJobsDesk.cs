@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using TacSim.Core;
 using TacSim.Net;
@@ -65,6 +66,9 @@ namespace TacSim.UI
 
         /// <summary>A page to somebody. The press writes its first words in the input line, and the player says the rest.</summary>
         public static bool IsPageTo(string command) => command.StartsWith("page ", StringComparison.Ordinal);
+
+        /// <summary>Whether a card's command only prints what the Jobs tab shows. The press opens the tab in its place.</summary>
+        public static bool OpensJobs(string command) => command == "+passage" || command == "+salvage" || command == "+sortie/crew" || command == "+survey";
 
         private static string PortOf(JsonNode row) => Said(row, "port_name", Unknown);
         private static string NameOf(JsonNode row) => Said(row, "name", Unknown);
@@ -177,7 +181,7 @@ namespace TacSim.UI
         {
             string daily = row["term"].Str("kind") == "daily" ? " an IC day" : string.Empty;
             long? perTonne = Number(AboutOf(row), "pay_per_tonne_minor");
-            string rate = perTonne == null ? string.Empty : $", {TacSimEconomyParsers.FormatMinorCreditsCompact(perTonne.Value)} a tonne";
+            string rate = perTonne == null ? string.Empty : $", {(perTonne.Value / 100m).ToString("0.00", CultureInfo.InvariantCulture)}cr a tonne";
             string talk = Is(row, "is_negotiable", true) ? ", to be agreed" : string.Empty;
             string bond = IsNullIn(row, "bond_minor") ? string.Empty : $" The bond is {Price(row, "bond")}.";
             return $"{(row.Str("side") == "offered" ? "Asks" : "Pays")} {Price(row, "pay")}{daily}{rate}{talk}.{bond}";

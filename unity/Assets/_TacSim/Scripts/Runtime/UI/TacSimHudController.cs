@@ -3253,6 +3253,7 @@ namespace TacSim.UI
                 JumpFromHistoryToExchange(goodCode, preferSellBids);
             };
             EconomyPanels.OnBoardRefreshRequested += () => OnRefreshTradeRequested?.Invoke();
+            EconomyPanels.OnJobsRequested += () => SwitchTradeTerminalTab(TradeTerminalTab.Jobs);
 
             _sailingTabBody.SetActive(false);
             BuildTradeHelpView();

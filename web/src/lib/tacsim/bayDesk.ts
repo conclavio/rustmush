@@ -367,7 +367,7 @@ export function priceTogether(jobs: readonly Row[], away: boolean): { price: str
 }
 
 /** `1,250.50cr`, for a sum that the server did not send. */
-export function creditsText(minor: number): string {
+function creditsText(minor: number): string {
   const digits = minor % 100 === 0 ? 0 : 2;
   return `${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: 2 })}cr`;
 }

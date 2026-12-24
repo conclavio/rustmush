@@ -159,6 +159,17 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void ACard_OpensTheTabInPlaceOfACommandThatPrintsTheSame()
+        {
+            OpenTrade(TradeTerminalTab.Industry);
+            Desk.SetProfitAdvisorOpen(true);
+            Assert.IsTrue(Desk.TriggerProfitAdvisorActionForTests("sortie_crew_terms", string.Empty));
+            Follow();
+            CollectionAssert.IsEmpty(_sent);
+            Assert.AreEqual(TradeTerminalTab.Jobs, _coord.Hud.ActiveTradeTab);
+        }
+
+        [Test]
         public void TheAdvisor_TakesAStackedEscort_InTheShipThatCanGuardHer()
         {
             var guard = Jobs["board"]["rows"][2];
