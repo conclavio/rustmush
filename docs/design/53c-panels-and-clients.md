@@ -2066,7 +2066,8 @@ desk, and gets none.
 **Part a is built, with these differences.** The words are the same on the web and in Unity, and both have the same tests
 against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaults.cs`.
 - **The desk is called Vaults.** On the web it stands below the treasury, in Unity on the History tab, behind Custody. It
-  has a row for each vault, with what it is, whether goods lie in it, its things, and where a lost ship was last seen. The
+  has a row for each vault, with what it is, whether goods lie in it, its things, and where a lost ship was last seen. In
+  Unity each thing has a row of its own below the vault, because the buttons of one row do not wrap there. The
   lots that lie aboard a lost ship are listed below, with one button for each vault that `recover_into` names.
 - **A vault that stays has no Close button,** and the reason of the server is a line of the row. Closing one and bringing a
   lot in take a second press, which names the vault. A thing is taken out on one press. It goes into the player's hands:
@@ -2075,8 +2076,12 @@ against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaul
 - **The pool ledger and the reservations** are a press on the row of the vault, and their answer shows in the log, a further
   page too: the server's line names the command for it. The five commands are hidden no more.
 - **The lists to choose from** are two: the vault of Deposit, and what an ask on the exchange sells. The second has the lots
-  that no listing holds, and from `assets` the ships and the facilities, because `+market/post` takes those by title. A
-  choice that is gone from its list is no choice any more. The field no longer begins with the number of the player's
+  that no listing holds, and from `assets` the ships and the facilities, because `+market/post` takes those by title. What
+  is only lent to the player, given up or frozen is not offered.
+- **What an ask sells says who sells it.** A lot or a ship of an organization goes out with `as=` and its number, so the
+  field for the organization is gone from the ask. An organization's thing is offered to those who act for it, which are
+  those to whom the server names the claims on it. The first press names the thing and whose it is.
+- **A choice that is gone** from its list is no choice any more. The field no longer begins with the number of the player's
   ship, so nobody offers her by mistake.
 - **Deposit has the vaults that the player may look into** until part b. One of the other party of a contract is not among
   them, so that takes the typed command till then.
