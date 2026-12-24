@@ -1269,16 +1269,7 @@ impl TuiApp {
     /// room the app already holds is newer than the manifest's and is kept.
     pub fn set_manifest(&mut self, manifest: TuiManifest) {
         if self.manifest.character != manifest.character {
-            self.workshop.reset();
-            self.market.reset();
-            self.avatar_modal.reset();
-            self.marks = Default::default();
-            self.quests_snap.room_markers.clear();
-            self.port_walk.observe_quest_markers(&[]);
-            self.port_walk.observe_avatar_tints(None, HashMap::new());
-            self.forget_port_feeds();
-            self.chat_offers.clear();
-            self.known_offer_actors.clear();
+            self.forget_character();
         }
         if self.room.is_none()
             && let Some(view) = manifest.room.as_ref()
@@ -1290,6 +1281,25 @@ impl TuiApp {
         }
         self.manifest = manifest;
         self.leave_a_screen_this_server_does_not_have();
+    }
+
+    /// Another character plays here from now on: nothing that this one read or was told stays.
+    fn forget_character(&mut self) {
+        self.workshop.reset();
+        self.market.reset();
+        self.avatar_modal.reset();
+        self.marks = Default::default();
+        self.quests_snap.room_markers.clear();
+        self.port_walk.observe_quest_markers(&[]);
+        self.port_walk.observe_avatar_tints(None, HashMap::new());
+        self.forget_port_feeds();
+        self.chat_offers.clear();
+        self.known_offer_actors.clear();
+        self.world_desk = Default::default();
+        self.squad_desk = Default::default();
+        self.exchange_desk = Default::default();
+        self.space_log = Default::default();
+        self.void_offer = Default::default();
     }
 
     /// **Whether a screen exists for THIS viewer** (16b cut Q.4).
@@ -3503,14 +3513,8 @@ impl TuiApp {
             }
             OutputEvent::SessionInfo { character, .. } => {
                 // SessionInfo is an attachment boundary even when labels match.
-                self.workshop.reset();
-                self.market.reset();
-                self.forget_port_feeds();
+                self.forget_character();
                 self.panels.forget_ended_scene();
-                self.avatar_modal.reset();
-                self.port_walk.observe_avatar_tints(None, HashMap::new());
-                self.chat_offers.clear();
-                self.known_offer_actors.clear();
                 self.manifest.character = Some(sanitize(&character.name));
             }
             OutputEvent::Resumed { .. } => {
