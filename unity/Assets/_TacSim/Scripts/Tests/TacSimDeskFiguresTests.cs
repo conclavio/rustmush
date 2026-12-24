@@ -372,18 +372,19 @@ namespace TacSim.Tests
         [Test]
         public void ASailingPlanSellsTheSameCargoOnce()
         {
-            long Sales(int wanted, params string[] summaries)
+            long Sales(int wanted, params string[] sold)
             {
                 var trade = Trade(hold: Lot("metals", 20), bulletins: $@"""metals"": [{BidAt("stickney", 28000L, wanted)}]");
-                var orders = summaries.Select(s => new TacSimTradeAndShipState.SailingOrderLegInput { Summary = s, PortLabel = "stickney" }).ToList();
-                Assert.IsTrue(trade.TryEvaluateSailingPlanPnl(orders, out var plan));
-                return plan.EstSellRevenueMinor;
+                var plan = HullsFeed.Read("running", sold.Select((qty, i) => HullsFeed.Step(i + 1, "", HullsFeed.Sell("metals", qty), "stickney")).ToArray());
+                Assert.IsTrue(trade.TryPlanProfit(plan.Steps, out _, out long earned, out _));
+                return earned;
             }
-            Assert.AreEqual(560000L, Sales(4000, "sell metals, all"), "B-333");
-            Assert.AreEqual(560000L, Sales(4000, "sell metals, all", "sell metals, all"), "B-333");
-            Assert.AreEqual(560000L, Sales(4000, "sell metals, 15 t", "sell metals, 15 t"), "B-333");
-            Assert.AreEqual(560000L, Sales(4000, "sell metals, 200 t"), "B-333: no more than is aboard");
-            Assert.AreEqual(168000L, Sales(6, "sell metals, 200 t"), "B-333: no more than the bid takes");
+            const string All = @"""all""";
+            Assert.AreEqual(560000L, Sales(4000, All), "B-333");
+            Assert.AreEqual(560000L, Sales(4000, All, All), "B-333");
+            Assert.AreEqual(560000L, Sales(4000, "15", "15"), "B-333");
+            Assert.AreEqual(560000L, Sales(4000, "200"), "B-333: no more than is aboard");
+            Assert.AreEqual(168000L, Sales(6, "200"), "B-333: no more than the bid takes");
         }
 
         [Test]

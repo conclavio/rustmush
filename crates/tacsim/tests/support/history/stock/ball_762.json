@@ -1,0 +1,21 @@
+{
+  "manifest": {
+    "id": "tacsim.pack.ball_762",
+    "version": 1,
+    "kind": "rules_definition",
+    "digest": "9dc4b050a12c20e0cc633e87aeee25aa9c5914d1219fcf1b7b3020f68cb2928f",
+    "requires": []
+  },
+  "entries": {
+    "tacsim.ammunition.ball_762": {
+      "kind": "ammunition",
+      "def": {
+        "label": "7.62 mm ball",
+        "damage": 3,
+        "penetration_class": "ball",
+        "count_per_load": 600,
+        "note": "Doc 49 unit CC.2's load (Q-49-22): a 600-round belt, sixty bursts of ten. 3 damage is cut C's, deliberately low: the coaxial gun is for infantry, drones and soft targets, and wears a track down over a match rather than standing in for the cannon."
+      }
+    }
+  }
+}

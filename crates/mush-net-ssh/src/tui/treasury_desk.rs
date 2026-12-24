@@ -94,10 +94,6 @@ impl DeskTab for TreasuryTab {
         }
     }
 
-    fn refresh_queries(self) -> &'static [&'static str] {
-        &[]
-    }
-
     fn actions(self) -> &'static [DeskAction] {
         &[]
     }

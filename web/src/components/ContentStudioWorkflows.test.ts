@@ -49,7 +49,7 @@ function createStudioMockApp(
     },
   };
   return {
-    app: { client, roomView } as unknown as GameApp,
+    app: { client, session: { character: null }, roomView } as unknown as GameApp,
     requests,
   };
 }

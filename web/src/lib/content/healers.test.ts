@@ -180,8 +180,10 @@ const HEALERS: Record<string, { domains: string[]; run: Repair }> = {
   syncLookSizeToModel: { domains: ["look"], run: (doc) => syncLookSizeToModel(doc, LIVE.models).doc },
 };
 
-/** The pin sync moves a pin of one old version, which the studio does not list. */
-const OLD_PINS: Record<string, string[]> = { syncStagedRequiresVersions: ["relays/luna_ceres-v1.json"] };
+/** The pin sync moves the pins of the old versions, which the studio does not list. */
+const OLD_PINS: Record<string, string[]> = {
+  syncStagedRequiresVersions: ["passengers/stickney_v1.json", "relays/luna_ceres-v1.json"],
+};
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** What the server takes, or a name that only the author can mend. No healer may write it. */

@@ -15,12 +15,12 @@ namespace TacSim.Tests
     /// </summary>
     public sealed partial class TacSimPortFeedTests
     {
-        private const string Fleet = "port.fleet";
+        private const string FleetFeed = "port.fleet";
         private const string OperateCrew = "unit.operate_crew";
 
         /// <summary>The thing of the sample that is lent, reported stolen and owed on.</summary>
         private JsonNode Asset => Row(Finance, "assets", 0);
-        private JsonNode UnitGrants => Section(Fleet, "unit_grants");
+        private JsonNode UnitGrants => Section(FleetFeed, "unit_grants");
         private JsonNode LoanOffer => UnitGrants["can_lend"]["rows"][0];
         private JsonNode ParentGrant => UnitGrants["rows"].AsArray().First(row => row.Long("grant_id") == LoanOffer.Long("parent_id"));
         private JsonNode OwnGrant => UnitGrants["rows"].AsArray().First(row => row.Bool("can_revoke"));
@@ -37,7 +37,7 @@ namespace TacSim.Tests
             var held = Sample("port_finance_assets.json");
             foreach (string key in new[] { "assets", "now_utc" }) _server.Frames[Finance][key] = held[key];
             var lent = Sample("port_fleet_grants.json");
-            foreach (string key in new[] { "unit_grants", "now_utc" }) _server.Frames[Fleet][key] = lent[key];
+            foreach (string key in new[] { "unit_grants", "now_utc" }) _server.Frames[FleetFeed][key] = lent[key];
             change?.Invoke();
             OpenTrade(TradeTerminalTab.History);
             Press("Assets");
@@ -326,7 +326,7 @@ namespace TacSim.Tests
         {
             OpenAssets();
             Follow(0);
-            long first = UnitGrants["rows"].AsArray().Min(row => row.Long("until_utc")) - _server.Frames[Fleet].Long("now_utc");
+            long first = UnitGrants["rows"].AsArray().Min(row => row.Long("until_utc")) - _server.Frames[FleetFeed].Long("now_utc");
             _server.Asked.Clear();
             Time.unscaledTime += first + 30;
             Follow();

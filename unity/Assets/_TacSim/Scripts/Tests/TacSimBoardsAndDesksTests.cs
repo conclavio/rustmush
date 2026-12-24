@@ -80,7 +80,6 @@ namespace TacSim.Tests
         public void TearDown()
         {
             if (_root != null) Object.DestroyImmediate(_root);
-            TacSimFeatureSwitches.SetTradeLoopsForTests(false);
         }
 
         private static string One(string source, string pattern)
@@ -529,8 +528,8 @@ namespace TacSim.Tests
             foreach (var type in new[] { typeof(RoundTripCircuitRow), typeof(TriangleTradeLoopRow), typeof(LoopAutopilotSequencePlan), typeof(CoopBuyoutForecast) })
                 CollectionAssert.IsEmpty(type.GetFields().Where(f => figures.IsMatch(f.Name)).Select(f => f.Name), $"B-105: {type.Name}");
 
-            TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var hud = Hud(new List<string>(), Boards().Charted());
+            TacSimSecondPressTests.ReadEmptyPlan(hud);
             hud.EconomyPanels.SetProfitAdvisorOpen(true);
             string card = _root.GetComponentsInChildren<Transform>(true).First(t => t.name.StartsWith("RoundTripCircuitCard_")).GetComponentInChildren<Text>(true).text;
             StringAssert.StartsWith("[CARGO +6,240cr]", card);

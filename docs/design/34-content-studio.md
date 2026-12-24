@@ -128,9 +128,9 @@
 >     world has. The clients cannot tell whether the base branch has it, so they warn. The preflight and
 >     the pull request itself are refused when it does not.
 >   - Neither the pin sync nor Prepare PR lowers a pin to the version of the server's build.
-> - **There is a third exit.** With the content pull request service switched on
->   ([ops.md](../ops.md#content-pull-requests)), the workspace is committed to a branch of a
->   checkout and can be pushed as a pull request.
+> - **There is a third exit.** A client gives out the workspace as one set. A program apart from the game
+>   commits it to a branch and opens the pull request, which names the character that wrote it
+>   ([ops.md](../ops.md#content-pull-requests)). The client reads the program's answer back.
 > - **The cascade re-signs every pack that depends on the signed one (§3.4),** at any depth. The studio
 >   merges the new pins into the author's staged files.
 > - **The relay service, the proving conduct and the proving scenarios are in the studio now** (the
@@ -143,8 +143,11 @@
 >   `market_purchase`, `market_sale`, `ship_refit` and `surface_mine`.
 > - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The forms offer all four, and an
 >   assist draft may name each of them. A draft for an NPC who has hire terms leaves their duties alone.
-> - **The digest pins moved (D-34-6).** They are in `crates/tacsim/tests/domain_arena/content.rs`
->   (`DIGESTS`), `domain_economy/stations.rs` and `domain_economy/sites.rs`.
+> - **The digest pins and the lists of shipped packs moved (D-34-6, Q-53-25).** They are in
+>   `crates/tacsim/content/shipped.json`, which that program writes. So the game loads a new pack of units,
+>   components, stations, cast or quests without a change to the code. A new unit still fails the tests
+>   that list the units, and a developer extends those lists (the gaps in the
+>   [notes on CS.9](53-clients-and-studio-retrospective.md)).
 > - **The counts have grown.**
 >   - Cast: 6 files with 54 NPCs and 11 lore pools.
 >   - Quests: 6 packs. `guided_onboarding` is the new one.

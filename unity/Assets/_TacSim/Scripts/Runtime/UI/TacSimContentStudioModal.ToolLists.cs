@@ -850,7 +850,7 @@ namespace TacSim.UI
             tools.Add(Do("Add Hold", "Adds a spot that a side must hold.", i => view.TriggerAddArenaHoldMode(i.TextOrNull(0), i.Int(1), i.Int(2)), MayHint("Spot", spots), Box("Radius, cells", "6"), Box("Time, ms", "120000")));
             tools.Add(Do("Change Hold", "An empty box leaves that part as it is.", i => view.TriggerUpdateArenaHoldMode(i.Index(0), i.TextOrNull(1), i.IntOrNull(2), i.IntOrNull(3)),
                 Hint("Mode number", modes), MayHint("Spot", spots), MayBox("Radius, cells"), MayBox("Time, ms")));
-            tools.Add(Do("Remove Hold", "Takes a hold away.", i => view.TriggerRemoveArenaHoldMode(i.Index(0)), Hint("Mode number", modes)));
+            tools.Add(Do("Remove Hold", "Takes a hold away. Without one the ground is fought to elimination.", i => view.TriggerRemoveArenaHoldMode(i.Index(0)), Hint("Mode number", modes)));
             tools.Add(Do("Add Spawn", "Adds a unit to a team.", i => view.TriggerAddArenaTankSpawn(i.Text(0), i.Text(1)), Pick("Team", "red", "blue"), Hint("Unit", UnitIds)));
             tools.Add(Do("Change Spawn", "An empty box leaves that part as it is.",
                 i => CommitIfChanged(TacSimArenaStudioModel.UpdateTankSpawn(ActiveDocument, i.Text(0), i.IntOrNull(1), i.IntOrNull(2), i.IntOrNull(3), i.TextOrNull(4)), $"Changed the spawn {i.Text(0)}."),

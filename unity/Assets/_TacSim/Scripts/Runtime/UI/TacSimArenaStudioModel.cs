@@ -948,12 +948,14 @@ namespace TacSim.UI
             return next;
         }
 
+        /// <summary>Remove a mode. A ground without one is fought to elimination, and its file then has no
+        /// `modes`.</summary>
         public static JsonNode RemoveHoldMode(JsonNode doc, int modeIndex)
         {
             if (doc == null || !doc.IsObject || modeIndex < 0) return doc;
             if (!TryLocateArena(doc, out _, out JsonNode probeDef)) return doc;
             var probeModes = probeDef["modes"].AsArray();
-            if (probeModes == null || probeModes.Count <= 1 || modeIndex >= probeModes.Count) return doc;
+            if (probeModes == null || modeIndex >= probeModes.Count) return doc;
 
             var next = doc.Clone();
             TryLocateArena(next, out _, out JsonNode def);
@@ -964,7 +966,8 @@ namespace TacSim.UI
                 if (i == modeIndex) continue;
                 nextModes.Add(oldModes[i]);
             }
-            def["modes"] = nextModes;
+            if (nextModes.Count > 0) def["modes"] = nextModes;
+            else def.RemoveKey("modes");
             return next;
         }
 

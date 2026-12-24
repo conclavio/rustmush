@@ -121,6 +121,7 @@
   "contracts": {
     "rows": [
       {
+        "accept_as": "#895",
         "accept_blocked_text": null,
         "accepted_by_you": false,
         "accepted_count": 0,
@@ -187,6 +188,7 @@
         "you_pay_text": "0.00cr"
       },
       {
+        "accept_as": "#895",
         "accept_blocked_text": "Contract #14 is not open for acceptance.",
         "accepted_by_you": true,
         "accepted_count": 2,
@@ -261,6 +263,7 @@
         "you_pay_text": "0.00cr"
       },
       {
+        "accept_as": "#895",
         "accept_blocked_text": "Contract #9 is not open for acceptance.",
         "accepted_by_you": true,
         "accepted_count": 2,
@@ -2358,7 +2361,7 @@
     "port.finance/coop": 1,
     "port.finance/coop_offer": 0,
     "port.finance/credit": 7,
-    "port.finance/holds": 4,
+    "port.finance/holds": 6,
     "port.finance/lots": 2,
     "port.finance/market_history": 0,
     "port.finance/my_listings": 1,

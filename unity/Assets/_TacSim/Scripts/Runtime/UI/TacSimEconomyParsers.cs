@@ -123,51 +123,6 @@ namespace TacSim.UI
         public string PayCommand = string.Empty;
     }
 
-    public sealed class ParsedSailingOrderCard
-    {
-        public int OrderId;
-        public int QueuePosition;
-        public string Summary = string.Empty;
-        public string Status = string.Empty;
-        public string PortLabel = string.Empty;
-        public bool IsNext;
-        public bool IsInflight;
-        public bool IsTerminal;
-        public bool CanMoveUp;
-        public bool CanMoveDown;
-        public string StrikeCommand = string.Empty;
-        public string SkipCommand = string.Empty;
-        public string MoveUpCommand = string.Empty;
-        public string MoveDownCommand = string.Empty;
-    }
-
-    public sealed class ParsedSailingPlan
-    {
-        public static readonly int MaxOrders = Ref.Constant("max_sailing_orders");
-        public string HullLabel = string.Empty;
-        public int Revision;
-        public string PlanState = string.Empty;
-        public string NextDue = string.Empty;
-        public string HoldReason = string.Empty;
-        public readonly List<ParsedSailingOrderCard> Orders = new List<ParsedSailingOrderCard>();
-        /// <summary>
-        /// Review B-159: Count of unfinished (<c>!IsTerminal</c>) orders occupying the server's 16-order cap
-        /// (`crates/tacsim/src/port/orders.rs:1668-1676` auto-evicts oldest `Done`/`Skipped` rows).
-        /// </summary>
-        public int ActiveOrderCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < Orders.Count; i++)
-                    if (Orders[i] != null && !Orders[i].IsTerminal) n++;
-                return n;
-            }
-        }
-        public int RemainingSlots => Math.Max(0, MaxOrders - ActiveOrderCount);
-        public bool IsQueueFull => ActiveOrderCount >= MaxOrders;
-    }
-
     /// <summary>The charter as the planners reckon with it: `TacSimTreasury.StatementOf` reads it from `port.finance`.</summary>
     public sealed class ParsedCoopStatement
     {
@@ -500,21 +455,6 @@ namespace TacSim.UI
 
         private static readonly Regex RxOrderProgress = new Regex(
             @"running,\s*(\d+)\s+of\s+(\d+)\s+work units",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        // `+ship/orders`: `The Salt Moth's sailing plan (DR-01), revision 3: running.`
-        private static readonly Regex RxSailingHeader = new Regex(
-            @"^The\s+(.+?)'s\s+sailing\s+plan\s*\([^)]*\),\s*revision\s+(\d+):\s*([a-z]+)\.?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        // `  1. buy 10t metals — next, at Ceres Freeport`
-        private static readonly Regex RxSailingOrderRow = new Regex(
-            @"^(\d+)\.\s+(.+?)\s+[—-]\s+(next|pending|at the counter|done|skipped|held)(?:,\s*at\s+(.+))?$",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        // Fallback: `1: buy metals 10` or `Order 2 filed: depart stickney`
-        private static readonly Regex RxSailingOrderSimple = new Regex(
-            @"^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         // Wave F: `+sortie/contract` & `+passage` verbatim lines
@@ -1407,130 +1347,8 @@ namespace TacSim.UI
             return audit;
         }
 
-        public static readonly int MaxSailingPlanOrders = ParsedSailingPlan.MaxOrders;
         public static readonly int MaxBayRigSlots = Ref.Constant("max_rig_slots");
         public static readonly int MaxAwaitRigIcHours = Ref.Constant("max_await_rig_ic_hours");
-
-        public static ParsedSailingPlan ParseSailingPlanLines(IReadOnlyList<string> rawLines)
-        {
-            var plan = new ParsedSailingPlan();
-            if (rawLines == null || rawLines.Count == 0) return plan;
-
-            var byId = new Dictionary<int, ParsedSailingOrderCard>();
-            for (int i = 0; i < rawLines.Count; i++)
-            {
-                string plainBlock = TacSimEconomyPanels.StripRichTags(rawLines[i]);
-                if (string.IsNullOrWhiteSpace(plainBlock)) continue;
-                string[] lines = plainBlock.Replace("\r\n", "\n").Split('\n');
-                for (int j = 0; j < lines.Length; j++)
-                {
-                    string line = lines[j].Trim();
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    var hm = RxSailingHeader.Match(line);
-                    if (hm.Success)
-                    {
-                        plan.Orders.Clear();
-                        byId.Clear();
-                        plan.NextDue = string.Empty;
-                        plan.HoldReason = string.Empty;
-                        plan.HullLabel = hm.Groups[1].Value.Trim();
-                        int.TryParse(hm.Groups[2].Value, out plan.Revision);
-                        plan.PlanState = hm.Groups[3].Value.Trim().ToLowerInvariant();
-                        continue;
-                    }
-                    if (line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase))
-                    {
-                        plan.PlanState = "paused";
-                        continue;
-                    }
-                    // Review B-19: match real server resume lines (`crates/tacsim/src/port/orders.rs:831, 833`).
-                    if (line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase) ||
-                        line.StartsWith("The sailing plan runs again", StringComparison.OrdinalIgnoreCase))
-                    {
-                        plan.PlanState = "running";
-                        plan.HoldReason = string.Empty;
-                        continue;
-                    }
-                    if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        plan.NextDue = line.Substring(9).Trim();
-                        continue;
-                    }
-                    if (line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
-                        line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        plan.HoldReason = line;
-                        if (line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase))
-                            plan.PlanState = "held";
-                        continue;
-                    }
-
-                    var rm = RxSailingOrderRow.Match(line);
-                    if (rm.Success && int.TryParse(rm.Groups[1].Value, out int oid))
-                    {
-                        string status = rm.Groups[3].Value.Trim().ToLowerInvariant();
-                        var card = new ParsedSailingOrderCard
-                        {
-                            OrderId = oid,
-                            Summary = rm.Groups[2].Value.Trim(),
-                            Status = status,
-                            PortLabel = rm.Groups[4].Success ? rm.Groups[4].Value.Trim() : string.Empty,
-                            IsNext = status == "next" || status == "at the counter",
-                            IsInflight = status == "at the counter",
-                            IsTerminal = status == "done" || status == "skipped",
-                            StrikeCommand = $"+ship/order del {oid}",
-                            SkipCommand = $"+ship/order skip {oid}"
-                        };
-                        if (!byId.ContainsKey(oid))
-                            plan.Orders.Add(card);
-                        else
-                        {
-                            int idx = plan.Orders.FindIndex(o => o.OrderId == oid);
-                            if (idx >= 0) plan.Orders[idx] = card;
-                        }
-                        byId[oid] = card;
-                        continue;
-                    }
-
-                    var sm = RxSailingOrderSimple.Match(line);
-                    if (sm.Success && int.TryParse(sm.Groups[1].Value, out int soid))
-                    {
-                        var card = new ParsedSailingOrderCard
-                        {
-                            OrderId = soid,
-                            Summary = sm.Groups[2].Value.Trim(),
-                            Status = "pending",
-                            PortLabel = string.Empty,
-                            IsNext = plan.Orders.Count == 0,
-                            IsInflight = false,
-                            IsTerminal = false,
-                            StrikeCommand = $"+ship/order del {soid}",
-                            SkipCommand = $"+ship/order skip {soid}"
-                        };
-                        if (!byId.ContainsKey(soid))
-                            plan.Orders.Add(card);
-                        byId[soid] = card;
-                    }
-                }
-            }
-
-            // Wave NT: Annotate 1-based queue position & server-valid `+ship/order move <id>=<pos>` bounds
-            // (`crates/tacsim/src/port/orders.rs`: cannot move an inflight order or move any order to <= inflight pos).
-            int inflightIdx = plan.Orders.FindIndex(o => o.IsInflight);
-            for (int idx = 0; idx < plan.Orders.Count; idx++)
-            {
-                var card = plan.Orders[idx];
-                int pos = idx + 1;
-                card.QueuePosition = pos;
-                bool movable = !card.IsTerminal && !card.IsInflight;
-                card.CanMoveUp = movable && idx > 0 && (inflightIdx < 0 || (pos - 1) > inflightIdx + 1);
-                card.CanMoveDown = movable && idx + 1 < plan.Orders.Count;
-                card.MoveUpCommand = card.CanMoveUp ? $"+ship/order move {card.OrderId}={pos - 1}" : string.Empty;
-                card.MoveDownCommand = card.CanMoveDown ? $"+ship/order move {card.OrderId}={pos + 1}" : string.Empty;
-            }
-            return plan;
-        }
 
         public static void ParseActiveCrewAndPassages(
             IReadOnlyList<string> rawLines,
@@ -1999,7 +1817,7 @@ namespace TacSim.UI
             int priceLimitMajor = 0,
             string shortPolicy = "partial",
             string destPortId = null,
-            bool viaKirkwood = false,
+            string via = null,
             int awaitRigSlot = 0,
             int awaitUntilIcHours = 0,
             string departAt = null,
@@ -2031,7 +1849,7 @@ namespace TacSim.UI
                 dsb.Append("+ship/order depart ").Append(port);
                 if (!string.IsNullOrEmpty(atTok)) dsb.Append(" at=").Append(atTok);
                 if (!string.IsNullOrEmpty(untilTok)) dsb.Append(" until=").Append(untilTok);
-                if (viaKirkwood) dsb.Append(" via=kirkwood");
+                if (!string.IsNullOrEmpty(via)) dsb.Append(" via=").Append(via);
                 if (throttle < MaxDepartThrottlePermille) dsb.Append(" throttle=").Append(throttle);
                 return dsb.ToString();
             }
@@ -2101,22 +1919,11 @@ namespace TacSim.UI
         /// the orders already filed end there. A buy filed after them happens where they end, not where the
         /// ship is now.
         /// </summary>
-        public static string DepartureToBuyPort(ParsedSailingPlan plan, string currentPort, string buyPort)
+        public static string DepartureToBuyPort(TacSimSailingPlan plan, string currentPort, string buyPort)
         {
-            var legs = new List<TacSimTradeAndShipState.SailingOrderLegInput>();
-            if (plan != null)
-            {
-                foreach (var o in plan.Orders)
-                    legs.Add(new TacSimTradeAndShipState.SailingOrderLegInput
-                    {
-                        Summary = o.Summary,
-                        PortLabel = o.PortLabel,
-                        IsTerminal = o.IsTerminal
-                    });
-            }
             bool endsThere = string.Equals(
                 TacSimTradeAndShipState.ResolveCanonicalVenuePortId(buyPort),
-                TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(legs, currentPort),
+                plan != null ? plan.EndsAt(currentPort) : TacSimTradeAndShipState.ResolveCanonicalVenuePortId(currentPort),
                 StringComparison.OrdinalIgnoreCase);
             return endsThere ? null : buyPort;
         }
@@ -2128,9 +1935,8 @@ namespace TacSim.UI
             string destPortId,
             long remoteUnitBidMinor,
             bool includeConsumableFill = false,
-            bool viaKirkwood = false,
             string preDepartPortId = null,
-            bool preDepartViaKirkwood = false)
+            string preDepartVia = null)
         {
             var cmds = new List<string>(6);
             string good = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
@@ -2145,7 +1951,7 @@ namespace TacSim.UI
             string preDepart = (preDepartPortId ?? string.Empty).Trim().ToLowerInvariant();
             if (!string.IsNullOrEmpty(preDepart))
             {
-                string preCmd = FormatSailingOrderLegCommand("depart", destPortId: preDepart, viaKirkwood: preDepartViaKirkwood);
+                string preCmd = FormatSailingOrderLegCommand("depart", destPortId: preDepart, via: preDepartVia);
                 if (!string.IsNullOrEmpty(preCmd)) cmds.Add(preCmd);
             }
             // Review B-171: Use `short=hold` on buy legs so a 0-fill buy safely pauses the plan
@@ -2157,7 +1963,7 @@ namespace TacSim.UI
                 cmds.Add("+ship/order buy propellant fill short=partial");
                 cmds.Add("+ship/order buy provisions fill short=partial");
             }
-            string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest, viaKirkwood: viaKirkwood);
+            string depCmd = FormatSailingOrderLegCommand("depart", destPortId: dest);
             if (!string.IsNullOrEmpty(depCmd)) cmds.Add(depCmd);
             string sellCmd = FormatSailingOrderLegCommand("sell", good, quantity, "all", minMajor, "partial");
             if (!string.IsNullOrEmpty(sellCmd)) cmds.Add(sellCmd);
@@ -9464,54 +9270,9 @@ namespace TacSim.UI
             return rows;
         }
 
-        // ── Wave OX: Voyage Pre-Flight Fuel/Provisions Readiness Checklist & Debt Solvency Paydown Planner ──
+        // ── Wave OX: Debt Solvency Paydown Planner ──
 
         private static string PortNameOr(string id) => Ref.HasPort(id) ? Ref.PortName(id) : id;
-
-        /// <summary>
-        /// What the ship carries and what the bay reports. The client holds no true burn for a
-        /// passage, so this never says a ship is ready to leave: `+ship/plan` prints the server's
-        /// figures (53a B-027).
-        /// </summary>
-        public static VoyagePreflightChecklist BuildVoyagePreflightChecklist(
-            TacSimTradeAndShipState trade,
-            string destPortId,
-            ParsedBayReport bay = null,
-            string fallbackHullRef = null)
-        {
-            string originHub = NormalizeCorridorHubId(!string.IsNullOrEmpty(trade?.ActiveVenue) ? trade.ActiveVenue : trade?.ShipDockedPort);
-            if (string.IsNullOrEmpty(originHub)) originHub = "ceres";
-            string rawDest = NormalizeCorridorHubId(destPortId);
-            string destHub = (!string.IsNullOrEmpty(rawDest) && rawDest != originHub)
-                ? rawDest
-                : (originHub == "ceres" ? "stickney" : "ceres");
-            string destName = PortNameOr(destHub);
-            string planCmd = PlanTo(trade, destHub);
-
-            bool hullDamaged = bay != null && bay.HasReport && bay.HasDamage;
-            bool ordnanceShort = bay != null && bay.HasReport && bay.HasShortAmmo;
-            string hullRef = !string.IsNullOrEmpty(bay?.HullRef) ? bay.HullRef : (fallbackHullRef ?? string.Empty);
-            bool needsRepair = hullDamaged || ordnanceShort;
-
-            return new VoyagePreflightChecklist
-            {
-                OriginPortId = originHub,
-                DestPortId = destHub,
-                DestPortName = destName,
-                HavePropellantTonnes = trade != null ? Math.Max(0, trade.TankTonnes) : 0,
-                MaxPropellantTonnes = (trade != null && trade.TankLimitTonnes > 0) ? trade.TankLimitTonnes : Ref.HullTonnes("dray", "propellant_kg"),
-                HaveProvisionsDays = trade != null ? Math.Max(0, trade.StoresCrewDays) : 0,
-                MaxProvisionsDays = (trade != null && trade.StoresLimitCrewDays > 0) ? trade.StoresLimitCrewDays : Ref.LockerCrewDays("dray"),
-                HullDamaged = hullDamaged,
-                OrdnanceShort = ordnanceShort,
-                Status = needsRepair ? "needs_repair" : "plan_required",
-                StatusLabel = needsRepair ? "Repair Recommended" : "Run +ship/plan",
-                AdvisoryNote = $"Run {(planCmd.Length > 0 ? planCmd : "+ship/plan")} for the true burn",
-                PlotRouteCommand = planCmd,
-                InspectBayCommand = (hullDamaged && !string.IsNullOrEmpty(hullRef)) ? $"+bay {hullRef}" : string.Empty,
-                RearmBayCommand = BuildQuotedBayRearm(bay)
-            };
-        }
 
         /// <param name="debts">What the player pays by hand, or null while no list has been read. The list holds the
         /// rent of every locker too, so the open locker's own arrears count only without one.</param>
@@ -12034,18 +11795,16 @@ namespace TacSim.UI
 
         public static LoopAutopilotSequencePlan BuildLoopAutopilotSequencer(
             TacSimTradeAndShipState trade,
-            ParsedSailingPlan sailingPlan,
+            TacSimSailingPlan sailingPlan,
             IReadOnlyList<RoundTripCircuitRow> circuits,
             IReadOnlyList<TriangleTradeLoopRow> triangles,
             bool includeConsumableFill = true)
         {
             var plan = new LoopAutopilotSequencePlan();
             long cashMinor = trade != null ? Math.Max(0L, trade.CreditsMinor) : 0L;
-            int remSlots = sailingPlan != null ? Math.Max(0, sailingPlan.RemainingSlots) : ParsedSailingPlan.MaxOrders;
-            bool planHeld = sailingPlan != null && string.Equals(sailingPlan.PlanState, "held", StringComparison.OrdinalIgnoreCase);
+            bool planHeld = sailingPlan != null && sailingPlan.State == "held";
 
             plan.CashMinor = cashMinor;
-            plan.RemainingQueueSlots = remSlots;
             plan.PlanHeld = planHeld;
 
             TriangleTradeLoopRow topTri = null;
@@ -12092,9 +11851,9 @@ namespace TacSim.UI
                 plan.Commands.Insert(0, FormatSailingOrderLegCommand("depart", destPortId: sailFirst));
 
             plan.OrderCount = plan.Commands.Count;
-            plan.SlotsShortfall = Math.Max(0, plan.OrderCount - remSlots);
+            string notFiled = sailingPlan?.WhyNotFiled(plan.OrderCount);
             plan.CapitalGapMinor = Math.Max(0L, plan.Leg1CapitalNeededMinor - cashMinor);
-            plan.CanQueueAll = plan.OrderCount > 0 && !planHeld && plan.SlotsShortfall == 0 && plan.CapitalGapMinor == 0L;
+            plan.CanQueueAll = plan.OrderCount > 0 && !planHeld && notFiled == null && plan.CapitalGapMinor == 0L;
             plan.ResumePlanCommand = planHeld ? "+ship/order resume" : string.Empty;
             plan.FirstOrderCommand = plan.Commands.Count > 0 ? plan.Commands[0] : string.Empty;
 
@@ -12108,14 +11867,15 @@ namespace TacSim.UI
             {
                 plan.Status = "plan_held";
                 plan.StatusLabel = "Plan Held";
-                string hr = !string.IsNullOrEmpty(sailingPlan.HoldReason) ? $" ({sailingPlan.HoldReason})" : string.Empty;
+                var heldBy = sailingPlan.Steps.Find(step => step.State == "held");
+                string hr = heldBy != null ? $" ({heldBy.Why})" : string.Empty;
                 plan.AdvisoryNote = $"Sailing plan is held{hr} — resolve or +ship/order resume before queueing {plan.OrderCount} orders for {plan.RouteLabel}.";
             }
-            else if (plan.SlotsShortfall > 0)
+            else if (notFiled != null)
             {
-                plan.Status = "queue_slots_short";
-                plan.StatusLabel = $"Need {plan.SlotsShortfall} More Slot(s)";
-                plan.AdvisoryNote = $"{plan.RouteLabel} requires {plan.OrderCount} sailing orders, but only {remSlots}/{MaxSailingPlanOrders} slots are free.";
+                plan.Status = "not_now";
+                plan.StatusLabel = "Not Now";
+                plan.AdvisoryNote = $"{plan.RouteLabel} takes {plan.OrderCount} sailing orders. {notFiled}";
             }
             else if (plan.CapitalGapMinor > 0L)
             {
@@ -17882,7 +17642,7 @@ namespace TacSim.UI
                 PlanCoreLegCommand = PlanTo(trade, "stickney", "ceres")
             };
             string stores = $"Stores: {storesDays}d / {drayMaxDays}d locker";
-            if (trade == null || trade.Passages.Count == 0)
+            if (trade == null || trade.ChartTimes.Count == 0)
             {
                 plan.Status = "passages_unknown";
                 plan.StatusLabel = $"Stores {storesDays}d · No Passage In View";
@@ -17890,7 +17650,7 @@ namespace TacSim.UI
                 return plan;
             }
 
-            foreach (var passage in trade.Passages)
+            foreach (var passage in trade.ChartTimes)
             {
                 int soloDays = passage.Value.SoloDays;
                 plan.Rows.Add(new InterplanetaryCorridorRow
@@ -19835,25 +19595,6 @@ namespace TacSim.UI
         public string HistoryCommand = string.Empty;
     }
 
-    public sealed class VoyagePreflightChecklist
-    {
-        public string OriginPortId = string.Empty;
-        public string DestPortId = string.Empty;
-        public string DestPortName = string.Empty;
-        public int HavePropellantTonnes;
-        public int MaxPropellantTonnes;
-        public int HaveProvisionsDays;
-        public int MaxProvisionsDays;
-        public bool HullDamaged;
-        public bool OrdnanceShort;
-        public string Status = "plan_required";
-        public string StatusLabel = "Run +ship/plan";
-        public string AdvisoryNote = string.Empty;
-        public string PlotRouteCommand = string.Empty;
-        public string InspectBayCommand = string.Empty;
-        public string RearmBayCommand = string.Empty;
-    }
-
     public sealed class DebtPaydownItem
     {
         public string Id = string.Empty;
@@ -20504,14 +20245,11 @@ namespace TacSim.UI
         public long CapitalGapMinor;
         public List<string> Commands { get; } = new List<string>();
         public int OrderCount;
-        public int RemainingQueueSlots = ParsedSailingPlan.MaxOrders;
-        public int SlotsShortfall;
         public bool PlanHeld;
         public bool CanQueueAll;
         public string Status = "no_loop";
         public string StatusLabel = "No Profitable Loop";
         public string AdvisoryNote = string.Empty;
-        public string RefreshOrdersCommand = "+ship/orders";
         public string ResumePlanCommand = string.Empty;
         public string FirstOrderCommand = string.Empty;
     }

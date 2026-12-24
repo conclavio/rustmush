@@ -1019,7 +1019,7 @@ namespace TacSim.UI
                     }
                 }
                 string summary = r.Loaded != null
-                    ? $"{r.To.ToUpperInvariant()}  ({TacSimSolarChartFrame.FormatHours(r.Loaded.TotalSeconds)}{realSuffix}, {r.Loaded.BurnTonnes:0.#}t){tradeBadge}"
+                    ? $"{r.To.ToUpperInvariant()}  ({TacSimSolarChartFrame.FormatHours(r.Loaded.TotalSeconds)}{realSuffix}, {r.Loaded.BurnTonnes:0.#}t empty hull){tradeBadge}"
                     : $"{r.To.ToUpperInvariant()}  (overweight){tradeBadge}";
                 bool isSel = string.Equals(SelectedPortId, portId, StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(SelectedPortId, r.To, StringComparison.OrdinalIgnoreCase);
@@ -1404,11 +1404,8 @@ namespace TacSim.UI
                     : CurrentFrame?.Vantage?.Body;
                 if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                 {
-                    int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
-                    int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-                    bool pfStocked = fuelT > 0 && provD > 0;
-                    string pfTag = TacSimQuestJournal.PreflightTag(pfStocked);
-                    questHeader += $"<color=#FFD166><b>{pfTag} Fuel {fuelT}t | Provisions {provD}d → {MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b></color>\n";
+                    bool pfStocked = _boundTradeState.TankTonnes > 0 && _boundTradeState.StoresCrewDays > 0 && !_boundTradeState.Passages.To("commons").IsShort;
+                    questHeader += $"<b>{MushProtocol.EscapeUnityRichText(solarMine.TargetOreSlug.Replace('_', ' '))}{stepTag}</b>: {TacSimQuestJournal.DepartureMarkup(_boundTradeState, "commons")}\n";
                     if (!pfStocked && trackedQ != null)
                     {
                         bool aboardBlocked = IsAshoreBlocked();
@@ -1453,25 +1450,12 @@ namespace TacSim.UI
                     int legCount = Math.Max(1, route.Legs.Count);
                     if (!string.IsNullOrEmpty(realEta))
                     {
-                        rsb.Append($"<color=#66DDFF><b>Real transit:</b></color> {realEta} ({legCount} {(legCount == 1 ? "leg" : "legs")} · {needFuelT}t fuel · {needStoresD}d stores)\n");
+                        rsb.Append($"<color=#66DDFF><b>Real transit:</b></color> {realEta} ({legCount} {(legCount == 1 ? "leg" : "legs")} · an empty hull takes {needFuelT}t fuel and {needStoresD}d stores)\n");
                     }
                     if (_boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId))
                     {
-                        bool lowFuel = needFuelT > 0 && _boundTradeState.TankTonnes < needFuelT;
-                        bool lowStores = needStoresD > 0 && _boundTradeState.StoresCrewDays < needStoresD;
-                        if (!lowFuel && !lowStores)
-                        {
-                            rsb.Append($"<color={TacSimQuestJournal.PreflightColorHex(TacSimQuestJournal.PreflightTag(true))}><b>{TacSimQuestJournal.PreflightTag(true)}</b></color> Empty hull: Fuel {_boundTradeState.TankTonnes}/{needFuelT}t · Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d\n");
-                        }
-                        else
-                        {
-                            var shortParts = new List<string>(2);
-                            if (lowFuel)
-                                shortParts.Add($"Fuel {_boundTradeState.TankTonnes}/{needFuelT}t (+{needFuelT - _boundTradeState.TankTonnes}t)");
-                            if (lowStores)
-                                shortParts.Add($"Stores {_boundTradeState.StoresCrewDays}/{needStoresD}d (+{needStoresD - _boundTradeState.StoresCrewDays}d)");
-                            rsb.Append($"<color=#FFAA44><b>[LOW SUPPLIES]</b></color> {string.Join(" · ", shortParts)}\n");
-                        }
+                        // The chart plans an empty hull (53a B-574). What her own ship takes is the server's answer.
+                        rsb.AppendLine(TacSimQuestJournal.DepartureMarkup(_boundTradeState, route.PortId));
                         string portKey = route.PortId;
                         if (_boundTradeState.TryEstimateDestinationCargoNetPnl(portKey, out var netPnl))
                         {
@@ -1597,12 +1581,10 @@ namespace TacSim.UI
             Color infoBg = new Color(0.08f, 0.18f, 0.28f, 0.94f);
             Color goldBg = new Color(0.38f, 0.28f, 0.08f, 0.95f);
 
-            var passage = route?.Loaded ?? route?.Empty;
-            int needFuelT = passage != null && passage.BurnTonnes > 0.0 ? Mathf.CeilToInt((float)passage.BurnTonnes) : 0;
-            int needStoresD = passage != null && passage.CrewDays > 0.0 ? Mathf.CeilToInt((float)passage.CrewDays) : 0;
             bool hasHull = _boundTradeState != null && !string.IsNullOrEmpty(_boundTradeState.ShipHullId);
+            var passage = hasHull && route != null ? _boundTradeState.Passages.To(route.PortId) : null;
 
-            if (!hasHull || route == null || (needFuelT <= 0 && needStoresD <= 0))
+            if (passage?.TankNeededT == null)
             {
                 if (_pfFuelPillBg != null) _pfFuelPillBg.color = infoBg;
                 if (_pfFuelPillText != null) _pfFuelPillText.text = hasHull ? $"FUEL {_boundTradeState.TankTonnes}t" : "FUEL —";
@@ -1614,25 +1596,23 @@ namespace TacSim.UI
                 return;
             }
 
-            int haveFuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
-            int haveStoresD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            PreflightFuelReady = needFuelT <= 0 || haveFuelT >= needFuelT;
-            PreflightStoresReady = needStoresD <= 0 || haveStoresD >= needStoresD;
+            PreflightFuelReady = !(passage.TankShortT > 0);
+            PreflightStoresReady = !(passage.StoresShortDays > 0);
 
             if (_pfFuelPillBg != null) _pfFuelPillBg.color = PreflightFuelReady ? infoBg : warnBg;
             if (_pfFuelPillText != null)
             {
                 _pfFuelPillText.text = PreflightFuelReady
-                    ? $"FUEL {haveFuelT}/{needFuelT}t EMPTY"
-                    : $"✗ FUEL {haveFuelT}/{needFuelT}t (+{needFuelT - haveFuelT}t)";
+                    ? $"FUEL {passage.TankT}/{passage.TankNeededT}t"
+                    : $"✗ FUEL {passage.TankT}/{passage.TankNeededT}t (+{passage.TankShortT}t)";
             }
 
             if (_pfStoresPillBg != null) _pfStoresPillBg.color = PreflightStoresReady ? infoBg : warnBg;
             if (_pfStoresPillText != null)
             {
                 _pfStoresPillText.text = PreflightStoresReady
-                    ? $"STORES {haveStoresD}/{needStoresD}d"
-                    : $"✗ STORES {haveStoresD}/{needStoresD}d (+{needStoresD - haveStoresD}d)";
+                    ? $"STORES {passage.StoresDays}/{passage.StoresNeededDays}d"
+                    : $"✗ STORES {passage.StoresDays}/{passage.StoresNeededDays}d (+{passage.StoresShortDays}d)";
             }
 
             string portKey = route.PortId;
@@ -1666,8 +1646,8 @@ namespace TacSim.UI
             }
 
             var plan = _boundTradeState.ComputeDockedTurnaroundPlan(
-                targetFuelTonnes: PreflightFuelReady ? -1 : needFuelT,
-                targetStoresDays: PreflightStoresReady ? -1 : needStoresD);
+                targetFuelTonnes: PreflightFuelReady ? -1 : passage.TankNeededT.Value,
+                targetStoresDays: PreflightStoresReady ? -1 : passage.StoresNeededDays.Value);
 
             if (!PreflightFuelReady && plan.HasFuelBuy && !string.IsNullOrEmpty(plan.FuelBuyCommand))
                 _inlineTurnaroundCmds.Add(plan.FuelBuyCommand);

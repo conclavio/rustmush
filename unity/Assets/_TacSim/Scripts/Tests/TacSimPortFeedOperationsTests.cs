@@ -113,7 +113,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("unknown", ShownOf(notice));
             }
             foreach (var row in new[] { OthersOperation, told, untold })
-                CollectionAssert.IsEmpty(TacSimOperationsDesk.Rows(BookFeed.List(row), Campaign, _server.Frames[Fleet]["hulls"]).SelectMany(card => card.Acts));
+                CollectionAssert.IsEmpty(TacSimOperationsDesk.Rows(BookFeed.List(row), Campaign, _server.Frames[FleetFeed]["hulls"]).SelectMany(card => card.Acts));
         }
 
         [Test]

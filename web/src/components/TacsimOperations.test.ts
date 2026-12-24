@@ -61,6 +61,8 @@ const open = async () => {
   render(TacsimPortModals, { props: { app: server.app, onCmd: (cmd: string) => server.app.submit(cmd) } });
   await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
   await pass();
+  // The ports that she can clear for bring the question for the passage to the next one.
+  await pass();
   server.commands.length = 0;
   server.asked.length = 0;
   await fireEvent.click(screen.getByRole("button", { name: "Declared Operations" }));

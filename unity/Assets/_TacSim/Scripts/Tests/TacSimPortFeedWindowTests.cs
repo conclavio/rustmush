@@ -120,7 +120,7 @@ namespace TacSim.Tests
         }
 
         [TestCase(SocialModalTab.PartySquad, "", @"party {""sections"":[""parties"",""invitations""]}")]
-        [TestCase(SocialModalTab.QuartersRelay, "", @"home {""sections"":[""homes"",""guest_of""]}|port.network {""sections"":[""relays""]}|port.operations {""sections"":[""stations""]}")]
+        [TestCase(SocialModalTab.QuartersRelay, "", @"home {""sections"":[""homes"",""guest_of""]}|port.network {""sections"":[""relays"",""relay_foundry"",""relay_fleet""]}|port.operations {""sections"":[""stations""]}")]
         [TestCase(SocialModalTab.LogAndLaw, "", @"port.network {""sections"":[""law_receipts""]}|port.operations {""sections"":[""notes""]}")]
         [TestCase(SocialModalTab.TravelWatch, "", @"atlas.travel {""sections"":[""journey"",""watch""]}")]
         [TestCase(SocialModalTab.SeatsOrders, "", @"port.network {""include_terminal_envelopes"":true,""sections"":[""envelopes""]}|campaign {""sections"":[""operations"",""seats""]}|port.fleet {""sections"":[""hulls""]}")]
@@ -134,7 +134,7 @@ namespace TacSim.Tests
 
             Squad.SetOpen(false);
             _server.Asked.Clear();
-            Feeds.Refresh("port.network", "relays", "envelopes", "law_receipts");
+            Feeds.Refresh("port.network", "relays", "relay_foundry", "relay_fleet", "envelopes", "law_receipts");
             Feeds.Refresh("port.operations", "notes", "stations");
             Feeds.Refresh("party", "parties", "invitations");
             Feeds.Refresh("home", "homes", "guest_of");

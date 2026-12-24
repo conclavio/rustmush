@@ -528,7 +528,8 @@ fn absent(w: &World, leader: ObjId) -> bool {
 pub(crate) struct Returned(BTreeMap<ObjId, i64>);
 
 /// **A leader returns** (doc 45 cut AP.2; Q-45-20): on a connection or a revival, a leader with
-/// offers that waited is told so and the offer's ten IC minutes start.
+/// offers that waited is told so and the offer's ten IC minutes start. An ordinary offer that is still
+/// open is said to their panel alone, whose counts ended with the session before: its end stays.
 #[derive(Debug)]
 pub(crate) struct LeaderReturns;
 
@@ -540,6 +541,9 @@ impl LeaderReturns {
             .filter(|(_, window)| window.is_some_and(|window| waiting(now_ic, window)))
             .count();
         if waits == 0 {
+            if offer_to(ctx.w, actor).is_some() {
+                crate::port_operations_feed::void_changed(ctx.w, actor);
+            }
             return;
         }
         if let Some(book) = ctx.w.module_state_mut::<Returned>() {

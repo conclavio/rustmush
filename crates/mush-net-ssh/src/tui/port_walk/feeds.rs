@@ -9,6 +9,8 @@ use serde_json::json;
 
 use super::super::exchange_desk::ExchangeTab;
 use super::super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, section_lines};
+use super::super::sailing_plan::{FLEET_FEED, HULLS};
+use super::super::voyage_strip::ShipPlace;
 use super::*;
 
 /// The sections of `port.trade` that the drawer and the walk view read.
@@ -117,9 +119,11 @@ impl PortWalkState {
             Some(PortDrawerKind::Trade) if self.trade_subtab == 2 => {
                 vec![trade(&["ship", "locker"])]
             }
-            Some(PortDrawerKind::Trade | PortDrawerKind::Sailing) => {
-                vec![trade(&["ship", "market_bulletins"])]
-            }
+            Some(PortDrawerKind::Trade) => vec![trade(&["ship", "market_bulletins"])],
+            Some(PortDrawerKind::Sailing) => vec![
+                trade(&["ship", "market_bulletins"]),
+                PortSections::new(FLEET_FEED, HULLS),
+            ],
             Some(PortDrawerKind::Sim) if self.matches.open => {
                 vec![trade(&["simulator", "simulator_history"])]
             }
@@ -147,7 +151,7 @@ impl PortWalkState {
     #[must_use]
     pub fn walk_shows(&self) -> Vec<PortSections> {
         let mut shown = vec![trade(&["ship", "berth", "simulator"])];
-        if self.voyage.is_some() {
+        if self.place.passage().is_some() {
             shown.push(trade(&["market_bulletins"]));
         }
         shown
@@ -161,6 +165,7 @@ impl PortWalkState {
         let whole = Params::new();
         self.matches
             .observe(feeds.view(PORT_TRADE_FEED, "simulator_history", &whole));
+        self.filed.observe(feeds.view(FLEET_FEED, "hulls", &whole));
         let (section, held) = match self.trade_subtab {
             0 => ("listings", !self.asks.is_empty()),
             1 => ("listings", !self.bids.is_empty()),
@@ -216,7 +221,7 @@ impl PortWalkState {
         self.own_hull_id = None;
         self.own_hull_name.clear();
         self.reset_stowage();
-        self.voyage = None;
+        self.place = ShipPlace::default();
         self.berth_docked_hulls.clear();
         self.simulator = None;
         self.own_quotes.clear();
@@ -225,6 +230,7 @@ impl PortWalkState {
         self.coop = super::coop::CoopTab::default();
         self.armed_drawer_action = None;
         self.bulletins = None;
+        self.filed = super::plan::FiledPlan::default();
         self.forget_port();
         self.bump_scene();
     }

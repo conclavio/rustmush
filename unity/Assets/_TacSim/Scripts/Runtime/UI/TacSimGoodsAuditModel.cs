@@ -237,6 +237,14 @@ namespace TacSim.UI
             row["measures"] = meas;
             row["stowage"] = JsonNode.FromString(stowage);
             row["consumable"] = JsonNode.Null;
+            if (family == "munitions")
+            {
+                // The server refuses a munitions good that names no ammunition.
+                var munitions = JsonNode.NewObject();
+                munitions["ammunition"] = JsonNode.FromString("tacsim.ammunition.he_105");
+                munitions["rounds_per_unit"] = JsonNode.FromLong(1);
+                row["munitions"] = munitions;
+            }
             row["reference_major"] = JsonNode.FromLong(refMajor);
             row["note"] = JsonNode.FromString(note);
             list.Add(row);

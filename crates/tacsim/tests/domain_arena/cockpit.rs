@@ -7509,7 +7509,13 @@ async fn l1_send_order_refuses_an_order_nobody_entitled_gave() {
 /// objective; a mind's order names no author — D-UM-52's `by` is the
 /// world's watch's and the tape's), where the reflex row carried the
 /// `StandingOrder` whole.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+///
+/// On tokio's paused clock (doc 51 rule C; `docs/flaky-tests.md` row 36). On
+/// the real one the arena's watchdog voids a match whose pulse takes more than
+/// `tempo.stall_ms` of wall time, so a box that stood still for two seconds
+/// as the match opened left no arena to take the order. The paused clock does
+/// not move while a pulse runs.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn l1_a_typed_order_carries_the_seats_character() {
     use tacsim::deliberation::CharacterRef;
     let mut cfg = y1_config();

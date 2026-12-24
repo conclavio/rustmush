@@ -189,7 +189,7 @@ fn filling_the_tank_and_the_stores_asks_first_and_goes_out_once() {
     ] {
         let mut server = trade_tab();
         server.app.port_walk.drawer = Some(kind);
-        server.pass(ANSWERED);
+        answered(&mut server);
         server.press(&[key]);
         assert_eq!(sent(&mut server), NOTHING);
         says(&mut server, terms);

@@ -52,13 +52,14 @@ import {
   parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
+import { filedPlan, sell, step } from "../fixtures/hulls";
 import { portRef, postedBid } from "./reference";
+import { planProfit } from "./sailingPlan";
 import {
   compareGroundWashFamilies,
   decodePortTradeFeed,
   emptyPortTradeSnapshot,
   evaluateOrbitalOreHoldReturn,
-  evaluateSailingPlanPnl,
   evaluateWorksRecipeMargin,
   getSpectralOreFamilyOptions,
   oreSaleMinor,
@@ -495,25 +496,27 @@ const holdOf = (lots: Record<string, number>) => ({
 });
 
 describe("the sailing plan forecast", () => {
-  const sales = (bidQty: number, ...summaries: string[]) =>
-    evaluateSailingPlanPnl(
-      summaries.map((summary) => ({ summary, portLabel: "stickney" })),
+  const sales = (bidQty: number, ...sold: (number | "all")[]) => {
+    const steps = sold.map((qty, i) => step(i + 1, "", sell("metals", qty), "stickney"));
+    return planProfit(
+      filedPlan(steps).steps,
       {
         venueId: "ceres", asks: [], bids: [], hullPort: null,
         marketBulletins: { byGood: { metals: [bidQuote("stickney", 28_000, bidQty)] } },
-      } as unknown as Parameters<typeof evaluateSailingPlanPnl>[1],
-      holdOf({ metals: 20 }) as unknown as Parameters<typeof evaluateSailingPlanPnl>[2],
-    )!.estSellRevenueMinor;
+      } as unknown as Parameters<typeof planProfit>[1],
+      holdOf({ metals: 20 }) as unknown as Parameters<typeof planProfit>[2],
+    )!.earnedMinor;
+  };
 
   it("sells the same cargo once (B-333)", () => {
-    expect(sales(4_000, "sell metals, all")).toBe(560_000);
-    expect(sales(4_000, "sell metals, all", "sell metals, all")).toBe(560_000);
-    expect(sales(4_000, "sell metals, 15 t", "sell metals, 15 t")).toBe(560_000);
+    expect(sales(4_000, "all")).toBe(560_000);
+    expect(sales(4_000, "all", "all")).toBe(560_000);
+    expect(sales(4_000, 15, 15)).toBe(560_000);
   });
 
   it("sells no more than is aboard, and no more than the bid takes (B-333)", () => {
-    expect(sales(4_000, "sell metals, 200 t")).toBe(560_000);
-    expect(sales(6, "sell metals, 200 t")).toBe(168_000);
+    expect(sales(4_000, 200)).toBe(560_000);
+    expect(sales(6, 200)).toBe(168_000);
   });
 });
 

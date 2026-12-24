@@ -24,9 +24,12 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::{Value, json};
 
 mod coop;
+mod departure;
 mod feeds;
 mod matches;
+mod plan;
 mod spending;
+mod voyage;
 
 pub use self::feeds::TRADE_SECTIONS;
 use self::feeds::{JOB_ROWS, RowDoes, WORKS_ROWS, is_market_room};
@@ -34,10 +37,11 @@ use super::backend::sanitize_control_sequences as sanitize;
 use super::desk::{DeskTab, word};
 use super::exchange_desk::ExchangeTab;
 use super::keys::{Arrow, Key};
+use super::passage::{Destination, Passages, departure_style};
 use super::port_feeds::PortSections;
 use super::quests::{
-    PREFLIGHT_STYLE, QuestDestinationHint, QuestMarker, QuestSuggestedAction,
-    QuestSurfaceMiningStatus, QuestTradeNeed, infer_station_port_from_room_entry, preflight_tag,
+    QuestDestinationHint, QuestMarker, QuestSuggestedAction, QuestSurfaceMiningStatus,
+    QuestTradeNeed, infer_station_port_from_room_entry, port_label,
 };
 use super::render::wrap_spans;
 
@@ -124,6 +128,8 @@ pub struct WalkKeyOutcome {
     pub queries: Vec<(String, Value)>,
     /// Ask for what the drawer shows again: the player pressed `r`, or has done something.
     pub refresh_trade: bool,
+    /// Ask again whether the ship can leave.
+    pub ask_passages: bool,
     /// A list of the Exchange desk to open, on this good.
     pub open_list: Option<(ExchangeTab, Option<String>)>,
     /// Open the Treasury desk.
@@ -172,24 +178,6 @@ pub struct NpcQuestBrief {
     pub quick_action_key: Option<char>,
     pub quick_action_label: String,
     pub quick_action_cmd: String,
-}
-
-/// Live Sailing Plan departure pre-flight readiness for an active destination quest
-/// (checks propellant tank, crew stores, and any required non-tank quest cargo in the hold).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct QuestSailingPreflightReadiness {
-    pub propellant_tonnes: i64,
-    pub propellant_ok: bool,
-    pub provisions_days: i64,
-    pub provisions_ok: bool,
-    pub cargo_required: bool,
-    pub cargo_needs_buy: bool,
-    pub cargo_label: String,
-    pub cargo_qty: i64,
-    pub cargo_target: i64,
-    pub cargo_ok: bool,
-    /// Nothing is known to be missing. It never says the supplies cover the passage.
-    pub stocked: bool,
 }
 
 /// Immediate next-hop station exit breadcrumb toward the tracked quest's objective room.
@@ -813,28 +801,6 @@ struct PendingInteraction {
     created_at: Instant,
 }
 
-/// The lane's venue words (48e L8, clients:G7 / `H-40`): every `port` entry's
-/// `venue` in `crates/tacsim/content/lane/ceres_phobos.json`, with its
-/// location's label. `+ship/undock`, `+ship/plan` and `+ship/order depart` take
-/// exactly these; `vesta`, `pallas`, `hygiea` and `juno` name no venue and were
-/// refused.
-const CORRIDORS: [(&str, &str, &str); 13] = [
-    ("ceres", "Ceres Freeport", "Ceres port"),
-    ("stickney", "Stickney Yards", "Phobos port"),
-    ("luna", "Aitken Highport", "Luna port"),
-    ("deimos", "Voltaire Anchorage", "Deimos port"),
-    ("titan", "Ligeia Terminal", "Titan port"),
-    ("commons", "Freeport Commons", "Ceres extraction site"),
-    ("kerwan", "Kerwan Floor", "Ceres extraction site"),
-    ("ahuna", "Ahuna Flank", "Ceres extraction site"),
-    ("juling", "Juling Shadow", "Ceres extraction site"),
-    ("occator", "Occator Rim", "Ceres extraction site"),
-    ("rheasilvia", "Rheasilvia Commons", "Vesta extraction site"),
-    ("urvara", "Urvara Reach", "Ceres extraction site"),
-    // Doc 50 cut OP.1: the Isidis Concession, a ground port of the lane.
-    ("isidis", "Isidis Concession", "Mars port"),
-];
-
 const HULL_SUGGESTIONS: [&str; 6] = [
     "Salt Moth",
     "Copperfinch",
@@ -1128,7 +1094,10 @@ pub struct PortWalkState {
     supply_details: Vec<super::trade_desk::StowageItemDetail>,
     locker: Option<super::trade_desk::LockerState>,
     bulletins: Option<super::trade_desk::MarketBulletinState>,
-    voyage: Option<super::trade_desk::VoyageTransitState>,
+    /// Where the ship is that the player is aboard, or ashore the one that they command.
+    place: super::voyage_strip::ShipPlace,
+    /// The ship that the player is aboard, as her room names her.
+    aboard_hull_id: Option<String>,
     last_trade_snapshot: Option<super::trade_desk::TradeDeltaSnapshot>,
     trade_delta_toasts: Vec<String>,
     asks: Vec<AskRow>,
@@ -1166,17 +1135,23 @@ pub struct PortWalkState {
     sim_doctrine_idx: usize,
     /// The last matches of the simulator, in place of the Sim tab's rows while the list is open.
     matches: matches::MatchList,
+    filed: plan::FiledPlan,
     cursor_row: usize,
     qty_preset_idx: usize,
     custom_trade_qty: Option<i64>,
-    corridor_idx: usize,
+    /// The port that the player picked on the Sailing tab, by its venue word.
+    picked_port: Option<String>,
+    passages: Passages,
+    /// Whether a test answers for the server.
+    #[cfg(test)]
+    pub hops: bool,
     queue_depart: bool,
     hull_suggestion_idx: usize,
     custom_hull_input: String,
     editing_hull_name: bool,
     selected_npc_name: String,
     thinking_npcs: HashSet<String>,
-    drawer_log: VecDeque<String>,
+    pub(super) drawer_log: VecDeque<String>,
     drawer_log_scroll: usize,
 }
 
@@ -1277,7 +1252,8 @@ impl PortWalkState {
             supply_details: Vec::new(),
             locker: None,
             bulletins: None,
-            voyage: None,
+            place: super::voyage_strip::ShipPlace::default(),
+            aboard_hull_id: None,
             last_trade_snapshot: None,
             trade_delta_toasts: Vec::new(),
             asks: Vec::new(),
@@ -1307,10 +1283,14 @@ impl PortWalkState {
             sim_ai_class_idx: 1,
             sim_doctrine_idx: 0,
             matches: matches::MatchList::default(),
+            filed: plan::FiledPlan::default(),
             cursor_row: 0,
             qty_preset_idx: 1, // default 5 units
             custom_trade_qty: None,
-            corridor_idx: 0,
+            picked_port: None,
+            passages: Passages::default(),
+            #[cfg(test)]
+            hops: true,
             queue_depart: true,
             hull_suggestion_idx: 0,
             custom_hull_input: HULL_SUGGESTIONS
@@ -1567,20 +1547,6 @@ impl PortWalkState {
         } else {
             Some(format!("Best Ore Port: {port_name} ~{best_txt}"))
         }
-    }
-
-    /// Living Bridge live transit strip when aboard a hull departing or under way (Wave L).
-    #[must_use]
-    pub fn living_bridge_transit_banner(&self) -> Option<String> {
-        let voyage = self.voyage.as_ref()?;
-        let est_payout = self.bulletins.as_ref().and_then(|b| {
-            super::trade_desk::estimate_hold_payout_at_port(
-                &self.stowage_details,
-                b,
-                &voyage.destination,
-            )
-        });
-        Some(voyage.format_bridge_strip(est_payout))
     }
 
     /// Tick using internal `last_tick` timestamp and queue any emitted movement commands.
@@ -2254,6 +2220,7 @@ impl PortWalkState {
                 .iter()
                 .map(|l| (l.good_id.clone(), l.good_name.clone(), l.quantity))
                 .collect(),
+            passages: self.passages().into_owned(),
         })
     }
 
@@ -2309,70 +2276,6 @@ impl PortWalkState {
         false
     }
 
-    /// Evaluate Sailing Plan departure pre-flight readiness for an active destination quest
-    /// (propellant tank, crew stores, and any required non-tank quest cargo in the hold).
-    #[must_use]
-    pub fn quest_sailing_preflight_readiness(&self) -> Option<QuestSailingPreflightReadiness> {
-        let is_pre_mine =
-            self.is_pre_mine_surface_expedition() && !(self.aboard_ship && self.settled_pad);
-        if !self.stowage_loaded
-            || (self.quest_dest_port.is_none()
-                && self.quest_mining_ore_stowed() != Some(true)
-                && !is_pre_mine)
-        {
-            return None;
-        }
-        let propellant_tonnes = self.stowage.reaction_kg.max(0) / 1000;
-        let propellant_ok = self.stowage.reaction_kg > 0;
-        let provisions_days = self.stowage.stores_days.max(0);
-        let provisions_ok = provisions_days > 0;
-
-        let mut cargo_required = false;
-        let mut cargo_needs_buy = false;
-        let mut cargo_label = String::new();
-        let mut cargo_qty = 0i64;
-        let mut cargo_target = 0i64;
-        let mut cargo_ok = true;
-        if let Some(need) = self.quest_trade_need.as_ref()
-            && need.commodity_slug != "propellant"
-            && need.commodity_slug != "provisions"
-        {
-            cargo_required = true;
-            cargo_needs_buy = need.wants_buy;
-            cargo_label = need.commodity_slug.replace('_', " ");
-            cargo_target = need.target_quantity.max(1);
-            let norm = |raw: &str| -> String {
-                let trimmed = raw.trim().to_ascii_lowercase();
-                let tail = trimmed
-                    .rsplit_once(':')
-                    .map_or(trimmed.as_str(), |(_, r)| r);
-                tail.replace(['-', ' '], "_")
-            };
-            for lot in &self.cargo_lots {
-                if norm(&lot.good_id) == need.commodity_slug
-                    || norm(&lot.good_name) == need.commodity_slug
-                {
-                    cargo_qty += lot.quantity.max(0);
-                }
-            }
-            cargo_ok = cargo_qty >= cargo_target;
-        }
-
-        Some(QuestSailingPreflightReadiness {
-            propellant_tonnes,
-            propellant_ok,
-            provisions_days,
-            provisions_ok,
-            cargo_required,
-            cargo_needs_buy,
-            cargo_label,
-            cargo_qty,
-            cargo_target,
-            cargo_ok,
-            stocked: propellant_ok && provisions_ok && cargo_ok,
-        })
-    }
-
     fn is_pre_mine_surface_expedition(&self) -> bool {
         !self.quest_room_turn_in
             && self
@@ -2417,14 +2320,15 @@ impl PortWalkState {
             if self.aboard_ship && self.settled_pad {
                 return None;
             }
-            if self.stowage.stores_days <= 0 {
+            let (has_fuel, has_provisions) = self.has_for("commons");
+            if !has_provisions {
                 return Some(if is_stickney {
                     ("provisions", "room.p09_commissary", "Yard Commissary")
                 } else {
                     ("provisions", "room.c08_chandlery", "Co-op Chandlery")
                 });
             }
-            if self.stowage.reaction_kg <= 0 {
+            if !has_fuel {
                 return Some(if is_stickney {
                     ("propellant", "room.p08_exchange", "Materials Exchange")
                 } else {
@@ -2437,7 +2341,7 @@ impl PortWalkState {
         if cur.eq_ignore_ascii_case(&dest.port_id) {
             return None;
         }
-        let pf = self.quest_sailing_preflight_readiness()?;
+        let pf = self.quest_departure()?;
         if !pf.cargo_ok {
             return None;
         }
@@ -2463,12 +2367,13 @@ impl PortWalkState {
     #[must_use]
     pub fn is_restock_ask(&self, ask: &AskRow) -> bool {
         let (provisions_ok, propellant_ok) = if self.quest_trade_ready_to_sail_dest().is_some() {
-            let Some(pf) = self.quest_sailing_preflight_readiness() else {
+            let Some(pf) = self.quest_departure() else {
                 return false;
             };
             (pf.provisions_ok, pf.propellant_ok)
         } else if self.origin_port_restock_desk().is_some() {
-            (self.stowage.stores_days > 0, self.stowage.reaction_kg > 0)
+            let (has_fuel, has_provisions) = self.has_for("commons");
+            (has_provisions, has_fuel)
         } else {
             return false;
         };
@@ -2900,41 +2805,19 @@ impl PortWalkState {
         None
     }
 
-    fn ordered_sailing_corridor_indices(&self) -> Vec<usize> {
-        let mut indices: Vec<usize> = (0..CORRIDORS.len()).collect();
-        if let Some(target) = self.sailing_quest_target_code()
-            && let Some(pos) = CORRIDORS
-                .iter()
-                .position(|(id, _, _)| id.eq_ignore_ascii_case(target))
-        {
-            indices.remove(pos);
-            indices.insert(0, pos);
-        }
-        indices
-    }
-
     fn apply_quest_destination_jump(&mut self) -> bool {
         if let Some(hint) = self.quest_dest_port.clone() {
-            if let Some(idx) = CORRIDORS
-                .iter()
-                .position(|(id, _, _)| id.eq_ignore_ascii_case(&hint.port_id))
-            {
-                self.corridor_idx = idx;
-                self.push_drawer_log(format!(
-                    "[QUEST] Selected corridor destination: {} ({})",
-                    hint.port_label, hint.quest_title
-                ));
-                return true;
-            }
-            return false;
+            self.push_drawer_log(format!(
+                "[QUEST] Selected corridor destination: {} ({})",
+                hint.port_label, hint.quest_title
+            ));
+            self.picked_port = Some(hint.port_id);
+            return true;
         }
         if let Some(qm) = self.quest_mining_status.clone()
             && !qm.mine_done
-            && let Some(idx) = CORRIDORS
-                .iter()
-                .position(|(id, _, _)| id.eq_ignore_ascii_case("commons"))
         {
-            self.corridor_idx = idx;
+            self.picked_port = Some("commons".to_owned());
             self.push_drawer_log(format!(
                 "[QUEST] Selected surface extraction site: Freeport Commons ({})",
                 qm.target_ore_slug.replace('_', " ")
@@ -3247,6 +3130,7 @@ impl PortWalkState {
                 self.reset_stowage();
             }
             self.hull_name = new_hull_name;
+            let was_docked = was_aboard.then_some(self.docked);
             self.docked = tac
                 .and_then(|t| t.get("docked"))
                 .and_then(Value::as_bool)
@@ -3255,16 +3139,7 @@ impl PortWalkState {
                 .and_then(|t| t.get("settled_pad"))
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            // PR #1346: climbing stairs inside a docked or settled hull must clear any
-            // stale `under_way` voyage state rather than re-showing a departure/transit banner.
-            if (self.docked || self.settled_pad)
-                && self
-                    .voyage
-                    .as_ref()
-                    .is_some_and(super::trade_desk::VoyageTransitState::is_under_way)
-            {
-                self.voyage = None;
-            }
+            self.follow_room(tac, was_docked);
             if !self.docked || self.settled_pad {
                 self.docked_port = None;
             } else if let Some(raw_port) = tac
@@ -3628,6 +3503,7 @@ impl PortWalkState {
                 self.own_hull_id = None;
                 self.own_hull_name.clear();
                 self.reset_stowage();
+                self.place = super::voyage_strip::ShipPlace::default();
             } else if let Some(ship_obj) = ship_val.as_object() {
                 let new_hull_id = ship_obj
                     .get("hull_id")
@@ -3683,13 +3559,7 @@ impl PortWalkState {
                     self.reset_stowage();
                     visual_changed = true;
                 }
-                if let Some(voy_val) = ship_obj.get("voyage") {
-                    if voy_val.is_null() {
-                        self.voyage = None;
-                    } else if let Some(v) = super::trade_desk::VoyageTransitState::decode(voy_val) {
-                        self.voyage = Some(v);
-                    }
-                }
+                self.follow_feed(ship_val, now);
             }
         }
 
@@ -4276,7 +4146,6 @@ impl PortWalkState {
                 cargo_kg: self.stowage.cargo_kg,
                 reaction_kg: self.stowage.reaction_kg,
                 stores_days: self.stowage.stores_days,
-                docked: self.docked,
             };
             if let Some(prev_snap) = self.last_trade_snapshot {
                 let deltas = super::trade_desk::diff_trade_deltas(prev_snap, curr_snap);
@@ -5546,13 +5415,7 @@ impl PortWalkState {
             format!(
                 "{}  |  {}",
                 self.hull_name,
-                if self.settled_pad {
-                    "Settled Pad"
-                } else if self.docked {
-                    "Docked"
-                } else {
-                    "Under Way"
-                }
+                self.place.words(Instant::now()).0
             )
         } else if !self.own_hull_name.is_empty() {
             format!("Deck {:+}  |  Hull: {}", self.you_floor, self.own_hull_name)
@@ -5652,7 +5515,7 @@ impl PortWalkState {
             });
         !arrived_dest
             && self
-                .quest_sailing_preflight_readiness()
+                .quest_departure()
                 .is_some_and(|pf| !pf.cargo_ok && !pf.cargo_needs_buy)
     }
 
@@ -5778,10 +5641,9 @@ impl PortWalkState {
         if let Some(deck) = self.deck_footing_badge() {
             top.push_str(&format!("  |  {deck}"));
         }
-        if self.aboard_ship
-            && let Some(transit) = self.living_bridge_transit_banner()
-        {
-            top.push_str(&format!("  |  {transit}"));
+        if self.aboard_ship {
+            let strip = self.living_bridge_transit_banner(Instant::now());
+            top.push_str(&format!("  |  {strip}"));
         }
         if let Some((cue, _)) = self.deck_transition_cue {
             top.push_str(&format!("  |  {cue}"));
@@ -5848,8 +5710,10 @@ impl PortWalkState {
                     Some(false) => "[RECOVER RIG FIRST]",
                     None => "[QUEST]",
                 }
-            } else if docked_restock.is_some() || (docked_pre_mine && self.stowage_loaded) {
-                preflight_tag(docked_restock.is_none())
+            } else if docked_restock.is_some() {
+                "[CHECK HOLD]"
+            } else if docked_pre_mine && self.stowage_loaded {
+                &self.passages().to("commons").tag
             } else {
                 "[QUEST]"
             };
@@ -5902,10 +5766,7 @@ impl PortWalkState {
                         .as_deref()
                         .and_then(infer_station_port_from_room_entry)
                         .unwrap_or("ceres");
-                    let ret_label = CORRIDORS
-                        .iter()
-                        .find(|(id, _, _)| id.eq_ignore_ascii_case(ret_slug))
-                        .map_or("Ceres Freeport", |(_, lbl, _)| *lbl);
+                    let ret_label = port_label(ret_slug).unwrap_or("Ceres Freeport");
                     top.push_str(&format!("  |  Return: {ret_label} (+ship/plan {ret_slug})"));
                 }
                 if ore_qty.is_some_and(|q| q > 0)
@@ -5938,12 +5799,11 @@ impl PortWalkState {
                     "  |  [ORE HOLD READY] Dest: {}{step_suffix}",
                     dest.port_label
                 ));
-            } else if let Some(pf) = self.quest_sailing_preflight_readiness() {
+            } else if let Some(pf) = self.quest_departure() {
                 if pf.stocked {
                     top.push_str(&format!(
                         "  |  [QUEST] Dest: {}{step_suffix} | {}",
-                        dest.port_label,
-                        preflight_tag(true)
+                        dest.port_label, pf.passage.tag
                     ));
                 } else if self.is_docked_at_station_port()
                     && let Some((slug, _, _)) = self.origin_port_restock_desk()
@@ -6447,28 +6307,8 @@ impl PortWalkState {
                 _ => {}
             },
             PortDrawerKind::Sailing => match key {
-                Key::Up | Key::Char('k') => {
-                    let ordered = self.ordered_sailing_corridor_indices();
-                    let cur_pos = ordered
-                        .iter()
-                        .position(|&ci| ci == self.corridor_idx)
-                        .unwrap_or(0);
-                    let next_pos = cur_pos.saturating_sub(1);
-                    if let Some(&ci) = ordered.get(next_pos) {
-                        self.corridor_idx = ci;
-                    }
-                }
-                Key::Down | Key::Char('j') => {
-                    let ordered = self.ordered_sailing_corridor_indices();
-                    let cur_pos = ordered
-                        .iter()
-                        .position(|&ci| ci == self.corridor_idx)
-                        .unwrap_or(0);
-                    let next_pos = (cur_pos + 1).min(ordered.len().saturating_sub(1));
-                    if let Some(&ci) = ordered.get(next_pos) {
-                        self.corridor_idx = ci;
-                    }
-                }
+                Key::Up | Key::Char('k') => self.step_port(false),
+                Key::Down | Key::Char('j') => self.step_port(true),
                 Key::Char('r') => {
                     self.queue_depart = !self.queue_depart;
                 }
@@ -6485,9 +6325,7 @@ impl PortWalkState {
                 Key::Char('l' | 'L') => {
                     let preflight_blocked = self.docked
                         && !self.settled_pad
-                        && self
-                            .quest_sailing_preflight_readiness()
-                            .is_some_and(|pf| !pf.stocked);
+                        && self.quest_departure().is_some_and(|pf| !pf.stocked);
                     if self.aboard_ship
                         && (self.quest_arrived_at_destination() || preflight_blocked)
                     {
@@ -6507,39 +6345,15 @@ impl PortWalkState {
                         self.push_drawer_log("[Sailing] Recover Rig: +tv/1 recover go".to_string());
                     }
                 }
-                Key::Char('u') => {
-                    if let Some((dest_id, _, _)) = CORRIDORS.get(self.corridor_idx) {
-                        let arm_key = format!("sailing:undock:{dest_id}");
-                        if self.armed_drawer_action.as_deref() == Some(arm_key.as_str()) {
-                            self.armed_drawer_action = None;
-                            out.commands.push(format!("+ship/undock {dest_id}"));
-                            self.push_drawer_log(format!("> +ship/undock {dest_id}"));
-                        } else {
-                            self.armed_drawer_action = Some(arm_key);
-                            self.push_drawer_log(format!(
-                                "[Confirm] Press u again to run +ship/undock {dest_id} (any other key cancels)."
-                            ));
-                        }
-                    }
-                }
-                Key::Char('o') => {
-                    out.commands.push("+ship/orders".to_string());
-                    self.push_drawer_log("> +ship/orders".to_string());
-                }
-                Key::Char('p') => {
-                    out.commands.push("+ship/order pause".to_string());
-                    self.push_drawer_log("> +ship/order pause".to_string());
-                }
-                Key::Char('P') => {
-                    out.commands.push("+ship/order resume".to_string());
-                    self.push_drawer_log("> +ship/order resume".to_string());
-                }
+                Key::Char('u') => self.undock(&mut out),
+                Key::Char('o') => Self::open_plan(&mut out),
+                Key::Char('p') => self.act_on_plan("Pause", &mut out),
+                Key::Char('P') => self.act_on_plan("Resume", &mut out),
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
                     if self.armed_drawer_action.as_deref() == Some(ARM_KEY) {
                         self.armed_drawer_action = None;
-                        out.commands.push("+ship/order clear".to_string());
-                        self.push_drawer_log("> +ship/order clear".to_string());
+                        self.act_on_plan("Clear", &mut out);
                     } else {
                         self.armed_drawer_action = Some(ARM_KEY.to_string());
                         self.push_drawer_log(
@@ -6548,7 +6362,7 @@ impl PortWalkState {
                         );
                     }
                 }
-                Key::Char('w') => {
+                Key::Char('w') if self.has_room_in_plan(2) => {
                     self.top_up(true, true, now, &mut out);
                 }
                 Key::Char('d') => {
@@ -6559,28 +6373,29 @@ impl PortWalkState {
                             "[Sailing] Board your ship before issuing +helm/dock.".to_string(),
                         );
                     } else if let Some(target_id) = if !self.docked {
-                        CORRIDORS
-                            .get(self.corridor_idx)
-                            .map(|(id, _, _)| *id)
-                            .or(self.current_venue.as_deref())
+                        self.picked_port.as_ref().or(self.current_venue.as_ref())
                     } else {
-                        self.current_venue
-                            .as_deref()
-                            .or_else(|| CORRIDORS.get(self.corridor_idx).map(|(id, _, _)| *id))
+                        self.current_venue.as_ref().or(self.picked_port.as_ref())
                     } {
                         out.commands.push(format!("+helm/dock {target_id}"));
                         self.push_drawer_log(format!("> +helm/dock {target_id}"));
                     }
                 }
                 Key::Enter => {
-                    if let Some((dest_id, label, _)) = CORRIDORS.get(self.corridor_idx) {
+                    if self.queue_depart && !self.has_room_in_plan(1) {
+                        return out;
+                    }
+                    if let Some(Destination { venue, name, .. }) = self.sail_to() {
+                        out.refresh_trade = self.queue_depart;
                         let cmd = if self.queue_depart {
-                            format!("+ship/order depart {dest_id}")
+                            format!("+ship/order depart {venue}")
                         } else {
-                            format!("+ship/plan {dest_id}")
+                            format!("+ship/plan {venue}")
                         };
                         out.commands.push(cmd.clone());
-                        self.push_drawer_log(format!("[Sailing] {label}: {cmd}"));
+                        self.push_drawer_log(format!("[Sailing] {name}: {cmd}"));
+                    } else {
+                        self.push_drawer_log(format!("[Sailing] {}", self.no_port()));
                     }
                 }
                 _ => {}
@@ -8661,29 +8476,18 @@ impl PortWalkState {
                         Style::default().fg(banner_col).add_modifier(Modifier::BOLD),
                     )));
                     if let Some(haul_dest) = self.quest_trade_ready_to_sail_dest() {
-                        let haul_msg = if let Some(pf) = self.quest_sailing_preflight_readiness()
-                            && (!pf.propellant_ok || !pf.provisions_ok)
-                        {
-                            let topup = match (pf.propellant_ok, pf.provisions_ok) {
-                                (false, false) => "Fuel & Stores",
-                                (false, true) => "Fuel",
-                                _ => "Stores",
-                            };
-                            format!(
-                                "[HAUL] -> {} (d:Sail | Top up {topup} first | do not sell here)",
-                                haul_dest.port_label
-                            )
-                        } else {
-                            format!(
-                                "[HAUL] -> {} {} (d:Sail | do not sell here)",
-                                haul_dest.port_label,
-                                preflight_tag(true)
-                            )
-                        };
-                        lines.push(Line::from(Span::styled(
-                            truncate_str(&haul_msg, inner_w),
-                            PREFLIGHT_STYLE,
-                        )));
+                        let pf = self.quest_departure();
+                        let short = pf
+                            .as_ref()
+                            .is_some_and(|pf| !pf.propellant_ok || !pf.provisions_ok);
+                        let top_up = if short { "Top up first | " } else { "" };
+                        let haul_msg = format!(
+                            "[HAUL] -> {} {} (d:Sail | {top_up}do not sell here)",
+                            haul_dest.port_label,
+                            pf.as_ref().map_or("", |pf| pf.passage.tag.as_str())
+                        );
+                        let style = departure_style(&haul_msg);
+                        lines.push(Line::styled(truncate_str(&haul_msg, inner_w), style));
                         if let Some((slug, _, desk_name)) = self.origin_port_restock_desk()
                             && !self.asks.iter().any(|a| self.is_restock_ask(a))
                         {
@@ -9380,12 +9184,13 @@ impl PortWalkState {
                 )));
                 lines.push(Line::from(Span::styled(
                     truncate_str(
-                        "u:+ship/undock  d:+helm/dock  o:orders  p/P:pause/res  x:clear  w:refuel",
+                        "u:+ship/undock  d:+helm/dock  o:steps  p/P:pause/res  x:clear  w:refuel",
                         inner_w,
                     ),
                     Style::default().fg(Color::DarkGray),
                 )));
-                if let Some(transit) = self.living_bridge_transit_banner() {
+                if self.aboard_ship {
+                    let transit = self.living_bridge_transit_banner(Instant::now());
                     lines.push(Line::from(Span::styled(
                         truncate_str(&transit, inner_w),
                         Style::default()
@@ -9393,67 +9198,17 @@ impl PortWalkState {
                             .add_modifier(Modifier::BOLD),
                     )));
                 }
-                let log_vec: Vec<String> = self.drawer_log.iter().cloned().collect();
-                let orders = super::trade_desk::parse_sailing_orders(&log_vec);
-                if let Some(first) = orders.first() {
-                    let pause_tag = if first.paused { " [Paused]" } else { "" };
-                    lines.push(Line::from(Span::styled(
-                        truncate_str(
-                            &format!(
-                                "Queue ({} legs{pause_tag}): #{} {}",
-                                orders.len(),
-                                first.index,
-                                first.text
-                            ),
-                            inner_w,
-                        ),
-                        Style::default().fg(Color::Yellow),
-                    )));
-                }
+                lines.extend(self.filed.lines(inner_w));
                 let ore_stowed = self.quest_mining_ore_stowed();
                 let push_preflight = |lines: &mut Vec<Line<'static>>| {
-                    if let Some(pf) = self.quest_sailing_preflight_readiness() {
-                        let cargo_part = if pf.cargo_required {
-                            let mark = if pf.cargo_ok { "OK" } else { "!" };
-                            format!(
-                                " | {} {}/{} {}",
-                                pf.cargo_label, pf.cargo_qty, pf.cargo_target, mark
-                            )
-                        } else {
-                            String::new()
-                        };
-                        let msg = if pf.stocked {
-                            format!(
-                                "{} Fuel {}t | Stores {}d{cargo_part}",
-                                preflight_tag(true),
-                                pf.propellant_tonnes,
-                                pf.provisions_days
-                            )
-                        } else {
-                            let fuel_txt = if pf.propellant_ok {
-                                format!("{}t", pf.propellant_tonnes)
-                            } else {
-                                "0t!".to_string()
-                            };
-                            let stores_txt = if pf.provisions_ok {
-                                format!("{}d", pf.provisions_days)
-                            } else {
-                                "0d!".to_string()
-                            };
-                            let show_ex_hint = !self.settled_pad
-                                && (pf.cargo_ok
-                                    || pf.cargo_needs_buy
-                                    || !pf.propellant_ok
-                                    || !pf.provisions_ok);
-                            let ex_suffix = if show_ex_hint { " (b:Exchange)" } else { "" };
-                            format!(
-                                "[CHECK] Fuel {fuel_txt} | Stores {stores_txt}{cargo_part}{ex_suffix}"
-                            )
-                        };
-                        lines.push(Line::from(Span::styled(
-                            truncate_str(&msg, inner_w),
-                            PREFLIGHT_STYLE,
-                        )));
+                    if let Some(pf) = self.quest_departure() {
+                        let quest = self.sailing_quest_target_code().unwrap_or("ceres");
+                        if self.sail_to().is_none_or(|port| port.venue != quest) {
+                            let name = port_label(quest).unwrap_or(quest);
+                            let line = self.departure_to(quest, name);
+                            let style = departure_style(&line);
+                            lines.push(Line::styled(truncate_str(&line, inner_w), style));
+                        }
                         if !pf.stocked {
                             let restock_line = if !pf.cargo_ok && !pf.cargo_needs_buy {
                                 Some(format!(
@@ -9610,43 +9365,54 @@ impl PortWalkState {
                     )));
                     push_preflight(&mut lines);
                 }
+                lines.extend(self.departure_lines(inner_w));
                 let list_rows = main_budget.saturating_sub(lines.len()).max(1);
-                let ordered = self.ordered_sailing_corridor_indices();
-                let cur_idx = self.cursor_idx_clamped(CORRIDORS.len());
-                let cur_pos = ordered.iter().position(|&ci| ci == cur_idx).unwrap_or(0);
+                let ordered = self.sailing_ports();
+                let current = self.sail_to();
+                let cur_pos = ordered
+                    .iter()
+                    .position(|port| Some(port) == current.as_ref());
+                let cur_pos = cur_pos.unwrap_or(0);
                 let quest_target_code = self.sailing_quest_target_code().map(str::to_string);
                 for pos in visible_window(ordered.len(), cur_pos, list_rows) {
-                    let idx = ordered[pos];
-                    if let Some(&(code, name, desc)) = CORRIDORS.get(idx) {
-                        let sel = idx == cur_idx;
-                        let q_match = quest_target_code
-                            .as_deref()
-                            .is_some_and(|t| t.eq_ignore_ascii_case(code));
-                        let is_here = self
-                            .current_venue
-                            .as_deref()
-                            .is_some_and(|v| v.eq_ignore_ascii_case(code));
-                        let mark = if sel { "> " } else { "  " };
-                        let qtag = if q_match { "[Q] " } else { "" };
-                        let here_tag = if is_here { " [HERE]" } else { "" };
-                        let st = if sel && q_match {
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD)
-                        } else if sel {
-                            Style::default()
-                                .fg(Color::Green)
-                                .add_modifier(Modifier::BOLD)
-                        } else if q_match {
-                            Style::default().fg(Color::Yellow)
-                        } else if is_here {
-                            Style::default().fg(Color::Cyan)
-                        } else {
-                            Style::default().fg(Color::Gray)
-                        };
-                        let row = format!("{mark}{qtag}{name:<19} {desc}{here_tag}");
-                        lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
-                    }
+                    let Destination {
+                        venue: code,
+                        name,
+                        is_site,
+                    } = &ordered[pos];
+                    let desc = match (self.clears_for(code), *is_site) {
+                        (false, _) => "a later leg",
+                        (_, true) => "mining site",
+                        _ => "port",
+                    };
+                    let sel = pos == cur_pos;
+                    let q_match = quest_target_code
+                        .as_deref()
+                        .is_some_and(|t| t.eq_ignore_ascii_case(code));
+                    let is_here = self
+                        .current_venue
+                        .as_deref()
+                        .is_some_and(|v| v.eq_ignore_ascii_case(code));
+                    let mark = if sel { "> " } else { "  " };
+                    let qtag = if q_match { "[Q] " } else { "" };
+                    let here_tag = if is_here { " [HERE]" } else { "" };
+                    let st = if sel && q_match {
+                        Style::default()
+                            .fg(Color::Yellow)
+                            .add_modifier(Modifier::BOLD)
+                    } else if sel {
+                        Style::default()
+                            .fg(Color::Green)
+                            .add_modifier(Modifier::BOLD)
+                    } else if q_match {
+                        Style::default().fg(Color::Yellow)
+                    } else if is_here {
+                        Style::default().fg(Color::Cyan)
+                    } else {
+                        Style::default().fg(Color::Gray)
+                    };
+                    let row = format!("{mark}{qtag}{name:<19} {desc}{here_tag}");
+                    lines.push(Line::from(Span::styled(truncate_str(&row, inner_w), st)));
                 }
             }
             PortDrawerKind::Coop => {
@@ -10256,14 +10022,6 @@ impl PortWalkState {
         }
 
         frame.render_widget(Paragraph::new(lines), inner);
-    }
-
-    fn cursor_idx_clamped(&self, len: usize) -> usize {
-        if len == 0 {
-            0
-        } else {
-            self.corridor_idx.min(len - 1)
-        }
     }
 }
 
@@ -12405,7 +12163,8 @@ mod tests {
         assert_eq!(st.drawer_log.len(), 25, "all 25 lines kept");
 
         // Canonical ports (`H-40`) plus lane extraction venues (`clients:G7`) — no invalid legacy slugs.
-        let ids: Vec<&str> = CORRIDORS.iter().map(|(id, _, _)| *id).collect();
+        let ports = st.sailing_ports();
+        let ids: Vec<&str> = ports.iter().map(|port| port.venue.as_str()).collect();
         for major in ["ceres", "stickney", "luna", "deimos", "titan"] {
             assert!(ids.contains(&major), "missing canonical port {major}");
         }
@@ -12428,10 +12187,6 @@ mod tests {
             .iter()
             .map(|(id, port)| (id.as_str(), port["name"].as_str().expect("a name")))
             .collect();
-        let mut corridors: Vec<(&str, &str)> =
-            CORRIDORS.iter().map(|(id, name, _)| (*id, *name)).collect();
-        corridors.sort_unstable();
-        assert_eq!(corridors, served);
         let mut destinations: Vec<(&str, &str)> = super::super::quests::KNOWN_DESTINATIONS
             .iter()
             .map(|(id, name, _)| (*id, *name))
@@ -12615,8 +12370,8 @@ mod tests {
         );
         assert_eq!(st.current_venue, None);
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut Vec::new());
-        // Move from index 0 (`ceres`) -> index 1 (`stickney`)
         let _ = st.handle_key(Key::Down, false, false, &[], now);
+        let _ = st.handle_key(Key::Up, false, false, &[], now);
         let dock_out = st.handle_key(Key::Char('d'), false, false, &[], now);
         assert_eq!(dock_out.commands, vec!["+helm/dock stickney"]);
 
@@ -13549,7 +13304,10 @@ mod tests {
 
         let dest_jump = st.handle_key(Key::Char('g'), false, false, &[], now);
         assert!(dest_jump.consumed);
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "stickney");
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("stickney")
+        );
     }
 
     #[test]
@@ -14136,18 +13894,14 @@ mod tests {
             }),
         );
 
-        let blocked = st
-            .quest_sailing_preflight_readiness()
-            .expect("expected preflight readiness");
+        let blocked = st.quest_departure().expect("expected preflight readiness");
         assert!(!blocked.stocked);
         assert!(!blocked.propellant_ok);
         assert!(!blocked.provisions_ok);
-        assert!(blocked.cargo_required);
-        assert_eq!(blocked.cargo_qty, 2);
-        assert_eq!(blocked.cargo_target, 5);
+        assert_eq!(blocked.cargo_gap, "metals 2/5");
         assert!(!blocked.cargo_ok);
 
-        // Sailing drawer renders [CHECK] pre-flight line and 'b' jumps to Port Exchange (Trade)
+        // Sailing drawer renders [CARGO MISSING] pre-flight line and 'b' jumps to Port Exchange (Trade)
         let mut queries = Vec::new();
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
         let backend = ratatui::backend::TestBackend::new(96, 16);
@@ -14162,7 +13916,8 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered_blocked.contains("[CHECK] Fuel 0t! | Stores 0d! | metals 2/5 ! (b:Exchange)"),
+            rendered_blocked
+                .contains("[CARGO MISSING] Fuel 0/1 t (1 t short) · Provisions 0/1 d (1 d short)"),
             "expected blocked pre-flight strip in Sailing drawer: {rendered_blocked}"
         );
 
@@ -14174,20 +13929,16 @@ mod tests {
         st.stowage.reaction_kg = 14_000;
         st.stowage.stores_days = 12;
         st.cargo_lots[0].quantity = 5;
-        let ready = st
-            .quest_sailing_preflight_readiness()
-            .expect("expected ready preflight");
+        let ready = st.quest_departure().expect("expected ready preflight");
         assert!(ready.stocked);
         assert!(ready.propellant_ok);
-        assert_eq!(ready.propellant_tonnes, 14);
         assert!(ready.provisions_ok);
-        assert_eq!(ready.provisions_days, 12);
         assert!(ready.cargo_ok);
 
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
         term.draw(|f| st.draw_drawer_box(f, f.area(), true))
             .expect("draw ready sailing drawer");
-        super::super::quests::assert_preflight_never_green(term.backend().buffer());
+        super::super::quests::assert_ready_to_leave(term.backend().buffer());
         let rendered_ready: String = term
             .backend()
             .buffer()
@@ -14196,7 +13947,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(
-            rendered_ready.contains("[RUN +SHIP/PLAN] Fuel 14t | Stores 12d | metals 5/5 OK"),
+            rendered_ready.contains("[READY TO LEAVE] Fuel 14/1 t · Provisions 12/1 d"),
             "expected ready pre-flight strip in Sailing drawer: {rendered_ready}"
         );
     }
@@ -14904,9 +14655,11 @@ mod tests {
         );
         let mut queries = Vec::new();
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "stickney");
-        let ordered = st.ordered_sailing_corridor_indices();
-        assert_eq!(CORRIDORS[ordered[0]].0, "stickney");
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("stickney")
+        );
+        assert_eq!(st.sailing_ports()[0].venue, "stickney");
 
         let render_sailing = |state: &PortWalkState| -> String {
             let backend = ratatui::backend::TestBackend::new(100, 22);
@@ -14953,9 +14706,11 @@ mod tests {
             recover_rig: false,
         }));
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut queries);
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "commons");
-        let ordered_step6 = st.ordered_sailing_corridor_indices();
-        assert_eq!(CORRIDORS[ordered_step6[0]].0, "commons");
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("commons")
+        );
+        assert_eq!(st.sailing_ports()[0].venue, "commons");
         let rendered_step6 = render_sailing(&st);
         assert!(
             rendered_step6.contains("[QUEST] Surface Extraction: carbon ore"),
@@ -15408,7 +15163,7 @@ mod tests {
         let ceres_txt = text(&draw_trade(&mut st));
         assert!(
             ceres_txt.contains(
-                "[HAUL] -> Stickney Yards (d:Sail | Top up Stores first | do not sell here)"
+                "[HAUL] -> Stickney Yards [PROVISIONS SHORT] (d:Sail | Top up first | do not sell here)"
             ),
             "expected cross-port haul guard with missing stores reminder:\n{ceres_txt}"
         );
@@ -15416,18 +15171,21 @@ mod tests {
         // Any stores above zero send the captain to the plan, and never in green
         st.stowage.stores_days = 1;
         let stocked = draw_trade(&mut st);
-        super::super::quests::assert_preflight_never_green(&stocked);
+        super::super::quests::assert_ready_to_leave(&stocked);
         let stocked_txt = text(&stocked);
         assert!(
             stocked_txt
-                .contains("[HAUL] -> Stickney Yards [RUN +SHIP/PLAN] (d:Sail | do not sell here)"),
+                .contains("[HAUL] -> Stickney Yards [READY TO LEAVE] (d:Sail | do not sell here)"),
             "expected the haul guard to send a stocked ship to its plan:\n{stocked_txt}"
         );
 
         // Pressing `d` switches to Sailing drawer with Stickney Yards selected
         let _ = st.handle_drawer_key(Key::Char('d'), &[], Instant::now());
         assert_eq!(st.drawer, Some(PortDrawerKind::Sailing));
-        assert_eq!(CORRIDORS[st.corridor_idx].0, "stickney");
+        assert_eq!(
+            st.sail_to().map(|port| port.venue).as_deref(),
+            Some("stickney")
+        );
 
         // Once docked at Stickney Yards, haul guard clears
         st.current_venue = Some("stickney".into());
@@ -15884,7 +15642,7 @@ mod tests {
         st.docked = true;
         st.docked_port = Some("stickney".into());
         st.stowage_loaded = true;
-        st.stowage.reaction_kg = 0; // would normally trigger [CHECK] Fuel if not arrived
+        st.stowage.reaction_kg = 0; // would normally trigger [PROVISIONS SHORT] Fuel if not arrived
         st.observe_quest_step_badge(" [Step 3/7]".into());
         st.observe_quest_guidance(
             Some(QuestTradeNeed {
@@ -15910,7 +15668,7 @@ mod tests {
             ),
             "expected docked arrived banner:\n{aboard_txt}"
         );
-        assert!(!aboard_txt.contains("[CHECK] Fuel"));
+        assert!(!aboard_txt.contains("SHORT] Fuel"));
         let out = st.handle_drawer_key(Key::Char('l'), &[], Instant::now());
         assert_eq!(out.commands, vec!["+ship/leave"]);
         assert_eq!(st.drawer, None);
@@ -16176,7 +15934,7 @@ mod tests {
             "ore hold ready banner should render in Green"
         );
         assert!(
-            ready_txt.contains("[RUN +SHIP/PLAN] Fuel 10t | Stores 10d"),
+            ready_txt.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
             "{ready_txt}"
         );
         let out_noop = st.handle_drawer_key(Key::Char('v'), &[], Instant::now());
@@ -16191,7 +15949,7 @@ mod tests {
             "{fallback_txt}"
         );
         assert!(
-            fallback_txt.contains("[RUN +SHIP/PLAN] Fuel 10t | Stores 10d"),
+            fallback_txt.contains("[READY TO LEAVE] Fuel 10/1 t · Provisions 10/1 d"),
             "{fallback_txt}"
         );
     }
@@ -17160,7 +16918,7 @@ mod tests {
             "expected Cycle Ashore hop when docked with empty stores: {airlock_hop:?}"
         );
 
-        // 2b. Sailing Drawer during Step 6 pre-mine shows [CHECK] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
+        // 2b. Sailing Drawer during Step 6 pre-mine shows [PROVISIONS SHORT] + Step ashore (l:+ship/leave) & 'l' dispatches +ship/leave
         st.drawer = Some(PortDrawerKind::Sailing);
         let backend = ratatui::backend::TestBackend::new(120, 24);
         let mut term = ratatui::Terminal::new(backend).expect("term");
@@ -17176,7 +16934,7 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            sail_txt.contains("[CHECK] Fuel 12t | Stores 0d!"),
+            sail_txt.contains("[PROVISIONS SHORT] Fuel 12/1 t · Provisions 0/1 d (1 d short)"),
             "expected Step 6 Sailing Drawer pre-flight check:\n{sail_txt}"
         );
         assert!(
@@ -17269,7 +17027,7 @@ mod tests {
         assert_eq!(out_restock.commands, vec!["+ship/leave"]);
         let (bay_blocked_top, _) = st.hud_lines("kitty");
         assert!(
-            bay_blocked_top.contains("[CHECK BEFORE UNDOCK] Rig Bay:")
+            bay_blocked_top.contains("[CHECK HOLD] Rig Bay:")
                 && bay_blocked_top.contains("(+ship/leave)")
                 && bay_blocked_top.contains("Restock provisions at Co-op Chandlery"),
             "expected docked bay restock HUD cue: {bay_blocked_top}"
@@ -17301,7 +17059,7 @@ mod tests {
         assert_eq!(out_plan.commands, vec!["+ship/plan commons"]);
         let (bay_ready_top, _) = st.hud_lines("kitty");
         assert!(
-            bay_ready_top.contains("[RUN +SHIP/PLAN] Rig Bay:")
+            bay_ready_top.contains("[READY TO LEAVE] Rig Bay:")
                 && bay_ready_top.contains("(+ship/plan commons)")
                 && bay_ready_top.contains("Sail to Ceres landing site"),
             "expected docked stocked bay flight cue: {bay_ready_top}"
@@ -18722,6 +18480,7 @@ mod tests {
         );
 
         // B-85: Sailing `x` and `u` require 2-step confirmation
+        st.read_a_plan();
         let mut q = Vec::new();
         st.open_drawer(PortDrawerKind::Sailing, &[], &mut q);
         let x1 = st.handle_key(Key::Char('x'), false, false, &[], now);

@@ -204,10 +204,15 @@ namespace TacSim.UI
         public readonly int CargoQty;
         public readonly int CargoTarget;
         public readonly bool CargoOk;
-        /// <summary>Nothing is known to be missing. It never says the supplies cover the passage.</summary>
+        /// <summary>What the server says of the voyage. Plain text.</summary>
+        public readonly TacSimPassage Passage;
+        /// <summary>`[CARGO MISSING]`, or the tag of the passage.</summary>
+        public readonly string Tag;
+        /// <summary>Nothing is known to be missing. Whether she can leave is the passage's to say.</summary>
         public readonly bool Stocked;
 
         public QuestSailingPreflightReadiness(
+            TacSimPassage passage,
             int propellantTonnes,
             int provisionsDays,
             bool cargoRequired,
@@ -216,29 +221,27 @@ namespace TacSim.UI
             int cargoTarget,
             bool cargoNeedsBuy = false)
         {
-            PropellantTonnes = Mathf.Max(0, propellantTonnes);
-            PropellantOk = PropellantTonnes > 0;
-            ProvisionsDays = Mathf.Max(0, provisionsDays);
-            ProvisionsOk = ProvisionsDays > 0;
+            Passage = passage;
+            PropellantTonnes = passage.TankT ?? Mathf.Max(0, propellantTonnes);
+            PropellantOk = passage.TankShortT.HasValue ? passage.TankShortT == 0 : PropellantTonnes > 0;
+            ProvisionsDays = passage.StoresDays ?? Mathf.Max(0, provisionsDays);
+            ProvisionsOk = passage.StoresShortDays.HasValue ? passage.StoresShortDays == 0 : ProvisionsDays > 0;
             CargoRequired = cargoRequired;
             CargoNeedsBuy = cargoRequired && cargoNeedsBuy;
             CargoLabel = cargoLabel ?? string.Empty;
             CargoQty = Mathf.Max(0, cargoQty);
             CargoTarget = Mathf.Max(0, cargoTarget);
             CargoOk = !cargoRequired || CargoQty >= Mathf.Max(1, CargoTarget);
+            Tag = CargoOk ? passage.Tag : "[CARGO MISSING]";
             Stocked = PropellantOk && ProvisionsOk && CargoOk;
         }
 
         public string FormatInlineSummary()
         {
-            string cargoPart = CargoRequired
-                ? $" | {CargoLabel} {CargoQty}/{CargoTarget}" + (CargoOk ? " OK" : "!")
-                : string.Empty;
-            if (Stocked)
-                return $"{TacSimQuestJournal.PreflightTag(true)} Fuel {PropellantTonnes}t | Stores {ProvisionsDays}d{cargoPart}";
-            string fuelTxt = PropellantOk ? $"{PropellantTonnes}t" : "0t!";
-            string storesTxt = ProvisionsOk ? $"{ProvisionsDays}d" : "0d!";
-            return $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Stores {storesTxt}{cargoPart}";
+            string supplies = Passage.Supplies.Length > 0 ? Passage.Supplies : $"Fuel {PropellantTonnes} t · Provisions {ProvisionsDays} d";
+            string cargo = CargoRequired ? $" · {(CargoOk ? "✓" : "✗")} {CargoLabel} {CargoQty}/{CargoTarget}" : string.Empty;
+            string time = Passage.Time.Length > 0 ? $" · {Passage.Time}" : string.Empty;
+            return $"{Tag} {supplies}{cargo}{time}{(Passage.Why.Length > 0 ? $" {Passage.Why}" : string.Empty)}";
         }
     }
 
@@ -393,7 +396,6 @@ namespace TacSim.UI
         private bool _hasHydratedPanel;
         private TacSimTradeAndShipState _boundTradeState;
         private SpaceFlightController _boundSpaceStage;
-        private TacSimSolarSystemMap _boundSolarMap;
 
         public void BindSpaceStage(SpaceFlightController space)
         {
@@ -469,11 +471,6 @@ namespace TacSim.UI
             if (IsAboardShipContext && (IsAboardDockingActive || IsAboardHullWrecked))
                 return true;
             return false;
-        }
-
-        public void BindSolarMap(TacSimSolarSystemMap map)
-        {
-            _boundSolarMap = map;
         }
 
         public void RefreshForChartUpdate()
@@ -876,16 +873,11 @@ namespace TacSim.UI
             return true;
         }
 
-        /// <summary>
-        /// The badge on every departure check. It can only find a lack, never clear a departure: no
-        /// figure the client holds is the burn at this ship's load (the sky chart plans an empty
-        /// hull), so a stocked ship is sent to `+ship/plan`, which prints it (53a B-027).
-        /// </summary>
-        public static string PreflightTag(bool stocked) => stocked ? "[RUN +SHIP/PLAN]" : "[CHECK BEFORE UNDOCK]";
-
-        /// <summary>The color of a departure check: green only once the ship is under way.</summary>
+        /// <summary>The color of a departure check: green when the server says that she can leave, and once she is under way.</summary>
         public static string PreflightColorHex(string summary) =>
-            summary != null && summary.StartsWith("[IN TRANSIT]", StringComparison.Ordinal) ? "#55EE99" : "#FFD166";
+            summary != null && (summary.StartsWith("[IN TRANSIT]", StringComparison.Ordinal) || summary.StartsWith("[READY TO LEAVE]", StringComparison.Ordinal))
+                ? "#55EE99"
+                : "#FFD166";
 
         public bool TryGetSailingPreflightReadiness(TacSimTradeAndShipState trade, out QuestSailingPreflightReadiness readiness)
         {
@@ -896,12 +888,8 @@ namespace TacSim.UI
                 !string.IsNullOrEmpty(NormalizeOriginRestockPort(curVenue)) &&
                 TryGetActiveSurfaceMiningStatus(out var preMining) &&
                 !preMining.MineDone;
-            if (!TryGetActiveDestinationPort(out _) &&
-                !TryGetNextGuidedOfferDestination(curVenue, out _) &&
-                !isPreMineAtStation)
-            {
-                return false;
-            }
+            string bound = TryGetActiveDestinationPort(out var dest) || TryGetNextGuidedOfferDestination(curVenue, out dest) ? dest.PortId : null;
+            if (bound == null && !isPreMineAtStation) return false;
 
             bool cargoRequired = false;
             bool cargoNeedsBuy = false;
@@ -921,6 +909,7 @@ namespace TacSim.UI
             }
 
             readiness = new QuestSailingPreflightReadiness(
+                trade.Passages.To(bound ?? "commons"),
                 trade.TankTonnes,
                 trade.StoresCrewDays,
                 cargoRequired,
@@ -1117,7 +1106,7 @@ namespace TacSim.UI
 
             int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
             int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            if (_boundTradeState.HasActiveVoyage)
+            if (_boundTradeState.HasPassage)
             {
                 string activeDest = _boundTradeState.VoyageDestination ?? string.Empty;
                 bool headingToQuestDest =
@@ -1128,24 +1117,11 @@ namespace TacSim.UI
                 if (headingToQuestDest)
                 {
                     stocked = true;
-                    string liveEta = _boundTradeState.FormatCompactVoyageEta(Time.unscaledTime);
-                    int pct = Mathf.Clamp(Mathf.RoundToInt(_boundTradeState.GetVoyageProgress01() * 100f), 0, 100);
-                    summary = $"[IN TRANSIT] → {destLabel} ({pct}%) · {liveEta} | Fuel {fuelT}t | Provisions {provD}d";
+                    summary = $"[IN TRANSIT] {_boundTradeState.VoyageLine} | Fuel {fuelT}t | Provisions {provD}d";
                     return true;
                 }
             }
-            var chartRoute = !string.IsNullOrEmpty(destPortId)
-                ? _boundSolarMap?.CurrentFrame?.FindRouteForBodyOrPort(destPortId)
-                : null;
-            var chartPassage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
-            int needFuelT = chartPassage != null && chartPassage.BurnTonnes > 0.0
-                ? Mathf.CeilToInt((float)chartPassage.BurnTonnes)
-                : 0;
-            int needStoresD = chartPassage != null && chartPassage.CrewDays > 0.0
-                ? Mathf.CeilToInt((float)chartPassage.CrewDays)
-                : 0;
-            bool fuelOk = needFuelT > 0 ? fuelT >= needFuelT : fuelT > 0;
-            bool provOk = needStoresD > 0 ? provD >= needStoresD : provD > 0;
+            var passage = _boundTradeState.Passages.To(string.IsNullOrEmpty(destPortId) ? "commons" : destPortId);
             bool cargoOk = true;
             string cargoSeg = string.Empty;
             if (TryGetFirstTradeNeedForQuest(q, out var need) &&
@@ -1158,51 +1134,14 @@ namespace TacSim.UI
                 {
                     cargoOk = false;
                     string cargoLabel = need.CommoditySlug.Replace('_', ' ');
-                    cargoSeg = $" | {cargoLabel} {have}/{target}!";
+                    cargoSeg = $"✗ {cargoLabel} {have}/{target}";
                 }
             }
 
-            string routeTail = string.Empty;
-            if (chartRoute != null)
-            {
-                if (chartPassage != null && chartPassage.TotalSeconds > 0.0)
-                {
-                    string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(chartPassage.TotalSeconds);
-                    routeTail += !string.IsNullOrEmpty(realEta)
-                        ? $" · {realEta} (~{chartPassage.TotalSeconds / 86400.0:0.0}d)"
-                        : $" · ~{chartPassage.TotalSeconds / 86400.0:0.0}d";
-                }
-                if (_boundTradeState.TryEstimateDestinationCargoPayout(destPortId, out var destPayout))
-                {
-                    routeTail += $" · Cargo ~{destPayout.EstimatedGrossMinor / 100}cr";
-                }
-            }
-
-            stocked = fuelOk && provOk && cargoOk;
-            if (stocked)
-            {
-                string fuelDisplay = needFuelT > 0 ? $"{fuelT}/{needFuelT}t" : $"{fuelT}t";
-                string provDisplay = needStoresD > 0 ? $"{provD}/{needStoresD}d" : $"{provD}d";
-                summary = $"{PreflightTag(true)} Fuel {fuelDisplay} | Provisions {provDisplay} → {destLabel}{routeTail}";
-            }
-            else
-            {
-                string fuelTxt = needFuelT > 0
-                    ? (fuelOk ? $"{fuelT}/{needFuelT}t" : $"{fuelT}/{needFuelT}t (+{needFuelT - fuelT}t)!")
-                    : (fuelOk ? $"{fuelT}t" : "0t!");
-                string provTxt = needStoresD > 0
-                    ? (provOk ? $"{provD}/{needStoresD}d" : $"{provD}/{needStoresD}d (+{needStoresD - provD}d)!")
-                    : (provOk ? $"{provD}d" : "0d!");
-                string restockSeg = string.Empty;
-                QuestTradeNeed restockNeed = default;
-                if (TryGetOriginPortRestockNeed(q, out restockNeed) && !string.IsNullOrEmpty(restockNeed.RoomName))
-                {
-                    restockSeg = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
-                        ? $" | Step ashore (+ship/leave) → {restockNeed.RoomName}"
-                        : $" | Restock {restockNeed.CommoditySlug} at {restockNeed.RoomName}";
-                }
-                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt}{cargoSeg} → {destLabel}{routeTail}{restockSeg}";
-            }
+            stocked = cargoOk && IsStocked(passage);
+            QuestTradeNeed restockNeed = default;
+            if (!stocked) TryGetOriginPortRestockNeed(q, out restockNeed);
+            summary = DepartureLine(passage, cargoSeg, destLabel, destPortId, restockNeed);
             return true;
         }
 
@@ -2683,61 +2622,57 @@ namespace TacSim.UI
             if (!TryGetNextGuidedOfferDestination(curPort, out var dest) || string.IsNullOrEmpty(dest.PortLabel))
                 return false;
 
-            int fuelT = Mathf.Max(0, _boundTradeState.TankTonnes);
-            int provD = Mathf.Max(0, _boundTradeState.StoresCrewDays);
-            var chartRoute = !string.IsNullOrEmpty(dest.PortId)
-                ? _boundSolarMap?.CurrentFrame?.FindRouteForBodyOrPort(dest.PortId)
-                : null;
-            var chartPassage = chartRoute != null ? (chartRoute.Loaded ?? chartRoute.Empty) : null;
-            int needFuelT = chartPassage != null && chartPassage.BurnTonnes > 0.0
-                ? Mathf.CeilToInt((float)chartPassage.BurnTonnes)
-                : 0;
-            int needStoresD = chartPassage != null && chartPassage.CrewDays > 0.0
-                ? Mathf.CeilToInt((float)chartPassage.CrewDays)
-                : 0;
-            bool fuelOk = needFuelT > 0 ? fuelT >= needFuelT : fuelT > 0;
-            bool provOk = needStoresD > 0 ? provD >= needStoresD : provD > 0;
-            string routeTail = string.Empty;
-            if (chartRoute != null)
-            {
-                if (chartPassage != null && chartPassage.TotalSeconds > 0.0)
-                {
-                    string realEta = TacSimTradeAndShipState.FormatRealTransitDuration(chartPassage.TotalSeconds);
-                    routeTail += !string.IsNullOrEmpty(realEta)
-                        ? $" · {realEta} (~{chartPassage.TotalSeconds / 86400.0:0.0}d)"
-                        : $" · ~{chartPassage.TotalSeconds / 86400.0:0.0}d";
-                }
-                if (_boundTradeState.TryEstimateDestinationCargoPayout(dest.PortId, out var destPayout))
-                {
-                    routeTail += $" · Cargo ~{destPayout.EstimatedGrossMinor / 100}cr";
-                }
-            }
-            stocked = fuelOk && provOk;
-            if (stocked)
-            {
-                string fuelDisplay = needFuelT > 0 ? $"{fuelT}/{needFuelT}t" : $"{fuelT}t";
-                string provDisplay = needStoresD > 0 ? $"{provD}/{needStoresD}d" : $"{provD}d";
-                summary = $"{PreflightTag(true)} Fuel {fuelDisplay} | Provisions {provDisplay} → {dest.PortLabel}{routeTail}";
-            }
-            else
-            {
-                string fuelTxt = needFuelT > 0
-                    ? (fuelOk ? $"{fuelT}/{needFuelT}t" : $"{fuelT}/{needFuelT}t (+{needFuelT - fuelT}t)!")
-                    : (fuelOk ? $"{fuelT}t" : "0t!");
-                string provTxt = needStoresD > 0
-                    ? (provOk ? $"{provD}/{needStoresD}d" : $"{provD}/{needStoresD}d (+{needStoresD - provD}d)!")
-                    : (provOk ? $"{provD}d" : "0d!");
-                string restockSeg = string.Empty;
-                if (TryGetOriginPortRestockNeed(null, out var restockNeed, curPort) &&
-                    !string.IsNullOrEmpty(restockNeed.RoomName))
-                {
-                    restockSeg = !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint)
-                        ? $" | Step ashore (+ship/leave) → {restockNeed.RoomName}"
-                        : $" | Restock {restockNeed.CommoditySlug} at {restockNeed.RoomName}";
-                }
-                summary = $"[CHECK BEFORE UNDOCK] Fuel {fuelTxt} | Provisions {provTxt} → {dest.PortLabel}{routeTail}{restockSeg}";
-            }
+            var passage = _boundTradeState.Passages.To(dest.PortId);
+            stocked = IsStocked(passage);
+            QuestTradeNeed restockNeed = default;
+            if (!stocked) TryGetOriginPortRestockNeed(null, out restockNeed, curPort);
+            summary = DepartureLine(passage, string.Empty, dest.PortLabel, dest.PortId, restockNeed);
             return true;
+        }
+
+        /// <summary>Whether nothing is known to be missing. Whether she can leave is the server's to say.</summary>
+        private bool IsStocked(TacSimPassage passage) =>
+            (passage.TankShortT ?? (_boundTradeState.TankTonnes > 0 ? 0 : 1)) == 0 && (passage.StoresShortDays ?? (_boundTradeState.StoresCrewDays > 0 ? 0 : 1)) == 0;
+
+        /// <summary>
+        /// What a card says of a departure: the server's verdict for the ship as she is, what the voyage takes with what is short,
+        /// and why she cannot leave. Plain text.
+        /// </summary>
+        private string DepartureLine(TacSimPassage passage, string cargo, string destLabel, string destPortId, QuestTradeNeed restock)
+        {
+            string desk = string.IsNullOrEmpty(restock.RoomName) ? string.Empty
+                : !string.IsNullOrEmpty(_boundTradeState.AboardDockedPortHint) ? $"Step ashore (+ship/leave) → {restock.RoomName}"
+                : $"Restock {restock.CommoditySlug} at {restock.RoomName}";
+            return DepartureLine(_boundTradeState, passage, cargo, destLabel, destPortId, desk);
+        }
+
+        private static string DepartureLine(TacSimTradeAndShipState trade, TacSimPassage passage, string cargo, string destLabel, string destPortId, string desk)
+        {
+            string supplies = passage.Supplies.Length > 0
+                ? passage.Supplies
+                : $"Fuel {Mathf.Max(0, trade.TankTonnes)} t · Provisions {Mathf.Max(0, trade.StoresCrewDays)} d";
+            var parts = new List<string> { $"{(cargo.Length > 0 ? "[CARGO MISSING]" : passage.Tag)} {supplies}{(cargo.Length > 0 ? $" · {cargo}" : string.Empty)} → {destLabel}" };
+            if (passage.Time.Length > 0) parts.Add(passage.Time);
+            if (trade.TryEstimateDestinationCargoPayout(destPortId, out var payout)) parts.Add($"Cargo ~{payout.EstimatedGrossMinor / 100}cr");
+            if (desk.Length > 0) parts.Add(desk);
+            return string.Join(" · ", parts) + (passage.Why.Length > 0 ? $" {passage.Why}" : string.Empty);
+        }
+
+        /// <summary>The same of the voyage to <paramref name="port"/>, or nothing without a port. Plain text.</summary>
+        internal static string DepartureLine(TacSimTradeAndShipState trade, string port, TacSimPassage passage = null)
+        {
+            if (string.IsNullOrEmpty(port)) return string.Empty;
+            passage ??= trade.Passages.To(port);
+            string name = passage.ToName.Length > 0 ? passage.ToName : TacSimTradeAndShipState.FormatArrivalPortDisplayName(port);
+            return DepartureLine(trade, passage, string.Empty, name, port, string.Empty);
+        }
+
+        /// <summary>The same in its color. Rich text.</summary>
+        internal static string DepartureMarkup(TacSimTradeAndShipState trade, string port, TacSimPassage passage = null)
+        {
+            string line = DepartureLine(trade, port, passage);
+            if (line.Length == 0) return string.Empty;
+            return $"<color={PreflightColorHex(line)}>{MushProtocol.EscapeUnityRichText(line)}</color>";
         }
 
         public bool TryGetOriginPortRestockNeed(
@@ -2762,26 +2697,28 @@ namespace TacSim.UI
             {
                 if (ActiveQuestCount > 0 || !TryGetNextGuidedOfferDestination(portSlug, out var nextDest))
                     return false;
-                if (_boundTradeState.StoresCrewDays <= 0)
+                // What the voyage is short of is bought first.
+                var offered = _boundTradeState.Passages.To(nextDest.PortId);
+                if (_boundTradeState.StoresCrewDays <= 0 || offered.StoresShortDays > 0)
                 {
                     restockNeed = new QuestTradeNeed(
                         nextDest.QuestTitle,
                         "Stock provisions before undocking",
                         "provisions",
-                        10,
+                        Mathf.Max(10, offered.StoresNeededDays ?? 0),
                         wantsBuy: true,
                         wantsSell: false,
                         roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
                         roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
                     return true;
                 }
-                if (_boundTradeState.TankTonnes <= 0)
+                if (_boundTradeState.TankTonnes <= 0 || offered.TankShortT > 0)
                 {
                     restockNeed = new QuestTradeNeed(
                         nextDest.QuestTitle,
                         "Stock propellant before undocking",
                         "propellant",
-                        5,
+                        Mathf.Max(5, offered.TankNeededT ?? 0),
                         wantsBuy: true,
                         wantsSell: false,
                         roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",
@@ -2795,6 +2732,7 @@ namespace TacSim.UI
             bool isPreMineExpedition = TryGetSurfaceMiningStatusForQuest(active, out var miningStatus);
             if (isPreMineExpedition && miningStatus.MineDone) return false;
 
+            string bound = "commons";
             if (!isPreMineExpedition)
             {
                 if (!TryGetDestinationPortForQuest(active, out var dest) ||
@@ -2803,6 +2741,7 @@ namespace TacSim.UI
                 {
                     return false;
                 }
+                bound = dest.PortId;
             }
 
             // Require any non-consumable trade cargo (metals, industrial_parts, carbon_ore) to be loaded first.
@@ -2820,26 +2759,27 @@ namespace TacSim.UI
                 }
             }
 
-            if (_boundTradeState.StoresCrewDays <= 0)
+            var passage = _boundTradeState.Passages.To(bound);
+            if (_boundTradeState.StoresCrewDays <= 0 || passage.StoresShortDays > 0)
             {
                 restockNeed = new QuestTradeNeed(
                     active.Title,
                     "Stock provisions before undocking",
                     "provisions",
-                    10,
+                    Mathf.Max(10, passage.StoresNeededDays ?? 0),
                     wantsBuy: true,
                     wantsSell: false,
                     roomEntry: isStickney ? "room.p09_commissary" : "room.c08_chandlery",
                     roomName: isStickney ? "Yard Commissary" : "Co-op Chandlery");
                 return true;
             }
-            if (_boundTradeState.TankTonnes <= 0)
+            if (_boundTradeState.TankTonnes <= 0 || passage.TankShortT > 0)
             {
                 restockNeed = new QuestTradeNeed(
                     active.Title,
                     "Stock propellant before undocking",
                     "propellant",
-                    5,
+                    Mathf.Max(5, passage.TankNeededT ?? 0),
                     wantsBuy: true,
                     wantsSell: false,
                     roomEntry: isStickney ? "room.p08_exchange" : "room.c07_exchange",

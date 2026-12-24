@@ -170,7 +170,6 @@ describe("the desk that a reply feeds", () => {
   const VERBS: Record<PendingSysParserFamily, string[]> = {
     jobBoard: ["+market/jobs", "+sortie/crew"],
     industry: ["+works", "+works/order", "+yard", "+yard/order"],
-    sailingOrders: ["+ship", "+ship/orders", "+ship/order", "+ship/plan ceres", "+ship/hold"],
     activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
     activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],
     salvageDesk: ["+salvage", "+salvage/forsale"],
@@ -184,7 +183,6 @@ describe("the desk that a reply feeds", () => {
     pilotCondition: ["+sortie/condition", "+sortie/extract"],
     miningClaims: ["+mine", "+claim/list", "+registry"],
     complianceAndTickets: ["+enduser", "+enduser/apply"],
-    relayFoundryAndMuster: ["+relaypair", "+relayfleet"],
   };
 
   it("is reached from each of its own verbs (B-125)", () => {
@@ -202,6 +200,7 @@ describe("the desk that a reply feeds", () => {
       "+order/report Ann=a1b2", "@prop/envelopes me", "+law", "+law/report 2 go", "+notes", "+note me/route=Go",
       "+travel", "+travel/status", "+travel/cancel", "+stakeout", "+stakeout/end", "+intercept Ann", "+intercept/release #2",
       "+seat/list", "+seat/accept op1/seat4", "+crewcall/list", "+muster op1", "+muster/lock op1",
+      "+relaypair", "+relaypair/stock", "+relayfleet", "+relayfleet/fund",
       "+home", "+home/leave 4", "+guest", "+guest/add Ilse", "+party", "+party/leave 4", "+field", "+field/void", "+focus", "+focus/release",
       "+market/history volatiles", "+market/depth volatiles", "+market/mine", "+market/orders", "+market/show 1", "+market/quote 1",
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",

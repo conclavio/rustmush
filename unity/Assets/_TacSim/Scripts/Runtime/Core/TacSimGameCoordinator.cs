@@ -1148,6 +1148,7 @@ namespace TacSim.Core
             _ws.OnSystemLineWithMarkupReceived += HandleServerSystemLine;
             _ws.OnPanelUpdated += HandleServerPanelUpdated;
             _ws.PortFeeds.OnViewsChanged += HandlePortFeedViews;
+            _ws.OnPlanAnswered += frame => Hud?.PlanDraft.Observe(frame);
             _ws.OnServerRequestReceived += req => { if (Hud != null) Hud.ShowServerRequestModal(req); };
             _ws.OnConnectionStatusChanged += status =>
             {
@@ -1293,17 +1294,13 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/"))
-                Arm("relayFoundryMuster");
-            else if (head == "+enduser" || head.StartsWith("+enduser/"))
+            if (head == "+enduser" || head.StartsWith("+enduser/"))
                 Arm("compliance");
             else if (head == "+quest" || head.StartsWith("+quest/"))
                 Arm("quests");
             else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
                 // @op, @formation and @force fill no desk. They stand here so that the guess at the trade window's own answers never hides theirs.
                 Arm("tradeMarket");
-            else if (head == "+ship" || head.StartsWith("+ship/"))
-                Arm("sailingOrders");
             else if (head == "+mine" || head.StartsWith("+mine/") || head == "+claim" || head.StartsWith("+claim/") || head == "+registry" || head.StartsWith("+registry/"))
                 Arm("miningClaims");
             else if (head == "+helm" || head.StartsWith("+helm/") || head == "+tac" || head.StartsWith("+tac/") || head == "+salvage" || head.StartsWith("+salvage/"))
@@ -2398,9 +2395,9 @@ namespace TacSim.Core
                     int holdCap = TradeState != null ? Mathf.Max(1, TradeState.HoldMassLimitTonnes) : 100;
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
-                    bool showVoyage = aboard && TradeState != null && TradeState.HasActiveVoyage;
+                    bool showVoyage = aboard && TradeState != null && TradeState.HasPassage;
                     string baseTitle = !string.IsNullOrEmpty(_currentHullBadge)
-                        ? TacSimHudController.NormalizeHullBadgeForVoyage(_currentHullBadge, showVoyage)
+                        ? _currentHullBadge
                         : (aboard ? "ABOARD HULL" : "PILOT");
                     string title = shipWrecked ? $"{baseTitle} [WRECK]" : baseTitle;
                     if (aboard)
@@ -2411,17 +2408,18 @@ namespace TacSim.Core
                             TradeState?.VoyageDestination,
                             showVoyage ? TradeState.GetVoyageProgress01() : 0f);
                     }
+                    var where = aboard && TradeState != null ? TacSimVoyageStrip.Words(TradeState, Time.unscaledTime) : (Place: string.Empty, Arrival: string.Empty);
                     string sub = shipWrecked
                         ? "HULL WRECKED | SYSTEMS OFFLINE"
                         : (shipDocking
                             ? "6-DOF DOCKING | DECK LOCKED"
-                            : (showVoyage
-                                ? TradeState.FormatCompactVoyageSubtitle()
+                            : (aboard && TradeState != null && TradeState.IsAwayOrCleared
+                                ? where.Place
                                 : (aboard
                                     ? $"Deck: {(ShipInterior?.ActiveCompartmentId ?? "airlock").ToUpperInvariant()}"
                                     : (StationWorld?.Pack?.Name ?? "Ceres Freeport"))));
-                    string footer = showVoyage
-                        ? TradeState.FormatCompactVoyageEta(Time.unscaledTime)
+                    string footer = where.Arrival.Length > 0
+                        ? where.Arrival
                         : $"CREDITS: {creditsStr}";
                     string crestTag = aboard ? (shipWrecked ? "WRECK" : (shipDocking ? "DOCK" : "SHIP")) : "STN";
                     Color crestColor = aboard
@@ -2451,7 +2449,9 @@ namespace TacSim.Core
                     int tank = TradeState != null ? TradeState.TankTonnes : 0;
                     int tankCap = TradeState != null ? Mathf.Max(1, TradeState.TankLimitTonnes) : 80;
                     string emcon = SpaceStage != null ? SpaceStage.EmconPosture.ToUpperInvariant() : "STD";
-                    bool hasVoyage = TradeState != null && TradeState.HasActiveVoyage;
+                    bool hasVoyage = TradeState != null && TradeState.HasPassage;
+                    bool tellsWhere = TradeState != null && TradeState.IsAwayOrCleared;
+                    var where = TradeState != null ? TacSimVoyageStrip.Words(TradeState, Time.unscaledTime) : (Place: string.Empty, Arrival: string.Empty);
                     string vitalsTag = (!hasVoyage && SpaceStage != null && SpaceStage.HasHullVitals)
                         ? $" | HULL {SpaceStage.HullIntegrityPct}%{(SpaceStage.HasDeltaV ? $" · dV {SpaceStage.DeltaVMps}" : string.Empty)}"
                         : string.Empty;
@@ -2459,18 +2459,16 @@ namespace TacSim.Core
                         ? "HULL WRECKED | SYSTEMS OFFLINE"
                         : (ownSpaceDocking
                             ? $"6-DOF DOCKING{vitalsTag}"
-                            : (hasVoyage
-                                ? TradeState.FormatCompactVoyageSubtitle()
+                            : (tellsWhere
+                                ? where.Place
                                 : $"EMCON {emcon}{vitalsTag}"));
                     int contactsCount = SpaceStage?.RadarBlips?.Count ?? 0;
-                    string liveEta = hasVoyage ? TradeState.FormatCompactVoyageEta(Time.unscaledTime) : string.Empty;
+                    string contacts = $"CONTACTS: {contactsCount} | [M] CHART";
                     string orbFooter = ownSpaceWrecked
                         ? "HULL WRECKED | SENSORS OFFLINE"
-                        : (hasVoyage
-                            ? (contactsCount > 0
-                                ? $"{liveEta} | TGT:{contactsCount}"
-                                : liveEta)
-                            : $"CONTACTS: {contactsCount} | [M] CHART");
+                        : where.Arrival.Length == 0 ? contacts
+                        : contactsCount > 0 ? $"{where.Arrival} | TGT:{contactsCount}"
+                        : where.Arrival;
                     bool isOrbitalCam = CameraRig != null &&
                         (CameraRig.Mode == CameraRigMode.OrbitalExterior || CameraRig.Mode == CameraRigMode.OrbitalTacticalHigh);
                     Hud.UpdateVoyageTransitBar(TradeState, isOrbitalCam, Time.unscaledTime, SpaceStage);
@@ -2480,17 +2478,20 @@ namespace TacSim.Core
                         TradeState?.VoyageOrigin,
                         TradeState?.VoyageDestination,
                         hasVoyage ? TradeState.GetVoyageProgress01() : 0f);
-                    if (hasVoyage && SpaceStage != null)
+                    if (hasVoyage && TradeState.IsOnPassage && SpaceStage != null)
                         SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
+                    // A ship that stopped, or left the lane, burns for no port any more. A departure is played to its end.
+                    else if (SpaceStage != null && SpaceStage.IsInOrbitalCruiseMode && !SpaceStage.IsDepartureSequenceActive)
+                        SpaceStage.SetOrbitalTransitCruise(false, string.Empty, 0f);
                     string orbBaseTitle = !string.IsNullOrEmpty(_currentHullBadge)
-                        ? TacSimHudController.NormalizeHullBadgeForVoyage(_currentHullBadge, hasVoyage)
+                        ? _currentHullBadge
                         : "HELM ACTIVE";
                     float displayDriveFrac = throttleFrac;
                     string displayDriveLabel = $"TORCH {Mathf.RoundToInt(throttleFrac * 100f)}%";
-                    if (hasVoyage && !ownSpaceWrecked && !ownSpaceDocking && throttleFrac <= 0.001f)
+                    if (TradeState != null && TradeState.IsOnPassage && !ownSpaceWrecked && !ownSpaceDocking && throttleFrac <= 0.001f)
                     {
                         SpaceFlightController.ComputeFlipBurnTelemetry(
-                            TradeState.IsVoyageDeparting,
+                            false,
                             TradeState.GetVoyageProgress01(),
                             out var hudBurnPhase,
                             out _,
@@ -3235,6 +3236,7 @@ namespace TacSim.Core
             _currentHullBadge = "NO CHARTER";
             _lastAutoTradeRefreshAt = -10f;
             ClearAllBatchQueues();
+            Hud?.PlanDraft.Forget();
 
             TacSimContentLoader.ClearDynamicPacks();
             TradeState?.ResetSessionState();
@@ -4019,30 +4021,16 @@ namespace TacSim.Core
                             if (!candidateGoods.Contains(vendorGoods[g]))
                                 candidateGoods.Add(vendorGoods[g]);
                         }
-                        // Wave 175: Resolve live sky.chart route fuel/stores needs once so both quest fuel/stores
+                        // Wave 175: Resolve what the next voyage takes once so both quest fuel/stores
                         // top-ups AND fuel-safe commercial cargo buys protect the pilot's corridor burn!
                         int routeNeedFuelT = 0;
                         int routeNeedStoresD = 0;
-                        if (Hud?.SolarMap?.CurrentFrame != null)
+                        if (Hud != null)
                         {
-                            string targetPort = !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
-                                ? TradeState.SelectedDestinationPort
-                                : "stickney";
-                            if (Hud.QuestJournal != null &&
-                                Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) &&
-                                !string.IsNullOrEmpty(qDestForVendor.PortId))
-                            {
-                                targetPort = qDestForVendor.PortId;
-                            }
-                            var rChart = Hud.SolarMap.CurrentFrame.FindRouteForBodyOrPort(targetPort);
-                            var rPass = rChart?.Loaded ?? rChart?.Empty;
-                            if (rPass != null)
-                            {
-                                if (rPass.BurnTonnes > 0)
-                                    routeNeedFuelT = Mathf.CeilToInt((float)rPass.BurnTonnes);
-                                if (rPass.CrewDays > 0)
-                                    routeNeedStoresD = Mathf.CeilToInt((float)rPass.CrewDays);
-                            }
+                            string questPort = Hud.QuestJournal != null && Hud.QuestJournal.TryGetActiveDestinationPort(out var qDestForVendor) ? qDestForVendor.PortId : null;
+                            var voyage = TradeState.Passages.To(TradeState.Passages.Bound(questPort));
+                            routeNeedFuelT = voyage.TankNeededT ?? 0;
+                            routeNeedStoresD = voyage.StoresNeededDays ?? 0;
                         }
                         long vendorFuelReserveMinor = TradeState.EstimateRouteSupplyReserveMinor(routeNeedFuelT, routeNeedStoresD);
 
@@ -4553,16 +4541,8 @@ namespace TacSim.Core
             string safeHull = MushProtocol.EscapeUnityRichText(hullName);
             var sb = new System.Text.StringBuilder(380);
             sb.Append($"<color=#77EECC><b>{safeHull.ToUpperInvariant()} — CREW QUARTERS LOG &amp; TOURNAMENT JOURNAL</b></color>\n");
-            if (TradeState != null && TradeState.HasActiveVoyage)
-            {
-                string dest = MushProtocol.EscapeUnityRichText(TradeState.VoyageDestination ?? "Destination");
-                sb.Append($"Voyage Under Way: <b>→ {dest}</b> ({Mathf.RoundToInt(TradeState.GetVoyageProgress01() * 100f)}% · {MushProtocol.EscapeUnityRichText(TradeState.FormatCompactVoyageEta())})\n");
-            }
-            else if (TradeState != null && !string.IsNullOrEmpty(TradeState.ShipDockedPort))
-            {
-                string port = MushProtocol.EscapeUnityRichText(TacSimTradeAndShipState.FormatArrivalPortDisplayName(TradeState.ShipDockedPort));
-                sb.Append($"Status: <b>Docked at {port}</b>\n");
-            }
+            if (TradeState != null)
+                sb.Append($"<b>{MushProtocol.EscapeUnityRichText(TradeState.VoyageLine)}</b>\n");
             if (ArenaStage != null && ArenaStage.TournamentDrills != null && ArenaStage.TournamentDrills.Count > 0)
             {
                 sb.Append("\n<color=#FFCC55><b>Co-op Async Sim Tournament Standing:</b></color>");
@@ -4608,13 +4588,6 @@ namespace TacSim.Core
             Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
-        /// <summary>Sends a query that no person typed. It would drop a void offer that is open (Q-53-9).</summary>
-        private void SendOwnQuery(string query)
-        {
-            if (Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
-            _ws.SendLine(query);
-        }
-
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
@@ -4623,8 +4596,6 @@ namespace TacSim.Core
 
             FlushPendingRoomMovesBeforeAction();
             FollowPortFeeds();
-            if (openSailingTab)
-                SendOwnQuery("+ship/orders");
         }
 
         /// <summary>
@@ -5266,10 +5237,8 @@ namespace TacSim.Core
             }
             if (cmd == "action:undock_selected")
             {
-                string dest = TradeState != null && !string.IsNullOrEmpty(TradeState.SelectedDestinationPort)
-                    ? TradeState.SelectedDestinationPort
-                    : "stickney";
-                ExecutePlayerCommand($"+ship/undock {dest}");
+                string dest = Hud?.BoundPort ?? TradeState?.SelectedDestinationPort;
+                if (!string.IsNullOrEmpty(dest)) ExecutePlayerCommand($"+ship/undock {dest}");
                 return;
             }
             if (cmd == "action:start_docking")
@@ -5376,13 +5345,13 @@ namespace TacSim.Core
             if (ShipInterior.HelmSeatStandSpot != null)
                 Player.TeleportTo(ShipInterior.HelmSeatStandSpot.position, 0f);
 
-            bool underWay = !_hullIsDocked || (TradeState != null && TradeState.HasActiveVoyage);
+            bool underWay = !_hullIsDocked;
             CameraRigMode targetCam = (underWay && !_playerChoseBridgeInteriorForCurrentVoyage)
                 ? CameraRigMode.OrbitalExterior
                 : CameraRigMode.ShipBridgeHolo;
-            if (underWay && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
+            if (TradeState != null && TradeState.IsOnPassage && SpaceStage != null && !SpaceStage.IsInOrbitalCruiseMode)
             {
-                SpaceStage.SetOrbitalTransitCruise(true, TradeState?.VoyageDestination, TradeState?.GetVoyageProgress01() ?? 0f);
+                SpaceStage.SetOrbitalTransitCruise(true, TradeState.VoyageDestination, TradeState.GetVoyageProgress01());
             }
             if (CameraRig != null)
             {
@@ -5429,7 +5398,7 @@ namespace TacSim.Core
 
         private void SetCameraMode(CameraRigMode mode)
         {
-            bool underWay = !_hullIsDocked || (TradeState != null && TradeState.HasActiveVoyage);
+            bool underWay = !_hullIsDocked;
             if (underWay)
             {
                 if (mode == CameraRigMode.ShipBridgeHolo)
@@ -5465,16 +5434,15 @@ namespace TacSim.Core
             Hud.UpdateBridgeHoloControlsStrip(showHoloStrip, zoomFactor, modeLbl, TradeState);
         }
 
-        private void HandleVoyageTransition(bool prevDocked, bool nowDocked, bool prevUnderWay, bool nowUnderWay, bool allowCinematic)
+        /// <summary>
+        /// The departure view when the ship that the player is aboard leaves her berth, and the end of the flight when she comes
+        /// to one. A clearance alone is no departure, and a ship that stopped on the way has not arrived.
+        /// </summary>
+        private void FollowShip(bool wasDocked, bool allowCinematic)
         {
-            // A genuine berth-clamps launch only occurs when the hull was previously docked
-            // and is now undocked or transitioning into a fresh departure — never when already
-            // in flight (e.g., initial port.trade hydration) or when moving rooms while docked.
-            bool launched = allowCinematic &&
-                            _isAboardShip &&
-                            prevDocked &&
-                            (!nowDocked || (!prevUnderWay && nowUnderWay));
-            bool arrived = !nowUnderWay && (prevUnderWay || (!prevDocked && nowDocked));
+            if (!_isAboardShip) return;
+            bool launched = allowCinematic && wasDocked && !_hullIsDocked && TradeState?.BerthState != "elsewhere";
+            bool arrived = !wasDocked && _hullIsDocked;
 
             if (launched)
             {
@@ -5522,16 +5490,16 @@ namespace TacSim.Core
             else if (arrived)
             {
                 _playerChoseBridgeInteriorForCurrentVoyage = false;
+                SpaceStage?.EndFlight();
+                Hud?.Overlays?.ClearSpaceCombatTally();
                 SpaceStage?.SetOrbitalTransitCruise(false, string.Empty, 0f);
                 ShipInterior?.ApplyVoyageTransitToHolotank(false, string.Empty, string.Empty, 0f);
                 if (CameraRig != null)
                     CameraRig.AmbientOrbitalDriftEnabled = false;
-                if (allowCinematic && _isAboardShip)
+                if (allowCinematic)
                 {
-                    string portLbl = !string.IsNullOrEmpty(TradeState?.AboardDockedPortHint)
-                        ? TradeState.AboardDockedPortHint.ToUpperInvariant()
-                        : "PORT";
-                    Hud?.FloatingCallouts?.ShowCallout($"DOCKED AT {portLbl}", new Color(0.40f, 0.96f, 0.72f, 1f), 2.8f);
+                    if (TradeState != null)
+                        Hud?.FloatingCallouts?.ShowCallout(TradeState.VoyageLine.ToUpperInvariant(), new Color(0.40f, 0.96f, 0.72f, 1f), 2.8f);
                     if (Player != null && Player.IsSeatedAtHelm &&
                         (SpaceStage == null || !SpaceStage.IsDockingActive) &&
                         CameraRig != null &&
@@ -5600,7 +5568,11 @@ namespace TacSim.Core
             string prevRoomId = _lastRoomView != null ? _lastRoomView.Id : null;
             _lastRoomView = rv;
             if (!string.IsNullOrEmpty(prevRoomId) && !string.Equals(prevRoomId, rv?.Id, StringComparison.Ordinal))
+            {
                 Hud?.ClearChatOffers();
+                // Whether the ship can leave goes by where her captain stands, and no hint tells of that.
+                TradeState?.Passages.Refresh();
+            }
             // Review B-38: Prune stale remote avatars for players no longer present in the room.
             if (rv != null)
             {
@@ -5723,13 +5695,9 @@ namespace TacSim.Core
                     if (rv.TacSim != null)
                     {
                         bool prevDocked = _hullIsDocked;
-                        bool prevUnderWay = !prevDocked || (TradeState != null && TradeState.HasActiveVoyage);
-                        bool nowDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
-                        if (nowDocked && TradeState != null)
-                            TradeState.ReconcileAuthoritativeDocked(rv.TacSim.Port, rv.TacSim.SettledPad);
-                        bool nowUnderWay = !nowDocked || (TradeState != null && TradeState.HasActiveVoyage);
-                        _hullIsDocked = nowDocked;
-                        _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark}) — {(rv.TacSim.Docked ? "DOCKED" : (rv.TacSim.SettledPad ? "SETTLED PAD" : "UNDER WAY"))}";
+                        bool stays = TradeState != null && TradeState.StandAboard(rv.TacSim.HullId, rv.TacSim.Docked, rv.TacSim.SettledPad, rv.TacSim.Port);
+                        _hullIsDocked = rv.TacSim.Docked || rv.TacSim.SettledPad;
+                        _currentHullBadge = $"{rv.TacSim.HullName} ({rv.TacSim.Mark})";
                         if (ArenaStage != null && rv.TacSim.HasShipSim)
                         {
                             ArenaStage.IsShipSimBay = true;
@@ -5748,12 +5716,7 @@ namespace TacSim.Core
                         Hud.UpdateTopBar(
                             $"{rv.TacSim.HullName.ToUpperInvariant()} [{rv.TacSim.ClassWord}] — {rv.Name.ToUpperInvariant()}",
                             $"{_currentClockStr} | {_currentHullBadge}");
-                        HandleVoyageTransition(
-                            prevDocked,
-                            nowDocked,
-                            prevUnderWay: prevUnderWay,
-                            nowUnderWay: nowUnderWay,
-                            allowCinematic: !firstSync && wasAboard);
+                        FollowShip(stays ? prevDocked : _hullIsDocked, allowCinematic: !firstSync && wasAboard);
                     }
                     else
                     {
@@ -5814,6 +5777,7 @@ namespace TacSim.Core
                 _awaitingInitialRoomSync = false;
 
                 _isAboardShip = false;
+                TradeState?.StandAshore();
                 if (!firstSync && wasAboard)
                     Audio?.PlayAirlockCycle();
                 SpaceStage?.StopDockingSession();
@@ -6315,6 +6279,7 @@ namespace TacSim.Core
         {
             _coordinatorBatchQueue.Clear();
             Hud?.BatchQueue.Clear();
+            Hud?.PlanDraft.Close();
             Hud?.EconomyPanels?.BatchQueue.Clear();
             Hud?.GroundChart?.BatchQueue.Clear();
             Hud?.InventoryModal?.BatchQueue.Clear();
@@ -6360,7 +6325,6 @@ namespace TacSim.Core
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(mailDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(mailDisp, playerText: true, unasked: true);
-                Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
             if (_mailReadState == MailReadFenceState.Header)
@@ -6368,13 +6332,11 @@ namespace TacSim.Core
                 if (trimmedLine == "----")
                 {
                     _mailReadState = MailReadFenceState.Body;
-                    Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                     Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
                     return;
                 }
                 if (RxMailHeaderField.IsMatch(trimmedLine) || string.IsNullOrEmpty(trimmedLine))
                 {
-                    Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                     Hud.AppendLogLine($"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>");
                     return;
                 }
@@ -6390,7 +6352,6 @@ namespace TacSim.Core
                     : $"<color=#BBD8EE>{MushProtocol.EscapeUnityRichText(plainLine)}</color>";
                 Hud.AppendLogLine(bodyDisp);
                 if (Hud.IsModalOpen) Hud.AppendModalResponseLine(bodyDisp, playerText: true, unasked: true);
-                Hud.SocialModal?.AppendMailReaderLineOnly(plainLine, richMarkup);
                 return;
             }
 
@@ -6442,29 +6403,19 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
             // The desks of the Trade window that still read text take their lines from the window's own log.
             bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
-            bool allowSailingOrders = TryGetPendingParser("sailingOrders", out bool silentSailingOrders);
             bool allowMiningClaims = TryGetPendingParser("miningClaims", out bool silentMiningClaims);
 
             // A line the server opens and a person's words close still fills the panels that list such words
             // (ship orders); their rows are told by those opening words.
             if (!serverLine)
-                allowRfm = allowQuests = false;
+                allowQuests = false;
 
             // Review B-189: Only suppress when the SPECIFIC family that consumed the line is silent.
             bool consumedBySilentQuery = false;
-            if (Hud.SocialModal != null)
-            {
-                Hud.SocialModal.IngestSystemLineScoped(
-                    plainLine, richMarkup,
-                    allowRfm, silentRfm,
-                    out bool socialSilent);
-                if (socialSilent) consumedBySilentQuery = true;
-            }
             if (allowQuests && Hud.QuestJournal != null)
             {
                 bool qConsumed = Hud.QuestJournal.IngestServerOutput(plainLine, richMarkup);
@@ -6488,18 +6439,13 @@ namespace TacSim.Core
                 NotifyBatchQueues(trimmedLine, isError);
             }
 
-            bool prevUnderWayNar = TradeState != null && TradeState.HasActiveVoyage;
-            bool prevDockedNar = _hullIsDocked;
             if (serverLine && TradeState != null)
             {
                 TradeState.IngestServerLineScoped(
                     plainLine,
-                    allowShipAndSailing: allowSailingOrders,
                     allowMiningClaims: allowMiningClaims,
-                    out bool cSailing,
                     out bool cMining);
-                if ((cSailing && silentSailingOrders) ||
-                    (cMining && silentMiningClaims))
+                if (cMining && silentMiningClaims)
                 {
                     consumedBySilentQuery = true;
                 }
@@ -6577,16 +6523,6 @@ namespace TacSim.Core
 
             if (_isAboardShip) ShipInterior?.UpdateGaugeText(plainLine);
             else StationWorld?.AppendBoardLine(plainLine);
-
-            if (serverLine && TradeState != null)
-            {
-                bool nowUnderWayNar = TradeState.HasActiveVoyage;
-                if (nowUnderWayNar != prevUnderWayNar)
-                {
-                    _hullIsDocked = !nowUnderWayNar;
-                    HandleVoyageTransition(prevDockedNar, _hullIsDocked, prevUnderWayNar, nowUnderWayNar, allowCinematic: true);
-                }
-            }
         }
 
         public void ApplyServerAvatarPanel(JsonNode data)
@@ -6666,21 +6602,19 @@ namespace TacSim.Core
         private void HandlePortFeedViews()
         {
             if (TradeState == null) return;
-            bool wasUnderWay = TradeState.HasActiveVoyage;
             bool wasDocked = _hullIsDocked;
             bool read = TradeState.ReadFeed();
             if (Hud != null) SettleTrades();
             ReadSimulatorFeed();
             Hud?.ReadPortFeeds(read);
+            if (TradeState.ReadPassages()) Hud?.DrawPassages();
             if (!read) return;
             if (_ws.HasAdvertisedPanel("sky.chart") && TradeState.WantsSkyChart(_lastRoomView?.Id))
                 _ws.SendPanelSubscribe("sky.chart");
             if (TradeState.HasAuthoritativeBerthFeed && StationWorld != null)
                 StationWorld.ApplyBerthDockedHulls(TradeState.BerthDockedHulls);
-            bool isUnderWay = TradeState.HasActiveVoyage;
-            if (isUnderWay == wasUnderWay) return;
-            _hullIsDocked = !isUnderWay;
-            HandleVoyageTransition(wasDocked, _hullIsDocked, wasUnderWay, isUnderWay, allowCinematic: !_awaitingInitialRoomSync);
+            _hullIsDocked = TradeState.AtBerth;
+            FollowShip(wasDocked, allowCinematic: !_awaitingInitialRoomSync);
         }
 
         private void PlayTradeDeltas(IReadOnlyList<TradeStateDelta> deltas)

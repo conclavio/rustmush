@@ -551,7 +551,6 @@ namespace TacSim.Tests
         {
             using (var s = new Studio())
             {
-                s.Modal.FetchRepoStatus = (url, token) => System.Threading.Tasks.Task.FromResult(ContentRepoStatus.Parse(JsonNode.Parse(@"{""enabled"":true,""base_branch"":""main"",""head_sha"":""abc""}")));
                 Edit(s, Cannon, d => Def(d, "weapon")["cycle_ms"] = JsonNode.FromLong(16000));
                 Edit(s, Goods, d => d["goods"][0]["reference_major"] = JsonNode.FromLong(21));
                 s.OpenWorkspace();
@@ -776,6 +775,22 @@ namespace TacSim.Tests
                 Assert.That(s.RunAgain(), Does.StartWith("This would change:"));
                 Assert.AreEqual(0, s.Modal.Workspace.Count);
                 Assert.That(s.RunAgain(), Does.StartWith("Added"));
+            }
+        }
+
+        /// <summary>Git refuses a patch without its context or its last line break (B-396).</summary>
+        [Test]
+        public void FileDiff_CopiesAWholePatch_UnlessAFilterIsAskedFor()
+        {
+            using (var s = new Studio())
+            {
+                Edit(s, Goods, d => d["goods"][0]["reference_major"] = JsonNode.FromLong(21));
+                s.OpenWorkspace();
+                s.Run("File Diff");
+                s.Press("Copy Result");
+                Assert.That(GUIUtility.systemCopyBuffer, Does.Contain("\n   ").And.EndWith("\n"));
+                Assert.AreEqual(s.Modal.BuildCombinedWorkspaceDiff(), GUIUtility.systemCopyBuffer);
+                Assert.That(s.Run("File Diff", "yes"), Does.Not.Contain("\n   ").And.Contain("reference_major"));
             }
         }
 

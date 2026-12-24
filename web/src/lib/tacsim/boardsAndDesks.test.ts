@@ -1,6 +1,7 @@
 // The boards, the desks and the planners (review 53a, unit TD-3). The words come from the server's own source,
 // so a sentence that changes there fails here.
 
+import { PORT_IDS } from "./reference";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -40,14 +41,13 @@ import {
   parseActiveRosterLines,
   parseJobBoardLines,
   parseJourneyAndMindWorkshopLines,
-  parseSailingPlanLines,
   parseStationLines,
   parseWreckAndLedgerLines,
   planLabel,
   SequentialBatchDispatcher,
 } from "./economy";
 import { historyOf, listingsOf } from "../fixtures/heldFeeds";
-import { CORRIDOR_DESTINATIONS, parseGoodsJson, venueNamed } from "./trade";
+import { parseGoodsJson, venueNamed } from "./trade";
 
 const rust = (path: string) => readFileSync(resolve(process.cwd(), "../crates", path), "utf8");
 const one = (source: string, pattern: RegExp): string => {
@@ -137,7 +137,7 @@ describe("the job board", () => {
   });
 
   it("knows a port by its whole name, for a contract, a job and the planner (B-082)", () => {
-    expect(PORTS).toHaveLength(CORRIDOR_DESTINATIONS.length);
+    expect(PORTS).toHaveLength(PORT_IDS.length);
     for (const { id, venue, name } of PORTS) {
       for (const words of [venue, name, id, name.toUpperCase()]) expect(venueNamed(words)?.id, words).toBe(venue);
       const [contract] = parseActiveContractsLines([
@@ -351,21 +351,6 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     expect(port.mindCheckedDraft).toBe("scout");
     answer(port, "@mind/check hunter two", queued, report("none"));
     expect([port.mindCheckedDraft, reports()]).toEqual(["hunter two", ["none"]]);
-  });
-
-  it("keeps the order that is being carried out when the plan is cleared (B-250)", () => {
-    const ORDERS = rust("tacsim/src/port/orders.rs");
-    const cleared = one(ORDERS, /pub const CLEARED: &str = "([^"]+)"/);
-    const inflight = one(ORDERS, /pub const CLEARED_INFLIGHT: &str = "([^"]+)"/);
-    const { port } = store();
-    const ids = () => parseSailingPlanLines(port.sailingOrderLines).orders.map((o) => o.orderId);
-    const plan = ["Sailing plan for Starling (rev 3, active):", "1. depart stickney — under way", "2. sell metals all — next", "12. stop — next"];
-    answer(port, "+ship/orders", plan.join("\n"));
-    expect(ids()).toEqual([1, 2, 12]);
-    answer(port, "+ship/order clear", cleared + say(inflight, { n: "1" }));
-    expect(ids()).toEqual([1]);
-    answer(port, "+ship/order clear", cleared);
-    expect(ids()).toEqual([]);
   });
 
   it("drops only the haul or the escort that ended (B-252)", () => {

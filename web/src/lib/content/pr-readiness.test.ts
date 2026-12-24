@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../proto";
 import { syncStagedRequiresVersions } from "./pack-dependency-dag";
 import {
-  APPLY_BUNDLE_PROGRAM,
+  CONTENT_PR_PROGRAM,
   ContentWorkspace,
   buildPreflightPrFilesAsync,
   type PreflightContentPrResponse,
@@ -48,7 +48,7 @@ describe("pr-readiness", () => {
         entries: { "tacsim.unit.line_tank": { def: { note: "Old note" } } },
       },
       currentDoc: {
-        manifest: { id: "tacsim.pack.line_tank", version: 4, requires: [] },
+        manifest: { id: "tacsim.pack.line_tank", version: 5, requires: [] },
         entries: { "tacsim.unit.line_tank": { def: { note: "Updated prose note" } } },
       },
     });
@@ -413,12 +413,55 @@ describe("pr-readiness", () => {
     expect(noopRep.gates.find((g) => g.id === "diffs")?.status).toBe("warn");
   });
 
+  it("blocks a changed text under the version that ships, and Prepare raises that version", () => {
+    const pack = makeStaged({
+      id: "tacsim.pack.unlatched",
+      repoPath: "units/unlatched.json",
+      baselineDoc: { manifest: { id: "tacsim.pack.unlatched", version: 3, requires: [] }, entries: { a: { note: "old" } } },
+      currentDoc: { manifest: { id: "tacsim.pack.unlatched", version: 3, requires: [] }, entries: { a: { note: "new" } } },
+    });
+    // The goods table and the mining tools are pinned as well, and hold their version at the top.
+    const goods = makeStaged({
+      id: "market/goods.json",
+      repoPath: "market/goods.json",
+      baselineDoc: { version: 10, goods: [{ id: "ice", price: 4 }] },
+      currentDoc: { version: 10, goods: [{ id: "ice", price: 5 }] },
+    });
+    // No pin holds this one, so its version may stay.
+    const tariff = makeStaged({
+      id: "market/workshop_tariff.json",
+      repoPath: "market/workshop_tariff.json",
+      baselineDoc: { version: 1, rate: 4 },
+      currentDoc: { version: 1, rate: 5 },
+    });
+    const files = [pack, goods, tariff];
+    const gateOf = (staged: StagedWorkspaceFile[]) =>
+      evaluatePrReadiness(staged).gates.find((g) => g.id === "version");
+    expect(gateOf(files)?.status).toBe("block");
+    expect(gateOf(files)?.detail).toContain(
+      "tacsim.pack.unlatched ships at version 3; market/goods.json ships at version 10.",
+    );
+    expect(gateOf([tariff])?.status).toBe("pass");
+    // A text that did not change, and a new one, keep their version.
+    expect(gateOf([{ ...goods, currentDoc: goods.baselineDoc! }, { ...pack, baselineDoc: null }])?.status).toBe("pass");
+
+    const res = prepareWorkspaceForPr(files);
+    expect(res.bumpedVersions).toEqual([
+      { id: "market/goods.json", fromVersion: 10, toVersion: 11 },
+      { id: "tacsim.pack.unlatched", fromVersion: 3, toVersion: 4 },
+    ]);
+    expect(res.updatedDocs[0]?.nextDoc).toEqual({ version: 11, goods: [{ id: "ice", price: 5 }] });
+    expect(res.snapshotsEnabledIds).toEqual([]);
+    expect(gateOf(res.files)?.status).toBe("pass");
+    expect(prepareWorkspaceForPr(res.files).prepared).toBe(false);
+  });
+
   it("prepares PR workspace by bumping latched versions, enabling snapshots, cascading requires pins, and staying idempotent", () => {
     const cleanFile = makeStaged({
       id: "tacsim.pack.unlatched",
       repoPath: "units/unlatched.json",
       baselineDoc: { manifest: { id: "tacsim.pack.unlatched", version: 1, requires: [] }, entries: { a: { note: "old" } } },
-      currentDoc: { manifest: { id: "tacsim.pack.unlatched", version: 1, requires: [] }, entries: { a: { note: "new" } } },
+      currentDoc: { manifest: { id: "tacsim.pack.unlatched", version: 2, requires: [] }, entries: { a: { note: "new" } } },
     });
     const cleanPrep = analyzeWorkspaceReleasePrep([cleanFile], []);
     expect(cleanPrep.needsAutoPrep).toBe(false);
@@ -437,13 +480,13 @@ describe("pr-readiness", () => {
       id: "tacsim.cast.alpha",
       repoPath: "cast/alpha.json",
       baselineDoc: { manifest: { id: "tacsim.cast.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "1" } } },
-      currentDoc: { manifest: { id: "tacsim.cast.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "2" } } },
+      currentDoc: { manifest: { id: "tacsim.cast.alpha", version: 2, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { n: { note: "2" } } },
     });
     const childB = makeStaged({
       id: "tacsim.quests.alpha",
       repoPath: "quests/alpha.json",
       baselineDoc: { manifest: { id: "tacsim.quests.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "1" } } },
-      currentDoc: { manifest: { id: "tacsim.quests.alpha", version: 1, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "2" } } },
+      currentDoc: { manifest: { id: "tacsim.quests.alpha", version: 2, requires: [{ id: "neighborhood.alpha", version: 2 }] }, entries: { q: { note: "2" } } },
     });
 
     const res = prepareWorkspaceForPr([basePack, childA, childB], []);
@@ -587,7 +630,7 @@ describe("pr-readiness", () => {
     expect(plan.waves.find((w) => w.fileIds.includes("tacsim.arena.solo"))!.baseBranch).toBe("main");
     expect([plan.independentWaveCount, plan.stackedWaveCount]).toEqual([2, 2]);
 
-    const exp = buildWorkspacePrWaveStackExport(files);
+    const exp = buildWorkspacePrWaveStackExport(files, { author: "Mira \n O'Dell" });
     const snapshot = "crates/tacsim/content/cast/a-v1.json";
     expect(exp.steps.find((s) => s.fileIds.includes("tacsim.cast.a"))!.sourcePaths).toEqual([
       "crates/tacsim/content/cast/a.json",
@@ -613,11 +656,14 @@ describe("pr-readiness", () => {
       const at = bash.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
       const inBash = JSON.stringify(JSON.parse(bundles[wave]!)).replace(/'/g, "'\"'\"'");
       expect(bash[at + 1]).toBe(`printf '%s' '${inBash}' > "$bundle"`);
-      expect(bash[at + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} "$bundle" .`);
-      expect(bash[at + 3]).toMatch(/^git add -- /);
+      expect(bash[at + 2]).toBe(`${CONTENT_PR_PROGRAM} apply "$bundle" .`);
+      // The program moves the pins too, and each commit says who wrote it (Q-53-23).
+      expect(bash[at + 3]).toMatch(/^git add -- .* 'crates\/tacsim\/content\/shipped\.json'$/);
+      expect(bash[at + 4]).toContain(` -m 'Written in the Content Studio by: Mira O'"'"'Dell'`);
       const ps = powershell.findIndex((line) => line.startsWith(`git checkout -B '${step.suggestedBranch}'`));
-      expect(powershell[ps + 2]).toBe(`${APPLY_BUNDLE_PROGRAM} $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
-      expect(powershell[ps + 3]).toMatch(/^git add -- /);
+      expect(powershell[ps + 2]).toBe(`${CONTENT_PR_PROGRAM} apply $bundle .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`);
+      expect(powershell[ps + 3]).toMatch(/^git add -- .*, 'crates\/tacsim\/content\/shipped\.json';/);
+      expect(powershell[ps + 4]).toContain(" -m 'Written in the Content Studio by: Mira O''Dell'");
     });
     // A wave that is refused stops the script with nothing pushed, so the script can be run again.
     for (const lines of [bash, powershell]) {

@@ -238,31 +238,31 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
     vi.useFakeTimers();
     try {
       const { app, socket } = makeConnectedApp();
-      const foundry = ["Lunar relay foundry #410 at #88; org:12; vault v9."];
+      const register = ["The Registry takes no end-user registrations on this world."];
       let seq = 90;
       const say = async (lines: string[]) => {
         for (const text of lines) socket.deliver({ t: "sys", d: [{ text }] } as OutputEvent, ++seq);
         await tick();
       };
       const strip = () => screen.getByLabelText("terminal output").textContent;
-      app.tacsim.openModal("squad");
+      app.tacsim.openModal("world");
       render(TacsimPortModals, { props: { app, onCmd: (cmd: string) => app.submit(cmd) } });
-      await fireEvent.click(screen.getByRole("button", { name: /^Relay Net/ }));
-      await say(foundry);
+      await fireEvent.click(screen.getByRole("button", { name: /Record & Tickets/ }));
+      await say(register);
 
       socket.sent.length = 0;
-      await fireEvent.click(screen.getByRole("button", { name: "Postmaster Consent" }));
-      await say(["You are not the Postmaster."]);
-      await vi.advanceTimersByTimeAsync(350);
-      expect(sentLineCommands(socket)).toEqual(["+relayfleet/consent yes", "+relaypair", "+relayfleet"]);
-      await say(foundry);
-      expect(strip()).toBe("You are not the Postmaster.");
+      app.submit("+party/kick Kira");
+      await say(["Only the party's leader may do that."]);
+      app.tacsim.refreshEndUser(true);
+      expect(sentLineCommands(socket)).toEqual(["+party/kick Kira", "+enduser"]);
+      await say(register);
+      expect(strip()).toBe("Only the party's leader may do that.");
 
       app.submit("+order Kira=Hold here");
       await say(["Kira is out of reach."]);
-      app.tacsim.refreshRelayFoundry(true);
-      await say(foundry);
-      expect(strip()).toBe("You are not the Postmaster.Kira is out of reach.");
+      app.tacsim.refreshEndUser(true);
+      await say(register);
+      expect(strip()).toBe("Only the party's leader may do that.Kira is out of reach.");
       // An answer that the player asked for still shows.
       app.submit("+orders");
       await say(["No traffic."]);
@@ -271,7 +271,6 @@ describe("TacsimWorldModal (Review T-3, B-01, B-25, B-26, B-28)", () => {
       vi.useRealTimers();
     }
   });
-
 });
 
 // Doc 53 unit CL.40a: the desks of this window that read a feed, against the server's own samples.
