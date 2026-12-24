@@ -46378,7 +46378,7 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+seat/list", isSilent: true);
+                coord.RecordOutboundPendingParsers("+relaypair", isSilent: true);
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46598,12 +46598,13 @@ namespace TacSim.Tests
                 socialCmds.Clear();
                 socialModal.SetOpen(true, TacSim.UI.SocialModalTab.QuartersRelay);
                 CollectionAssert.IsEmpty(socialCmds);
-                socialModal.SelectTab(TacSim.UI.SocialModalTab.SeatsOrders, autoRefresh: true);
-                CollectionAssert.AreEqual(new[] { "+seat/list" }, socialCmds);
-                socialCmds.Clear();
+                int asksWho = 0;
+                socialModal.OnRefreshWhoRequested += () => asksWho++;
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
                 socialModal.SelectTab(TacSim.UI.SocialModalTab.SeatsOrders, autoRefresh: true);
-                Assert.AreEqual(0, socialCmds.Count, "B-188: Rapid tab bounce on SocialModal must be throttled");
+                socialModal.SelectTab(TacSim.UI.SocialModalTab.OnlineWho, autoRefresh: true);
+                Assert.AreEqual(1, asksWho, "B-188: Rapid tab bounce on SocialModal must be throttled");
+                CollectionAssert.IsEmpty(socialCmds);
             }
             finally
             {
@@ -46657,11 +46658,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — silent seats query must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+seat/list", isSilent: true);
+                // B-189: Per-family silent isolation — silent foundry query must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+relaypair", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent seats window");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by silent foundry window");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{

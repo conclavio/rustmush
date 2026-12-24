@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using TacSim.Core;
 using TacSim.Net;
 using UnityEngine;
@@ -71,21 +70,8 @@ namespace TacSim.UI
         private const int MaxWhoRows = 14;
         private const int MaxMailRows = 10;
         private const int MaxChannelRows = 10;
-        private const int MaxSeatRows = 4;
         private const float AutoRefreshCooldownSeconds = 2.5f;
         private readonly float[] _lastAutoRefreshAt = { -100f, -100f, -100f, -100f, -100f, -100f, -100f, -100f };
-
-        private sealed class PooledSeatRow
-        {
-            public GameObject Root;
-            public Text Label;
-            public Button PrimaryBtn;
-            public Text PrimaryBtnLabel;
-            public Button DeclineBtn;
-            public string BoundOpId;
-            public string BoundSeatId;
-            public bool BoundTaken;
-        }
 
         private sealed class PooledEnvelopeRow
         {
@@ -159,6 +145,9 @@ namespace TacSim.UI
         private readonly PortFeedPane _homeFeed = new PortFeedPane(TacSimSquadFeeds.HomeFeed, "homes", "guest_of");
         private readonly PortFeedPane _travelFeed = new PortFeedPane(TacSimTravelFeeds.Feed, "journey", "watch");
         private readonly PortFeedPane _billetsFeed = new PortFeedPane(TacSimSquadFeeds.OperationsFeed, "stations");
+        private readonly PortFeedPane _campaignFeed = new PortFeedPane(TacSimCampaignFeeds.Feed, "operations", "seats");
+        private readonly PortFeedPane _hullsFeed = new PortFeedPane(TacSimCampaignFeeds.FleetFeed, "hulls");
+        private readonly PortFeedPane _musterFeed = new PortFeedPane(TacSimCampaignFeeds.Feed, "muster");
         private MushWsClient _ws;
 
         private Font _font;
@@ -253,12 +242,14 @@ namespace TacSim.UI
         /// <summary>The times of a journey and of a hold count down between two answers.</summary>
         private float _drawTravelAt;
 
-        // Tab 7: Proxy Seats & Standing Orders
-        private readonly TacSimTravelSeatsOrdersState _travelSeatsOrders = new TacSimTravelSeatsOrdersState();
-        private Text _activeSeatBannerText;
-        private Button _leaveSeatBtn;
-        private Text _seatsEmptyText;
-        private readonly List<PooledSeatRow> _seatPool = new List<PooledSeatRow>(MaxSeatRows);
+        // Tab 7: the seats of an operation, its muster, and the standing orders
+        private TacSimActRows _seatRows;
+        private TacSimActRows _musterRows;
+        /// <summary>The operation whose muster shows, as the parameters that ask for it, or null.</summary>
+        private JsonNode _musterOf;
+        /// <summary>The answer whose offers were reckoned, and when the next of them runs out.</summary>
+        private JsonNode _seatTimesOf;
+        private float _askSeatsAt = float.MaxValue;
         private TacSimReadingPane _standingOrdersPane;
         private InputField _orderRecipientInput;
         private InputField _orderBodyInput;
@@ -270,11 +261,8 @@ namespace TacSim.UI
         private RectTransform _envelopeRows;
         private readonly List<PooledEnvelopeRow> _envelopePool = new List<PooledEnvelopeRow>();
 
-        // Wave U: Lunar Relay Foundry (+relaypair), Mobile Relay Fleet (+relayfleet) & Operation Muster (+muster)
+        // Wave U: Lunar Relay Foundry (+relaypair) & Mobile Relay Fleet (+relayfleet)
         private readonly TacSimRelayFoundryAndMusterState _relayFoundryMuster = new TacSimRelayFoundryAndMusterState();
-        private InputField _musterOpInput;
-        private Text _musterSummaryText;
-        private Button _musterLockBtn;
 
         public bool IsOpen => _modalRoot != null && _modalRoot.activeSelf;
         public SocialModalTab ActiveTab { get; private set; } = SocialModalTab.OnlineWho;
@@ -284,26 +272,7 @@ namespace TacSim.UI
         public int ChannelCount => _channels.Count;
         public string ActiveMailFolder => _activeMailFolder;
         public string SelectedChannelName => _selectedChannelName;
-        public TravelSeatsOrdersSnapshot TravelSeatsOrdersState => _travelSeatsOrders.Snapshot;
         public RelayFoundryAndMusterSnapshot RelayFoundryMusterState => _relayFoundryMuster.Snapshot;
-        public string MusterSnapshot => _musterSummaryText != null ? _musterSummaryText.text : string.Empty;
-        public bool CheckMusterForTests(string opId)
-        {
-            string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(opId, lockRoster: false);
-            if (string.IsNullOrEmpty(cmd)) return false;
-            OnCommandRequested?.Invoke(cmd);
-            return true;
-        }
-        public int VisibleSeatRowCount
-        {
-            get
-            {
-                int n = 0;
-                for (int i = 0; i < _seatPool.Count; i++)
-                    if (_seatPool[i].Root != null && _seatPool[i].Root.activeSelf) n++;
-                return n;
-            }
-        }
         public int VisibleEnvelopeRowCount
         {
             get
@@ -315,15 +284,6 @@ namespace TacSim.UI
             }
         }
         /// <summary>Review T-15: All row action test helpers invoke the live pooled Button `.onClick` handlers.</summary>
-        public bool ClickSeatPrimaryForTests(int index)
-        {
-            if (index < 0 || index >= _seatPool.Count || _seatPool[index].Root == null || !_seatPool[index].Root.activeSelf)
-                return false;
-            var btn = _seatPool[index].PrimaryBtn;
-            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
         public bool ClickEnvelopeAckForTests(int index)
         {
             if (index < 0 || index >= _envelopePool.Count || _envelopePool[index].Root == null || !_envelopePool[index].Root.activeSelf)
@@ -344,6 +304,8 @@ namespace TacSim.UI
             _orderBodyInput.text = words;
             SubmitIssueOrder();
         }
+        internal TacSimActRows SeatRowsForTests => _seatRows;
+        internal TacSimActRows MusterRowsForTests => _musterRows;
         internal TacSimActRows HomeRowsForTests => _homeRows;
         internal TacSimActRows JourneyRowsForTests => _journeyRows;
         internal TacSimActRows WatchRowsForTests => _watchRows;
@@ -464,14 +426,21 @@ namespace TacSim.UI
             RefreshHomeUi();
             RefreshBilletsUi();
             RefreshTravelUi();
+            RefreshSeatsUi();
         }
 
         /// <summary>
-        /// A hint comes a minute after an invitation has run out, so the window asks once by itself when the time passes.
+        /// A hint comes a minute after an invitation has run out, and none when the offer of a seat has, so the window asks once by
+        /// itself when the time passes.
         /// </summary>
         internal void Update()
         {
             if (_travelFeed.IsShown && Time.unscaledTime >= _drawTravelAt) RefreshTravelUi();
+            if (_campaignFeed.IsShown && Time.unscaledTime >= _askSeatsAt)
+            {
+                _askSeatsAt = float.MaxValue;
+                _ws.PortFeeds.Refresh(TacSimCampaignFeeds.Feed, "seats");
+            }
             if (!_partyFeed.IsShown || Time.unscaledTime < _askPartyAt) return;
             _askPartyAt = float.MaxValue;
             _partyFeed.Refresh();
@@ -488,6 +457,9 @@ namespace TacSim.UI
             _homeFeed.Close();
             _billetsFeed.Close();
             _travelFeed.Close();
+            _campaignFeed.Close();
+            _hullsFeed.Close();
+            _musterFeed.Close();
             if (!IsOpen) return;
             if (ActiveTab == SocialModalTab.PartySquad) _partyFeed.Show(_ws?.PortFeeds);
             else if (ActiveTab == SocialModalTab.QuartersRelay)
@@ -502,6 +474,9 @@ namespace TacSim.UI
                 var all = JsonNode.NewObject();
                 all["include_terminal_envelopes"] = JsonNode.FromBool(true);
                 _ordersFeed.Show(_ws?.PortFeeds, all);
+                _campaignFeed.Show(_ws?.PortFeeds);
+                _hullsFeed.Show(_ws?.PortFeeds);
+                if (_musterOf != null) _musterFeed.Show(_ws?.PortFeeds, _musterOf);
             }
             else if (ActiveTab == SocialModalTab.LogAndLaw)
             {
@@ -519,7 +494,6 @@ namespace TacSim.UI
             _chanPool.Clear();
             _lawPool.Clear();
             _notePool.Clear();
-            _seatPool.Clear();
             _envelopePool.Clear();
 
             _modalRoot = CreatePanel(
@@ -1008,78 +982,20 @@ namespace TacSim.UI
             var body = CreatePanel(parent, "TabSeatsOrders", Vector2.zero, Vector2.one, new Vector2(16f, 58f), new Vector2(-16f, -88f), new Color(0.04f, 0.08f, 0.13f, 0.88f));
             _tabBodies[7] = body;
 
-            // Left: Proxy Seats (+seat/list, +seat/accept, +seat/decline, +seat/activate, +seat/leave)
-            var seatPane = CreatePanel(body.transform, "ProxySeatsPane", new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(8f, 8f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            // Left: the seats, and below them the operations and the muster of one
+            var seatPane = CreatePanel(body.transform, "ProxySeatsPane", new Vector2(0f, 0.5f), new Vector2(0.46f, 1f), new Vector2(8f, 4f), new Vector2(-4f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var sTitle = CreateText(seatPane.transform, "PROXY SEATS & CREW CALL", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
             SetRect(sTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.62f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            var sRefBtn = CreateButton(seatPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RequestSeatsRefresh);
+            var sRefBtn = CreateButton(seatPane.transform, "REFRESH", new Color(0.14f, 0.38f, 0.48f), RefreshCampaign);
             SetRect(sRefBtn.GetComponent<RectTransform>(), new Vector2(0.64f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
+            var seatList = CreatePanel(seatPane.transform, "SeatsList", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
+            _seatRows = CreateActRows(seatList, 56, command => Act(command, _campaignFeed, _musterFeed), () => _campaignFeed.View("seats"));
 
-            _activeSeatBannerText = CreateText(seatPane.transform, "Not currently driving a proxy seat.", 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.86f, 0.93f, 0.98f));
-            _activeSeatBannerText.supportRichText = true;
-            SetRect(_activeSeatBannerText.rectTransform, new Vector2(0f, 1f), new Vector2(0.70f, 1f), new Vector2(8f, -56f), new Vector2(-4f, -28f));
-            _leaveSeatBtn = CreateButton(seatPane.transform, "LEAVE SEAT", new Color(0.52f, 0.18f, 0.20f), () =>
-            {
-                OnCommandRequested?.Invoke(TacSimTravelSeatsOrdersState.BuildSeatLeaveCommand());
-                RequestSeatsRefresh();
-            });
-            SetRect(_leaveSeatBtn.GetComponent<RectTransform>(), new Vector2(0.72f, 1f), new Vector2(1f, 1f), new Vector2(2f, -54f), new Vector2(-6f, -28f));
-
-            var seatList = CreatePanel(seatPane.transform, "SeatsList", Vector2.zero, Vector2.one, new Vector2(6f, 114f), new Vector2(-6f, -60f), Color.clear);
-            var svlg = seatList.AddComponent<VerticalLayoutGroup>();
-            svlg.spacing = 4f; svlg.childControlWidth = true; svlg.childControlHeight = false; svlg.childForceExpandWidth = true; svlg.childForceExpandHeight = false;
-
-            for (int i = 0; i < MaxSeatRows; i++)
-            {
-                var slot = new PooledSeatRow();
-                var go = CreatePanel(seatList.transform, "SeatRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 36f);
-                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-132f, -2f));
-                slot.PrimaryBtn = CreateButton(go.transform, "ACCEPT", new Color(0.14f, 0.48f, 0.38f), () =>
-                {
-                    string cmd = slot.BoundTaken
-                        ? TacSimTravelSeatsOrdersState.BuildSeatActivateCommand(slot.BoundOpId, slot.BoundSeatId)
-                        : TacSimTravelSeatsOrdersState.BuildSeatAcceptCommand(slot.BoundOpId, slot.BoundSeatId);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        RequestSeatsRefresh();
-                    }
-                });
-                slot.PrimaryBtnLabel = slot.PrimaryBtn.GetComponentInChildren<Text>();
-                SetRect(slot.PrimaryBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-128f, 4f), new Vector2(-66f, -4f));
-                slot.DeclineBtn = CreateButton(go.transform, "DECLINE", new Color(0.46f, 0.18f, 0.20f), () =>
-                {
-                    string cmd = TacSimTravelSeatsOrdersState.BuildSeatDeclineCommand(slot.BoundOpId, slot.BoundSeatId);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        OnCommandRequested?.Invoke(cmd);
-                        RequestSeatsRefresh();
-                    }
-                });
-                SetRect(slot.DeclineBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-62f, 4f), new Vector2(-4f, -4f));
-                slot.Root = go;
-                slot.Label = lbl;
-                go.SetActive(false);
-                _seatPool.Add(slot);
-            }
-            _seatsEmptyText = CreateText(seatList.transform, "No proxy seats offered to you.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
-            _seatsEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
-
-            // Bottom of Left Pane: Operation Muster & Roster Lock (+muster, +muster/lock)
-            _musterSummaryText = CreateText(seatPane.transform, "Enter an operation id (e.g. op12) to inspect muster & vacancies.", 10, FontStyle.Normal, TextAnchor.UpperLeft, new Color(0.86f, 0.93f, 0.98f));
-            _musterSummaryText.supportRichText = true;
-            _musterSummaryText.horizontalOverflow = HorizontalWrapMode.Wrap;
-            SetRect(_musterSummaryText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(8f, 40f), new Vector2(-8f, 110f));
-
-            _musterOpInput = CreateInputField(seatPane.transform, "Op id (op12)...", new Vector2(0f, 0f), new Vector2(0.46f, 0f), new Vector2(6f, 6f), new Vector2(-2f, 34f));
-            var musterBtn = CreateButton(seatPane.transform, "MUSTER", new Color(0.14f, 0.44f, 0.50f), SubmitMusterCheck);
-            SetRect(musterBtn.GetComponent<RectTransform>(), new Vector2(0.47f, 0f), new Vector2(0.73f, 0f), new Vector2(2f, 6f), new Vector2(-2f, 34f));
-            _musterOpInput.onValueChanged.AddListener(_ => RefreshMusterLockButton());
-            _musterLockBtn = CreateButton(seatPane.transform, "LOCK", new Color(0.50f, 0.18f, 0.20f), HandleMusterLockClicked);
-            SetRect(_musterLockBtn.GetComponent<RectTransform>(), new Vector2(0.74f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-6f, 34f));
+            var musterPane = CreatePanel(body.transform, "MusterPane", Vector2.zero, new Vector2(0.46f, 0.5f), new Vector2(8f, 8f), new Vector2(-4f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
+            var mTitle = CreateText(musterPane.transform, "OPERATION MUSTER & ROSTER LOCK", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.55f, 0.88f, 0.98f));
+            SetRect(mTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
+            var musterList = CreatePanel(musterPane.transform, "MusterList", Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -28f), Color.clear);
+            _musterRows = CreateActRows(musterList, 56, command => Act(command, _campaignFeed, _musterFeed), () => _musterFeed.View("muster"));
 
             // Right: Standing Orders & Command Envelopes (+orders, +orders/ack, +order)
             var ordPane = CreatePanel(body.transform, "OrdersPane", new Vector2(0.47f, 0f), new Vector2(1f, 1f), new Vector2(4f, 8f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
@@ -1198,15 +1114,30 @@ namespace TacSim.UI
         /// <summary>
         /// Sends it, shows the answer at the bottom of the window, a refusal too, and asks again for what it changes.
         /// </summary>
-        private void Act(string command, PortFeedPane changes)
+        private void Act(string command, params PortFeedPane[] changes)
         {
             if (string.IsNullOrEmpty(command)) return;
             _twice.Disarm();
             _answerPane.Ask(command, OnCommandRequested);
-            changes.Refresh();
+            foreach (var changed in changes) changed.Refresh();
         }
 
-        private void RequestSeatsRefresh() => OnCommandRequested?.Invoke("+seat/list");
+        /// <summary>The muster has no hint, so it is asked for with the rest.</summary>
+        private void RefreshCampaign()
+        {
+            _campaignFeed.Refresh();
+            _hullsFeed.Refresh();
+            _musterFeed.Refresh();
+        }
+
+        private void ShowMuster(JsonNode operation)
+        {
+            _twice.Disarm();
+            _musterOf = JsonNode.NewObject();
+            _musterOf["operation"] = operation;
+            _musterFeed.Show(_ws?.PortFeeds, _musterOf);
+            RefreshSeatsUi();
+        }
 
         private void SubmitIntercept()
         {
@@ -1234,38 +1165,6 @@ namespace TacSim.UI
                 if (_orderBodyInput.text == body) _orderBodyInput.text = string.Empty;
             });
             RefreshOrdersUi();
-        }
-
-        private void SubmitMusterCheck()
-        {
-            if (_musterOpInput == null) return;
-            string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(_musterOpInput.text, lockRoster: false);
-            if (!string.IsNullOrEmpty(cmd))
-                OnCommandRequested?.Invoke(cmd);
-        }
-
-        /// <summary>The id in the box is what the player means. The operation checked last counts only for an empty box.</summary>
-        private string MusterLockOperation() => TacSimTravelSeatsOrdersState.NormalizeOperationId(
-            _musterOpInput != null && !string.IsNullOrWhiteSpace(_musterOpInput.text)
-                ? _musterOpInput.text
-                : _relayFoundryMuster.Snapshot.MusterOperationId);
-
-        private void RefreshMusterLockButton()
-        {
-            var rfm = _relayFoundryMuster.Snapshot;
-            if (_musterLockBtn != null)
-                _musterLockBtn.interactable = !rfm.RosterLocked ||
-                    MusterLockOperation() != TacSimTravelSeatsOrdersState.NormalizeOperationId(rfm.MusterOperationId);
-        }
-
-        private void HandleMusterLockClicked()
-        {
-            string op = MusterLockOperation();
-            string cmd = TacSimRelayFoundryAndMusterState.BuildMusterCommand(op, lockRoster: true);
-            if (string.IsNullOrEmpty(cmd)) return;
-            string named = op.ToUpperInvariant();
-            if (!_twice.Press(cmd, named, _musterLockBtn, "LOCK", $"CONFIRM {named}")) return;
-            OnCommandRequested?.Invoke(cmd);
         }
 
         private void RequestRelayRefresh()
@@ -1433,7 +1332,6 @@ namespace TacSim.UI
             _selectedTenancyId = string.Empty;
             for (int i = 0; i < _lastAutoRefreshAt.Length; i++) _lastAutoRefreshAt[i] = -100f;
             _twice.Disarm();
-            _travelSeatsOrders.Reset();
             _relayFoundryMuster.Reset();
             _blackBoxPane?.Clear();
             _relayReceiptsPane?.Clear();
@@ -1450,6 +1348,9 @@ namespace TacSim.UI
             _journeyRows?.Forget();
             _watchRows?.Forget();
             _billetRows?.Forget();
+            _seatRows?.Forget();
+            _musterRows?.Forget();
+            _musterOf = null;
             // A note of the last character must not be saved as one of the next.
             if (_noteCatInput != null) _noteCatInput.text = string.Empty;
             if (_noteBodyInput != null) _noteBodyInput.text = string.Empty;
@@ -1501,9 +1402,6 @@ namespace TacSim.UI
                 case SocialModalTab.OnlineWho: OnRefreshWhoRequested?.Invoke(); break;
                 case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
-                case SocialModalTab.SeatsOrders:
-                    RequestSeatsRefresh();
-                    break;
             }
         }
 
@@ -1602,12 +1500,10 @@ namespace TacSim.UI
         public bool IngestSystemLineScoped(
             string plain,
             string rich,
-            bool allowTravelSeatsOrders,
             bool allowRelayFoundryMuster)
         {
             return IngestSystemLineScoped(
                 plain, rich,
-                allowTravelSeatsOrders, false,
                 allowRelayFoundryMuster, false,
                 out _);
         }
@@ -1616,23 +1512,15 @@ namespace TacSim.UI
         public bool IngestSystemLineScoped(
             string plain,
             string rich,
-            bool allowTravelSeatsOrders, bool silentTravelSeatsOrders,
             bool allowRelayFoundryMuster, bool silentRelayFoundryMuster,
             out bool consumedBySilent)
         {
             consumedBySilent = false;
             if (string.IsNullOrWhiteSpace(plain)) return false;
             bool consumed = false;
-            if (allowTravelSeatsOrders && _travelSeatsOrders.IngestOutput(plain))
-            {
-                RefreshTravelSeatsOrdersUi();
-                consumed = true;
-                if (silentTravelSeatsOrders) consumedBySilent = true;
-            }
             if (allowRelayFoundryMuster && _relayFoundryMuster.IngestOutput(plain))
             {
                 RefreshRelayUi();
-                RefreshTravelSeatsOrdersUi();
                 consumed = true;
                 if (silentRelayFoundryMuster) consumedBySilent = true;
             }
@@ -1642,7 +1530,7 @@ namespace TacSim.UI
 
         public void IngestMailReadOutput(string plain, string rich)
         {
-            IngestSystemLineScoped(plain, rich, true, true);
+            IngestSystemLineScoped(plain, rich, true);
         }
 
         public void ApplyComsysPanel(JsonNode data)
@@ -1871,74 +1759,37 @@ namespace TacSim.UI
             RefreshHomeUi();
             RefreshTravelUi();
             RefreshRelayUi();
-            RefreshTravelSeatsOrdersUi();
+            RefreshSeatsUi();
             RefreshOrdersUi();
             RefreshSalesUi();
             RefreshNotesUi();
         }
 
-        private void RefreshTravelSeatsOrdersUi()
+        /// <summary>The seats that are offered to the player or driven, and the operations with the muster of one.</summary>
+        private void RefreshSeatsUi()
         {
-            var snap = _travelSeatsOrders.Snapshot;
-
-            if (_activeSeatBannerText != null)
+            if (_seatRows == null) return;
+            var seats = _campaignFeed.View("seats");
+            _seatRows.Draw(TacSimCampaignFeeds.SeatCards(seats), TacSimFeedWords.ListLine(seats, "No seats are offered to you."));
+            if (!ReferenceEquals(seats.Frame, _seatTimesOf))
             {
-                _activeSeatBannerText.text = !string.IsNullOrEmpty(snap.ActiveSeatId)
-                    ? $"<color=#66EEAA><b>DRIVING {MushProtocol.EscapeUnityRichText(snap.ActiveSeatId)}:</b></color> {MushProtocol.EscapeUnityRichText(snap.ActiveSeatNpc)} at {MushProtocol.EscapeUnityRichText(snap.ActiveSeatStation)}"
-                    : "Not currently driving a proxy seat.";
-            }
-            if (_leaveSeatBtn != null)
-                _leaveSeatBtn.interactable = !string.IsNullOrEmpty(snap.ActiveSeatId);
-
-            int shownSeats = Mathf.Min(snap.Seats.Count, _seatPool.Count);
-            for (int i = 0; i < shownSeats; i++)
-            {
-                var s = snap.Seats[i];
-                var slot = _seatPool[i];
-                slot.BoundOpId = s.OperationId;
-                slot.BoundSeatId = s.SeatId;
-                slot.BoundTaken = s.IsTaken;
-                string badge = s.IsAcceptedByMe ? "<color=#FFCC66>[DORMANT]</color>" : (s.IsTaken ? "<color=#99BBCC>[TAKEN]</color>" : "<color=#66EEAA>[OPEN]</color>");
-                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(s.SeatId)}</b> · {MushProtocol.EscapeUnityRichText(s.OperationId)} ({MushProtocol.EscapeUnityRichText(s.Station)}) {badge}";
-                if (slot.PrimaryBtnLabel != null)
-                    slot.PrimaryBtnLabel.text = s.IsTaken ? "ACTIVATE" : "ACCEPT";
-                if (slot.DeclineBtn != null)
-                    slot.DeclineBtn.gameObject.SetActive(!s.IsTaken);
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownSeats; i < _seatPool.Count; i++)
-                if (_seatPool[i].Root.activeSelf) _seatPool[i].Root.SetActive(false);
-            if (_seatsEmptyText != null)
-            {
-                _seatsEmptyText.text = !string.IsNullOrEmpty(snap.SeatsNotice)
-                    ? snap.SeatsNotice
-                    : "No proxy seats offered to you.";
-                _seatsEmptyText.gameObject.SetActive(shownSeats == 0);
+                // An answer tells the time at which it was made, so its times are reckoned once, when it comes.
+                _seatTimesOf = seats.Frame;
+                double? next = TacSimCampaignFeeds.NextExpiry(seats);
+                _askSeatsAt = next.HasValue ? Time.unscaledTime + (float)next.Value : float.MaxValue;
             }
 
-            if (_musterSummaryText != null)
+            var operations = _campaignFeed.View("operations");
+            // The muster goes with its operation.
+            if (operations.Data != null && _musterOf != null && !TacSimCampaignFeeds.Operations(operations.Data).Exists(row => row.Long("id") == _musterOf.Long("operation")))
             {
-                var rfm = _relayFoundryMuster.Snapshot;
-                if (!rfm.HasMusterData)
-                {
-                    _musterSummaryText.text = "Enter an operation id (e.g. op12) to inspect muster & vacancies.";
-                }
-                else
-                {
-                    var sb = new StringBuilder(200);
-                    string lockTag = rfm.RosterLocked ? "<color=#FFCC66>[LOCKED]</color>" : "<color=#66EEAA>[OPEN]</color>";
-                    sb.AppendLine($"<b>Muster {MushProtocol.EscapeUnityRichText(rfm.MusterOperationId)}</b> {lockTag} · Vacancies: <b>{rfm.Vacancies}</b>");
-                    int lim = Math.Min(rfm.MusterSlots.Count, 3);
-                    for (int i = 0; i < lim; i++)
-                    {
-                        var sl = rfm.MusterSlots[i];
-                        string fc = sl.IsVacant ? "#FF6E7A" : "#88DDFF";
-                        sb.AppendLine($"• {MushProtocol.EscapeUnityRichText(sl.UnitName)} ({MushProtocol.EscapeUnityRichText(sl.Station)}): <color={fc}>{MushProtocol.EscapeUnityRichText(sl.FillLabel)}</color>");
-                    }
-                    _musterSummaryText.text = sb.ToString().TrimEnd();
-                }
+                _musterOf = null;
+                _musterFeed.Close();
             }
-            RefreshMusterLockButton();
+            var cards = TacSimCampaignFeeds.OperationCards(operations.Data, _hullsFeed.View("hulls").Data, _musterOf, ShowMuster, _musterFeed.View("muster"));
+            string line = TacSimFeedWords.ListLine(operations, null);
+            if (line == null && cards.Count == 0) line = "You take part in no operation.";
+            _musterRows.Draw(cards, line);
         }
 
         /// <summary>

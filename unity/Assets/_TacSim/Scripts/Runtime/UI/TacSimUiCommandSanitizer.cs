@@ -64,9 +64,6 @@ namespace TacSim.UI
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":
-                case "+seat/list":
-                case "+crewcall/list":
-                case "+muster":
                 case "+build/status":
                 case "+build/show":
                 case "@account/list":

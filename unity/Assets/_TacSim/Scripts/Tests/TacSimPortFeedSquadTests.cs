@@ -197,8 +197,8 @@ namespace TacSim.Tests
             Assert.IsFalse(World.HoldsVoidOffer);
             CollectionAssert.IsEmpty(World.FieldRowsForTests.Buttons("VOID FRIENDLY FIRE"));
             Time.unscaledTime += 60f;
-            Squad.SetOpen(true, SocialModalTab.SeatsOrders);
-            CollectionAssert.AreEqual(new[] { "+field/void", "+seat/list" }, _sent, "nothing waits any more");
+            World.SelectTab(SceneIntelTab.TerritoryChronicle);
+            CollectionAssert.AreEqual(new[] { "+field/void", "+operation" }, _sent, "nothing waits any more");
         }
 
         [Test]
@@ -413,6 +413,8 @@ namespace TacSim.Tests
             Answered();
             StringAssert.Contains("You direct Mitya", Billets);
             Press("LEAVE SEAT");
+            StringAssert.Contains("Press again to send: gives up your seat at OWP-TV-01 · pilot for good. +seat/leave", Billets);
+            Press("CONFIRM LEAVE SEAT");
             Assert.AreEqual("+seat/leave", _sent.Last());
         }
 

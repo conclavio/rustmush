@@ -11,14 +11,6 @@ namespace TacSim.UI
         public bool Collected;
     }
 
-    public sealed class MusterSlotEntry
-    {
-        public string UnitName = string.Empty;
-        public string Station = string.Empty;
-        public string FillLabel = string.Empty;
-        public bool IsVacant;
-    }
-
     public sealed class RelayFoundryAndMusterSnapshot
     {
         // Lunar Relay Foundry (+relaypair)
@@ -48,30 +40,16 @@ namespace TacSim.UI
         public bool Launched;
         public bool Mounted;
         public string FleetNotice = string.Empty;
-
-        // Operation Muster (+muster / +muster/lock)
-        public bool HasMusterData;
-        public string MusterOperationId = string.Empty;
-        public bool RosterLocked;
-        public int Vacancies;
-        public string MusterNotice = string.Empty;
-        public readonly List<MusterSlotEntry> MusterSlots = new List<MusterSlotEntry>();
     }
 
     /// <summary>
     /// Wave U pure parser, line folder, and safe command builder for:
     /// - Lunar Relay Foundry (+relaypair, /stock, /claim, /receive, /collect, /load, /unload, /install, /discover)
     /// - Mobile Relay Fleet (+relayfleet, /fund, /consent yes, /refit, /remove)
-    /// - Operation Muster &amp; Roster Lock (+muster &lt;op&gt;, +muster/lock &lt;op&gt;)
+    /// And the command that locks the roster of an operation, whose muster `campaign` shows (`TacSimCampaignFeeds.cs`).
     /// </summary>
     public sealed class TacSimRelayFoundryAndMusterState
     {
-        private enum StreamMode
-        {
-            None = 0,
-            MusterList = 1
-        }
-
         private static readonly Regex FoundryHeaderRx = new Regex(
             @"^Lunar relay foundry\s+#(\d+)\s+at\s+#(\d+);\s*org:([^;]+);\s*vault\s+(\S+)\.",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -92,23 +70,10 @@ namespace TacSim.UI
             @"^A Half Afloat:\s*(\d+)/(\d+);\s*hull\s+#(\d+);\s*(\d+)\s+of\s+(\d+)\s+treasury payments;\s*Postmaster\s+#(\d+)\s+consent\s+(true|false);\s*refit\s+(true|false);\s*launched\s+(true|false);\s*mounted\s+(true|false)\.",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-        private static readonly Regex MusterHeaderRx = new Regex(
-            @"^Muster for operation\s+([A-Za-z0-9#_-]+)(\s+\(roster locked\))?:$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-        private static readonly Regex MusterSlotRx = new Regex(
-            @"^(.+?)\s+`([^`]+)`\s+[—-]+\s+(.+)$",
-            RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
-        private static readonly Regex MusterVacanciesRx = new Regex(
-            @"^(\d+)\s+vacancy\(ies\)\s+[—-]+\s+the operation stands\.$",
-            RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
         private static readonly Regex Hex16Rx = new Regex(@"([0-9a-fA-F]{16})", RegexOptions.Compiled | RegexOptions.CultureInvariant);
         private static readonly Regex DigitsRx = new Regex(@"(\d+)", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         public RelayFoundryAndMusterSnapshot Snapshot { get; } = new RelayFoundryAndMusterSnapshot();
-        private StreamMode _stream = StreamMode.None;
 
         public void Reset()
         {
@@ -135,15 +100,6 @@ namespace TacSim.UI
             Snapshot.Launched = false;
             Snapshot.Mounted = false;
             Snapshot.FleetNotice = string.Empty;
-
-            Snapshot.HasMusterData = false;
-            Snapshot.MusterOperationId = string.Empty;
-            Snapshot.RosterLocked = false;
-            Snapshot.Vacancies = 0;
-            Snapshot.MusterNotice = string.Empty;
-            Snapshot.MusterSlots.Clear();
-
-            _stream = StreamMode.None;
         }
 
         /// <summary>Bare `+relaypair` reads the foundry's stock. `+relaypair/stock` issues it, once (53a B-028).</summary>
@@ -180,11 +136,10 @@ namespace TacSim.UI
             return hex != null ? "+relayfleet/refit wo#" + hex : null;
         }
 
-        public static string BuildMusterCommand(string opId, bool lockRoster = false)
+        public static string BuildMusterLockCommand(string opId)
         {
             string op = TacSimTravelSeatsOrdersState.NormalizeOperationId(opId);
-            if (op == null) return null;
-            return (lockRoster ? "+muster/lock " : "+muster ") + op;
+            return op != null ? "+muster/lock " + op : null;
         }
 
         public static string NormalizeWorkOrderHex(string raw)
@@ -216,7 +171,6 @@ namespace TacSim.UI
         private bool IngestLine(string rawLine)
         {
             if (string.IsNullOrWhiteSpace(rawLine)) return false;
-            bool indented = rawLine.StartsWith("  ", StringComparison.Ordinal);
             string trimmed = rawLine.Trim();
 
             // ---- Lunar Relay Foundry (+relaypair) ----
@@ -230,7 +184,6 @@ namespace TacSim.UI
                 Snapshot.VaultId = fh.Groups[4].Value.Trim();
                 Snapshot.Receipts.Clear();
                 Snapshot.FoundryNotice = string.Empty;
-                _stream = StreamMode.None;
                 return true;
             }
 
@@ -301,7 +254,6 @@ namespace TacSim.UI
                 Snapshot.Launched = string.Equals(fl.Groups[9].Value, "true", StringComparison.OrdinalIgnoreCase);
                 Snapshot.Mounted = string.Equals(fl.Groups[10].Value, "true", StringComparison.OrdinalIgnoreCase);
                 Snapshot.FleetNotice = string.Empty;
-                _stream = StreamMode.None;
                 return true;
             }
 
@@ -317,51 +269,6 @@ namespace TacSim.UI
                 return true;
             }
 
-            // ---- Operation Muster (+muster) ----
-            Match mh = MusterHeaderRx.Match(trimmed);
-            if (mh.Success)
-            {
-                Snapshot.HasMusterData = true;
-                Snapshot.MusterOperationId = mh.Groups[1].Value.Trim();
-                Snapshot.RosterLocked = mh.Groups[2].Success;
-                Snapshot.MusterSlots.Clear();
-                Snapshot.Vacancies = 0;
-                Snapshot.MusterNotice = string.Empty;
-                _stream = StreamMode.MusterList;
-                return true;
-            }
-
-            if (indented && _stream == StreamMode.MusterList)
-            {
-                if (trimmed == "(no committed units)")
-                {
-                    Snapshot.MusterNotice = "No committed units on this operation.";
-                    return true;
-                }
-                Match ms = MusterSlotRx.Match(trimmed);
-                if (ms.Success)
-                {
-                    string fill = ms.Groups[3].Value.Trim();
-                    Snapshot.MusterSlots.Add(new MusterSlotEntry
-                    {
-                        UnitName = ms.Groups[1].Value.Trim(),
-                        Station = ms.Groups[2].Value.Trim(),
-                        FillLabel = fill,
-                        IsVacant = string.Equals(fill, "VACANT", StringComparison.OrdinalIgnoreCase)
-                    });
-                    return true;
-                }
-            }
-
-            Match mv = MusterVacanciesRx.Match(trimmed);
-            if (mv.Success)
-            {
-                Snapshot.Vacancies = ParseInt(mv.Groups[1].Value);
-                _stream = StreamMode.None;
-                return true;
-            }
-
-            if (!indented) _stream = StreamMode.None;
             return false;
         }
 

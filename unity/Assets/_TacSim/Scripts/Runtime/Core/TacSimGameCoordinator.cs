@@ -1302,9 +1302,7 @@ namespace TacSim.Core
             }
 
             // Review B-161 & B-163: Complete command-head mapping for all scoped Sys parser families.
-            if (head == "+seat" || head.StartsWith("+seat/") || head == "+crewcall" || head.StartsWith("+crewcall/"))
-                Arm("travelSeatsOrders");
-            else if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/") || head == "+muster" || head.StartsWith("+muster/"))
+            if (head == "+relaypair" || head.StartsWith("+relaypair/") || head == "+relayfleet" || head.StartsWith("+relayfleet/"))
                 Arm("relayFoundryMuster");
             else if (head == "+operation" || head.StartsWith("+operation/"))
                 Arm("worldAffairs");
@@ -6554,7 +6552,6 @@ namespace TacSim.Core
                 return;
             }
 
-            bool allowTravel = TryGetPendingParser("travelSeatsOrders", out bool silentTravel);
             bool allowRfm = TryGetPendingParser("relayFoundryMuster", out bool silentRfm);
             bool allowWorld = TryGetPendingParser("worldAffairs", out bool silentWorld);
             bool allowComp = TryGetPendingParser("compliance", out bool silentComp);
@@ -6577,7 +6574,6 @@ namespace TacSim.Core
             {
                 Hud.SocialModal.IngestSystemLineScoped(
                     plainLine, richMarkup,
-                    allowTravel, silentTravel,
                     allowRfm, silentRfm,
                     out bool socialSilent);
                 if (socialSilent) consumedBySilentQuery = true;

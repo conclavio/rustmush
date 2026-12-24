@@ -55,6 +55,7 @@ namespace TacSim.Tests
             Frames["party"] = Sample("party.json");
             Frames["home"] = Sample("home.json");
             Frames["atlas.travel"] = Sample("atlas_travel.json");
+            Frames["campaign"] = Sample("campaign.json");
             // This sample answers a request that named no section, so it does not say which it has.
             Frames["port.trade"] = Sample("port_trade.json");
             Frames["port.trade"]["params"] = Sections(TradeSections);

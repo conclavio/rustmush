@@ -186,8 +186,14 @@ namespace TacSim.UI
         public static double? NextExpiry(JsonNode parties, JsonNode invitations, JsonNode frame)
         {
             var rows = TacSimFeedWords.Rows(parties).SelectMany(party => Array(party["invited"])).Concat(TacSimFeedWords.Rows(invitations));
-            var left = rows.Where(row => row["expires_utc"].IsNumber).Select(row => row.Long("expires_utc") - frame.Long("now_utc")).Where(secs => secs > 0).ToList();
-            return left.Count > 0 ? left.Min() + 1 : (double?)null;
+            return Soonest(rows.Where(row => row["expires_utc"].IsNumber).Select(row => (double)(row.Long("expires_utc") - frame.Long("now_utc"))));
+        }
+
+        /// <summary>When to ask again: a second after the first of these times that has not passed, or null.</summary>
+        internal static double? Soonest(IEnumerable<double> left)
+        {
+            var next = left.Where(secs => secs > 0).ToList();
+            return next.Count > 0 ? next.Min() + 1 : (double?)null;
         }
 
         /// <summary>The words of a box that the feed shows once the server has taken them: the name of a new party.</summary>
@@ -514,6 +520,12 @@ namespace TacSim.UI
             return $"{Of(slot, "slot")} {has}";
         }
 
+        /// <summary>
+        /// What somebody gives up who leaves a seat: nobody can accept that one again. <paramref name="at"/> is its unit and
+        /// its station. Plain text.
+        /// </summary>
+        public static string GivesUpSeat(string at) => $"gives up your seat at {at} for good.";
+
         /// <summary>What Occator leases, a card for each design.</summary>
         public static List<TacSimActCard> LeaseCards(JsonNode rigs)
         {
@@ -546,7 +558,12 @@ namespace TacSim.UI
             bool directs = row.ContainsKey("directs_id") && !row["directs_id"].IsNull;
             string what = directs ? $"You direct {Of(row, "directs_name")}" : $"Role: {Of(row, "role", "the unit has no such station")}";
             string text = $"<b>{Of(row, "unit_name")}</b> · {Of(row, "station")}{(focused ? " <color=#55FF99><b>[FOCUSED]</b></color>" : string.Empty)}\n<color=#8EB0CA>{what}</color>";
-            if (directs) return new TacSimActCard(text, TacSimAct.Free("LEAVE SEAT", "+seat/leave"));
+            if (directs)
+            {
+                var leave = TacSimAct.Free("LEAVE SEAT", TacSimTravelSeatsOrdersState.BuildSeatLeaveCommand());
+                leave.Names = GivesUpSeat($"{(row.ContainsKey("unit_name") ? row.Str("unit_name") : TacSimFeedWords.Unknown)} · {station}");
+                return new TacSimActCard(text, leave);
+            }
             var acts = new List<TacSimAct>
             {
                 focused ? TacSimAct.Free("RELEASE FOCUS", "+focus/release")
