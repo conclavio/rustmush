@@ -62,7 +62,9 @@ pub const BAY_HELP: &str = "+bay <hull> quotes the work on a hull where it stand
     way. A ship docked at a port with a workshop is her own bay: +bay <ship> quotes \
     her space magazines too, and +bay/order <ship>=rearm loads them with torpedoes, spinal \
     rounds and point-defense boxes from her hold, buying what her hold lacks from the \
-    workshop's stores at the goods' price, in whole units (a box is 500 rounds).";
+    workshop's stores at the goods' price, in whole units (a box is 500 rounds). \
+    Of a hull that you only stand by, or are held aboard, +bay tells her condition, her sections \
+    and her parts, and no quote.";
 
 /// **The first free lot of the part `good` in the carrier's hold that serves `hull`** (doc 39
 /// cut IN.11): held by no sale or order, in lot order.
@@ -276,23 +278,53 @@ fn taken_line(ctx: &Ctx<'_>, order: &super::BayOrder) -> String {
 }
 
 /// **Whether `actor` may inspect `hull` with `+bay` / `+bay/quote`** (security hardening
-/// HIGH-52): staff, anyone with a bay right on the hull, or someone physically co-located with it
-/// (in its room or aboard it). Prevents remote tactical doll and magazine-round intelligence
-/// disclosure via `+bay #<id>`. `port.industry` asks it for a hull that its reader names (B-489).
+/// HIGH-52): staff, anyone with a bay right on the hull, or someone who [`stands_by`] it. Prevents
+/// remote tactical doll and magazine-round intelligence disclosure via `+bay #<id>`. `port.industry`
+/// asks it for a hull that its reader names (B-489).
 pub(crate) fn may_inspect(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> bool {
     let w = ctx.world();
     crate::commands::is_staff(w, actor)
         || super::right_in(ctx, actor, hull).is_some()
-        || stands_by(w, actor, hull)
+        || stands_by(ctx, actor, hull)
 }
 
-/// Whether `actor` is aboard `hull`, or in the room that she stands in.
-pub(crate) fn stands_by(w: &mush_core::World, actor: ObjId, hull: ObjId) -> bool {
+/// Whether `actor` is aboard `hull`, or [`sees`] her in the room that both are in.
+pub(crate) fn stands_by(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> bool {
+    let w = ctx.world();
     if crate::space::commands::hull_aboard_for_actor(w, actor) == Some(hull) {
         return true;
     }
     let here = w.get(actor).and_then(|o| o.location);
-    here.is_some() && w.get(hull).and_then(|o| o.location) == here
+    here.is_some() && w.get(hull).and_then(|o| o.location) == here && sees(ctx, actor, hull)
+}
+
+/// Whether `actor` can see `hull` when both are in one room.
+pub(crate) fn sees(ctx: &impl Reads, actor: ObjId, hull: ObjId) -> bool {
+    let hull_row = ctx.world().get(hull);
+    hull_row.is_some_and(|o| !o.flags.contains(mush_core::Flags::DARK))
+        && ctx.perceives(actor, hull)
+}
+
+/// **Whether the work on a hull is `actor`'s business**: `+bay` and `port.industry` tell of the
+/// quote, the hold and the bale to these alone, and to anybody else who [`may_inspect`] her of her
+/// condition, her sections and her parts. An `insider` is of her crew or staff. A captive has no
+/// business with a hull, whatever `right` they hold.
+pub(crate) fn is_business_of(
+    w: &mush_core::World,
+    actor: ObjId,
+    record: Option<&super::BayHull>,
+    insider: bool,
+    right: Option<super::Right>,
+) -> bool {
+    insider
+        || (crate::field::crew::held(w, actor).is_none()
+            && (right.is_some() || record.is_some_and(|record| held_for(w, record, actor))))
+}
+
+/// Whether `actor` answers for the one whom a vacated hull is held for.
+pub(crate) fn held_for(w: &mush_core::World, record: &super::BayHull, actor: ObjId) -> bool {
+    let owner = record.held_for.as_ref();
+    owner.is_some_and(|owner| super::answers_for(w, actor, owner))
 }
 
 /// What a right lets its holder have done, as `+bay` prints it.
@@ -314,8 +346,14 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
     }
     let name = crate::port::coop::name_of(ctx.w, hull);
     let mut lines = Vec::new();
+    let right = super::right_of(ctx, hull);
+    let is_business = {
+        let record = super::record_of(ctx.w, hull).ok();
+        let insider = crate::port::ship::may_view_stowage(ctx.w, ctx.actor, hull);
+        is_business_of(ctx.w, ctx.actor, record.as_ref(), insider, right)
+    };
     // Doc 41 cut RS.4 (Q-41-19): a vacated hull says whom she is held for.
-    if let Some(owner) = super::held_for(ctx.w, hull) {
+    if let Some(owner) = super::held_for(ctx.w, hull).filter(|_| is_business) {
         let owner = match &owner {
             mush_org::PrincipalId::Object(who) => crate::port::coop::name_of(ctx.w, *who),
             other => mush_economy::principal_holders(ctx.w, other)
@@ -330,11 +368,21 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
         ));
     }
     // Doc 41 Q-41-20 (Q-S14): a salvor reads the risk before anything else.
-    if super::right_of(ctx, hull) == Some(super::Right::Salvor) {
+    if is_business && right == Some(super::Right::Salvor) {
         lines.push(crate::surface::claim::AT_RISK_QUOTE.to_owned());
     }
-    match quote_here(ctx.w, hull) {
-        Ok((facility, quote)) => {
+    // Ruled on R1-02-01: one who only stands by her, or is held aboard, reads what the feed tells
+    // them, and no quote.
+    let quoted = is_business.then(|| quote_here(ctx.w, hull));
+    match quoted {
+        None => {
+            lines.push(match super::unit_parts(ctx.w, hull) {
+                Ok(_) => format!("{name} (#{}).", hull.0),
+                Err(why) => format!("{name} (#{}): {why}", hull.0),
+            });
+            lines.extend(doll_lines(ctx.w, hull));
+        }
+        Some(Ok((facility, quote))) => {
             let factor = match facility.class {
                 FacilityClass::Workshop => String::new(),
                 // Doc 41 cut RS.2 (Q-41-7): away from port the crew's labour is unpaid.
@@ -463,12 +511,12 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
                 });
             }
         }
-        Err(why) => {
+        Some(Err(why)) => {
             lines.push(format!("{name} (#{}): {why}", hull.0));
             lines.extend(doll_lines(ctx.w, hull));
         }
     }
-    lines.push(match super::right_of(ctx, hull) {
+    lines.push(match right {
         Some(right) => format!("  Your right: {}.", right_words(right)),
         None => "  You hold no right to have this hull worked on.".to_owned(),
     });
@@ -478,6 +526,7 @@ fn show(ctx: &mut Ctx<'_>, hull: ObjId) -> Result<(), String> {
         .and_then(|s| s.bay_hull(hull))
     {
         match &row.berth {
+            Some(_) if !is_business => lines.push("  Berthed in this workshop.".into()),
             // Doc 39 cut IN.9: the yard's berth names no carrier.
             Some(berth) if berth.carrier.is_none() => lines.push(
                 "  Built on this floor; +bay/stow <hull>=<carrier> puts her in a carrier's bay."

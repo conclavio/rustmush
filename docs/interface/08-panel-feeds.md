@@ -1534,8 +1534,10 @@ came off will take her back for them, and the `facility_id` of `last_order` only
 order. Those can name the carrier of somebody who sold her.
 
 One whose business her work is reads the quote, the flags, `facility`, `magazines` and `held_for` too:
-they hold a right over her, or are the one she is held for. To anybody else what `+bay` would not tell
-them is null, and so is the quote. The one who booked the last order reads that order whole and has
+they hold a right over her, or are the one she is held for. To anybody else, one who only stands by her
+or is held aboard her, both `+bay` and the row tell her condition, her sections and her parts, and no
+quote. What `+bay` would not tell them is null. Of a hull that they cannot see in the room they are told
+nothing, also not when `hull_id` names her. The one who booked the last order reads that order whole and has
 `can_cancel`, also when they hold no right over her any more.
 
 ## The fitting shop

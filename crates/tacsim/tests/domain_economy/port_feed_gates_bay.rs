@@ -269,6 +269,41 @@ async fn port_feed_gates_match_the_commands() {
     ] {
         assert!(beside[kept].is_null(), "{kept}: {beside}");
     }
+    // R1-02-01: the command tells them the same, and no price, no hold and no bale.
+    let look = format!("+bay #{}", escort.0);
+    let own = run(&mut rig.tw, captain, &look);
+    let told = run(&mut rig.tw, bystander, &look);
+    for shown in ["Condition:", cannon.as_str(), "jammed"] {
+        assert!(told.contains(shown), "{shown}: {told}");
+    }
+    for kept in [
+        "stands in a",
+        "floor",
+        "  all ",
+        "carrier's hold",
+        "Her bale",
+    ] {
+        assert!(own.contains(kept), "{kept}: {own}");
+        assert!(!told.contains(kept), "{kept}: {told}");
+    }
+    // A hull that they cannot see in the room is not told to them, by her number or by her name.
+    let flags = |rig: &mut Rig, dark: bool| {
+        let hull = rig.tw.world_mut().get_mut(escort).expect("the escort");
+        hull.flags.set(mush_core::Flags::DARK, dark);
+    };
+    let name = rig.tw.world().get(escort).expect("her").name.to_string();
+    flags(&mut rig, true);
+    let named = json!({ "hull_id": escort.to_string() });
+    let hidden = bay(&mut rig, bystander, named);
+    assert_eq!(hidden["bay"]["total"], 0, "{hidden}");
+    for word in [format!("#{}", escort.0), name] {
+        let said = run(&mut rig.tw, bystander, &format!("+bay {word}"));
+        assert!(said.contains(tacsim::port::bay_work::NO_RIGHT), "{said}");
+        assert!(!said.contains("Condition:"), "{said}");
+    }
+    assert_eq!(row(&mut rig.tw, captain, escort)["right"]["kind"], "title");
+    assert_eq!(run(&mut rig.tw, captain, &look), own);
+    flags(&mut rig, false);
 
     let cancel = offered(&mut rig.tw, captain, escort, "cancel");
     let _ = run(&mut rig.tw, captain, &cancel);
