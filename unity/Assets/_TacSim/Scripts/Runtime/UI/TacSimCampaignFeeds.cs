@@ -96,7 +96,8 @@ namespace TacSim.UI
 
         /// <summary>
         /// A card for each operation, and below the <paramref name="shown"/> one its muster. <paramref name="show"/> turns to
-        /// another. `hulls` is the list of `port.fleet`, for the ship that the player commands.
+        /// another. `hulls` is the list of `port.fleet`, for the ship that the player commands. An organization's ship in port
+        /// with nothing filed has no captain: the server commits her for nobody, and does not name her among theirs when she is in it.
         /// </summary>
         public static List<TacSimActCard> OperationCards(JsonNode operations, JsonNode hulls, JsonNode shown, Action<JsonNode> show, PortSectionView muster)
         {
@@ -110,7 +111,11 @@ namespace TacSim.UI
                 var acts = new List<TacSimAct>();
                 bool isIn = units != null && ship != null && units.Exists(unit => unit.Str("id") == ship.Str("hull_id"));
                 // Only the declarer moves the roster, and only they and staff read the terms.
-                if (ship != null && !isIn && (row["terms"].IsObject || !row.ContainsKey("terms")))
+                bool movesRoster = row["terms"].IsObject || !row.ContainsKey("terms");
+                bool offers = ship != null && !isIn && movesRoster;
+                if (offers && ship["is_captain"].Kind == JsonKind.Bool && !ship.Bool("is_captain"))
+                    text += $"\nThe {Of(ship, "hull_name")} can be committed only from the filing of a passage until she docks.";
+                if (offers && ship.Bool("is_captain"))
                 {
                     text += $"\nThe {Of(ship, "hull_name")}, which you command, is not in it.";
                     acts.Add(TacSimAct.From("COMMIT SHIP", PortGateButton.From(row, "can_join"), TacSimEconomyParsers.FormatOpJoinCommand(row.Str("id"), ship.Str("hull_id"))));
@@ -121,7 +126,7 @@ namespace TacSim.UI
                         ? new TacSimAct { Label = "SHOW MUSTER", Local = () => show(row["id"]) }
                         : TacSimAct.Off("SHOW MUSTER", "The server did not say which one it is."));
                 cards.Add(new TacSimActCard(text, acts.ToArray()));
-                if (isShown) cards.Add(MusterCard(muster, units?.Count));
+                if (isShown) cards.Add(MusterCard(muster, units?.Count, movesRoster));
             }
             return cards;
         }
@@ -136,7 +141,8 @@ namespace TacSim.UI
         };
 
         /// <param name="own">How many units of the operation are the player's, or null when the server did not say.</param>
-        private static TacSimActCard MusterCard(PortSectionView view, int? own)
+        /// <param name="movesRoster">Whether the player may lock it.</param>
+        private static TacSimActCard MusterCard(PortSectionView view, int? own, bool movesRoster)
         {
             if (view.Data == null) return new TacSimActCard(MushProtocol.EscapeUnityRichText(view.Notice));
             var row = view.Data;
@@ -161,7 +167,7 @@ namespace TacSim.UI
             string text = string.Join("\n", lines);
             string operation = row.Str("operation_id");
             // It cannot be opened again.
-            return isLocked ? new TacSimActCard(text) : new TacSimActCard(text, TacSimAct.From("LOCK ROSTER", PortGateButton.From(row, "can_lock"),
+            return isLocked || !movesRoster ? new TacSimActCard(text) : new TacSimActCard(text, TacSimAct.From("LOCK ROSTER", PortGateButton.From(row, "can_lock"),
                 TacSimRelayFoundryAndMusterState.BuildMusterLockCommand(operation), $"locks the roster of operation #{operation} for good."));
         }
     }

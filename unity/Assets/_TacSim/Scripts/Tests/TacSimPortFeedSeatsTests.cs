@@ -134,10 +134,36 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AShipThatTheServerCommitsForNobodyHasNoButton_AndNothingSaysWhereSheIs()
+        {
+            Set(_server.Frames["port.fleet"]["hulls"]["rows"][0], "is_captain", "false");
+            OpenSeats();
+            CollectionAssert.IsEmpty(Squad.MusterRowsForTests.Buttons("COMMIT SHIP"));
+            StringAssert.Contains("2 of them yours.\nThe Passenger Moth can be committed only from the filing of a passage until she docks.", Muster);
+            StringAssert.DoesNotContain("is not in it", Muster);
+            // Nobody reads it in the operation that somebody else declared.
+            Assert.AreEqual(4, Muster.Split(new[] { "can be committed only" }, System.StringSplitOptions.None).Length);
+        }
+
+        [Test]
+        public void ARosterOfSomebodyElsesOperationHasNoLock()
+        {
+            Set(Campaign["muster"], "operation_id", "4");
+            Set(Campaign["muster"], "can_lock", "false");
+            Set(Campaign["muster"], "lock_blocked_text", @"""No such operation.""");
+            OpenSeats();
+            Squad.MusterRowsForTests.Buttons("SHOW MUSTER")[3].onClick.Invoke();
+            Answered();
+            StringAssert.Contains("[roster open]</color> 1 vacancy", Muster);
+            CollectionAssert.IsEmpty(Squad.MusterRowsForTests.Buttons("LOCK ROSTER"));
+            StringAssert.DoesNotContain("No such operation.", Muster);
+        }
+
+        [Test]
         public void WhatTheServerDoesNotSayOfASeatOrAMusterIsUnknown()
         {
             Campaign["seats"] = JsonNode.Parse(@"{""rows"":[{},{""state"":""open""}]}");
-            Campaign["operations"] = JsonNode.Parse(@"{""rows"":[{""lens"":""plan"",""terms"":null},{""lens"":""plan"",""id"":1,""units"":[],""terms"":null}]}");
+            Campaign["operations"] = JsonNode.Parse(@"{""rows"":[{""lens"":""plan"",""terms"":null},{""lens"":""plan"",""id"":1,""units"":[]}]}");
             Campaign["muster"] = JsonNode.Parse(@"{""slots"":{""rows"":[]}}");
             OpenSeats();
             StringAssert.Contains("<b>unknown · unknown</b> <color=#8EB0CA>[unknown]</color>\nWhoever has it directs unknown.\nThe task: unknown\nSeat unknown of operation #unknown.\n<b>", Seats);

@@ -131,6 +131,15 @@ it("shows the muster of the operation that is chosen from the list, and locks it
   expect(server.asked).not.toContainEqual(asksMuster);
 });
 
+it("has no lock for the roster of an operation that somebody else declared", async () => {
+  Object.assign(frame()["muster"] as Row, { operation_id: 4, can_lock: false, lock_blocked_text: "No such operation." });
+  await open();
+  await press("Show Muster", 3);
+  expect(squad()).toContain("roster open 1 vacancy");
+  expect(screen.queryByRole("button", { name: "Lock Roster" })).toBeNull();
+  expect(squad()).not.toContain("No such operation.");
+});
+
 it("commits the ship that the player commands, and reads the muster again", async () => {
   await open();
   await press("Show Muster", 2);

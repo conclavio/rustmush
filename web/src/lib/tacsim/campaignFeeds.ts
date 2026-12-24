@@ -103,6 +103,8 @@ export interface OperationCard {
   lines: string[];
   /** How many of its units are the player's, or null when the server did not say. */
   own: number | null;
+  /** Only its declarer moves the roster, and only they and staff read the terms. */
+  movesRoster: boolean;
   /** Puts the ship that the player commands into it. Null when that is not theirs to do, or she is in it. */
   commit: Act | null;
 }
@@ -112,7 +114,8 @@ const count = (value: unknown, one: string, more: string): string =>
 
 /**
  * The operations whose muster the player may read: those of which they read the plan. One that is over needs none.
- * `hulls` is the list of `port.fleet`, for the ship that they command.
+ * `hulls` is the list of `port.fleet`, for the ship that they command. An organization's ship in port with nothing filed
+ * has no captain: the server commits her for nobody, and does not name her among theirs when she is in it.
  */
 export function operationCards(operations: unknown, hulls: unknown): OperationCard[] {
   const ship = listOf(hulls)?.find((hull) => hull["is_commanded"] === true);
@@ -122,22 +125,27 @@ export function operationCards(operations: unknown, hulls: unknown): OperationCa
       const units = listOf(row["units"]);
       const own = units?.length ?? null;
       const isIn = units?.some((unit) => unit["id"] === ship?.["hull_id"]);
-      // Only the declarer moves the roster, and only they and staff read the terms.
-      const commits = ship !== undefined && !isIn && row["terms"] !== null;
+      const movesRoster = row["terms"] !== null;
+      const offered = movesRoster && !isIn ? ship : undefined;
+      const commits = offered?.["is_captain"] === true ? offered : undefined;
       return {
         id: numberIn(row["id"]),
         title: `Operation #${said(row["id"])}: ${said(row["objective"])}`,
         state: said(row["state"]),
         lines: [
           `${count(row["unit_count"], "unit", "units")} in it, ${own ?? UNKNOWN} of them yours.`,
-          ...(commits ? [`The ${said(ship["hull_name"])}, which you command, is not in it.`] : []),
+          ...(commits ? [`The ${said(commits["hull_name"])}, which you command, is not in it.`] : []),
+          ...(offered?.["is_captain"] === false
+            ? [`The ${said(offered["hull_name"])} can be committed only from the filing of a passage until she docks.`]
+            : []),
         ],
         own,
+        movesRoster,
         commit: commits
           ? actOf(
               "Commit Ship",
               gateButton(row, "can_join"),
-              formatOpJoinCommand(said(row["id"]), said(ship["hull_id"])),
+              formatOpJoinCommand(said(row["id"]), said(commits["hull_id"])),
             )
           : null,
       };
@@ -151,7 +159,7 @@ export interface MusterCard {
   slots: { title: string; filledBy: string; isVacant: boolean }[];
   /** What stands for the stations when there are none, and how many the server left out. */
   slotsLine: string;
-  /** Null once the roster is locked. */
+  /** Null once the roster is locked, and for whoever does not move it. */
   lock: Act | null;
   /** What the lock does, for its second press. */
   lockNames: string;
@@ -166,8 +174,7 @@ const FILLED_BY: Record<string, string> = {
   vacant: "vacant",
 };
 
-/** `own` is {@link OperationCard.own}. */
-export function musterCard(muster: unknown, own: number | null): MusterCard {
+export function musterCard(muster: unknown, { own, movesRoster }: Pick<OperationCard, "own" | "movesRoster">): MusterCard {
   const row = asRow(muster);
   const operation = said(row["operation_id"]);
   const locked = row["is_locked"];
@@ -191,7 +198,7 @@ export function musterCard(muster: unknown, own: number | null): MusterCard {
     slotsLine:
       slots === null ? "What is in this list is unknown." : slots.length === 0 ? none : cutLine(row["slots"]),
     lock:
-      locked === true
+      locked === true || !movesRoster
         ? null
         : actOf("Lock Roster", gateButton(row, "can_lock"), buildMusterLockCommand(operation)),
     lockNames: `locks the roster of operation #${operation} for good`,

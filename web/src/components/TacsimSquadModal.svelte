@@ -1380,7 +1380,7 @@
                   {#if isShown && musterParams}
                     <PortSection view={app.portFeeds.view(CAMPAIGN_FEED, "muster", musterParams)} onRefresh={refreshFeeds}>
                       {#snippet children(data)}
-                        {@const muster = musterCard(data, operation.own)}
+                        {@const muster = musterCard(data, operation)}
                         <div class="sq-card-row">
                           <div>
                             <span class={["sq-badge", muster.isLocked ? "warn" : "accent"]}>{muster.roster}</span>

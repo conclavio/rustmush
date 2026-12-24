@@ -7,7 +7,7 @@ import { asRow, type Row } from "./worldFeeds";
 const frame = sample("campaign.json");
 const rows = (list: unknown): Row[] => asRow(list)["rows"] as Row[];
 const sends = (act: Act | null) => act && [act.label, act.command, act.reason];
-const hulls = { rows: [{ hull_id: "#7", hull_name: "Moth", is_commanded: false }, { hull_id: "#91", hull_name: "Phoenix", is_commanded: true }] };
+const hulls = { rows: [{ hull_id: "#7", hull_name: "Moth", is_commanded: false }, { hull_id: "#91", hull_name: "Phoenix", is_captain: true, is_commanded: true }] };
 
 describe("the seats of an operation", () => {
   const at = (more: Row, now: Row = {}) => seatCards({ rows: [{ ...rows(frame["seats"])[2]!, ...more }] }, { ...frame, ...now })[0]!;
@@ -57,6 +57,8 @@ describe("the seats of an operation", () => {
 });
 
 describe("the muster of an operation", () => {
+  const declarer = (own: number | null) => ({ own, movesRoster: true });
+
   it("lists the operations whose plan the player reads and that are not over", () => {
     const cards = operationCards(frame["operations"], null);
     expect(cards.map(({ id, title, state, lines }) => [id, title, state, ...lines])).toEqual([
@@ -85,8 +87,18 @@ describe("the muster of an operation", () => {
     expect(operationCards({ rows: [own] }, hulls)[0]!.commit).toBeNull();
   });
 
+  it("offers no ship that the server commits for nobody, and does not say where she is", () => {
+    const docked = (more: Row) => operationCards(frame["operations"], { rows: [{ ...hulls.rows[1], ...more }] });
+    const org = docked({ is_captain: false });
+    expect(org.map(({ commit }) => commit)).toEqual([null, null, null, null]);
+    expect(org[2]!.lines.slice(1)).toEqual(["The Phoenix can be committed only from the filing of a passage until she docks."]);
+    // Whoever does not move the roster reads nothing of it.
+    expect(org[3]!.lines).toHaveLength(1);
+    expect(docked({ is_captain: undefined })[2]).toMatchObject({ commit: null, lines: [expect.any(String)] });
+  });
+
   it("says who is at each station, and locks from the gate", () => {
-    const card = musterCard(frame["muster"], 2);
+    const card = musterCard(frame["muster"], declarer(2));
     expect(card).toMatchObject({ roster: "roster open", vacancies: "1 vacancy", slotsLine: "" });
     expect(card.slots).toEqual([
       { title: "Tank · pilot", filledBy: "a human-directed NPC", isVacant: false },
@@ -96,19 +108,23 @@ describe("the muster of an operation", () => {
     expect(sends(card.lock)).toEqual(["Lock Roster", "+muster/lock op1", null]);
     expect(card.lockNames).toBe("locks the roster of operation #1 for good");
     // It cannot be opened again.
-    expect(musterCard({ ...asRow(frame["muster"]), is_locked: true }, 2)).toMatchObject({ roster: "roster locked", lock: null });
+    expect(musterCard({ ...asRow(frame["muster"]), is_locked: true }, declarer(2))).toMatchObject({ roster: "roster locked", lock: null });
+    // Nor by anybody but its declarer.
+    const [own, sids] = operationCards(frame["operations"], null).slice(2);
+    expect(musterCard(frame["muster"], own!).lock).not.toBeNull();
+    expect(musterCard(frame["muster"], sids!).lock).toBeNull();
   });
 
   it("tells a ship without a station from an operation without a unit, and guesses nothing", () => {
     const empty = { ...asRow(frame["muster"]), vacancies: 0, slots: { rows: [], total: 0, truncated: false } };
-    expect(musterCard(empty, 0).slotsLine).toBe("None of your units is in it.");
-    expect(musterCard(empty, 1).slotsLine).toContain("+helm/station");
-    expect(musterCard({ slots: { rows: [{}], total: 65, truncated: true } }, 1)).toMatchObject({
+    expect(musterCard(empty, declarer(0)).slotsLine).toBe("None of your units is in it.");
+    expect(musterCard(empty, declarer(1)).slotsLine).toContain("+helm/station");
+    expect(musterCard({ slots: { rows: [{}], total: 65, truncated: true } }, declarer(1))).toMatchObject({
       roster: "roster: unknown",
       vacancies: "unknown vacancies",
       slots: [{ title: "unknown · unknown", filledBy: "unknown", isVacant: false }],
       slotsLine: "64 more not shown.",
     });
-    expect(musterCard({}, null)).toMatchObject({ slotsLine: "What is in this list is unknown.", lock: { disabled: true } });
+    expect(musterCard({}, declarer(null))).toMatchObject({ slotsLine: "What is in this list is unknown.", lock: { disabled: true } });
   });
 });
