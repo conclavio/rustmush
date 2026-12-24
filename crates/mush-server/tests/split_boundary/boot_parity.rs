@@ -296,6 +296,8 @@ fn expected_panels() -> Vec<&'static str> {
         "party",
         "worldgen.draft",
         "llm.dashboard",
+        // Doc 53 unit CL.46: the reader's own proposals and standing, a pulled feed.
+        "build",
         "npc.thinking",
         "intel",
     ];
