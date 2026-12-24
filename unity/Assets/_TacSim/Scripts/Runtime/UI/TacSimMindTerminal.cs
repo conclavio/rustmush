@@ -278,6 +278,8 @@ namespace TacSim.UI
             public bool ChainCheckAfterReplace;
             public bool ChainSaveAfterReplace;
             public string PendingSaveNotes;
+            /// <summary>What to tell the buyer once the server took the offer.</summary>
+            public string Closing;
         }
 
         private readonly Dictionary<ulong, PendingMindRequest> _pendingRequests = new Dictionary<ulong, PendingMindRequest>();
@@ -874,6 +876,15 @@ namespace TacSim.UI
                 TracePage = DecodeMindTraceView(data);
                 RefreshTracePane();
             }
+            // An act is only staged when its answer comes. What it changed is on the pages after its receipt, so they are asked for again.
+            else if (feed == "resolution.outcome" && IsTerminalOpen && (ActiveTab == MindTerminalTab.Market || ActiveTab == MindTerminalTab.HoldingsAndSealing))
+                RequestPages();
+        }
+
+        private void RequestPages()
+        {
+            RequestMarketListings();
+            RequestHoldings(HoldingsSection);
         }
 
         /// <summary>
@@ -1251,8 +1262,9 @@ namespace TacSim.UI
                     SetStatus(res.Str("line", "Market action staged."));
                     // The Registry answers so too, and changes no page of the market.
                     if (pending != null && pending.Op != PendingMindOp.Market) break;
-                    RequestMarketListings();
-                    RequestHoldings(HoldingsSection);
+                    if (pending?.Closing != null) _closing = pending.Closing;
+                    ShowOffers();
+                    RequestPages();
                     break;
                 }
 
@@ -1335,7 +1347,8 @@ namespace TacSim.UI
         private static readonly string[] OrganizationActs = { "quote", "pay", "complete", "refund", "renew", "renew_pay", "renew_decline", "attest" };
 
         /// <param name="more">Writes the other fields of the act.</param>
-        public void SendMarketAction(string act, string code = null, long? licence = null, long? filed = null, Action<JsonNode> more = null)
+        /// <param name="closing">What the buyer needs, shown once the server took the offer.</param>
+        public void SendMarketAction(string act, string code = null, long? licence = null, long? filed = null, Action<JsonNode> more = null, string closing = null)
         {
             if (_ws == null) return;
             var action = JsonNode.NewObject();
@@ -1353,7 +1366,8 @@ namespace TacSim.UI
             var req = JsonNode.NewObject();
             req["op"] = JsonNode.FromString("market");
             req["action"] = action;
-            SendTrackedMindInvoke(req, PendingMindOp.Market);
+            ulong id = SendTrackedMindInvoke(req, PendingMindOp.Market);
+            if (id > 0) _pendingRequests[id].Closing = closing;
             SetStatus($"Sent market action '{act}'...");
         }
 

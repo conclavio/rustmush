@@ -184,6 +184,66 @@ namespace TacSim.Tests
             }, Requests());
         }
 
+        /// <summary>The number of the last request that went out.</summary>
+        private ulong LastRequest() => Sent().Last(frame => frame.Str("t") == "invoke")["d"].ULong("id", 0);
+
+        private int PagesAsked() => Sent().Count(frame => frame.Str("t") == "req");
+
+        [Test]
+        public void WhatTheBuyerNeeds_IsShownOnceTheServerTookTheOffer_AndStays()
+        {
+            const string needs = "Vex accepts it here with the license number 41 and the price 9.00.";
+            bool Shown() => _root.GetComponentsInChildren<Text>(true).Any(text => text.text.Contains(needs));
+            Show("mind.holdings", Page("paid_page"));
+            Press("Select");
+            Box("Player").text = "Vex";
+            Box("Price cr").text = "9.00";
+            foreach (bool taken in new[] { false, true })
+            {
+                Press("Offer");
+                Press("CONFIRM");
+                Assert.IsFalse(Shown());
+                _screen.HandleInvokeResult(LastRequest(), "mind", JsonNode.Parse(taken ? @"{""status"":""staged"",""line"":""Offered.""}" : @"{""status"":""error"",""code"":""refused"",""message"":""No such player.""}"));
+                Show("mind.holdings", Page("paid_page"));
+                Assert.AreEqual(taken, Shown());
+            }
+            Press("Select", 1);
+            Assert.IsFalse(Shown());
+        }
+
+        [Test]
+        public void AReceipt_AsksForThePagesAgain_WhileTheyAreOnTheScreen()
+        {
+            void Receipt(string commit)
+            {
+                _ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope($@"{{""seq"":{++_seq},""ts"":1000,""t"":""view"",""d"":{{""view"":""resolution.outcome"",""schema_version"":1,""generation"":{_seq},""sequence"":1,""commit"":""{commit}"",""data"":{{""schema_version"":1,""commit"":""{commit}""}}}}}}"));
+                _ws.PumpMainThread();
+            }
+            _screen.SwitchTab(MindTerminalTab.Market, autoRefresh: false);
+            var market = Page("market_page");
+            string code = market["rows"][0].Str("code");
+            market["own"]["quotes"] = JsonNode.NewArray();
+            Show("mind.market", market);
+            Press("Quote");
+            _screen.HandleInvokeResult(LastRequest(), "mind", JsonNode.Parse(@"{""status"":""staged"",""line"":""Asked for a quote.""}"));
+            Assert.AreEqual(2, PagesAsked());
+            // The answer to that was read before the quote was committed.
+            Show("mind.market", market);
+            Receipt("00000000000010000000000000000001");
+            Assert.AreEqual(2, PagesAsked());
+            Receipt("00000000000020000000000000000002");
+            Assert.AreEqual(2, PagesAsked());
+            market["own"] = Page("market_page")["own"];
+            market["own"]["quotes"][0]["code"] = JsonNode.FromString(code);
+            Show("mind.market", market);
+            Press("Pay");
+            StringAssert.Contains($"for listing {code}", _screen.StatusBanner);
+
+            _screen.SwitchTab(MindTerminalTab.Workshop, autoRefresh: false);
+            Receipt("00000000000030000000000000000003");
+            Assert.AreEqual(0, PagesAsked());
+        }
+
         [Test]
         public void ForAnOrganization_ItReadsAndActs_AndOffersNothingThatIsForThePlayerAlone()
         {

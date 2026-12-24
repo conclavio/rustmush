@@ -38,6 +38,8 @@ namespace TacSim.UI
         public long? Organization { get; private set; }
         /// <summary>The holding that the deals are about.</summary>
         private MindHoldingRowView _picked;
+        /// <summary>What the buyer needs for the last offer. No page has it, so it stays until the player picks a row.</summary>
+        private string _closing;
 
         private InputField _marketOrganizationInput, _holdingsOrganizationInput;
         private InputField _dealPlayerInput, _dealPriceInput, _forkNameInput, _royaltyInput, _acceptNumberInput, _acceptPriceInput;
@@ -81,6 +83,7 @@ namespace TacSim.UI
             MarketPage = null;
             HoldingsPage = null;
             _picked = null;
+            _closing = null;
             RefreshMarketPane();
             RefreshHoldingsPane();
             RequestMarketListings();
@@ -123,7 +126,9 @@ namespace TacSim.UI
         {
             _twice.Disarm();
             _picked = row;
+            _closing = null;
             ShowPicked();
+            ShowOffers();
         }
 
         private void ShowPicked()
@@ -161,15 +166,11 @@ namespace TacSim.UI
             bool filed = row.Kind == "owner";
             string what = filed ? $"filed mind {row.FiledId} and its charter" : $"license {row.LicenceId}";
             InvokeWithTwoClickConfirm($"offer_{what}={player}/{price}", _offerLbl, "Offer", "CONFIRM", $"Offer {what}: {row.Name} to {player} for {price}cr.",
-                () =>
+                () => SendMarketAction(filed ? "charter" : "resell", filed: filed ? row.FiledId : (long?)null, licence: filed ? null : row.LicenceId, more: action =>
                 {
-                    SendMarketAction(filed ? "charter" : "resell", filed: filed ? row.FiledId : (long?)null, licence: filed ? null : row.LicenceId, more: action =>
-                    {
-                        action["player"] = JsonNode.FromString(player);
-                        action["price"] = JsonNode.FromString(price);
-                    });
-                    _dealText.text = $"{player} accepts it here with the {(filed ? "filed" : "license")} number {(filed ? row.FiledId : row.LicenceId)} and the price {price}.";
-                });
+                    action["player"] = JsonNode.FromString(player);
+                    action["price"] = JsonNode.FromString(price);
+                }, closing: $"{player} accepts it here with the {(filed ? "filed" : "license")} number {(filed ? row.FiledId : row.LicenceId)} and the price {price}."));
         }
 
         private void ForkHolding()
@@ -230,12 +231,12 @@ namespace TacSim.UI
             else InvokeWithTwoClickConfirm($"accept_{filed}_{number}={price}", _acceptLbl, "Accept", "CONFIRM", $"Buy {(filed ? "filed mind" : "license")} {number} for {price}cr.", Send);
         }
 
-        /// <summary>The offers that name the player. The first stands in the form.</summary>
+        /// <summary>What the buyer needs for the last offer, and the offers that name the player. The first stands in the form.</summary>
         private void ShowOffers()
         {
             if (_dealText == null) return;
             var offers = HoldingsPage?.Offers ?? new List<MindLicenseOfferView>();
-            _dealText.text = string.Join("\n", offers.Select(LicenseOfferText).Concat(HoldingsPage?.MoreOffers == true ? new[] { MoreOffers } : Array.Empty<string>()));
+            _dealText.text = string.Join("\n", (_closing == null ? Array.Empty<string>() : new[] { _closing }).Concat(offers.Select(LicenseOfferText)).Concat(HoldingsPage?.MoreOffers == true ? new[] { MoreOffers } : Array.Empty<string>()));
             if (offers.Count > 0 && _acceptNumberInput.text.Length == 0) _acceptNumberInput.text = offers[0].Licence.ToString();
         }
 
@@ -328,6 +329,7 @@ namespace TacSim.UI
         {
             Organization = null;
             _picked = null;
+            _closing = null;
             _listingForm = 0;
             _listTransferable = true;
             _acceptsFiled = false;
