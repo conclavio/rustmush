@@ -1409,9 +1409,17 @@ async fn mw21_a_bought_mind_flies_its_buyers_ship_and_her_first_command_wins() {
                     command,
                     BubbleInputCommand::BlowdownCoolant { ship_id } if *ship_id == now.ship
                 );
+            // A mind that has the ship puts a patch in hand for each critical hit, as her crew
+            // would (doc 53 Q-53-12, unit CL.13).
+            let patches_her_own = now.helm == Helm::Mind
+                && matches!(
+                    command,
+                    BubbleInputCommand::RepairCrit { ship_id, .. } if *ship_id == now.ship
+                );
             let allowed = *command == now.locks_on()
                 || answers(command)
                 || vents_for_the_answer
+                || patches_her_own
                 || matches!(command, BubbleInputCommand::CommandBurnMmps2 { .. })
                 || (now.helm == Helm::Crew
                     && matches!(
@@ -1424,7 +1432,7 @@ async fn mw21_a_bought_mind_flies_its_buyers_ship_and_her_first_command_wins() {
             assert!(
                 allowed,
                 "the tape holds a lock and burns for her, her own command, and a shot only \
-                 at a ship that had fired on her; no work: {command:?} at {now:?}"
+                 at a ship that had fired on her, and a patch for her own hits; no other work: {command:?} at {now:?}"
             );
         }
         if now.helm == Helm::Mind && was.helm == Helm::Mind {
