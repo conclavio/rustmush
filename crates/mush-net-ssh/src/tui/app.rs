@@ -1849,8 +1849,25 @@ impl TuiApp {
         if manifest_has(&self.manifest, super::avatar_modal::AVATAR_FEED) {
             q.push((super::avatar_modal::AVATAR_FEED.to_string(), empty()));
         }
+        if self.port_walk.is_aboard_ship() {
+            q.extend(self.bridge_queries());
+        }
         q.extend(self.screen_queries());
         q
+    }
+
+    /// The two feeds of the bridge. The keys, the bar and the palette read the orders in
+    /// `space.cockpit` ([`Self::bridge_frame`]), and in a passage the server sends one only when it
+    /// changes, so it is asked for wherever the player can come to a ship.
+    fn bridge_queries(&self) -> Vec<(String, Value)> {
+        [
+            mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
+            mush_pixel::holotank::SPACE_HOLOTANK_FEED,
+        ]
+        .into_iter()
+        .filter(|feed| self.manifest.panels.is_empty() || manifest_has(&self.manifest, feed))
+        .map(|feed| (feed.to_owned(), Value::Object(serde_json::Map::new())))
+        .collect()
     }
 
     /// The feed a screen's declaration actually names on THIS server. Screens
@@ -2782,8 +2799,18 @@ impl TuiApp {
                 self.exit_keys = exit_keys(&view.exits);
                 self.quests_snap.room_name = view.name.clone();
                 self.show_marks();
+                let was_aboard = self.port_walk.is_aboard_ship();
                 self.port_walk
                     .observe_room(view, self.manifest.character.as_deref());
+                let on_the_bridge = view
+                    .ambient
+                    .get("tacsim")
+                    .is_some_and(|at| at["room"] == "bridge");
+                let came = !was_aboard
+                    || on_the_bridge && prev_room_id.as_deref() != Some(view.id.as_str());
+                if came && self.port_walk.is_aboard_ship() {
+                    queries.extend(self.bridge_queries());
+                }
                 if prev_room_id
                     .as_deref()
                     .is_some_and(|prev| !prev.is_empty() && prev != view.id)
@@ -3444,6 +3471,9 @@ impl TuiApp {
                 // refreshes its own manifest cache). What ends a dead seat
                 // there is the unseated answer to the timer heal's map ask —
                 // the `ARENA_MAP_FEED` arm of `Panel` above re-asks the cockpit.
+                if self.port_walk.is_aboard_ship() {
+                    queries.extend(self.bridge_queries());
+                }
                 let cockpit_published =
                     self.manifest.panels.is_empty() || manifest_has(&self.manifest, COCKPIT_FEED);
                 if cockpit_published && self.active != COCKPIT_SCREEN {
@@ -4102,14 +4132,7 @@ impl TuiApp {
                         PictureKind::SpaceCockpit | PictureKind::Holotank | PictureKind::Docking
                     )
                 {
-                    for f in [
-                        mush_pixel::space_cockpit::SPACE_COCKPIT_FEED,
-                        mush_pixel::holotank::SPACE_HOLOTANK_FEED,
-                    ] {
-                        if self.manifest.panels.is_empty() || manifest_has(&self.manifest, f) {
-                            r.push_query((f.to_string(), Value::Object(serde_json::Map::new())));
-                        }
-                    }
+                    r.extend_queries(self.bridge_queries());
                 }
                 if opened && kind == PictureKind::StationWalk {
                     let mut queries = Vec::new();
@@ -11231,6 +11254,7 @@ fn pane_feed(content: PaneContent) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     mod bars_and_desks;
+    mod bridge_asks;
     mod chat_chips;
     mod picture_clicks;
     mod sticky_prefill;
