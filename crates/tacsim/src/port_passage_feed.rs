@@ -19,7 +19,6 @@ use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::client_sync::decode_closed_params;
 use crate::port::board::{label_of, money};
 use crate::port::bulletin;
 use crate::port::chart::{CHART_RATE_LIMITED, ChartRateLimiter, PLAN_WINDOW_DAYS};
@@ -39,6 +38,7 @@ use crate::port_feed_wire::{
 };
 use crate::space::duty;
 use crate::store::TacsimStore;
+use mush_core::panel_wire::decode_closed_params;
 
 /// The feed's name.
 pub const PORT_PASSAGE_FEED: &str = "port.passage";

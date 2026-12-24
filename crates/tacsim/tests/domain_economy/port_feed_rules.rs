@@ -1227,7 +1227,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 31] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 32] = [
     (
         "port.trade/simulator_history/matches/can_replay",
         "tacsim/tests/domain_arena/cockpit.rs",
