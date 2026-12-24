@@ -15982,6 +15982,11 @@ fn publish_revision(rig: &mut Rig, who: ObjId, name: &str, source: &str) -> (u64
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         if let Some(found) = saved(rig) {
+            // The space tick runs each second and the port's each fifth, so the count of the turns
+            // also says which of the two is due first in the step after them. With the port's first,
+            // one step of six hours launched a ship and brought her to a cluster near the port. A
+            // [`fire`] has both due, and then each begins its period anew.
+            let _ = fire_quietly(rig);
             return found;
         }
         assert!(
