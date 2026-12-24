@@ -61,7 +61,7 @@ pub const BAY_HELP: &str = "+bay <hull> quotes the work on a hull where it stand
     <hull> sells her bale's unused kilograms back to the workshop at the reference, the same \
     way. A ship docked at a port with a workshop is her own bay: +bay <ship> quotes \
     her space magazines too, and +bay/order <ship>=rearm loads them with torpedoes, spinal \
-    rounds and point-defense boxes from her hold, buying what her hold lacks from the \
+    rounds, point-defense boxes and decoy canisters from her hold, buying what her hold lacks from the \
     workshop's stores at the goods' price, in whole units (a box is 500 rounds).";
 
 /// **The first free lot of the part `good` in the carrier's hold that serves `hull`** (doc 39
