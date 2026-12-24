@@ -78,8 +78,15 @@ namespace TacSim.Tests
             PressRefit();
             PressRefit();
             CollectionAssert.AreEqual(new[] { RefitProspector }, _sent);
+            Assert.IsFalse(Desk.YardActForTests(RefitProspector).interactable, "until the ship was read again");
             Follow();
             CollectionAssert.AreEqual(new[] { HullsAsk }, _server.Asked.Where(ask => ask.StartsWith("port.fleet")));
+
+            // The answer shows no refit, so the game refused it. The player can try again.
+            Assert.IsTrue(Desk.YardActForTests(RefitProspector).interactable);
+            PressRefit();
+            PressRefit();
+            CollectionAssert.AreEqual(new[] { RefitProspector, RefitProspector }, _sent);
         }
 
         [Test]

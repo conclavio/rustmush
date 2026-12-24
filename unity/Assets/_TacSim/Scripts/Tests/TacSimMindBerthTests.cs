@@ -62,6 +62,10 @@ namespace TacSim.Tests
             PressBay(seal);
             PressBay(seal);
             CollectionAssert.AreEqual(new[] { seal }, _sent);
+            Follow();
+            PressBay(seal);
+            PressBay(seal);
+            CollectionAssert.AreEqual(new[] { seal, seal }, _sent, "it can go out again when the ship was read again");
         }
 
         [Test]

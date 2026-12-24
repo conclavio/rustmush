@@ -5380,7 +5380,10 @@ namespace TacSim.UI
             if (shop) _sentRegister.Settle(_registerFeed.View("end_user"));
             bool advisor = Fresh(_advisorJobsFeed, "board", "advisor board") | Fresh(_advisorJobsFeed, "crew", "advisor crew") | Fresh(_passengersFeed, "passengers", "advisor passengers");
             if (advisor) _sentStacked.Settle(_advisorJobsFeed.View("board"));
-            if (prices || books || bench || bay || works || shop || advisor) RefreshIndustryCards();
+            bool mind = Fresh(_hullsFeed, TacSimMindBerth.Section, "mind"), yard = Fresh(_yardFeed, TacSimMindBerth.Section, "yard");
+            if (mind) _sentMind.Settle(_hullsFeed.View(TacSimMindBerth.Section));
+            if (yard) _sentRefit.Settle(_yardFeed.View(TacSimMindBerth.Section));
+            if (prices || books || bench || bay || works || shop || advisor || mind || yard) RefreshIndustryCards();
             bool jobs = false;
             foreach (var (feed, section, sent) in JobSections)
             {
