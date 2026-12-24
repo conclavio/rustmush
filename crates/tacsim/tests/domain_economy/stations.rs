@@ -2375,23 +2375,25 @@ fn before_the_windows() -> Vec<Pack> {
 /// that it was, and the four things in the view can be looked at.
 #[test]
 fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
-    let mut tw = TestWorld::with_modules(support::roster_booting(config(), before_the_windows()));
+    // The production roster, with the packs of before in its content module.
+    let mut roster = production_roster_with_starter(config());
+    roster.pop();
+    roster.extend(support::roster_booting(config(), before_the_windows()).pop());
+    let mut tw = TestWorld::with_modules(roster);
     let gallery = obj(&tw, STICKNEY_PACK, "room.p12_observation");
     let visitor = tw.spawn_player("Visitor");
     tw.world_mut().move_to(visitor, gallery).expect("placed");
-    let made = |tw: &TestWorld| -> Vec<(String, Vec<(String, Option<ObjId>)>)> {
+    // Every entry of the eleven packs and the object it made, the windows apart.
+    let made = |tw: &TestWorld| -> Vec<(String, Option<ObjId>)> {
         BEFORE_THE_WINDOWS
             .iter()
-            .map(|(pack, ..)| {
+            .flat_map(|(pack, ..)| {
                 let latch = content(tw).latches.applied(&id(pack)).expect("latched");
-                let entries = latch.entries().iter();
-                (
-                    (*pack).to_string(),
-                    entries
-                        .filter(|(entry, _)| !STICKNEY_WINDOWS.contains(&entry.as_str()))
-                        .map(|(entry, applied)| (entry.to_string(), applied.object()))
-                        .collect(),
-                )
+                latch
+                    .entries()
+                    .iter()
+                    .filter(|(entry, _)| !STICKNEY_WINDOWS.contains(&entry.as_str()))
+                    .map(move |(entry, applied)| (format!("{pack} {entry}"), applied.object()))
             })
             .collect()
     };

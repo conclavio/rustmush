@@ -4348,6 +4348,50 @@ fn ceres_v2() -> mush_content::Pack {
     );
     pack
 }
+/// The version before B-570 of Stickney Yards and of the packs that the star needs from it: the
+/// observation gallery without its windows. Any other pack as it is.
+fn before_the_windows(pack: mush_content::Pack) -> mush_content::Pack {
+    let stickney = tacsim::definitions::content::STICKNEY_PACK;
+    let (pack, version, digest) = match pack.manifest().id().as_str() {
+        id if id == stickney => {
+            let mut doc: serde_json::Value =
+                serde_json::from_str(tacsim::definitions::content::STICKNEY_JSON).unwrap();
+            let entries = doc["entries"].as_object_mut().unwrap();
+            for window in ["feature.window_p12_east", "feature.window_p12_west"] {
+                entries.remove(window).unwrap();
+            }
+            let digest = "43fc3279b531a93eb1479371549bfdc1270216dc6a6ebdaba56043c5009daafd";
+            (resigned(doc), 4, digest)
+        }
+        tacsim::definitions::content::CAST_STICKNEY_PACK => {
+            let digest = "6ec16c00e8ae9d8e38c27b869880501b7e3ef2426a21392423eb1eed0137b1ce";
+            (pack, 1, digest)
+        }
+        "neighborhood.phobos_exchange" => {
+            let digest = "c186a5bc336ed6572d54e6caf47d471b0bb7081c745152fb270b55137d220b70";
+            (pack, 1, digest)
+        }
+        _ => return pack,
+    };
+    let old = pack
+        .raised(version, |pin| (pin.id.as_str() == stickney).then_some(4))
+        .unwrap();
+    assert_eq!(old.manifest().digest().to_hex(), digest);
+    old
+}
+/// The shipped relay and the two neighborhoods that moved to a new version with it (B-570).
+fn relay_with_its_gallery() -> Vec<mush_content::Pack> {
+    let mut packs = tacsim::relay_content::packs().unwrap();
+    packs.retain(|p| {
+        matches!(
+            p.manifest().id().as_str(),
+            "neighborhood.phobos_exchange" | "tacsim.relay.luna_ceres"
+        )
+    });
+    let stickney = tacsim::definitions::content::STICKNEY_JSON;
+    packs.insert(0, mush_content::load_pack(stickney).unwrap());
+    packs
+}
 /// Published relay v4: lane v15 and Ceres v2, with the same full star.
 fn relay_v4() -> mush_content::Pack {
     let mut relay: serde_json::Value = serde_json::from_str(tacsim::relay_content::JSON).unwrap();
@@ -4357,6 +4401,10 @@ fn relay_v4() -> mush_content::Pack {
             requirement["version"] = 15.into();
         } else if requirement["id"] == tacsim::definitions::content::CERES_PACK {
             requirement["version"] = 2.into();
+        } else if requirement["id"] == tacsim::definitions::content::STICKNEY_PACK {
+            requirement["version"] = 4.into();
+        } else if requirement["id"] == "neighborhood.phobos_exchange" {
+            requirement["version"] = 1.into();
         }
     }
     let pack = resigned(relay);
@@ -4428,6 +4476,10 @@ fn relay_v2() -> mush_content::Pack {
             requirement["version"] = 13.into();
         } else if requirement["id"] == tacsim::definitions::content::CERES_PACK {
             requirement["version"] = 2.into();
+        } else if requirement["id"] == tacsim::definitions::content::STICKNEY_PACK {
+            requirement["version"] = 4.into();
+        } else if requirement["id"] == "neighborhood.phobos_exchange" {
+            requirement["version"] = 1.into();
         }
     }
     let pack = resigned(relay);
@@ -4465,7 +4517,7 @@ impl Rig {
                 tacsim::definitions::content::LANE_PACK => *pack = lane_v13(),
                 tacsim::definitions::content::CERES_PACK => *pack = ceres_v2(),
                 "tacsim.relay.luna_ceres" => *pack = relay_v2(),
-                _ => {}
+                _ => *pack = before_the_windows(pack.clone()),
             }
         }
         rig.apply_content(packs).await;
@@ -4566,10 +4618,7 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
     );
 
     // The operator's apply of the shipped seed latches v15 and changes nothing else.
-    rig.apply_content(vec![
-        mush_content::load_pack(tacsim::relay_content::JSON).unwrap(),
-    ])
-    .await;
+    rig.apply_content(relay_with_its_gallery()).await;
     assert_eq!(rig.latched(relay), Some(47));
     assert_eq!(rig.registry(), original);
     rig.flush().await;
@@ -4731,7 +4780,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
             // Doc 32 cut CF.6c: relay v4 requires the lane it was published against.
             tacsim::definitions::content::LANE_PACK => *pack = lane_v15(),
             "tacsim.relay.luna_ceres" => *pack = relay_v4(),
-            _ => {}
+            _ => *pack = before_the_windows(pack.clone()),
         }
     }
     rig.apply_content(packs).await;
@@ -4777,9 +4826,9 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     // IN.5: lane v24, relay v15; doc 41 cut RS.6a: lane v28, relay v19).
     rig.apply_content(vec![
         mush_content::load_pack(tacsim::definitions::content::LANE_JSON).unwrap(),
-        mush_content::load_pack(tacsim::relay_content::JSON).unwrap(),
     ])
     .await;
+    rig.apply_content(relay_with_its_gallery()).await;
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
         (Some(4), Some(47))
