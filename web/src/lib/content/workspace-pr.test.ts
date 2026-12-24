@@ -550,6 +550,19 @@ describe("Content Studio multi-file workspace & PR coordinator", () => {
     expect(ws.get("a")).toMatchObject({ currentDoc: { n: 3 }, checked: true, digest: "new" });
   });
 
+  it("keeps the file name of a design, which the server's guess would take from a shipped unit (B-163)", () => {
+    const ws = new ContentWorkspace();
+    const doc = { manifest: { id: "x", version: 1 }, entries: {} };
+    for (const [id, repoPath] of [
+      ["tacsim.pack.design.heavy_mk1", "units/design_heavy_mk1.json"],
+      ["tacsim.pack.gate", "units/gate_new.json"],
+    ] as const) {
+      ws.stageEdit(id, repoPath, null, doc);
+      ws.markChecked(id, `units/${id.split(".").pop()}.json`, doc, "d", [], []);
+    }
+    expect(ws.list().map((f) => f.repoPath)).toEqual(["units/design_heavy_mk1.json", "units/gate.json"]);
+  });
+
   it("takes the signature away when a publish raised the version", () => {
     const ws = new ContentWorkspace();
     const doc = (version: number, digest: string): JsonValue => ({ manifest: { id: "a", version, digest }, entries: {} });

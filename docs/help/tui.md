@@ -201,14 +201,22 @@ On the World Affairs desk:
   Staff see the scene of the room they stand in. If they come after its end,
   they read it with `+scene`.
 
-On the Squad desk, **Quarters & Relay** has the relays you know of and what a
-message costs (`help relay`), and **Travel & Cmd** the orders and reports you
-sent or got. Enter on one that waits for you acknowledges it.
+On the Squad desk:
 
-Paying and acknowledging take a second Enter: the first one says what the
-second will do. Where you cannot do it, the reason stands in its place. What
-other people wrote in an order or a ticket is only shown, whatever it looks
-like. "unknown" means that the game did not say, not that there is none.
+- **Log & Law**: the receipts of your private sales of restricted goods, and
+  your character notes. Enter on a receipt reports the other side (`help law`).
+  The first Enter shows what that costs you. Enter on a note puts it in the
+  box, where you change and send it. The row below it deletes the note.
+- **Quarters & Relay**: the relays you know of and what a message costs
+  (`help relay`).
+- **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
+  waits for you acknowledges it.
+
+Paying, acknowledging, reporting and deleting take a second Enter: the first
+one says what the second will do. Where you cannot do it, the reason stands in
+its place. What other people wrote in an order, a ticket or a note is only
+shown, whatever it looks like. "unknown" means that the game did not say, not
+that there is none.
 
 ## The palette
 

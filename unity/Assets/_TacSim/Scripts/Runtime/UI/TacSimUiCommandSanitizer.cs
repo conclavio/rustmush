@@ -69,7 +69,6 @@ namespace TacSim.UI
                 case "+coop/statement":
                 case "+locker":
                 case "+operation":
-                case "+notes":
                 case "+stations":
                 case "+enduser":
                 case "+enduser/show":
@@ -122,7 +121,6 @@ namespace TacSim.UI
                 case "+survey":
                 case "+passage":
                 case "+party":
-                case "+law":
                 case "+home":
                 case "+guest":
                 case "+focus":

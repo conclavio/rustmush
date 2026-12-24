@@ -163,7 +163,7 @@ namespace TacSim.Tests
                     TacSimReleaseDossierModel.ParseReleaseDossierManifest(text), TacSimReleaseDossierModel.ToSnapshot(clean)).VerdictTransition);
             }
 
-            var neutral = TacSimReleaseDossierModel.CompareReleaseDossiers(clean, clean);
+            var neutral = TacSimReleaseDossierModel.CompareReleaseDossiers(TacSimReleaseDossierModel.ToSnapshot(clean), TacSimReleaseDossierModel.ToSnapshot(clean));
             Assert.IsFalse(neutral.HasChanges);
             Assert.AreEqual("neutral", neutral.RevisionVerdict);
         }

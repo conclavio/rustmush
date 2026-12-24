@@ -46,6 +46,7 @@ import {
   RoomBoundNavWalker,
   tryFindContainingCompartment,
   tryFindContainingRoomWithHysteresis,
+  windowsOfRoom,
   worldToAtlas2D,
   type AtlasExitDef,
   type AtlasNeighborhoodPack,
@@ -54,6 +55,7 @@ import {
   type DockedHullSummary,
   type HorizontalDoorDef,
   type RectXZ,
+  type RoomWindow,
   type ShipCompartmentDef,
   type ShipUnitTemplate,
   type VerticalDoorDef,
@@ -890,6 +892,36 @@ interface SharedPbrTextures {
 let cachedTextures: SharedPbrTextures | null = null;
 const sharedBaseTextures = new Set<THREE.Texture>();
 
+/** Mars for the windows of a station: rust, dark plains and two white caps, without a seam. */
+function buildMarsMap(): THREE.DataTexture {
+  const W = 256;
+  const H = 128;
+  const px = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) {
+    const lat = Math.abs(y / (H - 1) - 0.5) * 2;
+    for (let x = 0; x < W; x++) {
+      const u = (x / W) * Math.PI * 2;
+      const v = (y / H) * Math.PI;
+      const wave = Math.sin(3 * u + 4 * Math.sin(2 * v)) + 0.7 * Math.sin(5 * u - 7 * v) + 0.5 * Math.sin(11 * u + 9 * v) + 0.3 * Math.sin(23 * u - 17 * v);
+      const dark = Math.max(0, wave - 0.5) * 0.24 * (1 - lat);
+      const cap = lat > 0.9 + 0.02 * wave ? 1 : 0;
+      const shade = 1 + 0.05 * wave - dark;
+      const i = (y * W + x) * 4;
+      px[i] = cap ? 236 : Math.min(255, 186 * shade);
+      px[i + 1] = cap ? 230 : Math.min(255, 98 * shade);
+      px[i + 2] = cap ? 224 : Math.min(255, 60 * shade);
+      px[i + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(px, W, H, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function getOrBuildProceduralTextures(): SharedPbrTextures {
   if (cachedTextures) return cachedTextures;
 
@@ -1301,6 +1333,8 @@ export class TacsimStage3D {
 
   private cradleSignSprites: Array<{ sprite: THREE.Sprite; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }> = [];
   private cradleHullGroups: THREE.Group[] = [];
+  /** The planets outside the windows of the station. */
+  private viewPlanets: THREE.Mesh[] = [];
   private airlockBoardWi: WorldInteractable3D | null = null;
   private airlockLeaveWi: WorldInteractable3D | null = null;
 
@@ -2567,6 +2601,7 @@ export class TacsimStage3D {
     }
     this.cradleSignSprites = [];
     this.cradleHullGroups = [];
+    this.viewPlanets = [];
     this.airlockBoardWi = null;
 
     const center = getPackBoundsCenter2D(pack);
@@ -2715,17 +2750,29 @@ export class TacsimStage3D {
     );
     const wallTop = floorAbove ? height - 0.05 : height;
 
-    // North wall (maxY -> roomMinZ) & South wall (minY -> roomMaxZ)
-    this.buildHorizontalWall(room, room.maxY, elev, wallTop, wallMat, hDoors);
+    // The berth gallery of any port has one window along its whole south wall. Every other room has those of its pack.
+    const viewWindows = windowsOfRoom(pack, room, wallTop);
+    const windows = [...viewWindows];
     if (isGallery) {
-      this.buildGalleryViewportWall(room, elev, height);
-    } else {
-      this.buildHorizontalWall(room, room.minY, elev, wallTop, wallMat, hDoors);
+      windows.push({
+        alongX: true, wall: room.minY, inward: 1, from: room.minX, to: room.maxX, bottom: 0.84, top: height - 0.64,
+      });
+      this.buildGalleryAirlock(room, elev);
+    }
+    for (const win of windows) this.buildWindow(win, elev, wallTop);
+    // One view behind each wall that has a window.
+    for (const side of ["n", "s", "w", "e"]) {
+      const wall = viewWindows.filter((w) => (w.alongX ? (w.inward < 0 ? "n" : "s") : w.inward < 0 ? "e" : "w") === side);
+      if (wall.length > 0) this.buildWindowView(wall, elev, pack.packId);
     }
 
+    // North wall (maxY -> roomMinZ) & South wall (minY -> roomMaxZ)
+    this.buildHorizontalWall(room, room.maxY, elev, wallTop, wallMat, hDoors, windows);
+    this.buildHorizontalWall(room, room.minY, elev, wallTop, wallMat, hDoors, windows);
+
     // West wall (minX) & East wall (maxX)
-    this.buildVerticalWall(room, room.minX, elev, wallTop, wallMat, vDoors);
-    this.buildVerticalWall(room, room.maxX, elev, wallTop, wallMat, vDoors);
+    this.buildVerticalWall(room, room.minX, elev, wallTop, wallMat, vDoors, windows);
+    this.buildVerticalWall(room, room.maxX, elev, wallTop, wallMat, vDoors, windows);
 
     // Recessed ceiling luminaire + room point light
     const lightHex = room.lighting === "warm" ? 0xffd2a0 : isGallery ? 0xaad8ff : 0xdbeeff;
@@ -2739,23 +2786,42 @@ export class TacsimStage3D {
     this.stationRoot.add(pt);
     this.roomLights.set(room.entryId, pt);
 
-    // Diegetic Room Status Board on North wall (roomMinZ), facing South (+Z, yaw=0) into the room
+    // Diegetic Room Status Board on North wall (roomMinZ), facing South (+Z, yaw=0) into the room. Where the north
+    // wall is glass it hangs on the south wall and faces north.
     const boardX = cx;
-    const hasNorthDoorCenter = hDoors.some(
-      (hd) => hd.floor === room.floorIndex && Math.abs(hd.yWall - room.maxY) < 0.3 && Math.abs(hd.centerX + this.originOffsetX - boardX) < 3.5,
+    const northIsGlass = viewWindows.some((w) => w.alongX && w.inward < 0);
+    const boardWallY = northIsGlass ? room.minY : room.maxY;
+    const hasBoardDoorCenter = hDoors.some(
+      (hd) => hd.floor === room.floorIndex && Math.abs(hd.yWall - boardWallY) < 0.3 && Math.abs(hd.centerX + this.originOffsetX - boardX) < 3.5,
     );
-    const placedBoardX = hasNorthDoorCenter ? cx - Math.min(6, w * 0.28) : cx;
+    const placedBoardX = hasBoardDoorCenter ? cx - Math.min(6, w * 0.28) : cx;
     this.buildDiegeticWallSign(
       this.stationRoot,
       `${room.name.toUpperCase()}\n${room.shortDesc}`,
-      new THREE.Vector3(placedBoardX, elev + 2.35, roomMinZ + 0.16),
-      0,
+      new THREE.Vector3(placedBoardX, elev + 2.35, northIsGlass ? roomMaxZ - 0.16 : roomMinZ + 0.16),
+      northIsGlass ? Math.PI : 0,
       3.8,
       1.35,
     );
 
-    // Detail plaques (>= 3.6m spacing)
+    // The details of a room with a view are what can be seen through its windows: a label at the glass for each.
     const detailKeys = Object.keys(room.details);
+    if (viewWindows.length > 0) {
+      const glass = viewWindows.reduce((sum, w) => sum + w.to - w.from, 0);
+      detailKeys.forEach((kw, idx) => {
+        let left = (glass * (idx + 0.5)) / detailKeys.length;
+        const w = viewWindows.find((o) => {
+          if (left <= o.to - o.from) return true;
+          left -= o.to - o.from;
+          return false;
+        });
+        if (!w) return;
+        this.buildObservationPlaque(this.stationRoot, kw, room.details[kw] ?? "", this.atWindow(w, w.from + left, elev, 0.45), false, true);
+      });
+      return;
+    }
+
+    // Detail plaques (>= 3.6m spacing)
     detailKeys.slice(0, 4).forEach((kw, idx) => {
       const px = room.minX + 3.2 + idx * 4.0;
       if (px > room.maxX - 2.5) return;
@@ -2771,7 +2837,9 @@ export class TacsimStage3D {
     height: number,
     mat: THREE.Material,
     hDoors: HorizontalDoorDef[],
+    windows: RoomWindow[],
   ): void {
+    const doorHalfW = 1.65;
     const doors = hDoors
       .filter(
         (d) =>
@@ -2780,32 +2848,32 @@ export class TacsimStage3D {
           d.centerX > room.minX + 1 &&
           d.centerX < room.maxX - 1,
       )
-      .map((d) => d.centerX)
-      .sort((a, b) => a - b);
+      .map((d) => ({ from: d.centerX - doorHalfW, to: d.centerX + doorHalfW, door: true }));
+    const openings = [...doors, ...windows.filter((w) => w.alongX && w.wall === yAtlas).map((w) => ({ ...w, door: false }))]
+      .sort((a, b) => a.from - b.from);
 
-    const doorHalfW = 1.65;
     const doorH = Math.min(2.9, height - 0.4);
     const wz = this.atlasZ(yAtlas);
     let curX = room.minX;
 
-    for (const dx of doors) {
-      const segEnd = dx - doorHalfW;
+    for (const gap of openings) {
+      const segEnd = gap.from;
       if (segEnd - curX > 0.2) {
         const sw = segEnd - curX;
         const scx = (curX + segEnd) * 0.5 + this.originOffsetX;
         this.addBox(this.stationRoot, new THREE.Vector3(scx, elev + height * 0.5, wz), new THREE.Vector3(sw, height, 0.26), mat, true);
       }
-      if (height - doorH > 0.2) {
+      if (gap.door && height - doorH > 0.2) {
         const lh = height - doorH;
         this.addBox(
           this.stationRoot,
-          new THREE.Vector3(dx + this.originOffsetX, elev + doorH + lh * 0.5, wz),
+          new THREE.Vector3((gap.from + gap.to) * 0.5 + this.originOffsetX, elev + doorH + lh * 0.5, wz),
           new THREE.Vector3(doorHalfW * 2, lh, 0.26),
           mat,
           false,
         );
       }
-      curX = dx + doorHalfW;
+      curX = gap.to;
     }
 
     if (room.maxX - curX > 0.2) {
@@ -2822,7 +2890,9 @@ export class TacsimStage3D {
     height: number,
     mat: THREE.Material,
     vDoors: VerticalDoorDef[],
+    windows: RoomWindow[],
   ): void {
+    const doorHalfW = 1.65;
     const doors = vDoors
       .filter(
         (d) =>
@@ -2831,32 +2901,32 @@ export class TacsimStage3D {
           d.centerY > room.minY + 1 &&
           d.centerY < room.maxY - 1,
       )
-      .map((d) => d.centerY)
-      .sort((a, b) => a - b);
+      .map((d) => ({ from: d.centerY - doorHalfW, to: d.centerY + doorHalfW, door: true }));
+    const openings = [...doors, ...windows.filter((w) => !w.alongX && w.wall === xAtlas).map((w) => ({ ...w, door: false }))]
+      .sort((a, b) => a.from - b.from);
 
-    const doorHalfW = 1.65;
     const doorH = Math.min(2.9, height - 0.4);
     const wx = xAtlas + this.originOffsetX;
     let curY = room.minY;
 
-    for (const dy of doors) {
-      const segEnd = dy - doorHalfW;
+    for (const gap of openings) {
+      const segEnd = gap.from;
       if (segEnd - curY > 0.2) {
         const sd = segEnd - curY;
         const scz = this.atlasZ((curY + segEnd) * 0.5);
         this.addBox(this.stationRoot, new THREE.Vector3(wx, elev + height * 0.5, scz), new THREE.Vector3(0.26, height, sd), mat, true);
       }
-      if (height - doorH > 0.2) {
+      if (gap.door && height - doorH > 0.2) {
         const lh = height - doorH;
         this.addBox(
           this.stationRoot,
-          new THREE.Vector3(wx, elev + doorH + lh * 0.5, this.atlasZ(dy)),
+          new THREE.Vector3(wx, elev + doorH + lh * 0.5, this.atlasZ((gap.from + gap.to) * 0.5)),
           new THREE.Vector3(0.26, lh, doorHalfW * 2),
           mat,
           false,
         );
       }
-      curY = dy + doorHalfW;
+      curY = gap.to;
     }
 
     if (room.maxY - curY > 0.2) {
@@ -2866,10 +2936,18 @@ export class TacsimStage3D {
     }
   }
 
-  private buildGalleryViewportWall(room: AtlasRoomDef, elev: number, height: number): void {
-    const w = room.maxX - room.minX;
-    const cx = (room.minX + room.maxX) * 0.5 + this.originOffsetX;
-    const wz = this.atlasZ(room.minY);
+  /** A point `inM` metres into the room from the wall of the window, or outside it if negative. */
+  private atWindow(w: RoomWindow, along: number, y: number, inM: number): THREE.Vector3 {
+    const across = w.wall + w.inward * inM;
+    return w.alongX ? this.atlasToWorld(along, y, across) : this.atlasToWorld(across, y, along);
+  }
+
+  /** Framed glass with its sill, lintel and the guardrail inside. */
+  private buildWindow(w: RoomWindow, elev: number, wallTop: number): void {
+    const span = w.to - w.from;
+    const mid = (w.from + w.to) * 0.5;
+    const size = (length: number, height: number, depth: number) =>
+      w.alongX ? new THREE.Vector3(length, height, depth) : new THREE.Vector3(depth, height, length);
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x2c3644, roughness: 0.45, metalness: 0.65 });
     const railMat = new THREE.MeshStandardMaterial({ color: 0x8090a4, roughness: 0.35, metalness: 0.78 });
     const glassMat = new THREE.MeshPhysicalMaterial({
@@ -2880,19 +2958,85 @@ export class TacsimStage3D {
       metalness: 0.05,
     });
 
-    this.addBox(this.stationRoot, new THREE.Vector3(cx, elev + 0.42, wz), new THREE.Vector3(w, 0.84, 0.28), frameMat, true);
-    this.addBox(this.stationRoot, new THREE.Vector3(cx, elev + height - 0.32, wz), new THREE.Vector3(w, 0.64, 0.28), frameMat, false);
-    this.addBox(this.stationRoot, new THREE.Vector3(cx, elev + height * 0.5, wz), new THREE.Vector3(w, height - 1.4, 0.08), glassMat, true);
-
-    // Brushed-steel stanchion handrail inside the gallery (North of South viewport wall -> -Z)
-    const railZ = this.atlasZ(room.minY + 0.85);
-    this.addBox(this.stationRoot, new THREE.Vector3(cx, elev + 1.02, railZ), new THREE.Vector3(w - 2.0, 0.06, 0.06), railMat, false);
-    const stanchions = Math.max(4, Math.floor(w / 6));
-    for (let i = 0; i <= stanchions; i++) {
-      const sx = room.minX + 1.0 + ((w - 2.0) * i) / stanchions + this.originOffsetX;
-      this.addBox(this.stationRoot, new THREE.Vector3(sx, elev + 0.51, railZ), new THREE.Vector3(0.05, 1.02, 0.05), railMat, false);
+    if (w.bottom > 0.05) {
+      this.addBox(this.stationRoot, this.atWindow(w, mid, elev + w.bottom * 0.5, 0), size(span, w.bottom, 0.28), frameMat, true);
     }
+    if (wallTop - w.top > 0.05) {
+      this.addBox(this.stationRoot, this.atWindow(w, mid, elev + (w.top + wallTop) * 0.5, 0), size(span, wallTop - w.top, 0.28), frameMat, false);
+    }
+    this.addBox(this.stationRoot, this.atWindow(w, mid, elev + (w.bottom + w.top) * 0.5, 0), size(span, w.top - w.bottom, 0.08), glassMat, true);
 
+    // Brushed-steel stanchion handrail inside the room
+    this.addBox(this.stationRoot, this.atWindow(w, mid, elev + 1.02, 0.85), size(Math.max(0.5, span - 2.0), 0.06, 0.06), railMat, false);
+    const stanchions = Math.max(4, Math.floor(span / 6));
+    for (let i = 0; i <= stanchions; i++) {
+      const at = w.from + 1.0 + (Math.max(0.5, span - 2.0) * i) / stanchions;
+      this.addBox(this.stationRoot, this.atWindow(w, at, elev + 0.51, 0.85), size(0.05, 1.02, 0.05), railMat, false);
+    }
+  }
+
+  /**
+   * What lies outside the windows of one wall: the crater floor, four cradles in two rows, the stars and the planet of the
+   * port. The planet fills 42 degrees, as Mars does from Phobos.
+   */
+  private buildWindowView(wall: RoomWindow[], elev: number, packId: string): void {
+    const w = wall[0]!;
+    const mid = wall.reduce((sum, o) => sum + (o.from + o.to) * 0.5, 0) / wall.length;
+    const view = new THREE.Group();
+    view.name = "WindowView";
+    this.stationRoot.add(view);
+
+    const ground = elev - 7.5;
+    const flat = (color: number) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, metalness: 0.05, fog: false });
+    const gantryMat = flat(0x46505c);
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xffdca0, fog: false });
+    this.addBox(
+      view,
+      this.atWindow(w, mid, ground - 0.5, -61),
+      w.alongX ? new THREE.Vector3(240, 1, 120) : new THREE.Vector3(120, 1, 240),
+      flat(0x3a342e),
+      false,
+    );
+    for (let i = 0; i < 4; i++) {
+      const outM = i < 2 ? 32 : 66;
+      const at = mid + (i % 2 === 0 ? -1 : 1) * outM * 0.55;
+      const gantry = this.buildCradleGantry(gantryMat);
+      gantry.position.copy(this.atWindow(w, at, ground + 2.9, -outM));
+      if (!w.alongX) gantry.rotation.y = Math.PI * 0.5;
+      view.add(gantry);
+      this.addBox(view, this.atWindow(w, at, ground + 8, -outM + 8), new THREE.Vector3(0.5, 0.5, 0.5), lampMat, false);
+    }
+    view.add(
+      this.buildStars(1.2, false, (i) =>
+        this.atWindow(w, mid - 300 + ((i * 53) % 180) * 3.34, elev - 40 + ((i * 29) % 52) * 4.4, -290 - ((i * 41) % 40)),
+      ),
+    );
+
+    // The same worlds as the bridge of the Unity client: Mars over its two moons, gray rock elsewhere.
+    const isMars = /stickney|phobos|deimos|voltaire|mars/.test(packId);
+    const map = isMars ? buildMarsMap() : null;
+    const color = isMars ? 0xffffff : 0x5c5852;
+    // The lamps of the station do not light it, so most of its light is its own.
+    const planet = new THREE.Mesh(
+      new THREE.SphereGeometry(75, 48, 32),
+      new THREE.MeshStandardMaterial({
+        color,
+        map,
+        emissive: color,
+        emissiveMap: map,
+        emissiveIntensity: 0.6,
+        roughness: 0.95,
+        metalness: 0,
+        fog: false,
+      }),
+    );
+    planet.name = "WindowViewPlanet";
+    planet.position.copy(this.atWindow(w, mid, elev + 32, -200));
+    view.add(planet);
+    this.viewPlanets.push(planet);
+  }
+
+  private buildGalleryAirlock(room: AtlasRoomDef, elev: number): void {
     // Berth Gallery Airlock Boarding Hatch (`+ship/board`), inside the gallery
     const airlockPos = new THREE.Vector3(room.minX + 8 + this.originOffsetX, elev + 1.35, this.atlasZ(room.minY + 0.25));
     const hatchMat = new THREE.MeshStandardMaterial({ color: 0x22553a, emissive: 0x22cc66, emissiveIntensity: 0.8 });
@@ -2927,16 +3071,9 @@ export class TacsimStage3D {
     const trimMat = new THREE.MeshStandardMaterial({ color: 0x3b4858, roughness: 0.42, metalness: 0.62 });
 
     // Exterior starfield outside the South gallery viewport (+Z)
-    const starGeo = new THREE.BufferGeometry();
-    const starPts = new Float32Array(180 * 3);
-    for (let i = 0; i < 180; i++) {
-      starPts[i * 3] = ((i * 53) % 180) - 90;
-      starPts[i * 3 + 1] = elev - 18 + ((i * 29) % 52);
-      starPts[i * 3 + 2] = wz + 26 + ((i * 41) % 95);
-    }
-    starGeo.setAttribute("position", new THREE.BufferAttribute(starPts, 3));
-    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xd8ecff, size: 0.35 }));
-    this.stationRoot.add(stars);
+    this.stationRoot.add(
+      this.buildStars(0.35, true, (i) => new THREE.Vector3(((i * 53) % 180) - 90, elev - 18 + ((i * 29) % 52), wz + 26 + ((i * 41) % 95))),
+    );
 
     const cradleCount = 4;
     const span = gallery.maxX - gallery.minX;
@@ -2945,10 +3082,9 @@ export class TacsimStage3D {
       const cz = wz + 17;
 
       // Shipyard Cradle Gantry & Docking Boom (South of gallery viewport, +Z)
-      this.addBox(this.stationRoot, new THREE.Vector3(cx, elev - 2.6, cz), new THREE.Vector3(10.5, 0.55, 22), gantryMat, false);
-      this.addBox(this.stationRoot, new THREE.Vector3(cx - 5.1, elev + 1.2, cz), new THREE.Vector3(0.45, 7.6, 0.45), gantryMat, false);
-      this.addBox(this.stationRoot, new THREE.Vector3(cx + 5.1, elev + 1.2, cz), new THREE.Vector3(0.45, 7.6, 0.45), gantryMat, false);
-      this.addBox(this.stationRoot, new THREE.Vector3(cx, elev + 4.9, cz), new THREE.Vector3(10.6, 0.45, 0.45), gantryMat, false);
+      const gantry = this.buildCradleGantry(gantryMat);
+      gantry.position.set(cx, elev, cz);
+      this.stationRoot.add(gantry);
       this.addBox(this.stationRoot, new THREE.Vector3(cx, elev + 1.5, wz + 6.5), new THREE.Vector3(1.1, 1.1, 12.5), trimMat, false);
 
       const spot = new THREE.PointLight(0x99ccff, 2.4, 28, 1.2);
@@ -2967,6 +3103,20 @@ export class TacsimStage3D {
       this.stationRoot.add(sign.sprite);
       this.cradleSignSprites.push(sign);
     }
+  }
+
+  private buildStars(size: number, fog: boolean, place: (i: number) => THREE.Vector3): THREE.Points {
+    const geo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 180 }, (_, i) => place(i)));
+    return new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xd8ecff, size, fog }));
+  }
+
+  private buildCradleGantry(mat: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    this.addBox(g, new THREE.Vector3(0, -2.6, 0), new THREE.Vector3(10.5, 0.55, 22), mat, false);
+    this.addBox(g, new THREE.Vector3(-5.1, 1.2, 0), new THREE.Vector3(0.45, 7.6, 0.45), mat, false);
+    this.addBox(g, new THREE.Vector3(5.1, 1.2, 0), new THREE.Vector3(0.45, 7.6, 0.45), mat, false);
+    this.addBox(g, new THREE.Vector3(0, 4.9, 0), new THREE.Vector3(10.6, 0.45, 0.45), mat, false);
+    return g;
   }
 
   private buildSculptedDrayHull(hullMat: THREE.Material, trimMat: THREE.Material): THREE.Group {
@@ -4401,11 +4551,17 @@ export class TacsimStage3D {
     bodyText: string,
     floorPos: THREE.Vector3,
     isShip: boolean,
+    atGlass = false,
   ): void {
-    const postMat = new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.5, metalness: 0.62 });
-    const scrMat = new THREE.MeshStandardMaterial({ color: 0x164a68, emissive: 0x2899cc, emissiveIntensity: 0.9 });
-    const ped = this.addBox(parent, floorPos.clone().add(new THREE.Vector3(0, 0.48, 0)), new THREE.Vector3(0.24, 0.96, 0.24), postMat, false);
-    const scr = this.addBox(parent, floorPos.clone().add(new THREE.Vector3(0, 1.0, 0)), new THREE.Vector3(0.68, 0.12, 0.44), scrMat, false);
+    const stand: THREE.Object3D[] = [];
+    if (!atGlass) {
+      const postMat = new THREE.MeshStandardMaterial({ color: 0x263240, roughness: 0.5, metalness: 0.62 });
+      const scrMat = new THREE.MeshStandardMaterial({ color: 0x164a68, emissive: 0x2899cc, emissiveIntensity: 0.9 });
+      stand.push(
+        this.addBox(parent, floorPos.clone().add(new THREE.Vector3(0, 0.48, 0)), new THREE.Vector3(0.24, 0.96, 0.24), postMat, false),
+        this.addBox(parent, floorPos.clone().add(new THREE.Vector3(0, 1.0, 0)), new THREE.Vector3(0.68, 0.12, 0.44), scrMat, false),
+      );
+    }
 
     const sign = this.createFloatingBannerSprite(`[${keyword.toUpperCase()}]`);
     sign.sprite.position.set(floorPos.x, floorPos.y + 1.48, floorPos.z);
@@ -4421,7 +4577,7 @@ export class TacsimStage3D {
       detailBody: bodyText,
       worldPos: floorPos.clone(),
       maxDistance: 3.6,
-      meshTargets: [ped, scr],
+      meshTargets: atGlass ? [sign.sprite] : stand,
     };
     if (isShip) this.shipInteractables.push(wi);
     else this.interactables.push(wi);
@@ -4934,6 +5090,8 @@ export class TacsimStage3D {
     } else {
       this.stepPlayerLocomotion(dt);
       this.stepActors(dt);
+      // Seen from Phobos, Mars turns once in 11 hours of the game: 0.22 degrees a second at the live clock of 24 to 1.
+      for (const planet of this.viewPlanets) planet.rotation.y += dt * 0.0038;
       if (this.holotankContactsGroup) {
         this.holotankContactsGroup.rotation.y += dt * 0.28;
         if (this.holotankCombatVfxGroup) {

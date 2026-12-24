@@ -13,6 +13,8 @@ namespace TacSim.UI
     {
         /// <summary>The numbers of the rows that have these words.</summary>
         private readonly Func<string, JsonNode, List<string>> _rowsWith;
+        /// <summary>The words name their row, as a note's category does. One that has them already is what was asked for.</summary>
+        private readonly bool _nameTheirRow;
         private string _words;
         /// <summary>Rows with the same words that were there before. They do not say that these were taken.</summary>
         private List<string> _before;
@@ -20,9 +22,10 @@ namespace TacSim.UI
         private PortSectionView _atSend;
         private Action _taken;
 
-        public TacSimSentWords(Func<string, JsonNode, List<string>> rowsWith)
+        public TacSimSentWords(Func<string, JsonNode, List<string>> rowsWith, bool nameTheirRow = false)
         {
             _rowsWith = rowsWith;
+            _nameTheirRow = nameTheirRow;
         }
 
         /// <summary>The words of a command that is `+name what=words`, as they went out.</summary>
@@ -34,7 +37,7 @@ namespace TacSim.UI
         public void Send(string words, PortSectionView view, Action taken)
         {
             _words = words;
-            _before = view.Data != null ? _rowsWith(words, view.Data) : new List<string>();
+            _before = view.Data != null && !_nameTheirRow ? _rowsWith(words, view.Data) : new List<string>();
             _atSend = view;
             _taken = taken;
         }

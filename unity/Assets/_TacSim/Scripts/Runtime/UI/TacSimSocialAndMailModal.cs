@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TacSim.Core;
 using TacSim.Net;
@@ -72,8 +73,6 @@ namespace TacSim.UI
         private const int MaxChannelRows = 10;
         private const int MaxPartyRows = 3;
         private const int MaxInviteRows = 2;
-        private const int MaxLawRows = 4;
-        private const int MaxNoteRows = 4;
         private const int MaxBilletRows = 4;
         private const int MaxRouteRows = 4;
         private const int MaxCheckpointRows = 3;
@@ -166,16 +165,22 @@ namespace TacSim.UI
         {
             public GameObject Root;
             public Text Label;
-            public Button PreviewBtn;
-            public string BoundQuoteId;
+            public Button ReportBtn;
+            public Text ReportBtnLabel;
+            public string Command;
+            /// <summary>What the report does. Plain text.</summary>
+            public string Names;
         }
 
         private sealed class PooledNoteRow
         {
             public GameObject Root;
             public Text Label;
+            public Button EditBtn;
             public Button DeleteBtn;
-            public string BoundCategory;
+            public Text DeleteBtnLabel;
+            public string Category;
+            public string Words;
         }
 
         private sealed class PooledMailRow
@@ -204,6 +209,8 @@ namespace TacSim.UI
         // What the window asks the feeds for. Each part is open while it is on the screen.
         private readonly PortFeedPane _relaysFeed = new PortFeedPane("port.network", "relays");
         private readonly PortFeedPane _ordersFeed = new PortFeedPane("port.network", "envelopes");
+        private readonly PortFeedPane _salesFeed = new PortFeedPane("port.network", "law_receipts");
+        private readonly PortFeedPane _notesFeed = new PortFeedPane("port.operations", "notes");
         private MushWsClient _ws;
 
         private Font _font;
@@ -258,12 +265,19 @@ namespace TacSim.UI
         private Text _lawEmptyText;
         private GameObject _lawPreviewBanner;
         private Text _lawPreviewText;
-        private Button _lawConfirmBtn;
-        private readonly List<PooledLawRow> _lawPool = new List<PooledLawRow>(MaxLawRows);
+        private RectTransform _lawRows;
+        private readonly List<PooledLawRow> _lawPool = new List<PooledLawRow>();
+        /// <summary>The place where the player stands.</summary>
+        private string _roomId;
         private InputField _noteCatInput;
         private InputField _noteBodyInput;
+        private Button _noteSaveBtn;
+        /// <summary>The server can refuse a note that is too long, or one more than it keeps.</summary>
+        private readonly TacSimSentWords _sentNote = new TacSimSentWords((words, notes) => TacSimFeedWords.Rows(notes)
+            .FindAll(n => $"{n.Str("category")}={n.Str("text")}" == words).ConvertAll(n => n.Str("category")), nameTheirRow: true);
         private Text _notesEmptyText;
-        private readonly List<PooledNoteRow> _notePool = new List<PooledNoteRow>(MaxNoteRows);
+        private RectTransform _noteRows;
+        private readonly List<PooledNoteRow> _notePool = new List<PooledNoteRow>();
 
         // Tab 5: Wave Q Quarters, Control Billets & Corridor Relay Network
         private readonly TacSimQuartersAndRelayState _quartersRelay = new TacSimQuartersAndRelayState();
@@ -448,7 +462,11 @@ namespace TacSim.UI
         }
         public string BlackBoxSnapshot => _blackBoxPane.Shown;
         public string RelayReceiptsSnapshot => _relayReceiptsPane.Shown;
-        public bool IsLawPreviewVisible => _lawPreviewBanner != null && _lawPreviewBanner.activeSelf;
+        /// <summary>What the next press of a report sends, and "" while none waits.</summary>
+        public string LawPreviewSnapshot => _lawPreviewBanner.activeSelf ? _lawPreviewText.text : string.Empty;
+        public string LawRowSnapshot(int index) => _lawPool[index].Label.text;
+        public Button LawReportButtonForTests(int index) => _lawPool[index].ReportBtn;
+        public string NoteRowSnapshot(int index) => _notePool[index].Label.text;
 
         public int VisiblePartyCardCount
         {
@@ -514,37 +532,17 @@ namespace TacSim.UI
             return true;
         }
 
-        public bool ClickLawPreviewForTests(int index)
-        {
-            if (index < 0 || index >= _lawPool.Count || _lawPool[index].Root == null || !_lawPool[index].Root.activeSelf)
-                return false;
-            var btn = _lawPool[index].PreviewBtn;
-            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickLawConfirmForTests()
-        {
-            if (_lawConfirmBtn == null || _lawPreviewBanner == null || !_lawPreviewBanner.activeSelf || !_lawConfirmBtn.interactable)
-                return false;
-            _lawConfirmBtn.onClick.Invoke();
-            return true;
-        }
-
-        public bool ClickNoteDeleteForTests(int index)
-        {
-            if (index < 0 || index >= _notePool.Count || _notePool[index].Root == null || !_notePool[index].Root.activeSelf)
-                return false;
-            var btn = _notePool[index].DeleteBtn;
-            if (btn == null || !btn.gameObject.activeSelf || !btn.interactable) return false;
-            btn.onClick.Invoke();
-            return true;
-        }
-
         public void SetActiveHullId(string hullId)
         {
             _activeHullId = hullId ?? string.Empty;
+        }
+
+        /// <summary>A sale is reported at its own port, and no hint says that the player came to it.</summary>
+        public void ApplyRoom(string roomId)
+        {
+            if (roomId == _roomId) return;
+            _roomId = roomId;
+            _salesFeed.Refresh();
         }
 
         public static string FormatDurationShort(int seconds)
@@ -597,13 +595,17 @@ namespace TacSim.UI
             if (!IsOpen) return;
             RefreshRelayUi();
             RefreshOrdersUi();
+            RefreshSalesUi();
+            RefreshNotesUi();
         }
 
-        /// <summary>Opens the part of the tab that is on the screen, which asks for it, and closes the other.</summary>
+        /// <summary>Opens the parts of the tab that is on the screen, which asks for them, and closes the others.</summary>
         private void ShowFeeds()
         {
             _relaysFeed.Close();
             _ordersFeed.Close();
+            _salesFeed.Close();
+            _notesFeed.Close();
             if (!IsOpen) return;
             if (ActiveTab == SocialModalTab.QuartersRelay) _relaysFeed.Show(_ws?.PortFeeds);
             else if (ActiveTab == SocialModalTab.SeatsOrders)
@@ -611,6 +613,11 @@ namespace TacSim.UI
                 var all = JsonNode.NewObject();
                 all["include_terminal_envelopes"] = JsonNode.FromBool(true);
                 _ordersFeed.Show(_ws?.PortFeeds, all);
+            }
+            else if (ActiveTab == SocialModalTab.LogAndLaw)
+            {
+                _salesFeed.Show(_ws?.PortFeeds);
+                _notesFeed.Show(_ws?.PortFeeds);
             }
         }
 
@@ -1056,96 +1063,37 @@ namespace TacSim.UI
             var lawPane = CreatePanel(body.transform, "LawPane", new Vector2(0.51f, 0.48f), new Vector2(1f, 1f), new Vector2(4f, 4f), new Vector2(-8f, -8f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var lawTitle = CreateText(lawPane.transform, "CUSTOMS & RESTRICTED-GOODS RECEIPTS", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.96f, 0.78f, 0.44f));
             SetRect(lawTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.76f, 1f), new Vector2(8f, -26f), new Vector2(-4f, -4f));
-            var lawRefBtn = CreateButton(lawPane.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+law"));
+            var lawRefBtn = CreateButton(lawPane.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), _salesFeed.Refresh);
             SetRect(lawRefBtn.GetComponent<RectTransform>(), new Vector2(0.77f, 1f), new Vector2(1f, 1f), new Vector2(2f, -26f), new Vector2(-6f, -4f));
 
             var lawList = CreatePanel(lawPane.transform, "LawList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 42f), new Vector2(-6f, -30f), Color.clear);
-            var lvlg = lawList.AddComponent<VerticalLayoutGroup>();
-            lvlg.spacing = 4f; lvlg.childControlWidth = true; lvlg.childControlHeight = false; lvlg.childForceExpandWidth = true; lvlg.childForceExpandHeight = false;
-
-            for (int i = 0; i < MaxLawRows; i++)
-            {
-                var row = new PooledLawRow();
-                var go = CreatePanel(lawList.transform, "LawRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.08f, 0.14f, 0.22f, 0.94f));
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 28f);
-                var lbl = CreateText(go.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-92f, -2f));
-                row.PreviewBtn = CreateButton(go.transform, "PREVIEW", new Color(0.50f, 0.34f, 0.14f), () =>
-                {
-                    string cmd = TacSimSquadAndLogState.BuildLawReportCommand(row.BoundQuoteId, confirm: false);
-                    if (!string.IsNullOrEmpty(cmd))
-                    {
-                        _squadState.PrepareLawReportPreview(row.BoundQuoteId);
-                        OnCommandRequested?.Invoke(cmd);
-                    }
-                });
-                SetRect(row.PreviewBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-4f, -3f));
-                row.Root = go;
-                row.Label = lbl;
-                go.SetActive(false);
-                _lawPool.Add(row);
-            }
-            _lawEmptyText = CreateText(lawList.transform, "No restricted-goods private sale receipts held.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _lawRows = TacSimReadingPane.AddColumn(lawList, 4f, rowsHaveOwnHeight: true);
+            _lawEmptyText = CreateText(_lawRows, "Loading...", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _lawEmptyText.horizontalOverflow = HorizontalWrapMode.Wrap;
             _lawEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
 
             _lawPreviewBanner = CreatePanel(lawPane.transform, "LawPreviewBanner", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(6f, 4f), new Vector2(-6f, 38f), new Color(0.36f, 0.12f, 0.16f, 0.96f));
             _lawPreviewText = CreateText(_lawPreviewBanner.transform, string.Empty, 10, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(1f, 0.90f, 0.90f));
-            SetRect(_lawPreviewText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-114f, -2f));
-            _lawConfirmBtn = CreateButton(_lawPreviewBanner.transform, "FILE REPORT", new Color(0.62f, 0.20f, 0.24f), () =>
-            {
-                string cmd = TacSimSquadAndLogState.BuildLawReportCommand(_squadState.Snapshot.PendingReportPreviewQuote, confirm: true);
-                if (!string.IsNullOrEmpty(cmd))
-                {
-                    OnCommandRequested?.Invoke(cmd);
-                    OnCommandRequested?.Invoke("+law");
-                }
-            });
-            SetRect(_lawConfirmBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-108f, 4f), new Vector2(-4f, -4f));
+            _lawPreviewText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(_lawPreviewText.rectTransform, Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
             _lawPreviewBanner.SetActive(false);
 
             // Bottom: Captain's Character Notes
             var notesPane = CreatePanel(body.transform, "NotesPane", new Vector2(0f, 0f), new Vector2(1f, 0.46f), new Vector2(8f, 8f), new Vector2(-8f, -4f), new Color(0.02f, 0.05f, 0.09f, 0.92f));
             var notesTitle = CreateText(notesPane.transform, "CAPTAIN'S CHARACTER NOTES", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(0.48f, 0.92f, 0.82f));
             SetRect(notesTitle.rectTransform, new Vector2(0f, 1f), new Vector2(0.80f, 1f), new Vector2(8f, -24f), new Vector2(-4f, -4f));
-            var notesRefBtn = CreateButton(notesPane.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("+notes"));
+            var notesRefBtn = CreateButton(notesPane.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), _notesFeed.Refresh);
             SetRect(notesRefBtn.GetComponent<RectTransform>(), new Vector2(0.84f, 1f), new Vector2(1f, 1f), new Vector2(2f, -24f), new Vector2(-6f, -4f));
 
             var notesList = CreatePanel(notesPane.transform, "NotesList", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(6f, 40f), new Vector2(-6f, -28f), Color.clear);
-            var nvlg = notesList.AddComponent<VerticalLayoutGroup>();
-            nvlg.spacing = 4f; nvlg.childControlWidth = true; nvlg.childControlHeight = false; nvlg.childForceExpandWidth = true; nvlg.childForceExpandHeight = false;
-
-            for (int i = 0; i < MaxNoteRows; i++)
-            {
-                var row = new PooledNoteRow();
-                var go = CreatePanel(notesList.transform, "NoteRow_" + i, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.06f, 0.12f, 0.20f, 0.94f));
-                go.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 28f);
-                var lbl = CreateText(go.transform, string.Empty, 11, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
-                lbl.supportRichText = true;
-                SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-78f, -2f));
-                row.DeleteBtn = CreateButton(go.transform, "DELETE", new Color(0.48f, 0.18f, 0.20f), () =>
-                {
-                    string cat = row.BoundCategory;
-                    string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand("me", cat);
-                    if (string.IsNullOrEmpty(cmd)) return;
-                    if (!_twice.Press(cmd, cat, row.DeleteBtn, "DELETE", "CONFIRM DEL"))
-                        return;
-                    OnCommandRequested?.Invoke(cmd);
-                    OnCommandRequested?.Invoke("+notes");
-                });
-                SetRect(row.DeleteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-72f, 3f), new Vector2(-4f, -3f));
-                row.Root = go;
-                row.Label = lbl;
-                go.SetActive(false);
-                _notePool.Add(row);
-            }
-            _notesEmptyText = CreateText(notesList.transform, "No character notes recorded yet. Add one below.", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
+            _noteRows = TacSimReadingPane.AddColumn(notesList, 4f, rowsHaveOwnHeight: true);
+            _notesEmptyText = CreateText(_noteRows, "Loading...", 11, FontStyle.Italic, TextAnchor.MiddleCenter, new Color(0.62f, 0.74f, 0.84f));
             _notesEmptyText.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, 26f);
 
             _noteCatInput = CreateInputField(notesPane.transform, "Category (e.g. route)", new Vector2(0f, 0f), new Vector2(0.24f, 0f), new Vector2(8f, 6f), new Vector2(-4f, 34f));
             _noteBodyInput = CreateInputField(notesPane.transform, "Write a personal operational note...", new Vector2(0.25f, 0f), new Vector2(0.84f, 0f), new Vector2(2f, 6f), new Vector2(-4f, 34f));
-            var saveNoteBtn = CreateButton(notesPane.transform, "SAVE NOTE", new Color(0.14f, 0.48f, 0.38f), SubmitSaveNote);
-            SetRect(saveNoteBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
+            _noteSaveBtn = CreateButton(notesPane.transform, "SAVE NOTE", new Color(0.14f, 0.48f, 0.38f), SubmitSaveNote);
+            SetRect(_noteSaveBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 0f), new Vector2(1f, 0f), new Vector2(2f, 6f), new Vector2(-8f, 34f));
         }
 
         private void BuildQuartersAndRelayTab(Transform parent)
@@ -1486,7 +1434,7 @@ namespace TacSim.UI
                 lbl.horizontalOverflow = HorizontalWrapMode.Wrap;
                 SetRect(lbl.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-72f, -2f));
                 slot.AckBtn = CreateButton(go.transform, "ACK", new Color(0.14f, 0.50f, 0.36f), () =>
-                    ActOnOrders(TacSimTravelSeatsOrdersState.BuildOrderAckCommand(slot.BoundEnvelopeId)));
+                    Act(TacSimTravelSeatsOrdersState.BuildOrderAckCommand(slot.BoundEnvelopeId), _ordersFeed));
                 SetRect(slot.AckBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-68f, 4f), new Vector2(-4f, -4f));
                 slot.Root = go;
                 slot.Label = lbl;
@@ -1496,13 +1444,86 @@ namespace TacSim.UI
             return _envelopePool[index];
         }
 
-        /// <summary>Sends it, shows the answer at the bottom of the window, a refusal too, and asks for the orders again.</summary>
-        private void ActOnOrders(string command)
+        private PooledLawRow LawRow(int index)
+        {
+            while (_lawPool.Count <= index)
+            {
+                var row = new PooledLawRow();
+                row.Root = FeedRow(_lawRows, "LawRow_" + _lawPool.Count, 10, 104f, out row.Label);
+                row.ReportBtn = CreateButton(row.Root.transform, "FILE REPORT", new Color(0.50f, 0.34f, 0.14f), () => FileReport(row));
+                row.ReportBtnLabel = row.ReportBtn.GetComponentInChildren<Text>();
+                SetRect(row.ReportBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-4f, -4f));
+                _lawPool.Add(row);
+            }
+            _lawEmptyText.transform.SetAsLastSibling();
+            return _lawPool[index];
+        }
+
+        private PooledNoteRow NoteRow(int index)
+        {
+            while (_notePool.Count <= index)
+            {
+                var row = new PooledNoteRow();
+                row.Root = FeedRow(_noteRows, "NoteRow_" + _notePool.Count, 11, 150f, out row.Label);
+                row.EditBtn = CreateButton(row.Root.transform, "EDIT", new Color(0.16f, 0.36f, 0.48f), () => EditNote(row));
+                SetRect(row.EditBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-146f, 3f), new Vector2(-92f, -3f));
+                row.DeleteBtn = CreateButton(row.Root.transform, "DELETE", new Color(0.48f, 0.18f, 0.20f), () => DeleteNote(row));
+                row.DeleteBtnLabel = row.DeleteBtn.GetComponentInChildren<Text>();
+                SetRect(row.DeleteBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-88f, 3f), new Vector2(-4f, -3f));
+                _notePool.Add(row);
+            }
+            _notesEmptyText.transform.SetAsLastSibling();
+            return _notePool[index];
+        }
+
+        /// <summary>A row of a scrolling list, with its words on the left and room for buttons on the right.</summary>
+        private GameObject FeedRow(RectTransform rows, string name, int size, float buttons, out Text label)
+        {
+            var go = CreatePanel(rows, name, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
+            label = CreateText(go.transform, string.Empty, size, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            label.supportRichText = true;
+            label.horizontalOverflow = HorizontalWrapMode.Wrap;
+            SetRect(label.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-buttons, -2f));
+            return go;
+        }
+
+        private void FileReport(PooledLawRow row)
+        {
+            if (_twice.Press(row.Command, row.Names, waits => ShowReportWaits(row, waits))) Act(row.Command, _salesFeed);
+        }
+
+        /// <summary>The first press shows what the report does and sends nothing.</summary>
+        private void ShowReportWaits(PooledLawRow row, bool waits)
+        {
+            row.ReportBtnLabel.text = waits ? "CONFIRM REPORT" : "FILE REPORT";
+            _lawPreviewBanner.SetActive(waits);
+            if (waits) _lawPreviewText.text = $"Press again to send: {row.Names} {row.Command}";
+        }
+
+        private void EditNote(PooledNoteRow row)
+        {
+            _noteCatInput.text = row.Category;
+            _noteBodyInput.text = TacSimSquadAndLogState.OneLine(row.Words);
+        }
+
+        private void DeleteNote(PooledNoteRow row)
+        {
+            string cmd = TacSimSquadAndLogState.BuildNoteDeleteCommand(row.Category);
+            if (_twice.Press(cmd, row.Category, waits => ShowDeleteWaits(row, waits))) Act(cmd, _notesFeed);
+        }
+
+        private static void ShowDeleteWaits(PooledNoteRow row, bool waits) =>
+            row.DeleteBtnLabel.text = waits ? "CONFIRM DELETE" : "DELETE";
+
+        /// <summary>
+        /// Sends it, shows the answer at the bottom of the window, a refusal too, and asks again for what it changes.
+        /// </summary>
+        private void Act(string command, PortFeedPane changes)
         {
             if (string.IsNullOrEmpty(command)) return;
             _twice.Disarm();
             _answerPane.Ask(command, OnCommandRequested);
-            _ordersFeed.Refresh();
+            changes.Refresh();
         }
 
         private void RequestTravelRefresh()
@@ -1537,7 +1558,7 @@ namespace TacSim.UI
             string body = _orderBodyInput.text;
             string cmd = TacSimTravelSeatsOrdersState.BuildOrderIssueCommand(_orderRecipientInput.text, body);
             if (string.IsNullOrEmpty(cmd)) return;
-            ActOnOrders(cmd);
+            Act(cmd, _ordersFeed);
             _sentOrder.Send(TacSimSentWords.Of(cmd), _ordersFeed.View("envelopes"), () =>
             {
                 if (_orderBodyInput.text == body) _orderBodyInput.text = string.Empty;
@@ -1787,12 +1808,18 @@ namespace TacSim.UI
         private void SubmitSaveNote()
         {
             if (_noteCatInput == null || _noteBodyInput == null) return;
-            string cmd = TacSimSquadAndLogState.BuildNoteWriteCommand("me", _noteCatInput.text, _noteBodyInput.text);
+            string category = _noteCatInput.text;
+            string words = _noteBodyInput.text;
+            string cmd = TacSimSquadAndLogState.BuildNoteWriteCommand(category, words);
             if (string.IsNullOrEmpty(cmd)) return;
-            _noteCatInput.text = string.Empty;
-            _noteBodyInput.text = string.Empty;
-            OnCommandRequested?.Invoke(cmd);
-            OnCommandRequested?.Invoke("+notes");
+            Act(cmd, _notesFeed);
+            _sentNote.Send(cmd.Substring("+note me/".Length), _notesFeed.View("notes"), () =>
+            {
+                if (_noteCatInput.text != category || _noteBodyInput.text != words) return;
+                _noteCatInput.text = string.Empty;
+                _noteBodyInput.text = string.Empty;
+            });
+            RefreshNotesUi();
         }
 
         public void SetOpen(bool open, SocialModalTab? tabOverride = null)
@@ -1856,6 +1883,10 @@ namespace TacSim.UI
             _relayReceiptsPane?.Clear();
             _answerPane?.Clear();
             _sentOrder.Forget();
+            _sentNote.Forget();
+            // A note of the last character must not be saved as one of the next.
+            if (_noteCatInput != null) _noteCatInput.text = string.Empty;
+            if (_noteBodyInput != null) _noteBodyInput.text = string.Empty;
             SetUnreadCount(0);
             SetOpen(false);
         }
@@ -1904,10 +1935,6 @@ namespace TacSim.UI
                 case SocialModalTab.Mail: OnRefreshMailRequested?.Invoke(_activeMailFolder); break;
                 case SocialModalTab.Channels: OnRefreshComsysRequested?.Invoke(); break;
                 case SocialModalTab.PartySquad: RequestPartyRefresh(); break;
-                case SocialModalTab.LogAndLaw:
-                    OnCommandRequested?.Invoke("+law");
-                    OnCommandRequested?.Invoke("+notes");
-                    break;
                 case SocialModalTab.QuartersRelay:
                     RequestHomeRefresh();
                     // The foundry and the fleet wait for a press of REFRESH.
@@ -2033,7 +2060,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// Review B-165 &amp; B-189: Reports exact per-family silent consumption and whether the line
-        /// was consumed by a player-authored Sys stream (`+party`/`+notes`) so chat-offer scraping stays fenced.
+        /// was consumed by a player-authored Sys stream (`+party`) so chat-offer scraping stays fenced.
         /// </summary>
         public bool IngestSystemLineScoped(
             string plain,
@@ -2315,6 +2342,8 @@ namespace TacSim.UI
             RefreshRelayUi();
             RefreshTravelSeatsOrdersUi();
             RefreshOrdersUi();
+            RefreshSalesUi();
+            RefreshNotesUi();
         }
 
         private void RefreshTravelSeatsOrdersUi()
@@ -2496,9 +2525,7 @@ namespace TacSim.UI
                 slot.Root.SetActive(true);
             }
             for (int i = rows.Count; i < _envelopePool.Count; i++) _envelopePool[i].Root.SetActive(false);
-            string line = TacSimFeedWords.ListLine(view, "No traffic.");
-            _envelopesEmptyText.text = line ?? string.Empty;
-            _envelopesEmptyText.gameObject.SetActive(line != null);
+            ShowListLine(_envelopesEmptyText, TacSimFeedWords.ListLine(view, "No traffic."));
         }
 
         private const string UnknownSender = "an unidentified sender";
@@ -2716,58 +2743,107 @@ namespace TacSim.UI
                     : "You are not currently in a party. Form a squadron above or accept an invitation.";
                 _partyEmptyText.gameObject.SetActive(shownParties == 0 && shownInv == 0);
             }
+        }
 
-            // 3. Law Receipts & Preview Confirmation
-            int shownLaw = Mathf.Min(snap.LawReceipts.Count, _lawPool.Count);
-            for (int i = 0; i < shownLaw; i++)
+        /// <summary>The receipts of the player's private sales, and a report of the other side from its gate.</summary>
+        private void RefreshSalesUi()
+        {
+            if (_lawRows == null) return;
+            var view = _salesFeed.View("law_receipts");
+            var rows = TacSimFeedWords.Rows(view.Data);
+            _lawPreviewBanner.SetActive(false);
+            for (int i = 0; i < rows.Count; i++)
             {
-                var r = snap.LawReceipts[i];
-                var slot = _lawPool[i];
-                slot.BoundQuoteId = r.QuoteId;
-                string repTag = r.Reported ? " <color=#77EEAA>[REPORTED]</color>" : string.Empty;
-                slot.Label.text = $"<b>#{MushProtocol.EscapeUnityRichText(r.QuoteId)}</b> {MushProtocol.EscapeUnityRichText(r.Side)} {MushProtocol.EscapeUnityRichText(r.Units)} {MushProtocol.EscapeUnityRichText(r.Good)} @ {MushProtocol.EscapeUnityRichText(r.Venue)}{repTag}";
-                slot.PreviewBtn.gameObject.SetActive(!r.Reported);
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
-            }
-            for (int i = shownLaw; i < _lawPool.Count; i++)
-                if (_lawPool[i].Root.activeSelf) _lawPool[i].Root.SetActive(false);
+                var r = rows[i];
+                var slot = LawRow(i);
+                string role = r.Str("role");
+                string did = role == "buyer" ? "Bought" : role == "seller" ? "Sold" : "Unknown";
+                string id = TacSimFeedWords.Of(r, "quote_id");
+                string other = r["counterparty"].Str("name");
+                bool toldPrice = !string.IsNullOrEmpty(other) && r["hands_over_goods"].Kind == JsonKind.Bool;
+                slot.Command = TacSimSquadAndLogState.BuildLawReportCommand(r.Str("quote_id"));
+                slot.Names = $"reports {other} for sale #{id}.{(r.Bool("hands_over_goods") ? " You hand over the goods you bought." : string.Empty)}";
 
-            if (_lawEmptyText != null)
-            {
-                _lawEmptyText.text = !string.IsNullOrEmpty(snap.LawNotice)
-                    ? snap.LawNotice
-                    : "No restricted-goods private sale receipts held.";
-                _lawEmptyText.gameObject.SetActive(shownLaw == 0);
-            }
-            if (_lawPreviewBanner != null)
-            {
-                bool showPrev = !string.IsNullOrEmpty(snap.PendingReportPreviewQuote);
-                _lawPreviewBanner.SetActive(showPrev);
-                if (showPrev && _lawPreviewText != null)
-                    _lawPreviewText.text = snap.PendingReportPreviewText;
-            }
+                var report = PortGateButton.From(r, "can_report");
+                // Nobody gives up what they were not told of (Q-53-7).
+                if (report.Interactable && !toldPrice) report = report.Off("The server did not say what the report does.");
+                slot.ReportBtn.gameObject.SetActive(report.Offered);
+                slot.ReportBtn.interactable = report.Interactable;
+                slot.ReportBtnLabel.text = "FILE REPORT";
+                _twice.Redrawn(slot.Command, slot.Names, waits => ShowReportWaits(slot, waits));
 
-            // 5. Captain's Notes
-            int shownNotes = Mathf.Min(snap.Notes.Count, _notePool.Count);
-            for (int i = 0; i < shownNotes; i++)
-            {
-                var n = snap.Notes[i];
-                var slot = _notePool[i];
-                slot.BoundCategory = n.Category;
-                string statusTag = n.Approved ? "<color=#66EEAA>[APPROVED]</color>" : "<color=#FFCC66>[UNAPPROVED]</color>";
-                slot.Label.text = $"<b>{MushProtocol.EscapeUnityRichText(n.Category)}</b> {statusTag}  {MushProtocol.EscapeUnityRichText(n.Text)}";
-                if (!slot.Root.activeSelf) slot.Root.SetActive(true);
+                string good = TacSimFeedWords.Of(r, "good").Replace('_', ' ');
+                string reported = r.Bool("is_reported") ? " <color=#77EEAA>[REPORTED]</color>" : string.Empty;
+                string port = TacSimFeedWords.Of(r, "port_name", TacSimFeedWords.Of(r, "venue"));
+                string age = view.Frame["now_ic"].IsNumber && r["at_ic"].IsNumber
+                    ? $"{TacSimFeedWords.Ago(r["at_ic"], view.Frame.Long("now_ic"))} (IC)"
+                    : TacSimFeedWords.Unknown;
+                slot.Label.text = $"<b>Sale #{id}</b> — {did} {TacSimFeedWords.Of(r, "quantity")} {good}{reported}\nAt {port} · Age {age}{Why(report.Reason)}";
+                SetRowHeight(slot.Root, 2 + LinesOf(report.Reason, 55));
+                slot.Root.SetActive(true);
             }
-            for (int i = shownNotes; i < _notePool.Count; i++)
-                if (_notePool[i].Root.activeSelf) _notePool[i].Root.SetActive(false);
+            for (int i = rows.Count; i < _lawPool.Count; i++) _lawPool[i].Root.SetActive(false);
+            ShowListLine(_lawEmptyText, TacSimFeedWords.ListLine(view, "You hold no receipts of private sales of restricted goods."));
+        }
 
-            if (_notesEmptyText != null)
+        /// <summary>
+        /// The player's notes. Staff can have written the words of one: they are shown, and nothing is read from them.
+        /// </summary>
+        private void RefreshNotesUi()
+        {
+            if (_noteRows == null) return;
+            var view = _notesFeed.View("notes");
+            _sentNote.Settle(view);
+            _noteSaveBtn.interactable = !_sentNote.IsOut(view);
+            var rows = TacSimFeedWords.Rows(view.Data);
+            for (int i = 0; i < rows.Count; i++)
             {
-                _notesEmptyText.text = !string.IsNullOrEmpty(snap.NotesNotice)
-                    ? snap.NotesNotice
-                    : "No character notes recorded yet. Add one below.";
-                _notesEmptyText.gameObject.SetActive(shownNotes == 0);
+                var n = rows[i];
+                var slot = NoteRow(i);
+                slot.Category = n.Str("category");
+                slot.Words = n.Str("text");
+                var edit = PortGateButton.From(n, "can_edit");
+                // A new text takes the place of the old one, so nobody writes over what they cannot read.
+                if (edit.Interactable && n["text"].Kind != JsonKind.String) edit = edit.Off("The server did not say what is in it.");
+                var erase = PortGateButton.From(n, "can_delete");
+                slot.EditBtn.gameObject.SetActive(edit.Offered);
+                slot.EditBtn.interactable = edit.Interactable;
+                slot.DeleteBtn.gameObject.SetActive(erase.Offered);
+                slot.DeleteBtn.interactable = erase.Interactable;
+                ShowDeleteWaits(slot, false);
+                _twice.Redrawn(TacSimSquadAndLogState.BuildNoteDeleteCommand(slot.Category), slot.Category, waits => ShowDeleteWaits(slot, waits));
+
+                string approval = n["is_approved"].Kind != JsonKind.Bool ? "<color=#8EB0CA>[APPROVAL UNKNOWN]</color>"
+                    : n.Bool("is_approved") ? "<color=#66EEAA>[APPROVED]</color>" : "<color=#FFCC66>[UNAPPROVED]</color>";
+                string words = TacSimFeedWords.Of(n, "text");
+                if (words.Length > NoteCharsShown) words = words.Substring(0, NoteCharsShown) + "…";
+                string eraseReason = erase.Reason == edit.Reason ? null : erase.Reason;
+                slot.Label.text = $"<b>{TacSimFeedWords.Of(n, "category")}</b> {approval}  {words}{Why(edit.Reason)}{Why(eraseReason)}";
+                SetRowHeight(slot.Root, LinesOf(words, 115) + LinesOf(edit.Reason, 115) + LinesOf(eraseReason, 115));
+                slot.Root.SetActive(true);
             }
+            for (int i = rows.Count; i < _notePool.Count; i++) _notePool[i].Root.SetActive(false);
+            ShowListLine(_notesEmptyText, TacSimFeedWords.ListLine(view, "You have no notes."));
+        }
+
+        /// <summary>One label draws some 16,000 characters. EDIT puts all of a longer note into the box.</summary>
+        private const int NoteCharsShown = 12000;
+
+        /// <summary>Why a button is off, in a line of its own.</summary>
+        private static string Why(string reason) =>
+            reason == null ? string.Empty : $"\n<color=#FFCC66>{MushProtocol.EscapeUnityRichText(reason)}</color>";
+
+        /// <summary>About how many lines it takes, when so many characters go on one.</summary>
+        private static int LinesOf(string text, int across) =>
+            text == null ? 0 : text.Split('\n').Sum(line => 1 + line.Length / across);
+
+        private static void SetRowHeight(GameObject row, int lines) =>
+            row.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, Mathf.Max(30f, 8f + 13f * lines));
+
+        private static void ShowListLine(Text label, string line)
+        {
+            label.text = line ?? string.Empty;
+            label.gameObject.SetActive(line != null);
         }
 
         private void RefreshWhoUi()

@@ -211,6 +211,7 @@ namespace TacSim.UI
             return sheet;
         }
 
+        /// <summary>Write a sheet into the look it was read from. A field that the model does not know stays.</summary>
         public static JsonNode ApplyToDoc(JsonNode originalDoc, StudioSpriteSheetModel sheet)
         {
             var root = (originalDoc != null && originalDoc.IsObject) ? originalDoc.Clone() : JsonNode.NewObject();
@@ -221,7 +222,8 @@ namespace TacSim.UI
                 return root;
             }
 
-            var sp = JsonNode.NewObject();
+            if (!root["sprites"].IsObject) root["sprites"] = JsonNode.NewObject();
+            var sp = root["sprites"];
             var sz = JsonNode.NewArray();
             sz.Add(JsonNode.FromLong(sheet.Width));
             sz.Add(JsonNode.FromLong(sheet.Height));
@@ -242,17 +244,24 @@ namespace TacSim.UI
             }
             sp["palette"] = pal;
 
-            var facings = JsonNode.NewObject();
+            if (!sp["facings"].IsObject) sp["facings"] = JsonNode.NewObject();
+            var facings = sp["facings"];
             for (int i = 0; i < AllFacings.Length; i++)
             {
                 string fName = AllFacings[i];
-                if (!sheet.Facings.TryGetValue(fName, out var f)) continue;
-                var fObj = JsonNode.NewObject();
+                if (!sheet.Facings.TryGetValue(fName, out var f))
+                {
+                    facings.RemoveKey(fName);
+                    continue;
+                }
+                var fObj = facings[fName].IsObject ? facings[fName] : JsonNode.NewObject();
                 fObj["still"] = WriteRows(f.Still);
                 var mov = JsonNode.NewArray();
                 for (int m = 0; m < f.Moving.Count; m++) mov.Add(WriteRows(f.Moving[m]));
                 fObj["moving"] = mov;
                 if (f.Wreck != null && f.Wreck.Count > 0) fObj["wreck"] = WriteRows(f.Wreck);
+                else fObj.RemoveKey("wreck");
+                fObj.RemoveKey("muzzles");
                 if (f.Muzzles.Count > 0)
                 {
                     var muz = JsonNode.NewObject();
@@ -270,16 +279,14 @@ namespace TacSim.UI
                 }
                 facings[fName] = fObj;
             }
-            sp["facings"] = facings;
 
+            sp.RemoveKey("wreck");
             if (sheet.Wreck.Count > 0)
             {
                 var wrk = JsonNode.NewArray();
                 for (int i = 0; i < sheet.Wreck.Count; i++) wrk.Add(WriteRows(sheet.Wreck[i]));
                 sp["wreck"] = wrk;
             }
-
-            root["sprites"] = sp;
             return root;
         }
 
@@ -1773,6 +1780,8 @@ namespace TacSim.UI
         /// painted from its stock material. An entry of the author's own is painted from what it is now,
         /// once: a second press changes nothing.
         /// </summary>
+        public static IEnumerable<string> LiveryIds => LiveryPaint.Keys;
+
         public static int ApplyMaterialLivery(StudioSpriteSheetModel sheet, string schemeId)
         {
             if (sheet == null || !LiveryPaint.TryGetValue((schemeId ?? string.Empty).Trim(), out var paint)) return 0;

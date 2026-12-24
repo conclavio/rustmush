@@ -294,7 +294,7 @@ impl InvokeHandler for DesignService {
             return error("invalid", "Invalid or oversized structured request.");
         }
         if !crate::commands::is_staff(ctx.w, ctx.actor) {
-            return error("staff", "The unit designer is for staff.");
+            return error("staff", "Unit designs are for staff.");
         }
         match request {
             UnitDesignRequest::Check { id, version, rules } => {
@@ -378,8 +378,10 @@ const DESIGN_HELP: &str = "@design/list                        (staff) every pub
 its id, version, and whether it is withdrawn.\n\
 @design/show <id>[@<version>]       (staff) one design: its pack, digest, requires and model.\n\
 @design/withdraw <id>[@<version>]   (staff) withdraw a design (every version, or one): it stays \
-loaded, so a hull built on it still resolves, but is no longer offered to a new match. Designs \
-are published from the web unit designer (doc 31); one becomes fieldable after the next restart.";
+loaded, so a hull built on it still resolves, but is no longer offered to a new match.\n\
+A design is made in the web Content Studio (doc 31): open a unit in Ships & Units and press New \
+Design from This Unit, then Publish Design to World Registry. The game fields it after the next \
+restart.";
 
 /// `@design` — the registry from the line client (doc 31 cut UD.3).
 fn design_cmd(ctx: &mut Ctx<'_>) -> Result<(), mush_core::CmdError> {

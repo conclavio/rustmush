@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The Squad window. The relay board and the orders and reports come from `port.network` (doc 53 unit
-  // CL.40a). The other desks still read printed text. A hull's black box (+hull/box) and the relay
+  // The Squad window. The relay board, the orders and reports and the receipts of private sales come from
+  // `port.network`, and the notes from `port.operations` (doc 53 unit CL.40). The other desks still read
+  // printed text. A hull's black box (+hull/box) and the relay
   // receipts are only read, so the server's words show below the window.
 
   import { untrack } from "svelte";
@@ -13,7 +14,6 @@
   import {
     buildBlackBoxCommand,
     buildLawReportCommand,
-    prepareLawReportPreview,
     buildNoteDeleteCommand,
     buildNoteWriteCommand,
     buildPartyAcceptCommand,
@@ -77,11 +77,17 @@
     envelopeCards,
     EVERY_ENVELOPE,
     NETWORK_FEED,
+    noteCards,
+    OPERATIONS_FEED,
     relayCards,
     relayPairs,
+    saleCards,
+    savedNote,
     sentOrders,
     speaksForLine,
     tariffLine,
+    type NoteCard,
+    type SaleCard,
   } from "$lib/tacsim/worldFeeds";
 
   let {
@@ -142,6 +148,8 @@
   const TAB_SECTIONS: Partial<Record<SquadTab, readonly Shown[]>> = {
     relay: [[NETWORK_FEED, ["relays"]]],
     command: [[NETWORK_FEED, ["envelopes"], EVERY_ENVELOPE]],
+    law: [[NETWORK_FEED, ["law_receipts"]]],
+    notes: [[OPERATIONS_FEED, ["notes"]]],
   };
   $effect(() => app.portFeeds.showAll(TAB_SECTIONS[activeTab] ?? []));
   const refreshFeeds = (): void => app.portFeeds.refreshAll(TAB_SECTIONS[activeTab] ?? []);
@@ -153,6 +161,16 @@
   );
   const pendingAckCount = $derived(envelopes.filter((e) => e.acknowledge?.disabled === false).length);
   const standingCount = $derived(envelopes.filter((e) => e.standing).length);
+  const salesView = $derived(app.portFeeds.view(NETWORK_FEED, "law_receipts"));
+  const sales = $derived(salesView.state === "data" ? saleCards(salesView.data, salesView.frame) : []);
+  const notesView = $derived(app.portFeeds.view(OPERATIONS_FEED, "notes"));
+  const notes = $derived(notesView.state === "data" ? noteCards(notesView.data) : []);
+  // A sale is reported at its own port, and no hint says that the player came to it.
+  const placeId = $derived(app.roomView?.id);
+  $effect(() => {
+    void placeId;
+    if (activeTab === "law") app.portFeeds.refresh(NETWORK_FEED, ["law_receipts"]);
+  });
 
   const hullId = $derived(app.tacsim.trade.hullId ?? "");
   const hullName = $derived(app.tacsim.trade.hullName ?? app.tacsim.ambient.hullName ?? "Active Hull");
@@ -173,8 +191,8 @@
       app.tacsim.refreshTravelSeatsOrders(tab, force);
     } else if (tab === "field") {
       app.tacsim.refreshFieldAndRigs(force);
-    } else if (tab !== "blackbox") {
-      app.tacsim.refreshSquadAndLog(tab, force);
+    } else if (tab === "party") {
+      app.tacsim.refreshSquadAndLog(force);
     }
   }
 
@@ -198,7 +216,7 @@
       actionHint = "Enter both a recipient and an order instruction.";
       return;
     }
-    sendEnvelope(cmd);
+    act(cmd, NETWORK_FEED, "envelopes");
     order.send(wordsOf(cmd), () => {
       if (orderBodyDraft === body) orderBodyDraft = "";
     });
@@ -206,12 +224,17 @@
   // The recipient is typed by hand, so a refusal is likely.
   const order = sentWords(() => envelopeView, sentOrders);
 
-  /** Sends an order, or an answer to one, and asks for the envelopes again. */
-  function sendEnvelope(cmd: string | null): void {
+  /** Sends the player's own act, and asks again for what it changes. */
+  function act(cmd: string | null, feed: string, section: string): void {
     if (!cmd) return;
     actionHint = "";
     onCmd(cmd);
-    app.portFeeds.refresh(NETWORK_FEED, ["envelopes"]);
+    app.portFeeds.refresh(feed, [section]);
+  }
+
+  function fileReport(sale: SaleCard): void {
+    const cmd = buildLawReportCommand(sale.id);
+    if (cmd && twice.press(cmd, sale.names)) act(cmd, NETWORK_FEED, "law_receipts");
   }
 
   function handleInspectMuster(ev: SubmitEvent): void {
@@ -319,20 +342,35 @@
 
   function handleSaveNote(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildNoteWriteCommand("me", noteCatDraft, noteBodyDraft);
+    const [category, body] = [noteCatDraft, noteBodyDraft];
+    const cmd = buildNoteWriteCommand(category, body);
+    if (saving.out) return;
     if (!cmd) {
-      actionHint = "Enter a single-word category (letters/numbers/underscore) and note text.";
+      actionHint = "Enter a category of letters, digits, '-', '_' and '.', and the text of the note.";
       return;
     }
-    noteCatDraft = "";
-    noteBodyDraft = "";
-    runAndRefresh(cmd, "notes", "");
+    act(cmd, OPERATIONS_FEED, "notes");
+    saving.send(cmd.slice("+note me/".length), () => {
+      if (noteCatDraft !== category || noteBodyDraft !== body) return;
+      noteCatDraft = "";
+      noteBodyDraft = "";
+    });
+  }
+  // The server can refuse a note that is too long, or one more than it keeps.
+  const saving = sentWords(() => notesView, savedNote, true);
+
+  function editNote(note: NoteCard): void {
+    noteCatDraft = note.category;
+    // The box is one line, and takes the line breaks out without a space.
+    noteBodyDraft = note.text.replace(/[\r\n]+/g, " ");
+    actionHint = "";
   }
 
-  function editNote(category: string, text: string): void {
-    noteCatDraft = category;
-    noteBodyDraft = text;
-    actionHint = "";
+  const eraseNames = (note: NoteCard): string => `deletes your note ${note.category} for good`;
+
+  function eraseNote(note: NoteCard): void {
+    const cmd = buildNoteDeleteCommand(note.category);
+    if (cmd && twice.press(cmd, eraseNames(note))) act(cmd, OPERATIONS_FEED, "notes");
   }
 </script>
 
@@ -467,8 +505,8 @@
       onclick={() => selectTab("law")}
     >
       Customs &amp; Law
-      {#if squad.lawReceipts.length > 0}
-        <span class="sq-pill warn">{squad.lawReceipts.length}</span>
+      {#if sales.length > 0}
+        <span class="sq-pill warn">{sales.length}</span>
       {/if}
     </button>
     <button
@@ -478,8 +516,8 @@
       onclick={() => selectTab("notes")}
     >
       Captain's Notes
-      {#if squad.notes.length > 0}
-        <span class="sq-pill">{squad.notes.length}</span>
+      {#if notes.length > 0}
+        <span class="sq-pill">{notes.length}</span>
       {/if}
     </button>
   </nav>
@@ -1385,7 +1423,7 @@
                             type="button"
                             class="sq-btn accent"
                             disabled={env.acknowledge.disabled}
-                            onclick={() => sendEnvelope(buildOrderAckCommand(env.id))}
+                            onclick={() => act(buildOrderAckCommand(env.id), NETWORK_FEED, "envelopes")}
                           >
                             Acknowledge
                           </button>
@@ -1819,72 +1857,48 @@
       <section class="sq-section">
         <div class="sq-section-title">Restricted-Goods Private Sale Receipts</div>
         <div class="sq-sub">
-          Private sales of restricted goods issue a receipt valid for one IC day. You may preview and file a confidential report if the counterparty lacked papers.
+          Each side of a private sale of restricted goods gets a receipt. For one IC day you can report the other side
+          at that port, if they lacked the papers. They are not told who reported.
         </div>
-
-        {#if squad.pendingReportPreviewQuote}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">{squad.pendingReportPreviewText}</div>
-            <div class="sq-actions">
-              <button
-                type="button"
-                class="sq-btn danger"
-                onclick={() =>
-                  runAndRefresh(
-                    buildLawReportCommand(squad.pendingReportPreviewQuote, true),
-                    "law",
-                    "Invalid receipt quote.",
-                  )}
-              >
-                Confirm File Report (#{squad.pendingReportPreviewQuote})
-              </button>
-            </div>
-          </div>
-        {/if}
-
-        {#if squad.lawReceipts.length === 0}
-          <div class="sq-empty">
-            {squad.lawNotice || "You hold no receipts of private sales of restricted goods."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each squad.lawReceipts as rec (rec.quoteId)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">
-                      Sale #{rec.quoteId} — {rec.side === "bought" ? "Bought" : "Sold"} {rec.units} {rec.good}
-                    </div>
-                    <div class="sq-sub">Venue: {rec.venue}</div>
-                  </div>
-                  <div class="sq-actions">
-                    {#if rec.reported}
-                      <span class="sq-badge">Reported</span>
-                    {:else}
-                      <button
-                        type="button"
-                        class="sq-btn warn"
-                        onclick={() => {
-                          app.tacsim.squadAndLog = prepareLawReportPreview(
-                            app.tacsim.squadAndLog,
-                            rec.quoteId,
-                          );
-                          runAndRefresh(
-                            buildLawReportCommand(rec.quoteId, false),
-                            "law",
-                            "Invalid quote id.",
-                          );
-                        }}
-                      >
-                        Preview Report
-                      </button>
-                    {/if}
-                  </div>
-                </div>
+        <PortSection view={salesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if sales.length === 0}
+              <div class="sq-empty">
+                {emptyLine(list, "You hold no receipts of private sales of restricted goods.")}
               </div>
-            {/each}
-          </div>
-        {/if}
+            {:else}
+              <div class="sq-list">
+                {#each sales as sale, i (i)}
+                  <div class="sq-card">
+                    <div class="sq-card-row">
+                      <div>
+                        <div class="sq-card-name">
+                          {sale.title}
+                          {#if sale.isReported}<span class="sq-badge">Reported</span>{/if}
+                        </div>
+                        <div class="sq-sub">{sale.detail}</div>
+                      </div>
+                      {#if sale.report.offered}
+                        <div class="sq-actions">
+                          {#if sale.report.reason}<span class="sq-sub">{sale.report.reason}</span>{/if}
+                          <button
+                            type="button"
+                            class="sq-btn warn"
+                            disabled={sale.report.disabled}
+                            onclick={() => fileReport(sale)}
+                          >
+                            {twice.armed(buildLawReportCommand(sale.id), sale.names) ? "Confirm Report" : "File Report"}
+                          </button>
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+              {@render cut(list)}
+            {/if}
+          {/snippet}
+        </PortSection>
       </section>
     {:else}
       <section class="sq-section">
@@ -1896,7 +1910,7 @@
             aria-label="Note category"
             placeholder="Category (e.g. route)"
             bind:value={noteCatDraft}
-            maxlength="24"
+            maxlength="64"
           />
           <input
             type="text"
@@ -1904,53 +1918,52 @@
             aria-label="Note content"
             placeholder="Write a personal dossier or operational note..."
             bind:value={noteBodyDraft}
-            maxlength="400"
           />
-          <button type="submit" class="sq-btn accent">Save Note</button>
+          <button type="submit" class="sq-btn accent" disabled={saving.out}>Save Note</button>
         </form>
 
-        {#if squad.notes.length === 0}
-          <div class="sq-empty">
-            {squad.notesNotice || "You have no saved character notes yet."}
-          </div>
-        {:else}
-          <div class="sq-list">
-            {#each squad.notes as note (note.category)}
-              {@const erase = buildNoteDeleteCommand("me", note.category)}
-              {@const eraseNames = `deletes your note ${note.category} for good`}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div class="sq-card-name">
-                    {note.category}
-                    <span class="sq-badge" class:accent={note.approved}>
-                      {note.approved ? "Approved" : "Unapproved"}
-                    </span>
-                    {#if note.staffOnly}
-                      <span class="sq-badge warn">Staff Only</span>
-                    {/if}
+        <PortSection view={notesView} onRefresh={refreshFeeds}>
+          {#snippet children(list)}
+            {#if notes.length === 0}
+              <div class="sq-empty">{emptyLine(list, "You have no notes.")}</div>
+            {:else}
+              <div class="sq-list">
+                {#each notes as note, i (i)}
+                  <div class="sq-card">
+                    <div class="sq-card-row">
+                      <div class="sq-card-name">
+                        {note.category}
+                        <span class="sq-badge" class:accent={note.approval === "Approved"}>{note.approval}</span>
+                      </div>
+                      <div class="sq-actions">
+                        {#each new Set([note.edit.reason, note.erase.reason]) as reason (reason)}
+                          {#if reason}<span class="sq-sub">{reason}</span>{/if}
+                        {/each}
+                        {#if note.edit.offered}
+                          <button type="button" class="sq-btn" disabled={note.edit.disabled} onclick={() => editNote(note)}>
+                            Edit
+                          </button>
+                        {/if}
+                        {#if note.erase.offered}
+                          <button
+                            type="button"
+                            class="sq-btn danger"
+                            disabled={note.erase.disabled}
+                            onclick={() => eraseNote(note)}
+                          >
+                            {twice.armed(buildNoteDeleteCommand(note.category), eraseNames(note)) ? "Confirm Delete" : "Delete"}
+                          </button>
+                        {/if}
+                      </div>
+                    </div>
+                    <div class="sq-prose">{note.text}</div>
                   </div>
-                  <div class="sq-actions">
-                    <button
-                      type="button"
-                      class="sq-btn"
-                      onclick={() => editNote(note.category, note.text)}
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      class="sq-btn danger"
-                      onclick={() => runTwice(erase, eraseNames, "notes", "Invalid note category.")}
-                    >
-                      {twice.armed(erase, eraseNames) ? "Confirm Delete" : "Delete"}
-                    </button>
-                  </div>
-                </div>
-                <div class="sq-prose">{note.text}</div>
+                {/each}
               </div>
-            {/each}
-          </div>
-        {/if}
+              {@render cut(list)}
+            {/if}
+          {/snippet}
+        </PortSection>
       </section>
     {/if}
   </div>

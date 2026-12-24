@@ -2749,71 +2749,10 @@ export function moveTankSlot(
 }
 
 /**
- * Set the opening heading (degrees clockwise from north, `0..359`) of `tankIndex`.
- */
-export function setTankHeadingDeg(
-  state: EditorMapState,
-  tankIndex: number,
-  headingDeg: number
-): boolean {
-  if (state.tanks.length === 0) {
-    state.tanks = defaultTanksForZones(state.width, state.height, state.entryZones, state.classes);
-  }
-  const tank = state.tanks[tankIndex];
-  if (!tank) return false;
-  const nextMdeg = Math.round((((headingDeg % 360) + 360) % 360) * 1000) % 360000;
-  if (tank.heading_mdeg === nextMdeg) return false;
-  tank.heading_mdeg = nextMdeg;
-  markStudioEdited(state);
-  return true;
-}
-
-/**
  * Return the active `hold` mode configuration from `state.modes`, or `null` if disabled.
  */
 export function getHoldObjective(state: EditorMapState): EditorArenaMode | null {
   return state.modes.find((m) => m.mode === 'hold') ?? null;
-}
-
-/**
- * Enable, update, or disable the `hold` mode objective in `state.modes`.
- */
-export function setHoldObjective(
-  state: EditorMapState,
-  config: {
-    enabled: boolean;
-    spot?: string;
-    radius_cells?: number;
-    hold_ms?: number;
-  }
-): EditorArenaMode | null {
-  if (!config.enabled) {
-    if (state.modes.length > 0) {
-      state.modes = [];
-      markStudioEdited(state);
-    }
-    return null;
-  }
-  const current = getHoldObjective(state);
-  const fallbackSpot = state.keySpots[1]?.name ?? state.keySpots[0]?.name ?? 'The Crossroads';
-  const spot = config.spot ?? current?.spot ?? fallbackSpot;
-  const radiusCells = Math.max(
-    1,
-    Math.min(32, Math.round(config.radius_cells ?? current?.radius_cells ?? 6))
-  );
-  const holdMs = Math.max(
-    10_000,
-    Math.min(600_000, Math.round(config.hold_ms ?? current?.hold_ms ?? 120_000))
-  );
-  const nextMode: EditorArenaMode = {
-    mode: 'hold',
-    spot,
-    radius_cells: radiusCells,
-    hold_ms: holdMs
-  };
-  state.modes = [nextMode];
-  markStudioEdited(state);
-  return nextMode;
 }
 
 // ---------------------------------------------------------------------------

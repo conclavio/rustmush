@@ -1673,9 +1673,21 @@ namespace TacSim.World
             ActiveVistaPortSlug = low;
             if (_vistaPlanetRenderer == null || _vistaPlanetTransform == null) return;
 
+            _vistaPlanetRenderer.sharedMaterial = VistaBodyMaterial(Catalog, low, out float scale);
+            _vistaPlanetTransform.localScale = Vector3.one * scale;
+        }
+
+        private static bool SeesMars(string low) =>
+            low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos") || low.Contains("voltaire");
+
+        /// <summary>
+        /// The surface of the body that hangs in the sky of the port <paramref name="low"/> (a name or a pack id in lower case),
+        /// and its size outside a bridge. The windows of a station show the same body.
+        /// </summary>
+        internal static Material VistaBodyMaterial(TacSimAssetCatalog catalog, string low, out float scale)
+        {
             Color bodyColor;
-            float scale;
-            if (low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos"))
+            if (SeesMars(low))
             {
                 bodyColor = new Color(0.64f, 0.32f, 0.20f);
                 scale = 22f;
@@ -1701,18 +1713,17 @@ namespace TacSim.World
                 scale = 18f;
             }
 
-            _vistaPlanetTransform.localScale = Vector3.one * scale;
             Texture2D planetTex = null;
-            if (Catalog != null)
+            if (catalog != null)
             {
-                if (low.Contains("stickney") || low.Contains("mars") || low.Contains("phobos") || low.Contains("deimos"))
-                    planetTex = Catalog.marsSurfaceTex;
+                if (SeesMars(low))
+                    planetTex = catalog.marsSurfaceTex;
                 else if (low.Contains("luna") || low.Contains("aitken") || low.Contains("earth"))
-                    planetTex = Catalog.moonSurfaceTex;
+                    planetTex = catalog.moonSurfaceTex;
                 else
-                    planetTex = Catalog.ceresSurfaceTex;
+                    planetTex = catalog.ceresSurfaceTex;
             }
-            _vistaPlanetRenderer.sharedMaterial = planetTex != null
+            return planetTex != null
                 ? UrpMaterialFactory.CreateTexturedLit($"BridgeVistaTex_{low}", planetTex, smoothness: 0.08f, metallic: 0.02f)
                 : UrpMaterialFactory.GetOpaque($"BridgeVista_{low}", bodyColor, 0.14f, 0.10f);
         }
