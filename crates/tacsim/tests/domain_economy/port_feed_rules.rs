@@ -1133,7 +1133,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 26] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 27] = [
     (
         "port.trade/simulator_history/matches/can_replay",
         "tacsim/tests/domain_arena/cockpit.rs",
@@ -1200,6 +1200,11 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 26] = [
     ("party/parties/members/can_kick", PARTY, PARTY_GATES),
     ("party/invitations/can_accept", PARTY, PARTY_GATES),
     ("party/invitations/can_decline", PARTY, PARTY_GATES),
+    (
+        "home/homes/can_admit_guest",
+        "mush-housing/tests/e5b.rs",
+        "every_gate_answers_as_its_command_does",
+    ),
 ];
 const WORKS: &str = "tacsim/tests/domain_economy/security_t1b_port.rs";
 const PRECHECKS: &str =
