@@ -35,7 +35,7 @@
 //! It builds no second clock or pulse (cut 8's), no placement or journey mechanism
 //! (cut 6's), no station control (cut 5's), no contact family (cut 7's) and no
 //! minting path (cut 11's). Its edge set is `{mush-core, mush-economy, mush-canon,
-//! mush-org}` and there is deliberately **no `mush-faction` edge**: the front
+//! mush-org, mush-sim}` and the wire types of its panel feed, and there is deliberately **no `mush-faction` edge**: the front
 //! consequence is discharged by the ONE root canon record, which `mush-faction`'s
 //! own `on_canon_recorded` observer already turns into a `Clock::advance` and an
 //! `on_complete_control` flip.
@@ -59,6 +59,7 @@ pub mod facts;
 pub mod formation;
 pub mod ids;
 pub mod notice;
+mod panel;
 pub mod probe;
 pub mod record;
 pub mod recovery;
@@ -92,6 +93,7 @@ pub use notice::{
     DEFENDER_NOTICE, DEFENDER_SUBJECT, DefenderLetter, DefenderNotice, DefenderNoticeFn,
     MAX_NOTICE_RECIPIENTS,
 };
+pub use panel::CAMPAIGN_FEED;
 pub use probe::{CloseProbe, CloseProbes};
 pub use record::{
     AudienceSpec, Bond, Consequence, ConsumerId, Favors, MAX_CONSUMER_ATTEMPTS, MAX_LABEL_BYTES,
@@ -278,6 +280,8 @@ impl GameModule for CampaignModule {
         // E7c10 B8: cut 10's five verbs, in two classified groups, with
         // `LegacyPostImage` restored last (K8.5).
         seatcmd::register(reg)?;
+        // Doc 53 unit CL.45a: the panel feed that a client asks for.
+        panel::register(reg)?;
         Ok(())
     }
 

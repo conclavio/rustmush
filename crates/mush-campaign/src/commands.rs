@@ -112,7 +112,7 @@ pub(crate) fn authorized_for(ctx: &Ctx<'_>, capability: &str, scope: OrgScopeId)
 
 /// **Who may amend an operation's terms**: staff, or whoever acts for the issuer.
 /// The freeze (`state == Declared`) is a *different* question and both apply.
-fn may_amend(w: &World, actor: ObjId, doc: &OperationDoc) -> bool {
+pub(crate) fn may_amend(w: &World, actor: ObjId, doc: &OperationDoc) -> bool {
     render::acts_for(w, actor, &doc.terms.attacker)
 }
 
@@ -138,7 +138,7 @@ pub(crate) fn may_roster(w: &World, actor: ObjId, doc: &OperationDoc) -> bool {
 /// operation (`operation_holding` is a global one-operation index), and it promoted
 /// the object's controller into `lens_for`'s participant clause, which under the old
 /// gate was write authority over somebody else's operation and bond.
-fn may_commit_unit(w: &World, actor: ObjId, unit: UnitRef) -> bool {
+pub(crate) fn may_commit_unit(w: &World, actor: ObjId, unit: UnitRef) -> bool {
     if is_staff(w, actor) {
         return true;
     }
@@ -164,7 +164,9 @@ fn may_commit_unit(w: &World, actor: ObjId, unit: UnitRef) -> bool {
 }
 
 /// **Who may resolve**: staff for every outcome, and the issuer **only** to concede
-/// (`failure`).
+/// (`failure`), or to drop an operation that was never activated (`abort`; doc 53 unit CL.45a).
+/// Before the activation no money is reserved and no defender was told, and an issuer at the cap
+/// of [`declare_gate`] is told to abandon one.
 ///
 /// `success` and `partial` require staff (`Role::Royalty` / `SIM_ADMIN`) or the
 /// automated tick's objective evaluation — a non-staff issuer can never self-declare
@@ -172,15 +174,15 @@ fn may_commit_unit(w: &World, actor: ObjId, unit: UnitRef) -> bool {
 /// bypass declared automated objectives, or prematurely attest linked contracts
 /// (P2-MOD-3). `failure` forfeits the issuer's bond to any named beneficiary
 /// (doc 50 OP.0, Q-50-57 item 5) and concedes without advancing `campaign.operation.resolved`
-/// fronts or attestations. `forfeit`, `abort`, and `retry` remain staff's alone.
+/// fronts or attestations. `forfeit`, `retry`, and the `abort` of an operation that was activated
+/// remain staff's alone.
 fn may_resolve(w: &World, actor: ObjId, doc: &OperationDoc, outcome: &str) -> bool {
     if is_staff(w, actor) {
         return true;
     }
-    if outcome.trim() != "failure" {
-        return false;
-    }
-    render::acts_for(w, actor, &doc.terms.attacker)
+    let drops =
+        settle::outcome_abandons(outcome) && matches!(doc.runtime.state, OperationState::Declared);
+    (drops || outcome.trim() == "failure") && render::acts_for(w, actor, &doc.terms.attacker)
 }
 
 // ---- the gates (doc 53 unit CL.45a) ----------------------------------------
@@ -195,14 +197,26 @@ fn may_resolve(w: &World, actor: ObjId, doc: &OperationDoc, outcome: &str) -> bo
 /// capability, no bond, no scope and no rate limit, and the only bound was the global
 /// `MAX_OPERATIONS` 512, so one unprivileged player permanently exhausted the world's allocator
 /// (nothing removes an `op:` document) and starved the tick's rotation besides. The cap is
-/// per-issuer and counts only operations that are still going somewhere.
-fn declare_gate(w: &World, actor: ObjId) -> Result<(), CmdError> {
+/// per-issuer and counts only operations that are still going somewhere. Staff have none.
+pub(crate) fn declare_gate(w: &World, actor: ObjId) -> Result<(), CmdError> {
     let Some(store) = w.module_state::<CampaignStore>() else {
         return Ok(());
     };
-    if is_staff(w, actor) {
-        return Ok(());
+    if !is_staff(w, actor) {
+        issuer_gate(w, store, actor)?;
     }
+    if !store.has_room_for_an_operation() {
+        return Err(no_room());
+    }
+    Ok(())
+}
+
+fn no_room() -> CmdError {
+    CmdError::msg("This server is carrying as many operations as it can hold.")
+}
+
+/// The two limits of [`declare_gate`] that count one issuer's operations.
+fn issuer_gate(w: &World, store: &CampaignStore, actor: ObjId) -> Result<(), CmdError> {
     let mine = actor_principal(actor);
     let live = store.live_operations_for(&mine);
     if live >= crate::store::MAX_OPERATIONS_PER_ISSUER {
@@ -224,7 +238,7 @@ fn declare_gate(w: &World, actor: ObjId) -> Result<(), CmdError> {
 }
 
 /// Whether `@op/terms` would take a field from `actor` now.
-fn amend_gate(w: &World, actor: ObjId, doc: &OperationDoc) -> Result<(), CmdError> {
+pub(crate) fn amend_gate(w: &World, actor: ObjId, doc: &OperationDoc) -> Result<(), CmdError> {
     if !may_amend(w, actor, doc) {
         return Err(deny());
     }
@@ -238,8 +252,9 @@ fn amend_gate(w: &World, actor: ObjId, doc: &OperationDoc) -> Result<(), CmdErro
     Ok(())
 }
 
-/// Whether `@op/activate` is open to `actor`, apart from the money for the bond.
-fn activate_gate(w: &World, actor: ObjId, doc: &OperationDoc) -> Result<(), CmdError> {
+/// Whether `@op/activate` is open to `actor`, apart from the money for the bond, which
+/// [`fund_gate`] asks for.
+pub(crate) fn activate_gate(w: &World, actor: ObjId, doc: &OperationDoc) -> Result<(), CmdError> {
     if !may_activate(w, actor, doc) {
         return Err(deny());
     }
@@ -254,8 +269,26 @@ fn activate_gate(w: &World, actor: ObjId, doc: &OperationDoc) -> Result<(), CmdE
     Ok(())
 }
 
+/// Whether the account that the terms name could fund their bond now. `@op/activate` asks the same
+/// of the act itself, and tells staff why not.
+pub(crate) fn fund_gate(w: &World, doc: &OperationDoc) -> Result<(), CmdError> {
+    let Some(bond) = &doc.terms.bond else {
+        return Ok(());
+    };
+    crate::bond::may_place(w, &doc.terms, bond).map_err(|_| unfunded())
+}
+
+fn unfunded() -> CmdError {
+    CmdError::msg("That account cannot fund the bond, so the operation stays declared.")
+}
+
 /// Whether `@op/join` takes units from `actor` now. The unit has questions of its own.
-fn join_gate(w: &World, actor: ObjId, doc: &OperationDoc, lens: Lens) -> Result<(), CmdError> {
+pub(crate) fn join_gate(
+    w: &World,
+    actor: ObjId,
+    doc: &OperationDoc,
+    lens: Lens,
+) -> Result<(), CmdError> {
     if lens != Lens::Plan {
         return Err(deny());
     }
@@ -272,7 +305,7 @@ fn join_gate(w: &World, actor: ObjId, doc: &OperationDoc, lens: Lens) -> Result<
 }
 
 /// Whether `runtime` has room for one more unit.
-fn room_for_a_unit(runtime: &OperationRuntime) -> Result<(), CmdError> {
+pub(crate) fn room_for_a_unit(runtime: &OperationRuntime) -> Result<(), CmdError> {
     if runtime.participants.len() >= MAX_OPERATION_PARTICIPANTS {
         return Err(CmdError::msg(
             "That operation is carrying as many units as it can hold.",
@@ -303,8 +336,25 @@ fn not_committed() -> CmdError {
     CmdError::msg("That unit is not committed to it.")
 }
 
+/// Whether `actor` could take any unit out.
+pub(crate) fn withdraw_any_gate(
+    w: &World,
+    actor: ObjId,
+    doc: &OperationDoc,
+    lens: Lens,
+) -> Result<(), CmdError> {
+    let mut units = doc.runtime.participants.iter().map(|p| p.unit);
+    if units.any(|unit| withdraw_gate(w, actor, doc, lens, unit).is_ok()) {
+        return Ok(());
+    }
+    if may_roster(w, actor, doc) {
+        return Err(not_committed());
+    }
+    Err(deny())
+}
+
 /// Whether `actor` may end the operation with `outcome` now. Clearing a pause (`retry`) is no end.
-fn resolve_gate(
+pub(crate) fn resolve_gate(
     w: &World,
     actor: ObjId,
     doc: &OperationDoc,
@@ -316,13 +366,33 @@ fn resolve_gate(
     if doc.runtime.state.is_terminal() {
         return Err(CmdError::msg("That operation is already resolved."));
     }
-    if !settle::outcome_abandons(outcome) && matches!(doc.runtime.state, OperationState::Declared) {
-        return Err(CmdError::msg(
+    if settle::outcome_abandons(outcome) {
+        return Ok(());
+    }
+    match doc.runtime.state {
+        OperationState::Declared => Err(CmdError::msg(
             "That operation has not been activated yet; activate it with `@op/activate` before \
              resolving.",
-        ));
+        )),
+        OperationState::Resolving { .. } => {
+            Err(CmdError::msg("That operation is being settled already."))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether the declarer may concede now. Terms that no longer hash settle nothing: the act pauses
+/// the operation, tells staff and refuses.
+pub(crate) fn concede_gate(w: &World, actor: ObjId, doc: &OperationDoc) -> Result<(), CmdError> {
+    resolve_gate(w, actor, doc, "failure")?;
+    if !doc.consent_intact() {
+        return Err(cannot_resolve());
     }
     Ok(())
+}
+
+fn cannot_resolve() -> CmdError {
+    CmdError::msg("That operation cannot resolve right now; staff have been told why.")
 }
 
 /// The **closed** outcome vocabulary `@op/resolve` accepts (E7 cut 9 fold, B7).
@@ -424,7 +494,9 @@ fn op_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let Some((doc, lens)) = visible_operation(ctx.w, id, ctx.actor) else {
         return Err(CmdError::msg(NO_SUCH_OPERATION));
     };
-    for line in render::render(&doc, lens, verbosity) {
+    // Whoever may set the terms reads all of them back.
+    let terms_from = may_amend(ctx.w, ctx.actor, &doc).then_some(ctx.w as &World);
+    for line in render::render_with(&doc, lens, verbosity, terms_from) {
         ctx.out.info(ctx.actor, line);
     }
     Ok(())
@@ -497,9 +569,7 @@ fn op_declare(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     );
     del_keys(ctx, evicted);
     let Some(id) = id else {
-        return Err(CmdError::msg(
-            "This server is carrying as many operations as it can hold.",
-        ));
+        return Err(no_room());
     };
     const DEFAULT_WINDOW_SECS: i64 = 24 * 3_600;
     let now = ctx.w.world_timeline().stamp_at(ctx.w.now());
@@ -954,6 +1024,39 @@ fn apply_field(terms: &mut OperationTerms, field: &str, value: &str) -> Result<(
     Ok(())
 }
 
+/// The word that `@op/terms <id>/visibility=` takes for this one.
+pub(crate) fn visibility_word(visibility: &EconomicVisibility) -> &'static str {
+    match visibility {
+        EconomicVisibility::Public => "public",
+        EconomicVisibility::Parties => "parties",
+        EconomicVisibility::Staff => "covert",
+        EconomicVisibility::Audience {
+            announce_issuer: false,
+            ..
+        } => "audience",
+        EconomicVisibility::Audience {
+            announce_issuer: true,
+            ..
+        } => "announce",
+    }
+}
+
+/// The word that `@op/terms <id>/objective.kind=` takes for this one: [`parse_objective`] backwards.
+pub(crate) fn objective_word(kind: &ObjectiveKind) -> String {
+    match kind {
+        ObjectiveKind::WindowElapsed => "window".to_owned(),
+        ObjectiveKind::Muster { minimum } => format!("muster:{minimum}"),
+        ObjectiveKind::CanonRecorded { kind, source } => format!("canon:{kind}:{source}"),
+        ObjectiveKind::ProbeAtClose { probe, met_favors } => {
+            let side = match met_favors {
+                Favors::Declarer => "declarer",
+                Favors::Defenders => "defenders",
+            };
+            format!("probe:{probe}:{side}")
+        }
+    }
+}
+
 fn parse_objective(value: &str) -> Option<ObjectiveKind> {
     if value == "window" {
         return Some(ObjectiveKind::WindowElapsed);
@@ -1021,18 +1124,14 @@ fn op_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     ctx.out
                         .info(ctx.actor, format!("[staff] the bond was refused: {reason}"));
                 }
-                return Err(CmdError::msg(
-                    "That account cannot fund the bond, so the operation stays declared.",
-                ));
+                return Err(unfunded());
             }
             Err(error) => {
                 if is_staff(ctx.w, ctx.actor) {
                     ctx.out
                         .info(ctx.actor, format!("[staff] the bond was refused: {error}"));
                 }
-                return Err(CmdError::msg(
-                    "That account cannot fund the bond, so the operation stays declared.",
-                ));
+                return Err(unfunded());
             }
         }
     }
@@ -1045,11 +1144,21 @@ fn op_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         runtime.paused = None;
     }
     runtime.revision = runtime.revision.saturating_add(1);
+    let reserved = terms.bond.as_ref().map(|bond| {
+        format!(
+            "Reserved on account #{} as the bond: {}.",
+            bond.account.0,
+            render::bond_words(ctx.w, bond)
+        )
+    });
     put_operation(ctx, OperationDoc { terms, runtime });
     ctx.out.info(
         ctx.actor,
         format!("Operation {id} activated; its terms are frozen."),
     );
+    if let Some(line) = reserved {
+        ctx.out.info(ctx.actor, line);
+    }
     ctx.out.info(
         ctx.actor,
         format!(
@@ -1329,9 +1438,7 @@ fn op_resolve(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         );
         Ok(())
     } else {
-        Err(CmdError::msg(
-            "That operation cannot resolve right now; staff have been told why.",
-        ))
+        Err(cannot_resolve())
     }
 }
 
@@ -1805,9 +1912,13 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             shape: ArgShape::EqPair,
             help: "@op/declare <objective> · @op/terms <id>/<field>=<value> (before activation \
                    only) · @op/activate <id> · @op/join <id>=<#unit|fm<n>> · @op/withdraw \
-                   <id>=<#unit> · @op/show <id> · @op/resolve <id>=<outcome> · @op/consumers \
-                   <id> (staff) · @op/list — declared operations. The terms freeze at \
-                   activation and the bond is a reservation on your own account. The notice \
+                   <id>=<#unit> · @op/show <id> · @op/full <id> · @op/resolve <id>=<outcome> · \
+                   @op/consumers <id> (staff) · @op/list — declared operations. The terms freeze \
+                   at activation and the bond is a reservation on your own account. @op/full reads \
+                   back to you every term that you set, with the amount of the bond and who gets \
+                   it. You may end your own operation with the outcome failure, which pays the \
+                   bond to whoever it was promised to. One that you never activated you may \
+                   also drop with the outcome abort, which costs nothing. The notice \
                    runs from the activation: the window moves to keep the lead you set, and \
                    each eligible defender who may see the operation is told then, by a notice \
                    that waits for their next login and by IC mail."
@@ -1884,6 +1995,16 @@ mod tests {
         assert!(apply_field(&mut terms, "nonesuch", "x").is_err());
     }
 
+    /// **CL.45a**: a visibility is read back in the word that sets it.
+    #[test]
+    fn a_visibility_reads_back_as_the_word_that_sets_it() {
+        for word in ["public", "parties", "covert", "audience", "announce"] {
+            let mut terms = terms_fixture(OperationId(1));
+            apply_field(&mut terms, "visibility", word).expect("a visibility");
+            assert_eq!(visibility_word(&terms.visibility), word);
+        }
+    }
+
     #[test]
     fn e7c9_b8_a_notice_edit_outside_the_band_refuses_rather_than_storing() {
         let mut terms = terms_fixture(OperationId(1));
@@ -1943,6 +2064,17 @@ mod tests {
                 met_favors: Favors::Declarer,
             })
         );
+        // …and what is read back is what was typed.
+        for word in [
+            "window",
+            "muster:4",
+            "canon:scene.outcome:run:9#1",
+            "probe:a:b:declarer",
+            "probe:isidis.tank_farm:defenders",
+        ] {
+            let kind = parse_objective(word).expect("an objective");
+            assert_eq!(objective_word(&kind), word);
+        }
         for bad in [
             "",
             "muster",

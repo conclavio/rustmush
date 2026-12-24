@@ -15,10 +15,11 @@
 //! and one lens function, so the two answers cannot drift apart.
 
 use mush_core::{ObjId, Role, World};
-use mush_economy::EconomicVisibility;
+use mush_economy::{EconomicVisibility, EconomyStore};
 use mush_org::PrincipalId;
 
-use crate::record::{OperationDoc, OperationState};
+use crate::commands::{objective_word, visibility_word};
+use crate::record::{Bond, Consequence, OperationDoc, OperationState, OperationTerms};
 use crate::store::CampaignStore;
 
 /// The one refusal. A viewer who may not see an operation and a viewer naming an id
@@ -140,15 +141,7 @@ pub fn lens_for(w: &World, doc: &OperationDoc, who: ObjId) -> Lens {
     {
         return Lens::Plan;
     }
-    let audience_member = doc
-        .terms
-        .visibility
-        .members()
-        .iter()
-        .chain(doc.terms.eligible_defenders.members.iter())
-        // Doc 50 OP.0: a member of a defender (or audience) organization is in the audience.
-        .any(|p| acts_for(w, who, p) || member_of(w, who, p));
-    match (&doc.terms.visibility, audience_member) {
+    match (&doc.terms.visibility, is_in_audience(w, doc, who)) {
         // Public is a notice to everyone. It is deliberately NOT the plan.
         (EconomicVisibility::Public, _) => Lens::Notice,
         (EconomicVisibility::Audience { .. } | EconomicVisibility::Parties, true) => Lens::Notice,
@@ -158,11 +151,23 @@ pub fn lens_for(w: &World, doc: &OperationDoc, who: ObjId) -> Lens {
     }
 }
 
+/// Whether the terms name `who` as somebody who may defend or read the notice.
+#[must_use]
+pub(crate) fn is_in_audience(w: &World, doc: &OperationDoc, who: ObjId) -> bool {
+    doc.terms
+        .visibility
+        .members()
+        .iter()
+        .chain(doc.terms.eligible_defenders.members.iter())
+        // Doc 50 OP.0: a member of a defender (or audience) organization is in the audience.
+        .any(|p| acts_for(w, who, p) || member_of(w, who, p))
+}
+
 /// Whether the audience's notice may name the issuer (E4b2 verify fold A7): the
 /// default is `false`, and who is running an operation is exactly the thing a
 /// defender learning about it must not get for free.
 #[must_use]
-fn announces_issuer(visibility: &EconomicVisibility) -> bool {
+pub(crate) fn announces_issuer(visibility: &EconomicVisibility) -> bool {
     match visibility {
         EconomicVisibility::Audience {
             announce_issuer, ..
@@ -179,6 +184,17 @@ fn announces_issuer(visibility: &EconomicVisibility) -> bool {
 /// are one answer.
 #[must_use]
 pub fn render(doc: &OperationDoc, lens: Lens, verbosity: Verbosity) -> Vec<String> {
+    render_with(doc, lens, verbosity, None)
+}
+
+/// [`render`], and at [`Verbosity::Full`] every term too when `terms_from` has a world to read the
+/// bond's instrument in: for whoever may set them.
+pub(crate) fn render_with(
+    doc: &OperationDoc,
+    lens: Lens,
+    verbosity: Verbosity,
+    terms_from: Option<&World>,
+) -> Vec<String> {
     if lens == Lens::Hidden {
         return vec![NO_SUCH_OPERATION.to_owned()];
     }
@@ -239,11 +255,14 @@ pub fn render(doc: &OperationDoc, lens: Lens, verbosity: Verbosity) -> Vec<Strin
     out.push(format!("Stakes: {}.", doc.terms.stakes.len()));
     match &doc.terms.bond {
         Some(bond) => out.push(format!(
-            "Bond: reserved on account #{}{}.",
+            "Bond: reserved on account #{}{}{}.",
             bond.account.0,
             bond.hold
                 .map(|h| format!(" as hold #{}", h.0))
-                .unwrap_or_else(|| " (not yet placed)".to_owned())
+                .unwrap_or_else(|| " (not yet placed)".to_owned()),
+            terms_from
+                .map(|w| format!(", {}", bond_words(w, bond)))
+                .unwrap_or_default()
         )),
         None => out.push("Bond: none.".to_owned()),
     }
@@ -253,7 +272,62 @@ pub fn render(doc: &OperationDoc, lens: Lens, verbosity: Verbosity) -> Vec<Strin
             pending.len()
         ));
     }
+    if terms_from.is_some() {
+        out.push(format!("Terms: {}.", terms_words(&doc.terms).join(", ")));
+    }
     out
+}
+
+/// **What a bond is and who gets it**, for whoever may set it.
+#[must_use]
+pub(crate) fn bond_words(w: &World, bond: &Bond) -> String {
+    let amount = bond_amount_text(w, bond);
+    match &bond.forfeit_to {
+        Some((who, account)) => format!(
+            "{amount}, which goes to {} (account #{}) if the operation fails",
+            principal_label(who),
+            account.0
+        ),
+        None => format!("{amount}, which comes back when the operation ends"),
+    }
+}
+
+/// The bond's amount in the money of its account.
+#[must_use]
+pub(crate) fn bond_amount_text(w: &World, bond: &Bond) -> String {
+    w.module_state::<EconomyStore>().map_or_else(
+        || bond.amount.to_decimal_string(0),
+        |store| {
+            mush_economy::render_amount_on(store.snapshot(), bond.account, bond.amount, true, None)
+        },
+    )
+}
+
+/// The terms that no other line has, each as `@op/terms` takes it. Only the last has no word there:
+/// who may read the notice, and is no defender any more.
+fn terms_words(terms: &OperationTerms) -> Vec<String> {
+    let (notice, window) = terms.hours();
+    let mut words = vec![
+        format!("objective.kind={}", objective_word(&terms.objective.kind)),
+        format!("notice={notice}"),
+        format!("window={window}"),
+        format!("visibility={}", visibility_word(&terms.visibility)),
+    ];
+    let defenders = terms.eligible_defenders.members.iter();
+    words.extend(defenders.map(|who| format!("defender={}", principal_label(who))));
+    words.extend(
+        terms
+            .sides
+            .iter()
+            .map(|side| format!("side={}:{}", side.name, principal_label(&side.principal))),
+    );
+    words.extend(terms.stakes.iter().map(|stake| match stake {
+        Consequence::Front { region, control } => format!("stake.front={region}:{control}"),
+        Consequence::Outcome { contract, row } => format!("stake.outcome={contract}:{row}"),
+    }));
+    let others = terms.other_readers();
+    words.extend(others.map(|who| format!("{} may read the notice", principal_label(who))));
+    words
 }
 
 /// A staff-safe principal label. Never an account id.

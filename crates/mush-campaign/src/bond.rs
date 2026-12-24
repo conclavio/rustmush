@@ -27,7 +27,7 @@
 //! `AlreadyPosted` — the same transaction id, no second effect — so a bond released
 //! twice across a restart is unreachable rather than merely unlikely.
 
-use mush_core::Ctx;
+use mush_core::{Ctx, World};
 use mush_economy::{
     Amount, EconomicCause, EconomyError, EconomyPlan, EconomyStore, Hold, HoldId, HoldOp,
     HoldPurpose, IdempotencyKey, PostOutcome, RequestedLine,
@@ -112,10 +112,9 @@ pub fn purpose(operation: OperationId) -> HoldPurpose {
 /// The live hold backing this operation's bond, found **by purpose** rather than by
 /// a stored id, so an `AlreadyPosted` retry and a lost document both converge.
 #[must_use]
-pub fn live_hold(ctx: &Ctx<'_>, operation: OperationId) -> Option<Hold> {
+pub fn live_hold(w: &World, operation: OperationId) -> Option<Hold> {
     let want = purpose(operation);
-    ctx.w
-        .module_state::<EconomyStore>()?
+    w.module_state::<EconomyStore>()?
         .snapshot()
         .holds()
         .find(|h| h.purpose == want && h.status.is_held())
@@ -148,6 +147,21 @@ fn refuse(error: EconomyError) -> BondError {
     }
 }
 
+/// **Whether the bond could be placed now.** [`place`] asks it first, and a panel asks it before the
+/// player does (doc 53 unit CL.45a). It cannot know of an approval that the account's own rule asks
+/// for: the post files the request for one.
+///
+/// # Errors
+///
+/// As [`place`].
+pub fn may_place(w: &World, terms: &OperationTerms, bond: &Bond) -> Result<(), BondError> {
+    // Placed already, by an activation whose document was lost: the post finds it again.
+    if live_hold(w, terms.operation).is_some() {
+        return Ok(());
+    }
+    mush_economy::may_place_hold(w, &terms.attacker, bond.account, bond.amount).map_err(refuse)
+}
+
 /// **Place the bond** (`@op/activate`). Posts one `HoldOp::Place` on the attacker's
 /// own account under `campaign.op.bond/{op}` and returns the placed hold.
 ///
@@ -155,9 +169,7 @@ fn refuse(error: EconomyError) -> BondError {
 /// refuses the placement with `InsufficientAvailable` **before** anything is
 /// written, and the caller leaves the operation `Declared`.
 pub fn place(ctx: &mut Ctx<'_>, terms: &OperationTerms, bond: &Bond) -> Result<HoldId, BondError> {
-    if ctx.w.module_state::<EconomyStore>().is_none() {
-        return Err(BondError::NoEconomy);
-    }
+    may_place(ctx.w, terms, bond)?;
     let plan = EconomyPlan {
         hold_ops: vec![HoldOp::Place {
             account: bond.account,
@@ -182,7 +194,7 @@ pub fn place(ctx: &mut Ctx<'_>, terms: &OperationTerms, bond: &Bond) -> Result<H
         Ok(PostOutcome::NeedsApproval(_)) => return Err(BondError::NeedsApproval),
         Err(error) => return Err(refuse(error)),
     }
-    live_hold(ctx, terms.operation)
+    live_hold(ctx.w, terms.operation)
         .map(|h| h.id)
         .ok_or(BondError::NoHold)
 }
@@ -226,7 +238,7 @@ pub fn release(ctx: &mut Ctx<'_>, terms: &OperationTerms, hold: &Hold) -> Result
 /// (`settle_engine_reservation`), not the actor's. It is staff's alone, at the
 /// command.
 pub fn release_held(ctx: &mut Ctx<'_>, operation: OperationId) -> Result<(), BondError> {
-    let Some(hold) = live_hold(ctx, operation) else {
+    let Some(hold) = live_hold(ctx.w, operation) else {
         return Err(BondError::NoHold);
     };
     let plan = EconomyPlan {
