@@ -147,7 +147,6 @@ import {
   OP_STATE_ROW_RE,
   parseCreditsMinor,
   type ParsedClaimsPortfolio,
-  type ParsedJourneyDesk,
   type ParsedMiningClaim,
   resolveGroundSiteVenueKey,
   TREASURY_ACCOUNT_ROW_RE,
@@ -3129,7 +3128,7 @@ export function formatRulesPackShowCommand(
 }
 
 // ---------------------------------------------------------------------------
-// Wave ON: Carrier Journeys (@journey/*) & Mind Workshop / Proving / Doctrine (@mind/*)
+// Wave ON: Mind Proving / Doctrine (@mind/*)
 // ---------------------------------------------------------------------------
 
 export type MindDoctrinePreset =
@@ -3168,29 +3167,6 @@ function quoteMindProveRef(raw: string): string | null {
   if (!clean) return null;
   if (/\s|"|\\/.test(clean)) return JSON.stringify(clean);
   return clean;
-}
-
-export function formatJourneyListCommand(): string {
-  return "@journey";
-}
-
-export function formatJourneyShowCommand(carrier: string): string | null {
-  const clean = cleanSingleLineToken(carrier, 64);
-  if (!clean || /[=]/.test(clean)) return null;
-  return `@journey/show ${clean}`;
-}
-
-/** An authored route goes by its id alone; the server takes a place list only from staff, for a route of their own. */
-export function formatJourneyPlanCommand(
-  carrier: string,
-  routeId: string,
-  legsSpec: string,
-): string | null {
-  const c = cleanSingleLineToken(carrier, 64);
-  const r = cleanSingleLineToken(routeId, 64);
-  const l = cleanSingleLineToken(legsSpec, 160);
-  if (!c || !r || /[=]/.test(c) || /\s/.test(r)) return null;
-  return `@journey/plan ${c}=${r} ${l}`.trimEnd();
 }
 
 export function formatMindDoctrineCommand(preset?: string | null): string {
@@ -7542,101 +7518,6 @@ export function buildWreckRecoveryLogisticsAdvisor(
     inspectDestPoolCommand: recommendedDestEndpointId ? `@inv/show ${recommendedDestEndpointId}` : null,
     topWreckListLotsCommand: sites[0]?.listLotsCommand ?? null,
     sites,
-  };
-}
-
-// ── Wave PG: Carrier Journey Departure Readiness Advisor ──
-
-export type CarrierJourneyReadinessStatus =
-  | "anomaly"
-  | "planned_unchecked"
-  | "en_route"
-  | "idle";
-
-export interface CarrierJourneyAdvisorPlan {
-  activeJourneyCount: number;
-  hasPlannedJourney: boolean;
-  hasAnomaly: boolean;
-  anomalyText: string | null;
-  currentCarrier: string | null;
-  routeId: string | null;
-  destination: string | null;
-  cursorLeg: number;
-  totalLegs: number;
-  remainingLegs: number;
-  remainingTransitSeconds: number;
-  status: CarrierJourneyReadinessStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  refreshJourneysCommand: string;
-  showTopJourneyCommand: string | null;
-  commitDepartCommand: string | null;
-}
-
-export function buildCarrierJourneyAdvisor(
-  journeyDesk: ParsedJourneyDesk | null | undefined,
-): CarrierJourneyAdvisorPlan {
-  const journeys = journeyDesk?.journeys ?? [];
-  const detail = journeyDesk?.journeyDetail ?? null;
-
-  const hasPlannedJourney = Boolean(detail?.isPlanned);
-  const anomalyText = detail?.anomaly?.trim() || null;
-  const hasAnomaly = Boolean(anomalyText);
-  const currentCarrier = detail?.carrier || journeys[0]?.carrier || null;
-  const routeId = detail?.routeId || journeys[0]?.routeId || null;
-  const destination = detail?.destination ?? null;
-  const cursorLeg = detail?.cursor ?? journeys[0]?.cursor ?? 0;
-  const totalLegs = detail?.totalLegs ?? journeys[0]?.totalLegs ?? 0;
-  const remainingLegs = Math.max(0, totalLegs - cursorLeg);
-
-  let remainingTransitSeconds = 0;
-  if (detail?.legs?.length) {
-    for (const leg of detail.legs) {
-      if (!leg.completed && leg.secs > 0) remainingTransitSeconds += leg.secs;
-    }
-  }
-
-  const commitDepartCommand = detail?.commitDepartCommand ?? null;
-  const showTopJourneyCommand =
-    journeys[0]?.showCommand || (currentCarrier ? `@journey/show ${currentCarrier}` : null);
-
-  let status: CarrierJourneyReadinessStatus = "idle";
-  let statusLabel = "No Active Journey";
-  let advisoryNote = "Run @journey to check carrier transit schedules or plot a multi-leg departure.";
-
-  if (hasAnomaly) {
-    status = "anomaly";
-    statusLabel = "Journey Anomaly";
-    advisoryNote = `Active journey anomaly reported: ${anomalyText}.`;
-  } else if (hasPlannedJourney && commitDepartCommand) {
-    // Nothing on the client can clear a departure, so a planned journey is never shown as ready.
-    status = "planned_unchecked";
-    statusLabel = "Planned — Check Supplies";
-    advisoryNote = `Planned route ${routeId || ""} (${remainingLegs} leg(s), ~${Math.round(remainingTransitSeconds / 60)}m real). Fuel and stores are not checked here: run +ship/plan before you commit.`;
-  } else if (journeys.length > 0 || (detail && !detail.isPlanned)) {
-    status = "en_route";
-    statusLabel = `In Transit (${cursorLeg}/${totalLegs})`;
-    advisoryNote = `${currentCarrier || "Carrier"} on ${routeId || "route"} — ${remainingLegs} leg(s) remaining (~${Math.round(remainingTransitSeconds / 60)}m).`;
-  }
-
-  return {
-    activeJourneyCount: journeys.length,
-    hasPlannedJourney,
-    hasAnomaly,
-    anomalyText,
-    currentCarrier,
-    routeId,
-    destination,
-    cursorLeg,
-    totalLegs,
-    remainingLegs,
-    remainingTransitSeconds,
-    status,
-    statusLabel,
-    advisoryNote,
-    refreshJourneysCommand: "@journey",
-    showTopJourneyCommand,
-    commitDepartCommand,
   };
 }
 

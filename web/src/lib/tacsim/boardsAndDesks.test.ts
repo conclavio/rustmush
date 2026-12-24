@@ -31,7 +31,6 @@ import {
   buildShipyardHullCommissionScheduler,
   buildSpaceInterdictionThreatAdvisor,
   buildSurfaceRaiderThreatAdvisor,
-  parseJourneyLines,
   parseTreasuryGovernanceLines,
   parseFleetCustodyLines,
   parseWreckAndLedgerLines,
@@ -292,16 +291,6 @@ describe("lists and buttons of the desks (unit T-2)", () => {
       answer(port, "@econ/approvals", say(words, { id: "9" }));
       expect(desk().latestNotice).toBe(say(words, { id: "9" }));
     }
-  });
-
-  it("offers no departure after a dry run of a lane route, and says why (B-242)", () => {
-    const end = one(rust("mush-sim/src/commands.rs"), /"(Nothing was written\. \{end\})"/);
-    const why = one(rust("tacsim/src/port/voyage.rs"), /LANE_UNPLANNED: &str =\s*"([^"]+)"/);
-    const refused = say(end, { end: say(why, { route: "ceres_stickney" }) });
-    const { port } = store();
-    answer(port, "@journey/plan #77=ceres_stickney", "Planned journey #0 for Lark on route `ceres_stickney` — Cruising, leg 0/2.", refused);
-    const desk = parseJourneyLines(port.journeyWorkshopLines);
-    expect([desk.journeyDetail?.isPlanned, desk.journeyDetail?.commitDepartCommand, desk.latestNotice]).toEqual([true, null, refused]);
   });
 
   it("reads an active extraction license (B-275)", () => {

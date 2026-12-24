@@ -75,15 +75,10 @@ import {
   formatRulesPackShowCommand,
   formatWorldTimeShowCommand,
   SHIPPED_CORRIDOR_PRESETS,
-  foldJourneyLines,
-  formatJourneyListCommand,
-  formatJourneyPlanCommand,
-  formatJourneyShowCommand,
   formatMindCancelCommand,
   formatMindDoctrineCommand,
   formatMindForgetCommand,
   formatMindProveCommand,
-  parseJourneyLines,
   formatContactInspectCommand,
   formatOrderReportCommand,
   foldCampaignForcesAndOpsLines,
@@ -142,7 +137,6 @@ import {
   buildSpaceOrdnanceWorksEstimator,
   buildSurfaceMiningSiteDirectoryAdvisor,
   buildVendorOreIntakeSaturationAdvisor,
-  buildCarrierJourneyAdvisor,
   buildClaimWorkFloorReserveAdvisor,
   buildCommoditySpreadMatrixAdvisor,
   buildCrewPayrollBurnAdvisor,
@@ -1554,13 +1548,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
   });
 
-  it("Wave ON: formats @journey/* & @mind/* proving/doctrine commands and parses the journeys", () => {
-    expect(formatJourneyListCommand()).toBe("@journey");
-    expect(formatJourneyShowCommand("#77")).toBe("@journey/show #77");
-    // The server refuses a place list on an authored route (53a B-242).
-    expect(formatJourneyPlanCommand("#77", "ceres_stickney", " ")).toBe("@journey/plan #77=ceres_stickney");
-    expect(formatJourneyPlanCommand("#77", "staff_hop", "#91:3600")).toBe("@journey/plan #77=staff_hop #91:3600");
-    expect(formatJourneyPlanCommand("#77", "", "")).toBeNull();
+  it("Wave ON: formats the @mind/* proving and doctrine commands", () => {
     expect(formatMindDoctrineCommand("hunter")).toBe("@mind/doctrine Hunter");
     expect(formatMindDoctrineCommand()).toBe("@mind/doctrine");
     expect(formatMindProveCommand("my scout@2", "Standard/Hunter", 31, "HOLD", 3, "42")).toBe(
@@ -1568,36 +1556,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
     expect(formatMindCancelCommand(9)).toBe("@mind/cancel 9");
     expect(formatMindForgetCommand(9)).toBe("@mind/forget 9");
-
-    const rawLines = [
-      "Carrier journeys:",
-      "  #4 Phoenix on `ceres_stickney` — Cruising, leg 1/2",
-      "Planned journey #0 for Phoenix on route `ceres_stickney` — Cruising, leg 0/2.",
-      "  * leg 1 → Kirkwood Relay (1200s, IC 51200)",
-      "    leg 2 → Stickney Dock (2400s, IC 53600)",
-      "  destination: Stickney Dock (#88)",
-      "  ANOMALY: Gravity well shear",
-      "Nothing was written. @journey/depart #77=ceres_stickney stickney:3600 commits it.",
-    ];
-    let folded: string[] = [];
-    for (const line of rawLines) {
-      const next = foldJourneyLines(folded, line);
-      expect(next).not.toBeNull();
-      folded = next!;
-    }
-    expect(foldJourneyLines([], "Random chatter in room.")).toBeNull();
-
-    const desk = parseJourneyLines(folded);
-    expect(desk.hasData).toBe(true);
-    expect(desk.journeys).toHaveLength(1);
-    expect(desk.journeys[0]?.routeId).toBe("ceres_stickney");
-    expect(desk.journeyDetail?.isPlanned).toBe(true);
-    expect(desk.journeyDetail?.legs).toHaveLength(2);
-    expect(desk.journeyDetail?.legs[0]?.completed).toBe(true);
-    expect(desk.journeyDetail?.anomaly).toBe("Gravity well shear");
-    expect(desk.journeyDetail?.commitDepartCommand).toBe(
-      "@journey/depart #77=ceres_stickney stickney:3600",
-    );
   });
 
   it("Wave OO: formats the commands on a sensor contact", () => {
@@ -2506,23 +2464,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrkPlan.status).toBe("wrecks_available");
     expect(wrkPlan.inspectDestPoolCommand).toBe("@inv/show 501");
     expect(wrkPlan.topWreckListLotsCommand).toBe("@inv/lots 810");
-  });
-
-  it("Wave PG: evaluates the carrier journey departure preflight", () => {
-    const journeyDesk = parseJourneyLines([
-      "Planned journey #44 for Phoenix on route `ceres_stickney` — planned, leg 0/2.",
-      "leg 1 -> Kirkwood (1800s, IC 10000)",
-      "leg 2 -> Stickney (2400s, IC 12400)",
-      "Nothing was written. @journey/depart #44=ceres_stickney commits it.",
-    ]);
-    const planned = buildCarrierJourneyAdvisor(journeyDesk);
-    expect(planned.hasPlannedJourney).toBe(true);
-    expect(planned.remainingLegs).toBe(2);
-    expect(planned.remainingTransitSeconds).toBe(4200);
-    expect(planned.commitDepartCommand).toBe("@journey/depart #44=ceres_stickney");
-    // B-027: the client cannot clear a departure, so a planned journey never reads as ready.
-    expect(planned.status).toBe("planned_unchecked");
-    expect(planned.advisoryNote).toContain("+ship/plan");
   });
 
   it("Wave PH: ranks system-wide commodity spreads with volume caps and audits industrial supply-chain bottlenecks", () => {

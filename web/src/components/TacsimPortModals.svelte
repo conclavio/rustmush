@@ -16,6 +16,7 @@
   import PassageCheck from "./PassageCheck.svelte";
   import PlanDraftDesk from "./PlanDraftDesk.svelte";
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
+  import VoyageLegs from "./VoyageLegs.svelte";
   import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
   import SecondPressLine from "./SecondPressLine.svelte";
   import { askWhenPast } from "$lib/tacsim/askWhenPast.svelte";
@@ -143,16 +144,12 @@
     SHIPPED_CORRIDOR_PRESETS,
     MIND_DOCTRINE_PRESETS,
     MIND_PROVING_SCENARIOS,
-    formatJourneyListCommand,
-    formatJourneyPlanCommand,
-    formatJourneyShowCommand,
     formatMindCancelCommand,
     formatMindDoctrineCommand,
     formatMindForgetCommand,
     type DebtPaydownItem,
     type SupplyChainMaterialRow,
     formatMindProveCommand,
-    parseJourneyLines,
     type MindProvingScenario,
     formatContactInspectCommand,
     formatOrderReportCommand,
@@ -173,7 +170,6 @@
     buildBidVsAskNetProceedsAdvisor,
     buildCargoDensityCubeOutOptimizer,
     buildCargoLiquidationPlan,
-    buildCarrierJourneyAdvisor,
     buildClaimWorkFloorReserveAdvisor,
     buildCommoditySpreadMatrixAdvisor,
     buildCoopBuyoutForecast,
@@ -598,11 +594,8 @@
   let corridorAtlasOpen = $state<boolean>(false);
   let corridorRouteDraft = $state<string>("ceres_stickney");
   let rulesPackRefDraft = $state<string>("");
-  // Wave ON: Carrier Journeys & the Proving Bench
-  let journeyWorkshopOpen = $state<boolean>(false);
-  let journeyCarrierDraft = $state<string>("");
-  let journeyRouteDraft = $state<string>("ceres_stickney");
-  let journeyLegsDraft = $state<string>("");
+  // The proving bench
+  let benchOpen = $state<boolean>(false);
   /** The mind that the proving bench flies. */
   let mindDraftName = $state<string>("");
   let mindProveOpponentDraft = $state<string>("Standard/Line");
@@ -1314,17 +1307,6 @@
     const [ref = "", from] = rulesPackRefDraft.trim().split(/\s+/, 2);
     return formatRulesPackShowCommand(ref, from);
   });
-  const parsedJourneyWorkshop = $derived(
-    parseJourneyLines(app.tacsim.journeyWorkshopLines ?? []),
-  );
-  const effectiveJourneyCarrier = $derived(
-    journeyCarrierDraft.trim() ||
-      parsedJourneyWorkshop.journeyDetail?.carrier ||
-      parsedJourneyWorkshop.journeys[0]?.carrier ||
-      app.tacsim.ambient?.ownHullName ||
-      app.tacsim.trade.hullName ||
-      "",
-  );
   const effectiveMindDraft = $derived(mindDraftName.trim() || app.minds.name || app.minds.names[0] || "");
   const contactLedger = $derived(app.portFeeds.view(CONTACTS_FEED, WHOLE));
   const effectiveContactId = $derived(
@@ -1438,9 +1420,6 @@
   );
   const liveWreckRecovery = $derived(
     buildWreckRecoveryLogisticsAdvisor(parsedWreckAndLedger, parsedFleetCustody, app.tacsim.trade),
-  );
-  const liveCarrierJourneyAdvisor = $derived(
-    buildCarrierJourneyAdvisor(parsedJourneyWorkshop),
   );
   const liveCommoditySpreadMatrix = $derived(
     buildCommoditySpreadMatrixAdvisor(app.tacsim.trade),
@@ -6059,12 +6038,11 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  journeyWorkshopOpen = true;
-                  runQuery(formatJourneyListCommand());
+                  benchOpen = true;
                   readRuns();
                 }}
               >
-                Journeys &amp; Mind Bench
+                Mind Bench
               </button>
               <button
                 type="button"
@@ -6541,14 +6519,11 @@
               </section>
             {/if}
 
-            {#if journeyWorkshopOpen || (parsedJourneyWorkshop.hasData && !hiddenLines.has(app.tacsim.journeyWorkshopLines))}
-              <section class="card-section bay-panel" aria-label="carrier journeys and mind workshop desk">
+            {#if benchOpen}
+              <section class="card-section bay-panel" aria-label="proving bench">
                 <div class="card-section-head">
-                  <h3>Carrier Journeys &amp; Proving Bench (@journey · @mind/prove)</h3>
+                  <h3>Private Proving Bench (@mind/prove · /proves · /report)</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatJourneyListCommand())}>
-                      List Journeys
-                    </button>
                     <button type="button" class="ghost sm" onclick={openMindWorkshop}>
                       Mind Workshop
                     </button>
@@ -6558,130 +6533,10 @@
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatMindDoctrineCommand())}>
                       Doctrine Library
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => { journeyWorkshopOpen = false; hideLines(app.tacsim.journeyWorkshopLines); }}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => (benchOpen = false)}>Hide</button>
                   </div>
                 </div>
 
-                {#if parsedJourneyWorkshop.latestNotice}
-                  <div class="bay-alert muted">{parsedJourneyWorkshop.latestNotice}</div>
-                {/if}
-
-                <div class="act-row" aria-label="carrier journey planner controls">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Carrier (#id or name)"
-                    bind:value={journeyCarrierDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Route id (e.g. ceres_stickney)"
-                    bind:value={journeyRouteDraft}
-                  />
-                  <input
-                    type="text"
-                    class="mini-input"
-                    placeholder="Staff only: place[:secs] ..."
-                    bind:value={journeyLegsDraft}
-                  />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatJourneyShowCommand(effectiveJourneyCarrier)}
-                    onclick={() => {
-                      const c = formatJourneyShowCommand(effectiveJourneyCarrier);
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Inspect Journey
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={!formatJourneyPlanCommand(effectiveJourneyCarrier, journeyRouteDraft, journeyLegsDraft)}
-                    onclick={() => {
-                      const c = formatJourneyPlanCommand(
-                        effectiveJourneyCarrier,
-                        journeyRouteDraft,
-                        journeyLegsDraft,
-                      );
-                      if (c) runQuery(c);
-                    }}
-                  >
-                    Dry-Run Plan
-                  </button>
-                </div>
-
-                {#if parsedJourneyWorkshop.journeys.length > 0}
-                  <div class="order-cards" aria-label="active carrier journeys">
-                    {#each parsedJourneyWorkshop.journeys as j (`j-${j.id}`)}
-                      <div class="order-card">
-                        <div class="order-card-head">
-                          <strong>#{j.id} {j.carrier}</strong>
-                          <span class="badge">{j.state}</span>
-                          <span class="muted">route `{j.routeId}` · leg {j.cursor}/{j.totalLegs}</span>
-                          <button
-                            type="button"
-                            class="ghost sm"
-                            onclick={() => {
-                              journeyCarrierDraft = j.carrier;
-                              runQuery(j.showCommand);
-                            }}
-                          >
-                            Show Legs
-                          </button>
-                        </div>
-                      </div>
-                    {/each}
-                  </div>
-                {:else if parsedJourneyWorkshop.journeysEmpty}
-                  <p class="muted">No carrier journeys currently visible.</p>
-                {/if}
-
-                {#if parsedJourneyWorkshop.journeyDetail}
-                  {@const jd = parsedJourneyWorkshop.journeyDetail}
-                  <div class="order-card" aria-label="carrier journey detail">
-                    <div class="order-card-head">
-                      <strong>
-                        {jd.isPlanned ? "Planned Dry-Run" : `Carrier Journey #${jd.id}`}: {jd.carrier}
-                      </strong>
-                      <span class="badge">{jd.state}</span>
-                      <span class="muted">route `{jd.routeId}` · leg {jd.cursor}/{jd.totalLegs}</span>
-                      {#if jd.commitDepartCommand}
-                        <button
-                          type="button"
-                          class="buybtn sm"
-                          onclick={() =>
-                            sendTwice(jd.commitDepartCommand)}
-                        >
-                          {twice.armed(jd.commitDepartCommand)
-                            ? "Confirm Planned Departure"
-                            : "Commit Planned Departure"}
-                        </button>
-                      {/if}
-                    </div>
-                    {#if jd.destination}
-                      <div class="muted">Destination: {jd.destination}</div>
-                    {/if}
-                    {#if jd.anomaly}
-                      <div class="bay-alert warn"><strong>ANOMALY:</strong> {jd.anomaly}</div>
-                    {/if}
-                    {#if jd.legs.length > 0}
-                      <div class="act-row">
-                        {#each jd.legs as leg (`leg-${leg.index}`)}
-                          <span class="badge" data-tone={leg.completed ? "ok" : "neutral"}>
-                            {leg.completed ? "✓" : "•"} Leg {leg.index} → {leg.place} ({leg.secs}s, IC {leg.dueIc})
-                          </span>
-                        {/each}
-                      </div>
-                    {/if}
-                  </div>
-                {/if}
-
-                <div class="card-section-head" style="margin-top: 0.6rem;">
-                  <h4>Private Proving Bench (@mind/prove · /proves · /report)</h4>
-                </div>
                 <div class="act-row" aria-label="proving run builder">
                   <input type="text" class="mini-input" placeholder="Your mind" aria-label="mind to prove" bind:value={mindDraftName} />
                   <input
@@ -8382,46 +8237,6 @@
                       {/each}
                     </div>
                   {/if}
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Carrier Journey &amp; Departure Readiness</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierJourneyAdvisor.refreshJourneysCommand)}>
-                      Journeys ({liveCarrierJourneyAdvisor.activeJourneyCount})
-                    </button>
-                    {#if liveCarrierJourneyAdvisor.showTopJourneyCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierJourneyAdvisor.showTopJourneyCommand!)}>
-                        Show Active
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="order-card" aria-label="carrier journey departure readiness advisor">
-                  <div class="order-card-head">
-                    <strong>{liveCarrierJourneyAdvisor.currentCarrier || "Carrier Journey"}</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveCarrierJourneyAdvisor.status === "en_route" ? "ok" : liveCarrierJourneyAdvisor.status === "idle" ? "neutral" : "warn"}
-                    >
-                      {liveCarrierJourneyAdvisor.statusLabel}
-                    </span>
-                    {#if liveCarrierJourneyAdvisor.totalLegs > 0}
-                      <span class="muted">
-                        Leg {liveCarrierJourneyAdvisor.cursorLeg}/{liveCarrierJourneyAdvisor.totalLegs} · Remaining ~{Math.round(liveCarrierJourneyAdvisor.remainingTransitSeconds / 60)}m
-                      </span>
-                    {/if}
-                    {#if liveCarrierJourneyAdvisor.commitDepartCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveCarrierJourneyAdvisor.commitDepartCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveCarrierJourneyAdvisor.commitDepartCommand)}
-                      >
-                        {twice.armed(liveCarrierJourneyAdvisor.commitDepartCommand) ? "Confirm Depart" : "Commit Depart"}
-                      </button>
-                    {/if}
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveCarrierJourneyAdvisor.advisoryNote}</p>
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -10890,6 +10705,7 @@
             </div>
             <section class="sailing-itinerary" aria-label="filed sailing plan orders">
               <PlanDraftDesk {app} />
+              <VoyageLegs {app} view={planView} />
               <SailingPlanDesk {app} view={planView} {plan} {twice} onAct={actOnPlan} />
               <div class="leg-builder" aria-label="sailing order leg builder">
                 <div class="leg-builder-top">

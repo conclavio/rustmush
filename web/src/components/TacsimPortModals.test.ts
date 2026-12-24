@@ -113,16 +113,6 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(app.tacsim.logStoppedBatch).toHaveBeenCalledWith("The window closed.", 2);
   });
 
-  it("dry-runs an authored route by its id, and departs only from a dry run (B-242)", async () => {
-    const { onCmd } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
-    const desk = within(screen.getByLabelText("carrier journey planner controls"));
-    await fireEvent.input(desk.getByPlaceholderText("Carrier (#id or name)"), { target: { value: "#77" } });
-    await fireEvent.input(desk.getByPlaceholderText(/^Route id/), { target: { value: "ceres_stickney" } });
-    await press("Dry-Run Plan", desk);
-    expect(onCmd.mock.calls).toEqual([["@journey/plan #77=ceres_stickney"]]);
-    expect(desk.queryByRole("button", { name: /Depart/ })).toBeNull();
-  });
-
   it("asks for the corridor, the clock, the packs and the library by a press, and has no desk without a use (Q-53-30, Q-53-31, Q-53-35)", async () => {
     const { app, onCmd } = await trade("Works & Yard");
     await press("Corridor Atlas");
@@ -130,7 +120,7 @@ describe("TacsimPortModals desk buttons and lists", () => {
     const desk = within(screen.getByLabelText("corridor atlas, world clock and rules packs"));
     await fireEvent.input(desk.getByLabelText("rules pack id"), { target: { value: "tacsim.lane@1 ceres_stickney" } });
     for (const name of ["Show Route", "Hazard & Interdiction", "Domain Hosts", "World Clock", "Rules Packs", "Inspect Pack"]) await press(name, desk);
-    await press("Journeys & Mind Bench");
+    await press("Mind Bench");
     onCmd.mockClear();
     vi.mocked(app.tacsim.logAsk).mockClear();
     await press("Doctrine Library");
@@ -161,18 +151,21 @@ describe("TacsimPortModals desk buttons and lists", () => {
   });
 
   it("hides a desk with data until the next answer (B-263)", async () => {
-    const { app } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
-    const desk = () => screen.queryByLabelText("carrier journeys and mind workshop desk");
+    const { app } = await trade("Works & Yard", (t) => (t.campaignForcesOpsLines = ["No operations are declared."]));
+    const desk = () => screen.queryByLabelText("declared operations desk");
     await press("Hide", within(desk()!));
     expect(desk()).toBeNull();
     // The desk's own data stays for the cards that read it.
-    expect(app.tacsim.journeyWorkshopLines).toHaveLength(1);
+    expect(app.tacsim.campaignForcesOpsLines).toHaveLength(1);
   });
 
   it("draws the proving bench from `mind.bulk`, and cancels only a run that can be canceled (CL.31, B-249)", async () => {
     const run = { games: 30, scenario: "muster", perSide: 1, charged: 90_000 };
-    const { app, onCmd } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
+    const { app, onCmd } = await trade("Works & Yard");
     const readProving = app.minds.readProving as ReturnType<typeof vi.fn>;
+    await press("Mind Bench");
+    readProving.mockClear();
+    expect(onCmd).not.toHaveBeenCalled();
     expect(screen.getByText("Your proving runs have not been read yet.")).toBeTruthy();
     await press("Proving Runs");
     expect(readProving).toHaveBeenLastCalledWith(null, null);
@@ -189,6 +182,7 @@ describe("TacsimPortModals desk buttons and lists", () => {
     };
     render(TacsimPortModals, { props: { app, onCmd } });
     await press("Works & Yard");
+    await press("Mind Bench");
     onCmd.mockClear();
     const cards = [...screen.getByLabelText("retained proving runs").querySelectorAll<HTMLElement>(".order-card")];
     const buttons = (card: HTMLElement) => within(card).getAllByRole("button").map((b) => b.textContent!.trim());

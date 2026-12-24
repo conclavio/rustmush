@@ -173,7 +173,6 @@ describe("the desk that a reply feeds", () => {
     fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
     wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
-    journeyWorkshop: ["@journey", "@journey/show #1"],
     campaignForcesOps: ["@op", "@op/full op1"],
     inventoryLots: ["@inv/lots 1", "@inv/lot 1"],
     accountStanding: ["+license", "+license/buy"],

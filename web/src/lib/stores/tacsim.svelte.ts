@@ -37,7 +37,6 @@ import {
   foldFleetCustodyLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
-  foldJourneyLines,
   foldCampaignForcesAndOpsLines,
   deskListOf,
   isValidHullDbref,
@@ -142,7 +141,6 @@ export type PendingSysParserFamily =
   | "fleetCustody"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
-  | "journeyWorkshop"
   | "campaignForcesOps"
   | "inventoryLots"
   | "accountStanding"
@@ -230,7 +228,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("autonomyAndCaptives");
   }
-  else if (head === "@journey" || head.startsWith("@journey/")) out.push("journeyWorkshop");
   else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
   else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
@@ -304,8 +301,6 @@ export class TacsimPortStore {
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
-  /** Wave ON: Latest `@journey/*` lines. */
-  journeyWorkshopLines = $state<string[]>([]);
   /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
@@ -593,7 +588,6 @@ export class TacsimPortStore {
     this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
-    this.journeyWorkshopLines = [];
     this.campaignForcesOpsLines = [];
     this.inventoryLotsLines = [];
     this.batchDispatcher.clear();
@@ -1046,14 +1040,6 @@ export class TacsimPortStore {
       if (au !== null) {
         this.autonomyAndCaptivesLines = au;
         markConsumed(pAutonomy);
-      }
-    }
-    const pJourneyWorkshop = pending("journeyWorkshop");
-    if (pJourneyWorkshop) {
-      const jw = foldJourneyLines(this.journeyWorkshopLines, line);
-      if (jw !== null) {
-        this.journeyWorkshopLines = jw;
-        markConsumed(pJourneyWorkshop);
       }
     }
     const pCampaignOps = pending("campaignForcesOps");
