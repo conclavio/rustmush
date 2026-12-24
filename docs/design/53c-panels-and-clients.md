@@ -135,7 +135,7 @@ touches the third and B-535 the seventh.
 | The minutes left of a voyage are 24 times too many: the card adds IC seconds and calls them real | `buildCarrierJourneyAdvisor:16245` in `economy.ts`; `U:16498` | CL.53 |
 | A dash inside a question of the building agent makes the desk take it as answered. In Unity the player can then not answer it | the two readers, which are gone | CL.61, built |
 | Why a proposal failed, how many requests are left and what a review said show neither on the web nor in Unity | the same two | CL.61, built |
-| For 4 seconds after a letter is opened, Unity writes every line of the game into the letter | `TacSimSocialAndMailModal.cs:735`, `:2014` | CL.62 |
+| For 4 seconds after a letter is opened, Unity writes every line of the game into the letter | `TacSimSocialAndMailModal.cs:735`, `:2014` | CL.62, mended |
 
 ## 2. The desks
 
@@ -249,7 +249,7 @@ client reads its text any more.
 | 87 | Carrier journeys | `economyLines.ts:2688-2697` | `U:10504-10522` | — | `port.fleet` `hulls` | fields | CL.53 |
 | 88 | Simulator history | — | — | — | `port.trade` `simulator_history` | section | CL.52, built |
 | 89 | Site builder | — | — | — | `build` | feed | CL.61, built |
-| 90 | A letter in Unity's mail reader. The web and the terminal show it in the log | — | `TacSimSocialAndMailModal.cs:1934` | — | `mail`, with `message_id` | fields | CL.62 |
+| 90 | A letter in Unity's mail reader. The web and the terminal show it in the log | — | — | — | `mail`, with `message_id` | fields | CL.62, built |
 
 **Not desks.** These listen to every line.
 
@@ -259,7 +259,7 @@ client reads its text any more.
 | 68 | Chips for fares, hires, surveys, cores and quotes | `chatOffers.ts:110` | `TacSimHudController.cs:430-465` | `chat_offers.rs:304-543` | typed offers | CL.10 |
 | 69 | The space log, the seat, helm guidance, orbital mining | `space-fire.ts:2541-2619`, `:5505` | `TacSimSpaceCombatTactics.cs` | `space_tactics.rs:1219` | rows in `space.cockpit` | CL.8, and CL.38b for the assay in Unity |
 | 70 | Urgent-line tests that decide what the log shows | `chatOffers.ts:520` | `TacSimUiCommandSanitizer.cs:214` | `chat_offers.rs:828` | nothing: once no reply is hidden, none is needed | CL.41 |
-| 91 | The ways in to the World and the Squad window, and the terminal's panes of raw text | — | `TacSimSceneAndIntelModal.cs:1764`, `:1799`; `TacSimSocialAndMailModal.cs:1969` | `world_desk.rs:342`; `squad_desk.rs:428` | a strip that shows replies and takes nothing from them | CL.62 |
+| 91 | The ways in to the World and the Squad window, and the terminal's panes of raw text | — | `IngestServerOutputScoped` in `TacSimSceneAndIntelModal.cs`, for the end-user register alone | — | a strip that shows replies and takes nothing from them | CL.62, built. The last way in goes with CL.36 |
 | 92 | The log of the terminal's drawer | — | — | — | the same: it stays a log, and nothing reads it | CL.52, built |
 
 **Rows 53, 64 and 66 are gone.** They stood for the small desks, which now have a row each.
@@ -2243,6 +2243,25 @@ The last unit of the second chain. By now no desk of the two windows reads a lin
 | Tests | the scoped cases of the Unity tests of both windows |
 | Done when | somebody who arrives right after a letter is opened does not stand in the letter |
 
+**Built, but for the last way in, and with these differences:**
+- **The end-user register holds one way in.** Its card in Unity's World window reads what `+enduser` prints until
+  CL.36 moves it, so `IngestServerOutputScoped` stays, with `IngestServerOutput`, which only a test of that card calls.
+  They serve no other desk. CL.36 deletes both, and CL.62 is landed then. `IngestRecapLineOnly` was gone before.
+- **The web needed nothing.** CL.40 has brought the strip to both windows. The mail panel of the web and the mail screen of
+  the terminal open a letter in the log, as row 90 says, so only Unity asks for `message`.
+- The reader shows the headings that `@mail id:<n>` prints, and below them the letter as the words of another person: in
+  their own color on each line, so that a `From:` written into a letter does not look like a heading. The whole letter
+  can be read, where the reader kept its last 24 lines. The window still sends `@mail id:<n>`, because the feed does not
+  mark a letter as read, and that prints the letter in the log too.
+- A letter that is not in the box says so, and so does a lost or refused answer. Nothing hints that a letter changed, and
+  only what became of its copies can change. Refresh asks for that again.
+- **The server has no sample file of `mail`,** so Unity's test has a frame of its own, written after the table in
+  `docs/interface/08-panel-feeds.md`. Rule 3 of §5.1 wants a sample that a test in `crates/mush-mail` writes.
+- The terminal's two desks and the Exchange desk share one function, which is `append_lines` now. The Squad desk
+  sends nothing when a tab opens, and the World desk sends `+enduser` alone.
+- Gone with it, because nothing used them: the folder list and the delivery text that Unity kept and never showed, and
+  three test hooks of its World window.
+
 ### 5.25 CL.41 — last
 
 When every row but those of CL.10 is gone:
@@ -2533,7 +2552,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.59** | Relay foundry and relief cruiser (§5.21): **built**, but for the three cards | the Squad files; three cards in the trade files | CL.40, CL.47a |
 | **CL.60** | The Isidis operation (§5.22): **built** | the World files | CL.40, CL.47b |
 | **CL.61** | The site builder (§5.23): **built** | the World files | CL.40, CL.46 |
-| **CL.62** | The ways in, and the letter (§5.24) | the World and Squad files | CL.38a, CL.40, CL.51, CL.56 to CL.61 |
+| **CL.62** | The ways in, and the letter (§5.24): **built**, but for the way in of the end-user register | the World and Squad files | CL.38a, CL.40, CL.51, CL.56 to CL.61 |
 | **CL.41** | Last (§5.25) | the stores and coordinators of all three clients | every other unit of this list |
 
 **The trade files** are `economy.ts` with `economyLines.ts`, `trade.ts` with `tradePlans.ts`,

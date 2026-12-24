@@ -70,7 +70,7 @@ Nav mode (the box is closed):
                a keyboard.
   Enter        Open the input box. If the focused pane has a highlighted row
                — a mail message, an action, a channel — the box opens with
-               that row's command ready (`@mail 3`, `+act brace`, `pub `).
+               that row's command ready (`@mail id:9`, `+act brace`, `pub `).
   " : ; \      Open the box with that speech trigger already typed.
   + /          Open the box with `+` or `/` already typed, ready for a
                plus command (`+roll`) or a slash command (`/clear`).
