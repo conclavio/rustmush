@@ -46,19 +46,9 @@ namespace TacSim.Tests
         [Test]
         public void Track6_Doc48_Full24WeekHistory_PerTabIsolation_AndStaleHistoryClearing()
         {
-            // Full 25-line server `+market/history` output (header + 24 IC weeks; `48d H-39`).
-            var full25Lines = new List<string>
-            {
-                "<color=#BBD8EE>House prices of Structural Alloys here, by IC week, newest first (24):</color>",
-                "<color=#BBD8EE>  this IC week: ask 420.00 cr, bid 360.00 cr</color>",
-                "<color=#BBD8EE>  last IC week: ask 400.00 cr, bid 345.00 cr</color>",
-            };
-            for (int w = 2; w < 24; w++)
-            {
-                string bid = w == 23 ? "none" : $"{330 - w}.00 cr";
-                full25Lines.Add($"<color=#BBD8EE>  {w} IC weeks ago: ask {380 - w}.00 cr, bid {bid}</color>");
-            }
-            Assert.AreEqual(25, full25Lines.Count);
+            var weeks = new (long? ask, long? bid)[24];
+            for (int w = 0; w < 24; w++) weeks[w] = (42000 - 100 * w, w == 23 ? (long?)null : 36000 - 100 * w);
+            var series = BookFeed.List(BookFeed.Weeks("structural_alloys", "Structural Alloys", 42000, 36000, weeks));
 
             var rootGo = new GameObject("TestDoc48History");
             try
@@ -73,16 +63,15 @@ namespace TacSim.Tests
 
                 hud.OpenTradeAndSailingModal("FREEPORT COMMODITY EXCHANGE", openSailingTab: false);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: true);
-                CollectionAssert.Contains(emitted, "+market/history tacsim:volatiles");
-
-                // Ingest all 25 lines -> buffer must hold >= 28 lines so header + week 0 are NOT evicted (`48d H-39`).
-                foreach (string ln in full25Lines)
-                    hud.AppendModalResponseLine(ln);
+                CollectionAssert.IsEmpty(emitted, "the History tab asks its feed and sends no command");
+                hud.EconomyPanels.SelectHistoryGoodForTests("structural_alloys");
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", series));
+                hud.AppendModalResponseLine("Structural Alloys: a line of the game.");
 
                 Assert.AreEqual("Structural Alloys", hud.EconomyPanels.LatestHistory.GoodLabel);
                 Assert.AreEqual(24, hud.EconomyPanels.LatestHistory.RowsNewestFirst.Count);
-                Assert.AreEqual("420.00 cr", hud.EconomyPanels.LatestHistory.LatestAsk);
-                Assert.AreEqual("360.00 cr", hud.EconomyPanels.LatestHistory.LatestBid);
+                Assert.AreEqual("420.00cr", hud.EconomyPanels.LatestHistory.LatestAsk);
+                Assert.AreEqual("360.00cr", hud.EconomyPanels.LatestHistory.LatestBid);
                 StringAssert.Contains("·", hud.EconomyPanels.LatestHistory.BidSparkline);
 
                 // Room speech must NOT pollute trade/economy tab echo buffers (`U-M14`).
@@ -98,10 +87,12 @@ namespace TacSim.Tests
                 StringAssert.Contains("Job #9", jobsOut.text);
                 StringAssert.DoesNotContain("Structural Alloys", jobsOut.text);
 
-                // Switching back to History & receiving `"No price history"` must clear stale `LatestHistory` (`U-M14`).
+                // Another good without a series does not keep the one of before.
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
-                hud.AppendModalResponseLine("<color=#BBD8EE>No price history is kept here for that good.</color>", resetPreviousResponses: true);
+                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", series));
                 Assert.AreEqual(0, hud.EconomyPanels.LatestHistory.RowsNewestFirst.Count);
+                StringAssert.Contains("No price history is kept here for <b>metals</b>.", hud.EconomyPanels.HistorySparkSummarySnapshot);
             }
             finally
             {
@@ -157,19 +148,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, emitted.Count, "Post Escort must never emit `+escort/post ship ...` without a #<dbref>");
 
                 // Hydrate `port.trade` with real `ship.hull_id = "#42"` -> two-click confirm previews then emits `+escort/post #42 ... go` (`48d C-21`, `U-M15`).
-                ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{
-                    ""seq"": 1, ""ts"": 1000, ""t"": ""panel"",
-                    ""d"": {
-                        ""feed"": ""port.trade"",
-                        ""kind"": ""keyframe"",
-                        ""data"": {
-                            ""enabled"": true,
-                            ""venue"": ""ceres"",
-                            ""ship"": { ""hull_id"": ""#42"", ""hull_name"": ""Slack Water"", ""port"": ""ceres"" }
-                        }
-                    }
-                }"));
-                ws.PumpMainThread();
+                hud.SetActiveHullRef("#42");
                 Assert.AreEqual("#42", hud.ActiveHullRef);
 
                 emitted.Clear();
@@ -558,40 +537,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void MarketHistoryReply_KeepsHeadingAndAll24Weeks_AndResetsOnNextHeading()
-        {
-            var reply = new MarketHistoryReply();
-            Assert.IsFalse(reply.Ingest("Ceres Freeport exchange is open."), "a line before any heading is not history");
-            Assert.AreEqual(0, reply.Lines.Count);
-
-            // Heading plus 24 week rows: 25 lines, one more than the shared echo log holds.
-            Assert.IsTrue(reply.Ingest("<color=#BBD8EE>House prices of Volatiles here, by IC week, newest first (24):</color>"));
-            Assert.IsTrue(reply.Ingest("  this IC week: ask 102.00 cr, bid 90.00 cr"));
-            Assert.IsTrue(reply.Ingest("  last IC week: ask 101.00 cr, bid 89.00 cr"));
-            for (int w = 2; w < 24; w++)
-                Assert.IsTrue(reply.Ingest($"  {w} IC weeks ago: ask {100 - w}.00 cr, bid none"));
-            Assert.AreEqual(25, reply.Lines.Count);
-
-            var parsed = TacSimEconomyPanels.ParseMarketHistoryLines(reply.Lines);
-            Assert.AreEqual("Volatiles", parsed.GoodLabel);
-            Assert.AreEqual(24, parsed.RowsNewestFirst.Count);
-            Assert.AreEqual("102.00 cr", parsed.LatestAsk);
-
-            // Any other line ends the capture; a stray row after it is not appended.
-            Assert.IsFalse(reply.Ingest("You have 41250.00 cr."));
-            Assert.IsFalse(reply.Ingest("  this IC week: ask 1.00 cr, bid 1.00 cr"));
-            Assert.AreEqual(25, reply.Lines.Count);
-
-            // A second good's heading drops the first good's rows.
-            Assert.IsTrue(reply.Ingest("House prices of Structural Alloys here, by IC week, newest first (1):"));
-            Assert.IsTrue(reply.Ingest("  this IC week: ask 420.00 cr, bid 360.00 cr"));
-            parsed = TacSimEconomyPanels.ParseMarketHistoryLines(reply.Lines);
-            Assert.AreEqual("Structural Alloys", parsed.GoodLabel);
-            Assert.AreEqual(1, parsed.RowsNewestFirst.Count);
-            Assert.AreEqual("420.00 cr", parsed.LatestAsk);
-        }
-
-        [Test]
         public void PortTradeFeed_DecodesHelmHullId_ForEscortPost()
         {
             Assert.AreEqual("#123", TacSimTradeAndShipState.NormalizeHullRef("#123"));
@@ -722,6 +667,9 @@ namespace TacSim.Tests
                 var card63 = listingsRoot.Find("Listing_63").gameObject;
                 var buyBtn = card63.GetComponentInChildren<Button>(true);
                 StringAssert.Contains("BUY 3", buyBtn.GetComponentInChildren<Text>().text);
+                buyBtn.onClick.Invoke();
+                Assert.IsNull(boughtRow);
+                Assert.AreEqual("CONFIRM (600.00cr)", buyBtn.GetComponentInChildren<Text>().text);
                 buyBtn.onClick.Invoke();
                 Assert.IsNotNull(boughtRow);
                 Assert.AreEqual(63UL, boughtRow.ListingId);
@@ -860,9 +808,9 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+yard"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"), "no window sends it by itself any more");
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+sortie/crew"));
 
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+works/buy 1"));
@@ -905,15 +853,9 @@ namespace TacSim.Tests
                 hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. 24-Week Graphical Chart bars + Open Debt Cards with 1-click PAY NOW
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "House prices of Volatiles here, by IC week, newest first (3):",
-                    "  this IC week: ask 110.00 cr, bid 92.00 cr",
-                    "  last IC week: ask 105.00 cr, bid 88.00 cr",
-                    "  2 IC weeks ago: ask 100.00 cr, bid 84.00 cr",
-                    "Your debts:",
-                    "  #14  350.00cr to Ceres Port Watch (delinquent) — +debts/pay 14"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
+                    ("market_history", BookFeed.List(BookFeed.Weeks("volatiles", "Volatiles", 11000, 9200, (11000, 9200), (10500, 8800), (10000, 8400)))),
+                    ("obligations", BookFeed.List(BookFeed.Debt(14, 35000, "Ceres Port Watch", "delinquent"))));
                 Assert.AreEqual(6, hud.EconomyPanels.RenderedChartBarCount, "3 weeks x (ask+bid) = 6 graphical chart bars");
                 Assert.AreEqual(1, hud.EconomyPanels.ParsedDebtCount);
                 var payDebtCardBtn = FindButton(hud.EconomyPanels.HistoryTabBody.transform, "PAY NOW");
@@ -1022,12 +964,15 @@ namespace TacSim.Tests
                 // 1. Visual Hold Bay Crate Bar shows 2 clickable crates and selects Carbon Ore on click
                 hud.InventoryModal.SetOpen(true);
                 Assert.AreEqual(2, hud.InventoryModal.HoldCrateSegmentCount);
-                StringAssert.Contains("15/100t", hud.InventoryModal.HoldCrateBarSnapshot);
+                StringAssert.Contains("15.0/100t", hud.InventoryModal.HoldCrateBarSnapshot);
                 Assert.IsTrue(hud.InventoryModal.ClickHoldCrateSegment(1));
                 Assert.AreEqual("carbon_ore", hud.InventoryModal.SelectedGoodId);
 
                 // 2. 1-Click Docked Turnaround computes fuel (+60t to 80t) & stores (+28d to 30d) atomic buys
                 StringAssert.Contains("TURNAROUND:", hud.InventoryModal.TurnaroundStatusSnapshot);
+                Assert.IsTrue(hud.InventoryModal.TriggerTurnaroundAll());
+                Assert.AreEqual(0, turnaroundCmds.Count, "the first press shows the total");
+                Assert.IsNotNull(FindButton(rootGo.transform, "CONFIRM (1140.00cr)"));
                 Assert.IsTrue(hud.InventoryModal.TriggerTurnaroundAll());
                 Assert.AreEqual(2, turnaroundCmds.Count);
                 Assert.AreEqual("+market/buy #501=60 go max=72000", turnaroundCmds[0]);
@@ -1063,6 +1008,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("✗ STORES 2/5d (+3d)", hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.Contains("CARGO ~3100cr", hud.SolarMap.PreflightDrawerSnapshot);
                 Assert.IsTrue(hud.SolarMap.HasInlineTurnaroundFix);
+                Assert.IsTrue(hud.SolarMap.TriggerInlineTurnaroundFix());
+                Assert.AreEqual(0, mapTurnaroundCmds.Count);
+                Assert.AreEqual("CONFIRM (405.00cr)", hud.SolarMap.InlineFixButtonLabelSnapshot);
                 Assert.IsTrue(hud.SolarMap.TriggerInlineTurnaroundFix());
                 Assert.AreEqual(2, mapTurnaroundCmds.Count);
                 Assert.AreEqual("+market/buy #501=30 go max=36000", mapTurnaroundCmds[0]);
@@ -1251,11 +1199,11 @@ namespace TacSim.Tests
 
                 // 2. Filed Sailing Plan Itinerary Cards parse exact +ship/orders output & dispatch Skip/Strike/Pause/Resume
                 emitted.Clear();
-                trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 4: running.", 1f, out _);
-                trade.IngestServerLine("  1. buy 20t volatiles — next, at Ceres Freeport", 1f, out _);
-                trade.IngestServerLine("  2. depart luna — pending", 1f, out _);
-                trade.IngestServerLine("  3. sell 20t volatiles — done, at Aitken Highport", 1f, out _);
-                trade.IngestServerLine("Next due: order 1 at Ceres Freeport", 1f, out _);
+                trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 4: running.");
+                trade.IngestServerLine("  1. buy 20t volatiles — next, at Ceres Freeport");
+                trade.IngestServerLine("  2. depart luna — pending");
+                trade.IngestServerLine("  3. sell 20t volatiles — done, at Aitken Highport");
+                trade.IngestServerLine("Next due: order 1 at Ceres Freeport");
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
 
                 Assert.AreEqual(3, hud.ParsedSailingOrderCount);
@@ -1271,7 +1219,7 @@ namespace TacSim.Tests
 
                 // Paused plan notice flips toggle CTA to +ship/order resume
                 emitted.Clear();
-                trade.IngestServerLine("The sailing plan is paused; nothing more runs until +ship/order resume.", 2f, out _);
+                trade.IngestServerLine("The sailing plan is paused; nothing more runs until +ship/order resume.");
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
                 Assert.AreEqual("paused", hud.SailingPlanStateSnapshot);
                 Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
@@ -1298,11 +1246,11 @@ namespace TacSim.Tests
                 hud.CharacterSheet.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. Partial Co-op Statement (74% funded) -> Buyout meter shows shortfall & blocks Buy Out
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 1f, out _);
-                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Sales: 4; margin 6,000.00cr; Co-op share paid 900.00cr.", 1f, out _);
-                trade.IngestServerLine("  Cash: 18,500.00cr available; the buyout is 25,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Charter: in force.", 1f, out _);
+                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.");
+                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.");
+                trade.IngestServerLine("  Sales: 4; margin 6,000.00cr; Co-op share paid 900.00cr.");
+                trade.IngestServerLine("  Cash: 18,500.00cr available; the buyout is 25,000.00cr.");
+                trade.IngestServerLine("  Charter: in force.");
 
                 hud.CharacterSheet.SetOpen(true);
                 hud.CharacterSheet.SelectTab(CharacterSheetTab.ShipCargo);
@@ -1313,11 +1261,11 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.CharacterSheet.TriggerCoopBuyoutForTests());
 
                 // 2. Funded Co-op Statement (100% funded) -> Enables 1-click +coop/buyout and +coop/release
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 2f, out _);
-                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.", 2f, out _);
-                trade.IngestServerLine("  Sales: 9; margin 16,000.00cr; Co-op share paid 2,400.00cr.", 2f, out _);
-                trade.IngestServerLine("  Cash: 27,500.00cr available; the buyout is 25,000.00cr.", 2f, out _);
-                trade.IngestServerLine("  Charter: in force.", 2f, out _);
+                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.");
+                trade.IngestServerLine("  Terms: stake 25,000.00cr; 150‰ of trading margin; buyout 25,000.00cr.");
+                trade.IngestServerLine("  Sales: 9; margin 16,000.00cr; Co-op share paid 2,400.00cr.");
+                trade.IngestServerLine("  Cash: 27,500.00cr available; the buyout is 25,000.00cr.");
+                trade.IngestServerLine("  Charter: in force.");
                 hud.CharacterSheet.RefreshContents();
 
                 Assert.AreEqual(100, hud.CharacterSheet.CoopProgressPct);
@@ -1412,16 +1360,13 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+survey/cancel ahuna-a go");
                 CollectionAssert.Contains(emitted, "+salvage/accept R-7 go");
 
-                // 2. Personal Market Desk parses +market/mine & +market/orders with 1-click WITHDRAW & ACCEPT QUOTE
+                // 2. The player's listings and orders, with a WITHDRAW and an ACCEPT QUOTE that ask twice
                 emitted.Clear();
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "Your listings:",
-                    "#301 Metal Concentrate — 10 × 240.00cr [ceres] at Captain",
-                    "#302 Volatiles — wanted 15 × 95.00cr [ceres] by Captain",
-                    "You hold 2 of the 12 listings a seller may.",
-                    "#88 5 × 200.00cr = 1000.00cr — open until 999999"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
+                    ("my_listings", BookFeed.List(
+                        BookFeed.Listing(301, "ask", "metals", "Metal Concentrate", 10, 24000),
+                        BookFeed.Listing(302, "bid", "volatiles", "Volatiles", 15, 9500))),
+                    ("my_orders", BookFeed.List(BookFeed.Order(88, "open", 5, "metal concentrate", 100000))));
                 Assert.AreEqual(2, hud.EconomyPanels.ParsedPersonalListingCount);
                 Assert.AreEqual(1, hud.EconomyPanels.ParsedOpenQuoteCount);
 
@@ -1654,16 +1599,12 @@ namespace TacSim.Tests
                 var sheetCmds = new List<string>();
                 sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
 
-                trade.IngestServerLine("Credit: 3200.00cr posted, 400.00cr held, 2800.00cr available.", 0f, out _);
-                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.", 0f, out _);
+                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #77: in force until Day 210 (94 IC days left), then 28 IC days' grace.");
                 sheet.RefreshContents();
 
                 Assert.IsNotNull(sheet.LastAccountStanding);
-                Assert.IsTrue(sheet.LastAccountStanding.HasCreditAccount);
-                Assert.AreEqual("2800.00cr", sheet.LastAccountStanding.AvailableText);
                 Assert.AreEqual("active", sheet.LastAccountStanding.LicenseState);
                 Assert.AreEqual(94, sheet.LastAccountStanding.LicenseDaysLeft);
-                StringAssert.Contains("CREDIT LINE:", sheet.PilotSummarySnapshot);
                 StringAssert.Contains("PROSPECTING LICENSE:", sheet.PilotSummarySnapshot);
                 Assert.IsTrue(sheet.TriggerCheckLicenseForTests());
                 // The first press asks the server for its price, and the answer leaves the button waiting.
@@ -1698,7 +1639,7 @@ namespace TacSim.Tests
                 var sheetCmds = new List<string>();
                 sheet.OnCommandRequested += cmd => sheetCmds.Add(cmd);
 
-                trade.IngestServerLine("Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.", 0f, out _);
+                trade.IngestServerLine("Crew: incapacitated, stranded on Ahuna Flank in #201; treatment begins at the next port you stand in.");
                 sheet.RefreshContents();
                 Assert.IsNotNull(sheet.LastPilotCondition);
                 Assert.AreEqual("incapacitated", sheet.LastPilotCondition.Severity);
@@ -1842,11 +1783,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("lean", TacSimClaimsParsers.ClassifySoundingYieldGrade("lean trace"));
 
                 // 2. Live +claim/list & +registry lines hydrate Ground Chart dossier & 1-click actions
-                trade.IngestServerLine("Your claims (1 of 2):", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
-                trade.IngestServerLine("The Freeport Registry's claims at Ahuna Flank:", 0f, out _);
-                trade.IngestServerLine("  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.", 0f, out _);
-                trade.IngestServerLine("  12 open, 2 commons, unclaimed.", 0f, out _);
+                trade.IngestServerLine("Your claims (1 of 2):");
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
+                trade.IngestServerLine("The Freeport Registry's claims at Ahuna Flank:");
+                trade.IngestServerLine("  Block C: Pilot; term to Day 196; epoch 1; carbon_ore; first reading Day 10; worked 40 of 40 t; uncontested.");
+                trade.IngestServerLine("  12 open, 2 commons, unclaimed.");
 
                 chart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"",
@@ -2735,9 +2676,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Drilling C4 carbon_ore (2/4)", hud.Overlays.SurfaceReadingsTextForTests);
 
                 // 2. Ground Chart claims portfolio sorts renewable claim first, marks [RENEW READY] + (need 25t), and exposes 1-click RENEW BLK C
-                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                trade.IngestServerLine("Your claims (2 of 2):");
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
                     ""ground"": {
@@ -2885,14 +2826,8 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. 24-week history Buy Signal when latest ask drops sharply below 24w average
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "House prices of Volatiles here, by IC week, newest first (4):",
-                    "  this IC week: ask 80.00 cr, bid 70.00 cr",
-                    "  last IC week: ask 100.00 cr, bid 85.00 cr",
-                    "  2 IC weeks ago: ask 110.00 cr, bid 90.00 cr",
-                    "  3 IC weeks ago: ask 110.00 cr, bid 95.00 cr"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", BookFeed.List(
+                    BookFeed.Weeks("volatiles", "Volatiles", 8000, 7000, (8000, 7000), (10000, 8500), (11000, 9000), (11000, 9500)))));
                 Assert.AreEqual("buy", hud.EconomyPanels.LatestHistory.SignalKind);
                 Assert.IsTrue(hud.EconomyPanels.LatestHistory.AskAverageMajor.HasValue);
                 Assert.AreEqual(100.0, hud.EconomyPanels.LatestHistory.AskAverageMajor.Value, 0.01);
@@ -2901,14 +2836,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Avg 100.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
 
                 // 2. Price history Sell Signal when latest bid surges above 4w average
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "House prices of Metals here, by IC week, newest first (4):",
-                    "  this IC week: ask 340.00 cr, bid 300.00 cr",
-                    "  last IC week: ask 290.00 cr, bid 250.00 cr",
-                    "  2 IC weeks ago: ask 280.00 cr, bid 230.00 cr",
-                    "  3 IC weeks ago: ask 270.00 cr, bid 220.00 cr"
-                });
+                hud.EconomyPanels.SelectHistoryGoodForTests("metals");
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history", BookFeed.List(
+                    BookFeed.Weeks("metals", "Metals", 34000, 30000, (34000, 30000), (29000, 25000), (28000, 23000), (27000, 22000)))));
                 Assert.AreEqual("sell", hud.EconomyPanels.LatestHistory.SignalKind);
                 StringAssert.Contains("SELL SIGNAL (+20% vs 4w avg)", hud.EconomyPanels.HistorySparkSummarySnapshot);
                 StringAssert.Contains("Avg 250.00", hud.EconomyPanels.HistorySparkSummarySnapshot);
@@ -3323,11 +3253,11 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 // Shortfall = 2,000.00cr (Cash 18,000 / Buyout 20,000), Lay = 150‰ (15%)
-                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.", 1f, out _);
-                trade.IngestServerLine("  Terms: stake 20,000.00cr; 150‰ of trading margin; buyout 20,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Sales: 4; margin 5,000.00cr; Co-op share paid 750.00cr.", 1f, out _);
-                trade.IngestServerLine("  Cash: 18,000.00cr available; the buyout is 20,000.00cr.", 1f, out _);
-                trade.IngestServerLine("  Charter: in force.", 1f, out _);
+                trade.IngestServerLine("Statement: the Salt Moth (DR-01), First Captain program.");
+                trade.IngestServerLine("  Terms: stake 20,000.00cr; 150‰ of trading margin; buyout 20,000.00cr.");
+                trade.IngestServerLine("  Sales: 4; margin 5,000.00cr; Co-op share paid 750.00cr.");
+                trade.IngestServerLine("  Cash: 18,000.00cr available; the buyout is 20,000.00cr.");
+                trade.IngestServerLine("  Charter: in force.");
 
                 // 1. Hold carries 10t Metals (avg cost 200cr -> Stickney bid 300cr -> gross 3,000cr, margin 1,000cr, 15% lay = 150cr -> net 2,850cr >= 2,000cr shortfall -> +850cr surplus!)
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -3420,10 +3350,10 @@ namespace TacSim.Tests
                 }"));
 
                 // 1. Feed filed 3-leg sailing plan (buy 20 metals @ Ceres -> depart stickney -> sell 20 metals @ Stickney)
-                trade.IngestServerLine("The Loop Freighter's sailing plan (FPC-D-0401), revision 2: running.", 1f, out _);
-                trade.IngestServerLine("  1. buy metals 20 — next", 1f, out _);
-                trade.IngestServerLine("  2. depart stickney — pending", 1f, out _);
-                trade.IngestServerLine("  3. sell metals 20 — pending", 1f, out _);
+                trade.IngestServerLine("The Loop Freighter's sailing plan (FPC-D-0401), revision 2: running.");
+                trade.IngestServerLine("  1. buy metals 20 — next");
+                trade.IngestServerLine("  2. depart stickney — pending");
+                trade.IngestServerLine("  3. sell metals 20 — pending");
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
 
                 // P/L forecast: Buy 20*200 = 4,000cr -> Sell 20*300 = 6,000cr (Est. +2,000cr net across 3 legs)
@@ -4162,9 +4092,9 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.IsSurfaceDrillInteractable);
 
                 // 3. Claims portfolio work-floor summary computes 2 held, 1 renew ready, 25t remaining floor (~1000cr: the bid takes 10t @ 100cr/t carbon)
-                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
+                trade.IngestServerLine("Your claims (2 of 2):");
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
                     ""ground"": {
@@ -4231,11 +4161,11 @@ namespace TacSim.Tests
                 }"));
 
                 // Ingest real +mine/ping and +mine/status server output lines
-                Assert.IsTrue(trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open.", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate.", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry).", 1f, out _));
-                Assert.IsTrue(trade.IngestServerLine("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity).", 1f, out _));
+                Assert.IsTrue(trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):"));
+                Assert.IsTrue(trade.IngestServerLine("  Block A (`rock_1` S-TYPE): range 600 m, rel speed 0.40 m/s, reserves [metal_ore=150 t (420 L/t)], tenure: open."));
+                Assert.IsTrue(trade.IngestServerLine("  Block B (`rock_2` M-TYPE): range 900 m, rel speed 0.25 m/s, reserves [metal_ore=180 t (420 L/t), strategic_ore=65 t (380 L/t)], tenure: held by pallas_syndicate."));
+                Assert.IsTrue(trade.IngestServerLine("  Block C (`rock_3` C-TYPE): range 1200 m, rel speed 0.10 m/s, reserves [ice_ore=120 t (1200 L/t)], tenure: commons (Freeport Registry)."));
+                Assert.IsTrue(trade.IngestServerLine("Mining status aboard Belt Prospector in Kirkwood Gap 3:1 (`kirkwood_gap_3_1`): pos=(0, 0, 0) m, vel=(0, 0, 0) mm/s, matched=Block B, laser=idle, active drones=1/4, frontier bloom heat=45, `stow.ore` hold=10/100 t (100000 kg capacity)."));
 
                 // Ping rock lines must not pollute ground MiningClaimLines
                 Assert.AreEqual(0, trade.MiningClaimLines.Count);
@@ -4870,7 +4800,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("space:license_check", overlayCmds[overlayCmds.Count - 1]);
 
                 // 2. No prospecting license -> Review B-85: 2-click confirm before paying 2,500 cr (+license/buy go / space:license_buy)
-                trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.", 1f, out _);
+                trade.IngestServerLine("You hold no prospecting license. +license/buy takes one from the Freeport Registry.");
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
                 Assert.AreEqual("BUY LICENSE (2,500cr)", hud.SolarMap.ClusterLicenseButtonLabelSnapshot);
@@ -4893,7 +4823,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("space:license_buy", overlayCmds[overlayCmds.Count - 1]);
 
                 // 3. Suspended license -> visible but disabled
-                trade.IngestServerLine("The Freeport Registry has suspended your prospecting license, account #42.", 2f, out _);
+                trade.IngestServerLine("The Freeport Registry has suspended your prospecting license, account #42.");
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
                 Assert.IsTrue(hud.SolarMap.IsClusterLicenseButtonVisible);
@@ -4904,7 +4834,7 @@ namespace TacSim.Tests
                 Assert.IsFalse(hud.Overlays.TriggerSpaceLicenseForTests());
 
                 // 4. Active license -> hides action buttons and shows Active status on both surfaces
-                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left).", 3f, out _);
+                trade.IngestServerLine("Your prospecting license from the Freeport Registry, account #42: in force until 2095-07-01 (140 IC days left).");
                 hud.SolarMap.SelectOrbitalCluster("kirkwood_gap_3_1");
                 hud.Overlays.UpdateOrbitalTargetReadout("A", null, "A", null, null, 500.0, 0.1);
                 Assert.IsFalse(hud.SolarMap.IsClusterLicenseButtonVisible);
@@ -5166,10 +5096,10 @@ namespace TacSim.Tests
                 }"));
 
                 // Ingest live +mine/ping with Block A depleted (0t), Block B Syndicate-held (Bloom risk), Block C safe (Your Claim, 100t @ 120cr = 12000cr)
-                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _);
-                trade.IngestServerLine("  Block A (`alpha` M-TYPE): range 500 m, rel speed 0.10 m/s, reserves [metal_ore=0 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: open.", 1f, out _);
-                trade.IngestServerLine("  Block B (`bravo` M-TYPE): range 800 m, rel speed 0.20 m/s, reserves [strategic_ore=40 t (180 L/t)], tenure: held by pallas_syndicate.", 1f, out _);
-                trade.IngestServerLine("  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).", 1f, out _);
+                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):");
+                trade.IngestServerLine("  Block A (`alpha` M-TYPE): range 500 m, rel speed 0.10 m/s, reserves [metal_ore=0 t (250 L/t), strategic_ore=0 t (180 L/t)], tenure: open.");
+                trade.IngestServerLine("  Block B (`bravo` M-TYPE): range 800 m, rel speed 0.20 m/s, reserves [strategic_ore=40 t (180 L/t)], tenure: held by pallas_syndicate.");
+                trade.IngestServerLine("  Block C (`charlie` S-TYPE): range 1100 m, rel speed 0.15 m/s, reserves [metal_ore=100 t (250 L/t)], tenure: your claim (expires in 120d).");
 
                 // 1. Matched to depleted Rock A -> extraction disabled with ROCK DEPLETED, Best Assay prefers safe Rock C
                 space.ApplyCockpitFeed(JsonNode.Parse(@"{ ""seated"": true, ""hull_pct"": 100, ""delta_v_mps"": 500, ""mining"": { ""matched_rock"": ""A"", ""active_drones"": 0 } }"));
@@ -5398,14 +5328,8 @@ namespace TacSim.Tests
 
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.History, autoQuery: false);
                 hud.EconomyPanels.SelectHistoryGoodForTests("metals");
-                hud.EconomyPanels.HistoryReply.Ask("+market/history tacsim:metals", "ceres");
-                foreach (string line in new[]
-                {
-                    "House prices of metal concentrate here, by IC week, newest first (2):",
-                    "  this IC week: ask 90.00cr, bid 85.00cr",
-                    "  last IC week: ask 110.00cr, bid 105.00cr"
-                }) hud.EconomyPanels.HistoryReply.Ingest(line);
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, hud.EconomyPanels.HistoryReply.Lines);
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("market_history",
+                    BookFeed.List(BookFeed.Weeks("metals", "metal concentrate", 9000, 8500, (9000, 8500), (11000, 10500)))));
 
                 // 1. Live book context strip compares live ask/bid vs 24w avg (avg ask = 100cr -> -10%), shows hold valuation and best remote bid
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryLiveStripVisible);
@@ -5625,14 +5549,9 @@ namespace TacSim.Tests
                     ]
                 }"));
 
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "Your listings:",
-                    "#42 Refined Metals — 10 × 125.00cr [ceres]",
-                    "#43 Volatiles — 5 × 35.00cr [ceres]",
-                    "#44 Refined Metals — wanted 15 × 80.00cr [ceres]",
-                    "You hold 3 of the 10 listings a seller may."
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("my_listings", BookFeed.List(
+                    BookFeed.Listing(42, "ask", "metals", "Refined Metals", 10, 12500), BookFeed.Listing(43, "ask", "volatiles", "Volatiles", 5, 3500),
+                    BookFeed.Listing(44, "bid", "metals", "Refined Metals", 15, 8000))));
 
                 // 1. Audit flags #42 UNDERCUT (+15.00cr vs 110.00cr), #43 TOP OF BOOK (-5.00cr vs next), #44 OUTBID (-12.00cr vs 92.00cr)
                 Assert.AreEqual(3, hud.EconomyPanels.ParsedPersonalListingCount);
@@ -5760,26 +5679,14 @@ namespace TacSim.Tests
 
                 hud.EconomyPanels.SelectHistoryGoodForTests("metals");
 
-                // 1. Default venue ("Here") emits +market/depth tacsim:metals; cycling to Ceres -> Stickney emits market=stickney
-                hud.EconomyPanels.TriggerPublicDepthQueryForTests();
-                Assert.AreEqual("+market/depth tacsim:metals", emitted[emitted.Count - 1]);
-                Assert.AreEqual("ceres", hud.EconomyPanels.CycleDepthVenueForTests());
-                Assert.AreEqual("stickney", hud.EconomyPanels.CycleDepthVenueForTests());
-                hud.EconomyPanels.TriggerPublicDepthQueryForTests();
-                Assert.AreEqual("+market/depth tacsim:metals market=stickney", emitted[emitted.Count - 1]);
-
-                // 2. Authentic crates/mush-market +market/depth 3-line reply renders structured order-book ladder, cumulative qty, and VWAP
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "tacsim:metals in stickney",
-                    "  last trade: 95.00cr   band: 88.00cr..112.00cr   volume (7 d): 14200.00cr",
-                    "  depth: 90.00cr×30  94.00cr×10  102.00cr×40"
-                });
+                // 1. The order book of the port here, with its levels, what buyers can pay for, and the volume-weighted price
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("order_depth",
+                    BookFeed.Depth("metals", new[] { (9000L, 30), (9400L, 10), (10200L, 40) }, new[] { (8500L, 12) }, last: 9500, wholeLots: 2)));
 
                 Assert.IsTrue(hud.EconomyPanels.IsHistoryDepthCardVisible);
                 Assert.IsTrue(hud.EconomyPanels.LatestMarketDepth.HasData);
                 Assert.AreEqual("metals", hud.EconomyPanels.LatestMarketDepth.GoodCode);
-                Assert.AreEqual("stickney", hud.EconomyPanels.LatestMarketDepth.Venue);
+                Assert.AreEqual("ceres", hud.EconomyPanels.LatestMarketDepth.Venue);
                 Assert.AreEqual(3, hud.EconomyPanels.LatestMarketDepth.Levels.Count);
                 Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.TotalDepthQty);
                 // VWAP = (9000*30 + 9400*10 + 10200*40) / 80 = (270000 + 94000 + 408000) / 80 = 772000 / 80 = 9650 (96.50cr)
@@ -5787,10 +5694,25 @@ namespace TacSim.Tests
                 Assert.AreEqual(30, hud.EconomyPanels.LatestMarketDepth.Levels[0].CumulativeQty);
                 Assert.AreEqual(40, hud.EconomyPanels.LatestMarketDepth.Levels[1].CumulativeQty);
                 Assert.AreEqual(80, hud.EconomyPanels.LatestMarketDepth.Levels[2].CumulativeQty);
-                StringAssert.Contains("[PUBLIC DEPTH — METALS @ STICKNEY]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("[PUBLIC DEPTH — METALS @ CERES]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("Last: <b>95.00cr</b> · Band: 90.00cr..102.00cr · 7d Vol: <b>18400.00cr</b>", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("2 sold only whole", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("BIDS: <color=#77DDFF><b>85.00cr</b></color> ×12", hud.EconomyPanels.HistoryDepthSummarySnapshot);
                 StringAssert.Contains("Depth: 80 units (VWAP 96.50cr)", hud.EconomyPanels.HistoryDepthSummarySnapshot);
                 StringAssert.Contains("90.00cr</b></color> ×30", hud.EconomyPanels.HistoryDepthSummarySnapshot);
                 StringAssert.Contains("cum 80", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+
+                // 2. Of another port there is its daily bulletin and no more (Q-53-10), and the button sends nothing.
+                var trade = new TacSimTradeAndShipState();
+                hud.BindTradeState(trade);
+                trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""market_bulletins"": { ""age_ic_hours"": 5, ""by_good"": { ""metals"": [
+                    { ""venue"": ""stickney"", ""port_name"": ""Stickney Yards"", ""best_bid_minor"": 28000, ""best_bid_text"": ""280.00cr"", ""best_bid_qty"": 40, ""best_ask_minor"": null }] } } }"));
+                Assert.AreEqual("ceres", hud.EconomyPanels.CycleDepthVenue());
+                StringAssert.Contains("BOOK:", hud.EconomyPanels.HistoryDepthSummarySnapshot, "the port here has its own book");
+                Assert.AreEqual("stickney", hud.EconomyPanels.CycleDepthVenue());
+                StringAssert.Contains("[PUBLIC DEPTH — METALS @ STICKNEY]", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                StringAssert.Contains("From the daily bulletin, 5 IC hours old.\nAsk none  |  Bid <b>280.00cr</b> ×40", hud.EconomyPanels.HistoryDepthSummarySnapshot);
+                CollectionAssert.IsEmpty(emitted);
             }
             finally
             {
@@ -5922,10 +5844,10 @@ namespace TacSim.Tests
                 hud.GroundChart.OnCommandRequested += cmd => emitted.Add(cmd);
 
                 // 1. 3 claims: 2 renew-ready (Ahuna Flank C, Occator Rim B) + 1 unworked (Kerwan Floor A, 15/40t)
-                trade.IngestServerLine("Your claims (3 of 3):", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Occator Rim block B: term to Day 198; worked 45 of 40 t.", 0f, out _);
+                trade.IngestServerLine("Your claims (3 of 3):");
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
+                trade.IngestServerLine("  Occator Rim block B: term to Day 198; worked 45 of 40 t.");
 
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
@@ -6179,9 +6101,9 @@ namespace TacSim.Tests
                 var trade = new TacSimTradeAndShipState();
                 hud.BindTradeState(trade);
 
-                trade.IngestServerLine("Your claims (2 of 2):", 0f, out _);
-                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.", 0f, out _);
-                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.", 0f, out _);
+                trade.IngestServerLine("Your claims (2 of 2):");
+                trade.IngestServerLine("  Ahuna Flank block C: term to Day 196; worked 40 of 40 t.");
+                trade.IngestServerLine("  Kerwan Floor block A: term to Day 190; worked 15 of 40 t.");
 
                 hud.GroundChart.ApplyGroundFrame(JsonNode.Parse(@"{
                     ""title"": ""Ceres Surface Survey"", ""width"": 8, ""height"": 4, ""rows"": [],
@@ -6238,12 +6160,9 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 150000
                 }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
-                    "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)",
-                    "#703 5 × 50.00cr = 250.00cr — expired"
-                });
+                void Orders() => BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History, ("my_orders", BookFeed.List(
+                    BookFeed.Order(701, "open", 10, "metals", 100000), BookFeed.Order(702, "open", 8, "metals", 80000), BookFeed.Order(703, "paid", 5, "metals", 25000))));
+                Orders();
 
                 Assert.AreEqual(3, hud.EconomyPanels.ParsedOpenQuoteCount);
                 Assert.AreEqual(2, hud.EconomyPanels.OpenQuotesBatchCountSnapshot);
@@ -6258,11 +6177,7 @@ namespace TacSim.Tests
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 250000
                 }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "#701 10 × 100.00cr = 1000.00cr — open (expires in 15m)",
-                    "#702 8 × 100.00cr = 800.00cr — open (expires in 12m)"
-                });
+                Orders();
 
                 StringAssert.Contains("Open Quotes (2): Total 1800.00cr · All Affordable (2500.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
                 Assert.IsTrue(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
@@ -6386,7 +6301,7 @@ namespace TacSim.Tests
                     "Next due: order 5 at Ceres Freeport"
                 };
                 foreach (var l in lines)
-                    trade.IngestServerLine(l, 1f, out _);
+                    trade.IngestServerLine(l);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
 
                 Assert.AreEqual(3, hud.ParsedSailingOrderCount);
@@ -6440,7 +6355,7 @@ namespace TacSim.Tests
                 for (int i = 1; i <= 16; i++)
                     fullLines.Add($"  {i}. stop — {(i == 1 ? "next" : "pending")}");
                 foreach (var l in fullLines)
-                    trade.IngestServerLine(l, 2f, out _);
+                    trade.IngestServerLine(l);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
 
                 Assert.AreEqual(16, hud.ParsedSailingOrderCount);
@@ -6586,16 +6501,6 @@ namespace TacSim.Tests
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>"));
 
-            // B-18: Real fine in grace line containing `(about 12 real hours)`
-            var debts = TacSimEconomyParsers.ParseDebtLines(new[]
-            {
-                "  Martian Republic: smuggling, proven by the Registry, 05-14 08:00 IC; fine #14 of 250.00cr, due; its grace runs to 06-14 08:00 IC (about 12 real hours) (+debts/pay 14)."
-            }, out bool settledEmpty);
-            Assert.IsFalse(settledEmpty);
-            Assert.AreEqual(1, debts.Count);
-            Assert.AreEqual("14", debts[0].Id);
-            Assert.AreEqual("250.00cr", debts[0].AmountText);
-
             // B-19: Real sailing plan resume & empty/clear wording
             var plan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
             {
@@ -6606,23 +6511,11 @@ namespace TacSim.Tests
             Assert.AreEqual("running", plan.PlanState);
 
             var trade = new TacSimTradeAndShipState();
-            trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 3: running.", 1f, out _);
-            trade.IngestServerLine("  1. buy 10t metals — next, at Ceres Freeport", 2f, out _);
+            trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 3: running.");
+            trade.IngestServerLine("  1. buy 10t metals — next, at Ceres Freeport");
             Assert.Greater(trade.SailingPlanMetaLines.Count, 0);
-            trade.IngestServerLine("No sailing plan is filed for the Salt Moth.", 3f, out _);
+            trade.IngestServerLine("No sailing plan is filed for the Salt Moth.");
             Assert.AreEqual(0, trade.SailingPlanMetaLines.Count);
-
-            // B-20: Other sellers' +market/list rows without "Your listings:" header are ignored, and non-row lines end the section
-            var desk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "#901 Refined Metals — 50 × 210.00cr [ceres] at OtherVendor",
-                "Your listings:",
-                "#301 Volatiles — 8 × 95.00cr [ceres] at Captain",
-                "You hold 1 of the 12 listings a seller may.",
-                "#902 Refined Metals — 40 × 205.00cr [ceres] at OtherVendor"
-            });
-            Assert.AreEqual(1, desk.Listings.Count);
-            Assert.AreEqual("301", desk.Listings[0].ListingId);
 
             // B-42: +sortie/crew lines must not clobber a +bay hull header
             var bay = TacSimEconomyParsers.ParseBayLines(new[]
@@ -6642,7 +6535,7 @@ namespace TacSim.Tests
         [Test]
         public void ReviewLQNR_PR1_ServerAuthenticTradePortP1Guards()
         {
-            // B-58: +market/post rejects bare goods slugs, accepts 16-hex lot IDs and #hull refs, and parses server usage replies
+            // B-58: +market/post rejects bare goods slugs, and accepts 16-hex lot IDs and #hull refs
             Assert.IsFalse(TacSimEconomyParsers.IsValidPersonalPostTarget("metals"));
             Assert.IsFalse(TacSimEconomyParsers.IsValidPersonalPostTarget("industrial_parts"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatPersonalPostCommand("metals", 240m, 7));
@@ -6652,11 +6545,6 @@ namespace TacSim.Tests
             Assert.AreEqual(
                 "+market/post lot#0123456789abcdef price=24000 days=7",
                 TacSimEconomyParsers.FormatPersonalPostCommand("lot#0123456789abcdef", 240m, 7));
-            var usageDesk = TacSimEconomyParsers.ParsePersonalMarketLines(new[]
-            {
-                "Usage: +market/post <lot|#object> price=<minor> [days=<N>] [to=<who>]"
-            });
-            StringAssert.Contains("Usage: +market/post", usageDesk.Notice);
 
             // B-63: Outbound arbitrage requires a live bulletin bid (no hardcoded fallbacks) and caps qty at bid_qty
             var tradeNoBulletin = new TacSimTradeAndShipState();
@@ -6860,7 +6748,7 @@ namespace TacSim.Tests
             Assert.AreEqual(r.Long("expected_est_hold_proceeds_minor", 0), postHint.EstHoldProceedsMinor);
 
             Assert.IsTrue(roundState.TryEvaluatePersonalListingAudit(
-                r.Str("audit_listing_id", "#901"), false, "Metals", r.Str("audit_my_price_text", "110.00cr"), r.Str("venue", "ceres"), out var audit));
+                r.Str("audit_listing_id", "#901"), false, "metals", (long)(decimal.Parse(r.Str("audit_my_price_text", "110.00cr").Replace("cr", string.Empty), System.Globalization.CultureInfo.InvariantCulture) * 100m), r.Str("venue", "ceres"), out var audit));
             Assert.AreEqual(r.Str("expected_audit_status_kind", string.Empty), audit.StatusKind);
             Assert.AreEqual(r.Int("expected_audit_suggested_reprice_cr", 0), audit.SuggestedRepriceCr);
 
@@ -7083,16 +6971,13 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 var cycled = new List<string>();
                 for (int i = 0; i < 6; i++)
-                    cycled.Add(hud.EconomyPanels.CycleDepthVenueForTests());
+                    cycled.Add(hud.EconomyPanels.CycleDepthVenue());
                 CollectionAssert.AreEqual(new[] { "ceres", "stickney", "luna", "deimos", "isidis", "titan" }, cycled);
 
                 // B-140: Explicit 0 credits marks open quotes as unaffordable (SHORT CREDITS)
                 trade.ApplyPortTradeFeed(JsonNode.Parse(@"{ ""enabled"": true, ""venue"": ""ceres"", ""credits_minor"": 0, ""balance_text"": ""0.00cr"" }"));
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.History, new[]
-                {
-                    "#801 5 × 100.00cr = 500.00cr — open (expires in 15m)",
-                    "#802 5 × 100.00cr = 500.00cr — open (expires in 12m)"
-                });
+                BookFeed.Give(hud.EconomyPanels, TradeTerminalTab.History,
+                    ("my_orders", BookFeed.List(BookFeed.Order(801, "open", 5, "metals", 50000), BookFeed.Order(802, "open", 5, "metals", 50000))));
                 Assert.IsFalse(hud.EconomyPanels.IsAcceptAllQuotesInteractable);
                 Assert.AreEqual("SHORT CREDITS", hud.EconomyPanels.AcceptAllQuotesLabelSnapshot);
                 StringAssert.Contains("Short 1000.00cr (0.00cr avail)", hud.EconomyPanels.OpenQuotesAuditSummarySnapshot);
@@ -7196,9 +7081,9 @@ namespace TacSim.Tests
                 Assert.AreEqual(0.60, blipB.RangeKm, 0.005, "Off-origin rock B range must be 600m relative to ship");
 
                 // B-93: Real Frontier ping with an OPEN rock flags +18 Bloom Heat risk!
-                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):", 1f, out _);
-                trade.IngestServerLine("Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.", 1f, out _);
-                trade.IngestServerLine("Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).", 1f, out _);
+                trade.IngestServerLine("Prospecting ping in Kirkwood Gap 3:1 (Frontier zone):");
+                trade.IngestServerLine("Block A (`rock_1` M-TYPE): range 150 m, rel speed 0.0 m/s, reserves [metal_ore=40t (200 L/t)], tenure: Open.");
+                trade.IngestServerLine("Block B (`rock_2` C-TYPE): range 600 m, rel speed 0.0 m/s, reserves [ice_ore=20t (1000 L/t)], tenure: Your claim (until Day 210).");
                 var ranked = trade.RankOrbitalClusterAssays();
                 Assert.AreEqual(2, ranked.Count);
                 Assert.AreEqual("B", ranked[0].RockId, "Safe Your Claim rock B must outrank Frontier Open bloom-risk rock A");
@@ -7311,7 +7196,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""tank_kg"": 40000, ""tank_limit_kg"": 80000, ""stores_days"": 20, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                trade.IngestServerLine("The Freeport Registry licenses you to prospect at its sites for 168 IC days, until 05-12 08:30, for 2500.00cr. To buy it, type: +license/buy go", 1f, out _);
+                trade.IngestServerLine("The Freeport Registry licenses you to prospect at its sites for 168 IC days, until 05-12 08:30, for 2500.00cr. To buy it, type: +license/buy go");
                 solar.ApplyChartFrame(TacSim.Space.TacSimSolarChartFrame.FromJson(JsonNode.Parse(@"{
                     ""kind"": ""sky.chart.v1"", ""mode"": ""system"", ""now_ic"": 1000,
                     ""bodies"": [{ ""id"": ""ceres"", ""name"": ""Ceres"", ""x_km"": 414000000, ""y_km"": 0, ""z_km"": 0, ""radius_km"": 470 }],
@@ -7632,7 +7517,7 @@ namespace TacSim.Tests
                 for (int i = 1; i <= 12; i++) lines.Add($"  {i}. stop — done");
                 for (int i = 13; i <= 16; i++) lines.Add($"  {i}. stop — {(i == 13 ? "next" : "pending")}");
                 foreach (var l in lines)
-                    st.IngestServerLine(l, 1f, out _);
+                    st.IngestServerLine(l);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
                 Assert.AreEqual(16, hud.ParsedSailingOrderCount);
                 Assert.AreEqual(4, hud.ActiveSailingOrderCount, "B-159: Only unfinished orders occupy the 16-order cap");

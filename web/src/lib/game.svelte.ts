@@ -223,7 +223,6 @@ type PendingReq =
   // character switch on this socket) belongs to the store that was reset, never this one.
   | { kind: "mind.market"; gen: number }
   | { kind: "mind.holdings"; gen: number }
-  | { kind: "port.trade" }
   // Doc 53 unit CL.20a: a request of `portFeeds`, by the store's own number.
   | { kind: "port.feed"; ask: number }
   | { kind: "tacsim.content" }
@@ -398,19 +397,18 @@ export class GameApp {
       this.#req(
         {
           kind:
-            feed === PORT_TRADE_FEED
-              ? "port.trade"
-              : feed === AVATAR_FEED
-                ? "tacsim.avatar"
-                : feed === SKY_CHART_FEED
-                  ? "chart"
-                  : "tacsim.content",
+            feed === AVATAR_FEED
+              ? "tacsim.avatar"
+              : feed === SKY_CHART_FEED
+                ? "chart"
+                : "tacsim.content",
         },
         {
           t: "panel_subscribe",
           d: params ? { feed, params: params as never } : { feed },
         },
       ),
+    refreshFeed: (feed, sections) => this.portFeeds.refresh(feed, sections),
     sendCommand: (line) => this.submit(line),
     sendSilentQuery: (line) => this.submitUiQuery(line),
     selfCharacterId: () => this.session.character?.id ?? null,
@@ -1130,7 +1128,9 @@ export class GameApp {
       return;
     }
     if (pending?.kind === "port.feed") {
-      this.portFeeds.answer(pending.ask, event);
+      const taken = this.portFeeds.answer(pending.ask, event);
+      // Many screens read the ship, the board and the balance from one snapshot, which each answer renews in part.
+      if (taken && event.t === "panel" && event.d.feed === PORT_TRADE_FEED) this.#routePanel(event.d, null);
       return;
     }
     if (pending?.kind === "sheet") {
@@ -1242,7 +1242,6 @@ export class GameApp {
           return;
         }
         if (
-          pending?.kind === "port.trade" ||
           pending?.kind === "tacsim.content" ||
           pending?.kind === "tacsim.quests" ||
           pending?.kind === "tacsim.avatar"

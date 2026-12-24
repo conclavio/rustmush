@@ -110,7 +110,7 @@ namespace TacSim.Tests
 
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("relay_mfg_depth", string.Empty));
-                Assert.AreEqual("+market/depth tacsim:relay_blank", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "relay_blank");
             }
             finally
             {

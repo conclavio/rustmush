@@ -26,6 +26,7 @@ pub mod chat_offers;
 mod cockpit_text;
 pub mod desk;
 mod detachment;
+pub mod exchange_desk;
 pub mod ground_tactics;
 pub mod helm;
 pub mod keys;

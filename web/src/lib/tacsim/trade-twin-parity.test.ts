@@ -111,8 +111,8 @@ describe("Review T-11: Shared Web/Unity Trade Twin Parity Fixtures", () => {
       {
         listingId: f.audit_listing_id,
         side: "ask",
-        itemName: "Metals",
-        unitPriceText: f.audit_my_price_text,
+        goodId: f.good,
+        unitPriceMinor: Math.round(Number.parseFloat(f.audit_my_price_text) * 100),
         venue: f.venue,
       },
       trade,

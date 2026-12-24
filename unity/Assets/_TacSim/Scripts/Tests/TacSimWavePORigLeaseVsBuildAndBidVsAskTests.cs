@@ -125,10 +125,10 @@ namespace TacSim.Tests
                 Assert.AreEqual("+yard/quote tv_prospector", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bid_vs_ask_mine", string.Empty));
-                Assert.AreEqual("+market/mine", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("bid_vs_ask_depth", string.Empty));
-                Assert.AreEqual("+market/depth tacsim:metals", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "metals");
             }
             finally
             {

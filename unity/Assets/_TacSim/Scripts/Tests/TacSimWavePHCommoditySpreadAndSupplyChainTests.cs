@@ -180,7 +180,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+market/list", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("spread_matrix_depth", "industrial_parts"));
-                Assert.AreEqual("+market/depth tacsim:industrial_parts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "industrial_parts");
 
                 Assert.IsFalse(panels.TriggerProfitAdvisorActionForTests("spread_matrix_source", "industrial_parts"), "The ship is at Ceres.");
 

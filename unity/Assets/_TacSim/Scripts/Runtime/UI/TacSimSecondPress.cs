@@ -73,6 +73,29 @@ namespace TacSim.UI
             });
         }
 
+        /// <summary>For an act that spends. The first press puts the total on the button.</summary>
+        public bool PressToPay(string sends, string total, Text label)
+        {
+            string rest = label != null ? label.text : string.Empty;
+            return Press(sends, total, waits => ShowTotal(label, waits, total, rest));
+        }
+
+        /// <summary>The same button, drawn again with the label that it has at rest.</summary>
+        public void RedrawnToPay(string sends, string total, Text label)
+        {
+            string rest = label != null ? label.text : string.Empty;
+            Redrawn(sends, total, waits => ShowTotal(label, waits, total, rest));
+        }
+
+        private static void ShowTotal(Text label, bool waits, string total, string rest)
+        {
+            if (label == null) return;
+            string asks = $"CONFIRM ({total})";
+            // Its row can show another amount or another listing by now, with a label of its own.
+            if (waits) label.text = asks;
+            else if (label.text == asks) label.text = rest;
+        }
+
         /// <summary>A button drawn again takes over the wait of the one it replaces.</summary>
         public void Redrawn(string sends, string names, Action<bool> show)
         {
