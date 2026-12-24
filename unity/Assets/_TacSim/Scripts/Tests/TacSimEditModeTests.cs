@@ -45787,15 +45787,15 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, ws.OutboundQueueCount, "Control-char command must still be rejected");
                 Assert.IsFalse(string.IsNullOrEmpty(rejectedMsg), "B-46: Rejected control-char command must raise OnCommandRejected notice");
 
-                // 5. B-46 (1): QUEUE LOOP visible `+ship/order` followed by `+ship/orders` must not hide order replies
+                // 5. B-46 (1): a hidden query right after a visible command must not hide the answers
                 var coord = rootGo.AddComponent<TacSimGameCoordinator>();
                 coord.EnsureSubsystems();
                 coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 coord.DispatchCommandForTests("+ship/order buy metals 10 max=210 short=partial");
-                coord.DispatchCommandForTests("+ship/orders");
-                coord.SimulateServerSystemLineForTests("Order 1 added to the sailing plan.");
-                StringAssert.Contains("Order 1 added to the sailing plan.", coord.Hud.ChatLogSnapshot,
-                    "B-46: Immediate +ship/orders after visible +ship/order must not arm silent suppression window");
+                coord.DispatchCommandForTests("+coop/statement");
+                coord.SimulateServerSystemLineForTests("You hold no charter.");
+                StringAssert.Contains("You hold no charter.", coord.Hud.ChatLogSnapshot,
+                    "B-46: Immediate +coop/statement after visible +ship/order must not arm silent suppression window");
 
                 // 6. B-46 (6): Minimap click near non-lockable arena contact falls through to cell click instead of swallowing
                 var arena = rootGo.AddComponent<TacSim.Arena.OocArenaController>();
@@ -46092,7 +46092,9 @@ namespace TacSim.Tests
                 coord.EnsureSubsystems();
 
                 // 1. B-25: a silent query hides no arrival and no flood refusal.
-                coord.RecordOutboundPendingParsers("+ship/orders", isSilent: true);
+                coord.RecordOutboundPendingParsers("+coop/statement", isSilent: true);
+                coord.SimulateServerSystemLineForTests("You hold no charter.");
+                StringAssert.DoesNotContain("You hold no charter.", coord.Hud.ChatLogSnapshot, "B-25: The query hides its own answer");
                 coord.SimulateServerSystemLineForTests("You arrive at Stickney Yards.");
                 coord.SimulateServerSystemLineForTests("Too many commands — slow down.");
                 StringAssert.Contains("You arrive at Stickney Yards.", coord.Hud.ChatLogSnapshot,
@@ -46355,11 +46357,11 @@ namespace TacSim.Tests
                 coord.HandleServerSystemLine("12    support   Open    Buy now +core/accept #88=go  Grifter / Staff", null, playerText: PlayerText.Part);
                 Assert.AreEqual(0, coord.Hud.VisibleChatOfferCommandsForTests.Count, "B-165: +jobs must not spawn chat offers");
 
-                // B-189: Per-family silent isolation — a silent query for the sailing plan must NOT suppress a visible party line
-                coord.RecordOutboundPendingParsers("+ship/orders", isSilent: true);
+                // B-189: Per-family silent isolation — a silent query for the Co-op statement must NOT suppress a visible party line
+                coord.RecordOutboundPendingParsers("+coop/statement", isSilent: true);
                 coord.RecordOutboundPendingParsers("+party", isSilent: false);
                 coord.HandleServerSystemLine("Parties you are in:", null);
-                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the sailing plan");
+                StringAssert.Contains("Parties you are in:", string.Join("\n", coord.Hud.GetRecentCommsLogLines(50)), "B-189: Visible party line must not be suppressed by the silent window of the Co-op statement");
 
                 // B-166: ApplyServerAvatarPanel handles `self_avatar: null` and `updates[selfId]: null` cleanly
                 coord.ApplyServerAvatarPanel(JsonNode.Parse(@"{
