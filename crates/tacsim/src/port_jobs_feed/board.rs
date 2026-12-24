@@ -14,6 +14,7 @@ use crate::detachment::crew::wages;
 use crate::port::coop::name_of;
 use crate::port::{passenger, survey};
 use crate::port_feed_wire::{capped, marked, merged, port_of_venue_word, principal_json};
+use crate::port_tick::Read;
 use crate::port_trade_feed::format_price;
 use crate::services::{escort, haul};
 use crate::surface::retrieval;
@@ -156,7 +157,7 @@ fn job_of(hook: &HookReadContext<'_>, actor: ObjId, service: &Service) -> Option
             let def = passenger::traveller(w, traveler)?;
             Job {
                 word: traveler.to_string(),
-                taken: Some(passenger::may_offer(hook, actor, traveler)),
+                taken: Some(passenger::may_offer(hook, actor, traveler, Read::Current)),
                 about: json!({
                     "traveler": person_json(w, traveler),
                     "to": port_of_venue_word(w, Some(&def.destination)),

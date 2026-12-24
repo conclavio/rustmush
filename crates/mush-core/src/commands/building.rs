@@ -350,7 +350,8 @@ fn desc_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if !perm::can_modify(ctx.w, ctx.actor, target) {
         return Err(perm_denied());
     }
-    if rhs.is_empty() {
+    let cleared = rhs.is_empty();
+    if cleared {
         ctx.w.remove_attr(target, "desc")?;
         ctx.out.info(ctx.actor, "Description cleared.");
     } else {
@@ -363,6 +364,20 @@ fn desc_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         ctx.w.set_attr(target, "desc", Attr::text(rhs, ctx.actor))?;
         ctx.out.info(ctx.actor, "Set.");
     }
+    let lens = ctx.typed_state.lens();
+    if let Some(line) = crate::module::appearance_line(ctx.reg, ctx.w, target, lens) {
+        let before = if cleared {
+            "People still read the game's line about the saved look"
+        } else {
+            "People read it below the game's line about the saved look"
+        };
+        ctx.out.info(ctx.actor, format!("{before}: {line}"));
+    }
+    ctx.emit_world_event(&WorldEvent::AttrSet {
+        obj: target,
+        name: "desc".to_string(),
+        setter: ctx.actor,
+    });
     Ok(())
 }
 
@@ -1100,8 +1115,10 @@ pub(super) fn register(reg: &mut Registry) -> Result<(), RegistryError> {
             aliases: vec!["@describe".into()],
             shape: ArgShape::EqPair,
             help: "@desc <target>=<text>  --  Set the description shown when someone \
-                   looks at the target (\"@desc here=...\" for the room you're in). \
-                   An empty text clears it. You must control the target."
+                   looks at the target (\"@desc here=...\" for the room you're in, \
+                   \"@desc me=...\" for yourself). An empty text clears it. You \
+                   must control the target. For a player with a saved look, the \
+                   game's line about the look stays above this text."
                 .into(),
             ..CommandSpec::default()
         },

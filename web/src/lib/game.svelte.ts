@@ -150,6 +150,7 @@ import { AVATAR_FEED } from "./tacsim/avatar";
 import { PORT_TRADE_FEED, TACSIM_CONTENT_FEED } from "./tacsim/trade";
 import {
   GUIDED_TOUR_KEYS,
+  MARKS_FEED,
   QUESTS_FEED,
   QuestsStore,
   type QuestMilestone,
@@ -227,6 +228,7 @@ type PendingReq =
   | { kind: "port.feed"; ask: number }
   | { kind: "tacsim.content" }
   | { kind: "tacsim.quests" }
+  | { kind: "tacsim.marks" }
   | { kind: "tacsim.avatar" };
 
 const HELP_LINES = [
@@ -325,6 +327,9 @@ export function hydrationQueries(
   if (session.hasPanel(QUESTS_FEED)) {
     out.push({ pending: { kind: "tacsim.quests" }, q: { t: "panel_subscribe", d: { feed: QUESTS_FEED } } });
   }
+  if (session.hasPanel(MARKS_FEED)) {
+    out.push({ pending: { kind: "tacsim.marks" }, q: { t: "panel_subscribe", d: { feed: MARKS_FEED } } });
+  }
   if (session.hasPanel(AVATAR_FEED)) {
     out.push({ pending: { kind: "tacsim.avatar" }, q: { t: "panel_subscribe", d: { feed: AVATAR_FEED } } });
   }
@@ -418,7 +423,7 @@ export class GameApp {
   portFeeds = new PortFeedStore((ask, feed, params) => {
     this.#req({ kind: "port.feed", ask }, { t: "panel_subscribe", d: { feed, params: params as never } });
   });
-  /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`). */
+  /** WoW-style NPC quest markers, dialog, tracker, and completion log (`tacsim.quests`, `tacsim.marks`). */
   quests = new QuestsStore();
 
   screen = $state<Screen>("login");
@@ -1244,6 +1249,7 @@ export class GameApp {
         if (
           pending?.kind === "tacsim.content" ||
           pending?.kind === "tacsim.quests" ||
+          pending?.kind === "tacsim.marks" ||
           pending?.kind === "tacsim.avatar"
         ) {
           return;
@@ -1463,6 +1469,8 @@ export class GameApp {
         const milestones = this.quests.applyFrame(d.data, this.#liveQuestStowage());
         this.#emitQuestMilestones(milestones);
       }
+    } else if (d.feed === MARKS_FEED) {
+      if (d.kind === "keyframe") this.quests.applyMarks(d.data);
     } else if (d.feed === AVATAR_FEED) {
       this.tacsim.observeAvatarPanel(d.data);
     } else if (isViewFeed(d.feed)) {

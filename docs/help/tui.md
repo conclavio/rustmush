@@ -91,7 +91,9 @@ Nav mode (the box is closed):
   Shift+1–8    The action bar: what you can do where you stand. A slot opens
                a window or the box with a line ready.
   Ctrl-B       The Squad desk (see "The desks" below); again to close it.
-  Ctrl-F       Your avatar's look; again to close it.
+  Ctrl-F       Your avatar's look, and what people read when they look at you
+               ("help appearance"); again to close it. d puts your own
+               description in the box.
   Ctrl-Y       Put the first offer shown above the box, such as a quest you
                can accept, in the box. Nothing is sent until you press
                Enter. Up brings back a line you had typed there. It works

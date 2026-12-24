@@ -202,6 +202,8 @@ hand for hire (`#`), below any quest mark (`crates/tacsim/src/quest/panel.rs:459
 - **Tested:** in the terminal's parser. I found no server test of either new marker.
 - **Wrong today:** the `#` check omits the test for an existing contract, so a hired hand still reads as
   available (`crates/tacsim/src/detachment/crew/mod.rs:188`).
+- **Since 2026-12-23** (CL.14b) all marks are the pushed feed `tacsim.marks`
+  (`crates/tacsim/src/marks.rs`). They left the room's ambient map and the quest feed.
 
 **Avatars.** `+avatar/set` saves a look of at most 160 bytes, from six body types, on the character's
 `tacsim.avatar` attribute (`crates/tacsim/src/avatar.rs:47`). Its own feed sends up to 48 occupants, and
@@ -691,6 +693,8 @@ messages is now an interface between the server and three clients.
 - One attribute holds a compact text form, capped at 160 bytes. Six player archetypes exist. A room
   frame carries at most 48 looks (`avatar.rs:47`, `:50`).
 - Limits and defaults are written by hand in Rust, TypeScript and C#. No shared fixture was found.
+  **Since 2026-12-23** (CL.14a) `web/src/lib/fixtures/looks.json` is that fixture, and the tests of the
+  server and of all three clients read it.
 - The frame respects DARK and perception (`avatar.rs:392`).
 
 **The text fence.** Player-written text reaches a client as ordinary system lines: mail bodies, recaps,
@@ -1807,7 +1811,7 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.11** | One confirm rule and one key table | the act list on the server; one helper for each client; `docs/help/tui.md`, `cockpit.md`, `space.md` | Q-53-7, Q-53-14; CL.2 | Every spending or ending act goes through the helper. A bound key missing from the help fails a test |
 | **CL.12** | Market facts | `port/bulletin.rs`; `port/proceeds.rs`; `mush-market/src/commands.rs` | Q-53-10, Q-53-11 | One cheap unit no longer prices a port. A story each for burn, delivery, locker move and a new captain shows the right cost |
 | **CL.13** | Damage control and decoys | `space/bubble.rs`, `custody.rs`, `applier.rs`; `port/bay_work/`; `docs/help/space.md` | Q-53-12, Q-53-13; CL.8 | A patch is undone at check-in and quoted by the bay. Spent decoys survive a restart |
-| **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section. What a traveler says to a captain agrees with their mark (B-569) |
+| **CL.14** | Marks and looks | `quest/panel.rs`; `avatar.rs`; the quest and avatar code of each client | Q-53-17, Q-53-18 | The mark and its command call one function. One sample file of looks is read by all three clients' tests. `look` shows the server's line above the player's own section. **The look half is built 2026-12-23** (CL.14a): `look` asks a module for the line at each look, and only a player with a saved look has one. The sheet and the avatar window of each client show both parts. The clients drew some looks in different ways, and now follow the sample: the terminal's suit and trim, the web's mask, hood, hair and small pieces, and Unity's suits, hair and eyes. No outfit or swatch is named for a fleet or a side. The look is stored as `tacsim:avatar`, in the game's own namespace: no lock reads it, and a script reads it only when its owner may examine the player. **The marks half is built 2026-12-23** (CL.14b): the feed `tacsim.marks` (`marks.rs`) holds one mark for each person, with the command that it leads to. A quest's mark comes from the checks of `+quest/finish`, `+quest/offer` and `+quest/check`, the `$` from `may_offer`, which is the check of `+passage/offer`, and the `#` from the list of `+sortie/crew`. So only a captain with a ship alongside sees a `$`. A quest under way with nothing to do here has no mark any more. **B-569 is mended with it:** a person who gives quests, or takes them in, names the quest that is under way with the one who asks. With none open they say what else they have, by the check of their mark, or that they have no errand. Their card and their talk window have the mark, the server's line and its act, and no quest. |
 | **CL.15** | Budgets | `web/vite.config.ts`; the studio and trade imports; the Caddy template; a file-length check | Q-53-27; CL.5 | The login page loads no studio code, and CI fails above 5 MB. **Built 2026-12-22 and 2026-12-23** (B-135): the budget counts minified bytes, the stricter reading of 5 MB, and the login page loads 2.49 MB. The studios, the windows over the scene with their parsers and planners (`economy.ts`, `tradePlans.ts`), and the mind workshop load when they are opened. The gateway gzips the client's files, and the Caddy file compresses. `long-files.toml` lists the 22 files above 10,000 lines, tests included |
 | **CL.16** | One score for a match | `crates/tacsim/src/match_/replay.rs`; each client's replay and tally code | Q-53-19; CL.2 | One recorded match gives the same shots, hits and kills on all three clients, and the tally survives a reload |
 

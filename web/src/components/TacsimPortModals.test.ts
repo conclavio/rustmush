@@ -514,11 +514,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("shows direct Accept Now and Complete Now quest buttons in NPC Talk modal with name-fallback matching", async () => {
     const quests = new QuestsStore();
+    quests.applyMarks({ marks: [
+        { npc_id: "#18", npc_name: "Maren Halvorsen", marker: "available", title: "First Papers at the Registry" },
+      ] });
     quests.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#18", npc_name: "Maren Halvorsen", marker: "available", quest_title: "First Papers at the Registry" },
-      ],
       available: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -551,11 +551,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     first.unmount();
 
     // Ready-to-finish active quest on Ilse -> shows [?] Turn In Quest + [?] Complete Now
+    quests.applyMarks({ marks: [
+        { npc_id: "#19", npc_name: "Ilse Oduya-Brandt", marker: "turn_in", title: "First Papers at the Registry" },
+      ] });
     quests.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#19", npc_name: "Ilse Oduya-Brandt", marker: "turn_in", quest_title: "First Papers at the Registry" },
-      ],
       active: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -850,30 +850,28 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
   it("prioritizes ready turn-in over available offers and shows extra quest count inside NPC Talk modal", async () => {
     const quests = new QuestsStore();
-    quests.applyFrame({
-      schema: 1,
-      room_id: "#15",
-      room_name: "Registry & Co-op Desk",
-      room_markers: [
+    quests.applyMarks({ room_id: "#15", marks: [
         {
           npc_id: "#50",
           npc_name: "Ilse Oduya-Brandt",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[1],
-          quest_title: "Locker & Tanks",
+          title: "Locker & Tanks",
           category: "guided",
         },
         {
           npc_id: "#50",
           npc_name: "Ilse Oduya-Brandt",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
+      room_id: "#15",
+      room_name: "Registry & Co-op Desk",
       available: [
         {
           key: GUIDED_TOUR_KEYS[1],
@@ -1200,18 +1198,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     rSail.unmount();
 
     // Step 1 Co-op Desk + NPC Conversation modal
-    quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    quests.applyMarks({ marks: [
         {
           npc_id: "#11",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
       active: [
         {
           key: GUIDED_TOUR_KEYS[0],
@@ -2253,18 +2250,17 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
   it("guards NPC Talk modal against premature Step 6 turn-in and shows crimson Recover Rig CTA until ore is stowed", async () => {
     const quests = new QuestsStore();
     quests.observeRigStatus({ rig: { slot: 1, state: "out" } });
-    quests.applyFrame({
-      schema: 1,
-      room_markers: [
+    quests.applyMarks({ marks: [
         {
           npc_id: "#31",
           npc_name: "Rosalind Qureshi-Mbeki",
           marker: "turn_in",
-          symbol: "?",
           quest_key: GUIDED_TOUR_KEYS[5],
-          quest_title: "Scan, Sound, and Mine a Landing Site",
+          title: "Scan, Sound, and Mine a Landing Site",
         },
-      ],
+      ] });
+    quests.applyFrame({
+      schema: 1,
       active: [
         {
           key: GUIDED_TOUR_KEYS[5],

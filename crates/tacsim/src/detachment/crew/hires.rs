@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use mush_core::module::{Registrar, WorldEvent, WorldEventKind};
-use mush_core::{Ctx, ObjId};
+use mush_core::{Ctx, ObjId, World};
 
 use super::{CrewContract, CrewHandles};
 use crate::port_tick::Reads;
@@ -102,6 +102,19 @@ pub(super) fn fill(ctx: &mut Ctx<'_>) {
         }
         hires.is_filled = !dark;
     }
+}
+
+/// Whether `npc` is under a contract, for a reader that the contracts' family refuses, such as a
+/// conversation.
+///
+/// # Errors
+///
+/// The contracts are not read yet.
+pub(super) fn is_hired(w: &World, npc: ObjId) -> Result<bool, String> {
+    w.module_state::<Hires>()
+        .filter(|hires| hires.is_filled)
+        .map(|hires| hires.employer_of.contains_key(&npc))
+        .ok_or_else(|| "The crew contracts are still loading.".into())
 }
 
 /// Every contract there is, and whether some of them do not read.

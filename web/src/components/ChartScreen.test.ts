@@ -35,7 +35,6 @@ describe("ChartScreen quest destination guidance", () => {
       schema: 1,
       room_id: "#10",
       room_name: "Ceres Berth",
-      room_markers: [],
       available: [],
       active: [
         {
