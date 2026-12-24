@@ -10,6 +10,8 @@
 //! - **The campaign to TacSim:** [`TacsimCloseProbe`] implements `mush_campaign::CloseProbe` over
 //!   `tacsim::operations::close_probe`, which `mush_campaign::CampaignModule::with_close_probe`
 //!   takes in, so a close-only objective is answered by the TacSim probe it names.
+//!   [`CampaignLink`] also hands it the port's own answer to who commands a ship
+//!   (`tacsim::port::helm_holder`; doc 53 Q-53-36), so a captain commits their own to an operation.
 
 use std::sync::Arc;
 
@@ -155,10 +157,10 @@ impl CloseProbe for TacsimCloseProbe {
 pub struct CampaignLink(CampaignModule);
 
 impl CampaignLink {
-    /// Seat the frame beside `module`.
+    /// Seat the frame beside `module`, and give it TacSim's rule for whose ship is whose.
     #[must_use]
     pub fn new(module: CampaignModule) -> CampaignLink {
-        CampaignLink(module)
+        CampaignLink(module.with_captain(tacsim::port::helm_holder))
     }
 }
 

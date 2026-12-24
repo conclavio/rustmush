@@ -1350,6 +1350,28 @@ pub fn post(ctx: &mut Ctx<'_>, plan: &EconomyPlan) -> Result<PostOutcome, Econom
     post_with(ctx, plan, PostAuth::World)
 }
 
+/// **Whether `actor` could reserve `amount` on `account` now**, by the checks of a post that places
+/// one hold. A panel asks this before the player does. An approval rule of the account is not asked:
+/// the post itself files the request for one.
+///
+/// # Errors
+///
+/// As [`post`].
+pub fn may_place_hold(
+    w: &World,
+    actor: &PrincipalId,
+    account: AccountId,
+    amount: Amount,
+) -> Result<(), EconomyError> {
+    let store = w
+        .module_state::<EconomyStore>()
+        .filter(|store| !store.is_frozen())
+        .ok_or(EconomyError::EconomyFrozen)?;
+    let auth = WorldAuth { w };
+    let account = crate::engine::placeable(store.snapshot(), &auth, actor, account, amount, 0)?;
+    crate::engine::covers_placement(account, amount)
+}
+
 /// Whether a deterministic idempotency key has **already resolved** to a transaction
 /// (E6a verify fold, R3).
 ///

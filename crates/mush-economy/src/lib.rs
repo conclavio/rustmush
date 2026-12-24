@@ -329,7 +329,7 @@ pub use api::{
     contract_key, create_cadence, create_debt, create_debt_due, create_obligation,
     create_sanction_obligation, create_service_obligation, create_system_obligation, create_vault,
     cure_service_obligation, debts_of, debts_of_with, hold_key, idempotency_resolved,
-    instrument_key, is_engine_owned_reservation, issue_title, mark_canon_published,
+    instrument_key, is_engine_owned_reservation, issue_title, mark_canon_published, may_place_hold,
     obligation_key as obligation_doc_key, open_account, open_escalation, pay_debt,
     pay_sanction_debt, post, post_capability, register_instrument, rehome_vault, reinstate_debt,
     reinstate_obligation, reinstate_sanction_debt, resolve_idempotency, resume_obligation, reverse,

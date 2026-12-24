@@ -13,6 +13,14 @@ hold, and [its own section](#parties) has the rest. The code is `crates/mush-par
 player's journey, what they watch and what they hold: [its section](#travel-and-stake-outs), and
 `crates/mush-atlas/src/travel_panel.rs`.
 
+`campaign` follows them too. It sends the declared operations that a player may know of, the seats that
+are offered to them and the muster of an operation, and [its own section](#declared-operations) has the
+rest. The code is `crates/mush-campaign/src/panel.rs`.
+
+`build` follows them too. It sends what a player asked the site builder for, their standing with it and
+the places that take sites, and [its own section](#the-site-builder) has the rest. The code is
+`crates/mush-worldgen/src/panel.rs`.
+
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
 engine's answer to a request for every section, by a captain with real business: a work order, a
@@ -64,6 +72,17 @@ decision on a second, has a third that is under review, and is a guest in a four
 `atlas.travel` has two samples from one moment, when a player holds the tour bus at a checkpoint:
 `atlas_travel.json` is theirs, and `atlas_travel_passenger.json` that of somebody aboard.
 `the_clients_samples_match_the_live_frames` in `crates/mush-atlas/tests/travel.rs` holds them.
+
+`campaign.json` is the sample of `campaign`, by somebody who declared three operations: one still open
+with a term of each kind, one that is activated and one that is being settled. They read the plan of a
+fourth, whose declarer named them as a side, and the notice of two more. They drive one seat of the first
+and took a second, and the muster is of that operation. Its test has the same name, in
+`crates/mush-campaign/tests/e7c9.rs`.
+
+`build.json` is the sample of `build`, by a player who asks for one proposal whole. It needs work, and has
+one question answered and one open. Their standing has a request in four states. The test has the same
+name, in `crates/mush-worldgen/tests/plan.rs`. `from_pack` and `changes` are null in it, and
+[described below](#the-site-builder).
 
 `port_trade.json` is the sample of [`port.trade`](#porttrade), and answers a request that names no section, which
 this older feed answers whole. A test in `crates/tacsim/tests/domain_economy/coop.rs` holds it to the server.
@@ -141,6 +160,8 @@ here.
 | `party` | `parties`, `invitations` |
 | `home` | `homes`, `guest_of` |
 | `atlas.travel` | `journey`, `watch` |
+| `campaign` | `operations`, `seats`, `muster` |
+| `build` | `proposals`, `standing`, `places` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
 
@@ -170,6 +191,8 @@ Every other parameter changes only the sections named here. The other sections s
 | | `region_id` | `regions` | Only this region |
 | `port.jobs` | `venue` | `board` | The board of this market, by its `venue` word, and not the one where the player stands |
 | | `kind` | `board` | Only the jobs of this kind |
+| `campaign` | `operation` | `muster` | The operation whose muster it is, by its number. Without it `muster` is null |
+| `build` | `proposal_id` | `proposals` | Only this proposal of the player's, and [all of it](#the-site-builder) |
 
 ## When to ask again: `panel.changed`
 
@@ -191,7 +214,7 @@ which sections changed for this player:
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
 The header of an answer carries `revisions` too, with the number of each section in it. The answers
-of the port feeds, of `home` and of `atlas.travel` have `started_utc` as well, and those of `party` do not. They were read together
+of the port feeds, of `home`, `atlas.travel`, `campaign` and `build` have `started_utc` as well, and those of `party` do not. They were read together
 with the data. These sections have a number:
 
 | Section | Its number goes up when |
@@ -228,6 +251,10 @@ with the data. These sections have a number:
 | `home/guest_of` | The player is let into a home or sent away, it ends, or it goes under review or comes back. What else happens there is not told |
 | `atlas.travel/journey` | A journey of the player's, or of the vehicle that they are aboard, begins, passes a checkpoint, is held, goes on or ends. Also when they step aboard or off on the way. That a ship leaves or docks is not told here: `port.trade/ship` is |
 | `atlas.travel/watch` | The player begins or ends a watch, an order to wait, or a hold, whoever ended it. Also when they move and it reads differently there, and with each change of `journey`, because nobody can go and watch while they are under way. That the vehicle at their stop came, left or was blocked by somebody else is not told, though `vehicle_here` shows it. **Whether somebody whom they wait for travels, stops or arrives is never told** |
+| `campaign/operations` | The player's own row of an operation reads differently after a write: it is declared, its terms, its units or its `state` change, or a part of it is settled. Of a notice only its times and its declarer are in the row, so nothing tells that the operation has begun or ended. Not told are a public operation in which the player has no part, that an old one left the list, and what `can_activate` asks of the account |
+| `campaign/seats` | A seat of the player's list comes or goes, or reads differently: it is offered, taken, activated or given up, the roster is locked, or its operation ends or is hidden. Whoever does not drive a taken seat is not told that somebody activated it. Not told are that the time of an offer is up, for which `expires_ic` is there, that a player lost their seat because its unit or its crew moved away, and that a character of their account sat down at a station of a locked roster |
+| `build/proposals` | A proposal of the player's is made, answered, steered, built, withdrawn or dropped, or its planning ends. That is minutes after the press, and it is not the player's own act |
+| `build/standing` | A request of theirs is made, planned, built, reviewed, withdrawn or dropped, or staff set their cap or give them a strike |
 
 Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
 player's money, their license, or where their ship is. In `salvage` that is also a field that opens at the
@@ -262,6 +289,7 @@ for them when a window opens, and give the player a Refresh button.
 | `port.operations` | `end_user`, `stations`, `used_hulls`, `tickets`, `notes` |
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `relay_fleet`, `isidis_operation` |
 | `port.jobs` | `board`, `crew_for_hire` |
+| `build` | `places` |
 
 **A grant lands a moment after its command, and nothing tells of it.** After `@unitgrant/issue` or
 `@unitgrant/revoke` ask for `unit_grants` again after a second or two. Somebody else can give the player a
@@ -319,7 +347,9 @@ A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
 is aboard, whichever that is. `party` has neither `started_utc` nor the four keys that name a
-port, and it adds `can_create`. `home` and `atlas.travel` have none of those four either.
+port, and it adds `can_create`. `home` and `atlas.travel` have none of those four either. Neither has `campaign`,
+which adds [`can_declare`, `live_count` and `max_live`](#declared-operations), nor `build`, which adds
+[`max_brief_bytes` and `max_answer_bytes`](#the-site-builder).
 `hull_refused_text` is null, or a line that says why `hulls` has no row for
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
 not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
@@ -915,6 +945,166 @@ one object each, and `journey` is null when the player is on no journey. Staff t
 - **`can_hold` is false for 5 seconds after a vehicle was let go,** and nothing tells when they are over.
 - **Send `+stakeout` the whole `name` of the row.** The command takes a whole name before a part of another's.
 
+## Declared operations
+
+These rules are for `campaign`, and [its seats and its muster](#seats-and-the-muster) have more.
+`operations` has a row for each operation that `@op/list` shows the
+player, those that are over too. Staff read all of them, theirs first.
+
+- **`lens` says how much of it the player may read.** With `"notice"` the row has its `id`, `opens_ic`,
+  `closes_ic` and `notice_ic`, and with `"plan"` all that `@op/full` prints. The plan is for the
+  declarer, the sides that they name, and whoever commands a unit in it.
+- **A notice does not say who declared the operation,** unless it is public or its terms say so.
+  `declarer` is null then. Say that the declarer is not disclosed. It does not say either whether the
+  operation has begun, was called off or is over, so do not show it as running: every key of the plan is
+  null, and the times are all there is.
+- **`state`** is `"declared"`, `"activated"` (the notice runs), `"running"` (the window is open),
+  `"resolving"`, `"resolved"` or `"aborted"`. While it is `"resolving"`, `pending_count` is what is still
+  outstanding. An operation that has stopped has `paused_text`, and staff know of it.
+- **`bond_state`** is `"none"`, `"not_placed"` before the activation, or `"reserved"` from then on. It stays
+  `"reserved"` when the operation is over and the money has gone back or been paid.
+- **`units`** are those that the player commands. `unit_count` counts the others too, and nobody is told
+  which they are.
+- **`terms`** is for whoever may set them, the declarer and staff, and null for everybody else.
+
+| Key of `terms` | Value |
+| --- | --- |
+| `objective_kind`, `visibility` | The word that `@op/terms <id>/objective.kind=` and `/visibility=` take. The words of the objective are `objective` in the row, and the targets `legal_targets` |
+| `notice_ic_hours`, `window_ic_hours` | Whole IC hours, as `/notice=` and `/window=` take them |
+| `defenders` | Who may defend, and reads the notice unless `visibility` is `"covert"` |
+| `other_readers` | Who reads the notice and is no defender any more. `/visibility=audience` makes the list anew |
+| `sides` | `{ "name": "ally", "principal": … }`. Each side reads the plan |
+| `stakes` | `{ "kind": "front", "region_id": 7, "control": "orbit" }`, or `{ "kind": "outcome", "contract_id": 3, "outcome": "success" }` |
+| `bond` | Null, or the account, the amount, and who gets it if the operation fails, with their account. `forfeit_to` is null when it always comes back. `hold_id` is the reservation while the money is held |
+
+A name in `terms` is null when the player could not learn it otherwise: that of a hidden organization, or
+of a thing that they do not command.
+
+**To activate an operation reserves its bond.** So let the second press name the operation, `amount_text`
+and `forfeit_to`. To drop one costs nothing, but it cannot be taken back. To concede one pays the bond to
+`forfeit_to`.
+
+`objective`, `legal_targets`, the `name` of a side and the words of a stake are the declarer's own, as
+[`player_text`](#money-and-text) is.
+
+| Object | Flag | The command |
+| --- | --- | --- |
+| The header | `can_declare` | `@op/declare <objective>` |
+| A row | `can_amend` | `@op/terms <id>/<field>=<value>` |
+| | `can_activate` | `@op/activate <id>` |
+| | `can_join` | `@op/join <id>=#<unit>`, for a unit of the player's own that is in no operation. A ship is theirs while they command her, by charter or by title. An organization's ship is theirs from the filing of a passage until she docks |
+| | `can_withdraw` | `@op/withdraw <id>=#<unit>`, for any of `units`. A declarer may take out any unit that is in it |
+| | `can_concede` | `@op/resolve <id>=failure` |
+| | `can_drop` | `@op/resolve <id>=abort`. For the declarer only before the activation, for staff until it is over |
+
+Each has its reason beside it, by [the rule for all of them](#what-the-player-may-do). `live_count` in the
+header is how many operations of the player's are not over, and `max_live` how many there may be, null for
+staff. One that they dropped counts until it is settled, within a minute or two. `can_activate` asks the
+account for the money. It does not know of an approval that the account's own rule asks for: then the
+command files the request, says its number and reserves nothing. The operation stays declared, and the same
+command activates it once the request is approved. When too many requests are open already it files none, and
+says so. How often a player may declare in an hour runs out by
+the clock, and no hint says so.
+
+### Seats and the muster
+
+`seats` has a row for each seat that is offered to the player on a unit of an operation, and for the one
+that they drive. It is what `+seat/list` shows. In a seat they direct an NPC at a station of the unit,
+and their own character stays where it is.
+
+- **`state`** is `"open"`, `"taken"` by somebody else, `"yours"` when the player took it, or `"driving"` when
+  they direct the NPC now. Nobody is told who has a taken one, nor whether it is driven. Do not guess at it.
+- **To accept a seat consents to the row:** the unit, the NPC, the station and `mission_order`, which is
+  the declarer's own text. An offer ends at `expires_ic`, 28 IC days after it was made.
+- **A row goes** when its offer or its operation is over, and when somebody gave the seat up: nobody can
+  accept that one any more. **The seat that the player drives stays** until they leave it.
+- **After a restart of the server a taken seat is `"open"` again,** because the server does not know any
+  more who took it. Whoever had it accepts it again, and so may anybody else to whom it is offered.
+- **Whoever drove a seat and lost their connection for good** comes back to `"yours"`, and activates it again.
+
+`muster` says who crews the units of one operation, the one that the parameter `operation` names. It has
+only the units that the player commands. It is null for an operation whose plan they do not read, and for
+one that does not exist. A ship has a station once her captain gives it to somebody with `+helm/station`, so
+`slots` can be empty although `units` of the operation has her. Nothing says when somebody sits down or leaves: give the player a Refresh button.
+
+| Key of `muster` | Value |
+| --- | --- |
+| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, by somebody whose account has no other station of the operation and took no other of those seats. Of two seats at one station that is the driven one alone. The roster cannot be opened again |
+| `vacancies` | How many of the `slots` are vacant. A vacancy stops nothing |
+| `slots` | `{ "unit": { "id": "#9", "name": "Atlas" }, "station": "pilot", "filled_by": "ai_npc" }` |
+| `filled_by` | `"player"`, `"human_directed_npc"` (somebody took a seat there, also when they have not activated it, and the server still knows who), `"ai_npc"`, `"automation"` or `"vacant"` |
+
+| Object | Flag | The command |
+| --- | --- | --- |
+| A row of `seats` | `can_accept` | `+seat/accept <operation_id>/<seat_id>` |
+| | `can_activate` | `+seat/activate <operation_id>/<seat_id>` |
+| | `can_leave` | `+seat/leave`, which names no seat. So it is true in the row of the driven one alone |
+| `muster` | `can_lock` | `+muster/lock <operation_id>` |
+
+**Two of them say less than their command does.** `can_activate` does not cover where the unit is, nor
+whether somebody holds the station. `can_lock` does not cover whether two seats are of one player, nor
+whether one is taken and not yet activated. The command refuses then, so show its sentence. Whoever already
+drives a seat and activates another gives up the first.
+
+## The site builder
+
+These rules are for `build`. A player asks for a site in a sentence, a model plans it, and nothing is built
+until the player says so. All of it is the player's own business: staff too read only their own.
+
+**`proposals`** has a row for each proposal of the player's, those that are over too, until the server drops
+them. The list has the start of a long `brief`. `pack`, `changes`, `findings`, `questions` and `feedback`
+are null in it. Send `proposal_id` to get one proposal with all of that. A number that is not the player's
+gets an empty list, whether there is such a proposal or not.
+
+| Key | Meaning |
+| --- | --- |
+| `status` | `"planning"`, `"needs_answers"`, `"needs_work"`, `"ready"`, `"capped"` (it spent its money), `"failed"`, `"applied"` (it is built) or `"withdrawn"` |
+| `status_text` | Why it failed or needs work, and null otherwise |
+| `kind`, `request_id` | What was asked for, such as `"site.park"`, and the `id` of its row in `requests`. Both are null for what staff propose without a request |
+| `from_pack` | The pack that staff want remade, `{ "id": "neighborhood.block", "version": 1 }`. There is no `brief` then |
+| `cost_usd`, `rounds`, `model` | What the planning has cost in real dollars, how many calls it took, and the model that did it. Round the cost to cents. `model` is null until one has answered |
+| `pack` | The plan: `entries` has a row for each thing in it, with `id`, `kind` and `name`. The name is null for a thing without one |
+| `changes` | What the plan would change of the pack that stands under its id: `{ "id": "room.pond", "kind": "room", "change": "create" }`, or `"update"` or `"retire"`. What stays as it is has no row. Null when there is no such pack, which is so for what a player asks for |
+| `findings` | What the check of the plan found. The plan cannot be built while one has `is_blocking` |
+| `questions` | `number`, `text`, and `answer` or null. The planning goes on when each has an answer. After that, to answer one again starts another round |
+| `feedback` | What the player told the builder, oldest first |
+
+**The words of a question, of a finding and of the names in a pack are a model's or a player's.** Treat them as
+[`player_text`](#money-and-text) and say on the page whose they are.
+
+**`standing`** is what the player may ask for. `used` of `cap` requests are open, and `cap` is 0 once
+`strikes` has reached the limit, until staff set it anew. A row of `requests` has `kind`, the name of the `place`, and
+a `state`:
+
+| `state` | Beside it |
+| --- | --- |
+| `"generating"` | |
+| `"proposed"` | `proposal_id`. It stays when the player steers that proposal again |
+| `"activated"`: the site stands and waits for its review | `ticket_id`, the ticket of the review |
+| `"needs_changes"`: the reviewer wants something changed | `ticket_id`. Their words are in the ticket |
+| `"approved"` | |
+| `"withdrawn"`, `"struck"` | `reason` |
+
+**`places`** are the neighborhoods that take sites. `used` of `allowed` sites stand there or are spoken for,
+by anybody. `id` is the word for the command, because another place can have the same name. No hint tells of this
+section: ask for it when the desk opens and after the player's own act, and give them a Refresh button.
+
+`max_brief_bytes` and `max_answer_bytes` in the header are the most that the commands take. The second is for
+feedback too. They count bytes and not characters.
+
+| Object | Flag | The command |
+| --- | --- | --- |
+| A row of `proposals` | `can_send_feedback` | `+build/feedback <id>=<text>` |
+| | `can_build` | `+build/go <id>` |
+| | `can_withdraw` | `+build/withdraw <id>` |
+| A row of its `questions` | `can_answer` | `+build/answer <id>/<number>=<answer>` |
+| A row of `places` | `can_place` | `+build/place <kind> <id>=<brief>` |
+
+**`can_build` says that the plan is ready, and no more.** The ground can have changed since. Then the
+command refuses, so show its sentence, and the proposal needs work. The other gates also go by the clock: how
+often a player may ask or withdraw in an hour, and the minute to wait after a second withdrawal. No hint tells of
+that.
+
 ## Null, absent and unreadable
 
 - **`null` means "not for you" or "does not apply".** The feed does not say which of the two.
@@ -968,6 +1158,8 @@ starts and logs each one, or can no longer tell whose they are:
 - `port.network`: a faction, a membership, a stance, who holds a region, a relay link, an order or
   report, and all the `law_receipts` of a player.
 - `party`: a party, with its invitations.
+- `campaign`: an operation, a seat and a muster.
+- `build`: a proposal and a request.
 - In every feed, a port whose own map does not read, with the ships and rooms that are listed in it.
 
 ## What the player may do
@@ -977,8 +1169,8 @@ the reason, in the words of the command. A command can still refuse what only th
 as a second act while the first is being recorded. Where the table names no feed it is `port.industry`.
 [The bay](#the-bay), [the fitting shop](#the-fitting-shop),
 [`port.operations`](#rigs-billets-claims-and-the-license), [`port.jobs`](#jobs-and-crew),
-[`party`](#parties), [`home`](#homes-and-guests) and [`atlas.travel`](#travel-and-stake-outs) have a
-table of their own each:
+[`party`](#parties), [`home`](#homes-and-guests), [`atlas.travel`](#travel-and-stake-outs),
+[`campaign`](#declared-operations) and [`build`](#the-site-builder) have a table of their own each:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -1281,7 +1473,7 @@ A field whose name is `id` or ends in `_id` holds an id, or null. The name befor
 
 - **A game object** (a person, ship, room or facility) is a string with a number sign: `"#901"`.
 - **A numbered record** (a contract, account, work order, booking, ticket, organization, faction, region,
-  party or tenancy) is a JSON number: `901`.
+  party, tenancy or operation) is a JSON number: `901`.
 - **A lot of goods** is a word, `"lot#00000000000025e8"`, which the commands take as it is. A JSON number
   cannot hold every lot's number. Its field is `lot`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
@@ -1326,7 +1518,7 @@ seconds is meant where nothing else is said.
 | --- | --- |
 | `_ic`, `_utc` | A moment on that clock |
 | `_ic_secs`, `_utc_secs` | A length of time on that clock |
-| `_ic_days` | A length in IC days |
+| `_ic_days`, `_ic_hours` | A length in IC days or hours |
 | `_field_ms` | Milliseconds of one field operation's own clock |
 
 `crew_days` is an amount of provisions and not a time. `daily_utc_secs`, in a sailing plan's step, is
@@ -1423,6 +1615,14 @@ cap is cut only when the frame is too large.
 | `work` | none | Hauls, escorts, surveys, retrievals; then the oldest |
 | `crew_for_hire`, `crew` | none | By the number of the person |
 | `party` `parties`, `invitations` | 20 | Lowest number of the party |
+| `campaign` `operations` | none | Own, then with the plan, then notices; those that are over last, a notice when its window has closed; then newest |
+| `seats` | none | The driven one, those that the player took, the open ones, the taken ones; then the lowest number |
+| `muster` `slots` | 64 | By unit, as they joined |
+| `build` `proposals` | none | Still worked on before finished, then last touched first |
+| `entries`, `changes` | none | By `id`; in `changes` those that are retired last |
+| `findings`, `questions`, `feedback` | none | As they were found, asked and said |
+| `requests` of a standing | none | Those that hold a slot first, then last touched first |
+| `places` | none | Where the player stands, then by name |
 | `home` `homes`, `guest_of` | none | Lowest number of the tenancy |
 | `atlas.travel` `checkpoints` | none | By road, then as the road passes them |
 | `holding` | none | On the road, then at a stop |
