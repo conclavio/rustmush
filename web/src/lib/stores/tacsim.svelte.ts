@@ -38,7 +38,6 @@ import {
   foldMiningClaimsLines,
   foldInventoryLotsLines,
   foldPilotConditionLines,
-  foldSailingOrderLines,
   foldSalvageDeskLines,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
@@ -196,7 +195,6 @@ export interface TacsimTransportHooks {
 export type PendingSysParserFamily =
   | "jobBoard"
   | "industry"
-  | "sailingOrders"
   | "coopStatement"
   | "activeRoster"
   | "activeContracts"
@@ -267,19 +265,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@inv/crystallize"
   ) out.push("inventoryLots");
   else if (head === "+works" || head.startsWith("+works/") || head === "+yard" || head.startsWith("+yard/")) out.push("industry");
-  // Review B-161: Include `+ship/plan`, `+ship`, `+ship/hold`, `+ship/undock`, `+ship/lift`.
-  else if (
-    head === "+ship/orders" ||
-    head === "+ship/order" ||
-    head === "+ship/plan" ||
-    head === "+ship" ||
-    head === "+ship/hold" ||
-    head === "+ship/undock" ||
-    head === "+ship/lift"
-  ) {
-    out.push("sailingOrders");
-    if (head === "+ship") out.push("autonomyAndCaptives");
-  }
+  else if (head === "+ship") out.push("autonomyAndCaptives");
   else if (head === "+coop" || head.startsWith("+coop/")) out.push("coopStatement");
   else if (head === "+sortie/crew") out.push("jobBoard");
   else if (head === "+sortie/condition" || head === "+sortie/extract") out.push("pilotCondition");
@@ -446,8 +432,6 @@ export class TacsimPortStore {
   jobBoardLines = $state<string[]>([]);
   /** Latest `+works` and `+yard` facility status + active orders for interactive Industry cards. */
   industryOrderLines = $state<string[]>([]);
-  /** Latest `+ship/orders` & `+ship/order` sailing plan itinerary lines. */
-  sailingOrderLines = $state<string[]>([]);
   /** Latest `+coop/statement` ledger lines for the visual buyout progress meter. */
   coopStatementLines = $state<string[]>([]);
   /** Latest `+sortie/contract` & `+passage` lines for active crew and passenger roster cards. */
@@ -775,7 +759,6 @@ export class TacsimPortStore {
     this.helpPage = null;
     this.jobBoardLines = [];
     this.industryOrderLines = [];
-    this.sailingOrderLines = [];
     this.coopStatementLines = [];
     this.activeRosterLines = [];
     this.activeContractLines = [];
@@ -1277,14 +1260,6 @@ export class TacsimPortStore {
       if (industry !== null) {
         this.industryOrderLines = industry;
         markConsumed(pInd);
-      }
-    }
-    const pSail = pending("sailingOrders");
-    if (pSail) {
-      const sailingOrders = foldSailingOrderLines(this.sailingOrderLines, line);
-      if (sailingOrders !== null) {
-        this.sailingOrderLines = sailingOrders;
-        markConsumed(pSail);
       }
     }
     const pCoop = pending("coopStatement");
@@ -1852,8 +1827,6 @@ export class TacsimPortStore {
     this.ensurePacksSynced();
     if (kind === "coop") {
       this.coopSuggestedHull = suggestUniqueHullName();
-    } else if (kind === "sailing") {
-      this.#dispatchUiQuery("+ship/orders");
     }
   }
 

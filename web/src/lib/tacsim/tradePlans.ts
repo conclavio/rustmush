@@ -2794,33 +2794,6 @@ export function evaluateCoopBuyoutForecast(
   };
 }
 
-// ── Wave ML: Filed Sailing Plan Multi-Leg P/L Forecast ───────────────────────
-
-export interface SailingPlanPnlSummary {
-  remainingLegs: number;
-  buyLegs: number;
-  sellLegs: number;
-  departLegs: number;
-  estBuyOutlayMinor: number;
-  estSellRevenueMinor: number;
-  estNetMarginMinor: number;
-  summaryText: string;
-}
-
-// Review B-65: Match real server order rows (`crates/tacsim/src/port/orders.rs:910-965`):
-//   `buy metal concentrate, 20 t, not over 200 cr/t`
-//   `buy yard fittings, crated, 10 t`
-//   `sell Metals, all, not under 250 cr/t`
-//   `depart for Stickney Yards now`
-//   `depart for Aitken Highport at 14:30 UTC tomorrow, via Kirkwood Depot`
-// while preserving compatibility with compact shorthand rows (`buy 20 metals`, `depart stickney`).
-const ORDER_BUY_SELL_COMMA_RE =
-  /^\s*(buy|sell)\s+(.+?),\s*(all|fill|\d+(?:\s+[a-z][a-z0-9_-]*)?)(?:\s*,|\s*\(|$)/i;
-const ORDER_BUY_SELL_QTY_FIRST_RE = /^\s*(buy|sell)\s+(\d+|all|fill)\s+([a-z0-9_:]+)/i;
-const ORDER_BUY_SELL_GOOD_FIRST_RE = /^\s*(buy|sell)\s+([a-z0-9_:]+)\s+(\d+|all|fill)/i;
-const ORDER_DEPART_PORT_RE =
-  /^\s*depart\s+(?:for\s+)?(.+?)(?:\s+(?:now|at\s+\d{2}:\d{2}\s+UTC|daily\s+at\s+\d{2}:\d{2}\s+UTC)\b|,|$)/i;
-
 /** How many units `budgetMinor` pays for, from `levels`, cheapest first. */
 export function unitsWithinBudget(levels: readonly PricedUnits[], budgetMinor: number): number {
   let leftMinor = budgetMinor;
@@ -2833,7 +2806,7 @@ export function unitsWithinBudget(levels: readonly PricedUnits[], budgetMinor: n
   return units;
 }
 
-function resolveOrderPortAsk(
+export function resolveOrderPortAsk(
   portId: string,
   slug: string,
   trade: Pick<PortTradeSnapshot, "asks" | "marketBulletins"> | null | undefined,
@@ -2851,7 +2824,7 @@ function resolveOrderPortAsk(
   return { unitMinor: resolveWorksInputUnitMinor(slug, trade), qty: Number.POSITIVE_INFINITY };
 }
 
-function resolveOrderPortBid(
+export function resolveOrderPortBid(
   portId: string,
   slug: string,
   trade: Pick<PortTradeSnapshot, "bids" | "marketBulletins" | "venueId"> | null | undefined,
@@ -2892,152 +2865,6 @@ export function isOrderableTradeGood(
     return false;
   }
   return true;
-}
-
-/**
- * Review B-64: Resolves the canonical port where the ship will end up after executing all
- * non-terminal legs in the currently filed `+ship/orders` plan (falling back to current port).
- */
-export function resolveSailingPlanTerminalPortId(
-  orders: ReadonlyArray<{ summary: string; portLabel?: string | null; isTerminal?: boolean }> | null | undefined,
-  currentPort: string | null | undefined,
-): string {
-  let port = resolveCanonicalVenuePortId(currentPort || "");
-  for (const leg of orders ?? []) {
-    if (!leg || leg.isTerminal || !leg.summary) continue;
-    const dm = ORDER_DEPART_PORT_RE.exec(leg.summary);
-    if (dm && dm[1]) {
-      const next = resolveCanonicalVenuePortId(dm[1]);
-      if (next) port = next;
-    }
-  }
-  return port;
-}
-
-/**
- * Wave ML / Review B-65: Simulates remaining non-terminal legs in a filed `+ship/orders` plan
- * across ports (tracking `depart for <Port> now` transitions and real server `buy/sell <label>, <qty> <unit>`
- * rows) and estimates buy outlay, sell revenue, and net automated loop margin.
- */
-export function evaluateSailingPlanPnl(
-  orders: ReadonlyArray<{ summary: string; portLabel?: string | null; isTerminal?: boolean }> | null | undefined,
-  trade: Pick<PortTradeSnapshot, "asks" | "bids" | "marketBulletins" | "venueId" | "hullPort"> | null | undefined,
-  stowage: StowageSnapshot | null | undefined,
-): SailingPlanPnlSummary | null {
-  if (!orders || orders.length === 0) return null;
-
-  let simPort = resolveCanonicalVenuePortId(trade?.venueId || trade?.hullPort || "");
-  // One hold through the whole plan: a buy adds to it and a sale takes from it (53a B-333).
-  const aboard = new Map<string, number>();
-  for (const line of stowage?.cargoLines ?? []) {
-    if (!line || line.qty <= 0) continue;
-    const g = canonicalCargoGoodSlug(line.good) || canonicalCargoGoodSlug(line.label);
-    if (g) aboard.set(g, (aboard.get(g) ?? 0) + line.qty);
-  }
-
-  let remainingLegs = 0;
-  let buyLegs = 0;
-  let sellLegs = 0;
-  let departLegs = 0;
-  let estBuyOutlayMinor = 0;
-  let estSellRevenueMinor = 0;
-
-  for (const leg of orders) {
-    if (!leg || leg.isTerminal || !leg.summary) continue;
-    remainingLegs++;
-
-    if (leg.portLabel && leg.portLabel.trim()) {
-      simPort = resolveCanonicalVenuePortId(leg.portLabel);
-    }
-
-    const dm = ORDER_DEPART_PORT_RE.exec(leg.summary);
-    if (dm && dm[1]) {
-      departLegs++;
-      simPort = resolveCanonicalVenuePortId(dm[1]);
-      continue;
-    }
-
-    let action = "";
-    let goodTok = "";
-    let qtyTok = "";
-    const mc = ORDER_BUY_SELL_COMMA_RE.exec(leg.summary);
-    if (mc && mc[1] && mc[2] && mc[3]) {
-      action = mc[1].toLowerCase();
-      goodTok = mc[2].trim();
-      const rawAmt = mc[3].trim().toLowerCase();
-      const numMatch = /^(\d+)/.exec(rawAmt);
-      qtyTok = numMatch ? numMatch[1]! : rawAmt;
-    } else {
-      const m1 = ORDER_BUY_SELL_QTY_FIRST_RE.exec(leg.summary);
-      if (m1 && m1[1] && m1[2] && m1[3]) {
-        action = m1[1].toLowerCase();
-        qtyTok = m1[2].toLowerCase();
-        goodTok = m1[3];
-      } else {
-        const m2 = ORDER_BUY_SELL_GOOD_FIRST_RE.exec(leg.summary);
-        if (m2 && m2[1] && m2[2] && m2[3]) {
-          action = m2[1].toLowerCase();
-          goodTok = m2[2];
-          qtyTok = m2[3].toLowerCase();
-        }
-      }
-    }
-    if (!action) continue;
-
-    const slug = canonicalCargoGoodSlug(goodTok);
-    if (!slug || slug === "propellant" || slug === "provisions") continue;
-
-    const aboardQty = aboard.get(slug) ?? 0;
-    let qty = 0;
-    if (/^\d+$/.test(qtyTok)) {
-      qty = Number(qtyTok);
-    } else if (qtyTok === "all") {
-      qty = aboardQty;
-    }
-    if (!Number.isFinite(qty) || qty <= 0) continue;
-
-    if (action === "buy") {
-      const ask = resolveOrderPortAsk(simPort, slug, trade);
-      if (ask.unitMinor > 0) {
-        buyLegs++;
-        const boughtQty = Math.min(qty, ask.qty);
-        estBuyOutlayMinor += ask.unitMinor * boughtQty;
-        aboard.set(slug, aboardQty + boughtQty);
-      }
-    } else if (action === "sell") {
-      const bid = resolveOrderPortBid(simPort, slug, trade, qty);
-      if (bid.unitMinor > 0) {
-        sellLegs++;
-        const soldQty = Math.min(qty, aboardQty, bid.qty);
-        estSellRevenueMinor += bid.unitMinor * soldQty;
-        aboard.set(slug, aboardQty - soldQty);
-      }
-    }
-  }
-
-  if (buyLegs === 0 && sellLegs === 0) return null;
-  const estNetMarginMinor = estSellRevenueMinor - estBuyOutlayMinor;
-  const legWord = remainingLegs === 1 ? "leg" : "legs";
-  let summaryText: string;
-  if (buyLegs > 0 && sellLegs > 0) {
-    const sign = estNetMarginMinor >= 0 ? "+" : "-";
-    summaryText = `Plan Forecast: Buy ~${Math.round(estBuyOutlayMinor / 100)}cr → Sell ~${Math.round(estSellRevenueMinor / 100)}cr (Est. ${sign}${Math.round(Math.abs(estNetMarginMinor) / 100)}cr net across ${remainingLegs} ${legWord})`;
-  } else if (sellLegs > 0) {
-    summaryText = `Plan Forecast: Est. Sell Revenue ~${Math.round(estSellRevenueMinor / 100)}cr (${remainingLegs} ${legWord})`;
-  } else {
-    summaryText = `Plan Forecast: Est. Buy Outlay ~${Math.round(estBuyOutlayMinor / 100)}cr (${remainingLegs} ${legWord})`;
-  }
-
-  return {
-    remainingLegs,
-    buyLegs,
-    sellLegs,
-    departLegs,
-    estBuyOutlayMinor,
-    estSellRevenueMinor,
-    estNetMarginMinor,
-    summaryText,
-  };
 }
 
 // ── Wave MO: Exchange Multi-Lot Bulk Hold Liquidation & Hold-Back Alert ──────

@@ -74,6 +74,7 @@ import {
   type PricedUnits,
 } from "./tradePlans";
 import type { PassageHere, PassagesInView } from "./trade";
+import type { SailingPlan } from "./sailingPlan";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
 import { UNKNOWN } from "./worldFeeds";
@@ -230,9 +231,6 @@ import {
   PRIVATE_ASK_LISTED_RE,
   resolveGroundSiteVenueKey,
   RETRIEVAL_ROW_RE,
-  SAILING_HEADER_RE,
-  SAILING_ORDER_ROW_RE,
-  SAILING_RESUMED_RE,
   SALVAGE_BUY_FILED_RE,
   SALVAGE_BUY_PREVIEW_RE,
   SALVAGE_CLAIM_ROW_RE,
@@ -1854,161 +1852,9 @@ export function buildPriceChartGeometry(
   };
 }
 
-export const MAX_SAILING_PLAN_ORDERS = CONSTANTS.max_sailing_orders;
+const MAX_SAILING_PLAN_ORDERS = CONSTANTS.max_sailing_orders;
 export const MAX_BAY_RIG_SLOTS = CONSTANTS.max_rig_slots;
 export const MAX_AWAIT_RIG_IC_HOURS = CONSTANTS.max_await_rig_ic_hours;
-
-export interface ParsedSailingOrderCard {
-  orderId: number;
-  queuePosition: number;
-  summary: string;
-  status: "next" | "pending" | "at the counter" | "done" | "skipped" | "held" | "filed";
-  portLabel: string | null;
-  isNext: boolean;
-  isInflight: boolean;
-  isTerminal: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  skipCommand: string;
-  strikeCommand: string;
-  moveUpCommand: string | null;
-  moveDownCommand: string | null;
-}
-
-export interface ParsedSailingPlan {
-  hullLabel: string | null;
-  revision: number;
-  planState: "running" | "paused" | "held" | "empty";
-  nextDue: string | null;
-  holdReason: string | null;
-  orders: ParsedSailingOrderCard[];
-  /** Review B-159: Count of unfinished (`!isTerminal`) orders that actually occupy the 16-order cap. */
-  activeOrderCount: number;
-  remainingSlots: number;
-  isQueueFull: boolean;
-}
-// Fallback: `1: buy metals 10` or `Order 2 filed: depart stickney`
-const SAILING_ORDER_SIMPLE_RE = /^(?:Order\s+)?(\d+)(?:[.:]\s+|\s+filed:\s+)(.+)$/i;
-
-/**
- * Wave E: Parses `+ship/orders` & `+ship/order` server output into interactive Sailing Plan
- * itinerary order cards with 1-click Skip (`+ship/order skip N`) & Strike (`+ship/order del N`).
- */
-export function parseSailingPlanLines(lines: readonly string[]): ParsedSailingPlan {
-  let hullLabel: string | null = null;
-  let revision = 0;
-  let planState: ParsedSailingPlan["planState"] = "empty";
-  let nextDue: string | null = null;
-  let holdReason: string | null = null;
-  const byId = new Map<number, ParsedSailingOrderCard>();
-
-  for (const rawBlock of lines) {
-    for (const rawLine of rawBlock.split(/\r?\n/)) {
-      const line = rawLine.trim();
-      if (!line) continue;
-
-      const hm = SAILING_HEADER_RE.exec(line);
-      if (hm && hm[1] && hm[2] && hm[3]) {
-        byId.clear();
-        nextDue = null;
-        holdReason = null;
-        hullLabel = hm[1].trim();
-        revision = Number.parseInt(hm[2], 10) || 0;
-        const st = hm[3].trim().toLowerCase();
-        planState = st === "paused" ? "paused" : st === "held" ? "held" : "running";
-        continue;
-      }
-      if (/^The\s+sailing\s+plan\s+is\s+paused/i.test(line)) {
-        planState = "paused";
-        continue;
-      }
-      if (SAILING_RESUMED_RE.test(line)) {
-        planState = "running";
-        holdReason = null;
-        continue;
-      }
-      if (/^Next due:/i.test(line)) {
-        nextDue = line.slice(9).trim();
-        continue;
-      }
-      if (/^Waiting:/i.test(line) || /^Held:/i.test(line)) {
-        holdReason = line;
-        if (/^Held:/i.test(line)) planState = "held";
-        continue;
-      }
-
-      const om = SAILING_ORDER_ROW_RE.exec(line);
-      if (om && om[1] && om[2] && om[3]) {
-        const id = Number.parseInt(om[1], 10);
-        if (!Number.isFinite(id) || id <= 0) continue;
-        const statusRaw = om[3].trim().toLowerCase() as ParsedSailingOrderCard["status"];
-        byId.set(id, {
-          orderId: id,
-          queuePosition: 0,
-          summary: om[2].trim(),
-          status: statusRaw,
-          portLabel: om[4] ? om[4].trim() : null,
-          isNext: statusRaw === "next" || statusRaw === "at the counter",
-          isInflight: statusRaw === "at the counter",
-          isTerminal: statusRaw === "done" || statusRaw === "skipped",
-          canMoveUp: false,
-          canMoveDown: false,
-          skipCommand: `+ship/order skip ${id}`,
-          strikeCommand: `+ship/order del ${id}`,
-          moveUpCommand: null,
-          moveDownCommand: null,
-        });
-        continue;
-      }
-
-      const sm = SAILING_ORDER_SIMPLE_RE.exec(line);
-      if (sm && sm[1] && sm[2]) {
-        const id = Number.parseInt(sm[1], 10);
-        if (!Number.isFinite(id) || id <= 0 || byId.has(id)) continue;
-        byId.set(id, {
-          orderId: id,
-          queuePosition: 0,
-          summary: sm[2].trim(),
-          status: "filed",
-          portLabel: null,
-          isNext: false,
-          isInflight: false,
-          isTerminal: false,
-          canMoveUp: false,
-          canMoveDown: false,
-          skipCommand: `+ship/order skip ${id}`,
-          strikeCommand: `+ship/order del ${id}`,
-          moveUpCommand: null,
-          moveDownCommand: null,
-        });
-      }
-    }
-  }
-
-  // Wave NT: Preserve server queue execution order (required after `+ship/order move <id>=<pos>`)
-  // and compute exact server-valid reorder bounds respecting any inflight (`at the counter`) order.
-  const orders = [...byId.values()];
-  const inflightIdx = orders.findIndex((o) => o.isInflight);
-  for (let idx = 0; idx < orders.length; idx++) {
-    const ord = orders[idx]!;
-    const pos = idx + 1;
-    ord.queuePosition = pos;
-    const movable = !ord.isTerminal && !ord.isInflight;
-    ord.canMoveUp = movable && idx > 0 && (inflightIdx < 0 || pos - 1 > inflightIdx + 1);
-    ord.canMoveDown = movable && idx + 1 < orders.length;
-    ord.moveUpCommand = ord.canMoveUp ? `+ship/order move ${ord.orderId}=${pos - 1}` : null;
-    ord.moveDownCommand = ord.canMoveDown ? `+ship/order move ${ord.orderId}=${pos + 1}` : null;
-  }
-  if (orders.length > 0 && planState === "empty") {
-    planState = "running";
-  }
-  // Review B-159: Server `orders.rs:1668-1676` auto-evicts oldest `Done | Skipped` rows when filing at 16,
-  // refusing (`ORDERS_FULL`) only when all 16 orders are unfinished (`!isTerminal`).
-  const activeOrderCount = orders.filter((o) => !o.isTerminal).length;
-  const remainingSlots = Math.max(0, MAX_SAILING_PLAN_ORDERS - activeOrderCount);
-  const isQueueFull = activeOrderCount >= MAX_SAILING_PLAN_ORDERS;
-  return { hullLabel, revision, planState, nextDue, holdReason, orders, activeOrderCount, remainingSlots, isQueueFull };
-}
 
 export interface ParsedCoopStatement {
   hasStatement: boolean;
@@ -13504,7 +13350,6 @@ export interface LoopAutopilotSequencePlan {
   status: LoopAutopilotStatus;
   statusLabel: string;
   advisoryNote: string;
-  refreshOrdersCommand: string;
   resumePlanCommand: string | null;
   firstOrderCommand: string | null;
 }
@@ -13546,14 +13391,16 @@ function appendAutopilotLegCommands(
 
 export function buildLoopAutopilotSequencer(
   trade: TradeAnalyzerSnapshotLike | null | undefined,
-  sailingPlan: ParsedSailingPlan | null | undefined,
+  sailingPlan: SailingPlan | null | undefined,
   circuits: readonly RoundTripCircuitRow[] | null | undefined,
   triangles: readonly TriangleTradeLoopRow[] | null | undefined,
   includeConsumableFill = true,
 ): LoopAutopilotSequencePlan {
   const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-  const remainingQueueSlots = sailingPlan ? Math.max(0, sailingPlan.remainingSlots) : 16;
-  const planHeld = sailingPlan?.planState === "held";
+  const remainingQueueSlots = sailingPlan ? (sailingPlan.free ?? 0) : MAX_SAILING_PLAN_ORDERS;
+  const planHeld = sailingPlan?.state === "held";
+
+  const heldBy = sailingPlan?.steps.find((step) => step.state === "held")?.why;
 
   const topTri = triangles?.[0] ?? null;
   const topCir = circuits?.[0] ?? null;
@@ -13604,7 +13451,7 @@ export function buildLoopAutopilotSequencer(
     if (planHeld) {
       status = "plan_held";
       statusLabel = "Plan Held";
-      advisoryNote = `Sailing plan is held${sailingPlan?.holdReason ? ` (${sailingPlan.holdReason})` : ""} — resolve or +ship/order resume before queueing ${orderCount} orders for ${routeLabel}.`;
+      advisoryNote = `Sailing plan is held${heldBy ? ` (${heldBy})` : ""} — resolve or +ship/order resume before queueing ${orderCount} orders for ${routeLabel}.`;
     } else if (slotsShortfall > 0) {
       status = "queue_slots_short";
       statusLabel = `Need ${slotsShortfall} More Slot(s)`;
@@ -13636,7 +13483,6 @@ export function buildLoopAutopilotSequencer(
     status,
     statusLabel,
     advisoryNote,
-    refreshOrdersCommand: "+ship/orders",
     resumePlanCommand: planHeld ? "+ship/order resume" : null,
     firstOrderCommand: commands[0] ?? null,
   };

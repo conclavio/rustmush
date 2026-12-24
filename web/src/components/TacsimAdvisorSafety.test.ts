@@ -9,6 +9,7 @@ import TacsimPortModals from "./TacsimPortModals.svelte";
 import type { GameApp } from "$lib/game.svelte";
 import { QuestsStore, preflightTag } from "$lib/stores/quests.svelte";
 import { heldFeeds } from "$lib/fixtures/heldFeeds";
+import { shipWith } from "$lib/fixtures/hulls";
 import { TacsimPortStore } from "$lib/stores/tacsim.svelte";
 import { featureSwitches } from "$lib/tacsim/featureSwitches";
 import { SequentialBatchDispatcher } from "$lib/tacsim/economy";
@@ -37,7 +38,7 @@ const quote = (
 function makeApp(destination = "stickney"): GameApp {
   return {
     quests: new QuestsStore(),
-    portFeeds: heldFeeds(),
+    portFeeds: heldFeeds({ "port.fleet/hulls": shipWith() }),
     minds: { proving: null, error: "", readProving: vi.fn() },
     tacsim: {
       activeModal: "trade",
@@ -46,7 +47,6 @@ function makeApp(destination = "stickney"): GameApp {
       selectedDestination: destination,
       selectedQtyPreset: 1,
       goodsById: buildFallbackGoodsTable(),
-      sailingOrderLines: [],
       coopStatementLines: [],
       activeRosterLines: [],
       activeContractLines: [],

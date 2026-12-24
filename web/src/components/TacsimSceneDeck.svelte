@@ -5528,10 +5528,7 @@
                 <button
                   type="button"
                   class="ta-btn"
-                  onclick={() => {
-                    app.tacsim.openModal("sailing");
-                    onCmd("+ship/orders");
-                  }}
+                  onclick={() => app.tacsim.openModal("sailing")}
                 >
                   Ship Orders
                 </button>

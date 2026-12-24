@@ -49,7 +49,6 @@ import {
   evaluateHaulPostReadiness,
   evaluateHistoryLiveBookContext,
   evaluateSailingOrderLegPreview,
-  evaluateSailingPlanPnl,
   evaluateWorksRecipeMargin,
   formatCargoNetPnl,
   matchesExchangeSearchAndFilter,
@@ -58,6 +57,8 @@ import {
 } from "./tradePlans";
 import { emptyStowageSnapshot } from "./trade";
 import { debtsOf, historyOf } from "../fixtures/heldFeeds";
+import { buy, depart, filedPlan, sell, step } from "../fixtures/hulls";
+import { planProfit } from "./sailingPlan";
 
 type Json = Record<string, unknown>;
 
@@ -221,16 +222,12 @@ describe("a best price covers only the units at it (B-041)", () => {
   });
 
   it("sells no more of a plan's goods than it could buy at that price", () => {
-    const plan = evaluateSailingPlanPnl(
-      [
-        { summary: "buy structural_alloys, 50 t", portLabel: "ceres" },
-        { summary: "depart for stickney now" },
-        { summary: "sell structural_alloys, 50 t" },
-      ],
-      trade,
-      null,
-    );
-    expect(plan).toMatchObject({ estBuyOutlayMinor: 100, estSellRevenueMinor: 52_000 });
+    const filed = [
+      step(1, "", buy("structural_alloys", 50), "ceres"),
+      step(2, "", depart("stickney"), "ceres"),
+      step(3, "", sell("structural_alloys", 50), "stickney"),
+    ];
+    expect(planProfit(filedPlan(filed).steps, trade, null)).toMatchObject({ spentMinor: 100, earnedMinor: 52_000 });
   });
 
   it("walks the asks for what an order leg spends, and the bid for what it earns", () => {

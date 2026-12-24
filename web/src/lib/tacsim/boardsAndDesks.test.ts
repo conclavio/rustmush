@@ -40,7 +40,6 @@ import {
   parseActiveRosterLines,
   parseJobBoardLines,
   parseJourneyAndMindWorkshopLines,
-  parseSailingPlanLines,
   parseStationLines,
   parseTreasuryGovernanceLines,
   parseFleetCustodyLines,
@@ -397,21 +396,6 @@ describe("lists and buttons of the desks (unit T-2)", () => {
     expect(port.mindCheckedDraft).toBe("scout");
     answer(port, "@mind/check hunter two", queued, report("none"));
     expect([port.mindCheckedDraft, reports()]).toEqual(["hunter two", ["none"]]);
-  });
-
-  it("keeps the order that is being carried out when the plan is cleared (B-250)", () => {
-    const ORDERS = rust("tacsim/src/port/orders.rs");
-    const cleared = one(ORDERS, /pub const CLEARED: &str = "([^"]+)"/);
-    const inflight = one(ORDERS, /pub const CLEARED_INFLIGHT: &str = "([^"]+)"/);
-    const { port } = store();
-    const ids = () => parseSailingPlanLines(port.sailingOrderLines).orders.map((o) => o.orderId);
-    const plan = ["Sailing plan for Starling (rev 3, active):", "1. depart stickney — under way", "2. sell metals all — next", "12. stop — next"];
-    answer(port, "+ship/orders", plan.join("\n"));
-    expect(ids()).toEqual([1, 2, 12]);
-    answer(port, "+ship/order clear", cleared + say(inflight, { n: "1" }));
-    expect(ids()).toEqual([1]);
-    answer(port, "+ship/order clear", cleared);
-    expect(ids()).toEqual([]);
   });
 
   it("drops only the haul or the escort that ended (B-252)", () => {

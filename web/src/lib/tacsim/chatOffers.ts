@@ -351,8 +351,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "+yard",
   "+core",
   "+bay",
-  "+ship/orders",
-  "+ship/hold",
   "@account/list",
   "@account/show",
   "@econ/approvals",
