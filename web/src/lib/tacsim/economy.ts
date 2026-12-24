@@ -161,19 +161,8 @@ import {
   FLEET_ASSET_STOLEN_RE,
   FLEET_CUSTODY_NOTICE_RE,
   FLEET_GRANT_MORE_RE,
-  FLEET_VAULT_BACKING_RE,
-  FLEET_VAULT_HOLDS_RE,
-  FLEET_VAULT_ROW_RE,
-  FLEET_VAULT_SHOW_HEAD_RE,
   HAUL_ROW_RE,
   INDUSTRY_QUOTE_RE,
-  INV_CONT_RES_RE,
-  INV_CONT_SHOW_RE,
-  INV_POOL_ROW_RE,
-  INV_QUARANTINE_RE,
-  INV_RES_HEAD_RE,
-  INV_RES_ROW_RE,
-  INV_SHOW_HEAD_RE,
   isPageTo,
   isUnitGrantJsonLine,
   isValidHullDbref,
@@ -246,8 +235,6 @@ import {
   STATION_NOTICE_RE,
   SURVEY_ROW_RE,
   WRECK_LEDGER_NOTICE_RE,
-  WRECK_SITE_RE,
-  WRECK_TRUNC_RE,
   YARD_COMMISSION_RE,
 } from "./economyLines";
 
@@ -4098,7 +4085,7 @@ export function formatHoldPlaceCommand(
   return cmd;
 }
 
-// ---- Wave OF: Fleet Asset Title/Custody, Vaults & Hull Unit-Grants Console ----
+// ---- Wave OF: Fleet Asset Title/Custody & Hull Unit-Grants Console ----
 
 export type AssetStolenVisibility = "public" | "restricted" | "covert";
 
@@ -4233,15 +4220,6 @@ export function formatAssetWriteoffCommand(
   return `@asset/writeoff #${id}=${cleanReason}`;
 }
 
-export function formatVaultListCommand(): string {
-  return "@vault/list";
-}
-
-export function formatVaultShowCommand(vaultId: string | number | null | undefined): string | null {
-  const id = normalizeNumericIdToken(vaultId);
-  return id ? `@vault/show #${id}` : null;
-}
-
 export function formatVaultDepositCommand(
   objId: string | number | null | undefined,
   vaultId: string | number | null | undefined,
@@ -4255,12 +4233,11 @@ export function formatVaultDepositCommand(
 export function formatVaultWithdrawCommand(
   objId: string | number | null | undefined,
   vaultId: string | number | null | undefined,
-  toHere = false,
 ): string | null {
   const obj = normalizeNumericIdToken(objId);
   const v = normalizeNumericIdToken(vaultId);
   if (!obj || !v) return null;
-  return toHere ? `@vault/withdraw #${obj}=#${v} to=here` : `@vault/withdraw #${obj}=#${v}`;
+  return `@vault/withdraw #${obj}=#${v}`;
 }
 
 export function formatVaultCloseCommand(vaultId: string | number | null | undefined): string | null {
@@ -4334,33 +4311,6 @@ export interface ParsedFleetAssetDetail {
   stolenText: string | null;
 }
 
-export interface ParsedFleetVaultRow {
-  id: string;
-  name: string;
-  owner: string;
-  status: string;
-  isActive: boolean;
-  showCommand: string;
-  closeCommand: string;
-}
-
-export interface ParsedFleetVaultHeldObject {
-  id: string;
-  name: string;
-  withdrawCommand: string;
-  withdrawHereCommand: string;
-}
-
-export interface ParsedFleetVaultDetail {
-  id: string;
-  name: string;
-  owner: string;
-  status: string;
-  backingText: string | null;
-  isEmpty: boolean;
-  heldObjects: ParsedFleetVaultHeldObject[];
-}
-
 export interface ParsedUnitGrantRow {
   id: string;
   grantor: string;
@@ -4379,8 +4329,6 @@ export interface ParsedFleetCustodyDesk {
   assets: ParsedFleetAssetRow[];
   assetDetail: ParsedFleetAssetDetail | null;
   assetsNextAfter: string | null;
-  vaults: ParsedFleetVaultRow[];
-  vaultDetail: ParsedFleetVaultDetail | null;
   unitGrants: ParsedUnitGrantRow[];
   grantsNextAfter: string | null;
   permissionCheckNotice: string | null;
@@ -4450,11 +4398,9 @@ function tryParseUnitGrantJson(line: string): ParsedUnitGrantRow | null {
 
 export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCustodyDesk {
   const assetsById = new Map<string, ParsedFleetAssetRow>();
-  const vaultsById = new Map<string, ParsedFleetVaultRow>();
   const grantsById = new Map<string, ParsedUnitGrantRow>();
   let assetDetail: ParsedFleetAssetDetail | null = null;
   let assetsNextAfter: string | null = null;
-  let vaultDetail: ParsedFleetVaultDetail | null = null;
   let grantsNextAfter: string | null = null;
   let permissionCheckNotice: string | null = null;
   let latestNotice: string | null = null;
@@ -4466,11 +4412,6 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
     if (/^No assets\.$/i.test(s)) {
       assetsById.clear();
       assetsNextAfter = null;
-      latestNotice = s;
-      continue;
-    }
-    if (/^No vaults\.$/i.test(s)) {
-      vaultsById.clear();
       latestNotice = s;
       continue;
     }
@@ -4502,42 +4443,6 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
     if (mAssetMore) {
       assetsNextAfter = mAssetMore[1]!;
       continue;
-    }
-
-    const mVaultHead = s.match(FLEET_VAULT_SHOW_HEAD_RE);
-    if (mVaultHead) {
-      vaultDetail = {
-        id: mVaultHead[1]!,
-        name: mVaultHead[2]!.trim(),
-        owner: mVaultHead[3]!.trim(),
-        status: mVaultHead[4]!.trim(),
-        backingText: null,
-        isEmpty: false,
-        heldObjects: [],
-      };
-      continue;
-    }
-    if (vaultDetail) {
-      const mBack = s.match(FLEET_VAULT_BACKING_RE);
-      if (mBack) {
-        vaultDetail.backingText = `#${mBack[1]} (${mBack[2]!.trim()})`;
-        continue;
-      }
-      const mHolds = s.match(FLEET_VAULT_HOLDS_RE);
-      if (mHolds) {
-        const oid = mHolds[1]!;
-        vaultDetail.heldObjects.push({
-          id: oid,
-          name: mHolds[2]!.trim(),
-          withdrawCommand: `@vault/withdraw #${oid}=#${vaultDetail.id}`,
-          withdrawHereCommand: `@vault/withdraw #${oid}=#${vaultDetail.id} to=here`,
-        });
-        continue;
-      }
-      if (/^empty$/i.test(s)) {
-        vaultDetail.isEmpty = true;
-        continue;
-      }
     }
 
     const mAssetHead = s.match(FLEET_ASSET_SHOW_HEAD_RE);
@@ -4576,22 +4481,6 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
       }
     }
 
-    const mVaultRow = s.match(FLEET_VAULT_ROW_RE);
-    if (mVaultRow) {
-      const id = mVaultRow[1]!;
-      const status = mVaultRow[4]!.trim();
-      vaultsById.set(id, {
-        id,
-        name: mVaultRow[2]!.trim(),
-        owner: mVaultRow[3]!.trim(),
-        status,
-        isActive: /active/i.test(status),
-        showCommand: `@vault/show #${id}`,
-        closeCommand: `@vault/close #${id}`,
-      });
-      continue;
-    }
-
     const mAssetRow = s.match(FLEET_ASSET_ROW_RE);
     if (mAssetRow) {
       const id = mAssetRow[1]!;
@@ -4613,14 +4502,11 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
   }
 
   const assets = [...assetsById.values()];
-  const vaults = [...vaultsById.values()];
   const unitGrants = [...grantsById.values()];
   const hasData =
     assets.length > 0 ||
-    vaults.length > 0 ||
     unitGrants.length > 0 ||
     assetDetail !== null ||
-    vaultDetail !== null ||
     permissionCheckNotice !== null ||
     latestNotice !== null;
 
@@ -4628,8 +4514,6 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
     assets,
     assetDetail,
     assetsNextAfter,
-    vaults,
-    vaultDetail,
     unitGrants,
     grantsNextAfter,
     permissionCheckNotice,
@@ -4638,7 +4522,7 @@ export function parseFleetCustodyLines(lines: readonly string[]): ParsedFleetCus
   };
 }
 
-// ---- Wave OI: Wreck Stranded-Lot Salvage Recovery, Inv Reservations/Pool Ledger & Ship-Mind Berth Sealing ----
+// ---- Wave OI: the commands on a vault, and Ship-Mind Berth Sealing ----
 
 const INV_LOT_ID_RE = /^(?:lot#)?([0-9a-f]{16})$/i;
 const SAFE_ORG_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
@@ -4646,11 +4530,6 @@ const SAFE_ORG_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,47}$/;
 export function normalizeInventoryLotId(raw: string | null | undefined): string {
   const m = INV_LOT_ID_RE.exec((raw ?? "").trim());
   return m && m[1] ? `lot#${m[1].toLowerCase()}` : "";
-}
-
-export function formatInvSalvageStatusCommand(wreckId?: string | number | null): string {
-  const id = normalizeNumericIdToken(wreckId);
-  return id ? `@salvage/status #${id}` : "@salvage/status";
 }
 
 export function formatInvSalvageRecoverCommand(
@@ -4667,24 +4546,14 @@ export function formatInvSalvageRecoverCommand(
   return `@salvage/recover ${wreck}/${fromEp}/${lot}=${toEp}`;
 }
 
-export function formatInvShowCommand(
-  endpointId: string | number | null | undefined,
-  afterCursor?: string | null,
-): string | null {
+export function formatInvShowCommand(endpointId: string | number | null | undefined): string | null {
   const ep = normalizeNumericIdToken(endpointId);
-  if (!ep) return null;
-  const cur = (afterCursor ?? "").trim().replace(/\s+/g, "");
-  return cur ? `@inv/show ${ep} after=${cur}` : `@inv/show ${ep}`;
+  return ep ? `@inv/show ${ep}` : null;
 }
 
-export function formatInvReservationsCommand(
-  endpointId: string | number | null | undefined,
-  afterCursor?: string | null,
-): string | null {
+export function formatInvReservationsCommand(endpointId: string | number | null | undefined): string | null {
   const ep = normalizeNumericIdToken(endpointId);
-  if (!ep) return null;
-  const cur = (afterCursor ?? "").trim().replace(/\s+/g, "");
-  return cur ? `@inv/reservations ${ep} after=${cur}` : `@inv/reservations ${ep}`;
+  return ep ? `@inv/reservations ${ep}` : null;
 }
 
 export function formatShipMindStatusCommand(): string {
@@ -4709,26 +4578,6 @@ export function formatShipMindUnsealCommand(confirm = false): string {
   return confirm ? "+ship/mind off go" : "+ship/mind off";
 }
 
-export interface ParsedWreckSalvageSite {
-  wreckId: string;
-  siteId: string;
-  endpointId: string;
-  siteToken: string;
-  listLotsCommand: string;
-}
-
-export interface ParsedInvPoolCommodityRow {
-  commodity: string;
-  heldReservations: number;
-}
-
-export interface ParsedInvReservationRow {
-  commodity: string;
-  amount: string;
-  reservationHex: string;
-  state: string;
-}
-
 export interface ParsedShipMindStatus {
   state: "unknown" | "none" | "sealed" | "admitting" | "closing" | "unfit" | "no_core" | "refused";
   mindName: string | null;
@@ -4740,34 +4589,12 @@ export interface ParsedShipMindStatus {
 }
 
 export interface ParsedWreckAndLedgerDesk {
-  wreckSites: ParsedWreckSalvageSite[];
-  wreckTruncatedNotice: string | null;
-  endpointHeader: string | null;
-  quarantineReason: string | null;
-  poolRows: ParsedInvPoolCommodityRow[];
-  poolNextAfter: string | null;
-  poolEmpty: boolean;
-  reservationsHeader: string | null;
-  reservations: ParsedInvReservationRow[];
-  reservationsNextAfter: string | null;
-  reservationsEmpty: boolean;
   shipMind: ParsedShipMindStatus;
   latestNotice: string | null;
   hasData: boolean;
 }
 
 export function parseWreckAndLedgerLines(lines: readonly string[]): ParsedWreckAndLedgerDesk {
-  const wreckMap = new Map<string, ParsedWreckSalvageSite>();
-  let wreckTruncatedNotice: string | null = null;
-  let endpointHeader: string | null = null;
-  let quarantineReason: string | null = null;
-  const poolRows: ParsedInvPoolCommodityRow[] = [];
-  let poolNextAfter: string | null = null;
-  let poolEmpty = false;
-  let reservationsHeader: string | null = null;
-  const reservations: ParsedInvReservationRow[] = [];
-  let reservationsNextAfter: string | null = null;
-  let reservationsEmpty = false;
   let latestNotice: string | null = null;
   let shipMind: ParsedShipMindStatus = {
     state: "unknown",
@@ -4782,91 +4609,6 @@ export function parseWreckAndLedgerLines(lines: readonly string[]): ParsedWreckA
   for (const raw of lines) {
     const s = (raw ?? "").trim();
     if (!s) continue;
-
-    if (/^\(nothing to recover\)$/i.test(s)) {
-      wreckMap.clear();
-      wreckTruncatedNotice = null;
-      latestNotice = s;
-      continue;
-    }
-
-    const mWreck = s.match(WRECK_SITE_RE);
-    if (mWreck) {
-      const token = mWreck[4]!;
-      wreckMap.set(token, {
-        wreckId: mWreck[1]!,
-        siteId: mWreck[2]!,
-        endpointId: mWreck[3]!,
-        siteToken: token,
-        listLotsCommand: `@inv/lots ${mWreck[3]}`,
-      });
-      continue;
-    }
-
-    if (WRECK_TRUNC_RE.test(s)) {
-      wreckTruncatedNotice = s;
-      continue;
-    }
-
-    const mResHead = s.match(INV_RES_HEAD_RE);
-    if (mResHead) {
-      reservationsHeader = mResHead[1]!.trim();
-      reservations.length = 0;
-      reservationsNextAfter = null;
-      reservationsEmpty = false;
-      continue;
-    }
-    const mResRow = s.match(INV_RES_ROW_RE);
-    if (mResRow) {
-      reservations.push({
-        commodity: mResRow[1]!,
-        amount: mResRow[2]!,
-        reservationHex: mResRow[3]!,
-        state: mResRow[4]!,
-      });
-      continue;
-    }
-    const mContRes = s.match(INV_CONT_RES_RE);
-    if (mContRes) {
-      reservationsNextAfter = mContRes[1]!;
-      continue;
-    }
-
-    const mPoolHead = s.match(INV_SHOW_HEAD_RE);
-    if (mPoolHead && !s.includes("held reservation")) {
-      endpointHeader = `Vault #${mPoolHead[1]} — ${mPoolHead[2]!.trim()}`;
-      quarantineReason = null;
-      poolRows.length = 0;
-      poolNextAfter = null;
-      poolEmpty = false;
-      continue;
-    }
-    const mQuar = s.match(INV_QUARANTINE_RE);
-    if (mQuar) {
-      quarantineReason = mQuar[1]!.trim();
-      continue;
-    }
-    const mPoolRow = s.match(INV_POOL_ROW_RE);
-    if (mPoolRow) {
-      poolRows.push({
-        commodity: mPoolRow[1]!,
-        heldReservations: Number.parseInt(mPoolRow[2]!, 10) || 0,
-      });
-      continue;
-    }
-    if (/^\(nothing pooled here\)$/i.test(s)) {
-      poolEmpty = true;
-      continue;
-    }
-    if (/^\(none\)$/i.test(s) && reservationsHeader !== null) {
-      reservationsEmpty = true;
-      continue;
-    }
-    const mContShow = s.match(INV_CONT_SHOW_RE);
-    if (mContShow) {
-      poolNextAfter = mContShow[1]!;
-      continue;
-    }
 
     const mAboard = s.match(SHIP_MIND_ABOARD_RE);
     if (mAboard) {
@@ -5000,30 +4742,7 @@ export function parseWreckAndLedgerLines(lines: readonly string[]): ParsedWreckA
     }
   }
 
-  const wreckSites = [...wreckMap.values()];
-  const hasData =
-    wreckSites.length > 0 ||
-    endpointHeader !== null ||
-    reservationsHeader !== null ||
-    shipMind.state !== "unknown" ||
-    latestNotice !== null;
-
-  return {
-    wreckSites,
-    wreckTruncatedNotice,
-    endpointHeader,
-    quarantineReason,
-    poolRows,
-    poolNextAfter,
-    poolEmpty,
-    reservationsHeader,
-    reservations,
-    reservationsNextAfter,
-    reservationsEmpty,
-    shipMind,
-    latestNotice,
-    hasData,
-  };
+  return { shipMind, latestNotice, hasData: shipMind.state !== "unknown" || latestNotice !== null };
 }
 
 // ---------------------------------------------------------------------------
@@ -11250,7 +10969,6 @@ export interface FleetBayReadinessPlan {
   hullRef: string;
   totalAssets: number;
   frozenAssetCount: number;
-  activeVaultCount: number;
   activeGrantCount: number;
   bayInspected: boolean;
   hullDamaged: boolean;
@@ -11279,12 +10997,10 @@ export function buildFleetBayReadinessAdvisor(
 ): FleetBayReadinessPlan {
   const hullRef = bayReport?.hullRef?.trim() || (fallbackHullRef ?? "").trim() || "ship";
   const assets = custodyDesk?.assets ?? [];
-  const vaults = custodyDesk?.vaults ?? [];
   const grants = custodyDesk?.unitGrants ?? [];
 
   const totalAssets = assets.length;
   const frozenAssetCount = assets.filter((a) => a.frozen).length;
-  const activeVaultCount = vaults.filter((v) => v.isActive).length;
   const activeGrantCount = grants.filter((g) => g.isActive).length;
 
   const bayInspected = Boolean(bayReport?.hasReport);
@@ -11334,7 +11050,6 @@ export function buildFleetBayReadinessAdvisor(
     hullRef,
     totalAssets,
     frozenAssetCount,
-    activeVaultCount,
     activeGrantCount,
     bayInspected,
     hullDamaged,
@@ -11798,7 +11513,7 @@ export function buildActiveContractPortfolioAdvisor(
   };
 }
 
-// ── Wave PF: Treasury Liquidity & Governance Action Advisor + Wreck Salvage Recovery Logistics Planner ──
+// ── Wave PF: Treasury Liquidity & Governance Action Advisor ──
 
 export type TreasuryLiquidityStatus = "delinquent_obligation" | "approval_waiting" | "contract_action" | "liquid" | "empty";
 
@@ -11856,98 +11571,6 @@ export function buildTreasuryLiquidityAdvisor(
     statusLabel: "Nothing Waits",
     advisoryNote: `${sums.accountCount} account(s) with ${amount(sums.postedMinor)}, of which ${amount(sums.availableMinor)} is free.`,
     priority: null,
-  };
-}
-
-export type WreckRecoveryLogisticsStatus =
-  | "quarantined"
-  | "wrecks_available"
-  | "pools_active"
-  | "idle";
-
-export interface WreckRecoverySiteSummary {
-  wreckId: string;
-  siteId: string;
-  endpointId: string;
-  listLotsCommand: string;
-}
-
-export interface WreckRecoveryLogisticsPlan {
-  wreckSiteCount: number;
-  activePoolCount: number;
-  heldReservationCount: number;
-  quarantined: boolean;
-  quarantineReason: string | null;
-  recommendedDestEndpointId: string | null;
-  status: WreckRecoveryLogisticsStatus;
-  statusLabel: string;
-  advisoryNote: string;
-  refreshWrecksCommand: string;
-  refreshVaultsCommand: string;
-  inspectDestPoolCommand: string | null;
-  topWreckListLotsCommand: string | null;
-  sites: WreckRecoverySiteSummary[];
-}
-
-export function buildWreckRecoveryLogisticsAdvisor(
-  wreckDesk: ParsedWreckAndLedgerDesk | null | undefined,
-  custodyDesk?: ParsedFleetCustodyDesk | null,
-  trade?: TradeAnalyzerSnapshotLike | null,
-): WreckRecoveryLogisticsPlan {
-  const sites: WreckRecoverySiteSummary[] = (wreckDesk?.wreckSites ?? []).map((ws) => ({
-    wreckId: ws.wreckId,
-    siteId: ws.siteId,
-    endpointId: ws.endpointId,
-    listLotsCommand: ws.listLotsCommand,
-  }));
-  const activePoolCount = wreckDesk?.poolRows?.length ?? 0;
-  const heldReservationCount = wreckDesk?.reservations?.length ?? 0;
-  const quarantineReason = wreckDesk?.quarantineReason ?? null;
-  const quarantined = Boolean(quarantineReason);
-
-  let recommendedDestEndpointId: string | null = null;
-  if (trade?.locker?.open && trade.locker.vaultId) {
-    recommendedDestEndpointId = String(trade.locker.vaultId);
-  } else {
-    const activeVault = (custodyDesk?.vaults ?? []).find((v) => v.isActive) ?? custodyDesk?.vaults?.[0] ?? null;
-    if (activeVault?.id) recommendedDestEndpointId = activeVault.id;
-  }
-
-  let status: WreckRecoveryLogisticsStatus = "idle";
-  let statusLabel = "No Wrecks Tracked";
-  let advisoryNote = "Run @salvage/status to scan nearby wreck endpoints or check vaults for destination stowage.";
-
-  if (quarantined) {
-    status = "quarantined";
-    statusLabel = "Endpoint Quarantined";
-    advisoryNote = `Inventory endpoint is quarantined (${quarantineReason}) — resolve hold before moving pooled lots.`;
-  } else if (sites.length > 0) {
-    status = "wrecks_available";
-    statusLabel = `${sites.length} Wreck Site(s)`;
-    advisoryNote = recommendedDestEndpointId
-      ? `${sites.length} wreck endpoint(s) accessible — inspect lots and recover into vault #${recommendedDestEndpointId}.`
-      : `${sites.length} wreck endpoint(s) accessible — list vaults to choose a recovery destination endpoint.`;
-  } else if (activePoolCount > 0 || heldReservationCount > 0) {
-    status = "pools_active";
-    statusLabel = `${activePoolCount} Pool(s) · ${heldReservationCount} Res`;
-    advisoryNote = `Endpoint ledger tracks ${activePoolCount} commodity pool(s) and ${heldReservationCount} reservation(s).`;
-  }
-
-  return {
-    wreckSiteCount: sites.length,
-    activePoolCount,
-    heldReservationCount,
-    quarantined,
-    quarantineReason,
-    recommendedDestEndpointId,
-    status,
-    statusLabel,
-    advisoryNote,
-    refreshWrecksCommand: "@salvage/status",
-    refreshVaultsCommand: "@vault/list",
-    inspectDestPoolCommand: recommendedDestEndpointId ? `@inv/show ${recommendedDestEndpointId}` : null,
-    topWreckListLotsCommand: sites[0]?.listLotsCommand ?? null,
-    sites,
   };
 }
 

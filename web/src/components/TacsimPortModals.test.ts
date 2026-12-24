@@ -4437,6 +4437,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     hold(app, {
       "port.finance/my_listings": { ...list(ownListing({ id: 301, price_text: "240.00cr" })), open_listing_count: 1, max_listings: 12 },
       "port.finance/my_orders": list(ownOrder({ id: 88 }), ownOrder({ id: 89, state: "paid", contract_id: 7, expires_utc: null })),
+      "port.finance/assets": list({ object_id: "#99", object_name: "Salt Moth", kind: "ship", is_personal: true }),
     });
     app.tacsim.activeContractLines = [
       "Your hauls, posted and taken:",
@@ -4470,6 +4471,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
 
     // Visual Post Listing drawer converts credits to minor units
     await fireEvent.click(screen.getByRole("button", { name: "Post Listing" }));
+    await fireEvent.change(screen.getByLabelText("what to list"), { target: { value: "#99" } });
     vi.mocked(app.tacsim.requestPortTrade).mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Post Ask" }));
     await fireEvent.click(screen.getByRole("button", { name: "Confirm Ask" }));
@@ -6210,20 +6212,10 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     // Review B-79: Hold proceeds are net of 1% listing fee + 3% operator cut + 1% sink levy (95% of 2,470 = 2,346.50 Cr).
     expect(assistant.textContent).toContain("Hold 10t ≈ 2,346.50 Cr");
 
-    // 2. Entering bare slug "metals" keeps Post Ask disabled & shows warning; valid 16-hex lot ID submits +market/post lot#... price=24700 days=7
+    // 2. What to list is chosen from a list, and a good is no choice, so nothing can be posted yet.
     const postRow = screen.getByLabelText("post personal market listing");
-    const targetInput = within(postRow).getByLabelText("listing lot or hull ref") as HTMLInputElement;
-    const postBtn = within(postRow).getByRole("button", { name: "Post Ask" }) as HTMLButtonElement;
-    expect(targetInput.value).not.toBe("metals");
-    await fireEvent.input(targetInput, { target: { value: "metals" } });
-    expect(postBtn.disabled).toBe(true);
-    expect(screen.getByRole("alert", { name: "invalid personal post target" }).textContent).toContain("16-hex lot ID");
-
-    await fireEvent.input(targetInput, { target: { value: "lot#0123456789abcdef" } });
-    expect(postBtn.disabled).toBe(false);
-    await fireEvent.click(postBtn);
-    await fireEvent.click(postBtn);
-    expect(onCmd).toHaveBeenCalledWith("+market/post lot#0123456789abcdef price=24700 days=7");
+    expect((within(postRow).getByLabelText("what to list") as HTMLSelectElement).value).toBe("");
+    expect((within(postRow).getByRole("button", { name: "Post Ask" }) as HTMLButtonElement).disabled).toBe(true);
 
     // 3. Click Match Bid (210cr) -> Review B-79: recommends selling into bid to avoid 1% listing fee (never "Instant fill")
     await fireEvent.click(within(assistant).getByRole("button", { name: "Match Bid (210cr)" }));

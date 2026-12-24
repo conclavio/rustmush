@@ -1283,20 +1283,16 @@ function foldDeskLines(
 /** The end of a list that was cut (`emit_list` in `crates/mush-economy/src/commands.rs`). It names no list. */
 const LIST_CUT_RE = /^\((\d+) more\)$/;
 
-// Note: `@vault/list` ALWAYS contains `— owner ` whereas `@asset/list` never uses the `owner ` prefix.
-export const FLEET_VAULT_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$/i;
+// A row of a typed `@vault/list` has `— owner `, and is no asset.
 export const FLEET_ASSET_ROW_RE = /^#(\d+)\s+(.+?)\s+[—-]\s+(?!owner\s+)(.+?)\s+\[([^\]]+)\](\s+FROZEN)?$/i;
 export const FLEET_ASSET_SHOW_HEAD_RE = /^asset\s+#(\d+)\s+[—-]\s+title\s+(.+?)\s+\[([^\]]+)\]$/i;
 export const FLEET_ASSET_ASSIGNED_RE = /^assigned\s+to\s+(.+?)\s+\(([^)]*)\)$/i;
 export const FLEET_ASSET_ENC_RE = /^encumbrances:\s*(\d+)$/i;
 export const FLEET_ASSET_STOLEN_RE = /^REPORTED\s+STOLEN\s+(.+)$/i;
 export const FLEET_ASSET_MORE_RE = /^\(more\s+[—-]\s+@asset\/list\s+after=#(\d+)\)$/i;
-export const FLEET_VAULT_SHOW_HEAD_RE = /^vault\s+#(\d+)\s+"([^"]+)"\s+[—-]\s+owner\s+(.+?)\s+\[([^\]]+)\]$/i;
-export const FLEET_VAULT_BACKING_RE = /^backing\s+#(\d+)\s+\((.+)\)$/i;
-export const FLEET_VAULT_HOLDS_RE = /^holds\s+#(\d+)\s+\((.+)\)$/i;
 export const FLEET_GRANT_MORE_RE = /^More:\s+@unitgrant\/list\s+(\d+)$/i;
 export const FLEET_CUSTODY_NOTICE_RE =
-  /^(?:No assets\.|No vaults\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Deposited\b|Withdrawn\b|Vault #\d+|Asset #\d+|Created vault #\d+|unassigned|empty|\(\d+\s+more\)|contents unavailable)/i;
+  /^(?:No assets\.|No visible unit grants\.|Unit permission is (?:currently allowed|unavailable)\.|Title transferred\b|Assigned\b|Unassigned\b|Maintenance payer\b|Reported stolen\b|Written off\b|Asset #\d+|unassigned|\(\d+\s+more\))/i;
 
 export function isUnitGrantJsonLine(trimmed: string): boolean {
   return (
@@ -1313,16 +1309,12 @@ export function isFleetCustodyLine(rawLine: string): boolean {
   if (!s) return false;
   return (
     isUnitGrantJsonLine(s) ||
-    FLEET_VAULT_ROW_RE.test(s) ||
     FLEET_ASSET_ROW_RE.test(s) ||
     FLEET_ASSET_SHOW_HEAD_RE.test(s) ||
     FLEET_ASSET_ASSIGNED_RE.test(s) ||
     FLEET_ASSET_ENC_RE.test(s) ||
     FLEET_ASSET_STOLEN_RE.test(s) ||
     FLEET_ASSET_MORE_RE.test(s) ||
-    FLEET_VAULT_SHOW_HEAD_RE.test(s) ||
-    FLEET_VAULT_BACKING_RE.test(s) ||
-    FLEET_VAULT_HOLDS_RE.test(s) ||
     FLEET_GRANT_MORE_RE.test(s) ||
     FLEET_CUSTODY_NOTICE_RE.test(s)
   );
@@ -1331,16 +1323,6 @@ export function isFleetCustodyLine(rawLine: string): boolean {
 export const foldFleetCustodyLines = (prev: readonly string[], raw: string): string[] | null =>
   foldDeskLines(prev, raw, isFleetCustodyLine);
 
-export const WRECK_SITE_RE =
-  /^Wreck\s+#(\d+)\s+\(in\s+#(\d+)\):\s+endpoint\s+(\d+)\s+[—-]\s+@salvage\/recover\s+(\d+\/\d+)\/<lot>=<endpoint>$/i;
-export const WRECK_TRUNC_RE = /^\(more than \d+ recoverable sites;.*$/i;
-export const INV_SHOW_HEAD_RE = /^(?:vault#)?(\d+)\s+[—-]\s+([A-Za-z][A-Za-z0-9_\s-]{0,32})$/;
-export const INV_QUARANTINE_RE = /^QUARANTINED:\s+(.+)$/i;
-export const INV_POOL_ROW_RE = /^([A-Za-z0-9_.:-]+)\s+[—-]\s+(\d+)\s+held\s+reservation\(s\)$/i;
-export const INV_RES_HEAD_RE = /^Reservations\s+at\s+([^:]+):$/i;
-export const INV_RES_ROW_RE = /^([A-Za-z0-9_.:-]+)\s+([\d,]+)\s+[×x]\s+([0-9a-f]+)\s+[—-]\s+([A-Za-z0-9_]+)$/i;
-export const INV_CONT_SHOW_RE = /continue\s+with\s+@inv\/show\s+\d+\s+after=([^\s]+)/i;
-export const INV_CONT_RES_RE = /continue\s+with\s+@inv\/reservations\s+\d+\s+after=([^\s]+)/i;
 export const SHIP_MIND_ABOARD_RE =
   /^(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+under\s+license\s+(\d+),\s+at\s+Class\s+(I{1,3})\.?$/i;
 export const SHIP_MIND_SEALED_RE =
@@ -1355,21 +1337,12 @@ export const SHIP_MIND_NO_CORE_RE = /^The\s+(.+?)\s+carries\s+no\s+core;/i;
 export const SHIP_MIND_REFUSED_RE = /^The\s+Registry\s+(?:did|would)\s+not\s+admit\s+/i;
 export const SHIP_MIND_HOLDS_HER_RE = /^The\s+(.+?)\s+is\s+held\s+as\s+she\s+is\s+while\s+a\s+mind\s+is\s+sealed\s+aboard:/i;
 export const WRECK_LEDGER_NOTICE_RE =
-  /^(?:\(nothing to recover\)|\(nothing pooled here\)|\(none\)|Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)/i;
+  /^(?:Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)/i;
 
 export function isWreckAndLedgerLine(rawLine: string): boolean {
   const s = (rawLine ?? "").trim();
   if (!s) return false;
   return (
-    WRECK_SITE_RE.test(s) ||
-    WRECK_TRUNC_RE.test(s) ||
-    INV_SHOW_HEAD_RE.test(s) ||
-    INV_QUARANTINE_RE.test(s) ||
-    INV_POOL_ROW_RE.test(s) ||
-    INV_RES_HEAD_RE.test(s) ||
-    INV_RES_ROW_RE.test(s) ||
-    INV_CONT_SHOW_RE.test(s) ||
-    INV_CONT_RES_RE.test(s) ||
     SHIP_MIND_ABOARD_RE.test(s) ||
     SHIP_MIND_SEALED_RE.test(s) ||
     SHIP_MIND_ADMITTING_RE.test(s) ||
@@ -1986,9 +1959,7 @@ export function foldCampaignForcesAndOpsLines(
  */
 const DESK_LISTS: readonly { desk: string; command: string; rows: readonly RegExp[]; more?: RegExp }[] = [
   { desk: "fleetCustody", command: "@asset/list", rows: [FLEET_ASSET_ROW_RE, /^No assets\.$/i], more: FLEET_ASSET_MORE_RE },
-  { desk: "fleetCustody", command: "@vault/list", rows: [FLEET_VAULT_ROW_RE, /^No vaults\.$/i] },
   { desk: "fleetCustody", command: "@unitgrant/list", rows: [/^\{.*"grantee".*\}$/, /^No visible unit grants\.$/i], more: FLEET_GRANT_MORE_RE },
-  { desk: "wreckAndLedger", command: "@salvage/status", rows: [WRECK_SITE_RE, WRECK_TRUNC_RE, /^\(nothing to recover\)$/i] },
   { desk: "autonomyAndCaptives", command: "+ship/captives", rows: [AUTONOMY_CAPTIVE_ROW_RE, AUTONOMY_NO_CAPTIVES_RE] },
   { desk: "campaignForcesOps", command: "@op/list", rows: [OP_HEAD_ROW_RE, /^No operations are declared\.$/i] },
 ];

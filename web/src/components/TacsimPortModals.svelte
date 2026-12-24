@@ -18,6 +18,8 @@
   import TacsimCoopDesk from "./TacsimCoopDesk.svelte";
   import TacsimDeskCards from "./TacsimDeskCards.svelte";
   import TacsimTreasury from "./TacsimTreasury.svelte";
+  import TacsimVaults from "./TacsimVaults.svelte";
+  import ChoiceBox from "./ChoiceBox.svelte";
   import {
     charterCard,
     coopStatement,
@@ -30,6 +32,7 @@
     treasuryCards,
     treasurySums,
   } from "$lib/tacsim/treasury";
+  import { saleChoices, vaultChoices } from "$lib/tacsim/vaults";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
@@ -105,7 +108,6 @@
     PLAYER_WORD_HINT,
     VENUE_WORD_HINT,
     formatPersonalPostCommand,
-    isValidPersonalPostTarget,
     formatSailingOrderLegCommand,
     formatSalvageAskConsentCommand,
     formatSalvageAuthorizeCommand,
@@ -142,15 +144,10 @@
     formatUnitGrantIssueCommand,
     formatUnitGrantListCommand,
     formatVaultDepositCommand,
-    formatVaultListCommand,
     UNIT_GRANT_CAPABILITIES,
     type AssetStolenVisibility,
     type UnitGrantCapability,
     parseWreckAndLedgerLines,
-    formatInvReservationsCommand,
-    formatInvSalvageRecoverCommand,
-    formatInvSalvageStatusCommand,
-    formatInvShowCommand,
     formatShipMindSealCommand,
     formatShipMindStatusCommand,
     formatShipMindUnsealCommand,
@@ -329,7 +326,6 @@
     buildVoyagePreflightChecklist,
     buildWorkshopTariffAuditor,
     buildWorkshopThroughputOptimizer,
-    buildWreckRecoveryLogisticsAdvisor,
     formatMinorCreditsCompact,
     parseMiningClaimsLines,
     rankCorridorTradeOpportunities,
@@ -622,8 +618,8 @@
   let grantCapDraft = $state<UnitGrantCapability>("operate_crew");
   let grantDelegableDraft = $state<boolean>(false);
   let grantReturnOnlyDraft = $state<boolean>(false);
-  // Wave OI: Wreck Stranded-Lot Salvage, Endpoint Pool/Reservations & Ship-Mind Berth Sealing
-  let wreckLedgerOpen = $state<boolean>(false);
+  // Wave OI: Ship-Mind Berth Sealing
+  let shipMindOpen = $state<boolean>(false);
   /** A desk's lines when the player hid it. The next answer makes new lines, which show the desk again. */
   let hiddenLines = $state.raw<ReadonlySet<readonly string[]>>(new Set());
   function hideLines(lines: readonly string[]): void {
@@ -636,11 +632,6 @@
     onCmd(cmd!);
     runQuery(formatAssetShowCommand(assetId)!);
   }
-  let wreckIdDraft = $state<string>("");
-  let wreckFromEpDraft = $state<string>("");
-  let wreckLotIdDraft = $state<string>("");
-  let wreckToEpDraft = $state<string>("");
-  let invLedgerEpDraft = $state<string>("");
   let shipMindLicDraft = $state<string>("");
   let shipMindOrgDraft = $state<string>("");
   // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab & Permissions, and Ship Captives
@@ -1341,9 +1332,9 @@
   const custodyWriteoffPreviewCmd = $derived(
     formatAssetWriteoffCommand(custodyObjIdDraft, custodyDetailDraft),
   );
-  const custodyDepositPreviewCmd = $derived(
-    formatVaultDepositCommand(custodyObjIdDraft, custodyVaultIdDraft),
-  );
+  const depositChoices = $derived(vaultChoices(app.portFeeds.view(FINANCE_FEED, "vaults")));
+  const depositVault = $derived(depositChoices.rows.some((row) => row.value === custodyVaultIdDraft) ? custodyVaultIdDraft : "");
+  const custodyDepositPreviewCmd = $derived(formatVaultDepositCommand(custodyObjIdDraft, depositVault));
   const unitGrantCheckPreviewCmd = $derived(
     formatUnitGrantCheckCommand(grantUnitIdDraft, grantCapDraft, grantDelegableDraft),
   );
@@ -1355,24 +1346,6 @@
   );
   const parsedWreckAndLedger = $derived(
     parseWreckAndLedgerLines(app.tacsim.wreckAndLedgerLines ?? []),
-  );
-  const effectiveInvLedgerEndpoint = $derived(
-    invLedgerEpDraft.trim() ||
-      (app.tacsim.trade.locker?.open && app.tacsim.trade.locker.vaultId
-        ? String(app.tacsim.trade.locker.vaultId)
-        : "") ||
-      (parsedFleetCustody.vaults[0]?.id ? String(parsedFleetCustody.vaults[0].id) : ""),
-  );
-  const effectiveWreckDestEndpoint = $derived(
-    wreckToEpDraft.trim() || effectiveInvLedgerEndpoint,
-  );
-  const wreckRecoverPreviewCmd = $derived(
-    formatInvSalvageRecoverCommand(
-      wreckIdDraft,
-      wreckFromEpDraft,
-      wreckLotIdDraft,
-      effectiveWreckDestEndpoint,
-    ),
   );
   const shipMindSealPreviewCmd = $derived(
     formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, true),
@@ -1627,9 +1600,6 @@
     askFinance(...TREASURY, "coop", "credit");
     advised.send(act.command, () => {});
   }
-  const liveWreckRecovery = $derived(
-    buildWreckRecoveryLogisticsAdvisor(parsedWreckAndLedger, parsedFleetCustody, app.tacsim.trade),
-  );
   const liveHullVariantRefit = $derived(
     buildHullVariantRefitAdvisor(
       coopDrydockReadiness,
@@ -1648,9 +1618,17 @@
   );
   const parsedPilotCondition = $derived(parsePilotConditionLines(app.tacsim.pilotConditionLines ?? []));
   let coreShopOpen = $state(false);
+  // What can be listed: a list to choose from (doc 53 unit CL.54a). What went out of it is not listed any more.
+  $effect(() => (onBook && postListingOpen ? app.portFeeds.show(FINANCE_FEED, ["assets"]) : undefined));
+  const postChoices = $derived(saleChoices(app.portFeeds.view(FINANCE_FEED, "lots"), app.portFeeds.view(FINANCE_FEED, "assets")));
+  const postTarget = $derived(postChoices.rows.some((row) => row.value === postTargetDraft) ? postTargetDraft : "");
+  function choosePostTarget(target: string): void {
+    postTargetDraft = target;
+    postPricingGoodRef = lots?.find((card) => card.lot === target)?.good ?? "";
+  }
   const personalPostPreviewCmd = $derived(
     formatPersonalPostCommand(
-      postTargetDraft,
+      postTarget,
       postPriceCrDraft,
       postDaysDraft,
       postPrivateToDraft,
@@ -1667,10 +1645,7 @@
   );
   /** A hull is one piece. The size of a lot is known once the lots were read. */
   const personalPostFeeText = $derived.by(() => {
-    const target = postTargetDraft.trim().toLowerCase().replace(/^lot#/, "");
-    const pieces = target.startsWith("#")
-      ? 1
-      : (lots?.find((card) => card.lot === `lot#${target}`)?.quantity ?? undefined);
+    const pieces = postTarget.startsWith("#") ? 1 : lots?.find((card) => card.lot === postTarget)?.quantity ?? undefined;
     return pieces === undefined
       ? `${PERSONAL_LISTING_FEE_PERMILLE / 10}%, at least ${formatMinorCredits(PERSONAL_LISTING_FEE_FLOOR_MINOR)}`
       : formatMinorCredits(personalListingFeeMinor(pieces * Math.round((Number(postPriceCrDraft) || 0) * 100)));
@@ -3086,8 +3061,7 @@
       class="ghost sm"
       onclick={() => {
         postListingOpen = true;
-        postTargetDraft = lot.lot;
-        postPricingGoodRef = lot.good;
+        choosePostTarget(lot.lot);
       }}
     >
       Post Ask
@@ -3882,9 +3856,6 @@
                 class="ghost sm"
                 onclick={() => {
                   postListingOpen = !postListingOpen;
-                  if (postListingOpen && !postTargetDraft && app.tacsim.activeHullRef) {
-                    postTargetDraft = app.tacsim.activeHullRef;
-                  }
                 }}
               >
                 {postListingOpen ? "Hide Post Ask" : "Post Listing"}
@@ -3940,21 +3911,13 @@
               </div>
               {#if postListingOpen}
                 {@const postPricing = evaluatePersonalPostPricing(
-                  postPricingGoodRef || postTargetDraft,
+                  postPricingGoodRef || postTarget,
                   postPriceCrDraft,
                   app.tacsim.trade,
                   app.tacsim.trade.stowage,
                 )}
-                {@const invalidPostTarget =
-                  postTargetDraft.trim().length > 0 && !isValidPersonalPostTarget(postTargetDraft)}
                 <div class="post-listing-row" aria-label="post personal market listing">
-                  <input
-                    type="text"
-                    class="mini-input"
-                    aria-label="listing lot or hull ref"
-                    bind:value={postTargetDraft}
-                    placeholder="Lot ID (16 hex) or #Hull"
-                  />
+                  <ChoiceBox label="what to list" choices={postChoices} value={postTarget} choose={choosePostTarget} />
                   <label class="post-num-field">
                     <span class="muted">Price (cr)</span>
                     <input
@@ -4027,31 +3990,6 @@
                     />
                   </label>
                 </div>
-                {#if lots?.some((card) => card.isPersonal && card.quantity !== null)}
-                  <div class="ppa-row" aria-label="discovered vault lot chips">
-                    <span class="muted">Vault Lots:</span>
-                    {#each lots.filter((card) => card.isPersonal && card.quantity !== null) as vLot (`pick-${vLot.lot}`)}
-                      <button
-                        type="button"
-                        class="qchip"
-                        class:on={postTargetDraft.trim().toLowerCase() === vLot.lot}
-                        onclick={() => {
-                          postTargetDraft = vLot.lot;
-                          postPricingGoodRef = vLot.good;
-                        }}
-                      >
-                        {vLot.lot} ({vLot.title})
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-                {#if invalidPostTarget}
-                  <div class="ppa-row" role="alert" aria-label="invalid personal post target">
-                    <span class="muted">
-                      Enter a 16-hex lot ID (e.g. lot#0123456789abcdef) or titled #hull ref — goods names are refused by +market/post.
-                    </span>
-                  </div>
-                {/if}
                 {#if app.tacsim.trade.stowage.cargoLines.length > 0 || postPricing}
                   <div
                     class="post-pricing-assistant"
@@ -6828,11 +6766,11 @@
                 type="button"
                 class="ghost sm"
                 onclick={() => {
-                  wreckLedgerOpen = true;
+                  shipMindOpen = true;
                   runQuery(formatShipMindStatusCommand());
                 }}
               >
-                Ship Mind &amp; Wrecks
+                Ship Mind
               </button>
               <button
                 type="button"
@@ -6911,40 +6849,15 @@
               </button>
             </div>
 
-            {#if wreckLedgerOpen || (parsedWreckAndLedger.hasData && !hiddenLines.has(app.tacsim.wreckAndLedgerLines))}
-              <section class="card-section bay-panel" aria-label="ship mind berth sealing wreck salvage and vault ledger">
+            {#if shipMindOpen || (parsedWreckAndLedger.hasData && !hiddenLines.has(app.tacsim.wreckAndLedgerLines))}
+              <section class="card-section bay-panel" aria-label="ship mind berth sealing">
                 <div class="card-section-head">
-                  <h3>Ship Mind Berth, Wreck Lot Salvage &amp; Vault Ledger (+ship/mind · @salvage · @inv)</h3>
+                  <h3>Ship Mind Berth (+ship/mind)</h3>
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatShipMindStatusCommand())}>
                       Check Ship Mind
                     </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatInvSalvageStatusCommand())}>
-                      Scan Wrecks
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      disabled={formatInvShowCommand(effectiveInvLedgerEndpoint) === null}
-                      onclick={() => {
-                        const c = formatInvShowCommand(effectiveInvLedgerEndpoint);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      Pool Ledger
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      disabled={formatInvReservationsCommand(effectiveInvLedgerEndpoint) === null}
-                      onclick={() => {
-                        const c = formatInvReservationsCommand(effectiveInvLedgerEndpoint);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      Reservations
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => { wreckLedgerOpen = false; hideLines(app.tacsim.wreckAndLedgerLines); }}>Hide</button>
+                    <button type="button" class="ghost sm" onclick={() => { shipMindOpen = false; hideLines(app.tacsim.wreckAndLedgerLines); }}>Hide</button>
                   </div>
                 </div>
 
@@ -6993,104 +6906,6 @@
                     {twice.armed(formatShipMindUnsealCommand(true)) ? "Confirm Unseal" : "Unseal Mind"}
                   </button>
                 </div>
-
-                <div class="act-row" aria-label="wreck stranded lot recovery controls">
-                  <input type="text" class="mini-input" placeholder="Wreck #" bind:value={wreckIdDraft} />
-                  <input type="text" class="mini-input" placeholder="Wreck Ep #" bind:value={wreckFromEpDraft} />
-                  <input type="text" class="mini-input" placeholder="lot#<16hex>" bind:value={wreckLotIdDraft} />
-                  <input type="text" class="mini-input" placeholder="Dest Vault # (opt)" bind:value={wreckToEpDraft} />
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    class:armed={twice.armed(wreckRecoverPreviewCmd)}
-                    disabled={wreckRecoverPreviewCmd === null}
-                    title={wreckRecoverPreviewCmd ?? "Enter Wreck #, Wreck Endpoint #, Lot ID, and Destination Vault #"}
-                    onclick={() => sendTwice(wreckRecoverPreviewCmd)}
-                  >
-                    {twice.armed(wreckRecoverPreviewCmd) ? "Confirm Recover Lot" : "Recover Stranded Lot"}
-                  </button>
-                </div>
-
-                {#if parsedWreckAndLedger.wreckSites.length > 0}
-                  <div class="treasury-sublist" aria-label="recoverable wreck endpoints">
-                    {#each parsedWreckAndLedger.wreckSites as ws (ws.siteToken)}
-                      <div class="act-row">
-                        <span>
-                          <strong>Wreck #{ws.wreckId}</strong> (in #{ws.siteId}) · Endpoint #{ws.endpointId}
-                        </span>
-                        <button
-                          type="button"
-                          class="ghost sm"
-                          onclick={() => {
-                            wreckIdDraft = ws.wreckId;
-                            wreckFromEpDraft = ws.endpointId;
-                            invLedgerEpDraft = ws.endpointId;
-                          }}
-                        >
-                          Select Site
-                        </button>
-                        <button type="button" class="ghost sm" onclick={() => runQuery(ws.listLotsCommand)}>
-                          List Wreck Lots
-                        </button>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                <div class="act-row" aria-label="inventory endpoint ledger inspector">
-                  <input type="text" class="mini-input" placeholder="Vault Endpoint # (opt)" bind:value={invLedgerEpDraft} />
-                  {#if parsedWreckAndLedger.endpointHeader}
-                    <span class="muted">
-                      <strong>{parsedWreckAndLedger.endpointHeader}</strong>
-                      {#if parsedWreckAndLedger.quarantineReason}{" "}· <strong class="warn">QUARANTINED: {parsedWreckAndLedger.quarantineReason}</strong>{/if}
-                      {#if parsedWreckAndLedger.poolEmpty}{" "}· (nothing pooled){/if}
-                    </span>
-                  {/if}
-                  {#if parsedWreckAndLedger.poolNextAfter}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatInvShowCommand(effectiveInvLedgerEndpoint, parsedWreckAndLedger.poolNextAfter);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      More Pool
-                    </button>
-                  {/if}
-                  {#if parsedWreckAndLedger.reservationsNextAfter}
-                    <button
-                      type="button"
-                      class="ghost sm"
-                      onclick={() => {
-                        const c = formatInvReservationsCommand(effectiveInvLedgerEndpoint, parsedWreckAndLedger.reservationsNextAfter);
-                        if (c) runQuery(c);
-                      }}
-                    >
-                      More Reservations
-                    </button>
-                  {/if}
-                </div>
-
-                {#if parsedWreckAndLedger.poolRows.length > 0}
-                  <div class="treasury-sublist" aria-label="pooled endpoint commodities">
-                    {#each parsedWreckAndLedger.poolRows as pr, idx (idx)}
-                      <div class="act-row">
-                        <span><strong>{pr.commodity}</strong> · {pr.heldReservations} held reservation(s)</span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
-
-                {#if parsedWreckAndLedger.reservations.length > 0}
-                  <div class="treasury-sublist" aria-label="active inventory reservations">
-                    {#each parsedWreckAndLedger.reservations as rr (rr.reservationHex)}
-                      <div class="act-row">
-                        <span><strong>{rr.commodity}</strong> · {rr.amount} × {rr.reservationHex} · [{rr.state}]</span>
-                      </div>
-                    {/each}
-                  </div>
-                {/if}
               </section>
             {/if}
 
@@ -10042,7 +9857,7 @@
                       {liveFleetBayReadiness.verdictLabel}
                     </span>
                     <span class="muted">
-                      Assets {liveFleetBayReadiness.totalAssets} ({liveFleetBayReadiness.frozenAssetCount} frozen) · Vaults {liveFleetBayReadiness.activeVaultCount} · Grants {liveFleetBayReadiness.activeGrantCount} · {liveFleetBayReadiness.shipMindSummary}
+                      Assets {liveFleetBayReadiness.totalAssets} ({liveFleetBayReadiness.frozenAssetCount} frozen) · Grants {liveFleetBayReadiness.activeGrantCount} · {liveFleetBayReadiness.shipMindSummary}
                     </span>
                   </div>
                   {#if liveFleetBayReadiness.blockers.length > 0}
@@ -10294,53 +10109,6 @@
                     {/if}
                   </div>
                   <p class="muted" style="margin: 0.25rem 0 0;">{liveTreasuryLiquidity.advisoryNote}</p>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Wreck Salvage Recovery &amp; Pool Quarantine Logistics</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWreckRecovery.refreshWrecksCommand)}>
-                      Scan Wrecks
-                    </button>
-                    <button type="button" class="ghost sm" onclick={() => runQuery(liveWreckRecovery.refreshVaultsCommand)}>
-                      Vaults
-                    </button>
-                    {#if liveWreckRecovery.inspectDestPoolCommand}
-                      <button type="button" class="ghost sm" onclick={() => runQuery(liveWreckRecovery.inspectDestPoolCommand!)}>
-                        Inspect Dest #{liveWreckRecovery.recommendedDestEndpointId}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-                <div class="order-card" aria-label="wreck salvage recovery and pool quarantine advisor">
-                  <div class="order-card-head">
-                    <strong>Wreck Logistics</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveWreckRecovery.quarantined ? "warn" : liveWreckRecovery.wreckSiteCount > 0 ? "ok" : "neutral"}
-                    >
-                      {liveWreckRecovery.statusLabel}
-                    </span>
-                    <span class="muted">
-                      Pools {liveWreckRecovery.activePoolCount} · Reserves {liveWreckRecovery.heldReservationCount}
-                      {#if liveWreckRecovery.recommendedDestEndpointId}
-                        {" "}· Dest Vault #{liveWreckRecovery.recommendedDestEndpointId}
-                      {/if}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveWreckRecovery.advisoryNote}</p>
-                  {#if liveWreckRecovery.sites.length > 0}
-                    <div class="order-cards" style="margin-top: 0.35rem;">
-                      {#each liveWreckRecovery.sites as ws (`wrksite-${ws.wreckId}-${ws.endpointId}`)}
-                        <div class="act-row muted">
-                          <strong>Wreck #{ws.wreckId}</strong> (in #{ws.siteId}) · Endpoint #{ws.endpointId}
-                          <button type="button" class="buybtn sm" onclick={() => runQuery(ws.listLotsCommand)}>
-                            List Wreck Lots
-                          </button>
-                        </div>
-                      {/each}
-                    </div>
-                  {/if}
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
@@ -14818,10 +14586,11 @@
 
         <TacsimCoopDesk {app} {twice} {onCmd} bind:shipName={hullNameDraft} onRoll={rollHullName} forecast={charterForecast} />
         <TacsimTreasury {app} {twice} {onCmd} onRead={runQuery} />
-        <!-- Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer, Vaults & Hull Unit-Grants -->
-        <section class="standing-card treasury-strip" aria-label="fleet asset custody vaults and unit grants">
+        <TacsimVaults {app} {twice} {onCmd} onRead={runQuery} />
+        <!-- Wave OF: Fleet Asset Custody, Title Transfer, Upkeep Payer & Hull Unit-Grants -->
+        <section class="standing-card treasury-strip" aria-label="fleet asset custody and unit grants">
           <div class="standing-head">
-            <strong>Fleet Assets, Vault Custody &amp; Hull Unit-Grants</strong>
+            <strong>Fleet Assets &amp; Hull Unit-Grants</strong>
             <div class="act-row">
               <button type="button" class="ghost sm" onclick={() => runQuery(formatAssetListCommand())}>
                 Assets
@@ -14835,9 +14604,6 @@
                   More Assets
                 </button>
               {/if}
-              <button type="button" class="ghost sm" onclick={() => runQuery(formatVaultListCommand())}>
-                Vaults
-              </button>
               <button type="button" class="ghost sm" onclick={() => runQuery(formatUnitGrantListCommand())}>
                 Unit Grants
               </button>
@@ -14860,12 +14626,12 @@
               <span class="muted">{parsedFleetCustody.latestNotice}</span>
             {:else if !parsedFleetCustody.hasData}
               <span class="muted">
-                Query titled assets, vaults, or unit permission grants to transfer title, assign custodians, point upkeep payers, deposit/withdraw vault holdings, or issue revocable hull grants.
+                Query titled assets or unit permission grants to transfer title, assign custodians, point upkeep payers, put a thing into a vault, or issue revocable hull grants.
               </span>
             {/if}
           </div>
 
-          <div class="act-row" aria-label="asset title and vault custody composer">
+          <div class="act-row" aria-label="asset title and custody composer">
             <input type="text" class="mini-input" placeholder="Obj/Hull #" bind:value={custodyObjIdDraft} />
             <input type="text" class="mini-input" placeholder="Principal (#id / org:slug)" bind:value={custodyPrincipalDraft} />
             <input type="text" class="mini-input" placeholder="Purpose / Reason" bind:value={custodyDetailDraft} />
@@ -14875,7 +14641,7 @@
               <option value="restricted">Stolen: Restricted</option>
               <option value="covert">Stolen: Covert</option>
             </select>
-            <input type="text" class="mini-input" placeholder="Vault #" bind:value={custodyVaultIdDraft} />
+            <ChoiceBox label="vault to put it into" choices={depositChoices} value={depositVault} choose={(vault) => (custodyVaultIdDraft = vault)} />
             <button
               type="button"
               class="buybtn sm"
@@ -14928,8 +14694,12 @@
               type="button"
               class="buybtn sm"
               disabled={custodyDepositPreviewCmd === null}
-              title={custodyDepositPreviewCmd ?? "Enter Obj # and Vault #"}
-              onclick={() => custodyDepositPreviewCmd && onCmd(custodyDepositPreviewCmd)}
+              title={custodyDepositPreviewCmd ?? "Enter Obj # and choose a vault"}
+              onclick={() => {
+                if (!custodyDepositPreviewCmd) return;
+                onCmd(custodyDepositPreviewCmd);
+                askFinance("vaults");
+              }}
             >
               Deposit -> Vault
             </button>
@@ -14966,48 +14736,6 @@
                   <button type="button" class="ghost sm" onclick={() => { custodyObjIdDraft = a.id; grantUnitIdDraft = a.id; }}>Select</button>
                   <button type="button" class="ghost sm" onclick={() => runQuery(a.showCommand)}>Inspect</button>
                   <button type="button" class="ghost sm" onclick={() => onCmd(a.unassignCommand)}>Unassign</button>
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          {#if parsedFleetCustody.vaults.length > 0}
-            <div class="treasury-sublist" aria-label="custody vaults">
-              {#each parsedFleetCustody.vaults as v (v.id)}
-                <div class="act-row">
-                  <span>
-                    <strong>Vault #{v.id} {v.name}</strong> · owner {v.owner} · [{v.status}]
-                  </span>
-                  <button type="button" class="ghost sm" onclick={() => (custodyVaultIdDraft = v.id)}>Use Vault</button>
-                  <button type="button" class="ghost sm" onclick={() => runQuery(v.showCommand)}>Contents</button>
-                  {#if v.isActive}
-                    <button
-                      type="button"
-                      class="sellbtn sm"
-                      class:armed={twice.armed(v.closeCommand)}
-                      onclick={() => sendTwice(v.closeCommand)}
-                    >
-                      {twice.armed(v.closeCommand) ? "Confirm Close" : "Close"}
-                    </button>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          {#if parsedFleetCustody.vaultDetail}
-            {@const vd = parsedFleetCustody.vaultDetail}
-            <div class="treasury-sublist" aria-label="vault contents detail">
-              <div class="standing-body">
-                <strong>Vault #{vd.id} "{vd.name}"</strong> · {vd.owner} · [{vd.status}]
-                {#if vd.backingText}{" "}· Backing {vd.backingText}{/if}
-                {#if vd.isEmpty}{" "}· Empty{/if}
-              </div>
-              {#each vd.heldObjects as item (item.id)}
-                <div class="act-row">
-                  <span>Holds <strong>#{item.id}</strong> ({item.name})</span>
-                  <button type="button" class="buybtn sm" onclick={() => onCmd(item.withdrawCommand)}>Withdraw</button>
-                  <button type="button" class="ghost sm" onclick={() => onCmd(item.withdrawHereCommand)}>Withdraw Here</button>
                 </div>
               {/each}
             </div>

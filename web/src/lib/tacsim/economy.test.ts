@@ -44,14 +44,11 @@ import {
   formatUnitGrantRevokeCommand,
   formatVaultCloseCommand,
   formatVaultDepositCommand,
-  formatVaultListCommand,
-  formatVaultShowCommand,
   formatVaultWithdrawCommand,
   parseFleetCustodyLines,
   foldWreckAndLedgerLines,
   formatInvReservationsCommand,
   formatInvSalvageRecoverCommand,
-  formatInvSalvageStatusCommand,
   formatInvShowCommand,
   formatShipMindSealCommand,
   formatShipMindStatusCommand,
@@ -211,7 +208,6 @@ import {
   buildTriangleTradeLoopPlan,
   buildWorkshopTariffAuditor,
   buildWorkshopThroughputOptimizer,
-  buildWreckRecoveryLogisticsAdvisor,
   rankCorridorTradeOpportunities,
   formatCoreOfferCommand,
   formatCoreOfferWithdrawCommand,
@@ -1806,7 +1802,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     );
   });
 
-  it("Wave OF: formats fleet asset custody, vault operations, and unit grants and parses JSON grant + vault/asset replies", () => {
+  it("Wave OF: formats fleet asset custody, vault operations, and unit grants and parses JSON grant + asset replies", () => {
     expect(formatAssetListCommand({ owner: "org:house_kestrel", scope: 4, afterId: "#100" })).toBe(
       "@asset/list owner=org:house_kestrel scope=4 after=#100",
     );
@@ -1827,11 +1823,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatAssetWriteoffCommand("412", "total hull loss")).toBe("@asset/writeoff #412=total hull loss");
     expect(formatAssetWriteoffCommand("412", "   ")).toBeNull();
 
-    expect(formatVaultListCommand()).toBe("@vault/list");
-    expect(formatVaultShowCommand("7")).toBe("@vault/show #7");
     expect(formatVaultDepositCommand("#55", "#7")).toBe("@vault/deposit #55=#7");
-    expect(formatVaultWithdrawCommand("55", "7", false)).toBe("@vault/withdraw #55=#7");
-    expect(formatVaultWithdrawCommand("55", "7", true)).toBe("@vault/withdraw #55=#7 to=here");
+    expect(formatVaultWithdrawCommand("55", "7")).toBe("@vault/withdraw #55=#7");
     expect(formatVaultCloseCommand("7")).toBe("@vault/close #7");
 
     expect(formatUnitGrantListCommand()).toBe("@unitgrant/list");
@@ -1856,10 +1849,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
       "  assigned to Alice (mining charter)",
       "  encumbrances: 1",
       "  REPORTED STOLEN (public) by Alice at 1796226000 — hijacked",
-      "#7 Main Locker — owner Alice [Active]",
-      'vault #7 "Main Locker" — owner Alice [Active]',
-      "  backing #201 (Ceres Bay Locker)",
-      "  holds #55 (Core Module)",
       '{"id":19,"revision":1,"grantor":42,"grantee":{"Character":88},"capability":"maintain_refit","scope":{"Units":{"units":[412]}},"valid_from":null,"valid_until":1900000000,"delegable":true,"recovery":"return_only","parent":{"PersonalTitle":{"unit":412,"owner":42,"lineage":{"journal_seq":1,"effect_index":0}}},"status":"active"}',
       "More: @unitgrant/list 19",
       "Unit permission is currently allowed.",
@@ -1877,10 +1866,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.assetsNextAfter).toBe("412");
     expect(desk.assetDetail?.encumbranceCount).toBe(1);
     expect(desk.assetDetail?.stolenText).toContain("hijacked");
-    expect(desk.vaults).toHaveLength(1);
-    expect(desk.vaults[0]?.isActive).toBe(true);
-    expect(desk.vaultDetail?.heldObjects).toHaveLength(1);
-    expect(desk.vaultDetail?.heldObjects[0]?.withdrawHereCommand).toBe("@vault/withdraw #55=#7 to=here");
     expect(desk.unitGrants).toHaveLength(1);
     expect(desk.unitGrants[0]?.capability).toBe("maintain_refit");
     expect(desk.unitGrants[0]?.granteeLabel).toBe("#88");
@@ -1891,19 +1876,15 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(desk.permissionCheckNotice).toBe("Unit permission is currently allowed.");
   });
 
-  it("Wave OI: formats @salvage/*, @inv/show|reservations, & +ship/mind commands and parses server replies", () => {
+  it("Wave OI: formats @salvage/recover, @inv/show|reservations, & +ship/mind commands and parses what +ship/mind says", () => {
     expect(normalizeInventoryLotId("00000000000000a9")).toBe("lot#00000000000000a9");
-    expect(formatInvSalvageStatusCommand()).toBe("@salvage/status");
-    expect(formatInvSalvageStatusCommand("412")).toBe("@salvage/status #412");
     expect(formatInvSalvageRecoverCommand("#412", "#7", "00000000000000a9", "#9")).toBe(
       "@salvage/recover 412/7/lot#00000000000000a9=9",
     );
     expect(formatInvSalvageRecoverCommand("412", "7", "00000000000000a9", "7")).toBeNull();
 
     expect(formatInvShowCommand("#9")).toBe("@inv/show 9");
-    expect(formatInvShowCommand("9", "cur_abc")).toBe("@inv/show 9 after=cur_abc");
     expect(formatInvReservationsCommand("#9")).toBe("@inv/reservations 9");
-    expect(formatInvReservationsCommand("9", "cur_xyz")).toBe("@inv/reservations 9 after=cur_xyz");
 
     expect(formatShipMindStatusCommand()).toBe("+ship/mind");
     expect(formatShipMindSealCommand("21", "house_kestrel", false)).toBe(
@@ -1916,13 +1897,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatShipMindUnsealCommand(true)).toBe("+ship/mind off go");
 
     const rawLines = [
-      "Wreck #412 (in #305): endpoint 7 — @salvage/recover 412/7/<lot>=<endpoint>",
-      "vault#9 — Active",
-      "  tacsim:metals — 2 held reservation(s)",
-      "  … 64 records visited and more remain; continue with @inv/show 9 after=cur_abc",
-      "Reservations at vault#9:",
-      "  tacsim:metals 12 × 0123abcd — Held",
-      "  … 64 records visited and more remain; continue with @inv/reservations 9 after=cur_xyz",
       "Vanguard-IV is sealed aboard the M/V Kestrel under license 21, at Class II.",
     ];
     let folded: string[] = [];
@@ -1933,15 +1907,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     }
     const desk = parseWreckAndLedgerLines(folded);
     expect(desk.hasData).toBe(true);
-    expect(desk.wreckSites).toHaveLength(1);
-    expect(desk.wreckSites[0]?.listLotsCommand).toBe("@inv/lots 7");
-    expect(desk.endpointHeader).toBe("Vault #9 — Active");
-    expect(desk.poolRows).toHaveLength(1);
-    expect(desk.poolRows[0]?.heldReservations).toBe(2);
-    expect(desk.poolNextAfter).toBe("cur_abc");
-    expect(desk.reservations).toHaveLength(1);
-    expect(desk.reservations[0]?.reservationHex).toBe("0123abcd");
-    expect(desk.reservationsNextAfter).toBe("cur_xyz");
     expect(desk.shipMind.state).toBe("sealed");
     expect(desk.shipMind.refitBlocked).toBe(true);
     expect(desk.shipMind.licenseId).toBe("21");
@@ -3283,7 +3248,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const custodyDesk = parseFleetCustodyLines([
       "#77 Phoenix — player [Active]",
       "#88 Hauler B — player [Active] FROZEN",
-      "#501 Ceres Locker — owner player [Active]",
     ]);
     const bayReport = parseBayLines([
       "Phoenix (#77) stands in a workshop.",
@@ -3300,7 +3264,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const readiness = buildFleetBayReadinessAdvisor(custodyDesk, bayReport, wrkDesk, "#77");
     expect(readiness.totalAssets).toBe(2);
     expect(readiness.frozenAssetCount).toBe(1);
-    expect(readiness.activeVaultCount).toBe(1);
     expect(readiness.hullDamaged).toBe(true);
     expect(readiness.ordnanceShort).toBe(true);
     expect(readiness.shipMindSealed).toBe(true);
@@ -3419,7 +3382,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(portPlan.status).toBe("active_commitments");
   });
 
-  it("Wave PF: computes treasury free liquidity with governance priority and plans wreck recovery destination endpoints", () => {
+  it("Wave PF: computes treasury free liquidity with governance priority", () => {
     // The rows are the server's own, with what this test changes in them.
     const frame = finance as unknown as Record<string, { rows: Record<string, unknown>[] }>;
     const lists = (debt: Record<string, unknown>) => ({
@@ -3441,21 +3404,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const gone = treasurySums({ rows: [{ id: 1 }] });
     expect(gone.postedMinor).toBeNull();
     expect(buildTreasuryLiquidityAdvisor(gone, {}).advisoryNote).toContain("an unknown amount");
-
-    const wrkDesk = parseWreckAndLedgerLines([
-      "Wreck #701 (in #55): endpoint 810 — @salvage/recover 701/810/<lot>=<endpoint>",
-      "metals — 2 held reservation(s)",
-    ]);
-    const custodyDesk = parseFleetCustodyLines([
-      "#501 Ceres Vault — owner player [Active]",
-    ]);
-    const wrkPlan = buildWreckRecoveryLogisticsAdvisor(wrkDesk, custodyDesk, null);
-    expect(wrkPlan.wreckSiteCount).toBe(1);
-    expect(wrkPlan.activePoolCount).toBe(1);
-    expect(wrkPlan.recommendedDestEndpointId).toBe("501");
-    expect(wrkPlan.status).toBe("wrecks_available");
-    expect(wrkPlan.inspectDestPoolCommand).toBe("@inv/show 501");
-    expect(wrkPlan.topWreckListLotsCommand).toBe("@inv/lots 810");
   });
 
   it("reads the server's report of a sound hull as sound, and lets the yard refit her (B-034)", () => {

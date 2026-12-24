@@ -51,8 +51,8 @@ const text = (value: unknown): boolean => typeof value === "string";
 /** The number of a row as a command takes it, or null. */
 const idIn = (row: Row): number | null => (Number.isInteger(row["id"]) ? (row["id"] as number) : null);
 
-/** `the reader` or the organization that they act for. `mine` and `of` are the two ways to say it. */
-function whose(row: Row, mine: string, of: (name: string) => string = (name) => name): string {
+/** The reader or the organization that they act for. `mine` and `of` are the two ways to say it. */
+export function whose(row: Row, mine: string, of: (name: string) => string = (name) => name): string {
   if (row["is_personal"] === true) return mine;
   if (row["is_personal"] !== false) return of(UNKNOWN);
   return of(said(row["organization_name"], "an organization that is hidden from you"));

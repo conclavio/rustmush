@@ -174,8 +174,8 @@ describe("the desk that a reply feeds", () => {
     activeRoster: ["+sortie/contract", "+passage", "+passage/accept 1"],
     activeContracts: ["+haul", "+escort", "+survey", "+salvage", "+salvage/jobs"],
     salvageDesk: ["+salvage", "+salvage/forsale"],
-    fleetCustody: ["@asset", "@vault", "@unitgrant/list"],
-    wreckAndLedger: ["@salvage/status", "@inv/show 1", "@inv/reservations 1", "+ship/mind", "+bay"],
+    fleetCustody: ["@asset", "@unitgrant/list"],
+    wreckAndLedger: ["+ship/mind", "+bay"],
     autonomyAndCaptives: ["+ship", "+ship/posture", "+ship/captives", "@station/handoff", "+tv"],
     mindMarket: ["+minds", "+minds/mine", "@mind/publish"],
     stations: ["@station/show", "+stations"],
@@ -209,6 +209,8 @@ describe("the desk that a reply feeds", () => {
       "+market/accept 1", "+debts", "+debts/pay 1", "+credit", "+locker",
       "@mind/prove a VS b", "@mind/proves", "@mind/proving 4", "@mind/report 4", "@mind/cancel 4", "@mind/forget 4",
       "@formation/list", "@formation/show fm1", "@force/create lance=1", "+market/sell #412=#88", "sim history",
+      "@vault/list", "@vault/show 7", "@vault/close #7", "@vault/deposit #1=#7", "@salvage/status", "@salvage/recover 1/2/lot#3=4",
+      "@inv/show 1", "@inv/reservations 1",
       "+build", "+build/status", "+build/show 14", "+build/place shop=Hi",
     ])
       expect(classifyPendingParserFamilies(verb), verb).toEqual([]);

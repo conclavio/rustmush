@@ -280,22 +280,12 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (
     head === "@asset" ||
     head.startsWith("@asset/") ||
-    head === "@vault" ||
-    head.startsWith("@vault/") ||
     head === "@unitgrant" ||
     head.startsWith("@unitgrant/")
   ) {
     out.push("fleetCustody");
   }
-  else if (
-    head === "@salvage" ||
-    head.startsWith("@salvage/") ||
-    head === "@inv/show" ||
-    head === "@inv/reservations" ||
-    head === "+ship/mind"
-  ) {
-    out.push("wreckAndLedger");
-  }
+  else if (head === "+ship/mind") out.push("wreckAndLedger");
   else if (
     head === "+ship/posture" ||
     head === "+ship/captives" ||
@@ -414,9 +404,9 @@ export class TacsimPortStore {
   activeContractLines = $state<string[]>([]);
   /** Wave OA: Latest `+salvage` claims, legal recovery, & `+salvage/forsale` dealership lines. */
   salvageDeskLines = $state<string[]>([]);
-  /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
+  /** Wave OF: Latest `@asset` & `@unitgrant` fleet custody lines. */
   fleetCustodyLines = $state<string[]>([]);
-  /** Wave OI: Latest `@salvage/*`, `@inv/show|reservations`, & `+ship/mind` lines. */
+  /** Wave OI: Latest `+ship/mind` lines. */
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
@@ -1264,7 +1254,7 @@ export class TacsimPortStore {
     }
     const pWreckLedger = pending("wreckAndLedger");
     if (pWreckLedger) {
-      const wl = foldWreckAndLedgerLines(this.#answerStart("wreckAndLedger", this.wreckAndLedgerLines, line), line);
+      const wl = foldWreckAndLedgerLines(this.wreckAndLedgerLines, line);
       if (wl !== null) {
         this.wreckAndLedgerLines = wl;
         markConsumed(pWreckLedger);
