@@ -80,6 +80,8 @@ pub const MAX_JOURNEYS_WORKED_PER_FIRE: usize = 16;
 /// The cap on a journey's recorded anomaly diagnosis (a bound, like every other
 /// stored string in the crate).
 pub const MAX_JOURNEY_ANOMALY_BYTES: usize = 240;
+/// What stands in an anomaly between why the journey stopped and what to do about it.
+const RECOMMENDED: &str = ". Recommended: ";
 /// How many carrier journeys one world may hold at once — the census §7 never
 /// declared (E7 cut 6 fold, B8), in the `MAX_STATION_FALLBACKS` shape: the
 /// `cjourney:` key space and the tick's per-fire walk are both bounded by it,
@@ -495,6 +497,16 @@ impl CarrierJourney {
     #[must_use]
     pub fn anomaly(&self) -> Option<&str> {
         self.anomaly.as_deref()
+    }
+
+    /// Why the journey stopped, for whoever reads of the ship: the start of its [`Self::anomaly`]. The
+    /// commands of staff that follow it there are left out, and so is an error in brackets, which names
+    /// objects and commands of its own.
+    #[must_use]
+    pub fn stopped_reason(&self) -> Option<&str> {
+        let anomaly = self.anomaly()?;
+        let (why, _) = anomaly.split_once(RECOMMENDED).unwrap_or((anomaly, ""));
+        Some(why.split_once(" (").map_or(why, |(why, _)| why))
     }
 
     /// The root placement revision this record's arrival was applied at.
@@ -1760,7 +1772,7 @@ fn fail(ctx: &mut Ctx<'_>, journey: CarrierJourney, why: &str) -> Step {
     // so it goes first, and the two staff commands stay for the **hull**, which is
     // still theirs to place.
     stopped.anomaly = Some(bounded_anomaly(format!(
-        "{why}. Recommended: its custodian recovers the cargo with @salvage/status then \
+        "{why}{RECOMMENDED}its custodian recovers the cargo with @salvage/status then \
          @salvage/recover; staff place the hull with @journey/divert #{} =<route id> <place>… \
          (or @spatial/place/domain #{} =<domain>).",
         root.0, root.0
@@ -2161,6 +2173,36 @@ mod tests {
             None,
         )
         .expect("a coherent journey")
+    }
+
+    #[test]
+    fn a_stopped_journey_says_why_without_the_commands_of_staff() {
+        let stopped = |anomaly: Option<String>| CarrierJourney {
+            anomaly,
+            ..journey(1, JourneyState::Failed)
+        };
+        let advice = "its custodian recovers the cargo; staff place the hull with @journey/divert";
+        for (why, reason) in [
+            ("the hull is adrift", "the hull is adrift"),
+            (
+                "the carrier could not be placed (#7 is en route; @route/abort it)",
+                "the carrier could not be placed",
+            ),
+        ] {
+            let journey = stopped(Some(format!("{why}{RECOMMENDED}{advice}")));
+            assert_eq!(journey.stopped_reason(), Some(reason));
+        }
+        // An error can fill the note, so that its end is cut off.
+        let long = format!(
+            "the carrier could not be placed (@route/abort {}",
+            "x".repeat(300)
+        );
+        let journey = stopped(Some(bounded_anomaly(long)));
+        assert_eq!(
+            journey.stopped_reason(),
+            Some("the carrier could not be placed")
+        );
+        assert_eq!(stopped(None).stopped_reason(), None);
     }
 
     /// The leg cursor IS the idempotency key: boundaries are absolute WorldIc

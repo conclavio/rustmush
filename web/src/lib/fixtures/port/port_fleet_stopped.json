@@ -1,0 +1,113 @@
+{
+  "aboard_docked_port_name": null,
+  "active_hull_id": "#412",
+  "commanded_hull_id": "#412",
+  "enabled": true,
+  "hull_refused_text": null,
+  "hulls": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "aboard": false,
+        "berth_arrears": {
+          "debts": [],
+          "total_minor": 0,
+          "total_text": "0.00cr"
+        },
+        "berth_state": "elsewhere",
+        "board_blocked_text": "You are already aboard.",
+        "can_board": false,
+        "can_leave": false,
+        "can_order": false,
+        "can_seal": false,
+        "can_undock": false,
+        "can_unseal": false,
+        "class": "Dray",
+        "damage_summary": "Damage: drive destroyed, hull 250/600.",
+        "hull_id": "#412",
+        "hull_name": "Salt Moth",
+        "is_active": true,
+        "is_commanded": true,
+        "leave_blocked_text": "The Salt Moth is not at a berth; the lock stays sealed.",
+        "mark": "FPC-D-0401",
+        "may_set_posture": false,
+        "may_trade_hold": true,
+        "mind": {
+          "holds_hull": false,
+          "license_id": null,
+          "name": null,
+          "record_unreadable": false,
+          "state": "none"
+        },
+        "order_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
+        "orders_plan": null,
+        "port": null,
+        "port_name": null,
+        "posture": "return",
+        "seal_blocked_text": "A mind is sealed aboard the Salt Moth at her berth in a port, before she undocks.",
+        "set_posture_blocked_text": "A posture is an order to a ship in the world. Set The Salt Moth's from aboard her.",
+        "standing": "charter",
+        "status_line": "Salt Moth (Dray): not at a berth.",
+        "undock_blocked_text": "You undock from aboard the Salt Moth.",
+        "unit": "tacsim.unit.dray",
+        "unseal_blocked_text": "The Salt Moth has no mind sealed aboard to unseal.",
+        "venue": null,
+        "voyage": {
+          "departed": {
+            "burn_t": 52,
+            "crew_days": 5,
+            "depart_ic": 372,
+            "from": {
+              "port": "ceres_port",
+              "port_name": "Ceres Freeport",
+              "venue": "ceres"
+            },
+            "pilot_id": "#876",
+            "seq": 1,
+            "to": {
+              "port": "stickney_port",
+              "port_name": "Stickney Yards",
+              "venue": "stickney"
+            }
+          },
+          "last_seq": 1,
+          "legs": [
+            {
+              "due_ic": null,
+              "ic_secs": 72927,
+              "is_done": true,
+              "to_name": "Kirkwood"
+            },
+            {
+              "due_ic": null,
+              "ic_secs": 284926,
+              "is_done": false,
+              "to_name": "Stickney Yards"
+            }
+          ],
+          "passage": null,
+          "pending": null,
+          "record_unreadable": false,
+          "stopped_text": "carrier hull disabled into an open-epoch derelict"
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  },
+  "no_ship_text": null,
+  "now_ic": 155172,
+  "now_utc": 415,
+  "params": {
+    "sections": [
+      "hulls"
+    ]
+  },
+  "port": null,
+  "port_name": null,
+  "schema": {
+    "id": "port.fleet",
+    "version": 1
+  },
+  "venue": null
+}

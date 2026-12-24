@@ -82,7 +82,9 @@
         "can_board": false,
         "can_leave": false,
         "can_order": false,
+        "can_seal": false,
         "can_undock": false,
+        "can_unseal": false,
         "class": "Dray",
         "damage_summary": null,
         "hull_id": "#3",
@@ -93,6 +95,13 @@
         "mark": "SYN-01",
         "may_set_posture": false,
         "may_trade_hold": true,
+        "mind": {
+          "holds_hull": true,
+          "license_id": 7,
+          "name": null,
+          "record_unreadable": false,
+          "state": "admitting"
+        },
         "order_blocked_text": "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.",
         "orders_plan": {
           "author_id": "#2",
@@ -372,18 +381,22 @@
         "port": null,
         "port_name": null,
         "posture": "return",
+        "seal_blocked_text": "A mind is already sealed aboard the Salt Moth; +ship/mind off unseals it at her berth.",
         "set_posture_blocked_text": "A posture is an order to a unit in the world. It is not given from an OOC room.",
         "standing": "title",
         "status_line": "Salt Moth (Dray): not at a berth.",
         "undock_blocked_text": "You undock from aboard the Salt Moth.",
         "unit": "tacsim.unit.dray",
+        "unseal_blocked_text": "A mind is sealed aboard the Salt Moth at her berth in a port, before she undocks.",
         "venue": null,
         "voyage": {
           "departed": null,
           "last_seq": 0,
+          "legs": [],
           "passage": null,
           "pending": null,
-          "record_unreadable": false
+          "record_unreadable": false,
+          "stopped_text": null
         }
       }
     ],

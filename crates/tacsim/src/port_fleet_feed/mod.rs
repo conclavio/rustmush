@@ -404,6 +404,16 @@ mod tests {
                 "+ship/order resume",
             ),
             (
+                &row["can_seal"],
+                &row["seal_blocked_text"],
+                "+ship/mind filed:1 go",
+            ),
+            (
+                &row["can_unseal"],
+                &row["unseal_blocked_text"],
+                "+ship/mind off go",
+            ),
+            (
                 &status["can_extract"],
                 &status["extract_blocked_text"],
                 "+sortie/extract",
@@ -415,6 +425,9 @@ mod tests {
             check!(answer.contains(text), "{line}: {answer}, not {text}");
         }
         check!(said(&mut tw, alice, "+ship").contains("Salt Moth"));
+        // Nor does a captive read of the mind aboard, as the command has it.
+        check!(free["hulls"]["rows"][1]["mind"].is_object());
+        check_eq!(row["mind"], Value::Null);
 
         // Past the bound it opens, and once asked for it is on its way.
         crew::hold_for_tests(tw.world_mut(), crew_record(alice, taken(now - bound)));
@@ -448,10 +461,12 @@ mod tests {
     }
 
     /// **B-557**: the sample of what the other two fleet samples have no example of: a plan that is
-    /// held, with a step of each kind, and a crew member who is not at liberty.
+    /// held, with a step of each kind, a crew member who is not at liberty, and a mind on its way aboard.
     #[test]
     fn the_held_sample_matches_the_live_frame() -> TestResult {
         use crate::field::crew::Extraction;
+        use crate::port::epoch::{EpochKey, ShipEpochRecord};
+        use crate::surface::excursion::ClaimCursor;
 
         let mut tw = wired_world();
         port_map_at_ceres(&mut tw)?;
@@ -612,6 +627,15 @@ mod tests {
         let mut index = passenger::store::BookingIndex::default();
         index.current.insert(npc.0, 12);
         test_rig::commit(&mut tw, &families.passenger_index, &0, index)?;
+        let mut epochs = ShipEpochRecord::fresh(hull);
+        epochs.claim = Some(Box::new(ClaimCursor::Opening {
+            operator: alice,
+            licence: 7,
+            org: None,
+            launch_ic: 400,
+            tries: 0,
+        }));
+        test_rig::commit(&mut tw, &families.epochs, &EpochKey(hull), epochs)?;
         let args = json!({ "include_completed_passengers": true });
         let frame = test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args).ok_or("answers")?;
         check_eq!(name_faults(&frame), Vec::<String>::new());
@@ -624,6 +648,7 @@ mod tests {
             &frame,
             &[
                 "/hulls/rows/0/berth_arrears/debts",
+                "/hulls/rows/0/mind/license_id",
                 "/hulls/rows/0/orders_plan/hold",
                 "/hulls/rows/0/orders_plan/recent_log/rows",
                 "/crew_status/location",
