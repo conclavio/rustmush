@@ -9,6 +9,9 @@ a command: `port.industry`, `port.finance`, `port.fleet`, `port.operations`, `po
 `party` follows the same rules. It sends the parties that a player is in and the invitations they
 hold, and [its own section](#parties) has the rest. The code is `crates/mush-party/src/panel.rs`.
 
+`campaign` follows them too. It sends the declared operations that a player may know of, and [its own
+section](#declared-operations) has the rest. The code is `crates/mush-campaign/src/panel.rs`.
+
 **A sample of each feed** is in `web/src/lib/fixtures/port/`: `port_industry.json`,
 `port_finance.json`, `port_fleet.json`, `port_operations.json` and `port_network.json`. Each is the
 engine's answer to a request for every section, by a captain with real business: a work order, a
@@ -45,6 +48,11 @@ it is about:
 `party.json` beside them is the sample of `party`, by somebody who leads one party, is in a locked
 one, and holds two invitations. `the_clients_sample_matches_the_live_frame` in
 `crates/mush-party/tests/e6a_party.rs` holds it to the server in the same way.
+
+`campaign.json` is the sample of `campaign`, by somebody who declared three operations: one still open
+with a term of each kind, one that is activated and one that is being settled. They read the plan of a
+fourth, whose declarer named them as a side, and the notice of two more. Its test has the same name, in
+`crates/mush-campaign/tests/e7c9.rs`.
 
 `port_trade.json` is the sample of [`port.trade`](#porttrade), and answers a request that names no section, which
 this older feed answers whole. A test in `crates/tacsim/tests/domain_economy/coop.rs` holds it to the server.
@@ -120,6 +128,7 @@ here.
 | `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances`, `law_receipts` |
 | `port.jobs` | `board`, `work`, `crew_for_hire`, `crew` |
 | `party` | `parties`, `invitations` |
+| `campaign` | `operations` |
 
 Every other parameter changes only the sections named here. The other sections stay as they are.
 
@@ -168,7 +177,7 @@ which sections changed for this player:
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
 The header of an answer carries `revisions` too, with the number of each section in it. The answers
-of the port feeds have `started_utc` as well, and those of `party` do not. They were read together
+of the port feeds and of `campaign` have `started_utc` as well, and those of `party` do not. They were read together
 with the data. These sections have a number:
 
 | Section | Its number goes up when |
@@ -195,6 +204,7 @@ with the data. These sections have a number:
 | `port.jobs/crew` | Somebody is hired or leaves, or a wage begins, falls behind for the first time, or is paid again. It is told to the employer. A hire who moves is not told, nor a further day unpaid |
 | `party/parties` | A party that the player is in changes in any way, or they join, leave or lose one |
 | `party/invitations` | An invitation of theirs comes or goes, its party gets another leader, or it fills up. Also when they join or leave a party, because that can change what they may accept |
+| `campaign/operations` | The player's own row of an operation reads differently after a write: it is declared, its terms, its units or its `state` change, or a part of it is settled. Of a notice only its times and its declarer are in the row, so nothing tells that the operation has begun or ended. Not told are a public operation in which the player has no part, that an old one left the list, and what `can_activate` asks of the account |
 
 Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
 player's money, their license, or where their ship is.
@@ -273,7 +283,8 @@ A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
 is aboard, whichever that is. `party` has neither `started_utc` nor the four keys that name a
-port, and it adds `can_create`.
+port, and it adds `can_create`. `campaign` does not name a port either, and adds
+[`can_declare`, `live_count` and `max_live`](#declared-operations).
 `hull_refused_text` is null, or a line that says why `hulls` has no row for
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
 not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
@@ -656,6 +667,64 @@ several.
 | A row of `invitations` | `can_accept` | `+party/accept <id>` |
 | | `can_decline` | `+party/decline <id>` |
 
+## Declared operations
+
+These rules are for `campaign`. `operations` has a row for each operation that `@op/list` shows the
+player, those that are over too. Staff read all of them, theirs first.
+
+- **`lens` says how much of it the player may read.** With `"notice"` the row has its `id`, `opens_ic`,
+  `closes_ic` and `notice_ic`, and with `"plan"` all that `@op/full` prints. The plan is for the
+  declarer, the sides that they name, and whoever commands a unit in it.
+- **A notice does not say who declared the operation,** unless it is public or its terms say so.
+  `declarer` is null then. Say that the declarer is not disclosed. It does not say either whether the
+  operation has begun, was called off or is over, so do not show it as running: every key of the plan is
+  null, and the times are all there is.
+- **`state`** is `"declared"`, `"activated"` (the notice runs), `"running"` (the window is open),
+  `"resolving"`, `"resolved"` or `"aborted"`. While it is `"resolving"`, `pending_count` is what is still
+  outstanding. An operation that has stopped has `paused_text`, and staff know of it.
+- **`bond_state`** is `"none"`, `"not_placed"` before the activation, or `"reserved"` from then on. It stays
+  `"reserved"` when the operation is over and the money has gone back or been paid.
+- **`units`** are those that the player commands. `unit_count` counts the others too, and nobody is told
+  which they are.
+- **`terms`** is for whoever may set them, the declarer and staff, and null for everybody else.
+
+| Key of `terms` | Value |
+| --- | --- |
+| `objective_kind`, `visibility` | The word that `@op/terms <id>/objective.kind=` and `/visibility=` take. The words of the objective are `objective` in the row, and the targets `legal_targets` |
+| `notice_ic_hours`, `window_ic_hours` | Whole IC hours, as `/notice=` and `/window=` take them |
+| `defenders` | Who may defend, and reads the notice unless `visibility` is `"covert"` |
+| `other_readers` | Who reads the notice and is no defender any more. `/visibility=audience` makes the list anew |
+| `sides` | `{ "name": "ally", "principal": … }`. Each side reads the plan |
+| `stakes` | `{ "kind": "front", "region_id": 7, "control": "orbit" }`, or `{ "kind": "outcome", "contract_id": 3, "outcome": "success" }` |
+| `bond` | Null, or the account, the amount, and who gets it if the operation fails, with their account. `forfeit_to` is null when it always comes back. `hold_id` is the reservation while the money is held |
+
+A name in `terms` is null when the player could not learn it otherwise: that of a hidden organization, or
+of a thing that they do not command.
+
+**To activate an operation reserves its bond.** So let the second press name the operation, `amount_text`
+and `forfeit_to`. To drop one costs nothing, but it cannot be taken back. To concede one pays the bond to
+`forfeit_to`.
+
+`objective`, `legal_targets`, the `name` of a side and the words of a stake are the declarer's own, as
+[`player_text`](#money-and-text) is.
+
+| Object | Flag | The command |
+| --- | --- | --- |
+| The header | `can_declare` | `@op/declare <objective>` |
+| A row | `can_amend` | `@op/terms <id>/<field>=<value>` |
+| | `can_activate` | `@op/activate <id>` |
+| | `can_join` | `@op/join <id>=#<unit>`, for a unit of the player's own that is in no operation |
+| | `can_withdraw` | `@op/withdraw <id>=#<unit>`, for any of `units`. A declarer may take out any unit that is in it |
+| | `can_concede` | `@op/resolve <id>=failure` |
+| | `can_drop` | `@op/resolve <id>=abort`. For the declarer only before the activation, for staff until it is over |
+
+Each has its reason beside it, by [the rule for all of them](#what-the-player-may-do). `live_count` in the
+header is how many operations of the player's are not over, and `max_live` how many there may be, null for
+staff. One that they dropped counts until it is settled, within a minute or two. `can_activate` asks the
+account for the money. It does not know of an approval that the account's own rule asks for, because the
+command itself files that request. How often a player may declare in an hour runs out by the clock, and no
+hint says so.
+
 ## Null, absent and unreadable
 
 - **`null` means "not for you" or "does not apply".** The feed does not say which of the two.
@@ -709,6 +778,7 @@ starts and logs each one, or can no longer tell whose they are:
 - `port.network`: a faction, a membership, a stance, who holds a region, a relay link, an order or
   report, and all the `law_receipts` of a player.
 - `party`: a party, with its invitations.
+- `campaign`: an operation.
 - In every feed, a port whose own map does not read, with the ships and rooms that are listed in it.
 
 ## What the player may do
@@ -716,7 +786,8 @@ starts and logs each one, or can no longer tell whose they are:
 Each of these flags is the answer of the command's own check. When it is false, the text beside it is
 the reason, in the words of the command. Where the table names no feed it is `port.industry`.
 [The bay](#the-bay), [`port.operations`](#rigs-billets-claims-and-the-license),
-[`port.jobs`](#jobs-and-crew) and [`party`](#parties) have a table of their own each:
+[`port.jobs`](#jobs-and-crew), [`party`](#parties) and [`campaign`](#declared-operations) have a table
+of their own each:
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
@@ -924,8 +995,8 @@ view of another port's board.
 A field whose name is `id` or ends in `_id` holds an id, or null. The name before `_id` says of what.
 
 - **A game object** (a person, ship, room or facility) is a string with a number sign: `"#901"`.
-- **A numbered record** (a contract, account, work order, booking, ticket, organization, faction, region
-  or party) is a JSON number: `901`.
+- **A numbered record** (a contract, account, work order, booking, ticket, organization, faction, region,
+  party or operation) is a JSON number: `901`.
 - **A lot of goods** is a word, `"lot#00000000000025e8"`, which the commands take as it is. A JSON number
   cannot hold every lot's number. Its field is `lot`.
 - **A code from the game's content** (a good, recipe, site, relay link or ship design) is a word:
@@ -968,7 +1039,7 @@ seconds is meant where nothing else is said.
 | --- | --- |
 | `_ic`, `_utc` | A moment on that clock |
 | `_ic_secs`, `_utc_secs` | A length of time on that clock |
-| `_ic_days` | A length in IC days |
+| `_ic_days`, `_ic_hours` | A length in IC days or hours |
 | `_field_ms` | Milliseconds of one field operation's own clock |
 
 `crew_days` is an amount of provisions and not a time. `daily_utc_secs`, in a sailing plan's step, is
@@ -1055,6 +1126,7 @@ cap is cut only when the frame is too large.
 | `work` | none | Hauls, escorts, surveys, retrievals; then the oldest |
 | `crew_for_hire`, `crew` | none | By the number of the person |
 | `party` `parties`, `invitations` | 20 | Lowest number of the party |
+| `campaign` `operations` | none | Own, then with the plan, then notices; those that are over last, a notice when its window has closed; then newest |
 
 ## A frame that is too large
 
