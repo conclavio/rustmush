@@ -1579,7 +1579,10 @@ export class TacsimPortStore {
       this.#hasHydratedTrade = true;
     }
     if (frame !== null && "ship" in frame) this.#hasReadHold = true;
-    this.#followShip(prevTrade.hullDocked, true);
+    // The other answers, of her hold for one, leave the view where the player has it.
+    if (updated.hullDocked !== prevTrade.hullDocked || (updated.voyage === null) !== (prevTrade.voyage === null)) {
+      this.#followShip(prevTrade.hullDocked, true);
+    }
   }
 
   observeSpaceCockpit(data: unknown): void {

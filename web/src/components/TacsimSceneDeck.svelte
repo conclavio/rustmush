@@ -359,6 +359,7 @@
         departureStartedAtMs: app.tacsim.departureStartedAtMs,
         destination: activeVoyage?.destination ?? null,
         progress01: passage01,
+        burning: onPassage || app.tacsim.spaceFire.thrustPermille > 5,
       },
     });
   });
@@ -5424,7 +5425,7 @@
                     type="button"
                     class="ot-battle-btn"
                     aria-label="switch to bridge combat visor"
-                    onclick={() => (app.tacsim.orbitalCruiseView = false)}
+                    onclick={() => app.tacsim.setOrbitalCruiseView(false)}
                   >
                     Bridge Visor
                   </button>
@@ -5455,7 +5456,7 @@
                     type="button"
                     class="ot-battle-btn"
                     aria-label="switch to bridge combat visor"
-                    onclick={() => (app.tacsim.orbitalCruiseView = false)}
+                    onclick={() => app.tacsim.setOrbitalCruiseView(false)}
                   >
                     {cruiseNonThreatLock ? "Bridge Visor" : "Battle Stations"}
                   </button>

@@ -119,6 +119,18 @@ describe("a voyage without a line of text", () => {
     expect(tacsim.recentArrivalPort).toBe("Stickney Yards");
   });
 
+  it("leaves the view where the player has it, until her voyage changes", async () => {
+    const { tacsim, says } = await aboard(shipOf("on the first leg"), PORTLESS);
+    tacsim.sitAtBridgeHelm();
+    tacsim.standFromBridgeHelm();
+    await says({ ...shipOf("on the first leg"), sales: 1 });
+    await says(shipOf("on the second leg"));
+    expect(tacsim.orbitalCruiseView).toBe(false);
+    await says({ ...shipOf("stopped on the way"), hull_id: "#411" });
+    await says(shipOf("on the second leg"));
+    expect(tacsim.orbitalCruiseView).toBe(true);
+  });
+
   it("makes no departure of a ship that staff take from her berth", async () => {
     const { tacsim, says, line } = await aboard(shipOf("docked"));
     await says({ ...shipOf("stopped on the way"), hull_id: "#411" });

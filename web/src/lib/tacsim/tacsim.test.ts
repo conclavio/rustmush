@@ -4652,7 +4652,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5, burning: true },
     });
     intern.stepOrbitalTransit(0.05);
     expect(intern.orbitalApproachStationGroup?.visible).toBe(false);
@@ -4670,7 +4670,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.91 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.91, burning: true },
     });
     intern.stepOrbitalTransit(0.05);
     expect(intern.orbitalApproachStationGroup?.visible).toBe(true);
@@ -4690,7 +4690,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.99 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.99, burning: true },
     });
     intern.stepOrbitalTransit(0.05);
     const zAt99 = intern.orbitalApproachStationGroup!.position.z;
@@ -5366,7 +5366,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.25 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.25, burning: true },
     });
     expect(stage.orbitalTransitPhase).toBe("accel");
     expect(stage.orbitalShipYawDeg).toBe(0);
@@ -5384,7 +5384,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.5, burning: true },
     });
     expect(stage.orbitalTransitPhase).toBe("flip");
     expect(stage.orbitalShipYawDeg).toBeCloseTo(90, 1);
@@ -5402,7 +5402,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
       actorComposing: {},
       stowageCargoKg: 0,
       holotankData: null,
-      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.72 },
+      orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney Yards", progress01: 0.72, burning: true },
     });
     expect(stage.orbitalTransitPhase).toBe("brake");
     expect(stage.orbitalShipYawDeg).toBe(180);
@@ -13973,6 +13973,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         docked: false,
       },
     } as unknown as RoomView);
+    app.tacsim.observePortTrade({ enabled: true, ship: { hull_id: "#77", docked: false, berth_state: "elsewhere", voyage: null } });
     app.tacsim.sitAtBridgeHelm();
     app.tacsim.orbitalCruiseView = true;
     app.picture.spaceHolotankData = {
@@ -14008,6 +14009,19 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     expect(switchBtn.textContent?.trim()).toBe("Bridge Visor");
     await fireEvent.click(switchBtn);
     await tick();
+    expect(app.tacsim.orbitalCruiseView).toBe(false);
+    // The press is a choice, and an answer about her voyage leaves it alone.
+    app.tacsim.standFromBridgeHelm();
+    app.tacsim.observePortTrade({
+      enabled: true,
+      ship: {
+        hull_id: "#77",
+        docked: false,
+        berth_state: "under_way",
+        voyage: { status: "under_way", destination: "Stickney Yards", leg: 1, legs: 1, progress_permille: 100 },
+      },
+    });
+    expect(app.tacsim.trade.voyage?.destination).toBe("Stickney Yards");
     expect(app.tacsim.orbitalCruiseView).toBe(false);
 
     deck.unmount();
@@ -15152,7 +15166,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         holotankData: holo,
         holotankHullWrecked: true,
         holotankDockingActive: false,
-        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4 },
+        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4, burning: true },
       });
       expect(stageInternal.holotankStatusBanner?.lastText).toContain("[Hull Wrecked]");
       expect(stageInternal.holotankStatusBanner?.lastText).not.toContain("[PDC Alert]");
@@ -15576,7 +15590,7 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
         holotankData: holo,
         holotankHullWrecked: false,
         holotankDockingActive: true,
-        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4 },
+        orbitalMode: { active: true, departureStartedAtMs: null, destination: "Stickney", progress01: 0.4, burning: true },
       });
       expect(stageInternal.holotankContactsGroup?.children.length).toBe(baseCount);
       const dockTether = stageInternal.holotankContactsGroup?.children.find(
