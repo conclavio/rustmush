@@ -421,6 +421,8 @@ async fn stances_story(at: &Stand) {
         !held && seen == [Relation::Hostile],
         "the clear holds Basin Hostile: {seen:?}"
     );
+    // What the players were told of up to here, of their ships and goods too.
+    let _ = hints(&mut rig.tw);
     let said = mark(
         &mut rig,
         a,
