@@ -1569,11 +1569,14 @@ fn install_half(ctx: &mut Ctx<'_>, mut f: Foundry) -> Result<(), String> {
 }
 /// **The halves that stand installed in `actor`'s room and that `look` at their mounts shows them**, each with the
 /// order of its pair, by number. Where the other half of one is, and whether it is up, is for no reader of this.
+/// The Concord Fleet's own pair is left out: the Postmaster consented to it, so it is no private pair to discover.
 pub(crate) fn halves_here(ctx: &impl Reads, actor: ObjId) -> Vec<(ObjId, u64)> {
     let w = ctx.world();
     let here = w.get(actor).and_then(|o| o.location);
+    let fleets = crate::relay_mobile::current(w).and_then(|p| p.refit);
     let machines = current(w).into_iter().flat_map(|f| &f.machines);
     let mut found: Vec<(ObjId, u64)> = machines
+        .filter(|(order, _)| Some(**order) != fleets)
         .flat_map(|(order, m)| {
             let mounts = m.halves.into_iter().zip(m.installed);
             mounts.filter_map(|(half, mount)| Some((half, mount?, *order)))

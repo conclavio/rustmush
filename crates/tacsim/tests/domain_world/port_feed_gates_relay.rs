@@ -439,6 +439,25 @@ fn port_feed_gates_match_the_commands() {
     assert_eq!(hers, none);
     story.take(official, &refit);
 
+    // Her own pair is no private pair: nobody is offered to discover either half, and nobody can.
+    let Machines {
+        halves, installed, ..
+    } = story.machines(order);
+    let nothing = ObjId(rig_world(&story).next_id() + 40);
+    for (half, mount) in halves.into_iter().zip(installed) {
+        let at = mount.and_then(|mount| rig_world(&story).get(mount)?.location);
+        story.go(stranger, at.expect("it is mounted"));
+        assert_eq!(
+            story.agree(stranger)["relay_foundry"]["mounts_here"]["total"],
+            0
+        );
+        let [hers, none] =
+            [half, nothing].map(|half| story.say(stranger, &format!("+relaypair/discover {half}")));
+        assert_eq!(hers, none);
+    }
+    assert_eq!(story.machines(order).discovery, None);
+    story.go(stranger, luna);
+
     story.take(official, "+relayfleet/fund");
     let payments = |frame: &Value| frame["relay_fleet"]["payments"]["next_ic"].clone();
     assert!(payments(&story.agree(official)).is_i64());

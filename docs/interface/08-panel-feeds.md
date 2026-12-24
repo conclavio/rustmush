@@ -862,7 +862,7 @@ a pair for the Concord Fleet.
 - **`mounts_here`** are the halves that stand installed in the player's room, whoever's they are, when `look` at the
   mount shows them the half. A row does not say whose it is, where the other half stands or whether the pair
   works, so do not guess at it on the screen. `can_discover` does not say either that the pair may not be complete:
-  `+relaypair/discover` says it to somebody who tries.
+  `+relaypair/discover` says it to somebody who tries. The Concord Fleet's own pair is no private pair, and has no row.
 - **One answer for every wrong number.** `+relaypair` says the same of a number that is no half and of a half that is
   somebody else's.
 - **`relay_fleet`** is null when there is no such program. How far it is goes to everybody, as with `+relayfleet`.
