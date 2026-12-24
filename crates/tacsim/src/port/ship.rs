@@ -1844,6 +1844,13 @@ pub(crate) fn gallery_names(
     })
 }
 
+/// The port whose berth gallery `room` is.
+pub(crate) fn gallery_port(store: &TacsimStore, room: ObjId) -> Option<&PortMap> {
+    store
+        .port_maps()
+        .find(|map| map.presentation == Some(room.0))
+}
+
 /// Structured berth gallery roster (`docked_hulls` and actor charter summary)
 /// when `room` is a port presentation gallery (`None` elsewhere). Served over
 /// pulled `port.trade` rather than `RoomView.ambient` so `ambient` stays scalar
@@ -1854,7 +1861,7 @@ pub(crate) fn berth_gallery_json(
     looker: ObjId,
     room: ObjId,
 ) -> Option<serde_json::Value> {
-    let map = store.port_maps().find(|m| m.presentation == Some(room.0))?;
+    let map = gallery_port(store, room)?;
     let resolved_own = resolve_actor_hull(w, looker, Some(room), None);
     let own_hull_id = resolved_own.map(|r| r.hull);
     let docked = docked_hulls_at_gallery(w, looker, room, own_hull_id);

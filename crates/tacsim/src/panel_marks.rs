@@ -26,7 +26,7 @@ use crate::client_sync::resolve_actor_venue;
 use crate::port::credit::own_account;
 use crate::port::locker::{Locker, locker_of};
 use crate::port::market::governed_hold;
-use crate::port::ship::{Berth, Sails, berth_of, gallery_names};
+use crate::port::ship::{Berth, Sails, berth_of, gallery_names, gallery_port};
 use crate::port::voyage::Voyage;
 use crate::store::TacsimStore;
 
@@ -131,8 +131,8 @@ pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
 /// of an organization flies its ship, she is in no other's list, so the record decides who reads her:
 /// those who did are told, and those who do.
 ///
-/// A new departure in it says that she left a berth. A clearance alone changes nothing that the
-/// gallery shows, except to those there whose ship she was or now is.
+/// A new departure in it says that she left a berth. A clearance alone changes nothing that a
+/// gallery shows, except to those whose ship she was or now is.
 pub(crate) fn voyage_written(
     w: &mut World,
     mut readers: VoyageReaders,
@@ -148,15 +148,7 @@ pub(crate) fn voyage_written(
     readers.hulls.append(&mut after.hulls);
     readers.ship.append(&mut after.ship);
     tell_voyage(w, &readers);
-    if let Berth::Docked { map, .. } = berth_of(w, now.hull) {
-        let gallery = map.presentation.map(ObjId);
-        tell(w, gained_or_lost, |marks, w, sails| {
-            let room = w.get(sails.actor).and_then(|person| person.location);
-            if gallery.is_some() && room == gallery {
-                marks.berth.mark(w, sails.actor);
-            }
-        });
-    }
+    own_ship_changed(w, gained_or_lost, None);
     let last = before.and_then(|voyage| voyage.departed.as_ref());
     let Some(left) = &now.departed else { return };
     if last.is_none_or(|last| last.seq != left.seq) {
@@ -167,13 +159,31 @@ pub(crate) fn voyage_written(
     }
 }
 
-/// **`hull` came to a berth**: [`voyage_changed`], and for those in its gallery.
+/// **`hull` came to a berth**: [`voyage_changed`], and for those in its gallery. An organization's
+/// ship is then every officer's again, so those of them who stand in another gallery are told too.
 pub(crate) fn docked(w: &mut World, hull: ObjId) {
-    voyage_changed(w, hull);
+    let readers = voyage_readers(w, hull);
+    tell_voyage(w, &readers);
     if let Berth::Docked { map, .. } = berth_of(w, hull) {
         let gallery = map.presentation;
         gallery_changed(w, hull, gallery);
+        own_ship_changed(w, readers.ship.into_iter().collect(), gallery);
     }
+}
+
+/// For each of `readers` who stands in a gallery, which ship is theirs may have changed. The roster
+/// of every gallery names it, wherever she is. Those in the gallery `told` know already.
+fn own_ship_changed(w: &mut World, readers: Vec<ObjId>, told: Option<u32>) {
+    tell(w, readers, |marks, w, sails| {
+        let room = w.get(sails.actor).and_then(|person| person.location);
+        let store = w.module_state::<TacsimStore>();
+        let port = room
+            .zip(store)
+            .and_then(|(room, store)| gallery_port(store, room));
+        if port.is_some_and(|map| map.presentation != told) {
+            marks.berth.mark(w, sails.actor);
+        }
+    });
 }
 
 /// `hull` came to the berths of `gallery` or left them. The roster names a dark ship to few, and

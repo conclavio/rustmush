@@ -685,9 +685,9 @@ fn a_voyage_is_told_to_those_who_read_it() {
 }
 
 /// **When one officer of an organization takes its ship, the others are told that she is gone from
-/// their list**: once each, for the sections where they had her. The gallery's roster shows whoever
-/// stands there which ship is theirs, so it changes for them too. When she docks she is everybody's
-/// again. Whoever does not act for the organization is told nothing at any stage.
+/// their list**: once each, for the sections where they had her. The roster of every port's gallery
+/// shows whoever stands there which ship is theirs, so it changes for them too, wherever she is. When
+/// she docks she is everybody's again. Whoever does not act for the organization is told nothing at any stage.
 #[test]
 fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
     let mut rig = stocked();
@@ -703,12 +703,15 @@ fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
     }
     let gallery = station_room(&rig.tw, "ceres_port", "room.c01_berth_gallery");
     let away = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let far = station_room(&rig.tw, "stickney_port", "room.p01_berth_gallery");
     let mut people = Vec::new();
     for (n, (name, room, office)) in [
         ("flyer", gallery, true),
         ("officer", away, true),
         ("second", gallery, true),
+        ("yard", far, true),
         ("stranger", gallery, false),
+        ("far stranger", far, false),
     ]
     .into_iter()
     .enumerate()
@@ -724,7 +727,7 @@ fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
     }
     let flyer = people[0].1;
     board(&mut rig, flyer);
-    let all = vec!["flyer", "officer", "second"];
+    let all = vec!["flyer", "officer", "second", "yard"];
     assert_eq!(readers(&mut rig, &people, hull), all);
     rig.announces = true;
 
@@ -739,7 +742,7 @@ fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
     let hers = [
         ("port.fleet/hulls", all.clone()),
         ("port.trade/ship", all.clone()),
-        ("port.trade/berth", vec!["second"]),
+        ("port.trade/berth", vec!["second", "yard"]),
     ];
     assert_eq!(cleared, hers);
     assert_eq!(numbers(&rig), [before[0] + 1, before[1] + 1, before[2]]);
@@ -765,7 +768,9 @@ fn an_officer_is_told_when_another_takes_the_ship_or_brings_her_back() {
     let docked = told(&mut rig, &people, &VOYAGE, |rig| {
         let _ = to_ic(rig, arrival);
     });
-    assert_eq!(docked, hers[..2]);
+    let [hulls, ship, _] = hers;
+    let berth = ("port.trade/berth", vec!["second", "yard", "far stranger"]);
+    assert_eq!(docked, [hulls, ship, berth]);
     assert_eq!(readers(&mut rig, &people, hull), all);
 }
 
