@@ -7,7 +7,7 @@
 //! custody, approving, and *reading* are now player verbs gated by live org
 //! capability. That makes disclosure a real concern for the first time, so this
 //! module carries three existence-hiding renderers ([`asset_refusal`],
-//! [`vault_refusal`], [`account_refusal`], plus [`NO_SUCH_REQUEST`]): **any** refusal
+//! [`check_close`], [`account_refusal`], plus [`NO_SUCH_REQUEST`]): **any** refusal
 //! touching a resource the actor may not *view* renders as that resource's "No such
 //! …" text, so a probe cannot distinguish "denied" from "not there". Every list
 //! filters by the same view standing and caps at [`LIST_CAP`]; an unauthorized or
@@ -20,7 +20,8 @@ use std::sync::Arc;
 use mush_core::module::{ModError, Registrar};
 use mush_core::output::display_name;
 use mush_core::{
-    ArgShape, CmdError, CommandSpec, Ctx, ObjId, Powers, Role, World, match_object, perm,
+    ArgShape, CmdError, CommandSpec, Ctx, HookReadContext, ObjId, Powers, Role, World,
+    match_object, perm,
 };
 use mush_org::{ApprovalPolicy, OrgScopeId, PrincipalId, SystemPrincipalId};
 use smol_str::SmolStr;
@@ -930,22 +931,10 @@ fn asset_refusal(ctx: &Ctx<'_>, object: ObjId, detail: impl std::fmt::Display) -
         CmdError::msg("No such asset.")
     }
 }
-/// The vault half of the same rule.
-fn vault_refusal(ctx: &Ctx<'_>, id: VaultId, detail: impl std::fmt::Display) -> CmdError {
-    if may_view_vault(ctx.w, ctx.actor, id) {
-        CmdError::msg(detail.to_string())
-    } else {
-        CmdError::msg("No such vault.")
-    }
-}
 
-/// A plan carrying only title/custody ops (the effect-only shape invariant 10
+/// A plan carrying only title ops (the effect-only shape invariant 10
 /// admits) attributed to the acting player.
-fn ops_plan(
-    ctx: &mut Ctx<'_>,
-    asset_ops: Vec<AssetOp>,
-    custody_ops: Vec<CustodyOp>,
-) -> EconomyPlan {
+fn ops_plan(ctx: &mut Ctx<'_>, asset_ops: Vec<AssetOp>) -> EconomyPlan {
     let mut p = EconomyPlan::new(
         cmd_key(ctx),
         PrincipalId::Object(ctx.actor),
@@ -955,8 +944,19 @@ fn ops_plan(
         Vec::new(),
     );
     p.asset_ops = asset_ops;
-    p.custody_ops = custody_ops;
     p
+}
+
+/// The plan of one move into a vault or out of it, by the one who asks.
+pub(crate) fn custody_plan(ctx: &impl Asks, serial: u64, op: CustodyOp) -> EconomyPlan {
+    let mut plan = EconomyPlan::new(
+        cmd_key(ctx),
+        PrincipalId::Object(ctx.asker()),
+        EconomicCause::Command { serial },
+        Vec::new(),
+    );
+    plan.custody_ops = vec![op];
+    plan
 }
 
 // ---- E6b: B9 — the programmatic deposit seam ------------------------------
@@ -981,7 +981,8 @@ pub fn deposit_into_vault(
     object: ObjId,
     vault: VaultId,
 ) -> Result<PostOutcome, crate::plan::EconomyError> {
-    let plan = ops_plan(ctx, Vec::new(), vec![CustodyOp::Deposit { object, vault }]);
+    let serial = ctx.w.next_correlation_id();
+    let plan = custody_plan(ctx, serial, CustodyOp::Deposit { object, vault });
     api::post(ctx, &plan)
 }
 
@@ -3599,11 +3600,7 @@ fn asset_catalog(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     } else {
         Some(parse_catalog(&rhs).ok_or_else(|| CmdError::msg(USAGE))?)
     };
-    let plan = ops_plan(
-        ctx,
-        vec![AssetOp::SetCatalog { object, catalog }],
-        Vec::new(),
-    );
+    let plan = ops_plan(ctx, vec![AssetOp::SetCatalog { object, catalog }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Catalog reference set")
 }
@@ -3646,7 +3643,6 @@ fn asset_title(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             scope,
             catalog,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Title recorded")
@@ -3666,7 +3662,6 @@ fn asset_transfer(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             to,
             to_scope,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Title transferred")
@@ -3699,7 +3694,6 @@ fn asset_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             purpose: SmolStr::new(purpose),
             valid_until,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Assigned")
@@ -3707,7 +3701,7 @@ fn asset_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 fn asset_unassign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let object = asset_target(ctx, ctx.args.lhs())?;
-    let plan = ops_plan(ctx, vec![AssetOp::Unassign { object }], Vec::new());
+    let plan = ops_plan(ctx, vec![AssetOp::Unassign { object }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Assignment cleared")
 }
@@ -3724,11 +3718,7 @@ fn asset_maintenance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     } else {
         Some(parse_account(rhs).ok_or_else(|| CmdError::msg("No such account."))?)
     };
-    let plan = ops_plan(
-        ctx,
-        vec![AssetOp::SetMaintenance { object, account }],
-        Vec::new(),
-    );
+    let plan = ops_plan(ctx, vec![AssetOp::SetMaintenance { object, account }]);
     let outcome = api::post(ctx, &plan);
     // The payer account is a subject too: invariant 14's refusal ("scope and owner
     // do not agree") is an answer ABOUT that account, and naming a wallet the actor
@@ -3770,7 +3760,6 @@ fn asset_lien(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 instrument,
             },
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Lien recorded")
@@ -3835,7 +3824,6 @@ fn asset_release(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             object,
             encumbrance,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Claim released")
@@ -3854,7 +3842,7 @@ fn asset_release(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// `asset.abandon/{obj}` and a second post resolves through the stored record.
 fn asset_abandon(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let object = asset_target(ctx, ctx.args.lhs())?;
-    let plan = ops_plan(ctx, vec![AssetOp::Abandon { object }], Vec::new());
+    let plan = ops_plan(ctx, vec![AssetOp::Abandon { object }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Abandoned")
 }
@@ -3867,7 +3855,7 @@ fn asset_writeoff(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| CmdError::msg("Usage: @asset/writeoff <obj>=<reason>"))?;
-    let plan = ops_plan(ctx, vec![AssetOp::WriteOff { object, reason }], Vec::new());
+    let plan = ops_plan(ctx, vec![AssetOp::WriteOff { object, reason }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Written off")
 }
@@ -3925,7 +3913,6 @@ fn asset_stolen(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             visibility,
             reason,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Reported stolen")
@@ -4350,7 +4337,8 @@ fn vault_deposit(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .rhs()
         .and_then(parse_vault_id)
         .ok_or_else(|| CmdError::msg("Usage: @vault/deposit <obj>=<vault>"))?;
-    let plan = ops_plan(ctx, Vec::new(), vec![CustodyOp::Deposit { object, vault }]);
+    let serial = ctx.w.next_correlation_id();
+    let plan = custody_plan(ctx, serial, CustodyOp::Deposit { object, vault });
     let outcome = api::post(ctx, &plan);
     finish_vault(ctx, vault, outcome, "Deposited")
 }
@@ -4373,11 +4361,8 @@ fn vault_withdraw(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         Some(other) => match_object(ctx.w, ctx.actor, other)
             .map_err(|_| CmdError::msg("No such destination."))?,
     };
-    let plan = ops_plan(
-        ctx,
-        Vec::new(),
-        vec![CustodyOp::Withdraw { object, vault, to }],
-    );
+    let serial = ctx.w.next_correlation_id();
+    let plan = custody_plan(ctx, serial, CustodyOp::Withdraw { object, vault, to });
     let outcome = api::post(ctx, &plan);
     finish_vault(ctx, vault, outcome, "Withdrawn")
 }
@@ -4387,38 +4372,21 @@ fn vault_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if !may_view_vault(ctx.w, ctx.actor, id) {
         return Err(CmdError::msg("No such vault."));
     }
-    let (header, backing, providers) = {
-        let (v, providers) = {
-            let store = ctx
-                .w
-                .module_state::<EconomyStore>()
-                .ok_or_else(|| CmdError::msg("No such vault."))?;
-            let v = store
-                .snapshot()
-                .vault(id)
-                .ok_or_else(|| CmdError::msg("No such vault."))?
-                .clone();
-            (v, store.providers())
-        };
-        (
-            format!(
-                "vault #{} \"{}\" — owner {} [{:?}]",
-                v.id,
-                v.name,
-                render_principal(ctx, &v.owner),
-                v.status
-            ),
-            v.backing.clone(),
-            providers,
-        )
-    };
+    let store = ctx.w.module_state::<EconomyStore>();
+    let v = store.and_then(|store| store.snapshot().vault(id));
+    let v = v.cloned().ok_or_else(|| CmdError::msg("No such vault."))?;
+    let header = format!(
+        "vault #{} \"{}\" — owner {} [{:?}]",
+        v.id,
+        v.name,
+        render_principal(ctx, &v.owner),
+        v.status
+    );
     // Contents are a LIVE provider query, never a stored list — and contents are not
     // title (D5).
-    let contents = crate::custody::resolve(&providers, ctx.w, &backing, None)
-        .ok()
-        .and_then(|p| p.contents(ctx.w, &backing));
+    let contents = crate::gates::vault_contents(ctx.w, &v);
     let mut lines = vec![header];
-    if let Some(o) = backing.object() {
+    if let Some(o) = v.backing.object() {
         lines.push(format!("  backing #{} ({})", o.0, display_name(ctx.w, o)));
     }
     match contents {
@@ -4499,23 +4467,20 @@ const CLOSE_CONTRACT: &str =
 /// gives nothing out, and only staff can open it again, so everything that lies in it, is on its
 /// way to it or cannot do without it stands in the way: the economy's own part here, the rest
 /// from the modules that know it ([`crate::VaultUse`]).
-fn vault_in_use(ctx: &Ctx<'_>, vault: &Vault, staff: bool) -> Option<String> {
-    let store = ctx.w.module_state::<EconomyStore>()?;
-    if ctx.authoritative_commit_pending() {
+fn vault_in_use(read: &HookReadContext<'_>, vault: &Vault, staff: bool) -> Option<String> {
+    let w = read.world();
+    let store = w.module_state::<EconomyStore>()?;
+    if read.authoritative_commit_pending() {
         return Some(CLOSE_MOVING.to_owned());
     }
     if let Some(line) = store
         .vault_uses
         .iter()
-        .find_map(|other| other.in_use(&ctx.hook_read_context(other.module()), vault, staff))
+        .find_map(|other| other.in_use(&read.for_owner(other.module()), vault, staff))
     {
         return Some(line);
     }
-    let empty = crate::custody::resolve(&store.providers, ctx.w, &vault.backing, None)
-        .ok()
-        .and_then(|p| p.contents(ctx.w, &vault.backing))
-        .is_some_and(|c| c.is_empty());
-    if !empty {
+    if !crate::gates::vault_contents(w, vault).is_some_and(|c| c.is_empty()) {
         return Some(CLOSE_OBJECTS.to_owned());
     }
     let snapshot = store.snapshot();
@@ -4527,23 +4492,28 @@ fn vault_in_use(ctx: &Ctx<'_>, vault: &Vault, staff: bool) -> Option<String> {
     Some(CLOSE_CONTRACT.replace("{contract}", &contract.to_string()))
 }
 
+/// Whether `@vault/close` closes `id` for `who`, and the line that it says if not.
+pub(crate) fn check_close(
+    read: &HookReadContext<'_>,
+    who: ObjId,
+    id: VaultId,
+) -> Result<(), String> {
+    let w = read.world();
+    let vault = w
+        .module_state::<EconomyStore>()
+        .and_then(|store| store.snapshot().vault(id))
+        .filter(|_| may_view_vault(w, who, id))
+        .ok_or("No such vault.")?;
+    let staff = is_admin(w, who);
+    if !staff && vault.owner != PrincipalId::Object(who) {
+        return Err("You may not close that vault.".to_owned());
+    }
+    vault_in_use(read, vault, staff).map_or(Ok(()), Err)
+}
+
 fn vault_close(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let id = parse_vault_id(ctx.args.lhs()).ok_or_else(|| CmdError::msg("No such vault."))?;
-    if !may_view_vault(ctx.w, ctx.actor, id) {
-        return Err(CmdError::msg("No such vault."));
-    }
-    let vault = ctx
-        .w
-        .module_state::<EconomyStore>()
-        .and_then(|store| store.snapshot().vault(id).cloned())
-        .ok_or_else(|| CmdError::msg("No such vault."))?;
-    let staff = is_admin(ctx.w, ctx.actor);
-    if !staff && vault.owner != PrincipalId::Object(ctx.actor) {
-        return Err(vault_refusal(ctx, id, "You may not close that vault."));
-    }
-    if let Some(line) = vault_in_use(ctx, &vault, staff) {
-        return Err(vault_refusal(ctx, id, line));
-    }
+    check_close(&ctx.hook_read_context(crate::NS), ctx.actor, id).map_err(CmdError::msg)?;
     api::set_vault_status(ctx, id, VaultStatus::Closed);
     info(ctx, format!("Vault #{id} closed."));
     ctx.gate_on_durable_ack();

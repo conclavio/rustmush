@@ -1,7 +1,7 @@
 //! **What a player may do with their money, asked before they try** (doc 53c §3.11). Each answer is
 //! that of the check which the command itself makes, in the command's own words.
 
-use mush_core::{CmdError, Ctx, ObjId, World};
+use mush_core::{CmdError, Ctx, HookReadContext, ObjId, World};
 use mush_org::PrincipalId;
 
 use crate::amount::Amount;
@@ -10,10 +10,10 @@ use crate::commands::{self, note_refusal};
 use crate::contract::{EconomicContract, TypedCondition};
 use crate::contract_live;
 use crate::engine::{AuthEval, counting_approvals, required_approvals};
-use crate::ids::{AccountId, ApprovalRequestId, ContractId, HoldId, ObligationId};
+use crate::ids::{AccountId, ApprovalRequestId, ContractId, HoldId, ObligationId, VaultId};
 use crate::module::EconomyStore;
-use crate::plan::{EconomyError, HoldOp, NamedResource};
-use crate::record::{AccountStatus, ApprovalRequest, Hold, HoldPurpose, Verdict};
+use crate::plan::{CustodyOp, EconomyError, HoldOp, NamedResource};
+use crate::record::{AccountStatus, ApprovalRequest, Hold, HoldPurpose, Vault, Verdict};
 
 /// **Who asks, in the world as it is**: all that a check or a line reads. A command's [`Ctx`] is
 /// one. A feed has no `Ctx`, and asks through the functions here.
@@ -221,6 +221,49 @@ pub fn may_act_on_hold(w: &World, who: ObjId, id: HoldId, act: HoldAct) -> Resul
     };
     let refusal = |e| commands::refusal(ctx, NamedResource::Hold(id), also, &e).line;
     answer.map_err(refusal)
+}
+
+/// **Whether `@vault/close` would close `id` for `who`**, and what it would say if not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_close_vault(read: &HookReadContext<'_>, who: ObjId, id: VaultId) -> Result<(), String> {
+    commands::check_close(read, who, id)
+}
+
+/// **Whether `@vault/withdraw` would hand `object` out of vault `id` to `who`**, and what it would say
+/// if not.
+///
+/// # Errors
+///
+/// The command's own line.
+pub fn may_withdraw(
+    read: &HookReadContext<'_>,
+    who: ObjId,
+    object: ObjId,
+    id: VaultId,
+) -> Result<(), String> {
+    let w = read.world();
+    let ctx = &Asker { w, who };
+    let op = CustodyOp::Withdraw {
+        object,
+        vault: id,
+        to: who,
+    };
+    let answer = api::would_post(ctx, &commands::custody_plan(ctx, 0, op));
+    let answer = answer.and_then(|()| api::would_move_out(read, who, object, id));
+    let refusal = |e| commands::refusal(ctx, NamedResource::Vault(id), &[], &e).line;
+    answer.map_err(refusal)
+}
+
+/// **What lies in `vault`, as `@vault/show` lists it**: the things in it, and not the goods. `None` when
+/// nobody can say.
+#[must_use]
+pub fn vault_contents(w: &World, vault: &Vault) -> Option<Vec<ObjId>> {
+    let store = w.module_state::<EconomyStore>()?;
+    let provider = crate::custody::resolve(&store.providers, w, &vault.backing, None).ok()?;
+    provider.contents(w, &vault.backing)
 }
 
 /// [`crate::may_view_hold`] without what staff may read for being staff: whether the hold is on an

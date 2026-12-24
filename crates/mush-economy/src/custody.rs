@@ -88,6 +88,20 @@ pub trait CustodyProvider: Send + Sync + std::fmt::Debug {
         obj: ObjId,
         backing: &CustodyRef,
     ) -> Result<(), CustodyError>;
+    /// Whether [`Self::move_out`] would take `obj` out of the backing to `to` for `actor`, for one
+    /// who only asks. The move asks the same.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the move.
+    fn check_move_out(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+        to: ObjId,
+    ) -> Result<(), CustodyError>;
     /// Move `obj` out of the backing to `to`. **Validate first; never half-apply.**
     fn move_out(
         &self,
@@ -185,6 +199,19 @@ impl CustodyProvider for ContainerProvider {
         };
         container_move(ctx, actor, obj, *dest)
     }
+    fn check_move_out(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+        to: ObjId,
+    ) -> Result<(), CustodyError> {
+        if !self.handles(backing) {
+            return Err(CustodyError::NoProvider);
+        }
+        check_container_move(read, actor, obj, to)
+    }
     fn move_out(
         &self,
         ctx: &mut Ctx<'_>,
@@ -208,7 +235,21 @@ fn container_move(
     obj: ObjId,
     dest: ObjId,
 ) -> Result<(), CustodyError> {
-    if !live(ctx.w, obj) {
+    check_container_move(&ctx.hook_read_context(crate::NS), actor, obj, dest)?;
+    ctx.w
+        .move_to(obj, dest)
+        .map_err(|e| CustodyError::Refused(e.to_string()))
+}
+
+/// Every precondition of [`container_move`].
+fn check_container_move(
+    read: &HookReadContext<'_>,
+    actor: ObjId,
+    obj: ObjId,
+    dest: ObjId,
+) -> Result<(), CustodyError> {
+    let w = read.world();
+    if !live(w, obj) {
         return Err(CustodyError::Refused(format!(
             "#{} is not available to move.",
             obj.0
@@ -220,33 +261,29 @@ fn container_move(
     // `holds`/`contents`, unwithdrawable, let `@vault/close` close an "empty" vault
     // that still held it, and boot as a custody mismatch. Refuse every kind
     // `move_to` would not file into `contents`.
-    if !custody_movable(ctx.w, obj) {
+    if !custody_movable(w, obj) {
         return Err(CustodyError::Refused(format!(
             "#{} is not a thing custody can hold.",
             obj.0
         )));
     }
-    if !live(ctx.w, dest) {
+    if !live(w, dest) {
         return Err(CustodyError::Refused(format!(
             "#{} cannot hold anything.",
             dest.0
         )));
     }
-    ctx.w
-        .can_move_to(obj, dest)
+    w.can_move_to(obj, dest)
         .map_err(|e| CustodyError::Refused(e.to_string()))?;
-    if resulting_depth(ctx.w, obj, dest) > MAX_CONTAINMENT_DEPTH {
+    if resulting_depth(w, obj, dest) > MAX_CONTAINMENT_DEPTH {
         return Err(CustodyError::Refused(
             "That would nest containers too deeply.".to_string(),
         ));
     }
     // The only thing that makes a registered `CarryAttempt` gate (sim placement,
     // a ruleset's no-take rule) see a vault move at all.
-    ctx.check_carry_attempt(actor, obj, dest)
-        .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))?;
-    ctx.w
-        .move_to(obj, dest)
-        .map_err(|e| CustodyError::Refused(e.to_string()))
+    read.check_carry_attempt(actor, obj, dest)
+        .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))
 }
 
 fn live(w: &World, o: ObjId) -> bool {

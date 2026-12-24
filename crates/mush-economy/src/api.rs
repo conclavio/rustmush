@@ -14,8 +14,8 @@
 //! double-post (R-B2).
 
 use mush_core::{
-    Ctx, Deferred, MAX_CONTAINMENT_DEPTH, ModuleOp, ModuleWrite, ObjId, Outbox, Powers,
-    PreparedLedgerAppend, Role, World, perm,
+    Ctx, Deferred, HookReadContext, MAX_CONTAINMENT_DEPTH, ModuleOp, ModuleWrite, ObjId, Outbox,
+    Powers, PreparedLedgerAppend, Role, World, perm,
 };
 use mush_org::{
     ApprovalPolicy, AuthRequest, CapabilityId, MembershipStatus, OrgScopeId, OrgStatus,
@@ -1575,6 +1575,25 @@ pub(crate) fn would_post(ctx: &impl Asks, plan: &EconomyPlan) -> Result<(), Econ
         }
         PlanResult::Refused(e) => Err(e),
     }
+}
+
+/// **Whether the custody provider would hand `object` out of vault `id` to `actor`**, for one who only
+/// asks: what [`post`] finds out when it moves the thing.
+pub(crate) fn would_move_out(
+    read: &HookReadContext<'_>,
+    actor: ObjId,
+    object: ObjId,
+    id: VaultId,
+) -> Result<(), EconomyError> {
+    let w = read.world();
+    let store = w
+        .module_state::<EconomyStore>()
+        .ok_or(EconomyError::EconomyFrozen)?;
+    let vault = store.snapshot().vault(id);
+    let vault = vault.ok_or(EconomyError::NoSuchVault(id))?;
+    crate::custody::resolve(&store.providers, w, &vault.backing, Some(object))
+        .and_then(|p| p.check_move_out(read, actor, object, &vault.backing, actor))
+        .map_err(|e: CustodyError| EconomyError::Custody(e.to_string()))
 }
 
 /// What each account this plan debits or places a hold on has spent inside its

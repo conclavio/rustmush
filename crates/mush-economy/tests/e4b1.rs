@@ -1572,6 +1572,16 @@ impl CustodyProvider for Reenter {
         }
         Ok(())
     }
+    fn check_move_out(
+        &self,
+        _r: &mush_core::HookReadContext<'_>,
+        _a: ObjId,
+        _o: ObjId,
+        _b: &CustodyRef,
+        _t: ObjId,
+    ) -> Result<(), CustodyError> {
+        Ok(())
+    }
     fn move_out(
         &self,
         _ctx: &mut mush_core::Ctx<'_>,

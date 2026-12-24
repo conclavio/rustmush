@@ -171,6 +171,16 @@ impl CustodyProvider for Stub {
     ) -> Result<(), CustodyError> {
         Err(CustodyError::Refused("the stub provider refuses".into()))
     }
+    fn check_move_out(
+        &self,
+        _r: &HookReadContext<'_>,
+        _a: ObjId,
+        _o: ObjId,
+        _b: &CustodyRef,
+        _t: ObjId,
+    ) -> Result<(), CustodyError> {
+        Err(CustodyError::Refused("the stub provider refuses".into()))
+    }
     fn move_out(
         &self,
         _c: &mut mush_core::Ctx<'_>,

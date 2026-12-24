@@ -32,7 +32,7 @@
 use std::collections::BTreeSet;
 
 use mush_core::output::display_name;
-use mush_core::{Ctx, Flags, HookPoint, MAX_CONTAINMENT_DEPTH, ObjId, World};
+use mush_core::{Ctx, Flags, HookPoint, HookReadContext, MAX_CONTAINMENT_DEPTH, ObjId, World};
 use mush_economy::{CustodyError, CustodyProvider, CustodyRef};
 
 use crate::data::{MAX_SPATIAL_DEPTH, NS, SpaceAnchor, SpatialParent, SpatialState};
@@ -430,6 +430,85 @@ impl CustodyProvider for InteriorCustodyProvider {
         Ok(())
     }
 
+    /// Step 1 of [`Self::move_out`]. That the simulation lets go of `obj` is found out by the move alone.
+    fn check_move_out(
+        &self,
+        read: &HookReadContext<'_>,
+        actor: ObjId,
+        obj: ObjId,
+        backing: &CustodyRef,
+        to: ObjId,
+    ) -> Result<(), CustodyError> {
+        let CustodyRef::SpatialInterior(space) = backing else {
+            return Err(CustodyError::NoProvider);
+        };
+        let (w, Some(reg)) = (read.world(), read.registry()) else {
+            return Err(CustodyError::NoProvider);
+        };
+        if !live(w, obj) {
+            return Err(CustodyError::Refused(format!(
+                "#{} is not available to move.",
+                obj.0
+            )));
+        }
+        if is_actor(w, obj) {
+            return Err(CustodyError::Refused(format!(
+                "{} is an actor and cannot be withdrawn from custody.",
+                display_name(w, obj)
+            )));
+        }
+        if !live(w, to) {
+            return Err(CustodyError::Refused(format!(
+                "#{} cannot hold anything.",
+                to.0
+            )));
+        }
+        crate::deployed::refuse_if_custodied(w, obj)
+            .map_err(|e| CustodyError::Refused(e.to_string()))?;
+        {
+            let st = w
+                .module_state::<SpatialState>()
+                .ok_or(CustodyError::NoProvider)?;
+            let SpatialParent::Interior {
+                space: direct_space,
+                ..
+            } = st.parent_of(obj)
+            else {
+                return Err(CustodyError::Refused(format!(
+                    "{} is not placed inside an interior space.",
+                    display_name(w, obj)
+                )));
+            };
+            if direct_space != *space && is_nested_boundary(w, st, direct_space) {
+                return Err(CustodyError::Refused(format!(
+                    "{} is held inside nested space {} and cannot be withdrawn through {}.",
+                    display_name(w, obj),
+                    display_name(w, direct_space),
+                    display_name(w, *space)
+                )));
+            }
+            if !interior_holder(w, st, obj, *space) {
+                return Err(CustodyError::Refused(format!(
+                    "{} is not held by {}.",
+                    display_name(w, obj),
+                    display_name(w, *space)
+                )));
+            }
+        }
+        w.can_move_to(obj, to)
+            .map_err(|e| CustodyError::Refused(e.to_string()))?;
+        for h in reg.hooks(HookPoint::CarryAttempt) {
+            if crate::is_placement_gate(&h.hook) {
+                continue; // our own placement veto — see the doc comment.
+            }
+            let hook_ctx = read.for_owner(&h.module);
+            h.hook
+                .carry_attempt(&hook_ctx, actor, obj, to)
+                .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))?;
+        }
+        Ok(())
+    }
+
     /// Take `obj` out of the space and hand it to `to`, in three steps that
     /// cannot half-apply:
     ///
@@ -472,69 +551,7 @@ impl CustodyProvider for InteriorCustodyProvider {
             return Err(CustodyError::NoProvider);
         };
         // ---- 1. pre-validate the destination (no mutation past this point fails) ----
-        if !live(ctx.w, obj) {
-            return Err(CustodyError::Refused(format!(
-                "#{} is not available to move.",
-                obj.0
-            )));
-        }
-        if is_actor(ctx.w, obj) {
-            return Err(CustodyError::Refused(format!(
-                "{} is an actor and cannot be withdrawn from custody.",
-                display_name(ctx.w, obj)
-            )));
-        }
-        if !live(ctx.w, to) {
-            return Err(CustodyError::Refused(format!(
-                "#{} cannot hold anything.",
-                to.0
-            )));
-        }
-        crate::deployed::refuse_if_custodied(ctx.w, obj)
-            .map_err(|e| CustodyError::Refused(e.to_string()))?;
-        {
-            let st = ctx
-                .w
-                .module_state::<SpatialState>()
-                .ok_or(CustodyError::NoProvider)?;
-            let SpatialParent::Interior {
-                space: direct_space,
-                ..
-            } = st.parent_of(obj)
-            else {
-                return Err(CustodyError::Refused(format!(
-                    "{} is not placed inside an interior space.",
-                    display_name(ctx.w, obj)
-                )));
-            };
-            if direct_space != *space && is_nested_boundary(ctx.w, st, direct_space) {
-                return Err(CustodyError::Refused(format!(
-                    "{} is held inside nested space {} and cannot be withdrawn through {}.",
-                    display_name(ctx.w, obj),
-                    display_name(ctx.w, direct_space),
-                    display_name(ctx.w, *space)
-                )));
-            }
-            if !interior_holder(ctx.w, st, obj, *space) {
-                return Err(CustodyError::Refused(format!(
-                    "{} is not held by {}.",
-                    display_name(ctx.w, obj),
-                    display_name(ctx.w, *space)
-                )));
-            }
-        }
-        ctx.w
-            .can_move_to(obj, to)
-            .map_err(|e| CustodyError::Refused(e.to_string()))?;
-        for h in ctx.reg.hooks(HookPoint::CarryAttempt).to_vec() {
-            if crate::is_placement_gate(&h.hook) {
-                continue; // our own placement veto — see the doc comment.
-            }
-            let hook_ctx = ctx.hook_read_context(&h.module);
-            h.hook
-                .carry_attempt(&hook_ctx, actor, obj, to)
-                .map_err(|rt| CustodyError::Refused(rt.to_plain_text()))?;
-        }
+        self.check_move_out(&ctx.hook_read_context(NS), actor, obj, backing, to)?;
         let bumps = {
             let st = ctx
                 .w
