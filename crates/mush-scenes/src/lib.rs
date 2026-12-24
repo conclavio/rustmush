@@ -498,7 +498,7 @@ fn on_obj_destroyed(ctx: &mut Ctx<'_>, ev: &WorldEvent) {
                 ctx.w.clear_exclusive_scene_member(obj);
                 persist_scene(ctx.out, &record);
                 if let Some(fac) = new_facilitator {
-                    let name = display_name(ctx.w, fac);
+                    let name = commands::public_name(ctx.w, fac);
                     announce_scene(
                         ctx,
                         record.anchor,

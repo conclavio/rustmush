@@ -399,6 +399,42 @@ fn an_edited_entry_updates_and_a_dropped_entry_retires() {
     assert!(matches!(err, ApplyError::Downgrade { .. }), "{err}");
 }
 
+/// **What an apply made stays latched, though the command that asked for it refuses.** The objects are
+/// in the world, and dispatch drops the writes of a refusal: after a restart the next apply would make
+/// them a second time.
+#[test]
+fn the_latch_of_a_stopped_apply_outlives_a_refusal() {
+    let mut appliers = Appliers::new();
+    appliers.register("test", Arc::new(Things)).expect("owner");
+    let module = mush_content::ContentModule::new().with_appliers(appliers);
+    let mut tw = mush_testkit::TestWorld::with_modules(vec![Box::new(module)]);
+    let pack = load_pack(&signed(
+        "lot", 1,
+        r#"{"thing.a":{"kind":"thing","def":{"name":"A"}},"thing.b":{"kind":"thing","def":{"refuse":true}}}"#,
+    )).expect("loads");
+    let engine = tw.engine_mut();
+    let mut out = Outbox::new();
+    let mut ctx = Ctx {
+        w: &mut engine.world,
+        actor: mush_core::GOD,
+        switches: mush_core::SwitchSet::default(),
+        args: mush_core::ParsedArgs::default(),
+        out: &mut out,
+        reg: &engine.registry,
+        module: Some(smol_str::SmolStr::new(mush_content::NS)),
+        typed_state: mush_core::ModuleActionState::unavailable(),
+    };
+    let (_, report) = mush_content::apply_pack(&mut ctx, &pack).expect("latched honestly");
+    assert!(report.anomaly.is_some());
+    // As dispatch does after a refusal.
+    out.truncate_deferred(0);
+    let latch = out
+        .deferred()
+        .iter()
+        .any(|d| matches!(d, mush_core::Deferred::Persist(op) if op.ns == mush_content::NS));
+    assert!(latch);
+}
+
 #[test]
 fn a_refused_entry_stops_the_apply_and_the_latch_describes_the_world() {
     let mut h = Harness::new();

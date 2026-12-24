@@ -1118,17 +1118,17 @@ one object each, and `journey` is null when the player is on no journey. Staff t
 | `way` | The name of the road. Null for a path between two rooms that takes time, which has none |
 | `at`, `next` | The checkpoint or the room that they passed last, and the one ahead: `name`, and `due_ic`. Of somebody who is stranded, `at` is where they stopped, and it is null after a restart, which forgets it |
 | `arrival_ic` | When the journey ends |
-| `held` | Null, or who stopped it, `by_name`, and since when, `since_ic`. As long as it is held, `due_ic` and `arrival_ic` are null |
+| `held` | Null, or who stopped it, `by_name`, which is `"Someone"` for a hidden person, and since when, `since_ic`. As long as it is held, `due_ic` and `arrival_ic` are null |
 | `destination` | Where the player goes. It is null for a passenger, because the vehicle goes there and not they |
 | `can_cancel` | Whether `+travel/cancel` ends a journey, with `cancel_blocked_text` beside it. False for a passenger |
 | `turns_back` | Canceling takes them back to the room they left. When it is false and `can_cancel` is true, they stay where they are on the road, so say that before the press |
 
 | Key of `watch` | Meaning |
 | --- | --- |
-| `watching` | Null, or the `checkpoint` where the player watches, and the `ways` that pass it. Somebody who steps off a vehicle there watches too, because whatever comes stops for them. `+stakeout/end` ends it |
+| `watching` | Null, or the `checkpoint` where the player watches, and the `ways` that pass it. Somebody who steps off a vehicle there watches too, because whatever comes stops for them. `+stakeout/end` ends it, and until then every `can_watch` is false |
 | `checkpoints` | What `+stakeout` lists from here, with a `name` and `ways`. `can_watch` is about `+stakeout <name>`, with `watch_blocked_text` beside it |
 | `waiting_for` | Null, or whom the player waits for by `+intercept`, as `{ "id": "#12", "name": "Ann" }`. `+intercept/release <id>` ends it |
-| `holding` | What the player holds where they stand: `id`, `name`, the place `at`, and `by`, `"intercept"` or `"stakeout"`. `+intercept/release <id>` lets it go |
+| `holding` | What the player holds where they stand: `id`, `name`, the place `at`, and `by`, `"intercept"` or `"stakeout"`. `+intercept/release <id>` lets it go. A hold by a stake-out goes over to somebody else at the checkpoint when its maker leaves |
 | `ends_utc` of a row of `holding` | When a hold by `+intercept` ends by itself, 10 minutes after it began. It is null for a hold by a stake-out, which lasts as long as somebody stays at the checkpoint: say that |
 | `vehicle_here` | Null, or the vehicle that stands where the player does, with its `id` and `name`. `can_hold` is about `+intercept <id>`, with `hold_blocked_text` beside it |
 
@@ -1155,6 +1155,8 @@ player, those that are over too. Staff read all of them, theirs first.
 - **`lens` says how much of it the player may read.** With `"notice"` the row has its `id`, `opens_ic`,
   `closes_ic` and `notice_ic`, and with `"plan"` all that `@op/full` prints. The plan is for the
   declarer, the sides that they name, and whoever commands a unit in it.
+- **A notice is there from the activation on.** Until then the hours can still move, and only those who read the plan
+  have the row. One that was dropped before never comes to anybody else.
 - **A notice does not say who declared the operation,** unless it is public or its terms say so.
   `declarer` is null then. Say that the declarer is not disclosed. It does not say either whether the
   operation has begun, was called off or is over, so do not show it as running: every key of the plan is
@@ -1173,7 +1175,7 @@ player, those that are over too. Staff read all of them, theirs first.
 | --- | --- |
 | `objective_kind`, `visibility` | The word that `@op/terms <id>/objective.kind=` and `/visibility=` take. The words of the objective are `objective` in the row, and the targets `legal_targets` |
 | `notice_ic_hours`, `window_ic_hours` | Whole IC hours, as `/notice=` and `/window=` take them |
-| `defenders` | Who may defend, and reads the notice unless `visibility` is `"covert"` |
+| `defenders` | Who may defend, and reads the notice from the activation on, unless `visibility` is `"covert"` |
 | `other_readers` | Who reads the notice and is no defender any more. `/visibility=audience` makes the list anew |
 | `sides` | `{ "name": "ally", "principal": … }`. Each side reads the plan |
 | `stakes` | `{ "kind": "front", "region_id": 7, "control": "orbit" }`, or `{ "kind": "outcome", "contract_id": 3, "outcome": "success" }` |
@@ -1219,7 +1221,9 @@ and their own character stays where it is.
 - **To accept a seat consents to the row:** the unit, the NPC, the station and `mission_order`, which is
   the declarer's own text. An offer ends at `expires_ic`, 28 IC days after it was made.
 - **A row goes** when its offer or its operation is over, and when somebody gave the seat up: nobody can
-  accept that one any more. **The seat that the player drives stays** until they leave it.
+  accept that one any more. **The seat that the player drives stays** until they leave it, and one that
+  the lock of the roster kept (`is_locked` below) stays until the operation is over. `expires_ic` may lie in
+  the past in both.
 - **After a restart of the server a taken seat is `"open"` again,** because the server does not know any
   more who took it. Whoever had it accepts it again, and so may anybody else to whom it is offered.
 - **Whoever drove a seat and lost their connection for good** comes back to `"yours"`, and activates it again.
@@ -1231,7 +1235,7 @@ one that does not exist. A ship has a station once her captain gives it to someb
 
 | Key of `muster` | Value |
 | --- | --- |
-| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, by somebody whose account has no other station of the operation and took no other of those seats. Of two seats at one station that is the driven one alone. The roster cannot be opened again |
+| `is_locked` | Whether the roster is locked. Then nobody can accept or activate a seat of the operation, but for one that was driven when it was locked and that nobody gave up since: that one is taken up again after a restart of the server or a lost connection, also when its offer has run out, by somebody whose account has no other station of the operation and took no other of those seats. Of two seats at one station that is the driven one alone. The roster cannot be opened again |
 | `vacancies` | How many of the `slots` are vacant. A vacancy stops nothing |
 | `slots` | `{ "unit": { "id": "#9", "name": "Atlas" }, "station": "pilot", "filled_by": "ai_npc" }` |
 | `filled_by` | `"player"`, `"human_directed_npc"` (somebody took a seat there, also when they have not activated it, and the server still knows who), `"ai_npc"`, `"automation"` or `"vacant"` |
@@ -1241,7 +1245,7 @@ one that does not exist. A ship has a station once her captain gives it to someb
 | A row of `seats` | `can_accept` | `+seat/accept <operation_id>/<seat_id>` |
 | | `can_activate` | `+seat/activate <operation_id>/<seat_id>` |
 | | `can_leave` | `+seat/leave`, which names no seat. So it is true in the row of the driven one alone |
-| `muster` | `can_lock` | `+muster/lock <operation_id>` |
+| `muster` | `can_lock` | `+muster/lock <operation_id>`, once for each operation: false when `is_locked` |
 
 **Two of them say less than their command does.** `can_activate` does not cover where the unit is, nor
 whether somebody holds the station. `can_lock` does not cover whether two seats are of one player, nor

@@ -1665,9 +1665,16 @@ fn a_lapsed_invitation_goes_when_it_is_tried() {
     let mut tw = boot();
     let c = crew(&mut tw, 1_000);
     tw.set_now(1_000 + PARTY_IDLE_TTL);
+    let _ = tw.take_module_ops();
     let answer = err(&mut tw, c.cid, "+party/accept 0");
     assert!(answer.contains("That invitation has expired."), "{answer}");
     assert_eq!(members(&tw, c.id), [c.ann, c.bob]);
+    // It is written too, though the command was refused.
+    let written = tw.take_module_ops().into_iter().find_map(|op| match op.op {
+        ModuleWrite::JsonSet { value, .. } => Some(value),
+        _ => None,
+    });
+    assert_eq!(written.expect("the party")["invited"], json!([]));
     hidden(&mut tw, c.cid, "+party/accept 0");
 }
 

@@ -1305,6 +1305,7 @@ fn crit17_travel_and_stakeout_relocations_obey_move_attempt_hooks() {
     let alice = player(&mut tw, "Alice", west_gate);
 
     // 1. Frozen/vetoed actor cannot escape via +stakeout or +travel.
+    let _ = tw.take_module_ops();
     *veto.blocked_actor.lock().expect("lock") = Some(alice);
     let out = run(&mut tw, alice, "+stakeout First Milestone");
     assert!(
@@ -1321,6 +1322,20 @@ fn crit17_travel_and_stakeout_relocations_obey_move_attempt_hooks() {
     );
     assert_eq!(loc(&tw, alice), Some(west_gate));
     assert!(journey_of(&tw, alice).is_none());
+    // The room at the checkpoint is gone again and the one of the road stands, and both are written,
+    // though each command was refused.
+    let documents = tw.take_module_ops().into_iter().map(|op| match op.op {
+        ModuleWrite::JsonSet { key, .. } => (key, true),
+        ModuleWrite::Del { key } => (key, false),
+        ModuleWrite::StreamAppend { .. } => panic!("the atlas appends nothing"),
+    });
+    let documents: std::collections::BTreeMap<_, _> = documents.collect();
+    let of = |kind: &str| {
+        let mut all = documents.iter();
+        all.find(|(key, _)| key.starts_with(kind))
+            .map(|(_, stands)| *stands)
+    };
+    assert_eq!((of("patch:"), of("transit:")), (Some(false), Some(true)));
 
     // 2. Unfreeze actor, start stakeout, then freeze at patch -> +stakeout/end blocked.
     *veto.blocked_actor.lock().expect("lock") = None;
@@ -2170,6 +2185,26 @@ fn the_feed_tells_each_reader_what_is_theirs() {
     assert_eq!(feed(tw, t.zed)["watch"]["holding"], list(json!([])));
 }
 
+/// **Whoever steps off a held bus watches there, and cannot go and watch from there.** The feed said
+/// both, and the first `+stakeout/end` after a `+stakeout` left them standing at the checkpoint.
+#[test]
+fn a_passenger_at_a_checkpoint_already_watches_it() {
+    let mut t = tour();
+    let tw = &mut t.tw;
+    let _ = run(tw, t.rider, "out");
+    let watch = feed(tw, t.rider)["watch"].clone();
+    assert_eq!(watch["watching"]["checkpoint"], "Water Tower");
+    let already = "You are already staking a checkpoint out (+stakeout/end first).";
+    for row in watch["checkpoints"]["rows"].as_array().expect("a list") {
+        assert_eq!(row["can_watch"], false);
+        assert_eq!(row["watch_blocked_text"], already);
+        let name = row["name"].as_str().expect("a name");
+        assert_eq!(run(tw, t.rider, &format!("+stakeout {name}")), already);
+    }
+    let _ = run(tw, t.rider, "+stakeout/end");
+    assert_eq!(feed(tw, t.rider)["watch"]["watching"], Value::Null);
+}
+
 /// One's own journey on foot: where it goes, whether stopping turns back, a hold with its end, and
 /// where one is stranded.
 #[test]
@@ -2374,8 +2409,9 @@ fn the_feed_does_not_tell_that_a_hidden_road_exists() {
     assert_eq!(feed(&mut tw, zed), before[0]);
 }
 
-/// Bob's hold goes on when Bob leaves the checkpoint and Carol stays there. From then on Bob reads
-/// nothing of it, and does not learn when it ends.
+/// Bob's hold goes on when Bob leaves the checkpoint and Carol stays there, and is Carol's from then
+/// on: she reads it and can end it. Bob reads nothing of it, does not learn when it ends, and cannot
+/// ask by letting go of what he does not hold.
 #[test]
 fn a_holder_who_has_left_does_not_learn_when_the_hold_ends() {
     let mut tw = valley();
@@ -2395,20 +2431,116 @@ fn a_holder_who_has_left_does_not_learn_when_the_hold_ends() {
     assert!(is_held(&tw, alice), "Carol stands there");
     let before = feed(&mut tw, bob);
     assert_eq!(before["watch"]["holding"]["total"], 0);
+    let hers = feed(&mut tw, carol)["watch"]["holding"]["rows"][0].clone();
+    assert_eq!(
+        (&hers["name"], &hers["by"]),
+        (&json!("Alice"), &json!("stakeout"))
+    );
+    let held = feed(&mut tw, alice)["journey"]["held"].clone();
+    assert_eq!(held["by_name"], "Carol");
+    let release = format!("+intercept/release {alice}");
+    let not_his = "You are not holding or waiting for that traveler.";
+    assert_eq!(run(&mut tw, bob, &release), not_his);
+    assert!(is_held(&tw, alice));
 
     // An order to wait is all that they read of Alice, so that is what they end.
     let _ = run(&mut tw, bob, "+intercept Alice");
     assert_eq!(feed(&mut tw, bob)["watch"]["waiting_for"]["name"], "Alice");
-    let out = run(&mut tw, bob, &format!("+intercept/release {alice}"));
+    let out = run(&mut tw, bob, &release);
     assert_eq!(out, "You stop waiting for the Alice.");
     assert!(is_held(&tw, alice));
     let before = feed(&mut tw, bob);
     assert_eq!(before["watch"]["waiting_for"], Value::Null);
 
-    let _ = run(&mut tw, carol, "+stakeout/end");
-    let _ = tick_at(&mut tw, T0 + 64);
+    let out = run(&mut tw, carol, &release);
+    assert!(out.ends_with("You let the Alice go on."), "{out}");
     assert!(!is_held(&tw, alice));
     assert_eq!(feed(&mut tw, bob), before);
+}
+
+/// A hold ends for its maker when they walk away, and not only with their stake-out: a passenger who
+/// stood at the checkpoint has none. Until the sweep hands the hold on, its name alone opens nothing.
+#[test]
+fn whoever_walked_away_from_a_hold_has_none() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let alice = online(&mut tw, "Alice", west_gate);
+    let bob = online(&mut tw, "Bob", west_gate);
+    let carol = online(&mut tw, "Carol", west_gate);
+    for who in [bob, carol] {
+        let _ = run(&mut tw, who, "+stakeout First Milestone");
+    }
+    let _ = run(&mut tw, alice, "+travel East End");
+    let _ = tick_at(&mut tw, T0 + 60);
+    // Alice is hidden, so that only a hold would let Bob name them.
+    let world = tw.world_mut();
+    world
+        .set_flag(alice, mush_core::Flags::DARK, true)
+        .expect("it");
+    world.move_to(bob, west_gate).expect("moves");
+    let release = format!("+intercept/release {alice}");
+    assert_eq!(run(&mut tw, bob, &release), "No such traveler.");
+    assert!(is_held(&tw, alice));
+    let _ = tick_at(&mut tw, T0 + 62);
+    assert_eq!(feed(&mut tw, carol)["watch"]["holding"]["total"], 1);
+    let out = run(&mut tw, carol, &release);
+    assert!(out.ends_with("You let the Alice go on."), "{out}");
+}
+
+/// **A hidden person who only stands at a checkpoint is not named by a hold.** Bob made the hold and
+/// leaves. It goes over to somebody who is seen, also when the hidden one came first. When only the
+/// hidden one stays, it goes on and names nobody, and staff read who it is. A hold that begins with
+/// them names nobody either.
+#[test]
+fn a_hold_does_not_name_a_hidden_person() {
+    let mut tw = valley();
+    let west_gate = room(&tw, "West Gate");
+    let [alice, bob, ghost, carol] =
+        ["Alice", "Bob", "Ghost", "Carol"].map(|name| online(&mut tw, name, west_gate));
+    let hide = |tw: &mut TestWorld, who: ObjId| {
+        let dark = mush_core::Flags::DARK;
+        tw.world_mut().set_flag(who, dark, true).expect("dark");
+    };
+    for who in [bob, ghost, carol] {
+        let _ = run(&mut tw, who, "+stakeout First Milestone");
+    }
+    hide(&mut tw, ghost);
+    let _ = run(&mut tw, alice, "+travel East End");
+    let _ = tick_at(&mut tw, T0 + 60);
+    let read = |tw: &mut TestWorld| {
+        let by = feed(tw, alice)["journey"]["held"]["by_name"].clone();
+        (by, run(tw, alice, "+travel/status"))
+    };
+    let by = |name: &str| {
+        let line = format!("Alice is stopped at First Milestone by {name}.");
+        (json!(name), line)
+    };
+    assert_eq!(read(&mut tw), by("Bob"));
+
+    let _ = run(&mut tw, bob, "+stakeout/end");
+    assert_eq!(read(&mut tw), by("Carol"));
+    assert_eq!(feed(&mut tw, carol)["watch"]["holding"]["total"], 1);
+
+    let _ = run(&mut tw, carol, "+stakeout/end");
+    assert_eq!(read(&mut tw), by("Someone"));
+    assert_eq!(feed(&mut tw, ghost)["watch"]["holding"]["total"], 1);
+    let staff = run(&mut tw, GOD, "@atlas/journey list");
+    assert!(staff.contains("by Ghost."), "{staff}");
+    let out = tw.run(ghost, &format!("+intercept/release {alice}"));
+    let told = seen(&tw, &out, alice);
+    assert!(told.contains("Someone lets you go on"), "{told}");
+    assert!(!told.contains("Ghost"), "{told}");
+
+    let _ = run(&mut tw, bob, "+travel East End");
+    let mut told = String::new();
+    for t in 63..=125 {
+        let out = tick_at(&mut tw, T0 + t);
+        told += &seen(&tw, &out, bob);
+    }
+    assert!(is_held(&tw, bob));
+    assert!(told.contains("Someone stops you at"), "{told}");
+    assert!(told.contains("Someone stops Bob"), "{told}");
+    assert!(!told.contains("Ghost"), "{told}");
 }
 
 fn has_error(events: &[(Audience, OutputEvent)]) -> bool {
