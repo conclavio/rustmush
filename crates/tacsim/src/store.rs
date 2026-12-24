@@ -871,6 +871,13 @@ impl TacsimStore {
         self.works.all().cloned().collect()
     }
 
+    /// The order contracts that are not closed.
+    pub(crate) fn open_works_contracts(
+        &self,
+    ) -> impl Iterator<Item = &crate::port::works::WorksContract> {
+        self.works.open()
+    }
+
     /// **One order contract** (doc 39 cut IN.3), as the store holds it.
     #[must_use]
     pub fn works_contract(&self, id: u64) -> Option<&crate::port::works::WorksState> {

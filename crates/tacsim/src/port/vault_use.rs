@@ -176,8 +176,7 @@ fn on_its_way(w: &World, vault: VaultId) -> Option<String> {
     }
     let store = w.module_state::<TacsimStore>()?;
     let works = store
-        .works_contracts()
-        .iter()
+        .open_works_contracts()
         .filter_map(|contract| contract.owed.as_ref())
         .any(|owed| owed.from == vault.0 || owed.to == vault.0);
     let workshop = store.bay_owing_hulls().into_iter().any(|hull| {
@@ -189,3 +188,4 @@ fn on_its_way(w: &World, vault: VaultId) -> Option<String> {
     });
     (works || workshop).then(|| CLOSE_OWED.to_owned())
 }
+    // A closed one owes nothing.
