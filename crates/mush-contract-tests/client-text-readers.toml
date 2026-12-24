@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -34,7 +34,6 @@ pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] 
 treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.54a"] }
 "an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.39"] }
-"whether a Dray can be refitted, until `hulls` says so" = { functions = ["evaluateCoopDrydockReadiness"], units = ["CL.35b"] }
 
 [readers."web/src/lib/tacsim/economyLines.ts"]
 accountStanding = { functions = ["foldAccountStandingLines", "parseAccountStandingLines"], units = ["CL.39"] }
@@ -102,7 +101,6 @@ wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.54a"] 
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
 "an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.39"] }
-"whether a Dray can be refitted, until `hulls` says so" = { functions = ["EvaluateCoopDrydockReadiness"], units = ["CL.35b"] }
 "the words of the quarry's frames" = { functions = ["ClassifySoundingYieldGrade"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"]

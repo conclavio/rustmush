@@ -171,7 +171,7 @@ client reads its text any more.
 | 8 | Bay report | — | — | — | `port.industry` `bay` | fields | CL.35, built |
 | 9 | Bay work: quote, order, cancel | — | — | — | `port.industry` `bay` | fields | CL.35, built |
 | 10 | Strip, fit, scrap, stow, return the bale | — | — | — | `port.industry` `bay` | fields | CL.35, built |
-| 11 | Dray refit | `E:4636` | `TacSimEconomyPanels.cs:7332` | from feeds, its own checks | `port.fleet` `hulls` | fields | CL.35b. It reads no text any more, but its own checks |
+| 11 | Dray refit | — | — | — | `port.fleet` `hulls` | fields | CL.35b, built. In the terminal `+coop/refit` is typed |
 | | **Works and yard** | | | | | | |
 | 12 | The fronts, recipes and quotes | — | — | — | `port.industry` `facilities`, `recipes` | fields | CL.36, built |
 | 13 | My orders | — | — | — | `port.industry` `orders` | fields | CL.36, built |
@@ -1962,9 +1962,30 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - `parseBayQuoteCreditsMinor` had readers that belong to CL.36, CL.37 and CL.39. It stays with them as
   `creditsTextMinor`.
 - `+bay` is hidden no more. Who types it reads the answer in the log.
-- **Left for CL.35b:** the refit of a Dray. `refit[]` is not in `hulls` yet, so `evaluateCoopDrydockReadiness` and
-  its twin stay, with three checks of the client's own. They read `needs_repair` and `last_order` of the bay now, and
-  while the bay has not said how she is, the refit is off.
+- The refit of a Dray came later, with CL.35b.
+
+**CL.35b is built, with these differences.** Each of these holds on the web and in Unity:
+- **The Co-op's yard has a desk on the Works & Yard tab,** as the berth for a mind has. In Unity it stands behind the
+  category "Co-op Yard", which was "Co-op Drydock". It has a row for each fit in `refit[]`, with the server's reason when the yard does
+  not take her. The two make the same rows with the same words, and `refit_desk_words.json` holds them to that. The
+  rules are in `refitDesk.ts` and `TacSimRefitDesk.cs`.
+- **A refit has no figures:** the yard takes no money and no time, and the feed says neither. It goes out on the
+  second press all the same, because the command has no step to confirm. The first press says that it is free and
+  done at once.
+- **Gone:** `evaluateCoopDrydockReadiness` with its three checks, the figures of the two holds beside it, and the card
+  "Dray ↔ Prospector Variant Refit Economics" of the advisor, which compared nothing.
+- **It asks for her again** when an answer about her hold, the bay or her rigs is new, as
+  [the feed page](../interface/08-panel-feeds.md) wants, so the desk asks for `rigs` too. The window reads the hold
+  again after each act and each walk.
+- **The quest guide sends no refit from these windows.** It still says whether the hold is clear of cargo, because it leads the
+  player to a buyer. It no longer says "ready to refit", and its button shows the desk. So do the buttons of the
+  conversation with a steward, and in Unity those of the target frame and the yard's service desk. Left as they are: the window of
+  the Co-op, which CL.39 changes, and the quick actions and the quest tracker, which send the quest's command as if it was typed.
+- **The terminal has no such desk and gets none.** Its quest line tells of the hold and offers the command.
+- **The decoy canister** (CL.13b) is a job of the bay like any other. All three clients show it by the server's
+  words; a magazine without a good says no more what is in it. The munitions planner of the web and of Unity has it,
+  and so has the terminal's list of goods, which had no round for a ship at all. The counts on the
+  buttons of the works catalog are counted now: "Munitions (7)" had become eight.
 
 ### 5.9 CL.36 — works, yard, core shop, minds
 
@@ -2817,8 +2838,8 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.32** | Voyage strip (§5.5): **built** | the trade files; the scene deck; the bridge with `TacSimMissionOverlays.cs` | CL.19b, CL.20, CL.21 |
 | **CL.33** | The filed plan (§5.6): **built** | the trade files; `TacSimHudController.cs` | CL.32 |
 | **CL.34** | Choosing a passage (§5.7): **built** | the trade files; the character sheet | CL.7, CL.33 |
-| **CL.35** | The bay (§5.8): **built**, but for part b | the trade files | CL.22 |
-| **CL.35b** | The refit of a Dray from `refit[]` (§5.8) | the trade files | `refit[]` in `port.fleet` `hulls` (§3.5), CL.35 |
+| **CL.35** | The bay (§5.8): **built** | the trade files | CL.22 |
+| **CL.35b** | The refit of a Dray from `refit[]` (§5.8): **built** | the trade files | `refit[]` in `port.fleet` `hulls` (§3.5), CL.35 |
 | **CL.36** | Works, core shop, minds, the end-user register (§5.9): **built**, but for part b | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.35 |
 | **CL.36b** | The ship's berth for a mind (§5.9): **built** | the trade files; the mind terminal in Unity | CL.25, CL.36 |
 | **CL.37** | Jobs and crew (§5.10): **built**, before CL.53 | the trade files | CL.24, CL.25, CL.26c, CL.36 |
