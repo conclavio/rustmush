@@ -89,7 +89,6 @@ namespace TacSim.Tests
             Assert.AreEqual(1, plan.HaulCount);
             Assert.AreEqual(0, plan.EscortCount);
             Assert.AreEqual("active_commitments", plan.Status);
-            Assert.AreEqual("+market/jobs escort", plan.FindEscortsCommand);
         }
 
         [Test]

@@ -1917,6 +1917,13 @@ describe("QuarryScreen's side pane", () => {
     expect(screen.queryByRole("button", { name: /Best Wash:/i })).toBeNull();
     expect(screen.getByRole("status", { name: "wash family ore market" }).textContent).toContain("Top Paying Wash");
     r2.unmount();
+
+    // 4. A family whose ore no port bids for keeps its button, without a price
+    (app.tacsim.trade.marketBulletins!.byGood as Record<string, unknown>).metal_ore = [];
+    const r3 = render(QuarryScreen, { props: { app } });
+    await fireEvent.click(screen.getByRole("button", { name: "Metals no bid now" }));
+    expect(quarry.family).toBe("metals");
+    r3.unmount();
   });
 
   it("Wave NC: Multi-rig Site Map surfaces Fleet Triage posture and priority 1-click Recover > Unload > Launch CTA", async () => {

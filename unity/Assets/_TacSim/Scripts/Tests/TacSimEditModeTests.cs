@@ -3634,6 +3634,8 @@ namespace TacSim.Tests
                 Assert.IsFalse(System.IO.File.Exists(retiredMetaPath), "Retired pack .meta sidecar must be removed on clean swap");
                 Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(tempOut, "goods.json")));
                 Assert.IsTrue(System.IO.File.Exists(System.IO.Path.Combine(tempOut, "dray.json")));
+                Assert.AreEqual(System.IO.File.ReadAllText(TacSimReference.RepoPath()),
+                    System.IO.File.ReadAllText(System.IO.Path.Combine(tempOut, TacSimReference.FileName)), "A player reads the server's figures from here");
             }
             finally
             {
@@ -24217,7 +24219,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 2. Carrying 30t Metals + 10t Water Ice, but low fuel (20/50t) aboard ship ->
-                //    Sailing Plan shows Cargo Payout (~9900cr at Stickney Yards), Docked Helm Bar shows RESUPPLY ASHORE
+                //    Sailing Plan shows Cargo Payout (~10400cr at Stickney Yards), Docked Helm Bar shows RESUPPLY ASHORE
                 //    without toggling Wave 166's arrival handoff button!
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
@@ -24242,7 +24244,7 @@ namespace TacSim.Tests
                 Assert.IsTrue(coord.TradeState.TryEstimateDestinationCargoPayout("stickney", out var payout));
                 Assert.AreEqual("Stickney Yards", payout.DestinationLabel);
                 Assert.AreEqual(40, payout.TotalTonnes);
-                Assert.AreEqual(990000L, payout.EstimatedGrossMinor);
+                Assert.AreEqual(1040000L, payout.EstimatedGrossMinor);
                 Assert.AreEqual("30t Metals + 10t Water Ice", payout.ItemSummary);
 
                 // Ceres payout returns false when holding outbound metals/ice
@@ -24251,7 +24253,7 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
                 coord.Hud.OpenTradeAndSailingModal("SAILING PLAN", openSailingTab: true);
                 StringAssert.Contains("CARGO PAYOUT:", coord.Hud.SailingOutputSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#AABBCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#AABBCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SailingOutputSnapshot);
 
                 coord.Hud.RefreshContextualQuickActions("interior:bridge", isSeatedAtHelm: true);
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 5f);
@@ -24261,7 +24263,7 @@ namespace TacSim.Tests
                 coord.Hud.TriggerHelmResupplyAshoreForTests();
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
-                // 3. Once fueled (55/50t), RESUPPLY ASHORE hides and READY summary includes Cargo ~9900cr
+                // 3. Once fueled (55/50t), RESUPPLY ASHORE hides and READY summary includes Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true,
                     ""venue"": ""ceres"",
@@ -24287,7 +24289,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("[RUN +SHIP/PLAN] → STICKNEY", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Empty hull: FUEL", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.DoesNotContain("#66EEAA", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
             {
@@ -24706,7 +24708,7 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: false, unscaledTimeS: 10f);
                 Assert.IsTrue(coord.Hud.IsHelmArrivalHandoffVisible);
                 StringAssert.Contains("ARRIVED AT STICKNEY YARDS", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~9900cr) ashore", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~10400cr) ashore", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
             {
@@ -24752,7 +24754,7 @@ namespace TacSim.Tests
                 }")));
 
                 // 1. Low fuel (20/50t) & low stores (2/5d) carrying 30t Metals + 10t Water Ice ->
-                //    sidebar includes ~4h 08m real, dossier reports [LOW SUPPLIES] AND Cargo payout ~9900cr!
+                //    sidebar includes ~4h 08m real, dossier reports [LOW SUPPLIES] AND Cargo payout ~10400cr!
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -24777,7 +24779,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 20/50t (+30t)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Stores 2/5d (+3d)", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.Contains("Cargo payout:", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("30t Metals + 10t Water Ice → Est. ~10400cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
 
                 // 2. Top up fuel (55/50t) & stores (10/5d) -> dossier points at +ship/plan
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -24799,7 +24801,7 @@ namespace TacSim.Tests
                 StringAssert.DoesNotContain("SHIP READY", coord.Hud.SolarMap.DossierSnapshot);
                 StringAssert.DoesNotContain("✓", coord.Hud.SolarMap.PreflightDrawerSnapshot);
                 StringAssert.Contains("Fuel 55/50t · Stores 10/5d", coord.Hud.SolarMap.DossierSnapshot);
-                StringAssert.Contains("~9900cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
+                StringAssert.Contains("~10400cr <color=#CCCCCC>(cost unknown)</color> at Stickney Yards", coord.Hud.SolarMap.DossierSnapshot);
             }
             finally
             {
@@ -24893,7 +24895,7 @@ namespace TacSim.Tests
                 coord.Hud.UpdateVoyageTransitBar(coord.TradeState, isOrbitalCamera: true, unscaledTimeS: 5f);
 
                 StringAssert.Contains("FLIP TURNOVER", coord.Hud.HelmPrimarySummarySnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.HelmPrimarySummarySnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.HelmPrimarySummarySnapshot);
                 StringAssert.Contains("Fuel 38t", coord.Hud.HelmPrimarySummarySnapshot);
             }
             finally
@@ -25066,7 +25068,7 @@ namespace TacSim.Tests
                 CollectionAssert.AreEqual(new[] { "ui:open_exchange", "+ship/board" }, emitted);
 
                 // 2. Live stowage refresh with 55/50t fuel, 10/5d stores, and 30t Metals + 10t Water Ice ->
-                //    Auto-updates Berth Gallery quick actions to Board Ship and summary with ETA + Cargo ~9900cr
+                //    Auto-updates Berth Gallery quick actions to Board Ship and summary with ETA + Cargo ~10400cr
                 emitted.Clear();
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
@@ -25089,7 +25091,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 55/50t", coord.Hud.BerthBoardingSummarySnapshot);
                 StringAssert.Contains("Stores 10/5d", coord.Hud.BerthBoardingSummarySnapshot);
                 StringAssert.Contains("~4h 08m real", coord.Hud.BerthBoardingSummarySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.BerthBoardingSummarySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.BerthBoardingSummarySnapshot);
                 Assert.AreEqual("Board Ship", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 3. Stepping out of Berth Gallery clears Berth readiness state
@@ -25213,8 +25215,8 @@ namespace TacSim.Tests
                 StringAssert.Contains("Starter Dray Bulk Hauler", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("100t cargo hold", coord.Hud.DetailModalBodySnapshot);
                 StringAssert.Contains("80t propellant tank", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("1.0g torch drive", coord.Hud.DetailModalBodySnapshot);
-                StringAssert.Contains("~4h Ceres", coord.Hud.DetailModalBodySnapshot);
+                // How long a passage takes is the chart's to say.
+                StringAssert.DoesNotMatch(@"IC days|~\d+h", coord.Hud.DetailModalBodySnapshot);
 
                 string initialName = coord.Hud.GetModalInputValue();
                 Assert.IsFalse(string.IsNullOrWhiteSpace(initialName));
@@ -25298,7 +25300,7 @@ namespace TacSim.Tests
                     ""available"": [], ""completed"": []
                 }")));
 
-                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + exact deficits + real ETA + Cargo ~9900cr
+                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + exact deficits + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25319,9 +25321,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 10/50t (+40t)!", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 2/5d (+3d)!", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
 
-                // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~9900cr
+                // 2. Refueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25341,7 +25343,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 55/50t", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("Provisions 10/5d", coord.Hud.QuestJournal.DialogBodySnapshot);
                 StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.QuestJournal.DialogBodySnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.QuestJournal.DialogBodySnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.QuestJournal.DialogBodySnapshot);
             }
             finally
             {
@@ -25387,7 +25389,7 @@ namespace TacSim.Tests
                 }")));
                 coord.TradeState.SelectedDestinationPort = "stickney";
 
-                // 1. Aboard ship docked at Stickney with 30t Metals + 10t Water Ice -> Airlock & Hold show emerald Step Ashore — Sell ~9900cr
+                // 1. Aboard ship docked at Stickney with 30t Metals + 10t Water Ice -> Airlock & Hold show emerald Step Ashore — Sell ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """", ""aboard_docked_port"": ""stickney"",
                     ""ship"": {
@@ -25404,12 +25406,12 @@ namespace TacSim.Tests
                     }
                 }"));
                 coord.Hud.RefreshContextualQuickActions("interior:airlock", isSeatedAtHelm: false);
-                Assert.AreEqual("Step Ashore — Sell ~9900cr", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Step Ashore — Sell ~10400cr", coord.Hud.GetQuickActionLabelForTests(0));
                 Assert.IsTrue(coord.Hud.TriggerQuickActionSlot(0));
                 CollectionAssert.AreEqual(new[] { "+ship/leave" }, emitted);
 
                 coord.Hud.RefreshContextualQuickActions("interior:hold", isSeatedAtHelm: false);
-                Assert.AreEqual("Step Ashore — Sell ~9900cr", coord.Hud.GetQuickActionLabelForTests(0));
+                Assert.AreEqual("Step Ashore — Sell ~10400cr", coord.Hud.GetQuickActionLabelForTests(0));
 
                 // 2. Aboard ship docked at Ceres with empty hold & low fuel (10/50t) -> Bridge shows Step Ashore (Refuel +40t)
                 emitted.Clear();
@@ -25485,7 +25487,7 @@ namespace TacSim.Tests
                     ]
                 }")));
 
-                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + deficits + real ETA + Cargo ~9900cr
+                // 1. 10t fuel & 2d stores against 50t / 5d Stickney route -> [CHECK BEFORE UNDOCK] + deficits + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25507,9 +25509,9 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 10/50t (+40t)!", lowSummary);
                 StringAssert.Contains("Provisions 2/5d (+3d)!", lowSummary);
                 StringAssert.Contains("~4h 08m real (~4.1d)", lowSummary);
-                StringAssert.Contains("Cargo ~9900cr", lowSummary);
+                StringAssert.Contains("Cargo ~10400cr", lowSummary);
 
-                // 2. Fueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~9900cr
+                // 2. Fueled to 55t & 10d -> [RUN +SHIP/PLAN] Fuel 55/50t | Provisions 10/5d + real ETA + Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25531,7 +25533,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Fuel 55/50t", okSummary);
                 StringAssert.Contains("Provisions 10/5d", okSummary);
                 StringAssert.Contains("~4h 08m real (~4.1d)", okSummary);
-                StringAssert.Contains("Cargo ~9900cr", okSummary);
+                StringAssert.Contains("Cargo ~10400cr", okSummary);
             }
             finally
             {
@@ -25575,7 +25577,7 @@ namespace TacSim.Tests
                 coord.TradeState.SelectedDestinationPort = "stickney";
 
                 // 1. Sandbox captain (no quest) with low fuel (10/50t) & low stores (2/5d) + 30t Metals/10t Water Ice ->
-                //    Ship & Cargo tab shows Corridor Readiness -> Stickney Yards with exact deficits, real ETA, & Cargo ~9900cr
+                //    Ship & Cargo tab shows Corridor Readiness -> Stickney Yards with exact deficits, real ETA, & Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25597,7 +25599,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Low fuel 10/50t (+40t)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("Low stores 2/5d (+3d)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("~4h 08m real (~4.1d)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
-                StringAssert.Contains("Cargo ~9900cr", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Cargo ~10400cr", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
 
                 // 2. Fueled & stocked -> [RUN +SHIP/PLAN] -> Stickney Yards
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -25642,7 +25644,7 @@ namespace TacSim.Tests
                 coord.Hud.CharacterSheet.RefreshContents();
                 StringAssert.Contains("Voyage Under Way:", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
                 StringAssert.Contains("Stickney Yards", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.CharacterSheet.ShipOrdersSnapshot);
             }
             finally
             {
@@ -25716,7 +25718,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 StringAssert.Contains("Local Cargo Payday:", coord.Hud.OpsDirectory.OpsSummarySnapshot);
-                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~9900cr) at Exchange", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Sell 30t Metals + 10t Water Ice (~10400cr) at Exchange", coord.Hud.OpsDirectory.OpsSummarySnapshot);
 
                 // 3. Under Way -> Voyage Under Way with hauling payout
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -25739,7 +25741,7 @@ namespace TacSim.Tests
                     }
                 }"));
                 StringAssert.Contains("Voyage Under Way → Stickney Yards", coord.Hud.OpsDirectory.OpsSummarySnapshot);
-                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
+                StringAssert.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)", coord.Hud.OpsDirectory.OpsSummarySnapshot);
             }
             finally
             {
@@ -25879,7 +25881,7 @@ namespace TacSim.Tests
                 var titles1 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
                 Assert.IsTrue(titles1.Exists(t => t.Contains("Top Up Supplies (+35t fuel) at Exchange")), "Expected supply top-up palette entry");
 
-                // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail -> Stickney Yards (~4h 08m real) with Cargo ~9900cr
+                // 2. Fueled (55/50t) carrying 30t Metals + 10t Water Ice -> Sail -> Stickney Yards (~4h 08m real) with Cargo ~10400cr
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": ""ceres"",
                     ""ship"": {
@@ -25900,9 +25902,9 @@ namespace TacSim.Tests
                 var titles2 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
                 var subs2 = coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot();
                 Assert.IsTrue(titles2.Exists(t => t.Contains("Sail -> Stickney Yards (~4h 08m real)")), "Expected corridor sail palette entry with live ETA");
-                Assert.IsTrue(subs2.Exists(s => s.Contains("Cargo ~9900cr (30t Metals + 10t Water Ice)")), "Expected cargo payout in corridor sail subtitle");
+                Assert.IsTrue(subs2.Exists(s => s.Contains("Cargo ~10400cr (30t Metals + 10t Water Ice)")), "Expected cargo payout in corridor sail subtitle");
 
-                // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~9900cr
+                // 3. Docked aboard at Stickney carrying 30t Metals + 10t Water Ice -> Step Ashore — Sell ~10400cr
                 coord.Hud.CommandPalette.SetActiveStage(TacSimActiveStage.ShipInteriorWalk);
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
                     ""enabled"": true, ""venue"": """",
@@ -25922,7 +25924,7 @@ namespace TacSim.Tests
                 coord.Hud.CommandPalette.SetOpen(true);
                 coord.Hud.CommandPalette.SetQuery("sell");
                 var titles3 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
-                Assert.IsTrue(titles3.Exists(t => t.Contains("Step Ashore — Sell ~9900cr")), "Expected docked aboard local sell payday shortcut");
+                Assert.IsTrue(titles3.Exists(t => t.Contains("Step Ashore — Sell ~10400cr")), "Expected docked aboard local sell payday shortcut");
 
                 // 4. Active Voyage -> Voyage -> Stickney Yards with hauling payout
                 coord.TradeState.ApplyPortTradeFeed(JsonNode.Parse(@"{
@@ -25949,7 +25951,7 @@ namespace TacSim.Tests
                 var titles4 = coord.Hud.CommandPalette.GetFilteredTitlesSnapshot();
                 var subs4 = coord.Hud.CommandPalette.GetFilteredSubtitlesSnapshot();
                 Assert.IsTrue(titles4.Exists(t => t.Contains("Voyage -> Stickney Yards")), "Expected active voyage palette entry");
-                Assert.IsTrue(subs4.Exists(s => s.Contains("Hauling 30t Metals + 10t Water Ice (~9900cr)")), "Expected active voyage cargo payout");
+                Assert.IsTrue(subs4.Exists(s => s.Contains("Hauling 30t Metals + 10t Water Ice (~10400cr)")), "Expected active voyage cargo payout");
             }
             finally
             {
