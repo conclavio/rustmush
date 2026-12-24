@@ -77,6 +77,10 @@ pub enum BondError {
     /// A post is needed but the plan would need approval first: the request for it.
     #[error("the account's approval rule fired")]
     NeedsApproval(ApprovalRequestId),
+    /// The approval rule fired too, and the actor or the account has as many open requests as the
+    /// economy keeps, so this one is not filed. It says nothing about the money.
+    #[error("too many approval requests are open already")]
+    TooManyRequests,
     /// **A wait, not a refusal** (E7 cut 9 independent verify fold, D8; doc 13 §2).
     ///
     /// `RetryShortly` (the W1 gate answering `Unknown` for a key it cannot decide
@@ -192,6 +196,8 @@ pub fn place(ctx: &mut Ctx<'_>, terms: &OperationTerms, bond: &Bond) -> Result<H
     match mush_economy::post(ctx, &plan) {
         Ok(PostOutcome::Posted(_) | PostOutcome::AlreadyPosted(_)) => {}
         Ok(PostOutcome::NeedsApproval(id)) => return Err(BondError::NeedsApproval(id)),
+        // `may_place` has counted the holds of the account, so the cap here is that of the requests.
+        Err(EconomyError::TooLarge(_)) => return Err(BondError::TooManyRequests),
         Err(error) => return Err(refuse(error)),
     }
     live_hold(ctx.w, terms.operation)

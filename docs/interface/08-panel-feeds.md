@@ -723,7 +723,8 @@ header is how many operations of the player's are not over, and `max_live` how m
 staff. One that they dropped counts until it is settled, within a minute or two. `can_activate` asks the
 account for the money. It does not know of an approval that the account's own rule asks for: then the
 command files the request, says its number and reserves nothing. The operation stays declared, and the same
-command activates it once the request is approved. How often a player may declare in an hour runs out by
+command activates it once the request is approved. When too many requests are open already it files none, and
+says so. How often a player may declare in an hour runs out by
 the clock, and no hint says so.
 
 ## Null, absent and unreadable

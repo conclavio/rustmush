@@ -922,7 +922,7 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
   files that request.
 - `@op/activate` did not keep that request: it answered that the account could not fund the bond, and a refused command
   writes nothing. It now says the number of the request, that nothing is reserved, and to use the command again once the
-  request is approved.
+  request is approved. When the economy keeps no more open requests of that player or for that account, it says that.
 - `can_declare` covers a full world too. The mint could not make room when one finished operation still had a driven seat
   and another could go. It can now.
 - An operation that is being settled refuses to be conceded with a sentence of its own. The old one said that staff had been

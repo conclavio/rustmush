@@ -1130,6 +1130,13 @@ fn op_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 );
                 return Ok(());
             }
+            Err(BondError::TooManyRequests) => {
+                return Err(CmdError::msg(format!(
+                    "This bond needs an approval, and too many approval requests from you or for \
+                     that account are open already. Nothing is reserved and the operation stays \
+                     declared. Once one of them is decided or lapses, use `@op/activate {id}` again."
+                )));
+            }
             Err(BondError::Refused(reason)) => {
                 // The never-negative gate: `InsufficientAvailable`. The operation
                 // stays `Declared` and nothing was written.

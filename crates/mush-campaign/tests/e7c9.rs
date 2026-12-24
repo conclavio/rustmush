@@ -5019,6 +5019,40 @@ fn an_activation_that_needs_an_approval_files_the_request_and_says_so() {
     assert_eq!(held(&tw, mine), 400);
 }
 
+/// **A fifth approval request does not fit**, since the economy keeps four of one requester. The
+/// refusal says so, and does not say that the account lacks the money, which it has.
+#[test]
+fn an_activation_whose_approval_request_does_not_fit_does_not_blame_the_money() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let mine = account_of(&tw, c.ann);
+    let rule = format!("@account/approval {mine}=100 named:1:{}", c.sid);
+    ok(&mut tw, GOD, &rule);
+    let mut ids = vec![c.id];
+    ids.extend((0..mush_economy::MAX_PENDING_PER_REQUESTER).map(|_| declare(&mut tw, c.ann, 150)));
+    let last = ids.pop().expect("one more than fits");
+    for id in &ids {
+        let text = ok(&mut tw, c.ann, &format!("@op/activate {id}"));
+        assert!(text.contains("Approval required: request #"), "{text}");
+    }
+
+    let activate = format!("@op/activate {last}");
+    let refused = err(&mut tw, c.ann, &activate);
+    assert!(
+        refused.contains("too many approval requests from you or for that account are open"),
+        "{refused}"
+    );
+    assert!(!refused.contains("cannot fund"), "{refused}");
+    assert_eq!(state_of(&tw, last), OperationState::Declared);
+    assert_eq!(held(&tw, mine), 0);
+
+    // One of them is decided, and the next request fits.
+    let request = snap(&tw).approvals().next().expect("a request").id;
+    ok(&mut tw, c.sid, &format!("@econ/deny {request}"));
+    let text = ok(&mut tw, c.ann, &activate);
+    assert!(text.contains("Approval required: request #"), "{text}");
+}
+
 /// **A declarer drops an operation that they never activated**, and has room for another. Once it
 /// is activated they concede it, and to call it off is for staff.
 #[test]
