@@ -1,0 +1,437 @@
+{
+  "can_declare": true,
+  "declare_blocked_text": null,
+  "enabled": true,
+  "live_count": 3,
+  "max_live": 32,
+  "muster": {
+    "can_lock": true,
+    "is_locked": false,
+    "lock_blocked_text": null,
+    "operation_id": 1,
+    "slots": {
+      "rows": [
+        {
+          "filled_by": "human_directed_npc",
+          "station": "pilot",
+          "unit": {
+            "id": "#6",
+            "name": "Tank"
+          }
+        },
+        {
+          "filled_by": "vacant",
+          "station": "gunner",
+          "unit": {
+            "id": "#8",
+            "name": "Jeep"
+          }
+        },
+        {
+          "filled_by": "human_directed_npc",
+          "station": "pilot",
+          "unit": {
+            "id": "#8",
+            "name": "Jeep"
+          }
+        }
+      ],
+      "total": 3,
+      "truncated": false
+    },
+    "vacancies": 1
+  },
+  "now_ic": 16,
+  "now_utc": 16,
+  "operations": {
+    "rows": [
+      {
+        "activate_blocked_text": "That operation is already activated.",
+        "amend_blocked_text": "Those terms froze when the operation was activated; they cannot be changed.",
+        "bond_state": "reserved",
+        "can_activate": false,
+        "can_amend": false,
+        "can_concede": false,
+        "can_drop": false,
+        "can_join": false,
+        "can_withdraw": false,
+        "closes_ic": 2505616,
+        "concede_blocked_text": "That operation is being settled already.",
+        "declarer": {
+          "id": "#2",
+          "kind": "object",
+          "name": "Ann"
+        },
+        "drop_blocked_text": "Permission denied.",
+        "id": 3,
+        "join_blocked_text": "That operation is no longer taking units.",
+        "legal_targets": [],
+        "lens": "plan",
+        "notice_ic": 16,
+        "objective": "hold the refinery",
+        "opens_ic": 2419216,
+        "paused_text": null,
+        "pending_count": 3,
+        "stake_count": 0,
+        "state": "resolving",
+        "terms": {
+          "bond": {
+            "account_id": 1,
+            "amount_minor": 100,
+            "amount_text": "100",
+            "forfeit_account_id": null,
+            "forfeit_to": null,
+            "hold_id": 3
+          },
+          "defenders": [],
+          "notice_ic_hours": 672,
+          "objective_kind": "window",
+          "other_readers": [],
+          "sides": [],
+          "stakes": [],
+          "visibility": "audience",
+          "window_ic_hours": 24
+        },
+        "unit_count": 0,
+        "units": [],
+        "withdraw_blocked_text": "That unit is not committed to it."
+      },
+      {
+        "activate_blocked_text": "That operation is already activated.",
+        "amend_blocked_text": "Those terms froze when the operation was activated; they cannot be changed.",
+        "bond_state": "reserved",
+        "can_activate": false,
+        "can_amend": false,
+        "can_concede": true,
+        "can_drop": false,
+        "can_join": true,
+        "can_withdraw": false,
+        "closes_ic": 2505616,
+        "concede_blocked_text": null,
+        "declarer": {
+          "id": "#2",
+          "kind": "object",
+          "name": "Ann"
+        },
+        "drop_blocked_text": "Permission denied.",
+        "id": 2,
+        "join_blocked_text": null,
+        "legal_targets": [],
+        "lens": "plan",
+        "notice_ic": 16,
+        "objective": "hold the refinery",
+        "opens_ic": 2419216,
+        "paused_text": null,
+        "pending_count": null,
+        "stake_count": 0,
+        "state": "activated",
+        "terms": {
+          "bond": {
+            "account_id": 1,
+            "amount_minor": 250,
+            "amount_text": "250",
+            "forfeit_account_id": null,
+            "forfeit_to": null,
+            "hold_id": 2
+          },
+          "defenders": [],
+          "notice_ic_hours": 672,
+          "objective_kind": "window",
+          "other_readers": [],
+          "sides": [],
+          "stakes": [],
+          "visibility": "audience",
+          "window_ic_hours": 24
+        },
+        "unit_count": 0,
+        "units": [],
+        "withdraw_blocked_text": "That unit is not committed to it."
+      },
+      {
+        "activate_blocked_text": null,
+        "amend_blocked_text": null,
+        "bond_state": "not_placed",
+        "can_activate": true,
+        "can_amend": true,
+        "can_concede": false,
+        "can_drop": true,
+        "can_join": true,
+        "can_withdraw": true,
+        "closes_ic": 2505600,
+        "concede_blocked_text": "That operation has not been activated yet; activate it with `@op/activate` before resolving.",
+        "declarer": {
+          "id": "#2",
+          "kind": "object",
+          "name": "Ann"
+        },
+        "drop_blocked_text": null,
+        "id": 1,
+        "join_blocked_text": null,
+        "legal_targets": [
+          "structure"
+        ],
+        "lens": "plan",
+        "notice_ic": 0,
+        "objective": "hold the refinery",
+        "opens_ic": 2419200,
+        "paused_text": null,
+        "pending_count": null,
+        "stake_count": 2,
+        "state": "declared",
+        "terms": {
+          "bond": {
+            "account_id": 1,
+            "amount_minor": 400,
+            "amount_text": "400",
+            "forfeit_account_id": 2,
+            "forfeit_to": {
+              "id": "#4",
+              "kind": "object",
+              "name": "Dan"
+            },
+            "hold_id": null
+          },
+          "defenders": [
+            {
+              "id": "#4",
+              "kind": "object",
+              "name": "Dan"
+            },
+            {
+              "id": 0,
+              "kind": "organization",
+              "name": "Dock Union"
+            }
+          ],
+          "notice_ic_hours": 672,
+          "objective_kind": "window",
+          "other_readers": [],
+          "sides": [
+            {
+              "name": "ally",
+              "principal": {
+                "id": "#3",
+                "kind": "object",
+                "name": "Sid"
+              }
+            }
+          ],
+          "stakes": [
+            {
+              "control": "orbit",
+              "kind": "front",
+              "region_id": 7
+            },
+            {
+              "contract_id": 0,
+              "kind": "outcome",
+              "outcome": "success"
+            }
+          ],
+          "visibility": "audience",
+          "window_ic_hours": 24
+        },
+        "unit_count": 2,
+        "units": [
+          {
+            "id": "#6",
+            "name": "Tank"
+          },
+          {
+            "id": "#8",
+            "name": "Jeep"
+          }
+        ],
+        "withdraw_blocked_text": null
+      },
+      {
+        "activate_blocked_text": "Permission denied.",
+        "amend_blocked_text": "Permission denied.",
+        "bond_state": "none",
+        "can_activate": false,
+        "can_amend": false,
+        "can_concede": false,
+        "can_drop": false,
+        "can_join": false,
+        "can_withdraw": false,
+        "closes_ic": 2505616,
+        "concede_blocked_text": "Permission denied.",
+        "declarer": {
+          "id": "#3",
+          "kind": "object",
+          "name": "Sid"
+        },
+        "drop_blocked_text": "Permission denied.",
+        "id": 4,
+        "join_blocked_text": "Permission denied.",
+        "legal_targets": [],
+        "lens": "plan",
+        "notice_ic": 16,
+        "objective": "hold the refinery",
+        "opens_ic": 2419216,
+        "paused_text": null,
+        "pending_count": null,
+        "stake_count": 0,
+        "state": "declared",
+        "terms": null,
+        "unit_count": 0,
+        "units": [],
+        "withdraw_blocked_text": "Permission denied."
+      },
+      {
+        "activate_blocked_text": "Permission denied.",
+        "amend_blocked_text": "Permission denied.",
+        "bond_state": null,
+        "can_activate": false,
+        "can_amend": false,
+        "can_concede": false,
+        "can_drop": false,
+        "can_join": false,
+        "can_withdraw": false,
+        "closes_ic": 2505616,
+        "concede_blocked_text": "Permission denied.",
+        "declarer": {
+          "id": "#5",
+          "kind": "object",
+          "name": "Zed"
+        },
+        "drop_blocked_text": "Permission denied.",
+        "id": 6,
+        "join_blocked_text": "Permission denied.",
+        "legal_targets": null,
+        "lens": "notice",
+        "notice_ic": 16,
+        "objective": null,
+        "opens_ic": 2419216,
+        "paused_text": null,
+        "pending_count": null,
+        "stake_count": null,
+        "state": null,
+        "terms": null,
+        "unit_count": null,
+        "units": null,
+        "withdraw_blocked_text": "Permission denied."
+      },
+      {
+        "activate_blocked_text": "Permission denied.",
+        "amend_blocked_text": "Permission denied.",
+        "bond_state": null,
+        "can_activate": false,
+        "can_amend": false,
+        "can_concede": false,
+        "can_drop": false,
+        "can_join": false,
+        "can_withdraw": false,
+        "closes_ic": 2505616,
+        "concede_blocked_text": "Permission denied.",
+        "declarer": null,
+        "drop_blocked_text": "Permission denied.",
+        "id": 5,
+        "join_blocked_text": "Permission denied.",
+        "legal_targets": null,
+        "lens": "notice",
+        "notice_ic": 16,
+        "objective": null,
+        "opens_ic": 2419216,
+        "paused_text": null,
+        "pending_count": null,
+        "stake_count": null,
+        "state": null,
+        "terms": null,
+        "unit_count": null,
+        "units": null,
+        "withdraw_blocked_text": "Permission denied."
+      }
+    ],
+    "total": 6,
+    "truncated": false
+  },
+  "params": {
+    "operation": 1,
+    "sections": [
+      "operations",
+      "seats",
+      "muster"
+    ]
+  },
+  "revisions": {
+    "campaign/muster": 0,
+    "campaign/operations": 20,
+    "campaign/seats": 8
+  },
+  "schema": {
+    "id": "campaign",
+    "version": 1
+  },
+  "seats": {
+    "rows": [
+      {
+        "accept_blocked_text": "No such seat.",
+        "activate_blocked_text": "You are already driving that seat.",
+        "can_accept": false,
+        "can_activate": false,
+        "can_leave": true,
+        "expires_ic": 2419216,
+        "leave_blocked_text": null,
+        "mission_order": "hold the refinery",
+        "npc_name": "Ace",
+        "operation_id": 1,
+        "seat_id": 1,
+        "state": "driving",
+        "station": "pilot",
+        "unit_name": "Tank"
+      },
+      {
+        "accept_blocked_text": "No such seat.",
+        "activate_blocked_text": null,
+        "can_accept": false,
+        "can_activate": true,
+        "can_leave": false,
+        "expires_ic": 2419216,
+        "leave_blocked_text": "You are driving another seat.",
+        "mission_order": "hold the refinery",
+        "npc_name": "Duce",
+        "operation_id": 1,
+        "seat_id": 2,
+        "state": "yours",
+        "station": "pilot",
+        "unit_name": "Jeep"
+      },
+      {
+        "accept_blocked_text": null,
+        "activate_blocked_text": "No such seat.",
+        "can_accept": true,
+        "can_activate": false,
+        "can_leave": false,
+        "expires_ic": 2419216,
+        "leave_blocked_text": "You are driving another seat.",
+        "mission_order": "hold the refinery",
+        "npc_name": "Duce",
+        "operation_id": 1,
+        "seat_id": 4,
+        "state": "open",
+        "station": "pilot",
+        "unit_name": "Jeep"
+      },
+      {
+        "accept_blocked_text": "No such seat.",
+        "activate_blocked_text": "No such seat.",
+        "can_accept": false,
+        "can_activate": false,
+        "can_leave": false,
+        "expires_ic": 2419216,
+        "leave_blocked_text": "You are driving another seat.",
+        "mission_order": "hold the refinery",
+        "npc_name": "Duce",
+        "operation_id": 1,
+        "seat_id": 3,
+        "state": "taken",
+        "station": "pilot",
+        "unit_name": "Jeep"
+      }
+    ],
+    "total": 4,
+    "truncated": false
+  },
+  "started_utc": 0
+}

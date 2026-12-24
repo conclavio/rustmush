@@ -1,0 +1,271 @@
+//! **What the port drawer and the walk view ask of `port.trade`** (doc 53 unit CL.31), and the rows that
+//! open a list of the [Exchange desk](super::super::exchange_desk).
+//!
+//! The [`PortFeedStore`] asks for the sections named here, and again when `panel.changed` says that
+//! one of them has changed. Each answer goes to [`PortWalkState::observe_port_trade`], which keeps what
+//! an answer without a section leaves out.
+
+use serde_json::json;
+
+use super::super::exchange_desk::ExchangeTab;
+use super::super::port_feeds::{Params, PortFeedStore, PortSections, SectionView, section_lines};
+use super::*;
+
+/// The sections of `port.trade` that the drawer and the walk view read.
+pub const TRADE_SECTIONS: [&str; 8] = [
+    "listings",
+    "open_quotes",
+    "market_bulletins",
+    "ship",
+    "locker",
+    "berth",
+    "simulator",
+    "simulator_history",
+];
+
+/// What a row of the Jobs or the Works tab does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum RowDoes {
+    Run(&'static str),
+    /// Opens this list of the Exchange desk, on this good.
+    List(ExchangeTab, Option<&'static str>),
+    /// Shows the hold and the locker on the Trade tab.
+    Locker,
+}
+
+impl RowDoes {
+    /// What stands behind the row's name.
+    pub(super) fn text(self) -> &'static str {
+        match self {
+            Self::Run(command) => command,
+            Self::List(tab, _) => tab.label(),
+            Self::Locker => "Trade, Hold",
+        }
+    }
+}
+
+pub(super) const JOB_ROWS: [(&str, RowDoes); 9] = [
+    ("All Open Port Jobs", RowDoes::Run("+market/jobs")),
+    ("Haulage Contracts", RowDoes::Run("+market/jobs haul")),
+    (
+        "Armed Escort Contracts",
+        RowDoes::Run("+market/jobs escort"),
+    ),
+    ("Survey Commissions", RowDoes::Run("+market/jobs survey")),
+    (
+        "Salvage Retrieval Jobs",
+        RowDoes::Run("+market/jobs retrieval"),
+    ),
+    ("Crew Terms In Room", RowDoes::Run("+sortie/crew")),
+    ("Active Crew Agreements", RowDoes::Run("+sortie/contract")),
+    ("Port Locker Status", RowDoes::Locker),
+    (
+        "Arrears & Obligations",
+        RowDoes::List(ExchangeTab::Debts, None),
+    ),
+];
+
+pub(super) const WORKS_ROWS: [(&str, RowDoes); 9] = [
+    ("Port Works & Orders", RowDoes::Run("+works")),
+    ("Shipyard Queue & Orders", RowDoes::Run("+yard")),
+    (
+        "24-Week Volatiles Trend",
+        RowDoes::List(ExchangeTab::History, Some("volatiles")),
+    ),
+    (
+        "24-Week Metals Trend",
+        RowDoes::List(ExchangeTab::History, Some("metals")),
+    ),
+    (
+        "24-Week Alloys Trend",
+        RowDoes::List(ExchangeTab::History, Some("structural_alloys")),
+    ),
+    (
+        "Quote Metal Ore Milling",
+        RowDoes::Run("+works/quote metals"),
+    ),
+    (
+        "Quote 30mm AP Munitions",
+        RowDoes::Run("+works/quote ap_30"),
+    ),
+    ("Quote Dray Hull Build", RowDoes::Run("+yard/quote dray")),
+    ("Core Fitting Counter", RowDoes::Run("+core")),
+];
+
+/// Whether goods are bought and sold in the room with this key.
+pub(super) fn is_market_room(key: &str) -> bool {
+    let words = ["exchange", "chandlery", "commissary", "market"];
+    words.iter().any(|word| key.contains(word))
+}
+
+fn trade(sections: &'static [&'static str]) -> PortSections {
+    PortSections::new(PORT_TRADE_FEED, sections)
+}
+
+fn page_after(after: u64) -> Params {
+    Params::from_iter([("after".to_owned(), json!(after))])
+}
+
+impl PortWalkState {
+    /// The sections that the open tab of the drawer shows, none while it is closed.
+    #[must_use]
+    pub fn drawer_shows(&self) -> Vec<PortSections> {
+        let board = self.drawer == Some(PortDrawerKind::Trade) && self.trade_subtab <= 1;
+        let mut shown = match self.drawer {
+            None => Vec::new(),
+            Some(PortDrawerKind::Trade) if board => vec![trade(&["listings", "ship"])],
+            Some(PortDrawerKind::Trade) if self.trade_subtab == 2 => {
+                vec![trade(&["ship", "locker"])]
+            }
+            Some(PortDrawerKind::Trade | PortDrawerKind::Sailing) => {
+                vec![trade(&["ship", "market_bulletins"])]
+            }
+            Some(PortDrawerKind::Sim) if self.matches.open => {
+                vec![trade(&["simulator", "simulator_history"])]
+            }
+            Some(PortDrawerKind::Sim) => vec![trade(&["simulator"])],
+            Some(
+                PortDrawerKind::Jobs
+                | PortDrawerKind::Industry
+                | PortDrawerKind::Coop
+                | PortDrawerKind::Npc,
+            ) => vec![trade(&["ship"])],
+        };
+        // A price that was asked for is taken up when it comes, also after the player has moved on.
+        if board || self.pending_quote.is_some() {
+            shown.push(trade(&["open_quotes"]));
+        }
+        if board && let Some(after) = self.trade_page {
+            shown.push(PortSections {
+                params: page_after(after),
+                ..trade(&["listings"])
+            });
+        }
+        shown
+    }
+
+    /// The sections that the walk view shows: the gauges, the ships in their berths, the simulator, and
+    /// under way what the hold would bring at the destination.
+    #[must_use]
+    pub fn walk_shows(&self) -> Vec<PortSections> {
+        let mut shown = vec![trade(&["ship", "berth", "simulator"])];
+        if self.voyage.is_some() {
+            shown.push(trade(&["market_bulletins"]));
+        }
+        shown
+    }
+
+    /// Why the Trade tab has nothing new to show, for it to say, and whether it was read again since the
+    /// last purchase.
+    pub fn observe_trade_views(&mut self, feeds: &PortFeedStore) {
+        self.spending.settle(feeds);
+        let whole = Params::new();
+        self.matches
+            .observe(feeds.view(PORT_TRADE_FEED, "simulator_history", &whole));
+        let (section, held) = match self.trade_subtab {
+            0 => ("listings", !self.asks.is_empty()),
+            1 => ("listings", !self.bids.is_empty()),
+            2 if self.locker_pane_right => ("locker", self.locker.is_some()),
+            2 => ("ship", self.stowage_loaded),
+            _ => ("market_bulletins", self.bulletins.is_some()),
+        };
+        let page = self.trade_page.map(page_after);
+        let page = page.filter(|_| section == "listings");
+        let views = [Some(&whole), page.as_ref()];
+        let mut views = views
+            .into_iter()
+            .flatten()
+            .map(|params| feeds.view(PORT_TRADE_FEED, section, params));
+        self.trade_note = views.find_map(|view| match view {
+            // What does not apply to the player is the tab's own to say.
+            SectionView::NotHere => None,
+            // The answer about the last port is no answer about this one.
+            SectionView::Data(section) if section.old && !held => {
+                section_lines(&SectionView::Loading, "r", |_| Vec::new()).pop()
+            }
+            view => section_lines(view, "r", |_| Vec::new()).pop(),
+        });
+    }
+
+    /// The Trade tab opens on the bid that a quest needs, when all that is left to do is to sell. Before
+    /// the board is there this waits for the first answer, as long as the player presses no key.
+    pub(super) fn show_quest_bid(&mut self) {
+        let Some(need) = self.effective_quest_trade_need() else {
+            return;
+        };
+        self.quest_bid_due = self.bids.is_empty();
+        if need.wants_buy || !need.wants_sell {
+            return;
+        }
+        // The board comes only while it is shown, and the tab may have been left on the hold.
+        self.trade_subtab = usize::from(!self.quest_bid_due);
+        let on_bid = |bid: &BidRow| need.matches_listing(&bid.good_id, &bid.good_name, true);
+        if let Some(at) = self.bids.iter().position(on_bid) {
+            self.cursor_row = at;
+        }
+    }
+
+    /// The next answer brings the board from its first page.
+    pub fn first_trade_page(&mut self) {
+        self.trade_page = None;
+    }
+
+    /// Another character: nothing that is held is theirs.
+    pub fn forget_port_trade(&mut self) {
+        self.credits_minor = None;
+        self.balance_text.clear();
+        self.own_hull_id = None;
+        self.own_hull_name.clear();
+        self.reset_stowage();
+        self.voyage = None;
+        self.berth_docked_hulls.clear();
+        self.simulator = None;
+        self.own_quotes.clear();
+        self.pending_quote = None;
+        self.spending = super::spending::Spending::default();
+        self.armed_drawer_action = None;
+        self.bulletins = None;
+        self.forget_port();
+        self.bump_scene();
+    }
+
+    /// What belongs to the port where the player stood.
+    pub(super) fn forget_port(&mut self) {
+        self.asks.clear();
+        self.bids.clear();
+        self.trade_next_after = None;
+        self.trade_page = None;
+        self.locker = None;
+    }
+
+    /// What the player can spend, and "--" while nobody has said.
+    pub(super) fn wallet_text(&self) -> String {
+        if self.balance_text.is_empty() {
+            or_dashes(self.credits_minor, format_credits)
+        } else {
+            self.balance_text.clone()
+        }
+    }
+
+    /// Enter on a row of the Jobs or the Works tab.
+    pub(super) fn press_row(&mut self, tab: &str, row: (&str, RowDoes), out: &mut WalkKeyOutcome) {
+        let (label, does) = row;
+        match does {
+            RowDoes::Run(command) => {
+                out.commands.push(command.to_owned());
+                self.push_drawer_log(format!("[{tab}] {label}: {command}"));
+            }
+            RowDoes::List(list, good) => out.open_list = Some((list, good.map(str::to_owned))),
+            RowDoes::Locker => {
+                self.drawer = Some(PortDrawerKind::Trade);
+                self.trade_subtab = 2;
+                self.locker_pane_right = true;
+                self.cursor_row = 0;
+                self.drawer_log_scroll = 0;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

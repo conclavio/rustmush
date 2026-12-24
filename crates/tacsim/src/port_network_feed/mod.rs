@@ -48,6 +48,10 @@
 //! - Receipts of private sales are the reader's own copies. Who the other party was, and whether they
 //!   lacked the papers, is what `crate::port::law_report::report_terms` tells the reader, which
 //!   `+law/report` asks too.
+//! - The pairs of the lunar foundry are the reader's own, and how many there are goes to its officials
+//!   there. `relay_foundry.rs` has the rules. No section says a word about the other half of a pair.
+//! - The Isidis operation is what `+operation` prints for everybody. What the reader may do for it is
+//!   the answer of the commands that take a job or sell into a bid.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -55,16 +59,19 @@
 
 mod envelopes;
 mod factions;
+mod isidis_operation;
 pub(crate) mod law_receipts;
 mod my_memberships;
 mod regions;
+mod relay_fleet;
+pub(crate) mod relay_foundry;
 mod relays;
 mod stances;
 
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
-use mush_core::{ObjId, QueryHandler, World};
+use mush_core::{HookReadContext, ObjId, QueryHandler, World};
 use mush_faction::FactionState;
 use mush_proto::{OutputEvent, RichText};
 use serde::Deserialize;
@@ -72,13 +79,17 @@ use serde_json::Value;
 
 use self::envelopes::build_envelopes_json;
 use self::factions::build_factions_json;
+use self::isidis_operation::build_isidis_operation_json;
 use self::law_receipts::build_law_receipts_json;
 use self::my_memberships::build_memberships_section;
 use self::regions::build_regions_json;
+use self::relay_fleet::build_relay_fleet_json;
+use self::relay_foundry::build_relay_foundry_json;
 use self::relays::build_relays_section;
 use self::stances::build_stances_json;
-use crate::client_sync::decode_closed_params;
-use crate::port_feed_wire::{FeedFrame, Sections, disabled_frame, enabled_store, panel_reply};
+use crate::port_feed_wire::{
+    Sections, decode_closed_params, disabled_frame, enabled_store, open_port_frame, panel_reply,
+};
 
 /// Pulled panel feed returning live relay network topology/schedules, factions,
 /// standings, territory control, stances, and light-speed-safe envelopes.
@@ -88,7 +99,7 @@ pub const PORT_NETWORK_FEED: &str = "port.network";
 pub const PORT_NETWORK_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 7] = [
+pub(crate) const SECTIONS: [&str; 10] = [
     "relays",
     "envelopes",
     "factions",
@@ -96,6 +107,9 @@ pub(crate) const SECTIONS: [&str; 7] = [
     "regions",
     "stances",
     "law_receipts",
+    "relay_foundry",
+    "relay_fleet",
+    "isidis_operation",
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -122,6 +136,7 @@ struct PortNetworkParams {
 /// [`ModError`] if the feed or query handler name is already taken.
 pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     law_receipts::register(reg)?;
+    relay_foundry::register(reg)?;
     drop(reg.panel_feed(PORT_NETWORK_FEED)?);
     reg.query_handler(PORT_NETWORK_FEED, Arc::new(PortNetworkQuery))?;
     Ok(())
@@ -129,32 +144,55 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
 
 struct PortNetworkQuery;
 
+fn answer(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &Value,
+) -> Result<OutputEvent, RichText> {
+    const BAD_QUERY: &str = "Invalid port network query.";
+    let parsed: PortNetworkParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
+    parsed.sections.check(&SECTIONS, BAD_QUERY)?;
+    // Refused whatever the number, so that it cannot be used to try ids.
+    if parsed.faction_id.is_some() && !mush_faction::is_admin(w, actor) {
+        return Err(RichText::plain(BAD_QUERY));
+    }
+    let data = build_port_network_frame(ctx, w, actor, &parsed);
+    panel_reply(
+        PORT_NETWORK_FEED,
+        params,
+        data,
+        "Port network payload too large.",
+    )
+}
+
 impl QueryHandler for PortNetworkQuery {
     fn query(&self, w: &World, actor: ObjId, params: &Value) -> Result<OutputEvent, RichText> {
-        const BAD_QUERY: &str = "Invalid port network query.";
-        let parsed: PortNetworkParams = decode_closed_params(w, actor, params, BAD_QUERY)?;
-        parsed.sections.check(&SECTIONS, BAD_QUERY)?;
-        // Refused whatever the number, so that it cannot be used to try ids.
-        if parsed.faction_id.is_some() && !mush_faction::is_admin(w, actor) {
-            return Err(RichText::plain(BAD_QUERY));
-        }
-        let data = build_port_network_frame(w, actor, &parsed);
-        panel_reply(
-            PORT_NETWORK_FEED,
-            params,
-            data,
-            "Port network payload too large.",
-        )
+        answer(None, w, actor, params)
+    }
+
+    fn query_with_context(
+        &self,
+        context: &HookReadContext<'_>,
+        actor: ObjId,
+        params: &Value,
+    ) -> Result<OutputEvent, RichText> {
+        answer(Some(context), context.world(), actor, params)
     }
 }
 
 /// Build the structured `port.network` keyframe JSON for `actor`.
 #[must_use]
-fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams) -> Value {
+fn build_port_network_frame(
+    ctx: Option<&HookReadContext<'_>>,
+    w: &World,
+    actor: ObjId,
+    params: &PortNetworkParams,
+) -> Value {
     if enabled_store(w).is_none() {
         return disabled_frame(PORT_NETWORK_FEED, PORT_NETWORK_SCHEMA_VERSION);
     }
-    let mut frame = FeedFrame::open(
+    let (mut frame, _) = open_port_frame(
         w,
         actor,
         PORT_NETWORK_FEED,
@@ -183,6 +221,12 @@ fn build_port_network_frame(w: &World, actor: ObjId, params: &PortNetworkParams)
     });
     frame.section("stances", || build_stances_json(w, state, actor, is_staff));
     frame.section("law_receipts", || build_law_receipts_json(w, actor));
+    frame.section("relay_foundry", || build_relay_foundry_json(ctx, w, actor));
+    frame.section("relay_fleet", || build_relay_fleet_json(w, actor));
+    let detached = HookReadContext::without_typed_state(w, crate::NS);
+    frame.section("isidis_operation", || {
+        build_isidis_operation_json(ctx.unwrap_or(&detached), actor)
+    });
     frame.finish()
 }
 
@@ -373,7 +417,7 @@ mod tests {
         }
 
         let w = &tw.engine().world;
-        let bob_frame = build_port_network_frame(w, bob, &every());
+        let bob_frame = build_port_network_frame(None, w, bob, &every());
         check_eq!(
             bob_frame["factions"]["rows"].as_array().map(Vec::len),
             Some(1)
@@ -401,7 +445,7 @@ mod tests {
 
         // Alice is an officer of Shadow Cabal, so she sees both factions and the
         // stance referencing it, plus her own membership and its covert hold (B-519).
-        let alice_frame = build_port_network_frame(w, alice, &every());
+        let alice_frame = build_port_network_frame(None, w, alice, &every());
         check_eq!(
             alice_frame["factions"]["rows"].as_array().map(Vec::len),
             Some(2)
@@ -460,7 +504,7 @@ mod tests {
             }],
         );
         let w = &tw.engine().world;
-        let player = build_port_network_frame(w, alice, &every());
+        let player = build_port_network_frame(None, w, alice, &every());
         let hold = &player["regions"]["rows"][0]["control"][0];
         check_eq!(hold["faction_name"], json!("Freeport Guild"));
         check!(hold["since_date_text"].is_string(), "{hold}");
@@ -481,7 +525,7 @@ mod tests {
         }
         let w = &tw.engine().world;
         for who in [ObjId(1), alice] {
-            let staff = build_port_network_frame(w, who, &every());
+            let staff = build_port_network_frame(None, w, who, &every());
             check_eq!(staff["factions"]["rows"][0]["id"], json!(1));
             check_eq!(staff["factions"]["rows"][0]["organization_id"], json!(77));
             let hold = &staff["regions"]["rows"][0]["control"][0];
@@ -637,7 +681,7 @@ mod tests {
                 .insert(RegionId(id), held.into_iter().collect());
         }
         let w = &tw.engine().world;
-        let frame = build_port_network_frame(w, alice, &every());
+        let frame = build_port_network_frame(None, w, alice, &every());
         let names: Vec<&Value> = rows_of(&frame["regions"])?
             .iter()
             .map(|row| &row["name"])

@@ -58,7 +58,7 @@ fn pull(rig: &mut Rig, who: ObjId) -> Value {
 }
 
 /// The line with which `line` is refused to `who`, if it is.
-fn refusal(rig: &mut Rig, who: ObjId, line: &str) -> Option<String> {
+pub(super) fn refusal(rig: &mut Rig, who: ObjId, line: &str) -> Option<String> {
     let events = rig.tw.run(who, line);
     events.iter().find_map(|(_, event)| match event {
         OutputEvent::Sys(text) => text
@@ -221,8 +221,8 @@ fn port_feed_gates_match_the_commands() {
     }
 }
 
-/// How often `panel.changed` has told each player who is on of their passengers.
-fn told(rig: &mut Rig) -> BTreeMap<ObjId, u64> {
+/// How often `panel.changed` has told each player who is on that their `section` changed.
+pub(super) fn told(rig: &mut Rig, section: &str) -> BTreeMap<ObjId, u64> {
     let people: Vec<ObjId> = rig.tw.world().connected().collect();
     for who in people {
         // A new connection brings a frame with the numbers as they stand.
@@ -238,7 +238,7 @@ fn told(rig: &mut Rig) -> BTreeMap<ObjId, u64> {
         (Audience::Actor(who), OutputEvent::Panel { feed, data, .. })
             if feed.as_str() == "panel.changed" =>
         {
-            Some((*who, data["revisions"]["port.fleet/passengers"].as_u64()?))
+            Some((*who, data["revisions"][section].as_u64()?))
         }
         _ => None,
     });
@@ -258,7 +258,7 @@ fn a_fare_is_told_to_its_captain() {
             .expect("a flag")
     };
     let alone = |rig: &mut Rig| {
-        let told = told(rig);
+        let told = told(rig, "port.fleet/passengers");
         let people: Vec<ObjId> = told.keys().copied().collect();
         assert_eq!(people, [captain], "{told:?}");
         told[&captain]

@@ -24,27 +24,28 @@
 //! (the cut-6 kernel fact — a reaction to durable state is a Coarse pull, never
 //! an observer, and there is no world-side seam on a scheduled commit).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use mush_core::module::{ModError, Registrar};
 use mush_core::{
-    ArgShape, ChannelId, CmdError, CommandCompatibility, CommandSpec, Ctx, ObjId, match_object,
+    AccountId, ArgShape, ChannelId, CmdError, CommandCompatibility, CommandSpec, Ctx, ObjId, World,
+    match_object,
 };
-use mush_org::OrgScopeId;
 use mush_sim::{SeatError, SeatRequest};
 use smol_str::SmolStr;
 
 use crate::ids::OperationId;
-use crate::record::UnitRef;
+use crate::record::{OperationDoc, UnitRef};
 use crate::render::{self, Lens, NO_SUCH_OPERATION, is_staff};
 use crate::seat::{
     CrewComplement, DriverToken, EligibilitySpec, FallbackSpec, GrantState, MAX_CREW_NAMED,
-    MAX_MUSTER_SLOTS, MAX_SEAT_OFFERS_PER_OPERATION, MusterReport, MusterSlot, RevocationTerms,
-    SEAT_OFFER_TTL_SECS, SeatGrant, SeatOffer, SeatOfferId, SeatScope, SlotFill, seat_consent_hash,
+    MAX_SEAT_OFFERS_PER_OPERATION, RevocationTerms, SEAT_OFFER_TTL_SECS, SeatGrant, SeatOffer,
+    SeatOfferId, SeatScope, SlotFill, seat_consent_hash,
 };
 use crate::store::{
-    CampaignStore, persist_meta, put_crew, put_muster, put_seat_grant, put_seat_offer,
+    CampaignStore, persist_meta, put_crew, put_muster, put_seat_grant, put_seat_grant_since,
+    put_seat_offer,
 };
 
 /// The one refusal for a seat a viewer may not see, may not take, or that does
@@ -84,35 +85,18 @@ fn info(ctx: &mut Ctx<'_>, msg: impl Into<String>) {
 // ---- authority ------------------------------------------------------------
 
 /// **Who may offer or assign a seat** (OPEN 5, as decided): staff, the unit's own
-/// controller, or `force.assign` on the formation node that owns the unit —
+/// controller, a ship's captain, or `force.assign` on the formation node that owns the unit —
 /// cut 9's vocabulary, resolved through `mush_org::authorize_in_world` against
 /// the node's own `OrgScopeId`. A crew is **not** an org scope (R2) and the org
 /// tree never mirrors the order of battle; the compartment is the formation's.
-fn may_seat(ctx: &Ctx<'_>, unit: UnitRef) -> bool {
-    if is_staff(ctx.w, ctx.actor) || mush_core::perm::controls(ctx.w, ctx.actor, unit.0) {
-        return true;
-    }
-    let scopes: Vec<OrgScopeId> = ctx
-        .w
-        .module_state::<CampaignStore>()
-        .map(|store| {
-            store
-                .formations()
-                .take(crate::store::MAX_FORMATION_NODES)
-                .filter(|node| node.members.contains(&unit))
-                .map(|node| node.scope)
-                .collect()
-        })
-        .unwrap_or_default();
-    scopes
-        .into_iter()
-        .any(|scope| crate::commands::authorized_for(ctx, "force.assign", scope))
+fn may_seat(w: &World, who: ObjId, unit: UnitRef) -> bool {
+    crate::commands::may_direct(w, who, unit, "force.assign")
 }
 
 /// **Who may TAKE and DRIVE one seat** (E7 cut 10 independent verify fold, A1 /
 /// decision E1(a)).
 ///
-/// Cut 10 had no such predicate at all. [`visible_offer`] asked
+/// Cut 10 had no such predicate at all. `visible_offer` asked
 /// `render::visible_operation(..) != Lens::Hidden` and nothing else, and
 /// `render::lens_for` hands `Lens::Notice` to **every actor in the world** for a
 /// `Public` operation — so a stranger with no side, no audience membership, no
@@ -126,17 +110,17 @@ fn may_seat(ctx: &Ctx<'_>, unit: UnitRef) -> bool {
 ///
 /// `render::lens_for` stays the ONE projection predicate; this is a **command**
 /// predicate beside it (cut 9's fold E1(a) shape), and it reuses the very
-/// `acts_for` the lens uses, so no second disclosure rule appears. It is asked by
-/// `+seat/accept`, by `+crewcall/apply`, by `+seat/list` and **again** by
+/// `acts_for` the lens uses, so no second disclosure rule appears. [`standing_of`]
+/// asks it for `+seat/accept`, `+crewcall/apply`, `+seat/list` and **again** for
 /// `+seat/activate`, so a grant taken before an audience narrowing cannot be
 /// driven; every refusal is the byte-identical [`NO_SUCH_SEAT`].
-fn may_take_seat(ctx: &Ctx<'_>, offer: &SeatOffer) -> bool {
+fn may_take_seat(w: &World, who: ObjId, offer: &SeatOffer) -> bool {
     offer
         .audience
         .members
         .iter()
-        .any(|p| render::acts_for(ctx.w, ctx.actor, p))
-        || may_seat(ctx, offer.scope.unit)
+        .any(|p| render::acts_for(w, who, p))
+        || may_seat(w, who, offer.scope.unit)
 }
 
 // ---- parsing --------------------------------------------------------------
@@ -153,19 +137,103 @@ fn parse_seat_ref(text: &str) -> Result<(OperationId, SeatOfferId), CmdError> {
     Ok((operation, offer))
 }
 
-/// A seat offer the viewer may see at all. **Existence-hiding**: an offer on an
-/// operation the viewer is not in the audience of is byte-identical to one that
-/// never existed, and so is a declined offer (which leaves no document at all).
-fn visible_offer(ctx: &Ctx<'_>, operation: OperationId, id: SeatOfferId) -> Option<SeatOffer> {
-    let (doc, lens) = render::visible_operation(ctx.w, operation, ctx.actor)?;
-    let _ = &doc;
-    if lens == Lens::Hidden {
+// ---- what a reader is told of a seat (doc 53 unit CL.45b) ------------------
+
+/// How a seat stands for one reader, theirs first. Whose a taken one is stays secret.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum SeatStanding {
+    /// The reader drives it.
+    Driving,
+    /// The reader took it, and does not drive it.
+    Yours,
+    /// Nobody has it, or nobody that the server still knows: whoever took it has to accept it
+    /// again after a restart, and so may anybody else to whom it is offered.
+    Open,
+    /// Somebody else has it.
+    Taken,
+}
+
+impl SeatStanding {
+    /// The feed's word.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            SeatStanding::Driving => "driving",
+            SeatStanding::Yours => "yours",
+            SeatStanding::Open => "open",
+            SeatStanding::Taken => "taken",
+        }
+    }
+}
+
+fn is_grant_of(grant: &SeatGrant, offer: &SeatOffer) -> bool {
+    grant.operation == offer.operation && grant.offer == offer.id
+}
+
+/// How `offer` stands for `who`, or nothing when they may not know of it or nothing can come of
+/// it any more: its time is up, its operation is over, or somebody already had it and gave it up.
+/// **The seat that they drive stands whatever became of its offer**, since they still have to
+/// leave it. `driven` is [`active_grant_of`] them.
+fn standing_of(
+    w: &World,
+    who: ObjId,
+    driven: Option<&SeatGrant>,
+    offer: &SeatOffer,
+) -> Option<SeatStanding> {
+    if driven.is_some_and(|grant| is_grant_of(grant, offer)) {
+        return Some(SeatStanding::Driving);
+    }
+    let store = w.module_state::<CampaignStore>()?;
+    let doc = store.operation(offer.operation)?;
+    if doc.runtime.state.is_terminal()
+        || offer.is_expired(&w.world_ic_now())
+        || !may_take_seat(w, who, offer)
+        || render::lens_for(w, doc, who) == Lens::Hidden
+    {
         return None;
     }
-    ctx.w
-        .module_state::<CampaignStore>()?
-        .seat_offer(operation, id)
-        .cloned()
+    let Some(grant) = store.seat_grant(offer.operation, offer.id) else {
+        return Some(SeatStanding::Open);
+    };
+    let token = grant.driver.0.as_str();
+    if grant.state.is_terminal() {
+        None
+    } else if !crate::seatstate::audit_knows(w, token) {
+        Some(SeatStanding::Open)
+    } else if crate::seatstate::account_of(w, who)
+        .is_some_and(|account| crate::seatstate::audit_is(w, token, account))
+    {
+        Some(SeatStanding::Yours)
+    } else {
+        Some(SeatStanding::Taken)
+    }
+}
+
+/// **The seats that `who` may know of**, or those of `only` one operation: theirs first, then
+/// those that are open, each by its number.
+pub(crate) fn seats_for(
+    w: &World,
+    who: ObjId,
+    only: Option<OperationId>,
+) -> Vec<(&SeatOffer, SeatStanding)> {
+    let Some(store) = w.module_state::<CampaignStore>() else {
+        return Vec::new();
+    };
+    let driven = active_grant_of(w, who);
+    let mut seats: Vec<(&SeatOffer, SeatStanding)> = store
+        .seat_offers()
+        .filter(|offer| only.is_none_or(|operation| offer.operation == operation))
+        .filter_map(|offer| Some((offer, standing_of(w, who, driven, offer)?)))
+        .collect();
+    seats.sort_by_key(|(offer, standing)| (*standing, offer.operation, offer.id));
+    seats
+}
+
+/// The seat `id`, if `who` may know of it. **Existence-hiding**: one that is not offered to them,
+/// one that is over and one that never was are one answer.
+fn known_seat(w: &World, who: ObjId, operation: OperationId, id: SeatOfferId) -> Option<SeatOffer> {
+    let store = w.module_state::<CampaignStore>()?;
+    let offer = store.seat_offer(operation, id)?;
+    standing_of(w, who, active_grant_of(w, who), offer).map(|_| offer.clone())
 }
 
 // ---- +seat ----------------------------------------------------------------
@@ -237,7 +305,7 @@ fn seat_offer(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // operation. All authority/membership failures return `no_seat()` so the
     // refusal stays existence-hiding (G3).
     if lens != Lens::Plan
-        || !crate::commands::may_roster(ctx, &doc)
+        || !crate::commands::may_roster(ctx.w, ctx.actor, &doc)
         || doc.runtime.state.is_terminal()
     {
         return Err(no_seat());
@@ -250,7 +318,7 @@ fn seat_offer(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .w
         .get(unit.0)
         .is_some_and(|o| !o.flags.contains(mush_core::Flags::GOING));
-    if !unit_live || !doc.runtime.holds(unit) || !may_seat(ctx, unit) {
+    if !unit_live || !doc.runtime.holds(unit) || !may_seat(ctx.w, ctx.actor, unit) {
         return Err(no_seat());
     }
     // HIGH-29: `<npc>` must be a live `ObjKind::Npc` (`!GOING`) that the caller
@@ -259,7 +327,7 @@ fn seat_offer(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let npc_valid = ctx.w.get(npc.0).is_some_and(|o| {
         o.kind == mush_core::ObjKind::Npc && !o.flags.contains(mush_core::Flags::GOING)
     });
-    if !npc_valid || !may_seat(ctx, npc) {
+    if !npc_valid || !may_seat(ctx.w, ctx.actor, npc) {
         return Err(no_seat());
     }
     if channels.is_empty() {
@@ -368,55 +436,19 @@ fn seat_offer(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// `+seat/list` — the viewer's own seats and the offers they may see. Shows
-/// **nothing** about an operation the viewer is not in the audience of.
+/// `+seat/list` — the viewer's own seats and the offers they may see, with what each asks of
+/// them. Shows **nothing** about an operation the viewer is not in the audience of.
+///
+/// **K8: filter BEFORE bounding.** Cut 10 took a global 256-row prefix in key order and only then
+/// asked the lens, so invisible (covert) offers consumed a visible viewer's budget. [`seats_for`]
+/// filters, and the bound is on what is shown.
 fn seat_list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let mut lines: Vec<String> = Vec::new();
-    // **K8: filter BEFORE bounding.** Cut 10 took a global 256-row prefix in key
-    // order and only then asked the lens, so invisible (covert) offers consumed a
-    // visible viewer's budget and, past 256 offers in the world, a viewer's own
-    // operation's offers fell outside the prefix entirely and `+seat/list`
-    // answered "No seats are offered to you." for a seat they held. The lens and
-    // the audience are asked per row, memoized per operation so the scan stays
-    // bounded on records **visited**, and the budget then bounds what is shown.
-    let offers: Vec<SeatOffer> = {
-        let Some(store) = ctx.w.module_state::<CampaignStore>() else {
-            info(ctx, "No seats are offered.");
-            return Ok(());
-        };
-        store.seat_offers().cloned().collect()
-    };
-    let mut lens_of: BTreeMap<u64, bool> = BTreeMap::new();
-    let mut shown = 0usize;
-    for offer in &offers {
-        if shown >= MAX_SEAT_OFFERS_PER_OPERATION * 8 {
-            break;
-        }
-        // The lens is asked per operation, so a covert operation's seat is
-        // invisible rather than merely unnamed.
-        let visible = *lens_of.entry(offer.operation.0).or_insert_with(|| {
-            render::visible_operation(ctx.w, offer.operation, ctx.actor).is_some()
-        });
-        if !visible || !may_take_seat(ctx, offer) {
-            continue;
-        }
-        shown += 1;
-        // `taken` counts only a LIVE grant: cut 10 asked `is_some()`, so a
-        // revoked or expired seat read as taken for ever and a revocation was
-        // invisible to the crew call it frees.
-        let taken = ctx
-            .w
-            .module_state::<CampaignStore>()
-            .and_then(|store| store.seat_grant(offer.operation, offer.id))
-            .is_some_and(|grant| !grant.state.is_terminal());
-        lines.push(format!(
-            "  {} — operation {}, station `{}`{}",
-            offer.id,
-            offer.operation,
-            offer.scope.station,
-            if taken { " (taken)" } else { "" }
-        ));
-    }
+    let now = ctx.w.world_ic_now().at;
+    let lines: Vec<String> = seats_for(ctx.w, ctx.actor, None)
+        .into_iter()
+        .take(MAX_SEAT_OFFERS_PER_OPERATION * 8)
+        .map(|(offer, standing)| seat_lines(ctx.w, now, offer, standing))
+        .collect();
     if lines.is_empty() {
         info(ctx, "No seats are offered to you.");
     } else {
@@ -425,22 +457,37 @@ fn seat_list(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// `+seat/accept <op>/<id>` — **accepting seizes nothing.** The grant is
-/// `Dormant`, the driver token is minted, and the audit row is recorded outside
-/// the world. A grant whose audit row cannot be stored is refused rather than
-/// created un-attributed.
-fn seat_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let (operation, id) = parse_seat_ref(ctx.args.raw())?;
-    let offer = visible_offer(ctx, operation, id).ok_or_else(no_seat)?;
-    // **A1.** The audience is a predicate now, and the refusal is byte-identical
-    // to an id that never existed.
-    if !may_take_seat(ctx, &offer) {
-        return Err(no_seat());
-    }
-    let now = ctx.w.world_ic_now();
-    if offer.is_expired(&now) {
-        return Err(no_seat());
-    }
+/// One seat of the list. Both clients read the first line until units CL.58, so what is new stands
+/// in a second one.
+fn seat_lines(w: &World, now: i64, offer: &SeatOffer, standing: SeatStanding) -> String {
+    let (taken, whose) = match standing {
+        SeatStanding::Driving => (" (taken)", "You are driving it"),
+        SeatStanding::Yours => (" (taken)", "You took it"),
+        SeatStanding::Open => ("", "It is open"),
+        SeatStanding::Taken => (" (taken)", "Somebody else has it"),
+    };
+    let left = offer.expires.at.saturating_sub(now).max(0);
+    format!(
+        "  {} — operation {}, station `{}`{taken}\n    {whose}. It directs {} on {}, and is \
+         offered for {} more IC days {} hours. The order: {}",
+        offer.id,
+        offer.operation,
+        offer.scope.station,
+        mush_core::output::display_name(w, offer.fallback.holder.0),
+        mush_core::output::display_name(w, offer.scope.unit.0),
+        left.div_euclid(86_400),
+        left.rem_euclid(86_400).div_euclid(3_600),
+        offer.scope.mission_order,
+    )
+}
+
+// ---- the gates (doc 53 unit CL.45b) ----------------------------------------
+//
+// What each verb refuses before it acts, for a seat that [`known_seat`] found. The verb asks its
+// gate, and so does the panel feed.
+
+/// Whether `who` could accept `offer` now, and the account that the seat would be theirs by.
+pub(crate) fn accept_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<AccountId, CmdError> {
     if !offer.consent_intact() {
         return Err(CmdError::msg(
             "That seat's terms no longer match what was offered; it cannot be accepted.",
@@ -449,42 +496,150 @@ fn seat_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // **A9(2): a locked roster is a gate now.** `MusterReport.locked` had no
     // reader anywhere, so C23A/C24A's "an account may materially assist only one
     // side" was enforced nowhere and nothing re-checked after `+muster/lock`.
-    if roster_locked(ctx, operation) {
-        return Err(CmdError::msg(
-            "That operation's roster is locked; no further seat can be taken on it.",
-        ));
-    }
-    // **B7: the audit-loss runbook's own instruction now works.** A `Dormant`
-    // grant whose token has no audit row — the state EVERY restart produces,
-    // since the log is process-local by design — is re-accepted: the token is
-    // re-minted and the row re-recorded over it. Cut 10 refused whenever a grant
-    // existed at all, whatever its state, so the page's first instruction
-    // (`+seat/accept {op}/{id}`) could never succeed, and it failed with the
-    // existence-hiding line so the driver could not tell why.
-    let existing = ctx
-        .w
+    roster_gate(w, who, offer)?;
+    // **B7: a grant whose token has no audit row** — the state EVERY restart produces, since the
+    // log is process-local by design — is accepted again: the token is re-minted and the row
+    // re-recorded over it. Doc 53 unit CL.45b: one that was being driven too. Boot gave its
+    // station back, and nobody drives it.
+    let existing = w
         .module_state::<CampaignStore>()
-        .and_then(|store| store.seat_grant(operation, id))
-        .cloned();
-    match &existing {
-        None => {}
-        Some(grant)
-            if matches!(grant.state, GrantState::Dormant)
-                && !crate::seatstate::audit_knows(ctx, grant.driver.0.as_str()) => {}
-        Some(_) => return Err(no_seat()),
-    }
-    // The account whose ONE foreground focus this seat will consume. `None` =
-    // unknown = refuse, never a default (fail closed).
-    let account = crate::seatstate::account_of(ctx, ctx.actor)
-        .ok_or_else(|| CmdError::msg(NO_ACCOUNT_ON_RECORD))?;
-    let actor = offer.fallback.holder;
-    // HIGH-29 defense-in-depth: refuse accepting a seat whose fallback actor is
-    // no longer a live NPC.
-    if !ctx.w.get(actor.0).is_some_and(|o| {
-        o.kind == mush_core::ObjKind::Npc && !o.flags.contains(mush_core::Flags::GOING)
+        .and_then(|store| store.seat_grant(offer.operation, offer.id));
+    if existing.is_some_and(|grant| {
+        grant.state.is_terminal() || crate::seatstate::audit_knows(w, grant.driver.0.as_str())
     }) {
         return Err(no_seat());
     }
+    // The account whose ONE foreground focus this seat will consume. `None` =
+    // unknown = refuse, never a default (fail closed).
+    let account =
+        crate::seatstate::account_of(w, who).ok_or_else(|| CmdError::msg(NO_ACCOUNT_ON_RECORD))?;
+    // HIGH-29 defense-in-depth: refuse accepting a seat whose fallback actor is
+    // no longer a live NPC.
+    if !is_live_npc(w, offer.fallback.holder) {
+        return Err(no_seat());
+    }
+    Ok(account)
+}
+
+/// Whether `who` could activate `offer` now, by what they know themselves: that the seat is
+/// theirs, its time, and that the roster is open. **That its unit is not where the seat may be
+/// driven, or that somebody holds the station, only the act says**: asked for without a word, it
+/// would tell when a hidden unit arrives.
+pub(crate) fn activate_gate(
+    w: &World,
+    who: ObjId,
+    offer: &SeatOffer,
+) -> Result<SeatGrant, CmdError> {
+    let grant = w
+        .module_state::<CampaignStore>()
+        .and_then(|store| store.seat_grant(offer.operation, offer.id))
+        .ok_or_else(no_seat)?;
+    // Before the next one, or a player whom the lock shuts out is sent to an accept that it
+    // refuses too.
+    roster_gate(w, who, offer)?;
+    // **A grant whose audit row is missing refuses activation** — it never activates
+    // un-attributed (R3/R7). It paged staff too, though every restart of the server leaves every
+    // grant so and whoever took the seat can mend it themselves.
+    if !crate::seatstate::audit_knows(w, grant.driver.0.as_str()) {
+        return Err(CmdError::msg(format!(
+            "The server no longer knows who took that seat. Accept it again first: \
+             `+seat/accept {}/{}`.",
+            offer.operation.0, offer.id.0
+        )));
+    }
+    // **A2: attribution is not a boolean.** Cut 10's only check was
+    // `audit_knows(token)` — "does ANY row exist" — so account B drove a grant
+    // whose one `token -> account` row named account A, and R7/T9's dual
+    // actor/account attribution resolved to somebody who was not driving. The
+    // row must name the DRIVING account, and a mismatch refuses byte-identically
+    // to a seat that never existed. It comes before all that the grant itself says, so that
+    // nobody is told of another's.
+    let account =
+        crate::seatstate::account_of(w, who).ok_or_else(|| CmdError::msg(NO_ACCOUNT_ON_RECORD))?;
+    if !crate::seatstate::audit_is(w, grant.driver.0.as_str(), account) {
+        return Err(no_seat());
+    }
+    // A revoked grant can never be re-activated, and an expired one is gone. One that is `Active`
+    // can: whoever took it lost their connection for good, came back, and drives nothing.
+    if grant.state.is_terminal() {
+        return Err(no_seat());
+    }
+    // **B14: asked of WORLD state, not of the grant document.**
+    // `Active` is written only by the 15 s campaign tick, so for up to one whole
+    // period a second `+seat/activate` passed every check and re-ran the focus
+    // bump — and `cgen` is per UNIT, so each re-run staled every OTHER crew
+    // member's captured intents as well as the driver's own.
+    if crate::seatstate::proxy_focus_of(w, who).is_some_and(|(unit, station)| {
+        unit == offer.scope.unit.0 && station == offer.scope.station.as_str()
+    }) {
+        return Err(CmdError::msg("You are already driving that seat."));
+    }
+    // **A12: "frozen at acceptance" is enforced.** `seat_accept` copies the
+    // offer's hash into the grant and cut 10 then checked only
+    // `offer.consent_intact()` — the offer's self-consistency, which any re-hash
+    // satisfies. The point of the frozen hash is to catch a future edit verb, a
+    // held-document repair or a hand-edited `seat_offer:` key.
+    if grant.consent_hash != offer.consent_hash
+        // HIGH-29 defense-in-depth: a seat grant may only drive a live NPC.
+        || !is_live_npc(w, grant.actor)
+        || offer.is_expired(&w.world_ic_now())
+        || !offer.consent_intact()
+    {
+        return Err(no_seat());
+    }
+    Ok(grant.clone())
+}
+
+/// The seat that `who` could leave now. `+seat/leave` names none: it is the one they drive.
+pub(crate) fn leave_gate(w: &World, who: ObjId) -> Result<(SeatGrant, SeatOffer), CmdError> {
+    let grant = active_grant_of(w, who).ok_or_else(|| CmdError::msg("You are driving no seat."))?;
+    let offer = w
+        .module_state::<CampaignStore>()
+        .and_then(|store| store.seat_offer(grant.operation, grant.offer))
+        .ok_or_else(no_seat)?;
+    custody_gate(w, offer)?;
+    Ok((grant.clone(), offer.clone()))
+}
+
+/// [`leave_gate`] for the row of `offer`: true in the row of the driven seat alone.
+pub(crate) fn leave_this_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<(), CmdError> {
+    let (grant, _) = leave_gate(w, who)?;
+    if !is_grant_of(&grant, offer) {
+        return Err(CmdError::msg("You are driving another seat."));
+    }
+    Ok(())
+}
+
+/// **16b cut T.3, admission site 5 of 6** (doc 16 §3.1 "Custody"). A seat on a
+/// unit an arena holds is a *cockpit*: the arena authorises every order
+/// against a `(unit, channel)` epoch the world publishes, and a third party
+/// revoking that seat reaches no arena at all — there is no hook for it, and
+/// an arena that never hears about it keeps taking the evicted pilot's queued
+/// orders. So the eviction is refused at the door instead, which is the one
+/// defence the seam's shape allows.
+fn custody_gate(w: &World, offer: &SeatOffer) -> Result<(), CmdError> {
+    mush_sim::deployed::refuse_if_custodied(w, offer.scope.unit.0)
+        .map_err(|error| CmdError::msg(error.to_string()))
+}
+
+fn is_live_npc(w: &World, npc: UnitRef) -> bool {
+    w.get(npc.0).is_some_and(|o| {
+        o.kind == mush_core::ObjKind::Npc && !o.flags.contains(mush_core::Flags::GOING)
+    })
+}
+
+/// `+seat/accept <op>/<id>` — **accepting seizes nothing.** The grant is
+/// `Dormant`, the driver token is minted, and the audit row is recorded outside
+/// the world. A grant whose audit row cannot be stored is refused rather than
+/// created un-attributed.
+fn seat_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
+    let (operation, id) = parse_seat_ref(ctx.args.raw())?;
+    // **A1.** The audience is a predicate now, and the refusal is byte-identical
+    // to an id that never existed.
+    let offer = known_seat(ctx.w, ctx.actor, operation, id).ok_or_else(no_seat)?;
+    let account = accept_gate(ctx.w, ctx.actor, &offer)?;
+    let actor = offer.fallback.holder;
+    let now = ctx.w.world_ic_now();
     // K5: the SEED is the seat's own coordinates; the token itself is minted
     // server-side with a process nonce folded in, so it cannot be inverted from
     // four public coordinates and cannot be forged for a seat one does not hold.
@@ -527,125 +682,66 @@ fn seat_accept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// document is written at all, so there is nothing for a projection to leak.
 fn seat_decline(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (operation, id) = parse_seat_ref(ctx.args.raw())?;
-    let offer = visible_offer(ctx, operation, id).ok_or_else(no_seat)?;
-    // P2-MOD-81: enforce `may_take_seat` and live offer window before answering,
-    // byte-identical to `seat_accept`, closing the seat-offer existence oracle.
-    let now = ctx.w.world_ic_now();
-    if !may_take_seat(ctx, &offer) || offer.is_expired(&now) {
-        return Err(no_seat());
-    }
+    // P2-MOD-81: the same question as `seat_accept`'s, byte-identical, closing the seat-offer
+    // existence oracle.
+    known_seat(ctx.w, ctx.actor, operation, id).ok_or_else(no_seat)?;
     info(ctx, format!("You decline seat {id}."));
     Ok(())
 }
 
 /// Whether the operation's latest muster locked its roster (fold A9(2):
 /// `MusterReport.locked` had no reader anywhere in production).
-fn roster_locked(ctx: &Ctx<'_>, operation: OperationId) -> bool {
-    ctx.w
-        .module_state::<CampaignStore>()
+pub(crate) fn roster_locked(w: &World, operation: OperationId) -> bool {
+    w.module_state::<CampaignStore>()
         .and_then(|store| store.latest_muster(operation))
         .is_some_and(|report| report.locked)
+}
+
+/// What a locked roster refuses: every seat but one that was driven when it was locked and that
+/// nobody gave up since. **Whoever drove that one takes it up again** after a restart of the server
+/// or a lost connection. After a restart nobody knows who they were, so what the lock made sure of
+/// is asked again: that their account has no other station on the roster, and no other of the seats
+/// that were driven, or the first one to come back could take them all.
+fn roster_gate(w: &World, who: ObjId, offer: &SeatOffer) -> Result<(), CmdError> {
+    let Some(store) = w.module_state::<CampaignStore>() else {
+        return Ok(());
+    };
+    let Some(report) = store.latest_muster(offer.operation).filter(|r| r.locked) else {
+        return Ok(());
+    };
+    // The seats that the lock kept and that nobody gave up since.
+    let kept: Vec<&SeatGrant> = report
+        .slots
+        .iter()
+        .filter_map(|slot| store.seat_grant(offer.operation, slot.seat?))
+        .filter(|grant| !grant.state.is_terminal())
+        .collect();
+    if !kept.iter().any(|grant| is_grant_of(grant, offer)) {
+        return Err(CmdError::msg(
+            "That operation's roster is locked; no further seat can be taken on it.",
+        ));
+    }
+    let has_another_seat = crate::seatstate::account_of(w, who).is_some_and(|account| {
+        kept.iter().any(|grant| {
+            !is_grant_of(grant, offer)
+                && crate::seatstate::audit_is(w, grant.driver.0.as_str(), account)
+        })
+    });
+    if has_another_seat || crate::seatstate::has_a_station(w, offer.operation, who) {
+        return Err(CmdError::msg(
+            "That operation's roster is locked, and your account has another station on it.",
+        ));
+    }
+    Ok(())
 }
 
 /// `+seat/activate <op>/<id>` — the K6 gate, then `mush-sim`.
 fn seat_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (operation, id) = parse_seat_ref(ctx.args.raw())?;
-    let offer = visible_offer(ctx, operation, id).ok_or_else(no_seat)?;
     // **A1, asked a SECOND time**: a grant taken before an audience narrowing
     // cannot be driven after it.
-    if !may_take_seat(ctx, &offer) {
-        return Err(no_seat());
-    }
-    let grant = ctx
-        .w
-        .module_state::<CampaignStore>()
-        .and_then(|store| store.seat_grant(operation, id))
-        .cloned()
-        .ok_or_else(no_seat)?;
-    match grant.state {
-        GrantState::Dormant => {}
-        // A revoked grant can never be re-activated, and an expired one is gone.
-        GrantState::Revoked | GrantState::Expired => return Err(no_seat()),
-        // **B11 gives `epoch` its reader.** §3.10 B7 justified the payload as
-        // "the exact value `World::channel_grant_is_current` compares, so a
-        // revocation's bump makes it stale by construction" — and no comparison
-        // existed anywhere. It exists here: a grant recorded live under an epoch
-        // the unit has since bumped past is STALE, not drivable.
-        GrantState::Active { epoch } => {
-            let current = ctx
-                .w
-                .module_state::<mush_sim::SpatialState>()
-                .map_or(0, |state| state.control_generation(offer.scope.unit.0));
-            return if current == epoch {
-                Err(CmdError::msg("You are already driving that seat."))
-            } else {
-                Err(no_seat())
-            };
-        }
-    }
-    // **B14: self-idempotent on WORLD state, not on the grant document.**
-    // `Active` is written only by the 15 s campaign tick, so for up to one whole
-    // period a second `+seat/activate` passed every check and re-ran the focus
-    // bump — and `cgen` is per UNIT, so each re-run staled every OTHER crew
-    // member's captured intents as well as the driver's own.
-    if crate::seatstate::proxy_focus_of(ctx, ctx.actor).is_some_and(|(unit, station)| {
-        unit == offer.scope.unit.0 && station == offer.scope.station.as_str()
-    }) {
-        info(ctx, "You are already driving that seat.");
-        return Ok(());
-    }
-    // **A12: "frozen at acceptance" is enforced.** `seat_accept` copies the
-    // offer's hash into the grant and cut 10 then checked only
-    // `offer.consent_intact()` — the offer's self-consistency, which any re-hash
-    // satisfies. The point of the frozen hash is to catch a future edit verb, a
-    // held-document repair or a hand-edited `seat_offer:` key.
-    if grant.consent_hash != offer.consent_hash {
-        return Err(no_seat());
-    }
-    // HIGH-29 defense-in-depth: a seat grant may only drive a live NPC.
-    if !ctx.w.get(grant.actor.0).is_some_and(|o| {
-        o.kind == mush_core::ObjKind::Npc && !o.flags.contains(mush_core::Flags::GOING)
-    }) {
-        return Err(no_seat());
-    }
-    let now = ctx.w.world_ic_now();
-    if offer.is_expired(&now) || !offer.consent_intact() {
-        return Err(no_seat());
-    }
-    if roster_locked(ctx, operation) {
-        return Err(CmdError::msg(
-            "That operation's roster is locked; no further seat can be taken on it.",
-        ));
-    }
-    // **A grant whose audit row is missing refuses activation and pages** — it
-    // never activates un-attributed (R3/R7).
-    if !crate::seatstate::audit_knows(ctx, grant.driver.0.as_str()) {
-        crate::settle::page(
-            ctx,
-            SmolStr::new(format!("seat:{}:{}", operation.0, id.0)),
-            "a seat grant has no attribution row and cannot be activated",
-            &format!(
-                "seat {id} on operation {operation} carries a driver token with no audit row \
-                 (the row is server-side and does not survive a restart in this build). The \
-                 driver must re-take the seat with `+seat/accept {operation}/{id}`; revoke it \
-                 with `@seat/revoke {operation}/{id}` if they cannot"
-            ),
-        );
-        return Err(CmdError::msg(
-            "That seat has no attribution on this server and cannot be activated.",
-        ));
-    }
-    // **A2: attribution is not a boolean.** Cut 10's only check was
-    // `audit_knows(token)` — "does ANY row exist" — so account B drove a grant
-    // whose one `token -> account` row named account A, and R7/T9's dual
-    // actor/account attribution resolved to somebody who was not driving. The
-    // row must name the DRIVING account, and a mismatch refuses byte-identically
-    // to a seat that never existed.
-    let account = crate::seatstate::account_of(ctx, ctx.actor)
-        .ok_or_else(|| CmdError::msg(NO_ACCOUNT_ON_RECORD))?;
-    if !crate::seatstate::audit_is(ctx, grant.driver.0.as_str(), account) {
-        return Err(no_seat());
-    }
+    let offer = known_seat(ctx.w, ctx.actor, operation, id).ok_or_else(no_seat)?;
+    let grant = activate_gate(ctx.w, ctx.actor, &offer)?;
     let channels: BTreeSet<ChannelId> = offer
         .scope
         .channels
@@ -734,7 +830,7 @@ fn seat_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // different NPCs, so cut 2's one-submit-per-actor rule (C4) still holds.
     // If the stand-down itself refuses, grant 2 is left untaken and grant 1 is
     // NAMED — a seat is never displaced silently.
-    if let Some(previous) = active_grant_of(ctx, ctx.actor)
+    if let Some(previous) = active_grant_of(ctx.w, ctx.actor).cloned()
         && !(previous.operation == operation && previous.offer == id)
     {
         let previous_offer = ctx
@@ -761,6 +857,8 @@ fn seat_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         },
     )
     .map_err(render_seat_error)?;
+    // The focus is `mush-sim`'s, and no record of this crate is written until its tick.
+    crate::panel::mark_seats_of(ctx.w, ctx.actor);
     info(
         ctx,
         format!(
@@ -777,15 +875,7 @@ fn seat_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// `+seat/leave` — relinquish the driven seat. **Restores AI control and does
 /// not move the character.**
 fn seat_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
-    let Some(grant) = active_grant_of(ctx, ctx.actor) else {
-        return Err(CmdError::msg("You are driving no seat."));
-    };
-    let offer = ctx
-        .w
-        .module_state::<CampaignStore>()
-        .and_then(|store| store.seat_offer(grant.operation, grant.offer))
-        .cloned()
-        .ok_or_else(no_seat)?;
+    let (grant, offer) = leave_gate(ctx.w, ctx.actor)?;
     stand_down(ctx, &grant, &offer)?;
     info(
         ctx,
@@ -802,43 +892,28 @@ fn seat_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// revoked another player's grant and forgot *their* audit row, while the
 /// leaver's own grant stayed re-activatable. The grant is resolved through the
 /// audit seam now: it must be the caller's OWN.
-fn active_grant_of(ctx: &Ctx<'_>, who: ObjId) -> Option<SeatGrant> {
-    let (unit, station) = crate::seatstate::proxy_focus_of(ctx, who)?;
-    let account = crate::seatstate::account_of(ctx, who)?;
-    let candidates: Vec<SeatGrant> = {
-        let store = ctx.w.module_state::<CampaignStore>()?;
-        store
-            .seat_grants()
-            .filter(|grant| {
-                !grant.state.is_terminal()
-                    && store
-                        .seat_offer(grant.operation, grant.offer)
-                        .is_some_and(|offer| {
-                            offer.scope.unit.0 == unit && offer.scope.station.as_str() == station
-                        })
-            })
-            .cloned()
-            .collect()
-    };
-    candidates
-        .into_iter()
-        .find(|grant| crate::seatstate::audit_is(ctx, grant.driver.0.as_str(), account))
+fn active_grant_of(w: &World, who: ObjId) -> Option<&SeatGrant> {
+    let (unit, station) = crate::seatstate::proxy_focus_of(w, who)?;
+    let account = crate::seatstate::account_of(w, who)?;
+    let store = w.module_state::<CampaignStore>()?;
+    store.seat_grants().find(|grant| {
+        !grant.state.is_terminal()
+            && store
+                .seat_offer(grant.operation, grant.offer)
+                .is_some_and(|offer| {
+                    offer.scope.unit.0 == unit && offer.scope.station.as_str() == station
+                })
+            && crate::seatstate::audit_is(w, grant.driver.0.as_str(), account)
+    })
 }
 
 /// The shared stand-down: `mush-sim` clears the narrowing, bumps the epoch and
 /// fires the declared fallback at a safe boundary; the grant becomes terminal
 /// and its audit row is forgotten.
 fn stand_down(ctx: &mut Ctx<'_>, grant: &SeatGrant, offer: &SeatOffer) -> Result<(), CmdError> {
-    // **16b cut T.3, admission site 5 of 6** (doc 16 §3.1 "Custody"). A seat on a
-    // unit an arena holds is a *cockpit*: the arena authorises every order
-    // against a `(unit, channel)` epoch the world publishes, and a third party
-    // revoking that seat reaches no arena at all — there is no hook for it, and
-    // an arena that never hears about it keeps taking the evicted pilot's queued
-    // orders. So the eviction is refused at the door instead, which is the one
-    // defence the seam's shape allows.
-    mush_sim::deployed::refuse_if_custodied(ctx.w, offer.scope.unit.0)
-        .map_err(|error| CmdError::msg(error.to_string()))?;
+    custody_gate(ctx.w, offer)?;
     let station = mush_sim::StationId::new(offer.scope.station.as_str()).ok_or_else(no_seat)?;
+    let seats = crate::panel::seats_read(ctx.w, grant.operation);
     mush_sim::request_seat_activation(
         ctx,
         &SeatRequest::Revoke {
@@ -851,7 +926,7 @@ fn stand_down(ctx: &mut Ctx<'_>, grant: &SeatGrant, offer: &SeatOffer) -> Result
     let mut done = grant.clone();
     done.state = GrantState::Revoked;
     crate::seatstate::audit_forget(ctx, done.driver.0.as_str());
-    put_seat_grant(ctx, done);
+    put_seat_grant_since(ctx, done, &seats);
     Ok(())
 }
 
@@ -906,8 +981,14 @@ pub(crate) fn cmd_seat_staff(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// seat to its declared fallback **at a safe boundary**.
 fn seat_revoke(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (operation, id) = parse_seat_ref(ctx.args.raw())?;
-    let offer = visible_offer(ctx, operation, id).ok_or_else(no_seat)?;
-    if !may_seat(ctx, offer.scope.unit) {
+    render::visible_operation(ctx.w, operation, ctx.actor).ok_or_else(no_seat)?;
+    let offer = ctx
+        .w
+        .module_state::<CampaignStore>()
+        .and_then(|store| store.seat_offer(operation, id))
+        .cloned()
+        .ok_or_else(no_seat)?;
+    if !may_seat(ctx.w, ctx.actor, offer.scope.unit) {
         return Err(no_seat());
     }
     let grant = ctx
@@ -954,7 +1035,7 @@ fn seat_audit(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .cloned()
         .ok_or_else(no_seat)?;
     if rhs.is_empty() {
-        let known = crate::seatstate::audit_knows(ctx, grant.driver.0.as_str());
+        let known = crate::seatstate::audit_knows(ctx.w, grant.driver.0.as_str());
         info(
             ctx,
             if known {
@@ -966,7 +1047,7 @@ fn seat_audit(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         return Ok(());
     }
     let who = match_object(ctx.w, ctx.actor, &rhs).map_err(|_| no_seat())?;
-    let verdict = crate::seatstate::audit_verdict(ctx, grant.driver.0.as_str(), who);
+    let verdict = crate::seatstate::audit_verdict(ctx.w, grant.driver.0.as_str(), who);
     let name = mush_core::output::display_name(ctx.w, who);
     info(
         ctx,
@@ -987,65 +1068,70 @@ fn seat_audit(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 // ---- +muster --------------------------------------------------------------
 
+/// The operation whose muster `who` may read: one whose plan they read. Else nothing, and a hidden
+/// one and one that never was are the same nothing.
+pub(crate) fn mustered(w: &World, who: ObjId, operation: OperationId) -> Option<&OperationDoc> {
+    w.module_state::<CampaignStore>()?
+        .operation(operation)
+        .filter(|doc| render::lens_for(w, doc, who) == Lens::Plan)
+}
+
+/// **K2 / decision E2(a): the units of `doc` that `who` may actually command**, which are all that
+/// a muster shows them.
+///
+/// `lens_for` grants `Lens::Plan` to staff, to the attacker, to ANY named side
+/// principal — i.e. the declared defender — and to any committed unit's
+/// controller, because those are the parties entitled to *see* the plan. Cut
+/// 10 used that lens as the entire gate on a render that walks BOTH sides'
+/// participants, calls `places_of`/`seat_holder` on each and classifies each
+/// slot from `ActiveFocus.proxy` — so `+muster` handed a named defender the
+/// attacker's station-by-station manning (which ships are on a skeleton crew,
+/// which stations are empty) at the same lens where `render::render`
+/// deliberately publishes only `Participants: N of M` and names no unit.
+pub(crate) fn mustered_units(w: &World, who: ObjId, doc: &OperationDoc) -> Vec<UnitRef> {
+    let units = doc.runtime.participants.iter().map(|p| p.unit);
+    units.filter(|unit| may_seat(w, who, *unit)).collect()
+}
+
+/// Whether `+muster/lock` is open to `who`. **Not whether two seats are one account's**: that only
+/// the act says, or the flag would tell who plays whom.
+///
+/// The write gate (cut 9's fold C1, P2-MOD-59): the lock permanently freezes the operation's
+/// roster and evaluates OOC account distinctness across it, so it requires operation-level roster
+/// authority (`may_roster`: the issuer or staff) on a non-terminal operation, never merely control
+/// of a single committed unit. Nor may a commander query cross-unit OOC account distinctness over
+/// units outside their own command.
+pub(crate) fn lock_gate(w: &World, who: ObjId, doc: &OperationDoc) -> Result<(), CmdError> {
+    if !crate::commands::may_roster(w, who, doc) || doc.runtime.state.is_terminal() {
+        return Err(CmdError::msg(NO_SUCH_OPERATION));
+    }
+    if mustered_units(w, who, doc).len() < doc.runtime.participants.len() {
+        return Err(CmdError::msg(
+            "Cannot lock a roster containing units outside your command; ask staff to lock \
+             the full roster.",
+        ));
+    }
+    Ok(())
+}
+
 /// The `+muster` primary verb.
 pub(crate) fn cmd_muster(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let lock = ctx.switches.has("lock");
     let operation = parse_operation(ctx.args.raw())?;
-    let (doc, lens) = render::visible_operation(ctx.w, operation, ctx.actor)
+    let doc = mustered(ctx.w, ctx.actor, operation)
+        .cloned()
         .ok_or_else(|| CmdError::msg(NO_SUCH_OPERATION))?;
-    if lens != Lens::Plan {
-        return Err(CmdError::msg(NO_SUCH_OPERATION));
-    }
-    // **K2 / decision E2(a): the units this caller may actually command.**
-    // `lens_for` grants `Lens::Plan` to staff, to the attacker, to ANY named side
-    // principal — i.e. the declared defender — and to any committed unit's
-    // controller, because those are the parties entitled to *see* the plan. Cut
-    // 10 used that lens as the entire gate on a render that walks BOTH sides'
-    // participants, calls `stations_of`/`seat_holder` on each and classifies each
-    // slot from `ActiveFocus.proxy` — so `+muster` handed a named defender the
-    // attacker's station-by-station manning (which ships are on a skeleton crew,
-    // which stations are empty) at the same lens where `render::render`
-    // deliberately publishes only `Participants: N of M` and names no unit.
-    let commandable: BTreeSet<u32> = doc
-        .runtime
-        .participants
-        .iter()
-        .filter(|p| may_seat(ctx, p.unit))
-        .map(|p| p.unit.0.0)
-        .collect();
-    // **The write gate** (cut 9's fold C1, P2-MOD-59): `+muster/lock` mutates —
-    // it permanently freezes the operation's roster and evaluates OOC account
-    // distinctness across the roster — so it requires operation-level roster
-    // authority (`may_roster`: operation commander/issuer or staff) on a
-    // non-terminal operation, never merely control of a single committed unit.
-    // Furthermore, a non-staff commander may not query cross-unit OOC account
-    // distinctness over units outside their own command (`commandable`).
     if lock {
-        if !crate::commands::may_roster(ctx, &doc) || doc.runtime.state.is_terminal() {
-            return Err(CmdError::msg(NO_SUCH_OPERATION));
-        }
-        if !is_staff(ctx.w, ctx.actor)
-            && doc
-                .runtime
-                .participants
-                .iter()
-                .any(|p| !commandable.contains(&p.unit.0.0))
-        {
-            return Err(CmdError::msg(
-                "Cannot lock a roster containing units outside your command; ask staff to lock \
-                 the full roster.",
-            ));
-        }
+        lock_gate(ctx.w, ctx.actor, &doc)?;
     }
-    let report = crate::seatstate::take_muster(ctx, &doc, lock);
-    // The RECORD is the whole roster (only `latest_muster` reads it, and it names
-    // no account); the RENDER is only what this caller commands, so a slot the
-    // caller may not command never carries the `HumanDirectedNpc` bit — the
-    // proxy flag being the skeleton-crew tell.
+    // Both the record and the render are of the units that this caller commands: only then may it
+    // carry the `HumanDirectedNpc` bit, the skeleton-crew tell. A lock is of the whole roster,
+    // because its gate wants all of it under their command.
+    let units = mustered_units(ctx.w, ctx.actor, &doc);
+    let report = crate::seatstate::take_muster(ctx.w, &doc, &units, lock);
     let lines: Vec<String> = report
         .slots
         .iter()
-        .filter(|slot| commandable.contains(&slot.unit.0.0))
         .map(|slot| {
             format!(
                 "  {} `{}` — {}",
@@ -1061,14 +1147,7 @@ pub(crate) fn cmd_muster(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             )
         })
         .collect();
-    // HIGH-32: filter vacancies to `commandable` so a viewer without command
-    // authority over the other side's units learns neither slot details nor
-    // their vacancy count.
-    let vacancies = report
-        .slots
-        .iter()
-        .filter(|slot| commandable.contains(&slot.unit.0.0) && slot.fill == SlotFill::Vacant)
-        .count();
+    let vacancies = report.vacancies();
     let locked = if lock {
         // **Roster lock stores only the VERDICT** (Q11A/R3): the account id never
         // enters this or any other record, and an oracle answering `None` fails
@@ -1095,7 +1174,7 @@ pub(crate) fn cmd_muster(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     } else {
         // HIGH-32: unswitched `+muster <op>` is strictly read-only — it never
         // writes a muster report and never clears an existing `+muster/lock`.
-        roster_locked(ctx, operation)
+        roster_locked(ctx.w, operation)
     };
     info(
         ctx,
@@ -1103,8 +1182,10 @@ pub(crate) fn cmd_muster(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "Muster for operation {operation}{}:\n{}\n{vacancies} vacancy(ies) — the operation \
              stands.",
             if locked { " (roster locked)" } else { "" },
-            if lines.is_empty() {
+            if units.is_empty() {
                 "  (no committed units)".to_owned()
+            } else if lines.is_empty() {
+                "  (your units have no station yet)".to_owned()
             } else {
                 lines.join("\n")
             }
@@ -1159,7 +1240,7 @@ fn crew_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .split_once('/')
         .ok_or_else(|| CmdError::msg("Usage: @crew/assign <unit>/<station>=<who>"))?;
     let unit = resolve_unit(ctx, unit_ref)?;
-    if !may_seat(ctx, unit) {
+    if !may_seat(ctx.w, ctx.actor, unit) {
         return Err(CmdError::msg(NO_SUCH_CREW));
     }
     let who = resolve_unit(ctx, &rhs)?;
@@ -1196,7 +1277,7 @@ fn crew_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// account.
 fn crew_complement(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let unit = resolve_unit(ctx, ctx.args.lhs())?;
-    if !may_seat(ctx, unit) {
+    if !may_seat(ctx.w, ctx.actor, unit) {
         return Err(CmdError::msg(NO_SUCH_CREW));
     }
     let crew = ctx
@@ -1243,7 +1324,7 @@ fn crew_complement(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// and cannot post — cut 4's deviation (a)).
 fn crew_readiness(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let unit = resolve_unit(ctx, ctx.args.lhs())?;
-    if !may_seat(ctx, unit) {
+    if !may_seat(ctx.w, ctx.actor, unit) {
         return Err(CmdError::msg(NO_SUCH_CREW));
     }
     let rhs = ctx.args.rhs().unwrap_or("").trim().to_owned();
@@ -1361,8 +1442,5 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         },
         Arc::new(cmd_crew),
     )?;
-    let _ = MAX_MUSTER_SLOTS;
-    let _: Option<MusterReport> = None;
-    let _: Option<MusterSlot> = None;
     Ok(())
 }

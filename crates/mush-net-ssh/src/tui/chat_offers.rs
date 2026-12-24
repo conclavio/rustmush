@@ -684,29 +684,20 @@ pub fn sanitize_chat_offer_prose(raw_text: &str) -> String {
 /// Read-only hydration verbs allowed with or without arguments during silent UI queries.
 const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+market/jobs",
-    "+market/history",
-    "+market/depth",
-    "+market/mine",
-    "+market/orders",
-    "+market/list",
     "+works",
     "+yard",
     "+core",
     "+core/offers",
     "+bay",
-    "+debts",
     "+ship/orders",
     "+ship/hold",
-    "+credit",
     "+license",
     "+salvage/jobs",
     "+sortie/crew",
     "+sortie/contract",
     "+sortie/condition",
     "+coop/statement",
-    "+locker",
     "+operation",
-    "+stations",
     "+enduser",
     "+enduser/show",
     "+travel/status",
@@ -724,15 +715,11 @@ const SILENT_BARE_ONLY_VERBS: &[&str] = &[
     "+escort",
     "+survey",
     "+passage",
-    "+party",
     "+home",
     "+guest",
-    "+focus",
     "+travel",
     "+stakeout",
     "+relayfleet",
-    "+field",
-    "+tv",
     "+build",
     "+avatar",
 ];
@@ -903,9 +890,14 @@ mod tests {
     #[test]
     fn background_ui_query_classifier_and_urgent_sys_filter() {
         assert!(is_background_ui_query("+works"));
-        assert!(is_background_ui_query("+market/history tacsim:metals"));
-        assert!(is_background_ui_query("+party"));
-        assert!(!is_background_ui_query("+party/create Red Wing"));
+        assert!(is_background_ui_query("+market/jobs haul"));
+        assert!(!is_background_ui_query("+market/history tacsim:metals"));
+        assert!(is_background_ui_query("+home"));
+        assert!(!is_background_ui_query("+home/leave #14"));
+        // Their desks read feeds, so who types one reads the answer in the log.
+        for typed in ["+party", "+field", "+tv", "+stations", "+focus"] {
+            assert!(!is_background_ui_query(typed), "{typed}");
+        }
         assert!(!is_background_ui_query("+haul/deliver 1 go"));
         assert!(!is_background_ui_query("+market/buy #5=1 go"));
 

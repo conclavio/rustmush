@@ -28,7 +28,7 @@ fn paper_state_label(state: PaperState) -> &'static str {
 }
 
 /// Whether `holder` is the reader or an organization they are an active member of.
-fn is_own(w: &World, actor: ObjId, holder: &PrincipalId) -> bool {
+pub(super) fn is_own(w: &World, actor: ObjId, holder: &PrincipalId) -> bool {
     match holder {
         PrincipalId::Object(id) => *id == actor,
         PrincipalId::Organization(org) => is_active_member(w, actor, *org),

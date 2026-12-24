@@ -83,6 +83,8 @@ use serde_json::Value;
 use super::helm::{Helm, Throttle, arc, lock_next, lock_order};
 use super::keys::{Arrow, Key};
 
+mod click;
+
 /// The rendered frame's width; its height is the picture box's shape
 /// ([`frame_size`]). A kitty terminal scales the frame into the cell box,
 /// and a sixel frame is this or the largest of its shape that fits.
@@ -502,6 +504,8 @@ pub struct PixelView {
     /// (`col`, `row` 1-based, `cols`, `rows`): what a close or a resize has
     /// to clean up after.
     shown: Option<(Encoder, (u16, u16, u16, u16))>,
+    /// Where the last picture drew its contacts, for a click on one.
+    clickable: Option<click::Shown>,
     /// A sixel box moved or shrank: the next frame goes out under a full
     /// text repaint, which wipes the old picture's pixels.
     wipe_pending: bool,
@@ -765,6 +769,7 @@ impl PixelView {
             shown_size: (FRAME_W, FRAME_W * 3 / 4),
             frame: Frame::new(FRAME_W, FRAME_W * 3 / 4),
             shown: None,
+            clickable: None,
             wipe_pending: false,
             picture: Box::new(CockpitPicture::new()),
             kind: PictureKind::Cockpit,
@@ -2778,6 +2783,11 @@ impl PixelView {
                 vp.cols,
                 vp.rows,
             );
+            self.keep_marks(
+                (placed_box.0, placed_box.1),
+                (vp.cols.into(), vp.rows.into()),
+                shown_px,
+            );
             self.last_25d_size = Some(shown_px);
             self.shown_size = shown_px;
             if wire.is_empty() {
@@ -2854,6 +2864,15 @@ impl PixelView {
         }
         let render_us = t0.elapsed().as_micros();
         let (col, row, c, r) = placed;
+        // A kitty image fills its box; a sixel one is as many cells as its pixels are.
+        let cells = match encoder {
+            Encoder::Kitty => (c.into(), r.into()),
+            Encoder::Sixel => (
+                shown.0 as f64 / f64::from(cell.width.max(1)),
+                shown.1 as f64 / f64::from(cell.height.max(1)),
+            ),
+        };
+        self.keep_marks((col, row), cells, size);
 
         let key = (self.frame.hash(), c, r, encoder, shown);
         if self.last_sent == Some(key) {

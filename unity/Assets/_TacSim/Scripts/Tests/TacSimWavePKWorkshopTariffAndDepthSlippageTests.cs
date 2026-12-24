@@ -44,12 +44,7 @@ namespace TacSim.Tests
             "mend thruster  300.00cr  2h00"
         };
 
-        private static readonly string[] ThinWallDepthLines =
-        {
-            "tacsim:metals in ceres",
-            "last trade: 180.00cr  band: 170.00cr..215.00cr  volume (7d): 12,400.00cr",
-            "depth: 180.00cr×10 183.00cr×15 215.00cr×40"
-        };
+        private static JsonNode ThinWall => BookFeed.Depth("metals", new[] { (18000L, 10), (18300L, 15), (21500L, 40) });
 
         [Test]
         public void BuildWorkshopTariffAuditor_BenchmarksQuotesAgainstWorkshopTariffSchedule()
@@ -72,7 +67,7 @@ namespace TacSim.Tests
         public void BuildMarketDepthSlippageAdvisor_ComputesVwapSlippageAndSafeLowSlipBuyQty()
         {
             var trade = BuildWavePKTradeFixture();
-            var book = TacSimMarketDepthParser.ParseMarketDepthLines(ThinWallDepthLines);
+            var book = TacSimMarketBooks.DepthOf(ThinWall, "metals", "ceres");
             var slip = TacSimEconomyParsers.BuildMarketDepthSlippageAdvisor(book, trade);
 
             Assert.IsTrue(slip.HasDepth);
@@ -102,7 +97,8 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.History, ThinWallDepthLines);
+                panels.SelectHistoryGoodForTests("metals");
+                BookFeed.Give(panels, TradeTerminalTab.History, ("order_depth", ThinWall));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, HighMarkupBayLines);
                 panels.SetProfitAdvisorOpen(true);
 
@@ -115,7 +111,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("depth_slip_refresh", string.Empty));
-                Assert.AreEqual("+market/depth tacsim:metals", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted, "metals");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("depth_slip_buy", string.Empty));
                 Assert.AreEqual("+market/buy metals 25", emitted[emitted.Count - 1]);

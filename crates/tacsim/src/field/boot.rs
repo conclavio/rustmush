@@ -260,6 +260,13 @@ fn resume(ctx: &mut Ctx<'_>, site: &CanonicalId, held: &Held) -> Result<(), Stri
         .map(FieldBook::next_task)
         .ok_or_else(|| "the field host is unavailable".to_owned())?;
     live.at_ms = head.at_ms;
+    // The marks as the kernel's books hold them, which is as the snapshot had them.
+    let marks = live
+        .parties
+        .iter()
+        .filter_map(|party| Some((party.party, arena.relations.book(party.party)?)))
+        .flat_map(|(by, book)| book.marks.iter().map(move |(of, mark)| ((by, *of), *mark)))
+        .collect();
     let field_seed = arena.seed;
     if let Some(book) = ctx.w.module_state_mut::<FieldBook>() {
         book.live.insert(
@@ -280,6 +287,7 @@ fn resume(ctx: &mut Ctx<'_>, site: &CanonicalId, held: &Held) -> Result<(), Stri
         // re-fought after it count again.
         book.tally
             .insert(site.clone(), super::standing::seed(&live.tally));
+        book.marks.insert(site.clone(), marks);
     }
     let config = super::config(ctx.w);
     let terms = crate::arena_task::FieldTerms {
@@ -291,6 +299,7 @@ fn resume(ctx: &mut Ctx<'_>, site: &CanonicalId, held: &Held) -> Result<(), Stri
             book.live.remove(site);
             book.seeds.remove(site);
             book.tally.remove(site);
+            book.marks.remove(site);
         }
         return Err(format!("its task did not reopen ({error})"));
     }

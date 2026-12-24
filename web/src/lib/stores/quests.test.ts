@@ -25,27 +25,25 @@ import {
 } from "./quests.svelte";
 
 describe("QuestsStore", () => {
-  it("parses room ambient quest markers with priority symbols", () => {
+  it("parses the marks over people with their symbols", () => {
     const markers = parseQuestMarkers([
       {
         npc_id: "#42",
         npc_name: "Maren Halvorsen",
         marker: "available",
-        symbol: "!",
         quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-        quest_title: "First Papers at the Registry",
+        title: "First Papers at the Registry",
         category: "guided",
-        quest_count: 1,
+        count: 1,
       },
       {
         npc_id: "#18",
         npc_name: "Ilse Oduya-Brandt",
         marker: "turn_in",
-        symbol: "?",
         quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-        quest_title: "First Papers at the Registry",
+        title: "First Papers at the Registry",
         category: "guided",
-        quest_count: 1,
+        count: 1,
       },
     ]);
     expect(markers).toHaveLength(2);
@@ -57,22 +55,21 @@ describe("QuestsStore", () => {
   it("applies tacsim.quests keyframe, auto-tracks active quests, and drives dialog/log state", () => {
     expect(QUESTS_FEED).toBe("tacsim.quests");
     const store = new QuestsStore();
-    store.applyFrame({
-      schema: 1,
-      room_id: "#12",
-      room_name: "Port Watch Arrivals",
-      room_markers: [
+    store.applyMarks({ room_id: "#12", marks: [
         {
           npc_id: "#42",
           npc_name: "Maren Halvorsen",
           marker: "available",
-          symbol: "!",
           quest_key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll",
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
           category: "guided",
-          quest_count: 1,
+          count: 1,
         },
-      ],
+      ] });
+    store.applyFrame({
+      schema: 1,
+      room_id: "#12",
+      room_name: "Port Watch Arrivals",
       active: [
         {
           key: "tacsim.quests.guided_onboarding/quest.guide_02_provisions_fuel",
@@ -171,7 +168,6 @@ describe("QuestsStore", () => {
       schema: 1,
       room_id: "#18",
       room_name: "Co-op Chandlery",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -226,7 +222,6 @@ describe("QuestsStore", () => {
       schema: 1,
       room_id: "#17",
       room_name: "Exchange Hall",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -260,7 +255,6 @@ describe("QuestsStore", () => {
       schema: 1,
       room_id: "#30",
       room_name: "Freeport Commons",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -318,7 +312,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Arrivals",
-        room_markers: [],
         available: [],
         active: [],
         completed: [],
@@ -331,7 +324,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Arrivals",
-        room_markers: [],
         available: [],
         active: [{ key: "q.enroll", title: "First Papers", ready_to_finish: false }],
         completed: [],
@@ -344,7 +336,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Registry",
-        room_markers: [],
         available: [],
         active: [{ key: "q.enroll", title: "First Papers", ready_to_finish: true }],
         completed: [],
@@ -357,7 +348,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Registry",
-        room_markers: [],
         available: [],
         active: [],
         completed: [{ key: "q.enroll", title: "First Papers" }],
@@ -371,7 +361,6 @@ describe("QuestsStore", () => {
         schema: 1,
         room_id: "#10",
         room_name: "Registry",
-        room_markers: [],
         available: [],
         active: [],
         completed: [{ key: "q.enroll", title: "First Papers" }],
@@ -385,7 +374,6 @@ describe("QuestsStore", () => {
       schema: 1,
       room_id: "#12",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       available: [],
       completed: [
         { key: "tacsim.quests.guided_onboarding/quest.guide_01_coop_enroll", title: "Step 1" },
@@ -429,7 +417,6 @@ describe("QuestsStore", () => {
       schema: 1,
       room_id: "#12",
       room_name: "Registry & Co-op Desk",
-      room_markers: [],
       available: [],
       completed: [],
       active: [
@@ -1015,13 +1002,13 @@ describe("QuestsStore", () => {
 
   it("prioritizes room markers and computes live turn-in / available urgency badges", () => {
     const store = new QuestsStore();
+    store.applyMarks({ marks: [
+        { npc_id: "#1", npc_name: "In Progress", marker: "in_progress", quest_key: "q1", title: "WIP" },
+        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", title: "Offer" },
+        { npc_id: "#3", npc_name: "Turn-In NPC", marker: "turn_in", quest_key: "q3", title: "Done" },
+      ] });
     store.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#1", npc_name: "In Progress", marker: "in_progress", quest_key: "q1", quest_title: "WIP" },
-        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", quest_title: "Offer" },
-        { npc_id: "#3", npc_name: "Turn-In NPC", marker: "turn_in", quest_key: "q3", quest_title: "Done" },
-      ],
       active: [{ key: "q1", title: "WIP", can_finish_now: false, checkpoints: [] }],
       available: [{ key: "q2", title: "Offer", checkpoints: [] }],
       completed: [],
@@ -1037,11 +1024,11 @@ describe("QuestsStore", () => {
     expect(store.hasAvailableHere).toBe(true);
 
     // Without turn_in marker or canFinishNow -> only available urgency
+    store.applyMarks({ marks: [
+        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", title: "Offer" },
+      ] });
     store.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#2", npc_name: "Offer NPC", marker: "available", quest_key: "q2", quest_title: "Offer" },
-      ],
       active: [],
       available: [{ key: "q2", title: "Offer", checkpoints: [] }],
       completed: [],
@@ -1124,19 +1111,19 @@ describe("QuestsStore", () => {
     const done: Array<{ key: string; title: string }> = [];
 
     // Step 1: Maren [!] at Port Watch Arrivals -> Enroll in Co-op -> Ilse [?]
-    store.applyFrame({
-      schema: 1,
-      room_id: "#10",
-      room_name: "Port Watch Arrivals",
-      room_markers: [
+    store.applyMarks({ room_id: "#10", marks: [
         {
           npc_id: "#101",
           npc_name: "Maren Halvorsen",
           marker: "available",
           quest_key: GUIDED_TOUR_KEYS[0],
-          quest_title: "First Papers at the Registry",
+          title: "First Papers at the Registry",
         },
-      ],
+      ] });
+    store.applyFrame({
+      schema: 1,
+      room_id: "#10",
+      room_name: "Port Watch Arrivals",
       active: [],
       available: [
         {
@@ -1929,7 +1916,6 @@ describe("QuestsStore", () => {
     const store = new QuestsStore();
     store.applyFrame({
       schema: 1,
-      room_markers: [],
       active: [
         {
           key: "tacsim.quests.safe_passage/quest.ma_safe_passage",
@@ -1963,13 +1949,13 @@ describe("QuestsStore", () => {
 
   it("parses and sorts passenger ($) and crew_hire (#) room markers below quest markers", () => {
     const store = new QuestsStore();
+    store.applyMarks({ marks: [
+        { npc_id: "#10", npc_name: "Tomas Lindholm", marker: "crew_hire", title: "Available for crew (mining)" },
+        { npc_id: "#11", npc_name: "Nadia Okafor-Sato", marker: "passenger", title: "Seeking paid passage to Stickney Yards" },
+        { npc_id: "#12", npc_name: "Ilse Oduya-Brandt", marker: "available", quest_key: "q.test", title: "Test Quest" },
+      ] });
     store.applyFrame({
       schema: 1,
-      room_markers: [
-        { npc_id: "#10", npc_name: "Tomas Lindholm", marker: "crew_hire", symbol: "#", quest_title: "Available for crew (mining)" },
-        { npc_id: "#11", npc_name: "Nadia Okafor-Sato", marker: "passenger", symbol: "$", quest_title: "Seeking paid passage to Stickney Yards" },
-        { npc_id: "#12", npc_name: "Ilse Oduya-Brandt", marker: "available", symbol: "!", quest_key: "q.test", quest_title: "Test Quest" },
-      ],
       active: [],
       available: [],
       completed: [],

@@ -756,19 +756,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B312_TheReplayPillNamesTheWinnerThatLeadsTheRow()
-        {
-            var hud = BuildHud(null, null);
-            // Rows as match_/record.rs writes them.
-            Assert.IsTrue(hud.Overlays.IngestSimHistoryOutput(
-                "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC  (you flew RA)\n" +
-                "  #11  red won (blue conceded)  1 m 2 s  2 v 2  2026-09-24 13:02 UTC\n" +
-                "  #10  draw (both sides eliminated)  3 m 0 s  2 v 2  2026-09-24 12:02 UTC\n"));
-            var pills = hud.GetComponentsInChildren<Text>(true).Select(t => t.text).Where(t => t.StartsWith("REPLAY #"));
-            CollectionAssert.AreEqual(new[] { "REPLAY #12 (BLUE)", "REPLAY #11 (RED)", "REPLAY #10 (MATCH)" }, pills.ToArray());
-        }
-
-        [Test]
         public void B315_AnImmobilizedHullOffersNoHeadingOrFlankButton()
         {
             var arena = _root.AddComponent<OocArenaController>();

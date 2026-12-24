@@ -411,6 +411,27 @@ async fn p2_3_the_cockpit_hears_a_loud_sounding_as_the_site_map_does() {
         .await,
         "the field's task opens"
     );
+    // The mark that opened the field is A's to read in `port.operations`, with the letter that B has in
+    // it (doc 53c unit CL.26d). B's own list says nothing of it.
+    let marks = |rig: &mut Rig, who: ObjId| {
+        let frame = crate::operations_gates::pull(&mut rig.tw, who, json!({}));
+        let rows = frame["active_fields"]["rows"][0]["parties"].as_array();
+        let rows = rows.expect("the parties").iter();
+        rows.filter(|row| !row["mark"].is_null())
+            .map(|row| json!([row["party"], row["mark"], row["is_hostile_by_stance"]]))
+            .collect::<Vec<_>>()
+    };
+    let live = tacsim::field::live_on(
+        rig.tw.world(),
+        &crate::driving_rig::cid(crate::driving_rig::AHUNA),
+    );
+    let live = live.expect("the live record");
+    let of_b = live.party_of(hull_b).expect("B's party").letter();
+    assert_eq!(
+        marks(&mut rig, a),
+        [json!([of_b.to_string(), "hostile", false])]
+    );
+    assert_eq!(marks(&mut rig, b), Vec::<serde_json::Value>::new());
     assert!(
         until(&mut rig, &mut rx, &mut lines, 20, |rig, _| {
             cockpit(rig, a).get("campaign").is_some()

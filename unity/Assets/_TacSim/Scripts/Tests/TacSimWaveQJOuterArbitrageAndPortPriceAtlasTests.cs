@@ -104,19 +104,19 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("outer_arb_market", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("outer_arb_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("outer_arb_boards", string.Empty));
+                BookFeed.AssertShows(hud, emitted, "instrument_boards");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("port_atlas_vendors", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("port_atlas_fuel", string.Empty));
+                BookFeed.AssertShows(hud, emitted, "propellant");
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("port_atlas_stores", string.Empty));
+                BookFeed.AssertShows(hud, emitted, "provisions");
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
                         "+market",
                         "+ship/plan deimos",
-                        "+market/depth tacsim:instrument_boards",
-                        "+market/vendors",
-                        "+market/depth tacsim:propellant",
-                        "+market/depth tacsim:provisions"
+                        "+market/vendors"
                     },
                     emitted);
 

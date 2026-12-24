@@ -10,7 +10,7 @@ use mush_core::{
 use serde_json::{Value, json};
 
 use super::{TravellerDef, economy, movement, store, traveller};
-use crate::port_tick::Reads;
+use crate::port_tick::{Read, Reads};
 use store::{Booking, Phase};
 
 const UNAVAILABLE: &str = "No passenger service is available here.";
@@ -99,28 +99,21 @@ pub(crate) fn close(ctx: &impl Reads, npc: ObjId, asker: ObjId) -> bool {
         && ctx.perceives(npc, asker)
 }
 
-/// NPC callbacks retain their own module lens. Conversation may read the
-/// ruleset's bounded display projection; accepting a quote always rereads the
-/// current typed booking and revalidates every term in the captain's command.
-#[derive(Clone, Copy)]
-enum BookingRead {
-    Current,
-    Conversation,
-}
-
-fn current(ctx: &impl Reads, npc: ObjId, read: BookingRead) -> Result<Option<Booking>, String> {
+/// The agreement of `npc`. A quote may come from a conversation, and accepting one always reads the
+/// booking again and checks every term in the captain's command.
+fn current(ctx: &impl Reads, npc: ObjId, read: Read) -> Result<Option<Booking>, String> {
     let w = ctx.world();
     let rows = match read {
-        BookingRead::Current => store::list(ctx)?,
-        BookingRead::Conversation if store::projection_ready(w) => store::list_world(w),
-        BookingRead::Conversation => {
+        Read::Current => store::list(ctx)?,
+        Read::Conversation if store::projection_ready(w) => store::list_world(w),
+        Read::Conversation => {
             return Err("My passage record is still loading. Please ask again shortly.".into());
         }
     };
     Ok(rows.into_iter().find(|row| row.npc == npc))
 }
 
-fn idle(ctx: &impl Reads, npc: ObjId, read: BookingRead) -> Result<(), String> {
+fn idle(ctx: &impl Reads, npc: ObjId, read: Read) -> Result<(), String> {
     if let Some(row) = current(ctx, npc, read)? {
         if row.phase == Phase::Delivered {
             return Err(
@@ -140,15 +133,20 @@ fn idle(ctx: &impl Reads, npc: ObjId, read: BookingRead) -> Result<(), String> {
 /// # Errors
 ///
 /// What the traveler would answer.
-pub(crate) fn may_offer(ctx: &impl Reads, captain: ObjId, npc: ObjId) -> Result<(), String> {
-    quote_basis(ctx, captain, npc, BookingRead::Current).map(|_| ())
+pub(crate) fn may_offer(
+    ctx: &impl Reads,
+    captain: ObjId,
+    npc: ObjId,
+    read: Read,
+) -> Result<(), String> {
+    quote_basis(ctx, captain, npc, read).map(|_| ())
 }
 
 fn quote_basis(
     ctx: &impl Reads,
     captain: ObjId,
     npc: ObjId,
-    read: BookingRead,
+    read: Read,
 ) -> Result<(TravellerDef, ObjId), String> {
     let w = ctx.world();
     if !close(ctx, npc, captain) {
@@ -209,7 +207,7 @@ fn quote(
     ctx: &Ctx<'_>,
     npc: ObjId,
     requested: Option<i64>,
-    read: BookingRead,
+    read: Read,
     shown: &Mutex<ShownPassageQuotes>,
 ) -> Result<String, String> {
     let (def, hull) = quote_basis(ctx, ctx.actor, npc, read)?;
@@ -252,7 +250,7 @@ fn accept(
     token: Option<&str>,
     shown: &Mutex<ShownPassageQuotes>,
 ) -> Result<String, String> {
-    let (def, hull) = quote_basis(ctx, ctx.actor, npc, BookingRead::Current)?;
+    let (def, hull) = quote_basis(ctx, ctx.actor, npc, Read::Current)?;
     let trimmed = token.map(str::trim).filter(|t| !t.is_empty());
     let (fare, until, hash) = match trimmed {
         Some(raw) => {
@@ -358,7 +356,7 @@ fn credits(value: &str) -> Result<i64, String> {
         .ok_or_else(|| "Give a positive, bounded fare.".into())
 }
 
-fn status(ctx: &Ctx<'_>, npc: ObjId, read: BookingRead) -> Result<String, String> {
+fn status(ctx: &Ctx<'_>, npc: ObjId, read: Read) -> Result<String, String> {
     if let Some(row) = current(ctx, npc, read)? {
         if row.captain == ctx.actor {
             let state = match row.phase {
@@ -438,7 +436,7 @@ fn command(ctx: &mut Ctx<'_>, shown: &Mutex<ShownPassageQuotes>) -> Result<(), C
             ctx.out.info(ctx.actor, "You have no passage agreement. Talk to a traveler to discover where they want to go.");
         }
         for row in rows {
-            let line = status(ctx, row.npc, BookingRead::Current).map_err(CmdError::msg)?;
+            let line = status(ctx, row.npc, Read::Current).map_err(CmdError::msg)?;
             ctx.out.info(ctx.actor, line);
         }
         return Ok(());
@@ -452,13 +450,13 @@ fn command(ctx: &mut Ctx<'_>, shown: &Mutex<ShownPassageQuotes>) -> Result<(), C
                 .map(credits)
                 .transpose()
                 .map_err(CmdError::msg)?,
-            BookingRead::Current,
+            Read::Current,
             shown,
         ),
         Some("accept") => accept(ctx, npc, rhs.as_deref(), shown),
         Some("board") if rhs.is_none() => movement::board(ctx, npc),
         Some("cancel") if rhs.is_none() => movement::cancel(ctx, npc),
-        None if rhs.is_none() => status(ctx, npc, BookingRead::Current),
+        None if rhs.is_none() => status(ctx, npc, Read::Current),
         _ => Err(HELP.into()),
     };
     let line = result.map_err(CmdError::msg)?;
@@ -528,15 +526,9 @@ impl InterfaceAbilityProvider for PassengerInterface {
             })
             .transpose()?;
         let text = if name == "passenger.offer" {
-            quote(
-                ctx,
-                call.npc,
-                requested,
-                BookingRead::Conversation,
-                &self.shown,
-            )
+            quote(ctx, call.npc, requested, Read::Conversation, &self.shown)
         } else {
-            status(ctx, call.npc, BookingRead::Conversation)
+            status(ctx, call.npc, Read::Conversation)
         }
         .map_err(InterfaceError::Refused)?;
         // A current agreement can contain another party's details. Its status is

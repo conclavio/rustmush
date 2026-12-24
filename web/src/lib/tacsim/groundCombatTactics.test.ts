@@ -47,8 +47,6 @@ import {
   formatWeaponArmedSpec,
   formatWeaponCycleCountdown,
   isGroundPowerNotOnline,
-  mergeSimHistoryReplays,
-  parseSimHistoryMatchLines,
   pickBestHostileContact,
   resolveSimChassisDossier,
   sampleArenaTerrainAt,
@@ -277,17 +275,6 @@ describe("groundCombatTactics", () => {
       { tone: "incoming", tag: "Incoming", summary: "Hit on a dead section (left_track)" },
     ]);
     expect(extractGroundVisorCombatFeedback([spent]).incomingFlash).toBe("struck");
-  });
-
-  it("the replay badge is the winner that leads the row, not a side in the reason (B-312)", () => {
-    // Rows as `match_/record.rs` writes them.
-    const rows = parseSimHistoryMatchLines(
-      "  #12  blue won (red eliminated)  4 m 32 s  2 v 2  2026-09-24 14:02 UTC  (you flew RA)\n" +
-        "  #11  red won (blue conceded)  1 m 2 s  2 v 2  2026-09-24 13:02 UTC\n" +
-        "  #10  draw (both sides eliminated)  3 m 0 s  2 v 2  2026-09-24 12:02 UTC\n" +
-        "  #9  aborted (the server restarted)  0 m 9 s  2 v 2  2026-09-24 11:02 UTC\n",
-    );
-    expect(rows.map((r) => r.badge)).toEqual(["BLUE", "RED", "MATCH", "MATCH"]);
   });
 
   it("computes speed presets, formats squad orders, and samples RLE arena terrain cover", () => {
@@ -1737,32 +1724,9 @@ describe("groundCombatTactics", () => {
     expect(evaluateGroundCombatAlerts(wreckFrame).find((a) => a.id === "power_off")).toBeDefined();
   });
 
-  it("Wave HZ: computeSimAiFillOptions, parseSimHistoryMatchLines, and mergeSimHistoryReplays", () => {
+  it("Wave HZ: computeSimAiFillOptions", () => {
     expect(computeSimAiFillOptions(3)).toEqual([1, 2, 3]);
     expect(computeSimAiFillOptions(6)).toEqual([1, 2, 4, 6]);
-
-    const parsed = parseSimHistoryMatchLines(
-      "The center's last 3 matches, newest first:\n" +
-        "  #42  red wins  3m12s  4 v 4\n" +
-        "  #41  blue wins [hold]  5m02s  6 v 6\n" +
-        "  #99999999999999999999  invalid overflow\n" +
-        "  #10  not a match line\n",
-    );
-    expect(parsed).toEqual([
-      { matchId: 42, badge: "RED" },
-      { matchId: 41, badge: "HOLD" },
-    ]);
-
-    const merged = mergeSimHistoryReplays(
-      parsed,
-      [
-        { matchId: 45, badge: "BLUE" },
-        { matchId: 40, badge: "MATCH" },
-        { matchId: 39, badge: "RED" },
-      ],
-      4,
-    );
-    expect(merged.map((m) => m.matchId)).toEqual([45, 42, 41, 40]);
   });
 
   it("Wave IA: ground advisories skip relation:'friendly' allies across threat, rear, unscanned, and crippled checks", () => {

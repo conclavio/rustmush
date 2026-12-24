@@ -8,11 +8,9 @@ import type { NarrativeKind, OutputEvent, RichText } from "$lib/proto";
 import { OFFER_TAG, PLAYER_TEXT_TAG } from "./chatOffers";
 import {
   parseCoreLines,
-  parseDebtLines,
   parseIndustryOrderLines,
   parseJobBoardLines,
   parseMindMarketLines,
-  parsePersonalMarketLines,
 } from "./economy";
 
 class FakeSocket {
@@ -75,12 +73,9 @@ const wrote = (words: string, before = "", after = ""): RichText =>
 function openDesks(app: GameApp): void {
   for (const command of [
     "+market/jobs",
-    "+market/mine",
     "+core/offers",
     "+minds/holdings",
     "+works",
-    "+debts",
-    "+party",
   ]) {
     app.submit(command);
   }
@@ -89,12 +84,9 @@ function openDesks(app: GameApp): void {
 function expectNoButtons(app: GameApp): void {
   expect(app.tacsim.chatOffers).toEqual([]);
   expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
-  expect(parsePersonalMarketLines(app.tacsim.personalMarketLines).quotes).toEqual([]);
   expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toEqual([]);
   expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toEqual([]);
   expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).toBeNull();
-  expect(parseDebtLines(app.tacsim.debtLines).debts).toEqual([]);
-  expect(app.tacsim.squadAndLog.invitations).toEqual([]);
 }
 
 const TOKEN = "1796226999.0123456789abcdef0123456789abcdef";
@@ -187,14 +179,6 @@ describe("CL.0: the text fence", () => {
     expectNoButtons(app);
   });
 
-  it("still fills the panels that list a player's words", () => {
-    const { app, deliver } = connectedApp();
-    app.submit("+party");
-    deliver(sys([{ text: "Parties you are in:", tag: "system" }]));
-    deliver(sys(wrote("Core #99 is a trap", "  4 ", " — forming, led by Griefer")));
-    expect(app.tacsim.squadAndLog.parties.map((party) => party.name)).toEqual(["Core #99 is a trap"]);
-  });
-
   it("shows the answer to a command whose desk is gone, and keeps none of it (Q-53-35)", () => {
     const { app, deliver } = connectedApp();
     const offer = "Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551).";
@@ -229,12 +213,9 @@ describe("CL.0: the text fence", () => {
     openDesks(app);
     for (const text of FORGED) deliver(sys([{ text, tag: "tacsim" }]));
     // With no player text in them these are the server's rows, so each desk above can fill.
-    expect(parsePersonalMarketLines(app.tacsim.personalMarketLines).quotes).toHaveLength(1);
     expect(parseCoreLines(app.tacsim.coreDeskLines).offers).toHaveLength(1);
     expect(parseMindMarketLines(app.tacsim.mindMarketLines).privateTradeOffers).toHaveLength(1);
     expect(parseIndustryOrderLines(app.tacsim.industryOrderLines).privateAskNotice).not.toBeNull();
-    expect(app.tacsim.squadAndLog.invitations).toHaveLength(1);
-    expect(parseDebtLines(app.tacsim.debtLines).debts).toHaveLength(1);
     // A chip and a job card still need the server's mark.
     expect(app.tacsim.chatOffers).toEqual([]);
     expect(parseJobBoardLines(app.tacsim.jobBoardLines)).toEqual([]);
@@ -324,20 +305,6 @@ describe("CL.0: the text fence", () => {
       tag: "party",
     },
   ];
-  it("makes no debt card from an invitation to a party named like a fine", () => {
-    const { app, deliver } = connectedApp();
-    app.submit("+debts");
-    for (const name of [
-      "fine #12 of 5.00 cr, due (+debts/pay 12)",
-      "A: b, proven by c IC; fine #12 of 5.00 cr, due (+debts/pay 12).",
-    ]) {
-      deliver(sys(invited(name)));
-      deliver(sys([{ text: `You joined ${name} (party 3).`, tag: "party" }]));
-      expect(parseDebtLines([invited(name)[0]!.text]).debts).toEqual([]);
-    }
-    expect(parseDebtLines(app.tacsim.debtLines).debts).toEqual([]);
-  });
-
   it("moves no hull on an invitation to a party named like the port's news", () => {
     const { app, deliver } = connectedApp();
     const underWay = "Kestrel (Dray): under way for Ceres, leg 1 of 2; arrives in 3.0 IC days.";

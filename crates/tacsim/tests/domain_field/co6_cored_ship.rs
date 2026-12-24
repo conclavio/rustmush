@@ -26,6 +26,7 @@ use tacsim::hardware::counter::{
 use crate::excursions::{docked_dray, economy, run};
 use crate::m8_end_user::{credit, fund};
 use crate::m8_world::{M8World, m8_world_manned, title_of};
+use crate::port_feed_gates_core::{shop_agrees, told};
 
 /// The head of a template, before its first `{`.
 fn head(template: &str) -> &str {
@@ -166,6 +167,11 @@ fn root_of(world: &M8World, hull: ObjId) -> String {
 /// captain types; the counter's tick does the shop's half. `(core, hull)` at the end, the core in
 /// the hull.
 pub(crate) fn core_her(world: &mut M8World) -> (ObjId, ObjId) {
+    core_her_and(world, |_, _| ())
+}
+
+/// [`core_her`], with `in_hand` done while the captain stands at the shop with the core in hand.
+fn core_her_and(world: &mut M8World, in_hand: impl FnOnce(&mut M8World, ObjId)) -> (ObjId, ObjId) {
     let (captain, hull) = (world.pilot, ObjId(world.row.hull));
     // Out on the gallery, where the shop stands and the ship is docked.
     let left = run(&mut world.rig.tw, captain, "+ship/leave");
@@ -198,8 +204,27 @@ pub(crate) fn core_her(world: &mut M8World) -> (ObjId, ObjId) {
     // Doc 48 cut EX.4: her own Dray at Ceres owes her berth while the shop works.
     let me = PrincipalId::Object(captain);
     let berth_before = crate::driving_rig::berth_paid(world.rig.tw.world(), &me);
+    // A client is shown the prices and what stands in the way of each act, by the counter's own
+    // checks (doc 53 unit CL.23), and is told of each stage of the work.
+    let shop = shop_agrees(world, captain);
+    let offered: Vec<_> = shop["classes"]
+        .as_array()
+        .expect("the classes")
+        .iter()
+        .collect();
+    let can_buy = |n: usize| offered[n]["can_buy"].clone();
+    assert_eq!([can_buy(1), can_buy(2)], [true, false], "{shop}");
+    assert_eq!(offered[1]["price_text"], "8000.00cr", "{shop}");
+    assert_eq!(offered[1]["ic_hours"], 48, "{shop}");
+    assert!(shop["fit"].is_null() && shop["work_under_way"].is_null());
+    let _ = told(world);
     let preview = run(&mut world.rig.tw, captain, "+core/buy II");
     assert!(preview.contains("8000.00cr"), "{preview}");
+    assert_eq!(
+        told(world),
+        Vec::<ObjId>::new(),
+        "a preview changes nothing"
+    );
     assert_eq!(credit(world, captain).1, before, "a preview pays nothing");
     let ordered = run(&mut world.rig.tw, captain, "+core/buy II go");
     assert!(
@@ -208,11 +233,20 @@ pub(crate) fn core_her(world: &mut M8World) -> (ObjId, ObjId) {
     );
     let busy = run(&mut world.rig.tw, captain, "+core/buy II go");
     assert!(busy.contains("already working for you"), "{busy}");
+    assert_eq!(told(world), [captain], "the order is taken");
+    let shop = shop_agrees(world, captain);
+    assert_eq!(shop["work_under_way"]["kind"], "buy", "{shop}");
+    assert_eq!(shop["work_under_way"]["class"], "II", "{shop}");
+    assert_eq!(shop["classes"][0]["can_buy"], false, "{shop}");
     let heard = pump(world, captain, 60, |w| {
         tacsim::hardware::counter::working(w.rig.tw.world(), w.pilot)
             .is_some_and(|stage| stage.contains("at work"))
     });
     assert!(heard.contains(head(CORE_ACCEPTED)), "{heard}");
+    assert_eq!(told(world), [captain], "the shop is at work");
+    let shop = shop_agrees(world, captain);
+    let stage = shop["work_under_way"]["stage_text"].as_str();
+    assert_eq!(stage, Some("paid; the shop is at work"), "{shop}");
     // The shop's 48 hours, as the server's schedule driver runs them.
     world.progress("advance_core_integration", 48);
     let heard = pump(world, captain, 60, |w| {
@@ -244,8 +278,24 @@ pub(crate) fn core_her(world: &mut M8World) -> (ObjId, ObjId) {
     );
     // The fitting, signed where the shop stands, with the ship docked there.
     let core_ref = format!("#{}", core.0);
+    assert_eq!(told(world), [captain], "the core is delivered");
+    let shop = shop_agrees(world, captain);
+    assert!(shop["work_under_way"].is_null(), "{shop}");
+    let held = &shop["cores"][0];
+    assert_eq!(held["core_id"], core_ref, "{shop}");
+    assert_eq!(held["class"], "II", "{shop}");
+    assert_eq!(held["fit_ic_hours"], 2, "{shop}");
+    let berthed = &shop["fit"]["hulls"][0];
+    assert_eq!(berthed["hull_id"], hull.to_string(), "{shop}");
+    assert_eq!(berthed["can_fit"], true, "{shop}");
+    assert_eq!(shop["fit"]["fee_text"], "100.00cr", "{shop}");
+    in_hand(world, core);
     let aboard = run(&mut world.rig.tw, captain, "+ship/board");
     assert!(!aboard.is_empty(), "{aboard}");
+    // No hull is named to one who does not stand at the shop.
+    let shop = shop_agrees(world, captain);
+    assert_eq!(shop["fit"]["can_fit"], false, "{shop}");
+    assert_eq!(shop["fit"]["hulls"], serde_json::json!([]), "{shop}");
     let away = run(
         &mut world.rig.tw,
         captain,
@@ -270,6 +320,10 @@ pub(crate) fn core_her(world: &mut M8World) -> (ObjId, ObjId) {
         &format!("+core/fit {core_ref}=Salt Moth go"),
     );
     assert!(fitting.contains("takes the Salt Moth in hand"), "{fitting}");
+    let shop = shop_agrees(world, captain);
+    let work = &shop["work_under_way"];
+    assert_eq!(work["kind"], "fit", "{shop}");
+    assert_eq!(work["hull_id"], hull.to_string(), "{shop}");
     let _ = pump(world, captain, 60, |w| {
         tacsim::hardware::counter::working(w.rig.tw.world(), w.pilot)
             .is_some_and(|stage| stage.contains("at work"))
@@ -288,6 +342,38 @@ pub(crate) fn core_her(world: &mut M8World) -> (ObjId, ObjId) {
     (core, hull)
 }
 
+/// The clients' sample of the shop, with the captain's offer of the core in it, which is then
+/// withdrawn.
+fn sampled(world: &mut M8World, core: ObjId) {
+    // Beside her own ship at another desk, the captain is not at the shop, and neither is she.
+    let (captain, hull) = (world.pilot, ObjId(world.row.hull));
+    let gallery = place_of(world, captain).expect("the gallery");
+    let desk = crate::excursions::station_room(&world.rig.tw, "ceres_port", "room.c05_registry");
+    let stand = |world: &mut M8World, place| {
+        for thing in [captain, hull] {
+            let w = world.rig.tw.world_mut();
+            w.move_to(thing, place).expect("they stand there");
+        }
+    };
+    stand(world, desk);
+    let shop = shop_agrees(world, captain);
+    assert_eq!(shop["fit"]["hulls"], serde_json::json!([]), "{shop}");
+    stand(world, gallery);
+
+    let buyer = world.rig.tw.spawn_player("Core Buyer");
+    let says = |world: &mut M8World, line: String| {
+        let (out, queued) = crate::excursions::command(&mut world.rig, world.pilot, &line);
+        assert_eq!(queued.len(), 1, "{line}: {out}");
+        crate::excursions::land_receipt(&mut world.rig, &queued[0]).expect("it lands");
+    };
+    says(
+        world,
+        format!("+core/offer #{}=#{} price=9000", core.0, buyer.0),
+    );
+    crate::port_feed_gates_core::sample(world, world.pilot);
+    says(world, format!("+core/offer #{}=withdraw", core.0));
+}
+
 /// **A captain has a governed core fitted to her own Dray by registered commands alone**, and
 /// a restart reads it: her ship's root is the Dray's governed Class II, the core she paid for is
 /// in her, the Co-op's yard will not re-dress her, and `+ship/mind` no longer answers that she
@@ -298,7 +384,7 @@ fn co6_a_captain_has_a_governed_core_fitted_to_her_ship_by_her_own_commands() {
     let captain = world.pilot;
     let hull = ObjId(world.row.hull);
     assert_eq!(core_of(&world, hull), None, "a shipped Dray is coreless");
-    let (core, hull) = core_her(&mut world);
+    let (core, hull) = core_her_and(&mut world, sampled);
     assert_eq!(root_of(&world, hull), SHIP_II);
     assert_eq!(
         core_of(&world, hull),
@@ -339,6 +425,8 @@ fn co6_the_shop_fits_only_her_own_ship_at_the_shop() {
     assert!(third.contains(CORE_END_USER), "{third}");
     assert!(tacsim::hardware::counter::working(world.rig.tw.world(), captain).is_none());
     assert_eq!(credit(&world, captain).1, wallet);
+    let shop = shop_agrees(&mut world, captain);
+    assert_eq!(shop["classes"][2]["buy_blocked_text"], CORE_END_USER);
     let _ = run(&mut world.rig.tw, captain, "+core/buy I go");
     let _ = pump(&mut world, captain, 60, |w| {
         tacsim::hardware::counter::working(w.rig.tw.world(), w.pilot)
@@ -349,6 +437,10 @@ fn co6_the_shop_fits_only_her_own_ship_at_the_shop() {
         tacsim::hardware::counter::working(w.rig.tw.world(), w.pilot).is_none()
     });
     let core = cores_in_hand(&world, captain)[0];
+    // A ship that is not the captain's own is not among those that a client may name.
+    let shop = shop_agrees(&mut world, captain);
+    assert_eq!(shop["fit"]["can_fit"], true, "{shop}");
+    assert_eq!(shop["fit"]["hulls"], serde_json::json!([]), "{shop}");
     let chartered = run(
         &mut world.rig.tw,
         captain,

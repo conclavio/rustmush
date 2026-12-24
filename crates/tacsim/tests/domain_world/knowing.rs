@@ -37,6 +37,9 @@ pub(crate) mod port_feed_samples;
 #[path = "port_feed_gates_people.rs"]
 mod port_feed_gates_people;
 
+#[path = "port_feed_gates_relay.rs"]
+mod port_feed_gates_relay;
+
 #[path = "quests.rs"]
 mod quests;
 
@@ -57,6 +60,9 @@ mod quest_passages;
 
 #[path = "quest_commissions.rs"]
 mod quest_commissions;
+
+#[path = "marks.rs"]
+mod marks;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -483,14 +489,38 @@ fn resolve_with_guards(
 
 /// Drive one queued submission, keeping its typed post-images for a reboot.
 fn land(rig: &mut Rig, submit: &AuthoritativeSubmit) -> Result<(), String> {
+    let (ops, install) = prepared(rig, submit)?;
+    rig.tw
+        .engine_mut()
+        .install_prepared_action(install)
+        .map_err(|error| format!("{error:?}"))?;
+    keep(rig, ops);
+    Ok(())
+}
+
+/// [`land`] with the install that the world task makes: what the commit's observers push.
+fn land_announcing(
+    rig: &mut Rig,
+    submit: &AuthoritativeSubmit,
+) -> Result<Vec<(Audience, OutputEvent)>, String> {
+    let (ops, install) = prepared(rig, submit)?;
+    let events = rig.tw.install_prepared_action_announcing(install);
+    keep(rig, ops);
+    Ok(events)
+}
+
+fn prepared(
+    rig: &mut Rig,
+    submit: &AuthoritativeSubmit,
+) -> Result<(Vec<mush_core::ModuleOp>, mush_core::PreparedInstallation), String> {
     let ResolvedWithGuards {
         action,
         resolved,
         guards: _,
         token,
     } = resolve_with_guards(rig, submit)?;
-    let tw = &mut rig.tw;
-    let (prepared, _) = tw
+    let (prepared, _) = rig
+        .tw
         .engine_mut()
         .prepare_registered_resolved_authoritative_action(
             &action,
@@ -498,12 +528,7 @@ fn land(rig: &mut Rig, submit: &AuthoritativeSubmit) -> Result<(), String> {
             CommitToken::from_bytes(token),
         )
         .map_err(|error| format!("{error:?}"))?;
-    let (ops, install) = prepared.into_parts();
-    tw.engine_mut()
-        .install_prepared_action(install)
-        .map_err(|error| format!("{error:?}"))?;
-    keep(rig, ops);
-    Ok(())
+    Ok(prepared.into_parts())
 }
 
 /// Every queued submission of the port's lanes, dropping other modules'; asserts none kept of

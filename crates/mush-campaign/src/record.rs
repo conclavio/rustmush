@@ -426,6 +426,22 @@ impl OperationTerms {
         Ok(())
     }
 
+    /// The notice and the window in whole IC hours, as `@op/terms` takes them.
+    #[must_use]
+    pub fn hours(&self) -> (i64, i64) {
+        let (open, close) = &self.window;
+        let hours =
+            |from: &ClockStamp, to: &ClockStamp| to.at.saturating_sub(from.at).div_euclid(3_600);
+        (hours(&self.notice, open), hours(open, close))
+    }
+
+    /// Who may read the notice without being a defender. A visibility keeps the defenders that
+    /// there were when it was set.
+    pub fn other_readers(&self) -> impl Iterator<Item = &PrincipalId> {
+        let members = self.visibility.members().iter();
+        members.filter(|who| !self.eligible_defenders.members.contains(who))
+    }
+
     /// The consumer set this operation's resolution requires, **computed from the
     /// frozen terms** (B7). Called exactly once, at entry to `Resolving`, and
     /// stored; never re-derived afterwards, because that is the whole crash-safety

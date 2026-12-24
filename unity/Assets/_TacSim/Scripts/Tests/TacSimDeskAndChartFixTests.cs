@@ -215,7 +215,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(Part(65, step).interactable, step);
             }
             Part(90, "BUY 40").onClick.Invoke();
+            CollectionAssert.IsEmpty(bought, "the first press shows the total");
+            Part(90, "CONFIRM (600.00cr)").onClick.Invoke();
             Part(65, "BUY 10").onClick.Invoke();
+            Part(65, "CONFIRM (400.00cr)").onClick.Invoke();
             CollectionAssert.AreEqual(new[] { (90UL, 40), (65UL, 10) }, bought);
 
             // A plan sets its own amount: the cheaper fuel is no use to it, and a run needs a bid for the whole lot.
@@ -327,45 +330,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void B475_AFurtherMarketPageIsAddedWhateverLandsBeforeItAndHoweverOften()
-        {
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            var ws = Part<MushWsClient>(coord, "_ws");
-            var asked = typeof(TacSimGameCoordinator).GetField("_tradePageAskedAfter", Hidden);
-            ulong seq = 0;
-            void Send(string t, string d)
-            {
-                ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope($@"{{ ""seq"": {++seq}, ""ts"": 1, ""t"": ""{t}"", ""d"": {d} }}"));
-                ws.PumpMainThread();
-            }
-            void Page(string venue, string next, params int[] ids) => Send("panel",
-                @"{ ""feed"": ""port.trade"", ""kind"": ""keyframe"", ""data"": { ""enabled"": true, ""venue"": """ + venue +
-                @""", ""balance_minor"": 100, ""next_after"": " + next + @", ""listings"": [" +
-                string.Join(",", ids.Select(id => $@"{{ ""id"": {id}, ""side"": ""ask"", ""good"": ""metals"", ""available_qty"": 5, ""unit_price_minor"": 100 }}")) + "] } }");
-            int[] Listed() => coord.TradeState.Listings.Select(r => (int)r.ListingId).ToArray();
-            Send("hello", @"{ ""server"": ""t"", ""panels"": [""port.trade""] }");
-
-            Page("ceres", "30", 50, 40, 30);
-            Assert.AreEqual(30UL, coord.TradeState.NextAfterListingId);
-            // LOAD MORE asks for the page after 30. The reply to an older refresh lands before it.
-            asked.SetValue(coord, 30UL);
-            Page("ceres", "30", 60, 40, 30);
-            CollectionAssert.AreEqual(new[] { 60, 40, 30 }, Listed());
-            // Two quick presses ask for it twice, so it is answered twice.
-            Page("ceres", "null", 20, 10);
-            Page("ceres", "null", 20, 10);
-            CollectionAssert.AreEqual(new[] { 60, 40, 30, 20, 10 }, Listed());
-            Page("ceres", "30", 60, 40, 30);
-            CollectionAssert.AreEqual(new[] { 60, 40, 30 }, Listed());
-
-            // Another port's list is no further page, although its ids are lower.
-            Page("stickney", "null", 9, 8);
-            Page("stickney", "null", 8);
-            CollectionAssert.AreEqual(new[] { 8 }, Listed());
-        }
-
-        [Test]
         public void B349_LockTakesTheOperationInTheBoxAndNamesIt()
         {
             var modal = _root.AddComponent<TacSimSocialAndMailModal>();
@@ -449,30 +413,6 @@ namespace TacSim.Tests
             Assert.AreEqual("ready", state.Snapshot.Selected.Status);
             Assert.AreEqual("Mary-Ann", state.Snapshot.Selected.Author);
             Assert.AreEqual("$0.10 over 1 call(s) (gemini-2)", state.Snapshot.Selected.Meta);
-        }
-
-        [Test]
-        public void B337_MarkHostileAsksTwiceAndBothContactButtonsRestInsideAField()
-        {
-            var sent = new List<string>();
-            var modal = BuildSceneDesk(SceneIntelTab.FieldRigs, sent);
-            var mark = modal.FieldMarkHostileButtonForTests;
-            bool[] PartyMarks() => new[] { "HOSTILE", "FRIENDLY", "CLEAR" }.Select(l => Named(l).interactable).ToArray();
-            // Outside a field the server reads party E as east, and a hostile mark there opens a field.
-            CollectionAssert.AreEqual(new[] { false, false, false }, PartyMarks());
-            mark.onClick.Invoke();
-            CollectionAssert.IsEmpty(sent);
-            Assert.AreEqual("CONFIRM: OPEN FIELD N", mark.GetComponentInChildren<Text>().text);
-            mark.onClick.Invoke();
-            Assert.AreEqual("+field/mark n=hostile", sent[0]);
-
-            modal.IngestServerOutput("Field 7 is open on Ceres Basin: the ground there is tactical until it settles.");
-            Assert.IsFalse(mark.interactable);
-            Assert.IsFalse(modal.FieldOpenFireButtonForTests.interactable);
-            CollectionAssert.AreEqual(new[] { true, true, true }, PartyMarks());
-            modal.IngestServerOutput("No field holds a party of yours.");
-            Assert.IsTrue(mark.interactable);
-            Assert.IsTrue(modal.FieldOpenFireButtonForTests.interactable);
         }
 
         [Test]

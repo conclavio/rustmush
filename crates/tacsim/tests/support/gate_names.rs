@@ -1,5 +1,5 @@
 //! **What the tables of gates share** (doc 53c §3, rule 3). A gate is a `can_` or a `may_` of a feed.
-//! Each unit keeps a table of the gates that it asks, with the command behind each:
+//! Each unit keeps a table of the gates that it asks, with the command behind each: `gate_table.rs`,
 //! `bay_gates.rs`, `operations_gates.rs`, `people_gates.rs`, `port_feed_gates_jobs.rs` and
 //! `port_feed_gates_finance.rs`. The rule over them all is `every_gate_of_a_sample_is_in_the_table` in
 //! `port_feed_rules.rs`.
@@ -27,16 +27,28 @@ pub(crate) fn gates_in(v: &Value) -> usize {
     }
 }
 
-/// Everything at `path` in `v`, where `*` is each item of a list.
+/// Everything at `path` in `v`, where `*` is each item of a list and `*haul` each whose `kind` is `haul`.
 pub(crate) fn at<'a>(v: &'a Value, path: &str) -> Vec<&'a Value> {
+    let found = with_around(v, path).into_iter();
+    found.filter_map(|around| around.last().copied()).collect()
+}
+
+/// [`at`], each with what is around it, the outermost first and itself last.
+pub(crate) fn with_around<'a>(v: &'a Value, path: &str) -> Vec<Vec<&'a Value>> {
     let steps = path.split('/').filter(|step| !step.is_empty());
-    steps.fold(vec![v], |found, step| {
-        let inner = |v: &'a Value| -> Vec<&'a Value> {
-            match v {
-                Value::Array(items) if step == "*" => items.iter().collect(),
-                Value::Object(fields) => fields.get(step).into_iter().collect(),
+    steps.fold(vec![vec![v]], |found, step| {
+        let inner = |around: Vec<&'a Value>| -> Vec<Vec<&'a Value>> {
+            let next: Vec<&'a Value> = match around.last() {
+                Some(Value::Array(items)) => match step.strip_prefix('*') {
+                    Some("") => items.iter().collect(),
+                    Some(kind) => items.iter().filter(|item| item["kind"] == kind).collect(),
+                    None => Vec::new(),
+                },
+                Some(Value::Object(fields)) => fields.get(step).into_iter().collect(),
                 _ => Vec::new(),
-            }
+            };
+            let with = |v| around.iter().copied().chain([v]).collect();
+            next.into_iter().map(with).collect()
         };
         found.into_iter().flat_map(inner).collect()
     })
@@ -46,7 +58,7 @@ pub(crate) fn at<'a>(v: &'a Value, path: &str) -> Vec<&'a Value> {
 /// out the steps of a list, as [`names_in`] does.
 pub(crate) fn name_of(place: &str, path: &str, act: &str) -> String {
     let steps = path.split('/');
-    let steps = steps.filter(|step| !matches!(*step, "" | "*" | "rows"));
+    let steps = steps.filter(|step| !matches!(*step, "" | "rows") && !step.starts_with('*'));
     let steps: String = steps.map(|step| format!("/{step}")).collect();
     format!("{place}{steps}/can_{act}")
 }

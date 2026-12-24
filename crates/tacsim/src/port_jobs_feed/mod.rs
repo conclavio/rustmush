@@ -30,11 +30,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use self::board::build_board_json;
+pub(crate) use self::board::open_jobs_json;
 use self::crew::build_crew_json;
 use self::crew_for_hire::build_crew_for_hire_json;
 use self::work::build_work_json;
-use crate::client_sync::decode_closed_params;
-use crate::port_feed_wire::{FeedFrame, Sections, disabled_frame, enabled_store, panel_reply};
+use crate::port_feed_wire::{
+    Sections, decode_closed_params, disabled_frame, enabled_store, open_port_frame, panel_reply,
+};
 
 /// Pulled panel feed returning a port's job board and the reader's own jobs.
 pub const PORT_JOBS_FEED: &str = "port.jobs";
@@ -173,8 +175,9 @@ fn build_port_jobs_frame(
     if enabled_store(w).is_none() {
         return disabled_frame(PORT_JOBS_FEED, PORT_JOBS_SCHEMA_VERSION);
     }
-    let mut frame = FeedFrame::open(w, actor, PORT_JOBS_FEED, PORT_JOBS_SCHEMA_VERSION, sections);
-    let venue = mush_market::board_to_read(venue, frame.venue.clone());
+    let (mut frame, here) =
+        open_port_frame(w, actor, PORT_JOBS_FEED, PORT_JOBS_SCHEMA_VERSION, sections);
+    let venue = mush_market::board_to_read(venue, here);
     frame.section("board", || {
         build_board_json(hook, actor, venue.as_ref(), kind)
     });

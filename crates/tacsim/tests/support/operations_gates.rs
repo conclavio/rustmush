@@ -1,6 +1,8 @@
 //! **The gates of `port.operations`, held to their commands** (doc 53 unit CL.26): what a `can_*` says
 //! no to is refused by the command behind it, in the same words, and what it offers is not. The
-//! stories of `domain_economy` ask it at the turns of their own worlds.
+//! stories of `domain_economy` and `domain_field` ask it at the turns of their own worlds.
+
+#![allow(dead_code)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,7 +15,7 @@ use crate::gate_names::gates_in;
 
 /// Every gate: where it is, its act, the command that shows the act and does nothing, where there is
 /// one, and the command that does it. A `{name}` is a value of the gate's object, or of one around it.
-pub(crate) const GATES: [(&str, &str, Option<&str>, &str); 13] = [
+pub(crate) const GATES: [(&str, &str, Option<&str>, &str); 18] = [
     ("/license", "buy", Some("+license/buy"), "+license/buy go"),
     (
         "/rigs/lease_offers/*",
@@ -77,10 +79,43 @@ pub(crate) const GATES: [(&str, &str, Option<&str>, &str); 13] = [
         Some("+claim/contest {block}"),
         "+claim/contest {block} go",
     ),
+    (
+        "/salvage/custody/rows/*",
+        "file",
+        Some("+salvage/claim {hull_id}"),
+        "+salvage/claim {hull_id} go",
+    ),
+    (
+        "/salvage/custody/rows/*",
+        "contest",
+        Some("+salvage/contest {hull_id}"),
+        "+salvage/contest {hull_id} go",
+    ),
+    (
+        "/used_hulls/rows/*",
+        "buy",
+        Some("+salvage/buy {hull_id}"),
+        "+salvage/buy {hull_id} go",
+    ),
+    (
+        "/active_fields/rows/*/parties/*",
+        "mark",
+        None,
+        "+field/mark {party}=hostile",
+    ),
+    ("/active_fields/void_offer", "void", None, "+field/void"),
 ];
 
 /// The sections that have a gate.
-const SECTIONS: [&str; 4] = ["license", "rigs", "stations", "claims"];
+const SECTIONS: [&str; 7] = [
+    "license",
+    "rigs",
+    "stations",
+    "claims",
+    "salvage",
+    "used_hulls",
+    "active_fields",
+];
 
 /// The words that name a gate's object.
 type Words = BTreeMap<String, String>;
@@ -190,6 +225,7 @@ pub(crate) fn refusal(tw: &mut TestWorld, who: ObjId, line: &str) -> Option<Stri
 fn is_elsewhere(blocked: &str) -> bool {
     blocked.ends_with("is contested from aboard your ship there.")
         || (blocked.starts_with("+tv/") && blocked.contains(" names "))
+        || blocked.starts_with("+field/mark marks from ")
 }
 
 /// Which acts were seen to be refused, and which to be offered.

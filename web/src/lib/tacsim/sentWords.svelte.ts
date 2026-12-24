@@ -2,6 +2,9 @@ import { untrack } from "svelte";
 
 import type { SectionView } from "$lib/stores/portFeeds.svelte";
 
+/** On a button whose command is on its way, until the list has been read again. */
+export const SENT = "Sent — waiting for the game";
+
 /** The words of a command that is `+name what=words`, as they went out. */
 export const wordsOf = (cmd: string): string => cmd.slice(cmd.indexOf("=") + 1);
 
@@ -28,6 +31,11 @@ export class SentWords {
   /** Whether they are still on the way. The button is off until then, so that they go out once. */
   get out(): boolean {
     return this.#words !== null;
+  }
+
+  /** Those words, or null when nothing is on the way. */
+  get words(): string | null {
+    return this.#words;
   }
 
   /** Call it after the command and the request that follows it. `taken` empties the box. */

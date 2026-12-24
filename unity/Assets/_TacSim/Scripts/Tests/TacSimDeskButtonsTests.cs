@@ -114,23 +114,12 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void TheMindDesk_KeepsTheLastCheckOnly_AndCancelsOnlyARunThatCanStop()
+        public void TheMindDesk_KeepsTheLastCheckOnly()
         {
             string queued = One("tacsim/src/minds/workshop/commands.rs", @"format!\(""(Authoring job \{\} queued\.)""").Replace("{}", "4");
             string Report(string fault) => $"Duel armed: ops 420; fees 0; 2 intents; fault {fault}.";
             var desk = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[] { queued, Report("line 3"), queued, Report("none") });
             Assert.AreEqual("none", desk.CheckReports.Single().Fault, "B-248");
-
-            string[] Words(string source) => Regex.Matches(source, @"\b[A-Z][A-Za-z]+\b").Cast<Match>().Select(m => m.Value).ToArray();
-            string[] all = Words(One("tacsim/src/minds/bulk/model.rs", @"enum Status \{([^}]+)\}"));
-            string[] over = Words(One("tacsim/src/minds/bulk/model.rs", @"fn terminal[\s\S]*?matches!\(\s*self,([^)]+)\)"));
-            CollectionAssert.IsSubsetOf(new[] { "Interrupted" }, over);
-            foreach (string status in all)
-            {
-                var run = TacSimEconomyParsers.ParseJourneyAndMindWorkshopLines(new[] { $"Run 4: {status}; 32 games; 1.500 unit-minutes." }).ProvingRuns.Single();
-                bool stops = !over.Contains(status) && status != "CancelRequested";
-                Assert.AreEqual(stops ? "@mind/cancel 4" : string.Empty, run.CancelCommand, $"B-249: {status}");
-            }
         }
 
         [Test]
@@ -139,7 +128,7 @@ namespace TacSim.Tests
             string cleared = One("tacsim/src/port/orders.rs", @"pub const CLEARED: &str = ""([^""]+)""");
             string inflight = One("tacsim/src/port/orders.rs", @"pub const CLEARED_INFLIGHT: &str = ""([^""]+)""").Replace("{n}", "1");
             var trade = Trade();
-            void Say(string line) => trade.IngestServerLine(line, 1f, out _);
+            void Say(string line) => trade.IngestServerLine(line);
             Open(TradeTerminalTab.Sailing, trade);
             foreach (string line in new[] { "The Lark's sailing plan (DR-01), revision 3: running.", "  1. sell metals all — pending", "  12. stop — pending" }) Say(line);
             _hud.RefreshTradeTerminal();
@@ -321,7 +310,7 @@ namespace TacSim.Tests
             Assert.IsNull(Find("RELEASE #3"));
 
             _sent.Clear();
-            foreach (string label in new[] { "Pay Debt", "Buy Works Bill", "Buy Yard Bill", "Commission Hull", "Collect Works" })
+            foreach (string label in new[] { "Buy Works Bill", "Buy Yard Bill", "Commission Hull", "Collect Works" })
             {
                 Press(label);
                 Press(label);
@@ -354,7 +343,7 @@ namespace TacSim.Tests
             inForce = Regex.Match(inForce, @"LICENCE_IN_FORCE: &str = ""([^""]+)""").Groups[1].Value;
             foreach (var (word, value) in new[] { ("{issuer}", "Freeport Registry"), ("{account}", "9"), ("{until}", "2350-04-01"), ("{days}", "30"), ("{grace}", "7") })
                 inForce = inForce.Replace(word, value);
-            trade.IngestServerLine(inForce, 1f, out _);
+            trade.IngestServerLine(inForce);
             var standing = TacSimEconomyParsers.ParseAccountStandingLines(trade.AccountStandingLines);
             Assert.IsTrue(standing.HasLicense);
             var panels = Open(TradeTerminalTab.Industry, trade);
@@ -391,32 +380,6 @@ namespace TacSim.Tests
                 CultureInfo.CurrentCulture = own;
                 CultureInfo.DefaultThreadCurrentCulture = ofThreads;
             }
-        }
-
-        [Test]
-        public void TheRigBay_DropsWhatLeftIt_AtTheNextListOfTheWholeBay()
-        {
-            string Unlisted(string mark) => One("tacsim/src/port/tv.rs", @"pub const RIG_UNLISTED: &str = ""([^""]+)""").Replace("{mark}", mark);
-            string empty = One("tacsim/src/port/tv.rs", @"pub const RIG_EMPTY: &str = ""([^""]+)""").Replace("{n}", "1").Replace("{counter}", "Counter").Replace("{port}", "Ceres");
-            StringAssert.Contains("Relay cargo #{}: 5 tonnes, one bay slot;", ShippedLane.Rust("tacsim/src/port/tv.rs"));
-            _root = new GameObject("RigBayRoot");
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            coord.Hud.ShowLoginOverlay(false);
-            void Answer(string command, params string[] lines)
-            {
-                coord.ExecutePlayerCommand(command);
-                foreach (string line in lines) coord.SimulateServerSystemLineForTests(line);
-            }
-            string Marks() => string.Join("|", coord.Hud.SceneIntelModal.FieldRigsState.Rigs.Select(r => r.Mark).OrderBy(m => m, StringComparer.Ordinal));
-
-            Answer("+tv", Unlisted("OW-3"), Unlisted("OW-4"), "Relay cargo #501: 5 tonnes, one bay slot; unload with +relaypair/unload #501 at the dock.");
-            Assert.AreEqual("OW-3|OW-4|Relay cargo #501", Marks(), "B-348");
-            // A question about one slot leaves the others.
-            Answer("+tv/1", empty);
-            Assert.AreEqual("|OW-3|OW-4|Relay cargo #501", Marks());
-            Answer("+tv", empty, Unlisted("OW-4"));
-            Assert.AreEqual("|OW-4", Marks(), "B-348");
         }
     }
 }

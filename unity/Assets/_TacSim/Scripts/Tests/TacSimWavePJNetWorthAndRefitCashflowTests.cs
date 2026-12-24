@@ -121,7 +121,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("partial_funded", panels.LatestRefitCashflowSequence.Status);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("net_worth_debts", string.Empty));
-                Assert.AreEqual("+debts", emitted[emitted.Count - 1]);
+                BookFeed.AssertShows(hud, emitted);
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("net_worth_accounts", string.Empty));
                 Assert.AreEqual("@account/list", emitted[emitted.Count - 1]);
 

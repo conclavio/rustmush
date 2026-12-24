@@ -172,6 +172,7 @@ pub(crate) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
             help: "+guest                                  who you have let into your home\n\
                    +guest add <who>                        let somebody in (they may enter and carry)\n\
                    +guest remove <who>                     stop letting them in\n\
+                   \x20  <who> is their full name, wherever they are, or their #number.\n\
                    \x20  home=<tenancy> names which home, and is required when you have more\n\
                    \x20  than one.\n\
                    Guests are the TENANT's to manage, at any status: a delinquent tenant still\n\
@@ -1794,7 +1795,7 @@ fn guest_only(w: &World, actor: ObjId, t: &Tenancy) -> bool {
         .is_none_or(|p| !officer_of(w, actor, &p) && p.landlord != PrincipalId::Object(actor))
 }
 
-fn property_name(w: &World, property: PropertyId) -> String {
+pub(crate) fn property_name(w: &World, property: PropertyId) -> String {
     w.module_state::<HousingStore>()
         .and_then(|s| s.property(property).map(|p| p.name.to_string()))
         .unwrap_or_else(|| format!("property #{property}"))
@@ -1803,7 +1804,7 @@ fn property_name(w: &World, property: PropertyId) -> String {
 /// The **assessment word** for an abstract tenancy: what the ladder makes of the
 /// residents' plans this period, and nothing about where the number came from
 /// (fold A2).
-fn assessment_word(
+pub(crate) fn assessment_word(
     w: &World,
     t: &Tenancy,
     plans: &BTreeMap<ObjId, crate::SupportPlan>,
@@ -1917,10 +1918,14 @@ fn render_tenancy(ctx: &Ctx<'_>, t: &Tenancy) -> Vec<String> {
                 .escalation
                 .map_or_else(|| "—".to_string(), |e| format!("#{e}"))
         ));
-        out.push(format!(
-            "  @tenancy/resolve {}=extend | end | waive — nothing else will happen on its own",
-            t.id
-        ));
+        out.push(if staff {
+            format!(
+                "  @tenancy/resolve {}=extend | end | waive — nothing else will happen on its own",
+                t.id
+            )
+        } else {
+            "  staff were asked to decide — nothing else will happen on its own".to_string()
+        });
     }
     let state = ctx
         .w
@@ -1948,14 +1953,8 @@ fn cmd_home(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .module_state::<HousingStore>()
         .map(|s| {
             (
-                s.tenancies()
-                    .filter(|t| t.status.is_live() && t.is_tenant(me))
-                    .cloned()
-                    .collect(),
-                s.tenancies()
-                    .filter(|t| t.status.is_live() && t.is_guest(me))
-                    .cloned()
-                    .collect(),
+                s.live_tenancies_of_tenant(me).cloned().collect(),
+                s.live_tenancies_of_guest(me).cloned().collect(),
             )
         })
         .unwrap_or_default();
@@ -2130,6 +2129,12 @@ fn is_rent_payer(w: &World, t: &Tenancy, who: ObjId) -> bool {
     false
 }
 
+/// Whether the other tenants of `t` lose the home too when `who` moves out: `who` pays the rent of
+/// their shared lease, and it ends with them.
+pub(crate) fn leaving_ends_it_for_all(w: &World, t: &Tenancy, who: ObjId) -> bool {
+    t.tenants.len() > 1 && is_rent_payer(w, t, who)
+}
+
 /// `+home/leave [<tenancy>]` — the tenant's own move-out (D-E5-11's clearing half).
 fn home_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let me = ctx.actor;
@@ -2137,7 +2142,7 @@ fn home_leave(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let t = my_tenancy(ctx, Some(&named), "You have no home to leave.")?;
     let now = crate::module::cadence_now(ctx.w, t.cadence).unwrap_or(0);
     let before = t.status.kind();
-    let paying_co_tenant = t.tenants.len() > 1 && is_rent_payer(ctx.w, &t, me);
+    let paying_co_tenant = leaving_ends_it_for_all(ctx.w, &t, me);
     // A non-paying co-tenant leaving a shared lease is a roster change, not an
     // ending. If the departing co-tenant IS the rent payer on an exact lease,
     // dropping them from the roster alone would leave their account billed
@@ -2228,8 +2233,19 @@ fn cmd_guest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         emit_list(ctx, g, "You have let nobody in.");
         return Ok(());
     }
-    let who =
-        match_object(ctx.w, me, target.trim()).map_err(|_| CmdError::msg("No such player."))?;
+    // A full name finds them wherever they are, as `page` does, and before a part of another's name in
+    // the room does: this hands out a key.
+    let target = target.trim();
+    let who = ctx
+        .w
+        .resolve_player(target)
+        .or_else(|| match_object(ctx.w, me, target).ok())
+        // A guest who is gone from the game has only a number, and still takes a place.
+        .or_else(|| {
+            let id = target.parse().ok()?;
+            (verb == "remove" && t.is_guest(id)).then_some(id)
+        })
+        .ok_or_else(|| CmdError::msg("No such player."))?;
     match verb.as_str() {
         "add" => {
             // E5a fold, handoff 2.

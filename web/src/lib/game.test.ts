@@ -3839,17 +3839,17 @@ describe("quest command palette route, step and cycle shortcuts", () => {
 
   it("names a message by its id, and closes a void offer with every mail line (B-457)", () => {
     const { app, ws } = boot();
-    const offer = () => {
-      app.tacsim.fieldAndRigs = { ...app.tacsim.fieldAndRigs, friendlyFireVoidPending: true };
-    };
+    let open = false;
+    vi.spyOn(app.voidOffer, "commandSent").mockImplementation(() => void (open = false));
+    const offer = () => void (open = true);
     ws.sent.length = 0;
     offer();
     app.mailOpen(42);
     expect(ws.sent.some((raw) => raw.includes('"@mail id:42"'))).toBe(true);
-    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+    expect(open).toBe(false);
     offer();
     app.mailSwitchFolder("sent");
-    expect(app.tacsim.fieldAndRigs.friendlyFireVoidPending).toBe(false);
+    expect(open).toBe(false);
   });
 
   it("tells the quests where the server puts rig 1 (B-456)", () => {

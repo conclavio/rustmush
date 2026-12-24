@@ -884,7 +884,7 @@ const NOT_YET: &str = "(loading... r asks again)";
 /// The scene that the player is in, or the last one after it has ended. The server sends it to each member
 /// when something in it changes. Staff get the scene of the room where they stand.
 fn scene(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
-    let mut lines = vec![DeskLine::Heading("Current Scene Status")];
+    let mut lines = vec![DeskLine::Heading("Current Scene Status".into())];
     let held = feeds.panels.get(SCENES);
     if held.is_some_and(|scene| scene.is_null() || is_over(scene)) {
         lines.push(DeskLine::Note(note("You are not in a scene.")));
@@ -995,7 +995,7 @@ fn scene_detail(scene: &Value) -> Vec<Line<'static>> {
 
 /// What the player's informants have told them, the newest first.
 fn intel(feeds: DeskFeeds<'_>) -> Vec<DeskLine<'_>> {
-    let mut lines = vec![DeskLine::Heading("Informant Intel Briefings")];
+    let mut lines = vec![DeskLine::Heading("Informant Intel Briefings".into())];
     let Some(frame) = feeds.panels.get(INTEL) else {
         lines.push(DeskLine::Note(note(NOT_YET)));
         return lines;
@@ -1765,6 +1765,7 @@ mod tests {
         let feeds = DeskFeeds {
             port: &port,
             panels: &panels,
+            void_offer: None,
             now: 0,
         };
         desk.handle_key(key, feeds)
@@ -1911,6 +1912,7 @@ mod tests {
         let feeds = DeskFeeds {
             port: &port,
             panels: &panels,
+            void_offer: None,
             now: 0,
         };
         terminal

@@ -5970,6 +5970,48 @@ pub struct ContractAmendment {
     pub reoffer: bool,
 }
 
+/// The economy's records, unless the economy is frozen.
+fn thawed(w: &World) -> Result<&EconomyStore, ContractError> {
+    w.module_state::<EconomyStore>()
+        .filter(|store| !store.is_frozen())
+        .ok_or(ContractError::Infeasible("the economy is frozen"))
+}
+
+/// §9's cap on the trade contracts of one issuer, counted over NON-TERMINAL contracts (as
+/// `@contract/draft`).
+fn issuer_has_room(store: &EconomyStore, issuer: &PrincipalId) -> Result<(), ContractError> {
+    // The issuer is always a party, so the index by party has them all.
+    let open = store
+        .snapshot()
+        .contracts_of(issuer, false)
+        .filter(|c| c.issuer == *issuer && counts_as_trade(c))
+        .count();
+    if open >= MAX_OPEN_CONTRACTS_PER_ISSUER {
+        return Err(ContractError::TooLarge(ISSUER_CAP_REFUSAL));
+    }
+    Ok(())
+}
+
+/// **Whether [`offer_contract`] has room for one more contract of `issuer`'s with `other`
+/// now**, whatever its terms: the economy is not frozen, and neither is at a cap of §9. A panel
+/// asks it.
+///
+/// # Errors
+///
+/// [`ContractError::Infeasible`] and [`ContractError::TooLarge`], as the offer refuses.
+pub fn may_offer_contract(
+    w: &World,
+    issuer: &PrincipalId,
+    other: &PrincipalId,
+) -> Result<(), ContractError> {
+    let store = thawed(w)?;
+    issuer_has_room(store, issuer)?;
+    if party_at_cap(store, issuer) || party_at_cap(store, other) {
+        return Err(ContractError::TooLarge(PARTY_CAP_REFUSAL));
+    }
+    Ok(())
+}
+
 /// Who a programmatic offer is issued by: the actor, or the compartment's
 /// organization when `scope` is named and the actor holds `contract.draft` on it.
 fn resolve_issuer(ctx: &Ctx<'_>, scope: Option<OrgScopeId>) -> Result<PrincipalId, ContractError> {
@@ -6088,13 +6130,7 @@ fn consideration_for(
 /// scope, or a frozen economy, and [`ContractError::TooLarge`] for the caps
 /// (including the allocator at its ceiling). Nothing is written on any error path.
 pub fn offer_contract(ctx: &mut Ctx<'_>, spec: ContractSpec) -> Result<ContractId, ContractError> {
-    if ctx
-        .w
-        .module_state::<EconomyStore>()
-        .is_none_or(EconomyStore::is_frozen)
-    {
-        return Err(ContractError::Infeasible("the economy is frozen"));
-    }
+    thawed(ctx.w)?;
     if spec.name.is_empty() || spec.name.len() > MAX_CONTRACT_NAME_BYTES {
         return Err(ContractError::TooLarge("the name is empty or too long"));
     }
@@ -6117,16 +6153,7 @@ pub fn offer_contract(ctx: &mut Ctx<'_>, spec: ContractSpec) -> Result<ContractI
     {
         return Err(ContractError::SystemParty);
     }
-    // §9's cap, counted over NON-TERMINAL contracts (as `@contract/draft`).
-    let open = ctx.w.module_state::<EconomyStore>().map_or(0, |st| {
-        st.snapshot()
-            .contracts()
-            .filter(|c| c.issuer == issuer && counts_as_trade(c))
-            .count()
-    });
-    if open >= MAX_OPEN_CONTRACTS_PER_ISSUER {
-        return Err(ContractError::TooLarge(ISSUER_CAP_REFUSAL));
-    }
+    issuer_has_room(thawed(ctx.w)?, &issuer)?;
     if !spec.deterministic
         && let Some(i) = spec
             .conditions
@@ -8087,11 +8114,7 @@ pub fn may_join_job(
         .snapshot()
         .account(terms.account)
         .ok_or(ContractError::NoStanding)?;
-    let left = account
-        .available()
-        .and_then(|available| available.checked_sub(bond))
-        .ok_or(ContractError::Refused(EconomyError::Overflow))?;
-    crate::engine::leaves_enough(account, left, true).map_err(ContractError::Refused)
+    crate::engine::covers_placement(account, bond).map_err(ContractError::Refused)
 }
 
 /// Every check that [`join_job`] makes before it writes. Answers the contract with its deadline

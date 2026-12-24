@@ -1738,8 +1738,10 @@ namespace TacSim.UI
         private Button _tournamentScopeBtn;
         private Text _tournamentScopeBtnLabel;
         private readonly List<(string id, Image bg)> _tournamentFilterTabs = new List<(string id, Image bg)>();
-        private Text _arenaLobbyReplayHintText;
-        private GameObject _arenaLobbyReplayBox;
+        private GameObject _simHistoryPanel;
+        private Text _simHistoryTitle;
+        private RectTransform _simHistoryRows;
+        private Text _simHistoryLine;
         private GameObject _arenaLobbyDebriefBox;
         private Image _arenaLobbyDebriefAccent;
         private Text _arenaLobbyDebriefText;
@@ -1774,18 +1776,17 @@ namespace TacSim.UI
         private Text _lobbyAiMindCycleLabel;
         private Button _lobbyOwnMindCycleBtn;
         private Text _lobbyOwnMindCycleLabel;
-        private const int MaxRecentReplayPills = 4;
-
-        private sealed class PooledReplayPill
+        /// <summary>A match or a run in the list over the console, with a button for its replay.</summary>
+        private sealed class SimHistorySlot
         {
             public GameObject Root;
-            public Button Button;
             public Text Label;
-            public ulong MatchId;
+            public Button Replay;
+            public string Command;
         }
 
-        private readonly List<PooledReplayPill> _recentReplayPills = new List<PooledReplayPill>(MaxRecentReplayPills);
-        private readonly List<(ulong matchId, string badge)> _parsedHistoryMatches = new List<(ulong, string)>(MaxRecentReplayPills);
+        private readonly List<SimHistorySlot> _simHistoryPool = new List<SimHistorySlot>();
+        private readonly PortFeedPane _simHistoryFeed = new PortFeedPane(TacSimSimHistory.Feed, TacSimSimHistory.Section);
 
         // OOC Arena Active 3D Battlefield Cockpit HUD (with Pooled Contact Rows!)
         private GameObject _arenaBattleHudRoot;
@@ -2554,8 +2555,6 @@ namespace TacSim.UI
             if (_arenaDebriefCard != null) _arenaDebriefCard.SetActive(false);
             if (_rulesDrawer != null) _rulesDrawer.SetActive(false);
             _rulesDrawerOpen = false;
-            _parsedHistoryMatches.Clear();
-            RefreshRecentReplayPills();
             _recommendedDrillId = string.Empty;
             _selectedTournamentFilter = string.Empty;
             _selectedTournamentScope = TournamentBoardScope.All;
@@ -6754,7 +6753,7 @@ namespace TacSim.UI
 
         private void BuildArenaLobbyModal(Transform parent)
         {
-            _recentReplayPills.Clear();
+            _simHistoryPool.Clear();
             _arenaLobbyModal = CreatePanel(parent, "OocArenaLobbyModal", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-470f, -404f), new Vector2(470f, 404f), new Color(0.04f, 0.07f, 0.12f, 0.99f));
             var lobbyHdrBar = CreatePanel(_arenaLobbyModal.transform, "ArenaLobbyHeaderChrome", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(8f, -60f), new Vector2(-8f, -4f), new Color(0.06f, 0.12f, 0.20f, 0.96f));
             TacSimUiTheme.ApplyHeaderChrome(lobbyHdrBar.GetComponent<Image>(), new Color(0.06f, 0.12f, 0.20f, 0.96f), new Color(0.32f, 0.88f, 1f));
@@ -7045,7 +7044,7 @@ namespace TacSim.UI
             // Row 6: Centre / Bay Management, Match History, Debrief & Return IC
             var mgmtRow = CreateRow(_arenaLobbyModal.transform, "SimMgmtRow", -726f, -682f);
             CreateBtn(mgmtRow, "STATUS", new Color(0.16f, 0.28f, 0.40f), () => OnCommandRequested?.Invoke("sim status"));
-            CreateBtn(mgmtRow, "HISTORY", new Color(0.24f, 0.36f, 0.48f), () => OnCommandRequested?.Invoke("sim history"));
+            CreateBtn(mgmtRow, "HISTORY", new Color(0.24f, 0.36f, 0.48f), () => ShowSimHistory(true));
             CreateBtn(mgmtRow, "DEBRIEF", new Color(0.22f, 0.38f, 0.44f), () => OnCommandRequested?.Invoke("sim report"));
             CreateBtn(mgmtRow, "LEAVE", new Color(0.38f, 0.24f, 0.20f), () => OnCommandRequested?.Invoke("sim leave"));
             Button concedeBtn = null;
@@ -7064,35 +7063,7 @@ namespace TacSim.UI
                 OnCommandRequested?.Invoke("+ic");
             }).gameObject;
 
-            // Row 7: Pooled Quick-Launch 3D Match Replay Pills (populated from authoritative `SIM HISTORY` lines)
-            _arenaLobbyReplayBox = CreatePanel(_arenaLobbyModal.transform, "LobbyRecentReplaysBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -786f), new Vector2(-20f, -734f), new Color(0.05f, 0.08f, 0.13f, 0.94f));
-            var rLbl = CreateTxt(_arenaLobbyReplayBox.transform, "RECENT 3D REPLAYS:", 11, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1.0f, 0.80f, 0.36f));
-            SetRect(rLbl.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(10f, 4f), new Vector2(148f, -4f));
-
-            _arenaLobbyReplayHintText = CreateTxt(_arenaLobbyReplayBox.transform, "Click MATCH HISTORY above to load clickable 3D Replay Theater buttons.", 11, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.64f, 0.78f, 0.88f));
-            SetRect(_arenaLobbyReplayHintText.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(154f, 4f), new Vector2(-10f, -4f));
-
-            var replayBtnsRow = CreatePanel(_arenaLobbyReplayBox.transform, "RecentReplayPillsRow", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(154f, 7f), new Vector2(-10f, -7f), Color.clear);
-            var rpHlg = replayBtnsRow.AddComponent<HorizontalLayoutGroup>();
-            rpHlg.spacing = 6f;
-            rpHlg.childControlWidth = true;
-            rpHlg.childControlHeight = true;
-            rpHlg.childForceExpandWidth = true;
-
-            for (int r = 0; r < MaxRecentReplayPills; r++)
-            {
-                int capturedIdx = r;
-                var pill = new PooledReplayPill();
-                var btn = CreateBtn(replayBtnsRow.transform, string.Empty, new Color(0.24f, 0.34f, 0.48f), () => HandleRecentReplayPillClick(capturedIdx));
-                pill.Root = btn.gameObject;
-                pill.Button = btn;
-                pill.Label = btn.GetComponentInChildren<Text>();
-                if (pill.Label != null) pill.Label.fontSize = 11;
-                pill.Root.SetActive(false);
-                _recentReplayPills.Add(pill);
-            }
-
-            // Row 7b (Wave 200): Onboard Engineering Sim After-Action Debrief, PB Badge & 1-Click Rematch / Next Drill
+            // Row 7 (Wave 200): Onboard Engineering Sim After-Action Debrief, PB Badge & 1-Click Rematch / Next Drill
             _arenaLobbyDebriefBox = CreatePanel(_arenaLobbyModal.transform, "LobbyShipSimDebriefBox", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -792f), new Vector2(-20f, -732f), new Color(0.06f, 0.11f, 0.17f, 0.97f));
             var debriefAccentGo = CreatePanel(_arenaLobbyDebriefBox.transform, "DebriefAccent", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(4f, 0f), new Color(1.0f, 0.80f, 0.28f, 0.98f));
             _arenaLobbyDebriefAccent = debriefAccentGo.GetComponent<Image>();
@@ -7131,6 +7102,7 @@ namespace TacSim.UI
             if (shareLbl != null) shareLbl.fontSize = 10;
             _arenaLobbyDebriefBox.SetActive(false);
 
+            BuildSimHistory();
             _arenaLobbyModal.SetActive(false);
         }
 
@@ -7752,8 +7724,6 @@ namespace TacSim.UI
 
         public string LobbyChassisSpecSnapshot => _arenaLobbyChassisSpecText != null ? _arenaLobbyChassisSpecText.text : string.Empty;
         public string LobbySummarySnapshot => _arenaLobbySummaryText != null ? _arenaLobbySummaryText.text : string.Empty;
-        public int RecentReplayPillCount => _parsedHistoryMatches.Count;
-        public bool IsLobbyReplayBoxVisible => _arenaLobbyReplayBox != null && _arenaLobbyReplayBox.activeSelf;
         public string LobbyOwnMindLabelSnapshot => _lobbyOwnMindCycleLabel != null ? _lobbyOwnMindCycleLabel.text : string.Empty;
         public string LobbyAiMindLabelSnapshot => _lobbyAiMindCycleLabel != null ? _lobbyAiMindCycleLabel.text : string.Empty;
         public void ClickLobbyOwnMindCycleForTests() => _lobbyOwnMindCycleBtn?.onClick.Invoke();
@@ -7801,18 +7771,6 @@ namespace TacSim.UI
             OnCommandRequested?.Invoke($"sim ai {safeCount}");
         }
 
-        public bool ClickRecentReplayPillForTests(int index) => HandleRecentReplayPillClick(index);
-
-        private bool HandleRecentReplayPillClick(int index)
-        {
-            if (index < 0 || index >= _recentReplayPills.Count) return false;
-            var pill = _recentReplayPills[index];
-            if (pill == null || pill.MatchId == 0 || !pill.Root.activeSelf) return false;
-            if (_arenaLobbyModal != null) _arenaLobbyModal.SetActive(false);
-            OnCommandRequested?.Invoke($"sim replay {pill.MatchId}");
-            return true;
-        }
-
         public static string ResolveChassisTacticalSpecs(string unitId)
         {
             string key = (unitId ?? "line_tank").Trim().ToLowerInvariant().Replace("tacsim.unit.", string.Empty);
@@ -7833,97 +7791,85 @@ namespace TacSim.UI
             }
         }
 
-        /// <summary>
-        /// Parses authoritative `SIM HISTORY` rows (`  #42  red wins [hold]  3m12s  4 v 4 ...`)
-        /// into clickable `sim replay <id>` quick-launch pills inside the Simulator Selector Console.
-        /// </summary>
-        public bool IngestSimHistoryOutput(string plainText)
+        // ---- The last matches of the simulator, over the console (doc 53 unit CL.52) ----
+
+        private void BuildSimHistory()
         {
-            if (string.IsNullOrWhiteSpace(plainText)) return false;
-            string[] lines = plainText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            bool changed = false;
+            _simHistoryPanel = CreatePanel(_arenaLobbyModal.transform, "SimHistoryPanel", Vector2.zero, Vector2.one, new Vector2(12f, 12f), new Vector2(-12f, -64f), new Color(0.04f, 0.07f, 0.12f, 1f));
+            _simHistoryTitle = CreateTxt(_simHistoryPanel.transform, string.Empty, 13, FontStyle.Bold, TextAnchor.MiddleLeft, new Color(1.0f, 0.80f, 0.36f));
+            SetRect(_simHistoryTitle.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(12f, -38f), new Vector2(-232f, -6f));
+            var again = CreateBtn(_simHistoryPanel.transform, "REFRESH", new Color(0.16f, 0.36f, 0.48f), AskSimHistoryAgain);
+            SetRect(again.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-224f, -38f), new Vector2(-120f, -6f));
+            var back = CreateBtn(_simHistoryPanel.transform, "BACK", new Color(0.24f, 0.36f, 0.48f), () => ShowSimHistory(false));
+            SetRect(back.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-114f, -38f), new Vector2(-10f, -6f));
 
-            for (int i = 0; i < lines.Length; i++)
-            {
-                string trimmed = lines[i].Trim();
-                if (trimmed.Length < 8 || trimmed[0] != '#') continue;
-
-                int idx = 1;
-                while (idx < trimmed.Length && char.IsDigit(trimmed[idx])) idx++;
-                if (idx <= 1 || idx >= trimmed.Length || !char.IsWhiteSpace(trimmed[idx])) continue;
-
-                string numStr = trimmed.Substring(1, idx - 1);
-                if (!ulong.TryParse(numStr, out ulong matchId) || matchId == 0) continue;
-
-                string rest = trimmed.Substring(idx).Trim();
-                bool looksLikeHistory =
-                    rest.IndexOf(" v ", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    rest.IndexOf("wins", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    rest.IndexOf("draw", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    rest.IndexOf("aborted", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    rest.IndexOf("void", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (!looksLikeHistory) continue;
-
-                // The winner leads the row; the reason in brackets names the other side too.
-                string badge = rest.IndexOf("[hold]", StringComparison.OrdinalIgnoreCase) >= 0 ? "HOLD"
-                    : (rest.StartsWith("red ", StringComparison.OrdinalIgnoreCase) ? "RED"
-                        : (rest.StartsWith("blue ", StringComparison.OrdinalIgnoreCase) ? "BLUE" : "MATCH"));
-
-                bool exists = false;
-                for (int e = 0; e < _parsedHistoryMatches.Count; e++)
-                {
-                    if (_parsedHistoryMatches[e].matchId == matchId)
-                    {
-                        exists = true;
-                        break;
-                    }
-                }
-                if (exists) continue;
-
-                _parsedHistoryMatches.Add((matchId, badge));
-                changed = true;
-            }
-
-            if (changed)
-            {
-                _parsedHistoryMatches.Sort((a, b) => b.matchId.CompareTo(a.matchId));
-                if (_parsedHistoryMatches.Count > MaxRecentReplayPills)
-                    _parsedHistoryMatches.RemoveRange(MaxRecentReplayPills, _parsedHistoryMatches.Count - MaxRecentReplayPills);
-                RefreshRecentReplayPills();
-            }
-            return changed;
+            var list = CreatePanel(_simHistoryPanel.transform, "SimHistoryList", Vector2.zero, Vector2.one, new Vector2(4f, 8f), new Vector2(-4f, -46f), Color.clear);
+            _simHistoryRows = TacSimReadingPane.AddColumn(list, 4f, rowsHaveOwnHeight: true);
+            _simHistoryLine = CreateTxt(_simHistoryRows, string.Empty, 12, FontStyle.Italic, TextAnchor.MiddleLeft, new Color(0.64f, 0.78f, 0.88f));
+            _simHistoryLine.horizontalOverflow = HorizontalWrapMode.Wrap;
+            _simHistoryLine.rectTransform.sizeDelta = new Vector2(0f, 36f);
+            _simHistoryPanel.SetActive(false);
         }
 
-        private void RefreshRecentReplayPills()
+        private void ShowSimHistory(bool visible)
         {
-            int count = Mathf.Min(_parsedHistoryMatches.Count, _recentReplayPills.Count);
-            if (_arenaLobbyReplayHintText != null)
-                _arenaLobbyReplayHintText.gameObject.SetActive(count == 0);
+            if (_simHistoryPanel == null) return;
+            _simHistoryPanel.SetActive(visible);
+            RefreshSimHistory();
+        }
 
-            for (int i = 0; i < _recentReplayPills.Count; i++)
+        /// <summary>Asks for the list while it is on the screen. It runs in every frame.</summary>
+        public void FollowFeeds(PortFeedStore feeds) =>
+            _simHistoryFeed.Follow(IsLobbyModalOpen && _simHistoryPanel.activeSelf, feeds);
+
+        /// <summary>For the Refresh button, and for a player who has walked. No hint tells of a new match.</summary>
+        public void AskSimHistoryAgain() => _simHistoryFeed.Refresh();
+
+        public void RefreshSimHistory()
+        {
+            if (_simHistoryPanel == null || !_simHistoryPanel.activeSelf) return;
+            var view = _simHistoryFeed.View(TacSimSimHistory.Section);
+            _simHistoryTitle.text = TacSimSimHistory.TitleOf(view.Data).ToUpperInvariant();
+            var rows = TacSimSimHistory.RowsOf(view.Data);
+            while (_simHistoryPool.Count < rows.Count) _simHistoryPool.Add(NewSimHistorySlot());
+            for (int i = 0; i < _simHistoryPool.Count; i++)
             {
-                var pill = _recentReplayPills[i];
-                if (pill == null || pill.Root == null) continue;
-                if (i < count)
-                {
-                    var item = _parsedHistoryMatches[i];
-                    pill.MatchId = item.matchId;
-                    if (pill.Label != null)
-                        pill.Label.text = $"REPLAY #{item.matchId} ({item.badge})";
-                    pill.Root.SetActive(true);
-                }
-                else
-                {
-                    pill.MatchId = 0;
-                    pill.Root.SetActive(false);
-                }
+                var slot = _simHistoryPool[i];
+                slot.Root.SetActive(i < rows.Count);
+                if (i >= rows.Count) continue;
+                string reason = rows[i].Replay.Reason;
+                slot.Command = rows[i].ReplayCommand;
+                slot.Label.text = reason == null ? rows[i].Line : $"{rows[i].Line}\n<color=#A8B8C8>{MushProtocol.EscapeUnityRichText(reason)}</color>";
+                slot.Root.GetComponent<RectTransform>().sizeDelta = new Vector2(0f, reason == null ? 28f : 42f);
+                slot.Replay.gameObject.SetActive(rows[i].Replay.Offered);
+                slot.Replay.interactable = rows[i].Replay.Interactable;
             }
+            string line = TacSimSimHistory.ListLine(view);
+            _simHistoryLine.text = line ?? string.Empty;
+            _simHistoryLine.gameObject.SetActive(line != null);
+        }
+
+        private SimHistorySlot NewSimHistorySlot()
+        {
+            var slot = new SimHistorySlot();
+            slot.Root = CreatePanel(_simHistoryRows, "SimHistoryRow_" + _simHistoryPool.Count, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.07f, 0.14f, 0.22f, 0.94f));
+            slot.Label = CreateTxt(slot.Root.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
+            slot.Label.supportRichText = true;
+            SetRect(slot.Label.rectTransform, Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-104f, -2f));
+            slot.Replay = CreateBtn(slot.Root.transform, "REPLAY", new Color(0.24f, 0.34f, 0.48f), () =>
+            {
+                _arenaLobbyModal.SetActive(false);
+                OnCommandRequested?.Invoke(slot.Command);
+            });
+            SetRect(slot.Replay.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-98f, 3f), new Vector2(-4f, -3f));
+            return slot;
         }
 
         public void ShowArenaLobbyModal(bool visible)
         {
             if (_arenaLobbyModal == null) return;
             _arenaLobbyModal.SetActive(visible);
+            ShowSimHistory(false);
             if (visible) RefreshLobbySelectionHighlights();
         }
 
@@ -7996,8 +7942,6 @@ namespace TacSim.UI
             if (_arenaLobbyWalkBlueBtn != null) _arenaLobbyWalkBlueBtn.SetActive(!shipBay);
             if (_arenaLobbyBoardBtn != null) _arenaLobbyBoardBtn.SetActive(!shipBay);
             if (_arenaLobbyReturnIcBtn != null) _arenaLobbyReturnIcBtn.SetActive(!shipBay);
-            if (_arenaLobbyReplayBox != null)
-                _arenaLobbyReplayBox.SetActive(!shipBay || (_arena.LastShipSimDebrief == null && _parsedHistoryMatches.Count > 0));
 
             RefreshShipSimCareerBar();
             RefreshShipSimDebriefCard(shipBay);
@@ -8074,8 +8018,6 @@ namespace TacSim.UI
                         ? "Engineering pods clear — train solo against AI, run an Async Tournament drill, or invite shipmates standing in Engineering."
                         : DefaultLobbyRosterHint);
             }
-
-            RefreshRecentReplayPills();
         }
 
         // ---- OOC SIMULATOR ARENA: ACTIVE 3D TANK/MECH COCKPIT HUD (POOLED CONTACT ROWS) ----

@@ -65,14 +65,17 @@ impl RecordedServer {
         let mut frames: BTreeMap<_, _> = ["industry", "finance", "fleet", "operations", "network"]
             .map(|name| (format!("port.{name}"), sample(&format!("port_{name}.json"))))
             .into();
-        for name in ["scenes", "intel"] {
+        for name in ["scenes", "intel", "party"] {
             frames.insert(name.to_owned(), sample(&format!("{name}.json")));
         }
         let mut trade = sample("port_trade.json");
         // This sample answers a request that named no section, so it does not say which it has.
         trade["params"] = json!({ "sections": [
             "listings", "open_quotes", "market_bulletins", "ship", "locker", "berth", "simulator",
+            "simulator_history",
         ] });
+        // The last matches come only when they are named, and have a sample of their own.
+        trade["simulator_history"] = sample("port_trade_matches.json")["simulator_history"].take();
         frames.insert("port.trade".to_owned(), trade);
         let caps = ClientCaps {
             kind: ClientKind::Ssh,

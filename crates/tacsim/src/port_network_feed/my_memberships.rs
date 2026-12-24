@@ -91,7 +91,7 @@ mod tests {
                 ..every()
             };
             let w = &tw.engine().world;
-            let frame = build_port_network_frame(w, alice, &named);
+            let frame = build_port_network_frame(None, w, alice, &named);
             check_eq!(frame["factions"]["rows"].as_array().map(Vec::len), Some(1));
             check_eq!(
                 frame["factions"]["rows"][0]["name"],
@@ -104,7 +104,7 @@ mod tests {
             check!(mine["since_utc"].is_null(), "{mine}");
             check!(mine["faction_id"].is_null(), "{mine}");
 
-            let frame = build_port_network_frame(w, ObjId(1), &named);
+            let frame = build_port_network_frame(None, w, ObjId(1), &named);
             let staff = &frame["my_memberships"]["rows"][0];
             check_eq!(staff["visibility"], json!(visibility.label()));
             check_eq!(staff["since_utc"], json!(100));

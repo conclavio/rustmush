@@ -127,7 +127,13 @@ pub use mush_core::ControlMsg;
 // sessions for that token on draining generations immediately. `ToGateway::
 // RevokeWebToken` is gated at version 15 in `ToGateway::introduced_at`, so a
 // 15 server serves a 14 gateway safely inside the one-step window.
-pub const IPC_VERSION: u32 = 15;
+// Version 16 (doc 53 unit CL.23) widens what `WireInbound::Invoke` carries: the
+// mind requests `Rate`, `File`, `Update` and `Claim`, the market actions
+// `Attest` and `Fork`, and `organization` on seven of the older ones. A 15
+// server has no arm for them, and would tear the link down. The server goes
+// first, as at 14: it serves a 15 gateway, which refuses such a request at its
+// own decoder, and no `ToGateway` frame changed, so nothing is gated.
+pub const IPC_VERSION: u32 = 16;
 
 /// The oldest protocol version this build still serves: the floor of the
 /// window, one step below [`IPC_VERSION`]. A server at [`IPC_VERSION`] accepts

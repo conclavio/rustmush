@@ -34,6 +34,7 @@ use crate::driving_rig::{
 };
 use crate::field_host_rig::{armed_on, egress, frame, seat, second, task, tune, until};
 use crate::grounds_rig::{AHUNA_FLANK, Ground, Placed, URVARA_REACH};
+use crate::operations_gates::{Seen, hints};
 
 /// **Where one run stands**: one of the field story's two grounds (FR.0's `grounds_rig`) and where
 /// this story's three armed hulls stand on it. Basin's hull is Concord's nearest neighbour due
@@ -153,6 +154,21 @@ async fn watch(
     })
     .await;
     (held, seen)
+}
+
+/// **What `who` reads in `port.operations` of `party` in their field**: their mark on it, and whether a
+/// clear returns to a standing Hostile. Null for somebody who leads no party there. What it says that
+/// they may do is what the commands do (doc 53c unit CL.26d).
+fn read_mark(rig: &mut Rig, who: ObjId, party: PartyId) -> serde_json::Value {
+    let frame = Seen::default().agree(&mut rig.tw, who);
+    let rows = frame["active_fields"]["rows"][0]["parties"].as_array();
+    let letter = party.letter().to_string();
+    let row = rows.and_then(|rows| rows.iter().find(|row| row["party"] == *letter));
+    row.map(|row| {
+        assert_eq!(row["can_mark"], true, "{row}");
+        serde_json::json!([row["mark"], row["is_hostile_by_stance"]])
+    })
+    .unwrap_or_default()
 }
 
 /// A `+field/mark` inside the field: one line, nothing submitted.
@@ -346,6 +362,16 @@ async fn stances_story(at: &Stand) {
     assert_eq!(row(&live, pa).stance_hostile, vec![pb]);
     assert_eq!(row(&live, pb).stance_hostile, vec![pa]);
 
+    // The feed has the marks that the field opened with, each for its own leader. Neither side reads what
+    // the other holds it for, and whoever leads nothing there has no letters at all.
+    use serde_json::{Value, json};
+    assert_eq!(read_mark(&mut rig, a, pb), json!(["hostile", true]));
+    assert_eq!(read_mark(&mut rig, b, pa), json!(["hostile", true]));
+    assert_eq!(read_mark(&mut rig, a, pc), json!([null, false]));
+    assert_eq!(read_mark(&mut rig, c, pa), json!([null, false]));
+    assert_eq!(read_mark(&mut rig, host, pb), Value::Null);
+    let _ = hints(&mut rig.tw);
+
     // (5) Each picture holds the other Hostile from the first pulse it classifies it — Basin's
     // by the stance alone, over the member it shares.
     let (held, seen) = watch(&mut rig, &mut rx, a, pb, 30, |r| r == Relation::Hostile).await;
@@ -395,6 +421,8 @@ async fn stances_story(at: &Stand) {
         !held && seen == [Relation::Hostile],
         "the clear holds Basin Hostile: {seen:?}"
     );
+    // What the players were told of up to here, of their ships and goods too.
+    let _ = hints(&mut rig.tw);
     let said = mark(
         &mut rig,
         a,
@@ -404,12 +432,18 @@ async fn stances_story(at: &Stand) {
         said.contains("marks party") && said.contains("Friendly"),
         "{said}"
     );
+    // The mark is told to the leader who made it, and to nobody on the other side.
+    let told = hints(&mut rig.tw);
+    assert_eq!(told.keys().copied().collect::<Vec<_>>(), [a], "{told:?}");
+    assert_eq!(read_mark(&mut rig, a, pb), json!(["friendly", true]));
+    assert_eq!(read_mark(&mut rig, b, pa), json!(["hostile", true]));
     let (held, seen) = watch(&mut rig, &mut rx, a, pb, 20, |r| r == Relation::Friend).await;
     assert!(held, "a Friendly mark replaces the stance: {seen:?}");
     let said = mark(&mut rig, a, &format!("+field/mark {}=clear", pb.letter()));
     assert!(said.contains("cleared to the standing Hostile"), "{said}");
     let (held, seen) = watch(&mut rig, &mut rx, a, pb, 20, |r| r == Relation::Hostile).await;
     assert!(held, "and the clear returns to it: {seen:?}");
+    assert_eq!(read_mark(&mut rig, a, pb), json!(["hostile", true]));
 
     // (7) Halo withdraws its Allied mid-field: the running field is unchanged.
     let said = run(&mut rig.tw, c, "+faction/stance Halo=Concord/neutral");
@@ -451,6 +485,8 @@ async fn stances_story(at: &Stand) {
         "Concord's book holds the arrival Hostile: {:?}",
         live.parties
     );
+    assert_eq!(read_mark(&mut rig, a, pd), json!(["hostile", true]));
+    assert_eq!(read_mark(&mut rig, c, pd), json!([null, false]));
     assert!(
         row(&live, pd).stance_hostile.contains(&pa),
         "and Basin's arrival holds Concord Hostile: {:?}",

@@ -44,6 +44,12 @@ it again.
 
 `+intercept` tells you nothing about where a traveler is going or which way it
 is coming: you learn only that it is here, when it is.
+You go on waiting until you release the traveler, wait for another one, leave the
+room or leave the game. Nothing tells you when they arrive somewhere else.
+
+A hold by `+intercept` ends by itself after 10 minutes, on the road and at a
+stop. A hold by a stake-out has no such end: it lasts as long as somebody stays
+at the checkpoint.
 
 ## Vehicles
 
