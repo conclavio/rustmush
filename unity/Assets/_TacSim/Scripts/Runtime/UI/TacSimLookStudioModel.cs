@@ -149,9 +149,10 @@ namespace TacSim.UI
             return model;
         }
 
+        /// <summary>Write a look into the document it was read from. A field that the model does not know stays.</summary>
         public static JsonNode ApplyToDoc(JsonNode originalDoc, StudioUnitLookModel look)
         {
-            var outObj = JsonNode.NewObject();
+            var outObj = originalDoc != null && originalDoc.IsObject ? originalDoc.Clone() : JsonNode.NewObject();
             var unitsArr = JsonNode.NewArray();
             for (int i = 0; i < look.Units.Count; i++)
                 unitsArr.Add(JsonNode.FromString(look.Units[i]));
@@ -160,12 +161,15 @@ namespace TacSim.UI
             outObj["short"] = JsonNode.FromString(look.Short ?? string.Empty);
             if (!string.IsNullOrWhiteSpace(look.Model))
                 outObj["model"] = JsonNode.FromString(look.Model.Trim());
+            else
+                outObj.RemoveKey("model");
 
             var szArr = JsonNode.NewArray();
             szArr.Add(JsonNode.FromLong(Math.Max(1, Math.Min(MaxSizeCm, look.SizeWidthCm))));
             szArr.Add(JsonNode.FromLong(Math.Max(1, Math.Min(MaxSizeCm, look.SizeHeightCm))));
             outObj["size_cm"] = szArr;
 
+            outObj.RemoveKey("weapons");
             if (look.Weapons.Count > 0)
             {
                 var wObj = JsonNode.NewObject();
@@ -183,7 +187,8 @@ namespace TacSim.UI
 
             if (look.Doll != null)
             {
-                var dObj = JsonNode.NewObject();
+                var dObj = outObj["doll"].IsObject ? outObj["doll"] : JsonNode.NewObject();
+                var oldLegend = dObj["legend"];
                 dObj["view"] = JsonNode.FromString(look.Doll.View == "upright" ? "upright" : "top");
                 var rowsArr = JsonNode.NewArray();
                 for (int i = 0; i < look.Doll.Rows.Count; i++)
@@ -195,18 +200,22 @@ namespace TacSim.UI
                 {
                     var e = look.Doll.Legend[i];
                     if (e.Glyph == '.' || char.IsWhiteSpace(e.Glyph)) continue;
-                    var entryObj = JsonNode.NewObject();
+                    string glyph = e.Glyph.ToString();
+                    var entryObj = oldLegend.IsObject && oldLegend[glyph].IsObject ? oldLegend[glyph] : JsonNode.NewObject();
                     entryObj["section"] = JsonNode.FromString(e.Section ?? string.Empty);
                     if (!string.IsNullOrWhiteSpace(e.Facet))
                         entryObj["facet"] = JsonNode.FromString(e.Facet.Trim());
-                    legObj[e.Glyph.ToString()] = entryObj;
+                    else
+                        entryObj.RemoveKey("facet");
+                    legObj[glyph] = entryObj;
                 }
                 dObj["legend"] = legObj;
                 outObj["doll"] = dObj;
             }
-
-            if (originalDoc != null && originalDoc.IsObject && originalDoc["sprites"].IsObject)
-                outObj["sprites"] = originalDoc["sprites"].Clone();
+            else
+            {
+                outObj.RemoveKey("doll");
+            }
 
             return outObj;
         }

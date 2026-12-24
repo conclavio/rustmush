@@ -1063,7 +1063,10 @@ namespace TacSim.UI
             }
             else if (kind == "sensor")
             {
-                if (role.Str("sensor", string.Empty) != clean) comps[index]["role"] = SensorRole(clean);
+                if (role.Str("sensor", string.Empty) == clean) return doc;
+                // The thermal channel comes and goes with the sight. The rest of the role stays.
+                role.RemoveKey("thermal");
+                foreach (var kv in SensorRole(clean).AsObject()) role[kv.Key] = kv.Value;
             }
             else if (kind == "ecm" || kind == "eccm" || role.ContainsKey("sensor"))
             {
@@ -1743,7 +1746,7 @@ namespace TacSim.UI
             return false;
         }
 
-        private static bool TryFindUnitDef(JsonNode root, out string unitId, out JsonNode def)
+        internal static bool TryFindUnitDef(JsonNode root, out string unitId, out JsonNode def)
         {
             unitId = string.Empty;
             def = null;

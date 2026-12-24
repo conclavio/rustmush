@@ -566,9 +566,10 @@ pub fn tacsim_config(cfg: &TacsimCfg) -> Result<tacsim::TacsimConfig, String> {
 /// **[`tacsim_config`] with the published unit designs** (doc 31 cut UD.3,
 /// D-31-9): each design's pack, read from the store by the host before the
 /// module registers, joins `[tacsim].pack_paths`' packs — but only when the
-/// whole set still verifies with it. A design that no longer verifies (a
-/// pack it requires moved) is skipped with a warning naming it: a registry
-/// row never fails a boot. With the layer off, no design is added.
+/// whole set still verifies with it and the fielded catalog still builds. A
+/// design that no longer loads (a pack it requires moved, or the server now
+/// ships the unit at a higher version) is skipped with a warning naming it: a
+/// registry row never fails a boot. With the layer off, no design is added.
 ///
 /// # Errors
 ///
@@ -585,9 +586,13 @@ pub fn tacsim_config_with_designs(
     for design in designs {
         let name = design.name.clone();
         typed.packs.push(design);
-        if let Err(error) = tacsim::verify_sources_with(&typed, &game) {
+        let builds = tacsim::verify_sources_with(&typed, &game).and_then(|packs| {
+            tacsim::definitions::Catalog::build_fielded(&packs, tacsim::NS)
+                .map_err(|error| error.to_string())
+        });
+        if let Err(error) = builds {
             typed.packs.pop();
-            tracing::warn!(design = %name, %error, "tacsim: a published unit design no longer verifies; not loaded");
+            tracing::warn!(design = %name, %error, "tacsim: a published unit design is not loaded");
         }
     }
     Ok(typed)
@@ -1226,6 +1231,74 @@ mod tests {
         let off = tacsim_config_with_designs(&TacsimCfg::default(), vec![good])
             .expect("an off layer reads nothing");
         assert!(off.packs.is_empty());
+    }
+
+    /// **Doc 53 unit CS.10a**: a registry keeps the older versions of a design whose file has
+    /// shipped at a higher one, and the boot goes on without them. A shipped tank stands in for that
+    /// file, because the shipped content is compiled in.
+    #[test]
+    fn cs10a_the_registry_versions_below_the_shipped_one_do_not_stop_the_boot() {
+        use tacsim::definitions::{Catalog, content};
+
+        let id = "tacsim.pack.line_tank_laser";
+        let shipped = content::fielded_sources()
+            .into_iter()
+            .find_map(|source| {
+                let pack: serde_json::Value = serde_json::from_str(&source.bytes).ok()?;
+                (pack["manifest"]["id"] == id).then_some(pack)
+            })
+            .expect("the shipped tank");
+        let newest = shipped["manifest"]["version"].as_u64().expect("a version");
+        assert!(newest > 1, "the test needs an older version");
+        // The row of one version, with the text of the shipped file or with an edit.
+        let row = |version: u64, edited: bool| {
+            let mut pack = shipped.clone();
+            pack["manifest"]["version"] = version.into();
+            if edited {
+                pack["manifest"]["requires"]
+                    .as_array_mut()
+                    .expect("requires")
+                    .reverse();
+            }
+            let content = mush_content::parse_pack(&pack.to_string()).expect("a pack");
+            let digest = tacsim::pack::rules_pack_of(content)
+                .and_then(|rules| rules.computed_digest())
+                .expect("a digest");
+            pack["manifest"]["digest"] = digest.to_hex().into();
+            tacsim::PackSource {
+                name: format!("<design {id}@{version}>"),
+                bytes: pack.to_string(),
+            }
+        };
+        let on = TacsimCfg {
+            enabled: true,
+            ..TacsimCfg::default()
+        };
+        // The unit's version in the catalog that a boot builds with these rows.
+        let boot = |rows: Vec<tacsim::PackSource>| {
+            let typed = tacsim_config_with_designs(&on, rows).expect("a configuration");
+            let packs =
+                tacsim::verify_sources_with(&typed, &content::game_seed_sources()).expect("packs");
+            let catalog = Catalog::build_fielded(&packs, tacsim::NS).expect("the boot's catalog");
+            catalog
+                .references
+                .iter()
+                .find(|(unit, _)| unit.as_str() == "tacsim.unit.line_tank_laser")
+                .expect("the unit")
+                .1
+                .version()
+        };
+        let newest_u32 = u32::try_from(newest).expect("a version");
+        assert_eq!(boot(vec![row(1, false)]), newest_u32);
+        assert_eq!(boot(vec![row(1, false), row(newest, false)]), newest_u32);
+        assert_eq!(boot(vec![row(newest, true)]), newest_u32, "another text");
+        // A version above the shipped one still takes its place.
+        let raised = vec![
+            row(1, false),
+            row(newest + 1, false),
+            row(newest + 2, false),
+        ];
+        assert_eq!(boot(raised), newest_u32 + 2);
     }
 
     /// **Doc 20 cut SM.10 (§9.4; lead ruling 9, D16)**: `[tacsim.surface].registry_interlock =

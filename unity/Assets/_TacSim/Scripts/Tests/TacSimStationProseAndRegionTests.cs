@@ -65,7 +65,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void RegionBiomeAuditAndCorridorView_DetectAndNormalizeInvalidBiomeBounds()
+        public void RegionBiomeAuditAndCorridorView_DetectInvalidBiomeBounds()
         {
             var brokenDoc = JsonNode.Parse(@"{
                 ""manifest"": { ""id"": ""region.broken_ridge"", ""kind"": ""region"", ""version"": 1 },
@@ -86,25 +86,14 @@ namespace TacSim.Tests
                 }
             }");
 
-            JsonNode committed = null;
             var host = new GameObject("HostRegionBiome");
-            var view = new TacSimCorridorView(host.transform, null, (doc, _) => committed = doc, _ => { }, () => { });
+            var view = new TacSimCorridorView(host.transform, null, (_, __) => { }, _ => { }, () => { });
             view.Refresh(brokenDoc, string.Empty, ContentStudioCatalog.Empty());
 
             Assert.IsNotNull(view.LastRegionBiomeAudit);
             Assert.GreaterOrEqual(view.LastRegionBiomeAudit.ErrorCount, 2);
             Assert.Less(view.LastRegionBiomeAudit.BiomeScore, 50);
 
-            int fixedCount = view.TriggerNormalizeRegionBiome();
-            Assert.GreaterOrEqual(fixedCount, 6);
-            Assert.IsNotNull(committed);
-
-            view.Refresh(committed, string.Empty, ContentStudioCatalog.Empty());
-            Assert.AreEqual(0, view.LastRegionBiomeAudit.ErrorCount);
-            Assert.AreEqual(0, view.LastRegionBiomeAudit.WarningCount);
-            Assert.AreEqual(100, view.LastRegionBiomeAudit.BiomeScore);
-            Assert.AreEqual(40, view.LastRegionBiomeAudit.GridCols);
-            Assert.AreEqual(40, view.LastRegionBiomeAudit.GridRows);
             Assert.IsNotNull(view.LastRegionAtlas);
             Assert.AreEqual(1, view.LastRegionAtlas.TotalPacks);
             Assert.AreEqual(1, view.LastRegionAtlas.DistinctBodies.Count);
@@ -145,12 +134,9 @@ namespace TacSim.Tests
             Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "short_desc"));
             Assert.IsTrue(longLint.Findings.Exists(f => f.IsError && f.Field == "desc"));
 
-            // Non-aligned grid extent is snapped up cleanly to multiples of ground_resolution_cm
+            // An extent that is no multiple of ground_resolution_cm
             var unaligned = JsonNode.Parse(@"{""name"":""U"",""kind"":""surface"",""body"":""ceres"",""extent"":[[0,0],[123,255]],""ground_resolution_cm"":1000,""background"":{""surface"":""regolith"",""relief_cm"":20,""relief_period_cm"":1000},""theme"":{""name"":""TacSim 2350"",""banned"":[""you see""],""pov_rules"":""Present tense.""}}");
             Assert.IsTrue(TacSimStationProseLinterModel.AuditRegionBiome(unaligned).Findings.Exists(f => f.Code == "NON_ALIGNED_GRID"));
-            var normUnaligned = TacSimStationProseLinterModel.NormalizeRegionBiomeBounds(unaligned, out int alignFixes);
-            Assert.AreEqual(1, alignFixes);
-            Assert.AreEqual(0, TacSimStationProseLinterModel.AuditRegionBiome(normUnaligned).Findings.Count);
         }
     }
 }

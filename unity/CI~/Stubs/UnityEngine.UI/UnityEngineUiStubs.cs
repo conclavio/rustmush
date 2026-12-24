@@ -140,6 +140,7 @@ namespace UnityEngine
             public ContentType contentType { get; set; }
             public LineType lineType { get; set; }
             public int characterLimit { get; set; }
+            public bool readOnly { get; set; }
             public Color caretColor { get; set; }
             public Color selectionColor { get; set; }
             public bool customCaretColor { get; set; }

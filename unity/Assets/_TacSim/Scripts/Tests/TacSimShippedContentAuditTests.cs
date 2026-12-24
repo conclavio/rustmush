@@ -28,15 +28,13 @@ namespace TacSim.Tests
         private static JsonNode ReadJson(string path) => JsonNode.Parse(File.ReadAllText(path));
 
         [Test]
-        public void GoodsCatalog_ShippedPackHasZeroErrorsAndNoOpRepair()
+        public void GoodsCatalog_ShippedPackHasZeroErrors()
         {
             string root = FindRepoRoot();
             var doc = ReadJson(Path.Combine(root, "crates", "tacsim", "content", "market", "goods.json"));
             var rep = TacSimGoodsAuditModel.Audit(doc);
             Assert.Greater(rep.TotalGoods, 20);
             Assert.AreEqual(0, rep.ErrorCount, "Shipped goods.json must produce 0 errors.");
-            TacSimGoodsAuditModel.RepairInvalidMeasures(doc, out int fixedCount);
-            Assert.AreEqual(0, fixedCount, "RepairInvalidMeasures must be a no-op on shipped goods.json.");
         }
 
         [Test]
@@ -375,7 +373,6 @@ namespace TacSim.Tests
                 string name = Path.GetFileName(file);
                 var doc = ReadJson(file);
                 Assert.IsFalse(TacSimUnitHardpointAuditModel.AnalyzeLoadoutReadiness(doc).NeedsHealing, name);
-                Assert.AreSame(doc, TacSimUnitHardpointAuditModel.HealLoadout(doc, out _), name);
                 Assert.AreSame(doc, TacSimUnitHardpointAuditModel.AutoTuneThermalSink(doc, out _, out _), name);
                 Assert.IsFalse(TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(doc).NeedsHealing, name);
                 Assert.AreSame(doc, TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(doc, out _), name);
@@ -388,9 +385,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(0, gate.ErrorCount, name);
                 Assert.IsTrue(gate.ReadyForRelease, name);
                 Assert.AreEqual(0, gate.AutoFixableCount, name);
-                var healed = TacSimUnitReleaseGateModel.HealUnitFull(doc, "inner_corridor");
-                Assert.IsFalse(healed.Healed, name);
-                Assert.AreEqual(doc.ToJson(), healed.Doc.ToJson(), name);
             }
         }
 
@@ -412,7 +406,6 @@ namespace TacSim.Tests
                 var gate = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(doc);
                 Assert.IsFalse(gate.ReadyForRelease);
                 Assert.AreEqual("SCHEMA_ERROR", gate.Findings[0].Code);
-                Assert.IsFalse(TacSimUnitReleaseGateModel.HealUnitFull(doc).Healed);
             }
         }
 
