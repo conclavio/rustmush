@@ -38,6 +38,12 @@ fn a_new_file_is_pinned_and_listed_by_its_folder() {
             Recorded::Listed("quests"),
         ),
         ("relays/x.json", pack("t.r", 1, ""), Recorded::Unlisted),
+        // R1-09-04: the ground of an arena is no station, though it is in the same folder.
+        (
+            "atlas/t.valley.json",
+            pack("t.valley", 1, ""),
+            Recorded::Unlisted,
+        ),
         // A new pack may have the name that the studio gives to an old version.
         (
             "quests/y_v1.json",

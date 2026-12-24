@@ -35,6 +35,10 @@ const LIST_OF_FOLDER: [(&str, &str); 11] = [
     ("quests", "quests"),
 ];
 
+/// What the id of a pack of `atlas/` starts with when the list of the stations may hold it. The folder has the
+/// grounds of the arenas too, and an arena names its ground in the code.
+const STATION_IDS: [&str; 2] = ["neighborhood.", "region."];
+
 /// The lists and the pins of one content folder. Paths are relative to it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -175,7 +179,13 @@ impl Shipped {
             },
         );
         let folder = path.split('/').next().unwrap_or_default();
-        let Some((_, list)) = LIST_OF_FOLDER.iter().find(|(name, _)| *name == folder) else {
+        let ground = folder == "atlas"
+            && !pack_id(text)
+                .is_some_and(|id| STATION_IDS.iter().any(|start| id.starts_with(start)));
+        let Some((_, list)) = LIST_OF_FOLDER
+            .iter()
+            .find(|(name, _)| *name == folder && !ground)
+        else {
             return Ok(Recorded::Unlisted);
         };
         self.lists
@@ -202,14 +212,18 @@ impl Shipped {
             })
     }
 
+    /// Whether `text` at `path` is an old version that is kept beside the pack, as [`Recorded::Kept`] says.
+    pub fn is_kept(&self, path: &str, text: &str) -> bool {
+        !self.pins.contains_key(path)
+            && identity(text, None)
+                .is_ok_and(|(version, digest)| self.shipped_before(path, version, &digest))
+    }
+
     /// What is wrong with the file at `path`, whose text is `text`.
     fn fault(&self, path: &str, text: &str) -> Option<String> {
         let Some(pin) = self.pins.get(path) else {
-            let kept = || {
-                identity(text, None)
-                    .is_ok_and(|(version, digest)| self.shipped_before(path, version, &digest))
-            };
-            return (is_pack(text) && !kept()).then(|| "it is a pack without a pin".to_owned());
+            return (is_pack(text) && !self.is_kept(path, text))
+                .then(|| "it is a pack without a pin".to_owned());
         };
         if pin.domain.is_none()
             && let Err(err) = crate::load_pack(text)
@@ -289,6 +303,11 @@ fn is_pack(text: &str) -> bool {
         doc.pointer("/manifest/digest")
             .is_some_and(Value::is_string)
     })
+}
+
+fn pack_id(text: &str) -> Option<String> {
+    let doc: Value = serde_json::from_str(text).ok()?;
+    Some(doc.pointer("/manifest/id")?.as_str()?.to_owned())
 }
 
 /// The version and the digest of a text. With a `domain` it is a document that is no pack.

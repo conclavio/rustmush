@@ -86,14 +86,14 @@ complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units =
 [readers."web/src/lib/stores/tacsim.svelte.ts"]
 "which family may read a reply" = { functions = ["classifyPendingParserFamilies"], units = ["CL.41"] }
 "the pace of a batch" = { functions = ["observeBatchServerLine"], units = ["CL.41"] }
-"where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
+"where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 4, units = ["CL.41"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]
 "offer chips" = { functions = ["foldChatOffersFromLine", "sanitizeChatOfferProse"], units = ["CL.10"] }
 "which lines the log always shows" = { functions = ["shouldAlwaysShowSysInScrollback"], units = ["CL.41"] }
-"a rig's posture, hidden by its whole line" = { functions = ["isBackgroundUiQuery"], tests = 1, units = ["CL.38b"] }
+"a rig's posture, hidden by its whole line" = { functions = ["isBackgroundUiQuery"], tests = 2, units = ["CL.38b"] }
 
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
 "CL.35" = ["+bay"]
@@ -196,6 +196,7 @@ orbitalAssay = { functions = ["IngestServerLineScoped"], tests = 9, units = ["CL
 miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/Core/TacSimGameCoordinator.cs"]
+"which family may read a reply" = { functions = ["RecordOutboundPendingParsers"], units = ["CL.41"] }
 "which replies are hidden while the trade window waits" = { functions = ["IsLikelySilentTradeModalReplyLine"], units = ["CL.41"] }
 "where a mail or a recap begins and ends" = { functions = ["HandleServerSystemLine"], tests = 5, units = ["CL.41"] }
 "a scan, a sounding or a dig at the quarry" = { functions = ["HandleServerSystemLine"], tests = 6, units = ["CL.38b"] }
