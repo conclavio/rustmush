@@ -724,7 +724,7 @@ async fn files_to_commit(
         return Err(format!("Refused: {}", lines.join(" ")).into());
     }
     if let Some(held) = read_git_blob_at(repo_dir, &base.sha, SHIPPED_PATH).await? {
-        let pinned = pin_files(&held, &written)?;
+        let pinned = pin_files(&held, &written, &base_texts)?;
         if let Some((path, reason)) = pinned.refused.first() {
             return Err(format!("`{path}`: {reason}").into());
         }
@@ -740,12 +740,17 @@ pub(crate) struct Pinned {
     pub(crate) text: Option<String>,
     /// The files whose content moved without their version, each with the reason.
     pub(crate) refused: Vec<(String, String)>,
-    /// What the author should know of a new pack.
+    /// What the author should know of a new file.
     pub(crate) notes: Vec<String>,
 }
 
-/// Pin the content files among `written` in the data file, whose text is `held`.
-pub(crate) fn pin_files(held: &str, written: &[(String, String)]) -> Result<Pinned, String> {
+/// Pin the content files among `written` in the data file, whose text is `held`. `base_texts` says of each
+/// what was there before.
+pub(crate) fn pin_files(
+    held: &str,
+    written: &[(String, String)],
+    base_texts: &[BaseText],
+) -> Result<Pinned, String> {
     let before = Shipped::parse(held)?;
     let mut after = before.clone();
     let mut pinned = Pinned {
@@ -753,7 +758,7 @@ pub(crate) fn pin_files(held: &str, written: &[(String, String)]) -> Result<Pinn
         refused: Vec::new(),
         notes: Vec::new(),
     };
-    for (path, text) in written {
+    for ((path, text), base) in written.iter().zip(base_texts) {
         let Some(name) = path
             .strip_prefix(CONTENT_FOLDER)
             .filter(|name| name.ends_with(".json"))
@@ -767,7 +772,10 @@ pub(crate) fn pin_files(held: &str, written: &[(String, String)]) -> Result<Pinn
             Ok(Recorded::Unlisted) => pinned.notes.push(format!(
                 "`{path}` is a new pack in a folder that no list of `{SHIPPED_PATH}` covers. The game loads it only once a developer names it in the code."
             )),
-            Ok(Recorded::Unchanged | Recorded::Moved | Recorded::NotPinned) => {}
+            Ok(Recorded::NoPack) if matches!(base, Ok(None)) => pinned.notes.push(format!(
+                "`{path}` is a new file and no pack, so `{SHIPPED_PATH}` does not list it. The game loads it only once a developer names it in the code."
+            )),
+            Ok(Recorded::Unchanged | Recorded::Moved | Recorded::Kept | Recorded::NoPack) => {}
             Err(reason) => pinned.refused.push((path.clone(), reason)),
         }
     }
@@ -1787,7 +1795,7 @@ async fn preflight(
         let paths: Vec<String> = reports.iter().map(|report| report.path.clone()).collect();
         let (texts, _) = texts_to_write(files, &paths, &base_texts);
         let written: Vec<(String, String)> = paths.into_iter().zip(texts).collect();
-        for (path, reason) in pin_files(&held, &written)?.refused {
+        for (path, reason) in pin_files(&held, &written, &base_texts)?.refused {
             faults.entry(path).or_insert(reason);
         }
     }

@@ -78,8 +78,10 @@ pub enum Recorded {
     Listed(&'static str),
     /// A new pack in a folder that no list covers: the game loads it only once the code names it.
     Unlisted,
-    /// The file takes no pin: it is no pack, or an old version that is kept beside the new one.
-    NotPinned,
+    /// An old version that is kept beside the new one. It takes no pin.
+    Kept,
+    /// A document that is no pack and that no pin names. The game loads it only when the code names it.
+    NoPack,
 }
 
 impl Shipped {
@@ -157,11 +159,11 @@ impl Shipped {
 
     fn record_new(&mut self, path: &str, text: &str) -> Result<Recorded, String> {
         if !is_pack(text) {
-            return Ok(Recorded::NotPinned);
+            return Ok(Recorded::NoPack);
         }
         let (version, digest) = identity(text, None)?;
-        if is_kept_version(path, version) {
-            return Ok(Recorded::NotPinned);
+        if self.shipped_before(path, version, &digest) {
+            return Ok(Recorded::Kept);
         }
         self.pins.insert(
             path.to_owned(),
@@ -183,10 +185,30 @@ impl Shipped {
         Ok(Recorded::Listed(list))
     }
 
+    /// Whether `path` is an old version that is kept beside the pack: it has the name that the studio gives
+    /// to one, such as `units/x-v3.json`, and the pinned file `units/x.json` ships or shipped with this
+    /// version and digest. The name alone does not say it, since an author may call a new pack `x_v1`.
+    fn shipped_before(&self, path: &str, version: u64, digest: &str) -> bool {
+        [format!("-v{version}.json"), format!("_v{version}.json")]
+            .iter()
+            .filter_map(|end| path.strip_suffix(end.as_str()))
+            .filter_map(|stem| self.pins.get(&format!("{stem}.json")))
+            .any(|pin| {
+                (pin.version == version && pin.digest == digest)
+                    || pin
+                        .retired
+                        .iter()
+                        .any(|was| was.version == version && digest.starts_with(&was.digest))
+            })
+    }
+
     /// What is wrong with the file at `path`, whose text is `text`.
     fn fault(&self, path: &str, text: &str) -> Option<String> {
         let Some(pin) = self.pins.get(path) else {
-            let kept = || identity(text, None).is_ok_and(|(at, _)| is_kept_version(path, at));
+            let kept = || {
+                identity(text, None)
+                    .is_ok_and(|(version, digest)| self.shipped_before(path, version, &digest))
+            };
             return (is_pack(text) && !kept()).then(|| "it is a pack without a pin".to_owned());
         };
         if pin.domain.is_none()
@@ -267,13 +289,6 @@ fn is_pack(text: &str) -> bool {
         doc.pointer("/manifest/digest")
             .is_some_and(Value::is_string)
     })
-}
-
-/// Whether `path` is the name that the studio gives to the old version `version` of a pack.
-fn is_kept_version(path: &str, version: u64) -> bool {
-    [format!("-v{version}.json"), format!("_v{version}.json")]
-        .iter()
-        .any(|end| path.ends_with(end.as_str()))
 }
 
 /// The version and the digest of a text. With a `domain` it is a document that is no pack.

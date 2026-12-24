@@ -1397,12 +1397,18 @@ async fn content_pr_says_that_the_base_may_be_old_when_the_fetch_fails() {
     )
     .await;
     assert!(ok, "{reply}");
-    assert!(
-        reply["notes"][0]
-            .as_str()
-            .is_some_and(|note| note.contains("its commit may be old")),
-        "{reply}"
-    );
+    // A new file that is no pack joins no list, and its author hears that too.
+    for (at, said) in ["is a new file and no pack", "its commit may be old"]
+        .iter()
+        .enumerate()
+    {
+        assert!(
+            reply["notes"][at]
+                .as_str()
+                .is_some_and(|note| note.contains(said)),
+            "{reply}"
+        );
+    }
 
     // What the old commit refuses may be right on origin.
     let edit = |baseline: &str, content: &str| {

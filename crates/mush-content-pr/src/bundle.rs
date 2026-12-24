@@ -172,7 +172,7 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
     let pins = checkout.join(SHIPPED_PATH);
     let held = std::fs::read_to_string(&pins)
         .map_err(|err| format!("`{SHIPPED_PATH}` cannot be read: {err}."))?;
-    let pinned = pin_files(&held, &written)?;
+    let pinned = pin_files(&held, &written, &base_texts)?;
     if let Some((path, reason)) = pinned.refused.first() {
         return Err(format!("`{path}`: {reason}"));
     }

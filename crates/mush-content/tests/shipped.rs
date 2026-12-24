@@ -38,31 +38,61 @@ fn a_new_file_is_pinned_and_listed_by_its_folder() {
             Recorded::Listed("quests"),
         ),
         ("relays/x.json", pack("t.r", 1, ""), Recorded::Unlisted),
-        // What the studio calls an old version that it keeps.
-        ("units/x-v3.json", pack("t.x", 3, ""), Recorded::NotPinned),
+        // A new pack may have the name that the studio gives to an old version.
         (
-            "passengers/x_v3.json",
-            pack("t.p", 3, ""),
-            Recorded::NotPinned,
+            "quests/y_v1.json",
+            pack("t.y", 1, ""),
+            Recorded::Listed("quests"),
         ),
         (
-            "minds/x.manifest.json",
-            "{}".to_owned(),
-            Recorded::NotPinned,
+            "units/x-v1.json",
+            pack("t.x_v1", 1, ""),
+            Recorded::Listed("fielded"),
         ),
+        ("minds/x.manifest.json", "{}".to_owned(), Recorded::NoPack),
     ] {
         assert_eq!(shipped.record(path, &text), Ok(recorded), "{path}");
         assert_eq!(
             shipped.pins.contains_key(path),
-            recorded != Recorded::NotPinned
+            recorded != Recorded::NoPack
         );
     }
-    assert_eq!(shipped.lists["fielded"], ["units/x.json"]);
+    assert_eq!(
+        shipped.lists["fielded"],
+        ["units/x.json", "units/x-v1.json"]
+    );
     let text = shipped.to_text().expect("text");
     assert_eq!(Shipped::parse(&text), Ok(shipped));
     assert!(
         text.contains("\n    \"units/x.json\": {\"version\":1,"),
         "{text}"
+    );
+}
+
+#[test]
+fn an_old_version_is_kept_beside_the_pack_without_a_pin() {
+    let mut shipped = Shipped::parse(r#"{ "lists": {}, "pins": {} }"#).expect("empty");
+    let old = pack("t.p", 3, "old");
+    shipped
+        .record("passengers/x.json", &old)
+        .expect("a new pack");
+    // The copy may come before the pack moves, or after it.
+    assert_eq!(
+        shipped.record("passengers/x_v3.json", &old),
+        Ok(Recorded::Kept)
+    );
+    shipped
+        .record("passengers/x.json", &pack("t.p", 4, "new"))
+        .expect("moves");
+    assert_eq!(
+        shipped.record("passengers/x_v3.json", &old),
+        Ok(Recorded::Kept)
+    );
+    assert_eq!(shipped.pins.len(), 1);
+    // The same name over a text that never shipped is a new pack.
+    assert_eq!(
+        shipped.record("passengers/x_v3.json", &pack("t.p_v3", 3, "")),
+        Ok(Recorded::Listed("quests"))
     );
 }
 
