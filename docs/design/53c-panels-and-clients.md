@@ -1409,8 +1409,8 @@ from the table above in this:
 - **A lost ship that staff put at a berth is not lost any more,** though her last journey still says that it failed. A
   pad on a site is the field, so a wreck there stays one. The hook that tells of her helm (`helm_changed`) marks
   `vaults` and `lots` for a ship whose journey failed or was diverted.
-- **The command knows the first 32 lost ships of the world,** and no journey of a lost ship ends before staff or a tow
-  bring her in. The owner of the 33rd is refused, and the feed says so as the command does.
+- **The command looks up the lost ship that is named, or those of the asker** (unit SF1). It knew the first 32 of the
+  world, and no journey of a lost ship ends before staff or a tow bring her in, so the owner of the 33rd was refused.
 
 **Part b as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-assets). It differs
 from the table above in this:

@@ -50,7 +50,7 @@ use mush_core::{
     ProjectedParameterSchema, ProjectedTargetSchema, ProviderOfferDraft, RevisionSet, RulesValue,
     ScopedIdempotencyKey, SubjectKey, World,
 };
-use mush_economy::{EndpointState, VaultId};
+use mush_economy::{EconomyStore, EndpointState, VaultId};
 use serde_json::{Value, json};
 use smol_str::SmolStr;
 
@@ -66,16 +66,12 @@ pub const ACTION_SALVAGE: &str = "inv_salvage";
 pub const RECOVER_STOPPED: &str =
     "That vault is frozen or closed, so nothing comes out of it. Ask staff about it.";
 
-/// The most wrecks one `@salvage/status` page or one offer's `Choice` list carries.
-/// Bounded on records **visited** (D-LBK-5); the walk says so out loud when it stops.
-pub const MAX_SALVAGE_WRECKS: usize = 32;
-
 /// The most endpoints one wreck reports. A hull with more holds than this is an
 /// operator problem long before it is a salvage problem.
 pub const MAX_SALVAGE_ENDPOINTS: usize = 16;
 
-/// The most `<wreck>/<endpoint>` sites one offer publishes — the product of the two
-/// caps above would be unreadable, so the offer's own list is capped in its own right.
+/// The most `<wreck>/<endpoint>` sites that `@salvage/status` prints or one offer lists. It is no
+/// bound on what may be recovered: the site that an actor names is looked up ([`may_recover_from`]).
 pub const MAX_SALVAGE_SITES: usize = 64;
 
 /// **One refusal for every reason a salvage can fail** (§4 rule 4).
@@ -155,8 +151,8 @@ impl WreckReport {
 /// mutation, and a source that cannot answer answers `None`/empty rather than
 /// guessing, which is the fail-closed direction.
 pub trait SalvageSource: Send + Sync + std::fmt::Debug {
-    /// Every recoverable wreck in the world, in object order, at most `budget`.
-    fn wrecks(&self, world: &World, budget: usize) -> Vec<ObjId>;
+    /// The recoverable wreck that `endpoint` belongs to, or `None` when it is aboard none.
+    fn wreck_of(&self, world: &World, endpoint: EndpointRef) -> Option<ObjId>;
 
     /// One wreck's report, or `None` when `root` is not a recoverable wreck.
     fn wreck(&self, world: &World, root: ObjId) -> Option<WreckReport>;
@@ -232,37 +228,47 @@ pub fn salvage_holder(root: ObjId) -> Result<ScopedIdempotencyKey, crate::Invent
 /// through E3's own path the captor is not `may_take_from_vault` over the cargo's
 /// vault and the wreck is, to them, byte-identically absent.
 ///
-/// Bounded on records **visited**: at most [`MAX_SALVAGE_WRECKS`] wrecks, each
-/// reporting at most [`MAX_SALVAGE_ENDPOINTS`] endpoints, and the result truncated at
-/// [`MAX_SALVAGE_SITES`] — the second return says whether it was.
+/// They are looked up from the vaults that the actor may take from, so another's losses never crowd
+/// theirs out. In the order of the wrecks, at most [`MAX_SALVAGE_SITES`], and the second return says
+/// whether there were more.
 #[must_use]
 pub fn sites(
     world: &World,
     source: &dyn SalvageSource,
     actor: ObjId,
 ) -> (Vec<(ObjId, EndpointRef)>, bool) {
-    let mut out = Vec::new();
-    let mut truncated = false;
-    for root in source.wrecks(world, MAX_SALVAGE_WRECKS) {
-        let Some(report) = source.wreck(world, root) else {
-            continue;
-        };
-        for endpoint in report.endpoints() {
-            if !may_take(world, actor, *endpoint) {
-                continue;
-            }
-            if out.len() >= MAX_SALVAGE_SITES {
-                truncated = true;
-                return (out, truncated);
-            }
-            out.push((root, *endpoint));
-        }
-    }
+    let Some(economy) = world.module_state::<EconomyStore>() else {
+        return (Vec::new(), false);
+    };
+    let vaults = economy.snapshot().vaults();
+    let mut out: Vec<_> = vaults
+        .map(|vault| EndpointRef(vault.id))
+        .filter(|endpoint| may_take(world, actor, *endpoint))
+        .filter_map(|endpoint| Some((source.wreck_of(world, endpoint)?, endpoint)))
+        .take(MAX_SALVAGE_SITES + 1)
+        .collect();
+    let truncated = out.len() > MAX_SALVAGE_SITES;
+    out.truncate(MAX_SALVAGE_SITES);
+    out.sort_unstable();
     (out, truncated)
 }
 
-/// **Whether `@salvage/recover` takes `lot` out of `site`** for `actor`, who may recover from `sites`
-/// ([`sites`]). `lot` is what is on record, and `held` whether somebody holds it. A feed asks it too.
+/// **Whether `actor` may recover from `site`**, by [`sites`]' own rule, asked of that one wreck.
+#[must_use]
+pub fn may_recover_from(
+    world: &World,
+    source: &dyn SalvageSource,
+    actor: ObjId,
+    (root, endpoint): (ObjId, EndpointRef),
+) -> bool {
+    may_take(world, actor, endpoint)
+        && source
+            .wreck(world, root)
+            .is_some_and(|report| report.endpoints().contains(&endpoint))
+}
+
+/// **Whether `@salvage/recover` takes `lot` out of `site`** for `actor`, if they may recover from it
+/// ([`may_recover_from`]). `lot` is what is on record, and `held` whether somebody holds it. A feed asks it too.
 ///
 /// # Errors
 ///
@@ -270,13 +276,14 @@ pub fn sites(
 /// does not lie there.
 pub fn check_stranded_lot(
     world: &World,
+    source: &dyn SalvageSource,
     actor: ObjId,
-    sites: &[(ObjId, EndpointRef)],
     site: (ObjId, EndpointRef),
     lot: Option<&Lot>,
     held: Result<bool, InventoryError>,
 ) -> Result<(), String> {
-    if !sites.contains(&site) || lot.is_none_or(|lot| lot.endpoint() != site.1) {
+    let is_theirs = may_recover_from(world, source, actor, site);
+    if !is_theirs || lot.is_none_or(|lot| lot.endpoint() != site.1) {
         return Err(NO_SUCH_WRECK.to_owned());
     }
     // Only the vault's own status counts: she is lost, so what backs it may be out of reach.
@@ -474,7 +481,19 @@ impl ActionProvider for SalvageProvider {
         // actor naming a wreck that never existed are refused identically, and the
         // refusal is byte-identical before and after a capture because capture does
         // not change `may_take_from_vault`'s answer for anybody.
-        let (sites, _) = sites(&engine.world, self.source.as_ref(), query.actor());
+        let world = &engine.world;
+        let source = self.source.as_ref();
+        let (mut sites, truncated) = sites(world, source, query.actor());
+        // A list that ran full may lack the site that the actor named.
+        if truncated
+            && let Some(named) = world
+                .module_state::<crate::store::InventoryStore>()
+                .and_then(|store| store.named_wreck_site(query.actor()))
+            && !sites.contains(&named)
+            && may_recover_from(world, source, query.actor(), named)
+        {
+            sites.push(named);
+        }
         if sites.is_empty() {
             return Ok(None);
         }

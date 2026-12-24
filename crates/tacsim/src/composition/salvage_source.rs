@@ -9,18 +9,15 @@
 //! `mush-inventory/tests/e7c2.rs`. **No `mush-inventory → mush-sim` edge appears**,
 //! and that is the whole point of the seam.
 //!
-//! Read-only and bounded on records **visited** in three places: at most
-//! `MAX_SALVAGE_JOURNEY_VISIT` journey records walked for at most `MAX_SALVAGE_WRECKS`
-//! wrecks, at most `MAX_SALVAGE_SUBTREE` objects of one wreck's subtree, and at most
-//! `MAX_SALVAGE_ENDPOINTS` endpoints reported — and the endpoint lookup is a **point
+//! Read-only and bounded on records **visited**: a wreck is looked up by herself or by a vault
+//! aboard her, never by a walk of every journey, with at most `MAX_SALVAGE_SUBTREE` objects of
+//! her subtree and at most `MAX_SALVAGE_ENDPOINTS` endpoints reported — and the endpoint lookup is a **point
 //! lookup** on the economy's own one-vault-per-backing index, never a walk of every
 //! vault in the world.
 
 use mush_core::{ObjId, World};
 use mush_economy::{CustodyRef, EconomyStore};
-use mush_inventory::{
-    EndpointRef, MAX_SALVAGE_ENDPOINTS, MAX_SALVAGE_WRECKS, SalvageSource, WreckReport,
-};
+use mush_inventory::{EndpointRef, MAX_SALVAGE_ENDPOINTS, SalvageSource, WreckReport};
 use mush_sim::{JourneyBook, JourneyState, SpatialState};
 
 /// The most objects of one wreck's spatial subtree the endpoint search visits.
@@ -30,18 +27,6 @@ use mush_sim::{JourneyBook, JourneyState, SpatialState};
 /// is that a deeply-nested hold is not offered, never that a lot is silently lost —
 /// the lot stays exactly where it is, and staff still reach it through `@inv/show`.
 pub const MAX_SALVAGE_SUBTREE: usize = 256;
-
-/// The most journey records one wreck walk **visits** (E7r2's adversarial verify,
-/// vf_a1).
-///
-/// D-LBK-5 bounds a walk on records **visited**, never on records matched, and
-/// `SalvageSource::wrecks` shipped bounding only its result — so a world whose
-/// journeys are mostly arrivals paid for all of them on every `@salvage` command.
-/// It is deliberately far above `MAX_SALVAGE_WRECKS`, because the common case is a
-/// long tail of `Arrived` records with a handful of wrecks at unpredictable keys, and
-/// a visit budget as tight as the result budget would hide live wrecks behind old
-/// arrivals.
-pub const MAX_SALVAGE_JOURNEY_VISIT: usize = 4_096;
 
 /// The one salvage oracle, handed to `InventoryModule::with_salvage_source` at
 /// composition. Holds nothing: it reads the per-world `JourneyBook`, `SpatialState`
@@ -102,38 +87,17 @@ fn endpoints_of(world: &World, root: ObjId) -> Vec<EndpointRef> {
 }
 
 impl SalvageSource for SimSalvageSource {
-    fn wrecks(&self, world: &World, budget: usize) -> Vec<ObjId> {
-        let Some(book) = world.module_state::<JourneyBook>() else {
-            return Vec::new();
-        };
-        // `journeys` is a `BTreeMap` keyed by root, so this is object order and the
-        // answer is deterministic.
-        //
-        // ---- vf_a1 (E7r2's adversarial verify): bounded on records **VISITED** ----
-        //
-        // This used to be a filter-then-take chain, which bounds the **result** and not
-        // the walk: a world whose journeys are mostly arrivals visited every one of them
-        // before it could take a single wreck, and `sites` is called three times per
-        // `@salvage` command (the offer's projection, the command's pre-check and
-        // `/status`). D-LBK-5 is *bounded on records visited, never on records matched*,
-        // and the difference is the whole point of the rule — a walk that is cheap
-        // because the world is currently small is not bounded.
-        //
-        // The visit budget is the wreck budget, so a world past it reports the first
-        // wrecks in object order and no more. That is the honest failure: a wreck that
-        // is not *offered* is not a wreck that is *lost* — the lot stays where it is,
-        // and the pages fall as the earlier ones are recovered.
-        let mut out = Vec::new();
-        let ceiling = budget.min(MAX_SALVAGE_WRECKS);
-        for (visited, (root, journey)) in book.journeys.iter().enumerate() {
-            if visited >= MAX_SALVAGE_JOURNEY_VISIT || out.len() >= ceiling {
-                break;
-            }
-            if is_lost(world, *root, journey.state()) {
-                out.push(*root);
-            }
-        }
-        out
+    fn wreck_of(&self, world: &World, endpoint: EndpointRef) -> Option<ObjId> {
+        let economy = world.module_state::<EconomyStore>()?;
+        let place = economy.snapshot().vault(endpoint.vault())?;
+        let place = place.backing.object()?;
+        let spatial = world.module_state::<SpatialState>()?;
+        let above = mush_sim::graph::ancestors(spatial, place).ok()?;
+        let mut ships = std::iter::once(place).chain(above);
+        ships.find(|ship| {
+            let wreck = self.wreck(world, *ship);
+            wreck.is_some_and(|wreck| wreck.endpoints().contains(&endpoint))
+        })
     }
 
     fn wreck(&self, world: &World, root: ObjId) -> Option<WreckReport> {
