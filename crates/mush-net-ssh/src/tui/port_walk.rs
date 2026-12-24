@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 
 mod departure;
 mod feeds;
+#[cfg(test)]
+mod goods_meta;
 mod matches;
 mod plan;
 mod spending;
@@ -10898,6 +10900,10 @@ fn default_goods_meta() -> HashMap<String, (String, i64, i64)> {
         ("ammo_ball_762", "7.62 mm ball, boxed", 3, 3),
         ("ammo_he_105", "105 mm HE rounds", 21, 30),
         ("ammo_missile", "anti-armor missiles, canistered", 50, 100),
+        ("pd_box", "point-defense rounds, boxed", 80, 120),
+        ("spinal_round", "spinal gun rounds", 120, 150),
+        ("torpedo", "space torpedoes, canistered", 400, 600),
+        ("decoy_canister", "decoy canister, crated", 350, 500),
     ] {
         m.insert(id.to_string(), (label.to_string(), mass_kg, vol_l));
     }

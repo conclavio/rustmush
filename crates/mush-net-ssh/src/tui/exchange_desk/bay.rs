@@ -606,8 +606,9 @@ fn magazines(row: &Value) -> BayGroup {
     }
     let lines = list_of(&row["magazines"]).map(|rows| {
         let rows = rows.iter().map(|magazine| {
+            // Null when no good of the market loads it.
             let good = if is_null(magazine, "good_label") {
-                "canisters".to_owned()
+                "rounds".to_owned()
             } else {
                 format!("rounds, loaded with {}", said(magazine, "good_label", ""))
             };

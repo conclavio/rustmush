@@ -378,7 +378,7 @@ namespace TacSim.UI
                 familyTint = new Color(0.64f, 0.72f, 0.78f, 1f);
                 return "carbon";
             }
-            if (s.Contains("ammo") || s.Contains("missile") || s.Contains("torpedo") || s.Contains("round"))
+            if (s.Contains("ammo") || s.Contains("missile") || s.Contains("torpedo") || s.Contains("round") || s.Contains("decoy"))
             {
                 familyTint = new Color(0.98f, 0.44f, 0.36f, 1f);
                 return "munitions";

@@ -389,8 +389,8 @@
      },
      {
       "mount": "decoys",
-      "good": null,
-      "good_label": null,
+      "good": "decoy_canister",
+      "good_label": "decoy canister, crated",
       "rounds": 8,
       "rounds_max": 8
      }
@@ -554,7 +554,7 @@
     "== Magazines",
     "tube.1: 2/4 rounds, loaded with long torpedo",
     "tube.2: 3/4 rounds, loaded with long torpedo",
-    "decoys: 8/8 canisters",
+    "decoys: 8/8 rounds, loaded with decoy canister, crated",
     "== Berth and scrap",
     "Her berth: a workshop takes her out of her carrier's bay",
     "  off: Berth her in the workshop -> +bay/berth #3 (one press): That hull is in the workshop already.",
@@ -564,6 +564,213 @@
     "  off: Break her up for good -> +bay/scrap #3: Only the title holder scraps a hull."
    ],
    "together": "off: Order rearm tube.1 (2 rounds, 2 torpedo_lr), rearm tube.2 (1 rounds, 1 torpedo_lr) -> +bay/order #3=magazine:tube.1,magazine:tube.2: What these cost together is unknown, because two of them load the same rounds. Order one of them alone, or all the work."
+  },
+  {
+   "name": "a ship short of decoy canisters, and a mount that no good loads",
+   "row": {
+    "hull_id": "#3",
+    "hull_name": "Salt Moth",
+    "mark": "RIG-01",
+    "unit": "tacsim.unit.line_tank",
+    "class": "Dray",
+    "docked": true,
+    "port": "ceres_port",
+    "venue": "ceres",
+    "port_name": "Ceres Freeport",
+    "standing": "title",
+    "right": {
+     "kind": "salvor",
+     "text": "salvage custody (repair at your own risk)"
+    },
+    "facility": {
+     "facility_id": "#4",
+     "class": "workshop",
+     "away": false,
+     "multiplier_permille": 1000
+    },
+    "facility_blocked_text": null,
+    "condition": "operational",
+    "needs_repair": false,
+    "structure_damage": null,
+    "sections": [
+     {
+      "section": "hull",
+      "condition": "intact",
+      "points": 500,
+      "points_max": 500
+     }
+    ],
+    "components": [
+     {
+      "component": "drive",
+      "section": "hull",
+      "condition": null,
+      "rounds": null,
+      "rounds_max": null,
+      "part": null,
+      "can_strip": false,
+      "strip_blocked_text": "That hull is up for sale; nothing comes off or goes on until she is sold or the sale is withdrawn or lapses."
+     }
+    ],
+    "magazines": [
+     {
+      "mount": "spinal",
+      "good": null,
+      "good_label": null,
+      "rounds": 10,
+      "rounds_max": 10
+     },
+     {
+      "mount": "decoys",
+      "good": "decoy_canister",
+      "good_label": "decoy canister, crated",
+      "rounds": 1,
+      "rounds_max": 4
+     }
+    ],
+    "held_for": {
+     "kind": "object",
+     "id": "#8",
+     "name": "Alice"
+    },
+    "under_sale": true,
+    "scrapped_ic": null,
+    "scrapped_kg": 0,
+    "bale": null,
+    "berthed": null,
+    "last_order": {
+     "seq": 4,
+     "status": "canceled",
+     "facility_class": "workshop",
+     "facility_id": "#4",
+     "fee_minor": 950,
+     "fee_text": "9.50cr",
+     "started_ic": 0,
+     "due_ic": 10,
+     "remaining_ic_secs": 0,
+     "paused_remaining_ic_secs": null,
+     "closed_ic": 5,
+     "note": "canceled by order",
+     "right": "title",
+     "job_count": 0,
+     "jobs": [],
+     "settling": false
+    },
+    "shop_bale": null,
+    "orders_total": 0,
+    "repaired_kg": 0,
+    "loaded_kg": 0,
+    "settling": false,
+    "record_unreadable": false,
+    "quote": {
+     "jobs": [
+      {
+       "job": {
+        "kind": "magazine",
+        "mount": "decoys",
+        "rounds": 3,
+        "good": "decoy_canister",
+        "units": 3
+       },
+       "text": "rearm decoys (3 rounds, 3 decoy_canister)",
+       "selector": "magazine:decoys",
+       "target": "decoys",
+       "needs_facility": "carrier bay",
+       "points": 0,
+       "duration_ic_secs": 3600,
+       "cost_minor": 300,
+       "cost_text": "3.00cr",
+       "part_minor": 300000,
+       "part_text": "3000.00cr",
+       "can_order": true,
+       "order_blocked_text": null,
+       "fits": null
+      }
+     ],
+     "total": {
+      "fee_minor": 300300,
+      "fee_text": "3003.00cr",
+      "duration_ic_secs": 3600,
+      "can_order": true,
+      "order_blocked_text": null
+     },
+     "draws": [
+      {
+       "good": "decoy_canister",
+       "good_label": "decoy canister, crated",
+       "units": 2,
+       "source": "hold"
+      },
+      {
+       "good": "decoy_canister",
+       "good_label": "decoy canister, crated",
+       "units": 1,
+       "source": "stores"
+      }
+     ],
+     "bale_after": null,
+     "berth_cost_minor": 6000,
+     "berth_cost_text": "60.00cr"
+    },
+    "can_order": true,
+    "order_blocked_text": null,
+    "can_cancel": false,
+    "cancel_blocked_text": "That hull has no open order.",
+    "can_berth": false,
+    "berth_blocked_text": "That hull is in the workshop already.",
+    "scrap": {
+     "can_scrap": false,
+     "scrap_blocked_text": "Only the title holder scraps a hull.",
+     "credit_minor": null,
+     "credit_text": null
+    },
+    "bale_return": {
+     "can_return": false,
+     "return_blocked_text": "That hull has no bale.",
+     "credit_minor": null,
+     "credit_text": null
+    },
+    "stow_targets": null
+   },
+   "picked": [
+    "magazine:decoys"
+   ],
+   "words": [
+    "Salt Moth (#3)",
+    "== Her state",
+    "Condition: operational, needs no repair.",
+    "She stands in a workshop, where labor is at 1 times the base rate.",
+    "Your right: salvage custody (repair at your own risk).",
+    "At your risk: the claim on her is open, and a failed claim repays nothing.",
+    "She is held for Alice.",
+    "She is up for sale.",
+    "== Her last order",
+    "Order 4 in a workshop for 9.50cr: canceled (canceled by order).",
+    "== Work",
+    "rearm decoys (3 rounds, 3 decoy_canister): 3.00cr and 3000.00cr for the rounds, 1h00",
+    "  Order rearm decoys (3 rounds, 3 decoy_canister) for 3.00cr and 3000.00cr for the rounds, in 1h00 IC time -> +bay/order #3=magazine:decoys",
+    "All the work: 3003.00cr, 1h00",
+    "  Order all the work for 3003.00cr, in 1h00 IC time -> +bay/order #3=all",
+    "It takes 2 of decoy canister, crated from the hold.",
+    "It takes 1 of decoy canister, crated from the workshop's stores.",
+    "The berth itself costs the workshop 60.00cr.",
+    "== Sections",
+    "hull: intact, 500/500 points",
+    "== Parts",
+    "drive on hull: unknown",
+    "  off: Take drive off her into the hold -> +bay/strip #3=drive: That hull is up for sale; nothing comes off or goes on until she is sold or the sale is withdrawn or lapses.",
+    "== Magazines",
+    "spinal: 10/10 rounds",
+    "decoys: 1/4 rounds, loaded with decoy canister, crated",
+    "== Berth and scrap",
+    "Her berth: a workshop takes her out of her carrier's bay",
+    "  off: Berth her in the workshop -> +bay/berth #3 (one press): That hull is in the workshop already.",
+    "Her bale: the workshop pays nothing now",
+    "  off: Sell what is left of her bale -> +bay/return #3: That hull has no bale.",
+    "Her hull: the workshop pays nothing now",
+    "  off: Break her up for good -> +bay/scrap #3: Only the title holder scraps a hull."
+   ],
+   "together": "Order rearm decoys (3 rounds, 3 decoy_canister) for 3,003cr, in 1h00 IC time -> +bay/order #3=magazine:decoys"
   },
   {
    "name": "away from port nobody is paid",
