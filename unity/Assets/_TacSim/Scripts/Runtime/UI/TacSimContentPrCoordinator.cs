@@ -430,7 +430,7 @@ namespace TacSim.UI
                 RepoPath = repoPath ?? string.Empty,
                 Added = added,
                 Removed = removed,
-                UnifiedText = head + sb.ToString().TrimEnd('\n'),
+                UnifiedText = head + sb,
             };
         }
 

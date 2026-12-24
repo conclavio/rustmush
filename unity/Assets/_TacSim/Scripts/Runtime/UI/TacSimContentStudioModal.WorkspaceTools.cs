@@ -100,11 +100,11 @@ namespace TacSim.UI
                 var files = GetFilteredWorkspaceFiles();
                 return Lines($"{files.Count} file(s)", files.ConvertAll(f => $"{f.RepoPath} ({f.Id})"));
             }, Pick("State", "all", "unsigned", "refused", "new", "cascade"), MayBox("With the words")));
-            tools.Add(Tell("File Diff", "The diff of the selected file.", i =>
+            tools.Add(Tell("File Diff", "The diff of the selected file, as a patch for git. With a filter it is only for reading.", i =>
             {
                 SetWorkspaceFilters(WorkspaceStatusFilter, WorkspaceFilterQuery, i.Yes(0), i.Text(1));
                 return GetFilteredWorkspaceDiff(SelectedEntryId);
-            }, Pick("Changed lines only", "yes", "no"), MayBox("With the words")));
+            }, Pick("Changed lines only", "no", "yes"), MayBox("With the words")));
             tools.Add(Tell("Diff of All Files", "One diff of every staged file, to copy.", i => BuildCombinedWorkspaceDiff()));
             tools.Add(Do("Review Followers", "Opens the first file that a check staged because it requires another.", i =>
             {

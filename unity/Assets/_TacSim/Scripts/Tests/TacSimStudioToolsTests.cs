@@ -778,6 +778,22 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>Git refuses a patch without its context or its last line break (B-396).</summary>
+        [Test]
+        public void FileDiff_CopiesAWholePatch_UnlessAFilterIsAskedFor()
+        {
+            using (var s = new Studio())
+            {
+                Edit(s, Goods, d => d["goods"][0]["reference_major"] = JsonNode.FromLong(21));
+                s.OpenWorkspace();
+                s.Run("File Diff");
+                s.Press("Copy Result");
+                Assert.That(GUIUtility.systemCopyBuffer, Does.Contain("\n   ").And.EndWith("\n"));
+                Assert.AreEqual(s.Modal.BuildCombinedWorkspaceDiff(), GUIUtility.systemCopyBuffer);
+                Assert.That(s.Run("File Diff", "yes"), Does.Not.Contain("\n   ").And.Contain("reference_major"));
+            }
+        }
+
         [Test]
         public void ALongResult_IsShownInPart_AndCopiedWhole()
         {

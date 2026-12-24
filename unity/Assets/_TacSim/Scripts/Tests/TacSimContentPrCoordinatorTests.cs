@@ -28,10 +28,10 @@ namespace TacSim.Tests
             string path = "crates/tacsim/content/minds/m.rhai";
             var middle = TacSimContentPrCoordinator.ComputeUnifiedDiff("a\nb\nc\nd\ne\nf\n\nh\n", "a\nb\nc\nd\nE\nE2\nf\n\nh\n", "minds/m.rhai");
             Assert.AreEqual(
-                "--- a/" + path + "\n+++ b/" + path + "\n@@ -2,7 +2,8 @@\n b\n c\n d\n-e\n+E\n+E2\n f\n \n h",
+                "--- a/" + path + "\n+++ b/" + path + "\n@@ -2,7 +2,8 @@\n b\n c\n d\n-e\n+E\n+E2\n f\n \n h\n",
                 middle.UnifiedText);
             var added = TacSimContentPrCoordinator.ComputeUnifiedDiff("", "a\nb\n", "minds/m.rhai");
-            Assert.AreEqual("--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,2 @@\n+a\n+b", added.UnifiedText);
+            Assert.AreEqual("--- /dev/null\n+++ b/" + path + "\n@@ -0,0 +1,2 @@\n+a\n+b\n", added.UnifiedText);
         }
 
         [Test]

@@ -1939,7 +1939,7 @@ winner of the same name.
   does not. The munitions good named no ammunition, so the server refused it. The three buttons that added a
   resource are gone, because the server fixes the commodity families at ten.
 - **Copied diff text is a patch that git accepts** (B-396). It is in the studio's own layout, so it does not fit a file
-  that was laid out by hand. The set for `content-pr` does.
+  that was laid out by hand. The set for `content-pr` does. What Unity's File Diff shows with a filter is only for reading.
 - **The studio sends no request that B-420 could limit.** CS.9 took those routes away.
 - **The last hold of an arena can be removed on both clients.** The ground is then fought to elimination.
 
