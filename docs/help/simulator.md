@@ -500,8 +500,13 @@ client shows the same: `5/9 shots hit (55%), 2 kills` for each tank, a line for
 each side, and the Top Gun. It is the whole match's wherever you stand in it, even
 when the shots themselves were kept only in part. A shot counts when it comes down.
 A hit is a round that landed on the other side, and a kill counts for the one tank
-that made it; a round on your own side is a shot and nothing more. `SIM REPORT`
-is stricter with your hits: a round that found nothing left to break is not one.
+that made it; a round on your own side is a shot and nothing more.
+
+`SIM REPORT` counts in another way, so its figures can be higher or lower than
+these. Every round you fired is a shot there, also one still in the air at the
+end. A round that landed on your own side is a hit, and a tank of your own side
+that you destroyed is on the report as any other is. A round that found nothing
+left to break is not a hit.
 
 On the TUI and on the web, `SIM REPLAY` opens the replay on screen 0 as well,
 the cockpit's screen, which you have while it is open even out of a tank: the
