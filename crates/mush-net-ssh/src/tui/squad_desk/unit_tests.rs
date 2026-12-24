@@ -563,7 +563,11 @@ fn a_station_is_taken_handed_off_and_given_up_from_its_gates() {
     assert!(text.contains("Salt Moth, mate: you direct Mitya"), "{text}");
     assert!(!text.contains("Take control"), "{text}");
     go_to(&mut server, "Leave the seat");
-    server.press(b"\r\r");
+    server.press(b"\r");
+    assert_eq!(server.commands, [""; 0]);
+    let asks = "Press Enter again to give up your seat at Salt Moth · mate for good (+seat/leave)";
+    shows(&mut server, &[asks]);
+    server.press(b"\r");
     assert_eq!(server.commands, ["+seat/leave"]);
 }
 

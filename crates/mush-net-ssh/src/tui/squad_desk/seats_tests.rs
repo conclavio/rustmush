@@ -166,12 +166,65 @@ fn the_ship_that_the_player_commands_is_committed_to_an_operation_of_their_own()
 }
 
 #[test]
+fn a_ship_that_the_server_commits_for_nobody_has_no_row() {
+    let mut server = RecordedServer::new();
+    frame(&mut server, FLEET)["hulls"]["rows"][0]["is_captain"] = json!(false);
+    desk(&mut server, b"5");
+    let text = super::unit_tests::list(&server, SquadDeskTab::FoundryMuster);
+    let why =
+        "The Passenger Moth can be committed only from the filing of a passage until she docks.";
+    // Nobody reads it in the operation that somebody else declared.
+    assert_eq!(text.matches(why).count(), 3, "{text}");
+    assert!(!text.contains("Commit the Passenger Moth"), "{text}");
+}
+
+#[test]
+fn the_roster_of_somebody_elses_operation_has_no_lock() {
+    let mut server = RecordedServer::new();
+    let muster = &mut frame(&mut server, CAMPAIGN)["muster"];
+    muster["operation_id"] = json!(4);
+    muster["can_lock"] = json!(false);
+    muster["lock_blocked_text"] = json!("No such operation.");
+    desk(&mut server, b"5");
+    go_to(&mut server, "Operation #4:");
+    server.press(b"\r");
+    server.pass(ANSWERED);
+    go_to(&mut server, "Jeep · gunner: vacant");
+    shows(&mut server, &["Muster of Operation #4"]);
+    hides(&mut server, &["  Lock Roster "]);
+}
+
+/// The list scrolls with the cursor alone.
+#[test]
+fn the_cursor_reaches_every_station_under_its_operation() {
+    let mut server = RecordedServer::new();
+    let slots = (0..64).map(|n| {
+        json!({ "unit": { "id": "#8", "name": "Jeep" }, "station": format!("s{n}"), "filled_by": "vacant" })
+    });
+    frame(&mut server, CAMPAIGN)["muster"]["slots"] =
+        json!({ "rows": slots.collect::<Vec<_>>(), "total": 64, "truncated": false });
+    desk(&mut server, b"5");
+    go_to(&mut server, "Operation #1:");
+    server.press(b"\r");
+    server.pass(ANSWERED);
+    // Past the ship that can be committed to it, and before the next operation.
+    server.press(b"j");
+    for n in 0..64 {
+        server.press(b"j");
+        shows(&mut server, &[&format!("│>     Jeep · s{n}: vacant")]);
+    }
+    server.press(b"j");
+    shows(&mut server, &["│>     Lock Roster"]);
+    server.press(b"j");
+    shows(&mut server, &["│> Operation #4:"]);
+}
+
+#[test]
 fn what_is_not_said_of_a_seat_or_a_muster_is_unknown() {
     let mut server = RecordedServer::new();
     let campaign = frame(&mut server, CAMPAIGN);
     campaign["seats"] = json!({ "rows": [{}, { "state": "open" }] });
-    campaign["operations"] =
-        json!({ "rows": [{ "lens": "plan", "id": 1, "units": [], "terms": null }] });
+    campaign["operations"] = json!({ "rows": [{ "lens": "plan", "id": 1, "units": [] }] });
     campaign["muster"] = json!({ "slots": { "rows": [] } });
     desk(&mut server, b"4");
     go_to(&mut server, "open");

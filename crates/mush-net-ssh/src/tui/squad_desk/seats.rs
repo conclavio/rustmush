@@ -57,6 +57,11 @@ fn at(row: &Value) -> String {
     format!("{unit} · {}", word(row, "station"))
 }
 
+/// Nobody can accept a seat again that they gave up.
+pub(super) fn gives_up(row: &Value) -> String {
+    format!("Give up your seat at {} for good", at(row))
+}
+
 fn seat<'a>(row: &Value, driven: Option<&Value>, clock: &Clock) -> FeedRow<'a> {
     let (title, operation, id) = (at(row), word(row, "operation_id"), word(row, "seat_id"));
     let command = |verb: &str| {
@@ -96,10 +101,9 @@ fn seat<'a>(row: &Value, driven: Option<&Value>, clock: &Clock) -> FeedRow<'a> {
             ("yours, not active yet".to_owned(), act)
         }
         Some("driving") => {
-            let leave = format!("Give up your seat at {title} for good");
             let act = sends(
                 Gate::of(row, "can_leave"),
-                leave,
+                gives_up(row),
                 Some("+seat/leave".to_owned()),
             );
             ("you drive it".to_owned(), act)
@@ -117,7 +121,7 @@ fn seat<'a>(row: &Value, driven: Option<&Value>, clock: &Clock) -> FeedRow<'a> {
 
 // ---- The muster -------------------------------------------------------------------------------------
 
-/// The operations whose plan the player reads, and the muster of the one that is `opened`.
+/// The operations whose plan the player reads, and under the one that is `opened` its muster.
 pub(super) fn muster_lines<'a>(feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
     let view = campaign(feeds, "operations");
     let ship = match feeds.port.view(FLEET, "hulls", &Params::new()) {
@@ -126,39 +130,34 @@ pub(super) fn muster_lines<'a>(feeds: DeskFeeds<'a>, opened: Option<&str>) -> Ve
         }
         _ => None,
     };
-    let mut lines = section_rows("Operation Muster & Roster Lock", view, |section| {
+    section_rows("Operation Muster & Roster Lock", view, |section| {
         let empty = "You take part in no operation.";
         grouped_rows(section.data(), empty, |row| {
-            if has_muster(row) {
-                operation(row, ship)
-            } else {
-                Vec::new()
+            if !has_muster(row) {
+                return Vec::new();
             }
+            let mut lines = operation(row, ship);
+            let id = row["id"].as_u64().map(|id| id.to_string());
+            if let Some(id) = id.filter(|id| opened == Some(id)) {
+                let view = feeds.port.view(CAMPAIGN, "muster", &of_operation(&id));
+                let title = format!("Muster of Operation #{id}");
+                lines.extend(section_rows(title, view, |section| {
+                    muster(section.data(), row)
+                }));
+            }
+            lines
         })
-    });
-    // The muster goes with its operation.
-    let shown = opened.and_then(|id| {
-        let SectionView::Data(section) = view else {
-            return None;
-        };
-        let mut rows = rows_of(section.data()).filter(|row| has_muster(row));
-        rows.find(|row| row["id"].as_u64().is_some_and(|of| of.to_string() == id))
-    });
-    if let (Some(id), Some(row)) = (opened, shown) {
-        let own = row["units"].as_array().map(Vec::len);
-        let view = feeds.port.view(CAMPAIGN, "muster", &of_operation(id));
-        lines.extend(section_rows(
-            format!("Muster of Operation #{id}"),
-            view,
-            |section| muster(section.data(), own),
-        ));
-    }
-    lines
+    })
 }
 
 /// Whether the player may read who crews it: they read its plan. One that is over needs none.
 fn has_muster(row: &Value) -> bool {
     row["lens"] == "plan" && !matches!(row["state"].as_str(), Some("resolved" | "aborted"))
+}
+
+/// Only its declarer moves the roster, and only they and staff read the terms.
+fn moves_roster(row: &Value) -> bool {
+    row.get("terms").is_none_or(|terms| !terms.is_null())
 }
 
 fn count(row: &Value, key: &str, one: &str, more: &str) -> String {
@@ -197,10 +196,18 @@ fn operation<'a>(row: &'a Value, ship: Option<&Value>) -> Vec<DeskLine<'a>> {
     })];
     let is_in =
         |ship: &Value| units.is_some_and(|all| all.iter().any(|of| of["id"] == ship["hull_id"]));
-    // Only the declarer moves the roster, and only they and staff read the terms.
-    let ship = ship.filter(|ship| !is_in(ship) && row.get("terms").is_none_or(|of| !of.is_null()));
-    if let Some(ship) = ship {
-        let hull = word(ship, "hull_name");
+    let Some(ship) = ship.filter(|ship| !is_in(ship) && moves_roster(row)) else {
+        return lines;
+    };
+    let hull = word(ship, "hull_name");
+    // An organization's ship in port with nothing filed has no captain: the server commits her for nobody, and
+    // does not name her among the player's when she is in it.
+    if ship["is_captain"] == false {
+        lines.push(DeskLine::Note(note(&format!(
+            "The {hull} can be committed only from the filing of a passage until she docks."
+        ))));
+    }
+    if ship["is_captain"] == true {
         let numbers = row["id"].as_u64().zip(number_in(&ship["hull_id"]));
         let command = numbers.map(|(id, ship)| format!("@op/join op{id}={ship}"));
         let act = format!("Commit the {hull} to operation #{id}");
@@ -214,7 +221,8 @@ fn operation<'a>(row: &'a Value, ship: Option<&Value>) -> Vec<DeskLine<'a>> {
     lines
 }
 
-fn muster(row: &Value, own: Option<usize>) -> Vec<DeskLine<'_>> {
+/// `operation` is its row in the list.
+fn muster<'a>(row: &'a Value, operation: &Value) -> Vec<DeskLine<'a>> {
     let id = word(row, "operation_id");
     let locked = row["is_locked"].as_bool();
     let roster = match locked {
@@ -224,7 +232,10 @@ fn muster(row: &Value, own: Option<usize>) -> Vec<DeskLine<'_>> {
     };
     let vacancies = count(row, "vacancies", "vacancy", "vacancies");
     let mut lines = vec![DeskLine::Note(note(&format!("{roster}, {vacancies}")))];
-    let empty = if own == Some(0) {
+    let has_unit = operation["units"]
+        .as_array()
+        .is_none_or(|all| !all.is_empty());
+    let empty = if !has_unit {
         "None of your units is in it."
     } else {
         "None of your units in it has a station yet. A ship has one once her captain gives it to somebody with \
@@ -239,14 +250,20 @@ fn muster(row: &Value, own: Option<usize>) -> Vec<DeskLine<'_>> {
             _ => word(slot, "filled_by"),
         };
         let unit = text(&slot["unit"], "name", "a unit that is gone");
-        let line = format!("{unit} · {}: {filled}", word(slot, "station"));
-        vec![DeskLine::Note(Line::raw(line))]
+        let station = word(slot, "station");
+        // A row, and no note: the list scrolls with the cursor alone, and there can be 64.
+        vec![act_row(
+            format!("slot {}/{station}", word(&slot["unit"], "id")),
+            format!("{unit} · {station}: {filled}"),
+            RowAct::Read,
+            Vec::new(),
+        )]
     }));
     lines.push(DeskLine::Note(note(
         "Nothing says when somebody sits down or leaves. r: refresh looks again.",
     )));
     // It cannot be opened again.
-    if locked != Some(true) {
+    if locked != Some(true) && moves_roster(operation) {
         let lock = row["operation_id"].as_u64();
         let act = format!("Lock the roster of operation #{id} for good");
         lines.push(act_row(
