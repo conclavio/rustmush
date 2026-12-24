@@ -412,8 +412,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
   "@mind/proves",
   "@mind/proving",
   "@mind/report",
-  "@formation/list",
-  "@formation/show",
   "@op/list",
   "@op/show",
   "@op/brief",

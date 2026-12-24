@@ -112,8 +112,6 @@ namespace TacSim.UI
                 case "@mind/proves":
                 case "@mind/proving":
                 case "@mind/report":
-                case "@formation/list":
-                case "@formation/show":
                 case "@op/list":
                 case "@op/show":
                 case "@op/brief":

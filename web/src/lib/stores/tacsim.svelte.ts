@@ -49,7 +49,6 @@ import {
   foldFleetCustodyLines,
   foldWreckAndLedgerLines,
   foldAutonomyAndCaptivesLines,
-  foldVendorCustodyLines,
   foldMindMarketLines,
   foldStationLines,
   foldJourneyAndMindWorkshopLines,
@@ -226,7 +225,6 @@ export type PendingSysParserFamily =
   | "fleetCustody"
   | "wreckAndLedger"
   | "autonomyAndCaptives"
-  | "vendorCustody"
   | "mindMarket"
   | "stations"
   | "journeyWorkshop"
@@ -414,7 +412,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   else if (head === "@station/show") {
     out.push("stations");
   }
-  else if (head === "+market/sell") out.push("vendorCustody");
   else if (
     head === "+minds" ||
     head.startsWith("+minds/") ||
@@ -432,16 +429,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   ) {
     out.push("journeyWorkshop");
   }
-  else if (
-    head === "@formation" ||
-    head.startsWith("@formation/") ||
-    head === "@force" ||
-    head.startsWith("@force/") ||
-    head === "@op" ||
-    head.startsWith("@op/")
-  ) {
-    out.push("campaignForcesOps");
-  }
+  else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
   else if (head === "+bay" || head.startsWith("+bay/")) {
     out.push("bayReport");
     out.push("wreckAndLedger");
@@ -565,8 +553,6 @@ export class TacsimPortStore {
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);
-  /** Latest offers of a vendor for one object (`+market/sell <obj>=<vendor>`). */
-  vendorCustodyLines = $state<string[]>([]);
   /** Wave OL: Latest `+minds/*` & `@mind/publish|attest|fork` lines. */
   mindMarketLines = $state<string[]>([]);
   /** Wave OM: Latest `+stations` & `@station/*` lines. */
@@ -576,7 +562,7 @@ export class TacsimPortStore {
   /** The draft that the check reports on the desk are of. The server's own lines do not name it (53a B-248). */
   mindCheckedDraft = $state("");
   #mindJobDraft = "";
-  /** Wave OP: Latest `@formation/*`, `@force/*`, & `@op/*` fleet order-of-battle and operations lines. */
+  /** Wave OP: Latest `@op/*` lines. */
   campaignForcesOpsLines = $state<string[]>([]);
   /** Review B-86 / B-150: Commit-paced sequential dispatcher for multi-command authoritative batches. */
   batchDispatcher = new SequentialBatchDispatcher();
@@ -891,7 +877,6 @@ export class TacsimPortStore {
     this.fleetCustodyLines = [];
     this.wreckAndLedgerLines = [];
     this.autonomyAndCaptivesLines = [];
-    this.vendorCustodyLines = [];
     this.mindMarketLines = [];
     this.stationLines = [];
     this.journeyWorkshopLines = [];
@@ -990,6 +975,13 @@ export class TacsimPortStore {
     const deskAsked = silent && !inLog;
     if (!silent && !inLog) this.#readInLog = null;
     this.#askedInLog = null;
+    // `@force` fills no desk, but its "Permission denied." reads like an answer to `@op`. So a waiting question of
+    // that desk is silent no more, and the refusal shows in the log.
+    const waitingOps = this.#pendingQueryEntry("campaignForcesOps", nowMs);
+    if (waitingOps && /^@force(?:[/\s]|$)/i.test(rawCmd.trim())) {
+      waitingOps.silent = false;
+      waitingOps.deskAsked = false;
+    }
     const families = classifyPendingParserFamilies(rawCmd);
     if (families.length === 0) return;
     const asked = marketHistoryAsked(rawCmd, this.trade.venueId);
@@ -1511,14 +1503,6 @@ export class TacsimPortStore {
       if (au !== null) {
         this.autonomyAndCaptivesLines = au;
         markConsumed(pAutonomy);
-      }
-    }
-    const pVendorCustody = pending("vendorCustody");
-    if (pVendorCustody) {
-      const offers = foldVendorCustodyLines(this.vendorCustodyLines, line);
-      if (offers !== null) {
-        this.vendorCustodyLines = offers;
-        markConsumed(pVendorCustody);
       }
     }
     const pMindMkt = pending("mindMarket");

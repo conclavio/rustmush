@@ -72,9 +72,6 @@ import {
   formatCorridorShowCommand,
   formatRulesPackListCommand,
   formatRulesPackShowCommand,
-  foldVendorCustodyLines,
-  formatVendorCustodySellCommand,
-  parseVendorCustodyLines,
   formatWorldTimeShowCommand,
   SHIPPED_CORRIDOR_PRESETS,
   foldMindMarketLines,
@@ -127,12 +124,6 @@ import {
   formatContactInspectCommand,
   formatOrderReportCommand,
   foldCampaignForcesAndOpsLines,
-  formatForceAssignCommand,
-  formatForceAttachCommand,
-  formatForceCreateCommand,
-  formatForceDetachCommand,
-  formatFormationListCommand,
-  formatFormationShowCommand,
   formatOpActivateCommand,
   formatOpConcedeFailureCommand,
   formatOpDeclareCommand,
@@ -2291,39 +2282,18 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(afterDesk.captives).toHaveLength(0);
   });
 
-  it("Wave OK: formats @corridor/*, direct vendor custody sell, & @tacsim/time|pack commands and parses the vendor's offer", () => {
+  it("Wave OK: formats @corridor/* and @tacsim/time|pack commands", () => {
     expect(SHIPPED_CORRIDOR_PRESETS.some((p) => p.id === "ceres_stickney")).toBe(true);
     expect(formatCorridorShowCommand("ceres_stickney")).toBe("@corridor/show ceres_stickney");
     expect(formatCorridorRulesCommand("ceres_stickney")).toBe("@corridor/rules ceres_stickney");
     expect(formatCorridorDomainCommand("ceres_stickney")).toBe("@corridor/domain ceres_stickney");
     expect(formatCorridorShowCommand("bad route")).toBeNull();
 
-    // Bare digits prefixed with '#' so direct custody sell never collides with listing-id sales
-    expect(formatVendorCustodySellCommand("412", "Freeport Exchange")).toBe(
-      "+market/sell #412=Freeport Exchange",
-    );
-    expect(formatVendorCustodySellCommand("mining_drill", "#88")).toBe(
-      "+market/sell mining_drill=#88",
-    );
-    expect(formatVendorCustodySellCommand("bad=obj", "vendor")).toBeNull();
-
     expect(formatWorldTimeShowCommand()).toBe("@tacsim/time show");
     expect(formatRulesPackListCommand()).toBe("@tacsim/pack list");
     expect(formatRulesPackShowCommand("tacsim.lane.ceres_phobos@1", "ceres_stickney")).toBe(
       "@tacsim/pack show tacsim.lane.ceres_phobos@1 ceres_stickney",
     );
-
-    const offer = "Offered. Contract #551 already holds the vendor's payment — the money is committed before the goods move. Accept it (@contract/accept #551), then hand the goods over with @vault/deposit. The vendor buys CUSTODY: your title record, and anything recorded against it, survives the sale.";
-    const lines = foldVendorCustodyLines([], offer)!;
-    expect(parseVendorCustodyLines(lines)).toEqual({
-      contractId: "551",
-      acceptCommand: "@contract/accept #551",
-      showCommand: "@contract/show #551",
-    });
-    expect(parseVendorCustodyLines(foldVendorCustodyLines(lines, offer.replaceAll("551", "552"))!)?.contractId).toBe("552");
-    expect(parseVendorCustodyLines([])).toBeNull();
-    // What is only read is not kept.
-    expect(foldVendorCustodyLines(lines, "Corridor ceres_stickney: interdicted.")).toBeNull();
   });
 
   it("Wave OL: formats +minds/* and @mind/publish|attest|fork commands and parses marketplace, renewal & resale replies", () => {
@@ -2521,29 +2491,18 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(formatOrderReportCommand("#55", "a1b2c3d4e5f6")).toBe("+order/report #55=a1b2c3d4e5f6");
   });
 
-  it("Wave OP: formats @formation/@force/@op commands and parses OOB and operation replies", () => {
-    expect(formatFormationListCommand()).toBe("@formation/list");
-    expect(formatFormationShowCommand("7")).toBe("@formation/show fm7");
-    expect(formatForceCreateCommand("lance", 3)).toBe("@force/create lance=3");
-    expect(formatForceAttachCommand("fm7", "fm2")).toBe("@force/attach fm7=fm2");
-    expect(formatForceAttachCommand("fm7", "fm7")).toBeNull();
-    expect(formatForceDetachCommand("7")).toBe("@force/detach fm7");
-    expect(formatForceAssignCommand("fm7", "88", false)).toBe("@force/assign fm7=#88");
-    expect(formatForceAssignCommand("fm7", "#88", true)).toBe("@force/assign fm7=-#88");
+  it("Wave OP: formats @op commands and parses operation replies", () => {
     expect(formatOpListCommand()).toBe("@op/list");
     expect(formatOpShowCommand("4", "full")).toBe("@op/full op4");
     expect(formatOpDeclareCommand("Secure Kirkwood Relay")).toBe("@op/declare Secure Kirkwood Relay");
     expect(formatOpTermsCommand("op4", "bond", "12:50000")).toBe("@op/terms op4/bond=12:50000");
     expect(formatOpActivateCommand("4")).toBe("@op/activate op4");
-    expect(formatOpJoinCommand("op4", "fm7")).toBe("@op/join op4=fm7");
     expect(formatOpJoinCommand("op4", "88")).toBe("@op/join op4=#88");
+    expect(formatOpJoinCommand("op4", "fm7")).toBeNull();
     expect(formatOpWithdrawCommand("op4", "88")).toBe("@op/withdraw op4=#88");
     expect(formatOpConcedeFailureCommand("op4")).toBe("@op/resolve op4=failure");
 
     const rawLines = [
-      "Formation fm7: lance in scope 3, 2 member(s), parent fm2.",
-      "  creation: understrength (2 of 4) — it still exists and still deploys",
-      "  doctrine: understrength (2 of 4) — it still exists and still deploys",
       "Operation op4 declared by #42: window 1000-2000, notice 500.",
       "State: Declared.",
       "Objective: Secure Kirkwood Relay.",
@@ -2564,10 +2523,6 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
     const desk = parseCampaignForcesAndOpsLines(folded);
     expect(desk.hasData).toBe(true);
-    expect(desk.formations).toHaveLength(1);
-    expect(desk.formations[0]?.parentId).toBe("fm2");
-    expect(desk.formations[0]?.detachCommand).toBe("@force/detach fm7");
-    expect(desk.formations[0]?.qualifications).toHaveLength(2);
     expect(desk.operations).toHaveLength(2);
     expect(desk.operations[0]?.activateCommand).toBe("@op/activate op4");
     expect(desk.operations[0]?.concedeCommand).toBeNull();

@@ -190,6 +190,10 @@ async fn op3_an_org_haul_and_its_escort_run_ceres_to_isidis_vault_to_vault() {
         hull,
         "the escort binds to the hauler's hull when the haul is taken"
     );
+    // Doc 53c §3.19: the goods are aboard and bound for the tank farm's vault, which stays open.
+    let drop = mush_economy::VaultId(haul_job(&rig, haul_contract).drop);
+    let line = tacsim::port::vault_use::CLOSE_HAUL.replace("{job}", &haul_contract.to_string());
+    crate::vault_close_cl48::stays_open(&mut rig, GOD, drop, &line);
 
     // Both fly Ceres to Stickney together.
     load(&mut rig, &hauler_row, 60, 40, 0x0b31);

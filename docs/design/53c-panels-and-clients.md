@@ -7,7 +7,7 @@ any client reads printed text (CL.42 to CL.62).
 
 Read at `e93adf7f1`. `port.operations` and `port.network` were read at `70769acb8` (branch
 `claude/w2-feeds-fleet`), where they are still being mended, so line numbers for those two feeds are from there.
-Line numbers will drift. The plan itself was made without building or running anything. **CL.30 is built** (§5.3).
+Line numbers will drift. The plan itself was made without building or running anything. **CL.30 (§5.3) and CL.55b (§5.17) are built.**
 **The small desks were read later, at `8341ef88d`,** so the line numbers in the units CL.42 to CL.62 and in rows 71 to 92
 of the map are from there.
 
@@ -1123,7 +1123,7 @@ nothing went that works for a player today. Each typed command answers as before
 | Now the server's own words, on a press | clocks, chronicle, recap, relationship, lore, legal record, relay receipts, black box, corridor atlas, world clock, rules packs, teaching library. No window asks for one of them by itself. The web shows the answer in the log of the dialog, Unity in the pane that had the cards (`TacSimReadingPane.cs`), and the terminal in the log of the desk. Each holds a whole page of an archive. The web and Unity show it from its first line, and the terminal from its last |
 | Kept, because a player acts on it | the fines of the legal record, with a button for each; the offer of a vendor who holds the payment; contacts and envelopes (CL.40); billets and the driven station (CL.38a) |
 | Kept, although this plan called it reading matter | **notes and law receipts.** A note has Edit and Delete on its row, and a law receipt has Preview and File Report. A desk that a player acts on reads a feed, so both get a section (CL.29b), and stay on their text parsers until CL.40b |
-| Stays, by the ruling on Q-53-30 | declared operations and the muster, which move with CL.55a and CL.58; and until CL.55b deletes them (Q-53-35), the order of battle and the sale of one object to a vendor |
+| Stays, by the ruling on Q-53-30 | declared operations and the muster, which move with CL.55a and CL.58. The order of battle and the sale of one object to a vendor stayed too, until CL.55b |
 | New names | what is left of three parsers: `parseStationLines`, `parseContactsAndTrafficLines` and `parseVendorCustodyLines`, with the families `stations`, `contactsAndTraffic` and `vendorCustody` |
 
 ### 5.4 CL.31 — the exchange and the history tab
@@ -1340,12 +1340,25 @@ Two parts: a is the move, and b only deletes, so it can land at any time. The te
 | | a. Declared operations | b. The order of battle, and the sale to a vendor |
 |---|---|---|
 | Server must have | CL.45a | nothing |
-| Web deletes | the half of `parseCampaignForcesAndOpsLines` that reads operations, with the `OP_*` patterns of `economyLines.ts`. The half for formations stays, and its window with it | the rest of that function, and the order of battle with its buttons; the sale with `parseVendorCustodyLines` and `VENDOR_CUSTODY_OFFER_RE` |
+| Web deletes | the half of `parseCampaignForcesAndOpsLines` that reads operations, with the `OP_*` patterns of `economyLines.ts`. When b has landed that is the whole function | the rest of that function, and the order of battle with its buttons; the sale with `parseVendorCustodyLines` and `VENDOR_CUSTODY_OFFER_RE` |
 | | the form shows the terms as they stand, and the second press of Activate names the operation and the bond. **Drop** is new, from `can_drop`, and asks twice | — |
 | Unity deletes | the twins | the twins |
 | Lists | the operations' part of the family `campaignForcesOps`; 4 hidden commands | families `campaignForcesOps`, `vendorCustody`; 2 hidden commands |
-| Tests | the operations of `TacSimWaveOPForcesAndOperationsTests`, and their cases in `economy.test.ts` | the formations of the same file; the sale in `TacSimWaveOKCorridorAtlasCustodySaleAndClockTests`; their cases in `economy.test.ts` |
-| Done when | a running operation is not called declared; a declarer reads back every term that they set, and drops an operation that they never activated; the order of battle still answers its Refresh | no window shows a formation or sells to a vendor, and the typed commands still answer |
+| Tests | `TacSimWaveOPOperationsTests`, and the operations' cases in `economy.test.ts` | the formations of the same file; the sale in `TacSimWaveOKCorridorAtlasAndClockTests`; their cases in `economy.test.ts` |
+| Done when | a running operation is not called declared; a declarer reads back every term that they set, and drops an operation that they never activated | no window shows a formation or sells to a vendor, and the typed commands still answer |
+
+**b is built, 2026-12-23.** Three things that the table does not say:
+
+- **Join takes a unit, and no formation any more.** The box of an operation offered `fm1` too. The typed
+  `@op/join` still takes one.
+- **Staff can register a vendor that buys,** with `@market/vendor create`, at 30% of the reference price unless they
+  say otherwise (`crates/mush-market/src/commands.rs`). No script of ours does. The typed commands then do the whole
+  sale: `+market/sell`, `@contract/accept`, `@vault/deposit`.
+- **`@formation` and `@force` stay in one list of the Unity coordinator,** the one of the trade window's questions.
+  While such a question waits, the coordinator keeps lines that begin like its answer out of the log, and "No
+  formations exist." begins like one. The list keeps a typed answer in the log. The web store has the same care for
+  `@force` alone (`recordOutboundCommand`): its "Permission denied." reads like an answer to `@op`. That goes with the
+  family `campaignForcesOps`, in a.
 
 ### 5.18 CL.56 — home and guests
 

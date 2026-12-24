@@ -410,7 +410,7 @@ namespace TacSim.Tests
                         fields.Add(f);
                         starts.Add(f.text);
                     }
-                Assert.Greater(fields.Count, 80);
+                Assert.Greater(fields.Count, 70);
                 string leg = hud.SailingLegPreviewCommandSnapshot;
                 foreach (var f in fields) f.text = "Old Name";
                 hud.EconomyPanels.SetEscortModeForTests("field", "ahuna_mons");

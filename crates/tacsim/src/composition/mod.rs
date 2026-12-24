@@ -272,7 +272,9 @@ fn compose_domain_modules<E>(
             .with_dispute_guard(Arc::new(TacsimDisputeGuard))
             // Doc 48 cut EX.1b (EX.1a's seam, Q-48-50): tacsim's own root wires the market's
             // standing acceptance too, so a personal listing stands here as in mush-composition.
-            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance));
+            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance))
+            // Doc 53c §3.19: a vault with goods in it, or one that a thing needs, stays open.
+            .with_vault_uses(crate::port::vault_use::vault_uses(tacsim_delegate));
             let module = configure_economy(module)?;
             match launch {
                 Some(launch) => launch.configure_economy(module),

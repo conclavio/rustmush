@@ -195,6 +195,35 @@ describe("CL.0: the text fence", () => {
     expect(app.tacsim.squadAndLog.notes.map((n) => n.text)).toEqual(["Core #99 is a trap"]);
   });
 
+  it("shows the answer to a command whose desk is gone, and keeps none of it (Q-53-35)", () => {
+    const { app, deliver } = connectedApp();
+    const offer = "Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551).";
+    app.submitUiQuery("@op/list");
+    for (const [command, answer] of [
+      ["@formation/list", "No formations exist."],
+      ["@formation/show fm7", "Formation fm7: lance in scope 3, 2 member(s), parent fm2."],
+      ["+market/sell #412=#88", offer],
+    ] as const) {
+      app.submitUiQuery(command);
+      expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain(`> ${command}`);
+      deliver(sys([{ text: answer, tag: "system" }]));
+      expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain(answer.slice(0, 40));
+    }
+    expect(app.tacsim.campaignForcesOpsLines).toEqual([]);
+    deliver(sys([{ text: "No operations are declared.", tag: "system" }]));
+    expect(app.tacsim.campaignForcesOpsLines).toEqual(["No operations are declared."]);
+  });
+
+  it("shows the refusal of a typed @force while the operations desk waits for its own answer (Q-53-35)", () => {
+    const { app, deliver } = connectedApp();
+    app.tacsim.activeModal = "trade";
+    app.submitUiQuery("@op/list");
+    app.submit("@force/create lance=1");
+    deliver(sys([{ text: "Permission denied.", tag: "error" }]));
+    expect(JSON.stringify(app.scrollback.entries.at(-1))).toContain("Permission denied.");
+    expect(app.tacsim.modalLog.at(-1)).toBe("Permission denied.");
+  });
+
   it("reads the desks from the server's own rows, and only those", () => {
     const { app, deliver } = connectedApp();
     openDesks(app);
