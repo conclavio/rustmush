@@ -5,7 +5,7 @@
 
 import { normalizeOperationId } from "./travelSeatsOrders";
 
-export function normalizeWorkOrderHex(raw: string | null | undefined): string | null {
+function normalizeWorkOrderHex(raw: string | null | undefined): string | null {
   const m = (raw ?? "").trim().match(/([0-9a-fA-F]{16})/);
   return m && m[1] ? m[1].toLowerCase() : null;
 }
