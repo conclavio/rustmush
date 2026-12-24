@@ -734,6 +734,29 @@ fn a_guest_is_found_by_name_wherever_they_are() {
     assert!(seen.contains("No such player."), "{seen}");
 }
 
+/// **CL.43**: a guest who is gone from the game keeps their place until the tenant sends them away, by
+/// the number that the feed gives. Nobody can let that number in again.
+#[test]
+fn a_guest_who_is_gone_from_the_game_can_be_sent_away() {
+    let mut tw = boot();
+    let r = rig(&mut tw);
+    let id = tenant(&mut tw, &r, r.pat, 3);
+    ok(&mut tw, r.pat, "+guest add Rex");
+    ok(&mut tw, GOD, &format!("@destroy #{}", r.rex.0));
+    tw.world_mut().sweep();
+    let guests = feed(&mut tw, r.pat)["homes"]["rows"][0]["guests"].clone();
+    assert_eq!(guests, json!([{ "id": r.rex.to_string(), "name": null }]));
+
+    let add = format!("+guest add {}", r.rex);
+    let remove = format!("+guest remove {}", r.rex);
+    let seen = err(&mut tw, r.pat, &add);
+    assert!(seen.contains("No such player."), "{seen}");
+    ok(&mut tw, r.pat, &remove);
+    assert!(tenancy(&tw, id).guests.is_empty());
+    let seen = err(&mut tw, r.pat, &remove);
+    assert!(seen.contains("No such player."), "{seen}");
+}
+
 #[test]
 fn add_guest_refuses_a_non_character() {
     let mut tw = boot();

@@ -691,7 +691,8 @@ and `@property`.
 | `leaving_ends_it_for_all` | The other tenants lose the home too when the player moves out, because the player pays the rent. False for somebody who lives there alone |
 
 **Two commands have no flag, because they refuse no tenant.** `+guest remove <who> home=<tenancy_id>`
-sends a guest away: take the guest's `id` for `<who>`. `+home/leave <tenancy_id>` moves the player out.
+sends a guest away: take the guest's `id` for `<who>`, which works for a guest whose `name` is null
+too. `+home/leave <tenancy_id>` moves the player out.
 That cannot be undone, so ask for a second press, and say there when `leaving_ends_it_for_all` is
 true.
 

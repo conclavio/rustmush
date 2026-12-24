@@ -2240,6 +2240,11 @@ fn cmd_guest(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .w
         .resolve_player(target)
         .or_else(|| match_object(ctx.w, me, target).ok())
+        // A guest who is gone from the game has only a number, and still takes a place.
+        .or_else(|| {
+            let id = target.parse().ok()?;
+            (verb == "remove" && t.is_guest(id)).then_some(id)
+        })
         .ok_or_else(|| CmdError::msg("No such player."))?;
     match verb.as_str() {
         "add" => {

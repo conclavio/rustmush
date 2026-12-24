@@ -839,6 +839,8 @@ what `+home` tells them, and a home under review.
   is old, and `put_property`, for the tier.
 - **`+guest` asks `resolve_player` first** and then `match_object`, which still reads `#123`. The other way round, "Ann"
   would have let in an Annabel who stands in the room.
+- **`+guest remove` takes the number of a guest who is gone from the game.** Such a guest still takes one of the 16
+  places, and the feed sends them with a `name` that is null. The command answered "No such player."
 - `@tenancy/show` prints the same lines as `+home`, so a landlord's officer does not read `@tenancy/resolve` there
   any more either. A tenant and an officer read that staff were asked to decide.
 - The line about the last notice ("waiting for you") is not in the feed. It is there only while the tenant is away.
