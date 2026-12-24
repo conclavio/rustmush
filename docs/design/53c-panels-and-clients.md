@@ -1002,6 +1002,26 @@ that one file. c is a section of `port.fleet`. Functions are in `crates/mush-eco
 - The pool ledger and the reservations of a vault get no field. They are only read, and `movable_qty` of `port.trade`
   already says how much is free.
 
+**Part c is built, with these differences:**
+- **`can_lend` is a list with `rows`, `total` and `truncated`,** so that a frame that is too large can be cut there. It
+  is the one `can_` that is no flag. The table of gates has it all the same, because the command must take each of its rows.
+- One read answers the whole section, `UnitAuthorityRequest::Desk` in `reader.rs`. The six questions for each unit
+  would each have checked and copied the record of all grants. The rules are the command's: what an issue proposes
+  (`proposed`), what allows it (`prove_unit_grant` in `resolve.rs`) and what a revocation leaves (`revoked`) came out
+  of `evaluate` without a change. A craft that is titled to the reader costs a pull about five more reads of the titles, so
+  the limit for one craft in `cost_lane.rs` is 15 and no longer 10. `loans` in `equipment.rs` is not asked: Occator's loans are grants like the others.
+- `can_lend` leaves out the right to transfer or abandon a title, the titles that are no ship and no rig, the units
+  of an organization, which only `@unitgrant/json` can lend, and a grant over whatever an organization controls, which
+  names no unit. The page says so.
+- A grant can also be for whatever an organization controls, or for the leader of a mission. So `units` can be null,
+  with `every_unit_of` and `except_units` beside it, and `given_to` can be of the kind `mission_leader`.
+- A grant that was taken back is left out, though `@unitgrant/list` still prints it for a while. One that has ended
+  stays, as `is_expired`. A grant whose title or parent is gone stays too, as the command has it, and the page sends the
+  player to Check Access for that.
+- The gates are held in `domain_economy/port_feed_gates_grants.rs`, in a world with a real lease.
+  `dt_unit_authority.rs` has no rigs. The story of the hired person is that of `dt_preparation_plans.rs` beside it, whose crew
+  is now lent the rig with the `parent_id` of the feed.
+
 **Test:** `crates/mush-economy/tests/e3b2.rs` for the fault, with a locker full of goods. `port_feed_rules.rs` for a and
 b, with a pilot of the Co-op, an owner, an assignee who owns nothing, and an officer. The assignee reads the count of
 the claims and no creditor. A covert theft report changes neither their row nor their revision. A party to a contract
