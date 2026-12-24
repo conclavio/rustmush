@@ -5,9 +5,10 @@ use mush_economy::Amount;
 use serde_json::{Value, json};
 
 use crate::port::board::money;
-use crate::port::coop::{EnrolmentStatus, name_of};
+use crate::port::coop::{EnrolmentStatus, name_of, port_name};
 use crate::port::ship::{
-    Berth, berth_of, hull_stowage_json, hull_view, may_view_stowage, resolve_actor_hull,
+    Berth, berth_of, berth_state, hull_stowage_json, hull_view, may_view_stowage,
+    resolve_actor_hull,
 };
 use crate::store::TacsimStore;
 
@@ -22,10 +23,13 @@ pub(super) fn build_ship_json(
 ) -> Option<Value> {
     let resolved = resolve_actor_hull(w, actor, actor_room, venue)?;
     let view = hull_view(w, resolved.hull)?;
-    let (docked, port_entry) = match berth_of(w, resolved.hull) {
-        Berth::Docked { map, .. } => (true, Some(map.entry.to_string())),
-        Berth::UnderWay | Berth::Elsewhere => (false, None),
+    let berth = berth_of(w, resolved.hull);
+    let docked_at = match berth {
+        Berth::Docked { map, def } => Some((map.entry.to_string(), port_name(def))),
+        Berth::UnderWay | Berth::Elsewhere => None,
     };
+    let docked = docked_at.is_some();
+    let (port_entry, port_name) = docked_at.unzip();
     let (sales, buyout_minor) = match resolved.charter_contract {
         Some(contract) => store
             .enrolment_for_lease(contract.0)
@@ -46,7 +50,9 @@ pub(super) fn build_ship_json(
         "unit": view.unit.to_string(),
         "class": view.class_word(),
         "docked": docked,
+        "berth_state": berth_state(w, resolved.hull, &berth),
         "port": port_entry,
+        "port_name": port_name,
         "standing": resolved.standing_word,
         "sales": sales,
         "buyout_minor": buyout_minor,

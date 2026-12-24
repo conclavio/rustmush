@@ -502,11 +502,11 @@ fn p2_mod_23_transitions_and_commands_refuse_deployed_units() {
             typed_state: mush_core::ModuleActionState::unavailable(),
         };
         assert!(
-            mush_sim::depart_ineligible(&ctx, right, &route).is_some(),
+            mush_sim::depart_ineligible(ctx.w, right, &route).is_some(),
             "strict depart_ineligible must refuse OOC match mark"
         );
         assert!(
-            mush_sim::depart_ineligible_after_field_exit(&ctx, right, &route).is_some(),
+            mush_sim::depart_ineligible_after_field_exit(ctx.w, right, &route).is_some(),
             "pre-exit dry run must still refuse OOC match mark"
         );
     }
@@ -526,11 +526,11 @@ fn p2_mod_23_transitions_and_commands_refuse_deployed_units() {
             typed_state: mush_core::ModuleActionState::unavailable(),
         };
         assert!(
-            mush_sim::depart_ineligible(&ctx, right, &route).is_some(),
+            mush_sim::depart_ineligible(ctx.w, right, &route).is_some(),
             "strict depart_ineligible must still refuse IC-field mark on root"
         );
         assert_eq!(
-            mush_sim::depart_ineligible_after_field_exit(&ctx, right, &route),
+            mush_sim::depart_ineligible_after_field_exit(ctx.w, right, &route),
             None,
             "pre-exit dry run must excuse only the root carrier's own IC-field mark"
         );
@@ -551,7 +551,7 @@ fn p2_mod_23_transitions_and_commands_refuse_deployed_units() {
             typed_state: mush_core::ModuleActionState::unavailable(),
         };
         assert!(
-            mush_sim::depart_ineligible_after_field_exit(&ctx, right, &route).is_some(),
+            mush_sim::depart_ineligible_after_field_exit(ctx.w, right, &route).is_some(),
             "pre-exit dry run must still refuse when a subtree child is deployed"
         );
     }

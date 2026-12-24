@@ -30,23 +30,32 @@ to the frame that the server sends today, so write a decoder against them. It is
 `port_feed_samples_match_the_live_frames` in
 `crates/tacsim/tests/domain_world/port_feed_samples.rs`, and `TACSIM_BLESS=1` rewrites the files.
 
+A seventh feed, `port.passage`, and the frame `port.plan` follow the same rules where they can.
+[Their own section](#a-voyage-before-it-is-filed) says how a client asks for them.
+
 `port.jobs` has samples of its own, which `port_feed_gates_jobs.rs` in
 `crates/tacsim/tests/domain_economy/` holds to the server in the same way: `port_jobs.json` with a job of
 each kind on the board and four that the player took, `port_jobs_passage.json` with the board of another
 port than the one where the player stands, and `port_jobs_crew.json` with people for hire and a person
 hired.
 
-What that captain has none of, or did not ask for, is in nineteen more files, each with only the sections
+What that captain has none of, or did not ask for, is in twenty-five more files, each with only the sections
 it is about:
 
 | File | Shows |
 | --- | --- |
 | `port_industry_bay.json` | A ship in the bay with work under way and loose material aboard, and an order to collect |
+| `port_fleet_plan.json` | A sailing plan that has not begun, with what each of its trades would do |
 | `port_industry_workshop.json` | A shot-up rig in a workshop: her parts, what her work costs, the loose parts that fit her, and where she can be stowed |
 | `port_industry_recipe.json` | One hull at the yard, asked for by `recipe`: the quote of an order, and her price for an organization |
 | `port_industry_core_shop.json` | The fitting shop to a player who stands at its counter with a core in hand, a hull of theirs there and an offer that they made |
 | `port_fleet_under_way.json` | A passage under way, and a sailing plan's log |
-| `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a player in processing after capture, and a passenger delivered |
+| `port_fleet_stopped.json` | A ship that was shot out of her passage |
+| `port_fleet_held.json` | A sailing plan that is held, with a step of each `kind`, berth arrears, a mind whose claim is on its way, a player in processing after capture, and a passenger delivered |
+| `port_passage.json` | A voyage from Stickney to Ceres before it is filed |
+| `port_passage_site.json` | One to a mining site, with the leg home, that she cannot leave on |
+| `port_plan.json` | A sailing plan of three orders that is checked, with what its buys can spend |
+| `port_plan_refused.json` | One with two orders that cannot be filed |
 | `port_fleet_captives.json` | Four captives: two aboard the ship of the captain who reads it, in port, and two aboard one that is in none, of whom one cannot be let go there |
 | `port_fleet_grants.json` | The `unit_grants` of a captain with a rented rig: four loans to them, three that they gave, and what they can lend |
 | `port_operations_field.json` | A rig at work under a plan, a rig that the player owns, a block under a paper, a field with another party in it that the player has marked, and a void on offer |
@@ -221,9 +230,9 @@ with the data. These sections have a number:
 | --- | --- |
 | `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. Also when the account is opened, closed or frozen. The header of every answer of `port.trade` holds the balance |
 | `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
-| `port.trade/ship` | The voyage of the ship changes: she is cleared, leaves, passes a waypoint, stops or docks, in tow too. For those who may read her hold, also when goods come aboard, leave or are set aside |
+| `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, is stopped, goes on again or docks, in tow too, or staff place her somewhere else or take her away. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | The player opens the locker of the port where they stand, or goods come into it, leave or are set aside |
-| `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer and so is no longer theirs to take out, or is theirs again, wherever she is |
+| `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer, or staff take her from a berth, and so she is no longer theirs to take out, or when she is theirs again, wherever she is |
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
 | `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
 | `port.finance/credit` | As `port.trade/balance` |
@@ -237,7 +246,7 @@ with the data. These sections have a number:
 | `port.industry/orders` | An order that the player reads was booked or written: its draft has landed, a delivery or a collection was sent off or has landed, the output has come, it is closed, the hull that it made is ready. Within some seconds it is told too when the work begins or ends, and when bought goods come into the escrow. The progress of work that goes on is not told, nor a change of what somebody sells or of the fee |
 | `port.industry/core_shop` | The counter has taken an order of the player's, reached another stage of it or ended it, and an offer that names them was made, replaced, withdrawn or taken. A core that changes hands in another way is not told, nor what stands in the way of an act |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
-| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, she goes from the player's list, and that counts too |
+| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, or staff take her from the berth to which another flew her, she goes from the player's list, and that counts too. For the one who commands her, also when her `posture` changes and when something is written of her `mind`: a claim is asked for, admitted, given up, or closes, or her last passage is written up, which `can_seal` waits for. For those who read her `berth_arrears`, also when a debt in it is made, paid or ended. See below for what is not told |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
 | `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
@@ -271,7 +280,7 @@ Neither is that a third person was handed evidence of a recovery. The player's o
 the number does too. In `active_fields` the clock `at_field_ms` runs on without a hint.
 
 A number counts only what its row says. Something else in the section can change without it: the
-damage or the berth debts of a ship, what goods cost, or everything that depends on where the player
+damage of a ship, what goods cost, or everything that depends on where the player
 stands when they walk on. A charge, a deadline and a hopper that fills run on between two answers. Ask
 after the player's own act, and when a time on the screen has passed.
 
@@ -287,6 +296,14 @@ ship that is sold, changes `lots` without a hint: ask for it when the player ope
 when the player opens the desk. That a player sold the ship that they had bought out is not told either, though
 `title_is_own` goes by it. Of `coop_offer` no change is told, because the terms seldom move and the free ships
 are everybody's.
+
+**Five things in `hulls` change without a hint too.** A debt in `berth_arrears` grows with each IC day that is
+not paid. `can_pay` there goes by the money, so ask again when `port.finance/credit` changes. A `forecast` goes by
+the board, the hold and the money, and is as old as the frame: ask for it again when the player opens the plan.
+While something on the way holds a ship, her `arrival_ic` and each `due_ic` move back with the clock, and the hint
+comes when the inspection or the fight that held her is over. A `mind` is `"unfit"` from the moment when her core or her title changes, and the hint comes
+some seconds later, when its claim is closing. `can_seal` goes by her core, and by how many minds the player has
+sealed of late, which are not told either.
 
 ### Sections with no number
 
@@ -313,6 +330,11 @@ Ask again when a time in it has passed, `opens_ic` or `closes_ic`, and after the
 
 **The player is not the only one who changes `stations`:** the captain, whoever has the command station,
 and staff can give them a seat or take it away. `used_hulls` is a public list.
+
+[`port.passage`](#a-voyage-before-it-is-filed) has no sections, so its `revisions` is always empty. The ports
+move, so a voyage is another one from minute to minute, and it goes by the hold, the tank and the money too.
+Ask again when the player changes the voyage, when the voyage of the ship or what is in her hold changes
+(`port.fleet/hulls` and `port.trade/ship`), and before they press the button.
 
 ### The rules for a client
 
@@ -358,7 +380,7 @@ frame for it.
 
 A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
-`/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
+`/lift`, `/plan`, `/hold`, `/board` and `/posture`. They can differ. `+ship/leave` leaves the ship that the player
 is aboard, whichever that is. `party` has neither `started_utc` nor the four keys that name a
 port, and it adds `can_create`. `home` and `atlas.travel` have none of those four either. Neither has `campaign`,
 which adds [`can_declare`, `live_count` and `max_live`](#declared-operations), nor `build`, which adds
@@ -367,39 +389,71 @@ which adds [`can_declare`, `live_count` and `max_live`](#declared-operations), n
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
 not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
 gets the mark in `hulls` instead ([see below](#null-absent-and-unreadable)). Any other ship is listed in
-the map of a port, and when that map cannot be read the line comes for her too.
+the map of a port, and when that map cannot be read the line comes for her too. `no_ship_text` is null, or
+the line with which `+ship` tells the player that they have no ship.
 
 ## A ship and her crew
 
 These rules are for `port.fleet`. Each flag is the answer of the check that the command itself makes,
-and the text beside it is the line with which the command would refuse. **A row without
-`is_commanded` is the exception:** its text names the ship that the commands would act on. They do
-not refuse there. They edit or launch that other ship, so send none for this row.
+and the text beside it is the line with which the command would refuse. **Another ship is the
+exception:** the text can name the ship that the command would act on instead. That is the one with
+`is_commanded`, and for `can_leave` the one that the reader is aboard. The command does not refuse
+there. It edits, launches or leaves that other ship, so send none for this row.
 
 - **`can_order`, `can_undock`**: whether `+ship/order` and `+ship/undock` take this ship from the reader
   now. Only the row with `is_commanded` can say yes. What is typed is checked later: the step, or the
   destination with its stores, load and bay. `can_undock` also says no for a ship on sale, or one with
   goods still promised into or out of her hold.
-- **`berth`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
+- **`can_board`, `can_leave`**: whether `+ship/board` takes the reader aboard her now, and whether
+  `+ship/leave` takes them ashore. Whether the lock cycles and a berth aboard is free is checked later.
+- **`posture`** is what a mind flies her on while her crew has no link: `"return"`, `"guard"` or `"hold"`.
+  `+ship/posture` tells it of the commanded ship alone, so it is null in every other row.
+  `may_set_posture` is whether the command sets it now.
+- **`berth_state`** says where she is: `"docked"` at a port, `"settled"` on the pad of a mining site,
   `"under_way"` on a passage, `"free_flight"` when she has left the lanes or is at an orbital cluster, or
   `"elsewhere"` when it is none of these. The first two come with the port. In free flight
   `voyage.passage` is null, because she is on no passage, and `voyage.departed` is the one she last left
   on.
+- **`voyage.passage`** has the `status` `"departing"` from the clearance until she leaves, and then
+  `"under_way"` with `arrival_ic`. `is_held` is true when her clearance is filed and the passage cannot
+  begin. She stays `"departing"` until staff mend the cause or stand the clearance down.
+  `voyage.pending.held_text` is the line with which the pilot was told, and null while nothing holds her.
+- **`voyage.legs`** has every leg of her passage, in order: `to_name` is where it ends, `ic_secs` how long
+  it takes, and `is_done` whether she has passed its end. `due_ic` is when she will, so it is null for a
+  leg that is done. It moves back while something on the way holds her, as `passage.arrival_ic` does. The
+  list is empty for a ship that is berthed, cleared to leave, or in free flight.
+- **`voyage.stopped_text`** says why her passage stopped, and is null for every other ship. She is
+  `"elsewhere"` then, `passage` is null, and `legs` still shows how far she came, with no `due_ic`. She
+  goes no further until she is towed in or staff place her.
+- **`mind`** is the mind sealed aboard, as `+ship/mind` tells it of the commanded ship. It is null in every
+  other row, and for a reader whom that command refuses. `state` is one of these:
+
+  | `state` | Meaning |
+  | --- | --- |
+  | `none` | No mind is aboard |
+  | `refused` | None is, and the Registry did not admit the last one asked for |
+  | `admitting` | The claim of the license `license_id` is on its way |
+  | `aboard` | The mind `name` is aboard under `license_id` |
+  | `unfit` | The mind `name` no longer fits her, and its claim is being closed |
+  | `closing` | The claim on the last one is closing |
+
+  `holds_hull` is true while the claim holds her as she is, so that no yard changes her fit. The `name` is a
+  player's own word: show it as plain text.
+- **`can_seal`, `can_unseal`**, with `seal_blocked_text` and `unseal_blocked_text`: whether
+  `+ship/mind filed:<license> go` and `+ship/mind off go` are open. The license itself is checked when it is
+  sent: whose it is, whether it still runs and has a free seat.
 - **`aboard`**: whether the reader is aboard her.
 - **`status_line`** is the first line of `+ship`, for people. In free flight it says only that she is
   under way.
 - **`may_trade_hold`**: whether the reader may buy and sell from her hold, by `+market` or by a step of
   a plan. A pilot of an organization's ship may fly her without it.
-- **`berth_arrears`** is what is owed for her berths at every port. It is null for a reader who is not
+- **`berth_arrears`** is what is owed for her berths at every port. `debts` has a row for each debt, since
+  `+debts/pay <debt_id>` pays one at a time, so a port can come twice. It is null for a reader who is not
   the debtor and does not act for the organization that is. `+debts` lists only a player's own debts,
-  so an organization's arrears show here and not there.
+  so an organization's arrears show here and not there, and their `can_pay` is false.
 - **A step of a sailing plan** has the port where it will run, when that is known. For a `depart` that is
   the port she leaves, and `what.to` is where she goes. In free flight she may dock at any port, so only
-  the steps after the next `depart` have one. `due_utc` is on the next step alone, and only when
-  that step is a departure: it is what `+ship/orders` prints after "Next due", so it is null while the plan
-  is paused or held and while the step is in flight. A `due_utc` that is not after `now_utc` is due now.
-  `departs_utc` of the plan is the hour that `status_line` names, so it is null when she is neither docked
-  nor settled.
+  the steps after the next `depart` have one.
 - **`fare_reserved`, `paid`** in a row of `passengers`: whether the traveler's fare is held for the passage,
   and whether it was paid to the captain. A booking is `"booked"` before the fare is held, and
   `"delivered"` before it is paid. When a passage is canceled the fare goes back, and `paid` stays false.
@@ -420,6 +474,127 @@ not refuse there. They edit or launch that other ship, so send none for this row
   that leaves them, with a `kind` as in `crew_status.location`: `"port"`, set down in its arrivals, or
   `"carrier"`, where they stand, aboard the ship.
 - **A captive** still sees the ships that are theirs, and none that they only had a station on.
+
+### Her sailing plan
+
+`orders_plan` goes to the author of the plan alone. It is null for everybody else.
+
+`next_due` is what the plan does next, and its `text` is what `+ship/orders` prints after "Next due:".
+`step_id` is the step, and null when none is left. `state` is one of:
+
+| `state` | Meaning |
+| --- | --- |
+| `done` | Nothing is left to do |
+| `paused`, `held` | Nothing happens until `+ship/order resume`. For `held`, `hold` says why |
+| `inflight` | The step is being carried out |
+| `next_tick` | The step runs on the next tick, some seconds from now |
+| `scheduled` | The step is a departure from where she lies, due at `due_utc`. One that is not after `now_utc` is due now |
+| `waiting` | The step waits for what `waits_for` says: `"docking"`, until she docks at the next port (also while she still lies at her berth, cleared to leave), or `"parking"`, until her rigs are parked |
+
+`due_utc` is there for `scheduled`, and for a departure that waits for docking while its hour is ahead:
+she leaves no sooner than both. `departs_utc` of the plan is another thing: the hour that
+`status_line` names, so it is null when she is neither docked nor settled.
+
+`forecast` of a step is what a buy or a sell would do as the hold, the money and the board stand, after
+the steps before it. `+ship/plan` prints the same. `units` is what it would trade, at
+`unit_price_minor` each, with `vendor_name` at the other side. `cut_by_text` is null, or says why that is
+less than the step asks for. That is what runs short, such as `"funds"`, or for a step that is not carried
+out a sentence that begins with "it would be passed over" or "it would hold", with no price. A step with
+`short=skip` or `short=hold` trades all of it or nothing, and one that buys too little fuel or stores for
+the next departure holds. A `fill` with enough aboard buys 0, and nothing cuts it. Nothing is promised, and
+another trader can come first.
+
+`forecast` is null for a step that is no trade, that is finished, or that comes after the next departure or
+stop, or after a step that would hold. It is null for every step in three cases:
+
+- She is at no port, or `can_order` is false. The prices of a port are for those who are there.
+- A step is being carried out, so `inflight` is not null. What a sale pays and what a buy brings aboard are
+  not there to count until it is done, as a rule in a minute or two.
+- The reader asked too often. A forecast takes work, so a reader gets it 8 times at once and then once in
+  2 seconds. `forecasts_from_utc` of the plan is the second from which they get it again, so ask once more
+  then. It is null in every other case. The rest of the plan is there all the same.
+
+| Object | Flag | Reason | The command |
+| --- | --- | --- | --- |
+| The plan | `can_pause` | `pause_blocked_text` | `+ship/order pause`. A plan that is paused already takes it too |
+| | `can_resume` | `resume_blocked_text` | `+ship/order resume` |
+| A row of `steps` | `can_strike` | `strike_blocked_text` | `+ship/order del <id>` |
+| | `can_skip` | `skip_blocked_text` | `+ship/order skip <id>` |
+| | `can_move` | `move_blocked_text` | `+ship/order move <id>=<place>`, with a place from `move_min` to `move_max`. They count as `position` does |
+
+A plan holds `max_step_count` steps. When it is full, a new step takes the place of a finished one, and
+is refused when there is none.
+
+## A voyage before it is filed
+
+### Asking what it takes
+
+`port.passage` answers for the ship that `+ship` acts on, at the load that she has. It has no `sections`.
+Its parameters are `to`, the `venue` word of a port or the name of a place in open space, `via`, a place on
+the way, and `throttle`, from 250 to 1000. Each is read as `+ship/undock` reads it. Beside the usual keys
+the header has:
+
+| Key | Meaning |
+| --- | --- |
+| `hull_id`, `hull_name` | The ship, or null when the player has none |
+| `from` | The port where she lies |
+| `destinations` | The ports that she can clear for from there, a plain array. `is_site` says that one is a mining site. `via_options` are the places that `via` takes on the way. Empty when she is at no port |
+| `refused_text` | Why there is no `passage`: the line with which `+ship/plan` refuses, or that the player asks too often |
+| `ask_again_utc` | The second from which a player who asked too often gets an answer again, else null |
+
+**Take the list of ports from `destinations`,** and hold none in the client. Without `to` the answer is this
+header alone, and that is not limited. A passage takes work, so a player gets one 8 times at once and then
+once in 2 seconds.
+
+`passage` has the figures that `+ship/plan` prints. A captain who stands ashore gets them too, counted as
+aboard, because fuel is bought there.
+
+| Key | Meaning |
+| --- | --- |
+| `can_depart`, `depart_blocked_text` | Whether `+ship/undock` with the same words takes her now, or the line with which it refuses. It is the departure's own check. When the tank or the locker is short, a second line names the throttle that would do, or says what is missing. From ashore it is always false |
+| `plan_blocked_text` | Why there are no figures, for instance a rig that is out or a hold that is too heavy. Those that need a plan are then null |
+| `route`, `waypoints`, `throttle_permille` | The way she would take, the places that she calls at before the end, and the throttle. For a place in open space the server may choose a lower one than was asked |
+| `burn_t`, `crew_days`, `total_ic_secs`, `arrival_ic` | The fuel, the provisions and the time |
+| `home_leg` | For a mining site: what the departure holds back for the leg home, since nothing is sold there. `laden` in it is that leg with `cargo_t` tonnes of ore, which is not held back. It is null for a ship that takes no ore, and its figures are null when she could not lift with it |
+| `tank_t`, `tank_needed_t`, `tank_short_t` | What is in the tank, what this voyage needs with the leg home, and what is missing |
+| `stores_crew_days`, `stores_needed_crew_days`, `stores_short_crew_days` | The same for the locker |
+| `payload_kg`, `max_payload_kg` | Her load and the most she may leave with |
+| `throttle_that_fits` | The highest throttle at which **what is aboard** is enough, with the passage at it. Null when it is enough as asked, when no throttle fits, and for a place in open space |
+| `duty_estimate_minor` | The duty at Kirkwood on what is aboard, or null when none is due |
+| `room` | For each good that the other port deals in, how many units still fit in her, and in `cut_by_text` what stops more. The goods are those of the daily bulletin, with no price. The bulletin in `port.trade` has the prices |
+
+### Filing a plan whole
+
+`+ship/order file <order>; <order>; …` files up to 16 orders together, or none. `+ship/order check` takes the
+same and files nothing. Both are typed commands and not queries: they are the player's own act, and a plan
+does not fit in the 256 bytes of a query. Send no plan one order at a time, because a half-filed plan sails.
+
+The player reads lines. **The connection that sent the command also gets one frame named `port.plan`.**
+Nothing else sends it, and a query for it gets no frame. It answers one command, so of the usual keys of a
+header it has `schema`, `enabled` and the two clocks alone, and it goes by no number.
+
+| Key | Meaning |
+| --- | --- |
+| `act` | `"file"` or `"check"` |
+| `filed` | Whether the orders are on the plan now. All of them are, or none |
+| `refused_text` | Why the plan as a whole is refused, or null |
+| `refused_count` | How many of the orders are refused |
+| `orders` | A row for each order, in the order in which they were sent. `number` counts from 1, `typed_text` is what was sent, and `refused_text` is why this one is refused. `what` and `forecast` are those of a step in `port.fleet`. `id` is its number on the sailing plan once it is filed. Only a check has forecasts |
+| `act_kind` | `"spending"` when a buy is among them, else `"plain"` |
+| `most_minor` | The most that the buys with a price limit can pay, all together, or null when none has a limit. A `fill` counts as a full tank or locker. Each row has its own |
+| `unlimited_buy_count` | How many buys have no `max=`. They pay what the board asks, and are not in `most_minor` |
+| `rev` | The revision of the sailing plan |
+| `from` | The port where the first of these orders runs. Its keys are null for a ship in open space, or cleared for a place there |
+
+**A plan that spends takes a second press.** Send the check, show `most_text`, how many buys have no limit and
+the forecasts, and file on the second press. A plan that is `"plain"` can be filed at once. The fuel of a
+departure is bought by a buy, and a duty is in `port.passage`, so neither is in the total.
+
+**Send `rev=` and `from=` with every plan that a button files**, before the first order, with the `rev` and the
+`venue` of `from` that the check gave: `+ship/order file rev=4 from=ceres buy …; depart …`. The first refuses a
+plan that was filed already, or one made before somebody changed the plan. The second refuses one that was
+made for a port that the ship has left. Leave `from=` out when `venue` of `from` is null: she may dock at any
+port, so nobody can say where the first order runs.
 
 ## Who may use whose vehicles
 
@@ -1126,7 +1301,7 @@ that.
   Show "cannot be read". Every field that comes from the record is then null or absent, and nobody
   knows its value, so never show zero, "no" or "none". A field that comes from somewhere else still
   holds: in a row of `bay` the hull's name, port, right, condition and parts, and in `voyage` the
-  `passage`.
+  `passage`, the `legs` and `stopped_text`.
 
 Three places need a rule of their own:
 
@@ -1220,6 +1395,9 @@ as a second act while the first is being recorded. Where the table names no feed
 [The treasury](#the-treasury) has the flags of contracts, accounts, signatures, held money and what a
 creditor can do, [the vaults](#the-goods-in-the-vaults) those of a lot, and [the Co-op](#the-co-op) those of its
 desk.
+The flags of a ship, her crew and her sailing plan are [above](#a-ship-and-her-crew).
+`every_gate_of_a_sample_is_in_the_table` in `crates/tacsim/tests/domain_economy/port_feed_rules.rs` holds
+every flag in the samples to its command: each is in one table there, with the command or the test behind it.
 
 `recipes` is what the `works` and the `yard` of `facilities` make, under the same two keys. It is long
 and almost never changes, so ask for it once at each port. A recipe's `max_order_qty` is the most that
@@ -1889,6 +2067,10 @@ used to read out of them:
   `funded_qty` of [the order book](#the-order-book). `funded` is false when that is zero. `wanted_qty` is
   all that the buyer asks for, and null on an ask. `net_unit_minor` is what a unit is worth to the seller,
   as in the order book, and null on an ask.
+- **`ship`** is the ship that the player is aboard, whoever's she is, and then the one they act from. Her
+  `berth_state`, and `arrival_ic` and `is_held` of her `voyage`, are those of `port.fleet`
+  ([above](#a-ship-and-her-crew)). In free flight her `voyage` is still the passage that she left, with a
+  null `arrival_ic`, so read `berth_state` first.
 - **A passage** has other names, and two of its times are texts. `port.fleet` sends the same passage
   by the rules of this page:
 

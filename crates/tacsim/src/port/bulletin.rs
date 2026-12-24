@@ -866,6 +866,21 @@ fn published(w: &World) -> Cow<'_, MarketBulletinBoard> {
         .map_or_else(|| Cow::Owned(build_snapshot(w)), Cow::Borrowed)
 }
 
+/// **The goods in the daily bulletin's rows for `venue`**, by their code, with no price: which goods a
+/// port deals in, as anybody may read it (Q-53-10).
+pub(crate) fn goods_at(w: &World, venue: &str) -> Vec<SmolStr> {
+    let board = published(w);
+    let mut goods: Vec<SmolStr> = board
+        .entries
+        .iter()
+        .filter(|row| row.venue == venue)
+        .map(|row| row.good.clone())
+        .collect();
+    goods.sort();
+    goods.dedup();
+    goods
+}
+
 /// **`port`'s rows of the daily bulletin as text**, of one `good` when it is named: what
 /// `+market/list` and `+market/depth` show of a port from elsewhere (Q-53-10).
 pub(crate) fn board_lines(

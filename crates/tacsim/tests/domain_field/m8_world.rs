@@ -3240,6 +3240,7 @@ pub(crate) fn into_field_rig_kept(world: M8World) -> (crate::driving_rig::Rig, K
         commerce,
         fitted,
         launch,
+        announces: _,
     } = rig;
     (
         crate::driving_rig::Rig {
@@ -3294,6 +3295,7 @@ impl Kept {
                 commerce: self.commerce,
                 fitted: self.fitted,
                 launch: self.launch,
+                announces: field.announces,
             },
             deployment: self.deployment,
             pilot: self.pilot,

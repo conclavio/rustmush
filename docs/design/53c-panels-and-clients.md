@@ -295,12 +295,12 @@ The number after a function's name is its line.
 2. **A query holds a read context and no `Ctx`.** A function that takes `Ctx` only to read must first take
    `&impl Reads`. `read_held_in:2875` and `read_pool_in:2973` in `T/port_tick.rs` are the models.
 3. **Every gate has a row in one table.** A test of the unit runs the command behind each gate in the same world and
-   compares its refusal with the blocked text. The tables are those of `gate_table.rs`, `bay_gates.rs`,
-   `operations_gates.rs` and `people_gates.rs` in `crates/tacsim/tests/support/`, those of `port_feed_gates_jobs.rs`
-   and `port_feed_gates_finance.rs`, and `HELD_BY_A_TEST` in `port_feed_rules.rs`, the last three in
-   `crates/tacsim/tests/domain_economy/`. The last one names the test of a gate that has
-   one of its own, in any crate. `every_gate_of_a_sample_is_in_the_table` in `port_feed_rules.rs` reads them all: a
-   `can_` or `may_` key in a sample file must be in exactly one of them.
+   compares its refusal with the blocked text. The tables are `gate_table.rs`, `bay_gates.rs`,
+   `operations_gates.rs` and `people_gates.rs` in `crates/tacsim/tests/support/`, those of `port_feed_gates_jobs.rs`,
+   `port_feed_gates_finance.rs` and `port_feed_gates_ship.rs`, and `HELD_BY_A_TEST` in `port_feed_rules.rs`, all in
+   `crates/tacsim/tests/domain_economy/`. The last one names the test of a gate that has one of its own, in any crate.
+   `every_gate_of_a_sample_is_in_the_table` in `port_feed_rules.rs` reads them all: a `can_` or `may_` key in a sample
+   file must be in exactly one of them.
 
 Each unit also adds its rows to [the feed page](../interface/08-panel-feeds.md) and its objects to the sample files
 in `web/src/lib/fixtures/port/`. `port_feed_samples_match_the_live_frames` holds the files to a live frame. Test
@@ -337,7 +337,8 @@ what a login sends, a dozen feeds and 50 packs at the web's pace, with none refu
 **Test:** a new one in `crates/tacsim/tests/cost_lane.rs`, `a_pull_does_not_read_finished_business`: 5,000 finished
 contracts and orders, and a count of the records that each feed reads. It counts reads and not time.
 
-**As built.** The test pulls all seven port feeds, for a captain and for somebody with no business. Rig leases have an
+**As built.** The test pulls all seven port feeds and asks `port.passage` for a voyage, for a captain and for
+somebody with no business. Rig leases have an
 index by pilot too, debts one by party that has the finished ones last, and the register one of its rigs. Every section
 of later units is in the test too. The cost of a section that is null is not measured, so the test names those that
 are. Five are null for everybody there: `berth`, `simulator` and `simulator_history`, because
@@ -381,6 +382,40 @@ everybody aboard, as the lines of a voyage do today, and it gets `berth_state`, 
 **Test:** `domain_economy/orders.rs` for the plan, `domain_world/voyage.rs` for the passage, with a held clearance,
 a landing on a pad and a ship that leaves her lane, each read by the pilot and by a guest aboard.
 
+**Built, with these differences:**
+- A step has `port`, `venue` and `port_name` side by side, as the page has it for one port, and not under `at`.
+- `berth` of a row of `hulls` is now `berth_state`, one name in both feeds. `due_utc` of a step is now in `next_due`.
+- `seller` of a forecast is `vendor_name`, as `port.trade` calls the other side of an ask and of a bid. Its price has
+  the text beside it that the page asks for. A departure has no forecast: `port.passage` (CL.7) has what it would do.
+- Each gate has its text beside it. `posture` is null but for the ship that `+ship/posture` acts on.
+- `berth_arrears.ports` is now `berth_arrears.debts`, one row for each debt. A ship that comes back to a port has a
+  second debt there, and `+debts/pay` pays one at a time.
+- `held_text` is the line that the pilot is told. The cause itself goes to the log of staff, as before.
+- `+ship/plan` counted the trades after a departure at the counter on the board of the port she was leaving. It says
+  now that they run at the next one, as the forecast has it.
+- It also counted trades that the plan does not make: those of a step that takes all or nothing and comes out short,
+  and of one that buys too little fuel for the next departure. The step and its dry run ask one function now. Both end
+  at a step that would hold.
+- The forecast has the limit of the sky chart, 8 at once and then one in 2 seconds. Before a departure for a mining
+  site on another body, each buy plans the leg home for 31 days. Fifteen buys take about 35 ms in a release build.
+  `forecasts_from_utc` of the plan is null, or the second from which a reader who asked too often gets it again.
+- Nothing is forecast while a trade is at the counter, and `+ship/plan` says so. A sale is paid only when its
+  contract settles, and for a buy nobody can tell whether the goods are in the hold yet: the market learns it later.
+- A departure waits for `docking` while she is under way, and has its hour in `due_utc` as long as that is ahead.
+
+**The marks of these fields** (`T/panel_marks.rs`):
+- `launch_hold` in `voyage.rs`, where `launch_warned` takes her in: `port.fleet/hulls` and `port.trade/ship`. It writes
+  no record, so nothing else can tell. What ends a hold goes through `put_voyage`, which has its mark from CL.19b.
+  Staff who stand a held clearance down (`clear_cmd`) drop her from `launch_warned` themselves. The pilot can file
+  again before the port's next fire, and that clearance was shown as held until she left.
+- `put_orders`, which every edit and every step of a plan goes through: `port.fleet/hulls`, for its author alone, and
+  for everybody who may see her when the hour at which she leaves changes (CL.19b).
+- `set` in `T/posture/record.rs`: `port.fleet/hulls`, for whoever commands her.
+- `ObligationChanged` for a debt of a berth: `port.fleet/hulls`, for whoever may see her and read her debts.
+- None for a debt that grows by a day. The economy tells of a change of status and not of an amount, as with
+  `obligations` (CL.28a). None for `can_pay`: the mark of `port.finance/credit` is the same news. The page says both.
+- None for a forecast: the board moves with every trade of others. It is as old as the frame.
+
 ### 3.4 CL.7 — `port.passage`, and a plan filed whole
 
 **The query.** Parameters `to`, `via` and `throttle`. One destination for each request, with a limit of its own like
@@ -405,6 +440,29 @@ no query, because a draft does not fit in 256 bytes.
 **Test:** a new one in `domain_world/passage.rs`, `the_passage_query_agrees_with_the_departure`: for every
 destination, with a full, an empty and a short-fueled ship, `can_depart` is what `+ship/undock` then does. In
 `orders.rs`, a run of 16 with a bad last order leaves the plan as it was.
+
+**Built, with these differences:**
+- `via_options` stands in `destinations` of the header, a list of the ports that she can clear for. CL.34 needs that
+  list to hold no table of ports in a client, and no feed had it.
+- `can_depart` runs `prepare_departure` itself, which reads through `&impl Reads` now, down to
+  `depart_ineligible` in `mush-sim`. So the verdict is the departure up to its first write.
+- `home_leg_burn_t` is `home_leg`, an object with the leg at an empty and at a full hold.
+- `throttle_that_fits` counts what is aboard, and not a full tank.
+- The act is a verb, `+ship/order file`, with `+ship/order check` for the total before it. **The typed request is not
+  built.** It needs an arm of its own in `InvokeResult`, and the terminal matches that type without a wildcard in
+  `app.rs` and `market.rs`, which another lane held. Instead the connection that sent the verb gets the typed answer
+  as a pushed frame, `port.plan`. `draft_cmd` in `T/port/draft.rs` is where a request would call.
+- A plan is added behind the orders that stand on the sailing plan. `rev=` keeps it from being filed twice, and
+  `from=` from being filed for a ship that has left.
+- A whole plan is refused also for a `fill` with no departure behind it, and for a good that she has no place for.
+- An order that was filed after `+ship/undock` was shown at the port she was leaving, with a forecast from its board.
+  The port runs it at the next one. `+ship/orders`, `+ship/plan` and `port.fleet` say so now, and that it waits until
+  she docks. After a clearance for a place in open space nobody can name that port.
+- The story of the query is in `domain_world/voyage_passage_feed.rs`, a part of `voyage.rs`, whose departures it repeats.
+
+**No mark for `panel.changed`:** a passage is as old as the frame, as the sky and the hold move under it. So the
+`revisions` in its header are empty, and the page says when to ask again. What a filed plan changes goes through
+`put_orders`, which CL.21 names.
 
 ### 3.5 CL.22 — the bay (`port.industry`, `bay`)
 
@@ -456,7 +514,7 @@ the table above in this:
   before anything moves when its slot is taken. So the flags can say so.
 - The change of a hull is told to one who works on her by a grant over that hull alone only for their own orders. Org's
   registry answers for nobody but its caller.
-- **Still to do:** `refit[]` in `port.fleet` `hulls`, which waits for CL.21, and there `damage_summary` becomes
+- **Still to do:** `refit[]` in `port.fleet` `hulls`, beside the fields of CL.21, and there `damage_summary` becomes
   `structure_damage`, as it is called here.
 
 ### 3.6 CL.23 — works, the core shop, the end-user register
@@ -575,8 +633,7 @@ typed rows, 32 at most.
 **Test:** `domain_world/passengers.rs`; `crew_custody.rs`, `crew_treatment.rs` and `mw13_ship_mind.rs` in
 `domain_field/`.
 
-**As built, without the `hulls` row, which waits for CL.21.** The checks behind that row are split out already:
-`mind_state`, `seal_open`, `claim_open` and `unseal_open` in `T/port/ship_mind.rs`. The rules for a client are in
+**As built.** The rules for a client are in
 [the feed page](../interface/08-panel-feeds.md#a-ship-and-her-crew). They differ from the table above in this:
 
 - **The fields of `passengers` were there before this unit.** `payment_settled` is called `paid`, and it is false for a
@@ -595,6 +652,13 @@ typed rows, 32 at most.
 - **The hint of `passengers` has two sources:** the booking's own record, and the contract that holds and pays the fare.
   The second is an observer of the economy. Add one to `domain_econ_observers` in `T/composition/mod.rs`: the server
   takes that list whole.
+- **`mind` goes to whoever `+ship/mind` answers,** and is null in the row of every other ship and for a captive. An
+  `unfit` mind has no `license_id`, because the command prints none.
+- **A mind's state changes in the ship's epoch record and in the claim book,** some seconds after the command. The mark
+  of `hulls` listens to both: `minds_written` in `T/panel_marks.rs` reads the key of the epoch, and asks the IC host
+  which units the claims are on. It goes to whoever `command_refusal` does not refuse, as `mind` does. `port.trade`
+  tells nothing of a mind, so its `ship` is not counted. Not told: that a mind no longer fits. No record says it until
+  the port has asked to close its claim, some seconds later.
 
 ### 3.9 CL.26 — `port.operations`, and the quarry's frames
 
@@ -1384,6 +1448,23 @@ their own ship under way.
 **Test:** `domain_world/voyage.rs`: a captain with no seat on the bridge, a ship that is stopped, and a passenger, who
 reads none of it.
 
+**As built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#a-ship-and-her-crew).
+
+- **A leg that is done has no `due_ic`.** When a picket holds her, the whole journey moves back, the legs behind her too,
+  so the record no longer says when she passed them. So the card of CL.53 shows a time for the legs ahead and a mark for
+  the others.
+- **`stopped_text` is the reason alone.** The rest of the anomaly is commands, and the error that can stand in it in
+  brackets names objects and commands of staff. How to recover the cargo is for `port.finance/vaults` to say (CL.48a).
+- **A ship that was towed or placed at a port has neither,** though the record of the stopped journey stays.
+- **`hulls` and `port.trade/ship` are counted at every stop and start** outside a waypoint and an arrival. The space
+  tick told of a fight that disabled her or let her go. `passage_changes`, a new hook of `mush-sim`, tells of the rest:
+  a journey that the clock stopped, a divert, and staff who place her or take her away. It is asked before the change, so
+  the gallery of the berth that she leaves is told as well as that of the berth where she comes to lie, and so are the
+  officers of an organization to whom she is lost or comes back by it. Not told: that a picket holds her, because her
+  arrival then moves with every tick and nothing in the row says that she is held. Nor that staff wake or stand down the
+  whole domain she is bound for (`write_journey_promotion` in `crates/mush-sim/src/tick.rs`), which holds and lets go of a
+  ship the same way.
+
 ### 3.22 CL.51 — one letter (`mail`)
 
 The query `mail.list` takes a `message_id` and then sends `message` {`id`, `from`, `to[]`, `sent_utc`, `subject`,
@@ -1455,6 +1536,7 @@ changed for this reader.
 | `port.finance/approvals` | `put_approval:1895` in `crates/mush-economy/src/api.rs`. It needs an event of its own | who may decide |
 | `port.finance/coop`; `port.operations/license` | `put_enrolment:2700`, `put_licence:2730` in `T/store.rs` | the pilot; the holder |
 | `port.fleet/hulls`, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
+| `port.fleet/hulls`, for her posture and her berth debts | `set` in `T/posture/record.rs`; `ObligationChanged` | whoever commands her; whoever may read her debts |
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
 | `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the works' own look at an order's state and escrow (`step` in `T/port/works.rs`); the counter's own writes; `ActionStateChanged` for the offers of cores | as each row's reader |
@@ -1473,7 +1555,8 @@ changed for this reader.
 | `port.finance/assets` | `AssetTitleChanged`, which `emit_post_events:4202` in `crates/mush-economy/src/api.rs` sends for every change of an asset, a theft report too. It says neither which change nor to whom the thing was assigned before, so it gets both. `set_asset_frozen:1154` there sends nothing today, and needs it too | those who act for the owner, whoever it is or was assigned to, and the officers who may see it, each only when their own row reads differently after the write. A covert theft report changes nothing that the assignee reads, neither when it is filed nor when it is lifted, so they get no hint |
 | `port.finance/vaults` | `create_vault:1134`, `set_vault_status:1257`, `rehome_vault:1286` in `crates/mush-economy/src/api.rs`. They need an event of their own | who may view the vault |
 | `port.network/relay_foundry` | `save` in `T/relay_foundry.rs`; `ActionStateChanged` for its book | each player whose own pair reads differently after the write. For the book, the officials who stand there, and the owner of the pair that was claimed. Somebody who only stands at a mount gets none |
-| `port.fleet/hulls`, for a voyage that stops | the two calls in `T/space/tick.rs:4452` and `:4580` | whoever may see the hull. The owner of her vaults gets one for `port.finance/vaults` too |
+| `port.fleet/hulls`, for her mind | `ActionStateChanged` for the ship's epoch and for the claims of the Roll | whoever commands her and is not held captive |
+| `port.fleet/hulls` and `port.trade/ship`, for a voyage that stops or goes on | the calls in `T/space/tick.rs` after `fail_carrier_journey` and `resume_carrier_journey`; `passage_changes` in `T/composition/sim_routes.rs` | whoever may see the hull, before or after. `port.trade/berth` for those in the gallery that she leaves or comes to. The owner of her vaults gets one for `port.finance/vaults` too |
 
 `ActionStateChanged` already carries the keys of the records that changed (`crates/mush-core/src/module.rs:1021`), so
 a module can tell whose they are. **Goods are the exception.** Their key is a hash of the place and the good

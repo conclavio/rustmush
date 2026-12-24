@@ -20,7 +20,7 @@
 
 mod captives;
 mod crew_status;
-mod hulls;
+pub(crate) mod hulls;
 mod passengers;
 mod unit_grants;
 
@@ -34,13 +34,13 @@ use serde_json::{Value, json};
 
 use self::captives::build_captives_section;
 use self::crew_status::build_crew_status_section;
-use self::hulls::{build_hulls_section, hulls_in_view};
+use self::hulls::{ForecastLimiter, build_hulls_section, hulls_in_view};
 pub(crate) use self::passengers::FareObserver;
 use self::passengers::build_passengers_json;
 use self::unit_grants::build_unit_grants_section;
 use crate::field::crew::CrewRecord;
 use crate::port::owned;
-use crate::port::ship::Sails;
+use crate::port::ship::{Sails, no_charter};
 use crate::port_feed_wire::{
     Sections, decode_closed_params, disabled_frame, enabled_store, object_id, open_port_frame,
     panel_reply,
@@ -129,6 +129,7 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
     reg.state(counted);
     passengers::register(reg);
     drop(reg.panel_feed(PORT_FLEET_FEED)?);
+    reg.state(ForecastLimiter::default());
     reg.query_handler(PORT_FLEET_FEED, Arc::new(PortFleetQuery))?;
     Ok(())
 }
@@ -205,6 +206,12 @@ fn build_port_fleet_frame(
             && !owned::dark_hulls_of(w, actor).contains(&hull)
     });
     frame.put("hull_refused_text", json!(refused.then_some(NO_SUCH_HULL)));
+    // Nobody who commands a ship has none, so only the others look for one.
+    let shipless = commanded.is_none()
+        && hulls_in_view(w, &sails, active, None).is_empty()
+        && owned::dark_hulls_of(w, actor).is_empty();
+    let no_ship = shipless.then(|| no_charter(w, actor).to_string());
+    frame.put("no_ship_text", json!(no_ship));
 
     frame.section("hulls", || {
         let completed = params.include_completed_orders.unwrap_or(false);
@@ -322,6 +329,43 @@ mod tests {
             .collect()
     }
 
+    /// **A change of the mind aboard is told to the one whom `+ship/mind` answers**, and not to staff,
+    /// who may see her. While her captain is somebody's captive the command refuses them, and they are
+    /// told nothing.
+    #[test]
+    fn the_mind_aboard_is_told_to_whoever_the_command_answers() -> TestResult {
+        let mut tw = wired_world();
+        let people = ["Captain", "Captor", "Clerk"].map(|name| tw.spawn_player(name));
+        let [captain, captor, clerk] = people;
+        let staff = tw.world_mut().get_mut(clerk).ok_or("a player")?;
+        staff.powers.insert(mush_core::Powers::SIM_ADMIN);
+        let hull = yard_ship(&mut tw, 1, "Quiet Finch", PrincipalId::Object(captain))?;
+        let captors = yard_ship(&mut tw, 2, "Grey Tern", PrincipalId::Object(captor))?;
+        // Her epoch record, where the claim that was asked for stands, is written.
+        let epochs = handles_mut(&mut tw)?.families.epochs.clone();
+        let event = mush_core::WorldEvent::ActionStateChanged {
+            owner: epochs.owner().clone(),
+            family: epochs.descriptor().id().clone(),
+            keys: vec![crate::port::epoch::EpochKey(hull).key_text().into()],
+        };
+        let numbers_after = |tw: &mut mush_testkit::TestWorld| {
+            let (mut out, mut fx) = (mush_core::Outbox::new(), mush_core::Effects::new());
+            tw.engine_mut().emit_world_event(&event, &mut out, &mut fx);
+            let number =
+                |who| mush_core::panel_changes::revision(tw.world(), who, "port.fleet/hulls");
+            people.map(number)
+        };
+        check_eq!(numbers_after(&mut tw), [1, 0, 0]);
+        let taken = CrewLocation::Captured {
+            carrier: captors,
+            captor,
+            since_ic: 0,
+        };
+        crew::hold_for_tests(tw.world_mut(), crew_record(captain, taken));
+        check_eq!(numbers_after(&mut tw), [1, 0, 0]);
+        Ok(())
+    }
+
     /// **B-504, B-509**: a captive keeps the ships that are theirs and sees nothing of the captor's.
     /// Each `can_*` is false with the line that its command answers, and extraction opens at the
     /// moment the frame names.
@@ -379,6 +423,33 @@ mod tests {
                 &row["undock_blocked_text"],
                 "+ship/undock stickney",
             ),
+            (&row["can_board"], &row["board_blocked_text"], "+ship/board"),
+            (&row["can_leave"], &row["leave_blocked_text"], "+ship/leave"),
+            (
+                &row["may_set_posture"],
+                &row["set_posture_blocked_text"],
+                "+ship/posture hold",
+            ),
+            (
+                &row["orders_plan"]["can_pause"],
+                &row["orders_plan"]["pause_blocked_text"],
+                "+ship/order pause",
+            ),
+            (
+                &row["orders_plan"]["can_resume"],
+                &row["orders_plan"]["resume_blocked_text"],
+                "+ship/order resume",
+            ),
+            (
+                &row["can_seal"],
+                &row["seal_blocked_text"],
+                "+ship/mind filed:1 go",
+            ),
+            (
+                &row["can_unseal"],
+                &row["unseal_blocked_text"],
+                "+ship/mind off go",
+            ),
             (
                 &status["can_extract"],
                 &status["extract_blocked_text"],
@@ -391,6 +462,9 @@ mod tests {
             check!(answer.contains(text), "{line}: {answer}, not {text}");
         }
         check!(said(&mut tw, alice, "+ship").contains("Salt Moth"));
+        // Nor does a captive read of the mind aboard, as the command has it.
+        check!(free["hulls"]["rows"][1]["mind"].is_object());
+        check_eq!(row["mind"], Value::Null);
 
         // Past the bound it opens, and once asked for it is on its way.
         crew::hold_for_tests(tw.world_mut(), crew_record(alice, taken(now - bound)));
@@ -424,10 +498,12 @@ mod tests {
     }
 
     /// **B-557**: the sample of what the other two fleet samples have no example of: a plan that is
-    /// held, with a step of each kind, and a crew member who is not at liberty.
+    /// held, with a step of each kind, a crew member who is not at liberty, and a mind on its way aboard.
     #[test]
     fn the_held_sample_matches_the_live_frame() -> TestResult {
         use crate::field::crew::Extraction;
+        use crate::port::epoch::{EpochKey, ShipEpochRecord};
+        use crate::surface::excursion::ClaimCursor;
 
         let mut tw = wired_world();
         port_map_at_ceres(&mut tw)?;
@@ -588,6 +664,15 @@ mod tests {
         let mut index = passenger::store::BookingIndex::default();
         index.current.insert(npc.0, 12);
         test_rig::commit(&mut tw, &families.passenger_index, &0, index)?;
+        let mut epochs = ShipEpochRecord::fresh(hull);
+        epochs.claim = Some(Box::new(ClaimCursor::Opening {
+            operator: alice,
+            licence: 7,
+            org: None,
+            launch_ic: 400,
+            tries: 0,
+        }));
+        test_rig::commit(&mut tw, &families.epochs, &EpochKey(hull), epochs)?;
         let args = json!({ "include_completed_passengers": true });
         let frame = test_rig::pull(&mut tw, alice, PORT_FLEET_FEED, args).ok_or("answers")?;
         check_eq!(name_faults(&frame), Vec::<String>::new());
@@ -599,7 +684,8 @@ mod tests {
             "port_fleet_held.json",
             &frame,
             &[
-                "/hulls/rows/0/berth_arrears/ports",
+                "/hulls/rows/0/berth_arrears/debts",
+                "/hulls/rows/0/mind/license_id",
                 "/hulls/rows/0/orders_plan/hold",
                 "/hulls/rows/0/orders_plan/recent_log/rows",
                 "/crew_status/location",
