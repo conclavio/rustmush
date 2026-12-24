@@ -4330,16 +4330,33 @@ fn finish(
             // which performs zero world mutation). **This is the last fallible act
             // of a post** (08c §12): `install_commit` below cannot fail.
             run_custody_effects(ctx, &prepared, providers)?;
+            let thefts = thefts_changed(ctx.w, &commit.asset_docs);
             let txid = install_commit(ctx, commit);
             // Invariant 9 / R-R1: the "posted" confirmation must never outrun the
             // durable ack — strict so a dropped write suppresses it entirely.
             ctx.gate_on_durable_ack_strict();
             // E4c §6.1 item 3: the compact events, **post-commit**. Nothing fallible
             // remains, so an observer can never see a state that still rolls back.
-            emit_post_events(ctx, txid);
+            emit_post_events(ctx, txid, &thefts);
             Ok(PostOutcome::Posted(txid))
         }
     }
+}
+
+/// The assets on which `after` files or lifts a theft report. Read before the post is installed.
+fn thefts_changed(w: &World, after: &[EconomicAsset]) -> Vec<ObjId> {
+    let Some(store) = w.module_state::<EconomyStore>() else {
+        return Vec::new();
+    };
+    let reported = |object| {
+        let before = store.snapshot().asset(object);
+        before.is_some_and(|asset| asset.stolen.is_some())
+    };
+    after
+        .iter()
+        .filter(|asset| asset.stolen.is_some() != reported(asset.object))
+        .map(|asset| asset.object)
+        .collect()
 }
 
 /// Announce what one committed transaction did (E4c, §6.1 item 3) — **ids and kinds
@@ -4349,7 +4366,9 @@ fn finish(
 /// only ever describe something the journal has: the reservation ids come from the
 /// hold effects, the title ids from the asset effects, and no amount, party, memo or
 /// `cause` string is carried anywhere.
-fn emit_post_events(ctx: &mut Ctx<'_>, txid: TransactionId) {
+///
+/// `thefts` are the assets whose theft report it filed or lifted ([`thefts_changed`]).
+fn emit_post_events(ctx: &mut Ctx<'_>, txid: TransactionId, thefts: &[ObjId]) {
     let events: Vec<crate::record::EconomicEvent> = {
         let Some(store) = ctx.w.module_state::<EconomyStore>() else {
             return;
@@ -4371,6 +4390,7 @@ fn emit_post_events(ctx: &mut Ctx<'_>, txid: TransactionId) {
             v.push(crate::record::EconomicEvent::AssetTitleChanged {
                 object: e.object,
                 kind: e.kind,
+                theft: thefts.contains(&e.object),
                 revision: e.post.revision,
             });
         }

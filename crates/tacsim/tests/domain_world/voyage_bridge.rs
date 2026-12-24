@@ -579,30 +579,40 @@ fn sf1_a_covert_theft_report_sends_the_crew_no_frame() {
     }
 }
 
-/// **A theft report on the fleet ship takes her from her commander, so they are told.** Her command
-/// comes by assignment and stops while a report stands; the release gives it back.
+/// **A theft report on the fleet ship takes her from her commander, so they alone are told.** Her
+/// command comes by assignment and stops while a report stands; the release gives it back. A mate
+/// aboard hears of neither, and nobody hears of a lien, which leaves the command where it was.
 #[test]
 fn sf1_a_theft_report_on_the_fleet_ship_tells_her_commander() {
     let mut rig = stocked_with(Roster::default());
     let officer = rig.tw.spawn_player("Officer");
+    let mate = rig.tw.spawn_player("Mate");
     let hull = tacsim::relay_mobile::fleet_hull(rig.tw.world()).expect("the fleet ship");
     let airlock = tacsim::port::ship::hull_view(rig.tw.world(), hull)
         .and_then(|view| view.airlock())
         .expect("her airlock");
     teleport(&mut rig.tw, officer, airlock);
+    teleport(&mut rig.tw, mate, airlock);
+    let assign = format!("@asset/assign #{}=#{} Command", hull.0, officer.0);
+    let _ = rig.tw.run(GOD, &assign);
     let (command, none) = (serde_json::json!("command"), serde_json::Value::Null);
-    for (line, seat) in [
-        (
-            format!("assign #{}=#{} Command", hull.0, officer.0),
-            &command,
-        ),
-        (format!("stolen #{}=public gone", hull.0), &none),
-        (format!("release #{}=1", hull.0), &command),
+    for (line, claims, seat) in [
+        ("stolen #{}=covert gone", 1, Some(&none)),
+        ("release #{}=1", 0, Some(&command)),
+        ("lien #{}=#1 100 tacsim.credit", 1, None),
+        ("release #{}=1", 0, None),
     ] {
-        let events = rig.tw.run(GOD, &format!("@asset/{line}"));
+        let line = format!("@asset/{}", line.replace("{}", &hull.0.to_string()));
+        let events = rig.tw.run(GOD, &line);
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let asset = economy.and_then(|economy| economy.snapshot().asset(hull));
+        let asset = asset.expect("a title");
+        assert_eq!(asset.encumbrances.len(), claims, "{line}: {events:?}");
         let frame = last_cockpit_frame(&events, officer);
         let told = frame.map(|frame| frame["bridge"]["seat"].clone());
-        assert_eq!(told.as_ref(), Some(seat), "{line}: {events:?}");
+        assert_eq!(told.as_ref(), seat, "{line}: {events:?}");
+        let heard = events.iter().any(|(to, _)| *to == Audience::Actor(mate));
+        assert!(!heard, "{line}: {events:?}");
     }
 }
 

@@ -1499,7 +1499,7 @@ pub enum EconomicEvent {
     HoldChanged { id: HoldId, status: HoldStatus },
     ContractChanged { id: ContractId, state: ContractState },
     ObligationChanged { id: ObligationId, status: ObligationStatus },
-    AssetTitleChanged { object: ObjId, kind: AssetEffectKind, revision: u64 },
+    AssetTitleChanged { object: ObjId, kind: AssetEffectKind, theft: bool, revision: u64 },
     WorkOrderChanged { id: WorkOrderId, state: WorkOrderState },
 }
 ```

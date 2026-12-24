@@ -1395,6 +1395,9 @@ pub enum EconomicEvent {
         object: ObjId,
         /// What kind of change: an observer that tells others of it must know whether they may hear.
         kind: AssetEffectKind,
+        /// Whether the transaction filed or lifted a theft report on it: a claim that is released
+        /// may be that report's or a lien's, and `kind` is the same for both.
+        theft: bool,
         /// Its new revision.
         revision: u64,
     },
