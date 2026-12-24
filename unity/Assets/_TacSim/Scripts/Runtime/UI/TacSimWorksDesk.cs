@@ -241,6 +241,9 @@ namespace TacSim.UI
             return group;
         }
 
+        /// <summary>An organization as the command takes it. The player types a name or a number, with or without the prefix.</summary>
+        private static string PrincipalOf(string organization) => organization.StartsWith("org:", StringComparison.Ordinal) ? organization : $"org:{organization}";
+
         private static TacSimBayLine Book(JsonNode quote, string recipe, string named, string front, JsonNode facility, string organization)
         {
             string fee = Price(quote, "fee"), booking = Price(quote, "booking_fee"), days = IcTime(Number(quote, "ic_days"), "day");
@@ -248,7 +251,7 @@ namespace TacSim.UI
             string runs = front == "works" && Number(quote, "quantity") != 1 ? $" {Said(quote, "quantity")}" : string.Empty;
             string whom = organization.Length == 0 ? string.Empty : $" for {organization}";
             string names = Deed($"Book {named}{whom}", $": a booking fee of {booking} now and a fee of {fee} when the work starts, in {days}", gate);
-            string command = $"+{front}/order {recipe}{runs}{(organization.Length == 0 ? string.Empty : $"={organization}")}";
+            string command = $"+{front}/order {recipe}{runs}{(organization.Length == 0 ? string.Empty : $"={PrincipalOf(organization)}")}";
             return Line($"Fee {fee}, booking fee {booking}, {days}, {Said(quote, "work_units")} units of work", false, Act("Book", names, command, gate));
         }
 

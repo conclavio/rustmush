@@ -1337,7 +1337,71 @@
     "It takes 100 of metal ore, run-of-mine.",
     "Each run makes 4 of metal concentrate.",
     "Fee 882.00cr, booking fee 847.00cr, 1 IC day, 20 units of work",
-    "  Book metals x10 for Meridiani: a booking fee of 847.00cr now and a fee of 882.00cr when the work starts, in 1 IC day -> +works/order metals 10=Meridiani"
+    "  Book metals x10 for Meridiani: a booking fee of 847.00cr now and a fee of 882.00cr when the work starts, in 1 IC day -> +works/order metals 10=org:Meridiani"
+   ]
+  },
+  {
+   "name": "an organization with its prefix",
+   "desk": "quote",
+   "sample": null,
+   "organization": "org:Meridiani",
+   "frame": {
+    "facilities": {
+     "works": {
+      "front": "works",
+      "name": "Maintenance Spine",
+      "is_heavy_yard": false,
+      "max_slots": 2,
+      "free_slots": 1,
+      "booking_fee_minor": 84700,
+      "booking_fee_text": "847.00cr",
+      "may_order": true,
+      "order_blocked_text": null
+     }
+    },
+    "recipes": {
+     "works": {
+      "rows": [
+       {
+        "recipe": "metals",
+        "outputs": [
+         {
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "units": 4
+         }
+        ],
+        "fund": null,
+        "quote_blocked_text": null,
+        "quote": {
+         "quantity": 10,
+         "bill": [
+          {
+           "good": "metal_ore",
+           "good_label": "metal ore, run-of-mine",
+           "units": 100
+          }
+         ],
+         "work_units": 20,
+         "ic_days": 1,
+         "fee_minor": 88200,
+         "fee_text": "882.00cr",
+         "booking_fee_minor": 84700,
+         "booking_fee_text": "847.00cr"
+        }
+       }
+      ],
+      "total": 1,
+      "truncated": false
+     }
+    }
+   },
+   "words": [
+    "== What an order takes: metals x10",
+    "It takes 100 of metal ore, run-of-mine.",
+    "Each run makes 4 of metal concentrate.",
+    "Fee 882.00cr, booking fee 847.00cr, 1 IC day, 20 units of work",
+    "  Book metals x10 for org:Meridiani: a booking fee of 847.00cr now and a fee of 882.00cr when the work starts, in 1 IC day -> +works/order metals 10=org:Meridiani"
    ]
   },
   {

@@ -207,5 +207,5 @@ fn a_recipe_shows_what_so_many_runs_take_and_books_them() {
     // For an organization the player writes its name.
     server.pass(ANSWERED);
     server.press(b"jjjj\r");
-    assert_eq!(server.app.input_text(), "+works/order fittings 3=");
+    assert_eq!(server.app.input_text(), "+works/order fittings 3=org:");
 }

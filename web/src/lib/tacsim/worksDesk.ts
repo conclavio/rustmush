@@ -200,6 +200,9 @@ export function quoteDesk(row: Row | null, front: Front, facility: unknown, orga
   return { title: title(named), lines: [...lines, ...fund(row, recipe)] };
 }
 
+/** An organization as the command takes it. The player types a name or a number, with or without the prefix. */
+const principalOf = (organization: string): string => (organization.startsWith("org:") ? organization : `org:${organization}`);
+
 function book(quote: Row, recipe: string, named: string, front: Front, facility: Row, organization: string): BayLine {
   const [fee, booking] = [price(quote, "fee", false), price(quote, "booking_fee", false)];
   const days = icTime(quote["ic_days"], "day");
@@ -207,7 +210,7 @@ function book(quote: Row, recipe: string, named: string, front: Front, facility:
   const runs = front === "works" && quote["quantity"] !== 1 ? ` ${said(quote["quantity"])}` : "";
   const whom = organization === "" ? "" : ` for ${organization}`;
   const names = deed(`Book ${named}${whom}`, `: a booking fee of ${booking} now and a fee of ${fee} when the work starts, in ${days}`, gate);
-  const command = `+${front}/order ${recipe}${runs}${organization === "" ? "" : `=${organization}`}`;
+  const command = `+${front}/order ${recipe}${runs}${organization === "" ? "" : `=${principalOf(organization)}`}`;
   const text = `Fee ${fee}, booking fee ${booking}, ${days}, ${said(quote["work_units"])} units of work`;
   return line(text, false, act("Book", names, command, gate));
 }

@@ -169,6 +169,39 @@ async fn a_buyer_short_of_credit_is_told_so() {
     }
 }
 
+/// **The order that the three clients book for an organization is taken as they send it** (doc 53 unit
+/// CL.36): the command stands in the fixture that holds their desks together, with the organization's name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_order_for_an_organization_is_taken_as_the_clients_send_it() {
+    let words = include_str!("../../../../web/src/lib/fixtures/works_desk_words.json");
+    let sent = words.split(" -> ").find_map(|rest| {
+        let command = rest.split('"').next()?;
+        (command.starts_with("+works/order ") && command.contains('=')).then_some(command)
+    });
+    let sent = sent.expect("an order for an organization");
+    let (_, whose) = sent.split_once('=').expect("an organization");
+    let whose = whose.trim_start_matches("org:");
+
+    let mut rig = stocked();
+    crate::in10_pools::settle(&mut rig, 40);
+    let (captain, _) = buyer(&mut rig, "Quill", 1);
+    for line in [
+        format!("@org/create {whose}"),
+        format!("@org/grant #{}={whose} economy.account.post", captain.0),
+    ] {
+        let _ = run(&mut rig.tw, GOD, &line);
+    }
+    let id = booked(&run(&mut rig.tw, captain, sent));
+    crate::in10_pools::settle(&mut rig, 2);
+    let order = order_agrees(&mut rig, captain, id);
+    assert_eq!(order["beneficiary"]["kind"], "organization", "{order}");
+    let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+    let mut orgs = orgs.expect("the org store").state().orgs();
+    let org = orgs.find(|org| org.name.as_str() == whose);
+    let org = org.expect("the organization").id;
+    assert_eq!(order["beneficiary"]["id"], org.0, "{order}");
+}
+
 /// **A change of an order is told to those who read its row** (doc 53c §4): the one who booked it and
 /// one who acts for the organization that it is for, and nobody else, not even staff. It is told
 /// what no write of the contract says too: that bought goods have come, and that the work has begun.

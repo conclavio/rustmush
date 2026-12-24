@@ -112,7 +112,7 @@ pub const WORKS_HELP: &str = concat!(
     "+works                               the works here: what it makes, its slots, your orders.\n",
     "+works/quote <recipe> [qty]          the bill, the days, the fee and the booking fee; nothing is held.\n",
     "+works/order <recipe> [qty][=<org>]  book it: an escrow and the booking fee (one slot-day, forfeit on a cancel).\n",
-    "                                     =<org> books it for an organization you act for.\n",
+    "                                     =org:<name> books it for an organization you act for.\n",
     "+works/deliver <order>=<good> <qty>  move bill goods from your docked hold into the escrow (a part as its lots);\n",
     "                                     pass comma-separated items or `=all` to deliver every held shortfall at once.\n",
     "                                     the order starts when the bill is covered.\n",
@@ -129,7 +129,7 @@ pub const YARD_HELP: &str = concat!(
     "+yard                               the yard here: the hulls it builds, its slots, your orders.\n",
     "+yard/quote <recipe>                the bill (the hull's parts included), the days, the fee and the booking fee.\n",
     "+yard/order <recipe>[=<org>]        book one hull: an escrow and the booking fee (one slot-day, forfeit on a\n",
-    "                                    cancel). =<org> books her for an organization you act for.\n",
+    "                                    cancel). =org:<name> books her for an organization you act for.\n",
     "+yard/deliver <order>=<good> <qty>  move bill goods from your docked hold into the escrow (a part as its lots);\n",
     "                                    pass comma-separated items or `=all` to deliver every held shortfall at once.\n",
     "                                    the work starts when the bill is covered.\n",
@@ -144,6 +144,7 @@ pub const YARD_HELP: &str = concat!(
     "+yard/fund <recipe>=<org>           at Stickney's yard only: an officer who may spend the organization's treasury\n",
     "                                    orders a hull for it. Its yard agent is funded with the price and buys the\n",
     "                                    bill here; she is handed over docked here, titled to the organization.\n",
+    "                                    It is named as org:<name>.\n",
     "A yard builds one hull an order. Asked for a hull it does not build, it names the port whose yard does."
 );
 /// The switches.

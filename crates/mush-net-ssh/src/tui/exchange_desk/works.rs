@@ -191,7 +191,7 @@ fn takes<'a>(
         act: RowAct::Fill {
             gate: Gate::of(facility, "may_order"),
             act: "Write the order",
-            line: format!("+{front}/order {recipe}{runs}="),
+            line: format!("+{front}/order {recipe}{runs}=org:"),
         },
         detail: Box::new(Vec::new),
     }));
@@ -581,7 +581,9 @@ fn book(
     let (whom, on) = if organization.is_empty() {
         (String::new(), String::new())
     } else {
-        (format!(" for {organization}"), format!("={organization}"))
+        // The command takes the prefix. The player types a name or a number, with or without it.
+        let name = organization.strip_prefix("org:").unwrap_or(organization);
+        (format!(" for {organization}"), format!("=org:{name}"))
     };
     let figures = format!(
         ": a booking fee of {booking} now and a fee of {fee} when the work starts, in {days}"
