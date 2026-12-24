@@ -118,7 +118,7 @@ fn config() -> WorldgenConfig {
 
 /// The town with the atlas, the content module, jobs, canon, the NPC host and the
 /// worldgen module on `llm`; the block is on the shelf too.
-fn town_with_block(llm: &Arc<LlmService>, nb_pack: Pack) -> TestWorld {
+fn town_with_block(llm: &Arc<LlmService>, nb_pack: Pack, config: WorldgenConfig) -> TestWorld {
     let mut appliers = Appliers::new();
     mush_atlas::register_appliers(&mut appliers).expect("atlas appliers");
     mush_npc::content::register_appliers(&mut appliers).expect("npc appliers");
@@ -139,7 +139,7 @@ fn town_with_block(llm: &Arc<LlmService>, nb_pack: Pack) -> TestWorld {
                 .with_appliers(appliers)
                 .with_boot_packs(vec![region(), nb_pack]),
         ),
-        Box::new(WorldgenModule::with_config(Arc::clone(llm), config())),
+        Box::new(WorldgenModule::with_config(Arc::clone(llm), config)),
     ];
     TestWorld::with_modules(modules)
 }
@@ -151,7 +151,7 @@ fn rig() -> (TestWorld, Arc<MockProvider>, Arc<LlmService>) {
 fn rig_with_block(nb_pack: Pack) -> (TestWorld, Arc<MockProvider>, Arc<LlmService>) {
     let mock = Arc::new(MockProvider::new("openrouter"));
     let llm = service(&mock);
-    let tw = town_with_block(&llm, nb_pack);
+    let tw = town_with_block(&llm, nb_pack, config());
     (tw, mock, llm)
 }
 
@@ -2191,12 +2191,14 @@ async fn a_refused_command_leaves_memory_and_documents_alike() {
 /// being planned, where nobody planned it, and was gone after a restart.
 #[test]
 fn a_place_that_cannot_be_planned_holds_nothing() {
-    let (mut tw, _mock, _llm) = rig();
+    let llm = service(&Arc::new(MockProvider::new("openrouter")));
+    let broke = WorldgenConfig {
+        plan_cost_cap_usd: 0.0,
+        plan_cost_target_usd: 0.0,
+        ..config()
+    };
+    let mut tw = town_with_block(&llm, block(), broke);
     let rae = green_player(&mut tw, "Rae");
-    let wg = tw
-        .world_mut()
-        .module_state_mut::<mush_worldgen::WorldgenState>();
-    wg.expect("wg").plan.cap_usd = 0.0;
     written(&mut tw);
     let answer = sys_to(&step(&mut tw, rae, "+build/place park=A park.").0, rae);
     assert!(answer.contains("has spent its cap"), "{answer}");
