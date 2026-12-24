@@ -1262,20 +1262,28 @@ feeds on all three clients, and each of these holds on all three where no client
 - `scenes`, `intel` and `tactics.contacts` have no sections and no header. The request layers of the web and Unity
   learned to carry such a feed whole, and take what the server pushes of `scenes`. The terminal asks for `scenes` and
   `intel` through its older store, which counts no seconds: a lost answer there reads "(loading... r asks again)".
-- `scenes` gives staff who are in no scene the one of the room where they stand, because they can end it. Nothing of it
-  is pushed to them. So the web and Unity ask after each act on it, and Unity and the terminal when the room shows
-  another scene, or none.
+- `scenes` gives staff who are in no scene the one of the room where they stand, because they can end it. The server
+  pushes each change to them too. Nobody tells them when they walk in or out, so Unity and the terminal ask when the
+  room shows another scene, or none.
 - A scene that is over stays to be read until another begins, with who agreed to its end. Nothing can be done in it. No
-  answer has it, so it is gone after a new login.
+  answer has it, so it is gone after a new login, and staff who were not in it or in its room at the end read it with
+  `+scene`.
+- The facilitator has no Leave button, because the server refuses it to them: they end the scene.
 - The feed calls a port's fine a `charge`, as it calls a transit duty. So the World window has a button for each fine
   and each charge that the player owes and that does not repeat. What an organization owes stays in the treasury
   (desk 52). The terminal has no treasury, and lists every debt in one place.
 - The dossier leaves out the accounts of a faction and the end of a long charter. The web and Unity have a button that
   reads `+faction` in the server's words, and the terminal a row that puts it in the box. In the terminal the reader's
   own standing and membership come first, because its pane is short.
-- The list of tickets holds the reader's own, for staff too. "Read Queues" shows `+jobs` in the server's words.
-- The words of a reply to a ticket stay in the box until the thread has them, because the server can refuse them. A
-  closed ticket takes none. The terminal has no box for a reply, and no buttons for a scene (Q-53-26).
+- The list of tickets holds the reader's own, for staff too. "Read Queues" shows `+jobs` in the server's words. No
+  window opens a ticket of a queue that is not theirs: staff type `+job <number>` and
+  `+job/comment <number>=<text>`, or take it first with `+job/assign`.
+- The list of orders and reports holds the reader's own traffic, for staff too. The trade windows of the web and Unity had
+  a box for another subject. Staff type `@prop/envelopes <subject>` for that now. Unity's list of contacts, with its
+  report button, is in the World window and no longer in the trade window.
+- The words of an order, of a new request and of a reply to a ticket stay in the box until the feed has them, because
+  the server can refuse them. An order that somebody gives from a proxy seat is the unit's own and not in their list, so
+  its words stay too. A closed ticket takes no reply. The terminal has no box for a reply, and no buttons for a scene (Q-53-26).
 - An empty list says what the typed command says. A list that came without its rows says that what is in it is unknown,
   and a list that was cut says how many rows are not shown.
 - Intel is narrowed on the client by the name of its subject. The frame has no number to narrow by, and no clock, so its

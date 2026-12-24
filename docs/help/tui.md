@@ -192,12 +192,14 @@ On the World Affairs desk:
 - **Compliance**: what you owe, fines too, and the tickets that you opened or
   that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
   every comment, yours and theirs, in the order in which they were written.
-  `+job/comment <number>=<text>` answers it until it is closed. Staff find the rest of the queues they work
-  under **Read Queues** (`+jobs`).
+  `+job/comment <number>=<text>` answers it until it is closed. Staff find the
+  rest of the queues they work under **Read Queues** (`+jobs`), and open one of
+  those with `+job <number>`.
 - **Scene & Intel**: the scene you are in, whose turn it is and how its votes
   stand (`help timestop`), and what your informants told you. A scene that is
   over stays until another begins, so that you can read who agreed to its end.
-  Staff see the scene of the room they stand in.
+  Staff see the scene of the room they stand in. If they come after its end,
+  they read it with `+scene`.
 
 On the Squad desk, **Quarters & Relay** has the relays you know of and what a
 message costs (`help relay`), and **Travel & Cmd** the orders and reports you
