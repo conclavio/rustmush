@@ -1029,6 +1029,27 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         travel.contains("You are aboard the Salt Moth, under way: leg 1 of 2, bound for Stickney Yards; it arrives in "),
         "{travel}"
     );
+    // CL.44: the feed of travel has her kind and her name, and leaves her passage to `port.trade`.
+    let frame = support::pull_feed(
+        &mut rig.tw,
+        pilot,
+        "atlas.travel",
+        serde_json::json!({ "sections": ["journey"] }),
+    );
+    let aboard = serde_json::json!({
+        "kind": "ship",
+        "vehicle": "Salt Moth",
+        "way": null,
+        "at": null,
+        "next": null,
+        "arrival_ic": null,
+        "held": null,
+        "destination": null,
+        "can_cancel": false,
+        "cancel_blocked_text": "You are not traveling.",
+        "turns_back": false,
+    });
+    assert_eq!(frame["journey"], aboard);
     let report = status(&mut rig.tw);
     assert!(report.contains(", 1 under way."), "{report}");
 
