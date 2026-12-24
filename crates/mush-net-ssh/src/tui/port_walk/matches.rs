@@ -167,7 +167,8 @@ impl MatchList {
     }
 
     /// The heading, what Enter does on the row at `cursor`, and as many rows as fit into `height`. The
-    /// docked drawer is narrower than most rows: the one at `cursor` and every note stand whole.
+    /// docked drawer is narrower than most rows: the one at `cursor` and every note stand whole. Where the
+    /// height is short too, the notes give way to the first line of that row.
     pub(super) fn lines(&self, cursor: usize, width: usize, height: usize) -> Vec<Line<'static>> {
         let last = self.history();
         let title = last.as_ref().map_or("Last matches", |last| last.title);
@@ -177,20 +178,26 @@ impl MatchList {
                 .fg(Color::Cyan)
                 .add_modifier(Modifier::BOLD),
         )];
-        let notes = section_lines(&self.view, "r", |_| Vec::new());
-        lines.extend(notes.iter().flat_map(|note| wrapped(note, width)));
+        let mut notes = section_lines(&self.view, "r", |_| Vec::new());
         let Some(last) = last else {
+            lines.extend(notes.iter().flat_map(|note| wrapped(note, width)));
             return lines;
         };
         let rows = last.rows.unwrap_or_default();
+        let cursor = cursor.min(rows.len().saturating_sub(1));
+        let gate = rows.get(cursor).and_then(|row| row.replay.as_ref());
+        notes.extend(gate.and_then(|gate| gate.line("Enter", "Watch the replay")));
+        let mut notes: Vec<_> = notes.iter().map(|note| wrapped(note, width)).collect();
+        // What the heading and one line of the list leave.
+        let spare = height.saturating_sub(2);
+        if notes.iter().map(Vec::len).sum::<usize>() > spare {
+            notes.iter_mut().for_each(|note| note.truncate(1));
+        }
+        lines.extend(notes.into_iter().flatten().take(spare));
         if rows.is_empty() {
             lines.push(note(last.none));
             return lines;
         }
-        let cursor = cursor.min(rows.len() - 1);
-        let gate = rows.get(cursor).and_then(|row| row.replay.as_ref());
-        let gate = gate.and_then(|gate| gate.line("Enter", "Watch the replay"));
-        lines.extend(gate.iter().flat_map(|gate| wrapped(gate, width)));
         let text_width = width.saturating_sub(2);
         let whole = |row: &MatchRow| wrapped(&Line::raw(row.line.clone()), text_width);
         let chosen = rows.get(cursor).map(whole).unwrap_or_default();

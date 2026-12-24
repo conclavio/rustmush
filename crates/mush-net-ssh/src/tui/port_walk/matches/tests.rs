@@ -2,6 +2,7 @@
 
 #![cfg(test)]
 
+use super::super::super::port_feeds::Trouble;
 use super::super::super::recorded_server::{ANSWERED, RecordedServer, sample};
 use super::*;
 
@@ -221,6 +222,40 @@ fn the_docked_drawer_shows_the_key_and_the_chosen_row_and_its_reason_whole() {
     assert!(screen.contains(&why), "{screen}");
     // The rows beside it have what is left.
     assert!(screen.contains("#1 · aborted"), "{screen}");
+}
+
+/// A drawer of a few rows: the notes above the list give way to it, and not it to them.
+#[test]
+fn a_short_drawer_keeps_the_chosen_row() {
+    /// The list without its heading, and without what the drawer cuts off.
+    fn drawn(matches: Option<Value>, trouble: Option<Trouble>, height: usize) -> Vec<String> {
+        let mut server = sim_tab();
+        if let Some(matches) = matches {
+            let trade = server.frames.get_mut(PORT_TRADE_FEED).unwrap();
+            trade["simulator_history"]["matches"] = matches;
+        }
+        server.press(b"H");
+        server.pass(ANSWERED);
+        server.screen();
+        let list = &mut server.app.port_walk.matches;
+        let SectionView::Data(section) = &mut list.view else {
+            panic!("no answer: {:?}", list.view);
+        };
+        section.trouble = trouble;
+        let lines = list.lines(0, 69, height).into_iter().take(height);
+        lines.skip(1).map(|line| line.to_string()).collect()
+    }
+    let row = "> #41 · aborted (the server restarted) · 0 s · 0 v 0 · 1970-01-01";
+    let why = "Watch the replay: The server restarted during match 41; there is no";
+    let stale = "This may be out of date. No answer from the game. Press r to ask";
+    let late = Some(Trouble::NoAnswer);
+    assert_eq!(drawn(None, None, 2), [row]);
+    assert_eq!(drawn(None, None, 3), [why, row]);
+    assert_eq!(drawn(None, None, 4), [why, "replay of it.", row]);
+    assert_eq!(drawn(None, late.clone(), 3), [stale, row]);
+    assert_eq!(drawn(None, late.clone(), 4), [stale, why, row]);
+    let none = "The center has no finished match on record.";
+    assert_eq!(drawn(Some(json!([])), late, 3), [stale, none]);
 }
 
 /// The bay of a ship keeps no replay, so Enter does nothing there.

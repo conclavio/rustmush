@@ -1470,7 +1470,8 @@ A small unit for a gap of the trade chain. All three clients use this desk today
   button or `r`, and after a walk, and at no other time.
 - In the terminal, `e` replayed the newest match at once. It now opens the list on that match, and a second `e` replays it.
 - Under the station walk the drawer of the terminal is narrower than most rows. The row under the cursor and the reason
-  below the heading wrap there and stand whole, and the frame of the Sim tab names the key `H`.
+  below the heading wrap there and stand whole, and the frame of the Sim tab names the key `H`. When the drawer is too
+  short for that, the notes keep one line each, and the row is there before them.
 - `observe_sys` of the drawer is now `show_in_drawer`.
 - The other buttons of Unity with this name send `SIM HISTORY`, as the typed command, and its answer shows in the log.
 
