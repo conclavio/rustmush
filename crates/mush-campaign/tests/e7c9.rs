@@ -4984,6 +4984,41 @@ fn the_bond_is_named_before_it_is_reserved_and_when_it_is() {
     );
 }
 
+/// **An account whose own rule asks for an approval**: the first `@op/activate` files the request,
+/// says so and reserves nothing, and the request is written, so a restart keeps it. The same command
+/// activates the operation once the request is approved. The feed offers the act all the while.
+#[test]
+fn an_activation_that_needs_an_approval_files_the_request_and_says_so() {
+    let mut tw = boot();
+    let c = cast(&mut tw, 1_000);
+    let mine = account_of(&tw, c.ann);
+    let rule = format!("@account/approval {mine}=100 named:1:{}", c.sid);
+    ok(&mut tw, GOD, &rule);
+
+    let activate = format!("@op/activate {}", c.id);
+    let first = ok(&mut tw, c.ann, &activate);
+    let request = snap(&tw).approvals().next().expect("a request").id;
+    let line = format!("Approval required: request #{request}. Nothing is reserved");
+    assert!(first.contains(&line), "{first}");
+    assert_eq!(state_of(&tw, c.id), OperationState::Declared);
+    assert_eq!(held(&tw, mine), 0);
+    assert_eq!(row(&mut tw, c.ann)["can_activate"], json!(true));
+
+    let mut kv = Kv::new();
+    fold_into(&mut tw, &mut kv);
+    reboot(&mut tw, &kv);
+    // To press again before that is the same request, and not a second one.
+    let again = ok(&mut tw, c.ann, &activate);
+    assert!(again.contains(&line), "{again}");
+    assert_eq!(snap(&tw).approvals().count(), 1);
+
+    ok(&mut tw, c.sid, &format!("@econ/approve {request}"));
+    let done = ok(&mut tw, c.ann, &activate);
+    assert!(done.contains("activated; its terms are frozen"), "{done}");
+    assert_eq!(state_of(&tw, c.id), OperationState::Activated);
+    assert_eq!(held(&tw, mine), 400);
+}
+
 /// **A declarer drops an operation that they never activated**, and has room for another. Once it
 /// is activated they concede it, and to call it off is for staff.
 #[test]

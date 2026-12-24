@@ -1117,6 +1117,19 @@ fn op_activate(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                     slot.hold = Some(hold);
                 }
             }
+            Err(BondError::NeedsApproval(request)) => {
+                // Not an error: dispatch drops the writes of a refused command, and the request
+                // is one of them. The operation stays `Declared`.
+                ctx.out.info(
+                    ctx.actor,
+                    format!(
+                        "Approval required: request #{request}. Nothing is reserved and the \
+                         operation stays declared. Once the request is approved, use \
+                         `@op/activate {id}` again."
+                    ),
+                );
+                return Ok(());
+            }
             Err(BondError::Refused(reason)) => {
                 // The never-negative gate: `InsufficientAvailable`. The operation
                 // stays `Declared` and nothing was written.
@@ -1914,9 +1927,10 @@ pub fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
                    only) · @op/activate <id> · @op/join <id>=<#unit|fm<n>> · @op/withdraw \
                    <id>=<#unit> · @op/show <id> · @op/full <id> · @op/resolve <id>=<outcome> · \
                    @op/consumers <id> (staff) · @op/list — declared operations. The terms freeze \
-                   at activation and the bond is a reservation on your own account. @op/full reads \
-                   back to you every term that you set, with the amount of the bond and who gets \
-                   it. You may end your own operation with the outcome failure, which pays the \
+                   at activation and the bond is a reservation on your own account. If a rule \
+                   of that account asks for an approval, @op/activate only files the request: use \
+                   it again once the request is approved. @op/full reads back to you every term \
+                   that you set, with the amount of the bond and who gets it. You may end your own operation with the outcome failure, which pays the \
                    bond to whoever it was promised to. One that you never activated you may \
                    also drop with the outcome abort, which costs nothing. The notice \
                    runs from the activation: the window moves to keep the lead you set, and \

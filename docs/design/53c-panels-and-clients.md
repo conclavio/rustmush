@@ -920,6 +920,9 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
 - `can_activate` of an operation covers the money too: `may_place_hold` in `crates/mush-economy/src/api.rs` asks what the
   placement of the hold asks. It leaves out the approval that an account's own rule can ask for, because the act itself
   files that request.
+- `@op/activate` did not keep that request: it answered that the account could not fund the bond, and a refused command
+  writes nothing. It now says the number of the request, that nothing is reserved, and to use the command again once the
+  request is approved.
 - `can_declare` covers a full world too. The mint could not make room when one finished operation still had a driven seat
   and another could go. It can now.
 - An operation that is being settled refuses to be conceded with a sentence of its own. The old one said that staff had been

@@ -29,8 +29,8 @@
 
 use mush_core::{Ctx, World};
 use mush_economy::{
-    Amount, EconomicCause, EconomyError, EconomyPlan, EconomyStore, Hold, HoldId, HoldOp,
-    HoldPurpose, IdempotencyKey, PostOutcome, RequestedLine,
+    Amount, ApprovalRequestId, EconomicCause, EconomyError, EconomyPlan, EconomyStore, Hold,
+    HoldId, HoldOp, HoldPurpose, IdempotencyKey, PostOutcome, RequestedLine,
 };
 use mush_org::PrincipalId;
 use smol_str::SmolStr;
@@ -74,9 +74,9 @@ pub enum BondError {
     /// since settled. Never a silent success.
     #[error("no live hold carries this operation's purpose")]
     NoHold,
-    /// A post is needed but the plan would need approval first.
+    /// A post is needed but the plan would need approval first: the request for it.
     #[error("the account's approval rule fired")]
-    NeedsApproval,
+    NeedsApproval(ApprovalRequestId),
     /// **A wait, not a refusal** (E7 cut 9 independent verify fold, D8; doc 13 §2).
     ///
     /// `RetryShortly` (the W1 gate answering `Unknown` for a key it cannot decide
@@ -191,7 +191,7 @@ pub fn place(ctx: &mut Ctx<'_>, terms: &OperationTerms, bond: &Bond) -> Result<H
     };
     match mush_economy::post(ctx, &plan) {
         Ok(PostOutcome::Posted(_) | PostOutcome::AlreadyPosted(_)) => {}
-        Ok(PostOutcome::NeedsApproval(_)) => return Err(BondError::NeedsApproval),
+        Ok(PostOutcome::NeedsApproval(id)) => return Err(BondError::NeedsApproval(id)),
         Err(error) => return Err(refuse(error)),
     }
     live_hold(ctx.w, terms.operation)
@@ -223,7 +223,7 @@ pub fn release(ctx: &mut Ctx<'_>, terms: &OperationTerms, hold: &Hold) -> Result
     };
     match mush_economy::settle_engine_reservation(ctx, &plan, hold.id, None) {
         Ok(PostOutcome::Posted(_) | PostOutcome::AlreadyPosted(_)) => Ok(()),
-        Ok(PostOutcome::NeedsApproval(_)) => Err(BondError::NeedsApproval),
+        Ok(PostOutcome::NeedsApproval(id)) => Err(BondError::NeedsApproval(id)),
         Err(error) => Err(refuse(error)),
     }
 }
@@ -256,7 +256,7 @@ pub fn release_held(ctx: &mut Ctx<'_>, operation: OperationId) -> Result<(), Bon
     };
     match mush_economy::settle_engine_reservation(ctx, &plan, hold.id, None) {
         Ok(PostOutcome::Posted(_) | PostOutcome::AlreadyPosted(_)) => Ok(()),
-        Ok(PostOutcome::NeedsApproval(_)) => Err(BondError::NeedsApproval),
+        Ok(PostOutcome::NeedsApproval(id)) => Err(BondError::NeedsApproval(id)),
         Err(error) => Err(refuse(error)),
     }
 }
@@ -355,7 +355,7 @@ pub fn capture(
     };
     match mush_economy::settle_engine_reservation(ctx, &plan, hold.id, Some(*account)) {
         Ok(PostOutcome::Posted(_) | PostOutcome::AlreadyPosted(_)) => Ok(()),
-        Ok(PostOutcome::NeedsApproval(_)) => Err(BondError::NeedsApproval),
+        Ok(PostOutcome::NeedsApproval(id)) => Err(BondError::NeedsApproval(id)),
         Err(error) => Err(refuse(error)),
     }
 }

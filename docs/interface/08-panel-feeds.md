@@ -721,9 +721,10 @@ and `forfeit_to`. To drop one costs nothing, but it cannot be taken back. To con
 Each has its reason beside it, by [the rule for all of them](#what-the-player-may-do). `live_count` in the
 header is how many operations of the player's are not over, and `max_live` how many there may be, null for
 staff. One that they dropped counts until it is settled, within a minute or two. `can_activate` asks the
-account for the money. It does not know of an approval that the account's own rule asks for, because the
-command itself files that request. How often a player may declare in an hour runs out by the clock, and no
-hint says so.
+account for the money. It does not know of an approval that the account's own rule asks for: then the
+command files the request, says its number and reserves nothing. The operation stays declared, and the same
+command activates it once the request is approved. How often a player may declare in an hour runs out by
+the clock, and no hint says so.
 
 ## Null, absent and unreadable
 
