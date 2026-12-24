@@ -1,6 +1,6 @@
 /**
  * Wave R: Pure state folder for the Class III End-User Registry (`+enduser`, `+enduser/apply [go]`), until doc 53 unit
- * CL.40b moves it onto a feed, and the safe command builders for it, for the fines and for the support tickets. The
+ * CL.36 moves it onto a feed, and the safe command builders for it, for the fines and for the support tickets. The
  * fines and the tickets themselves come from `port.finance` and `port.operations` (`worldFeeds.ts`).
  */
 
