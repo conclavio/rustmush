@@ -371,13 +371,21 @@ fn contract_acts(
     };
     let sums = |all: &Vec<Value>| all.iter().all(|end| end["you_get_text"].is_string());
     let priced = row["you_pay_text"].is_string() && outcomes.is_some_and(sums);
+    // Whoever speaks for more than one party accepts for the one of this row, and reads which that is.
+    let named = match row["is_personal"].as_bool() {
+        Some(personal) => personal || row["organization_name"].is_string(),
+        None => false,
+    };
     let mut acts = vec![one(
         &["offered"],
         "can_accept",
         "Accept",
-        command("accept", ""),
-        format!("Accept contract #{id} and put in {pays}"),
-        priced,
+        command("accept", &format!(" as={}", word(row, "accept_as"))),
+        format!(
+            "Accept contract #{id} for {} and put in {pays}",
+            whose(row, "yourself", str::to_owned)
+        ),
+        priced && named && row["accept_as"].is_string(),
     )];
     for condition in conditions.iter().filter(|c| c["is_met"] != true) {
         let Some(n) = condition["number"].as_u64() else {

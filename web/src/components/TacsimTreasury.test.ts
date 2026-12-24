@@ -227,7 +227,7 @@ describe("the treasury", () => {
     const desk = () => card(`Contract #${offered["id"]}`);
     expect(text(desk())).toContain(`you get ${(offered["outcomes"] as Row[])[0]!["you_get_text"]}`);
     await press(desk(), "Accept");
-    expect(asks()).toContain(`accepts contract #${offered["id"]} and puts in ${offered["you_pay_text"]}`);
+    expect(asks()).toContain(`accepts contract #${offered["id"]} for yourself and puts in ${offered["you_pay_text"]}`);
     // The first condition has the number 0.
     expect(first!["number"]).toBe(0);
     expect(button(desk(), "Attest 0").disabled).toBe(true);
@@ -240,6 +240,32 @@ describe("the treasury", () => {
     offered["you_pay_text"] = null;
     await change("contracts");
     expect(button(desk(), "Accept").disabled).toBe(true);
+  });
+
+  it("accepts a contract for the party that the press names, and asks anew when it is another one", async () => {
+    const offered = row("contracts", (contract) => contract["can_accept"] === true);
+    await open();
+    const desk = () => card(`Contract #${offered["id"]}`);
+    await press(desk(), "Accept");
+    // Their own side is done, and the row is of the organization that they speak for too.
+    const own = { is_personal: offered["is_personal"], accept_as: offered["accept_as"] };
+    Object.assign(offered, { is_personal: false, organization_id: 5, organization_name: "Blue Line", accept_as: "org:5" });
+    await change("contracts");
+    await press(desk(), "Accept");
+    expect(server.commands).toEqual([]);
+    expect(asks()).toContain(`accepts contract #${offered["id"]} for Blue Line and puts in ${offered["you_pay_text"]}`);
+    await press(desk(), "Confirm Accept");
+    expect(server.commands).toEqual([`@contract/accept #${offered["id"]} as=org:5`]);
+    for (const unsaid of [{ accept_as: null }, { accept_as: undefined }, { accept_as: "org:5", organization_name: null }]) {
+      Object.assign(offered, unsaid);
+      await change("contracts");
+      expect(button(desk(), "Accept").disabled).toBe(true);
+    }
+    Object.assign(offered, own);
+    await change("contracts");
+    await press(desk(), "Accept");
+    await press(desk(), "Confirm Accept");
+    expect(server.commands.at(-1)).toBe(`@contract/accept #${offered["id"]} as=${own.accept_as}`);
   });
 
   it("offers of a contract only what its state allows, and both ways to agree on a disputed one", async () => {

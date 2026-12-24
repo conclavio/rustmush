@@ -2011,6 +2011,8 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   is for the typed command. An escrow has no button at all, and says which contract moves it.
 - **An act on a contract that belongs to another state has no button,** unless the server allows it: a contract in force
   has no Accept. The three acts on a debt are not offered to the one who owes.
+- **Accept goes out with `as=` and the `accept_as` of the row,** and the first press names that party. When the row is of
+  another party now, the press asks anew. The button is off when the row does not say which party it is.
 - **Paying and setting money aside have a form on the web and in Unity.** The terminal puts the beginning of `@econ/pay`
   into the input box, and has no form for a hold.
 - **The license stands in the desk of the Co-op (in Unity on the character sheet), and also beside the belts of the sky

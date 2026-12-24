@@ -465,7 +465,10 @@ namespace TacSim.UI
                 acts.Add(Ends(label, PortGateButton.From(row, gate), id == null ? null : $"@contract/{verb} #{id}{tail}", names, isComplete));
             }
             bool priced = IsText(row, "you_pay_text") && outcomes != null && outcomes.All(end => IsText(end, "you_get_text"));
-            Add("offered", "can_accept", "ACCEPT", "accept", string.Empty, $"accepts contract #{shown} and puts in {pays}", priced);
+            // Whoever speaks for more than one party accepts for the one of this row, and reads which that is.
+            bool named = IsText(row, "accept_as") && (IsTrue(row, "is_personal") || (IsFalse(row, "is_personal") && IsText(row, "organization_name")));
+            Add("offered", "can_accept", "ACCEPT", "accept", $" as={Plain(row, "accept_as")}",
+                $"accepts contract #{shown} for {Whose(row, "yourself", name => name)} and puts in {pays}", priced && named);
             foreach (var condition in conditions.Where(condition => !IsTrue(condition, "is_met") && condition["number"].IsNumber))
             {
                 string n = condition.Long("number").ToString(CultureInfo.InvariantCulture);

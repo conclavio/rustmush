@@ -495,7 +495,14 @@ function contractCard(row: Row, frame: Row): DeskCard {
     for (const [label, line, names, complete = true] of rest) acts.push(deskAct(label, gateButton(row, gate), line, names, complete));
   };
   const priced = text(row["you_pay_text"]) && outcomes !== null && outcomes.every((end) => text(end["you_get_text"]));
-  add(["offered"], "can_accept", ["Accept", command("accept"), `accepts contract #${id} and puts in ${pays}`, priced]);
+  // Whoever speaks for more than one party accepts for the one of this row, and reads which that is.
+  const named = row["is_personal"] === true || (row["is_personal"] === false && text(row["organization_name"]));
+  add(["offered"], "can_accept", [
+    "Accept",
+    command("accept", ` as=${said(row["accept_as"])}`),
+    `accepts contract #${id} for ${whose(row, "yourself")} and puts in ${pays}`,
+    priced && named && text(row["accept_as"]),
+  ]);
   for (const condition of conditions ?? []) {
     const n = condition["number"];
     if (condition["is_met"] === true || typeof n !== "number") continue;

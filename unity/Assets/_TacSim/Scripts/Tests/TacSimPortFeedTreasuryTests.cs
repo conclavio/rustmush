@@ -358,7 +358,7 @@ namespace TacSim.Tests
             OpenTreasury();
             StringAssert.Contains($"you get {contract["outcomes"][0].Str("you_get_text")}", Desk.TreasuryShown);
             Desk.TreasuryButtons("ACCEPT").First(button => button.interactable).onClick.Invoke();
-            StringAssert.Contains($"accepts contract #{contract.Str("id")} and puts in {contract.Str("you_pay_text")}", Desk.TreasuryShown);
+            StringAssert.Contains($"accepts contract #{contract.Str("id")} for yourself and puts in {contract.Str("you_pay_text")}", Desk.TreasuryShown);
             Assert.AreEqual(0, first.Long("number"));
             Set(first, @"{""can_attest"":true,""attest_blocked_text"":null}");
             Hint("contracts");
@@ -368,6 +368,41 @@ namespace TacSim.Tests
             Set(contract, @"{""you_pay_text"":null}");
             Hint("contracts");
             Assert.IsFalse(Desk.TreasuryButtons("ACCEPT").Any(button => button.interactable), "the terms of a draft may not add up");
+        }
+
+        [Test]
+        public void AContractIsAcceptedForThePartyThatThePressNames()
+        {
+            var contract = RowWith("contracts", "can_accept", true);
+            string id = contract.Str("id"), own = contract.Str("accept_as");
+            var rows = JsonNode.NewArray();
+            rows.Add(contract);
+            Section(Finance, "contracts")["rows"] = rows;
+            OpenTreasury();
+            PressDesk("ACCEPT");
+            // Their own side is done, and the row is of the organization that they speak for too.
+            Set(contract, @"{""is_personal"":false,""organization_id"":5,""organization_name"":""Blue Line"",""accept_as"":""org:5""}");
+            Hint("contracts");
+            PressDesk("ACCEPT");
+            CollectionAssert.IsEmpty(_sent);
+            StringAssert.Contains($"accepts contract #{id} for Blue Line and puts in {contract.Str("you_pay_text")}", Desk.TreasuryShown);
+            PressDesk("CONFIRM ACCEPT");
+            CollectionAssert.AreEqual(new[] { $"@contract/accept #{id} as=org:5" }, _sent);
+            foreach (string unsaid in new[] { @"{""accept_as"":null}", @"{""accept_as"":""org:5"",""organization_name"":null}" })
+            {
+                Set(contract, unsaid);
+                Hint("contracts");
+                Assert.IsFalse(Desk.TreasuryButtons("ACCEPT").Single().interactable, unsaid);
+            }
+            contract.RemoveKey("accept_as");
+            Set(contract, @"{""is_personal"":true}");
+            Hint("contracts");
+            Assert.IsFalse(Desk.TreasuryButtons("ACCEPT").Single().interactable, "a row that does not say who accepts");
+            Set(contract, $@"{{""accept_as"":""{own}""}}");
+            Hint("contracts");
+            PressDesk("ACCEPT");
+            PressDesk("CONFIRM ACCEPT");
+            Assert.AreEqual($"@contract/accept #{id} as={own}", _sent.Last());
         }
 
         [Test]

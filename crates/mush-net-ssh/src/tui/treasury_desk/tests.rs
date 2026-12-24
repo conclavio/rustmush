@@ -440,7 +440,7 @@ fn a_contract_names_what_it_costs_and_its_first_condition_is_attested() {
     desk(&mut server, b"6");
     go_to(&mut server, "Accept");
     let puts = format!(
-        "Accept contract #{id} and put in {}",
+        "Accept contract #{id} for yourself and put in {}",
         text(&offered, "you_pay_text")
     );
     let gets = format!("you get {}.", text(&offered["outcomes"][0], "you_get_text"));
@@ -455,6 +455,54 @@ fn a_contract_names_what_it_costs_and_its_first_condition_is_attested() {
     go_to(&mut server, "Attest 0");
     server.press(b"\r\r");
     assert_eq!(server.commands, [format!("@contract/attest #{id}=0")]);
+}
+
+#[test]
+fn a_contract_is_accepted_for_the_party_that_the_press_names() {
+    let mut server = at_the_sample();
+    let mut offered = row(&mut server, "contracts", |r| r["can_accept"] == true).clone();
+    let (id, own) = (offered["id"].clone(), text(&offered, "accept_as"));
+    only(&mut server, "contracts", offered.clone());
+    desk(&mut server, b"6");
+    go_to(&mut server, "Accept");
+    server.press(b"\r");
+    // Their own side is done, and the row is of the organization that they speak for too.
+    offered["is_personal"] = json!(false);
+    offered["organization_name"] = json!("Blue Line");
+    offered["accept_as"] = json!("org:5");
+    only(&mut server, "contracts", offered.clone());
+    change(&mut server, "port.finance/contracts");
+    server.press(b"\r");
+    assert!(server.commands.is_empty());
+    shows(
+        &mut server,
+        &[&format!("Accept contract #{id} for Blue Line and put in")],
+    );
+    server.press(b"\r");
+    assert_eq!(
+        server.commands,
+        [format!("@contract/accept #{id} as=org:5")]
+    );
+    for (key, unsaid) in [
+        ("accept_as", Value::Null),
+        ("organization_name", Value::Null),
+    ] {
+        let mut row = offered.clone();
+        row[key] = unsaid;
+        only(&mut server, "contracts", row);
+        change(&mut server, "port.finance/contracts");
+        shows(&mut server, &["Accept (off)"]);
+    }
+    offered["is_personal"] = json!(true);
+    offered["accept_as"] = json!(own);
+    only(&mut server, "contracts", offered);
+    change(&mut server, "port.finance/contracts");
+    go_to(&mut server, "Accept");
+    server.press(b"\r\r");
+    assert_eq!(
+        server.commands.last(),
+        Some(&format!("@contract/accept #{id} as={own}"))
+    );
 }
 
 #[test]
