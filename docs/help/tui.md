@@ -227,8 +227,12 @@ On the Squad desk:
   away, wherever they are. **Move out** says when it ends the home for everybody.
   From a station's rows you take control of it, ask for a handoff, or give your
   control up.
-- **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
-  waits for you acknowledges it.
+- **Travel & Cmd**: your journey, with the time to the next checkpoint and to
+  the end, and what turning back does. Below it the checkpoint you watch and
+  those you could watch from here, the vehicle that stands where you are, whom
+  you wait for and what you hold (`help travel`). Enter ends or begins each. A
+  hold by `+intercept` shows when it ends. Then the orders and reports you sent
+  or got. Enter on one that waits for you acknowledges it.
 - **Field & Rigs**: the fields that hold a party of yours. Its leader sees the
   others and what each is marked, and Enter on one puts `+field/mark` in the box
   (`help field`). Below are all open fields, your rigs with their leases, and

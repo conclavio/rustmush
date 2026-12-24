@@ -231,9 +231,9 @@ client reads its text any more.
 | 65 | Loaners after a loss | `E:12667` | `U:11031` | — | nothing: switched off (`deploy/instance/mushd.toml.tmpl:289`) | deleted | CL.30 |
 | | **The small desks (Q-53-34)** | | | | | | |
 | 71 | Home and guests | — | — | — | `home` `homes`, `guest_of` | feed | CL.56, built |
-| 72 | One's journey: by road, aboard a vehicle or a ship | `travelSeatsOrders.ts:229`, `:233-238` | `TacSimTravelSeatsOrdersParser.cs:107`, `:119-135` | raw | `atlas.travel` `journey` | feed | CL.57a |
-| 73 | The roads out of here, and setting out on one | `travelSeatsOrders.ts:230` | `TacSimTravelSeatsOrdersParser.cs:111` | — | nothing: no pack has a road that a player can take | delete (Q-53-35) | CL.57b |
-| 74 | Stakeout and interception | `travelSeatsOrders.ts:239-245` | `TacSimTravelSeatsOrdersParser.cs:139-159` | raw | `atlas.travel` `watch` | feed | CL.57a |
+| 72 | One's journey: by road, aboard a vehicle or a ship | — | — | — | `atlas.travel` `journey` | feed | CL.57a, built |
+| 73 | The roads out of here, and setting out on one | — | — | — | nothing: no pack has a road that a player can take | deleted (Q-53-35) | CL.57b, built |
+| 74 | Stakeout and interception | — | — | — | `atlas.travel` `watch` | feed | CL.57a, built |
 | 75 | Seats of an operation, offered and driven | `travelSeatsOrders.ts:246-251` | `TacSimTravelSeatsOrdersParser.cs:163-175` | raw | `campaign` `seats` | feed | CL.58 |
 | 76 | Muster and roster lock | `relayFoundryAndMuster.ts:165-167` | `TacSimRelayFoundryAndMusterParser.cs:95-103` | prefilled rows | `campaign` `muster` | feed | CL.58 |
 | 77 | Declared operations | `economy.ts:10252` | `U:11464` | — | `campaign` `operations` | feed | CL.55a |
@@ -1874,6 +1874,30 @@ Two parts, as in CL.55, and for the same reason.
 | Tests | the travel cases of `travelSeatsOrders.test.ts` and `TacSimTravelSeatsOrdersTests` | the road cases of the same two files |
 | Done when | a passenger on the bus has no Turn Back button; a watch and a hold are still there after a reload; a hold by `+intercept` shows when it ends, and one by a stakeout says that it lasts while somebody watches | no window lists a road, and `+travel` still answers |
 
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **Every time is a real one, and counts down between two answers.** It is reckoned from the clocks in the header of the
+  answer, and the player's own clock only counts what has passed since. The rate is 24 to 1, as for the void offer. A time
+  that has passed reads "now": each checkpoint that a journey passes and the end of a hold have a hint, so nothing asks by itself.
+- **A passenger has no button at all.** The server's reason would tell somebody aboard a bus that they do not travel. The
+  same goes for a ship and for somebody who is stranded.
+- **The button is Turn Back or Stop Here,** and a line beside it says where that leaves the player. It is off while the
+  server does not say which of the two it is (Q-53-7). The terminal asks for a second press, as on every row, and the others do not.
+- **Of a ship there is her name alone** (§3.15), so the line says that `+travel/status` has the rest. Of a road that
+  somebody is stranded on it says that `+travel` lists the two ends: no window has Depart any more.
+- **An order to wait repeats the name and what it does,** "If they come to where you are, you stop them." When it is gone the
+  window says "You wait for nobody" and not why. A test on each client puts more about the other into the row and reads the
+  same words.
+- **Every release goes by number from its own row.** So the box for a name only intercepts, and has no Release. Somebody who
+  has left a checkpoint while their hold goes on has no row (§3.15), and types `+intercept/release <name>`.
+- A typed name stays in the box until the watch has it, because the server can refuse it. A vehicle counts by a part of its
+  name, as the command takes it. In the terminal the line comes back with Up.
+- Watch sends the whole name of the checkpoint. The builder cut a name at 64 characters.
+- "No vehicle stands here" says that Refresh looks again, because no hint tells that the bus came (§4).
+- **The family `travelSeatsOrders` is left for CL.58,** with the seats alone in it. Its files still have the commands of a
+  journey, a watch and an order to wait. `refreshTravelSeatsOrders` of the web's store keeps its name, because the test of
+  the World window calls it.
+- `+travel`, `+travel/status` and `+stakeout` are hidden no more. Who types one reads the answer in the log.
+
 ### 5.20 CL.58 — seats and the muster
 
 | | |
@@ -2223,7 +2247,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
 | **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: nothing |
 | **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
-| **CL.57** | Travel and stakeout; the roads, in two parts (§5.19) | the Squad files | a: CL.40, CL.44. b: nothing |
+| **CL.57** | Travel and stakeout; the roads, in two parts (§5.19): **built** | the Squad files | a: CL.40, CL.44. b: nothing |
 | **CL.58** | Seats and muster (§5.20) | the Squad files | CL.40, CL.45b |
 | **CL.59** | Relay foundry and relief cruiser (§5.21) | the Squad files; three cards in the trade files | CL.40, CL.47a |
 | **CL.60** | The Isidis operation (§5.22) | the World files | CL.40, CL.47b |
