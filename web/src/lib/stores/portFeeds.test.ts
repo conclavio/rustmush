@@ -411,7 +411,7 @@ describe("a new connection", () => {
     server.login("#7");
     vi.advanceTimersByTime(LATENCY_MS);
     expect(server.asked).toHaveLength(1);
-    // Half of `port.trade` would empty the market for everything that reads the whole feed.
+    // Nobody waits for it any more.
     expect(whole).not.toHaveBeenCalled();
     expect(server.app.scrollback.entries).toHaveLength(lines);
     expect(view("port.trade", "ship")).toEqual({ state: "loading" });
@@ -420,6 +420,21 @@ describe("a new connection", () => {
     vi.advanceTimersByTime(ANSWERED_MS);
     expect(server.asked).toHaveLength(2);
     expect(data("port.trade", "ship").old).toBe(false);
+    // The screens that read the snapshot of the exchange get the ship with it.
+    expect(whole).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts the balance like a section, and asks for the header alone when it changes", () => {
+    server.numbersInHeader = true;
+    feeds().show("port.trade", ["balance", "ship"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(data("port.trade", "balance").data).toBe(sample("port_trade.json")["balance_minor"]);
+    server.change("port.trade/balance");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.change();
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked.map(({ params }) => params)).toEqual([{ sections: ["ship"] }, { sections: [] }]);
+    expect(data("port.trade", "balance").old).toBe(false);
   });
 
   it("shows another character nothing of the last one's, not even an answer on its way", () => {
@@ -534,7 +549,9 @@ describe("a window", () => {
 describe("a desk that has moved", () => {
   const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
   const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
-  it.each<["world" | "squad" | "trade", (string | RegExp)[], object[], string[]]>([
+  const exchange = { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship", "locker"] } };
+  const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
+  it.each<["world" | "squad" | "trade" | "coop", (string | RegExp)[], object[], string[]]>([
     ["world", [], [network("factions", "my_memberships")], []],
     ["world", [/^Territory/], [network("regions")], ["+operation"]],
     [
@@ -550,6 +567,9 @@ describe("a desk that has moved", () => {
     ["world", [/^Intel/], [{ feed: "intel", params: {} }], []],
     ["squad", [/^Relay Net/], [network("relays")], ["+relaypair", "+relayfleet"]],
     ["squad", [/^Seats/], [envelopes], ["+seat/list"]],
+    ["trade", [], [exchange, finance(["my_listings", "my_orders"])], []],
+    ["trade", ["24-Week History"], [finance(["obligations"]), finance(["market_history"], "volatiles")], []],
+    ["coop", [], [exchange, finance(["credit"])], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],
     ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
     ["trade", ["Works & Yard", "Contacts"], [{ feed: "tactics.contacts", params: {} }, envelopes], []],

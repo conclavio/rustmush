@@ -715,6 +715,7 @@ namespace UnityEngine
         public Vector3 right { get => Vector3.right; set { } }
         public Vector3 up { get => Vector3.up; set { } }
         public int childCount => _children.Count;
+        public void SetAsFirstSibling() { }
         public void SetAsLastSibling() { }
 
         public void SetParent(Transform p, bool worldPositionStays = true)

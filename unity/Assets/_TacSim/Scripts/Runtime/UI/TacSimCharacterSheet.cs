@@ -405,7 +405,7 @@ namespace TacSim.UI
             actHlg.childControlHeight = true;
             actHlg.childForceExpandWidth = true;
 
-            CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => OnCommandRequested?.Invoke("+credit"));
+            CreateButton(actRow.transform, "CREDITS", new Color(0.16f, 0.44f, 0.38f), () => _creditFeed.Refresh());
             _licenseCheckBtn = CreateButton(actRow.transform, "LICENSE", new Color(0.22f, 0.42f, 0.50f), () => OnCommandRequested?.Invoke("+license"));
             _licenseActionBtn = CreateButton(actRow.transform, "BUY LICENSE", new Color(0.46f, 0.34f, 0.14f), () =>
                 // The first press asks the server for its price, and the sheet shows the answer.
@@ -1341,6 +1341,11 @@ namespace TacSim.UI
             RefreshRulesetAndUnitTab();
         }
 
+        private readonly PortFeedPane _creditFeed = new PortFeedPane(TacSimMarketBooks.Feed, "credit");
+
+        /// <summary>Asks for the credit line while the sheet is open.</summary>
+        public void FollowFeeds(PortFeedStore feeds) => _creditFeed.Follow(IsOpen, feeds);
+
         private void RefreshPilotTab()
         {
             if (_pilotSummaryText == null) return;
@@ -1360,20 +1365,7 @@ namespace TacSim.UI
                 ? TacSimEconomyParsers.ParseAccountStandingLines(_trade.AccountStandingLines)
                 : new ParsedAccountStanding();
             _lastAccountStanding = standing;
-            if (standing.HasCredit)
-            {
-                if (standing.HasCreditAccount)
-                {
-                    sb.AppendFormat("<color=#88E5B8><b>CREDIT LINE:</b></color> Posted {0} · Held {1} · Available <b>{2}</b>\n",
-                        MushProtocol.EscapeUnityRichText(standing.PostedText),
-                        MushProtocol.EscapeUnityRichText(standing.HeldText),
-                        MushProtocol.EscapeUnityRichText(standing.AvailableText));
-                }
-                else
-                {
-                    sb.Append("<color=#FFAA66><b>CREDIT LINE:</b></color> No credit account open\n");
-                }
-            }
+            if (_creditFeed.IsShown) sb.Append(TacSimMarketBooks.CreditLine(_creditFeed.View("credit"))).Append('\n');
             if (standing.HasLicense)
             {
                 string licHex = standing.LicenseState == "active" ? "#55EE99"
@@ -1649,10 +1641,10 @@ namespace TacSim.UI
 
             if (_trade != null)
             {
-                SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, Mathf.Max(1, _trade.HoldMassLimitTonnes), $"{_trade.HoldMassTonnes} / {_trade.HoldMassLimitTonnes} t");
-                SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, Mathf.Max(1f, _trade.HoldVolumeLimitM3), $"{_trade.HoldVolumeM3:0.0} / {_trade.HoldVolumeLimitM3:0} m³");
-                SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, Mathf.Max(1, _trade.TankLimitTonnes), $"{_trade.TankTonnes} / {_trade.TankLimitTonnes} t");
-                SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, Mathf.Max(1, _trade.StoresLimitCrewDays), $"{_trade.StoresCrewDays} / {_trade.StoresLimitCrewDays} d");
+                SetGauge(_massFill, _massLabel, _trade.HoldMassTonnes, Mathf.Max(1, _trade.HoldMassLimitTonnes), _trade.HoldMassText);
+                SetGauge(_volFill, _volLabel, _trade.HoldVolumeM3, Mathf.Max(1f, _trade.HoldVolumeLimitM3), _trade.HoldVolumeText);
+                SetGauge(_tankFill, _tankLabel, _trade.TankTonnes, Mathf.Max(1, _trade.TankLimitTonnes), _trade.TankText);
+                SetGauge(_storesFill, _storesLabel, _trade.StoresCrewDays, Mathf.Max(1, _trade.StoresLimitCrewDays), _trade.StoresText);
             }
 
             // Wave F: Refresh Co-op Charter & Buyout Progress Meter

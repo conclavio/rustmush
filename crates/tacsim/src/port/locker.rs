@@ -228,6 +228,7 @@ pub fn open(ctx: &mut Ctx<'_>, player: ObjId, venue: &MarketId) -> Result<bool, 
         owed_minor: 0,
     };
     crate::store::put_locker(ctx, &record);
+    crate::panel_marks::locker_opened(ctx.w, vault);
     Ok(true)
 }
 

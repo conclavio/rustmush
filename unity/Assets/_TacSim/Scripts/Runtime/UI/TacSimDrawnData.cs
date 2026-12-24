@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
+using TacSim.Core;
+using TacSim.Net;
 
 namespace TacSim.UI
 {
@@ -54,14 +56,19 @@ namespace TacSim.UI
         {
             if (!FieldsOf.TryGetValue(type, out FieldInfo[] fields))
             {
-                // The moment a feed came in is not drawn, and it differs in two equal feeds.
+                // The moment a feed came in is not drawn, and it differs in two equal feeds. So does what holds the feeds: a
+                // desk draws what was read from them.
                 fields = Array.FindAll(
                     type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic),
-                    field => !field.Name.Contains("CapturedAt"));
+                    field => !field.Name.Contains("CapturedAt") && !HoldsFeeds(field.FieldType));
                 FieldsOf[type] = fields;
             }
             return fields;
         }
+
+        private static bool HoldsFeeds(Type type) =>
+            type == typeof(PortFeedStore) || type == typeof(PortFeedPane) || type == typeof(PortSectionView) || type == typeof(JsonNode) ||
+            type == typeof(TacSimSentTrades) || Array.Exists(type.GetGenericArguments(), HoldsFeeds);
 
         private static void AddText(ref ulong hash, string text)
         {
