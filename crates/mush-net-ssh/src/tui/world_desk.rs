@@ -1686,7 +1686,7 @@ mod tests {
         hides(&mut server, &["Tap Room"]);
     }
 
-    /// Staff who stand in the room of a scene get it when they ask, and nothing of it is pushed to them.
+    /// Staff who walk into the room of a scene, or out of it, get what is theirs there when they ask.
     #[test]
     fn the_scene_is_asked_for_when_the_room_shows_another() {
         let mut server = RecordedServer::new();

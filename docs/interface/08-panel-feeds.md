@@ -783,13 +783,13 @@ A frame that is too large even with every list empty is refused with one line, s
 
 ## scenes
 
-`scenes` is pushed to each member of a scene when something in it changes, and it can be asked for. It
-has no `params` and no sections.
+`scenes` is pushed to each member of a scene when something in it changes, and to the staff who stand in
+its room. It can be asked for. It has no `params` and no sections.
 
 - **The answer is the scene that the reader is in.** Staff who are in none get the scene of the room they
-  stand in, because they can end it, and nothing of that one is pushed to them: ask again after an act.
-  Everybody else gets null. To keep it right for staff, ask again when `ambient.scene` of their room names
-  another scene, or none.
+  stand in, because they can end it. Everybody else gets null. Nobody tells staff who walk in or out, so
+  ask again when `ambient.scene` of their room names another scene, or none. The lists of `participants`
+  and `observers` say whether the reader is in it.
 - **A scene that is over** is pushed with the `status` `"closed"`, and again with each answer that comes
   late, but only to somebody who is in no other scene by then. An answer never has it.
 

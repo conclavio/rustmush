@@ -1523,6 +1523,67 @@ fn staff_read_the_scene_of_the_room_they_stand_in_and_end_it() {
     assert_eq!(asked_for(&r, zed), serde_json::Value::Null);
 }
 
+/// Staff who stand in the room of a scene are told of each change to it, whoever made it, and read who
+/// agreed to its end. No query answers with a scene that is over.
+#[test]
+fn staff_in_the_room_are_told_of_each_change_to_a_scene_they_are_not_in() {
+    let mut r = rig();
+    let world = &mut r.engine.world;
+    let zed = world
+        .create(ObjKind::Player, "Zed", GOD, Some(r.bar))
+        .unwrap();
+    world.set_flag(zed, Flags::ROYALTY, true).unwrap();
+    let away = world
+        .create(ObjKind::Player, "Moe", GOD, Some(LIMBO))
+        .unwrap();
+    world.set_flag(away, Flags::ROYALTY, true).unwrap();
+    let player = world
+        .create(ObjKind::Player, "Bob", GOD, Some(r.bar))
+        .unwrap();
+    let told = |out: &Outbox, who: ObjId| {
+        out.events()
+            .iter()
+            .any(|(aud, e)| matches!((aud, e), (Audience::Actor(a), OutputEvent::Panel { .. }) if *a == who))
+    };
+
+    let started = run(&mut r.engine, r.nick, "+timestop");
+    assert_eq!(sent(&started, zed)["status"], "active");
+    let next = run(&mut r.engine, zed, "+timestop/next");
+    assert_eq!(sent(&next, zed), asked_for(&r, zed));
+    assert_eq!(sent(&next, zed)["turn"], 1);
+    let ended = run(&mut r.engine, zed, "+timestop/end");
+    assert_eq!(sent(&ended, zed)["status"], "closed");
+    let (who, id, _) = requests(&ended)[0].clone();
+    let vote = respond(&mut r.engine, who, id, RespondChoice::Confirm(true));
+    assert_eq!(sent(&vote, zed)["votes"][0]["choice"], "agree");
+    for out in [&started, &next, &ended, &vote] {
+        assert!(!told(out, away) && !told(out, player));
+    }
+}
+
+/// Staff who are let go of a scene in the room where they stand can still drive it, so it stays on
+/// their screen.
+#[test]
+fn staff_who_leave_a_scene_keep_it_while_they_stand_in_its_room() {
+    let mut r = rig();
+    r.engine
+        .world
+        .set_flag(r.ann, Flags::ROYALTY, true)
+        .unwrap();
+    run(&mut r.engine, r.nick, "+timestop");
+    let left = run(&mut r.engine, r.ann, "+timestop/leave");
+    let frames: Vec<_> = left
+        .events()
+        .iter()
+        .filter_map(|(aud, e)| match (aud, e) {
+            (Audience::Actor(a), OutputEvent::Panel { data, .. }) if *a == r.ann => Some(data),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(*frames.last().unwrap(), &asked_for(&r, r.ann));
+    assert_eq!(asked_for(&r, r.ann)["status"], "active");
+}
+
 /// The answers to a scene's last question come after it has closed. They do not take the scene that
 /// the same people are in by then off their screens.
 #[test]

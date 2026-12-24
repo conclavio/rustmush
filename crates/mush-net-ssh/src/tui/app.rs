@@ -2674,8 +2674,8 @@ impl TuiApp {
             }
             OutputEvent::Room(view) => {
                 let prev_room_id = self.room.as_ref().map(|r| r.id.clone());
-                // The members of a scene are told when it changes. Staff get the scene of the room where
-                // they stand only when they ask, so ask when the room shows another one, or none.
+                // Members of a scene and staff in its room are told when it changes. Nobody tells staff
+                // who walk in or out, so ask when the room shows another one, or none.
                 let scene_of = |room: &RoomView| room.ambient.get("scene").map(|s| s["id"].clone());
                 let was = self.room.as_ref().map(&scene_of);
                 if was.is_some_and(|was| was != scene_of(view))

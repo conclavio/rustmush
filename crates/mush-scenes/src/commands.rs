@@ -53,7 +53,7 @@ fn state_ref<'a>(ctx: &'a Ctx<'_>) -> &'a ScenesState {
         .expect("scenes state slot installed at registration")
 }
 
-fn is_staff(w: &World, who: ObjId) -> bool {
+pub(crate) fn is_staff(w: &World, who: ObjId) -> bool {
     perm::has_role(w, who, Role::Royalty)
 }
 
@@ -1036,7 +1036,7 @@ fn release_member(
         );
     }
     crate::panel::publish(ctx, &updated);
-    crate::panel::publish_none(ctx, who);
+    crate::panel::publish_released(ctx, who);
     Ok(())
 }
 
