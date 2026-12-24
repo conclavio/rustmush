@@ -4525,20 +4525,13 @@ impl TuiApp {
             let next_hl = doc.adjacent_highlight_ms(t, 1);
             let prev_wreck = doc.adjacent_wreck_ms(t, -1);
             let next_wreck = doc.adjacent_wreck_ms(t, 1);
-            let top_gun_idx = doc.scorecard().top_gun.map(|(i, _, _, _)| i);
-            let aar = doc.format_after_action_report();
+            let best = doc.best_unit();
+            let report = doc.report();
             (
-                times,
-                end_ms,
-                prev_hl,
-                next_hl,
-                prev_wreck,
-                next_wreck,
-                top_gun_idx,
-                aar,
+                times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, best, report,
             )
         });
-        let Some((times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, top_gun_idx, aar)) =
+        let Some((times, end_ms, prev_hl, next_hl, prev_wreck, next_wreck, best, report)) =
             doc_meta
         else {
             return false;
@@ -4596,16 +4589,20 @@ impl TuiApp {
                 }
             }
             Key::Char('g' | 'G') => {
-                if let Some(idx) = top_gun_idx
-                    && let Ok(f) = u16::try_from(idx)
+                if let Some(best) = best
                     && let Some(p) = self.picture.as_mut()
                 {
-                    p.focus = f;
+                    p.focus = best;
                     self.pixel.invalidate_last_sent();
                 }
             }
             Key::Char('C') => {
-                self.queue_osc52_copy(&aar, "Copied replay After-Action Report to clipboard.");
+                if let Some(report) = report {
+                    self.queue_osc52_copy(
+                        &report,
+                        "Copied replay After-Action Report to clipboard.",
+                    );
+                }
             }
             Key::Char('u') | Key::Tab => self.local_action(LocalAction::PictureFocus, r),
             Key::Char('x') => self.local_action(LocalAction::PictureClose, r),
@@ -7542,7 +7539,7 @@ impl TuiApp {
                 let end_ms = doc.end_ms();
                 let has_hl = !doc.combat_highlight_times_ms().is_empty();
                 let has_wrecks = !doc.destroyed().is_empty();
-                let has_top = doc.scorecard().top_gun.is_some();
+                let has_top = doc.best_unit().is_some();
                 if end_ms > 0 {
                     consider("replay play pause", &|| PaletteEntry {
                         insert: String::new(),

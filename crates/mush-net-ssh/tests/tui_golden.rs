@@ -1691,6 +1691,7 @@ fn i2_the_status_pane_words_every_cut_inside_the_left_pane() {
         "Match 9999  blue won (red elim.)",
         "Keyframe 3/3  61:20 of 61:30",
         "Focus ABCDEFGH  (u next)",
+        "1/1 shots hit (100%), 0 kills",
         "Arena positions, every 5 s.",
         "Both sides shown: match over.",
     ];
