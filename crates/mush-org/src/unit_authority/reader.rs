@@ -302,29 +302,29 @@ fn lendable(
     };
     let mut offers = Vec::new();
     for unit in titles {
-        let capabilities = UnitCapability::ALL.to_vec();
-        offers.push((unit, capabilities, None));
+        // A title is asked once for all: nothing about it depends on the capability.
+        if may_lend(unit, UnitCapability::OperateCrew, None) {
+            offers.push(UnitLoanOffer {
+                unit,
+                capabilities: UnitCapability::ALL.to_vec(),
+                parent: None,
+            });
+        }
     }
     for grant in working.grants.values() {
         if let UnitScope::Units { units } = &grant.scope
             && grant.grantee == UnitGrantee::Character(actor)
-            && grant.delegable
         {
-            let of_unit = |unit: &ObjId| (*unit, vec![grant.capability], Some(grant.id));
-            offers.extend(units.iter().map(of_unit));
+            let own = units.iter().copied();
+            let own = own.filter(|unit| may_lend(*unit, grant.capability, Some(grant.id)));
+            offers.extend(own.map(|unit| UnitLoanOffer {
+                unit,
+                capabilities: vec![grant.capability],
+                parent: Some(grant.id),
+            }));
         }
     }
     offers
-        .into_iter()
-        .filter_map(|(unit, mut capabilities, parent)| {
-            capabilities.retain(|capability| may_lend(unit, *capability, parent));
-            (!capabilities.is_empty()).then_some(UnitLoanOffer {
-                unit,
-                capabilities,
-                parent,
-            })
-        })
-        .collect()
 }
 
 pub(crate) fn evaluate(
