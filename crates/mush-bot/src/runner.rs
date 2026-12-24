@@ -283,6 +283,8 @@ struct Pending {
     text: String,
     deadline: Instant,
     last_output: Instant,
+    /// A tick has already found the deadline passed ([`Pending::late`]).
+    overdue: bool,
     scenario: Option<ScenarioStep>,
 }
 
@@ -302,6 +304,14 @@ impl Pending {
     /// (`docs/flaky-tests.md` rows 33 and 35).
     fn answered(&self, now: Instant, settle: Duration) -> bool {
         now.duration_since(self.last_output) >= settle && !self.response().trim().is_empty()
+    }
+
+    /// Whether the deadline has passed and what had come by then has been read:
+    /// true from the second tick past it. The loop ticks before it reads, so
+    /// after a stall the answer can still be waiting in the channel at the
+    /// first (`docs/flaky-tests.md` row 35).
+    fn late(&mut self, now: Instant) -> bool {
+        now >= self.deadline && std::mem::replace(&mut self.overdue, true)
     }
 }
 
@@ -879,6 +889,7 @@ pub async fn run_controlled(
             text: String::new(),
             deadline: now + Duration::from_millis(config.agent.observation_ms),
             last_output: now,
+            overdue: false,
             scenario: None,
         }),
         config,
@@ -1669,6 +1680,9 @@ impl App {
             Some(stdin_lines())
         };
         let mut timer = tokio::time::interval(Duration::from_millis(50));
+        // After a stall one tick, not a burst of the missed ones: the channel is
+        // read between two ticks, which [`Pending::late`] counts on.
+        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         while !self.quit {
             tokio::select! {
                 biased;
@@ -2539,6 +2553,7 @@ impl App {
             text: String::new(),
             deadline: now + Duration::from_millis(timeout),
             last_output: now,
+            overdue: false,
             scenario,
         });
         Ok(())
@@ -2582,6 +2597,7 @@ impl App {
         {
             return self.fail("Conversation time limit reached");
         }
+        let late = self.pending.as_mut().is_some_and(|p| p.late(now));
         if let Some(pending) = &self.pending {
             let settle = Duration::from_millis(self.config.agent.settle_ms);
             if let Some(step) = &pending.scenario {
@@ -2596,7 +2612,7 @@ impl App {
                 }
                 let matched = step.expect.iter().all(|s| response.contains(s));
                 if !matched {
-                    if now >= pending.deadline {
+                    if late {
                         return Err(format!(
                             "scenario step {} timed out waiting for {:?}; observed: {}",
                             self.state.scenario_steps_passed + 1,
@@ -2607,10 +2623,10 @@ impl App {
                     }
                     return Ok(());
                 }
-                if now.duration_since(pending.last_output) < settle && now < pending.deadline {
+                if now.duration_since(pending.last_output) < settle && !late {
                     return Ok(());
                 }
-            } else if !pending.answered(now, settle) && now < pending.deadline {
+            } else if !pending.answered(now, settle) && !late {
                 // **A pending command never holds the pilot** (cut AM.2): the
                 // lane's own polls keep the output from going quiet, so a
                 // due lane ticks now and the command stays pending, finished
@@ -3753,6 +3769,7 @@ mod tests {
             text: "south\n".into(),
             deadline: sent + Duration::from_millis(500),
             last_output: sent,
+            overdue: false,
             scenario: None,
         };
         let later = sent + settle * 2;
@@ -3760,6 +3777,25 @@ mod tests {
         pending.text.push_str("Rehearsal Room(#2)\n");
         assert!(!pending.answered(sent, settle), "not quiet yet");
         assert!(pending.answered(later, settle));
+    }
+
+    /// A deadline ends a command at the second tick past it, once the loop has
+    /// read what was waiting.
+    #[test]
+    fn a_deadline_waits_for_what_has_already_come() {
+        let sent = Instant::now();
+        let mut pending = Pending {
+            command: Some("south".into()),
+            text: String::new(),
+            deadline: sent + Duration::from_millis(500),
+            last_output: sent,
+            overdue: false,
+            scenario: None,
+        };
+        assert!(!pending.late(sent), "before it");
+        let stalled = sent + Duration::from_millis(600);
+        assert!(!pending.late(stalled), "the first tick after a stall");
+        assert!(pending.late(stalled + Duration::from_millis(50)));
     }
 
     #[test]
