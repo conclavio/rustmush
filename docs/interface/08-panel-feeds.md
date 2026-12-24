@@ -166,16 +166,23 @@ which sections changed for this player:
 | `started_utc` | When the server began to count for this player. |
 | `revisions` | How often each section has changed for this player since then, by the feed's name, a slash and the section's. Every section that has changed is in it, not only the new ones. One that is missing has not changed, and its number is 0. |
 
-**Only the sections in this table are counted yet.** It fills up as more come. An answer of `party` carries
-the number of each counted section that is in it, as `revisions` in its header. The answers of the port
-feeds will carry it too.
+The header of an answer carries `revisions` too, with the number of each section in it. The answers
+of the port feeds have `started_utc` as well, and those of `party` do not. They were read together
+with the data. These sections have a number:
 
 | Section | Its number goes up when |
 | --- | --- |
+| `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. The header of every answer of `port.trade` holds the balance |
+| `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
+| `port.trade/ship` | The voyage of the ship changes: she is cleared, leaves, passes a waypoint, stops or docks, in tow too. For those who may read her hold, also when goods come aboard, leave or are set aside |
+| `port.trade/locker` | Goods come into the locker of the port where the player stands, leave or are set aside |
+| `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer and so is no longer theirs to take out, or is theirs again, wherever she is |
 | `port.finance/my_listings` | A listing or a bid that is the player's, or that of an organization they act for, was posted, sold from or taken down |
 | `port.finance/my_orders` | The player has asked a price, paid, or had the goods come, or a sale fell through. Also when nothing can come of an open order any more, because the listing changed or is gone |
 | `port.finance/obligations` | A debt that the player or an organization they act for owes or is owed was made, paid or ended, or its `status` changed. See below for what is not told |
 | `port.industry/bay` | The bay has written something down of a hull whose row the player reads: an order taken, waiting, done or canceled, a berthing or a stow, a part taken off, a scrap, a bale's return. To somebody who only stands by her it is told when `+bay` would print something new for them, and when a berthing or a stow takes her out of their room. To one who works on her by a grant over that hull alone it is told only what becomes of their own order. Damage done elsewhere, goods moved in the hold and a sale of the hull are not told |
+| `port.finance/credit` | As `port.trade/balance` |
+| `port.fleet/hulls` | The voyage of a ship in the list changes, as above, or the player's own sailing plan does. When the hour at which she leaves changes, for everybody who may see her. When another officer of an organization is cleared to take its ship out, she goes from the player's list, and that counts too |
 | `port.fleet/passengers` | A booking of the player's as captain is made, boarded, delivered or canceled, and when its fare is held, paid or given back. That the ship or the captain moved is not told, though `can_board` and `can_cancel` depend on it: ask when `hulls` changes too |
 | `port.fleet/captives` | Somebody is taken captive by the player or held aboard the ship that they command, is hurt or healed there, or is let go, handed over or lifted out. Also when the player is taken captive themselves, or is free again, and when the last crew record that could not be read is replaced. That a captive has asked for extraction is not told. Neither is that the ship docked, which can change `released_to`, nor that the player commands another ship now, or none, which changes who is in the list: ask when `hulls` changes too, and when `commanded_hull_id` is not the one that you hold |
 | `port.fleet/crew_status` | Anything in the player's own record is written: hurt, stranded, held, under treatment, on the way to a port, fit again. Which carrier an open field has them aboard is told when the field settles |
@@ -191,11 +198,10 @@ feeds will carry it too.
 Another's claim is not told in `claims`. Neither is what a gate asks of something else: the time, the
 player's money, their license, or where their ship is.
 
-Of a section that is not in the table no change is told. In `port.operations` that is for now `salvage`,
-`open_fields`, `active_fields` and `tickets`, and it stays so for `stations`. **The player is not the only
-one who changes `stations`:** the captain, whoever has the command station, and staff can give them a seat or
-take it away. So ask for it when the tab opens, and give the player a Refresh button.
-A charge, a deadline and a hopper that fills run on between two answers.
+A number counts only what its row says. Something else in the section can change without it: the
+damage or the berth debts of a ship, what goods cost, or everything that depends on where the player
+stands when they walk on. A charge, a deadline and a hopper that fills run on between two answers. Ask
+after the player's own act, and when a time on the screen has passed.
 
 **Of a charge that repeats, three things change without a hint:** that it was taken once more, that it was
 missed once more after the first time, which also makes the debt in `+debts` larger that holds what was
@@ -203,11 +209,28 @@ missed, and that its rate changed, as a locker's rent does with the goods in it.
 again one real minute after the `due` of each charge, because the server takes what is due every half minute,
 and when the player opens the desk. `can_pay` moves with the money in the account too, which is not told here.
 
-The rules for a client:
+### Sections with no number
 
-- **Keep the number beside each section, and compare for "different", not for "larger".** When the
-  frame shows another number than the one you hold, the section is old. Ask for it if it is on the
-  screen, and otherwise when it next is.
+Nothing counts these sections, so their number is always 0 and `panel.changed` never names them. Ask
+for them when a window opens, and give the player a Refresh button.
+
+| Feed | Sections |
+| --- | --- |
+| `port.trade` | `listings`, `market_bulletins`, `simulator`, `simulator_history` |
+| `port.industry` | `facilities`, `recipes`, `orders` |
+| `port.finance` | `accounts`, `coop`, `contracts`, `market_history`, `order_depth` |
+| `port.operations` | `salvage`, `open_fields`, `active_fields`, `stations`, `tickets`, `notes` |
+| `port.network` | `relays`, `envelopes`, `factions`, `my_memberships`, `regions`, `stances` |
+| `port.jobs` | `board`, `crew_for_hire` |
+
+**The player is not the only one who changes `stations`:** the captain, whoever has the command station,
+and staff can give them a seat or take it away.
+
+### The rules for a client
+
+- **Keep the number beside each section, and compare for "different", not for "larger".** The number
+  to keep is the one in the header of the answer. When a frame shows another, the section is old. Ask
+  for it if it is on the screen, and otherwise when it next is.
 - **When `started_utc` is another one than before, everything you hold is old,** even where the
   numbers agree. The count begins again when a player comes back after they left the game, and when
   the server restarts.
@@ -216,8 +239,8 @@ The rules for a client:
   nothing has changed since `started_utc`. Compare what you hold with it as with any other frame.
 - **While the server cannot write its store, no frame comes.** After a new login or a refused resume,
   take what you hold for old until the first frame has come.
-- **Before the first frame you have no `started_utc` to compare with.** Take the one in that frame as
-  the start for what you asked for while you waited, and compare only the numbers.
+- **An answer from before the first frame has a `started_utc` of its own.** When that frame brings
+  another one, the server was restarted in between, and the answer is old too.
 - **An answer is at least as new as the frame that you ask on,** even when you ask at once.
 - **At most one frame comes in a second.** Apart from the first frame of a new connection, which goes
   to the player's other connections too, none comes when nothing has changed.
@@ -235,10 +258,11 @@ Every frame starts with the same keys, whatever sections were asked for.
 | `schema` | `{ "id": "port.fleet", "version": 1 }`. Refuse a version you do not know. |
 | `enabled` | `false` where the game is switched off. Then nothing but `schema` follows. |
 | `params` | The parameters as the client sent them, or `{}`. They say which request this answers, when a client asks one feed for two things at once. |
+| `revisions` | The number of each section in this answer, by the names of [`panel.changed`](#when-to-ask-again-panelchanged). It is 0 for a section that has not changed or has no number. |
+| `started_utc` | When the server began to count for this player, as in `panel.changed`. |
 | `now_ic`, `now_utc` | The two clocks when the frame was made. |
 | `port`, `venue`, `port_name` | The port the player stands in, or three nulls. |
 | `aboard_docked_port_name` | The name of the port, when the player is aboard a ship that is docked there. |
-| `revisions` | Only in `party` yet: the number of each counted section in this answer, under the name that it has in `panel.changed`. Keep it beside the section. |
 
 **A new key or a new section does not raise the version.** Only a change to what is there does. So a
 client can be older than the server: leave a key that you do not know unread, and do not refuse the
@@ -247,8 +271,8 @@ frame for it.
 A feed may add header values of its own. `port.fleet` adds `active_hull_id`, the ship to show first,
 and `commanded_hull_id`, the ship that `+ship` acts on, and with it `/order`, `/orders`, `/undock`,
 `/lift`, `/plan`, `/hold` and `/board`. They can differ. `+ship/leave` leaves the ship that the player
-is aboard, whichever that is. `party` has none of the four keys that name a port, and it adds
-`can_create`.
+is aboard, whichever that is. `party` has neither `started_utc` nor the four keys that name a
+port, and it adds `can_create`.
 `hull_refused_text` is null, or a line that says why `hulls` has no row for
 the `hull_id` that was asked for. The line is the same when there is no such ship and when the player may
 not see her. When the record of a yard-built ship cannot be read, a player who would have her in the list
@@ -1107,9 +1131,11 @@ used to read out of them:
 `market_bulletins`, `ship`, `locker`, `berth`, `simulator` and
 [`simulator_history`](#the-last-matches). It breaks these rules:
 
-- **Asking.** A request without `sections` gets every section but `simulator_history`, and no `params`
-  in the header. One that names some gets those and `params`, and `[]` gives the header alone.
-  `next_after` comes with `listings`.
+- **Asking.** A request without `sections` gets every section but `simulator_history`, and neither
+  `params` nor `revisions` nor `started_utc` in the header. One that names some gets those and the three,
+  and `[]` gives the header alone. `next_after` comes with `listings`.
+- **The balance** is in the header. Its number is in `revisions` as `port.trade/balance`, whatever was
+  asked for, and it cannot be named in `sections`.
 - **Ports.** The header has `venue` and `port_name` but no `port`, and `aboard_docked_port` is a name.
   An open quote's port is `market`, which is the `venue` word. The `port` key is `port_entry` in
   `berth` and `port_id` in a market bulletin.

@@ -734,8 +734,9 @@ async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
                 continue;
             };
             answered += 1;
-            let party_only = ["revisions", "can_create", "create_blocked_text"];
+            let party_only = ["can_create", "create_blocked_text"];
             let port_only = [
+                "started_utc",
                 "port",
                 "venue",
                 "port_name",
@@ -748,7 +749,7 @@ async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
             assert_eq!(keys, shared(&theirs, port_sections, &port_only), "{what}");
             for key in keys
                 .iter()
-                .filter(|key| !["schema", "params"].contains(&key.as_str()))
+                .filter(|key| !["schema", "params", "revisions"].contains(&key.as_str()))
             {
                 assert!(!ours[key].is_null(), "{what}: {key}");
                 assert_eq!(ours[key], theirs[key], "{what}: {key}");
@@ -768,6 +769,16 @@ async fn the_party_feed_answers_by_the_rules_of_the_port_feeds() {
             };
             for name in sections {
                 assert_eq!(ours.get(name).is_some(), asks(&party, name), "{what}");
+            }
+            for (feed, frame, sections) in [
+                ("party", &ours, sections),
+                ("port.fleet", &theirs, port_sections),
+            ] {
+                let sent = sections.iter().filter(|name| frame.get(**name).is_some());
+                let numbers: serde_json::Map<String, Value> = sent
+                    .map(|name| (format!("{feed}/{name}"), json!(0)))
+                    .collect();
+                assert_eq!(frame["revisions"], Value::Object(numbers), "{what}");
             }
         }
     }

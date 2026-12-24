@@ -1973,9 +1973,21 @@
   },
   "port": "stickney_port",
   "port_name": "Stickney Yards",
+  "revisions": {
+    "port.finance/accounts": 0,
+    "port.finance/contracts": 0,
+    "port.finance/coop": 0,
+    "port.finance/credit": 5,
+    "port.finance/market_history": 0,
+    "port.finance/my_listings": 1,
+    "port.finance/my_orders": 6,
+    "port.finance/obligations": 2,
+    "port.finance/order_depth": 0
+  },
   "schema": {
     "id": "port.finance",
     "version": 1
   },
+  "started_utc": 5122,
   "venue": "stickney"
 }

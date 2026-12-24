@@ -60,7 +60,7 @@ export class RecordedServer implements WebSocketLike {
   silent = false;
   /** Refuse every request with this line. */
   refusal: string | null = null;
-  /** Put the sections' numbers into the header of an answer. */
+  /** Put the sections' numbers into the header of an answer. The sample's own never go out. */
   numbersInHeader = false;
   startedUtc = STARTED_UTC;
   /** How often each section has changed, as `panel.changed` counts it. */
@@ -128,7 +128,11 @@ export class RecordedServer implements WebSocketLike {
     if (refusal !== null) return { t: "sys", d: [{ text: refusal }] };
     const sent = Object.entries(frame).filter(([key]) => !known.includes(key) || asked.includes(key));
     const data: Frame = { ...Object.fromEntries(sent), params };
-    if (this.numbersInHeader) data["revisions"] = { ...this.revisions };
+    delete data["revisions"];
+    delete data["started_utc"];
+    if (this.numbersInHeader) {
+      Object.assign(data, { started_utc: this.startedUtc, revisions: { ...this.revisions } });
+    }
     return { t: "panel", d: { feed, kind: "keyframe", data } };
   }
 }

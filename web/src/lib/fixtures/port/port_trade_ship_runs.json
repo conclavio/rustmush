@@ -9,6 +9,10 @@
     ]
   },
   "port_name": null,
+  "revisions": {
+    "port.trade/balance": 2,
+    "port.trade/simulator_history": 0
+  },
   "schema": {
     "id": "port.trade",
     "version": 2
@@ -30,5 +34,6 @@
       }
     ]
   },
+  "started_utc": 372,
   "venue": null
 }

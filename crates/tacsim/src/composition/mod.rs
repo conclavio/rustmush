@@ -452,6 +452,7 @@ pub fn domain_econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
         Arc::new(self::econ_canon::CanonEvidenceBridge),
         Arc::new(self::econ_inbox::OrgInbox),
         Arc::new(self::econ_alerts::StaffAlerts::default()),
+        Arc::new(crate::panel_marks::PanelMoney),
         Arc::new(mush_market::MarketObserver),
         Arc::new(crate::port::coop::CoopObserver),
         // Doc 48 cut EX.2: a sold hull's hold goes with her.

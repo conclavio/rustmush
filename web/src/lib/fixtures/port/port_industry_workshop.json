@@ -393,10 +393,14 @@
   },
   "port": "ceres_port",
   "port_name": "Ceres Freeport",
+  "revisions": {
+    "port.industry/bay": 3
+  },
   "schema": {
     "id": "port.industry",
     "version": 1
   },
+  "started_utc": 372,
   "storage_grace_ic_days": 28,
   "venue": "ceres"
 }

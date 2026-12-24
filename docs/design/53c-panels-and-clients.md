@@ -632,7 +632,7 @@ would tell them. New sample file `party.json`.
 - `can_kick` is on each member and not on the party. A leader cannot be kicked, and with one flag for all a client
   would have to know that.
 - `can_uninvite` and `can_decline` are there too, because both desks have those buttons (desk 31).
-- The header carries `revisions`, since these two sections are the first that are counted. CL.19b brings it to the port
+- The header carries `revisions`, since these two sections are the first that are counted. CL.19b brought it to the port
   feeds.
 - Somebody invited is told only when their own row comes, goes or reads differently, and not of every write. Else the
   hint would say that somebody else was invited or joined.

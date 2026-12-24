@@ -106,7 +106,8 @@ fn settle(rig: &mut Rig) {
 struct Heard(BTreeMap<(ObjId, String), u64>);
 
 impl Heard {
-    /// Who is told of a change in which section of `port.finance` since the last time.
+    /// Who is told of a change in which of the reader's listings, orders and debts since the last time.
+    /// The credit line has a number of its own, and its stories are in `port_feed_rules.rs`.
     fn news(&mut self, rig: &mut Rig) -> Vec<(ObjId, String)> {
         let now = rig.tw.world().now().saturating_add(2);
         rig.tw.set_now(now);
@@ -123,7 +124,8 @@ impl Heard {
                 .as_object()
                 .filter(|_| feed == "panel.changed");
             for (section, number) in revisions.into_iter().flatten() {
-                let Some(section) = section.strip_prefix("port.finance/") else {
+                let section = section.strip_prefix("port.finance/");
+                let Some(section) = section.filter(|section| *section != "credit") else {
                     continue;
                 };
                 let number = number.as_u64().expect("a number");

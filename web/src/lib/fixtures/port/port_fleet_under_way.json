@@ -112,9 +112,13 @@
   },
   "port": null,
   "port_name": null,
+  "revisions": {
+    "port.fleet/hulls": 10
+  },
   "schema": {
     "id": "port.fleet",
     "version": 1
   },
+  "started_utc": 5122,
   "venue": null
 }
