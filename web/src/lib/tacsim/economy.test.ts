@@ -27,7 +27,6 @@ import {
   computeDeclaredHaulBondMinor,
   creditsToMinorInt,
   ESCORT_FIELD_SITES,
-  evaluateCoopDrydockReadiness,
   foldTreasuryGovernanceLines,
   foldFleetCustodyLines,
   formatAssetAssignCommand,
@@ -151,7 +150,6 @@ import {
   buildFuelBunkeringAdvisor,
   buildHistoryPriceSignalAdvisor,
   buildHullSelfSmeltAdvisor,
-  buildHullVariantRefitAdvisor,
   buildLoopAutopilotSequencer,
   buildMarketDepthSlippageAdvisor,
   buildMiningRigCyclePlanner,
@@ -2510,53 +2508,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     expect(wrkPlan.topWreckListLotsCommand).toBe("@inv/lots 810");
   });
 
-  it("lets the yard refit a ship that the bay calls sound, and none of which it does not say so (B-034)", () => {
-    const refit = (bay: BayFacts | null) =>
-      evaluateCoopDrydockReadiness({
-        hullClass: "dray",
-        hullDocked: true,
-        voyageUnderWay: false,
-        hold: { cargoEmpty: true, cargoKg: 0 },
-        bay,
-      });
-    expect(refit(bayOf()).canRefitProspector).toBe(true);
-    const details = [{ needs_repair: true }, { last_order: { status: "open" } }, { needs_repair: null }].map((over) => refit(bayOf(over)));
-    expect([...details, refit(null)].map((plan) => [plan.canRefitProspector, plan.checks[2]?.detail])).toEqual([
-      [false, "Repair hull damage before refit"],
-      [false, "Open bay order in progress"],
-      [false, "Whether she has open bay work or damage is unknown"],
-      [false, "Whether she has open bay work or damage is unknown"],
-    ]);
-  });
-
-  it("Wave PG: evaluates Dray <-> Prospector variant refit gates/ROI and carrier journey departure preflight", () => {
-    const drydock = evaluateCoopDrydockReadiness({
-      hullClass: "dray",
-      hullUnit: "tacsim.unit.dray",
-      hullDocked: true,
-      voyageUnderWay: false,
-      hold: { cargoEmpty: true, cargoKg: 0 },
-      bay: bayOf(),
-    });
-    const mockMining = {
-      bestOreGood: "strategic_ore",
-      bestOreLabel: "Strategic Ore",
-      bestFullHoldRevenueMinor: 3_000_000, // 30,000cr mining hold
-      totalStowedOreValueMinor: 0,
-      claimsUrgency: { totalClaims: 0, renewalReadyCount: 0, workFloorRemainingTonnes: 0, topClaimSite: null, topClaimBlock: null, topClaimWorkedPct: 0, topClaimPlotCommand: null, topClaimRenewCommand: null },
-      ores: [],
-      refreshClaimsCommand: "+claim/list",
-    };
-    const refitPlan = buildHullVariantRefitAdvisor(drydock, mockMining);
-    expect(refitPlan.currentVariant).toBe("standard");
-    expect(refitPlan.allDrydockChecksGreen).toBe(true);
-    expect(refitPlan.canRefitProspector).toBe(true);
-    expect(refitPlan.refitProspectorCommand).toBe("+coop/refit prospector");
-    expect(refitPlan.refitStandardCommand).toBeNull();
-
-    // With freight not priced there is nothing to compare, so the permanent refit is not recommended.
-    expect(refitPlan.recommendationLabel).toBe("Not Compared");
-
+  it("Wave PG: evaluates the carrier journey departure preflight", () => {
     const journeyDesk = parseJourneyLines([
       "Planned journey #44 for Phoenix on route `ceres_stickney` — planned, leg 0/2.",
       "leg 1 -> Kirkwood (1800s, IC 10000)",

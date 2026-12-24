@@ -231,12 +231,6 @@ describe("trade loops start only for a port that she can clear for (B-002)", () 
     expect(screen.getByRole("button", { name: /^Queue Backhaul/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Queue Top Loop/ })).toBeTruthy();
   }, 60_000);
-
-  it("does not advise a permanent refit against freight it did not price", async () => {
-    await openAdvisor();
-    const card = screen.getByLabelText("hull variant refit drydock economics");
-    expect(card.textContent).not.toMatch(/Freight Loop|Switch to|Optimal/);
-  });
 });
 
 describe("the voyage preflight clears nothing (B-027)", () => {

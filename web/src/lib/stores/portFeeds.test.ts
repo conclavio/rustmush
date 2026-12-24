@@ -678,11 +678,13 @@ describe("a desk that has moved", () => {
   const network = (...sections: string[]) => ({ feed: "port.network", params: { sections } });
   const envelopes = { feed: "port.network", params: { sections: ["envelopes"], include_terminal_envelopes: true } };
   const exchange = { feed: "port.trade", params: { sections: ["listings", "market_bulletins", "ship", "locker"] } };
+  const hulls = { feed: "port.fleet", params: { sections: ["hulls"] } };
   const works = [
+    hulls,
+    { feed: "port.operations", params: { sections: ["rigs"] } },
     { feed: "port.industry", params: { sections: ["facilities", "bay"] } },
     { feed: "port.industry", params: { sections: ["orders"], include_closed: true } },
   ];
-  const hulls = { feed: "port.fleet", params: { sections: ["hulls"] } };
   const passage = (to?: string) => ({ feed: PASSAGE_FEED, params: to ? { to } : {} });
   const finance = (sections: string[], good?: string) => ({ feed: "port.finance", params: { sections, ...(good && { good }) } });
   it.each<["world" | "squad" | "trade" | "sailing" | "coop" | "sim", (string | RegExp)[], object[], string[]]>([

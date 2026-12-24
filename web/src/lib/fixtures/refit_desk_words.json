@@ -1,0 +1,333 @@
+{
+ "about": "What the desk of the Co-op's yard says on the web and in Unity (doc 53 unit CL.35b). A line with an act has the act below it: what it does -> its command, and `off` with the reason when it cannot be done. In a case of a sample, {name}, {id}, {class} and {why} are its `hull_name`, `hull_id`, `class` and first `refit_blocked_text` of the ship that is commanded.",
+ "cases": [
+  {
+   "name": "a ship of the sample at another port",
+   "sample": "port_fleet.json",
+   "frame": null,
+   "words": [
+    "== The Co-op's yard and the {name} ({id})",
+    "She is a {class}.",
+    "A Dray-P: a vehicle bay aft of the hold, which is smaller then.",
+    "  off: Refit the {name} as a Dray-P -> +coop/refit prospector: {why}",
+    "A standard Dray: her bay is sealed, and the hold has its full size again.",
+    "  off: Refit the {name} as a standard Dray -> +coop/refit standard: {why}"
+   ]
+  },
+  {
+   "name": "a ship of the sample that is under way",
+   "sample": "port_fleet_under_way.json",
+   "frame": null,
+   "words": [
+    "== The Co-op's yard and the {name} ({id})",
+    "She is a {class}.",
+    "A Dray-P: a vehicle bay aft of the hold, which is smaller then.",
+    "  off: Refit the {name} as a Dray-P -> +coop/refit prospector: {why}",
+    "A standard Dray: her bay is sealed, and the hold has its full size again.",
+    "  off: Refit the {name} as a standard Dray -> +coop/refit standard: {why}"
+   ]
+  },
+  {
+   "name": "a Dray that the yard takes",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "class": "Dray",
+       "is_commanded": false,
+       "refit": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "class": "Dray",
+       "is_commanded": true,
+       "refit": [
+        {
+         "to": "prospector",
+         "can_refit": true,
+         "refit_blocked_text": null
+        },
+        {
+         "to": "standard",
+         "can_refit": false,
+         "refit_blocked_text": "The Salt Moth is already a standard Dray."
+        }
+       ]
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard and the Salt Moth (#3)",
+    "She is a Dray.",
+    "A Dray-P: a vehicle bay aft of the hold, which is smaller then.",
+    "  Refit the Salt Moth as a Dray-P. The yard takes no money and no time for it -> +coop/refit prospector",
+    "A standard Dray: her bay is sealed, and the hold has its full size again.",
+    "  off: Refit the Salt Moth as a standard Dray -> +coop/refit standard: The Salt Moth is already a standard Dray."
+   ]
+  },
+  {
+   "name": "a Dray-P with a rig in her bay",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "class": "Dray",
+       "is_commanded": false,
+       "refit": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "class": "Dray-P",
+       "is_commanded": true,
+       "refit": [
+        {
+         "to": "prospector",
+         "can_refit": false,
+         "refit_blocked_text": "Rig 1 is still in the Salt Moth's bay; return it to Occator first."
+        },
+        {
+         "to": "standard",
+         "can_refit": false,
+         "refit_blocked_text": "Rig 1 is still in the Salt Moth's bay; return it to Occator first."
+        }
+       ]
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard and the Salt Moth (#3)",
+    "She is a Dray-P.",
+    "A Dray-P: a vehicle bay aft of the hold, which is smaller then.",
+    "  off: Refit the Salt Moth as a Dray-P -> +coop/refit prospector: Rig 1 is still in the Salt Moth's bay; return it to Occator first.",
+    "A standard Dray: her bay is sealed, and the hold has its full size again.",
+    "  off: Refit the Salt Moth as a standard Dray -> +coop/refit standard: Rig 1 is still in the Salt Moth's bay; return it to Occator first."
+   ]
+  },
+  {
+   "name": "a fit that no client has words for",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "class": "Dray",
+       "is_commanded": false,
+       "refit": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "class": "Dray",
+       "is_commanded": true,
+       "refit": [
+        {
+         "to": "salvor",
+         "can_refit": true,
+         "refit_blocked_text": null
+        }
+       ]
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard and the Salt Moth (#3)",
+    "She is a Dray.",
+    "A salvor.",
+    "  Refit the Salt Moth as a salvor. The yard takes no money and no time for it -> +coop/refit salvor"
+   ]
+  },
+  {
+   "name": "a world without a yard",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "class": "Dray",
+       "is_commanded": false,
+       "refit": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "class": "Dray",
+       "is_commanded": true,
+       "refit": []
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard and the Salt Moth (#3)",
+    "She is a Dray.",
+    "No yard refits a Dray on this world."
+   ]
+  },
+  {
+   "name": "a gate that the server did not send",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "class": "Dray",
+       "is_commanded": false,
+       "refit": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "is_commanded": true,
+       "refit": [
+        {
+         "to": "prospector"
+        }
+       ]
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard and the Salt Moth (#3)",
+    "Her class is unknown.",
+    "A Dray-P: a vehicle bay aft of the hold, which is smaller then.",
+    "  off: Refit the Salt Moth as a Dray-P -> +coop/refit prospector: The server did not say whether you can."
+   ]
+  },
+  {
+   "name": "a ship of which the server did not say",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "class": "Dray",
+       "is_commanded": false,
+       "refit": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "class": "Dray",
+       "is_commanded": true
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard and the Salt Moth (#3)",
+    "She is a Dray.",
+    "What the yard would do with her is unknown."
+   ]
+  },
+  {
+   "name": "a ship of which the player is not told",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "no_ship_text": null,
+    "hulls": {
+     "rows": [
+      {
+       "hull_id": "#9",
+       "hull_name": "Other",
+       "class": "Dray",
+       "is_commanded": false,
+       "refit": null
+      },
+      {
+       "hull_id": "#3",
+       "hull_name": "Salt Moth",
+       "class": "Dray",
+       "is_commanded": true,
+       "refit": null
+      }
+     ],
+     "total": 2,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard and the Salt Moth (#3)",
+    "She is a Dray.",
+    "What the yard would do with her is not told to you."
+   ]
+  },
+  {
+   "name": "a player without a ship",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": null,
+    "no_ship_text": "You hold no charter or title to a ship.",
+    "hulls": {
+     "rows": [],
+     "total": 0,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard",
+    "You hold no charter or title to a ship."
+   ]
+  },
+  {
+   "name": "a list without the ship",
+   "sample": null,
+   "frame": {
+    "commanded_hull_id": "#3",
+    "hulls": {
+     "rows": [],
+     "total": 0,
+     "truncated": false
+    }
+   },
+   "words": [
+    "== The Co-op's yard",
+    "Which ship you command is unknown."
+   ]
+  }
+ ]
+}

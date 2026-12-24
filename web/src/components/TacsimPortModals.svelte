@@ -4,7 +4,7 @@
   // Preserves `Game.test.ts`'s single `"command input"` invariant by naming every
   // modal field distinctly.
 
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
 
   import type { GameApp } from "$lib/game.svelte";
   import { PASSAGE_FEED, WHOLE, type SectionView, type Shown } from "$lib/stores/portFeeds.svelte";
@@ -50,7 +50,6 @@
   import {
     shipDockedHere,
     buildArbitrageLoopCommands,
-    buildCoopRefitCommand,
     buildPriceChartGeometry,
     BID_COMMODITY_GOODS,
     computeDeclaredHaulBondMinor,
@@ -59,7 +58,6 @@
     DEPART_THROTTLE_PRESETS,
     DEPART_UNTIL_PRESETS,
     ESCORT_FIELD_SITES,
-    evaluateCoopDrydockReadiness,
     formatAccountListCommand,
     formatContractActionCommand,
     formatContractListCommand,
@@ -197,7 +195,6 @@
     buildHeavyRecoveryFleetAdvisor,
     buildHistoryPriceSignalAdvisor,
     buildHullSelfSmeltAdvisor,
-    buildHullVariantRefitAdvisor,
     buildInterplanetaryCorridorMatrixPlanner,
     buildJobAndTradeStackPlan,
     buildLandingTwrAndThrottleOptimizer,
@@ -407,6 +404,7 @@
   import CoreDesk from "./CoreDesk.svelte";
   import JobsDesk from "./JobsDesk.svelte";
   import MindBerth from "./MindBerth.svelte";
+  import RefitDesk from "./RefitDesk.svelte";
   import SalvageDesk from "./SalvageDesk.svelte";
   import WorksDesk from "./WorksDesk.svelte";
 
@@ -688,7 +686,7 @@
   let yardCategoryFilter = $state<"all" | "light_yard" | "heavy_yard">("all");
   let worksBatchQtyDraft = $state<number>(1);
   let industryOrgDraft = $state<string>("");
-  // Wave NW: Bay Workbench multi-hull target, selective jobs, part fitting & permanent Co-op drydock
+  // Wave NW: Bay Workbench multi-hull target, selective jobs, part fitting
   /** The hull that the bay desk is on, "" for the ship that the player acts from. */
   let bayHullDraft = $state<string>("");
   let bayPicked = $state<string[]>([]);
@@ -1188,6 +1186,13 @@
     quoted = { recipe, quantity };
     worksDeskCard?.scrollIntoView?.({ block: "start" });
   }
+  let yardCard = $state<HTMLElement | null>(null);
+  /** Shows what the Co-op's yard would do with her, where a refit is confirmed. */
+  async function showYard(): Promise<void> {
+    openTrade("industry");
+    await tick();
+    yardCard?.scrollIntoView?.({ block: "start" });
+  }
   function showCoreShop(): void {
     coreShopOpen = true;
     worksDeskCard?.scrollIntoView?.({ block: "end" });
@@ -1205,16 +1210,6 @@
     app.tacsim.closeModal();
     void app.minds.show();
   }
-  const coopDrydockReadiness = $derived(
-    evaluateCoopDrydockReadiness({
-      hullClass: app.tacsim.trade.hullClass,
-      hullUnit: app.tacsim.trade.hullUnit,
-      hullDocked: Boolean(app.tacsim.trade.hullDocked || app.tacsim.ambient?.docked),
-      voyageUnderWay: Boolean(app.tacsim.trade.voyage?.status === "under_way"),
-      hold: evaluateRefitHoldReadiness(app.tacsim.trade.stowage),
-      bay: shipBay,
-    }),
-  );
   const oreRefiningChains = $derived(
     evaluateOreRefiningChains(app.tacsim.trade, app.tacsim.trade.stowage),
   );
@@ -1222,6 +1217,7 @@
     Math.max(1, Math.min(99, Math.trunc(Number(worksBatchQtyDraft) || 1))),
   );
   const trimmedIndustryOrg = $derived(industryOrgDraft.trim());
+  const worksCount = (category: string): number => WORKS_RECIPES.filter((r) => r.category === category).length;
   const filteredWorksRecipes = $derived.by(() => {
     if (worksCategoryFilter === "all") return WORKS_RECIPES;
     if (worksCategoryFilter === "ready") {
@@ -1442,12 +1438,6 @@
   );
   const liveWreckRecovery = $derived(
     buildWreckRecoveryLogisticsAdvisor(parsedWreckAndLedger, parsedFleetCustody, app.tacsim.trade),
-  );
-  const liveHullVariantRefit = $derived(
-    buildHullVariantRefitAdvisor(
-      coopDrydockReadiness,
-      liveMiningYieldAdvisor,
-    ),
   );
   const liveCarrierJourneyAdvisor = $derived(
     buildCarrierJourneyAdvisor(parsedJourneyWorkshop),
@@ -3180,7 +3170,7 @@
                 {#if refitHoldReadiness.ready}
                   <strong>[REFIT HOLD CLEAR]</strong>
                   <span class="muted">
-                    — Cargo empty (tank &amp; stores OK) · Ready for +coop/refit prospector at Registry &amp; Co-op Desk
+                    — Cargo empty. The Co-op's yard says whether it refits her now.
                   </span>
                 {:else}
                   <strong>[REFIT PREP] EMPTY HOLD BEFORE REFIT</strong>
@@ -3193,11 +3183,9 @@
                 <button
                   type="button"
                   class="buybtn"
-                  onclick={() => {
-                    app.tacsim.activeModal = "coop";
-                  }}
+                  onclick={showYard}
                 >
-                  Co-op Desk (+coop/refit)
+                  Show the Co-op Yard
                 </button>
               {:else if refitClearActions.length > 0}
                 <div class="qb-text">
@@ -5918,7 +5906,7 @@
                     {#if refitHoldReadiness && !refitHoldReadiness.ready}
                       [CLEAR HOLD FIRST]
                     {:else if refitHoldReadiness?.ready}
-                      [READY TO REFIT]
+                      [HOLD CLEAR]
                     {:else}
                       [QUEST]
                     {/if}{questStepTag}
@@ -5951,22 +5939,22 @@
                   <button
                     type="button"
                     class="qbtn-gold"
-                    onclick={() => onCmd(questCoopAction.command)}
+                    onclick={showYard}
                   >
-                    Run {questCoopAction.command}
+                    Show the Co-op Yard
                   </button>
                 {/if}
               </div>
               {#if refitHoldReadiness}
                 <div class="refit-check-strip" class:ready={refitHoldReadiness.ready} aria-label="refit hold readiness">
-                  <span class="qtag">{refitHoldReadiness.ready ? "[READY TO REFIT]" : "[CLEAR HOLD FIRST]"}</span>
+                  <span class="qtag">{refitHoldReadiness.ready ? "[HOLD CLEAR]" : "[CLEAR HOLD FIRST]"}</span>
                   <span class:ok={refitHoldReadiness.cargoEmpty}>
                     {refitHoldReadiness.cargoEmpty
                       ? "✓ Cargo empty"
                       : `✗ Cargo ${(refitHoldReadiness.cargoKg / 1000).toFixed(1)} t`}
                   </span>
-                  <span class="muted">Stores {refitHoldReadiness.provisionsCrewDays} d OK</span>
-                  <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t OK</span>
+                  <span class="muted">Stores {refitHoldReadiness.provisionsCrewDays} d</span>
+                  <span class="muted">Propellant {refitHoldReadiness.propellantTonnes} t</span>
                 </div>
               {/if}
             {:else if questMiningHoldState === "recover" && questMining}
@@ -8397,50 +8385,6 @@
                 </div>
 
                 <div class="card-section-head" style="margin-top: 0.7rem;">
-                  <h4>Dray ↔ Prospector Variant Refit Economics</h4>
-                  <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={showShipBay}>
-                      Inspect Bay
-                    </button>
-                  </div>
-                </div>
-                <div class="order-card" aria-label="hull variant refit drydock economics">
-                  <div class="order-card-head">
-                    <strong>Hull Variant: {liveHullVariantRefit.currentVariant.toUpperCase()}</strong>
-                    <span
-                      class="badge"
-                      data-tone={liveHullVariantRefit.allDrydockChecksGreen ? "ok" : "warn"}
-                    >
-                      {liveHullVariantRefit.recommendationLabel} ({liveHullVariantRefit.passedCheckCount}/{liveHullVariantRefit.totalCheckCount} gates)
-                    </span>
-                    <span class="muted">
-                      Mine Hold {formatMinorCreditsCompact(liveHullVariantRefit.bestMiningHoldRevenueMinor)}
-                    </span>
-                  </div>
-                  <p class="muted" style="margin: 0.25rem 0 0;">{liveHullVariantRefit.advisoryNote}</p>
-                  <div class="act-row" style="margin-top: 0.35rem;">
-                    {#if liveHullVariantRefit.refitProspectorCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveHullVariantRefit.refitProspectorCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveHullVariantRefit.refitProspectorCommand)}
-                      >
-                        {twice.armed(liveHullVariantRefit.refitProspectorCommand) ? "Confirm Refit Prospector" : "Refit to Prospector"}
-                      </button>
-                    {/if}
-                    {#if liveHullVariantRefit.refitStandardCommand}
-                      <button
-                        type="button"
-                        class={twice.armed(liveHullVariantRefit.refitStandardCommand) ? "sellbtn sm" : "buybtn sm"}
-                        onclick={() => sendTwice(liveHullVariantRefit.refitStandardCommand)}
-                      >
-                        {twice.armed(liveHullVariantRefit.refitStandardCommand) ? "Confirm Refit Standard" : "Refit to Standard"}
-                      </button>
-                    {/if}
-                  </div>
-                </div>
-
-                <div class="card-section-head" style="margin-top: 0.7rem;">
                   <h4>Carrier Journey &amp; Departure Readiness</h4>
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => runQuery(liveCarrierJourneyAdvisor.refreshJourneysCommand)}>
@@ -10197,59 +10141,7 @@
               {/if}
             </section>
 
-            <section class="card-section coop-drydock-card" aria-label="coop drydock refit">
-              <div class="card-section-head">
-                <h3>
-                  Co-op Drydock — Dray ↔ Dray-P Re-Dress
-                  {#if coopDrydockReadiness.currentVariant === "prospector"}
-                    <span class="works-pill batch">Current: Dray-P Prospector</span>
-                  {:else if coopDrydockReadiness.currentVariant === "standard"}
-                    <span class="works-pill batch">Current: Standard Dray</span>
-                  {/if}
-                </h3>
-                <div class="act-row">
-                  <button
-                    type="button"
-                    class={twice.armed(buildCoopRefitCommand("prospector")) ? "sellbtn sm" : "buybtn sm"}
-                    disabled={!coopDrydockReadiness.canRefitProspector}
-                    title={coopDrydockReadiness.canRefitProspector
-                      ? "+coop/refit prospector (86 t hold + 2-rig vehicle bay)"
-                      : coopDrydockReadiness.currentVariant === "prospector"
-                        ? "Ship is already configured as a Dray-P Prospector"
-                        : "Clear cargo and bay damage at Co-op desk first"}
-                    onclick={() => {
-                      if (!coopDrydockReadiness.canRefitProspector) return;
-                      sendTwice(buildCoopRefitCommand("prospector"));
-                    }}
-                  >
-                    {twice.armed(buildCoopRefitCommand("prospector")) ? "Confirm Dray-P Refit?" : "Refit to Prospector (Dray-P)"}
-                  </button>
-                  <button
-                    type="button"
-                    class={twice.armed(buildCoopRefitCommand("standard")) ? "sellbtn sm" : "ghost sm"}
-                    disabled={!coopDrydockReadiness.canRefitStandard}
-                    title={coopDrydockReadiness.canRefitStandard
-                      ? "+coop/refit standard (100 t / 120 m³ bulk hold, sealed bay)"
-                      : coopDrydockReadiness.currentVariant === "standard"
-                        ? "Ship is already configured as a Standard Dray"
-                        : "Clear cargo, bay rigs, and damage at Co-op desk first"}
-                    onclick={() => {
-                      if (!coopDrydockReadiness.canRefitStandard) return;
-                      sendTwice(buildCoopRefitCommand("standard"));
-                    }}
-                  >
-                    {twice.armed(buildCoopRefitCommand("standard")) ? "Confirm Standard Refit?" : "Refit to Standard Dray"}
-                  </button>
-                </div>
-              </div>
-              <div class="drydock-checks">
-                {#each coopDrydockReadiness.checks as chk (chk.label)}
-                  <span class="works-pill {chk.ok ? 'ready' : 'neg'}" title={chk.detail}>
-                    {chk.ok ? "✓" : "✕"} {chk.label}: {chk.detail}
-                  </span>
-                {/each}
-              </div>
-            </section>
+            <section class="card-section" aria-label="coop yard" bind:this={yardCard}><RefitDesk {app} {onCmd} {twice} /></section>
 
             {#if coreShopOpen}
               <section class="card-section"><CoreDesk {app} {onCmd} {twice} /></section>
@@ -10348,10 +10240,10 @@
                   <h3>Port Works — Milling, Munitions &amp; Parts ({filteredWorksRecipes.length}/{WORKS_RECIPES.length})</h3>
                   <div class="chip-bar" role="group" aria-label="works category filters">
                     <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "all"} onclick={() => (worksCategoryFilter = "all")}>All ({WORKS_RECIPES.length})</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "refining"} onclick={() => (worksCategoryFilter = "refining")}>Refining (5)</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "munitions"} onclick={() => (worksCategoryFilter = "munitions")}>Munitions (7)</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "parts"} onclick={() => (worksCategoryFilter = "parts")}>Parts (13)</button>
-                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "modules"} onclick={() => (worksCategoryFilter = "modules")}>Modules (3)</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "refining"} onclick={() => (worksCategoryFilter = "refining")}>Refining ({worksCount("refining")})</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "munitions"} onclick={() => (worksCategoryFilter = "munitions")}>Munitions ({worksCount("munitions")})</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "parts"} onclick={() => (worksCategoryFilter = "parts")}>Parts ({worksCount("parts")})</button>
+                    <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "modules"} onclick={() => (worksCategoryFilter = "modules")}>Modules ({worksCount("modules")})</button>
                     <button type="button" class="ghost sm" class:active-chip={worksCategoryFilter === "ready"} onclick={() => (worksCategoryFilter = "ready")}>Ready in Hold</button>
                   </div>
                 </div>
@@ -12545,12 +12437,9 @@
                 <button
                   type="button"
                   class="buybtn"
-                  onclick={() => {
-                    onCmd("+coop/refit prospector");
-                    app.tacsim.closeModal();
-                  }}
+                  onclick={showYard}
                 >
-                  Refit Dray-P (+coop/refit prospector)
+                  Show the Co-op Yard
                 </button>
               {/if}
             {:else if npcNeedsCoopEnroll}
@@ -16883,20 +16772,6 @@
 
   .bay-job-row.selected {
     background: rgba(14, 74, 110, 0.45);
-  }
-
-  .drydock-checks {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    margin-top: 0.38rem;
-    font-size: 0.76rem;
-  }
-
-  .coop-drydock-card {
-    margin-bottom: 0.55rem;
   }
 
   .deliver-hold-btn {

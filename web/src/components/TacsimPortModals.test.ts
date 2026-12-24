@@ -1353,7 +1353,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.queryByRole("button", { name: /Co-op Desk \(\+coop\/refit\)/i })).toBeNull();
     rBlocked.unmount();
 
-    // 2. Cargo cleared (provisions & propellant stay aboard) -> [REFIT HOLD CLEAR] + 1-click Co-op Desk handoff
+    // 2. Cargo cleared (provisions & propellant stay aboard) -> [REFIT HOLD CLEAR] + the way to the Co-op's yard
     const clearApp = makeApp(quests, "trade", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -1368,9 +1368,8 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     render(TacsimPortModals, { props: { app: clearApp, onCmd: vi.fn() } });
     const clearBanner = screen.getByRole("status", { name: "active quest refit hold clearing" });
     expect(clearBanner.textContent).toContain("[REFIT HOLD CLEAR]");
-    const coopBtn = screen.getByRole("button", { name: /Co-op Desk \(\+coop\/refit\)/i });
-    await fireEvent.click(coopBtn);
-    expect(clearApp.tacsim.activeModal).toBe("coop");
+    await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
+    expect(screen.getByRole("button", { name: "Refresh Yard" })).toBeTruthy();
   });
 
   it("shows [QUEST READY] turn-in handoff inside Port Exchange when trade checkpoints finish (Steps 2, 3, 4, 7)", async () => {
@@ -1988,16 +1987,16 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(screen.getByLabelText("filter exchange listings")).toBeTruthy();
     r3.unmount();
 
-    // 4. Industry tab with empty hold & stores -> emerald [READY TO REFIT] Step 5/7 + Run +coop/refit prospector
+    // 4. Industry tab with empty hold & stores -> emerald [HOLD CLEAR] Step 5/7 + the way to the Co-op's yard, which says whether it takes her
     const onCmdIndReady = vi.fn();
     const indReadyApp = makeApp(quests, "trade");
     render(TacsimPortModals, { props: { app: indReadyApp, onCmd: onCmdIndReady } });
     await fireEvent.click(screen.getByRole("button", { name: /^Works & Yard$/i }));
     const indBannerReady = screen.getByRole("status", { name: "active quest refit guidance" });
-    expect(indBannerReady.textContent).toContain("[READY TO REFIT] Step 5/7");
+    expect(indBannerReady.textContent).toContain("[HOLD CLEAR] Step 5/7");
     expect(indBannerReady.classList.contains("ready")).toBe(true);
-    await fireEvent.click(screen.getByRole("button", { name: "Run +coop/refit prospector" }));
-    expect(onCmdIndReady).toHaveBeenCalledWith("+coop/refit prospector");
+    await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
+    expect(onCmdIndReady).not.toHaveBeenCalled();
   });
 
   it("suppresses premature [QUEST READY] and shows crimson [RECOVER RIG FIRST] across Exchange, Jobs, Works, and Co-op modals until mined ore is stowed", async () => {
@@ -2958,7 +2957,7 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(blockedApp.tacsim.activeModal).toBe("trade");
     r1.unmount();
 
-    // 2. Once cargo is empty (provisions & tank stay aboard) -> [READY] + Refit Dray-P (+coop/refit prospector) submits command
+    // 2. Once cargo is empty (provisions & tank stay aboard) -> [READY] + the way to the Co-op's yard, where a refit is confirmed
     const readyApp = makeApp(quests, "rig", {
       cargoKg: 0,
       cargoMaxKg: 100_000,
@@ -2982,10 +2981,9 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     const status2 = screen.getByRole("status", { name: "npc quest status" });
     expect(status2.textContent).toContain("[READY]");
     expect(status2.textContent).toContain("Stores 10d OK");
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Refit Dray-P (+coop/refit prospector)" }),
-    );
-    expect(onCmd).toHaveBeenCalledWith("+coop/refit prospector");
+    await fireEvent.click(screen.getByRole("button", { name: "Show the Co-op Yard" }));
+    expect(onCmd).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Refresh Yard" })).toBeTruthy());
     r2.unmount();
   });
 
@@ -7466,60 +7464,6 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(document.body.textContent).not.toContain("Tycho lifter hull");
 
     r.unmount();
-  });
-
-  it("Wave NW: the permanent Co-op Dray <-> Dray-P Drydock", async () => {
-    const quests = new QuestsStore();
-    const onCmd = vi.fn();
-    const app = makeApp(quests, "trade", {
-      cargoKg: 0,
-      cargoMaxKg: 86_000,
-      cargoL: 0,
-      cargoMaxL: 98_000,
-      propellantKg: 40_000,
-      propellantMaxKg: 80_000,
-      provisionsCrewDays: 0,
-      provisionsMaxCrewDays: 120,
-      cargoLines: [
-        { good: "tacsim.part.weapon.laser_mk1", label: "Laser Mount", qty: 1, unit: "u", massKg: 1000 },
-      ],
-    });
-    app.tacsim.trade.hullId = "#10";
-    app.tacsim.trade.hullClass = "dray_p";
-    app.tacsim.trade.hullDocked = true;
-    hold(app, { "port.industry/bay": list(bayRow({ hull_id: "#10", needs_repair: true })) });
-
-    const r = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-
-    // The Co-op Drydock blocks a refit while she needs repair, and unlocks when she does not -> emits +coop/refit standard
-    const coopDrydock = screen.getByLabelText("coop drydock refit");
-    expect(coopDrydock.textContent).toContain("Current: Dray-P Prospector");
-    expect(
-      (within(coopDrydock).getByRole("button", { name: "Refit to Standard Dray" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-
-    r.unmount();
-
-    // A sound hull with stores aboard -> the drydock unlocks Refit to Standard Dray (B-033, B-034)
-    app.tacsim.trade.stowage!.provisionsCrewDays = 30;
-    app.tacsim.trade.stowage!.cargoLines = [];
-    hold(app, { "port.industry/bay": list(bayRow({ hull_id: "#10" })) });
-    const r2 = render(TacsimPortModals, { props: { app, onCmd } });
-    await fireEvent.click(screen.getByRole("button", { name: "Works & Yard" }));
-    const coopDrydock2 = screen.getByLabelText("coop drydock refit");
-    const stdBtn = within(coopDrydock2).getByRole("button", { name: "Refit to Standard Dray" }) as HTMLButtonElement;
-    expect(stdBtn.disabled).toBe(false);
-    expect(
-      (within(coopDrydock2).getByRole("button", { name: "Refit to Prospector (Dray-P)" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    onCmd.mockClear();
-    await fireEvent.click(stdBtn);
-    expect(onCmd).not.toHaveBeenCalled();
-    await fireEvent.click(within(coopDrydock2).getByRole("button", { name: "Confirm Standard Refit?" }));
-    expect(onCmd).toHaveBeenCalledWith("+coop/refit standard");
-
-    r2.unmount();
   });
 
   it("Wave NX: Post Buy Bid composer, Lot Inspector & operations, Listing Show, OTC/Org Post Ask, and Direct Locker Selling", async () => {

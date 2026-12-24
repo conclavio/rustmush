@@ -1,7 +1,6 @@
 // Doc 48 (`EX.1`–`EX.8`, `PL.1`–`PL.9`) Economy, 24-Week Price History, Open Jobs,
 // Shipyards, Works, Bay & Parts Market helpers for the Web Corridor Port UI.
 
-import type { QuestRefitHoldReadiness } from "../stores/quests.svelte";
 import { buildStationCommand } from "./quartersAndRelay";
 import {
   bestPostedAsk,
@@ -1237,85 +1236,6 @@ export function buildArbitrageLoopCommands(opts: {
   });
   if (sellCmd) out.push(sellCmd);
   return out;
-}
-
-// ── Wave J: Visual Ship Bay & Ordnance (`+bay`), Core Shop (`+core`), Credit & License (`+credit`, `+license`) ──
-
-export interface CoopDrydockCheck {
-  label: string;
-  ok: boolean;
-  detail: string;
-}
-
-export interface CoopDrydockReadiness {
-  currentVariant: "prospector" | "standard" | "other" | "unknown";
-  canRefitProspector: boolean;
-  canRefitStandard: boolean;
-  allChecksGreen: boolean;
-  checks: CoopDrydockCheck[];
-}
-export function buildCoopRefitCommand(variant: "prospector" | "standard"): string {
-  return `+coop/refit ${variant}`;
-}
-
-/**
- * Wave NW: Evaluates the server's preflight checklist from `crates/tacsim/src/port/refit.rs`
- * for permanent in-place Dray ↔ Dray-P re-dressing at the Co-op yard.
- */
-export function evaluateCoopDrydockReadiness(params: {
-  hullClass?: string | null;
-  hullUnit?: string | null;
-  hullDocked: boolean;
-  voyageUnderWay: boolean;
-  /** The quest strip's own reading of the hold. */
-  hold: Pick<QuestRefitHoldReadiness, "cargoEmpty" | "cargoKg"> | null;
-  bay: BayFacts | null;
-}): CoopDrydockReadiness {
-  const cls = `${params.hullClass ?? ""} ${params.hullUnit ?? ""}`.trim().toLowerCase();
-  let currentVariant: CoopDrydockReadiness["currentVariant"] = "unknown";
-  if (cls.includes("dray_p") || cls.includes("dray-p") || cls.includes("prospector")) {
-    currentVariant = "prospector";
-  } else if (cls.includes("dray")) {
-    currentVariant = "standard";
-  } else if (cls.length > 0) {
-    currentVariant = "other";
-  }
-
-  const dockedOk = params.hullDocked && !params.voyageUnderWay;
-  const cargoOk = params.hold?.cargoEmpty ?? true;
-  const { bay } = params;
-  const bayOk = bay?.hasOpenOrder === false && bay.needsRepair === false;
-  const checks: CoopDrydockCheck[] = [
-    {
-      label: "Docked at Co-op Port",
-      ok: dockedOk,
-      detail: dockedOk ? "Ship berthed & stationary" : "Must be docked (not under way)",
-    },
-    {
-      label: "Cargo Hold Empty",
-      ok: cargoOk,
-      detail: cargoOk ? "0 t cargo (tank and stores stay aboard)" : `${((params.hold?.cargoKg ?? 0) / 1000).toFixed(1)} t cargo must be cleared`,
-    },
-    {
-      label: "Bay Clear & Sound",
-      ok: bayOk,
-      detail: bayOk
-        ? "No open bay work or damage"
-        : bay?.hasOpenOrder
-          ? "Open bay order in progress"
-          : bay?.needsRepair
-            ? "Repair hull damage before refit"
-            : "Whether she has open bay work or damage is unknown",
-    },
-  ];
-  const allChecksGreen = checks.every((c) => c.ok) && currentVariant !== "other";
-  return {
-    currentVariant,
-    canRefitProspector: allChecksGreen && currentVariant !== "prospector",
-    canRefitStandard: allChecksGreen && currentVariant !== "standard",
-    allChecksGreen,
-    checks,
-  };
 }
 
 // ── Wave K: Pilot Medical & Condition Strip ──
@@ -7625,63 +7545,7 @@ export function buildWreckRecoveryLogisticsAdvisor(
   };
 }
 
-// ── Wave PG: Dray <-> Prospector Variant Refit Economics & Carrier Journey Departure Readiness Advisor ──
-
-export interface HullVariantRefitAdvisorPlan {
-  currentVariant: CoopDrydockReadiness["currentVariant"];
-  allDrydockChecksGreen: boolean;
-  passedCheckCount: number;
-  totalCheckCount: number;
-  failedCheckLabels: string[];
-  bestMiningHoldRevenueMinor: number;
-  recommendationLabel: string;
-  advisoryNote: string;
-  canRefitProspector: boolean;
-  canRefitStandard: boolean;
-  refitProspectorCommand: string | null;
-  refitStandardCommand: string | null;
-}
-
-export function buildHullVariantRefitAdvisor(
-  drydock: CoopDrydockReadiness | null | undefined,
-  miningYield?: MiningYieldAdvisorPlan | null,
-): HullVariantRefitAdvisorPlan {
-  const currentVariant = drydock?.currentVariant ?? "unknown";
-  const checks = drydock?.checks ?? [];
-  const failedCheckLabels = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`);
-  const passedCheckCount = checks.length - failedCheckLabels.length;
-  const allDrydockChecksGreen = Boolean(drydock?.allChecksGreen);
-
-  const bestMiningHoldRevenueMinor = Math.max(0, Math.trunc(miningYield?.bestFullHoldRevenueMinor ?? 0));
-
-  // The refit is permanent, and freight has no price here (`PASSAGE_NOT_KNOWN`), so the card recommends nothing.
-  const recommendationLabel = currentVariant === "other" ? "Non-Dray Hull" : "Not Compared";
-  const canRefitProspector = Boolean(drydock?.canRefitProspector);
-  const canRefitStandard = Boolean(drydock?.canRefitStandard);
-
-  let advisoryNote =
-    failedCheckLabels.length > 0
-      ? `Drydock blocked (${failedCheckLabels.length} gate(s)): ${failedCheckLabels[0]}.`
-      : `All ${checks.length} drydock gates green — ready for permanent Dray / Dray-P re-dressing.`;
-  if (currentVariant === "other") {
-    advisoryNote = "Co-op drydock re-dressing applies to Dray and Prospector Dray hulls.";
-  }
-
-  return {
-    currentVariant,
-    allDrydockChecksGreen,
-    passedCheckCount,
-    totalCheckCount: checks.length,
-    failedCheckLabels,
-    bestMiningHoldRevenueMinor,
-    recommendationLabel,
-    advisoryNote,
-    canRefitProspector,
-    canRefitStandard,
-    refitProspectorCommand: canRefitProspector ? "+coop/refit prospector" : null,
-    refitStandardCommand: canRefitStandard ? "+coop/refit standard" : null,
-  };
-}
+// ── Wave PG: Carrier Journey Departure Readiness Advisor ──
 
 export type CarrierJourneyReadinessStatus =
   | "anomaly"
