@@ -6,7 +6,7 @@ use mush_core::{HookReadContext, ObjId, World};
 use mush_economy::{EconomySnapshot, EconomyStore, Vault, VaultStatus};
 use mush_inventory::{EndpointRef, SalvageSource};
 use mush_org::PrincipalId;
-use mush_sim::{JourneyBook, SpatialState};
+use mush_sim::JourneyBook;
 use serde_json::{Value, json};
 
 use super::known_whose_json;
@@ -52,13 +52,7 @@ pub(super) fn vaults_in_view<'a>(
 
 /// **The lost ship that `vault` is aboard**, as `@salvage/status` knows her.
 pub(super) fn lost_ship_of(w: &World, vault: &Vault) -> Option<ObjId> {
-    let place = vault.backing.object()?;
-    let above = mush_sim::graph::ancestors(w.module_state::<SpatialState>()?, place).ok()?;
-    let mut ships = std::iter::once(place).chain(above);
-    ships.find(|ship| {
-        let wreck = SimSalvageSource.wreck(w, *ship);
-        wreck.is_some_and(|wreck| wreck.endpoints().contains(&EndpointRef(vault.id)))
-    })
+    SimSalvageSource.wreck_of(w, EndpointRef(vault.id))
 }
 
 /// What `vault` is, in one word, and the ship that it is part of.

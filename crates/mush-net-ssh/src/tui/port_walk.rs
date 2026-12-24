@@ -1112,8 +1112,8 @@ pub struct PortWalkState {
 
     // Interactive Ratatui Drawer
     drawer: Option<PortDrawerKind>,
-    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85).
-    armed_drawer_action: Option<String>,
+    /// Armed destructive/expensive drawer action awaiting a second keypress confirmation (B-64, B-85), and since when.
+    armed_drawer_action: Option<(String, Instant)>,
     trade_subtab: usize, // 0 = Buy Asks, 1 = Sell Bids, 2 = Hold/Locker, 3 = Arbitrage
     trade_filter: super::trade_desk::TradeFilterKind,
     inv_category: super::trade_desk::InventoryCategoryFilter,
@@ -6339,17 +6339,16 @@ impl PortWalkState {
                         self.push_drawer_log("[Sailing] Recover Rig: +tv/1 recover go".to_string());
                     }
                 }
-                Key::Char('u') => self.undock(&mut out),
+                Key::Char('u') => self.undock(now, &mut out),
                 Key::Char('o') => Self::open_plan(&mut out),
                 Key::Char('p') => self.act_on_plan("Pause", &mut out),
                 Key::Char('P') => self.act_on_plan("Resume", &mut out),
                 Key::Char('x') => {
                     const ARM_KEY: &str = "sailing:clear";
-                    if self.armed_drawer_action.as_deref() == Some(ARM_KEY) {
-                        self.armed_drawer_action = None;
+                    if self.is_second(ARM_KEY, now) {
                         self.act_on_plan("Clear", &mut out);
                     } else {
-                        self.armed_drawer_action = Some(ARM_KEY.to_string());
+                        self.armed_drawer_action = Some((ARM_KEY.to_string(), now));
                         self.push_drawer_log(
                             "[Confirm] Press x again to run +ship/order clear (any other key cancels)."
                                 .to_string(),

@@ -1696,6 +1696,13 @@ namespace TacSim.UI
         public const string PlayerWordHint = "the player's name or their #id";
         public const string VenueWordHint = "the port's id, such as stickney";
 
+        /// <summary>
+        /// The price of one unit in whole minor units, as the command sends it. Every total is made of this, for the server
+        /// multiplies the price that it was sent. Zero when there is no price, or less than half a minor unit.
+        /// </summary>
+        public static long UnitPriceMinor(decimal priceCredits) =>
+            priceCredits <= 0m ? 0L : (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
+
         public static string FormatPersonalPostCommand(
             string targetLotOrHull,
             decimal priceCredits,
@@ -1705,9 +1712,8 @@ namespace TacSim.UI
             string marketVenue = null)
         {
             string cleanTarget = (targetLotOrHull ?? string.Empty).Trim();
-            if (!IsValidPersonalPostTarget(cleanTarget) || priceCredits <= 0m) return string.Empty;
-            long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
-            if (minor <= 0) return string.Empty;
+            long minor = UnitPriceMinor(priceCredits);
+            if (!IsValidPersonalPostTarget(cleanTarget) || minor <= 0L) return string.Empty;
             var sb = new System.Text.StringBuilder(96);
             sb.Append("+market/post ").Append(cleanTarget).Append(" price=").Append(minor);
             if (days > 0) sb.Append(" days=").Append(days);
@@ -1737,9 +1743,8 @@ namespace TacSim.UI
             string cleanGood = (goodSlug ?? string.Empty).Trim().ToLowerInvariant();
             if (cleanGood.StartsWith("tacsim:", StringComparison.Ordinal)) cleanGood = cleanGood.Substring("tacsim:".Length);
             if (string.IsNullOrEmpty(cleanGood) || !Regex.IsMatch(cleanGood, @"^[a-z0-9_]+$")) return string.Empty;
-            if (quantity < 1 || priceCredits <= 0m || intoVaultId == 0UL) return string.Empty;
-            long minor = (long)Math.Round(priceCredits * 100m, MidpointRounding.AwayFromZero);
-            if (minor <= 0L) return string.Empty;
+            long minor = UnitPriceMinor(priceCredits);
+            if (quantity < 1 || minor <= 0L || intoVaultId == 0UL) return string.Empty;
             var sb = new System.Text.StringBuilder(96);
             sb.Append("+market/bid tacsim:").Append(cleanGood)
               .Append(" qty=").Append(quantity)
@@ -10131,7 +10136,7 @@ namespace TacSim.UI
                 Ref.GoodMassKg(good), Ref.GoodVolumeL(good), Ref.GoodPrice(good), recipeId, recipe.OutputQty, matchKeywords);
         }
 
-        /// <summary>The seven munitions goods, and the words by which a magazine names its rounds.</summary>
+        /// <summary>The munitions goods, and the words by which a magazine names its rounds.</summary>
         public static readonly ShippedMunitionDef[] ShippedMunitions =
         {
             Munition("ap_30", "30", "autocannon", "ap_30"),
@@ -10140,7 +10145,8 @@ namespace TacSim.UI
             Munition("missile", "missile", "rack", "launcher", "atgm"),
             Munition("pd_box", "pdc", "pd_", "point_defense", "rotary"),
             Munition("spinal_round", "spinal", "rail"),
-            Munition("torpedo", "torp", "torpedo")
+            Munition("torpedo", "torp", "torpedo"),
+            Munition("decoy_canister", "decoy")
         };
 
         private static ShippedMunitionDef MatchMunitionDef(string rawComponentName)
@@ -16113,7 +16119,8 @@ namespace TacSim.UI
             {
                 ("pd_box", "PD Rotary Boxes (500 rds)", fit.FullPdBoxes, 24, 122),
                 ("spinal_round", "Spinal Gun Rounds", fit.FullSpinalRounds, 10, 122),
-                ("torpedo", "Strike Torpedoes", fit.FullTorpedoes, 2, 168)
+                ("torpedo", "Strike Torpedoes", fit.FullTorpedoes, 2, 168),
+                ("decoy_canister", "Decoy Canisters", fit.DecoysCap, 2, 122)
             };
 
             long fullCost = 0L;
@@ -19685,12 +19692,13 @@ namespace TacSim.UI
             {
                 ("pd_box", "Point-Defense Rotary Boxes", "Batch", $"{Ref.Int("goods", "pd_box", "rounds_per_unit")} linked rotary rds/box"),
                 ("spinal_round", "Spinal Gun Rounds", "Batch", $"{Mount("spinal", "round_damage")}-dmg slug that point defense does not stop"),
-                ("torpedo", "Guided Space Torpedoes", "Salvo", $"{Mount("tubes", "warhead_damage")}-dmg guided strike torpedo")
+                ("torpedo", "Guided Space Torpedoes", "Salvo", $"{Mount("tubes", "warhead_damage")}-dmg guided strike torpedo"),
+                ("decoy_canister", "Decoy Canisters", "Batch", "Draws incoming torpedoes off the ship")
             },
             round =>
             {
                 var recipe = Ref.RecipeOf(round.Item1);
-                int Reload(string fit) => recipe.Id == "pd_box" ? Ref.PdBoxes(fit) : Ref.Fit(fit, recipe.Id == "torpedo" ? "torpedoes" : "spinal_rounds");
+                int Reload(string fit) => recipe.Id == "pd_box" ? Ref.PdBoxes(fit) : Ref.Fit(fit, recipe.Id == "torpedo" ? "torpedoes" : recipe.Id == "decoy_canister" ? "decoys" : "spinal_rounds");
                 int kg = Ref.GoodMassKg(recipe.Output);
                 return (recipe.Id, recipe.Output, $"{round.Item2} ({recipe.OutputQty}x {round.Item3})", recipe.WorkUnits, recipe.OutputQty, kg,
                     Ref.GoodVolumeL(recipe.Output), Ref.GoodPrice(recipe.Output), Reload("dray"), Reload("corvette"), Reload("halcyon"),
@@ -19710,7 +19718,7 @@ namespace TacSim.UI
             long alloysAsk = CostOfNeed(trade, "structural_alloys", 1);
             long carbonAsk = CostOfNeed(trade, "carbon_ore", 1);
             long volatilesAsk = CostOfNeed(trade, "volatiles", 1);
-            // The three recipes take the same goods.
+            // The four recipes take the same goods.
             long sharedBom = BatchInputCost(trade, "pd_box");
 
             var plan = new SpaceOrdnanceWorksPlan
@@ -19753,18 +19761,21 @@ namespace TacSim.UI
             var pdRow = plan.Rows[0];
             var spRow = plan.Rows[1];
             var tpRow = plan.Rows[2];
+            var dcRow = plan.Rows[3];
             plan.DrayFullPdVendorMinor = pdRow.DrayReloadUnits * pdRow.ReferenceUnitMinor;
             plan.DrayFullPdCraftedMinor = TacSimTradeAndShipState.RoundHalfUp(pdRow.DrayReloadUnits * (double)sharedBom / pdRow.OutputQty);
             plan.CorvetteFullReloadVendorMinor =
                 pdRow.CorvetteReloadUnits * pdRow.ReferenceUnitMinor +
                 spRow.CorvetteReloadUnits * spRow.ReferenceUnitMinor +
-                tpRow.CorvetteReloadUnits * tpRow.ReferenceUnitMinor;
+                tpRow.CorvetteReloadUnits * tpRow.ReferenceUnitMinor +
+                dcRow.CorvetteReloadUnits * dcRow.ReferenceUnitMinor;
             plan.CorvetteFullReloadCraftedMinor =
                 TacSimTradeAndShipState.RoundHalfUp(pdRow.CorvetteReloadUnits * (double)sharedBom / pdRow.OutputQty) +
                 TacSimTradeAndShipState.RoundHalfUp(spRow.CorvetteReloadUnits * (double)sharedBom / spRow.OutputQty) +
-                TacSimTradeAndShipState.RoundHalfUp(tpRow.CorvetteReloadUnits * (double)sharedBom / tpRow.OutputQty);
+                TacSimTradeAndShipState.RoundHalfUp(tpRow.CorvetteReloadUnits * (double)sharedBom / tpRow.OutputQty) +
+                TacSimTradeAndShipState.RoundHalfUp(dcRow.CorvetteReloadUnits * (double)sharedBom / dcRow.OutputQty);
 
-            plan.AdvisoryNote = $"All 3 space ordnance batches share a {FormatMinorCreditsCompact(sharedBom)} BOM (1 alloy + 1 carbon_ore + 1 volatile) {BeforeWorksFee}: pd_box makes {pdRow.OutputQty} boxes ({FormatMinorCreditsCompact(pdRow.BatchRefValueMinor)} ref, {pdRow.OutputQty / pdRow.DrayReloadUnits} full Dray reloads), spinal_round makes {spRow.OutputQty} ({FormatMinorCreditsCompact(spRow.BatchRefValueMinor)} ref), torpedo makes {tpRow.OutputQty} ({FormatMinorCreditsCompact(tpRow.BatchRefValueMinor)} ref). Dray full PD rearm: {FormatMinorCreditsCompact(plan.DrayFullPdVendorMinor)} vendor vs {FormatMinorCreditsCompact(plan.DrayFullPdCraftedMinor)} of inputs. The quote has the fee.";
+            plan.AdvisoryNote = $"All 4 space ordnance batches share a {FormatMinorCreditsCompact(sharedBom)} BOM (1 alloy + 1 carbon_ore + 1 volatile) {BeforeWorksFee}: pd_box makes {pdRow.OutputQty} boxes ({FormatMinorCreditsCompact(pdRow.BatchRefValueMinor)} ref, {pdRow.OutputQty / pdRow.DrayReloadUnits} full Dray reloads), spinal_round makes {spRow.OutputQty} ({FormatMinorCreditsCompact(spRow.BatchRefValueMinor)} ref), torpedo makes {tpRow.OutputQty} ({FormatMinorCreditsCompact(tpRow.BatchRefValueMinor)} ref), decoy_canister makes {dcRow.OutputQty} ({FormatMinorCreditsCompact(dcRow.BatchRefValueMinor)} ref). Dray full PD rearm: {FormatMinorCreditsCompact(plan.DrayFullPdVendorMinor)} vendor vs {FormatMinorCreditsCompact(plan.DrayFullPdCraftedMinor)} of inputs. The quote has the fee.";
             return plan;
         }
 

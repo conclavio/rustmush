@@ -1082,6 +1082,10 @@ fn a_purchase_is_told_to_its_buyer() {
         teleport(&mut rig.tw, who, exchange);
     }
     let people = [("buyer", buyer), ("rival", rival), ("walker", walker)];
+    // What the two paid for their refits settles before anybody is listened to.
+    for _ in 0..4 {
+        sweep(&mut rig.tw, 31);
+    }
     rig.announces = true;
     let money = |who: &'static str| {
         [
@@ -1288,6 +1292,57 @@ fn a_posture_is_told_to_the_one_who_commands_her() {
     }
 }
 
+/// **A refit is told to whoever reads her class**: her captain, her mate, who is elsewhere and has her in
+/// `port.fleet` alone, and a guest aboard, who has her in `port.trade` alone. A captain elsewhere is told nothing, and a refused refit nobody.
+/// The feeds' page says that the bay and the rigs are not told, and to ask for them by these two. It names
+/// the rigs for the leased rig in her bay, which the refit waits for.
+#[test]
+fn a_refit_is_told_to_those_who_read_the_ship() {
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
+    let (stranger, _) = prospector(&mut rig, "Stranger", 302, "Grey Tern");
+    let hull = ObjId(row.hull);
+    let mate = beside(&mut rig, "Mate", stranger);
+    seat(&mut rig, hull, mate);
+    let guest = rig.tw.spawn_player("Guest");
+    let airlock = ObjId(row.rooms[&crate::driving_rig::cid("airlock")]);
+    teleport(&mut rig.tw, guest, airlock);
+    let people = [
+        ("captain", captain),
+        ("mate", mate),
+        ("guest", guest),
+        ("stranger", stranger),
+    ];
+    let sections = [
+        "port.fleet/hulls",
+        "port.trade/ship",
+        "port.industry/bay",
+        "port.operations/rigs",
+    ];
+    let mut at = |room: &str, command: &str, said: &str| {
+        let room = station_room(&rig.tw, "ceres_port", room);
+        teleport(&mut rig.tw, captain, room);
+        told(&mut rig, &people, &sections, |rig| {
+            let out = run(&mut rig.tw, captain, command);
+            assert!(out.contains(said), "{out}");
+        })
+    };
+    let (desk, counter) = ("room.c05_registry", "room.c07_exchange");
+    assert_eq!(at(desk, "+coop/refit prospector", "already"), []);
+    let rigs = [("port.operations/rigs", vec!["captain"])];
+    assert_eq!(at(counter, "+tv/lease go", "leases you"), rigs);
+    assert_eq!(at(desk, "+coop/refit standard", "still in the"), []);
+    assert_eq!(
+        at(counter, "+tv/1 lease return go", "deposit is released"),
+        rigs
+    );
+    let read = [
+        ("port.fleet/hulls", vec!["captain", "mate"]),
+        ("port.trade/ship", vec!["captain", "guest"]),
+    ];
+    assert_eq!(at(desk, "+coop/refit standard", "as a standard Dray"), read);
+}
+
 /// **A debt for a ship's berth is told to her owner**, when it is made and when it is paid. A mate who
 /// may see her reads no debts, and is told nothing. That a debt grows by one more day is not told.
 #[test]
@@ -1390,7 +1445,7 @@ fn the_header_carries_the_numbers_of_its_sections() {
 
 /// The gates of no table: what they are, and the test that holds each to its command, or to who may do
 /// it where no command answers.
-const HELD_BY_A_TEST: [(&str, &str, &str); 54] = [
+const HELD_BY_A_TEST: [(&str, &str, &str); 55] = [
     ("port.finance/credit/may_spend", TREASURY, SPENDS),
     ("port.finance/accounts/may_spend", TREASURY, SPENDS),
     ("port.finance/coop/can_buy_out", COOP, DESK),
@@ -1424,6 +1479,11 @@ const HELD_BY_A_TEST: [(&str, &str, &str); 54] = [
         "port.fleet/hulls/can_unseal",
         MINDS,
         "mw13_a_filed_mind_sealed_aboard_flies_an_absent_pilots_ship_and_its_claim_closes_once",
+    ),
+    (
+        "port.fleet/hulls/refit/can_refit",
+        "tacsim/tests/domain_world/vehicles.rs",
+        "sm3a_refit_refuses_under_way_with_cargo_with_provisions_with_a_rig_and_away_from_the_desk",
     ),
     (
         "port.fleet/hulls/may_trade_hold",
@@ -1609,10 +1669,15 @@ fn every_gate_of_a_sample_is_in_the_table() {
         let path = file.expect("a sample").path();
         let text = std::fs::read_to_string(&path).expect("the sample");
         let sample: Value = serde_json::from_str(&text).expect("json");
-        // `port_industry_bay.json` is of `port.industry`. One of them has no header to say so.
+        // The header names the feed. `port_operations_cab.json` and some others have none, and there the
+        // first two words of the file's name do.
         let name = path.file_stem().and_then(|name| name.to_str());
         let words = name.expect("a name").split('_').take(2);
-        names_in(&sample, &words.collect::<Vec<_>>().join("."), &mut shown);
+        let feed = match sample["schema"]["id"].as_str() {
+            Some(id) => id.to_owned(),
+            None => words.collect::<Vec<_>>().join("."),
+        };
+        names_in(&sample, &feed, &mut shown);
     }
     let shown: BTreeSet<String> = shown.into_iter().collect();
     for gate in &shown {

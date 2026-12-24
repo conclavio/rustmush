@@ -283,6 +283,51 @@ namespace TacSim.Tests
             Assert.AreEqual(0, _server.Asked.Count(ask => ask.Contains("after")), "a page that went is not asked for");
         }
 
+        [TestCase(false, "No more board.")]
+        [TestCase(true, "No answer from the game.")]
+        public void AFurtherPageThatFailsSaysSo_AndTheButtonStays(bool silent, string says)
+        {
+            OpenTrade(TradeTerminalTab.Exchange);
+            // The words belong in the row of the button. The top of the list is out of view for the player who presses it.
+            var board = _coord.Hud.ListingsScrollRectForTests;
+            string Seen() => string.Join("\n", board.content.Find("LoadMoreRow").GetComponentsInChildren<Text>().Select(text => text.text));
+            board.verticalNormalizedPosition = silent ? 1f : 0f;
+            float stood = board.content.anchoredPosition.y;
+            if (silent) _server.Silent = true;
+            else _server.Refusal = "No more board.";
+            Press("LOAD MORE LISTINGS");
+            _server.Pass(1);
+            StringAssert.DoesNotContain("Loading...", Seen(), "the board stands there meanwhile");
+            _server.Pass(silent ? AnsweredMs + 2 * AnswerMs : AnsweredMs);
+            StringAssert.Contains(says, Seen());
+            Assert.AreEqual(silent ? 0f : 36f, board.content.anchoredPosition.y - stood, "only a view at the end of the list moves, and stays there");
+            Assert.AreEqual((20, (ulong?)9), (Trade.Listings.Count, Trade.NextAfterListingId));
+
+            // A second press asks for the page again, and the words go when it comes.
+            _server.Silent = false;
+            _server.Refusal = null;
+            var more = _server.Frames["port.trade"].Clone();
+            var row = more["listings"][0].Clone();
+            row["id"] = JsonNode.FromLong(8);
+            more["listings"] = JsonNode.NewArray();
+            more["listings"].Add(row);
+            more["next_after"] = JsonNode.Null;
+            _server.Frames["port.trade after"] = more;
+            Press("LOAD MORE LISTINGS");
+            _server.Pass(AnsweredMs);
+            Assert.IsFalse(board.content.Find("LoadMoreRow").gameObject.activeSelf);
+            Assert.IsNull(Trade.FurtherPageNotice);
+            Assert.AreEqual(21, Trade.Listings.Count);
+
+            // When a page that stands there cannot be read again, its rows may be old. The top of the board says that.
+            more["schema"]["version"] = JsonNode.FromLong(99);
+            Press("REFRESH BOARD");
+            _server.Pass(AnsweredMs);
+            Assert.IsNull(Trade.FurtherPageNotice);
+            StringAssert.StartsWith("This may be out of date.", board.content.Find("EmptyNotice").GetComponentInChildren<Text>().text);
+            Assert.AreEqual(21, Trade.Listings.Count);
+        }
+
         [Test]
         public void APurchaseShowsItsTotal_AsksAgain_AndGoesOutOnce()
         {
@@ -665,37 +710,121 @@ namespace TacSim.Tests
         [Test]
         public void MyListingsAtAnotherPortShowHere_WithTheServersReasonOnAButtonThatIsOff()
         {
-            var held = BookFeed.Listing(88, "ask", "metals", "metal concentrate", 5, 20000);
+            var held = BookFeed.Listing(90, "ask", "metals", "metal concentrate", 5, 20000);
             held["can_withdraw"] = JsonNode.FromBool(false);
-            held["withdraw_blocked_text"] = JsonNode.FromString("The goods of #88 are on their way to a buyer.");
+            held["withdraw_blocked_text"] = JsonNode.FromString("The goods of #90 are on their way to a buyer.");
             Section("port.finance", "my_listings")["rows"].Add(held);
             var silent = BookFeed.Listing(89, "bid", "metals", "metal concentrate", 5, 20000);
             silent.RemoveKey("can_withdraw");
             silent.RemoveKey("quantity");
             Section("port.finance", "my_listings")["rows"].Add(silent);
             OpenTrade(TradeTerminalTab.History);
-            StringAssert.Contains("[MY ASK #87] structural alloy stock · 20 x 300.00cr [Stickney Yards]", Words("MyListingCard_87"));
-            StringAssert.Contains("The goods of #88 are on their way to a buyer.", Words("MyListingCard_88"));
-            Assert.IsFalse(Button("MyListingCard_88", "WITHDRAW").interactable);
+            StringAssert.Contains("[MY ASK #88] structural alloy stock · 20 x 300.00cr [Stickney Yards]", Words("MyListingCard_88"));
+            StringAssert.Contains("The goods of #90 are on their way to a buyer.", Words("MyListingCard_90"));
+            Assert.IsFalse(Button("MyListingCard_90", "WITHDRAW").interactable);
             StringAssert.Contains("unknown x 200.00cr", Words("MyListingCard_89"));
             StringAssert.Contains("The server did not say whether you can.", Words("MyListingCard_89"));
             Assert.IsFalse(Button("MyListingCard_89", "WITHDRAW").interactable);
 
-            Button("MyListingCard_87", "WITHDRAW").onClick.Invoke();
+            Button("MyListingCard_88", "WITHDRAW").onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
-            Button("MyListingCard_87", "CONFIRM WITHDRAW").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/withdraw 87" }, _sent);
-            Assert.IsFalse(Button("MyListingCard_87", "SENT").interactable);
+            StringAssert.Contains("it ends the listing and forfeits its fee.", Words("HistoryViewport"));
+            Button("MyListingCard_88", "CONFIRM WITHDRAW").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+market/withdraw 88" }, _sent);
+            Assert.IsFalse(Button("MyListingCard_88", "SENT").interactable);
             // The server refused, so the row is there still, and it can be pressed again.
             _server.Pass(AnsweredMs);
-            Assert.IsTrue(Button("MyListingCard_87", "WITHDRAW").interactable);
+            Assert.IsTrue(Button("MyListingCard_88", "WITHDRAW").interactable);
             Section("port.finance", "my_listings")["rows"].AsArray().RemoveAt(0);
             _server.Change("port.finance/my_listings");
             Follow();
             Assert.AreEqual(2, Desk.ParsedPersonalListingCount);
         }
 
-        [TestCase("WITHDRAW", "+market/withdraw 87")]
+        private InputField[] OpenBid()
+        {
+            Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
+            Section("port.trade", "locker")["vault_id"] = JsonNode.FromLong(77);
+            OpenTrade(TradeTerminalTab.History);
+            Desk.SetPersonalBidOpen(true);
+            return Card("PostBidInputsRow").GetComponentsInChildren<InputField>(true);
+        }
+
+        /// <summary>The server multiplies the price of one unit that it was sent.</summary>
+        [TestCase("1.005", "101", "1010.00cr", "10.10cr")]
+        [TestCase("1.004", "100", "1000.00cr", "10.00cr")]
+        public void ABidNamesWhatItsCommandCosts(string typed, string price, string held, string fee)
+        {
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = typed;
+            StringAssert.Contains($"ESCROW: {held} into vault#77 · LISTING FEE: {fee}", Desk.BidEscrowHintSnapshot);
+            var post = Button("PostBidInputsRow", "Post Bid");
+            post.onClick.Invoke();
+            StringAssert.Contains($"it holds {held} for the bid, and pays a listing fee of {fee}.", Words("HistoryViewport"));
+            post.onClick.Invoke();
+            StringAssert.Contains($" qty=1000 price={price} ", _sent.Single());
+        }
+
+        [Test]
+        public void ABidThatTheBalanceCoversOnlyByItsTypedPriceIsOff()
+        {
+            // 1000 x 1.01 and the fee are 1020.10cr. The typed price alone would make 1015.05cr.
+            _server.Frames["port.trade"]["balance_minor"] = JsonNode.FromLong(102_009);
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = "1.005";
+            StringAssert.Contains("INSUFFICIENT CREDITS", Desk.BidEscrowHintSnapshot);
+            Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
+        }
+
+        [Test]
+        public void APriceUnderHalfACentHasNoLiveButton()
+        {
+            var boxes = OpenBid();
+            boxes[0].text = "1000";
+            boxes[1].text = "0.004";
+            Assert.IsFalse(Button("PostBidInputsRow", "Post Bid").interactable);
+            Desk.SetPersonalPostOpen(true);
+            var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
+            var post = Button("PostAskInputsRow", "Post Ask");
+            Assert.IsFalse(post.interactable, "nothing is named to sell");
+            ask[0].text = "#99";
+            Assert.IsTrue(post.interactable);
+            ask[1].text = "0.004";
+            Assert.IsFalse(post.interactable);
+            StringAssert.Contains("Enter a price of 0.01cr or more.", Desk.PersonalPostPricingHintSnapshot);
+        }
+
+        [Test]
+        public void AnAskNamesItsListingFee_AndAsksAgainWhenTheFeeChanges()
+        {
+            OpenTrade(TradeTerminalTab.History);
+            Desk.SetPersonalPostOpen(true);
+            var ask = Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true);
+            var post = Button("PostAskInputsRow", "Post Ask");
+            void Asks(string fee)
+            {
+                post.onClick.Invoke();
+                StringAssert.Contains($"it pays a listing fee of {fee}.", Words("HistoryViewport"));
+                StringAssert.Contains($"LISTING FEE: {fee}", Desk.PersonalPostPricingHintSnapshot);
+                CollectionAssert.IsEmpty(_sent);
+            }
+            // A hull is one piece.
+            ask[0].text = "#99";
+            Asks("10.00cr");
+            ask[1].text = "4000.5";
+            Asks("40.00cr");
+            // Nobody read this lot, so its size is not known. Then the player reads it, and the command stays the same.
+            ask[0].text = "0123456789ABCDEF";
+            Asks("1%, at least 10.00cr");
+            Desk.IngestTabEchoLines(TradeTerminalTab.History, new[] { "Lots at vault#101:", "  lot#0123456789abcdef — 10 metals (grade 75)" });
+            Asks("400.05cr");
+            post.onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+market/post 0123456789ABCDEF price=400050 days=7" }, _sent);
+        }
+
+        [TestCase("WITHDRAW", "+market/withdraw 88")]
         [TestCase("ACCEPT QUOTE", "+market/accept #6")]
         [TestCase("Post Ask", "+market/post #99 price=25000 days=7")]
         [TestCase("Post Bid", "+market/bid tacsim:")]
@@ -704,7 +833,7 @@ namespace TacSim.Tests
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
             Section("port.trade", "locker")["vault_id"] = JsonNode.FromLong(77);
             OpenTrade(TradeTerminalTab.History);
-            Button button = act == "WITHDRAW" ? Button("MyListingCard_87", act)
+            Button button = act == "WITHDRAW" ? Button("MyListingCard_88", act)
                 : act == "ACCEPT QUOTE" ? Button("OpenQuoteCard_6", act)
                 : Button(act == "Post Ask" ? "PostAskInputsRow" : "PostBidInputsRow", act);
             if (act == "Post Ask") Card("PostAskInputsRow").GetComponentsInChildren<InputField>(true)[0].text = "#99";

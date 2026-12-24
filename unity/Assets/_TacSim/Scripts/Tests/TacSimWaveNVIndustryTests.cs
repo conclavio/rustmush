@@ -120,11 +120,11 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
 
-                // 1. Category counts cover all 28 works + 17 yard hulls + 3 ore chains
+                // 1. Category counts cover all 29 works + 17 yard hulls + 3 ore chains
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Refining);
                 Assert.AreEqual(5, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Munitions);
-                Assert.AreEqual(7, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
+                Assert.AreEqual(8, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Parts);
                 Assert.AreEqual(13, hud.EconomyPanels.VisibleIndustryCatalogCountSnapshot);
                 hud.EconomyPanels.SelectIndustryCatalogCategoryForTests(TacSimEconomyParsers.IndustryCatalogCategory.Modules);

@@ -66,6 +66,15 @@ pub fn fleet_hull(w: &World) -> Option<ObjId> {
     Some(ObjId(fleet_port(w)?.map.hulls.first()?.hull))
 }
 pub fn commander(w: &World, hull: ObjId) -> Option<ObjId> {
+    let economy = w.module_state::<mush_economy::EconomyStore>()?;
+    if economy.snapshot().asset(hull)?.stolen.is_some() {
+        return None;
+    }
+    commander_but_for_theft(w, hull)
+}
+/// Who commands `hull` when no theft report stands on her: they lose her to the report, and have her
+/// again when it is lifted.
+pub(crate) fn commander_but_for_theft(w: &World, hull: ObjId) -> Option<ObjId> {
     let p = fleet_port(w)?;
     if p.map.hulls.first()?.hull != hull.0 {
         return None;
@@ -76,7 +85,6 @@ pub fn commander(w: &World, hull: ObjId) -> Option<ObjId> {
         .asset(hull)?;
     if a.lifecycle != mush_economy::AssetLifecycle::Active
         || a.frozen
-        || a.stolen.is_some()
         || Some(a.title_owner.clone()) != p.trust()
     {
         return None;

@@ -426,11 +426,19 @@ namespace TacSim.Tests
             Assert.IsTrue(World.HoldsVoidOffer);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
-        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered)
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void AtALoginTheLookAndTheStepOutOfLimboWaitUntilNoVoidOfferIsOpen(bool offered, bool hadTheTabOpen)
         {
             OpenClient();
+            if (hadTheTabOpen)
+            {
+                // The store keeps the section of a closed tab, and nobody asks for it.
+                Open(SceneIntelTab.FieldRigs);
+                World.SetOpen(false);
+            }
             var client = BindingFlags.Instance | BindingFlags.NonPublic;
             typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", client).SetValue(_coord, true);
             var update = typeof(TacSimGameCoordinator).GetMethod("Update", client);
@@ -1234,7 +1242,7 @@ namespace TacSim.Tests
             StringAssert.Contains("<b>[THROTTLED]</b></color> <b>luna_ceres</b> live <color=#88BBCC>(class: deferred)</color>\n", board);
             StringAssert.Contains("<b>luna_mercury</b> live <color=#88BBCC>(class: deferred)</color> · <color=#FF6E7A>You cannot send over this link.</color>", board);
             StringAssert.Contains("   schedule v0; Standard admission 60 IC seconds once per operator; Deferred admission 7200, window 0..3600 / 86400, now closed; aging 300; maximum 1024 bytes; rate 8 units/IC second; burst 8 units.", board);
-            StringAssert.Contains("an unpaid berth (IC 292505).", board);
+            StringAssert.Contains("an unpaid berth (IC 292523).", board);
             StringAssert.DoesNotContain("You speak for", board);
 
             var relays = _server.Frames["port.network"]["relays"];

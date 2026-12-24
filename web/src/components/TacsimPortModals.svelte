@@ -18,6 +18,7 @@
   import SailingPlanDesk from "./SailingPlanDesk.svelte";
   import { destinationsOf, leavesFrom, nextPort, passageFor, passageShown, showPassages } from "$lib/tacsim/passage";
   import SecondPressLine from "./SecondPressLine.svelte";
+  import { askWhenPast } from "$lib/tacsim/askWhenPast.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, sentWords } from "$lib/tacsim/sentWords.svelte";
   import { isSpaceDockingActive, isSpaceHullDisabled } from "$lib/tacsim/space-fire";
@@ -1012,12 +1013,6 @@
   const boardRead = $derived(app.portFeeds.view(PORT_TRADE_FEED, "listings").state === "data");
   /** Asks again for these, whatever the good. */
   const askFinance = (...sections: string[]): void => app.portFeeds.refresh(FINANCE_FEED, sections);
-  /** Asks for this once after `secs`, for a time on the screen that passes then. */
-  function askAfter(secs: number | null, ...sections: string[]): (() => void) | undefined {
-    if (secs === null || secs > 86_400) return undefined;
-    const timer = setTimeout(() => askFinance(...sections), secs * 1_000);
-    return () => clearTimeout(timer);
-  }
   const planView = $derived(app.portFeeds.view(FLEET_FEED, "hulls"));
   const plan = $derived(sailingPlan(planView));
   const askPlan = (): void => app.portFeeds.refresh(FLEET_FEED, ["hulls"]);
@@ -1167,21 +1162,25 @@
       [listingsView, ordersView].some((view) => view.state === "no_answer" || view.state === "refused"),
   );
   // An offer that runs out while it is on the screen is asked for again, once.
-  $effect(() => {
-    if (!showsMine || listingsView.state !== "data" || ordersView.state !== "data") return;
-    // The newer of the two answers has the clock of now.
-    const [one, other] = [listingsView.frame, ordersView.frame];
-    const left = nextExpiry(
-      [...(ownListings ?? []), ...(ownOrders ?? [])],
-      Number(one["now_utc"]) > Number(other["now_utc"]) ? one : other,
-    );
-    return askAfter(left === null ? null : left + 1, "my_listings", "my_orders");
-  });
+  askWhenPast(
+    () => app.portFeeds,
+    FINANCE_FEED,
+    ["my_listings", "my_orders"],
+    () => showsMine,
+    (now, listings, orders) =>
+      nextExpiry(
+        [...(myListings(listings!["my_listings"], listings!) ?? []), ...(myOrders(orders!["my_orders"], orders!) ?? [])],
+        now,
+      ),
+  );
   // Nothing tells that a charge was taken or missed once more, so its due date asks again.
-  $effect(() => {
-    if (!showsHistory || debtsView.state !== "data") return;
-    return askAfter(nextCharge(debtsView.data, debtsView.frame), "obligations");
-  });
+  askWhenPast(
+    () => app.portFeeds,
+    FINANCE_FEED,
+    ["obligations"],
+    () => showsHistory,
+    (now, debts) => nextCharge(debts!["obligations"], now),
+  );
   const personalListingAudits = $derived.by(() => {
     const out = new Map<string, ReturnType<typeof evaluatePersonalListingBookAudit>>();
     for (const item of ownListings ?? []) {
@@ -1805,15 +1804,17 @@
     const q = Math.max(0, Math.trunc(Number(bidQtyDraft) || 0));
     return q * Math.max(0, Math.round((Number(bidPriceCrDraft) || 0) * 100));
   });
+  const personalBidFeeMinor = $derived(personalListingFeeMinor(personalBidEscrowMinor));
   const personalBidNames = $derived(
-    `holds ${formatMinorCredits(personalBidEscrowMinor)} for the bid, and pays a listing fee of ${formatMinorCredits(personalListingFeeMinor(personalBidEscrowMinor))}`,
+    `holds ${formatMinorCredits(personalBidEscrowMinor)} for the bid, and pays a listing fee of ${formatMinorCredits(personalBidFeeMinor)}`,
   );
   const bidding = sentWords(() => listingsView, () => []);
   function postBid(): void {
     if (personalBidAffordable) sendListing(bidding, personalBidPreviewCmd, personalBidNames);
   }
+  // The server takes the listing fee in the same post as the escrow (`post_bid` in `seller.rs`).
   const personalBidAffordable = $derived(
-    !hasKnownTradeBalance || personalBidEscrowMinor <= trade.creditsMinor,
+    !hasKnownTradeBalance || personalBidEscrowMinor + personalBidFeeMinor <= trade.creditsMinor,
   );
   const personalBidWordProblem = $derived(
     optionWordProblem(
@@ -4120,6 +4121,7 @@
                     <div class="ppa-row">
                       <span class="muted">
                         Escrow Hold: <strong class="cr">{formatMinorCredits(personalBidEscrowMinor)}</strong>
+                        · Listing Fee: <strong class="cr">{formatMinorCredits(personalBidFeeMinor)}</strong>
                         {#if hasKnownTradeBalance}
                           {" "}· Available: <strong>{formatMinorCredits(trade.creditsMinor)}</strong>
                         {/if}

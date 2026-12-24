@@ -210,6 +210,19 @@ namespace TacSim.Net
             public Ask Ask;
             /// <summary>The section's number in `panel.changed` when the answer was made.</summary>
             public long Revision;
+            /// <summary>When the server that made the answer began to count, and null when it did not say.</summary>
+            public long? StartedUtc;
+            /// <summary>The number of the newest request that brought an answer, and 0 before the first.</summary>
+            public int Answered;
+            /// <summary>The newest request that brought none, and its line. To be told to wait is no trouble.</summary>
+            public (int Id, string Trouble) Unserved;
+
+            /// <summary>Whether the answer to <paramref name="ask"/> is news. It is none after the answer to a newer request.</summary>
+            public bool Takes(Ask ask)
+            {
+                if (Ask == ask) Ask = null;
+                return Answered <= ask.Id;
+            }
         }
 
         /// <summary>One request. It keeps its number when it is sent a second time.</summary>
@@ -294,12 +307,12 @@ namespace TacSim.Net
 
         /// <summary>
         /// Whether a watched section is known on this connection: the first hint has come, and nothing that it names is still
-        /// asked for. A lost answer ends the wait too.
+        /// asked for. One that no window shows is not asked for. A lost answer ends the wait too.
         /// </summary>
         public bool IsSettled(string feed, string section)
         {
             var slot = Find(feed, section, null);
-            return _startedUtc != null && (slot == null || (!slot.Due && slot.Ask == null));
+            return _startedUtc != null && (slot == null || (slot.Ask == null && (!slot.Due || slot.Shown == 0)));
         }
 
         /// <summary>
@@ -353,27 +366,46 @@ namespace TacSim.Net
             _asks.Remove(ask);
             if (!off && (!_newest.TryGetValue(ask.Feed, out var held) || held.Id < ask.Id)) _newest[ask.Feed] = (ask.Id, frame);
             var revisions = frame["revisions"].IsObject && !passage ? frame["revisions"] : ask.Revisions;
+            double? wait = !off && passage ? WaitOf(frame) : null;
             foreach (var slot in ask.Slots)
             {
-                if (slot.Ask == ask) slot.Ask = null;
-                slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
-                if (!off && ToldToWait(frame, slot)) continue;
-                SetView(slot, ViewOf(frame, off, slot));
+                if (!slot.Takes(ask)) continue;
+                slot.StartedUtc = frame["started_utc"].IsNumber ? frame.Long("started_utc") : (long?)null;
+                bool isNewest = slot.Unserved.Id < ask.Id;
+                // The number of a newer request that brought nothing stays.
+                if (isNewest) slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
+                if (wait == null) slot.Answered = ask.Id;
+                else if (ToldToWait(slot, ask, wait.Value)) continue;
+                var view = ViewOf(frame, off, slot);
+                if (isNewest) SetView(slot, view);
+                // Such an answer is old, and only data can be marked so.
+                else if (view.State == PortSectionState.Data) SetView(slot, view.AsOld(slot.Unserved.Trouble));
             }
         }
 
         /// <summary>
         /// Who asks for passages too often gets none until `ask_again_utc`. Then it is asked for once more, and what is held stays
-        /// on the screen, marked old.
+        /// on the screen, marked old. True when something is held. An answer to an older request can still come and be shown, and
+        /// one that says to wait changes nothing after a newer request.
         /// </summary>
-        private bool ToldToWait(JsonNode frame, Slot slot)
+        private bool ToldToWait(Slot slot, Ask ask, double waitMs)
         {
-            if (!frame["ask_again_utc"].IsNumber || !frame["now_utc"].IsNumber) return false;
-            slot.AsksAgainAt = _nowMs() + Math.Max(1L, frame.Long("ask_again_utc") - frame.Long("now_utc")) * 1000.0;
+            bool isNewest = slot.Unserved.Id < ask.Id;
+            if (isNewest)
+            {
+                slot.Unserved = (ask.Id, null);
+                slot.AsksAgainAt = _nowMs() + waitMs;
+            }
             if (slot.View.State != PortSectionState.Data || slot.View.Frame["passage"].IsNull) return false;
-            SetView(slot, slot.View.AsOld(null));
+            if (isNewest) SetView(slot, slot.View.AsOld(null));
             return true;
         }
+
+        /// <summary>How long the server says to wait before the next request, or null.</summary>
+        private static double? WaitOf(JsonNode frame) =>
+            frame["ask_again_utc"].IsNumber && frame["now_utc"].IsNumber
+                ? Math.Max(1L, frame.Long("ask_again_utc") - frame.Long("now_utc")) * 1000.0
+                : (double?)null;
 
         /// <summary>A `panel.changed` frame: ask again for what is on the screen, and mark the rest old.</summary>
         public void Changed(JsonNode frame)
@@ -389,7 +421,11 @@ namespace TacSim.Net
             foreach (var slot in _slots)
             {
                 long held = slot.Ask != null ? NumberOf(slot.Ask.Revisions, slot) : slot.Revision;
-                if (NumberOf(revisions, slot) != held) Outdated(slot);
+                // An answer from before the first hint can be of an earlier count.
+                bool isOfAnother = slot.StartedUtc != null && slot.StartedUtc != started;
+                if (!isOfAnother && NumberOf(revisions, slot) == held) continue;
+                slot.StartedUtc = null;
+                Outdated(slot);
             }
             foreach (var (feed, section) in _watched.FindAll(w => revisions.ContainsKey($"{w.Feed}/{w.Section}")))
             {
@@ -407,6 +443,7 @@ namespace TacSim.Net
             foreach (var slot in _slots)
             {
                 slot.Ask = null;
+                slot.StartedUtc = null;
                 Outdated(slot);
             }
         }
@@ -497,9 +534,9 @@ namespace TacSim.Net
             var requests = new List<List<Slot>>();
             foreach (var slot in _slots)
             {
-                if (!slot.Due) continue;
+                // One that no window shows stays due, so that the answer to an earlier request does not pass for this one.
+                if (!slot.Due || slot.Shown == 0) continue;
                 slot.Due = false;
-                if (slot.Shown == 0) continue;
                 var request = requests.Find(r => r[0].Feed == slot.Feed && r[0].ParamsKey == slot.ParamsKey);
                 if (request == null) requests.Add(request = new List<Slot>());
                 request.Add(slot);
@@ -536,7 +573,7 @@ namespace TacSim.Net
             ask.GivesUpAt = _nowMs() + AnswerMs;
         }
 
-        /// <summary>There is no answer. A section with a newer request waits for that one.</summary>
+        /// <summary>There is no answer. A section with a newer request waits for that one, also when it is only due.</summary>
         private void Fail(Ask ask, PortSectionState state, string trouble)
         {
             _asks.Remove(ask);
@@ -544,6 +581,8 @@ namespace TacSim.Net
             {
                 if (slot.Ask != ask) continue;
                 slot.Ask = null;
+                if (slot.Due) continue;
+                slot.Unserved = (ask.Id, trouble);
                 // A refusal is the answer until the section changes. A lost answer is none.
                 if (state == PortSectionState.Refused) slot.Revision = NumberOf(ask.Revisions, slot);
                 SetView(slot, slot.View.State == PortSectionState.Data

@@ -568,18 +568,27 @@ async fn pilot_says(
     answer
 }
 
-/// `line`'s whole answer: sent, then a second of reading, everything since the send.
+/// `line`'s whole answer: sent, then a second of reading, everything since the send. A line the
+/// server refused busy never ran, so it is typed again (`docs/flaky-tests.md` row 38).
 async fn pilot_reads(who: &str, client: &mut arena::Client, line: &str) -> String {
     assert!(
         escort::in_vocabulary(line),
         "the pilot's vocabulary: {line}"
     );
-    let from = client.seen.len();
-    client.send(line).await;
-    client.idle(Duration::from_millis(1_500)).await;
-    let text = client.seen.get(from..).unwrap_or("").to_owned();
-    println!("fr7: {who}> {line}\n{}", text.trim_end());
-    text
+    for _ in 0..arena::RETRY_BUDGET {
+        let from = client.seen.len();
+        client.send(line).await;
+        client.idle(Duration::from_millis(1_500)).await;
+        let text = client.seen.get(from..).unwrap_or("").to_owned();
+        println!("fr7: {who}> {line}\n{}", text.trim_end());
+        if !mush_storykit::holds_busy(&text) {
+            return text;
+        }
+    }
+    panic!(
+        "`{line}` was refused as busy {} times running",
+        arena::RETRY_BUDGET
+    );
 }
 
 /// `+field`'s own party letter (the bot's `lines::own_party`).
@@ -594,17 +603,24 @@ async fn own_party(who: &str, client: &mut arena::Client, captain: bool) -> Opti
 }
 
 /// The raider's machine gun: `WEAPONSTATUS`'s row with the most rounds (the coaxial gun, whose
-/// small rounds wear a worn hull a part at a time rather than wrecking it).
+/// small rounds wear a worn hull a part at a time rather than wrecking it). Asked until the
+/// raider sits at its station: the field opens before the seat has landed.
 async fn machine_gun(raider: &mut arena::Client) -> String {
-    let text = pilot_reads("raider", raider, "WEAPONSTATUS").await;
-    text.lines()
-        .filter_map(|line| match mush_bot::arena::lines::classify(line) {
-            mush_bot::arena::lines::Line::WeaponRow(row) => Some(row),
-            _ => None,
-        })
-        .max_by_key(|row| row.rounds_max)
-        .map(|row| row.id)
-        .unwrap_or_else(|| panic!("WEAPONSTATUS names a gun:\n{text}"))
+    let mut text = String::new();
+    for _ in 0..40 {
+        text = pilot_reads("raider", raider, "WEAPONSTATUS").await;
+        let gun = text
+            .lines()
+            .filter_map(|line| match mush_bot::arena::lines::classify(line) {
+                mush_bot::arena::lines::Line::WeaponRow(row) => Some(row),
+                _ => None,
+            })
+            .max_by_key(|row| row.rounds_max);
+        if let Some(row) = gun {
+            return row.id;
+        }
+    }
+    panic!("WEAPONSTATUS names a gun:\n{text}")
 }
 
 /// The raider's `CONTACTS`, read whole: each classified contact's designator and party letter.
@@ -746,9 +762,10 @@ async fn tow_struck_before_field(
     let from = cap.seen.len();
     cap.send(tow).await;
     let mut attached = None;
-    // The engine's back-pressure (`lines::ENGINE_BUSY`; dispatch 43351423354 at 512): the
-    // world's own submission in the captain's name (the roster's launch is still landing its
-    // steps as the captain) can be committing when the line goes. The line's filed sentence is
+    // A busy refusal (the kit's one table; dispatch 43351423354 at 512, and the nightly
+    // 51338289215, `docs/flaky-tests.md` row 38): the world's own submission in the captain's
+    // name (the roster's launch is still landing its steps as the captain) can be committing
+    // when the line goes. The line's filed sentence is
     // printed all the same, nothing is staged, and nothing attaches. A player reads the
     // refusal and types the line again, as the bot's lane does; so does the captain here,
     // once for each refusal read.
@@ -769,7 +786,7 @@ async fn tow_struck_before_field(
         );
         let pushed_back = since
             .lines()
-            .filter(|line| lines::ENGINE_BUSY.contains(&line.trim()))
+            .filter(|line| mush_storykit::is_busy(line))
             .count();
         if pushed_back >= typed && typed < 5 {
             println!("fr7: captain> {tow} (typed again: the engine pushed the last one back)");
@@ -852,7 +869,7 @@ async fn tow_released_under_fire(
     let (said, text) = captain_says(
         cap,
         "+tv/1 release go",
-        &["lets go of the", "could not let go", "busy", "Usage"],
+        &["lets go of the", "could not let go", "Usage"],
     )
     .await;
     assert_eq!(

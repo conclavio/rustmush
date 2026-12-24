@@ -95,6 +95,13 @@ it("asks once more when an offer has run out", async () => {
   expect(server.commands).toEqual([]);
 });
 
+it("asks nothing more by itself when that read is refused", async () => {
+  await open();
+  server.refusal = "Not now.";
+  for (let i = 0; i < 4; i += 1) await pass(28 * 3_600_000 + 2_000);
+  expect(server.asked).toEqual([asks("seats")]);
+});
+
 it("shows the muster of the operation that is chosen from the list, and locks it on the second press", async () => {
   await open();
   expect(screen.queryByRole("textbox", { name: /Operation/i })).toBeNull();

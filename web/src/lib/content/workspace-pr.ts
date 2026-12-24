@@ -2,6 +2,7 @@
 // the set that goes to `content-pr`, which opens the pull request (doc 53, Q-53-23).
 import type { JsonValue } from "../proto";
 import { sha256HexUtf8 } from "./mind-envelope-studio";
+import { setPinVersion } from "./pack-dependency-dag";
 import { DESIGN_PACK_PREFIX, historicalSnapshotPath, newPackRegistrationSnippet } from "./store";
 
 export interface StagedWorkspaceFile {
@@ -616,7 +617,7 @@ export class ContentWorkspace {
         for (const req of manifest.requires as Array<Record<string, unknown> | null>) {
           const staged = typeof req?.id === "string" && req.id !== ownId ? versions.get(req.id) : undefined;
           if (req && staged !== undefined && req.version !== staged) {
-            req.version = staged;
+            setPinVersion(req, staged);
             drifted = true;
           }
         }
@@ -703,7 +704,7 @@ export class ContentWorkspace {
       let released = false;
       for (const req of manifest.requires as Array<Record<string, unknown> | null>) {
         if (req?.id !== goneId || req.version === version) continue;
-        req.version = version;
+        setPinVersion(req, version);
         released = true;
       }
       if (!released) continue;
@@ -1063,7 +1064,7 @@ function mergeCascadeRequiresIntoDraft(
       if (!r || typeof r !== "object" || Array.isArray(r)) return r;
       const ro = { ...(r as Record<string, unknown>) };
       if (typeof ro.id === "string" && pinUpdates.has(ro.id)) {
-        ro.version = pinUpdates.get(ro.id)!;
+        setPinVersion(ro, pinUpdates.get(ro.id)!);
         pinned = true;
       }
       return ro;

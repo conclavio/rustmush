@@ -1286,8 +1286,15 @@ fn ic1_a_fresh_world_boots_the_stations() {
 /// joins the list of casts, which stands before the sites and the depots in the boot list.
 #[test]
 fn a_new_cast_of_a_site_or_a_depot_boots_behind_its_rooms() {
-    let new_cast = |slug: &str, room: &str| {
+    let mut packs = tacsim::composition::boot_pack_list(true, true).expect("the boot list loads");
+    let new_cast = |packs: &[mush_content::Pack], slug: &str, room: &str| {
         let home = format!("neighborhood.{slug}");
+        let version = packs
+            .iter()
+            .map(mush_content::Pack::manifest)
+            .find(|manifest| manifest.id().as_str() == home)
+            .expect("its rooms are in the boot list")
+            .version();
         let mut doc: Value =
             serde_json::from_str(tacsim::definitions::content::CAST_ISIDIS_JSON).expect("a cast");
         let mut clerk = doc["entries"]["npc.achterberg"].clone();
@@ -1297,11 +1304,10 @@ fn a_new_cast_of_a_site_or_a_depot_boots_behind_its_rooms() {
         clerk["def"]["name"] = format!("Clerk {slug}").into();
         doc["entries"] = serde_json::json!({ "npc.clerk": clerk });
         doc["manifest"]["id"] = format!("tacsim.cast.{slug}").into();
-        doc["manifest"]["requires"] = serde_json::json!([{ "id": home, "version": 1 }]);
+        doc["manifest"]["requires"] = serde_json::json!([{ "id": home, "version": version }]);
         doc["manifest"]["digest"] = UNSIGNED.into();
         mush_content::load_pack(&sign(&doc.to_string())).expect("the new cast verifies")
     };
-    let mut packs = tacsim::composition::boot_pack_list(true, true).expect("the boot list loads");
     let casts_end = packs
         .iter()
         .rposition(|pack| pack.manifest().id().as_str().starts_with("tacsim.cast."))
@@ -1311,7 +1317,8 @@ fn a_new_cast_of_a_site_or_a_depot_boots_behind_its_rooms() {
         ("kirkwood_depot", "room.counter"),
     ];
     for (slug, room) in new {
-        packs.insert(casts_end + 1, new_cast(slug, room));
+        let cast = new_cast(&packs, slug, room);
+        packs.insert(casts_end + 1, cast);
     }
     // The production roster, with the content module of these packs in the place of its own.
     let mut mods = production_roster_with_starter(config());

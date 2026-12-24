@@ -46,10 +46,11 @@ fn listed(content: &Path, file: &Value) -> Listed {
     let file = file.as_str().expect("a path").to_owned();
     let doc = json(&content.join(&file));
     let id = |value: &Value| value["id"].as_str().expect("a pack id").to_owned();
-    let requires = doc["manifest"]["requires"].as_array().expect("requires");
+    // The loader takes a pack without the key as one that requires nothing.
+    let requires = doc["manifest"]["requires"].as_array();
     Listed {
         id: id(&doc["manifest"]),
-        requires: requires.iter().map(id).collect(),
+        requires: requires.into_iter().flatten().map(id).collect(),
         file,
     }
 }

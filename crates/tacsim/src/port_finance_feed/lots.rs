@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use mush_core::{CanonicalId, HookReadContext, ObjId, World};
 use mush_economy::{EconomyStore, Vault, VaultId};
-use mush_inventory::salvage::{NO_SUCH_WRECK, check_recovery, check_stranded_lot, sites};
+use mush_inventory::salvage::{NO_SUCH_WRECK, check_recovery, check_stranded_lot};
 use mush_inventory::{
     EndpointRef, Grade, InventoryError, InventoryFamilies, Lot, LotAct, LotHold,
     MAX_ENDPOINT_CHOICES, check_lot_act, endpoint_status, live_endpoints, may_take,
@@ -70,8 +70,6 @@ const RECOVER_NO_VAULT: &str =
 /// A lost ship, and where `@salvage/recover` brings her cargo to for the reader now.
 struct Lost<'a> {
     ship: ObjId,
-    /// All that the command lets them recover from.
-    sites: &'a [(ObjId, EndpointRef)],
     into: Result<Vec<&'a Vault>, String>,
 }
 
@@ -164,18 +162,11 @@ pub(super) fn build_lots_json(
         .filter_map(|(_, vault)| Some((vault.id, lost_ship_of(w, vault)?)))
         .filter(|(vault, _)| aboard(*vault))
         .collect();
-    // The command goes over every journey in the game, so it is asked only for somebody who lost one.
-    let theirs = if ships.is_empty() {
-        Vec::new()
-    } else {
-        sites(w, &SimSalvageSource, reader.actor).0
-    };
     let lost: BTreeMap<VaultId, Lost<'_>> = ships
         .into_iter()
         .map(|(vault, ship)| {
             let into = recover_into(w, reader, &vaults, EndpointRef(vault));
-            let sites = &theirs[..];
-            (vault, Lost { ship, sites, into })
+            (vault, Lost { ship, into })
         })
         .collect();
     // A merge takes two, so there is none for a lot that lies alone.
@@ -198,7 +189,7 @@ pub(super) fn build_lots_json(
         let recover = lost.map(|lost| {
             let site = (lost.ship, EndpointRef(vault.id));
             let held = hold.clone().map(|hold| hold.is_some());
-            check_stranded_lot(w, reader.actor, lost.sites, site, Some(lot), held)?;
+            check_stranded_lot(w, &SimSalvageSource, reader.actor, site, Some(lot), held)?;
             lost.into.as_ref().map_err(Clone::clone)
         });
         let into = recover.as_ref().map(|answer| {
