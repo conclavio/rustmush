@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { LATENCY_MS, RecordedServer } from "$lib/fixtures/recordedServer";
+import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
 import { list, ownDebt, ownListing, ownOrder } from "$lib/fixtures/heldFeeds";
 import { ANSWER_MS, GATHER_MS } from "$lib/stores/portFeeds.svelte";
 import { SECOND_PRESS_MS } from "$lib/tacsim/secondPress.svelte";
@@ -444,6 +444,30 @@ it("asks for the debts again a minute after a charge fell due, and once", async 
   expect(button("Pay Now (400.00cr)")).toBeTruthy();
   await pass(600_000);
   expect(server.asked).toHaveLength(1);
+});
+
+it.each(["my_orders", "obligations"])("asks nothing more by itself when the read at a time of %s is refused", async (section) => {
+  const now = Number(finance()["now_utc"]);
+  finance()["my_orders"] = list(ownOrder({ id: 88, expires_utc: now + 60 }));
+  finance()["obligations"] = list(ownDebt({ id: 51, due: { clock: "utc", at: now + 60 } }));
+  await open("trade", section === "obligations" ? "24-Week History" : undefined);
+  server.refusal = "Not now.";
+  for (let i = 0; i < 4; i += 1) await pass(130_000);
+  expect(server.asked.filter(({ params }) => (params["sections"] as string[]).includes(section))).toHaveLength(1);
+});
+
+it("takes the fuel off the sky chart when the money for it is gone", async () => {
+  server.app.chart.applyKeyframe(sample("../chart/sky_chart.json"));
+  server.app.tacsim.selectedDestination = "stickney";
+  render(ChartScreen, { props: { app: server.app } });
+  await pass();
+  expect(button(/^Top Up Fuel/).disabled).toBe(false);
+  trade()["balance_minor"] = 0;
+  server.asked.length = 0;
+  server.change("port.trade/balance");
+  await pass();
+  expect(server.asked).toEqual([{ feed: "port.trade", params: { sections: [] } }]);
+  expect(screen.queryByRole("button", { name: /^Top Up Fuel/ })).toBeNull();
 });
 
 it("reads the board of the port for the sky chart, and keeps none of another port", async () => {

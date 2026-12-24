@@ -117,7 +117,7 @@ it("asks once when the window has opened, and when the player comes to another p
   expect(server.asked).toEqual([]);
   server.frames["port.network"]!["now_ic"] = operation()["opens_ic"];
   operation()["phase"] = "open";
-  await pass(1_000);
+  await pass(2_000);
   await pass();
   expect(server.asked).toEqual([ASKS]);
   expect(body()).toContain("Operation #11 Open");
@@ -127,6 +127,14 @@ it("asks once when the window has opened, and when the player comes to another p
   server.deliver("room", { id: "#9", name: "Pier", desc: [], contents: [], exits: [], zone: null, ambient: {} });
   await pass();
   expect(server.asked).toHaveLength(2);
+});
+
+it("asks nothing more by itself when the read at that time is refused", async () => {
+  operation()["opens_ic"] = (server.frames["port.network"]!["now_ic"] as number) + 240;
+  await open();
+  server.refusal = "Not now.";
+  for (let i = 0; i < 4; i += 1) await pass(80_000);
+  expect(server.asked).toEqual([ASKS]);
 });
 
 // The pilot stays in the same room aboard. The number of the ship is not in the header of an answer of `port.network`.

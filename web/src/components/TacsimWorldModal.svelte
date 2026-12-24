@@ -8,6 +8,7 @@
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
   import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
+  import { askWhenPast } from "$lib/tacsim/askWhenPast.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, SentWords, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
@@ -147,15 +148,13 @@
   const operation = $derived(operationView.state === "data" ? operationCard(operationView.data, operationView.frame) : null);
   // No hint tells of the operation. So ask once when its window opens or closes on the screen, and when the player comes
   // to another place, by which the server says what they may take. The store asks when their ship docks or leaves.
-  $effect(() => {
-    if (activeTab !== "territory" || operationView.state !== "data") return;
-    const left = nextOperationTime(operationView.data, operationView.frame);
-    if (left === null) return;
-    // A timer takes no more than 24 days.
-    const wait = Math.min(left * 1_000, 2 ** 31 - 1);
-    const timer = setTimeout(() => app.portFeeds.refresh(NETWORK_FEED, [OPERATION_SECTION]), wait);
-    return () => clearTimeout(timer);
-  });
+  askWhenPast(
+    () => app.portFeeds,
+    NETWORK_FEED,
+    [OPERATION_SECTION],
+    () => activeTab === "territory",
+    (now, operation) => nextOperationTime(operation![OPERATION_SECTION], now),
+  );
   const placeId = $derived(app.roomView?.id);
   $effect(() => {
     void placeId;

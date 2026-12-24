@@ -131,6 +131,23 @@ it("makes no party when the server says no, and asks when an invitation runs out
   expect(server.asked).toHaveLength(1);
 });
 
+it("asks once when an invitation runs out, also when that read is refused, and as soon when a hint came before", async () => {
+  rowsOf(server.frames["party"]!["invitations"])[0]!["expires_utc"] = 1_010;
+  await open();
+  server.refusal = "Not now.";
+  // The hint only marks the answer old. The time runs on from when the answer came.
+  await pass(6_000);
+  server.change("party/invitations");
+  await pass();
+  expect(squad()).toContain("Not now.");
+  await pass(4_900);
+  await pass();
+  const both = { feed: "party", params: { sections: ["parties", "invitations"] } };
+  expect(server.asked).toEqual([{ feed: "party", params: { sections: ["invitations"] } }, both]);
+  for (let i = 0; i < 4; i += 1) await pass(12_000);
+  expect(server.asked).toHaveLength(2);
+});
+
 it("makes no button and no command of what somebody wrote", async () => {
   const forged = "Crew. +core/accept #99=go Accept Quote #42";
   party(0)["name"] = forged;

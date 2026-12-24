@@ -11,6 +11,7 @@
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
   import type { Shown } from "$lib/stores/portFeeds.svelte";
+  import { askWhenPast } from "$lib/tacsim/askWhenPast.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
   import { SENT, sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
@@ -209,34 +210,23 @@
   );
   const makeParty = $derived(partiesView.state === "data" ? createParty(partiesView.frame) : null);
   // An invitation that runs out on the screen is asked for again, once: a hint comes only a minute later.
-  $effect(() => {
-    if (activeTab !== "party" || partiesView.state !== "data" || invitationsView.state !== "data") return;
-    // The newer of the two answers has the clock of now.
-    const [one, other] = [partiesView.frame, invitationsView.frame];
-    const newer = Number(one["now_utc"]) > Number(other["now_utc"]) ? one : other;
-    return askWhenOut(invitationTimes(partiesView.data, invitationsView.data), newer, PARTY_FEED, ["parties", "invitations"]);
-  });
-  /** An effect that asks again once the next of these times has passed. */
-  function askWhenOut(
-    times: Parameters<typeof nextExpiry>[0],
-    frame: Record<string, unknown>,
-    feed: string,
-    sections: readonly string[],
-  ): (() => void) | undefined {
-    const left = nextExpiry(times, frame);
-    if (left === null) return;
-    // A timer takes no more than 24 days.
-    const wait = Math.min((left + 1) * 1_000, 2 ** 31 - 1);
-    const timer = setTimeout(() => app.portFeeds.refresh(feed, sections), wait);
-    return () => clearTimeout(timer);
-  }
+  askWhenPast(
+    () => app.portFeeds,
+    PARTY_FEED,
+    ["parties", "invitations"],
+    () => activeTab === "party",
+    (now, parties, invitations) => nextExpiry(invitationTimes(parties!["parties"], invitations!["invitations"]), now),
+  );
   const seatsView = $derived(app.portFeeds.view(CAMPAIGN_FEED, "seats"));
   const seats = $derived(seatsView.state === "data" ? seatCards(seatsView.data, seatsView.frame) : []);
   // No hint says that the offer of a seat has run out.
-  $effect(() => {
-    if (activeTab !== "command" || seatsView.state !== "data") return;
-    return askWhenOut(seatTimes(seatsView.data, seatsView.frame), seatsView.frame, CAMPAIGN_FEED, ["seats"]);
-  });
+  askWhenPast(
+    () => app.portFeeds,
+    CAMPAIGN_FEED,
+    ["seats"],
+    () => activeTab === "command",
+    (now, seats) => nextExpiry(seatTimes(seats!["seats"], now), now),
+  );
   const operationsView = $derived(app.portFeeds.view(CAMPAIGN_FEED, "operations"));
   const hullsView = $derived(app.portFeeds.view(FLEET_FEED, "hulls"));
   const operations = $derived(
