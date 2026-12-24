@@ -499,6 +499,16 @@ impl CarrierJourney {
         self.anomaly.as_deref()
     }
 
+    /// Why the journey stopped, for whoever reads of the ship: the start of its [`Self::anomaly`]. The
+    /// commands of staff that follow it there are left out, and so is an error in brackets, which names
+    /// objects and commands of its own.
+    #[must_use]
+    pub fn stopped_reason(&self) -> Option<&str> {
+        let anomaly = self.anomaly()?;
+        let (why, _) = anomaly.split_once(RECOMMENDED).unwrap_or((anomaly, ""));
+        Some(why.split_once(" (").map_or(why, |(why, _)| why))
+    }
+
     /// The root placement revision this record's arrival was applied at.
     ///
     /// **The repair claim's scope** (E7 cut 6 fold, D3). `step` re-applies an
@@ -2163,6 +2173,36 @@ mod tests {
             None,
         )
         .expect("a coherent journey")
+    }
+
+    #[test]
+    fn a_stopped_journey_says_why_without_the_commands_of_staff() {
+        let stopped = |anomaly: Option<String>| CarrierJourney {
+            anomaly,
+            ..journey(1, JourneyState::Failed)
+        };
+        let advice = "its custodian recovers the cargo; staff place the hull with @journey/divert";
+        for (why, reason) in [
+            ("the hull is adrift", "the hull is adrift"),
+            (
+                "the carrier could not be placed (#7 is en route; @route/abort it)",
+                "the carrier could not be placed",
+            ),
+        ] {
+            let journey = stopped(Some(format!("{why}{RECOMMENDED}{advice}")));
+            assert_eq!(journey.stopped_reason(), Some(reason));
+        }
+        // An error can fill the note, so that its end is cut off.
+        let long = format!(
+            "the carrier could not be placed (@route/abort {}",
+            "x".repeat(300)
+        );
+        let journey = stopped(Some(bounded_anomaly(long)));
+        assert_eq!(
+            journey.stopped_reason(),
+            Some("the carrier could not be placed")
+        );
+        assert_eq!(stopped(None).stopped_reason(), None);
     }
 
     /// The leg cursor IS the idempotency key: boundaries are absolute WorldIc

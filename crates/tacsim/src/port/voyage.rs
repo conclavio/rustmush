@@ -723,6 +723,21 @@ fn endpoint_name(w: &World, host: ObjId) -> String {
     port_of_host(w, host).map_or_else(|| name_of(w, host), |(name, _)| name)
 }
 
+/// How the line of a passage names the end of each leg of `journey`: the port at the last, else
+/// [`waypoint_short`].
+pub(crate) fn leg_names(w: &World, journey: &mush_sim::CarrierJourney) -> Vec<String> {
+    let destination = journey.route().endpoints().1;
+    let legs = journey.route().legs().iter();
+    legs.map(|leg| {
+        if leg.to() == destination {
+            endpoint_name(w, destination)
+        } else {
+            waypoint_short(w, leg.to())
+        }
+    })
+    .collect()
+}
+
 /// The venue of the lane port `hull`'s journey ends at. [`passage_of`] has the port's name.
 pub(crate) fn journey_venue(w: &World, hull: ObjId) -> Option<CanonicalId> {
     let journey = w.module_state::<mush_sim::JourneyBook>()?.get(hull)?;

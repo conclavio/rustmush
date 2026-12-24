@@ -1010,6 +1010,31 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     }
     assert_eq!(granted, 1, "CLEARANCE_GRANTED is told once");
 
+    // Her captain has no seat on the bridge, so `@journey` tells them nothing. The feed has every leg.
+    let listed = run(&mut rig.tw, pilot, "@journey");
+    assert_eq!(listed.trim(), "No carrier journeys.");
+    let depart = t.plan.depart_ic;
+    let first_due = depart + 72_927;
+    let leg = |to: &str, secs: i64, due: Option<i64>| {
+        serde_json::json!({
+            "to_name": to, "ic_secs": secs, "due_ic": due, "is_done": due.is_none(),
+        })
+    };
+    let sent = feed_voyage(&mut rig, pilot);
+    let legs = [
+        leg("Kirkwood", 72_927, Some(first_due)),
+        leg("Stickney Yards", 284_926, Some(depart + 357_853)),
+    ];
+    assert_eq!(sent["legs"], serde_json::json!(legs));
+    assert_eq!(sent["stopped_text"], serde_json::Value::Null);
+    // A guest aboard reads the voyage as before, and none of its legs.
+    let guest = guest_aboard(&mut rig, &row);
+    assert_the_guest_reads_the_voyage(&mut rig, guest, pilot);
+    let theirs = trade_ship(&mut rig, guest)["voyage"].clone();
+    for key in ["stopped_text", "due_ic", "to_name"] {
+        assert!(!theirs.to_string().contains(key), "{theirs}");
+    }
+
     // The under-way renders.
     let ship = run(&mut rig.tw, pilot, "+ship");
     assert!(
@@ -1076,6 +1101,14 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
     let arrival = journey(&rig.tw, hull)
         .and_then(|j| j.arrival_at())
         .expect("resumed arrival instant");
+    // The picket held her, so she comes later, and nobody knows from the journey when she passed it.
+    assert!(arrival > depart + 357_853);
+    let legs = [
+        leg("Kirkwood", 72_927, None),
+        leg("Stickney Yards", 284_926, Some(arrival)),
+    ];
+    let sent = feed_voyage(&mut rig, pilot);
+    assert_eq!(sent["legs"], serde_json::json!(legs));
     let events = to_ic(&mut rig, arrival - 3_600);
     assert!(!said(&rig.tw, &events, pilot).contains("docks at"));
     let events = to_ic(&mut rig, arrival);
@@ -1095,6 +1128,7 @@ fn ic9_undock_flies_the_lane_and_docks_at_stickney() {
         Some(gallery),
         "the hull projects into P01"
     );
+    assert_eq!(feed_voyage(&mut rig, pilot)["legs"], serde_json::json!([]));
     match tacsim::port::ship::berth_of(rig.tw.world(), hull) {
         tacsim::port::ship::Berth::Docked { def, .. } => assert_eq!(def.venue.as_str(), "stickney"),
         other => panic!("the hull is not docked at Stickney: {other:?}"),
@@ -1714,6 +1748,11 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     let arrival = &ship["voyage"]["arrival_ic"];
     assert_eq!(arrival.is_i64(), passage, "{ship}");
     assert_eq!(*arrival, row["voyage"]["passage"]["arrival_ic"]);
+    // The legs are those of the passage, and the last ends where and when it does.
+    let legs = row["voyage"]["legs"].as_array().expect("the legs");
+    let end = legs.last().map(|leg| [&leg["to_name"], &leg["due_ic"]]);
+    let bound = [&row["voyage"]["passage"]["to_port_name"], arrival];
+    assert_eq!(end, passage.then_some(bound), "{row}");
     let line = row["status_line"].as_str().expect("a line");
     assert_eq!(line.contains(", leg "), passage, "{row}");
     let look = run(&mut rig.tw, who, "look");
@@ -1736,6 +1775,14 @@ fn feed_berth(rig: &mut Rig, who: ObjId) -> (String, bool) {
     });
     assert_eq!(told.expect("an answer").text, status.trim());
     (berth, passage)
+}
+
+/// The `voyage` of the reader's one ship in `port.fleet`.
+fn feed_voyage(rig: &mut Rig, who: ObjId) -> serde_json::Value {
+    let feed = tacsim::port_fleet_feed::PORT_FLEET_FEED;
+    let asked = serde_json::json!({ "sections": ["hulls"] });
+    let frame = support::pull_feed(&mut rig.tw, who, feed, asked);
+    frame["hulls"]["rows"][0]["voyage"].clone()
 }
 
 /// B-541: the port where each step of the reader's plan will run, as `port.fleet` has it.
@@ -6770,6 +6817,47 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         "disabled derelict carrier's JourneyState must be Failed, got {:?}",
         j3.state()
     );
+    // Her captain reads why she stopped, without the commands that staff are told, and where.
+    assert!(j3.anomaly().is_some_and(|note| note.contains("@journey")));
+    let frame = support::pull_feed(
+        &mut rig3.tw,
+        pilot3,
+        tacsim::port_fleet_feed::PORT_FLEET_FEED,
+        serde_json::json!({ "sections": ["hulls"] }),
+    );
+    let shown = [
+        "/hulls/rows/0/voyage/legs",
+        "/hulls/rows/0/voyage/stopped_text",
+    ];
+    crate::knowing::port_feed_samples::port_sample::hold_sample(
+        "port_fleet_stopped.json",
+        &frame,
+        &shown,
+    )
+    .expect("the sample");
+    let sent = &frame["hulls"]["rows"][0]["voyage"];
+    assert_eq!(sent["passage"], serde_json::Value::Null);
+    let why = "carrier hull disabled into an open-epoch derelict";
+    assert_eq!(sent["stopped_text"], serde_json::json!(why));
+    let legs = sent["legs"].as_array().expect("the legs");
+    let done: Vec<_> = legs.iter().map(|leg| &leg["is_done"]).collect();
+    assert_eq!(done, [true, false], "{sent}");
+    assert!(legs.iter().all(|leg| leg["due_ic"].is_null()), "{sent}");
+    let guest = guest_aboard(&mut rig3, &row3);
+    assert_the_guest_reads_the_voyage(&mut rig3, guest, pilot3);
+    let theirs = trade_ship(&mut rig3, guest).to_string();
+    assert!(!theirs.contains(why), "{theirs}");
+    // Once she lies at a port there is nothing to say of it, though the record stays.
+    let ceres = domain_of(&rig3.tw, "ceres_port");
+    let placed = run(
+        &mut rig3.tw,
+        GOD,
+        &format!("@spatial/place/domain #{}={ceres}", hull3.0),
+    );
+    assert!(placed.contains("Placed"), "{placed}");
+    let sent = feed_voyage(&mut rig3, pilot3);
+    assert_eq!(sent["stopped_text"], serde_json::Value::Null, "{sent}");
+    assert_eq!(sent["legs"], serde_json::json!([]), "{sent}");
     // And `+helm/decouple`, `+helm/burn`, `+helm/autopilot`, and `+helm/dock` are all refused:
     for cmd in [
         "+helm/decouple",

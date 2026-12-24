@@ -7,7 +7,8 @@
 //! `port_network_operator.json` for a reader who acts for the relays' operator,
 //! `port_network_faction.json` for the one faction that she names, and `port_operations_ticket.json` for
 //! the one ticket that a prospector names. The other files there are written by the feeds' own tests,
-//! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space, and
+//! `port_operations_salvage.json` by `voyage`'s story of a hull under tow in space,
+//! `port_fleet_stopped.json` by its story of a hull whose drive is shot out, and
 //! `port_network_law.json` by `domain_economy`'s story of a private sale.
 //!
 //! One world with real business in it, and each feed's frame as the engine answers a client's
@@ -613,6 +614,7 @@ fn port_feed_samples_match_the_live_frames() {
             &under_way,
             &[
                 "/hulls/rows/0/voyage/passage",
+                "/hulls/rows/0/voyage/legs/0/due_ic",
                 "/hulls/rows/0/voyage/departed",
                 "/hulls/rows/0/orders_plan/recent_log/rows",
             ],

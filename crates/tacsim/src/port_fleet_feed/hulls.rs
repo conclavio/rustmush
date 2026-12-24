@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use mush_core::{CanonicalId, CmdError, HookReadContext, ObjId, World};
 use mush_economy::Amount;
 use mush_org::PrincipalId;
+use mush_sim::{CarrierJourney, JourneyBook, JourneyState};
 use serde_json::{Value, json};
 
 use crate::port::apply::{credit_scale, minor_of};
@@ -93,11 +94,40 @@ fn build_passage_json(w: &World, hull: ObjId) -> Option<Value> {
     Some(passage)
 }
 
+/// Every leg of `journey`. When she passes the end of one is known only while she is under way, and of
+/// one that is behind her no more: a pause moves the whole journey back.
+fn build_legs_json(w: &World, journey: &CarrierJourney) -> Vec<Value> {
+    let flown = usize::try_from(journey.cursor()).unwrap_or(usize::MAX);
+    let due = |leg: usize| {
+        let ahead = leg >= flown && journey.state().is_under_way();
+        ahead.then(|| journey.leg_due_at(leg)).flatten()
+    };
+    let names = voyage::leg_names(w, journey);
+    let rows = names.into_iter().enumerate().map(|(leg, name)| {
+        json!({
+            "to_name": name,
+            "ic_secs": journey.leg_secs(leg),
+            "due_ic": due(leg),
+            "is_done": leg < flown,
+        })
+    });
+    rows.collect()
+}
+
 fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) -> Value {
     // Off the lanes her journey is only paused, and its arrival moves back with the clock (B-540).
-    let passage = (!off_the_lanes(w, hull))
-        .then(|| build_passage_json(w, hull))
-        .flatten();
+    let on_the_lanes = !off_the_lanes(w, hull);
+    let passage = on_the_lanes.then(|| build_passage_json(w, hull)).flatten();
+    let journey = w
+        .module_state::<JourneyBook>()
+        .and_then(|book| book.get(hull));
+    // The record of a voyage that stopped outlives the tow or the hand of staff that berths her.
+    let stopped = journey.filter(|journey| {
+        *journey.state() == JourneyState::Failed
+            && !matches!(berth_of(w, hull), Berth::Docked { .. })
+    });
+    let flown = journey.filter(|journey| on_the_lanes && journey.state().is_under_way());
+    let legs = flown.or(stopped).map(|journey| build_legs_json(w, journey));
     let (record_unreadable, voyage_doc) = match store.voyage_state(hull) {
         VoyageState::Absent => (false, None),
         VoyageState::Unreadable => (true, None),
@@ -154,6 +184,8 @@ fn build_voyage_json(w: &World, store: &TacsimStore, actor: ObjId, hull: ObjId) 
 
     json!({
         "passage": passage,
+        "legs": legs.unwrap_or_default(),
+        "stopped_text": stopped.and_then(CarrierJourney::stopped_reason),
         "record_unreadable": record_unreadable,
         "last_seq": (!record_unreadable).then(|| voyage_doc.map_or(0, |v| v.last_seq)),
         "pending": pending_json,
