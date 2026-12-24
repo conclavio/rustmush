@@ -1240,12 +1240,6 @@ namespace TacSim.Core
                    trimmed.StartsWith("Works:", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Slots:", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("Listing ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Account ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Approval ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Request ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Hold ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("Obligation ", StringComparison.OrdinalIgnoreCase) ||
-                   trimmed.StartsWith("(store [ECONOMY FROZEN])", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("... and ", StringComparison.OrdinalIgnoreCase) ||
                    trimmed.StartsWith("#", StringComparison.Ordinal);
         }

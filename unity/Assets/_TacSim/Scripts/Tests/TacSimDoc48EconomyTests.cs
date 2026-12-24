@@ -780,6 +780,35 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>The treasury reads a feed, so a line of its commands is no answer that a window waits for (CL.39).</summary>
+        [Test]
+        public void WhatTheTreasuryPrintsIsShown_AlsoWhileTheTradeWindowWaitsForAnotherAnswer()
+        {
+            var rootGo = new UnityEngine.GameObject("SilentTreasury_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
+                coord.RecordOutboundPendingParsers("+works", isSilent: true);
+                coord.SimulateServerSystemLineForTests("The works here: 1 of 3 slots.");
+                StringAssert.DoesNotContain("The works here:", coord.Hud.ChatLogSnapshot);
+                foreach (string line in new[]
+                {
+                    "Obligation #9 is delinquent.", "Approval required: request #3.", "Account #5 unfrozen.",
+                    "Request filed as job 4 in queue REQ.", "Hold #2 released.", "(store [ECONOMY FROZEN])"
+                })
+                {
+                    coord.SimulateServerSystemLineForTests(line);
+                    StringAssert.Contains(line, coord.Hud.ChatLogSnapshot);
+                }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
         [Test]
         public void WaveA_Sanitizer_ClassifiesSilentUiQueries_AndStripsRawOfferTokensFromChatProse()
         {
