@@ -23,6 +23,8 @@ mod claim_rig;
 mod custody_rig;
 #[path = "support/field/driving_rig.rs"]
 mod driving_rig;
+#[path = "support/error_log.rs"]
+mod error_log;
 #[path = "support/field/field_host_rig.rs"]
 mod field_host_rig;
 #[path = "support/field/field_raiders_rig.rs"]

@@ -24,7 +24,8 @@ use mush_industry::core_production::DieClass;
 use mush_org::{PrincipalId, SystemPrincipalId};
 use serde_json::json;
 use tacsim::launch::end_user::{
-    END_USER_DONE, END_USER_FEE_MINOR, END_USER_LISTED, END_USER_PREVIEW, END_USER_UNLISTED,
+    END_USER_DONE, END_USER_FAILED, END_USER_FEE_MINOR, END_USER_LISTED, END_USER_PREVIEW,
+    END_USER_UNLISTED,
 };
 
 use crate::excursions::{economy, god, run};
@@ -76,6 +77,15 @@ pub(crate) fn fund(world: &mut M8World, who: ObjId, minor: i64) {
         &mut world.rig,
         &format!("@econ/mint {}={} {minor}", faucet.0, payer.0),
     );
+}
+
+/// How often `act` writes in the server's log that the Registry could not register somebody.
+fn failures_logged(act: impl FnOnce()) -> usize {
+    let log = crate::error_log::Capture::default();
+    let lines = crate::error_log::capture_dispatch(log.clone());
+    tracing::dispatcher::with_default(&lines, act);
+    let text = log.text();
+    text.matches("could not register an end user").count()
 }
 
 /// The stock agent issues a certified Class III die and offers its integration to
@@ -150,6 +160,28 @@ fn mw23_a_registered_end_user_has_a_class_three_core_built_and_delivered() {
         shown["apply_blocked_text"],
         tacsim::launch::end_user::END_USER_NO_CREDIT
     );
+
+    // While their account wants a second hand for a payment, the register is closed to them. A client
+    // that asks where they stand writes nothing in the log: only an application that failed does.
+    let rule = |world: &mut M8World, rule: &str| {
+        god(
+            &mut world.rig,
+            &format!("@account/approval {}={rule}", payer.0),
+        );
+    };
+    rule(&mut world, "1 threshold:2");
+    let mut asked = serde_json::Value::Null;
+    let logged = failures_logged(|| {
+        asked = crate::port_feed_gates_core::register_of(&mut world.rig.tw, pilot)
+    });
+    assert_eq!(asked["apply_blocked_text"], END_USER_FAILED, "{asked}");
+    assert_eq!(logged, 0);
+    let logged = failures_logged(|| {
+        let said = run(&mut world.rig.tw, pilot, "+enduser/apply go");
+        assert!(said.contains(END_USER_FAILED), "{said}");
+    });
+    assert_eq!(logged, 1);
+    rule(&mut world, "none");
 
     // 2. Today's refusal: the Class III integration is offered and its acceptance refused,
     //    with nothing charged.

@@ -154,7 +154,7 @@ pub(crate) fn register_of(w: &World, actor: ObjId) -> Option<Register> {
     let route = route(w)?;
     let standing = end_user_standing(w, actor);
     let apply = request(w, actor, route).and_then(|request| {
-        check_end_user_registration(w, &request).map_err(|error| refusal_line(w, actor, &error))
+        check_end_user_registration(w, &request).map_err(|error| refusal_line(w, &error))
     });
     Some(Register {
         standing,
@@ -163,8 +163,21 @@ pub(crate) fn register_of(w: &World, actor: ObjId) -> Option<Register> {
     })
 }
 
-/// The line a refusal reads as. Staff learn the cause from the log, never the player.
-fn refusal_line(w: &World, actor: ObjId, error: &EndUserError) -> String {
+/// An application that was refused, as the applicant is told of it. Staff learn the cause of a
+/// failure from the log, never the player. A feed only asks, so it takes [`refusal_line`].
+fn refused(w: &World, actor: ObjId, error: &EndUserError) -> CmdError {
+    if matches!(error, EndUserError::Unavailable | EndUserError::Refused(_)) {
+        tracing::error!(
+            actor = actor.0,
+            %error,
+            "tacsim: +enduser/apply: the Registry could not register an end user"
+        );
+    }
+    CmdError::msg(refusal_line(w, error))
+}
+
+/// The line a refusal reads as.
+fn refusal_line(w: &World, error: &EndUserError) -> String {
     match error {
         EndUserError::Registered { account } => {
             END_USER_LISTED.replace("{account}", &account.0.to_string())
@@ -175,14 +188,7 @@ fn refusal_line(w: &World, actor: ObjId, error: &EndUserError) -> String {
         EndUserError::Funds { available } => END_USER_FUNDS
             .replace("{fee}", &fee_text(w))
             .replace("{available}", &money(w, *available)),
-        EndUserError::Unavailable | EndUserError::Refused(_) => {
-            tracing::error!(
-                actor = actor.0,
-                %error,
-                "tacsim: +enduser/apply: the Registry could not register an end user"
-            );
-            END_USER_FAILED.to_owned()
-        }
+        EndUserError::Unavailable | EndUserError::Refused(_) => END_USER_FAILED.to_owned(),
     }
 }
 
@@ -220,7 +226,7 @@ pub(crate) fn end_user_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let fee = fee_text(ctx.w);
     if !go {
         check_end_user_registration(ctx.w, &request)
-            .map_err(|error| CmdError::msg(refusal_line(ctx.w, ctx.actor, &error)))?;
+            .map_err(|error| refused(ctx.w, ctx.actor, &error))?;
         say(ctx, END_USER_PREVIEW.replace("{fee}", &fee));
         return Ok(());
     }
@@ -235,7 +241,7 @@ pub(crate) fn end_user_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             );
             Ok(())
         }
-        Err(error) => Err(CmdError::msg(refusal_line(ctx.w, ctx.actor, &error))),
+        Err(error) => Err(refused(ctx.w, ctx.actor, &error)),
     }
 }
 

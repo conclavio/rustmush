@@ -29,12 +29,15 @@ pub(crate) fn shop_agrees(world: &mut M8World, who: ObjId) -> Value {
 
 /// `who`'s `end_user` with its gate held to `+enduser/apply`.
 pub(crate) fn register_agrees(world: &mut M8World, who: ObjId) -> Value {
-    let read = |tw: &mut TestWorld| {
-        let feed = tacsim::port_operations_feed::PORT_OPERATIONS_FEED;
-        crate::support::pull_feed(tw, who, feed, json!({ "sections": ["end_user"] }))["end_user"]
-            .clone()
-    };
+    let read = |tw: &mut TestWorld| register_of(tw, who);
     agree(&mut world.rig.tw, who, &END_USER, &[], read).0
+}
+
+/// The `end_user` section to `who`.
+pub(crate) fn register_of(tw: &mut TestWorld, who: ObjId) -> Value {
+    let feed = tacsim::port_operations_feed::PORT_OPERATIONS_FEED;
+    crate::support::pull_feed(tw, who, feed, json!({ "sections": ["end_user"] }))["end_user"]
+        .clone()
 }
 
 /// Hold the clients' sample of the register, for one who is not in it.
