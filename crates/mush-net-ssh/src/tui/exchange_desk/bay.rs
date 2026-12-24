@@ -54,7 +54,9 @@ pub(super) fn lines<'a>(feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskL
             ))];
         };
         let groups = bay_desk(row).into_iter();
-        groups.flat_map(draw).collect()
+        groups
+            .flat_map(|group| draw(group.title.to_owned(), group.lines))
+            .collect()
     }));
     lines
 }
@@ -85,16 +87,16 @@ fn hulls(list: &Value) -> Vec<DeskLine<'_>> {
 }
 
 /// What Enter does on a line, on the second press.
-struct BayAct {
+pub(super) struct BayAct {
     /// What it does and what it costs.
-    names: String,
-    command: String,
-    gate: Gate,
+    pub names: String,
+    pub command: String,
+    pub gate: Gate,
 }
 
-struct BayLine {
-    text: String,
-    act: Option<BayAct>,
+pub(super) struct BayLine {
+    pub text: String,
+    pub act: Option<BayAct>,
 }
 
 struct BayGroup {
@@ -102,8 +104,9 @@ struct BayGroup {
     lines: Vec<BayLine>,
 }
 
-fn draw<'a>(group: BayGroup) -> Vec<DeskLine<'a>> {
-    let lines = group.lines.into_iter().map(|BayLine { text, act }| {
+/// The lines of one group under its title. The works and the cores have groups like these.
+pub(super) fn draw<'a>(title: String, lines: Vec<BayLine>) -> Vec<DeskLine<'a>> {
+    let lines = lines.into_iter().map(|BayLine { text, act }| {
         let Some(BayAct {
             names,
             command,
@@ -115,8 +118,8 @@ fn draw<'a>(group: BayGroup) -> Vec<DeskLine<'a>> {
         DeskLine::Row(FeedRow {
             key: command.clone(),
             label: text.clone(),
-            title: group.title.to_owned(),
-            act: RowAct::Send {
+            title: title.clone(),
+            act: RowAct::Told {
                 gate,
                 act: names,
                 command,
@@ -124,27 +127,28 @@ fn draw<'a>(group: BayGroup) -> Vec<DeskLine<'a>> {
             detail: Box::new(move || vec![Line::raw(text.clone())]),
         })
     });
-    std::iter::once(DeskLine::Heading(group.title.into()))
+    let lines: Vec<DeskLine<'a>> = lines.collect();
+    std::iter::once(DeskLine::Heading(title.into()))
         .chain(lines)
         .collect()
 }
 
 // ---- Words ---------------------------------------------------------------------------------------
 
-fn line(text: impl Into<String>) -> BayLine {
+pub(super) fn line(text: impl Into<String>) -> BayLine {
     BayLine {
         text: text.into(),
         act: None,
     }
 }
 
-fn act_line(text: String, act: BayAct) -> BayLine {
+pub(super) fn act_line(text: String, act: BayAct) -> BayLine {
     let act = Some(act).filter(|act| act.gate != Gate::NotOffered);
     BayLine { text, act }
 }
 
 /// A field in words, with `none` for null and for an empty text.
-fn said(row: &Value, key: &str, none: &str) -> String {
+pub(super) fn said(row: &Value, key: &str, none: &str) -> String {
     match row.get(key) {
         Some(Value::Null) => none.to_owned(),
         Some(Value::String(text)) if text.is_empty() => none.to_owned(),
@@ -153,11 +157,11 @@ fn said(row: &Value, key: &str, none: &str) -> String {
     }
 }
 
-fn is_null(row: &Value, key: &str) -> bool {
+pub(super) fn is_null(row: &Value, key: &str) -> bool {
     row.get(key).is_some_and(Value::is_null)
 }
 
-fn list_of(list: &Value) -> Option<&Vec<Value>> {
+pub(super) fn list_of(list: &Value) -> Option<&Vec<Value>> {
     list.as_array().or_else(|| list["rows"].as_array())
 }
 
@@ -176,6 +180,15 @@ fn time_of(job: &Value) -> String {
     hours(job, "duration_ic_secs")
 }
 
+/// `1 IC day`, `12 IC days`: a number of whole units of the IC clock.
+pub(super) fn ic_time(count: Option<i64>, unit: &str) -> String {
+    match count {
+        Some(1) => format!("1 IC {unit}"),
+        Some(count) => format!("{count} IC {unit}s"),
+        None => format!("{UNKNOWN} IC {unit}s"),
+    }
+}
+
 fn kilos(bale: &Value) -> String {
     let (alloys, fittings) = (said(bale, "alloys_kg", ""), said(bale, "fittings_kg", ""));
     format!("{alloys} kg of alloys and {fittings} kg of fittings")
@@ -186,7 +199,7 @@ fn is_away(row: &Value) -> bool {
 }
 
 /// An amount in words. Away from port nobody is paid, and there the server sends null.
-fn price(row: &Value, key: &str, away: bool) -> String {
+pub(super) fn price(row: &Value, key: &str, away: bool) -> String {
     let minor = format!("{key}_minor");
     if away && is_null(row, &minor) {
         "no fee".to_owned()
@@ -198,7 +211,7 @@ fn price(row: &Value, key: &str, away: bool) -> String {
 }
 
 /// An open gate for an act without a price shuts: the player would pay what they did not see.
-fn priced(gate: Gate, cost: &str) -> Gate {
+pub(super) fn priced(gate: Gate, cost: &str) -> Gate {
     if gate == Gate::Open && cost == UNKNOWN {
         Gate::Shut(NOT_SAID_HOW_MUCH.to_owned())
     } else {
@@ -207,7 +220,7 @@ fn priced(gate: Gate, cost: &str) -> Gate {
 }
 
 /// What an act does, with its figures. An act that is off has none: its reason stands in their place.
-fn deed(does: &str, figures: &str, gate: &Gate) -> String {
+pub(super) fn deed(does: &str, figures: &str, gate: &Gate) -> String {
     let figures = if *gate == Gate::Open { figures } else { "" };
     format!("{does}{figures}")
 }

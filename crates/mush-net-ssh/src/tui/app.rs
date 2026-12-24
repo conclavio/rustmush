@@ -3096,8 +3096,9 @@ impl TuiApp {
                 // the panes paint from the same decoder.
                 if matches!(feed.as_str(), MARKET_FEED | HOLDINGS_FEED)
                     && *kind == PanelFrameKind::Keyframe
+                    && !self.market.apply_keyframe(feed, data)
                 {
-                    self.market.apply_keyframe(feed, data);
+                    return queries;
                 }
                 if feed.as_str() == COCKPIT_FEED && *kind == PanelFrameKind::Keyframe {
                     self.workshop.flight_current =
@@ -4156,7 +4157,13 @@ impl TuiApp {
             && self.answering.is_none()
             && self.input_mode == InputMode::Normal
         {
+            let whose = self.market.organization();
             self.market.key(key);
+            if self.market.organization() != whose {
+                // Nothing on the screen is theirs. The desk has asked for both pages.
+                self.panels.forget(MARKET_FEED);
+                self.panels.forget(HOLDINGS_FEED);
+            }
             r.extend_invokes(self.market.take_invokes());
             r.extend_queries(self.market.take_queries());
             return;
@@ -5533,6 +5540,8 @@ impl TuiApp {
             | LocalAction::MarketAccept
             | LocalAction::MarketPublish
             | LocalAction::MarketWithdraw
+            | LocalAction::MarketFork
+            | LocalAction::MarketOrganization
             | LocalAction::MarketSection
             | LocalAction::MarketPageNext
             | LocalAction::MarketPageFirst => {
@@ -22061,23 +22070,23 @@ mod tests {
     }
 
     /// B-360: opening a desk hides the answers to its own queries, but not the answer to what the
-    /// player then does there. The line is `tacsim::launch::end_user`'s.
+    /// player then does there.
     #[test]
     fn a_desk_command_ends_the_silence_of_its_queries() {
         let mut app = app();
-        let r = app.feed_input(b"\x1b[24~3");
-        assert!(r.submit.contains(&"+enduser".to_string()), "{:?}", r.submit);
+        let r = app.feed_input(b"\x1b[24~5");
+        assert!(r.submit.contains(&"+build".to_string()), "{:?}", r.submit);
         let before = app.scrollback.len();
-        app.apply_event(&OutputEvent::Sys(RichText::plain("Not registered.")));
+        app.apply_event(&OutputEvent::Sys(RichText::plain("No site proposals.")));
         assert_eq!(
             app.scrollback.len(),
             before,
             "a query's answer is the desk's"
         );
-        let r = app.feed_input(b"jj\r");
-        assert_eq!(r.submit, ["+enduser/apply"]);
+        let r = app.feed_input(b"3\r");
+        assert_eq!(r.submit, ["+record"]);
         app.apply_event(&OutputEvent::Sys(RichText::plain(
-            "The Registry registers you as a Class III end user for 500.00 cr, once. To register, type: +enduser/apply go",
+            "The Registry has nothing against you.",
         )));
         assert_eq!(app.scrollback.len(), before + 1, "the player's own answer");
     }

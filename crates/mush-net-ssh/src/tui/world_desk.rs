@@ -2,9 +2,9 @@
 //!
 //! - **From the game's feeds** (doc 53 unit CL.40a): the factions with the reader's standing and the
 //!   dossier of one, the territory, the debts and fines, the support tickets with the thread of one, the
-//!   scene, and the informants' briefings.
+//!   scene, the end-user register, and the informants' briefings.
 //! - **As the words of a command**, when the player asks: the clocks, the chronicle, the legal record, the
-//!   recap, what a contact thinks and knows, the end-user register and the site proposals.
+//!   recap, what a contact thinks and knows, and the site proposals.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -14,6 +14,7 @@ use super::desk::{
     DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, UNKNOWN_LIST,
     age, column, cut_note, list_rows, note, prose, rows_of, section_rows, span_words, word,
 };
+use super::exchange_desk::{register_lines, register_shows};
 use super::port_feeds::{Gate, Params, PortSections, SectionView, section_lines};
 
 /// The World Affairs desk.
@@ -58,11 +59,10 @@ impl DeskTab for WorldDeskTab {
         }
     }
 
-    /// The end-user register waits for its section (53c CL.36), and the site builder for its feed (CL.61).
+    /// The site builder waits for its feed (53c CL.61).
     fn refresh_queries(self) -> &'static [&'static str] {
         match self {
-            Self::Factions | Self::Territory | Self::SceneIntel => &[],
-            Self::Compliance => &["+enduser"],
+            Self::Factions | Self::Territory | Self::Compliance | Self::SceneIntel => &[],
             Self::SiteStudio => &["+build", "+build/status"],
         }
     }
@@ -96,6 +96,7 @@ impl DeskTab for WorldDeskTab {
                 let mut shown = vec![
                     PortSections::new(FINANCE, &["obligations"]),
                     with(OPERATIONS, tickets, every_ticket()),
+                    register_shows(),
                 ];
                 shown.extend(opened.map(|id| with(OPERATIONS, tickets, one_ticket(id))));
                 shown
@@ -117,6 +118,7 @@ impl DeskTab for WorldDeskTab {
             Self::Territory => regions(feeds),
             Self::Compliance => {
                 let mut lines = debts(feeds);
+                lines.extend(register_lines(feeds));
                 lines.extend(tickets(feeds, opened));
                 lines
             }
@@ -167,24 +169,12 @@ const TERRITORY_ACTIONS: [DeskAction; 3] = [
     },
 ];
 
-const COMPLIANCE_ACTIONS: [DeskAction; 5] = [
+const COMPLIANCE_ACTIONS: [DeskAction; 3] = [
     DeskAction {
         label: "Legal Record & Impounds",
         command: "+record",
         prefill_only: false,
         confirm_required: false,
-    },
-    DeskAction {
-        label: "End-User Registry Status",
-        command: "+enduser",
-        prefill_only: false,
-        confirm_required: false,
-    },
-    DeskAction {
-        label: "Apply for End-User Clearance",
-        command: "+enduser/apply go",
-        prefill_only: false,
-        confirm_required: true,
     },
     // The list above has the reader's own tickets. Staff work whole queues.
     DeskAction {
@@ -1086,8 +1076,8 @@ mod tests {
 
     // ---- opening ----
 
-    /// The done test of CL.40a: a tab that has moved sends no command. The register of end users is the
-    /// one that waits (CL.36), and the site builder is a desk of its own (CL.61).
+    /// The done test of CL.40a: a tab that has moved sends no command. The site builder is a
+    /// desk of its own (CL.61).
     #[test]
     fn opening_a_tab_sends_no_command_and_asks_for_its_sections_once() {
         let network = |sections: Value| ("port.network", json!({ "sections": sections }));
@@ -1123,7 +1113,7 @@ mod tests {
 
         server.press(b"3");
         server.pass(ANSWERED);
-        assert_eq!(server.commands, ["+enduser"]);
+        assert_eq!(server.commands, [""; 0]);
         assert_eq!(
             asked(&mut server),
             [
@@ -1132,6 +1122,7 @@ mod tests {
                     "port.operations",
                     json!({ "sections": ["tickets"], "include_closed_tickets": true })
                 ),
+                ("port.operations", json!({ "sections": ["end_user"] })),
             ]
         );
 
@@ -1144,7 +1135,7 @@ mod tests {
         server.press(b"r");
         server.pass(ANSWERED);
         assert_eq!(asked(&mut server).len(), 1);
-        assert_eq!(server.commands, ["+enduser"]);
+        assert_eq!(server.commands, [""; 0]);
     }
 
     #[test]
@@ -1574,7 +1565,7 @@ mod tests {
             &["You have opened no ticket, and none is assigned to you."],
         );
         // The debt, the record, the register and its application come before it.
-        server.press(b"jjjj");
+        server.press(b"jj");
         shows(&mut server, &["> Read Queues"]);
         assert_eq!(server.commands, [""; 0]);
         server.press(b"\r");
@@ -1832,8 +1823,8 @@ mod tests {
     /// A place that the player scrolled back to holds only until the next command.
     #[test]
     fn the_answer_to_a_row_shows_after_reading_back() {
-        // A row that is sent at once, and one whose first press asks for the price.
-        for (keys, sent) in [(&b"4jj"[..], "+intel/clear"), (b"3jj", "+enduser/apply")] {
+        // A row of the feed that takes two presses, and one of the desk's own.
+        for (keys, sent) in [(&b"4jj"[..], "+intel/clear"), (b"3", "+record")] {
             let mut server = RecordedServer::new();
             server.silent = true;
             server.press(F12);
@@ -1862,7 +1853,6 @@ mod tests {
             "+clocks",
             "+operation",
             "+record",
-            "+enduser",
             "+jobs",
             "+recap",
             "+recap/archive",

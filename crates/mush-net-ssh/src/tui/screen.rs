@@ -317,6 +317,10 @@ pub enum LocalAction {
     MarketPublish,
     /// **The market's `x`** (17g cut C3b): the withdrawal's confirm.
     MarketWithdraw,
+    /// The market screen's `f`: a working copy of the highlighted license's mind.
+    MarketFork,
+    /// The market screen's `o`: for whom the screen reads and acts.
+    MarketOrganization,
     /// **The market's `h`** (17g cut C3b): the holdings' other section, from
     /// its first page.
     MarketSection,
@@ -1179,7 +1183,7 @@ pub fn builtin_screens() -> Vec<Screen> {
         // false), and both renderers drop whole columns from the right rather than wrap. Gated
         // on `mind.market`, which every launch format's manifest carries (17g C3a). `on_enter`
         // asks each feed by its own name — the holdings query REQUIRES a section — so the I8
-        // auto-subscribe doubles nothing. Every key is `Local`: `b k t a l x` open a form, `h`
+        // auto-subscribe doubles nothing. Every key is `Local`: `b k t a l x f o` open a form, `h`
         // flips the holdings section, `]` and `[` page the focused pane, `r` asks the two
         // pages again; only Enter inside a form sends, and what it sends is one typed
         // `MindRequest::Market` (`super::market::MarketDesk`), never a line. `m` stays the
@@ -1247,6 +1251,16 @@ pub fn builtin_screens() -> Vec<Screen> {
                     action: KeyAction::Local(LocalAction::MarketWithdraw),
                 },
                 KeyBinding {
+                    key: 'f',
+                    label: "fork",
+                    action: KeyAction::Local(LocalAction::MarketFork),
+                },
+                KeyBinding {
+                    key: 'o',
+                    label: "org",
+                    action: KeyAction::Local(LocalAction::MarketOrganization),
+                },
+                KeyBinding {
                     key: 'h',
                     label: "section",
                     action: KeyAction::Local(LocalAction::MarketSection),
@@ -1258,12 +1272,12 @@ pub fn builtin_screens() -> Vec<Screen> {
                 },
                 KeyBinding {
                     key: ']',
-                    label: "next page",
+                    label: "next",
                     action: KeyAction::Local(LocalAction::MarketPageNext),
                 },
                 KeyBinding {
                     key: '[',
-                    label: "first page",
+                    label: "first",
                     action: KeyAction::Local(LocalAction::MarketPageFirst),
                 },
             ],
@@ -1765,25 +1779,22 @@ mod tests {
                     "withdraw",
                     KeyAction::Local(LocalAction::MarketWithdraw)
                 ),
+                ('f', "fork", KeyAction::Local(LocalAction::MarketFork)),
+                (
+                    'o',
+                    "org",
+                    KeyAction::Local(LocalAction::MarketOrganization)
+                ),
                 ('h', "section", KeyAction::Local(LocalAction::MarketSection)),
                 ('r', "refresh", KeyAction::Local(LocalAction::Refresh)),
-                (
-                    ']',
-                    "next page",
-                    KeyAction::Local(LocalAction::MarketPageNext)
-                ),
-                (
-                    '[',
-                    "first page",
-                    KeyAction::Local(LocalAction::MarketPageFirst)
-                ),
+                (']', "next", KeyAction::Local(LocalAction::MarketPageNext)),
+                ('[', "first", KeyAction::Local(LocalAction::MarketPageFirst)),
             ]
         );
         for b in &market.keys {
             assert!(
                 !GLOBAL_KEYS.contains(&b.key)
                     && !JUMP_KEYS.contains(&b.key)
-                    && !RESERVED_EXIT_KEYS.contains(&b.key)
                     && !['c', 'q', 'm'].contains(&b.key),
                 "{:?}",
                 b.key

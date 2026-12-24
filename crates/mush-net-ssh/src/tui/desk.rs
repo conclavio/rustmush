@@ -103,8 +103,15 @@ pub enum RowAct {
         line: String,
     },
     /// The first press names what `command` does, and the second one sends it. A gate that is shut shows its
-    /// reason instead.
+    /// reason instead. A command that ends in `go` goes out without it at the first press, and the game says its
+    /// terms.
     Send {
+        gate: Gate,
+        act: String,
+        command: String,
+    },
+    /// The same for a command whose terms stand in `act`: nothing goes out before the second press.
+    Told {
         gate: Gate,
         act: String,
         command: String,
@@ -487,13 +494,20 @@ impl<T: DeskTab> DeskState<T> {
                     gate: Gate::Open,
                     act,
                     command,
+                }
+                | RowAct::Told {
+                    gate: Gate::Open,
+                    act,
+                    command,
                 } if !self.sent => (command.clone(), act.clone()),
                 RowAct::Fill {
                     gate: Gate::Open,
                     line,
                     ..
                 } => return self.fill(line),
-                RowAct::Read | RowAct::Fill { .. } | RowAct::Send { .. } => return out,
+                RowAct::Read | RowAct::Fill { .. } | RowAct::Send { .. } | RowAct::Told { .. } => {
+                    return out;
+                }
             },
             DeskLine::Action(action) if action.prefill_only => return self.fill(action.command),
             DeskLine::Action(action) if !action.confirm_required => {
@@ -513,8 +527,9 @@ impl<T: DeskTab> DeskState<T> {
         } else {
             // Without its `go` such a command states the price and does nothing: the player reads that
             // before the second press (Q-53-7).
-            out.commands
-                .extend(press.0.strip_suffix(" go").map(str::to_owned));
+            let told = matches!(line, DeskLine::Row(row) if matches!(row.act, RowAct::Told { .. }));
+            let asks = press.0.strip_suffix(" go").filter(|_| !told);
+            out.commands.extend(asks.map(str::to_owned));
             self.armed = Some(press);
         }
         if matches!(line, DeskLine::Row(_)) {
@@ -542,12 +557,19 @@ impl<T: DeskTab> DeskState<T> {
                 gate: Gate::Open,
                 act,
                 ..
+            }
+            | RowAct::Told {
+                gate: Gate::Open,
+                act,
+                ..
             } if waits => Gate::Shut(SENT.to_owned()).line("Enter", act),
             RowAct::Open { id, what } if self.opened.as_ref() != Some(id) => {
                 Gate::Open.line("Enter", what)
             }
             RowAct::Fill { gate, act, .. } => gate.line("Enter", act),
-            RowAct::Send { gate, act, .. } => gate.line("Enter", act),
+            RowAct::Send { gate, act, .. } | RowAct::Told { gate, act, .. } => {
+                gate.line("Enter", act)
+            }
             RowAct::Open { .. } | RowAct::Read => None,
         };
         let lines = enter.into_iter().chain((row.detail)());

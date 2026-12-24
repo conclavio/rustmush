@@ -65,9 +65,15 @@ pub(super) const JOB_ROWS: [(&str, RowDoes); 9] = [
     ),
 ];
 
-pub(super) const WORKS_ROWS: [(&str, RowDoes); 10] = [
-    ("Port Works & Orders", RowDoes::Run("+works")),
-    ("Shipyard Queue & Orders", RowDoes::Run("+yard")),
+pub(super) const WORKS_ROWS: [(&str, RowDoes); 6] = [
+    (
+        "Port Works & Orders",
+        RowDoes::List(ExchangeTab::Works, None),
+    ),
+    (
+        "Core Shop & End-User Register",
+        RowDoes::List(ExchangeTab::Cores, None),
+    ),
     (
         "24-Week Volatiles Trend",
         RowDoes::List(ExchangeTab::History, Some("volatiles")),
@@ -80,16 +86,6 @@ pub(super) const WORKS_ROWS: [(&str, RowDoes); 10] = [
         "24-Week Alloys Trend",
         RowDoes::List(ExchangeTab::History, Some("structural_alloys")),
     ),
-    (
-        "Quote Metal Ore Milling",
-        RowDoes::Run("+works/quote metals"),
-    ),
-    (
-        "Quote 30mm AP Munitions",
-        RowDoes::Run("+works/quote ap_30"),
-    ),
-    ("Quote Dray Hull Build", RowDoes::Run("+yard/quote dray")),
-    ("Core Fitting Counter", RowDoes::Run("+core")),
     ("Ship Bay & Repairs", RowDoes::List(ExchangeTab::Bay, None)),
 ];
 

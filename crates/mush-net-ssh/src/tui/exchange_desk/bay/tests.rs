@@ -12,7 +12,7 @@ use super::super::super::recorded_server::{ANSWERED, RecordedServer, sample};
 use super::*;
 
 /// The drawer on its Works tab, and from there the last of its rows.
-const BAY: &[u8] = b"\x14\tjjjjjjjjj\r";
+const BAY: &[u8] = b"\x14\tjjjjj\r";
 
 fn job(selector: &str, credits: i64) -> Value {
     let (kind, target) = selector.split_once(':').unwrap();

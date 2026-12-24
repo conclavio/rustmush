@@ -1,9 +1,10 @@
 //! **The Exchange desk** (doc 53 unit CL.31), which the port drawer opens (`e` on its Trade tab, and rows
 //! of its Jobs and Works tabs): what the port's houses paid in the last weeks, the order book, the
-//! player's own listings and orders, what they owe, with their credit line, and the bay.
+//! player's own listings and orders, what they owe, with their credit line, the bay, the works and the yard,
+//! and the shop for cores.
 //!
-//! Every row is from `port.finance` or `port.industry`, and the desk sends a command only for an act of the
-//! player.
+//! Every row is from `port.finance`, `port.industry` or `port.operations`, and the desk sends a command only
+//! for an act of the player.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -13,12 +14,16 @@ use super::desk::{
     DeskAction, DeskFeeds, DeskLine, DeskState, DeskTab, FeedRow, RowAct, UNKNOWN, column,
     cut_note, list_rows, note, rows_of, section_rows, span_words, word,
 };
-use super::port_feeds::{Gate, Params, PortSections, Section, SectionView};
+use super::port_feeds::{Gate, Params, PortSections, Section, SectionView, section_lines};
 use super::render::clean;
 use super::trade_desk::{format_minor_credits, render_sparkline};
 use super::world_desk::WorldDeskTab;
 
 mod bay;
+mod cores;
+mod works;
+
+pub use cores::{register_lines, register_shows};
 
 /// The Exchange desk.
 pub type ExchangeDeskState = DeskState<ExchangeTab>;
@@ -38,6 +43,8 @@ pub enum ExchangeTab {
     Orders,
     Debts,
     Bay,
+    Works,
+    Cores,
 }
 
 impl ExchangeTab {
@@ -48,7 +55,7 @@ impl ExchangeTab {
             Self::Listings => &["my_listings"],
             Self::Orders => &["my_orders"],
             Self::Debts => &["credit", "obligations"],
-            Self::Bay => &["bay"],
+            Self::Bay | Self::Works | Self::Cores => &[],
         }
     }
 }
@@ -61,6 +68,8 @@ impl DeskTab for ExchangeTab {
         Self::Orders,
         Self::Debts,
         Self::Bay,
+        Self::Works,
+        Self::Cores,
     ];
     const DESK: &'static str = "Exchange";
     const COLOR: Color = Color::Green;
@@ -74,6 +83,8 @@ impl DeskTab for ExchangeTab {
             Self::Orders => "My Orders",
             Self::Debts => "Debts & Credit",
             Self::Bay => "Ship Bay",
+            Self::Works => "Works",
+            Self::Cores => "Cores",
         }
     }
 
@@ -86,10 +97,12 @@ impl DeskTab for ExchangeTab {
     }
 
     fn shows(self, opened: Option<&str>) -> Vec<PortSections> {
-        if self == Self::Bay {
-            return bay::shows(opened);
+        match self {
+            Self::Bay => bay::shows(opened),
+            Self::Works => works::shows(opened),
+            Self::Cores => cores::shows(),
+            _ => vec![PortSections::new(FINANCE_FEED, self.sections())],
         }
-        vec![PortSections::new(FINANCE_FEED, self.sections())]
     }
 
     fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
@@ -104,6 +117,8 @@ impl DeskTab for ExchangeTab {
                 lines
             }
             Self::Bay => bay::lines(feeds, opened),
+            Self::Works => works::lines(feeds, opened),
+            Self::Cores => cores::lines(feeds),
         }
     }
 
@@ -112,7 +127,7 @@ impl DeskTab for ExchangeTab {
             Self::Listings => |row| row["is_open"] == true,
             Self::Orders => |row| row["state"] == "open",
             Self::Debts => return last_charge(finance(feeds, "obligations"), feeds.now),
-            Self::History | Self::Depth | Self::Bay => return None,
+            _ => return None,
         };
         let SectionView::Data(section) = finance(feeds, self.sections().first()?) else {
             return None;
