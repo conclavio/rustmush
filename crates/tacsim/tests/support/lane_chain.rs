@@ -1,4 +1,4 @@
-//! **The lane's newest strip chain** (doc 43 cut TS.8): what lanes v17–v54 added, stripped
+//! **The lane's newest strip chain** (doc 43 cut TS.8): what lanes v17–v56 added, stripped
 //! newest first, so a suite that rebuilds an older lane from the shipped one calls one function
 //! and a lane bump extends one chain.
 //!
@@ -45,10 +45,36 @@ pub const SEEDED_PARTS: [(&str, &str, u64); 18] = [
     ("stickney_yards", "tacsim.part.plant.hauler_mk1", 6),
 ];
 
+/// **Doc 53 unit CL.13b (lane v56): Stickney Yards' decoy canisters taken out**: the process, the
+/// stock row and the ask, so a strip chain rebuilds a lane before v56 (idempotent). The chain's
+/// head.
+pub fn strip_decoy_canisters(doc: &mut Value) {
+    let Some(vendors) = doc
+        .get_mut("entries")
+        .and_then(|e| e.get_mut("stickney_port"))
+        .and_then(|e| e.get_mut("def"))
+        .and_then(|d| d.get_mut("vendors"))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for vendor in vendors
+        .iter_mut()
+        .filter(|vendor| vendor["org"] == "stickney_yards")
+    {
+        for (rows, key) in [("stock", "good"), ("asks", "good"), ("mill", "into")] {
+            if let Some(rows) = vendor.get_mut(rows).and_then(Value::as_array_mut) {
+                rows.retain(|row| row[key] != "decoy_canister");
+            }
+        }
+    }
+}
+
 /// **Wave 168's direct Ceres↔Stickney routes (lane v55): `ceres_stickney_direct` and
 /// `stickney_ceres_direct` taken out** of the entries and port route lists, so a strip chain
-/// rebuilds a lane before v55 (idempotent). The chain's head.
+/// rebuilds a lane before v55 (idempotent); lane v56's [`strip_decoy_canisters`] first.
 pub fn strip_direct_ceres_stickney(doc: &mut Value) {
+    strip_decoy_canisters(doc);
     if let Some(entries) = doc.get_mut("entries").and_then(Value::as_object_mut) {
         entries.remove("ceres_stickney_direct");
         entries.remove("stickney_ceres_direct");

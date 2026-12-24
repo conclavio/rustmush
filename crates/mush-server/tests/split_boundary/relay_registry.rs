@@ -4605,18 +4605,18 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
         .to_owned();
     let applied = rig.run(GOD, &format!("@atlas/pack apply {fingerprint}"));
     assert!(
-        applied.contains(&format!("Applied {lane}@55: ")),
+        applied.contains(&format!("Applied {lane}@56: ")),
         "{plan}\n{applied}"
     );
     assert!(!applied.contains("STOPPED"), "{applied}");
-    assert_eq!(rig.latched(lane), Some(55));
+    assert_eq!(rig.latched(lane), Some(56));
 
     // Relay v15 differs from v2 only in its manifest: no entry changes, and its new pins come first.
     let plan = rig.run(GOD, &format!("@atlas/pack plan {relay}"));
     assert!(plan.contains("0 create, 0 update, 0 retire"), "{plan}");
     rig.flush().await;
     rig.restart().await.unwrap();
-    assert_eq!((rig.latched(lane), rig.latched(relay)), (Some(55), Some(2)));
+    assert_eq!((rig.latched(lane), rig.latched(relay)), (Some(56), Some(2)));
     assert_eq!(rig.registry(), original);
     assert_eq!(
         rig.story(),
@@ -4626,13 +4626,13 @@ async fn sm12b_a_kept_v13_star_takes_lane_v24_and_relay_v15() {
 
     // The operator's apply of the shipped seed latches v15 and changes nothing else.
     rig.upgrade_relay();
-    assert_eq!(rig.latched(relay), Some(47));
+    assert_eq!(rig.latched(relay), Some(48));
     assert_eq!(rig.registry(), original);
     rig.flush().await;
     rig.restart().await.unwrap();
     assert_eq!(
         (rig.latched(lane), rig.latched(relay)),
-        (Some(55), Some(47))
+        (Some(56), Some(48))
     );
     assert_eq!(rig.registry(), original);
     assert_eq!(rig.operator_org(), org);
@@ -4838,7 +4838,7 @@ async fn oduya_kept_ceres_v2_and_relay_v4_upgrade_without_replacing_the_live_sta
     rig.upgrade_relay();
     assert_eq!(
         (rig.latched(ceres), rig.latched(relay)),
-        (Some(4), Some(47))
+        (Some(4), Some(48))
     );
     assert_eq!(rig.registry(), original);
     rig.flush().await;
@@ -4922,8 +4922,9 @@ fn r10_public_star_content_digests_are_pinned() {
             // re-signed to require lane v53 (was `29884476…` at v43). Doc 50 cut OP.8's second
             // Ceres hull: v45, re-signed to require lane v54 (was `71609706…` at v44). Wave 168:
             // v46, re-signed to require lane v55 (was `41bd63a5…` at v45). B-570: v47, re-signed
-            // to require Stickney v5 and the Phobos compound v2 (was `add29cbf…` at v46).
-            "fa5ca12332575991837b4164320fa3c2403859dd7a68ba71369aa7bf8c655702",
+            // to require Stickney v5 and the Phobos compound v2 (was `add29cbf…` at v46). Doc 53
+            // unit CL.13b: v48, re-signed to require lane v56 (was `fa5ca123…` at v47).
+            "68d20778635c51064e5a96b5b0d4fe457f5d89ba6e614747f2d8ffa442f1d1fe",
         ),
     ];
     let packs = tacsim::relay_content::packs().unwrap();

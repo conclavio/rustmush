@@ -1082,6 +1082,10 @@ fn a_purchase_is_told_to_its_buyer() {
         teleport(&mut rig.tw, who, exchange);
     }
     let people = [("buyer", buyer), ("rival", rival), ("walker", walker)];
+    // What the two paid for their refits settles before anybody is listened to.
+    for _ in 0..4 {
+        sweep(&mut rig.tw, 31);
+    }
     rig.announces = true;
     let money = |who: &'static str| {
         [

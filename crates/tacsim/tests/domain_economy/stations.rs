@@ -49,10 +49,10 @@ use tacsim::definitions::content::{
     AITKEN_PACK, AITKEN_REGION_PACK, AITKEN_ROOMS, CAST_AITKEN_PACK, CAST_CERES_PACK,
     CAST_ISIDIS_PACK, CAST_LIGEIA_PACK, CAST_SOURCES, CAST_STICKNEY_PACK, CAST_VOLTAIRE_PACK,
     CERES_PACK, CERES_REGION_PACK, CERES_ROOMS, ISIDIS_PACK, ISIDIS_REGION_PACK, ISIDIS_ROOMS,
-    LANE_PACK, LANE_VERSION, LIGEIA_PACK, LIGEIA_REGION_PACK, LIGEIA_ROOMS, SITE_SOURCES,
-    STATION_SOURCES, STICKNEY_PACK, STICKNEY_REGION_PACK, STICKNEY_ROOMS, VOLTAIRE_PACK,
-    VOLTAIRE_REGION_PACK, VOLTAIRE_ROOMS, WIDE_SITE_SOURCES, boot_packs, station_packs,
-    station_with_cast_value,
+    LANE_JSON, LANE_PACK, LANE_VERSION, LIGEIA_PACK, LIGEIA_REGION_PACK, LIGEIA_ROOMS,
+    SITE_SOURCES, STATION_SOURCES, STICKNEY_PACK, STICKNEY_REGION_PACK, STICKNEY_ROOMS,
+    VOLTAIRE_PACK, VOLTAIRE_REGION_PACK, VOLTAIRE_ROOMS, WIDE_SITE_SOURCES, boot_packs,
+    station_packs, station_with_cast_value,
 };
 use tacsim::ic_return::{self, PORTS};
 
@@ -625,7 +625,8 @@ fn ic1_the_boot_list_and_the_shelf_carry_the_stations_in_order() {
                     // Doc 48e lane L4: relay v35, v44; doc 50 cut KC.0: relay v36, v45.
                     // Doc 50 cut OP.1: relay v37, v46.
                     // Wave 168: relay v46, lane v55. B-570: relay v47, Stickney v5.
-                    (LANE_PACK.into(), 55)
+                    // Doc 53 unit CL.13b: relay v48, lane v56.
+                    (LANE_PACK.into(), 56)
                 ]
             ),
             "region.kirkwood_depot" | "region.mercury_relay" => assert!(requires.is_empty()),
@@ -1506,7 +1507,7 @@ fn ic1_a_kept_world_takes_the_stations_at_its_next_boot() {
     // Doc 20 cut SM.12a: the relay seed ships at 3 (v2 re-signed for lane v14).
     // Doc 20 cut SM.12b: relay v4 requires lane v15.
     // Qureshi's trust service: relay v6 requires Ceres v4.
-    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(47));
+    assert_eq!(after.get("tacsim.relay.luna_ceres").map(|l| l.0), Some(48));
     assert_eq!(
         after.get("tacsim.passengers.stickney").map(|l| l.0),
         Some(3)
@@ -2274,8 +2275,9 @@ fn ic14_stickney_v4_strikes_three_clauses_and_nothing_else() {
 /// The windows of the Yard Observation Gallery, which Stickney has since version 5.
 const STICKNEY_WINDOWS: [&str; 2] = ["feature.window_p12_east", "feature.window_p12_west"];
 
-/// The packs that B-570 raised, each with the version and the digest that it had before.
-const BEFORE_THE_WINDOWS: [(&str, u32, &str); 11] = [
+/// The packs that B-570 raised, each with the version and the digest that it had before, and the
+/// lane before Stickney sold decoy canisters (doc 53 unit CL.13b), which the relay pack pins too.
+const BEFORE_THE_WINDOWS: [(&str, u32, &str); 12] = [
     (
         STICKNEY_PACK,
         4,
@@ -2290,6 +2292,11 @@ const BEFORE_THE_WINDOWS: [(&str, u32, &str); 11] = [
         "neighborhood.phobos_exchange",
         1,
         "c186a5bc336ed6572d54e6caf47d471b0bb7081c745152fb270b55137d220b70",
+    ),
+    (
+        LANE_PACK,
+        55,
+        "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55",
     ),
     (
         "tacsim.relay.luna_ceres",
@@ -2333,8 +2340,9 @@ const BEFORE_THE_WINDOWS: [(&str, u32, &str); 11] = [
     ),
 ];
 
-/// The boot list as it was before B-570. Stickney loses its windows, and every other raised pack
-/// gets back its version and its pins and nothing else: the digests are the old ones.
+/// The boot list as it was before B-570. Stickney loses its windows, the lane loses its decoy
+/// canisters, and every other raised pack gets back its version and its pins and nothing else: the
+/// digests are the old ones.
 fn before_the_windows() -> Vec<Pack> {
     let before = |pack: &str| BEFORE_THE_WINDOWS.iter().find(|(id, ..)| *id == pack);
     tacsim::composition::boot_pack_list(true, true)
@@ -2356,6 +2364,12 @@ fn before_the_windows() -> Vec<Pack> {
                 remove_stickney_windows(&mut doc);
                 let text = serde_json::to_string_pretty(&doc).expect("serializes");
                 mush_content::load_pack(&sign(&text)).expect("the pack without its windows")
+            } else if id == LANE_PACK {
+                let mut doc: Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+                doc["manifest"]["digest"] = serde_json::json!(UNSIGNED);
+                support::lane_chain::strip_decoy_canisters(&mut doc);
+                let text = serde_json::to_string_pretty(&doc).expect("serializes");
+                mush_content::load_pack(&sign(&text)).expect("the lane without the canisters")
             } else {
                 pack
             };
@@ -2369,9 +2383,10 @@ fn before_the_windows() -> Vec<Pack> {
 }
 
 /// **A world that runs takes the windows of the observation gallery and loses nothing** (B-570).
-/// It holds eleven packs at their versions of before. A restart upgrades none of them and refuses
-/// none. Staff then apply Stickney, which adds two windows and touches nothing else, and the other
-/// ten, which have no changed entry: only the version moves. A later version of a pack that pins one
+/// It holds twelve packs at their versions of before. A restart upgrades none of them and refuses
+/// none. Staff then apply Stickney, which adds two windows and touches nothing else, the lane, which
+/// changes Stickney's port alone (doc 53 unit CL.13b), and the other ten, which have no changed
+/// entry: only the version moves. A later version of a pack that pins one
 /// of them goes in the same way. Every person, room and quest is the object that it was, and the
 /// four things in the view can be looked at.
 #[test]
@@ -2384,7 +2399,7 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
     let gallery = obj(&tw, STICKNEY_PACK, "room.p12_observation");
     let visitor = tw.spawn_player("Visitor");
     tw.world_mut().move_to(visitor, gallery).expect("placed");
-    // Every entry of the eleven packs and the object it made, the windows apart.
+    // Every entry of the twelve packs and the object it made, the windows apart.
     let made = |tw: &TestWorld| -> Vec<(String, Option<ObjId>)> {
         BEFORE_THE_WINDOWS
             .iter()
@@ -2426,10 +2441,16 @@ fn b570_a_running_world_takes_the_gallery_windows_and_loses_nothing() {
     );
     for (pack, old, _) in &BEFORE_THE_WINDOWS[1..] {
         let (plan, apply) = plan_and_apply(&mut tw, pack);
-        let new = old + 1;
+        let (new, updated) = match *pack {
+            LANE_PACK => (old + 1, 1),
+            "tacsim.relay.luna_ceres" => (48, 0),
+            _ => (old + 1, 0),
+        };
         assert!(
-            plan.contains(&format!("from version {old} to {new}."))
-                && apply.contains(&format!("{pack}@{new}: 0 created, 0 updated, 0 retired")),
+            (updated > 0 || plan.contains(&format!("from version {old} to {new}.")))
+                && apply.contains(&format!(
+                    "{pack}@{new}: 0 created, {updated} updated, 0 retired"
+                )),
             "{plan}\n{apply}"
         );
         let events = tw.run(GOD, &format!("@atlas/pack plan {pack}"));
@@ -2679,7 +2700,7 @@ fn ic12_a_world_latched_at_the_old_station_versions_takes_the_new_through_plan_a
     // Doc 20 cut SM.12a: the shipped relay seed is v3 (v2 re-signed for lane v14).
     // Doc 20 cut SM.12b: relay v4 requires lane v15.
     // Qureshi's trust service: relay v6 requires Ceres v4.
-    assert_eq!(version(&tw, "tacsim.relay.luna_ceres"), Some(47));
+    assert_eq!(version(&tw, "tacsim.relay.luna_ceres"), Some(48));
     let registry = tw
         .world()
         .module_state::<mush_sim::relay::RelayStore>()

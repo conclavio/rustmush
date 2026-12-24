@@ -1093,7 +1093,8 @@ pub const LANE_PACK: &str = "tacsim.lane.ceres_phobos";
 /// each ground and space munitions good, the works recipes' bill less its water), its alloys
 /// bid, and its torpedo, spinal-round and point-defence stock and asks; **v38 since doc 48 unit
 /// EX.3**: the port orgs' market roles (`roles: ["acceptor"]` on the orgs the board accepts
-/// for, Q-48-9). The port readiness report
+/// for, Q-48-9); **v56 since doc 53 unit CL.13b**: Stickney Yards' decoy canisters (Q-53-13), a
+/// process, a stock row and an ask beside its torpedoes'. The port readiness report
 /// (`crate::port::readiness`) reads the latched version against it, and every test
 /// that names the lane's version reads it here.
 ///
@@ -1107,7 +1108,7 @@ pub const LANE_PACK: &str = "tacsim.lane.ceres_phobos";
 /// follows Ceres v3's Oduya guidance update; relay v6 follows Ceres v4's Qureshi trust
 /// service. Both still require lane v15, and their entries
 /// remain unchanged. Lane v16 ↔ relay v7 (doc 32 cut CF.6c), lane v17 ↔ relay v8 (doc 32 cut
-/// S.1), lane v18 ↔ relay v9 (doc 36 cut GC.7), lane v19 ↔ relay v10 (doc 36 cut GC.13), lane v20 ↔ relay v11 (doc 39 cuts IN.1 and IN.4), lane v21 ↔ relay v12 (doc 41 cut RS.1), lane v22 ↔ relay v13 (doc 39 cut IN.6), lane v23 ↔ relay v14 (doc 42 cut CR.2), lane v24 ↔ relay v15 (doc 39 cut IN.5), lane v31 ↔ relay v22 (the player-response floor; IN.11 holds lane v30 ↔ relay v21), lane v34 ↔ relay v25 (doc 47 unit CO.10), lane v35 ↔ relay v26 (doc 48 unit PL.1), lane v36 ↔ relay v27 (doc 48 unit PL.2), lane v37 ↔ relay v28 (doc 48 unit PL.3), lane v38 ↔ relay v29 (doc 48 unit EX.3), lane v39 ↔ relay v30 (doc 48 unit PL.5), lane v40 ↔ relay v31 (doc 48 unit PL.6), lane v41 ↔ relay v32 (doc 48 unit PL.8), lane v42 ↔ relay v33 (doc 48 unit EX.9), lane v43 ↔ relay v34 (doc 48 unit EX.10), lane v44 ↔ relay v35 (doc 48e lane L4), lane v45 ↔ relay v36 (doc 50 cut KC.0), lane v46 ↔ relay v37 (doc 50 cut OP.1), lane v47 ↔ relay v38 (doc 50 cut KC.2), lane v48 ↔ relay v39 (doc 50 cut KC.4), lane v49 ↔ relay v40 (doc 50 cut OP.4), lane v50 ↔ relay v41 (doc 50 cut OP.5), lane v51 ↔ relay v42 (doc 50 cut OP.7), lane v52 ↔ relay v43 (doc 50b item 9), lane v53 ↔ relay v44 (doc 50 cut OP.8 retune), lane v54 ↔ relay v45 (doc 50 cut OP.8's second Ceres hull), entries unchanged. The relay code reads any version from 2 as the full star
+/// S.1), lane v18 ↔ relay v9 (doc 36 cut GC.7), lane v19 ↔ relay v10 (doc 36 cut GC.13), lane v20 ↔ relay v11 (doc 39 cuts IN.1 and IN.4), lane v21 ↔ relay v12 (doc 41 cut RS.1), lane v22 ↔ relay v13 (doc 39 cut IN.6), lane v23 ↔ relay v14 (doc 42 cut CR.2), lane v24 ↔ relay v15 (doc 39 cut IN.5), lane v31 ↔ relay v22 (the player-response floor; IN.11 holds lane v30 ↔ relay v21), lane v34 ↔ relay v25 (doc 47 unit CO.10), lane v35 ↔ relay v26 (doc 48 unit PL.1), lane v36 ↔ relay v27 (doc 48 unit PL.2), lane v37 ↔ relay v28 (doc 48 unit PL.3), lane v38 ↔ relay v29 (doc 48 unit EX.3), lane v39 ↔ relay v30 (doc 48 unit PL.5), lane v40 ↔ relay v31 (doc 48 unit PL.6), lane v41 ↔ relay v32 (doc 48 unit PL.8), lane v42 ↔ relay v33 (doc 48 unit EX.9), lane v43 ↔ relay v34 (doc 48 unit EX.10), lane v44 ↔ relay v35 (doc 48e lane L4), lane v45 ↔ relay v36 (doc 50 cut KC.0), lane v46 ↔ relay v37 (doc 50 cut OP.1), lane v47 ↔ relay v38 (doc 50 cut KC.2), lane v48 ↔ relay v39 (doc 50 cut KC.4), lane v49 ↔ relay v40 (doc 50 cut OP.4), lane v50 ↔ relay v41 (doc 50 cut OP.5), lane v51 ↔ relay v42 (doc 50 cut OP.7), lane v52 ↔ relay v43 (doc 50b item 9), lane v53 ↔ relay v44 (doc 50 cut OP.8 retune), lane v54 ↔ relay v45 (doc 50 cut OP.8's second Ceres hull), lane v55 ↔ relay v46 (Wave 168), lane v56 ↔ relay v48 (doc 53 unit CL.13b; relay v47 is B-570's), entries unchanged. The relay code reads any version from 2 as the full star
 /// (`relay_world`'s `full_star`, `relay_content`'s upgrade preflight), so a kept world
 /// whose relay latch stays at an older version — `@atlas/pack plan` reads "Nothing to
 /// do." when no entry differs — keeps its star. The pins that move with it are the
@@ -1118,7 +1119,7 @@ pub const LANE_PACK: &str = "tacsim.lane.ceres_phobos";
 /// `lane_v13` rebuilds the
 /// published v13 by stripping every row added since: the next lane cut strips its own
 /// rows there too and extends the test to its versions.
-pub const LANE_VERSION: u32 = 55;
+pub const LANE_VERSION: u32 = 56;
 /// `crates/tacsim/content/lane/ceres_phobos.json`.
 pub const LANE_JSON: &str = include_str!("../../content/lane/ceres_phobos.json");
 /// The lane as one source, in apply order.
@@ -1135,10 +1136,11 @@ pub const LANE_SOURCES: [(&str, &str); 1] = [("tacsim/content/lane/ceres_phobos.
 /// their ratios (`metals`: ten tonnes of metal ore into four of metals, two work units;
 /// `volatiles`: twenty tonnes of ice ore into eight of water, two work units;
 /// `structural_alloys`: five tonnes of metals into four of alloys, nine work units; pooled, each
-/// fee about the house's own spread; provisional).
+/// fee about the house's own spread; provisional); doc 53 unit CL.13b adds `decoy_canister` at v6,
+/// sized as the munitions rows are (provisional).
 pub const INDUSTRY_RECIPES_PACK: &str = "tacsim.industry.recipes";
 /// The pack's shipped version.
-pub const INDUSTRY_RECIPES_VERSION: u32 = 5;
+pub const INDUSTRY_RECIPES_VERSION: u32 = 6;
 /// `crates/tacsim/content/industry/recipes-v2.json`.
 pub const INDUSTRY_RECIPES_JSON: &str = include_str!("../../content/industry/recipes-v2.json");
 /// The outbound route: Ceres Freeport by Kirkwood Depot to Stickney Yards.

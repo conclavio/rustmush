@@ -1153,8 +1153,8 @@ fn enrol(rig: &mut Rig, who: &str, seed: i64) -> Result<String, (String, String)
 #[test]
 fn sm12a_strip_mill_rebuilds_the_published_v13() {
     assert_eq!(
-        LANE_VERSION, 55,
-        "lane v55 since Wave 168's direct Ceres↔Stickney routes"
+        LANE_VERSION, 56,
+        "lane v56 since doc 53 unit CL.13b's decoy canisters"
     );
     let shipped = load_pack(LANE_JSON).expect("the lane verifies");
     assert_eq!(shipped.manifest().version(), LANE_VERSION);
@@ -1259,7 +1259,8 @@ fn sm12a_strip_mill_rebuilds_the_published_v13() {
                 2
             ),
             refine,
-            // Doc 48 unit PL.3: Stickney Yards' seven munitions processes, all of alloys.
+            // Doc 48 unit PL.3: Stickney Yards' munitions processes, all of alloys; the eighth
+            // is doc 53 unit CL.13b's.
             yards("ammo_ap_30", 500),
             yards("ammo_ball_762", 240),
             yards("ammo_he_105", 40),
@@ -1267,6 +1268,7 @@ fn sm12a_strip_mill_rebuilds_the_published_v13() {
             yards("torpedo", 2),
             yards("spinal_round", 10),
             yards("pd_box", 24),
+            yards("decoy_canister", 2),
             at(
                 "titan_port",
                 "titan_concession",
@@ -4203,9 +4205,10 @@ fn pl2_titan_farm_draws_its_own_stock_and_the_carbon_mill_refills_it() {
 const STICKNEY: &str = "stickney_port";
 const YARDS: &str = "stickney_yards";
 
-/// **The munitions the works makes, and what a batch of each is** (recipes v4): the recipe, the
+/// **The munitions the works makes, and what a batch of each is** (recipes v4; the decoy canister
+/// is v6's): the recipe, the
 /// good, the rounds a batch makes, its work units, and the good's GC.7 (or PL.3) price, credits.
-const MUNITIONS: [(&str, &str, u64, u64, u64); 7] = [
+const MUNITIONS: [(&str, &str, u64, u64, u64); 8] = [
     ("ap_30", "ammo_ap_30", 500, 122, 12),
     ("ball_762", "ammo_ball_762", 240, 122, 25),
     ("he_105", "ammo_he_105", 40, 122, 150),
@@ -4213,6 +4216,7 @@ const MUNITIONS: [(&str, &str, u64, u64, u64); 7] = [
     ("torpedo", "torpedo", 2, 168, 4_000),
     ("spinal_round", "spinal_round", 10, 122, 600),
     ("pd_box", "pd_box", 24, 122, 250),
+    ("decoy_canister", "decoy_canister", 2, 122, 3_000),
 ];
 
 /// The matter census's balance (`@industry/census`), kilograms.

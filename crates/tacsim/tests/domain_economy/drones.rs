@@ -2476,12 +2476,14 @@ fn sm12b_the_drones_mine_deliver_and_never_sell() {
     );
     // **The first run's figures** (the brief's T5: "pin the run's figures the first run shows"),
     // a pure function of `KEY_1`, the lane, world rate 24 and the 4,000-fire span: 22 deliveries
-    // of 320 t, 12 hold-fills, 16 loud soundings, 38 queued unloads, 14 mill batches of 280 t of
+    // of 320 t, 12 hold-fills, 15 loud soundings, 38 queued unloads, 14 mill batches of 280 t of
     // ore into 112 t of water. A move here is a behaviour change to explain, never to re-pin
-    // blindly.
+    // blindly. The soundings were 16 before lane v56 (doc 53 unit CL.13b): one more row to stock
+    // starts the span later, and there one rig finds a field that the other has just read. Started
+    // one to four fires later still, the same span sounds 16.
     assert_eq!(
         (deliveries, delivered, hold_fills, sounds, unloads),
-        (22, 320, 12, 16, 38),
+        (22, 320, 12, 15, 38),
         "the first run's deliveries, tonnes, hold-fills, soundings and unloads"
     );
     assert_eq!(
@@ -3864,8 +3866,8 @@ fn lane_variant(version: u32, edit: impl FnOnce(&mut Value)) -> String {
 #[test]
 fn sm12b_strip_yard_rebuilds_the_published_v14() {
     assert_eq!(
-        LANE_VERSION, 55,
-        "lane v55 since Wave 168's direct Ceres↔Stickney routes"
+        LANE_VERSION, 56,
+        "lane v56 since doc 53 unit CL.13b's decoy canisters"
     );
     let pack = load_pack(&lane_variant(14, |doc| {
         support::drones::strip_designs(doc);

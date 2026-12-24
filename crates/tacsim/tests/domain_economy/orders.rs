@@ -1278,11 +1278,12 @@ fn ic11_the_verbs_edit_the_plan() {
                 "{list}",
                 // Doc 20 cut SM.3a: goods v3's four ores; doc 36 cut GC.7: goods v4's four
                 // munitions; doc 48 unit PL.3: goods v9's three space munitions; doc 48 unit
-                // PL.2b: goods v10's relay blank closes the list.
+                // PL.2b: goods v10's relay blank closes the list; doc 53 unit CL.13b: goods v11's
+                // decoy canister.
                 "metals, volatiles, structural_alloys, industrial_parts, propellant, provisions, \
                  instrument_boards, carbon_feedstock, metal_ore, ice_ore, carbon_ore, \
                  strategic_ore, ammo_ap_30, ammo_ball_762, ammo_he_105, ammo_missile, torpedo, \
-                 spinal_round, pd_box, relay_blank",
+                 spinal_round, pd_box, decoy_canister, relay_blank",
             ),
         ),
         (

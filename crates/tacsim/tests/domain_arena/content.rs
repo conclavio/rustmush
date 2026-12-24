@@ -2934,8 +2934,8 @@ const DRAY_DIGEST: &str = "fc8056f30fa2af36a26cb150507b09fd3701d28d9a53c565cc103
 /// rows (was `812c9497…` at v4). Doc 48 unit PL.3: v9, the three space munitions rows (was
 /// `dfdef8b3…` at v8). Doc 48 unit PL.2b: v10, the relay blank (was `4377ca07…` at v9).
 /// US spelling (2026-11-18): two labels, anti-armor and point-defense, and nothing else (was
-/// `c1bb52b4…`).
-const GOODS_DIGEST: &str = "7fb4b1491b9da718fe26e7d59416a767782db8d3e869926e8e36577c948358ed";
+/// `c1bb52b4…`). Doc 53 unit CL.13b: v11, the decoy canister (was `7fb4b149…` at v10).
+const GOODS_DIGEST: &str = "b6f94373a9fc10cb08c72a51f5a0a6ae6ec01c65a104981386b79c79b692987c";
 
 /// A canonical id, for the tests below.
 fn cid(word: &str) -> mush_core::CanonicalId {
@@ -3484,8 +3484,8 @@ fn ic2_the_goods_table_is_pinned() {
     // 39 cut IN.1: v5 (the thirteen parts); doc 39 cut IN.9: v6 (the five hull kits); doc 39 cut
     // IN.9b: v7 (the nine templated designs' kits); doc 48 unit PL.7: v8 (the three core
     // modules); doc 48 unit PL.3: v9 (the three space munitions goods); doc 48 unit PL.2b: v10
-    // (the relay blank).
-    assert_eq!(table.version, 10);
+    // (the relay blank); doc 53 unit CL.13b: v11 (the decoy canister).
+    assert_eq!(table.version, 11);
     let measures: Vec<(&str, &str, &str)> = table
         .measures
         .iter()
@@ -4160,6 +4160,19 @@ fn ic2_the_goods_table_is_pinned() {
                 None,
                 250
             ),
+            // Doc 53 unit CL.13b (Q-53-13): the decoy rack's canister.
+            (
+                "decoy_canister",
+                "decoy canister, crated",
+                Some("munitions"),
+                GoodClass::Trade,
+                "canister",
+                350,
+                500,
+                "stow.bulk",
+                None,
+                3_000
+            ),
             // Doc 48 unit PL.2b: the relay foundry's blank, stowed as a kit.
             (
                 "relay_blank",
@@ -4176,12 +4189,12 @@ fn ic2_the_goods_table_is_pinned() {
         ],
         "doc 18 section 4.3's six rows, doc 19 cut A.8's two, doc 20 cut SM.3a's \
          four, doc 36 cut GC.7's four, doc 39 cut IN.1's thirteen parts and cut IN.9's five \
-         hull kits, doc 48 unit PL.3's three space munitions and unit PL.2b's relay blank, in \
-         its order"
+         hull kits, doc 48 unit PL.3's three space munitions, doc 53 unit CL.13b's decoy \
+         canister and doc 48 unit PL.2b's relay blank, in its order"
     );
     // Doc 36 cut GC.7 (Q-36-36): every shipped ammunition but beam charge is exactly one
     // munitions good, and every munitions good names a shipped ammunition. Doc 48 unit PL.3:
-    // but the three space rounds, which name the space mounts' families' rounds. A space mount
+    // but the space rounds, which name what the space mounts and the decoy rack take. A space mount
     // is no catalog weapon (`content/space/mounts.json`), so CC.7's berth rearm binds them.
     let catalog = Catalog::build_fielded(&[], tacsim::NS).expect("the fielded content binds");
     for ammunition in catalog.ammunition.keys() {
@@ -4202,6 +4215,7 @@ fn ic2_the_goods_table_is_pinned() {
         "tacsim.ammunition.torpedo",
         "tacsim.ammunition.spinal_round",
         "tacsim.ammunition.pd_rotary",
+        "tacsim.ammunition.decoy",
     ];
     for munitions in table.goods.iter().filter_map(|g| g.munitions.as_ref()) {
         let space = space_rounds.contains(&munitions.ammunition.as_str());

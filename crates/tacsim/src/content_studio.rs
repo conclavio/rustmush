@@ -5243,8 +5243,9 @@ mod tests {
                 // five hull kits; doc 41 cut RS.6a: thirty-six with Tycho's two; doc 47 unit
                 // CO.10b: and the wrecker's kit; doc 48 unit PL.7: forty-nine with the three core
                 // modules; doc 48 unit PL.3: fifty-two with the three space munitions; doc 48
-                // unit PL.2b: fifty-three with the relay blank.
-                .is_some_and(|a| a.len() == 53)
+                // unit PL.2b: fifty-three with the relay blank; doc 53 unit CL.13b: fifty-four
+                // with the decoy canister.
+                .is_some_and(|a| a.len() == 54)
         );
 
         // Read + Check a shipped campaign_seed pack (`tacsim.crew.ceres`) and a standalone table (`market/goods.json`)

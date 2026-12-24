@@ -2042,9 +2042,10 @@ fn ic3_the_readiness_report_lists_every_binding_and_flags_the_rate() {
     // and Stickney Yards' instrument-board ask. Doc 48 unit PL.8 (lane v41): Occator's thirteen
     // part bids and Stickney Yards' twelve more (its light plant's was there). Doc 48e lane L4
     // (lane v44): Titan's ice bid and ice mill. Doc 50 cut OP.7b (lane v51): the Republic Customs
-    // Office's vendor line at Stickney.
+    // Office's vendor line at Stickney. Doc 53 unit CL.13b (lane v56): the Yards' ask and process
+    // of decoy canisters.
     assert_eq!(
-        commerce_lines, 120,
+        commerce_lines, 122,
         "the shipped lane's vendor, ask, bid and mill lines at the five ports"
     );
     let total = want.len();

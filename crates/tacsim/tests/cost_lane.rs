@@ -402,7 +402,7 @@ fn latches(tw: &TestWorld) -> BTreeMap<String, (u32, String)> {
 /// **The loaded lane is the roster's** (S3): `LANE_PACK`'s latch at `(LANE_VERSION, the roster's
 /// digest)`, and `LANE_VERSION` 15.
 fn assert_lane(rig: &Rig) {
-    assert_eq!(LANE_VERSION, 55, "the cost lane moves no lane version");
+    assert_eq!(LANE_VERSION, 56, "the cost lane moves no lane version");
     let latched = latches(&rig.tw).get(LANE_PACK).cloned();
     assert_eq!(
         latched,
@@ -4043,9 +4043,9 @@ fn cohort_lane(hulls: u32, rigs: u32, levers: &Levers) -> String {
     })
 }
 
-/// The shipped lane's digest (`tests/lane.rs`' `LANE_DIGEST`, lane v55 since Wave 168).
+/// The shipped lane's digest (`tests/lane.rs`' `LANE_DIGEST`, lane v56 since doc 53 unit CL.13b).
 const SHIPPED_LANE_DIGEST: &str =
-    "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55";
+    "ef69c03e58c4f699918fcb3832c40d19e0912546340736c556590548fa0449b1";
 
 /// **C7 — the cohort lane is the shipped lane but its levers** (O-21; the brief's L9.2): the
 /// 32-hull, 64-rig variant parses and verifies, carries `manifest.version == LANE_VERSION`, and
@@ -4056,7 +4056,7 @@ const SHIPPED_LANE_DIGEST: &str =
 #[test]
 fn sm12c_the_cohort_lane_is_the_shipped_lane_but_its_levers() {
     let _lock = shared();
-    assert_eq!(LANE_VERSION, 55);
+    assert_eq!(LANE_VERSION, 56);
     assert_eq!(
         load_pack(LANE_JSON)
             .expect("the lane")
@@ -6247,6 +6247,21 @@ fn cohort_quiet(
     }
     if day != horizon.div_euclid(DAY) {
         return Err(("a day boundary", format!("day {day}")));
+    }
+    // The next port tick counts in what came into a hold and cuts what left one (Q-53-11).
+    let costs = store(&rig.tw).cost_basis().to_json_value().expect("rows");
+    for row in costs["entries"].as_array().expect("the entries") {
+        let (vault, good) = (&row["vault"], row["good"].as_str().expect("a good"));
+        let held = pool(&mut rig.tw, VaultId(vault.as_u64().expect("a vault")), good);
+        if row["qty"].as_u64() > Some(held) {
+            return Err(("a cost to cut", format!("vault {vault}")));
+        }
+    }
+    if costs["arrivals"]
+        .as_array()
+        .is_none_or(|rows| !rows.is_empty())
+    {
+        return Err(("a cost to count in", "the port tick".to_owned()));
     }
     // The hulls: a passage arriving, or a queue whose next step is ready.
     for p in &cohort.pilots {

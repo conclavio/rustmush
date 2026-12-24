@@ -237,7 +237,8 @@ async fn content_studio_ipc_roundtrip_over_split_gateway_link() {
     // Doc 39 cut IN.9b: forty-five with the nine templated designs' kits; doc 47 unit CO.10b:
     // forty-six with the wrecker's; doc 48 unit PL.7: forty-nine with the three core modules.
     // Doc 48 unit PL.3: the three space munitions rows. Doc 48 unit PL.2b: the relay blank.
-    assert_eq!(goods.len(), 53, "expected 53 goods from goods.json");
+    // Doc 53 unit CL.13b: the decoy canister.
+    assert_eq!(goods.len(), 54, "expected 54 goods from goods.json");
 
     // 2. Read tacsim.crew.ceres over the split IPC boundary
     let read_resp = invoke_over_ipc(

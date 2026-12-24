@@ -99,7 +99,8 @@ use support::ground::{UNSIGNED, sign};
 /// v53).
 /// Wave 168: v55, direct Ceres↔Stickney routes `ceres_stickney_direct` & `stickney_ceres_direct`
 /// (was `beb80901…` at v54).
-const LANE_DIGEST: &str = "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55";
+/// Doc 53 unit CL.13b: v56, Stickney Yards' decoy canisters (was `3c3acf6c…` at v55).
+const LANE_DIGEST: &str = "ef69c03e58c4f699918fcb3832c40d19e0912546340736c556590548fa0449b1";
 
 /// The date the lane's bodies stand at (the script's chord minimum, R4).
 const LANE_DATE: &str = "2351-05-13";
@@ -449,6 +450,25 @@ fn op1_strip_isidis_rebuilds_the_published_v45() {
     assert_eq!(
         pack.manifest().digest().to_hex(),
         "ecb08a2c9c609d82649291ad597b4cde33793545f542b6e659ee6d984efb04e2"
+    );
+}
+
+/// **Doc 53 unit CL.13b: `strip_decoy_canisters` rebuilds the published v55**: the shipped v56
+/// less Stickney Yards' decoy canisters, re-signed at 55, is Wave 168's digest.
+#[test]
+fn cl13b_strip_decoy_canisters_rebuilds_the_published_v55() {
+    let mut doc: serde_json::Value = serde_json::from_str(LANE_JSON).expect("the lane is JSON");
+    doc["manifest"]["version"] = 55.into();
+    doc["manifest"]["digest"] = UNSIGNED.into();
+    support::lane_chain::strip_decoy_canisters(&mut doc);
+    let once = doc.clone();
+    support::lane_chain::strip_decoy_canisters(&mut doc);
+    assert_eq!(doc, once, "the strip is idempotent");
+    let signed = sign(&serde_json::to_string_pretty(&doc).expect("serializes"));
+    let pack = load_pack(&signed).expect("v55 verifies");
+    assert_eq!(
+        pack.manifest().digest().to_hex(),
+        "3c3acf6c94f01536d8c1b630c1027f9bb25988425230e2d99262f4a7af23ba55"
     );
 }
 
@@ -945,8 +965,8 @@ fn ic2_the_lane_pack_is_pinned() {
     assert_eq!(manifest.version(), LANE_VERSION);
     assert_eq!(
         manifest.version(),
-        55,
-        "lane v55 since Wave 168's direct Ceres↔Stickney routes (v54 at doc 50 cut OP.8's second Ceres hull, v53 at doc 50 cut OP.8, v52 at doc 50b item 9, v51 at doc 50 cut OP.7b, v50 at doc 50 cut OP.5, v49 at doc 50 cut OP.4, v48 at doc 50 cut KC.4, v47 at doc 50 cut KC.2, v46 at doc 50 cut OP.1, v45 at doc 50 cut KC.0, v44 at doc 48e lane L4, v43 at doc 48 unit EX.10, v42 at doc 48 unit EX.9, v41 at doc 48 unit PL.8, v40 at doc 48 unit PL.6, v39 at doc 48 unit PL.5, v38 at doc 48 unit EX.3, v37 at doc 48 unit PL.3, v36 at doc 48 unit PL.2, v35 at doc 48 unit PL.1, v34 at doc 47 unit CO.10, v33 at the owner's IN.11 house-restock ruling, v32 at doc 39 cut IN.11, v31 at the player-response floor, v29 at doc 39 cut IN.10, v28 at doc 41 cut RS.6a, v27 at doc 39 cut IN.9, v26 at doc 39 cut IN.7, v24 at doc 39 cut IN.5, v23 at doc 42 cut CR.2, v22 at doc 39 cut IN.6, v21 at doc 41 cut RS.1, v20 at doc 39 cuts IN.1 and IN.4, v19 at GC.13, v18 at GC.7, v17 at S.1, v16 at CF.6c, v15 at SM.12b, v14 at SM.12a, v13 at relay R9b, v12 at doc 20 cut SM.10) (v11 \
+        56,
+        "lane v56 since doc 53 unit CL.13b's decoy canisters (v55 at Wave 168's direct Ceres↔Stickney routes, v54 at doc 50 cut OP.8's second Ceres hull, v53 at doc 50 cut OP.8, v52 at doc 50b item 9, v51 at doc 50 cut OP.7b, v50 at doc 50 cut OP.5, v49 at doc 50 cut OP.4, v48 at doc 50 cut KC.4, v47 at doc 50 cut KC.2, v46 at doc 50 cut OP.1, v45 at doc 50 cut KC.0, v44 at doc 48e lane L4, v43 at doc 48 unit EX.10, v42 at doc 48 unit EX.9, v41 at doc 48 unit PL.8, v40 at doc 48 unit PL.6, v39 at doc 48 unit PL.5, v38 at doc 48 unit EX.3, v37 at doc 48 unit PL.3, v36 at doc 48 unit PL.2, v35 at doc 48 unit PL.1, v34 at doc 47 unit CO.10, v33 at the owner's IN.11 house-restock ruling, v32 at doc 39 cut IN.11, v31 at the player-response floor, v29 at doc 39 cut IN.10, v28 at doc 41 cut RS.6a, v27 at doc 39 cut IN.9, v26 at doc 39 cut IN.7, v24 at doc 39 cut IN.5, v23 at doc 42 cut CR.2, v22 at doc 39 cut IN.6, v21 at doc 41 cut RS.1, v20 at doc 39 cuts IN.1 and IN.4, v19 at GC.13, v18 at GC.7, v17 at S.1, v16 at CF.6c, v15 at SM.12b, v14 at SM.12a, v13 at relay R9b, v12 at doc 20 cut SM.10) (v11 \
          at SM.5, v10 at SM.3a, v9 at SM.2, v8 at A.8, v7 at A.7, v6 at A.4b, v5 at A.4, v4 at A.1)"
     );
     assert_eq!(manifest.kind(), tacsim::PackKind::CampaignSeed);
