@@ -350,6 +350,9 @@ Those with `go` show what they would do when it is left out. The other two act a
   with any of `"custodian"` (they hold her), `"title"` (they answer for the title she had),
   `"landholder"` (she lay on their block) and `"evidence"` (they hold evidence of the recovery). It is
   empty for somebody who was only told of the claim.
+- **`can_contest` is about the contest that names no ground.** It rests on the reader's evidence, or else
+  on their title. It is false once they have made it, and for somebody who only saw an unlawful recovery
+  and is not the prior owner or the landholder. A contest with `=procedure` or `=right` has no flag.
 - **Only the custodian reads** `carrier_id`, `recovered_by_id`, `recovered_ic` and `left_ic`. They are
   null for the others, because `+salvage` does not print them.
 - **`in_space`** is true for a hull under tow that is not at a port yet. Its `site` is null then, and
