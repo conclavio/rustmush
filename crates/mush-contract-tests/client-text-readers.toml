@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.35", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.35", "CL.36", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -30,21 +30,17 @@ activeRoster = { functions = ["parseActiveRosterLines", "parseDailyCrewWageMinor
 autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = ["CL.38b"] }
 campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["parseCoopStatementLines"], units = ["CL.39"] }
-coreDesk = { functions = ["parseCoreLines"], units = ["CL.36"] }
 fleetCustody = { functions = ["parseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
-industry = { functions = ["parseIndustryOrderLines", "parseIndustryOrderShortfalls", "parseIndustryQuoteLine"], units = ["CL.36"] }
 inventoryLots = { functions = ["parseInventoryLotsLines"], units = ["CL.39"] }
 jobBoard = { functions = ["parseJobBoardLines"], units = ["CL.37"] }
-mindMarket = { functions = ["parseMindMarketLines"], units = ["CL.36"] }
 pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["parseSailingPlanLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["parseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["parseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
-"an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.36", "CL.37", "CL.39"] }
+wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
+"an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.37", "CL.39"] }
 "whether a Dray can be refitted, until `hulls` says so" = { functions = ["evaluateCoopDrydockReadiness"], units = ["CL.35b"] }
-"whether an order can still be canceled" = { functions = ["isIndustryOrderCancelPastHalf"], units = ["CL.36"] }
 "a job's rank, its load, and the hull in its command" = { functions = ["evaluateAndRankJobBoardCards", "buildJobAndTradeStackPlan", "resolveJobCommandWithHull"], units = ["CL.37"] }
 
 [readers."web/src/lib/tacsim/economyLines.ts"]
@@ -54,28 +50,22 @@ activeRoster = { functions = ["foldActiveRosterLines"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["CL.38b"] }
 campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
-coreDesk = { functions = ["foldCoreLines"], units = ["CL.36"] }
 fleetCustody = { functions = ["foldFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
-industry = { functions = ["foldIndustryOrderLines"], units = ["CL.36"] }
 inventoryLots = { functions = ["foldInventoryLotsLines"], units = ["CL.39"] }
 jobBoard = { functions = ["foldJobBoardLines"], units = ["CL.37"] }
-journeyWorkshop = { functions = ["foldJourneyAndMindWorkshopLines", "parseJourneyAndMindWorkshopLines"], units = ["CL.36", "CL.53"] }
-mindMarket = { functions = ["foldMindMarketLines"], units = ["CL.36"] }
+journeyWorkshop = { functions = ["foldJourneyLines", "parseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["foldSailingOrderLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["foldSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["foldStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
+wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
 "where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
 
 [readers."web/src/lib/tacsim/worldAffairs.ts"]
 worldAffairs = { functions = ["foldWorldAffairsOutput"], units = ["CL.60"] }
-
-[readers."web/src/lib/tacsim/complianceAndTickets.ts"]
-complianceAndTickets = { functions = ["foldComplianceAndTicketsOutput"], units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/quartersAndRelay.ts"]
 quartersAndRelay = { functions = ["foldQuartersAndRelayOutput"], units = ["CL.56"] }
@@ -111,7 +101,6 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 "where a mail or a recap begins and ends" = { functions = ["observeSys"], tests = 3, units = ["CL.41"] }
 "a row of the job board is no offer" = { functions = ["observeSys"], tests = 1, units = ["CL.10"] }
 "the voyage: cleared, sealed, under way, at port" = { functions = ["observeSys"], tests = 4, units = ["CL.32"] }
-journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [readers."web/src/lib/tacsim/chatOffers.ts"]
 "offer chips" = { functions = ["foldChatOffersFromLine", "sanitizeChatOfferProse"], units = ["CL.10"] }
@@ -120,10 +109,7 @@ journeyWorkshop = { functions = ["observeSys"], tests = 2, units = ["CL.36"] }
 
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.36" = [
-  "@mind/check", "@mind/info", "@mind/list",
-  "+core", "+enduser", "+enduser/show", "+minds", "+minds/holdings", "+minds/next", "+ship/mind", "+works", "+yard",
-]
+"CL.36b" = ["+ship/mind"]
 "CL.37" = [
   "+escort", "+haul", "+market/jobs", "+passage", "+salvage", "+salvage/forsale", "+salvage/inspect",
   "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
@@ -158,38 +144,30 @@ activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageM
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
 campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
-coreDesk = { functions = ["ParseCoreLines"], units = ["CL.36"] }
 fleetCustody = { functions = ["ParseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
-industry = { functions = ["ParseIndustryOrderLines", "ParseIndustryOrderShortfalls", "ParseIndustryQuoteLine", "ParseLatestIndustryQuote", "ParseLatestCommissionedHull", "ParseLatestPrivateAskNotice"], units = ["CL.36"] }
 inventoryLots = { functions = ["ParseInventoryLotsLines"], units = ["CL.39"] }
 jobBoard = { functions = ["ParseJobBoardLines"], units = ["CL.37"] }
-journeyWorkshop = { functions = ["ParseJourneyAndMindWorkshopLines"], units = ["CL.36", "CL.53"] }
-mindMarket = { functions = ["ParseMindMarketLines"], units = ["CL.36"] }
+journeyWorkshop = { functions = ["ParseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["ParseSailingPlanLines"], units = ["CL.33"] }
 salvageDesk = { functions = ["ParseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["ParseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36", "CL.54a"] }
+wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
-"an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.36", "CL.37", "CL.39"] }
+"an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.37", "CL.39"] }
 "whether a Dray can be refitted, until `hulls` says so" = { functions = ["EvaluateCoopDrydockReadiness"], units = ["CL.35b"] }
-"whether an order can still be canceled" = { functions = ["IsIndustryOrderCancelPastHalf"], units = ["CL.36"] }
 "a job's rank, its load, and the hull in its command" = { functions = ["EvaluateAndRankJobCards", "BuildJobAndTradeStackPlan", "ResolveJobCommandWithHull"], units = ["CL.37"] }
 "the words of the quarry's frames" = { functions = ["ClassifySoundingYieldGrade"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"]
-"the client's own echo: an order at the yard or at the works" = { functions = ["RebuildIndustryOrderCards"], units = ["CL.36"] }
 "a survey's id in any line of the Jobs tab" = { functions = ["IngestTabEchoLines"], units = ["CL.37"] }
 "the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldAffairsParser.cs"]
 worldAffairs = { functions = ["IngestOutput"], units = ["CL.60"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimComplianceAndTicketsParser.cs"]
-complianceAndTickets = { functions = ["IngestOutput"], units = ["CL.36"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuartersAndRelayParser.cs"]
 quartersAndRelay = { functions = ["IngestOutput"], units = ["CL.56"] }
@@ -213,7 +191,7 @@ worldgenBuilder = { functions = ["IngestOutput"], units = ["CL.61"] }
 "the journal's log of a quest command" = { functions = ["IngestServerOutput"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMindTerminal.cs"]
-"any line that names a mind or a license" = { functions = ["HandleSystemLine"], units = ["CL.36"] }
+"the answer to a command of the ship's berth for a mind" = { functions = ["HandleSystemLine"], units = ["CL.36b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs"]
 "the posture of a rig" = { functions = ["ObserveRigPostureLine"], units = ["CL.38b"] }
@@ -254,10 +232,7 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 
 [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.36" = [
-  "@mind/check", "@mind/info", "@mind/list",
-  "+core", "+enduser", "+enduser/show", "+minds", "+minds/holdings", "+minds/next", "+ship/mind", "+works", "+yard",
-]
+"CL.36b" = ["+ship/mind"]
 "CL.37" = [
   "+escort", "+haul", "+market/jobs", "+passage", "+salvage", "+salvage/forsale", "+salvage/inspect",
   "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
@@ -302,7 +277,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.36" = ["+core", "+core/offers", "+enduser", "+enduser/show", "+works", "+yard"]
 "CL.37" = [
   "+escort", "+haul", "+market/jobs", "+passage", "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
 ]

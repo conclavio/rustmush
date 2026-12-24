@@ -173,13 +173,13 @@ client reads its text any more.
 | 10 | Strip, fit, scrap, stow, return the bale | — | — | — | `port.industry` `bay` | fields | CL.35, built |
 | 11 | Dray refit | `E:4636` | `TacSimEconomyPanels.cs:7332` | from feeds, its own checks | `port.fleet` `hulls` | fields | CL.35b. It reads no text any more, but its own checks |
 | | **Works and yard** | | | | | | |
-| 12 | The fronts, recipes and quotes | `E:2092`, `:2130` | `U:5820`, `:1399` | raw | `port.industry` `facilities`, `recipes` | fields | CL.36 |
-| 13 | My orders | `E:2130`, `:2238`, `:2282` | `U:1399`, `:1490`, `:5880` | raw | `port.industry` `orders` | fields | CL.36 |
-| 14 | Core shop | `E:5282` | `U:3839` | raw | `port.industry` `core_shop` | section | CL.36 |
-| 15 | End-user register | `E:5193`; `complianceAndTickets.ts:109` | `U:3783`; `TacSimComplianceAndTicketsParser.cs:126` | raw | `port.operations` `end_user` | section | CL.36, in the trade window and in the World window |
-| 16 | Ship mind berth | `E:9390` | `U:8220` | — | `port.fleet` `hulls` | fields | CL.36 |
-| 17 | Raw mind exchange. The Market screen does the same but for three things: attest, fork, and acting for an organization | `E:10957` | `U:9551` | — | `mind.market`, `mind.holdings`, the typed mind requests | fields | CL.36 |
-| 18 | Raw mind drafts. The Mind Workshop does the same but for rate, file, update and claim | `E:12158` | `U:10598` | — | the typed mind requests | fields | CL.36 |
+| 12 | The fronts, recipes and quotes | — | — | — | `port.industry` `facilities`, `recipes` | fields | CL.36, built |
+| 13 | My orders | — | — | — | `port.industry` `orders` | fields | CL.36, built |
+| 14 | Core shop | — | — | — | `port.industry` `core_shop` | section | CL.36, built |
+| 15 | End-user register | — | — | — | `port.operations` `end_user` | section | CL.36, built in the trade window and in the World window |
+| 16 | Ship mind berth | `E:9390` | `U:8220` | — | `port.fleet` `hulls` | fields | CL.36b |
+| 17 | Raw mind exchange, now the Market screen alone | — | — | — | `mind.market`, `mind.holdings`, the typed mind requests | fields | CL.36, built |
+| 18 | Raw mind drafts, now the Mind Workshop alone | — | — | — | the typed mind requests | fields | CL.36, built |
 | 19 | Proving bench | — | — | — | `mind.bulk` | ready | CL.31, built |
 | 20 | Facilities and bare work orders | `E:8767` | `U:7656` | raw | nothing: `+works` does it with more checks | deleted | CL.30 |
 | 21 | Ore deposits and the extraction license | `E:9120` | `U:8015` | — | nothing | deleted | CL.30 |
@@ -1632,7 +1632,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - `parseBayQuoteCreditsMinor` had readers that belong to CL.36, CL.37 and CL.39. It stays with them as
   `creditsTextMinor`.
 - `+bay` is hidden no more. Who types it reads the answer in the log. On the web `wreckAndLedger` still listens to
-  it, for what a sealed mind says (CL.36).
+  it, for what a sealed mind says (CL.36b).
 - **Left for CL.35b:** the refit of a Dray. `refit[]` is not in `hulls` yet, so `evaluateCoopDrydockReadiness` and
   its twin stay, with three checks of the client's own. They read `needs_repair` and `last_order` of the bay now, and
   while the bay has not said how she is, the refit is off.
@@ -1649,6 +1649,35 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Lists | families `industry`, `coreDesk`, `mindMarket`, `complianceAndTickets`; 16 hidden commands |
 | Tests | the works cases in `economy.test.ts`; `TacSimWaveOLMindMarketExchangeTests`, half of `TacSimWaveONJourneysAndMindWorkshopTests` |
 | Done when | three units in one order show the fee and the days that the order then takes, and Pay Bill names the seller and the price before the press. On the Market screen a player renews the owner's license of a filed mind, forks an open one, and buys for an organization |
+
+**Built, with these differences (CL.36).** Each of these holds on all three clients where none is named:
+- **The three make the same rows with the same words.** `works_desk_words.json`, `mind_registry_words.json` and
+  `market/form_words.json` beside the web's fixtures hold them to it. The rules are in `worksDesk.ts`, `coreDesk.ts` and
+  `mind-registry.ts`, and in their twins. The two-press rules are those of the bay (§5.8): the second press names what an
+  act does, what it costs and how long it takes, a changed price asks anew, an act without its price is off, and nothing
+  more goes out until the section was read again.
+- **Pay Bill names the seller, the units and the price.** Where the goods are not listed yet, the line says so. That
+  press lists them for the player and pays nothing, and the next one buys.
+- **No card books an order without its price.** The tables of recipes, the ore chains and the cards of the profit advisor
+  had Order buttons. They have Quote alone, which shows on the desk what so many runs take, and the order is booked there.
+- **The terminal has the desks too.** The plan kept `+core` typed there. They are two tabs of the Exchange desk, Works
+  and Cores, which the first two rows of the drawer's Works tab open. A row there adds a run or ten. An order for an
+  organization, and a private offer of a core, are written in the box. In the terminal a row whose price is on the
+  screen sends nothing on the first Enter, also when its command ends in `go`.
+- **For an organization the player types its number.** The typed requests take a number, and no feed tells the player for
+  which organizations they act. Offers, forks, listings and withdrawals are for the player alone, and the server says so.
+- A quote and a renewal are paid only while their price is on the screen. A renewal needs `renewal_offer` of CL.23.
+- **What the Registry takes for a filing is in no feed.** File and Update ask twice, and say that the server does not
+  say how much it is.
+- In Unity the mind terminal has what the raw desks had: offers of a license and of a charter, taking one up, the form
+  and the royalty of a listing, and a copy from any source.
+- Three advisor cards are gone on the web and in Unity, because they only said the desks again: the queue of orders, the
+  planner for a core, and the money of mind licenses. The card for supplies reads the open orders and the quote.
+- The hull that an order made stands with the finished order. The bay tab has her, so the card to stow her is gone.
+- The proving bench stays in the trade window, with a box for the mind's name. `@mind/launch` and `@mind/doctrine` are typed.
+- **Left for CL.36b:** the ship's berth for a mind. Its fields come with CL.25. Until then `SHIP_MIND_*`, the family
+  `wreckAndLedger` and the hidden `+ship/mind` stay. Unity's mind terminal shows the lines that follow a berth command
+  of its own, and no other line that names a mind.
 
 ### 5.10 CL.37 — jobs and crew
 
@@ -1766,7 +1795,8 @@ feeds on all three clients, and each of these holds on all three where no client
 
 **Built, with these differences (CL.40b).** Notes and law receipts read their sections on all three clients:
 - **The end-user register stays on text.** Its section is not built (CL.23). Its last two readers and its hidden command
-  go with CL.36, which moves the same register in the trade window.
+  go with CL.36, which moves the same register in the trade window. *Built: the card reads `end_user` on all three clients,
+  and the window sends no `+enduser`.*
 - File Report sends nothing on the first press. It shows whom the report names and that a buyer hands over the goods, both
   from the row, and the exact command. So Preview is no button of its own. In the terminal the first Enter also asks for
   the game's own preview, as it does for every command that ends in `go`.
@@ -2225,7 +2255,8 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.34** | Choosing a passage (§5.7) | the trade files; the character sheet | CL.7, CL.33 |
 | **CL.35** | The bay (§5.8): **built**, before CL.32 to CL.34, but for part b | the trade files | CL.22 |
 | **CL.35b** | The refit of a Dray from `refit[]` (§5.8) | the trade files | `refit[]` in `port.fleet` `hulls` (§3.5), CL.35 |
-| **CL.36** | Works, core shop, minds, the end-user register (§5.9) | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.25, CL.35 |
+| **CL.36** | Works, core shop, minds, the end-user register (§5.9): **built**, before CL.32 to CL.34, but for part b | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.35 |
+| **CL.36b** | The ship's berth for a mind (§5.9) | the trade files; the mind terminal in Unity | CL.25, CL.36 |
 | **CL.37** | Jobs and crew (§5.10) | the trade files | CL.24, CL.25, CL.26c, CL.36 |
 | **CL.38** | Party and field, in two parts (§5.11) | a: the World and Squad files. b: the trade files; the quarry | a: CL.20, CL.26a, CL.26d, CL.27. b: CL.25, CL.26a, CL.26b, CL.37 |
 | **CL.39** | Co-op and treasury (§5.12) | the trade files; the readers of the license in §5.1 | CL.26b, CL.28, CL.38b |
@@ -2279,7 +2310,7 @@ Unity twins with `TacSimSceneAndIntelModal.cs` and `TacSimSocialAndMailModal.cs`
 | after CL.42 | **CL.43**, **CL.44**, **CL.45a**, then **b**, **CL.46** | each has a crate to itself. CL.44 and CL.46 both write in `crates/mush-atlas/`, in different files |
 | after what they wait for | **CL.47a**, **CL.47b**; **CL.48a**, then **b**; **CL.48c**; **CL.50** | each section has its own file. Where two of them meet all the same is named below |
 
-- **The trade chain, one at a time:** CL.32, CL.33, CL.34, CL.35b, CL.36, CL.53, CL.37, CL.38b, CL.39, CL.54a,
+- **The trade chain, one at a time:** CL.32, CL.33, CL.34, CL.35b, CL.36, CL.36b, CL.53, CL.37, CL.38b, CL.39, CL.54a,
   CL.54b, CL.55a, CL.55b. CL.30, the two halves of CL.31 and CL.52 go into its gaps. All of them write the trade files.
   `economy.ts` has 26,527 lines and `TacsimPortModals.svelte` 23,258, so two writers there would spend their time on
   merging. Within one move, the web, Unity and the terminal can each have a writer, and they land together. CL.52 also

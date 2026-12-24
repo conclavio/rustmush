@@ -132,7 +132,11 @@ From either mode:
                `e` on its Trade tab opens the Exchange desk (see "The desks"
                below). `H` on its Sim tab lists the last matches and their
                replays (`help simulator`).
-  F10          The mind workshop.
+  F10          The mind workshop. For the mind that is open, `R` asks the
+               Registry to rate a saved revision, `F` files a rated one and
+               `U` files a newer one of a filed mind. `C` claims that hulls
+               you saw run your mind. A filing costs a fee, so it and a
+               claim take a second Enter.
   F11          Your quests.
   F12          The World Affairs desk (see "The desks" below); again to close
                it. While a desk or your avatar's look is open, every key but
@@ -182,7 +186,7 @@ the game has for you on its subject, then rows that send a command or put one
 in the box. Below the list are the details of the row under the cursor, and
 below those the game's last answers.
 
-  1–6, Tab, Left/Right   Another tab.
+  1–8, Tab, Left/Right   Another tab.
   Up/Down, k/j           Another row. The list goes around at its ends.
   Enter                  What the row does, as below.
   r                      Ask the game again.
@@ -199,7 +203,9 @@ On the World Affairs desk:
   **Read Charter & Accounts** puts in the box.
 - **Clocks & Map**: who holds which territory, since when, and who contests it.
 - **Compliance**: what you owe, fines too, and the tickets that you opened or
-  that are assigned to you. Enter on a debt pays it. Enter on a ticket shows
+  that are assigned to you. Between them stands whether the Registry lists you
+  as a Class III end user, and Enter there registers you for the fee it names.
+  Enter on a debt pays it. Enter on a ticket shows
   every comment, yours and theirs, in the order in which they were written.
   `+job/comment <number>=<text>` answers it until it is closed. Staff find the
   rest of the queues they work under **Read Queues** (`+jobs`), and open one of
@@ -233,7 +239,7 @@ On the Squad desk:
 
 The Exchange desk has the lists that go with the board of the port drawer. It
 asks for each by itself, and again when something of yours has changed or has
-run out:
+run out. `r` asks for what the works take now, and for the register:
 
 - **Price History**: what the port's houses ask and bid for each good now, and
   a line of small bars for the last 24 IC weeks. "none" means that no house has
@@ -255,12 +261,23 @@ run out:
   With more than one hull in the bays they are listed first, and Enter on one
   shows hers.
   `+bay/order` takes several jobs at once.
+- **Works**: the works and the yard of the port, your open orders with what each
+  still lacks, and what is made here (`help works`). Enter on what an order
+  lacks buys it, from the seller and for the price in the row. On the other rows
+  it delivers, collects or cancels. Enter on a recipe shows what an order of it
+  takes and how long. The rows below it add runs, book it, or put the order in
+  the box for you to name an organization. The first row of the drawer's Works
+  tab opens it.
+- **Cores**: the fitting shop's counter: what a core costs, what the shop pays
+  for yours, what a fitting costs, and the private offers to and from you. The
+  last rows put an offer of your own in the box. The register of Class III end
+  users stands on top. The second row of the drawer's Works tab opens it.
 
 `+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
 and `+credit` print the same in the scrollback (`help exchange`).
 
 Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
-that a row of the Squad desk or of the Ship Bay tab sends take a second Enter:
+that a row of the Squad desk or of the last three tabs here sends take a second Enter:
 the first one says what the second will do. Let go of the key between them: on a
 row of a list, a second one within a second of the first is taken for the same
 key, still held down. It goes out once: the row waits until the game has told
@@ -460,7 +477,12 @@ reads the scene back, and is not taken as the line you were composing.
              your filed minds and the licenses you paid for). `b` buys the
              highlighted listing (quote, pay, complete or refund, the step
              set from where your purchase stands), `k` renews the highlighted
-             license (request, pay or decline), `t` offers it to a player for
+             license (request, pay or decline; the price stands in the form
+             once the renewal service has made an offer) or, on a filed
+             mind, its owner's license, which is free. `f` makes a working
+             copy of an open license's mind in your library, `o` takes the
+             number of an organization you buy or renew for, whose treasury
+             then pays, `t` offers it to a player for
              a price (a filed mind's charter, or a license you paid for), `a`
              accepts an offer someone made you (leave the price empty to see
              their offers first), `l` lists a filed mind for sale and `x`
@@ -470,11 +492,10 @@ reads the scene back, and is not taken as the line you were composing.
              press Enter inside the form, and Esc closes it. Once a request
              is sent, Esc only closes the window: the request still stands,
              and the other forms wait until its answer arrives. The status
-             line shows the server's answer. A renewal is handed to the
-             renewal service, whose answer — the price, or that it is not due
-             yet —
-             arrives on the scene screen's scrollback, as it does in line
-             mode; read it there before you renew again with pay.
+             line shows the server's answer. You pay a quote or a renewal
+             only while its price is on the screen. A renewal is handed to
+             the renewal service. Its answer comes in the scene screen's
+             scrollback, and `r` then brings the price.
 
 The two tactical screens are always in the tab strip, and they are honest
 when there is nothing to show: with no station and no unit of your own they
