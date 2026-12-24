@@ -23,13 +23,13 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  Ceres Freeport  (4 known members) — you are Dock Factor",
           "  Martian Republic  (12 known members)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     state =
       foldWorldAffairsOutput(
         state,
         ["Ceres Freeport: Trusted (+42).", "Martian Republic: Cold (-28)."].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.factions).toHaveLength(2);
     expect(state.factions[0]).toMatchObject({
@@ -71,7 +71,7 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  Holds Isidis Concession (de facto).",
           "  Your membership: level 2, Dock Factor",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     state =
       foldWorldAffairsOutput(
@@ -81,7 +81,7 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  +15: Delivered emergency water to Isidis [haul:42]",
           "  -5: Late berth settlement [fine:7] (voided)",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.selectedFactionDossierLines).toHaveLength(4);
     expect(state.selectedFactionReceipts).toEqual([
@@ -100,35 +100,8 @@ describe("worldAffairs parsers and command hygiene", () => {
     ]);
   });
 
-  it("parses faction progress clocks and territory holdings with contest badges", () => {
+  it("parses territory holdings with contest badges", () => {
     let state = emptyWorldAffairsState();
-    state =
-      foldWorldAffairsOutput(
-        state,
-        [
-          "Faction clocks you know of:",
-          "  Concession Review [5/6] — Martian Republic",
-          "  Hold the Concession [4/4] — Ceres Freeport",
-        ].join("\n"),
-      ) ?? state;
-
-    expect(state.clocks).toEqual([
-      {
-        title: "Concession Review",
-        filled: 5,
-        segments: 6,
-        faction: "Martian Republic",
-        completed: false,
-      },
-      {
-        title: "Hold the Concession",
-        filled: 4,
-        segments: 4,
-        faction: "Ceres Freeport",
-        completed: true,
-      },
-    ]);
-
     // Review B-16: Real server territory dates contain commas (e.g. "March 1, 2350").
     state =
       foldWorldAffairsOutput(
@@ -138,7 +111,7 @@ describe("worldAffairs parsers and command hygiene", () => {
           "  Isidis Concession — Ceres Freeport (de facto since March 1, 2350, contested by Martian Republic); Martian Republic (de jure since January 1, 2348)  [map: locality Isidis Basin, 4000 m × 3000 m at (0, 0)]",
           "  Outer Belt — unclaimed",
         ].join("\n"),
-      ) ?? state;
+      ).next;
 
     expect(state.territories).toHaveLength(2);
     expect(state.territories[0]!.holdings).toHaveLength(2);
@@ -174,60 +147,22 @@ describe("worldAffairs parsers and command hygiene", () => {
       "  Operation 6, declared 2142-03-01 IC: the Freeport held the Concession.",
     ].join("\n");
 
-    const state = foldWorldAffairsOutput(emptyWorldAffairsState(), opText);
-    expect(state).not.toBeNull();
-    expect(state!.operation.isActive).toBe(true);
-    expect(state!.operation.operationId).toBe("7");
-    expect(state!.operation.tankFarmCurrentT).toBe(260);
-    expect(state!.operation.tankFarmThresholdT).toBe(400);
-    expect(state!.operation.tankFarmGood).toBe("propellant");
-    expect(state!.operation.clocks).toHaveLength(2);
-    expect(state!.operation.openWork).toHaveLength(2);
-    expect(buildOperationAcceptCommand(state!.operation.openWork[0]!, "#91")).toBe(
+    const { next: state, changed } = foldWorldAffairsOutput(emptyWorldAffairsState(), opText);
+    expect(changed).toBe(true);
+    expect(state.operation.isActive).toBe(true);
+    expect(state.operation.operationId).toBe("7");
+    expect(state.operation.tankFarmCurrentT).toBe(260);
+    expect(state.operation.tankFarmThresholdT).toBe(400);
+    expect(state.operation.tankFarmGood).toBe("propellant");
+    expect(state.operation.clocks).toHaveLength(2);
+    expect(state.operation.openWork).toHaveLength(2);
+    expect(buildOperationAcceptCommand(state.operation.openWork[0]!, "#91")).toBe(
       "+haul/accept 81",
     );
-    expect(buildOperationAcceptCommand(state!.operation.openWork[1]!, "#91")).toBe(
+    expect(buildOperationAcceptCommand(state.operation.openWork[1]!, "#91")).toBe(
       "+escort/accept 82 with=#91",
     );
-    expect(state!.operation.pastOperations).toHaveLength(1);
-  });
-
-  it("parses +chronicle and +chronicle/archive pages with entities and retcon markers", () => {
-    let state = emptyWorldAffairsState();
-    state =
-      foldWorldAffairsOutput(
-        state,
-        [
-          "Previously, in the chronicle:",
-          "  Freeport convoy broke the Isidis embargo. [Nadia, Phoenix]",
-          "  Minor customs dispute settled quietly. [Stickney]  (retconned)",
-        ].join("\n"),
-      ) ?? state;
-
-    expect(state.chronicleArchivePage).toBeNull();
-    expect(state.chronicle).toEqual([
-      {
-        summary: "Freeport convoy broke the Isidis embargo.",
-        entities: ["Nadia", "Phoenix"],
-        retconned: false,
-      },
-      {
-        summary: "Minor customs dispute settled quietly.",
-        entities: ["Stickney"],
-        retconned: true,
-      },
-    ]);
-
-    state =
-      foldWorldAffairsOutput(
-        state,
-        [
-          "Previously, in the chronicle (archive page 2):",
-          "  First shuttle berthed at Aitken. [Aitken Highport]",
-        ].join("\n"),
-      ) ?? state;
-    expect(state.chronicleArchivePage).toBe(2);
-    expect(state.chronicle).toHaveLength(1);
+    expect(state.operation.pastOperations).toHaveLength(1);
   });
 
   it("sanitizes faction names and classifies read-only world queries as silent without silencing stance mutations", () => {
@@ -239,11 +174,12 @@ describe("worldAffairs parsers and command hygiene", () => {
     expect(isBackgroundUiQuery("+factions")).toBe(true);
     expect(isBackgroundUiQuery("+faction Ceres Freeport")).toBe(true);
     expect(isBackgroundUiQuery("+standing")).toBe(true);
-    expect(isBackgroundUiQuery("+clocks")).toBe(true);
     expect(isBackgroundUiQuery("+territory")).toBe(true);
     expect(isBackgroundUiQuery("+operation")).toBe(true);
-    expect(isBackgroundUiQuery("+chronicle")).toBe(true);
-    expect(isBackgroundUiQuery("+chronicle/archive 0")).toBe(true);
+    // The clocks and the chronicle are asked for with a button, and a pressed button hides nothing.
+    expect(isBackgroundUiQuery("+clocks")).toBe(false);
+    expect(isBackgroundUiQuery("+chronicle")).toBe(false);
+    expect(isBackgroundUiQuery("+chronicle/archive 0")).toBe(false);
     // Mutating stance verb must NEVER be silenced!
     expect(isBackgroundUiQuery("+faction/stance freeport=republic/hostile")).toBe(false);
   });

@@ -19,6 +19,7 @@ raises.
   B-024: one staff check can stop the world.
 - **81 more came the same day,** from the five new panel feeds: 3 P1, 40 P2 and 38 P3. They are in §10,
   with their own fix order, and are not in the counts above.
+- **14 more came from players** (§11): 5 P2 and 9 P3, from twelve reports sent inside the game.
 - **Nothing here is fixed.** The review changed no code.
 
 ## 1. How the list was made
@@ -34,7 +35,7 @@ raises.
   **No server, browser, Unity editor or Rust test was run.** Where a P1 depends on something only
   read, its entry says so.
 
-The numbers run to B-480, and §10 adds B-481 to B-561. B-206 and B-445 are not used: the last check found that they repeated B-195 and
+The numbers run to B-480, §10 adds B-481 to B-562, and §11 adds B-563 to B-576. B-206 and B-445 are not used: the last check found that they repeated B-195 and
 B-149.
 
 **Priorities.**
@@ -252,6 +253,11 @@ Checked: the web builder was run in node. The Unity and server code was read onl
 **Fix.** Turn the direction by the ship's yaw and pitch before sending, and build Brake from the
 opposite of the current velocity. Change both clients together.
 
+**Since CL.8b** the server turns the direction: `+helm/thrust` and `+helm/burn` take the words ahead,
+astern, port, starboard, up and down, and both clients send the words. This mended free flight too, where
+the buttons still pushed along the axes of the map. Brake there sends `+helm/burn 5,brake 10`, which the
+server turns against her course in every guidance mode.
+
 **Where.**
 [TacSimSpaceCombatTactics.cs:118](../../unity/Assets/_TacSim/Scripts/Runtime/Space/TacSimSpaceCombatTactics.cs#L118),
 [space-fire.ts:2216](../../web/src/lib/tacsim/space-fire.ts#L2216),
@@ -280,8 +286,8 @@ Checked by running the web advice function in node. The server and Unity code we
 **Fix.** In a fight, offer a heading order toward the target plus thrust. Enable the guidance
 buttons by free-flight state, not by target lock, in both clients.
 
-**Left.** Q-53-15 rules that `intercept` and `match` work against the lock in a fight. Unit CL.8 brings
-them, and the advice gets its button back then. Until then it is a label with no button.
+**Since CL.8b** `intercept` and `match` work against the lock in a fight (Q-53-15), and the advice has its
+button again. Every button follows `can_intercept` and `can_match` of the cockpit frame.
 
 **Where.** [space-fire.ts:3553](../../web/src/lib/tacsim/space-fire.ts#L3553),
 [TacsimSceneDeck.svelte:4546](../../web/src/components/TacsimSceneDeck.svelte#L4546),
@@ -6414,3 +6420,129 @@ wanted later, send one row per line that names no recipient.
   aboard at Stickney, and once more under way.
   [chart.rs:416](../../crates/tacsim/src/port/chart.rs#L416),
   [chart_panel.rs:449](../../crates/tacsim/src/port/chart_panel.rs#L449)
+
+## 11. Reported by players, 2026-12-21
+
+Players sent twelve reports from inside the Unity client, on the build of `2f8cec7a2`, the revision of this review.
+The gateway keeps them under `bug-reports` in its data folder. Each was checked against `origin/main` at `76051dced`,
+with its picture, and a second reader tried to refute each finding. Nothing was run in Unity or on a server. What was
+only judged from the picture is said so.
+
+- **One was fixed already:** the bridge's tank drew a route from Ceres for a ship at Stickney (B-562).
+- **One was half fixed:** a promise of 1 t of fuel to Ceres came from the same wrong chart. What is left of it is B-574.
+- **The rest are new:** 14 entries, 5 of them P2. Four of the reports are wishes more than faults, and their entries
+  say so.
+
+| Where they are mended | Bugs |
+|---|---|
+| The Unity scene | B-563, B-567, B-571, B-572, B-573; then B-570 |
+| Quests and people | B-564, B-565, B-566, B-568 |
+| The terminal | B-576 |
+| After the units that hold the same files | B-569 after CL.14 and CL.24; B-575 after CL.21 and CL.7; B-574 with CL.7 and CL.34 |
+
+### P2
+
+- **B-568. A quest's "Next" line tells a player who has just done a step to do it, and a side quest wears the count of
+  the tour.** (all clients) A captain carries a passenger to Stickney and is paid. The tracker still says "Next: Bring
+  Nadia to Stickney and settle the fare". The server had counted the trip. It must be recorded with `+quest/check`,
+  back in the giver's room at Ceres, and nothing says so. `next_step` is the title of the first unrecorded objective,
+  met or not, and the refusal of `+quest/check` has the same slip: "Go to {title} first." In Unity the header of any
+  tracked quest also carries the tour's count, so a side quest reads "TOUR 3/7". **Fix:** Take the next step from the
+  first objective that is neither recorded nor met. When all are met, name the place where the next `+quest/check`
+  works: the person who takes in a tour step, or the room of the first unrecorded objective. Name the room and the port
+  in the refusal. Show the tour's count only on a step of the tour. The web and the terminal search `next_step` for the
+  name of a port, so run their quest tests with a met objective.
+  [panel.rs:607](../../crates/tacsim/src/quest/panel.rs#L607),
+  [commands.rs:616](../../crates/tacsim/src/quest/commands.rs#L616), `TacSimQuestJournal.cs` (`PinnedCategory`)
+
+- **B-569. A traveler with a green `$` over their head says that they have nothing for a captain, and their card calls
+  them a quest.** (all clients) A captain asks Leila for work. She answers twice "No optional quest is available for you
+  here right now." Asked about Ceres, she wants passage there. The mark is right. She also speaks for the quest service,
+  which refuses with that sentence and never asks whether the same person wants passage. Unity's card treats every mark
+  that is not a hand-in or an offer as a quest under way: "[?] Active: Seeking paid passage", with a QUEST button. The
+  web's `npcHasQuest` and the terminal's label do the same. **Fix:** When no quest is open, let the service say what
+  else this person has: "I have no errand for you, but I am looking for passage to Ceres Freeport", with
+  `+passage/offer`. The mark and the sentence ask one check. A passenger and a person for hire get `[$]` on their card
+  and no QUEST button.
+  [commands.rs:21](../../crates/tacsim/src/quest/commands.rs#L21), `TacSimGameCoordinator.cs:1833`,
+  `TacsimPortModals.svelte` (`npcHasQuest`), `port_walk.rs` (`format_npc_interact_label`)
+
+- **B-574. Every fuel figure on a card is for an empty ship, so a captain who tops up by it is short.** (web, Unity) A
+  freighter with 45 t of cargo at Stickney has 42 t of fuel. The cards ask for about 50 t to Ceres, and `+ship/plan`
+  for 59 t. The cards take the burn from the sky chart, and the chart plans an empty hull. The player who reported it saw
+  worse, 1 t for the same trip. That came from the chart of the wrong port (B-562) and is fixed. **Fix:** CL.7 answers
+  for the ship at its own load, for a captain ashore too, because fuel is bought there. CL.34 moves every reader of the
+  chart's burn to it, and not only the two that its table named. Until then the cards that do not say "empty hull" say
+  it, and point at `+ship/plan`.
+  [chart.rs](../../crates/tacsim/src/port/chart.rs), `TacSimQuestJournal.cs:1170`, `:2715`,
+  `TacSimHudController.cs:2398`, `QuestTrackerPanel.svelte:174`, `QuestDialogModal.svelte:130`
+
+- **B-575. At a port, nobody tells a captain who is short of fuel that a lower throttle would do.** (server) The plan
+  needs 59 t and the tank has 42 t. At about half throttle 42 t is enough, for two more days under way. `+ship/plan` has
+  a line for this, but at a port it reckons with a full tank and says nothing when a full tank would do. `+ship/undock`
+  refuses and names no way out. The player believed that they were stuck until the planets moved, with no money left for
+  fuel. **Fix:** When the tank or the locker is short and the line for a full tank has nothing to say, print the one for
+  the stock aboard, which exists for mining sites. Print it with the refusal of `+ship/undock` too. `throttle_that_fits`
+  of `port.passage` counts what is aboard. Q-19-13 asks for this line, and the code left it out at a port.
+  [voyage.rs](../../crates/tacsim/src/port/voyage.rs) (`plan_block`, `throttle_hint`, `prepare_departure`),
+  [ships.md:90](../help/ships.md#L90)
+
+- **B-576. The terminal promises a green "PRE-FLIGHT OK" for any fuel above zero.** (terminal; found beside the reports)
+  "[PRE-FLIGHT OK] Fuel 3t | Provisions 10d -> Ceres Freeport" is green when both figures are above zero. The web and
+  Unity stopped saying it with B-027. **Fix:** One function for the badge: `[RUN +SHIP/PLAN]` when nothing is known to be
+  missing, `[CHECK BEFORE UNDOCK]` as today. CL.34 then puts the server's verdict in its place.
+  [quests.rs:1956](../../crates/mush-net-ssh/src/tui/quests.rs#L1956),
+  [quests.rs:2346](../../crates/mush-net-ssh/src/tui/quests.rs#L2346), `port_walk.rs`, `app.rs`
+
+### P3
+
+- **B-563. The ceiling beams of a lower room flicker through the floor above.** (Unity; the web in part) A blue-gray bar
+  lies along the wall of the Arrivals hall at Ceres and breaks up as the camera moves. The beams and walls of a room end
+  at exactly the height of the floor above, so the two surfaces fight for each pixel. It happens over 15 rooms in five
+  ports. **Fix:** Where a floor lies above, end the beams and walls 5 cm lower, inside the slab. The same on the web for
+  its walls. `StationWorldController.cs:700`, `stage3d.ts:2770`
+
+- **B-564. No desk shows that a quest needs it.** (Unity; a wish) The first step of the tour sends the player to the
+  enrollment desk. Only the person who takes the step in has a mark. The yellow ring at the desk is the one that every
+  desk gets when a player walks up. **Fix:** Hang a gold `◆` over the desk of the room while the bar shows its `[Q]`
+  button, from the same answer. Not `!` or `?`, which stand for offers and hand-ins. `TacSimHudController.cs:6473`,
+  `StationWorldController.cs:1814`
+
+- **B-565. The quest's button in a talk window has the color of every other button, and stays after the purchase.**
+  (Unity) `[QUEST BUY]` is teal like `[SHOP]`, though the bar below has a color for quest acts. The buttons are made once,
+  so the window offers the same 30 provisions again after they are bought, and one press buys them. **Fix:** Give
+  actions with a quest tag the quest color, and take a quest buy or sell button away once it is pressed.
+  `TacSimHudController.cs` (`ShowDetailModal`), `TacSimGameCoordinator.cs:4204`
+
+- **B-566. A passenger tells the player to type `+passage/offer`, and no client has a button for it.** (all clients; a
+  wish) **Fix:** A person with a passage mark gets "[$] Ask for a fare" in the talk window, which sends the command with
+  the id from the mark. A quote books and spends nothing, so one press may send it. In Unity the quote that comes back
+  must count as this person's, so that its Accept button shows in the window. `TacSimHudController.cs:11241`,
+  `RoomBand.svelte:245`, `port_walk.rs:824`
+
+- **B-567. The drive flame of a ship is a plain blue cylinder.** (Unity; milder on the web) It is a stand-in, and its
+  transparency has no effect. The flame of the bought pack that should lie over it uses a shader that this renderer does
+  not draw. **Fix:** A small generated cone, wide at the nozzles, with a texture that fades to black, which is invisible
+  in an additive blend. The bought flame can come later. `SpaceFlightController.cs:1097`
+
+- **B-570. The Yard Observation Gallery has no windows, and Mars is a lectern with a paragraph.** (Unity, web) The room's
+  text promises ports from floor to ceiling over the crater, with Mars above. Glass is built only for rooms whose id
+  contains `berth_gallery`. The first three details of any room become a console, be it a poster or a planet. **Fix:**
+  The atlas has a feature `window` that no pack uses and no client reads. Give the gallery two, build the glass where
+  they lie, and put stars, cradles and Mars behind it. Details at the glass become labels. The packs that name the
+  version of this one get new versions with it. `StationWorldController.cs:704`, `:797`, `stage3d.ts:2624`, `:2733`,
+  [neighborhood.stickney_yards.json](../../crates/tacsim/content/atlas/neighborhood.stickney_yards.json)
+
+- **B-571. The text of a thing that a player inspects stands there twice.** (Unity, web) The window opens with the
+  pack's text, and the server's answer to `look`, the same words, is added below. **Fix:** Leave out an answer that
+  equals the text already shown. `TacSimHudController.cs` (`AppendModalResponseLine`), `TacsimSceneDeck.svelte:240`
+
+- **B-572. The desks at the two seats of the bridge stand sideways.** (Unity) The front of the console model is its side,
+  and the bridge turns it as if it were its face. The station code corrects for this, the bridge does not. The control
+  consoles of the reactor and the power units in open rooms use the same model. **Fix:** Place all of them with the
+  station's function. `ShipInteriorController.cs:752`, `:1324`, `StationWorldController.cs:1022`, `:3524`
+
+- **B-573. The bridge's tank draws no route that ends on a moon.** (Unity) A captain at Stickney plans a passage to
+  Ceres and sees no line, because the tank knows only bodies without a parent, and Stickney lies on Phobos. **Fix:** Take
+  the place of the parent when a body has none of its own. Then exactly one line shows, from Mars to Ceres.
+  `ShipInteriorController.cs:3114`

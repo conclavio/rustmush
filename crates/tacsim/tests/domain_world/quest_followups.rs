@@ -951,6 +951,17 @@ fn guided_onboarding_chain_booted_world_markers_panel_and_restart() {
     assert!(enroll_out.contains("now the Guide Runner"), "{enroll_out}");
     pump(&mut rig);
 
+    let snap_ready = query_quests(&mut rig);
+    // A step of the tour is recorded with the person who takes it in.
+    assert_eq!(
+        snap_ready["active"][0]["next_step"],
+        "Record this step with Ilse Oduya-Brandt at Registry & Co-op Desk, Ceres Freeport (+quest/check)"
+    );
+    assert_eq!(
+        snap_ready["active"][0]["next_room_entry"],
+        "room.c05_registry"
+    );
+
     // The mark leads to the check, then to the finish, and each does what the mark says.
     for switch in ["check", "finish"] {
         let mark = support::mark_over(&mut rig.tw, actor, ilse).expect("a quest to hand in");

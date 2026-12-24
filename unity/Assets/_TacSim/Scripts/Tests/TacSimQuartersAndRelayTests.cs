@@ -35,17 +35,14 @@ namespace TacSim.Tests
             Assert.IsFalse(state.Snapshot.Billets[1].IsFocused);
             Assert.IsTrue(state.Snapshot.Billets[2].IsProxySeat);
 
-            state.PrepareFreshRelayReceiptsQuery();
             Assert.IsTrue(state.IngestOutput(
                 "Relay board v2: explicit operator grants are noncommercial courtesy.\n" +
                 "Retail tariff v3: Standard 25 / Priority 90 minor credits per 128-byte unit. +relay/outbox; +relay/quote\n" +
-                "Online; your class standard; service Served; ceres-stickney rev 4 window 00:00-24:00\n" +
-                "ceres-stickney Mail standard: queued 120, transmitted 125, arrived 185; 2 units."));
+                "Online; your class standard; service Served; ceres-stickney rev 4 window 00:00-24:00"));
 
             Assert.AreEqual(1, state.Snapshot.RelayLinks.Count);
             Assert.AreEqual("Served", state.Snapshot.RelayLinks[0].ServiceState);
             StringAssert.DoesNotContain("+relay/outbox", state.Snapshot.RelayTariffLine);
-            Assert.AreEqual(1, state.Snapshot.RelayReceipts.Count);
 
             // Command validation & silent query classification
             Assert.AreEqual("+guest add Ilse home=#14", TacSimQuartersAndRelayState.BuildGuestAddCommand("Ilse", "14"));
@@ -60,7 +57,7 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+stations"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+focus"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay"));
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay/receipts"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+relay/receipts"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+home/leave #14"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+guest add Ilse"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+focus Phoenix/helm"));
@@ -83,7 +80,7 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(sent, "+home");
                 CollectionAssert.Contains(sent, "+stations");
                 CollectionAssert.Contains(sent, "+relay");
-                CollectionAssert.Contains(sent, "+relay/receipts");
+                CollectionAssert.DoesNotContain(sent, "+relay/receipts", "the receipts are only read, so they wait for a press");
 
                 hud.SocialModal.IngestMailReadOutput(
                     "Tenancy #14 — Berth Suite 4B (property #3) · active\n  tenants: Nadia\n  guests: Leila\n" +

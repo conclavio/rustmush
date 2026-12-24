@@ -1454,7 +1454,10 @@ fn e7c2_boot_a_book_without_its_pool_quarantines_the_named_endpoint() {
 /// `EconomyModule` + `InventoryModule`, composed in production order.
 fn econ_rig() -> (TestWorld, InventoryFamilies) {
     let world = TestWorld::with_modules(vec![
-        Box::new(mush_economy::EconomyModule::new()),
+        Box::new(
+            mush_economy::EconomyModule::new()
+                .with_vault_uses(vec![std::sync::Arc::new(mush_inventory::GoodsInVault)]),
+        ),
         Box::new(InventoryModule::new()),
     ]);
     let families = world
@@ -1508,6 +1511,96 @@ fn make_vault(world: &mut TestWorld, name: &str, owner: Option<ObjId>) -> Endpoi
     EndpointRef(VaultId(
         number_after(&out, "vault #").unwrap_or_else(|| panic!("vault id: {:?}", rendered(&out))),
     ))
+}
+
+/// **Doc 53c §3.19: goods keep their vault open.** A pool, a pool that is all reserved and a lot
+/// each do, and so do goods whose commit is still on its way; nothing of another vault does. Once
+/// they are gone the vault closes, for its owner as for staff.
+#[test]
+fn cl48_a_vault_with_goods_in_it_does_not_close() {
+    let (mut world, families) = econ_rig();
+    let owner = world.spawn_player("Owner");
+    let close = |world: &mut TestWorld, at: EndpointRef| {
+        let out = world.run(owner, &format!("@vault/close {}", at.vault().0));
+        let open = mush_economy::endpoint_state(world.world(), at.vault())
+            == mush_economy::EndpointState::Live;
+        (rendered(&out).join("\n"), open)
+    };
+    let [pooled, reserved, lots, moving, empty] = ["pooled", "reserved", "lots", "moving", "empty"]
+        .map(|name| make_vault(&mut world, name, Some(owner)));
+
+    seed(world.engine_mut(), &families, pooled, "metals", 10);
+    seed(world.engine_mut(), &families, reserved, "metals", 4);
+    let hold = apply(world.engine_mut(), &families, |txn| {
+        let by = holder(owner, "one");
+        families.reserve(txn, reserved, &commodity("metals"), &by, 4, &now())
+    })
+    .expect("all of it is reserved");
+    seed_lot(world.engine_mut(), &families, LotId(7), lots, "glass", 1, 1);
+    for at in [pooled, reserved, lots] {
+        let (said, open) = close(&mut world, at);
+        assert!(
+            said.contains("Goods still lie in that vault.") && open,
+            "{at}: {said}"
+        );
+    }
+
+    // Goods whose commit is prepared and not installed: the pool still reads as empty.
+    let arriving = {
+        let mut txn = world
+            .engine_mut()
+            .action_transaction(&families.pools)
+            .expect("a transaction");
+        families
+            .credit(&mut txn, moving, &commodity("metals"), 3)
+            .expect("the credit");
+        txn.prepare().expect("prepares").into_parts().1
+    };
+    let (said, open) = close(&mut world, moving);
+    assert!(said.contains("Try again in a moment.") && open, "{said}");
+    world
+        .engine_mut()
+        .install_prepared_action(arriving)
+        .expect("the goods arrive");
+    let (said, open) = close(&mut world, moving);
+    assert!(
+        said.contains("Goods still lie in that vault.") && open,
+        "{said}"
+    );
+
+    // Gone, a pool stays as a record of zero, and the vault closes.
+    apply(world.engine_mut(), &families, |txn| {
+        families.release(txn, reserved, &commodity("metals"), hold, 1)
+    })
+    .expect("released");
+    for (at, held) in [(pooled, 10), (reserved, 4)] {
+        apply(world.engine_mut(), &families, |txn| {
+            families.debit(txn, at, &commodity("metals"), held)
+        })
+        .expect("taken out");
+    }
+    for at in [pooled, reserved, empty] {
+        let (said, open) = close(&mut world, at);
+        assert!(said.contains("closed.") && !open, "{at}: {said}");
+    }
+}
+
+/// What a vault holds that does not read is not nothing.
+#[test]
+fn cl48_a_vault_whose_goods_do_not_read_does_not_close() {
+    let (mut world, families) = econ_rig();
+    let at = make_vault(&mut world, "dark", None);
+    seed(world.engine_mut(), &families, at, "metals", 10);
+    let key = mush_inventory::pool_key(at, &commodity("metals")).expect("the key");
+    apply(world.engine_mut(), &families, |txn| {
+        txn.remove(&families.pools, &key)
+            .map_err(InventoryError::from)
+    })
+    .expect("the pool is lost from under its book");
+    let out = world.run(GOD, &format!("@vault/close {}", at.vault().0));
+    let said = rendered(&out).join("\n");
+    assert!(said.contains(mush_inventory::VAULT_GOODS_UNREAD), "{said}");
+    assert!(mush_economy::endpoint_state(world.world(), at.vault()).is_live());
 }
 
 #[test]

@@ -64,6 +64,18 @@ fn hop(rig: &mut Rig, pilot: ObjId, hull: ObjId, to: &str) {
     crate::in10_pools::settle(rig, 3);
 }
 
+/// What the finance and trade feeds say that a tonne sold into the tank farm's bid pays (doc 53 unit
+/// CL.28a), before the Co-op's share.
+fn net_unit(rig: &Rig) -> Option<i64> {
+    let bid = port_map(&rig.tw, "isidis_port").vendors[&cid("isidis_tank_farm")].bids
+        [&cid("propellant")]
+        .listing;
+    let world = rig.tw.world();
+    let market = world.module_state::<mush_market::MarketStore>()?;
+    let bid = market.listing(mush_market::ListingId(bid))?;
+    mush_market::fees::bid_net_unit(world, bid).map(|net| net.minor())
+}
+
 /// Sell [`QTY`] t of propellant from her hold into the tank farm's bid; the sale's line.
 fn sell(rig: &mut Rig, pilot: ObjId, hold: mush_economy::VaultId, lot: u64) -> String {
     seed_pool(rig, hold, "propellant", QTY, LotId(lot));
@@ -115,6 +127,7 @@ async fn op5_the_import_duty_follows_the_concessions_holder() {
     );
 
     // Under the Freeport: nothing levied.
+    assert_eq!(net_unit(&rig), Some(5_000));
     let before = (
         balance(rig.tw.world(), own_account(&rig, pilot)),
         balance(rig.tw.world(), customs(&rig)),
@@ -144,6 +157,7 @@ async fn op5_the_import_duty_follows_the_concessions_holder() {
     assert!(!held.contains("Usage"), "{held}");
 
     // Under the Republic: 5% of the catalog value, to Republic Customs, out of her proceeds.
+    assert_eq!(net_unit(&rig), Some(4_800));
     let before = (
         balance(rig.tw.world(), own_account(&rig, pilot)),
         balance(rig.tw.world(), customs(&rig)),

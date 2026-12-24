@@ -1,13 +1,13 @@
 //! **Structured port operations, prospecting license, rigs, mining claims,
-//! surveyed salvage, active fields, and player tickets feed** (`port.operations`).
+//! surveyed salvage, active fields, player tickets and character notes feed** (`port.operations`).
 //!
 //! Pull-only panel feed for graphical and TUI clients (Web, Unity URP, SSH TUI),
 //! served exclusively over authenticated `PanelSubscribe` queries so clients can
 //! render prospecting license status, leased and owned terrain vehicles and live
 //! surface telemetry, public block claims/tenure, strictly actor-scoped surveyed
-//! salvage and salvage claims, active tactical fields the actor participates in, and
-//! actor-scoped support/job tickets without regex-scraping `+license`, `+tv`,
-//! `+registry`, `+salvage`, `+field`, or `+jobs`.
+//! salvage and salvage claims, active tactical fields the actor participates in,
+//! actor-scoped support/job tickets and the actor's own notes without regex-scraping
+//! `+license`, `+tv`, `+registry`, `+salvage`, `+field`, `+jobs`, or `+notes`.
 //!
 //! Privacy boundaries enforced unconditionally:
 //! - `SiteRecord.units`, `SiteRecord.objects`, and `SiteRecord.promoted.by` are
@@ -27,7 +27,11 @@
 //! - `active_fields` include ONLY running fields where the actor leads a party now
 //!   (as `+field` asks it), pilots a unit, or is crew aboard an admitted
 //!   carrier. A captive, a passenger or a visitor aboard one gets nothing.
-//! - `tickets` include ONLY those opened by or assigned to the actor.
+//! - `tickets` include ONLY those opened by or assigned to the actor, and so does the thread of the
+//!   one that `ticket_id` names.
+//! - `notes` are the actor's own as `mush_jobs::own_notes` gives them. A staff-only note is in no
+//!   row, no total and no reason, except that staff who have one beside a note of the same name
+//!   are told so, as `+note` tells them.
 //!
 //! Does not end in any auto-subscribed suffix (`.vitals`, `.view`, `.unit`,
 //! `.sheet`, `.roll`, `.chart`, `.map`, `.market`), so existing clients ignore
@@ -36,6 +40,7 @@
 mod active_fields;
 mod claims;
 mod license;
+mod notes;
 mod open_fields;
 mod rigs;
 mod salvage;
@@ -53,6 +58,7 @@ use serde_json::Value;
 use self::active_fields::build_active_fields_json;
 use self::claims::build_claims_json;
 use self::license::build_license_json;
+use self::notes::build_notes_json;
 use self::open_fields::build_open_fields_json;
 use self::rigs::build_rigs_json;
 use self::salvage::build_salvage_json;
@@ -68,14 +74,14 @@ use crate::surface::site_record::{SiteKey, SiteRecord};
 
 /// Pulled panel feed returning live operations state (prospecting license,
 /// terrain vehicles, public mining claims, actor-scoped salvage/custody,
-/// active fields, and actor-scoped tickets).
+/// active fields, actor-scoped tickets and the actor's own notes).
 pub const PORT_OPERATIONS_FEED: &str = "port.operations";
 
 /// Schema version for `port.operations`.
 pub const PORT_OPERATIONS_SCHEMA_VERSION: u32 = 1;
 
 /// The sections a client may ask for by name.
-pub(crate) const SECTIONS: [&str; 7] = [
+pub(crate) const SECTIONS: [&str; 8] = [
     "license",
     "rigs",
     "claims",
@@ -83,6 +89,7 @@ pub(crate) const SECTIONS: [&str; 7] = [
     "open_fields",
     "active_fields",
     "tickets",
+    "notes",
 ];
 
 #[derive(Debug, Default, Deserialize)]
@@ -98,6 +105,8 @@ struct PortOperationsParams {
     include_returned_leases: Option<bool>,
     #[serde(default)]
     include_closed_tickets: Option<bool>,
+    #[serde(default)]
+    ticket_id: Option<u64>,
     #[serde(default)]
     sections: Sections,
 }
@@ -251,8 +260,10 @@ fn build_port_operations_frame(
     frame.section("open_fields", || build_open_fields_json(w, &records));
     frame.section("active_fields", || build_active_fields_json(ctx, w, actor));
     frame.section("tickets", || {
-        build_tickets_json(w, actor, params.include_closed_tickets.unwrap_or(false))
+        let closed = params.include_closed_tickets.unwrap_or(false);
+        build_tickets_json(w, actor, closed, params.ticket_id)
     });
+    frame.section("notes", || build_notes_json(w, actor));
     frame.finish()
 }
 

@@ -71,6 +71,29 @@ fn boot() -> (TestWorld, Probe) {
     (tw, probe)
 }
 
+/// Another module's answer to `@vault/close` (doc 53c §3.19): the vault named "kept" is part of a
+/// thing, so only staff close it, and the one named "full" holds goods, so nobody does.
+#[derive(Debug)]
+struct Goods;
+
+impl mush_economy::VaultUse for Goods {
+    fn module(&self) -> &'static str {
+        "probe"
+    }
+    fn in_use(
+        &self,
+        _read: &mush_core::HookReadContext<'_>,
+        vault: &mush_economy::Vault,
+        staff: bool,
+    ) -> Option<String> {
+        match vault.name.as_str() {
+            "full" => Some("Goods still lie in it.".to_owned()),
+            "kept" if !staff => Some("It is part of a ship.".to_owned()),
+            _ => None,
+        }
+    }
+}
+
 fn store(tw: &TestWorld) -> &EconomyStore {
     tw.world()
         .module_state::<EconomyStore>()
@@ -1661,6 +1684,113 @@ fn a_scope_retires_only_after_the_economy_lets_go_of_it() {
         GOD,
         &format!("@econ/mint {}={} 10", d.faucet, d.ops_acct),
     );
+}
+
+/// **Doc 53c §3.19: `@vault/close` asks the modules that know what else is in a vault.** The
+/// economy sees objects alone, so a vault full of goods looked empty: its owner closed it, and
+/// then nothing in it could be moved.
+#[test]
+fn cl48_a_vault_closes_only_when_nothing_is_in_it_and_nothing_needs_it() {
+    use mush_economy::VaultStatus;
+
+    let probe = Probe::default();
+    let mut tw = TestWorld::with_modules(vec![
+        Box::new(
+            mush_economy::EconomyModule::with_custody(vec![])
+                .with_vault_uses(vec![Arc::new(Goods)]),
+        ),
+        Box::new(ProbeMod(probe)),
+    ]);
+    let pat = tw.spawn_player("Pat");
+    let sam = tw.spawn_player("Sam");
+    let vault = |tw: &mut TestWorld, name: &str| -> (ObjId, VaultId) {
+        let chest = thing(tw, name);
+        ok(
+            tw,
+            GOD,
+            &format!(
+                "@vault/create {name}=container:#{} owner=#{}",
+                chest.0, pat.0
+            ),
+        );
+        let id = snap(tw).vaults().last().expect("the vault").id;
+        (chest, id)
+    };
+    let status = |tw: &TestWorld, id: VaultId| snap(tw).vault(id).expect("the vault").status;
+
+    let (_, full) = vault(&mut tw, "full");
+    for who in [pat, GOD] {
+        let said = err(&mut tw, who, &format!("@vault/close {full}"));
+        assert!(said.contains("Goods still lie in it."), "{said}");
+    }
+    assert_eq!(status(&tw, full), VaultStatus::Active);
+
+    // Part of a thing: staff alone, empty as it is.
+    let (_, kept) = vault(&mut tw, "kept");
+    let said = err(&mut tw, pat, &format!("@vault/close {kept}"));
+    assert!(said.contains("It is part of a ship."), "{said}");
+    assert_eq!(status(&tw, kept), VaultStatus::Active);
+    ok(&mut tw, GOD, &format!("@vault/close {kept}"));
+    assert_eq!(status(&tw, kept), VaultStatus::Closed);
+
+    // An ordinary one: an object in it keeps it open and the refusal says what to do; empty, its
+    // owner closes it. Nobody else hears that it is there.
+    let (chest, plain) = vault(&mut tw, "plain");
+    let crate_ = thing(&mut tw, "crate");
+    tw.world_mut()
+        .move_to(crate_, chest)
+        .expect("into the chest");
+    let said = err(&mut tw, pat, &format!("@vault/close {plain}"));
+    assert!(said.contains("@vault/withdraw"), "{said}");
+    tw.world_mut().move_to(crate_, LIMBO).expect("out again");
+    for hidden in [plain, full, kept] {
+        let said = err(&mut tw, sam, &format!("@vault/close {hidden}"));
+        assert!(said.contains("No such vault."), "{said}");
+    }
+    ok(&mut tw, pat, &format!("@vault/close {plain}"));
+    assert_eq!(status(&tw, plain), VaultStatus::Closed);
+}
+
+/// **Doc 53c §3.19: the same blindness in `@destroy`.** The gate cannot see goods, so it took a
+/// frozen vault for an empty one, and it never asked whether a person owns a vault. A vault that is
+/// not closed now keeps both its container and its owner, and `@vault/close` is the way past it.
+#[test]
+fn cl48_a_vault_that_is_not_closed_keeps_its_container_and_its_owner() {
+    let (mut tw, _p) = boot();
+    let pat = tw.spawn_player("Pat");
+    let chest = thing(&mut tw, "chest");
+    ok(
+        &mut tw,
+        GOD,
+        &format!(
+            "@vault/create chest=container:#{} owner=#{}",
+            chest.0, pat.0
+        ),
+    );
+    let id = snap(&tw).vaults().last().expect("the vault").id;
+    let gone = |tw: &TestWorld, what: ObjId| {
+        tw.world()
+            .get(what)
+            .is_none_or(|o| o.flags.contains(mush_core::Flags::GOING))
+    };
+
+    ok(&mut tw, GOD, &format!("@vault/freeze {id}"));
+    let said = err(&mut tw, GOD, &format!("@destroy #{}", chest.0));
+    assert!(
+        said.contains(&format!("backs frozen vault #{id}")),
+        "{said}"
+    );
+    let said = err(&mut tw, GOD, &format!("@destroy #{}", pat.0));
+    assert!(
+        said.contains(&format!("vaults not closed: #{id}")),
+        "{said}"
+    );
+    assert!(!gone(&tw, chest) && !gone(&tw, pat));
+
+    ok(&mut tw, GOD, &format!("@vault/close {id}"));
+    ok(&mut tw, GOD, &format!("@destroy #{}", chest.0));
+    ok(&mut tw, GOD, &format!("@destroy #{}", pat.0));
+    assert!(gone(&tw, chest) && gone(&tw, pat));
 }
 
 #[test]

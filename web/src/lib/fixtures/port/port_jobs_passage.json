@@ -1,0 +1,130 @@
+{
+  "aboard_docked_port_name": null,
+  "board": {
+    "more_posted": false,
+    "port": "stickney_port",
+    "port_name": "Stickney Yards",
+    "record_unreadable": false,
+    "rows": [
+      {
+        "bond_minor": null,
+        "bond_text": null,
+        "can_take": false,
+        "is_negotiable": true,
+        "job": "#801",
+        "kind": "passage",
+        "passage": {
+          "to": {
+            "port": "ceres_port",
+            "port_name": "Ceres Freeport",
+            "venue": "ceres"
+          },
+          "traveler": {
+            "id": "#801",
+            "name": "Leila Mensah-Kovács"
+          }
+        },
+        "pay_minor": 30000,
+        "pay_text": "300.00cr",
+        "poster": {
+          "id": "#801",
+          "kind": "object",
+          "name": "Leila Mensah-Kovács"
+        },
+        "side": "wanted",
+        "subject": "carry Leila Mensah-Kovács to Ceres Freeport",
+        "take_blocked_text": "No passenger service is available here.",
+        "term": {
+          "kind": "on_performance"
+        }
+      }
+    ],
+    "total": 1,
+    "truncated": false,
+    "venue": "stickney"
+  },
+  "crew": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "crew_for_hire": {
+    "record_unreadable": false,
+    "rows": [],
+    "total": 0,
+    "truncated": false
+  },
+  "enabled": true,
+  "now_ic": 416,
+  "now_utc": 416,
+  "params": {
+    "sections": [
+      "board",
+      "work",
+      "crew_for_hire",
+      "crew"
+    ],
+    "venue": "stickney"
+  },
+  "port": "ceres_port",
+  "port_name": "Ceres Freeport",
+  "schema": {
+    "id": "port.jobs",
+    "version": 1
+  },
+  "venue": "ceres",
+  "work": {
+    "record_unreadable": false,
+    "rows": [
+      {
+        "bond_minor": 30000,
+        "bond_text": "300.00cr",
+        "can_deliver": false,
+        "can_withdraw": false,
+        "deadline_ic": 2419574,
+        "deliver_blocked_text": "Your hull is not docked at Stickney Yards, the haul's destination.",
+        "haul": {
+          "from": {
+            "port": "ceres_port",
+            "port_name": "Ceres Freeport",
+            "venue": "ceres"
+          },
+          "good": "metals",
+          "good_label": "metal concentrate",
+          "mass_kg": 6000,
+          "pay_per_tonne_minor": 8333,
+          "qty": 6,
+          "to": {
+            "port": "stickney_port",
+            "port_name": "Stickney Yards",
+            "venue": "stickney"
+          },
+          "volume_l": 2400
+        },
+        "job": "1",
+        "kind": "haul",
+        "pay_minor": 50000,
+        "pay_text": "500.00cr",
+        "poster": {
+          "id": "#832",
+          "kind": "object",
+          "name": "Shipper"
+        },
+        "roles": [
+          "taker"
+        ],
+        "stage": "aboard",
+        "stage_text": "aboard, held for the job",
+        "taker": {
+          "id": "#838",
+          "kind": "object",
+          "name": "Hauler"
+        },
+        "withdraw_blocked_text": "Only the shipper withdraws a haul, and only before it is taken."
+      }
+    ],
+    "total": 1,
+    "truncated": false
+  }
+}

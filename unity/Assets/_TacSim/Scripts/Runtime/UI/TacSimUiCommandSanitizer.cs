@@ -68,22 +68,13 @@ namespace TacSim.UI
                 case "+sortie/contract":
                 case "+coop/statement":
                 case "+locker":
-                case "@facility/list":
                 case "+factions":
                 case "+faction":
                 case "+standing":
-                case "+clocks":
                 case "+territory":
                 case "+operation":
-                case "+chronicle":
-                case "+chronicle/archive":
-                case "+hull/box":
                 case "+notes":
                 case "+stations":
-                case "+relay/outbox":
-                case "+relay/purchases":
-                case "+relay/receipts":
-                case "+record":
                 case "+enduser":
                 case "+enduser/show":
                 case "+jobs":
@@ -92,11 +83,7 @@ namespace TacSim.UI
                 case "+seat/list":
                 case "+crewcall/list":
                 case "+timestop/who":
-                case "+recap":
-                case "+recap/archive":
                 case "+intel":
-                case "+npc/relationship":
-                case "+npc/lore":
                 case "+muster":
                 case "+build/status":
                 case "+build/show":
@@ -116,33 +103,13 @@ namespace TacSim.UI
                 case "@vault/show":
                 case "@unitgrant/list":
                 case "@unitgrant/check":
-                case "@facility/show":
-                case "@wo/list":
-                case "@wo/show":
-                case "@wo/quote":
-                case "@deposit/list":
-                case "@deposit/show":
-                case "@claim/show":
-                case "@license/show":
-                case "@license":
                 case "@salvage/status":
                 case "@inv/show":
                 case "@inv/reservations":
                 case "+ship/captives":
-                case "@corridor/show":
-                case "@corridor/rules":
-                case "@corridor/domain":
                 case "+minds":
                 case "+minds/next":
                 case "+minds/holdings":
-                case "+sortie/plans":
-                case "+sortie/invitations":
-                case "+sortie/plan":
-                case "+sortie/active":
-                case "+sortie/preflight":
-                case "+sortie/operation":
-                case "+sortie/history":
-                case "+sortie/command-grants":
                 case "@station/show":
                 case "@journey":
                 case "@journey/show":
@@ -150,16 +117,12 @@ namespace TacSim.UI
                 case "@mind/list":
                 case "@mind/info":
                 case "@mind/check":
-                case "@mind/doctrine":
                 case "@mind/proves":
                 case "@mind/proving":
                 case "@mind/report":
-                case "@recovery/status":
                 case "+contacts":
                 case "+contact":
                 case "@prop/envelopes":
-                case "@formation/list":
-                case "@formation/show":
                 case "@op/list":
                 case "@op/show":
                 case "@op/brief":
@@ -197,11 +160,6 @@ namespace TacSim.UI
                 case "+tv/3":
                 case "+tv/4":
                     return string.Equals(rest, "posture", StringComparison.OrdinalIgnoreCase);
-                case "@tacsim/time":
-                    return string.Equals(rest, "show", StringComparison.OrdinalIgnoreCase);
-                case "@tacsim/pack":
-                    return string.Equals(rest, "list", StringComparison.OrdinalIgnoreCase) ||
-                           rest.StartsWith("show ", StringComparison.OrdinalIgnoreCase);
                 default:
                     return false;
             }

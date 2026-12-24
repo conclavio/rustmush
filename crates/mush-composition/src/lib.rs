@@ -390,7 +390,9 @@ fn compose_server_modules<E>(
             }))
             // Doc 48 cut EX.1a (Q-48-50): a personal listing or bid is its poster's standing
             // acceptance; the market's one implementor checks it against each contract.
-            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance));
+            .with_standing_acceptance(Arc::new(mush_market::ListingAcceptance))
+            // Doc 53c §3.19: a vault with goods in it, or one that a thing needs, stays open.
+            .with_vault_uses(tacsim::port::vault_use::vault_uses(tacsim_delegate));
             let module = configure_economy(module)?;
             match launch {
                 Some(launch) => launch.configure_economy(module),
@@ -522,6 +524,8 @@ impl PortMarketSeamsExt for mush_market::MarketModule {
                 // Doc 48 cut EX.4: a port's authority operates its venue's fees.
                 .with_venue_fees(Arc::new(tacsim::port::berth::PortFees))
                 .with_service_board(Arc::new(tacsim::port::jobs::PortJobs))
+                // Doc 53 unit CL.28a: a player's own listings and orders are told of.
+                .with_watch(Arc::new(tacsim::port_finance_feed::FinanceWatch))
         } else {
             self
         }
@@ -584,17 +588,12 @@ impl mush_economy::DisputeGuard for ServerDisputeGuard {
     }
 }
 
+/// Tacsim's own list with housing's observer in the second place. They hear in this order, so housing
+/// hears before those that send a notice.
 fn econ_observers() -> Vec<Arc<dyn mush_economy::EconomyObserver>> {
-    vec![
-        Arc::new(self::econ_canon::CanonEvidenceBridge),
-        Arc::new(mush_housing::HousingEconomyObserver),
-        Arc::new(self::econ_inbox::OrgInbox),
-        Arc::new(self::econ_alerts::StaffAlerts::default()),
-        Arc::new(mush_market::MarketObserver),
-        Arc::new(tacsim::port::coop::CoopObserver),
-        // Doc 48 cut EX.2: a sold hull's hold goes with her.
-        Arc::new(tacsim::port::hull_sale::HullSaleObserver),
-    ]
+    let mut observers = tacsim::composition::domain_econ_observers();
+    observers.insert(1, Arc::new(mush_housing::HousingEconomyObserver));
+    observers
 }
 
 #[must_use]
@@ -662,4 +661,26 @@ pub fn npc_module_with(
             )
             .with_wake_majors(npc.wake_majors),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **Whoever hears of the economy in tacsim's own world hears of it on the server** (doc 53 unit
+    /// CL.25). The server had a list of its own, so a captain was told of a fare in every test and
+    /// never by mushd.
+    #[test]
+    fn the_server_has_every_observer_of_the_economy_that_tacsim_has() {
+        let names = |observers: Vec<Arc<dyn mush_economy::EconomyObserver>>| -> Vec<String> {
+            observers.iter().map(|one| format!("{one:?}")).collect()
+        };
+        let mut server = names(econ_observers());
+        assert!(
+            server.iter().any(|name| name == "FareObserver"),
+            "{server:?}"
+        );
+        server.retain(|name| name != "HousingEconomyObserver");
+        assert_eq!(server, names(tacsim::composition::domain_econ_observers()));
+    }
 }

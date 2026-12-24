@@ -6,7 +6,7 @@ import { emptyCatalog } from "$lib/content/store";
 import { auditLookUnitBinding, parseUnitLook, validateUnitLook } from "$lib/content/look-editor";
 
 describe("LookStudio unit-section cross-check and 1-click legend sync", () => {
-  it("flags orphan tank sections and missing weapon badges on a ship look, then syncs to 100% in one click", async () => {
+  it("flags orphan tank sections and missing weapon badges on a ship look, then syncs to 100% once the author accepts", async () => {
     const catalog = emptyCatalog();
     catalog.units = [
       {
@@ -68,6 +68,8 @@ describe("LookStudio unit-section cross-check and 1-click legend sync", () => {
     expect(auditBox.textContent).toContain("MISSING_WEAPON_SHORT_LABEL");
 
     await fireEvent.click(screen.getByRole("button", { name: /Sync Doll & Weapons to Unit/i }));
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("heal-accept-btn"));
     expect(onChange).toHaveBeenCalledTimes(1);
 
     const parsedAfter = parseUnitLook(latestDoc as never);

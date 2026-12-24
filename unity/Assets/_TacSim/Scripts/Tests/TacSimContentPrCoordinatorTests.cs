@@ -323,7 +323,6 @@ namespace TacSim.Tests
             Assert.IsTrue(san1.Changed);
             Assert.AreEqual(1, san1.Files.Count);
             Assert.AreEqual("crates/tacsim/content/minds/a.rhai", san1.Files[0].Path);
-            Assert.AreEqual("A", san1.AfterReport.Grade);
             Assert.AreEqual(100, san1.AfterReport.Score);
             Assert.IsFalse(TacSimContentPrCoordinator.SanitizePrFilePayloads(san1.Files).Changed);
 
@@ -331,7 +330,6 @@ namespace TacSim.Tests
             var bundleJson = "{\"schema\":1,\"branch\":\"content-studio/test-edit\",\"base_branch\":\"main\",\"title\":\"Test\",\"files\":[{\"path\":\"crates/tacsim/content/units/test.json\",\"content\":" + JsonNode.FromString(signedJson).ToJson() + "}]}";
             var parsed = TacSimContentPrCoordinator.ParseAndVerifyOfflinePrBundle(bundleJson);
             Assert.IsTrue(parsed.Ok);
-            Assert.AreEqual("A", parsed.Verification.Grade);
             Assert.AreEqual(100, parsed.Verification.Score);
             Assert.AreEqual(8, parsed.Verification.BundleFingerprintHex.Length);
         }

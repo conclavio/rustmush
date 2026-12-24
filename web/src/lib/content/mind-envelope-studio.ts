@@ -981,7 +981,6 @@ export function auditDoctrineTriad(
 // =========================================================================
 
 export type MindSuiteKind = "mind_script" | "mind_envelope" | "mind_manifest" | "unknown";
-export type MindSuiteReadinessGrade = "A" | "B" | "C" | "D" | "F";
 
 export interface MindSuiteReadinessFinding {
   severity: "error" | "warning";
@@ -1010,7 +1009,6 @@ export interface MindSuiteReadinessReport {
   autoFixableCount: number;
   manualActionCount: number;
   readinessScore: number;
-  grade: MindSuiteReadinessGrade;
   readyForRelease: boolean;
   findings: MindSuiteReadinessFinding[];
 }
@@ -1024,14 +1022,6 @@ export interface MindSuiteHealResult {
 }
 
 const VALID_MIND_CLASSES = ["0", "I", "II", "III"] as const;
-
-function mindSuiteGrade(score: number): MindSuiteReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 75) return "B";
-  if (score >= 60) return "C";
-  if (score >= 40) return "D";
-  return "F";
-}
 
 function classOpsCap(declaredClass: string): number {
   if (declaredClass === "III") return 4500;
@@ -1381,7 +1371,6 @@ export function analyzeMindSuiteReadiness(
   const autoFixableCount = findings.filter((f) => f.autoFixable).length;
   const manualActionCount = findings.length - autoFixableCount;
   const readinessScore = Math.max(0, Math.min(100, 100 - penalty));
-  const grade = mindSuiteGrade(readinessScore);
   const readyForRelease = totalErrors === 0 && readinessScore >= 85;
 
   return {
@@ -1397,7 +1386,6 @@ export function analyzeMindSuiteReadiness(
     autoFixableCount,
     manualActionCount,
     readinessScore,
-    grade,
     readyForRelease,
     findings,
   };
@@ -1480,7 +1468,6 @@ export interface MindDoctrineFleetRow {
   triadComplete: boolean;
   presetCount: number;
   readinessScore: number;
-  readinessGrade: MindSuiteReadinessGrade;
   errorCount: number;
   warningCount: number;
   readyForFleet: boolean;
@@ -1513,7 +1500,6 @@ export interface MindDoctrineFleetMatrixReport {
   errorCount: number;
   warningCount: number;
   fleetScore: number;
-  grade: MindSuiteReadinessGrade;
   classCoverage: MindFleetClassCoverageRow[];
   rows: MindDoctrineFleetRow[];
   findings: MindFleetFinding[];
@@ -1529,14 +1515,6 @@ function cmpOrdinalMind(a: string, b: string): number {
 
 function roundIntAwayMind(val: number): number {
   return val >= 0 ? Math.floor(val + 0.5) : -Math.floor(-val + 0.5);
-}
-
-function mindFleetGrade(score: number): MindSuiteReadinessGrade {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 /**
@@ -1612,7 +1590,6 @@ export function auditMindDoctrineFleetMatrix(
         ? man.profiles.length
         : 0;
     const readinessScore = readiness ? readiness.readinessScore : 0;
-    const readinessGrade: MindSuiteReadinessGrade = readiness ? readiness.grade : "F";
     const readinessErrors = readiness ? readiness.totalErrors : 1;
     const readinessWarnings = readiness ? readiness.totalWarnings : 0;
 
@@ -1705,7 +1682,6 @@ export function auditMindDoctrineFleetMatrix(
       triadComplete,
       presetCount,
       readinessScore,
-      readinessGrade,
       errorCount: readinessErrors,
       warningCount: readinessWarnings,
       readyForFleet,
@@ -1795,7 +1771,6 @@ export function auditMindDoctrineFleetMatrix(
     rows.length === 0
       ? 0
       : Math.max(0, Math.min(100, 100 - errorCount * 18 - warningCount * 6));
-  const grade = mindFleetGrade(fleetScore);
 
   const summary = `Mind fleet advice score ${fleetScore}% · ${rows.length} doctrine(s) · ${abiAlignedCount}/${rows.length} ABI OK · ${completeTriadCount}/${rows.length} full triad · ${coveredClassCount}/3 classes · avg ${avgReadinessScore}% · ${errorCount}e/${warningCount}w`;
 
@@ -1804,7 +1779,7 @@ export function auditMindDoctrineFleetMatrix(
     "",
     `- **Advice score:** ${fleetScore}% — ${errorCount} error(s), ${warningCount} warning(s)`,
     `- **Canonical ABI:** \`${CANONICAL_MIND_ABI}\` (${abiAlignedCount}/${rows.length} aligned, ${abiDriftedCount} drifted)`,
-    `- **Triads & Readiness:** ${completeTriadCount}/${rows.length} complete triad(s) · ${readyDoctrineCount}/${rows.length} fleet-ready · avg readiness ${avgReadinessScore}%`,
+    `- **Triads & Readiness:** ${completeTriadCount}/${rows.length} complete triad(s) · ${readyDoctrineCount}/${rows.length} clear · avg readiness ${avgReadinessScore}%`,
     `- **Core Class Coverage:** ${coveredClassCount}/3${missingClasses.length > 0 ? ` (missing: Class ${missingClasses.join(", Class ")})` : " (Class I, II, III covered)"}`,
     "",
     "### Core Class Tier Coverage",
@@ -1854,7 +1829,6 @@ export function auditMindDoctrineFleetMatrix(
     errorCount,
     warningCount,
     fleetScore,
-    grade,
     classCoverage,
     rows,
     findings,

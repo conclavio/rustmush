@@ -475,7 +475,6 @@ namespace TacSim.UI
             public int InvertedLinkCount;
             public int HoldOutlierCount;
             public int ValueChainScore = 100;
-            public string ValueChainGrade = "A";
         }
 
         private sealed class ParsedValueGood
@@ -668,7 +667,6 @@ namespace TacSim.UI
 
             int penalty = rep.InvertedLinkCount * 25 + rep.UnderBreakEvenCount * 15 + rep.HoldOutlierCount * 12;
             rep.ValueChainScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            rep.ValueChainGrade = rep.ValueChainScore >= 90 ? "A" : rep.ValueChainScore >= 75 ? "B" : rep.ValueChainScore >= 60 ? "C" : rep.ValueChainScore >= 40 ? "D" : "F";
             return rep;
         }
 
@@ -705,18 +703,8 @@ namespace TacSim.UI
             public int AutoFixableCount;
             public int ManualActionCount;
             public int ReadinessScore;
-            public string Grade = "F";
             public bool ReadyForRelease;
             public readonly List<StudioGoodsCatalogReadinessFinding> Findings = new List<StudioGoodsCatalogReadinessFinding>();
-        }
-
-        private static string ComputeGoodsReadinessGrade(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static StudioGoodsCatalogReadinessReport AnalyzeCatalogReadiness(JsonNode doc)
@@ -826,7 +814,6 @@ namespace TacSim.UI
             res.AutoFixableCount = autoCount;
             res.ManualActionCount = res.Findings.Count - autoCount;
             res.ReadinessScore = Math.Max(0, Math.Min(100, 100 - penalty));
-            res.Grade = ComputeGoodsReadinessGrade(res.ReadinessScore);
             res.ReadyForRelease = errs == 0 && res.ReadinessScore >= 85;
             return res;
         }
@@ -875,7 +862,6 @@ namespace TacSim.UI
             public int MedianCrPerTonne;
             public double PriceSpreadRatio;
             public int DiversityScore;
-            public string DiversityGrade = "F";
             public readonly List<StudioGoodsStowageBenchmarkRow> StowageRows = new List<StudioGoodsStowageBenchmarkRow>();
             public readonly List<StudioGoodsDensityEntryMetric> Entries = new List<StudioGoodsDensityEntryMetric>();
             public string Summary = string.Empty;
@@ -1062,11 +1048,10 @@ namespace TacSim.UI
                 int stowPts = Math.Min(20, rep.StowageRows.Count * 5);
                 rep.DiversityScore = Math.Max(0, Math.Min(100, tierPts + axisPts + stowPts));
             }
-            rep.DiversityGrade = ComputeGoodsReadinessGrade(rep.DiversityScore);
 
             rep.Summary = rep.TotalBenchmarkedGoods == 0
                 ? "No valid priced commodities to benchmark."
-                : $"Economy Density {rep.DiversityGrade} ({rep.DiversityScore}%): {rep.TotalBenchmarkedGoods} goods · Tiers {rep.TiersCoveredCount}/4 ({rep.StapleCount} staple / {rep.IndustrialCount} ind / {rep.SpecialtyCount} spec / {rep.LuxuryHighCount} high) · Axis {rep.MassLimitedCount}M/{rep.VolumeLimitedCount}V · Spread {rep.PriceSpreadRatio.ToString("0.00", CultureInfo.InvariantCulture)}x";
+                : $"Economy Density: advice score {rep.DiversityScore}% · {rep.TotalBenchmarkedGoods} goods · Tiers {rep.TiersCoveredCount}/4 ({rep.StapleCount} staple / {rep.IndustrialCount} ind / {rep.SpecialtyCount} spec / {rep.LuxuryHighCount} high) · Axis {rep.MassLimitedCount}M/{rep.VolumeLimitedCount}V · Spread {rep.PriceSpreadRatio.ToString("0.00", CultureInfo.InvariantCulture)}x";
 
             var sb = new StringBuilder();
             sb.Append("### Goods Economy Value-Density & Stowage Benchmark\n\n");

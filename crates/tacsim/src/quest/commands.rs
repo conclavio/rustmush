@@ -9,7 +9,7 @@ use mush_core::{
 use serde_json::{Value, json};
 
 use super::{
-    QuestReads, available, close, definitions, detail,
+    QuestReads, available, check_place, checked_with_person, close, definitions, detail,
     model::{
         self, CheckEvidence, ClosureKind, Objective, Prerequisite, QuestDef, QuestKey, QuestRecord,
         Stamp,
@@ -422,7 +422,7 @@ fn only_checks_left(ctx: &impl QuestReads, npc: ObjId, row: &QuestRecord) -> boo
             .get(row.checks.len()..)
             .is_some_and(|left| {
                 left.iter().all(|checkpoint| {
-                    !bound_to_its_room(&checkpoint.objective)
+                    !checkpoint.objective.in_person()
                         && super::evidence::capture(ctx, row, checkpoint).is_ok()
                 })
             })
@@ -566,10 +566,24 @@ fn journal(ctx: &Ctx<'_>, row: &QuestRecord) -> String {
         );
     }
     let progress = match row.definition.checkpoints.get(row.checks.len()) {
-        Some(c) => format!(
-            "{} — {giver}\nNext: {}. {}\nAt that location: +quest/check #{}={}",
-            row.definition.title, c.title, c.instructions, row.npc.0, row.definition.key
-        ),
+        Some(first) => {
+            let record = super::panel::next_objective(ctx, row).map_or_else(
+                || "Record this step".to_owned(),
+                |to_do| {
+                    format!(
+                        "{}. {}\nRecord what you have done",
+                        to_do.title, to_do.instructions
+                    )
+                },
+            );
+            format!(
+                "{} — {giver}\nNext: {record} {}: +quest/check #{}={}",
+                row.definition.title,
+                check_place(ctx.w, row, first),
+                row.npc.0,
+                row.definition.key
+            )
+        }
         None => format!(
             "{} — objectives recorded. Speak with {turn_in_name} and use +quest/finish #{}={} to complete.",
             row.definition.title, turn_in_id.0, row.definition.key
@@ -716,14 +730,6 @@ fn accept(
     ))
 }
 
-/// A step that is done by being in its room, so no giver elsewhere can record it.
-fn bound_to_its_room(objective: &Objective) -> bool {
-    matches!(
-        objective,
-        Objective::Observation | Objective::Passenger { .. } | Objective::Contact { .. }
-    )
-}
-
 /// **What `+quest/check` records of `row` now.**
 ///
 /// # Errors
@@ -741,13 +747,14 @@ fn check_gate(ctx: &impl QuestReads, row: &QuestRecord) -> Result<CheckEvidence,
     )?;
     let at_checkpoint = w.get(row.actor).and_then(|p| p.location) == Some(checkpoint.room)
         && ctx.perceives(row.actor, checkpoint.room);
-    let guided_remote_ok = row.definition.is_guided()
-        && !bound_to_its_room(&checkpoint.objective)
+    let guided_remote_ok = checked_with_person(row, checkpoint)
         && (close(ctx, row.actor, row.turn_in_npc()) || close(ctx, row.actor, row.npc));
     if !at_checkpoint && !guided_remote_ok {
         return Err(format!(
-            "Go to {} first. {}",
-            checkpoint.title, checkpoint.instructions
+            "\"{}\" is recorded {}. {}",
+            checkpoint.title,
+            check_place(w, row, checkpoint),
+            checkpoint.instructions
         ));
     }
     if checkpoint.objective != Objective::Observation {

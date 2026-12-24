@@ -255,7 +255,7 @@
         {:else if qm.marker === "available"}
           <span class="qrole">Offer</span>
         {:else if qm.marker === "passenger"}
-          <span class="qrole">Passage</span>
+          <span class="qrole">Ask for a fare</span>
         {:else if qm.marker === "crew_hire"}
           <span class="qrole">Crew</span>
         {/if}

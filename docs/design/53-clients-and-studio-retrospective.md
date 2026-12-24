@@ -916,12 +916,20 @@ section it does not know. So Heal All leaves these four out.
 A web test runs every healer that a button calls over every shipped file
 (`web/src/lib/content/healers.test.ts`), and over a list of legal but unusual values and misspelled names. Heal
 All finds no change, and no single heal does, but for the pin sync, which moves a pin of one old version.
-The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button leave
-an empty or a short description to the author. They cut a text that is over the server's limit, and they put a
-stock word in place of a banned one, which the server only warns of. The full heal also drops a blank detail
-keyword. A room that it adds has stock text: the first of a station with no rooms, or a port room that is missing.
-Some of the audits show no letter, those of stations and the wizard previews among them. Those of units,
-hulls, sensors, guns, fits, mounts, goods and hardware still do.
+The two station buttons that wrote room prose are withdrawn. The full station heal and the prose button cut a
+text that is over the server's limit. An empty or a short description and a banned word, which the server only
+warns of, are left to the author. The full heal also drops a blank detail keyword. No repair adds a room. The
+studio says when a station has no room, and the author adds one with Add Room. A room that the port names and the
+station lacks has its own button, which adds it under the id that the port names. The full heal still puts a stock value where the server refuses what is written: the kind, access, floor
+or size of a room, the names of an exit that has none, and the room of a counter whose room is gone.
+Each repair of one pack in a panel of the web shows its changes first, and the author accepts them. So do the
+buttons that act on the advice of an audit, such as those that balance an arena, tune a unit or link a bypass
+corridor. In Unity a repair button lists its changes before a press applies them. Five buttons for the whole
+workspace still apply at once, and so do the tools that draw or size something.
+[Doc 34](34-content-studio.md) names them.
+No score of the studio shows a letter or says that content is ready, on either client. A panel, a summary and a
+copied report give a percentage and counts. A test on each client searches the sources of the studio for a letter
+and for a "ready" (`browser-score-advice.test.ts`, `TacSimBrowserScoreAdviceTests.cs`).
 
 **The wizards.** Twelve wizards build a new draft, and clone and batch tools copy or change many. A Rust
 test loads the output of some of them (`content_studio.rs:6454`), offline.
@@ -1793,7 +1801,7 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 | **CL.5** | Rules text goes home | `docs/help/`; then `economy.ts`, `TacsimPortModals.svelte`, `TacSimEconomyParsers.cs`, `TacSimEconomyPanels.cs` | Q-53-3, Q-53-4; CL.2 | Every card has a row in the sorting list. No builder ignores all its arguments. A help link opens the right page on both clients |
 | **CL.6** | Generated reference data, and golden files that Rust reads | a new Rust test and JSON file; the tables in `economy.ts`, `trade.ts` and `TacSimEconomyParsers.cs` | Q-53-5; CL.5 | Changing a goods row fails CI until the file is written again |
 | **CL.7** | Server figures for passages, and a plan filed whole | `client_sync.rs`; `port/chart_panel.rs`; `port/orders.rs`; the planners | Q-53-1, Q-53-8; CL.5 | The clients hold no route table. The preflight agrees with the departure check for every destination. The autopilot returns |
-| **CL.8** | One space cockpit frame, with mode, orders and combat rows | `crates/tacsim/src/space/commands.rs`, `bubble.rs`, `tick.rs`; the three clients' space files | Q-53-1, Q-53-15, Q-53-16; CL.2 | One typed struct fills all five modes. No client offers an order the list refuses. No client reads a sentence to learn state |
+| **CL.8** | One space cockpit frame, with mode, orders and combat rows | `crates/tacsim/src/space/commands.rs`, `bubble.rs`, `tick.rs`; the three clients' space files | Q-53-1, Q-53-15, Q-53-16; CL.2 | One typed struct fills all five modes. No client offers an order the list refuses. No client reads a sentence to learn state. **Built 2026-12-23 (CL.8a):** the one struct, with `mode`, the reader's own station, the guidance mode, the autopilot, the tow and the clamp. `adrift`, for a wreck, is a sixth mode. The keys are in [08-panel-feeds.md](../interface/08-panel-feeds.md#the-bridge-in-spacecockpit). **Built 2026-12-23 (CL.8b):** in an encounter the server steers `intercept` and `match` against the lock ([guidance.rs](../../crates/tacsim/src/space/guidance.rs)), the frame says whether each may be ordered now and why not, and `+helm/thrust` and `+helm/burn` take ahead, astern, port, starboard, up and down, relative to the ship. **Left:** the list of orders and the combat rows, so the space log and its sounds still read sentences. Until the list comes, some controls still send an order that the player's station does not control, and the server refuses it: in the web the small map, the mining desk, the docking controls and the keys of the picture outside the scene deck; in Unity the fire keys, the rows of contacts and the target card |
 | **CL.9** | Desk queries | a query for each desk in the order of Q-53-2; the matching tabs | Q-53-2, Q-53-9; CL.7 | Opening a moved tab sends no command and does not touch idle time. Its parsers are gone |
 | **CL.10** | Author tags and typed offers | `crates/mush-proto/src/text.rs`; the modules that print player text; the chip code | Q-53-6; CL.0 | A check fails when a listed module prints player text without the tag. The three fences are gone |
 | **CL.11** | One confirm rule and one key table | the act list on the server; one helper for each client; `docs/help/tui.md`, `cockpit.md`, `space.md` | Q-53-7, Q-53-14; CL.2 | Every spending or ending act goes through the helper. A bound key missing from the help fails a test |

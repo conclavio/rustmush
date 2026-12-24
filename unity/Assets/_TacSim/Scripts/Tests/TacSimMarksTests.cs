@@ -81,7 +81,7 @@ namespace TacSim.Tests
 
                 var hire = marks.First(m => m.Marker == "crew_hire");
                 var traveler = marks.First(m => m.Marker == "passenger");
-                foreach (var (mark, label) in new[] { (hire, "Crew Terms"), (traveler, "Ask for a Fare") })
+                foreach (var (mark, label) in new[] { (hire, "Crew terms"), (traveler, "Ask for a fare") })
                 {
                     Assert.IsNotEmpty(mark.Command);
                     coord.Hud.ShowDetailModal(mark.NpcName, "At the bar", npcName: mark.NpcName);

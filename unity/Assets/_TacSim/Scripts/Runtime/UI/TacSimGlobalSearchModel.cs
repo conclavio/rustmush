@@ -1273,8 +1273,6 @@ namespace TacSim.UI
                 ReplaceText = replaceText,
                 QualityScoreBefore = rollupBefore.OverallScore,
                 QualityScoreAfter = rollupBefore.OverallScore,
-                QualityGradeBefore = rollupBefore.OverallGrade,
-                QualityGradeAfter = rollupBefore.OverallGrade,
                 CrossPackScoreBefore = crossBefore.ConsistencyScore,
                 CrossPackScoreAfter = crossBefore.ConsistencyScore,
                 CrossPackBrokenBefore = crossBefore.BrokenLinksCount,
@@ -1373,7 +1371,6 @@ namespace TacSim.UI
                 : crossBefore;
 
             preview.QualityScoreAfter = rollupAfter.OverallScore;
-            preview.QualityGradeAfter = rollupAfter.OverallGrade;
             preview.QualityErrorsDelta = rollupAfter.TotalErrors - rollupBefore.TotalErrors;
             preview.QualityWarningsDelta = rollupAfter.TotalWarnings - rollupBefore.TotalWarnings;
             preview.CrossPackScoreAfter = crossAfter.ConsistencyScore;
@@ -1396,7 +1393,7 @@ namespace TacSim.UI
 
             preview.Summary = preview.TotalReplacements == 0
                 ? $"No matches for '{findText}' across {preview.ScannedFilesCount} staged file(s)."
-                : $"Refactor '{findText}' -> '{replaceText}': {preview.TotalReplacements} replacement(s) in {preview.AffectedFilesCount} file(s) · Verdict {RefactorVerdictLabel(preview.SafetyVerdict)} (Quality {rollupBefore.OverallGrade} {rollupBefore.OverallScore}% -> {rollupAfter.OverallGrade} {rollupAfter.OverallScore}%, Refs {crossBefore.ConsistencyScore}% -> {crossAfter.ConsistencyScore}%).";
+                : $"Refactor '{findText}' -> '{replaceText}': {preview.TotalReplacements} replacement(s) in {preview.AffectedFilesCount} file(s) · Verdict {RefactorVerdictLabel(preview.SafetyVerdict)} (advice score {rollupBefore.OverallScore}% -> {rollupAfter.OverallScore}%, Refs {crossBefore.ConsistencyScore}% -> {crossAfter.ConsistencyScore}%).";
             if (unknownRefs.Count > 0)
             {
                 var names = new List<string>();
@@ -1442,8 +1439,6 @@ namespace TacSim.UI
         public readonly List<string> CodeBoundMatches = new List<string>();
         public int QualityScoreBefore = 100;
         public int QualityScoreAfter = 100;
-        public string QualityGradeBefore = "A";
-        public string QualityGradeAfter = "A";
         public int QualityErrorsDelta;
         public int QualityWarningsDelta;
         public int CrossPackScoreBefore = 100;

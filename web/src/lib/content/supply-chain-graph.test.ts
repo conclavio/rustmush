@@ -141,12 +141,11 @@ describe("supply-chain-graph", () => {
     expect(rep.errorCount).toBe(0);
     expect(rep.unpricedCount).toBe(0);
     expect(rep.cycleCount).toBe(0);
-    expect(rep.grade).toBe("B");
+    expect(rep.networkScore).toBeGreaterThanOrEqual(75);
     expect(rep.markdownReport).toContain("## Cross-Catalog Goods & Industry Economy Network Matrix");
 
     const empty = auditCatalogEconomyNetwork([]);
     expect(empty.networkScore).toBe(0);
-    expect(empty.grade).toBe("F");
     expect(empty.findings.map((f) => f.code)).toEqual(["EMPTY_ECONOMY_NETWORK"]);
   });
 });

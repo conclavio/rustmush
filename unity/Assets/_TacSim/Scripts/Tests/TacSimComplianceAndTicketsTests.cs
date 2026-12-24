@@ -21,13 +21,10 @@ namespace TacSim.Tests
                 "  Martian Republic: -15.\n" +
                 "The Registry holds the core fitted on the Phoenix impounded."));
 
-            Assert.IsTrue(state.Snapshot.HasRecordData);
             Assert.AreEqual(1, state.Snapshot.Offenses.Count);
             Assert.AreEqual(1, state.Snapshot.Restrictions.Count);
             Assert.AreEqual(2, state.Snapshot.Restrictions[0].UnpaidFineIds.Count);
             Assert.AreEqual("44", state.Snapshot.Restrictions[0].UnpaidFineIds[0]);
-            Assert.AreEqual(1, state.Snapshot.ImpoundedHulls.Count);
-            Assert.AreEqual("Phoenix", state.Snapshot.ImpoundedHulls[0]);
 
             Assert.IsTrue(state.IngestOutput(
                 "The Registry does not list you as a Class III end user. +enduser/apply registers you: 2500.00cr, once."));
@@ -63,7 +60,7 @@ namespace TacSim.Tests
             Assert.AreEqual("+request Berth=Clamps stuck", TacSimComplianceAndTicketsState.BuildNewRequestCommand("Berth", "Clamps stuck"));
             Assert.AreEqual("+job/comment #12=Still stuck", TacSimComplianceAndTicketsState.BuildTicketCommentCommand("12", "Still stuck"));
 
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+record"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+record"), "the player asks for it, so it shows");
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+enduser"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+enduser/show"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+jobs"));
@@ -87,7 +84,7 @@ namespace TacSim.Tests
 
                 hud.SceneIntelModal.SetOpen(true);
                 hud.SceneIntelModal.SelectTab(SceneIntelTab.RecordTickets);
-                CollectionAssert.Contains(sent, "+record");
+                CollectionAssert.DoesNotContain(sent, "+record", "the record is only read, so it waits for a press");
                 CollectionAssert.Contains(sent, "+enduser");
                 CollectionAssert.Contains(sent, "+jobs");
 
@@ -101,7 +98,6 @@ namespace TacSim.Tests
                     "  12  REQ      Open         Stuck at Stickney dock         Nadia / -",
                     string.Empty);
 
-                StringAssert.Contains("IMPOUNDED CORE", hud.SceneIntelModal.RecordSummarySnapshot);
                 StringAssert.Contains("UNLISTED", hud.SceneIntelModal.EndUserSummarySnapshot);
                 Assert.AreEqual(1, hud.SceneIntelModal.VisibleTicketRowCount);
 

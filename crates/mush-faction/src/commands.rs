@@ -7,6 +7,7 @@
 //! policies. The registry never leaks: a hidden faction is indistinguishable
 //! from a missing one, a covert membership from no membership.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mush_core::output::display_name;
@@ -1452,6 +1453,68 @@ fn cmd_factions(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     Ok(())
 }
 
+/// One member as `+faction` lists them to somebody.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnownMember<'a> {
+    /// The name shown.
+    pub name: String,
+    /// Their title, empty for none.
+    pub title: &'a str,
+    /// Their level, for an officer or staff.
+    pub level: Option<u8>,
+}
+
+/// **What `+faction` tells `viewer` of the people and the pools of a faction** that is listed to
+/// them. `None` is what it leaves out for this viewer, whether there is any or not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dossier<'a> {
+    /// The members they may know of. For an officer or staff the highest level comes first, and for
+    /// everybody else they stand by name: an order by rank would give the ranks away.
+    pub members: Vec<KnownMember<'a>>,
+    /// The names of the NPCs who speak for the faction, for a member or staff.
+    pub voices: Option<Vec<String>>,
+    /// The resource pools, for an officer or staff.
+    pub resources: Option<&'a BTreeMap<SmolStr, i64>>,
+}
+
+/// The [`Dossier`] of `f` for `viewer`. `staff` is [`is_admin`]'s answer for them. The `port.network`
+/// feed asks this too.
+#[must_use]
+pub fn dossier<'a>(
+    w: &World,
+    st: &'a FactionState,
+    viewer: ObjId,
+    staff: bool,
+    f: &'a Faction,
+) -> Dossier<'a> {
+    let ranks = staff || st.is_officer(viewer, f.id);
+    let mut known: Vec<(String, &FactionMembership)> = st
+        .members_of(f.id)
+        .filter(|m| st.membership_visible(viewer, staff, m))
+        .map(|m| (display_name(w, m.character), m))
+        .collect();
+    if ranks {
+        known.sort_by_key(|(_, m)| std::cmp::Reverse(m.level));
+    } else {
+        known.sort_by_cached_key(|(name, _)| name.to_lowercase());
+    }
+    let members = known
+        .into_iter()
+        .map(|(name, m)| KnownMember {
+            name,
+            title: m.title.as_str(),
+            level: ranks.then_some(m.level),
+        })
+        .collect();
+    let voices = (staff || st.is_member(viewer, f.id))
+        .then(|| f.principals.iter().map(|p| display_name(w, *p)).collect());
+    Dossier {
+        members,
+        voices,
+        resources: ranks.then_some(&f.resources),
+    }
+}
+
 fn cmd_faction_info(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     // Doc 40 cut FR.1 (Q-40-11): a declarer's stance.
     if ctx.switches.has("stance") {
@@ -1471,8 +1534,7 @@ fn cmd_faction_info(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let actor = ctx.actor;
     let staff = is_admin(ctx.w, actor);
     let st = state_ref(ctx);
-    let is_member = st.is_member(actor, f.id);
-    let is_officer = st.is_officer(actor, f.id);
+    let told = dossier(ctx.w, st, actor, staff, &f);
 
     let mut lines: Vec<String> = Vec::new();
     lines.push(format!(
@@ -1502,56 +1564,34 @@ fn cmd_faction_info(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         }
         lines.push(format!("  {} {}.", cap_first(e.kind.label()), target.name));
     }
-    // Roster — visibility-projected; levels are officer/staff knowledge.
-    let mut members: Vec<&FactionMembership> = st
-        .members_of(f.id)
-        .filter(|m| st.membership_visible(actor, staff, m))
-        .collect();
-    // Rank order is itself officer/staff knowledge: a level-sorted roster
-    // would leak the ranking even with the "[level N]" labels hidden, so
-    // everyone else gets an alphabetical roster.
-    if is_officer || staff {
-        members.sort_by_key(|m| std::cmp::Reverse(m.level));
-    } else {
-        members.sort_by_key(|m| display_name(ctx.w, m.character).to_lowercase());
-    }
-    if !members.is_empty() {
-        lines.push(format!("  Known members ({}):", members.len()));
-        for m in members {
-            let level = if is_officer || staff {
-                format!(" [level {}]", m.level)
-            } else {
-                String::new()
-            };
+    // Roster, voices and pools, each as far as this viewer may know them.
+    if !told.members.is_empty() {
+        lines.push(format!("  Known members ({}):", told.members.len()));
+        for m in &told.members {
             lines.push(format!(
                 "    {}{}{}",
-                display_name(ctx.w, m.character),
+                m.name,
                 if m.title.is_empty() {
                     String::new()
                 } else {
                     format!(", {}", m.title)
                 },
-                level
+                m.level
+                    .map_or_else(String::new, |n| format!(" [level {n}]"))
             ));
         }
     }
-    // Principals and resources are internal knowledge.
-    if is_member || staff {
-        for p in &f.principals {
-            lines.push(format!(
-                "  Voice of the faction: {}",
-                display_name(ctx.w, *p)
-            ));
-        }
+    for name in told.voices.iter().flatten() {
+        lines.push(format!("  Voice of the faction: {name}"));
     }
-    if is_officer || staff {
+    if let Some(resources) = told.resources {
         for incident in &f.relay_condemnations {
             lines.push(format!(
                 "  Condemns relay loss {}: responsible {:?}; {}",
                 incident.object, incident.responsible, incident.source
             ));
         }
-        for (kind, total) in &f.resources {
+        for (kind, total) in resources {
             lines.push(format!("  Resource: {kind} = {total}"));
         }
     }
@@ -1604,7 +1644,6 @@ fn cmd_faction_info(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         staff,
         crate::data::StanceSide::Faction(f.id),
     ));
-    let _ = is_member;
     for line in lines {
         ctx.out.sys_to_actor(actor, "faction", line);
     }
@@ -1617,6 +1656,40 @@ fn cap_first(s: &str) -> String {
         Some(first) => first.to_uppercase().collect::<String>() + c.as_str(),
         None => String::new(),
     }
+}
+
+/// **The place on the map that a region stands on**, with its extent in meters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Footprint {
+    /// What sort of place it is, such as `neighborhood`.
+    pub kind: &'static str,
+    /// Its name.
+    pub name: String,
+    /// How wide it is.
+    pub width_m: f64,
+    /// How high it is.
+    pub height_m: f64,
+    /// Its least x on the map.
+    pub x_m: f64,
+    /// Its least y on the map.
+    pub y_m: f64,
+}
+
+/// The [`Footprint`] of `r`, as `+territory` prints it to everybody: none for a region that stands on
+/// no place, or on one that is gone. The `port.network` feed asks this too.
+#[must_use]
+pub fn region_footprint(w: &World, r: &Region) -> Option<Footprint> {
+    let records = mush_atlas::place::records(w)?;
+    let place = mush_atlas::place::find_place(records, r.atlas.as_deref()?)?;
+    let (width_m, height_m, x_m, y_m) = place.extent_m(records)?;
+    Some(Footprint {
+        kind: place.kind(),
+        name: place.name(records),
+        width_m,
+        height_m,
+        x_m,
+        y_m,
+    })
 }
 
 fn cmd_territory(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
@@ -1667,24 +1740,12 @@ fn cmd_territory(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             holds.join("; ")
         };
         // S2b: a region that stands on an atlas place shows its footprint.
-        let footprint = r
-            .atlas
-            .as_deref()
-            .and_then(|id| {
-                let records = mush_atlas::place::records(ctx.w)?;
-                let place = mush_atlas::place::find_place(records, id)?;
-                let (w_m, h_m, x0, y0) = place.extent_m(records)?;
-                Some(format!(
-                    "  [map: {} {}, {:.0} m × {:.0} m at ({:.0}, {:.0})]",
-                    place.kind(),
-                    place.name(records),
-                    w_m,
-                    h_m,
-                    x0,
-                    y0
-                ))
-            })
-            .unwrap_or_default();
+        let footprint = region_footprint(ctx.w, r).map_or_else(String::new, |at| {
+            format!(
+                "  [map: {} {}, {:.0} m × {:.0} m at ({:.0}, {:.0})]",
+                at.kind, at.name, at.width_m, at.height_m, at.x_m, at.y_m
+            )
+        });
         lines.push(format!("  {} — {hold_text}{footprint}", r.name));
     }
     if lines.is_empty() {

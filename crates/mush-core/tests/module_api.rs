@@ -51,6 +51,7 @@ struct ToyState {
     ev_disconnected: Vec<ObjId>,
     hook_connected: Vec<ObjId>,
     hook_revived: Vec<ObjId>,
+    hook_reattached: Vec<ObjId>,
     hook_linkdead: Vec<ObjId>,
     hook_disconnected: Vec<ObjId>,
     scenes_started: Vec<u64>,
@@ -101,6 +102,10 @@ impl EventHook for ToyHook {
 
     fn revived(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
         state(ctx).hook_revived.push(actor);
+    }
+
+    fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
+        state(ctx).hook_reattached.push(actor);
     }
 
     fn linkdead(&self, ctx: &mut Ctx<'_>, actor: ObjId) {
@@ -2957,6 +2962,19 @@ fn step(engine: &mut Engine, msg: Inbound) -> Outbox {
     let (mut out, mut fx) = (Outbox::new(), Effects::new());
     engine.step(msg, &mut out, &mut fx);
     out
+}
+
+/// Doc 53 unit CL.8: a session held through a restart is attached again with its own word, once for
+/// the actor, and nobody is told that they connected.
+#[test]
+fn a_reattached_session_has_its_own_hook() {
+    let (mut engine, nick) = setup();
+    let nobody: [Vec<ObjId>; 6] = Default::default();
+    for conn in [2, 3] {
+        engine.reattach(conn, nick, true, &mut Outbox::new());
+        assert_eq!(toy(&engine).hook_reattached, vec![nick], "conn {conn}");
+    }
+    assert_eq!(presence_told(&engine), nobody);
 }
 
 /// Doc 44 unit MW.24: a bare connection is bound to its actor and is never

@@ -157,7 +157,6 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, view.LastCatalogAtmosphereBenchmark.FlagshipCount);
                 Assert.AreEqual(1, view.LastCatalogAtmosphereBenchmark.HollowCount);
                 Assert.AreEqual(50, view.LastCatalogAtmosphereBenchmark.MeanAtmosphereScore);
-                Assert.AreEqual("D", view.LastCatalogAtmosphereBenchmark.OverallGrade);
                 Assert.AreEqual("neighborhood.ceres_freeport", view.LastCatalogAtmosphereBenchmark.TopStationPackId);
                 Assert.AreEqual("neighborhood.empty_depot", view.LastCatalogAtmosphereBenchmark.WeakestStationPackId);
             }

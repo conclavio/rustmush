@@ -337,6 +337,111 @@ fn as_line(e: &str) -> String {
     out
 }
 
+// ---------------------------------------------------------------------------
+// Gates
+// ---------------------------------------------------------------------------
+//
+// What a verb refuses before it does anything, apart from what the player typed. The verbs ask
+// these, and so does the `party` feed (`panel.rs`), so that a button is never drawn by a second
+// copy of a rule.
+
+/// `/create`: whether `who` may start one more party.
+pub(crate) fn create_gate(store: &PartyStore, who: ObjId) -> Result<(), CmdError> {
+    if store.live_parties_led_by(who).len() >= MAX_PARTIES_PER_LEADER {
+        return Err(CmdError::msg(format!(
+            "You already lead {MAX_PARTIES_PER_LEADER} parties. Disband one first."
+        )));
+    }
+    if store.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER {
+        return Err(too_many_parties());
+    }
+    if store.live_count() >= MAX_PARTIES {
+        return Err(CmdError::msg(
+            "There are too many parties right now. Try again later.",
+        ));
+    }
+    Ok(())
+}
+
+/// Every verb of the leader: `/uninvite`, `/role` and `/disband` ask no more than this.
+pub(crate) fn leader_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    if !p.is_leader(who) {
+        return Err(CmdError::msg("You do not lead that party."));
+    }
+    p.check_open().map_err(open_refusal)
+}
+
+/// `/invite`: the leader's verb, while an invitation is free.
+pub(crate) fn invite_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    leader_gate(p, who)?;
+    p.check_room_for_invite().map_err(|_| {
+        CmdError::msg(format!(
+            "That party already has {MAX_PARTY_INVITES} invitations outstanding."
+        ))
+    })
+}
+
+/// `/kick` of `victim`: the leader's verb, for a member who is not the leader.
+pub(crate) fn kick_gate(p: &Party, who: ObjId, victim: ObjId) -> Result<(), CmdError> {
+    leader_gate(p, who)?;
+    if victim == p.leader {
+        return Err(CmdError::msg(
+            "You lead that party; use +party/disband to end it.",
+        ));
+    }
+    if !p.is_member(victim) {
+        return Err(CmdError::msg("They are not in that party."));
+    }
+    Ok(())
+}
+
+/// `/leave`.
+pub(crate) fn leave_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    p.check_open().map_err(open_refusal)?;
+    if !p.is_member(who) {
+        return Err(CmdError::msg("You are not in that party."));
+    }
+    Ok(())
+}
+
+/// `/accept`.
+pub(crate) fn accept_gate(w: &World, p: &Party, who: ObjId) -> Result<(), CmdError> {
+    if p.is_member(who) {
+        return Err(CmdError::msg("You are already in that party."));
+    }
+    p.check_open().map_err(open_refusal)?;
+    // Only staff reach the `else`: everybody else who is not invited was already
+    // refused with `NO_SUCH_PARTY` by `resolve`.
+    let Some(inv) = p.invitation_of(who) else {
+        return Err(CmdError::msg("You are not invited to that party."));
+    };
+    if inv.is_expired(w.now()) {
+        return Err(CmdError::msg("That invitation has expired."));
+    }
+    if w.module_state::<PartyStore>()
+        .is_some_and(|s| s.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER)
+    {
+        return Err(too_many_parties());
+    }
+    p.check_room_for_member()
+        .map_err(|_| CmdError::msg(format!("That party is full ({MAX_PARTY_SIZE} members).")))
+}
+
+/// `/decline`.
+pub(crate) fn decline_gate(p: &Party, who: ObjId) -> Result<(), CmdError> {
+    p.check_open().map_err(open_refusal)?;
+    if !p.is_invited(who) {
+        return Err(CmdError::msg("You are not invited to that party."));
+    }
+    Ok(())
+}
+
+fn too_many_parties() -> CmdError {
+    CmdError::msg(format!(
+        "You are already in {MAX_PARTIES_PER_MEMBER} parties. Leave one first."
+    ))
+}
+
 fn notify(ctx: &mut Ctx<'_>, who: ObjId, msg: impl Into<String>) {
     ctx.out.sys_to_actor(who, NS, msg);
 }
@@ -515,21 +620,7 @@ fn create(ctx: &mut Ctx<'_>, raw: &str) -> Result<(), CmdError> {
         let Some(store) = ctx.w.module_state_mut::<PartyStore>() else {
             return Err(CmdError::msg("The party system is not running."));
         };
-        if store.live_parties_led_by(who).len() >= MAX_PARTIES_PER_LEADER {
-            return Err(CmdError::msg(format!(
-                "You already lead {MAX_PARTIES_PER_LEADER} parties. Disband one first."
-            )));
-        }
-        if store.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER {
-            return Err(CmdError::msg(format!(
-                "You are already in {MAX_PARTIES_PER_MEMBER} parties. Leave one first."
-            )));
-        }
-        if store.live_count() >= MAX_PARTIES {
-            return Err(CmdError::msg(
-                "There are too many parties right now. Try again later.",
-            ));
-        }
+        create_gate(store, who)?;
         match store.alloc_party() {
             Some(id) => id,
             None => return Err(CmdError::msg("No party can be created right now.")),
@@ -553,10 +644,7 @@ fn invite(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     }
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/invite <id> <who>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let guest = character(ctx, &name)?;
     if p.is_member(guest) {
         return Err(CmdError::msg("They are already in that party."));
@@ -564,11 +652,7 @@ fn invite(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     if p.is_invited(guest) {
         return Err(CmdError::msg("They are already invited."));
     }
-    if p.check_room_for_invite().is_err() {
-        return Err(CmdError::msg(format!(
-            "That party already has {MAX_PARTY_INVITES} invitations outstanding."
-        )));
-    }
+    invite_gate(&p, who)?;
     let now = ctx.w.now();
     p.invited.push(Invitation::new(guest, who, now));
     p.touch(now);
@@ -592,10 +676,7 @@ fn uninvite(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     }
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/uninvite <id> <who>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let guest = character(ctx, &name)?;
     if !p.is_invited(guest) {
         return Err(CmdError::msg("They are not invited to that party."));
@@ -619,35 +700,15 @@ fn accept(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Invited, "+party/accept <id>")?;
     let who = ctx.actor;
-    if p.is_member(who) {
-        return Err(CmdError::msg("You are already in that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
     let now = ctx.w.now();
-    // Only staff reach the `else`: everybody else who is not invited was already
-    // refused with `NO_SUCH_PARTY` by `resolve`.
-    let Some(inv) = p.invitation_of(who).copied() else {
-        return Err(CmdError::msg("You are not invited to that party."));
-    };
-    if inv.is_expired(now) {
-        p.invited.retain(|i| i.who != who);
-        p.bump();
-        put_party(ctx, p);
-        return Err(CmdError::msg("That invitation has expired."));
-    }
-    if ctx
-        .w
-        .module_state::<PartyStore>()
-        .is_some_and(|s| s.live_parties_of(who).len() >= MAX_PARTIES_PER_MEMBER)
-    {
-        return Err(CmdError::msg(format!(
-            "You are already in {MAX_PARTIES_PER_MEMBER} parties. Leave one first."
-        )));
-    }
-    if p.check_room_for_member().is_err() {
-        return Err(CmdError::msg(format!(
-            "That party is full ({MAX_PARTY_SIZE} members)."
-        )));
+    if let Err(refused) = accept_gate(ctx.w, &p, who) {
+        // A lapsed invitation goes when somebody tries to use it.
+        if p.is_forming() && p.invitation_of(who).is_some_and(|i| i.is_expired(now)) {
+            p.invited.retain(|i| i.who != who);
+            p.bump();
+            put_party(ctx, p);
+        }
+        return Err(refused);
     }
     p.invited.retain(|i| i.who != who);
     p.members.push(who);
@@ -666,10 +727,7 @@ fn decline(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Invited, "+party/decline <id>")?;
     let who = ctx.actor;
-    p.check_open().map_err(open_refusal)?;
-    if !p.is_invited(who) {
-        return Err(CmdError::msg("You are not invited to that party."));
-    }
+    decline_gate(&p, who)?;
     let now = ctx.w.now();
     p.invited.retain(|i| i.who != who);
     p.touch(now);
@@ -687,10 +745,7 @@ fn leave(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Member, "+party/leave <id>")?;
     let who = ctx.actor;
-    p.check_open().map_err(open_refusal)?;
-    if !p.is_member(who) {
-        return Err(CmdError::msg("You are not in that party."));
-    }
+    leave_gate(&p, who)?;
     let now = ctx.w.now();
     let was_leader = p.is_leader(who);
     let prior_others: Vec<ObjId> = p.members.iter().copied().filter(|m| *m != who).collect();
@@ -737,19 +792,9 @@ fn kick(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     }
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/kick <id> <who>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let victim = character(ctx, &name)?;
-    if victim == p.leader {
-        return Err(CmdError::msg(
-            "You lead that party; use +party/disband to end it.",
-        ));
-    }
-    if !p.is_member(victim) {
-        return Err(CmdError::msg("They are not in that party."));
-    }
+    kick_gate(&p, who, victim)?;
     let now = ctx.w.now();
     if !p.remove_member(victim) {
         return Err(CmdError::msg("They are not in that party."));
@@ -776,10 +821,7 @@ fn role(ctx: &mut Ctx<'_>, lhs: &str, rhs: Option<&str>) -> Result<(), CmdError>
     };
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/role <id> <who>=<label>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     let member = character(ctx, &name)?;
     if !p.is_member(member) {
         return Err(CmdError::msg("They are not in that party."));
@@ -809,10 +851,7 @@ fn disband(ctx: &mut Ctx<'_>, lhs: &str) -> Result<(), CmdError> {
     let explicit = only_id(lhs)?;
     let mut p = resolve(ctx, explicit, Pool::Led, "+party/disband <id>")?;
     let who = ctx.actor;
-    if !p.is_leader(who) {
-        return Err(CmdError::msg("You do not lead that party."));
-    }
-    p.check_open().map_err(open_refusal)?;
+    leader_gate(&p, who)?;
     p.disband(DisbandCause::Disbanded);
     let (id, label) = (p.id, p.name.to_string());
     notify_members(ctx, &p, who, "", &format!(" (party {id}) has disbanded."));

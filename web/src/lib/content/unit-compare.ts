@@ -419,7 +419,6 @@ export interface UnitMatchupParityReport {
   warnCount: number;
   autoFixableCount: number;
   matchupScore: number;
-  grade: "A" | "B" | "C" | "D" | "F";
   meetsGoal: boolean;
   findings: UnitMatchupFinding[];
   summary: string;
@@ -446,14 +445,6 @@ function cmpOrdinalCompare(a: string, b: string): number {
 function normalizeGoalMode(raw?: string): UnitMatchupGoalMode {
   if (raw === "counter" || raw === "survivor") return raw;
   return "parity";
-}
-
-function matchupGradeFromScore(score: number): "A" | "B" | "C" | "D" | "F" {
-  if (score >= 90) return "A";
-  if (score >= 80) return "B";
-  if (score >= 70) return "C";
-  if (score >= 60) return "D";
-  return "F";
 }
 
 const MATCHUP_RANGE_BANDS: ReadonlyArray<{ rangeM: number; label: string }> = [
@@ -610,10 +601,9 @@ export function analyzeUnitMatchupParity(
   }
 
   const matchupScore = Math.max(0, 100 - Math.min(100, penalty));
-  const grade = matchupGradeFromScore(matchupScore);
   const hasOvertune = findings.some((f) => f.code === "SEVERE_TTK_OVERTUNE");
   const meetsGoal = errorCount === 0 && !hasOvertune;
-  const summary = `Grade ${grade} (${matchupScore}%): ${goalMode} vs ${right.label} at ${rangeM} m (${facet}) | Bands ${rangeBandsWon}W/${rangeBandsEven}E/${rangeBandsLost}L`;
+  const summary = `Advice score ${matchupScore}%: ${goalMode} vs ${right.label} at ${rangeM} m (${facet}) | Bands ${rangeBandsWon}W/${rangeBandsEven}E/${rangeBandsLost}L`;
 
   return {
     leftUnitId: left.unitId,
@@ -636,7 +626,6 @@ export function analyzeUnitMatchupParity(
     warnCount,
     autoFixableCount,
     matchupScore,
-    grade,
     meetsGoal,
     findings,
     summary,

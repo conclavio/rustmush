@@ -1119,7 +1119,7 @@ namespace TacSim.UI
                 var btn = _spaceOpsButtons[i];
                 if (btn == null) continue;
                 if (btn == _spaceCutThrustOpsBtn)
-                    btn.interactable = inSpaceHelm && !spaceWrecked && !spaceDocking && _space.ThrottlePermille > 0;
+                    btn.interactable = inSpaceHelm && !spaceWrecked && !spaceDocking && _space.CanCutThrust;
                 else if (i <= 2)
                     btn.interactable = inSpaceHelm && !spaceWrecked;
                 else

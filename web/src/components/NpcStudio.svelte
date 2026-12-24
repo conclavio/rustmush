@@ -1409,18 +1409,19 @@
                 Prompt &amp; Dialogue Simulator (~{activePromptPreview.estimatedTokens} / {activePromptPreview.tierTokenCap} tokens · {activePromptPreview.attachedLoreCount} lore lines)
               </strong>
               <div class="sim-actions">
-                {#if activePromptPreview.missingCommands.length > 0}
-                  <button
-                    type="button"
-                    class="small-btn"
-                    onclick={() =>
-                      commitNpc({
-                        ...activeNpc,
-                        commandRefs: syncRecommendedCommands(activeNpc),
-                      })}
+                {#if documentJson && activePromptPreview.missingCommands.length > 0}
+                  <HealButton
+                    doc={documentJson}
+                    heal={() =>
+                      applyNpcModelToDoc(
+                        documentJson!,
+                        { ...activeNpc, commandRefs: syncRecommendedCommands(activeNpc) },
+                        catalog.packs,
+                      )}
+                    onAccept={onChange}
                   >
                     Sync Commands ({activePromptPreview.missingCommands.join(", ")})
-                  </button>
+                  </HealButton>
                 {/if}
                 <button
                   type="button"

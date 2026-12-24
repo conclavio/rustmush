@@ -801,6 +801,14 @@ pub trait EventHook: Send + Sync {
     /// authority across the gap (the arena's cockpit seat) overrides it.
     fn revived(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
 
+    /// A held session of `actor` was attached again after a restart
+    /// ([`Engine::reattach`](crate::Engine::reattach)). Fires on
+    /// [`HookPoint::Connected`]'s registrations, after the room is shown, and
+    /// defaults to nothing. The client never lost its link, so it still shows
+    /// the last frame from before the restart: a module whose state moved on
+    /// at boot sends its frame again here. Send only; write nothing.
+    fn reattached(&self, ctx: &mut Ctx<'_>, actor: ObjId) {}
+
     /// An actor's last connection dropped uncleanly and the grace is running
     /// (16b cut K.2, K4). The actor is still `connected` world-side; see
     /// [`HookPoint::Linkdead`].
@@ -6234,6 +6242,8 @@ pub enum ConnTransition {
     Connected,
     /// A session became live again inside the linkdead grace.
     Revived,
+    /// A session held through a restart was attached again.
+    Reattached,
     /// The last connection dropped uncleanly; the grace is running.
     Linkdead,
     /// The session ended (a clean quit, or the grace expiring).
@@ -6246,7 +6256,9 @@ impl ConnTransition {
     pub const fn point(self) -> HookPoint {
         match self {
             // A revival is a connect to everyone who registered for one.
-            ConnTransition::Connected | ConnTransition::Revived => HookPoint::Connected,
+            ConnTransition::Connected | ConnTransition::Revived | ConnTransition::Reattached => {
+                HookPoint::Connected
+            }
             ConnTransition::Linkdead => HookPoint::Linkdead,
             ConnTransition::Disconnected => HookPoint::Disconnected,
         }
@@ -6279,6 +6291,7 @@ pub fn fire_conn_hook(
         match transition {
             ConnTransition::Connected => h.hook.connected(&mut ctx, actor),
             ConnTransition::Revived => h.hook.revived(&mut ctx, actor),
+            ConnTransition::Reattached => h.hook.reattached(&mut ctx, actor),
             ConnTransition::Linkdead => h.hook.linkdead(&mut ctx, actor),
             ConnTransition::Disconnected => h.hook.disconnected(&mut ctx, actor),
         }

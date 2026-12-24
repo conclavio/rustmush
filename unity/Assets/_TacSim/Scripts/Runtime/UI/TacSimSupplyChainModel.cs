@@ -345,15 +345,6 @@ namespace TacSim.UI
             return report;
         }
 
-        private static string GradeFromResilienceScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 80) return "B";
-            if (score >= 70) return "C";
-            if (score >= 60) return "D";
-            return "F";
-        }
-
         public static StudioSupplyChainResilienceReport AuditResilience(
             StudioSupplyChainGraph graph,
             int maxHealthyMarginPct = 300,
@@ -570,7 +561,6 @@ namespace TacSim.UI
             rep.ErrorCount = errCount;
             rep.WarnCount = warnCount;
             rep.ResilienceScore = Math.Max(0, Math.Min(100, 100 - errCount * 18 - warnCount * 7));
-            rep.Grade = GradeFromResilienceScore(rep.ResilienceScore);
             rep.Resilient = errCount == 0 && rep.CycleCommodityIds.Count == 0;
             rep.Summary = $"Supply chain: advice score {rep.ResilienceScore}% \u00b7 {rep.RecipeCount} recipes \u00b7 depth {rep.MaxChainDepth} \u00b7 {rep.ChokepointCommodityIds.Count} chokepoints \u00b7 {rep.CycleCommodityIds.Count} cycles \u00b7 {rep.ErrorCount}e/{rep.WarnCount}w";
             return rep;
@@ -653,7 +643,6 @@ namespace TacSim.UI
             public int ErrorCount;
             public int WarningCount;
             public int NetworkScore;
-            public string Grade = "F";
             public readonly List<StudioEconomyPackSummaryRow> Packs = new List<StudioEconomyPackSummaryRow>();
             public readonly List<StudioEconomyNetworkFinding> Findings = new List<StudioEconomyNetworkFinding>();
             public string Summary = string.Empty;
@@ -673,15 +662,6 @@ namespace TacSim.UI
             double scaled = val * 10.0;
             double r = scaled >= 0.0 ? Math.Floor(scaled + 0.5) : -Math.Floor(-scaled + 0.5);
             return r / 10.0;
-        }
-
-        private static string EconomyGradeForScore(int score)
-        {
-            if (score >= 90) return "A";
-            if (score >= 75) return "B";
-            if (score >= 60) return "C";
-            if (score >= 40) return "D";
-            return "F";
         }
 
         public static bool IsGoodsTableDoc(JsonNode doc)
@@ -1135,7 +1115,6 @@ namespace TacSim.UI
             int networkScore = totalPacks == 0
                 ? 0
                 : Math.Max(0, Math.Min(100, 100 - errorCount * 18 - warningCount * 5));
-            string grade = EconomyGradeForScore(networkScore);
 
             int chokepointCount = resilience.ChokepointCommodityIds.Count;
             int underwaterCount = resilience.UnderwaterRecipeIds.Count;
@@ -1164,7 +1143,6 @@ namespace TacSim.UI
             rep.ErrorCount = errorCount;
             rep.WarningCount = warningCount;
             rep.NetworkScore = networkScore;
-            rep.Grade = grade;
             rep.Summary = $"Economy network: advice score {networkScore}% · {totalGoods} goods × {totalRecipes} recipes ({standardRecipeCount} mfg / {hullKitRecipeCount} hull) · Depth {resilience.MaxChainDepth} · {chokepointCount} chokepoint(s) · {underwaterCount} underwater · {errorCount}e/{warningCount}w";
 
             var md = new StringBuilder();
@@ -1261,7 +1239,6 @@ namespace TacSim.UI
         public int ErrorCount;
         public int WarnCount;
         public int ResilienceScore = 100;
-        public string Grade = "A";
         public bool Resilient;
         public readonly List<StudioSupplyChainResilienceFinding> Findings = new List<StudioSupplyChainResilienceFinding>();
         public string Summary = string.Empty;

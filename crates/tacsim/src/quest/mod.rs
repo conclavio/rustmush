@@ -121,6 +121,32 @@ fn close(ctx: &impl Reads, actor: ObjId, npc: ObjId) -> bool {
     close_world(ctx.world(), npc, actor) && ctx.perceives(actor, npc) && ctx.perceives(npc, actor)
 }
 
+/// Whether `+quest/check` takes this objective beside the person who takes the quest in, or who
+/// gave it. It always takes one in the objective's own room.
+fn checked_with_person(row: &QuestRecord, checkpoint: &Checkpoint) -> bool {
+    row.definition.is_guided() && !checkpoint.objective.in_person()
+}
+
+/// The place where `+quest/check` records this objective, for a sentence: the person who takes in
+/// a step of the tour, or else the objective's room, with the port.
+fn check_place(w: &World, row: &QuestRecord, checkpoint: &Checkpoint) -> String {
+    use crate::port::coop::{name_of, port_name};
+    let taker = row.turn_in_npc();
+    let with_person = w
+        .get(taker)
+        .and_then(|person| person.location)
+        .filter(|_| checked_with_person(row, checkpoint));
+    let room = with_person.unwrap_or(checkpoint.room);
+    let mut place = format!("at {}", name_of(w, room));
+    if let Some(port) = crate::port::market::port_of_room(w, room) {
+        place = format!("{place}, {}", port_name(port));
+    }
+    if with_person.is_some() {
+        place = format!("with {} {place}", name_of(w, taker));
+    }
+    place
+}
+
 /// Read the actual public detail on the bound room, never a player-supplied claim.
 pub(crate) fn detail(w: &World, checkpoint: &Checkpoint) -> Option<String> {
     let room = w.get(checkpoint.room)?;
