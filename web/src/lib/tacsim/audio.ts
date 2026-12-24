@@ -541,8 +541,8 @@ export class TacsimWebAudio {
     }
   }
 
-  /** Trigger procedural combat feedback audio for a parsed `tacsim.space` naval combat event. */
-  playForSpaceCombatEvent(kind: string, summary?: string): ProceduralSfxKind | null {
+  /** Trigger procedural combat feedback audio for an event of the space log. */
+  playForSpaceCombatEvent(kind: string, summary?: string, isKill = false): ProceduralSfxKind | null {
     const sumLow = (summary ?? "").toLowerCase();
     switch (kind) {
       case "beam":
@@ -573,7 +573,7 @@ export class TacsimWebAudio {
         this.playTargetLockTone();
         return "target_lock_tone";
       case "impact":
-        if (sumLow.length > 0 && !/\b(disabled|derelict|destroyed|hulk)\b/.test(sumLow)) {
+        if (!isKill) {
           this.playHitConfirmTick();
           return "hit_confirm_tick";
         }
@@ -584,6 +584,7 @@ export class TacsimWebAudio {
         if (
           sumLow.includes("no torpedo left") ||
           sumLow.includes("no round left") ||
+          sumLow.includes("no laser fired") ||
           sumLow.includes("refused")
         ) {
           this.playUiChime();

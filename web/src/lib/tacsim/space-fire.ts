@@ -2465,6 +2465,7 @@ export type SpaceCombatEventKind =
   | "torpedo"
   | "pdc"
   | "impact"
+  | "report"
   | "lock"
   | "picket"
   | "warning"
@@ -2479,6 +2480,93 @@ export interface SpaceCombatEvent {
   tag: string;
   summary: string;
   targetId: string | null;
+  /** On an `impact`: the shot put the target out of the fight. */
+  isKill?: boolean;
+}
+
+/** A ship that a combat row names. */
+export interface SpaceCombatShip {
+  id: string;
+  name: string;
+  /** Whether it is the player's own ship. */
+  you: boolean;
+}
+
+/** A row of `space.cockpit.combat`: what the crew was told of one shot (Q-53-16). */
+export interface SpaceCombatRow {
+  seq: number;
+  kind: "launch" | "hit" | "intercept" | "disabled";
+  arm: "torpedo" | "laser" | "railgun" | null;
+  count: number;
+  shooter: SpaceCombatShip | null;
+  target: SpaceCombatShip | null;
+  /** What of the player's own ship stopped the torpedo. */
+  stoppedBy: string | null;
+  text: string;
+}
+
+function readCombatShip(value: unknown): SpaceCombatShip | null {
+  const ship = asObj(value);
+  if (typeof ship?.["id"] !== "string" || typeof ship["name"] !== "string") return null;
+  return { id: ship["id"], name: ship["name"], you: ship["you"] === true };
+}
+
+/** The combat rows of a `space.cockpit` frame, oldest first. */
+export function readCombatRows(frame: unknown): SpaceCombatRow[] {
+  const rows = asObj(frame)?.["combat"];
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((value: unknown) => {
+    const row = asObj(value);
+    const kind = row?.["kind"];
+    if (!row || typeof row["seq"] !== "number" || typeof row["text"] !== "string") return [];
+    if (kind !== "launch" && kind !== "hit" && kind !== "intercept" && kind !== "disabled") return [];
+    const arm = row["arm"];
+    return [
+      {
+        seq: row["seq"],
+        kind,
+        arm: arm === "torpedo" || arm === "laser" || arm === "railgun" ? arm : null,
+        count: typeof row["count"] === "number" ? row["count"] : 1,
+        shooter: readCombatShip(row["shooter"]),
+        target: readCombatShip(row["target"]),
+        stoppedBy: typeof row["stopped_by"] === "string" ? row["stopped_by"] : null,
+        text: row["text"],
+      } satisfies SpaceCombatRow,
+    ];
+  });
+}
+
+/**
+ * The log's event of a combat row. `beam` (a laser shot that landed), `railgun`, `torpedo`, `impact` and
+ * `pdc` are what the player's own ship did, `warning` is what was done to it, and `report` is what the
+ * crew saw besides.
+ */
+export function combatRowEvent(row: SpaceCombatRow, seq: number): SpaceCombatEvent {
+  const mine = row.shooter?.you === true;
+  const mark = (kind: SpaceCombatEventKind, tone: SpaceCombatEventTone, tag: string): SpaceCombatEvent => ({
+    seq,
+    kind,
+    tone,
+    tag,
+    summary: row.text,
+    targetId: (row.target?.you ? row.shooter : row.target)?.id ?? null,
+  });
+  switch (row.kind) {
+    case "launch":
+      if (!mine) return mark("report", "warn", row.target?.you ? "Incoming" : "Launch");
+      return row.arm === "railgun" ? mark("railgun", "fire", "Railgun") : mark("torpedo", "fire", "Torpedo");
+    case "intercept":
+      return row.stoppedBy ? mark("pdc", "defense", "Point Def") : mark("report", "info", "Stopped");
+    case "hit":
+      if (row.target?.you) return mark("warning", "warn", "Hit Taken");
+      if (!mine) return mark("report", "info", "Hit");
+      return row.arm === "laser" ? mark("beam", "hit", "Laser Hit") : mark("impact", "hit", "Hit");
+    case "disabled":
+      if (row.target?.you) return mark("warning", "warn", "Disabled");
+      return mine
+        ? { ...mark("impact", "hit", "Disabled"), isKill: true }
+        : mark("report", "info", "Disabled");
+  }
 }
 
 function extractBacktickToken(text: string): string | null {
@@ -2528,12 +2616,8 @@ export function picketOrderBlock(picket: SpacePicketState | null | undefined): s
 }
 
 /**
- * Parses authoritative `tacsim.space` combat, weapon, PDC, lock, and bridge
- * Sys lines into structured engagement ticker events for the Bridge Flight Visor.
- *
- * No line makes an `impact`: the server says nothing when a round or a torpedo lands, and the
- * words that once stood for it were in orders ("Braking approach ordered toward disabled
- * derelict"). Hits wait for the server's typed rows (B-117, Q-53-16).
+ * Makes the log's event of a line that answers an order: a refused shot, a lock, a point defense mode,
+ * a guidance mode. No line says what a shot did. The rows of the frame do ({@link combatRowEvent}).
  */
 export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombatEvent | null {
   const line = rawLine.trim();
@@ -2541,36 +2625,6 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
   const low = line.toLowerCase();
   const targetId = extractBacktickToken(line);
 
-  if (low.includes("laser battery fired")) {
-    return {
-      seq,
-      kind: "beam",
-      tone: "fire",
-      tag: "Beam",
-      summary: targetId ? `Laser fired on ${targetId}` : truncateEventText(line),
-      targetId,
-    };
-  }
-  if (low.includes("railgun salvo fired")) {
-    return {
-      seq,
-      kind: "railgun",
-      tone: "fire",
-      tag: "Railgun",
-      summary: targetId ? `Railgun fired at ${targetId}` : truncateEventText(line),
-      targetId,
-    };
-  }
-  if (low.includes("launched torpedo salvo") || low.includes("torpedo launched")) {
-    return {
-      seq,
-      kind: "torpedo",
-      tone: "fire",
-      tag: "Torpedo",
-      summary: truncateEventText(line),
-      targetId,
-    };
-  }
   if (low.includes("pdc auto-intercept")) {
     return {
       seq,
@@ -2581,7 +2635,7 @@ export function parseSpaceCombatEvent(rawLine: string, seq: number): SpaceCombat
       targetId,
     };
   }
-  if (low.includes("no torpedo left") || low.includes("no round left")) {
+  if (/^no (?:torpedo left|round left|laser fired)/.test(low)) {
     return {
       seq,
       kind: "warning",
@@ -4215,51 +4269,52 @@ export function computeOrbitalRadarPlot(
   };
 }
 
-/** What the crew fired. What landed and what point defense stopped are not counted, because the
- * server does not say (B-117): typed rows will (Q-53-16). */
+/** The count of the player's own fight, from the combat rows and from nothing else. */
 export interface SpaceCombatTally {
+  /** Laser shots and railgun rounds. */
   fired: number;
+  /** Torpedo salvos. */
   salvos: number;
+  hits: number;
+  /** Torpedoes that the ship stopped. */
+  stopped: number;
+  /** Ships that a shot of the player's own ship put out of the fight. */
+  disabled: number;
+  /** Hits on the player's own ship. */
+  taken: number;
   summary: string;
 }
 
-export function formatSpaceCombatTallySummary(fired: number, salvos: number): string {
-  const parts: string[] = [];
-  if (fired > 0) parts.push(`${fired} Fired`);
-  if (salvos > 0) parts.push(`${salvos} ${salvos === 1 ? "Salvo" : "Salvos"}`);
-  return parts.join(" · ");
-}
-
 /**
- * Review B-52: Accumulates full engagement totals beyond the 24-event display ring
- * so the HUD scorecard and copied naval engagement report never drop earlier activity.
+ * Review B-52: adds one row to the totals, which outlast the 24-event ring. A laser shot lands at once,
+ * so its hit row is also the row of its launch.
  */
 export function accumulateSpaceCombatTally(
-  prev: SpaceCombatTally | null | undefined,
-  ev: SpaceCombatEvent | null | undefined,
+  prev: SpaceCombatTally | null,
+  row: SpaceCombatRow,
 ): SpaceCombatTally | null {
-  if (!ev) return prev ?? null;
-  let fired = prev?.fired ?? 0;
-  let salvos = prev?.salvos ?? 0;
-  if (ev.kind === "beam" || ev.kind === "railgun") fired += 1;
-  else if (ev.kind === "torpedo") salvos += 1;
-  else return prev ?? null;
-  return { fired, salvos, summary: formatSpaceCombatTallySummary(fired, salvos) };
-}
-
-/**
- * Aggregates live naval engagement telemetry (`spaceCombatEvents`) into a compact
- * duel scorecard (`2 Fired · 1 Salvo`).
- */
-export function summarizeSpaceCombatEvents(
-  events: readonly SpaceCombatEvent[] | null | undefined,
-): SpaceCombatTally | null {
-  if (!events || events.length === 0) return null;
-  let tally: SpaceCombatTally | null = null;
-  for (const ev of events) {
-    tally = accumulateSpaceCombatTally(tally, ev);
-  }
-  return tally;
+  const sum = { ...(prev ?? { fired: 0, salvos: 0, hits: 0, stopped: 0, disabled: 0, taken: 0 }) };
+  const mine = row.shooter?.you === true;
+  if (row.kind === "intercept" && row.stoppedBy) sum.stopped += row.count;
+  else if (row.kind === "hit" && row.target?.you) sum.taken += row.count;
+  else if (row.kind === "hit" && mine) {
+    sum.hits += row.count;
+    if (row.arm === "laser") sum.fired += row.count;
+  } else if (row.kind === "launch" && mine) {
+    if (row.arm === "torpedo") sum.salvos += 1;
+    else sum.fired += row.count;
+  } else if (row.kind === "disabled" && mine && !row.target?.you) sum.disabled += 1;
+  else return prev;
+  const parts: [number, string][] = [
+    [sum.fired, "Fired"],
+    [sum.salvos, sum.salvos === 1 ? "Salvo" : "Salvos"],
+    [sum.hits, sum.hits === 1 ? "Hit" : "Hits"],
+    [sum.stopped, "Stopped"],
+    [sum.disabled, "Disabled"],
+    [sum.taken, "Taken"],
+  ];
+  const summary = parts.flatMap(([n, word]) => (n > 0 ? [`${n} ${word}`] : [])).join(" · ");
+  return { ...sum, summary };
 }
 
 export interface SpaceCenterReticleState {

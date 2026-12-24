@@ -69,7 +69,6 @@ import {
   summarizeBeamReadiness,
   summarizeLaserPosture,
   summarizePointDefenseInventory,
-  summarizeSpaceCombatEvents,
   summarizeSpaceCombatReadiness,
   summarizeSpaceForces,
   summarizeSpinalInventory,
@@ -170,16 +169,10 @@ describe("space-fire combat tactics", () => {
   });
 
   it("parses space combat Sys lines into engagement ticker events", () => {
-    expect(parseSpaceCombatEvent("Laser battery fired on `corsair_1` (2 combat event(s)).", 1)).toMatchObject({
-      kind: "beam",
-      tone: "fire",
-      targetId: "corsair_1",
-    });
-    expect(parseSpaceCombatEvent("Launched torpedo salvo (x4) at `corsair_1`.", 2)).toMatchObject({
-      kind: "torpedo",
-      tone: "fire",
-      targetId: "corsair_1",
-    });
+    // Q-53-16: what a shot did comes with the frame's rows, so its line makes no second event.
+    expect(parseSpaceCombatEvent("[COMBAT] A laser shot from your ship hit Raider.", 1)).toBeNull();
+    expect(parseSpaceCombatEvent("[COMBAT] Your ship launched 2 torpedoes at Raider.", 2)).toBeNull();
+    expect(parseSpaceCombatEvent("No laser fired: cycling, ready in 3 s.", 3)).toMatchObject({ kind: "warning" });
     expect(parseSpaceCombatEvent("PDC auto-intercept enabled.", 3)).toMatchObject({
       kind: "pdc",
       tone: "defense",
@@ -1071,26 +1064,13 @@ describe("space-fire combat tactics", () => {
     expect(rvBlip?.vxPx).not.toBeNull();
     expect(rvBlip?.vyPx).not.toBeNull();
 
-    // Wave CD: Live Space engagement tally scorecard (`1 Fired · 1 Salvo`). B-117: toggling point defense
-    // and approaching a wreck are orders, not results, and count for nothing.
-    const evts = [
-      parseSpaceCombatEvent("Laser battery fired on `raider_1` (1 combat event(s)).", 1)!,
-      parseSpaceCombatEvent("Launched torpedo salvo (x2) at `raider_1`.", 2)!,
-      parseSpaceCombatEvent("PDC auto-intercept enabled.", 3)!,
-      parseSpaceCombatEvent("PDC auto-intercept disabled.", 4)!,
-    ];
+    // B-117: approaching a wreck is an order, not a result.
     expect(
       parseSpaceCombatEvent(
         "Braking approach ordered toward disabled derelict `Hulk` (#42) (burned 12 kg reaction mass; standing order `thrust` rev 3).",
         5,
       ),
     ).toBeNull();
-    expect(summarizeSpaceCombatEvents(evts)).toEqual({
-      fired: 1,
-      salvos: 1,
-      summary: "1 Fired · 1 Salvo",
-    });
-    expect(summarizeSpaceCombatEvents([])).toBeNull();
 
     // Wave CE: Orbital Radar own-ship velocity / prograde drift vector tip
     const driftPlot = computeOrbitalRadarPlot(
@@ -1198,7 +1178,7 @@ describe("space-fire combat tactics", () => {
     expect(
       formatSpaceEngagementReport(
         "Ceres Orbit",
-        { fired: 2, salvos: 1, summary: "2 Fired · 1 Salvo" },
+        { fired: 2, salvos: 1, hits: 0, stopped: 0, disabled: 0, taken: 0, summary: "2 Fired · 1 Salvo" },
         [
           { tag: "Rail", summary: "Railgun fired at Corsair" },
           { tag: "PDC", summary: "PDC auto-intercept enabled." },

@@ -125,12 +125,14 @@ import {
 import { isHelpPage } from "../tacsim/tradeHelp";
 import {
   accumulateSpaceCombatTally,
+  combatRowEvent,
   decodeSpaceFireFeed,
   emptyOrbitalClusterAssayState,
   emptySpaceFireSnapshot,
   foldOrbitalMiningAssayLine,
   parsePicketEvent,
   parseSpaceCombatEvent,
+  readCombatRows,
   readGuidanceGates,
   type OrbitalClusterAssayState,
   type SpaceCombatEvent,
@@ -745,9 +747,9 @@ export class TacsimPortStore {
   orbitalClusterAssay = $state<OrbitalClusterAssayState>(emptyOrbitalClusterAssayState());
   /** Review B-92: Last observed authoritative orbital cluster id from `space.cockpit.mining.cluster`. */
   #lastOrbitalClusterId: string | null = null;
-  /** Wave AA: Bounded ring of live space combat engagement events parsed from `tacsim.space` Sys lines. */
+  /** Wave AA: The last events of the space log: the combat rows of the frame, and the answers to orders. */
   spaceCombatEvents = $state<SpaceCombatEvent[]>([]);
-  /** Review B-52: Cumulative space combat engagement tally covering the full battle beyond the 24-event ring. */
+  /** Review B-52: The count of all combat rows, also of those that left the 24-event ring. */
   spaceCombatTally = $state<SpaceCombatTally | null>(null);
   // The bridge, from the last `space.cockpit` frame and from nothing else.
   /** `docked`, `passage`, `free_flight`, `cluster`, `bubble` or `adrift`; null before a frame. */
@@ -776,10 +778,14 @@ export class TacsimPortStore {
   recentSimReplays = $state<SimHistoryReplayEntry[]>([]);
   lastSpaceCombatPulse = $state<{
     seq: number;
-    kind: "beam" | "railgun" | "torpedo" | "pdc" | "impact";
+    kind: "railgun" | "torpedo" | "pdc" | "impact";
     isKill?: boolean;
+    /** On an `impact`: a laser made it, so its beam is drawn too. */
+    beam?: boolean;
   } | null>(null);
   #spaceCombatSeq = 0;
+  /** The number of the last combat row counted, by ship. */
+  #lastCombatRow: Record<string, number> = {};
 
   /** Active speech bubbles & composing flags keyed by actor id or lowercase name. */
   actorSpeech = $state<Record<string, { text: string; expiresAt: number }>>({});
@@ -1032,6 +1038,7 @@ export class TacsimPortStore {
     this.recentSimReplays = [];
     this.lastSpaceCombatPulse = null;
     this.#spaceCombatSeq = 0;
+    this.#lastCombatRow = {};
     this.actorSpeech = {};
     this.actorComposing = {};
     this.focusedPrompt = null;
@@ -1315,9 +1322,34 @@ export class TacsimPortStore {
     }
   }
 
+  /**
+   * Counts each combat row of the frame once, whatever frames were lost. The rows of a ship's first frame
+   * make no flash, because they may be old: the page was loaded again, or the player came aboard.
+   */
+  #takeCombatRows(frame: unknown): void {
+    const ship = String(asObj(frame)?.["callsign"] ?? "");
+    const known = Object.hasOwn(this.#lastCombatRow, ship);
+    const last = known ? (this.#lastCombatRow[ship] ?? 0) : 0;
+    const rows = readCombatRows(frame).filter((row) => row.seq > last);
+    this.#lastCombatRow = { ...this.#lastCombatRow, [ship]: rows.at(-1)?.seq ?? last };
+    const events = rows.map((row) => {
+      this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, row);
+      const event = combatRowEvent(row, ++this.#spaceCombatSeq);
+      this.#pushSpaceCombatEvent(event);
+      return event;
+    });
+    if (!known) return;
+    const has = (kind: SpaceCombatEvent["kind"]) => events.some((ev) => ev.kind === kind);
+    const beam = has("beam");
+    // One pulse for a frame, the one that says most.
+    const kind =
+      beam || has("impact") ? "impact" : (["pdc", "torpedo", "railgun"] as const).find((word) => has(word));
+    if (!kind) return;
+    const isKill = events.some((ev) => ev.isKill);
+    this.lastSpaceCombatPulse = { seq: this.#spaceCombatSeq, kind, isKill, beam };
+  }
+
   #pushSpaceCombatEvent(ev: SpaceCombatEvent): void {
-    // Review B-52: Accumulate full cumulative engagement tally before slicing the 24-item display ring.
-    this.spaceCombatTally = accumulateSpaceCombatTally(this.spaceCombatTally, ev);
     // Who submits or runs hears the picket's line twice: in the room and as their own reply.
     const last = this.spaceCombatEvents.at(-1);
     const repeat =
@@ -1973,25 +2005,7 @@ export class TacsimPortStore {
       }
     }
     const spaceEv = parseSpaceCombatEvent(trimmed, ++this.#spaceCombatSeq);
-    if (spaceEv !== null) {
-      this.#pushSpaceCombatEvent(spaceEv);
-      const isPdcConfigToggle =
-        spaceEv.kind === "pdc" &&
-        /(auto-intercept (enabled|disabled)|mode set)/i.test(spaceEv.summary);
-      if (
-        !isPdcConfigToggle &&
-        (spaceEv.kind === "beam" ||
-          spaceEv.kind === "railgun" ||
-          spaceEv.kind === "torpedo" ||
-          spaceEv.kind === "pdc" ||
-          spaceEv.kind === "impact")
-      ) {
-        const isKill =
-          spaceEv.kind === "impact" &&
-          /\b(disabled|derelict|destroyed|hulk)\b/i.test(spaceEv.summary);
-        this.lastSpaceCombatPulse = { seq: spaceEv.seq, kind: spaceEv.kind, isKill };
-      }
-    }
+    if (spaceEv !== null) this.#pushSpaceCombatEvent(spaceEv);
     if (this.activeModal !== null && trimmed.length > 0 && !answersDesk) {
       this.#pushModalLine(trimmed);
     }
@@ -2101,6 +2115,7 @@ export class TacsimPortStore {
 
   observeSpaceCockpit(data: unknown): void {
     this.spaceFire = decodeSpaceFireFeed(data);
+    this.#takeCombatRows(data);
     // Review B-92: Clear cached orbital cluster assay whenever the ship changes cluster or leaves a cluster.
     const nextClusterId = this.spaceFire.mining?.clusterId?.trim().toLowerCase() || null;
     if (nextClusterId !== null) {
