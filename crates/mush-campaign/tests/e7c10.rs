@@ -817,9 +817,7 @@ fn e7c10_m2_roster_lock_stores_only_the_verdict_and_fails_closed() {
     let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
     let op = operation(&mut tw, &fx);
     // Put a PLAYER on the Atlas pilot seat so the lock has an account to ask
-    // about, and give the Locust seat to an unmapped player.
-    let ghost = tw.spawn_player("Ghost");
-    tw.world_mut().move_to(ghost, fx.field).unwrap();
+    // about.
     ok(
         &mut tw,
         GOD,
@@ -851,6 +849,10 @@ fn e7c10_m2_roster_lock_stores_only_the_verdict_and_fails_closed() {
         "only the VERDICT is stored, never the id: {bytes}"
     );
     // An UNMAPPED player makes the verdict unknown, and the lock is refused.
+    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
+    let op = operation(&mut tw, &fx);
+    let ghost = tw.spawn_player("Ghost");
+    tw.world_mut().move_to(ghost, fx.field).unwrap();
     ok(
         &mut tw,
         GOD,
@@ -2526,42 +2528,34 @@ fn vf_k8b_offers_the_viewer_may_not_see_do_not_hide_a_visible_one() {
     );
 }
 
-/// **B1. The muster book is a RING** (ENCODED through the real command path).
-///
-/// `install_muster` inserted at `(operation, cycle)` with no cap, no ring and no
-/// eviction; `muster_cycle` incremented per call, nothing ever deleted one, and
-/// `store::load` hydrated every one it found — so any Plan-lens viewer grew the
-/// durable store and boot-time RAM without limit. Only `latest_muster` ever
-/// reads the collection.
+/// **B1. A locked roster is locked once.** A second lock would count the seats that are driven then,
+/// and after a restart that shuts out every driver who has not come back yet. So an operation has one
+/// report, however often somebody tries.
 #[test]
-fn vf_b1_the_muster_book_is_a_ring() {
-    let (mut tw, fx) = scene(Arc::new(TestAudit::default()));
-    let op = operation(&mut tw, &fx);
-    for _ in 0..(mush_campaign::MAX_RETAINED_MUSTERS + 5) {
-        ok(&mut tw, fx.commander, &format!("+muster/lock {}", op.0));
+fn vf_b1_a_locked_roster_is_not_locked_again() {
+    let audit = Arc::new(TestAudit::default());
+    let (mut tw, fx) = scene(audit.clone());
+    let op = taken(&mut tw, &fx, &["accept", "activate"]);
+    let lock = format!("+muster/lock {}", op.0);
+    ok(&mut tw, fx.commander, &lock);
+    restart(&mut tw, &audit, |_| {});
+
+    let shut = "That operation's roster is already locked.";
+    for who in [fx.commander, GOD] {
+        let read = muster(&mut tw, who, op.0);
+        assert_eq!(
+            (&read["can_lock"], &read["lock_blocked_text"]),
+            (&json!(false), &json!(shut))
+        );
+        assert_eq!(err(&mut tw, who, &lock).trim(), shut);
     }
-    let newest = camp(&tw).latest_muster(op).expect("a report").cycle;
-    let mut kv = BTreeMap::new();
+    let mut kv = Kv::new();
     fold_kv(&mut tw, &mut kv);
-    let keys: Vec<SmolStr> = kv
-        .get("campaign")
-        .map(|entries| {
-            entries
-                .iter()
-                .map(|(k, _)| k.clone())
-                .filter(|k| k.starts_with("muster:"))
-                .collect()
-        })
-        .unwrap_or_default();
-    assert_eq!(
-        keys.len(),
-        mush_campaign::MAX_RETAINED_MUSTERS,
-        "the superseded reports were orphaned rather than Deleted: {keys:?}"
-    );
-    assert!(keys.contains(&mush_campaign::muster_key(op, newest)));
-    // A reboot hydrates exactly those, and the newest still answers.
-    reboot(&mut tw, &kv);
-    assert_eq!(camp(&tw).latest_muster(op).map(|r| r.cycle), Some(newest));
+    let mut documents = kv.values().flatten();
+    assert!(!documents.any(|(key, _)| key.starts_with("muster:")));
+    // The driver comes back.
+    ok(&mut tw, fx.driver, &format!("+seat/accept {}/1", op.0));
+    ok(&mut tw, fx.driver, &format!("+seat/activate {}/1", op.0));
 }
 
 /// **B2. A stale grant past the seat budget still expires** (ENCODED).

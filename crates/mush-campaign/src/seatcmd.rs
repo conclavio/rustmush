@@ -1105,6 +1105,11 @@ pub(crate) fn lock_gate(w: &World, who: ObjId, doc: &OperationDoc) -> Result<(),
     if !crate::commands::may_roster(w, who, doc) || doc.runtime.state.is_terminal() {
         return Err(CmdError::msg(NO_SUCH_OPERATION));
     }
+    // A second one would count the seats that are driven then, and after a restart that shuts out
+    // every driver who has not come back yet.
+    if roster_locked(w, doc.id()) {
+        return Err(CmdError::msg("That operation's roster is already locked."));
+    }
     if mustered_units(w, who, doc).len() < doc.runtime.participants.len() {
         return Err(CmdError::msg(
             "Cannot lock a roster containing units outside your command; ask staff to lock \

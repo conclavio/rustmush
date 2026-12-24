@@ -1205,8 +1205,9 @@ the captain's ship: she is committed, she stands in the muster, and her next cap
   good, because a lock is never opened. Whoever takes one up again must have no other station on the roster by their
   account, which is what the lock made sure of, and no other of those seats, or the first to come back could take them
   all. **Such a seat may be taken up again as long as the operation runs, also when its offer has lapsed meanwhile**
-  (2026-12-24), because nobody can offer it again. The lock notes which seat was driven at each station, because two may be taken at one. A lock that is set again
-  counts the seats that are taken then.
+  (2026-12-24), because nobody can offer it again. The lock notes which seat was driven at each station, because two may be taken at one.
+- **A second `+muster/lock` on a locked roster is refused** (2026-12-24), and `can_lock` is false then. It took a new count,
+  and after a restart that shut out every driver who had not come back yet.
 - **Whoever lost their connection and comes back can activate their seat again.** The epoch of a grant that the tick had
   seen driven refused them until somebody revoked it, so no gate compares it any more: the focus says who drives.
 - The tick notes a seat as driven only when somebody drives it. The lease of its NPC, by which it went, outlives a
@@ -2157,7 +2158,7 @@ Two parts, as in CL.55, and for the same reason.
   station yet, and then it names `+helm/station`.
 - A line under the muster says that nothing tells when somebody sits down or leaves. Refresh asks for it again, and so does
   each act on a seat.
-- A roster that is locked has no Lock button. The command would take a second lock, which nobody needs from here. Whoever
+- A roster that is locked has no Lock button. The command refuses a second lock (§3.16). Whoever
   reads the plan of somebody else's operation has none either.
 - In the terminal the seats stand on Travel & Cmd and the muster on Foundry & Muster. Enter on an operation shows its muster
   below it. Each station is a row for the cursor, because the list scrolls with that alone.

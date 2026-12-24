@@ -1242,7 +1242,7 @@ one that does not exist. A ship has a station once her captain gives it to someb
 | A row of `seats` | `can_accept` | `+seat/accept <operation_id>/<seat_id>` |
 | | `can_activate` | `+seat/activate <operation_id>/<seat_id>` |
 | | `can_leave` | `+seat/leave`, which names no seat. So it is true in the row of the driven one alone |
-| `muster` | `can_lock` | `+muster/lock <operation_id>` |
+| `muster` | `can_lock` | `+muster/lock <operation_id>`, once for each operation: false when `is_locked` |
 
 **Two of them say less than their command does.** `can_activate` does not cover where the unit is, nor
 whether somebody holds the station. `can_lock` does not cover whether two seats are of one player, nor
