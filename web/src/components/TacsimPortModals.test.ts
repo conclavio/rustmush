@@ -112,6 +112,27 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(app.tacsim.logStoppedBatch).toHaveBeenCalledWith("The window closed.", 2);
   });
 
+  it("starts no second run while one goes out", async () => {
+    const onCmd = vi.fn();
+    const app = makeApp(new QuestsStore(), "inventory");
+    const t = app.tacsim;
+    t.batchOut = true;
+    t.trade.stowage.vaultId = 401;
+    t.trade.locker = {
+      open: true, venue: "ceres", vaultId: 502, massKg: 8_000, massLimitKg: 20_000, volumeL: 4_000, volumeLimitL: 40_000,
+      rateMinor: 800, rateText: "8.00cr", arrearsMinor: 0, arrearsText: "0.00cr",
+      items: ["metals", "volatiles"].map((good) => ({ good, label: good, qty: 3, movableQty: 3, unit: "t", massKg: 3_000, volumeL: 1_000 })),
+    };
+    render(TacsimPortModals, { props: { app, onCmd } });
+    await press(/Port Locker/i);
+    onCmd.mockClear();
+    const load = screen.getByRole<HTMLButtonElement>("button", { name: /^← Load All/ });
+    expect(load.disabled).toBe(true);
+    expect(screen.getAllByRole<HTMLButtonElement>("button", { name: /^← Load \d/ })[0]!.disabled).toBe(true);
+    await fireEvent.click(load);
+    expect(onCmd).not.toHaveBeenCalled();
+  });
+
   it("dry-runs an authored route by its id, and departs only from a dry run (B-242)", async () => {
     const { onCmd } = await trade("Works & Yard", (t) => (t.journeyWorkshopLines = ["No carrier journeys."]));
     const desk = within(screen.getByLabelText("carrier journey planner controls"));

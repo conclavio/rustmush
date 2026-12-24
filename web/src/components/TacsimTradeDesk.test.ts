@@ -307,6 +307,29 @@ it("reads the board again with the listings after a withdrawal", async () => {
   expect(sectionsAsked("port.finance")).toContain("my_listings");
 });
 
+it("sends nothing of the market while a run of commands goes out, and lets go when it is over", async () => {
+  finance()["my_listings"] = { ...list(ownListing({ id: 5 })), open_listing_count: 1, max_listings: 32 };
+  finance()["my_orders"] = list(ownOrder({ id: 88, total_minor: 100 }), ownOrder({ id: 89, total_minor: 100 }));
+  await open("trade");
+  await press(/^Accept All Open/);
+  await press(/^Confirm Accept All/);
+  expect(server.commands).toEqual(["+market/accept #88"]);
+  const held = () => [button("Withdraw"), button(/^Accept All Open/), ...screen.getAllByRole<HTMLButtonElement>("button", { name: "Accept Quote" })];
+  expect(held().map(({ disabled }) => disabled)).toEqual([true, true, true, true]);
+  // A sale that is pressed elsewhere waits too.
+  const [ask] = server.app.tacsim.trade.asks;
+  server.app.tacsim.sellListing(ask!, 1);
+  expect(server.commands).toHaveLength(1);
+
+  server.app.tacsim.notifyBatchReceipt();
+  server.app.tacsim.notifyBatchReceipt();
+  await pass();
+  expect(server.commands).toEqual(["+market/accept #88", "+market/accept #89"]);
+  expect(held().map(({ disabled }) => disabled)).toEqual([false, false, false, false]);
+  server.app.tacsim.sellListing(ask!, 1);
+  expect(server.commands).toHaveLength(3);
+});
+
 const type = async (label: string, value: string) => {
   await fireEvent.input(screen.getByLabelText(label), { target: { value } });
 };

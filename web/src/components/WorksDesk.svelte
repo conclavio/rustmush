@@ -74,7 +74,7 @@
       {@const groups = ordersDesk(section)}
       {@const ready = collects(section)}
       {#if ready.length > 1}
-        <button type="button" onclick={() => { onBatch(ready); refresh(); }}>Collect All Ready ({ready.length})</button>
+        <button type="button" disabled={app.tacsim.batchOut} onclick={() => { onBatch(ready); refresh(); }}>Collect All Ready ({ready.length})</button>
       {/if}
       <DeskGroups groups={groups.filter(({ title }) => finished || title !== FINISHED)} {twice} view={orders} {send} />
       {#if groups.some(({ title }) => title === FINISHED)}
