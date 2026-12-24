@@ -179,7 +179,6 @@ export class PlanDraftStore {
     this.state = answer.filed ? "filed" : "checked";
     // A plan that spends nothing needs no second press.
     if (act === "check" && answer.good && !answer.spends) this.file();
-    else if (act === "file" && !answer.filed) this.state = "checked";
   }
 
   #transmit(state: State, act: string): void {

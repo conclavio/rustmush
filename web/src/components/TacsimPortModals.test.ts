@@ -6445,9 +6445,11 @@ describe("TacsimPortModals Dray-P Vehicle Bay and Co-op Refit quest guidance", (
     expect(loopBtn.disabled).toBe(false);
     await fireEvent.click(loopBtn);
     const orders = checked(onCmd);
-    expect(orders[0]).toMatch(/^buy metals 25 /);
-    expect(orders[1]).toBe("depart stickney");
-    expect(orders[2]).toMatch(/^sell metals all /);
+    // The filed plan ends at Stickney, so the run goes back to Ceres first (B-133).
+    expect(orders[0]).toBe("depart ceres");
+    expect(orders[1]).toMatch(/^buy metals 25 /);
+    expect(orders[2]).toBe("depart stickney");
+    expect(orders[3]).toMatch(/^sell metals all /);
     r1.unmount();
 
     // 2. Wrecked hull disables Queue Top Loop button
