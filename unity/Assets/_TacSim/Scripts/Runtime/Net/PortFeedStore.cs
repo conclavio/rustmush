@@ -337,7 +337,7 @@ namespace TacSim.Net
             foreach (var slot in ask.Slots)
             {
                 if (slot.Ask == ask) slot.Ask = null;
-                slot.Revision = NumberOf(revisions, slot);
+                slot.Revision = NumberOf(GoesBy(slot) != null ? ask.Revisions : revisions, slot);
                 SetView(slot, ViewOf(frame, off, slot));
             }
         }
@@ -532,9 +532,16 @@ namespace TacSim.Net
         /// </summary>
         private static long NumberOf(JsonNode revisions, Slot slot)
         {
-            var told = revisions[$"{slot.Feed}/{slot.Section}"];
+            var told = revisions[GoesBy(slot) ?? $"{slot.Feed}/{slot.Section}"];
             return (told.IsNull ? revisions[slot.Section] : told).AsStrictLong();
         }
+
+        /// <summary>
+        /// The number that a section goes by when nothing counts it, or null. Which work of the operation the player may take
+        /// depends on where their ship is docked. An answer's header has only the numbers of its own feed, so it is not there.
+        /// </summary>
+        private static string GoesBy(Slot slot) =>
+            slot.Feed == "port.network" && slot.Section == "isidis_operation" ? "port.trade/ship" : null;
 
         private static string KeyOf(JsonNode queryParams) =>
             (queryParams != null && queryParams.IsObject ? queryParams : JsonNode.NewObject()).ToPrettyJson(0);

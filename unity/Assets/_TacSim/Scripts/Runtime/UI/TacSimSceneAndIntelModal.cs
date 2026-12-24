@@ -456,7 +456,7 @@ namespace TacSim.UI
 
         /// <summary>
         /// What the player may do with a rig, and which work of an operation they may take, goes by where they stand, and no hint
-        /// says that they came there.
+        /// says that they came there. The store asks for the operation when their ship docks or leaves.
         /// </summary>
         public void ApplyRoom(string roomId)
         {

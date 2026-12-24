@@ -63,7 +63,6 @@ it("shows the operation, its work, the bid and the past ones", async () => {
   ]) {
     expect(body()).toContain(line);
   }
-  expect(body()).not.toContain("Limbo");
   expect(button("Accept").disabled).toBe(true);
   expect(button(/^Territory/).textContent).toContain("Live");
   expect(server.commands).toEqual([]);
@@ -128,6 +127,33 @@ it("asks once when the window has opened, and when the player comes to another p
   server.deliver("room", { id: "#9", name: "Pier", desc: [], contents: [], exits: [], zone: null, ambient: {} });
   await pass();
   expect(server.asked).toHaveLength(2);
+});
+
+// The pilot stays in the same room aboard. The number of the ship is not in the header of an answer of `port.network`.
+it.each([true, false])("asks when the player's ship docks or leaves (header %s)", async (inHeader) => {
+  server.numbersInHeader = inHeader;
+  server.change("port.trade/ship");
+  await open();
+  expect(button("Accept").disabled).toBe(true);
+  const haul = jobs()[1]!;
+  Object.assign(haul, { can_take: true, take_blocked_text: null });
+  server.change("port.trade/ship");
+  await pass();
+  expect(button("Accept").disabled).toBe(false);
+  Object.assign(haul, { can_take: false });
+  server.change("port.trade/ship");
+  await pass();
+  expect(button("Accept").disabled).toBe(true);
+  expect(server.asked).toEqual([ASKS, ASKS]);
+  server.change("port.finance/credit");
+  await pass();
+  expect(server.asked).toHaveLength(2);
+  await press(/^Factions/);
+  await pass();
+  server.asked.length = 0;
+  server.change("port.trade/ship");
+  await pass();
+  expect(server.asked).toEqual([]);
 });
 
 it("who types +operation reads the answer in the log", async () => {

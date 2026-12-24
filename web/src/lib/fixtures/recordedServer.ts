@@ -66,7 +66,7 @@ export class RecordedServer implements WebSocketLike {
   silent = false;
   /** Refuse every request with this line. */
   refusal: string | null = null;
-  /** Put the sections' numbers into the header of an answer. The sample's own never go out. */
+  /** Put the numbers of the feed's own sections into the header of an answer. The sample's own never go out. */
   numbersInHeader = false;
   startedUtc = STARTED_UTC;
   /** How often each section has changed, as `panel.changed` counts it. */
@@ -137,7 +137,8 @@ export class RecordedServer implements WebSocketLike {
     delete data["revisions"];
     delete data["started_utc"];
     if (this.numbersInHeader) {
-      Object.assign(data, { started_utc: this.startedUtc, revisions: { ...this.revisions } });
+      const own = Object.entries(this.revisions).filter(([key]) => key.startsWith(`${feed}/`));
+      Object.assign(data, { started_utc: this.startedUtc, revisions: Object.fromEntries(own) });
     }
     return { t: "panel", d: { feed, kind: "keyframe", data } };
   }

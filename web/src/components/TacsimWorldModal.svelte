@@ -127,7 +127,7 @@
   const operationView = $derived(app.portFeeds.view(NETWORK_FEED, OPERATION_SECTION));
   const operation = $derived(operationView.state === "data" ? operationCard(operationView.data, operationView.frame) : null);
   // No hint tells of the operation. So ask once when its window opens or closes on the screen, and when the player comes
-  // to another place, by which the server says what they may take.
+  // to another place, by which the server says what they may take. The store asks when their ship docks or leaves.
   $effect(() => {
     if (activeTab !== "territory" || operationView.state !== "data") return;
     const left = nextOperationTime(operationView.data, operationView.frame);

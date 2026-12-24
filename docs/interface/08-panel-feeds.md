@@ -297,6 +297,8 @@ grant or take one back at any time.
 
 **`isidis_operation` changes for everybody at once,** and a hint to every player on the server would not be worth it.
 Ask again when a time in it has passed, `opens_ic` or `closes_ic`, and after the player took a job or sold into the bid.
+`can_take` of a haul goes by where the player's ship is docked, and `can_sell` by where the player is: ask when
+`port.trade/ship` changes too, and when the player comes to another room.
 
 **The player is not the only one who changes `stations`:** the captain, whoever has the command station,
 and staff can give them a seat or take it away. `used_hulls` is a public list.

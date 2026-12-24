@@ -106,9 +106,7 @@ namespace TacSim.Tests
             StringAssert.Contains("Carry 30 t of reaction mass from Ceres Freeport to Isidis Concession, with a bond of 300.00cr, within 28d (IC) of taking it. Take it at Ceres Freeport.", OperationRows.Shown);
             StringAssert.Contains("ACCEPT: The goods wait at Ceres Freeport, and your hull is not docked there.", OperationRows.Shown);
             Assert.IsFalse(OperationRows.Buttons("ACCEPT").Single().interactable);
-            // The server's `subject` of an escort whose haul nobody has taken names object 0.
             StringAssert.Contains("Guard whoever takes the haul on the passage from Ceres Freeport to Isidis Concession, with no bond", OperationRows.Shown);
-            StringAssert.DoesNotContain("Limbo", OperationRows.Shown);
 
             Press("ACCEPT WITH SALT MOTH");
             CollectionAssert.IsEmpty(_sent);
@@ -183,6 +181,39 @@ namespace TacSim.Tests
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEqual(new[] { AsksForTheOperation }, _server.Asked);
             CollectionAssert.IsEmpty(_sent);
+        }
+
+        // The pilot stays in the same room aboard. The number of the ship is not in the header of an answer of `port.network`.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TheOperationIsAskedForWhenThePlayersShipDocksOrLeaves(bool inHeader)
+        {
+            OpenOperation();
+            _server.NumbersInHeader = inHeader;
+            _server.Change("port.trade/ship");
+            Open(SceneIntelTab.TerritoryChronicle);
+            _server.Asked.Clear();
+            void Moves(bool canTake)
+            {
+                Set(Job(1), "can_take", canTake ? "true" : "false");
+                _server.Asked.Clear();
+                _server.Change("port.trade/ship");
+                _server.Pass(AnsweredMs);
+                CollectionAssert.Contains(_server.Asked, AsksForTheOperation);
+                Assert.AreEqual(canTake, OperationRows.Buttons("ACCEPT").Single().interactable);
+            }
+            Moves(true);
+            Moves(false);
+
+            _server.Asked.Clear();
+            _server.Change("port.finance/credit");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.IsEmpty(_server.Asked);
+            Open(SceneIntelTab.FactionsClocks);
+            _server.Asked.Clear();
+            _server.Change("port.trade/ship");
+            _server.Pass(AnsweredMs);
+            CollectionAssert.DoesNotContain(_server.Asked, AsksForTheOperation);
         }
     }
 }

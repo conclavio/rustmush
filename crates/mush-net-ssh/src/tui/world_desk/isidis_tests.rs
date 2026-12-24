@@ -167,7 +167,7 @@ fn only_a_notice_and_an_open_window_have_work() {
     hides(&mut server, &["Work for It", "Past Operations", "unknown"]);
 }
 
-/// A job that waits at another port says so, and no row names the wrong ship that the server's `subject` has.
+/// A job that waits at another port says so.
 #[test]
 fn a_job_says_its_terms_and_where_to_take_it() {
     let mut server = desk();
@@ -188,7 +188,6 @@ fn a_job_says_its_terms_and_where_to_take_it() {
         &mut server,
         &["Guard whoever takes the haul on the passage from Ceres Freeport to Isidis Concession"],
     );
-    hides(&mut server, &["Limbo"]);
 }
 
 /// The first Enter names the figures and asks for the game's own preview, and the second takes the job, once.
@@ -305,4 +304,44 @@ fn it_asks_once_when_the_window_has_opened_and_in_another_place() {
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0].params["sections"], json!([isidis::SECTION]));
     assert_eq!(server.commands, [""; 0]);
+}
+
+/// The pilot stays in the same room aboard. The number of the ship is not in the header of an answer of
+/// `port.network`.
+#[test]
+fn it_asks_when_the_players_ship_docks_or_leaves() {
+    for in_header in [true, false] {
+        let mut server = desk();
+        server.numbers_in_header = in_header;
+        let of_operation = |server: &mut RecordedServer| {
+            let asked = std::mem::take(&mut server.asked).into_iter();
+            asked
+                .filter(|r| r.params["sections"] == json!([isidis::SECTION]))
+                .count()
+        };
+        for can_take in [true, false] {
+            frame(&mut server)[isidis::SECTION]["work"]["rows"][1]["can_take"] = json!(can_take);
+            server.change(&["port.trade/ship"]);
+            server.pass(ANSWERED);
+            assert_eq!(of_operation(&mut server), 1);
+            go_to(&mut server, "Haul #7");
+            let reason = "your hull is not docked there";
+            if can_take {
+                hides(&mut server, &[reason]);
+            } else {
+                shows(&mut server, &[reason]);
+            }
+        }
+        server.change(&["port.finance/credit"]);
+        server.pass(ANSWERED);
+        assert_eq!(of_operation(&mut server), 0);
+        // Off the screen nobody asks.
+        server.press(b"1");
+        server.pass(ANSWERED);
+        server.asked.clear();
+        server.change(&["port.trade/ship"]);
+        server.pass(ANSWERED);
+        assert_eq!(of_operation(&mut server), 0);
+        assert_eq!(server.commands, [""; 0]);
+    }
 }

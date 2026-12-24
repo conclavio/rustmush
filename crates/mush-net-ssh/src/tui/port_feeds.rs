@@ -171,9 +171,20 @@ impl Slot {
         self.want();
     }
 
+    /// The number that a section goes by when nothing counts it. Which work of the operation the player
+    /// may take depends on where their ship is docked. An answer's header has only the numbers of its own
+    /// feed, so it is not there.
+    fn goes_by(&self) -> Option<&'static str> {
+        let operation = self.feed == "port.network" && self.section == "isidis_operation";
+        operation.then_some("port.trade/ship")
+    }
+
     /// The section's number. One that is not there has not changed, and its number is 0. The header
     /// of an answer may leave out the feed's name.
     fn number_in(&self, revisions: &Value) -> u64 {
+        if let Some(other) = self.goes_by() {
+            return revisions[other].as_u64().unwrap_or(0);
+        }
         let number = |section: &str| {
             let told = revisions.get(format!("{}/{section}", self.feed));
             let told = told.or_else(|| revisions.get(section));
@@ -317,7 +328,8 @@ impl PortFeedStore {
             if slot.ask == Some(id) {
                 slot.ask = None;
             }
-            slot.revision = slot.number_in(revisions);
+            let told = slot.goes_by().map_or(revisions, |_| &ask.revisions);
+            slot.revision = slot.number_in(told);
             slot.view = match frame.get(slot.section) {
                 _ if off => SectionView::NotHere,
                 Some(Value::Null) => SectionView::NotHere,

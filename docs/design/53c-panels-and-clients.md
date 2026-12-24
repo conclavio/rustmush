@@ -1900,8 +1900,8 @@ Of the small desks this one matters most to a player today.
 - The terminal's row did not send `+territory` any more but `+operation`, on a press. It is gone. The rows stand on the
   tab "Clocks & Map", above the territory.
 - **An escort is told from its fields and never from its `subject`.** While nobody has taken the haul that it was posted
-  for, the server's words name object 0. The clients say "whoever takes the haul". The words of the server are still wrong
-  on the board and in `+market/jobs`, and that is for the server to mend.
+  for, the clients say "whoever takes the haul". The server named object 0 there: on the board, in the list and the preview
+  of `+escort`, and in its answers to a post and an accept. It says the same words as the clients now.
 - An escort has a button for each ship of `with`, each from its own gate, and the command names that ship. Before, it took
   the ship that the client held for the player's own. When no ship will do, there is one button with the reason of the row.
 - A job goes out on the second press and once, as the sale into the bid does. The first press names what it pays, its bond
@@ -1911,8 +1911,10 @@ Of the small desks this one matters most to a player today.
 - "Sell All" cannot say how much will be sold: the section does not say how much the player holds. It names the most that
   the bid takes and the price of a tonne.
 - **No hint tells of this section** (§4). The clients ask when the tab opens, after the player's own act, when the player
-  comes to another room, and one minute after `opens_ic` or `closes_ic`, because the server moves an operation on once a
-  minute at the slowest. How long it settles is not known, so its result shows after a Refresh or when the tab opens again.
+  comes to another room, when their ship docks or leaves (the number of `port.trade/ship`, because a pilot who arrives
+  stays in the same room aboard), and one minute after `opens_ic` or `closes_ic`, because the server moves an operation
+  on once a minute at the slowest. How long it settles is not known, so its result shows after a Refresh or when the tab
+  opens again.
 - The time until the window opens and closes is by the IC clock and in real hours, at 24 to 1, as the void offer has it.
 - Unity shows every job, where it had room for two.
 - The colors of a standing were in the reader that Unity deletes. They are in the World window now.
