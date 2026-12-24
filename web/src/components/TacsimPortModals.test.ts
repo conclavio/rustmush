@@ -131,11 +131,11 @@ describe("TacsimPortModals desk buttons and lists", () => {
     expect(desk.queryByRole("button", { name: /Depart/ })).toBeNull();
   });
 
-  it("asks for the corridor, the clock, the packs and the library by a press, and has no desk without a use (Q-53-30, Q-53-31)", async () => {
+  it("asks for the corridor, the clock, the packs and the library by a press, and has no desk without a use (Q-53-30, Q-53-31, Q-53-35)", async () => {
     const { app, onCmd } = await trade("Works & Yard");
-    await press("Corridor Atlas & Vendor Sale");
+    await press("Corridor Atlas");
     expect(onCmd).not.toHaveBeenCalled();
-    const desk = within(screen.getByLabelText("corridor atlas, world clock, rules packs and vendor sale"));
+    const desk = within(screen.getByLabelText("corridor atlas, world clock and rules packs"));
     await fireEvent.input(desk.getByLabelText("rules pack id"), { target: { value: "tacsim.lane@1 ceres_stickney" } });
     for (const name of ["Show Route", "Hazard & Interdiction", "Domain Hosts", "World Clock", "Rules Packs", "Inspect Pack"]) await press(name, desk);
     await press("Journeys & Mind Bench");
@@ -149,25 +149,15 @@ describe("TacsimPortModals desk buttons and lists", () => {
     // Nor does a card of the advisor point at one of them.
     await press("Smelt & Route Advisor");
     for (const name of ["Facilities", "Work Orders", "Ore Deposits", /Sortie Plans/, /Loaners/]) expect(screen.queryByRole("button", { name })).toBeNull();
-    // Declared operations and the sale of one object to a vendor work for any player today.
-    expect(screen.getByRole("button", { name: "Forces & Ops" })).toBeTruthy();
-    await fireEvent.input(desk.getByLabelText("carried asset object ref"), { target: { value: "412" } });
-    await fireEvent.input(desk.getByLabelText("port vendor name or id"), { target: { value: "#88" } });
-    onCmd.mockClear();
-    await press("Offer Custody Sale", desk);
-    await press("Confirm Offer Custody", desk);
-    expect(onCmd.mock.calls).toEqual([["+market/sell #412=#88"]]);
-  });
 
-  it("takes a vendor's offer for one object from the answer to the sale", async () => {
-    const { onCmd } = await trade("Works & Yard", (t) => {
-      t.vendorCustodyLines = ["Offered. Contract #551 already holds the vendor's payment. Accept it (@contract/accept #551), then hand the goods over with @vault/deposit."];
-    });
-    const offer = within(screen.getByLabelText("escrowed vendor custody offer"));
-    await press("Accept #551", offer);
-    expect(onCmd).not.toHaveBeenCalled();
-    await press("Confirm Accept #551", offer);
-    expect(onCmd.mock.calls).toEqual([["@contract/accept #551"]]);
+    // No vendor buys one object, and nobody can make a formation. Declared operations stay.
+    expect(desk.queryByRole("button", { name: /Custody/ })).toBeNull();
+    onCmd.mockClear();
+    await press("Declared Operations");
+    expect(onCmd.mock.calls).toEqual([["@op/list"]]);
+    const ops = screen.getByLabelText("declared operations desk");
+    expect(ops.textContent).not.toMatch(/formation|order of battle/i);
+    expect(within(ops).queryAllByPlaceholderText(/fm\d|formation/i)).toEqual([]);
   });
 
   it("shows under a treasury list how many rows are left out (B-246)", () => {

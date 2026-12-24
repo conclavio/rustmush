@@ -123,8 +123,6 @@ namespace TacSim.UI
                 case "+contacts":
                 case "+contact":
                 case "@prop/envelopes":
-                case "@formation/list":
-                case "@formation/show":
                 case "@op/list":
                 case "@op/show":
                 case "@op/brief":

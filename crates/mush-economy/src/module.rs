@@ -473,6 +473,8 @@ pub struct EconomyStore {
     /// `None` is the pre-EX.1a behaviour exactly: no party's acceptance stands in
     /// advance, and `accept_contract_standing` refuses every call.
     pub(crate) standing_acceptance: Option<Arc<dyn crate::contract::StandingAcceptance>>,
+    /// Doc 53c §3.19: the wiring-frozen answers to `@vault/close` ([`crate::VaultUse`]).
+    pub(crate) vault_uses: crate::custody::VaultUseTable,
     /// The wiring-frozen canon read seam (E6b, DL-09). `None` is the pre-E6b
     /// behaviour: the RAM tail alone, and nothing across a restart.
     pub(crate) canon_evidence: crate::attest::CanonEvidenceSeam,
@@ -834,6 +836,7 @@ impl EconomyStore {
             party_cap_source: None,
             dispute_guard: None,
             standing_acceptance: None,
+            vault_uses: Arc::default(),
             canon_evidence: None,
             canon_boot_scan_done: false,
             canon_rescanning: false,
@@ -1816,6 +1819,8 @@ struct EconomyModuleState {
     dispute_guard: Option<Arc<dyn crate::contract::DisputeGuard>>,
     /// Doc 48 cut EX.1a: the composition-frozen standing-acceptance seam.
     standing_acceptance: Option<Arc<dyn crate::contract::StandingAcceptance>>,
+    /// Doc 53c §3.19: what other modules answer when a vault is to be closed.
+    vault_uses: crate::custody::VaultUseTable,
 }
 
 impl std::fmt::Debug for EconomyModule {
@@ -1861,6 +1866,7 @@ impl std::fmt::Debug for EconomyModule {
             .field("party_cap_source", &self.state.party_cap_source)
             .field("dispute_guard", &self.state.dispute_guard)
             .field("standing_acceptance", &self.state.standing_acceptance)
+            .field("vault_uses", &self.state.vault_uses)
             .finish()
     }
 }
@@ -2348,6 +2354,18 @@ impl EconomyModule {
         self.state.standing_acceptance = Some(seam);
         self
     }
+
+    /// **Wire what else keeps a vault open** (doc 53c §3.19), in the order it is asked: the
+    /// goods in one, and the things of the game that cannot do without theirs. Omitting it
+    /// leaves `@vault/close` seeing world objects and contracts alone.
+    #[must_use]
+    pub fn with_vault_uses(
+        mut self,
+        uses: Vec<Arc<dyn crate::custody::VaultUse>>,
+    ) -> EconomyModule {
+        self.state.vault_uses = Arc::new(uses);
+        self
+    }
 }
 
 /// **The one party-capability predicate** (E6b DL-11, extended by doc 18 §4.1/§4.7
@@ -2722,6 +2740,7 @@ impl GameModule for EconomyModule {
         store.party_cap_source = self.state.party_cap_source.clone();
         store.dispute_guard = self.state.dispute_guard.clone();
         store.standing_acceptance = self.state.standing_acceptance.clone();
+        store.vault_uses = self.state.vault_uses.clone();
         store.canon_evidence = self.state.canon_evidence.clone();
         // Doc 13 W2: the window's count bound, now that the config is in.
         let evicted = store.evict_window(ctx.w.now());
@@ -2779,7 +2798,7 @@ impl mush_core::behavior::DestroyGate for EconomicDestroyGate {
         };
         let mut reasons: Vec<String> = Vec::new();
         for id in crate::api::subtree(w, target) {
-            reasons.extend(economic_holds(w, store, id));
+            reasons.extend(economic_holds(store, id));
         }
         if reasons.is_empty() {
             return Ok(());
@@ -2796,8 +2815,12 @@ impl mush_core::behavior::DestroyGate for EconomicDestroyGate {
 }
 
 /// Every reason `id` may not be destroyed: its own title, a vault it backs, and
-/// the accounts/titles it holds as a principal (§15.3's gates).
-fn economic_holds(w: &mush_core::World, store: &EconomyStore, id: ObjId) -> Vec<String> {
+/// the accounts, titles and vaults it holds as a principal (§15.3's gates).
+///
+/// A gate sees only the world, never the goods in a vault, so a vault that is not closed is
+/// reason enough, frozen or not: `@vault/close` sees them, and is the way past it (doc 53c
+/// §3.19).
+fn economic_holds(store: &EconomyStore, id: ObjId) -> Vec<String> {
     use crate::record::{AccountStatus, AssetLifecycle, CustodyRef, VaultStatus};
     let mut out = Vec::new();
     let snap = store.snapshot();
@@ -2815,18 +2838,10 @@ fn economic_holds(w: &mush_core::World, store: &EconomyStore, id: ObjId) -> Vec<
         };
         match v.status {
             VaultStatus::Active => out.push(format!("#{} backs active vault #{}", id.0, v.id)),
-            VaultStatus::Frozen => {
-                let held = crate::custody::resolve(&store.providers, w, &v.backing, None)
-                    .ok()
-                    .and_then(|p| p.contents(w, &v.backing))
-                    .is_none_or(|c| !c.is_empty());
-                if held {
-                    out.push(format!(
-                        "#{} backs frozen vault #{}, which still holds things",
-                        id.0, v.id
-                    ));
-                }
-            }
+            VaultStatus::Frozen => out.push(format!(
+                "#{} backs frozen vault #{}, which is not closed",
+                id.0, v.id
+            )),
             VaultStatus::Closed => {}
         }
     }
@@ -2848,6 +2863,18 @@ fn economic_holds(w: &mush_core::World, store: &EconomyStore, id: ObjId) -> Vec<
         .collect();
     if !titled.is_empty() {
         out.push(format!("#{} holds title to {}", id.0, titled.join(", ")));
+    }
+    let vaults: Vec<String> = snap
+        .vaults_of(&principal)
+        .filter(|v| v.status != VaultStatus::Closed)
+        .map(|v| format!("#{}", v.id))
+        .collect();
+    if !vaults.is_empty() {
+        out.push(format!(
+            "#{} owns vaults not closed: {}",
+            id.0,
+            vaults.join(", ")
+        ));
     }
     out
 }
