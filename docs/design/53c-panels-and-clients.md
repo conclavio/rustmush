@@ -1066,8 +1066,10 @@ stands at one end of a finished pair, and the other place is not in their frame.
   page.
 - `can_sell` is for a sale of all that the bid takes, `+market/sell <listing_id>=all`. `bid_take` covers half of what that
   command checks. So the checks of `sell_into_bid` up to the contract left the act, and `may_sell_all` in
-  `crates/mush-market/src/trade.rs` asks them all. It cannot know of an act of the reader's that has not settled, nor
-  of a buyer who has as many contracts as the economy allows.
+  `crates/mush-market/src/trade.rs` asks them all. Then it asks `may_offer_contract` in
+  `crates/mush-economy/src/contract_live.rs` what the offer of the contract asks first: is the economy frozen, or have the
+  seller or the buyer as many contracts as it allows? Last it asks whether the account of a house has room for one more
+  escrow. It cannot know of an act of the reader's that has not settled.
 - They read by a trait of their own, `Reads` in `crates/mush-inventory/src/reads.rs`, because the market has no edge to
   tacsim, where the other one is.
 - `past` has the newest first, and the operation that is on or was last is not among them.

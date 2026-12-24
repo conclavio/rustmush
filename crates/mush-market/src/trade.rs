@@ -3115,7 +3115,8 @@ pub(crate) fn all_it_takes(
 }
 
 /// **Whether `+market/sell <listing>=all` is taken from `actor` now**, and how many units it sells: the
-/// command's own checks up to the contract. It cannot know of an act of theirs that has not landed.
+/// command's own checks, the room for one more contract, and for the escrow of a house in its account. It
+/// cannot know of an act of theirs that has not landed.
 ///
 /// # Errors
 ///
@@ -3135,6 +3136,18 @@ pub fn may_sell_all(
     };
     let bid = asked_bid(ctx, actor, &req)?;
     agreed_sale(ctx, actor, &req, &bid)?;
+    let seller = PrincipalId::Object(actor);
+    mush_economy::may_offer_contract(ctx.world(), &seller, &bid.listing.seller)
+        .map_err(MarketError::Contract)?;
+    // The house's own accept, which places its escrow.
+    if let BidBuyer::House(vendor) = &bid.bidder
+        && ctx.world().module_state::<EconomyStore>().is_none_or(|s| {
+            s.snapshot().active_holds_on(vendor.account)
+                >= mush_economy::MAX_ACTIVE_HOLDS_PER_ACCOUNT
+        })
+    {
+        return Err(MarketError::bad(HOUSE_CANNOT_PAY));
+    }
     Ok(quantity)
 }
 
