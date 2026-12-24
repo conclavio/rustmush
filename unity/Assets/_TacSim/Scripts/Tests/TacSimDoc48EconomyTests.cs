@@ -796,12 +796,43 @@ namespace TacSim.Tests
                 foreach (string line in new[]
                 {
                     "Obligation #9 is delinquent.", "Approval required: request #3.", "Account #5 unfrozen.",
-                    "Request filed as job 4 in queue REQ.", "Hold #2 released.", "(store [ECONOMY FROZEN])"
+                    "Request filed as job 4 in queue REQ.", "Hold #2 released.", "(store [ECONOMY FROZEN])",
+                    "Contract #5: accepted; escrow #9 placed.",
+                    "Contract #12 is disputed: its escrow is frozen until it is resolved."
                 })
                 {
                     coord.SimulateServerSystemLineForTests(line);
                     StringAssert.Contains(line, coord.Hud.ChatLogSnapshot);
                 }
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(rootGo);
+            }
+        }
+
+        /// <summary>Who sends such a command reads its whole answer in the log, also the rows that the guess at silent answers takes.</summary>
+        [TestCase("@account/show #5", "  held: 200.00cr")]
+        [TestCase("@econ/history #5", "  #12 -200.00cr")]
+        [TestCase("@hold/list", "No holds.")]
+        [TestCase("@obligation/list", "No obligations.")]
+        [TestCase("@contract/show #12", "  deliverable 0: 200.00cr")]
+        [TestCase("+coop", "  owed: 200.00cr")]
+        [TestCase("+license", "You hold no license.")]
+        public void AnAnswerToATreasuryCommandIsShown_AlsoWhileTheTradeWindowWaitsForAnotherAnswer(string command, string line)
+        {
+            var rootGo = new UnityEngine.GameObject("AskedTreasury_Root");
+            try
+            {
+                var coord = rootGo.AddComponent<TacSimGameCoordinator>();
+                coord.EnsureSubsystems();
+                coord.Hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
+                coord.RecordOutboundPendingParsers("+works", isSilent: true);
+                coord.SimulateServerSystemLineForTests(line);
+                StringAssert.DoesNotContain(line, coord.Hud.ChatLogSnapshot);
+                coord.RecordOutboundPendingParsers(command, isSilent: false);
+                coord.SimulateServerSystemLineForTests(line);
+                StringAssert.Contains(line, coord.Hud.ChatLogSnapshot);
             }
             finally
             {
