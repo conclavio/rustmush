@@ -151,8 +151,10 @@ impl PortWalkState {
         shown
     }
 
-    /// Why the Trade tab has nothing new to show, for it to say.
+    /// Why the Trade tab has nothing new to show, for it to say, and whether it was read again since the
+    /// last purchase.
     pub fn observe_trade_views(&mut self, feeds: &PortFeedStore) {
+        self.spending.settle(feeds);
         let whole = Params::new();
         let (section, held) = match self.trade_subtab {
             0 => ("listings", !self.asks.is_empty()),
@@ -214,6 +216,8 @@ impl PortWalkState {
         self.simulator = None;
         self.own_quotes.clear();
         self.pending_quote = None;
+        self.spending = super::spending::Spending::default();
+        self.armed_drawer_action = None;
         self.bulletins = None;
         self.forget_port();
         self.bump_scene();

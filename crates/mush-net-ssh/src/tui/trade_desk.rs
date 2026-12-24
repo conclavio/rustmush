@@ -850,12 +850,21 @@ pub fn build_turnaround_commands(want_fuel: bool, want_stores: bool) -> Vec<Stri
     cmds
 }
 
+/// A price as the `max=` of an order, which takes whole credits only: rounded up, or the order would
+/// never buy at a price with cents.
+#[must_use]
+pub fn most_whole_credits(minor: i64) -> i64 {
+    (minor.saturating_add(99) / 100).max(1)
+}
+
 /// Build ONLY the guarded buy leg of an arbitrage opportunity (`short=hold` so
-/// a failed/short buy never sails an empty ship out of port, B-64).
+/// a failed/short buy never sails an empty ship out of port, B-64). The bulletin's price is an old one, so
+/// `max=` holds the plan when the port asks more by now.
 #[must_use]
 pub fn build_arbitrage_buy_leg(opp: &ArbitrageOpportunity, qty: i64) -> String {
     let q = qty.max(1);
-    format!("+ship/order buy {} {q} short=hold", opp.good)
+    let max = most_whole_credits(opp.buy_minor);
+    format!("+ship/order buy {} {q} max={max} short=hold", opp.good)
 }
 
 /// Build a sailing arbitrage loop (`buy` -> `depart` -> `sell` -> `depart`, Wave I).
@@ -1280,7 +1289,7 @@ mod tests {
         assert_eq!(
             loop_cmds,
             vec![
-                "+ship/order buy metals 5 short=hold",
+                "+ship/order buy metals 5 max=180 short=hold",
                 "+ship/order depart stickney",
                 "+ship/order sell metals all short=skip",
                 "+ship/order depart ceres",

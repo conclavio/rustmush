@@ -16488,7 +16488,7 @@ mod tests {
             }),
         });
         let _ = app.feed_input(b"m");
-        let r_buy = app.feed_input(b"\r");
+        let r_buy = app.feed_input(b"\r\r");
         assert_eq!(r_buy.submit, ["+market/quote 91=5"]);
 
         let _ = app.apply_event(&OutputEvent::Panel {

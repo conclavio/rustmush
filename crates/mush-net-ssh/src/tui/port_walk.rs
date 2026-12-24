@@ -24,6 +24,7 @@ use ratatui::widgets::{Block, Borders, Clear, Paragraph};
 use serde_json::{Value, json};
 
 mod feeds;
+mod spending;
 
 pub use self::feeds::TRADE_SECTIONS;
 use self::feeds::{JOB_ROWS, RowDoes, WORKS_ROWS, is_market_room};
@@ -1133,6 +1134,7 @@ pub struct PortWalkState {
     cargo_lots: Vec<CargoLotRow>,
     own_quotes: Vec<OwnQuoteRow>,
     pending_quote: Option<PendingQuote>,
+    spending: spending::Spending,
     content_asked: bool,
 
     // Wave N Avatar Sprite Tints
@@ -1277,6 +1279,7 @@ impl PortWalkState {
             cargo_lots: Vec::new(),
             own_quotes: Vec::new(),
             pending_quote: None,
+            spending: spending::Spending::default(),
             content_asked: false,
             self_avatar_tint: None,
             room_avatar_tints: HashMap::new(),
@@ -4217,7 +4220,7 @@ impl PortWalkState {
         // Verify pending 1-click Quote -> Accept: require exact `listing_id`, exact `quantity`,
         // a fresh `quote_id` not present prior to `+market/quote`, and total <= authorized total.
         if let Some(pq) = self.pending_quote.clone() {
-            if now.saturating_duration_since(pq.created_at) > Duration::from_secs(12) {
+            if now.saturating_duration_since(pq.created_at) > spending::QUOTE_WAIT {
                 self.pending_quote = None;
             } else if let Some(matched) = self.own_quotes.iter().find(|q| {
                 !q.expired
@@ -4242,13 +4245,12 @@ impl PortWalkState {
                         matched.quote_id, matched.quantity
                     ));
                     self.pending_orders.push(accept);
+                    self.spending.went_out(spending::BOARD);
                     asks_again = true;
                 } else {
                     self.push_drawer_log(format!(
-                        "[PRICE MOVED] Quote {} (total {}) > expected {} (max total {}); purchase halted.",
-                        format_credits(matched.unit_price_minor),
-                        effective_total.map_or_else(|| "overflow".to_string(), format_credits),
-                        format_credits(pq.max_unit_price_minor),
+                        "[PRICE MOVED] Nothing was bought. It costs {} now, and you agreed to {}.",
+                        effective_total.map_or_else(|| "too much".to_string(), format_credits),
                         format_credits(pq.authorized_total_minor),
                     ));
                 }
@@ -6158,11 +6160,15 @@ impl PortWalkState {
         // Clear any pending drawer confirmation arm unless the user presses the confirming key.
         let keep_arm = matches!(
             (kind, &key),
-            (PortDrawerKind::Sailing, Key::Char('x' | 'u'))
-                | (PortDrawerKind::Trade, Key::Enter | Key::Char('b' | 'B'))
+            (PortDrawerKind::Sailing, Key::Char('x' | 'u' | 'w'))
+                | (
+                    PortDrawerKind::Trade,
+                    Key::Enter | Key::Char('b' | 'B' | 'u' | 'U')
+                )
         );
         if !keep_arm {
             self.armed_drawer_action = None;
+            self.spending.let_go();
         }
 
         match key {
@@ -6231,19 +6237,7 @@ impl PortWalkState {
                             || self.stowage.reaction_kg < self.stowage.max_reaction_kg;
                         let need_stores = self.stowage.max_stores_days <= 0
                             || self.stowage.stores_days < self.stowage.max_stores_days;
-                        let cmds =
-                            super::trade_desk::build_turnaround_commands(need_fuel, need_stores);
-                        if cmds.is_empty() {
-                            self.push_drawer_log(
-                                "[Turnaround] Fuel tank and crew stores are already full."
-                                    .to_string(),
-                            );
-                        } else {
-                            for cmd in cmds {
-                                self.push_drawer_log(format!("> {cmd}"));
-                                out.commands.push(cmd);
-                            }
-                        }
+                        self.top_up(need_fuel, need_stores, now, &mut out);
                     }
                     Key::Char('o' | 'O') if self.trade_subtab == 2 => {
                         out.commands.push("+locker/open".to_string());
@@ -6358,7 +6352,7 @@ impl PortWalkState {
                         } else if self.trade_subtab == 2 {
                             self.execute_locker_transfer(&mut out);
                         } else {
-                            self.execute_arbitrage_buy(&mut out);
+                            self.execute_arbitrage_buy(now, &mut out);
                         }
                     }
                     _ => {}
@@ -6554,10 +6548,7 @@ impl PortWalkState {
                     }
                 }
                 Key::Char('w') => {
-                    for cmd in super::trade_desk::build_turnaround_commands(true, true) {
-                        self.push_drawer_log(format!("> {cmd}"));
-                        out.commands.push(cmd);
-                    }
+                    self.top_up(true, true, now, &mut out);
                 }
                 Key::Char('d') => {
                     // Guard `+helm/dock` while ashore (`SSH-L-01`); while underway in space
@@ -6975,19 +6966,13 @@ impl PortWalkState {
             self.push_drawer_log("[BUY] Quote total overflow; purchase halted.".to_string());
             return;
         };
-        // The whole lot is not the quantity the player set: show the total and ask (Q-53-7).
-        if ask.sold_whole && preset != 0 && preset != want_qty {
-            let arm_key = format!("lot:{}:{authorized_total_minor}", ask.listing_id);
-            if self.armed_drawer_action.take().as_deref() != Some(arm_key.as_str()) {
-                self.armed_drawer_action = Some(arm_key);
-                self.push_drawer_log(format!(
-                    "[Confirm] #{} is sold whole: {want_qty} x {} for {}. Press the key again to buy it (any other key cancels).",
-                    ask.listing_id,
-                    ask.good_name,
-                    format_credits(authorized_total_minor)
-                ));
-                return;
-            }
+        // Canonical server syntax (`mush-market/src/commands.rs:700-711`): `+market/quote <id>=<qty>` (`C-20`).
+        let quote = format!("+market/quote {}={want_qty}", ask.listing_id);
+        let whole = if ask.sold_whole { "Sold whole: " } else { "" };
+        let total = format_credits(authorized_total_minor);
+        let terms = format!("{whole}{want_qty} x {} for {total}", ask.good_name);
+        if !self.confirms(&quote, &terms, spending::BOARD, now) {
+            return;
         }
         let prior_quote_ids = self.own_quotes.iter().map(|q| q.quote_id.clone()).collect();
         self.pending_quote = Some(PendingQuote {
@@ -6998,9 +6983,7 @@ impl PortWalkState {
             prior_quote_ids,
             created_at: now,
         });
-        // Canonical server syntax (`mush-market/src/commands.rs:700-711`): `+market/quote <id>=<qty>` (`C-20`).
-        out.commands
-            .push(format!("+market/quote {}={want_qty}", ask.listing_id));
+        out.commands.push(quote);
         out.refresh_trade = true;
         self.push_drawer_log(format!(
             "[QUOTE] Requesting {want_qty} x {} @ {}...",
@@ -7169,7 +7152,7 @@ impl PortWalkState {
         }
     }
 
-    fn execute_arbitrage_buy(&mut self, out: &mut WalkKeyOutcome) {
+    fn execute_arbitrage_buy(&mut self, now: Instant, out: &mut WalkKeyOutcome) {
         let opps = self.current_arbitrage_opps();
         let Some(opp) = opps.get(self.cursor_row) else {
             return;
@@ -7202,24 +7185,21 @@ impl PortWalkState {
             preset.min(opp.avail_qty).max(1)
         };
         let buy_cmd = super::trade_desk::build_arbitrage_buy_leg(opp, qty);
-        let arm_key = format!("arb:{}:{}:{qty}", opp.good, opp.sell_port_id);
-        if self.armed_drawer_action.as_deref() != Some(arm_key.as_str()) {
-            let est_cost =
-                super::trade_desk::format_minor_credits(opp.buy_minor.saturating_mul(qty));
-            self.armed_drawer_action = Some(arm_key);
-            self.push_drawer_log(format!(
-                "[Confirm] Press Enter again to queue `{buy_cmd}` (est. {est_cost}, sell at {}; any other key cancels).",
-                opp.sell_port_name
-            ));
+        let most = super::trade_desk::most_whole_credits(opp.buy_minor).saturating_mul(100);
+        let terms = format!(
+            "{qty} x {} for {} at most, to sell at {}",
+            opp.good,
+            format_credits(most.saturating_mul(qty)),
+            opp.sell_port_name
+        );
+        if !self.confirms(&buy_cmd, &terms, spending::PLAN, now) {
             return;
         }
-        self.armed_drawer_action = None;
-        self.push_drawer_log(format!("> {buy_cmd}"));
+        self.send_plan_orders(vec![buy_cmd], out);
         self.push_drawer_log(format!(
             "[Arbitrage] Queued buy leg only; depart for {} after buy confirms.",
             opp.sell_port_id
         ));
-        out.commands.push(buy_cmd);
     }
 
     fn trigger_focused_interactable(
@@ -12060,7 +12040,8 @@ mod tests {
                 .commands
                 .is_empty()
         );
-        // Pressing `b` or `Enter` emits `+market/quote <id>=<qty>` (`C-20`)
+        // Pressing `b` or `Enter` twice emits `+market/quote <id>=<qty>` (`C-20`)
+        let _ = st.handle_key(Key::Char('b'), false, false, &[], now);
         let buy_out = st.handle_key(Key::Char('b'), false, false, &[], now);
         assert_eq!(buy_out.commands, vec!["+market/quote 42=5"]);
 
@@ -12253,6 +12234,7 @@ mod tests {
         let now = Instant::now();
         let _ = st.observe_port_trade(&frame, now);
         st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
+        let _ = st.handle_key(Key::Enter, false, false, &[], now);
         let buy_out = st.handle_key(Key::Enter, false, false, &[], now);
         // The quantity rides right of `=`: `+market/quote 42 5` quotes one unit.
         assert_eq!(
@@ -12791,6 +12773,7 @@ mod tests {
         ]);
         let _ = st.observe_port_trade(&initial, now);
         st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
+        let _ = st.handle_key(Key::Char('b'), false, false, &[], now);
         let buy = st.handle_key(Key::Char('b'), false, false, &[], now);
         assert_eq!(buy.commands, vec!["+market/quote 42=5"]);
         assert!(st.pending_quote.is_some());
@@ -12860,13 +12843,11 @@ mod tests {
         assert!(st.pending_quote.is_none());
 
         // A fresh exact-listing/qty quote whose total_minor exceeds authorized_total MUST halt without accepting.
-        let buy2 = st.handle_key(
-            Key::Char('b'),
-            false,
-            false,
-            &[],
-            now + Duration::from_millis(300),
-        );
+        // The board was read again, and the key let go.
+        st.spending = spending::Spending::default();
+        let again = now + Duration::from_millis(300);
+        let _ = st.handle_key(Key::Char('b'), false, false, &[], again);
+        let buy2 = st.handle_key(Key::Char('b'), false, false, &[], again);
         assert_eq!(buy2.commands, vec!["+market/quote 42=5"]);
         let _ = st.observe_port_trade(
             &json!({
@@ -13294,13 +13275,8 @@ mod tests {
         // Executing Max Fit buy immediately quotes 3 units, not 96.
         st.open_drawer(PortDrawerKind::Trade, &[], &mut Vec::new());
         st.qty_preset_idx = 4; // Max Fit
-        let buy = st.handle_key(
-            Key::Char('b'),
-            false,
-            false,
-            &[],
-            now + Duration::from_secs(1),
-        );
+        let _ = press(&mut st, Key::Char('b'));
+        let buy = press(&mut st, Key::Char('b'));
         assert_eq!(buy.commands, vec!["+market/quote 99=3"]);
     }
 
@@ -13612,7 +13588,8 @@ mod tests {
         assert_eq!(st.asks[st.cursor_row].listing_id, 55);
         assert_eq!(st.active_trade_qty_setting(), 2);
 
-        // Press Enter to submit +market/quote 55=2
+        // Press Enter twice to submit +market/quote 55=2
+        let _ = st.handle_key(Key::Enter, false, false, &[], now);
         let buy_out = st.handle_key(Key::Enter, false, false, &[], now);
         assert!(
             buy_out.commands.iter().any(|c| c == "+market/quote 55=2"),
@@ -18803,7 +18780,10 @@ mod tests {
         let a1 = st.handle_key(Key::Enter, false, false, &[], now);
         assert!(a1.commands.is_empty(), "1st Enter on arbitrage must arm");
         let a2 = st.handle_key(Key::Enter, false, false, &[], now);
-        assert_eq!(a2.commands, vec!["+ship/order buy metals 5 short=hold"]);
+        assert_eq!(
+            a2.commands,
+            vec!["+ship/order buy metals 5 max=180 short=hold"]
+        );
 
         // B-108: Onboard ship simulator blocks d/p/e
         st.open_drawer(PortDrawerKind::Sim, &[], &mut q);
@@ -18857,8 +18837,8 @@ mod tests {
         frame
     }
 
-    /// B-473: a lot that the server sells only whole is quoted whole. When that is more than the
-    /// player set, the first press shows the total and asks; letting go of its key does not cancel.
+    /// B-473: a lot that the server sells only whole is quoted whole, and the first press says so.
+    /// Letting go of its key does not cancel.
     #[test]
     fn a_lot_sold_whole_is_quoted_whole_and_asks_first() {
         let mut st = PortWalkState::new();
@@ -18870,7 +18850,7 @@ mod tests {
         for key in [Key::Enter, Key::Char('b')] {
             assert!(press(&mut st, key).commands.is_empty(), "{key:?} asks");
             let asked = st.drawer_log.back().expect("the question");
-            assert!(asked.contains("sold whole: 40 x"), "{asked}");
+            assert!(asked.contains("Sold whole: 40 x"), "{asked}");
             assert!(asked.contains("1000.00 cr"), "{asked}");
             let _ = press(&mut st, Key::Char('v'));
             assert!(
@@ -18879,10 +18859,14 @@ mod tests {
             );
             let _ = press(&mut st, Key::CharRelease('b'));
             assert_eq!(press(&mut st, key).commands, ["+market/quote 68=40"]);
+            // The server refused, and the key was let go.
+            st.pending_quote = None;
+            st.spending = spending::Spending::default();
         }
 
         // Max Fit takes all of it or nothing.
         let _ = press(&mut st, Key::Char('m'));
+        let _ = press(&mut st, Key::Enter);
         let bought = press(&mut st, Key::Enter);
         assert_eq!(bought.commands, ["+market/quote 68=40"]);
         let mut poor = whole_lot_frame();
@@ -18997,7 +18981,7 @@ mod tests {
         let _ = press(&mut arbitrage, Key::Enter);
         assert_eq!(
             press(&mut arbitrage, Key::Enter).commands,
-            ["+ship/order buy metals 5 short=hold"]
+            ["+ship/order buy metals 5 max=180 short=hold"]
         );
     }
 }

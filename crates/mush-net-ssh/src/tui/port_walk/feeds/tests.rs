@@ -112,13 +112,13 @@ fn a_change_of_the_balance_alone_asks_again() {
     shows(&mut server, &["Wallet: 1.00cr"]);
 }
 
-/// Buying is one key: the client takes the price up when it comes. The player may have left the tab by then.
+/// The client takes the price up when it comes. The player may have left the tab by then.
 #[test]
 fn a_price_is_taken_up_when_it_comes_also_behind_another_tab() {
     for leave in [b"".as_slice(), b"\t", CTRL_T] {
         let mut server = RecordedServer::new();
         trade_tab(&mut server);
-        server.press(b"b");
+        server.press(b"bb");
         assert_eq!(server.commands, ["+market/quote 73=5"]);
         server.press(leave);
         frame(&mut server)["open_quotes"] = json!([{
