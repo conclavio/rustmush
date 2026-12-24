@@ -1786,6 +1786,37 @@ fn an_order_to_wait_ends_though_somebody_else_holds_the_vehicle() {
     assert_eq!(holder(&tw), None);
 }
 
+/// **CL.44**: a passenger who stepped off at a checkpoint and waits there for the vehicle has it by
+/// their order when it comes back, as one who staked the place out would. The order is spent, so one
+/// release lets it go.
+#[test]
+fn an_order_to_wait_lands_at_a_checkpoint_that_one_did_not_stake_out() {
+    let Tour {
+        mut tw,
+        bus,
+        rider,
+        watcher,
+        held_at,
+        ..
+    } = tour();
+    let _ = run(&mut tw, rider, "out");
+    assert_eq!(loc(&tw, rider), Some(room(&tw, "Water Tower")));
+    let _ = run(&mut tw, watcher, &format!("+intercept/release {bus}"));
+    let _ = run(&mut tw, watcher, "+stakeout/end");
+    let gone = tick_until(&mut tw, held_at + 1, |tw| !is_held(tw, bus));
+    let out = run(&mut tw, rider, "+intercept bus");
+    assert!(out.contains("You wait for the Studio Tour Bus"), "{out}");
+
+    let _ = tick_until(&mut tw, gone + 1, |tw| is_held(tw, bus));
+    let watch = feed(&mut tw, rider)["watch"].clone();
+    assert_eq!(watch["waiting_for"], Value::Null);
+    assert_eq!(watch["holding"]["rows"][0]["id"], bus.to_string());
+    assert_eq!(watch["holding"]["rows"][0]["by"], "intercept");
+    let out = run(&mut tw, rider, &format!("+intercept/release {bus}"));
+    assert!(out.contains("You let the Studio Tour Bus go on."), "{out}");
+    assert!(!is_held(&tw, bus));
+}
+
 /// **CL.44**: whoever watches where a hidden road passes too, and stops its vehicle there, lets it go
 /// by its row or by its name. To anybody else it is no traveler.
 #[test]

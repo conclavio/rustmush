@@ -797,23 +797,10 @@ fn cmd_intercept(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             "The {name} is already stopped here."
         )));
     }
-    // Where the hold lands: the checkpoint I watch, else this room.
-    let at = {
-        let st = state(ctx)?;
-        match st.travel.watches.get(&actor) {
-            Some(w)
-                if st
-                    .travel
-                    .patches
-                    .get(&w.checkpoint)
-                    .is_some_and(|d| d.room == here) =>
-            {
-                Node::Checkpoint {
-                    key: w.checkpoint.clone(),
-                }
-            }
-            _ => Node::Room { room: here },
-        }
+    // Where the hold lands: the checkpoint where I stand, staked out or not, else this room.
+    let at = match state(ctx)?.travel.patch_at(here) {
+        Some(key) => Node::Checkpoint { key: key.clone() },
+        None => Node::Room { room: here },
     };
     // One pending intercept per actor, keyed by `(traveler, actor)` so no
     // other player can overwrite or cancel this actor's intercept, and
