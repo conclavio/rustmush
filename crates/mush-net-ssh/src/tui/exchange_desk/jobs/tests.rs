@@ -112,6 +112,7 @@ fn a_haul_names_its_pay_and_its_bond_and_is_taken_once() {
 fn a_first_press_leaves_the_screen_after_eight_seconds() {
     let mut server = open(|_| {}, b"1");
     let asks = "Press Enter again to take haul 19";
+    server.app.set_clock(|| 292_865);
     server.press(b"\r");
     shows(&mut server, &[asks]);
     // No key is pressed.
