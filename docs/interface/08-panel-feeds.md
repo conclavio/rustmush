@@ -432,7 +432,8 @@ Every line with `go` can be sent without it first. It then says what the act wou
 - **`+tv/<slot>` numbers the slots of one ship.** A player with rigs in two ships can have two rigs with
   the same number. Where the number would name the other one, the text says which. `is_reached_by_tv`
   says whether the number reaches this rig for its work: a launch, a drive, a scan and the rest. While
-  the player flies a rig on a sortie, that is the only one it reaches.
+  the player flies a rig on a sortie, that is the only one it reaches. `+tv/<slot> plan clear` reaches one
+  more: without a rig to work, a lessee aboard the ship clears their own plan.
 
 **A rig:**
 
@@ -445,7 +446,9 @@ Every line with `go` can be sent without it first. It then says what the act wou
 - **`lease_ended` is the end of the lease itself**, which staff can bring about while `status` still says
   `"active"`. No days are left then and nothing is owed. Hand the rig back.
 - **`terms_due` and `owed_minor`** are what the lessee owes for terms begun after `term_ends_ic`. It is
-  taken at the counter, with the next lease or return.
+  taken at the counter, with the next lease or return of any rig, for every row with `past_term`. The price in
+  `lease_offers` and `return_terms` do not have it, so add it before the player agrees. Occator keeps the
+  deposit of a rig that the account cannot pay for.
 - **`return_terms`** is what a return would come to now, and null while it is refused:
   `restoration_minor` is what Occator charges for the damage, `deposit_released_minor` what of the
   deposit comes back, and `debt_minor` what is owed beyond it. `restoration_minor` is null for a rig past

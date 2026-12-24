@@ -1498,7 +1498,11 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - To mark a contact or fire on one by its bearing has no gate. It opens a field, and inside one the server reads N, E, S and
   W as parties. So it is off while a field holds the player, and also while nobody knows whether one does.
 - A lease and a return show what they cost from the row and take the second press. The preview lines and their Sign buttons
-  are gone. When the server does not say what one comes to, the button is off (Q-53-7).
+  are gone. When the server does not say what one comes to, the button is off (Q-53-7). Each of them first settles every
+  rig of the player's that is past its term, and neither the price nor `return_terms` has that. So the clients add up
+  `owed_minor` of those rows and name each rig and the deposit that is lost when the account cannot pay. Both are off
+  while the list is cut, has a record that cannot be read, or does not say what is owed. The first Enter of the terminal
+  also asks for the server's own preview, as on its other desks.
 - **An act that ends or spends something goes out once.** Its button waits until the list has been read again. In the
   terminal this holds for every row of the three desks that sends something.
 - `can_handoff` and `can_release` have buttons here for the first time. On a station that the player does not drive the
@@ -1507,8 +1511,9 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   comes back with Up.
 - What a player may do with a rig or at a console goes by where they stand, and no hint tells of an arrival. So the clients
   ask for `rigs` and `stations` again when the player comes to another room.
-- Posture, the plan and the way in and out of the bay have no gate. The web and Unity have their buttons as before, off when
-  the rig's number is another rig's. The terminal never had them (Q-53-26).
+- Posture, the plan and the way in and out of the bay have no gate. The web and Unity have their buttons as before. The
+  three for the posture are off while `+tv/<slot>` does not reach the rig. Clear Plan is off only when the number is
+  another rig's, because a lessee aboard clears their plan without the helm. The terminal never had them (Q-53-26).
 - `crew_status` is read by no desk of this part. It is of part b.
 - `+party`, `+field`, `+tv` and `+focus` are hidden no more. Who types one reads the answer in the log.
 
