@@ -8061,16 +8061,12 @@ namespace TacSim.UI
                 _sailingOrderRow3Rect.offsetMin = new Vector2(0f, -176f + shift);
                 _sailingOrderRow3Rect.offsetMax = new Vector2(0f, -140f + shift);
             }
-            bool showLegPrev = _sailingLegPreviewStrip != null && _sailingLegPreviewStrip.activeSelf;
             if (_sailingLegPreviewRect != null)
             {
                 _sailingLegPreviewRect.offsetMin = new Vector2(0f, -212f + shift);
                 _sailingLegPreviewRect.offsetMax = new Vector2(0f, -180f + shift);
             }
-            if (_sailingOutputViewportRect != null)
-            {
-                _sailingOutputViewportRect.offsetMax = new Vector2(0f, (showLegPrev ? -218f : -182f) + shift);
-            }
+            LayOutSailingOutput();
 
             int selIdx = _boundTradeState != null ? CorridorDestinationIndex(_boundTradeState.SelectedDestinationPort) : -1;
             RefreshDestinationPortButtons(selIdx);
@@ -10319,11 +10315,14 @@ namespace TacSim.UI
             DrawSailingLeg();
             string why = SailingPlan.WhyNotFiled(1);
             if (_sailingLegQueueBtn != null) _sailingLegQueueBtn.interactable = why == null && !string.IsNullOrEmpty(_sailingLegPreviewCmd);
-            if (why == null || _sailingLegPreviewStrip == null || _sailingLegPreviewLabel == null) return;
-            _sailingLegPreviewLabel.text = $"<color=#FFAA55><b>[NOT NOW]</b></color> {MushProtocol.EscapeUnityRichText(why)}";
-            if (_sailingLegPreviewBg != null) _sailingLegPreviewBg.color = new Color(0.24f, 0.13f, 0.08f, 0.96f);
-            if (_sailingLegClampBtn != null) _sailingLegClampBtn.gameObject.SetActive(false);
-            _sailingLegPreviewStrip.SetActive(true);
+            if (why != null && _sailingLegPreviewStrip != null && _sailingLegPreviewLabel != null)
+            {
+                _sailingLegPreviewLabel.text = $"<color=#FFAA55><b>[NOT NOW]</b></color> {MushProtocol.EscapeUnityRichText(why)}";
+                if (_sailingLegPreviewBg != null) _sailingLegPreviewBg.color = new Color(0.24f, 0.13f, 0.08f, 0.96f);
+                if (_sailingLegClampBtn != null) _sailingLegClampBtn.gameObject.SetActive(false);
+                _sailingLegPreviewStrip.SetActive(true);
+            }
+            LayOutSailingOutput();
         }
 
         private void DrawSailingLeg()
@@ -10470,11 +10469,6 @@ namespace TacSim.UI
                     _sailingLegClampBtnLbl.text = $"CLAMP {_sailingLegClampQty}";
             }
             _sailingLegPreviewStrip.SetActive(true);
-            if (_sailingOutputViewportRect != null)
-            {
-                float shift = IsSailingQuestBannerVisible ? -32f : 0f;
-                _sailingOutputViewportRect.offsetMax = new Vector2(0f, -218f + shift);
-            }
         }
 
         private void RefreshSailingOutputBox()
@@ -10844,13 +10838,27 @@ namespace TacSim.UI
             var cards = _hullsView.State == PortSectionState.Data ? SailingPlan.Cards(profit) : new List<TacSimActCard> { new TacSimActCard("Filed sailing plan") };
             cards[0].Acts.Add(new TacSimAct { Label = "Refresh", Local = _hullsFeed.Refresh });
             _sailingPlanRows.Draw(cards, _hullsView.Notice);
+            _sailingOrdersCardsPanel.SetActive(true);
+        }
+
+        /// <summary>
+        /// The plan and the answers of the game share what the leg builder leaves free. The plan is as high as its rows, as
+        /// long as some lines of the answers show under it, and scrolls from there on.
+        /// </summary>
+        private void LayOutSailingOutput()
+        {
+            if (_sailingTextScrollViewportRect == null) return;
+            const float AnswersHeight = 80f;
+            _sailingOutputViewportRect.offsetMax = new Vector2(0f, (IsSailingLegPreviewVisible ? -218f : -182f) + (IsSailingQuestBannerVisible ? -32f : 0f));
+            // The window has a fixed size, and the other two are stretched in it.
+            float Span(RectTransform rect) => rect.offsetMax.y - rect.offsetMin.y;
+            float room = Span(_tradePanel.GetComponent<RectTransform>()) + Span(_sailingTabBody.GetComponent<RectTransform>()) + Span(_sailingOutputViewportRect);
             float height = 8f;
             foreach (RectTransform row in _sailingOrderCardsContent)
                 if (row.gameObject.activeSelf) height += row.sizeDelta.y + 4f;
-            height = Math.Min(height, 330f);
+            height = Math.Min(height, room - 12f - AnswersHeight);
             _sailingOrdersCardsRt.offsetMin = new Vector2(8f, -(height + 6f));
             _sailingTextScrollViewportRect.offsetMax = new Vector2(0f, -(height + 12f));
-            _sailingOrdersCardsPanel.SetActive(true);
         }
 
         private void AddQuickBtn(string label, Action onClick, bool isQuestHighlight = false, QuickActionTone tone = QuickActionTone.Default)

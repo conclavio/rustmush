@@ -1699,7 +1699,11 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 - **The profit line takes the server's forecast where a step has one,** on the web and in Unity. Behind the next departure
   it uses the daily bulletin as before, but keeps to the price limits of a step, which it did not read. It says "before
   fuel, stores and duty", since it counts none of them.
-- **The forecasts are asked for once more** at `forecasts_from_utc`.
+- **The forecasts are asked for once more** at `forecasts_from_utc`. A forecast without a price has either a whole sentence in
+  `cut_by_text` or only the word for what runs short, as when nobody sells the good. The clients tell the two apart by the
+  "it would" at the start.
+- **In Unity the plan and the answers of the game share one area.** The plan scrolls from where 80 units are left for the
+  answers.
 - **The terminal has the steps on the Exchange desk,** as a tab that `o` opens. Enter on a step shows the rows that act on it.
   The Sailing tab of the drawer keeps the first two lines and the keys.
 - Unity's character sheet and its directory showed the lines of the reply. They show the plan of the feed. The two buttons

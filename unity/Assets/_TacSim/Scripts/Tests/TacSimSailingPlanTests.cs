@@ -129,6 +129,41 @@ namespace TacSim.Tests
             CollectionAssert.AreEqual(new[] { Hulls, Hulls }, _server.Asked, "the plan is read after each act");
         }
 
+        private const string QuestToStickney = @"{ ""schema"": 1, ""available"": [], ""completed"": [], ""active"": [{
+            ""key"": ""tacsim.quests.guided_onboarding/quest.guide_03_deliver_metals"", ""title"": ""Deliver Metals to Stickney"", ""category"": ""guided"",
+            ""next_step"": ""Plot passage to Stickney Yards (+ship/plan stickney)"",
+            ""checkpoints"": [{ ""id"": ""sail_stickney"", ""title"": ""Deliver 5 metals to Stickney Yards"", ""instructions"": ""Run +ship/plan stickney and +ship/order depart stickney."", ""checked"": false }] }] }";
+
+        [TestCase(3, false)]
+        [TestCase(3, true)]
+        [TestCase(16, false)]
+        [TestCase(16, true)]
+        public void ALongPlan_ScrollsInsideItsWindow_AndLeavesRoomForTheAnswers(int steps, bool quest)
+        {
+            Files("port_fleet_stopped");
+            OpenTrade(TradeTerminalTab.Sailing);
+            var hud = _coord.Hud;
+            if (quest) hud.QuestJournal.ApplyQuestsPanel(MushProtocol.ParseQuestsPanel(JsonNode.Parse(QuestToStickney)));
+            hud.RefreshTradeTerminal();
+            Files("port_fleet_plan");
+            if (steps > 3)
+                _server.Frames["port.fleet"]["hulls"] = HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, steps).Select(id => HullsFeed.Step(id, "stop", HullsFeed.Stop, "ceres")).ToArray())).Data;
+            PressPlan("Refresh");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(quest, hud.IsSailingQuestBannerVisible);
+            Assert.IsTrue(hud.IsSailingLegPreviewVisible);
+            Assert.AreEqual(steps, PlanRows.Buttons("Strike").Count);
+
+            RectTransform Named(string name) => hud.GetComponentsInChildren<RectTransform>(true).Single(rect => rect.name == name);
+            // The window is 620 high, and the tab leaves 168 of it to the header and the edge.
+            float room = 452f + Named("SailingOutputViewport").offsetMax.y;
+            Assert.AreEqual(quest ? 202f : 234f, room);
+            float planEnds = -Named("SailingOrdersCardsPanel").offsetMin.y, answersBegin = -Named("SailingTextScrollViewport").offsetMax.y;
+            Assert.LessOrEqual(planEnds, answersBegin);
+            Assert.GreaterOrEqual(room - answersBegin, 80f, "some lines of the answers show");
+            Assert.Greater(planEnds, 100f, "the plan shows a step");
+        }
+
         [Test]
         public void APlanOutOfReach_TurnsEveryButtonOff_WithTheServersReasonOnce()
         {
