@@ -1000,6 +1000,23 @@ impl ResaleHost {
     }
 }
 
+/// Register the offers' family.
+fn offer_family(
+    reg: &mut Registrar<'_>,
+) -> Result<StateFamilyHandle<ObjId, ResaleOffer>, ModError> {
+    reg.state_family::<ObjId, ResaleOffer, _, _, _, _>(
+        crate::port::families::family_descriptor(
+            OFFER_FAMILY,
+            "tacsim.core_resale_offer_key.v1",
+            "tacsim.core_resale_offer",
+        )?,
+        |key: &ObjId| Ok(key.0.to_string()),
+        |value: &Value| serde_json::from_value(value.clone()).map_err(|e| e.to_string()),
+        ResaleOffer::check,
+        |value: &ResaleOffer| serde_json::to_value(value).map_err(|e| e.to_string()),
+    )
+}
+
 /// **Register both providers, the kernel's service, the offers' family and the slot** over the
 /// registered actions and outcomes.
 ///
@@ -1021,17 +1038,7 @@ pub(crate) fn register(
     }
     let sale = Arc::new(sale.clone());
     let resale = Arc::new(resale.clone());
-    let offers = reg.state_family::<ObjId, ResaleOffer, _, _, _, _>(
-        crate::port::families::family_descriptor(
-            OFFER_FAMILY,
-            "tacsim.core_resale_offer_key.v1",
-            "tacsim.core_resale_offer",
-        )?,
-        |key: &ObjId| Ok(key.0.to_string()),
-        |value: &Value| serde_json::from_value(value.clone()).map_err(|e| e.to_string()),
-        ResaleOffer::check,
-        |value: &ResaleOffer| serde_json::to_value(value).map_err(|e| e.to_string()),
-    )?;
+    let offers = offer_family(reg)?;
     let resales = CoreResales::register(
         reg,
         accept.clone(),
@@ -1094,7 +1101,7 @@ pub(crate) fn boot_audit(ctx: &ModuleCtx<'_>) -> Result<(), ModError> {
     let Some(host) = ctx.state::<ResaleHost>() else {
         return Ok(());
     };
-    book::fill(ctx, host);
+    host.book.fill(ctx, &host.offers);
     let mut resold = std::collections::BTreeMap::new();
     host.resales
         .audit(ctx, |row: ResoldCore| {
@@ -1146,7 +1153,7 @@ fn offer_of(ctx: &impl Reads, host: &ResaleHost, core: ObjId) -> Option<ResaleOf
 }
 
 /// **The standing offers to and from `who`**, by core, for `+core/offers` and `port.industry`; and
-/// whether one of them does not read.
+/// whether one of them does not read, or may be missing because the boot did not read them all.
 pub(crate) fn offers_of(
     ctx: &impl Reads,
     host: &ResaleHost,
@@ -1154,7 +1161,7 @@ pub(crate) fn offers_of(
 ) -> (Vec<ResaleOffer>, bool) {
     let now = ctx.world().world_ic_now().at;
     let mut found = Vec::new();
-    let mut unreadable = false;
+    let mut unreadable = host.book.is_dark();
     for core in host.book.cores_of(who) {
         match ctx.record(&host.offers, &core) {
             Ok(Some(o)) if (o.seller == who || o.buyer == who) && o.lapses_ic >= now => {
