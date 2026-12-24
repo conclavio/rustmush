@@ -9,6 +9,7 @@
   import type { GameApp } from "$lib/game.svelte";
   import type { Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     buildBlackBoxCommand,
     buildLawReportCommand,
@@ -78,6 +79,7 @@
     NETWORK_FEED,
     relayCards,
     relayPairs,
+    sentOrders,
     speaksForLine,
     tariffLine,
   } from "$lib/tacsim/worldFeeds";
@@ -189,14 +191,20 @@
 
   function handleIssueOrder(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildOrderIssueCommand(orderRecipientDraft, orderBodyDraft);
+    const body = orderBodyDraft;
+    const cmd = buildOrderIssueCommand(orderRecipientDraft, body);
+    if (order.out) return;
     if (!cmd) {
       actionHint = "Enter both a recipient and an order instruction.";
       return;
     }
-    orderBodyDraft = "";
     sendEnvelope(cmd);
+    order.send(wordsOf(cmd), () => {
+      if (orderBodyDraft === body) orderBodyDraft = "";
+    });
   }
+  // The recipient is typed by hand, so a refusal is likely.
+  const order = sentWords(() => envelopeView, sentOrders);
 
   /** Sends an order, or an answer to one, and asks for the envelopes again. */
   function sendEnvelope(cmd: string | null): void {
@@ -1343,7 +1351,7 @@
             bind:value={orderBodyDraft}
             maxlength="300"
           />
-          <button type="submit" class="sq-btn accent">Issue Order</button>
+          <button type="submit" class="sq-btn accent" disabled={order.out}>Issue Order</button>
         </form>
 
         <PortSection view={envelopeView} onRefresh={refreshFeeds}>

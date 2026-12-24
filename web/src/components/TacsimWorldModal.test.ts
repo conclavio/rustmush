@@ -518,6 +518,35 @@ describe("TacsimWorldModal on the feeds", () => {
     expect(screen.getByLabelText("terminal output").textContent).toContain("nothing was paid");
   });
 
+  it("says where the fine of an organization's ship is, because the record names it", async () => {
+    const row = { id: 46, cause: "fine", is_personal: false, repeats: false, amount_text: "500.00cr", can_pay: true };
+    changeRow("port.finance", "obligations", row);
+    await open(/Record & Tickets/);
+    expect(buttons().filter((name) => name.startsWith("Pay"))).toEqual([]);
+    expect(body()).toContain("Each unpaid fine of your own has a button here. What an organization owes is in the treasury.");
+  });
+
+  it("keeps the words of a request that was refused, until the list has it", async () => {
+    await open(/Record & Tickets/);
+    const title = () => screen.getByLabelText<HTMLInputElement>("Support request title");
+    const details = () => screen.getByLabelText<HTMLInputElement>("Support request details");
+    const file = () => screen.getByRole<HTMLButtonElement>("button", { name: "File Request" });
+    // One of the same title is there already, and it is not this one.
+    await fireEvent.input(title(), { target: { value: "Rig lamp" } });
+    await fireEvent.input(details(), { target: { value: "It broke again" } });
+    await press("File Request", 0);
+    expect(file().disabled).toBe(true);
+    await refusal("You already have 16 open requests (the cap is 16).");
+    await pass();
+    expect([title().value, details().value, file().disabled]).toEqual(["Rig lamp", "It broke again", false]);
+
+    const tickets = server.frames["port.operations"]!["tickets"] as { rows: object[] };
+    tickets.rows.unshift({ ...tickets.rows[0], id: 9 });
+    await press("File Request");
+    expect(server.commands).toEqual(Array(2).fill("+request Rig lamp=It broke again"));
+    expect([title().value, details().value]).toEqual(["", ""]);
+  });
+
   it("lists no berth fee among the fines, and pays nothing whose amount it was not told", async () => {
     await open(/Record & Tickets/);
     expect(buttons().filter((name) => name.startsWith("Pay"))).toEqual([]);
@@ -611,6 +640,11 @@ describe("TacsimWorldModal on the feeds", () => {
     server.app.session.character = { id: "#4", name: "Ann" };
     await tick();
     expect(buttons()).toContain("Leave");
+    // The server refuses it to the one who started the scene: they end it.
+    server.app.session.character = { id: "#3", name: "Nick" };
+    await tick();
+    expect(buttons()).not.toContain("Leave");
+    expect(buttons()).toContain("End Scene");
     await press("Next Turn");
     expect(server.commands).toEqual(["+timestop/next"]);
     expect(server.asked).toEqual([{ feed: "scenes", params: {} }]);

@@ -8401,7 +8401,7 @@
                 {@attach () => app.portFeeds.showAll(CONTACT_LEDGER)}
               >
                 <div class="card-section-head">
-                  <h3>Sensor Contact Ledger &amp; Intel Propagation (+contacts · +order/report · @prop/envelopes)</h3>
+                  <h3>Sensor Contact Ledger &amp; Intel Propagation (+contacts · +order/report · +orders)</h3>
                   <div class="act-row">
                     <button type="button" class="ghost sm" onclick={() => app.portFeeds.refresh(CONTACTS_FEED, [WHOLE])}>
                       Scan Contacts

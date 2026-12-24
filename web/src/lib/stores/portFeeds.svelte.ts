@@ -183,7 +183,7 @@ export class PortFeedStore {
     }
   }
 
-  /** A frame of a whole feed that came unasked: `scenes` goes to everybody in the scene. */
+  /** A frame of a whole feed that came unasked: `scenes` goes to everybody in the scene, and to the staff in its room. */
   pushed(feed: string, data: unknown): void {
     const slot = this.#slot(feed, WHOLE, {});
     this.#views.set(slot.key, wholeView(data, slot));

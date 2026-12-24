@@ -423,6 +423,12 @@ export function envelopeCards(envelopes: unknown, frame: Row): EnvelopeCard[] {
   });
 }
 
+/** The numbers of the reader's own orders with these words. */
+export const sentOrders = (words: string, envelopes: unknown): string[] =>
+  rowsOf(envelopes)
+    .filter((envelope) => envelope["direction"] === "outgoing" && envelope["player_text"] === words)
+    .map((envelope) => said(envelope["id"]));
+
 // ---- Tickets and fines --------------------------------------------------------------------------
 
 export interface TicketCard {
@@ -491,6 +497,9 @@ export function ticketThread(tickets: unknown, frame: Row): TicketThread | null 
   };
 }
 
+/** The record names the fines of an organization too, for those who fly its ships. */
+export const OWED_BY_AN_ORGANIZATION = "What an organization owes is in the treasury.";
+
 export interface FineCard {
   id: string;
   /** What the feed calls it: an inspection's is a fine. A port's own comes as a charge, as a duty does. */
@@ -554,9 +563,13 @@ export interface SceneCard {
 /** The last frame of a scene goes to everybody who was in it, and then there is none to act in. */
 export const sceneIsOver = (scene: unknown): boolean => asRow(scene)["status"] === "closed";
 
-/** Whether `character` is in it. Staff get the scene of their room too, and nobody leaves one that they are not in. */
-export function isInScene(scene: unknown, character: string | null): boolean {
-  const { participants, observers } = asRow(scene);
+/**
+ * Whether `character` can leave it. Staff get the scene of their room too, and nobody leaves one that they
+ * are not in. The facilitator ends it.
+ */
+export function canLeaveScene(scene: unknown, character: string | null): boolean {
+  const { participants, observers, facilitator } = asRow(scene);
+  if (character !== null && asRow(facilitator)["id"] === character) return false;
   if (participants === undefined) return true;
   return [...rowsOf(participants), ...rowsOf(observers)].some((who) => who["id"] === character);
 }

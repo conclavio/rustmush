@@ -15,7 +15,7 @@ import {
   finesNote,
   holdingLines,
   intelCards,
-  isInScene,
+  canLeaveScene,
   regionCards,
   relayCards,
   sceneCard,
@@ -261,9 +261,10 @@ describe("the scene", () => {
     const watched = { ...scene, nudge_after_s: null, observers: [{ id: "#9", name: "Eve" }, { id: "#10", name: "Zed" }] };
     expect(sceneCard(watched).notes).toEqual(["Observers: Eve, Zed"]);
     expect(sceneIsOver(scene)).toBe(false);
-    expect([isInScene(scene, "#4"), isInScene(scene, "#7"), isInScene({ ...scene, observers: [{ id: "#7" }] }, "#7")]).toEqual([
-      true, false, true,
-    ]);
+    const watching = { ...scene, observers: [{ id: "#7" }] };
+    expect([canLeaveScene(scene, "#4"), canLeaveScene(scene, "#7"), canLeaveScene(watching, "#7")]).toEqual([true, false, true]);
+    // The facilitator is in it, and ends it.
+    expect(canLeaveScene(scene, "#3")).toBe(false);
     expect(sceneIsOver({ ...scene, status: "closed" })).toBe(true);
   });
 });

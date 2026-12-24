@@ -8,8 +8,9 @@
   import PortSection from "./PortSection.svelte";
   import SecondPressLine from "./SecondPressLine.svelte";
   import type { GameApp } from "$lib/game.svelte";
-  import { WHOLE, type FeedParams, type SectionView, type Shown } from "$lib/stores/portFeeds.svelte";
+  import { WHOLE, type FeedParams, type Shown } from "$lib/stores/portFeeds.svelte";
   import { secondPress } from "$lib/tacsim/secondPress.svelte";
+  import { sentWords, wordsOf } from "$lib/tacsim/sentWords.svelte";
   import {
     buildEndUserApplyCommand,
     buildNewRequestCommand,
@@ -45,10 +46,11 @@
     holdingLines,
     INTEL_FEED,
     intelCards,
-    isInScene,
+    canLeaveScene,
     NETWORK_FEED,
     noSceneLine,
     OPERATIONS_FEED,
+    OWED_BY_AN_ORGANIZATION,
     regionCards,
     sceneCard,
     sceneIsOver,
@@ -262,51 +264,49 @@
   }
 
   function submitSupportRequest(): void {
-    const cmd = buildNewRequestCommand(reqTitle, reqBody);
-    if (!cmd) return;
+    const [title, body] = [reqTitle, reqBody];
+    const cmd = buildNewRequestCommand(title, body);
+    if (!cmd || request.out) return;
     act(cmd, OPERATIONS_FEED, "tickets");
-    reqTitle = "";
-    reqBody = "";
+    request.send(cmd.slice("+request ".length, cmd.indexOf("=")), () => {
+      if (reqTitle !== title || reqBody !== body) return;
+      reqTitle = "";
+      reqBody = "";
+    });
   }
+
+  const request = sentWords(
+    () => app.portFeeds.view(OPERATIONS_FEED, "tickets", EVERY_TICKET),
+    (title, tickets) => ticketCards(tickets).filter((ticket) => ticket.title === title).map(({ id }) => id),
+  );
 
   /** One box serves every ticket: words for the last one must not go to this one. */
   function selectTicket(id: string): void {
     if (id !== selectedTicket) {
       replyBody = "";
-      replySent = null;
+      sentReply.forget();
     }
     selectedTicket = id;
   }
 
   const thread = $derived(app.portFeeds.view(OPERATIONS_FEED, "tickets", ofTicket));
-  /**
-   * What went out from the reply box. It stays there until the thread has it, because the server can refuse
-   * it: no hint says that somebody closed the ticket meanwhile.
-   */
-  let replySent = $state.raw<string | null>(null);
-  /** The trouble of the thread as the reply went out. A later one means that nobody knows what became of it. */
-  let troubleBefore: unknown = null;
-  const troubleOf = (view: SectionView): unknown =>
-    view.state === "data" ? view.trouble : view.state === "no_answer" || view.state === "refused" ? view : null;
-  const replyIsOut = $derived(replySent !== null);
-  $effect(() => {
-    if (replySent === null) return;
-    if (thread.state === "data" && !thread.old) {
-      const taken = ticketThread(thread.data, thread.frame)?.comments?.some(({ text }) => text === replySent);
-      if (taken && replyBody.trim() === replySent) replyBody = "";
-      replySent = null;
-    } else {
-      const trouble = troubleOf(thread);
-      if (trouble !== null && trouble !== troubleBefore) replySent = null;
-    }
-  });
+  // The server can refuse a reply: no hint says that somebody closed the ticket meanwhile.
+  const sentReply = sentWords(
+    () => thread,
+    (words, tickets, frame) =>
+      (ticketThread(tickets, frame)?.comments ?? [])
+        .filter(({ text }) => text === words)
+        .map(({ index }) => String(index)),
+  );
 
   function submitTicketReply(): void {
-    const cmd = buildTicketCommentCommand(selectedTicket, replyBody);
-    if (!cmd || replyIsOut) return;
+    const body = replyBody;
+    const cmd = buildTicketCommentCommand(selectedTicket, body);
+    if (!cmd || sentReply.out) return;
     act(cmd, OPERATIONS_FEED, "tickets");
-    troubleBefore = troubleOf(thread);
-    replySent = replyBody.trim();
+    sentReply.send(wordsOf(cmd), () => {
+      if (replyBody === body) replyBody = "";
+    });
   }
 
   function endUserLabel(status: EndUserRegistryStatus): string {
@@ -478,7 +478,7 @@
         <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("rewind")}>
           Rewind
         </button>
-        {#if isInScene(scene, app.session.character?.id ?? null)}
+        {#if canLeaveScene(scene, app.session.character?.id ?? null)}
           <button type="button" class="wm-btn-ghost" onclick={() => runTimestop("leave")}>
             {twice.armed(buildTimestopCommand("leave"), SCENE_ENDS.leave) ? "Confirm Leave?" : "Leave"}
           </button>
@@ -854,7 +854,9 @@
           <div class="wm-fine-actions">
             <button type="button" class="wm-btn-accent" onclick={() => read("+record")}>Read Record</button>
           </div>
-          <div class="wm-card-sub">The record shows below. Each unpaid fine has a button here.</div>
+          <div class="wm-card-sub">
+            The record shows below. Each unpaid fine of your own has a button here. {OWED_BY_AN_ORGANIZATION}
+          </div>
           <PortSection view={app.portFeeds.view(FINANCE_FEED, "obligations")} onRefresh={refreshFeeds}>
             {#snippet children(obligations)}
               {#each fineCards(obligations) as fine, i (i)}
@@ -954,7 +956,7 @@
               <button
                 type="submit"
                 class="wm-btn-accent"
-                disabled={!reqTitle.trim() || !reqBody.trim()}
+                disabled={request.out || !reqTitle.trim() || !reqBody.trim()}
               >
                 File Request
               </button>
@@ -1068,7 +1070,7 @@
                       <button
                         type="submit"
                         class="wm-btn-accent"
-                        disabled={ticket.isClosed || replyIsOut || !replyBody.trim()}
+                        disabled={ticket.isClosed || sentReply.out || !replyBody.trim()}
                       >
                         Reply
                       </button>

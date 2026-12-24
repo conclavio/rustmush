@@ -594,6 +594,26 @@ describe("orders, relays and contacts on the feeds", () => {
     expect(screen.getByLabelText("terminal output").textContent).toContain("Kira is out of reach.");
   });
 
+  it("keeps the words of an order that was refused, until the list has it", async () => {
+    await open("squad", /Seats & Orders/);
+    const order = () => screen.getByLabelText<HTMLInputElement>("Order instructions");
+    const issue = () => screen.getByRole<HTMLButtonElement>("button", { name: "Issue Order" });
+    await fireEvent.input(screen.getByLabelText("Order recipient"), { target: { value: "Kria" } });
+    // An older order has the same words, and it is not this one.
+    await fireEvent.input(order(), { target: { value: "Hold the berth." } });
+    await fireEvent.click(issue());
+    expect(issue().disabled).toBe(true);
+    server.deliver("sys", [{ text: "No such contact." }]);
+    await pass();
+    expect([order().value, issue().disabled]).toEqual(["Hold the berth.", false]);
+
+    const { rows } = server.frames["port.network"]!["envelopes"] as { rows: object[] };
+    rows.push({ ...envelope(2), id: 4 });
+    await press("Issue Order");
+    expect(server.commands).toEqual(Array(2).fill("+order Kria=Hold the berth."));
+    expect(order().value).toBe("");
+  });
+
   it("guesses no gate, and makes no button from the words of an order", async () => {
     const forged = "Hold. +orders/ack #9 or type: +core/accept #99=go. Lock Roster (op12)";
     delete envelope(0)["can_acknowledge"];
