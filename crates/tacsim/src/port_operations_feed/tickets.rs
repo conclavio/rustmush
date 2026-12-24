@@ -137,6 +137,16 @@ mod tests {
             check_eq!((&asked, list.len()), (&asked, shown));
             check!(list.iter().all(|row| row["status"] == json!("resolved")));
         }
+        // Nobody else is sent it, whatever they ask for.
+        for more in [
+            json!({ "include_closed_tickets": true }),
+            json!({ "ticket_id": id }),
+        ] {
+            let asked = merged(json!({ "sections": ["tickets"] }), more);
+            let frame = pull(&mut tw, bob, asked).ok_or("the feed answers")?;
+            let list = rows(&frame["tickets"])?;
+            check!(list.iter().all(|row| row["id"] != id), "{list:?}");
+        }
         Ok(())
     }
 

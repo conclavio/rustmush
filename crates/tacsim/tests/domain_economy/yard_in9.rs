@@ -563,14 +563,14 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
     assert_eq!(whole["standing"], "title", "{whole}");
     assert_eq!(whole["class"], "rig");
     assert_eq!(whole["port"], STICKNEY);
-    assert_eq!(whole["active_order"]["status"], "open");
-    assert!(whole["active_order"]["jobs"].is_array(), "{whole}");
+    assert_eq!(whole["last_order"]["status"], "open");
+    assert!(whole["last_order"]["jobs"].is_array(), "{whole}");
     assert!(whole["berthed"].is_object(), "{whole}");
     assert!(bay_block(&mut rig, captain, dray, plain()).is_some());
     let seen = bay_block(&mut rig, crewmate, escort, plain()).expect("the rig beside them");
     for told in ["status", "fee_text", "remaining_ic_secs", "facility_class"] {
         assert_eq!(
-            seen["active_order"][told], whole["active_order"][told],
+            seen["last_order"][told], whole["last_order"][told],
             "{told}"
         );
     }
@@ -585,10 +585,10 @@ async fn in9_the_yard_builds_a_dray_p_and_an_escort_and_hands_them_over() {
         assert!(seen[kept].is_null(), "{kept}: {seen}");
     }
     for kept in ["jobs", "job_count", "right", "started_ic"] {
-        assert!(seen["active_order"][kept].is_null(), "{kept}: {seen}");
+        assert!(seen["last_order"][kept].is_null(), "{kept}: {seen}");
     }
     let said = run(&mut rig.tw, crewmate, &format!("+bay {name}"));
-    let fee = seen["active_order"]["fee_text"].as_str().expect("a fee");
+    let fee = seen["last_order"]["fee_text"].as_str().expect("a fee");
     assert!(said.contains(fee), "{fee} is told: {said}");
     assert!(bay_block(&mut rig, crewmate, dray, plain()).is_none());
     assert_eq!(

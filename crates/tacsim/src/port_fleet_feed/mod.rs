@@ -38,9 +38,8 @@ pub(crate) use self::passengers::FareObserver;
 use self::passengers::build_passengers_json;
 use crate::client_sync::decode_closed_params;
 use crate::field::crew::CrewRecord;
-use crate::port::coop::helm_of;
 use crate::port::owned;
-use crate::port::ship::resolve_actor_hull;
+use crate::port::ship::Sails;
 use crate::port_feed_wire::{
     FeedFrame, Sections, disabled_frame, enabled_store, object_id, panel_reply,
 };
@@ -181,30 +180,33 @@ fn build_port_fleet_frame(
     );
     let now_ic = w.world_ic_now().at;
     let actor_room = w.get(actor).and_then(|o| o.location);
-    let commanded = helm_of(w, actor).map(|helm| helm.hull);
+    // Once for the whole frame: a list of 16 hulls asks for it many times over (B-555).
+    let sails = Sails::of(w, actor);
+    let commanded = sails.helm.map(|helm| helm.hull);
     // Aboard a ship they may not see, a captor's or a friend's, the reader's own is the active one.
-    let active = resolve_actor_hull(w, actor, actor_room, frame.venue.as_ref())
+    let active = sails
+        .active(w, actor_room, frame.venue.as_ref())
         .map(|resolved| resolved.hull)
-        .filter(|hull| may_see(w, actor, *hull))
+        .filter(|hull| may_see(w, &sails, *hull))
         .or(commanded);
     frame.put("active_hull_id", json!(active.map(|h| h.to_string())));
     frame.put("commanded_hull_id", json!(commanded.map(|h| h.to_string())));
     // One whose record does not read is marked in `hulls` for whoever would have her there.
     let refused = params.hull_id.is_some_and(|hull| {
-        hulls_in_view(w, actor, active, Some(hull)).is_empty()
+        hulls_in_view(w, &sails, active, Some(hull)).is_empty()
             && !owned::dark_hulls_of(w, actor).contains(&hull)
     });
     frame.put("hull_refused_text", json!(refused.then_some(NO_SUCH_HULL)));
 
     frame.section("hulls", || {
         let completed = params.include_completed_orders.unwrap_or(false);
-        build_hulls_section(ctx, w, store, actor, active, params.hull_id, completed)
+        build_hulls_section(ctx, w, store, &sails, active, params.hull_id, completed)
     });
     frame.section("passengers", || {
         let completed = params.include_completed_passengers.unwrap_or(false);
         build_passengers_json(ctx, w, actor, now_ic, params.hull_id, completed)
     });
-    frame.section("captives", || build_captives_section(w, actor, now_ic));
+    frame.section("captives", || build_captives_section(w, &sails, now_ic));
     frame.section("crew_status", || {
         build_crew_status_section(w, actor, now_ic)
     });

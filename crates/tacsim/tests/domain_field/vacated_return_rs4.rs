@@ -304,7 +304,26 @@ fn story(venue: &str, entry: &str, side: u16) {
     let shown = run(&mut rig.tw, t, &format!("+bay #{}", a.0));
     assert!(shown.contains("is held for Pilot"), "{shown}");
 
-    // 2. Nothing O does moves her; T aboard T's carrier on the same pad takes `a` bay to bay.
+    // Somebody stands in O's bay. They are told of each of the two when she leaves it (doc 53 unit
+    // CL.22).
+    let aboard = rig.tw.spawn_player("Aboard");
+    let bay = ObjId(o_row.rooms[&cid("bay")]);
+    staff_hand(&mut rig, |ctx| {
+        mush_sim::place_interior(ctx, aboard, bay, None).expect("into the bay");
+    });
+    let told = |rig: &mut Rig| crate::bay_gates::hints(&mut rig.tw).get(&aboard).copied();
+    assert_eq!(told(&mut rig), Some(0));
+
+    // 2. Nothing O does moves her; T aboard T's carrier on the same pad takes `a` bay to bay, as a
+    // client is shown (doc 53 unit CL.22).
+    let (seen, _) = crate::bay_gates::agree(&mut rig.tw, t, a);
+    assert_eq!(seen["held_for"]["id"], t.to_string(), "{seen}");
+    let targets = seen["stow_targets"].as_array().expect("the carriers");
+    let [target] = &targets[..] else {
+        panic!("T's carrier alone: {seen}");
+    };
+    assert_eq!(target["hull_id"], t_hull.to_string());
+    assert_eq!(target["can_stow"], true, "{target}");
     let refused = run(&mut rig.tw, o, &format!("+bay/stow #{}=#{}", a.0, o_hull.0));
     assert!(!refused.contains("is stowed"), "{refused}");
     let taken = run(&mut rig.tw, t, &format!("+bay/stow #{}=#{}", a.0, t_hull.0));
@@ -314,6 +333,7 @@ fn story(venue: &str, entry: &str, side: u16) {
     );
     assert_eq!(where_is(rig.tw.world(), a), Where::Bay { hull: t_hull });
     assert_eq!(held_for(&rig, a), None, "the hold clears");
+    assert_eq!(told(&mut rig), Some(1), "she is in another bay");
 
     // 3. O sails home to Ceres with `d`: the port berths her in the workshop, held for T, with no
     //    carrier and no stand taken; O's slot frees.
@@ -328,6 +348,7 @@ fn story(venue: &str, entry: &str, side: u16) {
     assert_eq!((berth.workshop, berth.carrier), (floor, None));
     assert_eq!(held_for(&rig, d), Some(brask.clone()));
     assert_ne!(where_is(rig.tw.world(), d), Where::Bay { hull: o_hull });
+    assert_eq!(told(&mut rig), Some(2), "she is in the workshop");
 
     // 4. T's carrier docks at Ceres and T, Brask's officer, stows `d` from the workshop floor.
     let ticket = file_and_launch(&mut rig, t, t_hull, "+ship/undock ceres");
@@ -341,6 +362,10 @@ fn story(venue: &str, entry: &str, side: u16) {
     teleport(&mut rig.tw, t, floor);
     let shown = run(&mut rig.tw, t, &format!("+bay #{}", d.0));
     assert!(shown.contains("is held for Pilot"), "{shown}");
+    // An officer of the organization she is held for is shown where she can go.
+    let (seen, _) = crate::bay_gates::agree(&mut rig.tw, t, d);
+    assert_eq!(seen["held_for"]["kind"], "organization", "{seen}");
+    assert_eq!(seen["stow_targets"][0]["can_stow"], true, "{seen}");
     let taken = run(&mut rig.tw, t, &format!("+bay/stow #{}=#{}", d.0, t_hull.0));
     assert!(
         taken.contains("is stowed in the Salt Moth's bay"),

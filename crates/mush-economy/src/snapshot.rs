@@ -18,7 +18,8 @@ use crate::ids::{
     AccountId, ApprovalRequestId, CadenceId, ContractId, HoldId, InstrumentId, ObligationId,
     TransactionId, VaultId,
 };
-use crate::obligation::Obligation;
+use crate::obligation::{Obligation, ObligationStatus};
+use crate::party_index::PartyIndex;
 use crate::record::{
     Account, ApprovalRequest, ApprovalStatus, CustodyRef, EconomicAsset, Hold, HoldPurpose,
     HoldStatus, IdempotencyKey, IdempotencyRecord, InstrumentDef, Vault,
@@ -56,13 +57,6 @@ pub struct EconomySnapshot {
     assets_by_owner: HashMap<PrincipalId, BTreeSet<ObjId>>,
     /// Derived: one vault per backing.
     vaults_by_backing: BTreeMap<CustodyRef, VaultId>,
-    /// Derived: the vaults each principal owns, in id order (E6b independent verify
-    /// fold, R2). `Vault.owner` changes only through [`EconomySnapshot::put_vault`]
-    /// (`rehome_vault`, doc 18 cut IC13), which re-indexes, and `vault_mut` touches
-    /// `status`/`revision` only, so this cannot drift. It is
-    /// the indexed answer to "where does this principal's property go home to",
-    /// which `owner_home` asked by walking every vault.
-    vaults_by_owner: HashMap<PrincipalId, BTreeSet<VaultId>>,
     // ---- E4a ----
     holds: BTreeMap<HoldId, Hold>,
     /// Derived: every hold on an account, in id order — the `held_amount`
@@ -93,6 +87,31 @@ pub struct EconomySnapshot {
     /// condition holds, and which contract holds each. Only that contract's own
     /// settlement or refund may withdraw the object (§3.5).
     contract_locks: BTreeMap<(ObjId, VaultId), ContractId>,
+    /// Derived: what each principal has. It lies on the heap, because a boot holds several snapshots
+    /// on its stack.
+    by_principal: Box<ByPrincipal>,
+}
+
+/// Indexes of an [`EconomySnapshot`] by principal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct ByPrincipal {
+    /// Derived: the vaults each principal owns, in id order (E6b independent verify
+    /// fold, R2). `Vault.owner` changes only through [`EconomySnapshot::put_vault`]
+    /// (`rehome_vault`, doc 18 cut IC13), which re-indexes, and `vault_mut` touches
+    /// `status`/`revision` only, so this cannot drift. It is
+    /// the indexed answer to "where does this principal's property go home to",
+    /// which `owner_home` asked by walking every vault.
+    vaults: HashMap<PrincipalId, BTreeSet<VaultId>>,
+    /// The obligations each principal owes or is owed, the satisfied and the cancelled ones last.
+    obligations: PartyIndex<ObligationId>,
+    /// The contracts each principal is a party to, the terminal ones last.
+    contracts: PartyIndex<ContractId>,
+}
+
+/// Hand out one record, and count it as read ([`mush_core::read_count`]).
+fn read<T>(record: T) -> T {
+    mush_core::read_count::note();
+    record
 }
 
 impl EconomySnapshot {
@@ -112,7 +131,7 @@ impl EconomySnapshot {
     /// Look up an account.
     #[must_use]
     pub fn account(&self, id: AccountId) -> Option<&Account> {
-        self.accounts.get(&id)
+        self.accounts.get(&id).map(read)
     }
     /// The idempotency record for a key, if any.
     #[must_use]
@@ -126,7 +145,7 @@ impl EconomySnapshot {
     }
     /// Every account (staff inspection / conservation checks).
     pub fn accounts(&self) -> impl Iterator<Item = &Account> {
-        self.accounts.values()
+        self.accounts.values().map(read)
     }
     /// The accounts a principal owns, in id order (E6a verify fold, D13).
     ///
@@ -137,6 +156,7 @@ impl EconomySnapshot {
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|id| self.accounts.get(id)))
+            .map(read)
     }
     /// Live reservations for one product namespace, in hold-id order. Journal
     /// replay rebuilds this index through `put_hold`; it is never persisted.
@@ -154,11 +174,12 @@ impl EconomySnapshot {
     /// Look up an asset by the object it titles.
     #[must_use]
     pub fn asset(&self, object: ObjId) -> Option<&EconomicAsset> {
-        self.assets.get(&object)
+        self.assets.get(&object).map(read)
     }
-    /// Every asset, in object order.
+    /// Every asset, in object order. One that is written off is kept for good, so this grows with
+    /// the age of the world: a reader of one owner's takes [`Self::assets_of`].
     pub fn assets(&self) -> impl Iterator<Item = &EconomicAsset> {
-        self.assets.values()
+        self.assets.values().map(read)
     }
     /// Every asset strictly after `after`, in object order (O(log N) seek, P2-MOD-44).
     pub(crate) fn assets_after(
@@ -176,6 +197,7 @@ impl EconomySnapshot {
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|o| self.assets.get(o)))
+            .map(read)
     }
     /// A bounded continuation of the existing current-title index. Seeking the
     /// cursor uses the ordered index; it never scans another owner's assets or
@@ -222,7 +244,8 @@ impl EconomySnapshot {
     /// owner filter, so an org whose vault sorted past the bound had no home at all
     /// and its deposit stayed in the counterparty's vault for ever.
     pub fn vaults_of(&self, owner: &PrincipalId) -> impl Iterator<Item = &Vault> {
-        self.vaults_by_owner
+        self.by_principal
+            .vaults
             .get(owner)
             .into_iter()
             .flat_map(|set| set.iter().filter_map(|id| self.vaults.get(id)))
@@ -251,7 +274,16 @@ impl EconomySnapshot {
     }
     /// Every approval request, in id order.
     pub fn approvals(&self) -> impl Iterator<Item = &ApprovalRequest> {
-        self.approvals.values()
+        self.approvals.values().map(read)
+    }
+    /// The pending approval requests. A consumed one is kept in [`Self::approvals`] for good, so
+    /// whoever asks what waits for a signature reads these.
+    pub fn pending_approvals(&self) -> impl Iterator<Item = &ApprovalRequest> {
+        self.approvals_by_hash
+            .values()
+            .filter_map(|id| self.approvals.get(id))
+            .map(read)
+            .filter(|r| r.status == ApprovalStatus::Pending)
     }
     /// The ONE live (pending) request bound to a plan hash, if any.
     #[must_use]
@@ -310,27 +342,61 @@ impl EconomySnapshot {
     /// Look up an obligation.
     #[must_use]
     pub fn obligation(&self, id: ObligationId) -> Option<&Obligation> {
-        self.obligations.get(&id)
+        self.obligations.get(&id).map(read)
     }
     /// Every obligation, in id order.
     pub fn obligations(&self) -> impl Iterator<Item = &Obligation> {
-        self.obligations.values()
+        self.obligations.values().map(read)
+    }
+    /// The obligations `party` owes or is owed that are neither satisfied nor cancelled, in id
+    /// order.
+    pub fn open_obligations_of(&self, party: &PrincipalId) -> impl Iterator<Item = &Obligation> {
+        self.obligations_of(party, false)
+    }
+    /// The obligations of [`Self::open_obligations_of`], and with `finished` the satisfied and the
+    /// cancelled ones after them. Those are kept for good.
+    pub fn obligations_of(
+        &self,
+        party: &PrincipalId,
+        finished: bool,
+    ) -> impl Iterator<Item = &Obligation> {
+        self.by_principal
+            .obligations
+            .of(party, finished)
+            .filter_map(|id| self.obligations.get(&id))
+            .map(read)
     }
     /// Look up a contract.
     #[must_use]
     pub fn contract(&self, id: ContractId) -> Option<&EconomicContract> {
-        self.contracts.get(&id)
+        self.contracts.get(&id).map(read)
     }
-    /// Every contract, in id order.
+    /// Every contract, in id order. The settled ones are kept for good, so this grows with the age
+    /// of the world: a reader of what is under way takes [`Self::live_contracts`], and a reader of
+    /// one party's [`Self::contracts_of`].
     pub fn contracts(&self) -> impl Iterator<Item = &EconomicContract> {
-        self.contracts.values()
+        self.contracts.values().map(read)
     }
     /// Non-terminal contracts (plus any terminal contract still carrying a
     /// pending recovery transition), in contract-id order.
-    pub(crate) fn live_contracts(&self) -> impl Iterator<Item = &EconomicContract> {
+    pub fn live_contracts(&self) -> impl Iterator<Item = &EconomicContract> {
         self.live_contracts
             .iter()
             .filter_map(|id| self.contracts.get(id))
+            .map(read)
+    }
+    /// The non-terminal contracts `party` is a party to, in id order, and with `terminal` the
+    /// terminal ones after them.
+    pub fn contracts_of(
+        &self,
+        party: &PrincipalId,
+        terminal: bool,
+    ) -> impl Iterator<Item = &EconomicContract> {
+        self.by_principal
+            .contracts
+            .of(party, terminal)
+            .filter_map(|id| self.contracts.get(&id))
+            .map(read)
     }
     /// The immutable world object that originally drafted `id`, if recorded.
     #[must_use]
@@ -456,18 +522,19 @@ impl EconomySnapshot {
             // same way `accounts_by_owner` does — a re-owned vault leaves its old
             // owner's set, and an emptied set leaves the map.
             if prev.owner != vault.owner
-                && let Some(set) = self.vaults_by_owner.get_mut(&prev.owner)
+                && let Some(set) = self.by_principal.vaults.get_mut(&prev.owner)
             {
                 set.remove(&vault.id);
                 if set.is_empty() {
                     let owner = prev.owner.clone();
-                    self.vaults_by_owner.remove(&owner);
+                    self.by_principal.vaults.remove(&owner);
                 }
             }
         }
         self.vaults_by_backing
             .insert(vault.backing.clone(), vault.id);
-        self.vaults_by_owner
+        self.by_principal
+            .vaults
             .entry(vault.owner.clone())
             .or_default()
             .insert(vault.id);
@@ -571,7 +638,17 @@ impl EconomySnapshot {
         self.live_contracts.remove(&id);
         self.contract_creators.remove(&id);
         self.filed_salvage_claims.remove(&id);
-        self.contracts.remove(&id);
+        if let Some(old) = self.contracts.remove(&id) {
+            self.unindex_parties(&old);
+        }
+    }
+    /// Take `contract` out of the party index, as it was written.
+    fn unindex_parties(&mut self, contract: &EconomicContract) {
+        self.by_principal.contracts.remove(
+            &contract.consent.parties,
+            contract.state.is_terminal(),
+            contract.id,
+        );
     }
     /// Drop a dead approval request (the sweep's GC — the same rule boot applies).
     pub(crate) fn remove_approval(&mut self, id: ApprovalRequestId) {
@@ -595,6 +672,22 @@ impl EconomySnapshot {
     }
     /// Insert/replace an obligation.
     pub fn put_obligation(&mut self, obligation: Obligation) {
+        let finished = |of: &Obligation| {
+            matches!(
+                of.status,
+                ObligationStatus::Satisfied | ObligationStatus::Cancelled
+            )
+        };
+        if let Some(old) = self.obligations.get(&obligation.id) {
+            let sides = [&old.debtor, &old.creditor];
+            self.by_principal
+                .obligations
+                .remove(sides, finished(old), old.id);
+        }
+        let sides = [&obligation.debtor, &obligation.creditor];
+        self.by_principal
+            .obligations
+            .insert(sides, finished(&obligation), obligation.id);
         if let Some(old) = self.obligations.get(&obligation.id)
             && let crate::ObligationCause::Ruleset { namespace } = &old.cause
             && let Some(ids) = self.service_obligations_by_owner.get_mut(namespace)
@@ -625,6 +718,9 @@ impl EconomySnapshot {
     /// frozen but whose deposits are not the economy's to strand forever) releases
     /// the lock, so a terminal contract can never trap someone's property.
     pub fn put_contract(&mut self, contract: EconomicContract) {
+        if let Some(old) = self.contracts.remove(&contract.id) {
+            self.unindex_parties(&old);
+        }
         self.contract_locks.retain(|_, c| *c != contract.id);
         if matches!(
             contract.state,
@@ -646,6 +742,11 @@ impl EconomySnapshot {
         } else {
             self.live_contracts.remove(&contract.id);
         }
+        self.by_principal.contracts.insert(
+            &contract.consent.parties,
+            contract.state.is_terminal(),
+            contract.id,
+        );
         self.contracts.insert(contract.id, contract);
     }
     /// Mutable access to an account (used by `apply` to fold a delta).

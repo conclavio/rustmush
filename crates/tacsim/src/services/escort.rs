@@ -1250,11 +1250,9 @@ pub(crate) fn holds(w: &World, who: ObjId, hull: ObjId) -> bool {
         || w.module_state::<mush_economy::EconomyStore>()
             .and_then(|store| store.snapshot().asset(hull))
             .is_some_and(|asset| asset.title_owner == PrincipalId::Object(who))
-        || w.module_state::<TacsimStore>().is_some_and(|store| {
-            store
-                .tv_leases_of(who)
-                .any(|lease| lease.live() && lease.tv == hull)
-        })
+        || w.module_state::<TacsimStore>()
+            .and_then(|store| store.tv_lease_on(hull))
+            .is_some_and(|lease| lease.pilot == who)
         || crate::field::crew::seated_in(w, hull) == Some(who)
 }
 
@@ -1269,7 +1267,7 @@ fn held_by(w: &World, who: ObjId) -> std::collections::BTreeSet<ObjId> {
     let leased = w
         .module_state::<TacsimStore>()
         .into_iter()
-        .flat_map(|store| store.tv_leases_of(who))
+        .flat_map(|store| store.tv_leases_live_of(who))
         .map(|lease| lease.tv);
     let seated = w
         .module_state::<mush_sim::SpatialState>()

@@ -77,6 +77,7 @@ use mush_core::{CanonicalId, CmdError, Ctx, ObjId, ObjKind, World, WorldEvent, n
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 
+use crate::port::coop::Helm;
 use crate::store::push_op;
 
 /// [`CrewRecord::format`].
@@ -2571,14 +2572,14 @@ pub const RELEASED_AT_PORT: &str =
 pub const RELEASED_ABOARD: &str = "{captor} releases you aboard the {carrier}: you are a passenger now, free to leave at the next port.";
 
 /// **Those of `records` whose captive `who` holds**: they took them, or they command the hull that the
-/// captive is held aboard. Which hull that is, is looked up once and not for each record, because that
-/// reads every contract (B-555).
+/// captive is held aboard, which is `helm`. It is looked up once and not for each record, because
+/// for staff that walks the whole register (B-555).
 fn held_by<'a>(
-    w: &World,
     who: ObjId,
+    helm: Option<Helm>,
     records: impl Iterator<Item = &'a CrewRecord>,
 ) -> impl Iterator<Item = &'a CrewRecord> {
-    let helm = crate::port::coop::helm_of(w, who).map(|helm| helm.hull);
+    let helm = helm.map(|helm| helm.hull);
     records.filter(move |record| match record.location {
         CrewLocation::Captured {
             carrier, captor, ..
@@ -2594,12 +2595,18 @@ pub(crate) fn shows_captive<'a>(
     who: ObjId,
     records: impl Iterator<Item = &'a CrewRecord>,
 ) -> bool {
-    refusal(w, who, Gate::Operate).is_none() && held_by(w, who, records).next().is_some()
+    let helm = || crate::port::coop::helm_of(w, who);
+    refusal(w, who, Gate::Operate).is_none() && held_by(who, helm(), records).next().is_some()
 }
 
 /// **The captives `actor` holds** ([`held_by`]).
-pub(crate) fn captives_of(w: &World, actor: ObjId) -> Vec<CrewRecord> {
-    held_by(w, actor, records(w)).cloned().collect()
+fn captives_of(w: &World, actor: ObjId) -> Vec<CrewRecord> {
+    captives_with(w, actor, crate::port::coop::helm_of(w, actor))
+}
+
+/// The captives `actor` holds, for a caller who has looked up their `helm` already.
+pub(crate) fn captives_with(w: &World, actor: ObjId, helm: Option<Helm>) -> Vec<CrewRecord> {
+    held_by(actor, helm, records(w)).cloned().collect()
 }
 
 /// **`+ship/captives`** (doc 42 Q-42-9): the captives the actor holds, each with the carrier,

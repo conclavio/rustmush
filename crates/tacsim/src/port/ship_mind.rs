@@ -60,7 +60,7 @@ use crate::minds::ic_sortie::{
 use crate::port::coop::{helm_of, name_of, say};
 use crate::port::epoch::{EPOCH_KEY_PREFIX, EpochKey, EpochProvider, ShipEpochRecord};
 use crate::port::ship::berth_of;
-use crate::port_tick::{Fire, NoticeLevel, PortTickState, Step, SwapRefused, port_error};
+use crate::port_tick::{Fire, NoticeLevel, PortTickState, Reads, Step, SwapRefused, port_error};
 use crate::surface::dispatch::{Dispatched, MindWord};
 use crate::surface::excursion::{ClaimCloseKind, ClaimCursor};
 
@@ -384,10 +384,10 @@ pub(crate) fn thinker(w: &World, hull: ObjId) -> Option<Arc<crate::space::thinks
 /// stripping, a core's, a scrapping), so the routes a player reaches say so first
 /// ([`MIND_HOLDS_HER`]).
 #[must_use]
-pub(crate) fn holds(ctx: &Ctx<'_>, hull: ObjId) -> bool {
+pub(crate) fn holds(ctx: &impl Reads, hull: ObjId) -> bool {
     // A claim anchored at a berth is a ship's; a rig's, anchored in a bay, is not this
     // module's and keeps the refusals it had.
-    if mush_sim::ic_exclusion::held_at_berth(ctx.w, hull).is_some() {
+    if mush_sim::ic_exclusion::held_at_berth(ctx.world(), hull).is_some() {
         return true;
     }
     matches!(

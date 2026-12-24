@@ -49,7 +49,7 @@ use mush_core::{
 use serde::{Deserialize, Serialize};
 use smol_str::SmolStr;
 
-use crate::commands::{apply_focus_bump_and_refresh, console_room, prepare_focus_bump};
+use crate::commands::{apply_focus_bump_and_refresh, console_room_of, prepare_focus_bump};
 use crate::data::{
     HostAssignments, MAX_GRANTED_CHANNELS, SpatialState, StationAssignment, StationId,
 };
@@ -514,7 +514,7 @@ fn activate(
     let account = oracle_account(ctx, ctx.actor).ok_or(SeatError::UnmappedAccount)?;
     // Reach is proven for the DRIVING actor — the NPC at the console, not the
     // absent player's character (T13: the character never moves).
-    let room = console_room(ctx, unit, station).ok_or(SeatError::OutOfReach)?;
+    let room = console_room_of(ctx.w, unit, station).ok_or(SeatError::OutOfReach)?;
     let reach = ReachProof::Console { room };
     if !reach.is_reachable(ctx.w, npc) {
         return Err(SeatError::OutOfReach);
@@ -760,7 +760,8 @@ fn submit_seat_handoff(ctx: &mut Ctx<'_>, npc: ObjId, unit: ObjId, station: &Sta
     // The 08g §10 C12 census stays at NINE: this is `station.rs`'s own
     // `actor_grant_epoch` — `mush-sim`'s single `command_subjects_of` read for a
     // handoff subject revision — called a second time, not a tenth consumer.
-    let Some(revision) = crate::station::actor_grant_epoch(ctx, npc, unit, station.as_str()) else {
+    let Some(revision) = crate::station::actor_grant_epoch(ctx.w, npc, unit, station.as_str())
+    else {
         return false;
     };
     let discriminator = format!("seat.activate/{}/{}/{}", unit.0, station.as_str(), npc.0);
