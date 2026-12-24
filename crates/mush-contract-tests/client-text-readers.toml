@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.32", "CL.33", "CL.34", "CL.35", "CL.35b", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.53", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -42,7 +42,6 @@ campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["C
 coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
 fleetCustody = { functions = ["foldFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
 inventoryLots = { functions = ["foldInventoryLotsLines"], units = ["CL.39"] }
-journeyWorkshop = { functions = ["foldJourneyLines", "parseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
@@ -79,7 +78,6 @@ wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.54a"] }
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
 "CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]
@@ -93,7 +91,6 @@ campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
 fleetCustody = { functions = ["ParseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
 inventoryLots = { functions = ["ParseInventoryLotsLines"], units = ["CL.39"] }
-journeyWorkshop = { functions = ["ParseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
@@ -150,7 +147,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
   "@account/list", "@account/show", "@contract/list", "@contract/show", "@econ/approvals", "@econ/history",
   "@hold/list", "@hold/show", "@obligation/list", "@obligation/show", "+coop/statement",
 ]
-"CL.53" = ["@journey", "@journey/plan", "@journey/show"]
 "CL.54a" = ["@inv/reservations", "@inv/show", "@salvage/status", "@vault/list", "@vault/show"]
 "CL.54b" = ["@asset/list", "@asset/show", "@unitgrant/check", "@unitgrant/list"]
 "CL.55a" = ["@op/brief", "@op/full", "@op/list", "@op/show"]

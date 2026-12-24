@@ -132,7 +132,7 @@ touches the third and B-535 the seventh.
 | A passenger on the tour bus gets "Turn Back / Stop", and the server always refuses it | `TacsimSquadModal.svelte:1022`; `TacSimSocialAndMailModal.cs:2263` | CL.57a |
 | The relay card says "0 of 0" to everybody who is no official. The server told them no count | `TacsimSquadModal.svelte:930`; `TacSimSocialAndMailModal.cs:2511` | CL.59 |
 | A decided Isidis operation stays "Active" on the web and "LIVE OPERATION" in Unity, for months | the two readers, which are gone | CL.60, built |
-| The minutes left of a voyage are 24 times too many: the card adds IC seconds and calls them real | `buildCarrierJourneyAdvisor:16245` in `economy.ts`; `U:16498` | CL.53 |
+| The minutes left of a voyage are 24 times too many: the card adds IC seconds and calls them real | the two cards, which are gone | CL.53, built |
 | A dash inside a question of the building agent makes the desk take it as answered. In Unity the player can then not answer it | the two readers, which are gone | CL.61, built |
 | Why a proposal failed, how many requests are left and what a review said show neither on the web nor in Unity | the same two | CL.61, built |
 | For 4 seconds after a letter is opened, Unity writes every line of the game into the letter | `TacSimSocialAndMailModal.cs:735`, `:2014` | CL.62, mended |
@@ -246,7 +246,7 @@ client reads its text any more.
 | 84 | Vaults, with those of a lost ship | `economyLines.ts:2086`, `:2093-2095`, `:2196` | `U:6870`, `:6898-6906`, `:8156` | — | `port.finance` `vaults`, `lots` | section | CL.54a |
 | 85 | Unit grants | `economy.ts:6458` | `U:7106` | — | `port.fleet` `unit_grants` | section | CL.54b |
 | 86 | Pool ledger and reservations of a vault | `economyLines.ts:2199-2205` | `U:8164-8188` | — | the reply itself | text | CL.54a |
-| 87 | Carrier journeys | `economyLines.ts:2688-2697` | `U:10504-10522` | — | `port.fleet` `hulls` | fields | CL.53 |
+| 87 | Carrier journeys | — | — | — | `port.fleet` `hulls` | fields | CL.53, built |
 | 88 | Simulator history | — | — | — | `port.trade` `simulator_history` | section | CL.52, built |
 | 89 | Site builder | — | — | — | `build` | feed | CL.61, built |
 | 90 | A letter in Unity's mail reader. The web and the terminal show it in the log | — | — | — | `mail`, with `message_id` | fields | CL.62, built |
@@ -2266,6 +2266,24 @@ A small unit for a gap of the trade chain. All three clients use this desk today
 | Tests | the journey half of `TacSimWaveONJourneysAndMindWorkshopTests` and of `TacSimWavePGHullVariantRefitAndJourneyAdvisorTests`; their cases in `economy.test.ts` |
 | Done when | a captain without a seat on the bridge sees every leg of their own ship, each with a real time from the server's clock, and a docked ship shows none |
 
+**Built, with these differences.** Each of these holds on all three clients where none is named:
+- **The legs stand over the filed sailing plan,** on the Sailing tab of the trade window and of the terminal's port drawer. The
+  strip shows the ship that the player is aboard, and anybody aboard reads it. The legs are in `hulls`, which has the ships of the
+  player, and the filed plan reads that section already. So the legs show wherever the player stands.
+- **Every ship on the list shows, and not the commanded one alone.** `@journey` listed them all too.
+- **The words are the same,** and `web/src/lib/fixtures/voyage_legs_words.json` holds them, with the second at which each
+  client asks again. The rules are in `voyageLegs.ts`, `TacSimVoyageLegs.cs` and `voyage_legs.rs`.
+- **A leg says "passed", or in how much real time she arrives, in the words of the strip.** The seconds are worked out by
+  the function that the travel desk has, from `due_ic` and `now_ic`, less the time since the answer. When that time is over it
+  says "due now". A leg without a time says that it is unknown.
+- **A ship that stopped shows `stopped_text`,** the legs that she passed and the ones not reached.
+- **When the end of a leg has passed for a minute the ships are asked for once more.** No hint tells that a picket holds her,
+  and the real answer is then a later time. Nothing is asked when the answer itself says that the time is over.
+- **The length of a leg does not show.** The old desk had it in IC seconds, and the time of arrival tells more.
+- **The proving bench stood in the same desk and stays,** with its button "Mind Bench". It opens on the press alone now: a line of
+  a journey opened it too.
+- The three commands are typed as before, and their replies show in the log.
+
 ### 5.16 CL.54 — vaults, assets, unit grants, the cargo of a lost ship
 
 Two parts, one after the other. The web and Unity have one card and one parser for all of it. The terminal has no such
@@ -2858,7 +2876,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.50** | The legs of a voyage (§3.21) | the `hulls` file | CL.21, CL.22, CL.25 |
 | **CL.51** | One letter (§3.22) | `crates/mush-mail/src/query.rs` | nothing |
 | **CL.52** | Simulator history (§5.14) | the trade files; the ground and simulator files of each client | CL.20, CL.49 |
-| **CL.53** | Carrier journeys (§5.15) | the trade files | CL.32, CL.36, CL.50 |
+| **CL.53** | Carrier journeys (§5.15): **built** | the trade files | CL.32, CL.36, CL.50 |
 | **CL.54** | Vaults, assets, grants, the cargo of a lost ship, in two parts (§5.16) | the trade files | a: CL.39, CL.48a. b: CL.48b, CL.48c, CL.54a |
 | **CL.55** | Declared operations; the order of battle and the sale to a vendor, in two parts (§5.17) | the trade files | a: CL.20, CL.45a. b: nothing |
 | **CL.56** | Home and guests (§5.18): **built** | the Squad files | CL.38a, CL.40, CL.43 |
