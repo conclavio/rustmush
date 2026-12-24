@@ -2754,6 +2754,25 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
         .find(|p| p.manifest().id() == lane.manifest().id())
         .expect("lane in boot order");
     *slot = lane;
+    // The two old packs below pin the packs beside them as they were. Those ship at their own version
+    // now, so the pins follow it.
+    let beside: BTreeMap<String, u32> = packs
+        .iter()
+        .map(|p| (p.manifest().id().to_string(), p.manifest().version()))
+        .collect();
+    let pinned_to_these = |mut old: serde_json::Value| {
+        old["manifest"]["digest"] = ground::UNSIGNED.into();
+        for pin in old["manifest"]["requires"]
+            .as_array_mut()
+            .expect("the pins")
+        {
+            let id = pin["id"].as_str().expect("a pack id").to_owned();
+            if id != tacsim::definitions::content::CERES_PACK {
+                pin["version"] = beside[&id].into();
+            }
+        }
+        mush_content::load_pack(&ground::sign(&old.to_string())).expect("an old pack verifies")
+    };
     let ceres = packs
         .iter_mut()
         .find(|p| p.manifest().id().as_str() == tacsim::definitions::content::CERES_PACK)
@@ -2782,18 +2801,20 @@ pub fn boot_packs_with_lane(lane: mush_content::Pack) -> Vec<mush_content::Pack>
             "ONE ENROLMENT PER PILOT.",
         );
     old_ceres["entries"]["room.c05_registry"]["def"]["details"]["lay board"] = board.into();
-    *ceres = mush_content::load_pack(&ground::sign(&old_ceres.to_string()))
+    let published = mush_content::load_pack(&ground::sign(&old_ceres.to_string()))
         .expect("published Ceres verifies");
     assert_eq!(
-        ceres.manifest().digest().to_hex(),
+        published.manifest().digest().to_hex(),
         "641e1a3983447cca1a05bed6a839f98fe68c2afa683e0deee0c5e4e2904d8538"
     );
+    *ceres = pinned_to_these(old_ceres);
     let relay = packs
         .iter_mut()
         .find(|p| p.manifest().id().as_str() == "tacsim.relay.luna_ceres")
         .expect("relay in boot order");
-    *relay = mush_content::load_pack(tacsim::relay_content::HISTORICAL_JSON)
-        .expect("historical relay verifies");
+    *relay = pinned_to_these(
+        serde_json::from_str(tacsim::relay_content::HISTORICAL_JSON).expect("the first relay pack"),
+    );
     packs
 }
 
