@@ -2255,8 +2255,8 @@ The last unit of the second chain. By now no desk of the two windows reads a lin
   mark a letter as read, and that prints the letter in the log too.
 - A letter that is not in the box says so, and so does a lost or refused answer. Nothing hints that a letter changed, and
   only what became of its copies can change. Refresh asks for that again.
-- **The server has no sample file of `mail`,** so Unity's test has a frame of its own, written after the table in
-  `docs/interface/08-panel-feeds.md`. Rule 3 of §5.1 wants a sample that a test in `crates/mush-mail` writes.
+- **`mail` has a sample file now,** `mail_letter.json`, which a test in `crates/mush-mail` holds to the server. Unity's
+  tests read it, as rule 3 of §5.1 wants, and change it for a forged heading, a null and a key that is not there.
 - The terminal's two desks and the Exchange desk share one function, which is `append_lines` now. The Squad desk
   sends nothing when a tab opens, and the World desk sends `+enduser` alone.
 - Gone with it, because nothing used them: the folder list and the delivery text that Unity kept and never showed, and
