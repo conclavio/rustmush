@@ -633,10 +633,9 @@ would tell them. New sample file `party.json`.
   feeds.
 - Somebody invited is told only when their own row comes, goes or reads differently, and not of every write. Else the
   hint would say that somebody else was invited or joined.
-- The rules for a request, the header, the list and the size of a frame are written a second time in `panel.rs`,
-  because neither crate can use the other's. Two tests in `mush-server` hold them together,
-  `the_party_feed_answers_by_the_rules_of_the_port_feeds` and
-  `the_party_feed_cuts_its_lists_by_the_rules_of_the_port_feeds`.
+- The rules for a request, the header, the list and the size of a frame were written a second time in `panel.rs`,
+  because neither crate could use the other's, and two tests in `mush-server` held them together. CL.42 (§3.13) ended
+  that.
 
 ### 3.11 CL.28 — `port.finance`
 
@@ -717,6 +716,13 @@ frame changes.
 
 **Test:** the unit tests of `port_feed_wire.rs` move along. Every sample file stays as it is. The two tests of CL.27
 that hold the copy to the original go.
+
+**Built, with these differences:**
+- The frame of a feed that is switched off and the mark of a list whose record does not read (`disabled_frame`,
+  `marked`) moved too. Neither knows of ports, and a new feed needs both.
+- The shared header has `started_utc`, so the four new feeds send it. The answers of `party` never had it, and
+  `panel.rs` takes it out again, because this unit changes no frame.
+- The head of `panel_wire.rs` shows the authors of the four new feeds how to use it.
 
 **For the four new feeds:** rule 3 above holds in the crate of each. Its table test stands beside its own tests, and
 its sample file is new: `home.json`, `atlas_travel.json`, `campaign.json`, `build.json`. A client keeps them in the
