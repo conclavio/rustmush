@@ -1303,6 +1303,7 @@ impl TuiApp {
         self.world_desk = Default::default();
         self.squad_desk = Default::default();
         self.exchange_desk = Default::default();
+        self.treasury_desk = Default::default();
         self.space_log = Default::default();
         self.void_offer = Default::default();
     }

@@ -447,6 +447,7 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
         (&b"\x1b[24~"[..], "world"),
         (b"\x02", "squad"),
         (b"", "exchange"),
+        (b"", "treasury"),
     ] {
         let mut server = RecordedServer::new();
         server.log_in("#7", "Ann");
@@ -454,6 +455,9 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
             server.press(open);
             if desk == "exchange" {
                 let _ = server.app.exchange_desk.open_on(ExchangeTab::default());
+            }
+            if desk == "treasury" {
+                let _ = server.app.treasury_desk.open_on(TreasuryTab::default());
             }
             server.pass(ANSWERED);
         };
@@ -471,7 +475,8 @@ fn the_desks_and_the_space_log_are_the_characters_own() {
         server.log_in("#8", "Ben");
         assert!(server.app.space_log.entries().is_empty());
         let app = &server.app;
-        assert!(!app.world_desk.open && !app.squad_desk.open && !app.exchange_desk.open);
+        assert!(!app.world_desk.open && !app.squad_desk.open);
+        assert!(!app.exchange_desk.open && !app.treasury_desk.open);
         server.app.cleared = server.app.scrollback_len();
         show(&mut server);
         assert!(!server.screen().contains("Only Ann reads this."), "{desk}");
