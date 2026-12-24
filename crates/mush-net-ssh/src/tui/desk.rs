@@ -7,6 +7,7 @@
 //! act of a row is offered from the gate that the server sent, and its command is made of the row's
 //! number. **The words of an order, a note or a ticket are shown and never read.**
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use ratatui::Frame;
@@ -91,7 +92,7 @@ pub struct FeedRow<'a> {
 
 /// One line of the list.
 pub enum DeskLine<'a> {
-    Heading(&'static str),
+    Heading(Cow<'static, str>),
     Note(Line<'static>),
     Row(FeedRow<'a>),
     Action(&'static DeskAction),
@@ -791,11 +792,11 @@ pub fn note(text: &str) -> Line<'static> {
 /// **One section in the list of a tab**, under its heading. Where there is no section to draw, it says
 /// why, with the words that every window has for that.
 pub fn section_rows<'a>(
-    title: &'static str,
+    title: impl Into<Cow<'static, str>>,
     view: &'a SectionView,
     rows: impl FnOnce(&'a Section) -> Vec<DeskLine<'a>>,
 ) -> Vec<DeskLine<'a>> {
-    let mut lines = vec![DeskLine::Heading(title)];
+    let mut lines = vec![DeskLine::Heading(title.into())];
     let why = section_lines(view, "r", |_| Vec::new());
     lines.extend(why.into_iter().map(DeskLine::Note));
     if let SectionView::Data(section) = view {

@@ -13,6 +13,7 @@ use super::desk::{
     cut_note, list_rows, note, rows_of, section_rows, span_words, word,
 };
 use super::port_feeds::{Gate, Params, PortSections, Section, SectionView};
+use super::render::clean;
 use super::trade_desk::{format_minor_credits, render_sparkline};
 use super::world_desk::WorldDeskTab;
 
@@ -99,7 +100,8 @@ impl DeskTab for ExchangeTab {
         let open: fn(&Value) -> bool = match self {
             Self::Listings => |row| row["is_open"] == true,
             Self::Orders => |row| row["state"] == "open",
-            Self::History | Self::Depth | Self::Debts => return None,
+            Self::Debts => return last_charge(finance(feeds, "obligations"), feeds.now),
+            Self::History | Self::Depth => return None,
         };
         let SectionView::Data(section) = finance(feeds, self.sections().first()?) else {
             return None;
@@ -128,6 +130,31 @@ pub fn row_of_good(good: &str) -> (String, String) {
 /// when it is asked.
 fn is_over(row: &Value, now: i64) -> bool {
     row["expires_utc"].as_i64().is_some_and(|end| end <= now)
+}
+
+/// The server takes what is due every half minute, so the answer is new one minute after the date.
+const CHARGE_TAKEN_SECS: i64 = 60;
+/// The game's clock runs this much faster than the real one.
+const IC_RATE: i64 = 24;
+
+/// When the last charge was taken or missed that fell due after the answer: no hint says that one which
+/// repeats was. The twins are `nextCharge` in `tradeFeeds.ts` and Unity's `NextTimeIn`.
+fn last_charge(view: &SectionView, now: i64) -> Option<i64> {
+    let SectionView::Data(section) = view else {
+        return None;
+    };
+    let read = section.frame()["now_utc"].as_i64()?;
+    let taken = rows_of(section.data()).filter_map(|debt| {
+        let (from, rate) = match debt["due"]["clock"].as_str()? {
+            "ic" => (section.frame()["now_ic"].as_i64()?, IC_RATE),
+            "utc" => (read, 1),
+            _ => return None,
+        };
+        let left = debt["due"]["at"].as_i64()?.saturating_sub(from);
+        let passes = left.div_euclid(rate).saturating_add(CHARGE_TAKEN_SECS);
+        Some(read.saturating_add(passes))
+    });
+    taken.filter(|at| *at > read && *at <= now).max()
 }
 
 /// An amount that comes without its text: "none" when there is none.
@@ -165,6 +192,18 @@ fn grade(row: &Value) -> String {
     grade.map_or_else(String::new, |grade| format!(", grade {grade}"))
 }
 
+/// The heading of a list of a port. What is held may still be that of the last port, so it names its own.
+fn at_port(what: &str, view: &SectionView) -> String {
+    let port = match view {
+        SectionView::Data(section) => section.frame()["port_name"].as_str(),
+        _ => None,
+    };
+    port.map_or_else(
+        || format!("{what} here"),
+        |port| format!("{what} at {}", clean(port)),
+    )
+}
+
 /// What the lists of the port's own goods say when they have no row.
 fn no_goods(section: &Section, here: &'static str) -> &'static str {
     if section.frame()["port"].is_null() {
@@ -179,7 +218,8 @@ fn no_goods(section: &Section, here: &'static str) -> &'static str {
 /// The prices of the port's houses. **The latest price is what they post now**, and "none" when nobody
 /// has that side on the board, whatever a past week had.
 fn history(view: &SectionView) -> Vec<DeskLine<'_>> {
-    section_rows("House prices here, by IC week", view, |section| {
+    let title = at_port("House prices by IC week", view);
+    section_rows(title, view, |section| {
         let empty = no_goods(section, "No price history is kept here yet.");
         list_rows(section.data(), empty, |good| {
             let side = |latest: &str, week: &str| {
@@ -239,7 +279,7 @@ fn weeks(good: &Value, header: &Value) -> Vec<Line<'static>> {
 
 /// The order book of the port. A private offer is not in it.
 fn depth(view: &SectionView) -> Vec<DeskLine<'_>> {
-    section_rows("Public depth here", view, |section| {
+    section_rows(at_port("Public depth", view), view, |section| {
         let empty = no_goods(section, "Nobody offers or wants anything here now.");
         let window = section.data()["window_utc_secs"].as_i64();
         let window = window.map_or_else(|| UNKNOWN.to_owned(), span_words);

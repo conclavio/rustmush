@@ -143,12 +143,15 @@ confirm with Enter. The exceptions:
 - walking an exit on the scene screen;
 - Ctrl-Y, which takes an offer;
 - the slot of the action bar that leaves the helm;
-- the port drawer (Ctrl-T). Its keys act as soon as you press them: they buy, sell,
+- the port drawer (Ctrl-T). Its keys act as soon as you press them: they sell,
   move goods to and from a locker, enroll you in the co-op, order a refit, leave the
   ship, file, pause or resume a sailing plan, and start a simulator drill or match.
-  Buying is one key too: the client accepts the quote for you if the price has not
-  gone up. Only undocking, clearing a sailing plan, a buy from the arbitrage list and
-  a lot `sold whole` that is not the quantity you set ask for the key a second time;
+  Every key that spends asks for a second press. A buy from the board first shows
+  how much of what it buys and the total, and the client accepts the quote for you if
+  the price has not gone up. A buy from the arbitrage list shows the most that it may
+  cost. `u` on the Trade tab and `w` on the Sailing tab fill the tank and the stores
+  at the port's price. None of them buys again until the game has answered. Undocking
+  and clearing a sailing plan ask for a second press too;
 - the station picture (Ctrl-G on the scene screen): walking moves you from room to
   room, `e` uses what is in front of you (it can take the helm or leave the ship),
   and `f` does the quest action shown at the bottom;
@@ -227,8 +230,8 @@ run out:
 - **Public Depth**: the order book of the port where you stand: the last trade,
   what is offered, what is sold only whole, and what the buyers can pay for.
 - **My Listings**: what you have for sale or want to buy at any port, and what
-  you listed for an organization. Enter withdraws a listing, which forfeits its
-  fee. `m` on the drawer's Works tab opens it.
+  the organizations you act for have listed, whoever posted it. Enter withdraws a
+  listing, which forfeits its fee. `m` on the drawer's Works tab opens it.
 - **My Orders**: what you buy. An order stays here from its price to the arrival
   of the goods. Enter on an open one takes its price.
 - **Debts & Credit**: what you can spend, and the debts of the Compliance tab.

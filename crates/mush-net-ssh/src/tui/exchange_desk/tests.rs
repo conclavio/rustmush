@@ -44,6 +44,18 @@ fn good<'a>(server: &'a mut RecordedServer, section: &str, code: &str) -> &'a mu
     rows.iter_mut().find(|row| row["good"] == code).unwrap()
 }
 
+fn room(id: &str) -> OutputEvent {
+    OutputEvent::Room(mush_proto::RoomView {
+        id: id.into(),
+        name: "Exchange Hall".to_owned(),
+        zone: None,
+        desc: "The trading floor.".into(),
+        contents: Vec::new(),
+        exits: Vec::new(),
+        ambient: std::collections::BTreeMap::new(),
+    })
+}
+
 fn shows(server: &mut RecordedServer, texts: &[&str]) {
     let screen = server.screen();
     for text in texts {
@@ -154,17 +166,6 @@ fn away_from_a_port_the_lists_of_the_port_say_so() {
 /// The order book is that of the port where one stands, and what is the player's own is not.
 #[test]
 fn another_room_asks_again_for_the_lists_of_the_port() {
-    let room = |id: &str| {
-        OutputEvent::Room(mush_proto::RoomView {
-            id: id.into(),
-            name: "Exchange Hall".to_owned(),
-            zone: None,
-            desc: "The trading floor.".into(),
-            contents: Vec::new(),
-            exits: Vec::new(),
-            ambient: std::collections::BTreeMap::new(),
-        })
-    };
     for (number, asks) in [(b"1", 1), (b"2", 1), (b"3", 0)] {
         let mut server = at_the_sample();
         desk(&mut server, number);
@@ -573,4 +574,77 @@ fn every_row_of_the_samples_is_drawn_with_no_unknown_field() {
             server.press(b"j");
         }
     }
+}
+
+/// The prices of the last port stay on the screen until those of this one come, under their own port.
+#[test]
+fn the_prices_of_another_port_stand_under_its_name() {
+    for (number, what) in [(b"1", "House prices by IC week"), (b"2", "Public depth")] {
+        let mut server = at_the_sample();
+        desk(&mut server, number);
+        server.deliver(&room("#1"));
+        let at_stickney = format!("{what} at Stickney Yards");
+        shows(&mut server, &[&at_stickney]);
+        server.press(b"\x1b");
+        server.deliver(&room("#2"));
+        let frame = finance(&mut server);
+        for (key, name) in [("port", "ceres"), ("venue", "ceres")] {
+            frame[key] = json!(name);
+        }
+        frame["port_name"] = json!("Ceres Freeport");
+        server.press(b"e");
+        server.press(number);
+        shows(&mut server, &[&at_stickney]);
+        server.pass(ANSWERED);
+        shows(&mut server, &[&format!("{what} at Ceres Freeport")]);
+        hides(&mut server, &[&at_stickney]);
+    }
+}
+
+/// No hint tells that a charge which repeats was taken or missed once more, so the desk asks once, a
+/// minute after it fell due. The sample's falls due at 378,803 by the IC clock, and was read at 292,589
+/// by both clocks: 3,592 real seconds later.
+#[test]
+fn a_charge_that_falls_due_on_the_screen_is_asked_for_once() {
+    let debt = [json!(["credit", "obligations"])];
+    let mut server = at_the_sample();
+    desk(&mut server, b"5");
+    server.app.set_clock(|| 292_589 + 3_592 + 59);
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), [Value::Null; 0]);
+
+    // The server has taken it by then, and says when it falls due next.
+    let frame = finance(&mut server);
+    frame["now_utc"] = json!(292_589 + 3_592 + 60);
+    frame["now_ic"] = json!(378_803 + 24 * 60);
+    let due = &mut frame["obligations"]["rows"][0]["due"];
+    due["at"] = json!(378_803 + 86_400);
+    server.app.set_clock(|| 292_589 + 3_592 + 60);
+    for _ in 0..20 {
+        server.pass(ANSWERED);
+    }
+    assert_eq!(asked(&mut server), debt);
+
+    // One by the clock of the wall.
+    let due = &mut finance(&mut server)["obligations"]["rows"][0]["due"];
+    *due = json!({ "clock": "utc", "at": 296_300 });
+    server.press(b"r");
+    server.pass(ANSWERED);
+    asked(&mut server);
+    server.app.set_clock(|| 296_360);
+    for _ in 0..20 {
+        server.pass(ANSWERED);
+    }
+    assert_eq!(asked(&mut server), debt);
+}
+
+/// The answer is newer than a charge that fell due before it.
+#[test]
+fn a_charge_from_before_the_answer_is_not_asked_for_again() {
+    let mut server = at_the_sample();
+    let due = &mut finance(&mut server)["obligations"]["rows"][0]["due"];
+    *due = json!({ "clock": "utc", "at": 292_000 });
+    desk(&mut server, b"5");
+    server.pass(ANSWERED);
+    assert_eq!(asked(&mut server), [Value::Null; 0]);
 }
