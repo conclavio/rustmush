@@ -82,12 +82,9 @@ fn readers_of(w: &World, party: &PrincipalId) -> Vec<ObjId> {
 
 /// Those whose `accounts` have `account`.
 fn followers_of(w: &World, account: &Account) -> Vec<ObjId> {
-    match &account.owner {
-        PrincipalId::Organization(_) => on_who(w, |reader| {
-            mush_economy::may_view_account_by_right(w, reader, account.id)
-        }),
-        owner => readers_of(w, owner),
-    }
+    on_who(w, |reader| {
+        mush_economy::may_view_account_by_right(w, reader, account.id)
+    })
 }
 
 /// Those whose `vaults` have `vault`, and whose `lots` what lies in it.

@@ -1650,7 +1650,7 @@ A captain's own terms were frozen when they signed. Take them from `coop`, and n
 
 `organization_name` in a row of `accounts`, `approvals` or `holds` is null when `is_personal` is false and
 the organization is hidden from the player: somebody can be asked to sign for an account without being
-told whose it is.
+told whose it is. So it is, and `organization_id` too, when the account is another person's.
 
 **`approvals`** has the payments that wait for the player's signature, as `@econ/approvals` lists them. The
 one who asked for the payment does not find it there, unless they may sign too.

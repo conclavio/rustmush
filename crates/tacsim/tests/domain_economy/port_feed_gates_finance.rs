@@ -982,6 +982,59 @@ async fn a_treasury_tells_those_who_sign_for_it() {
     }
 }
 
+/// **Somebody who is named to sign for another person's account follows it while a payment waits**, and
+/// what is held on it: the lists have both as another's, and each change is told to them. When nothing
+/// waits, they are told and shown nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_signer_of_a_persons_account_follows_it_while_a_payment_waits() {
+    let mut rig = stocked();
+    let mut heard = Heard::default();
+    let [ward, warden, payee] = [("Ward", 71), ("Warden", 72), ("Payee", 73)]
+        .map(|(name, seed)| with_account(&mut rig, name, seed));
+    mint(&mut rig, ward);
+    let own = |rig: &Rig, who| {
+        let account = tacsim::port::credit::own_account(rig.tw.world(), who);
+        account.expect("an account").id.0
+    };
+    let (from, to) = (own(&rig, ward), own(&rig, payee));
+    let place = format!("@hold/place {from}=700 a deposit");
+    let rule = format!("@account/approval {from}=1000 named:1:#{}", warden.0);
+    for (who, line) in [(ward, &place), (GOD, &rule)] {
+        let out = run(&mut rig.tw, who, line);
+        assert!(!out.contains("Usage") && !out.contains("No such"), "{out}");
+    }
+    let read = |rig: &mut Rig| {
+        let shown = finance(rig, warden, &["accounts", "holds"]);
+        let ids = |section, key: &str| -> Vec<(Value, Value)> {
+            let of = |row: &Value| (row[key].clone(), row["is_personal"].clone());
+            rows(&shown, section).iter().map(of).collect()
+        };
+        (ids("accounts", "id"), ids("holds", "account_id"))
+    };
+    let theirs = (json!(own(&rig, warden)), json!(true));
+    let wards = (json!(from), json!(false));
+    assert_eq!(read(&mut rig), (vec![theirs.clone()], vec![]));
+
+    let out = run(&mut rig.tw, ward, &format!("@econ/pay {from}={to} 5000"));
+    assert!(out.contains("Approval required"), "{out}");
+    let both = (vec![theirs.clone(), wards.clone()], vec![wards]);
+    assert_eq!(read(&mut rig), both);
+    let _ = heard.all(&mut rig);
+    let _ = run(&mut rig.tw, ward, &place);
+    let news = heard.all(&mut rig);
+    for section in ["accounts", "holds"] {
+        assert!(news.contains(&(warden, section.to_owned())), "{news:?}");
+    }
+
+    let waits = only(&agree(&mut rig, warden), "approvals").clone();
+    let _ = press(&mut rig, warden, &waits, "deny");
+    assert_eq!(read(&mut rig), (vec![theirs], vec![]));
+    let _ = heard.all(&mut rig);
+    let _ = run(&mut rig.tw, ward, &place);
+    let news = heard.all(&mut rig);
+    assert!(news.iter().all(|(who, _)| *who == ward), "{news:?}");
+}
+
 /// Every lot and every hold on one, by family and key.
 type Lots = BTreeMap<(&'static str, String), Value>;
 
