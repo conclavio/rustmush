@@ -85,6 +85,7 @@ namespace TacSim.Tests
                     ""vantage"": { ""body"": ""ceres"", ""port"": """" },
                     ""bodies"": [ { ""id"": ""ceres"", ""label"": ""Ceres"", ""r_au"": 2.77, ""here"": true }, { ""id"": ""mars"", ""label"": ""Mars"", ""r_au"": 1.52 } ],
                     ""routes"": [] } }")));
+                hud.BindOpenSpaceStage(root);
                 var sent = new List<string>();
                 hud.SolarMap.OnCommandRequested += sent.Add;
 
