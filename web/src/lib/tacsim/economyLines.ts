@@ -1161,21 +1161,8 @@ export const INV_RES_HEAD_RE = /^Reservations\s+at\s+([^:]+):$/i;
 export const INV_RES_ROW_RE = /^([A-Za-z0-9_.:-]+)\s+([\d,]+)\s+[×x]\s+([0-9a-f]+)\s+[—-]\s+([A-Za-z0-9_]+)$/i;
 export const INV_CONT_SHOW_RE = /continue\s+with\s+@inv\/show\s+\d+\s+after=([^\s]+)/i;
 export const INV_CONT_RES_RE = /continue\s+with\s+@inv\/reservations\s+\d+\s+after=([^\s]+)/i;
-export const SHIP_MIND_ABOARD_RE =
-  /^(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+under\s+license\s+(\d+),\s+at\s+Class\s+(I{1,3})\.?$/i;
-export const SHIP_MIND_SEALED_RE =
-  /^The\s+Registry\s+admits\s+the\s+claim:\s+(.+?)\s+is\s+sealed\s+aboard\s+the\s+(.+?)\s+at\s+Class\s+(I{1,3})\.?$/i;
-export const SHIP_MIND_ADMITTING_RE =
-  /^The\s+Registry\s+is\s+admitting\s+license\s+(\d+)'s\s+claim\s+on\s+the\s+(.+?)\.?$/i;
-export const SHIP_MIND_NONE_RE = /^No\s+mind\s+is\s+sealed\s+aboard\s+the\s+(.+?)\./i;
-export const SHIP_MIND_UNSEALED_RE = /^The\s+mind\s+aboard\s+the\s+(.+?)\s+is\s+unsealed/i;
-export const SHIP_MIND_CLOSING_RE = /^The\s+claim\s+on\s+the\s+mind\s+last\s+sealed\s+aboard\s+the\s+(.+?)\s+is\s+closing\.?$/i;
-export const SHIP_MIND_UNFIT_RE = /^(.+?)\s+was\s+sealed\s+aboard\s+the\s+(.+?)\.?$/i;
-export const SHIP_MIND_NO_CORE_RE = /^The\s+(.+?)\s+carries\s+no\s+core;/i;
-export const SHIP_MIND_REFUSED_RE = /^The\s+Registry\s+(?:did|would)\s+not\s+admit\s+/i;
-export const SHIP_MIND_HOLDS_HER_RE = /^The\s+(.+?)\s+is\s+held\s+as\s+she\s+is\s+while\s+a\s+mind\s+is\s+sealed\s+aboard:/i;
 export const WRECK_LEDGER_NOTICE_RE =
-  /^(?:\(nothing to recover\)|\(nothing pooled here\)|\(none\)|Seal license \d+ aboard|Unseal the mind aboard|The .+ has no mind sealed aboard|Minds cannot be sealed aboard)/i;
+  /^(?:\(nothing to recover\)|\(nothing pooled here\)|\(none\))/i;
 
 export function isWreckAndLedgerLine(rawLine: string): boolean {
   const s = (rawLine ?? "").trim();
@@ -1190,16 +1177,6 @@ export function isWreckAndLedgerLine(rawLine: string): boolean {
     INV_RES_ROW_RE.test(s) ||
     INV_CONT_SHOW_RE.test(s) ||
     INV_CONT_RES_RE.test(s) ||
-    SHIP_MIND_ABOARD_RE.test(s) ||
-    SHIP_MIND_SEALED_RE.test(s) ||
-    SHIP_MIND_ADMITTING_RE.test(s) ||
-    SHIP_MIND_NONE_RE.test(s) ||
-    SHIP_MIND_UNSEALED_RE.test(s) ||
-    SHIP_MIND_CLOSING_RE.test(s) ||
-    SHIP_MIND_UNFIT_RE.test(s) ||
-    SHIP_MIND_NO_CORE_RE.test(s) ||
-    SHIP_MIND_REFUSED_RE.test(s) ||
-    SHIP_MIND_HOLDS_HER_RE.test(s) ||
     WRECK_LEDGER_NOTICE_RE.test(s)
   );
 }

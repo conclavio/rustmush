@@ -379,7 +379,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS = new Set([
 ]);
 
 const SILENT_BARE_ONLY_VERBS = new Set([
-  "+ship/mind",
   "+ship/posture",
   "+tv/permissions",
   "+tv/1/permissions",

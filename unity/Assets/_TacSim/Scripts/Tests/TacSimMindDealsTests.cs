@@ -299,20 +299,5 @@ namespace TacSim.Tests
             Press("CONFIRM PAY");
             CollectionAssert.AreEqual(new[] { @"{""act"":""renew_pay"",""licence"":41}" }, Requests());
         }
-
-        [Test]
-        public void ALineThatNamesAMind_IsShownOnlyAfterACommandOfTheBerth()
-        {
-            void Say(string words)
-            {
-                _ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope($@"{{""seq"":{++_seq},""ts"":1000,""t"":""sys"",""d"":[{{""text"":""{words}""}}]}}"));
-                _ws.PumpMainThread();
-            }
-            Say("Your license renews in 4 days.");
-            StringAssert.DoesNotContain("renews", _screen.StatusBanner);
-            _screen.UnsealShipMind();
-            Say("The Phoenix has no mind sealed.");
-            Assert.AreEqual("The Phoenix has no mind sealed.", _screen.StatusBanner);
-        }
     }
 }

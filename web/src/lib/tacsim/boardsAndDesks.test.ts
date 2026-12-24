@@ -200,16 +200,6 @@ describe("a plan button", () => {
 });
 
 describe("the desks", () => {
-  it("read a ship's mind from the server's own two lines (B-079)", () => {
-    const ABOARD = one(rust("tacsim/src/port/ship_mind.rs"), /MIND_ABOARD: &str = "([^"]+)"/);
-    expect(ABOARD).toContain("\n");
-    const { port } = store();
-    answer(port, "+ship/mind", say(ABOARD, { mind: "Line Sentry", name: "Slack Water", licence: "42", class: "II" }));
-    expect(parseWreckAndLedgerLines(port.wreckAndLedgerLines).shipMind).toMatchObject({
-      state: "sealed", mindName: "Line Sentry", hullName: "Slack Water", licenseId: "42", coreClass: "II", refitBlocked: true,
-    });
-  });
-
   it("drop a list's old rows and its old page mark when the new answer starts (B-081)", () => {
     const { port } = store();
     const approval = (id: number) => `#${id} — requested by Mara, 1 approval(s) so far, account(s) #3`;

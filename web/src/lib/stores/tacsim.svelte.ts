@@ -265,8 +265,7 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
     head === "@salvage" ||
     head.startsWith("@salvage/") ||
     head === "@inv/show" ||
-    head === "@inv/reservations" ||
-    head === "+ship/mind"
+    head === "@inv/reservations"
   ) {
     out.push("wreckAndLedger");
   }
@@ -282,9 +281,6 @@ export function classifyPendingParserFamilies(rawCmd: string): PendingSysParserF
   }
   else if (head === "@journey" || head.startsWith("@journey/")) out.push("journeyWorkshop");
   else if (head === "@op" || head.startsWith("@op/")) out.push("campaignForcesOps");
-  else if (head === "+bay" || head.startsWith("+bay/")) {
-    out.push("wreckAndLedger");
-  }
   else if (head === "+licence" || head === "+license" || head.startsWith("+licence/") || head.startsWith("+license/")) out.push("accountStanding");
   // Review B-161: Include `+claim`, `+claim/*`, and `+registry` so Web Mining Claims Portfolio receives replies.
   else if (
@@ -355,7 +351,7 @@ export class TacsimPortStore {
   treasuryDeskLines = $state<string[]>([]);
   /** Wave OF: Latest `@asset`, `@vault`, & `@unitgrant` fleet custody lines. */
   fleetCustodyLines = $state<string[]>([]);
-  /** Wave OI: Latest `@salvage/*`, `@inv/show|reservations`, & `+ship/mind` lines. */
+  /** Wave OI: Latest `@salvage/*`, & `@inv/show|reservations` lines. */
   wreckAndLedgerLines = $state<string[]>([]);
   /** Wave OJ: Latest `+ship/posture`, `+ship/captives|release`, & `+tv/*` posture/cab/permissions lines. */
   autonomyAndCaptivesLines = $state<string[]>([]);

@@ -122,9 +122,6 @@
     formatInvSalvageRecoverCommand,
     formatInvSalvageStatusCommand,
     formatInvShowCommand,
-    formatShipMindSealCommand,
-    formatShipMindStatusCommand,
-    formatShipMindUnsealCommand,
     formatShipCaptivesCommand,
     formatShipPostureCommand,
     formatShipReleaseCaptiveCommand,
@@ -408,6 +405,7 @@
   import { EVERY_ORDER, ofRecipe, orderFacts, quotedIn, quoteFacts } from "$lib/tacsim/worksDesk";
   import CoreDesk from "./CoreDesk.svelte";
   import JobsDesk from "./JobsDesk.svelte";
+  import MindBerth from "./MindBerth.svelte";
   import SalvageDesk from "./SalvageDesk.svelte";
   import WorksDesk from "./WorksDesk.svelte";
 
@@ -583,8 +581,6 @@
   let wreckLotIdDraft = $state<string>("");
   let wreckToEpDraft = $state<string>("");
   let invLedgerEpDraft = $state<string>("");
-  let shipMindLicDraft = $state<string>("");
-  let shipMindOrgDraft = $state<string>("");
   // Wave OJ: Ship & Rig Autonomy Posture, Mind-Guided Launch, Rig Cab & Permissions, and Ship Captives
   let autonomyCaptivesOpen = $state<boolean>(false);
   let autonomyRigSlotDraft = $state<number>(1);
@@ -1280,9 +1276,6 @@
       wreckLotIdDraft,
       effectiveWreckDestEndpoint,
     ),
-  );
-  const shipMindSealPreviewCmd = $derived(
-    formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, true),
   );
   const parsedAutonomyDesk = $derived(
     parseAutonomyAndCaptivesLines(app.tacsim.autonomyAndCaptivesLines ?? []),
@@ -6144,10 +6137,7 @@
               <button
                 type="button"
                 class="ghost sm"
-                onclick={() => {
-                  wreckLedgerOpen = true;
-                  runQuery(formatShipMindStatusCommand());
-                }}
+                onclick={() => (wreckLedgerOpen = true)}
               >
                 Ship Mind &amp; Wrecks
               </button>
@@ -6214,14 +6204,14 @@
               </button>
             </div>
 
+            {#if wreckLedgerOpen}
+              <section class="card-section" aria-label="mind aboard"><MindBerth {app} {onCmd} {twice} /></section>
+            {/if}
             {#if wreckLedgerOpen || (parsedWreckAndLedger.hasData && !hiddenLines.has(app.tacsim.wreckAndLedgerLines))}
-              <section class="card-section bay-panel" aria-label="ship mind berth sealing wreck salvage and vault ledger">
+              <section class="card-section bay-panel" aria-label="wreck salvage and vault ledger">
                 <div class="card-section-head">
-                  <h3>Ship Mind Berth, Wreck Lot Salvage &amp; Vault Ledger (+ship/mind · @salvage · @inv)</h3>
+                  <h3>Wreck Lot Salvage &amp; Vault Ledger (@salvage · @inv)</h3>
                   <div class="act-row">
-                    <button type="button" class="ghost sm" onclick={() => runQuery(formatShipMindStatusCommand())}>
-                      Check Ship Mind
-                    </button>
                     <button type="button" class="ghost sm" onclick={() => runQuery(formatInvSalvageStatusCommand())}>
                       Scan Wrecks
                     </button>
@@ -6251,51 +6241,9 @@
                   </div>
                 </div>
 
-                {#if parsedWreckAndLedger.shipMind.state !== "unknown"}
-                  <div class="bay-alert" class:warn-txt={parsedWreckAndLedger.shipMind.refitBlocked}>
-                    <strong>Ship Mind:</strong> {parsedWreckAndLedger.shipMind.summaryText}
-                    {#if parsedWreckAndLedger.shipMind.refitBlocked}
-                      {" "}· <em>Unseal before refitting, stripping, or scrapping this hull.</em>
-                    {/if}
-                  </div>
-                {/if}
-                {#if parsedWreckAndLedger.latestNotice && parsedWreckAndLedger.latestNotice !== parsedWreckAndLedger.shipMind.summaryText}
+                {#if parsedWreckAndLedger.latestNotice}
                   <div class="bay-alert muted">{parsedWreckAndLedger.latestNotice}</div>
                 {/if}
-
-                <div class="act-row" aria-label="ship mind berth sealing controls">
-                  <input type="text" class="mini-input" placeholder="Mind License #" bind:value={shipMindLicDraft} />
-                  <input type="text" class="mini-input" placeholder="Org (opt)" bind:value={shipMindOrgDraft} />
-                  <button
-                    type="button"
-                    class="ghost sm"
-                    disabled={formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, false) === null}
-                    onclick={() => {
-                      const c = formatShipMindSealCommand(shipMindLicDraft, shipMindOrgDraft, false);
-                      if (c) onCmd(c);
-                    }}
-                  >
-                    Preview Seal
-                  </button>
-                  <button
-                    type="button"
-                    class="buybtn sm"
-                    class:armed={twice.armed(shipMindSealPreviewCmd)}
-                    disabled={shipMindSealPreviewCmd === null}
-                    title={shipMindSealPreviewCmd ?? "Enter filed mind license # to seal aboard berthed hull"}
-                    onclick={() => sendTwice(shipMindSealPreviewCmd)}
-                  >
-                    {twice.armed(shipMindSealPreviewCmd) ? "Confirm Seal Mind" : "Seal Mind"}
-                  </button>
-                  <button
-                    type="button"
-                    class="sellbtn sm"
-                    class:armed={twice.armed(formatShipMindUnsealCommand(true))}
-                    onclick={() => sendTwice(formatShipMindUnsealCommand(true))}
-                  >
-                    {twice.armed(formatShipMindUnsealCommand(true)) ? "Confirm Unseal" : "Unseal Mind"}
-                  </button>
-                </div>
 
                 <div class="act-row" aria-label="wreck stranded lot recovery controls">
                   <input type="text" class="mini-input" placeholder="Wreck #" bind:value={wreckIdDraft} />

@@ -19,7 +19,7 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.8", "CL.30", "CL.31", "CL.35", "CL.36", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
+landed = ["CL.8", "CL.30", "CL.31", "CL.35", "CL.36", "CL.36b", "CL.37", "CL.38a", "CL.40a", "CL.40b", "CL.52", "CL.55b", "CL.56", "CL.57a", "CL.57b", "CL.58", "CL.59", "CL.60", "CL.61", "CL.62"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
@@ -33,7 +33,7 @@ inventoryLots = { functions = ["parseInventoryLotsLines"], units = ["CL.39"] }
 pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["parseSailingPlanLines"], units = ["CL.33"] }
 treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
+wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.54a"] }
 "an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.39"] }
 "whether a Dray can be refitted, until `hulls` says so" = { functions = ["evaluateCoopDrydockReadiness"], units = ["CL.35b"] }
 
@@ -49,7 +49,7 @@ miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"]
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["foldSailingOrderLines"], units = ["CL.33"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
+wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.54a"] }
 "the pace of a batch" = { functions = ["observeServerLine", "isBatchServerRefusalLine"], units = ["CL.41"] }
 "where the answer to a list begins, a line of the table for each list" = { functions = ["startDeskList", "deskListOf"], units = ["CL.38b", "CL.39", "CL.54a", "CL.54b", "CL.55a", "CL.41"] }
 
@@ -79,7 +79,6 @@ wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36b", "
 
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.36b" = ["+ship/mind"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1/permissions", "+tv/2/permissions", "+tv/3/permissions",
   "+tv/4/permissions", "+tv/permissions",
@@ -107,7 +106,7 @@ miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"]
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["ParseSailingPlanLines"], units = ["CL.33"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
-wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
+wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.54a"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
 "an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.39"] }
@@ -119,9 +118,6 @@ wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36b", 
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimQuestJournal.cs"]
 "the journal's log of a quest command" = { functions = ["IngestServerOutput"], units = ["CL.41"] }
-
-[readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMindTerminal.cs"]
-"the answer to a command of the ship's berth for a mind" = { functions = ["HandleSystemLine"], units = ["CL.36b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimMissionOverlays.cs"]
 "the posture of a rig" = { functions = ["ObserveRigPostureLine"], units = ["CL.38b"] }
@@ -160,7 +156,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 
 [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.36b" = ["+ship/mind"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1", "+tv/1/permissions", "+tv/2", "+tv/2/permissions", "+tv/3",
   "+tv/3/permissions", "+tv/4", "+tv/4/permissions", "+tv/permissions",

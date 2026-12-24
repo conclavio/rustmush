@@ -227,7 +227,6 @@ namespace TacSim.UI
         private Text _traceOutputText;
         private Button _stopFollowBtn;
 
-        private InputField _sealLicenseInput;
         private InputField _newMindNameInput;
         private InputField _newMindFromInput;
         private InputField _rhaiSourceInput;
@@ -264,7 +263,6 @@ namespace TacSim.UI
         public const int MaxOwnQuotesPerPage = 64;
         public const int MaxWaitingCodesPerPage = 64;
         public const int MaxPooledRows = 256;
-        private const float BerthAnswerSeconds = 6f;
 
         private sealed class PendingMindRequest
         {
@@ -359,7 +357,7 @@ namespace TacSim.UI
             {
                 _ws.OnPanelUpdated += HandlePanelUpdated;
                 _ws.OnInvokeResultReceived += HandleInvokeResult;
-                _ws.OnSystemLineReceived += HandleSystemLine;
+                _ws.PortFeeds.OnViewsChanged += ShowBerth;
                 _ws.OnFatalSessionEnded += HandleFatalSessionEnded;
             }
         }
@@ -369,7 +367,8 @@ namespace TacSim.UI
             if (_ws == null) return;
             _ws.OnPanelUpdated -= HandlePanelUpdated;
             _ws.OnInvokeResultReceived -= HandleInvokeResult;
-            _ws.OnSystemLineReceived -= HandleSystemLine;
+            _hullsFeed.Close();
+            _ws.PortFeeds.OnViewsChanged -= ShowBerth;
             _ws.OnFatalSessionEnded -= HandleFatalSessionEnded;
             _ws = null;
         }
@@ -402,6 +401,7 @@ namespace TacSim.UI
             _lastReports.Clear();
 
             if (_windowRoot != null) _windowRoot.SetActive(false);
+            FollowBerth();
             if (_launcherPill != null) _launcherPill.SetActive(false);
             if (_canvas != null) _canvas.sortingOrder = SortingOrderHiddenBehindLogin;
 
@@ -412,7 +412,8 @@ namespace TacSim.UI
                 _suppressSourceDirtyCallback = false;
                 _rhaiSourceInput.interactable = false;
             }
-            if (_sealLicenseInput != null) _sealLicenseInput.text = "1";
+            if (_sealLicenseInput != null) _sealLicenseInput.text = string.Empty;
+            _sentBerth.Forget();
             if (_newMindNameInput != null) _newMindNameInput.text = "escort_v1";
             if (_newMindFromInput != null) _newMindFromInput.text = "Standard";
             ForgetDeals();
@@ -887,29 +888,6 @@ namespace TacSim.UI
             RequestHoldings(HoldingsSection);
         }
 
-        /// <summary>
-        /// The answer to the last command of the ship's berth, which has no typed reply yet. It is only shown (doc 53 unit
-        /// CL.36b).
-        /// </summary>
-        private void HandleSystemLine(string plainLine)
-        {
-            if (!IsTerminalOpen || string.IsNullOrWhiteSpace(plainLine) || Time.realtimeSinceStartup > _berthAnswerUntil)
-                return;
-            // Ignore room chat / channel lines (`L-3`).
-            if (plainLine.IndexOf(" says, \"", StringComparison.Ordinal) >= 0)
-                return;
-            SetStatus(plainLine.Trim());
-        }
-
-        private float _berthAnswerUntil = -1f;
-
-        private void SendBerthCommand(string command)
-        {
-            _berthAnswerUntil = Time.realtimeSinceStartup + BerthAnswerSeconds;
-            _ws?.SendLine(command);
-            SetStatus($"> {command}");
-        }
-
         public void HandleInvokeResult(ulong requestId, string service, JsonNode res)
         {
             if (service != "mind" || res == null || !res.IsObject)
@@ -1377,51 +1355,6 @@ namespace TacSim.UI
             SendMarketAction("refund", code: listingCode.Trim());
         }
 
-        public void SealMindToShipBerth(long licenseNumber)
-        {
-            if (licenseNumber <= 0) return;
-            SendBerthCommand($"+ship/mind filed:{licenseNumber} go");
-        }
-
-        /// <summary>
-        /// Safely seals a holding row strictly using its verified `LicenceId` (`owner_licence` on owner rows,
-        /// `licence` on paid rows), never passing `FiledId` as a `LicenceId` (`U-C06`).
-        /// </summary>
-        public bool TrySealHoldingRow(MindHoldingRowView row)
-        {
-            if (row == null)
-            {
-                SetStatus("Cannot seal: no holding row selected.");
-                return false;
-            }
-            if (!row.LicenceId.HasValue || row.LicenceId.Value <= 0)
-            {
-                SetStatus("Cannot seal: owner_licence is absent; ship sealing requires a valid license ID, not a filed ID.");
-                return false;
-            }
-            if (row.Revoked || string.Equals(row.PhaseState, "lapsed", StringComparison.OrdinalIgnoreCase))
-            {
-                SetStatus($"Cannot seal license #{row.LicenceId.Value}: status is {(row.Revoked ? "revoked" : row.PhaseState)}.");
-                return false;
-            }
-            if (_sealLicenseInput != null)
-                _sealLicenseInput.text = row.LicenceId.Value.ToString();
-            SealMindToShipBerth(row.LicenceId.Value);
-            return true;
-        }
-
-        public void UnsealShipMind()
-        {
-            SendBerthCommand("+ship/mind off go");
-        }
-
-        public void SetShipLinkdeadPosture(string posture)
-        {
-            string p = (posture ?? "return").Trim().ToLowerInvariant();
-            if (p != "guard" && p != "hold") p = "return";
-            SendBerthCommand($"+ship/posture {p}");
-        }
-
         public void RequestLibraryList()
         {
             if (_ws == null) return;
@@ -1707,6 +1640,8 @@ namespace TacSim.UI
             SyncPresentationLayer();
             if (open)
                 SwitchTab(ActiveTab, autoRefresh: true);
+            else
+                FollowBerth();
         }
 
         private bool IsHudCanvasModalBlockingLauncher()
@@ -1771,6 +1706,8 @@ namespace TacSim.UI
                     : new Color(0.11f, 0.22f, 0.33f, 0.92f);
             }
 
+            FollowBerth();
+            ShowBerth();
             if (autoRefresh && _ws != null)
             {
                 if (tab == MindTerminalTab.Market) RequestMarketListings();
@@ -1819,43 +1756,7 @@ namespace TacSim.UI
         {
             _holdingsPane = CreatePanel(parent, "HoldingsAndSealingPane", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 40f), new Vector2(-16f, -92f), Color.clear);
 
-            var sealBar = CreateRow(_holdingsPane.transform, "ShipMindSealBar", -38f, 0f);
-            CreateBtn(sealBar, "Inspect (+ship/mind)", new Color(0.16f, 0.42f, 0.52f), () => SendBerthCommand("+ship/mind"));
-            _sealLicenseInput = CreateMiniInput(sealBar, "Lic #", "1");
-            Text sealBarLbl = null;
-            var sealBarBtn = CreateBtn(sealBar, "Seal To Berth", new Color(0.16f, 0.50f, 0.36f), () =>
-            {
-                if (!long.TryParse(_sealLicenseInput != null ? _sealLicenseInput.text.Trim() : "1", out long n) || n <= 0)
-                {
-                    SetStatus("Enter a valid positive License # to seal onto your berthed ship.");
-                    return;
-                }
-                InvokeWithTwoClickConfirm(
-                    $"seal_manual_{n}",
-                    sealBarLbl,
-                    "Seal To Berth",
-                    "CONFIRM SEAL",
-                    $"Confirm sealing License #{n} onto berthed hull (+ship/mind filed:{n} go): click CONFIRM SEAL.",
-                    () => SealMindToShipBerth(n));
-            });
-            sealBarLbl = sealBarBtn.GetComponentInChildren<Text>();
-
-            Text unsealLbl = null;
-            var unsealBtn = CreateBtn(sealBar, "Unseal (+ship/mind off)", new Color(0.48f, 0.22f, 0.20f), () =>
-            {
-                InvokeWithTwoClickConfirm(
-                    "unseal_berth",
-                    unsealLbl,
-                    "Unseal (+ship/mind off)",
-                    "CONFIRM UNSEAL",
-                    "Confirm unsealing ship mind (+ship/mind off go): click CONFIRM UNSEAL.",
-                    UnsealShipMind);
-            });
-            unsealLbl = unsealBtn.GetComponentInChildren<Text>();
-
-            CreateBtn(sealBar, "Posture: Return", new Color(0.18f, 0.36f, 0.48f), () => SetShipLinkdeadPosture("return"));
-            CreateBtn(sealBar, "Posture: Guard", new Color(0.38f, 0.30f, 0.16f), () => SetShipLinkdeadPosture("guard"));
-            CreateBtn(sealBar, "Posture: Hold", new Color(0.24f, 0.30f, 0.42f), () => SetShipLinkdeadPosture("hold"));
+            BuildBerthBar();
 
             var secBar = CreateRow(_holdingsPane.transform, "HoldingsSectionBar", -78f, -44f);
             CreateBtn(secBar, "Paid Licenses", new Color(0.16f, 0.42f, 0.54f), () => RequestHoldings("paid"));
@@ -1869,10 +1770,10 @@ namespace TacSim.UI
             _holdingsOrganizationInput = BuildOrganizationInput(secBar);
             BuildDealBars();
 
-            _holdingsSummaryText = CreateTxt(_holdingsPane.transform, "Select Paid Licenses or Filed Originals above, or seal a license directly onto your berthed ship's core.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.82f, 0.92f, 1f));
+            _holdingsSummaryText = CreateTxt(_holdingsPane.transform, "Select Paid Licenses or Filed Originals above.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.82f, 0.92f, 1f));
             SetRect(_holdingsSummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -172f), new Vector2(-4f, -150f));
 
-            _holdingRowsContainer = CreateScrollListArea(_holdingsPane.transform, "HoldingsRowsViewport", -214f);
+            _holdingRowsContainer = CreateScrollListArea(_holdingsPane.transform, "HoldingsRowsViewport", -294f);
             EnsureHoldingRowPool(InitialPooledRows);
         }
 
@@ -2300,17 +2201,8 @@ namespace TacSim.UI
                                !string.Equals(r.PhaseState, "lapsed", StringComparison.OrdinalIgnoreCase);
                 if (canSeal)
                 {
-                    long licNum = r.LicenceId.Value;
-                    BindRowButton(slot.BtnA, slot.BtnALabel, "Seal Ship", () =>
-                    {
-                        InvokeWithTwoClickConfirm(
-                            $"seal_row_{licNum}",
-                            slot.BtnALabel,
-                            "Seal Ship",
-                            "CONFIRM SEAL",
-                            $"Confirm sealing License #{licNum} ({r.Name}) to ship berth (+ship/mind filed:{licNum} go): click CONFIRM SEAL.",
-                            () => TrySealHoldingRow(capturedRow));
-                    }, out slot.ActA);
+                    string license = r.LicenceId.Value.ToString();
+                    BindRowButton(slot.BtnA, slot.BtnALabel, "Seal Ship", _sealOpen ? () => PressSeal(license, slot.BtnA, "Seal Ship") : (Action)null, out slot.ActA, showDisabled: true);
                 }
                 else
                 {

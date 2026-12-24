@@ -356,15 +356,23 @@ namespace TacSim.Tests
         [Test]
         public void MindTerminal_OwnerSealing_UsesOwnerLicenceNeverFiledId_AndRespectsServerActions()
         {
-            using var ws = new MushWsClient();
+            // The ship takes a mind: without that no row can be sealed (CL.36b).
+            using var server = new RecordedPortServer();
+            var ship = server.Frames["port.fleet"]["hulls"]["rows"][0];
+            ship["can_seal"] = JsonNode.FromBool(true);
+            ship["seal_blocked_text"] = JsonNode.Null;
+            var ws = server.Client;
+            void Read() => server.Pass(PortFeedStore.GatherMs + RecordedPortServer.UsualLatencyMs);
             var go = new GameObject("TestMindSeal");
             try
             {
                 var term = go.AddComponent<TacSimMindTerminal>();
                 term.BuildTerminalUi();
                 term.BindClient(ws);
+                term.SwitchTab(MindTerminalTab.HoldingsAndSealing);
                 term.SetTerminalOpen(true);
-                DrainOutboundFrames(ws);
+                Read();
+                server.Commands.Clear();
 
                 // Inject owner holdings panel with 1 valid `owner_licence` and 1 null `owner_licence`.
                 ws.InjectSyntheticEnvelope(MushProtocol.ParseEnvelope(@"{
@@ -405,16 +413,6 @@ namespace TacSim.Tests
                 ws.PumpMainThread();
 
                 Assert.AreEqual(2, term.VisibleHoldingRowCount);
-                // Direct helper must refuse null `owner_licence` and NEVER send `filed:42`.
-                Assert.IsFalse(term.TrySealHoldingRow(term.HoldingsPage.Rows[1]));
-                Assert.AreEqual(0, DrainOutboundFrames(ws).Count);
-
-                // Direct helper on valid `owner_licence` emits `+ship/mind filed:7000003 go`, NOT `filed:41`!
-                Assert.IsTrue(term.TrySealHoldingRow(term.HoldingsPage.Rows[0]));
-                var frames = DrainOutboundFrames(ws);
-                Assert.AreEqual(1, frames.Count);
-                Assert.AreEqual("+ship/mind filed:7000003 go", frames[0].Str("d"));
-
                 // Verify UI row buttons: row 0 has two-click Seal Ship (NO Withdraw since server omitted it),
                 // row 1 has disabled "No Lic" button + Withdraw.
                 var row0 = FindPath(go.transform, "MindTerminalCanvas/MindTerminalWindow/HoldingsAndSealingPane/HoldingsRowsViewport/HoldingsRowsViewport_Content/HoldRow_0");
@@ -434,11 +432,13 @@ namespace TacSim.Tests
 
                 // Two-click confirmation on row 0 Seal Ship (`U-M15`): click 1 arms, click 2 commits.
                 row0Btns[0].onClick.Invoke();
-                Assert.AreEqual(0, DrainOutboundFrames(ws).Count, "First click must arm confirm without sealing");
+                Read();
+                CollectionAssert.IsEmpty(server.Commands, "First click must arm confirm without sealing");
+                StringAssert.StartsWith("Seal license 7000003 aboard the ", term.StatusBanner);
                 row0Btns[0].onClick.Invoke();
-                frames = DrainOutboundFrames(ws);
-                Assert.AreEqual(1, frames.Count);
-                Assert.AreEqual("+ship/mind filed:7000003 go", frames[0].Str("d"));
+                Read();
+                // The owner's license, and never the number of the filed mind.
+                CollectionAssert.AreEqual(new[] { "+ship/mind filed:7000003 go" }, server.Commands);
 
                 var row1Btns = row1.GetComponentsInChildren<Button>(true);
                 Assert.IsFalse(row1Btns[0].interactable, "Row 1 with null owner_licence must disable Seal button");

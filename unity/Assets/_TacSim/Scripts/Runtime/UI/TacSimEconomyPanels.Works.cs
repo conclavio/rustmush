@@ -182,24 +182,8 @@ namespace TacSim.UI
             foreach (var group in TacSimCoreDesk.Of(shop.Data, shop.Frame["now_ic"].IsNumber ? shop.Frame.Long("now_ic") : (long?)null)) DrawGroup(group, CoreActs);
 
             BayRow("Offer a core to one player", new Color(0.10f, 0.20f, 0.30f, 0.95f), style: FontStyle.Bold);
-            var form = CreateCardRow(_industryOrderCardsRoot, "CoreOfferComposerCard", new Color(0.10f, 0.16f, 0.28f, 0.94f), 34f);
-            var layout = form.AddComponent<HorizontalLayoutGroup>();
-            layout.spacing = 4f;
-            layout.padding = new RectOffset(6, 6, 4, 4);
-            layout.childControlWidth = true;
-            layout.childControlHeight = true;
-            layout.childForceExpandWidth = true;
-            void Box(string hint, string text, Action<string> keep)
-            {
-                CreateCardInput(form.transform, hint, text).onEndEdit.AddListener(typed =>
-                {
-                    keep(typed ?? string.Empty);
-                    RebuildIndustryOrderCards(_lastIndustryEchoLines);
-                });
-            }
-            Box("#core, or #ship with hers", _offerCore, typed => _offerCore = typed);
-            Box("Buyer", _offerBuyer, typed => _offerBuyer = typed);
-            Box("Price (cr)", _offerCredits, typed => _offerCredits = typed);
+            DrawForm("CoreOfferComposerCard",
+                ("#core, or #ship with hers", _offerCore, typed => _offerCore = typed), ("Buyer", _offerBuyer, typed => _offerBuyer = typed), ("Price (cr)", _offerCredits, typed => _offerCredits = typed));
             DrawBayLine(TacSimCoreDesk.OfferOf(shop.Data, _offerCore, _offerBuyer, _offerCredits), CoreActs);
         }
 

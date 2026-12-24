@@ -77,7 +77,6 @@ namespace TacSim.UI
                 case "@op/brief":
                 case "@op/full":
                     return true;
-                case "+ship/mind":
                 case "+ship/posture":
                 case "+tv/permissions":
                 case "+tv/1/permissions":

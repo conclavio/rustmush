@@ -177,7 +177,7 @@ client reads its text any more.
 | 13 | My orders | — | — | — | `port.industry` `orders` | fields | CL.36, built |
 | 14 | Core shop | — | — | — | `port.industry` `core_shop` | section | CL.36, built |
 | 15 | End-user register | — | — | — | `port.operations` `end_user` | section | CL.36, built in the trade window and in the World window |
-| 16 | Ship mind berth | `E:9390` | `U:8220` | — | `port.fleet` `hulls` | fields | CL.36b |
+| 16 | Ship mind berth | `E:9390` | `U:8220` | — | `port.fleet` `hulls` | fields | CL.36b, built |
 | 17 | Raw mind exchange, now the Market screen alone | — | — | — | `mind.market`, `mind.holdings`, the typed mind requests | fields | CL.36, built |
 | 18 | Raw mind drafts, now the Mind Workshop alone | — | — | — | the typed mind requests | fields | CL.36, built |
 | 19 | Proving bench | — | — | — | `mind.bulk` | ready | CL.31, built |
@@ -1845,8 +1845,7 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   again after the player's own trades and in another room, and there is a Refresh button.
 - `parseBayQuoteCreditsMinor` had readers that belong to CL.36, CL.37 and CL.39. It stays with them as
   `creditsTextMinor`.
-- `+bay` is hidden no more. Who types it reads the answer in the log. On the web `wreckAndLedger` still listens to
-  it, for what a sealed mind says (CL.36b).
+- `+bay` is hidden no more. Who types it reads the answer in the log.
 - **Left for CL.35b:** the refit of a Dray. `refit[]` is not in `hulls` yet, so `evaluateCoopDrydockReadiness` and
   its twin stay, with three checks of the client's own. They read `needs_repair` and `last_order` of the bay now, and
   while the bay has not said how she is, the refit is off.
@@ -1893,9 +1892,21 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
   planner for a core, and the money of mind licenses. The card for supplies reads the open orders and the quote.
 - The hull that an order made stands with the finished order. The bay tab has her, so the card to stow her is gone.
 - The proving bench stays in the trade window, with a box for the mind's name. `@mind/launch` and `@mind/doctrine` are typed.
-- **Left for CL.36b:** the ship's berth for a mind. Its fields come with CL.25. Until then `SHIP_MIND_*`, the family
-  `wreckAndLedger` and the hidden `+ship/mind` stay. Unity's mind terminal shows the lines that follow a berth command
-  of its own, and no other line that names a mind.
+- Left for CL.36b: the ship's berth for a mind.
+
+**CL.36b is built, with these differences.** Each of these holds on the web and in Unity:
+- **It is a desk of its own on the Industry tab,** "Mind aboard", and the button Ship Mind & Wrecks opens it with the desk for wrecks
+  and vaults. It shows the ship that the player commands, `is_commanded` of `hulls`, and no other. `mind_berth_words.json`
+  beside the web's fixtures holds the two clients to the same words. The rules are in `mindBerth.ts` and `TacSimMindBerth.cs`.
+- **The words are those of `+ship/mind`.** The class of the core that the command prints is not in the feed, so it does not show.
+- Seal and Unseal are drawn from `can_seal` and `can_unseal`, and take the second press, which says what each does. The
+  button that asked for the server's own preview is gone. An organization that the command cannot take turns Seal off. The clients
+  left it out before, and sealed the mind for the player alone.
+- **Unity's mind terminal reads the same section** above the holdings. The Seal Ship button of each row and the three for the
+  posture follow the gates of the ship, and no line of the log is read there. The box for the license starts empty, and not with 1.
+- The terminal has no desk for it. `+ship/mind` is typed there, as before.
+- `+ship/mind` is hidden no more. Of the family `wreckAndLedger` only the wrecks, the pools and the reservations are left, which are
+  of CL.54a, so `+bay` has no reader on the web now.
 
 ### 5.10 CL.37 — jobs and crew
 
@@ -2692,7 +2703,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.35** | The bay (§5.8): **built**, before CL.32 to CL.34, but for part b | the trade files | CL.22 |
 | **CL.35b** | The refit of a Dray from `refit[]` (§5.8) | the trade files | `refit[]` in `port.fleet` `hulls` (§3.5), CL.35 |
 | **CL.36** | Works, core shop, minds, the end-user register (§5.9): **built**, before CL.32 to CL.34, but for part b | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.35 |
-| **CL.36b** | The ship's berth for a mind (§5.9) | the trade files; the mind terminal in Unity | CL.25, CL.36 |
+| **CL.36b** | The ship's berth for a mind (§5.9): **built** | the trade files; the mind terminal in Unity | CL.25, CL.36 |
 | **CL.37** | Jobs and crew (§5.10): **built**, before CL.32 to CL.34, CL.36b and CL.53 | the trade files | CL.24, CL.25, CL.26c, CL.36 |
 | **CL.38** | Party and field, in two parts (§5.11) | a: the World and Squad files. b: the trade files; the quarry | a: CL.20, CL.26a, CL.26d, CL.27. b: CL.25, CL.26a, CL.26b, CL.37 |
 | **CL.39** | Co-op and treasury (§5.12) | the trade files; the readers of the license in §5.1 | CL.26b, CL.28, CL.38b |

@@ -138,9 +138,6 @@ namespace TacSim.UI
 
         private void DrawBayDesk()
         {
-            _bayActBtns.Clear();
-            _bayPickBtns.Clear();
-            _bayTexts.Clear();
             if (!_bayFeed.IsShown) return;
             var view = BayView;
             var row = DeskRow;
