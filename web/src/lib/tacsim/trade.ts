@@ -29,6 +29,7 @@ import {
   type PortId,
   PORTS,
   postedBid,
+  postedWorth,
   type RecipeId,
   RECIPES,
   UNITS,
@@ -2373,6 +2374,34 @@ export function oreSaleMinor(
   return quote.bestBidMinor * Math.min(tonnes, quote.bestBidQty);
 }
 
+/** The ore of a mineral wash family, or null for a word that names none. */
+function washFamilyOre(family: string | null | undefined): { oreSlug: string; oreLabel: string } | null {
+  switch ((family ?? "").trim().toLowerCase()) {
+    case "carbon":
+    case "carbon_ore":
+    case "carbon_feedstock":
+    case "carbon feedstock":
+      return { oreSlug: "carbon_ore", oreLabel: "Carbon Ore" };
+    case "metals":
+    case "metal":
+    case "metal_ore":
+    case "metal ore":
+      return { oreSlug: "metal_ore", oreLabel: "Metal Ore" };
+    case "volatiles":
+    case "ice":
+    case "ice_ore":
+    case "ice ore":
+      return { oreSlug: "ice_ore", oreLabel: "Ice Ore" };
+    case "strategic":
+    case "strategic_ore":
+    case "strategic_elements":
+    case "strategic elements":
+      return { oreSlug: "strategic_ore", oreLabel: "Strategic Ore" };
+    default:
+      return null;
+  }
+}
+
 /**
  * Wave LY: Resolves the highest public port bid (of the Daily Port Bulletin, or the posted one while no
  * bulletin is read; null when the bulletin has none) and estimated full-hold payout for a Ground Chart
@@ -2385,34 +2414,16 @@ export function resolveWashFamilyOreMarket(
   stowage: StowageSnapshot | null | undefined,
   loadTonnes?: number,
 ): WashFamilyOreMarketQuote | null {
-  const fam = (family ?? "").trim().toLowerCase();
-  if (!fam) return null;
-
-  let oreSlug: string;
-  let oreLabel: string;
-
-  if (fam === "carbon" || fam === "carbon_ore" || fam === "carbon_feedstock" || fam === "carbon feedstock") {
-    oreSlug = "carbon_ore";
-    oreLabel = "Carbon Ore";
-  } else if (fam === "metals" || fam === "metal" || fam === "metal_ore" || fam === "metal ore") {
-    oreSlug = "metal_ore";
-    oreLabel = "Metal Ore";
-  } else if (fam === "volatiles" || fam === "ice" || fam === "ice_ore" || fam === "ice ore") {
-    oreSlug = "ice_ore";
-    oreLabel = "Ice Ore";
-  } else if (fam === "strategic" || fam === "strategic_ore" || fam === "strategic_elements" || fam === "strategic elements") {
-    oreSlug = "strategic_ore";
-    oreLabel = "Strategic Ore";
-  } else {
-    return null;
-  }
+  const ore = washFamilyOre(family);
+  if (!ore) return null;
+  const { oreSlug, oreLabel } = ore;
 
   const maxT = stowage && stowage.cargoMaxKg > 0 ? Math.round(stowage.cargoMaxKg / 1000) : 0;
   const usedT = stowage ? Math.floor(Math.max(0, stowage.cargoKg) / 1000) : 0;
   const freeHoldTonnes = Math.max(0, maxT - usedT);
   const load = loadTonnes ?? (maxT > 0 ? Math.max(1, freeHoldTonnes) : 100);
   const bestQuote = getBestBulletinBid(trade, oreSlug, false, load);
-  const posted = trade?.marketBulletins ? null : bestPostedBid(oreSlug);
+  const posted = trade?.marketBulletins ? null : bestPostedBid(oreSlug, load);
   const bid = bestQuote
     ? { bestBidMinor: bestQuote.bestBidMinor!, bestBidQty: bestQuote.bidQty, bestPortLabel: bestQuote.portName || titleCaseGoodSlug(bestQuote.portId) }
     : posted && { bestBidMinor: posted.bid.price_minor, bestBidQty: posted.bid.cap, bestPortLabel: PORTS[posted.port].name };
@@ -2433,7 +2444,9 @@ export function resolveWashFamilyOreMarket(
 export interface GroundWashFamilyOption {
   family: string;
   label: string;
-  quote: WashFamilyOreMarketQuote;
+  oreLabel: string;
+  /** Null when no port bids for the ore: the player can still pick the family. */
+  quote: WashFamilyOreMarketQuote | null;
   isActive: boolean;
   isBest: boolean;
 }
@@ -2441,10 +2454,13 @@ export interface GroundWashFamilyOption {
 export interface GroundWashFamilyComparison {
   options: GroundWashFamilyOption[];
   active: GroundWashFamilyOption | null;
-  best: GroundWashFamilyOption | null;
+  best: (GroundWashFamilyOption & { quote: WashFamilyOreMarketQuote }) | null;
   bestBeatsActive: boolean;
   deltaOverActiveMinor: number;
 }
+
+const hasQuote = (opt: GroundWashFamilyOption): opt is GroundWashFamilyOption & { quote: WashFamilyOreMarketQuote } =>
+  opt.quote !== null;
 
 const DEFAULT_GROUND_WASH_FAMILIES = ["volatiles", "metals", "carbon", "strategic"] as const;
 
@@ -2462,12 +2478,14 @@ export function compareGroundWashFamilies(
   for (const rawFam of source) {
     const fam = (rawFam ?? "").trim().toLowerCase();
     if (!fam || seen.has(fam)) continue;
+    const ore = washFamilyOre(fam);
+    if (!ore) continue;
     const quote = resolveWashFamilyOreMarket(fam, trade, stowage);
-    if (!quote || quote.bestBidMinor <= 0) continue;
     seen.add(fam);
     rawOptions.push({
       family: fam,
       label: fam.charAt(0).toUpperCase() + fam.slice(1),
+      oreLabel: ore.oreLabel,
       quote,
       isActive: fam === activeKey,
       isBest: false,
@@ -2476,11 +2494,11 @@ export function compareGroundWashFamilies(
 
   if (rawOptions.length === 0) return null;
 
-  let best: GroundWashFamilyOption | null = null;
+  let best: GroundWashFamilyComparison["best"] = null;
   let active: GroundWashFamilyOption | null = null;
   for (const opt of rawOptions) {
     if (opt.isActive) active = opt;
-    if (!best || opt.quote.bestBidMinor > best.quote.bestBidMinor) {
+    if (hasQuote(opt) && (!best || opt.quote.bestBidMinor > best.quote.bestBidMinor)) {
       best = opt;
     }
   }
@@ -2488,7 +2506,7 @@ export function compareGroundWashFamilies(
     best.isBest = true;
   }
 
-  const activeBid = active ? active.quote.bestBidMinor : 0;
+  const activeBid = active?.quote?.bestBidMinor ?? 0;
   const deltaOverActiveMinor =
     best && (!active || (best.family !== active.family && best.quote.bestBidMinor > activeBid))
       ? Math.max(0, best.quote.bestBidMinor - activeBid)
@@ -2845,8 +2863,11 @@ export function millBatch(good: string): MillBatch | null {
   };
 }
 
-/** The best posted bid for a good, in minor units: only for a time when no bulletin is read. */
-const postedBidMinor = (good: string): number => bestPostedBid(good)?.bid.price_minor ?? 0;
+/** What `qty` units bring at the posted bid that pays the most: only for a time when no bulletin is read. */
+function postedSaleMinor(good: string, qty: number): number {
+  const posted = bestPostedBid(good, qty);
+  return posted ? postedWorth(posted.bid, qty) : 0;
+}
 
 /**
  * Wave MF: Evaluates mined ore lots currently stowed in the ship's cargo hold across all
@@ -2930,7 +2951,7 @@ export function evaluateOrbitalOreHoldReturn(
 
   const breakdown = [...oreQty.entries()]
     .map(([slug, qty]) => {
-      return { text: `${qty}t ${ORE_DISPLAY_NAMES[slug] ?? titleCaseGoodSlug(slug)}`, weight: qty * postedBidMinor(slug) };
+      return { text: `${qty}t ${ORE_DISPLAY_NAMES[slug] ?? titleCaseGoodSlug(slug)}`, weight: postedSaleMinor(slug, qty) };
     })
     .sort((a, b) => b.weight - a.weight);
   const oreSummary =
@@ -3009,7 +3030,7 @@ export function evaluateOrbitalOreHoldReturn(
   const bestSaleValueMinor = (slug: string, qty: number): number => {
     const quotes =
       trade?.marketBulletins?.byGood?.[slug] ?? trade?.marketBulletins?.byGood?.[`tacsim:${slug}`];
-    if (!trade?.marketBulletins?.byGood) return postedBidMinor(slug) * Math.min(qty, bestPostedBid(slug)?.bid.cap ?? 0);
+    if (!trade?.marketBulletins?.byGood) return postedSaleMinor(slug, qty);
     const best = bestPaying(quotes ?? [], qty, quotedBid);
     return best ? priceFromBook([quotedBid(best)], qty).totalMinor : 0;
   };
@@ -3304,6 +3325,7 @@ export interface SpectralOreFamilyOption {
   familyToken: string;
   oreSlug: string;
   oreLabel: string;
+  /** 0 when no port bids for the ore: the player can still pick it. */
   bestBidMinor: number;
   bestBidQty: number;
   bestPortLabel: string;
@@ -3342,23 +3364,21 @@ export function getSpectralOreFamilyOptions(
   }
 
   const out: SpectralOreFamilyOption[] = [];
-  let maxBid = -1;
+  let maxBid = 0;
   let maxIdx = -1;
   for (const d of defs) {
     const q = resolveWashFamilyOreMarket(d.washKey, trade, null);
-    if (!q) continue;
     out.push({
       familyToken: d.familyToken,
-      oreSlug: q.oreSlug,
-      oreLabel: q.oreLabel,
-      bestBidMinor: q.bestBidMinor,
-      bestBidQty: q.bestBidQty,
-      bestPortLabel: q.bestPortLabel,
-      isLiveBulletin: q.isLiveBulletin,
+      ...washFamilyOre(d.washKey)!,
+      bestBidMinor: q?.bestBidMinor ?? 0,
+      bestBidQty: q?.bestBidQty ?? 0,
+      bestPortLabel: q?.bestPortLabel ?? "",
+      isLiveBulletin: q?.isLiveBulletin ?? false,
       isPrimaryDefault: d.isPrimaryDefault,
       isTopValue: false,
     });
-    if (q.bestBidMinor > maxBid) {
+    if (q && q.bestBidMinor > maxBid) {
       maxBid = q.bestBidMinor;
       maxIdx = out.length - 1;
     }

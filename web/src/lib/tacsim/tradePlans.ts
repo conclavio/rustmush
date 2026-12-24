@@ -2049,7 +2049,7 @@ function resolveWorksOutputBestSell(
     };
   }
 
-  const posted = trade?.marketBulletins ? null : bestPostedBid(slug);
+  const posted = trade?.marketBulletins ? null : bestPostedBid(slug, qty);
   return posted
     ? { minor: posted.bid.price_minor, qty: posted.bid.cap, portName: PORTS[posted.port].name, isLiveBulletin: false }
     : null;

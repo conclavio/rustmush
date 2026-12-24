@@ -16459,6 +16459,17 @@ describe("PR #693 Web review regressions (items 1-7, 9-11)", () => {
     await fireEvent.click(stakeBtn);
     expect(onCmd).toHaveBeenCalledWith("+mine/stake A strategic_elements");
 
+    // When a new bulletin has no bid for the chosen ore, it stays chosen, without a price
+    app.tacsim.observePortTrade({
+      enabled: true,
+      venue: "",
+      market_bulletins: { published_ic_day: 41, published_ic_secs: 3_542_400, age_ic_hours: 1, cadence: "daily", by_good: { strategic_ore: [] } },
+    });
+    await tick();
+    expect(within(famGroup).getByRole("button", { name: "Strategic Ore (no bid now)" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(famGroup).getByRole("button", { name: "Metal Ore (no bid now)" })).toBeTruthy();
+    expect(ctaBtn.textContent?.trim()).toBe("Extract Strategic Ore");
+
     // 3. Full hold disables 4x Drones
     app.tacsim.observePortTrade({
       enabled: true,

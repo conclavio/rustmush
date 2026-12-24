@@ -2931,6 +2931,7 @@
                     {@const isActiveFam = selectedMineFamily
                       ? selectedMineFamily === fOpt.familyToken
                       : fOpt.isPrimaryDefault}
+                    {@const bid = fOpt.bestBidMinor > 0 ? `${Math.floor(fOpt.bestBidMinor / 100)}cr/t` : "no bid now"}
                     <button
                       type="button"
                       class="oc-fam-chip"
@@ -2938,14 +2939,14 @@
                       class:top={fOpt.isTopValue}
                       aria-pressed={isActiveFam}
                       disabled={spaceHullWrecked || dockingActive}
-                      title={`Target ${fOpt.oreLabel} (${Math.floor(fOpt.bestBidMinor / 100)}cr/t @ ${fOpt.bestPortLabel})`}
+                      title={`Target ${fOpt.oreLabel} (${bid}${fOpt.bestPortLabel && ` @ ${fOpt.bestPortLabel}`})`}
                       onclick={() => {
                         if (!spaceHullWrecked && !dockingActive) {
                           selectedMineFamily = fOpt.familyToken;
                         }
                       }}
                     >
-                      {fOpt.oreLabel} ({Math.floor(fOpt.bestBidMinor / 100)}cr/t){#if fOpt.isTopValue}{" "}★{/if}
+                      {fOpt.oreLabel} ({bid}){#if fOpt.isTopValue}{" "}★{/if}
                     </button>
                   {/each}
                 </div>

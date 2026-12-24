@@ -51,7 +51,7 @@ import {
   parseSalvageDeskLines,
   SHIPPED_MUNITIONS,
 } from "./economy";
-import { postedBid } from "./reference";
+import { portRef, postedBid } from "./reference";
 import {
   compareGroundWashFamilies,
   decodePortTradeFeed,
@@ -59,6 +59,7 @@ import {
   evaluateOrbitalOreHoldReturn,
   evaluateSailingPlanPnl,
   evaluateWorksRecipeMargin,
+  getSpectralOreFamilyOptions,
   oreSaleMinor,
   personalListingFeeMinor,
   resolveSpectralOreMarket,
@@ -855,11 +856,28 @@ describe("one cheap listing (B-041)", () => {
     expect(sinks.rows.map((row) => `${row.portId} ${row.goodSlug}`)).toEqual(["deimos structural_alloys"]);
     expect(sinks.matchedStowedSink!.stowedSinkValueMinor).toBe(9 * 46_000);
     expect(resolveWashFamilyOreMarket("strategic", trade, null)).toBeNull();
-    expect(compareGroundWashFamilies(["metals", "strategic"], "metals", trade, null)!.options.map((o) => o.family)).toEqual(["metals"]);
+    // The player can still pick the ore: it has no price, and it is never the best.
+    const wash = compareGroundWashFamilies(["strategic", "metals"], "strategic", trade, null)!;
+    expect(wash.options.map((o) => [o.family, o.oreLabel, o.quote?.bestBidMinor ?? null])).toEqual([["strategic", "Strategic Ore", null], ["metals", "Metal Ore", 7_000]]);
+    expect(wash).toMatchObject({ active: { family: "strategic" }, best: { family: "metals" }, deltaOverActiveMinor: 7_000 });
+    const rock = (goods: object) =>
+      getSpectralOreFamilyOptions("M-TYPE", { marketBulletins: { byGood: goods } } as unknown as typeof trade).map((o) => [o.oreSlug, o.bestBidMinor, o.isTopValue]);
+    expect(rock(byGood)).toEqual([["metal_ore", 7_000, true], ["strategic_ore", 0, false]]);
+    expect(rock({})).toEqual([["metal_ore", 0, false], ["strategic_ore", 0, false]]);
     // Before one is read, the posted bids stand in, each for no more than the house takes.
     const posted = buildProcessMillFeedstockAdvisor({ ...trade, marketBulletins: null });
     expect(posted.rows).toHaveLength(7);
     const cap = postedBid("stickney", "strategic_ore")!.cap;
     expect(posted.rows.find((row) => row.id === "stickney_strategic")!.stowedRevenueMinor).toBe(cap * 70_000);
+  });
+
+  it("names the posted bid that pays the most for the load while no bulletin is read", () => {
+    // Stickney pays 60 cr for 20 t of carbon ore, and Titan 55 cr for 120 t.
+    const market = (tonnes: number) => resolveWashFamilyOreMarket("carbon", null, null, tonnes)!;
+    expect(market(100)).toMatchObject({ bestPortLabel: portRef("titan")!.name, bestBidMinor: 5_500 });
+    expect(market(20)).toMatchObject({ bestPortLabel: portRef("stickney")!.name, bestBidMinor: 6_000 });
+    // Milled, the 100 t are 80 t of feedstock at 380 cr, and not 5,500 cr of raw ore.
+    const hold = holdOf({ carbon_ore: 100 }) as unknown as Parameters<typeof evaluateOrbitalOreHoldReturn>[0];
+    expect(evaluateOrbitalOreHoldReturn(hold, null)!.refinedUpliftMinor).toBe(80 * 38_000 - 100 * 5_500);
   });
 });

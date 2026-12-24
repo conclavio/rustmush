@@ -199,12 +199,16 @@ export function postedBid(port: PortId, good: string): PostedBid | null {
   return bids.reduce<PostedBid | null>((best, bid) => (best && best.price_minor >= bid.price_minor ? best : bid), null);
 }
 
-/** The best posted bid for `good` at any port. */
-export function bestPostedBid(good: string): { port: PortId; bid: PostedBid } | null {
+/** What `qty` units bring at a posted bid: no more of them than the house takes. */
+export const postedWorth = (bid: PostedBid, qty: number): number => bid.price_minor * Math.min(qty, bid.cap);
+
+/** The posted bid, at any port, that pays the most for `qty` units of `good`. */
+export function bestPostedBid(good: string, qty: number): { port: PortId; bid: PostedBid } | null {
   let best: { port: PortId; bid: PostedBid } | null = null;
   for (const port of PORT_IDS) {
-    const bid = postedBid(port, good);
-    if (bid && (!best || bid.price_minor > best.bid.price_minor)) best = { port, bid };
+    for (const bid of PORTS[port].bids) {
+      if (bid.good === good && postedWorth(bid, qty) > (best ? postedWorth(best.bid, qty) : 0)) best = { port, bid };
+    }
   }
   return best;
 }
