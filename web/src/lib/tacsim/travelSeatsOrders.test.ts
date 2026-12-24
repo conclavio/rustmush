@@ -18,7 +18,7 @@ import {
 } from "./travelSeatsOrders";
 
 describe("travelSeatsOrders (Wave S)", () => {
-  it("folds +travel routes, +travel/status, +stakeout, and +intercept lines", () => {
+  it("folds +travel routes", () => {
     let state = emptyTravelSeatsOrdersState();
     state = foldTravelSeatsOrdersOutput(
       state,
@@ -40,37 +40,6 @@ describe("travelSeatsOrders (Wave S)", () => {
     });
     expect(state.routes[1]?.leavesFrom).toBe("West Airlock");
 
-    state = foldTravelSeatsOrdersOutput(
-      state,
-      "You are aboard the Phoenix, under way: leg 1 of 2, bound for Stickney; it arrives in 3.4 IC days (about 4 minutes).",
-    ).next;
-    expect(state.isTraveling).toBe(true);
-    expect(state.isAboardCarrier).toBe(true);
-
-    state = foldTravelSeatsOrdersOutput(
-      state,
-      [
-        "Checkpoints you could watch from here:",
-        "  Gate Seven               on the North Ridge Road",
-        "+stakeout <checkpoint> goes and watches it.",
-      ].join("\n"),
-    ).next;
-    expect(state.checkpoints).toEqual([{ name: "Gate Seven", way: "North Ridge Road" }]);
-
-    state = foldTravelSeatsOrdersOutput(
-      state,
-      "You settle in at Gate Seven. Anything that comes along the North Ridge Road stops in front of you; +stakeout/end gives it up.",
-    ).next;
-    expect(state.activeWatchCheckpoint).toBe("Gate Seven");
-
-    state = foldTravelSeatsOrdersOutput(
-      state,
-      "You wait for the Red Courier: if it comes this way, you stop it.",
-    ).next;
-    expect(state.pendingInterceptTarget).toBe("Red Courier");
-
-    state = foldTravelSeatsOrdersOutput(state, "You stop waiting for the Red Courier.").next;
-    expect(state.pendingInterceptTarget).toBe("");
   });
 
   it("B-341: a seat that the player accepted stays theirs in the next list", () => {
@@ -131,7 +100,9 @@ describe("travelSeatsOrders (Wave S)", () => {
   it("builds safe commands and respects read-only silent query classification", () => {
     expect(buildTravelDepartCommand("Stickney Depot", "foot")).toBe("+travel Stickney Depot/foot");
     expect(buildTravelCancelCommand()).toBe("+travel/cancel");
-    expect(buildStakeoutStartCommand("Gate Seven")).toBe("+stakeout Gate Seven");
+    expect(buildStakeoutStartCommand("Gate\nSeven")).toBe("+stakeout Gate Seven");
+    // The whole name, however long it is.
+    expect(buildStakeoutStartCommand("Gate ".repeat(20))).toBe(`+stakeout ${"Gate ".repeat(20).trim()}`);
     expect(buildStakeoutEndCommand()).toBe("+stakeout/end");
     expect(buildInterceptCommand("Red Courier")).toBe("+intercept Red Courier");
     expect(buildInterceptReleaseCommand("Red Courier")).toBe("+intercept/release Red Courier");
@@ -144,10 +115,11 @@ describe("travelSeatsOrders (Wave S)", () => {
     expect(buildSeatAcceptCommand("0", "seat4")).toBeNull();
 
     expect(isBackgroundUiQuery("+travel")).toBe(true);
-    expect(isBackgroundUiQuery("+travel/status")).toBe(true);
+    // Their desk reads a feed, so who types one reads the answer in the log.
+    expect(isBackgroundUiQuery("+travel/status")).toBe(false);
     expect(isBackgroundUiQuery("+travel Stickney")).toBe(false);
     expect(isBackgroundUiQuery("+travel/cancel")).toBe(false);
-    expect(isBackgroundUiQuery("+stakeout")).toBe(true);
+    expect(isBackgroundUiQuery("+stakeout")).toBe(false);
     expect(isBackgroundUiQuery("+stakeout Gate Seven")).toBe(false);
     expect(isBackgroundUiQuery("+seat/list")).toBe(true);
     expect(isBackgroundUiQuery("+seat/accept op12/seat4")).toBe(false);

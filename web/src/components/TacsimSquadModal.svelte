@@ -1,8 +1,9 @@
 <script lang="ts">
   // The Squad window. The relay board, the orders and reports and the receipts of private sales come from
   // `port.network`, the notes, the fields, the rigs and the billets from `port.operations`, the parties from
-  // `party` and the homes from `home` (doc 53 units CL.40, CL.38a and CL.56). The other desks still read printed text.
-  // A hull's black box (+hull/box) and the relay receipts are only read, so the server's words show below the window.
+  // `party`, the homes from `home`, and the journey, the watch and what is held from `atlas.travel` (doc 53 units CL.40,
+  // CL.38a, CL.56 and CL.57a). The other desks still read printed text. A hull's black box (+hull/box) and the relay
+  // receipts are only read, so the server's words show below the window.
 
   import { untrack } from "svelte";
   import PortSection from "./PortSection.svelte";
@@ -56,17 +57,24 @@
   } from "$lib/tacsim/squadAndLog";
   import { buildGuestAddCommand } from "$lib/tacsim/quartersAndRelay";
   import {
+    interceptedBy,
+    isBusy,
+    journeyCard,
+    lookoutCards,
+    secondsSince,
+    stopCards,
+    TRAVEL_FEED,
+    type TravelCard,
+    watchingCard,
+  } from "$lib/tacsim/travelFeeds";
+  import {
     buildInterceptCommand,
-    buildInterceptReleaseCommand,
     buildOrderAckCommand,
     buildOrderIssueCommand,
     buildSeatAcceptCommand,
     buildSeatActivateCommand,
     buildSeatDeclineCommand,
     buildSeatLeaveCommand,
-    buildStakeoutEndCommand,
-    buildStakeoutStartCommand,
-    buildTravelCancelCommand,
     buildTravelDepartCommand,
   } from "$lib/tacsim/travelSeatsOrders";
   import {
@@ -86,10 +94,12 @@
     buildTvBayCommand,
   } from "$lib/tacsim/fieldAndRigs";
   import {
+    asRow,
     cutLine,
     emptyLine,
     envelopeCards,
     EVERY_ENVELOPE,
+    listOf,
     NETWORK_FEED,
     noteCards,
     OPERATIONS_FEED,
@@ -160,6 +170,7 @@
     billets: [[OPERATIONS_FEED, ["stations"]]],
     field: [[OPERATIONS_FEED, ["active_fields", "open_fields", "rigs"]]],
     relay: [[NETWORK_FEED, ["relays"]]],
+    travel: [[TRAVEL_FEED, ["journey", "watch"]]],
     command: [[NETWORK_FEED, ["envelopes"], EVERY_ENVELOPE]],
     law: [[NETWORK_FEED, ["law_receipts"]]],
     notes: [[OPERATIONS_FEED, ["notes"]]],
@@ -202,6 +213,16 @@
   const homes = $derived(homesView.state === "data" ? homeCards(homesView.data) : []);
   const placesView = $derived(app.portFeeds.view(HOME_FEED, "guest_of"));
   const places = $derived(placesView.state === "data" ? guestPlaces(placesView.data) : []);
+  const journeyView = $derived(app.portFeeds.view(TRAVEL_FEED, "journey"));
+  const watchView = $derived(app.portFeeds.view(TRAVEL_FEED, "watch"));
+  // The times of a journey and of a hold count down between two answers.
+  let nowMs = $state(Date.now());
+  $effect(() => {
+    if (activeTab !== "travel") return;
+    nowMs = Date.now();
+    const timer = setInterval(() => (nowMs = Date.now()), 1_000);
+    return () => clearInterval(timer);
+  });
   const billetsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "stations"));
   const billets = $derived(billetsView.state === "data" ? billetCards(billetsView.data) : []);
   const fieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "active_fields"));
@@ -246,14 +267,20 @@
 
   function handleInterceptSubmit(ev: SubmitEvent): void {
     ev.preventDefault();
-    const cmd = buildInterceptCommand(interceptDraft);
+    const whom = interceptDraft.trim();
+    const cmd = buildInterceptCommand(whom);
+    if (intercepting.out) return;
     if (!cmd) {
       actionHint = "Enter a traveler or standing vehicle name to intercept.";
       return;
     }
-    interceptDraft = "";
-    runAndRefresh(cmd, "travel", "");
+    act(cmd, TRAVEL_FEED, "watch");
+    intercepting.send(whom, () => {
+      if (interceptDraft.trim() === whom) interceptDraft = "";
+    });
   }
+  // The name is typed by hand, so a refusal is likely.
+  const intercepting = sentWords(() => watchView, interceptedBy);
 
   function handleIssueOrder(ev: SubmitEvent): void {
     ev.preventDefault();
@@ -468,6 +495,18 @@
   </button>
 {/snippet}
 
+{#snippet travelCard(card: TravelCard, section: string, tone = "")}
+  <div class="sq-card">
+    <div class="sq-card-row">
+      <div>
+        <div class="sq-card-name">{card.title}</div>
+        {#each card.lines as line (line)}<div class="sq-sub">{line}</div>{/each}
+      </div>
+      {#if card.act}{@render actButton(card.act, TRAVEL_FEED, section, tone)}{/if}
+    </div>
+  </div>
+{/snippet}
+
 {#snippet endButton(of: keyof typeof endings, it: Act, names: string, title?: string)}
   <button
     type="button"
@@ -560,7 +599,7 @@
       onclick={() => selectTab("travel")}
     >
       Travel &amp; Watch
-      {#if tso.isTraveling || tso.activeWatchCheckpoint}
+      {#if isBusy(journeyView.state === "data" && journeyView.data, watchView.state === "data" && watchView.data)}
         <span class="sq-pill warn">Active</span>
       {:else if tso.routes.length > 0}
         <span class="sq-pill">{tso.routes.length}</span>
@@ -1112,41 +1151,9 @@
       <section class="sq-section">
         <div class="sq-card-row">
           <div>
-            <div class="sq-section-title">Journey Status &amp; Routes</div>
-            <div class="sq-sub">
-              {tso.travelStatusText || "Checking active road journeys and carrier passages..."}
-            </div>
+            <div class="sq-section-title">Roads out of Here</div>
           </div>
-          {#if tso.isTraveling && !tso.isAboardCarrier}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() => runAndRefresh(buildTravelCancelCommand(), "travel", "")}
-            >
-              Turn Back / Stop
-            </button>
-          {/if}
         </div>
-
-        {#if tso.standingVehicle}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">
-              Standing vehicle here: <strong>{tso.standingVehicle}</strong> — board it to travel, or hold its doors below.
-            </div>
-            <button
-              type="button"
-              class="sq-btn warn"
-              onclick={() =>
-                runAndRefresh(
-                  buildInterceptCommand(tso.standingVehicle),
-                  "travel",
-                  "Invalid vehicle name.",
-                )}
-            >
-              Hold Vehicle
-            </button>
-          </div>
-        {/if}
 
         {#if tso.routes.length === 0}
           <div class="sq-empty">
@@ -1170,7 +1177,7 @@
                   <button
                     type="button"
                     class="sq-btn accent"
-                    disabled={tso.isTraveling}
+                    disabled={journeyView.state === "data" && asRow(journeyView.data)["kind"] === "road"}
                     onclick={() =>
                       runAndRefresh(
                         buildTravelDepartCommand(
@@ -1191,109 +1198,56 @@
       </section>
 
       <section class="sq-section">
-        <div class="sq-card-row">
-          <div>
-            <div class="sq-section-title">Checkpoint Watch &amp; Interception</div>
-            <div class="sq-sub">
-              {#if tso.activeWatchCheckpoint}
-                Watching <strong>{tso.activeWatchCheckpoint}</strong> along the {tso.activeWatchWay}.
-              {:else}
-                Stake out a road checkpoint or intercept an arriving traveler or standing vehicle.
-              {/if}
-            </div>
-          </div>
-          {#if tso.activeWatchCheckpoint}
-            <button
-              type="button"
-              class="sq-btn danger"
-              onclick={() => runAndRefresh(buildStakeoutEndCommand(), "travel", "")}
-            >
-              End Watch
-            </button>
-          {/if}
-        </div>
-
-        {#if tso.checkpoints.length === 0}
-          <div class="sq-empty">
-            {tso.watchNotice || "No watchable checkpoints on roads out of this location."}
-          </div>
+        <div class="sq-section-title">Your Journey</div>
+        {#if journeyView.state === "not_here"}
+          <div class="sq-empty">You are not traveling.</div>
         {:else}
-          <div class="sq-list">
-            {#each tso.checkpoints as cp (cp.name)}
-              <div class="sq-card">
-                <div class="sq-card-row">
-                  <div>
-                    <div class="sq-card-name">{cp.name}</div>
-                    <div class="sq-sub">On the {cp.way}</div>
-                  </div>
-                  <button
-                    type="button"
-                    class="sq-btn warn"
-                    disabled={tso.isTraveling}
-                    onclick={() =>
-                      runAndRefresh(
-                        buildStakeoutStartCommand(cp.name),
-                        "travel",
-                        "Invalid checkpoint.",
-                      )}
-                  >
-                    Watch Checkpoint
-                  </button>
-                </div>
-              </div>
-            {/each}
-          </div>
+          <PortSection view={journeyView} onRefresh={refreshFeeds}>
+            {#snippet children(journey, frame)}
+              {@const card = journeyCard(journey, frame, secondsSince(frame, nowMs))}
+              {@render travelCard(card, "journey", "danger")}
+              {@render reasons(whyOff(card.act ? [card.act] : []))}
+            {/snippet}
+          </PortSection>
         {/if}
+      </section>
 
+      <section class="sq-section">
+        <div class="sq-section-title">Checkpoint Watch &amp; Interception</div>
+        <PortSection view={watchView} onRefresh={refreshFeeds}>
+          {#snippet children(watch, frame)}
+            {@const lookouts = lookoutCards(watch)}
+            {@const { checkpoints, holding } = asRow(watch)}
+            {@render travelCard(watchingCard(watch), "watch", "danger")}
+            {#if lookouts.length === 0}
+              <div class="sq-empty">{emptyLine(checkpoints, "No road out of here has a checkpoint you could watch.")}</div>
+            {/if}
+            <div class="sq-list">
+              {#each lookouts as lookout, i (i)}{@render travelCard(lookout, "watch", "warn")}{/each}
+            </div>
+            {@render cut(checkpoints)}
+            {@render reasons(whyOff(lookouts.flatMap((lookout) => lookout.act ?? [])))}
+            <div class="sq-list">
+              {#each stopCards(watch, frame, secondsSince(frame, nowMs)) as card, i (i)}
+                {@render travelCard(card, "watch", "warn")}
+                {@render reasons(whyOff(card.act ? [card.act] : []))}
+              {/each}
+            </div>
+            {#if !listOf(holding)?.length}<div class="sq-empty">{emptyLine(holding, "You hold nobody.")}</div>{/if}
+            {@render cut(holding)}
+          {/snippet}
+        </PortSection>
         <form class="sq-create-bar" onsubmit={handleInterceptSubmit}>
           <input
             type="text"
             class="sq-input"
             aria-label="Traveler or vehicle to intercept"
-            placeholder="Traveler or standing vehicle name..."
+            placeholder="The whole name of a traveler, or a vehicle..."
             bind:value={interceptDraft}
             maxlength="64"
           />
-          <button type="submit" class="sq-btn warn">Intercept / Hold</button>
-          <button
-            type="button"
-            class="sq-btn"
-            disabled={!interceptDraft.trim()}
-            onclick={() => {
-              const target = interceptDraft;
-              interceptDraft = "";
-              runAndRefresh(buildInterceptReleaseCommand(target), "travel", "Enter a target name.");
-            }}
-          >
-            Release
-          </button>
+          <button type="submit" class="sq-btn warn" disabled={intercepting.out}>Intercept</button>
         </form>
-
-        {#if tso.heldTarget || tso.pendingInterceptTarget}
-          <div class="sq-preview-banner">
-            <div class="sq-preview-text">
-              {#if tso.heldTarget}
-                Holding <strong>{tso.heldTarget}</strong> here.
-              {:else}
-                Waiting to intercept <strong>{tso.pendingInterceptTarget}</strong>.
-              {/if}
-            </div>
-            <button
-              type="button"
-              class="sq-btn"
-              onclick={() =>
-                runAndRefresh(
-                  buildInterceptReleaseCommand(tso.heldTarget || tso.pendingInterceptTarget),
-                  "travel",
-                  "No active target.",
-                )}
-            >
-              Release {tso.heldTarget || tso.pendingInterceptTarget}
-            </button>
-          </div>
-        {:else if tso.interceptNotice}
-          <div class="sq-sub">{tso.interceptNotice}</div>
-        {/if}
       </section>
     {:else if activeTab === "command"}
       <section class="sq-section">

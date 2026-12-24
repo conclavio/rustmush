@@ -587,6 +587,8 @@ describe("a desk that has moved", () => {
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
     ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],
     ["squad", [/^Quarters/], [{ feed: "home", params: { sections: ["homes", "guest_of"] } }], []],
+    // The roads out of here still ask with a command (CL.57b).
+    ["squad", [/^Travel/], [{ feed: "atlas.travel", params: { sections: ["journey", "watch"] } }], ["+travel"]],
     ["squad", [/^Billets/], [{ feed: "port.operations", params: { sections: ["stations"] } }], []],
     ["squad", [/^Field/], [{ feed: "port.operations", params: { sections: ["active_fields", "open_fields", "rigs"] } }], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],

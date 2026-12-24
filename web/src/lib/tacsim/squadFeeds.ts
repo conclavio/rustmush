@@ -43,13 +43,13 @@ export interface Act extends GateButton {
   readonly command: string | null;
 }
 
-function actOf(label: string, gate: GateButton, command: string | null): Act {
+export function actOf(label: string, gate: GateButton, command: string | null): Act {
   if (gate.disabled) return { ...gate, label, command: null };
   if (command === null) return offAct(label, "The server did not say which one it is.");
   return { ...gate, label, command };
 }
 
-const offAct = (label: string, reason: string): Act => ({
+export const offAct = (label: string, reason: string): Act => ({
   offered: true,
   disabled: true,
   reason,
@@ -58,7 +58,7 @@ const offAct = (label: string, reason: string): Act => ({
 });
 
 /** One that has no gate: the server answers it. */
-const freeAct = (label: string, command: string | null): Act =>
+export const freeAct = (label: string, command: string | null): Act =>
   actOf(label, { offered: true, disabled: false, reason: null }, command);
 
 /** Why buttons are off, each reason once, after the names of its buttons. */
