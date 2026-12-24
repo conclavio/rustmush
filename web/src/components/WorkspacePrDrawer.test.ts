@@ -337,6 +337,7 @@ describe("WorkspacePrDrawer component", () => {
     const diffPre = getByTestId("active-unified-diff");
     expect(diffPre.textContent).toContain("cast/ceres_freeport.json");
     expect(diffPre.textContent).toContain("keep_me");
+    const diffBefore = diffPre.textContent;
 
     // Cascade (1) filter pill narrows staged list to cascade packs
     await fireEvent.click(getByRole("button", { name: "Cascade (1)" }));
@@ -352,6 +353,13 @@ describe("WorkspacePrDrawer component", () => {
     const filteredText = getByTestId("active-unified-diff").textContent ?? "";
     expect(filteredText).toContain("price_major");
     expect(filteredText).not.toContain("neighborhood.ceres_freeport");
+
+    // The copy is the whole patch: git refuses one without the lines that its header counts (B-396)
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await fireEvent.click(getByRole("button", { name: "Copy File Diff" }));
+    expect(writeText).toHaveBeenCalledWith(diffBefore);
+    expect(diffBefore).toContain("keep_me");
   });
 
   it("prunes unchanged staged files from the readiness bar and runs passenger fare batch macros", async () => {
