@@ -1,8 +1,9 @@
 //! **The Exchange desk** (doc 53 unit CL.31), which the port drawer opens (`e` on its Trade tab, and rows
 //! of its Jobs and Works tabs): what the port's houses paid in the last weeks, the order book, the
-//! player's own listings and orders, and what they owe, with their credit line.
+//! player's own listings and orders, what they owe, with their credit line, and the bay.
 //!
-//! Every row is from `port.finance`, and the desk sends a command only for an act of the player.
+//! Every row is from `port.finance` or `port.industry`, and the desk sends a command only for an act of the
+//! player.
 
 use ratatui::style::Color;
 use ratatui::text::Line;
@@ -16,6 +17,8 @@ use super::port_feeds::{Gate, Params, PortSections, Section, SectionView};
 use super::render::clean;
 use super::trade_desk::{format_minor_credits, render_sparkline};
 use super::world_desk::WorldDeskTab;
+
+mod bay;
 
 /// The Exchange desk.
 pub type ExchangeDeskState = DeskState<ExchangeTab>;
@@ -34,6 +37,7 @@ pub enum ExchangeTab {
     Listings,
     Orders,
     Debts,
+    Bay,
 }
 
 impl ExchangeTab {
@@ -44,6 +48,7 @@ impl ExchangeTab {
             Self::Listings => &["my_listings"],
             Self::Orders => &["my_orders"],
             Self::Debts => &["credit", "obligations"],
+            Self::Bay => &["bay"],
         }
     }
 }
@@ -55,6 +60,7 @@ impl DeskTab for ExchangeTab {
         Self::Listings,
         Self::Orders,
         Self::Debts,
+        Self::Bay,
     ];
     const DESK: &'static str = "Exchange";
     const COLOR: Color = Color::Green;
@@ -67,6 +73,7 @@ impl DeskTab for ExchangeTab {
             Self::Listings => "My Listings",
             Self::Orders => "My Orders",
             Self::Debts => "Debts & Credit",
+            Self::Bay => "Ship Bay",
         }
     }
 
@@ -78,11 +85,14 @@ impl DeskTab for ExchangeTab {
         &[]
     }
 
-    fn shows(self, _opened: Option<&str>) -> Vec<PortSections> {
+    fn shows(self, opened: Option<&str>) -> Vec<PortSections> {
+        if self == Self::Bay {
+            return bay::shows(opened);
+        }
         vec![PortSections::new(FINANCE_FEED, self.sections())]
     }
 
-    fn lines<'a>(self, feeds: DeskFeeds<'a>, _opened: Option<&str>) -> Vec<DeskLine<'a>> {
+    fn lines<'a>(self, feeds: DeskFeeds<'a>, opened: Option<&str>) -> Vec<DeskLine<'a>> {
         match self {
             Self::History => history(finance(feeds, "market_history")),
             Self::Depth => depth(finance(feeds, "order_depth")),
@@ -93,6 +103,7 @@ impl DeskTab for ExchangeTab {
                 lines.extend(debts(feeds));
                 lines
             }
+            Self::Bay => bay::lines(feeds, opened),
         }
     }
 
@@ -101,7 +112,7 @@ impl DeskTab for ExchangeTab {
             Self::Listings => |row| row["is_open"] == true,
             Self::Orders => |row| row["state"] == "open",
             Self::Debts => return last_charge(finance(feeds, "obligations"), feeds.now),
-            Self::History | Self::Depth => return None,
+            Self::History | Self::Depth | Self::Bay => return None,
         };
         let SectionView::Data(section) = finance(feeds, self.sections().first()?) else {
             return None;

@@ -65,7 +65,7 @@ pub(super) const JOB_ROWS: [(&str, RowDoes); 9] = [
     ),
 ];
 
-pub(super) const WORKS_ROWS: [(&str, RowDoes); 9] = [
+pub(super) const WORKS_ROWS: [(&str, RowDoes); 10] = [
     ("Port Works & Orders", RowDoes::Run("+works")),
     ("Shipyard Queue & Orders", RowDoes::Run("+yard")),
     (
@@ -90,6 +90,7 @@ pub(super) const WORKS_ROWS: [(&str, RowDoes); 9] = [
     ),
     ("Quote Dray Hull Build", RowDoes::Run("+yard/quote dray")),
     ("Core Fitting Counter", RowDoes::Run("+core")),
+    ("Ship Bay & Repairs", RowDoes::List(ExchangeTab::Bay, None)),
 ];
 
 /// Whether goods are bought and sold in the room with this key.

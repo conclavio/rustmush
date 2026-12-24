@@ -249,17 +249,24 @@ run out:
   of the goods. Enter on an open one takes its price.
 - **Debts & Credit**: what you can spend, and the debts of the Compliance tab.
   Enter on a debt pays it.
+- **Ship Bay**: the state of your ship, her parts, and what her work costs where
+  she stands (`help bay`). The last row of the drawer's Works tab opens it. Enter
+  on a job orders it, and on another row fits, strips, berths, stows or scraps.
+  With more than one hull in the bays they are listed first, and Enter on one
+  shows hers.
+  `+bay/order` takes several jobs at once.
 
 `+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
 and `+credit` print the same in the scrollback (`help exchange`).
 
 Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
-that a row of the Squad desk sends take a second Enter: the first one says what
-the second will do. It goes out once: the row waits until the game has told the
-list again. Where you cannot do
-it, the reason stands in its place. What other people wrote in an order, a
-ticket or a note is only shown, whatever it looks like. "unknown" means that
-the game did not say, not that there is none.
+that a row of the Squad desk or of the Ship Bay tab sends take a second Enter:
+the first one says what the second will do. Let go of the key between them: on a
+row of a list, two that come within half a second are one. It goes out once: the
+row waits until the game has told the list again. Where you cannot do it, the
+reason stands in its place. What other people wrote in an order, a ticket or a
+note is only shown, whatever it looks like. "unknown" means that the game did
+not say, not that there is none.
 
 ## The palette
 

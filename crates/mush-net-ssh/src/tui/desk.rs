@@ -9,6 +9,7 @@
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -34,6 +35,8 @@ const DESK_HEIGHT: u16 = 40;
 const ANSWER_ROWS: usize = 4;
 /// Stands in place of an act that went out, until its list has been read again.
 const SENT: &str = "Sent, waiting for the game.";
+/// A key that is held down comes again sooner than this. Not every terminal says when it is let go.
+pub(super) const LET_GO: Duration = Duration::from_millis(500);
 /// How far Page Up and Page Down go.
 const PAGE: usize = 5;
 /// In the title of the pane that they scroll.
@@ -175,6 +178,9 @@ pub struct DeskState<T> {
     armed: Option<(String, String)>,
     /// An act of a row went out, and its list may not have been read again since.
     sent: bool,
+    /// The last Enter since one asked a row of a feed for a second or sent its act, while the key may be held
+    /// down.
+    pressed: Option<Instant>,
     /// The row that Enter has opened.
     opened: Option<String>,
     detail_scroll: usize,
@@ -330,6 +336,10 @@ impl<T: DeskTab> DeskState<T> {
         // Every key but a second Enter disarms.
         let armed = self.armed.take();
         self.sent = self.waits(feeds);
+        if self.is_held(&key, Instant::now()) {
+            self.armed = armed;
+            return DeskOutcome::default();
+        }
         match key {
             Key::Esc | Key::Char('q') => {
                 self.close();
@@ -358,6 +368,21 @@ impl<T: DeskTab> DeskState<T> {
             }
             _ => DeskOutcome::default(),
         }
+    }
+
+    /// **Whether this is the last Enter, still held down.** It is no second press. After an act the list is new, and
+    /// the key would do what stands in its row now.
+    fn is_held(&mut self, key: &Key, now: Instant) -> bool {
+        let last = self.pressed.take().filter(|_| *key == Key::Enter);
+        let held = last.is_some_and(|last| now.saturating_duration_since(last) < LET_GO);
+        self.pressed = held.then_some(now);
+        held
+    }
+
+    /// The key is let go, for a test whose clock is its own.
+    #[cfg(test)]
+    pub fn let_go(&mut self) {
+        self.pressed = None;
     }
 
     /// A key that needs the list.
@@ -460,6 +485,7 @@ impl<T: DeskTab> DeskState<T> {
             out.commands.push(press.0);
             out.refresh = self.shown();
             self.sent = matches!(line, DeskLine::Row(_));
+            self.pressed = self.sent.then(Instant::now);
             out.panels = self.tab.panels();
         } else {
             // Without its `go` such a command states the price and does nothing: the player reads that
@@ -467,6 +493,7 @@ impl<T: DeskTab> DeskState<T> {
             out.commands
                 .extend(press.0.strip_suffix(" go").map(str::to_owned));
             self.armed = Some(press);
+            self.pressed = matches!(line, DeskLine::Row(_)).then(Instant::now);
         }
         // The answer goes on at the end of the log: show it, not the page that was read.
         if !out.commands.is_empty() {

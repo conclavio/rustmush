@@ -12,6 +12,7 @@ use mush_proto::{
 };
 use serde_json::{Map, Value, json};
 
+use super::desk::LET_GO;
 use super::pixel::FRAME_INTERVAL;
 use super::port_feeds::{GATHER, PANEL_CHANGED_FEED, PortRequest};
 use super::{TuiApp, frame_text};
@@ -106,8 +107,16 @@ impl RecordedServer {
         }
     }
 
-    /// Keys of the player.
+    /// Keys of the player, who lets go of each Enter.
     pub fn press(&mut self, keys: &[u8]) {
+        for keys in keys.split_inclusive(|key| *key == b'\r') {
+            self.app.let_go();
+            self.hold(keys);
+        }
+    }
+
+    /// Keys that come faster than anybody presses them.
+    pub fn hold(&mut self, keys: &[u8]) {
         let result = self.app.feed_input(keys);
         self.commands.extend(result.submit);
         let names = result.queries.into_iter().map(|(name, _)| name);
@@ -152,6 +161,9 @@ impl RecordedServer {
 
     /// Time passes, at the rate of the pump's clock.
     pub fn pass(&mut self, time: Duration) {
+        if time >= LET_GO {
+            self.app.let_go();
+        }
         let end = self.now + time;
         while self.now + FRAME_INTERVAL <= end {
             self.now += FRAME_INTERVAL;

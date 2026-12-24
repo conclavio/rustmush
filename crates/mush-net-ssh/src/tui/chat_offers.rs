@@ -719,7 +719,6 @@ const SILENT_EXACT_OR_PREFIX_VERBS: &[&str] = &[
     "+yard",
     "+core",
     "+core/offers",
-    "+bay",
     "+ship/orders",
     "+ship/hold",
     "+license",

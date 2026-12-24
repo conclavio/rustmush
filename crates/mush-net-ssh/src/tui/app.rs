@@ -2648,6 +2648,14 @@ impl TuiApp {
         (requests, lost || !over.is_empty())
     }
 
+    /// The player lets go of every key, for a test whose clock is its own.
+    #[cfg(test)]
+    pub(super) fn let_go(&mut self) {
+        self.world_desk.let_go();
+        self.squad_desk.let_go();
+        self.exchange_desk.let_go();
+    }
+
     /// Another character, or perhaps one: nothing that is held is theirs.
     fn forget_port_feeds(&mut self) {
         self.port_feeds.clear();
@@ -2767,6 +2775,7 @@ impl TuiApp {
                     self.refresh_port_trade();
                     let here = ["market_history", "order_depth"];
                     self.port_feeds.refresh(exchange_desk::FINANCE_FEED, &here);
+                    self.port_feeds.refresh("port.industry", &["bay"]);
                     // A private sale is reported at its own port, and no hint says that the player came
                     // to it.
                     self.port_feeds.refresh("port.network", &["law_receipts"]);
