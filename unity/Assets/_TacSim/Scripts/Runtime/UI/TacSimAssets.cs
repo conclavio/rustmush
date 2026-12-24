@@ -175,7 +175,6 @@ namespace TacSim.UI
             if (IsTrue(row, "is_expired")) lines.Add("It has ended, and allows nothing any more.");
             else lines.Add(IsNullField(row, "until_utc") ? "It has no end of its own." : $"It ends {EndOf(row, frame)}.");
             if (IsTrue(row, "is_delegable")) lines.Add("Whoever has it may lend it on.");
-            if (IsTrue(row, "is_return_only")) lines.Add("The unit may be brought back after it has ended.");
             return Card($"Grant #{Plain(row, "grant_id")}: {use} — {units}", lines, new[]
             {
                 Ends("REVOKE", PortGateButton.From(row, "can_revoke"), TacSimEconomyParsers.FormatUnitGrantRevokeCommand(IdOf(row, "grant_id")), $"takes back from {to}: {use}, on {units}")
@@ -208,16 +207,6 @@ namespace TacSim.UI
             Rows = UsesOf(OfferOf(grants, unit)).ConvertAll(use => new TacSimChoice { Value = use, Label = UseWords(use) })
         };
 
-        /// <summary>Whether a loan of the chosen unit can say that it may be brought back afterwards. A grant passes on only what it says itself.</summary>
-        public static bool TakesReturnOnly(JsonNode grants, string unit)
-        {
-            var offer = OfferOf(grants, unit);
-            if (offer == null) return false;
-            if (IsNullField(offer, "parent_id")) return true;
-            var parent = ParentOf(grants, offer);
-            return parent != null && IsTrue(parent, "is_return_only");
-        }
-
         /// <summary>The form that lends a unit, as a row of the desk.</summary>
         public static TacSimActCard LendCard(JsonNode grants, JsonNode frame, TacSimLendForm form)
         {
@@ -227,7 +216,7 @@ namespace TacSim.UI
             if (!UsesOf(offer).Contains(form.Use)) return Of(TacSimAct.Off("LEND", "Choose what for."));
             bool isOwn = IsNullField(offer, "parent_id");
             string command = TacSimEconomyParsers.FormatUnitGrantIssueCommand(IdOf(offer, "unit_id"), form.Who, form.Use, form.Delegate, 0L,
-                isOwn ? null : Plain(offer, "parent_id"), form.ReturnOnly && TakesReturnOnly(grants, form.Unit));
+                isOwn ? null : Plain(offer, "parent_id"));
             if (command.Length == 0) return Of(TacSimAct.Off("LEND", "Give the number of the person who gets it."));
             var parent = ParentOf(grants, offer);
             string end = parent != null && parent["until_utc"].IsNumber ? $" {EndOf(parent, frame)}" : string.Empty;
@@ -267,6 +256,5 @@ namespace TacSim.UI
         public string Use = string.Empty;
         public string Who = string.Empty;
         public bool Delegate;
-        public bool ReturnOnly;
     }
 }

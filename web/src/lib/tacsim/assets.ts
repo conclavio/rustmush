@@ -162,7 +162,6 @@ export function grantCards(section: unknown, frame: Row): DeskCard[] | null {
       if (expired === true) lines.push("It has ended, and allows nothing any more.");
       else lines.push(until === null ? "It has no end of its own." : `It ends ${when({ clock: "utc", at: until }, frame)}.`);
       if (row["is_delegable"] === true) lines.push("Whoever has it may lend it on.");
-      if (row["is_return_only"] === true) lines.push("The unit may be brought back after it has ended.");
       const revoke = gateButton(row, "can_revoke");
       const command = formatUnitGrantRevokeCommand(idOf(row["grant_id"]));
       return {
@@ -182,7 +181,6 @@ export interface LendForm {
   use: string;
   who: string;
   delegate: boolean;
-  returnOnly: boolean;
 }
 
 const offerKey = (offer: Row): string => `${said(offer["unit_id"])} ${said(offer["parent_id"])}`.trim();
@@ -206,13 +204,6 @@ export function lendUses(grants: SectionView, unit: string): Choices {
   return { hint: "Choose what for", rows: usesOf(offer).map((use) => ({ value: use, label: useWords(use) })), more: "" };
 }
 
-/** Whether a loan of the chosen unit can say that it may be brought back afterwards. A grant passes on only what it says itself. */
-export function takesReturnOnly(section: unknown, unit: string): boolean {
-  const offer = offersIn(section).find((row) => offerKey(row) === unit);
-  if (offer === undefined || offer["parent_id"] === null) return offer !== undefined;
-  return parentOf(section, offer)?.["is_return_only"] === true;
-}
-
 const parentOf = (section: unknown, offer: Row): Row | undefined => listOf(section)?.find((row) => row["grant_id"] === offer["parent_id"]);
 
 /** The form that lends a unit, as a row of the desk. */
@@ -222,11 +213,9 @@ export function lendCard(section: unknown, frame: Row, form: LendForm): DeskCard
   if (offer === undefined) return card(offDesk("Lend", "Choose what to lend."));
   if (!usesOf(offer).includes(form.use)) return card(offDesk("Lend", "Choose what for."));
   const parent = offer["parent_id"];
-  const returnOnly = form.returnOnly && takesReturnOnly(section, form.unit);
   const command = formatUnitGrantIssueCommand(idOf(offer["unit_id"]), form.who, form.use, {
     delegate: form.delegate,
     parentGrantId: parent === null ? null : said(parent),
-    returnOnly,
   });
   if (command === null) return card(offDesk("Lend", "Give the number of the person who gets it."));
   const until = parentOf(section, offer)?.["until_utc"];

@@ -2102,7 +2102,10 @@ against `port_finance_assets.json` and `port_fleet_grants.json`. They stand in `
   desk holds those two sections while it is open.
 - **A loan is made from `can_lend`:** the player chooses the unit, with the grant that it rests on, and then the right. The
   number of that grant goes with the command, and the second press says when the loan ends. The person is still typed by
-  number. "May bring it back after the end" is offered only where the server takes it.
+  number.
+- **Neither client speaks of `return-only`.** The game notes it on a grant, but nothing acts on it yet: a grant that has
+  ended allows nothing. So the form does not offer it, and no row promises that a unit may be brought back. The typed
+  command still takes it.
 - **After Lend and Revoke the list is asked for twice,** at once and two seconds later, because no hint tells of a grant. It is
   asked for again when a grant on the screen has ended.
 - **Check Access has a list of the ships and rigs** of `assets`, `hulls` and the grants. A rig of an organization that is in

@@ -19,7 +19,6 @@ import {
   lendUses,
   NO_ASSETS,
   NO_GRANTS,
-  takesReturnOnly,
 } from "$lib/tacsim/assets";
 
 type Row = Record<string, unknown>;
@@ -247,8 +246,6 @@ describe("the unit grants", () => {
     await lend("");
     expect(text(desk())).toContain("Lend: Give the number of the person who gets it.");
     await lend("#833");
-    // The grant of the rig does not say return-only, so a loan of it cannot either.
-    expect(within(desk()).queryByLabelText("May bring it back after the end")).toBeNull();
     const form = card("Lend a ship or a rig");
     await press(form, "Lend");
     expect(server.commands).toEqual([]);
@@ -266,17 +263,13 @@ describe("the unit grants", () => {
   });
 
   it("lend what is the player's own without a parent, and what a grant allows alone", () => {
-    const form = { unit: "#5", use: "unit.deploy", who: "88", delegate: true, returnOnly: true };
+    const form = { unit: "#5", use: "unit.deploy", who: "88", delegate: true };
     const mine = { rows: [], can_lend: { rows: [{ unit_id: "#5", unit_name: "Lark", capabilities: ["unit.deploy"], parent_id: null }] } };
     const act = lendCard(mine, {}, form).acts[0]!;
-    expect(act.command).toBe("@unitgrant/issue #5=#88 deploy delegate return-only");
+    expect(act.command).toBe("@unitgrant/issue #5=#88 deploy delegate");
     expect(act.names).toBe("lends Lark (#5) to #88 for Deploy Unit, until you revoke it, and they may lend it on");
-    expect(takesReturnOnly(mine, "#5")).toBe(true);
     const key = `${offer()["unit_id"]} ${offer()["parent_id"]}`;
     const rented = { ...form, unit: key, use: "unit.operate_crew" };
-    expect(lendCard(grants, {}, rented).acts[0]!.command).not.toContain("return-only");
-    parent()["is_return_only"] = true;
-    expect(lendCard(grants, {}, rented).acts[0]!.command).toMatch(/ return-only$/);
     expect(lendCard(grants, {}, { ...rented, use: "unit.deploy" }).acts[0]).toMatchObject({ disabled: true, reason: "Choose what for." });
     expect(lendUses(data(grants), key).rows.map((use) => use.value)).toEqual(offer()["capabilities"]);
     const [unsaid] = lendCard({ can_lend: { rows: [{ ...offer(), parent_id: undefined }] } }, {}, { ...rented, unit: `${offer()["unit_id"]} unknown` }).acts;
@@ -334,10 +327,8 @@ describe("the unit grants", () => {
     expect(unknown).toMatchObject({ title: "Grant #4: unknown — unknown", lines: ["unknown gave it to unknown.", "It ends at an unknown time."] });
     const base = own();
     const lines = (row: Row) => grantCards({ rows: [{ ...base, ...row }] }, {})![0]!;
-    expect(lines({ is_expired: true, is_return_only: true }).lines.slice(1)).toEqual([
-      "It has ended, and allows nothing any more.",
-      "The unit may be brought back after it has ended.",
-    ]);
+    // Nothing in the game acts on return-only yet, so no row promises it.
+    expect(lines({ is_expired: true, is_return_only: true }).lines.slice(1)).toEqual(["It has ended, and allows nothing any more."]);
     expect(lines({ until_utc: null }).lines[1]).toBe("It has no end of its own.");
     expect(lines({ capability: "unit.transfer_abandon_title" }).title).toContain(": transfer abandon title — ");
     expect(lines({ given_to: { kind: "mission_leader", id: 8, name: null } }).lines[0]).toContain("gave it to whoever leads mission #8.");

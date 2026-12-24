@@ -1809,9 +1809,8 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
         delegate: true,
         untilUnix: 1900000000,
         parentGrantId: 5,
-        returnOnly: true,
       }),
-    ).toBe("@unitgrant/issue #412=#88 maintain_refit delegate until=1900000000 parent=5 return-only");
+    ).toBe("@unitgrant/issue #412=#88 maintain_refit delegate until=1900000000 parent=5");
     expect(formatUnitGrantRevokeCommand("#19")).toBe("@unitgrant/revoke 19");
   });
 

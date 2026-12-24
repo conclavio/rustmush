@@ -4991,8 +4991,7 @@ namespace TacSim.UI
             string capability,
             bool delegateFlag = false,
             long untilUnix = 0L,
-            string parentGrantId = null,
-            bool returnOnly = false)
+            string parentGrantId = null)
         {
             string unit = NormalizePositiveNumericId(unitId);
             string grantee = NormalizePositiveNumericId(granteeCharId);
@@ -5004,7 +5003,6 @@ namespace TacSim.UI
             if (untilUnix > 0L) parts.Add($"until={untilUnix.ToString(CultureInfo.InvariantCulture)}");
             string parent = NormalizePositiveNumericId(parentGrantId);
             if (!string.IsNullOrEmpty(parent)) parts.Add($"parent={parent}");
-            if (returnOnly) parts.Add("return-only");
             return string.Join(" ", parts);
         }
 

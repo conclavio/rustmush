@@ -4174,7 +4174,6 @@ export function formatUnitGrantIssueCommand(
     delegate?: boolean;
     untilUnix?: number | null;
     parentGrantId?: string | number | null;
-    returnOnly?: boolean;
   },
 ): string | null {
   const unit = normalizeNumericIdToken(unitId);
@@ -4188,7 +4187,6 @@ export function formatUnitGrantIssueCommand(
   }
   const parent = normalizeNumericIdToken(opts?.parentGrantId);
   if (parent) parts.push(`parent=${parent}`);
-  if (opts?.returnOnly) parts.push("return-only");
   return parts.join(" ");
 }
 

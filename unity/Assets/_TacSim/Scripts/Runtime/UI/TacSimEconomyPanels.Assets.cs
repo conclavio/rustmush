@@ -23,7 +23,6 @@ namespace TacSim.UI
         private InputField _loanForInput;
         private InputField _lendToInput;
         private Button _lendOnBtn;
-        private Button _lendReturnBtn;
         private Button _checkAccessBtn;
         private TacSimChoiceList _lendUnit;
         private TacSimChoiceList _lendUse;
@@ -43,7 +42,6 @@ namespace TacSim.UI
         internal InputField LoanToInput => _loanToInput;
         internal InputField LoanForInput => _loanForInput;
         internal InputField LendToInput => _lendToInput;
-        internal Button LendReturnButton => _lendReturnBtn;
         internal Button CheckAccessButton => _checkAccessBtn;
         internal string AssetsShown => _assetRows.Shown;
         internal string GrantsShown => $"{_lendRows.Shown}\n{_grantRows.Shown}";
@@ -70,11 +68,6 @@ namespace TacSim.UI
                 _lend.Delegate = !_lend.Delegate;
                 DrawLend();
             });
-            _lendReturnBtn = CreateButton(lend, string.Empty, new Color(0.20f, 0.32f, 0.44f), () =>
-            {
-                _lend.ReturnOnly = !_lend.ReturnOnly;
-                DrawLend();
-            });
 
             var check = CreateRow(_assetsPanel.transform, "CheckAccessRow", -100f, -70f);
             _checkUnit = NewChoiceList(check, "CheckUnitChoices", DrawCheck);
@@ -89,6 +82,7 @@ namespace TacSim.UI
 
             var rows = NewDeskScroll(_assetsPanel.transform, "AssetRowsScroll", -104f);
             _assetRows = NewDeskRows(NewDeskSection(rows, "Assets", "Assets"), SendAssetAct, () => _titlesFeed.View("assets"));
+            _assetRows.OnePressWaits = true;
             _lendRows = NewDeskRows(NewDeskSection(rows, "Lend", "Unit Grants"), SendGrantAct, () => _grantsFeed.View("unit_grants"));
             _grantRows = NewDeskRows(NewDeskSection(rows, "UnitGrants", null), SendGrantAct, () => _grantsFeed.View("unit_grants"));
             _loanToInput.onValueChanged.AddListener(_ => DrawAssets());
@@ -114,9 +108,6 @@ namespace TacSim.UI
 
         private void SendAssetAct(string command)
         {
-            var view = _titlesFeed.View("assets");
-            // One press sends it once, and not again before the list says what came of it.
-            if (view.Old && view.Trouble == null) return;
             SendInTurn(command);
             _titlesFeed.Refresh();
             _vaultsFeed.Refresh();
@@ -174,8 +165,6 @@ namespace TacSim.UI
             _lend.Use = _lendUse.Value;
             _lend.Who = _lendToInput.text;
             _lendOnBtn.GetComponentInChildren<Text>(true).text = $"May lend it on: {(_lend.Delegate ? "yes" : "no")}";
-            _lendReturnBtn.GetComponentInChildren<Text>(true).text = $"May bring it back after the end: {(_lend.ReturnOnly ? "yes" : "no")}";
-            _lendReturnBtn.gameObject.SetActive(TacSimAssets.TakesReturnOnly(view.Data, _lend.Unit));
             _lendRows.Draw(view.Data == null ? new List<TacSimActCard>() : new List<TacSimActCard> { TacSimAssets.LendCard(view.Data, view.Frame, _lend) }, TacSimAssets.GrantsNote);
         }
 
@@ -193,7 +182,6 @@ namespace TacSim.UI
             _grantLandsAt = float.MaxValue;
             _assetsMoved = false;
             _lend.Delegate = false;
-            _lend.ReturnOnly = false;
             foreach (var input in new[] { _loanToInput, _loanForInput, _lendToInput }) input.text = string.Empty;
             foreach (var list in new[] { _lendUnit, _lendUse, _checkUnit, _checkUse }) list.Choose(string.Empty);
             _assetsPanel.SetActive(false);

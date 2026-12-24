@@ -17,7 +17,6 @@
     lendUses,
     NO_ASSETS,
     NO_GRANTS,
-    takesReturnOnly,
     type LendForm,
     type LoanDraft,
   } from "$lib/tacsim/assets";
@@ -84,7 +83,7 @@
 
   let drafts = $state<Record<string, LoanDraft>>({});
   const draftOf = (id: string): LoanDraft => drafts[id] ?? { who: "", purpose: "" };
-  let lend = $state<LendForm>({ unit: "", use: "", who: "", delegate: false, returnOnly: false });
+  let lend = $state<LendForm>({ unit: "", use: "", who: "", delegate: false });
   let check = $state({ unit: "", use: "" });
   const units = $derived(checkUnits(assets, hulls, grants));
   /** What is chosen, while the list still has it. */
@@ -125,9 +124,6 @@
         <ChoiceBox label="use to lend it for" choices={uses} value={chosen(uses, lend.use)} choose={(use) => (lend.use = use)} />
         <input type="text" class="mini-input" aria-label="person who gets it" placeholder="Person #" bind:value={lend.who} />
         <label class="muted"><input type="checkbox" bind:checked={lend.delegate} /> May lend it on</label>
-        {#if takesReturnOnly(section, unit)}
-          <label class="muted"><input type="checkbox" bind:checked={lend.returnOnly} /> May bring it back after the end</label>
-        {/if}
       </div>
       <TacsimDeskCards cards={[lendCard(section, frame, { ...lend, unit })]} {twice} sent={sent.grants} send={sendGrant} />
       <TacsimDeskCards cards={grantCards(section, frame)} list={section} empty={NO_GRANTS} {twice} sent={sent.grants} send={sendGrant} />

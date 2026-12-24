@@ -127,6 +127,20 @@ namespace TacSim.Tests
         }
 
         [Test]
+        public void AConfirmedActGoesOutAlsoWhenTheListBecameOldMeanwhile()
+        {
+            OpenAssets();
+            Desk.AssetButtons("UNASSIGN")[0].onClick.Invoke();
+            _server.Change($"{Finance}/assets");
+            // One press waits for the list.
+            Desk.AssetButtons($"PUT INTO {Named(Asset["deposit_into"][0])}")[0].onClick.Invoke();
+            CollectionAssert.IsEmpty(_sent);
+            Desk.AssetButtons("CONFIRM UNASSIGN")[0].onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { $"@asset/unassign {Asset.Str("object_id")}" }, _sent);
+            Assert.AreEqual(1, Desk.AssetButtons("SENT").Count);
+        }
+
+        [Test]
         public void WhatTheServerRefusesIsOff_WithItsReason()
         {
             OpenAssets(() => Set(Asset, @"{""can_assign"":false,""assign_blocked_text"":""Not yours to lend."",""can_deposit"":false,""deposit_into"":[],""deposit_blocked_text"":""Not at hand.""}"));
@@ -227,8 +241,6 @@ namespace TacSim.Tests
             Desk.LendUse.Choose(OperateCrew);
             StringAssert.Contains("LEND: Give the number of the person who gets it.", Desk.GrantsShown);
             Desk.LendToInput.text = "#833";
-            // The grant of the rig does not say return-only, so a loan of it cannot either.
-            Assert.IsFalse(Desk.LendReturnButton.gameObject.activeSelf);
             Desk.LendButtons("LEND")[0].onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
             StringAssert.Contains($"lends {Thing(LoanOffer, "unit")} to #833 for Operate Crew, until you revoke it or grant #{LoanOffer.Long("parent_id")} ends in ", Desk.GrantsShown);
@@ -248,19 +260,17 @@ namespace TacSim.Tests
         [Test]
         public void WhatIsThePlayersOwnIsLentWithoutAParent_AndAGrantPassesOnOnlyWhatItSays()
         {
-            var form = new TacSimLendForm { Unit = "#5", Use = "unit.deploy", Who = "88", Delegate = true, ReturnOnly = true };
+            var form = new TacSimLendForm { Unit = "#5", Use = "unit.deploy", Who = "88", Delegate = true };
             var mine = JsonNode.Parse(@"{""rows"":[],""can_lend"":{""rows"":[{""unit_id"":""#5"",""unit_name"":""Lark"",""capabilities"":[""unit.deploy""],""parent_id"":null}]}}");
             TacSimAct Act(JsonNode grants) => TacSimAssets.LendCard(grants, JsonNode.NewObject(), form).Acts.Single();
-            Assert.AreEqual(("@unitgrant/issue #5=#88 deploy delegate return-only", "lends Lark (#5) to #88 for Deploy Unit, until you revoke it, and they may lend it on"),
+            Assert.AreEqual(("@unitgrant/issue #5=#88 deploy delegate", "lends Lark (#5) to #88 for Deploy Unit, until you revoke it, and they may lend it on"),
                 (Act(mine).Command, Act(mine).Names));
             var rented = Sample("port_fleet_grants.json")["unit_grants"];
             var offer = rented["can_lend"]["rows"][0];
             form.Unit = $"{offer.Str("unit_id")} {offer.Long("parent_id")}";
             Assert.AreEqual("Choose what for.", Act(rented).Reason);
             form.Use = OperateCrew;
-            StringAssert.DoesNotContain("return-only", Act(rented).Command);
-            Set(rented["rows"].AsArray().First(row => row.Long("grant_id") == offer.Long("parent_id")), @"{""is_return_only"":true}");
-            StringAssert.EndsWith(" return-only", Act(rented).Command);
+            StringAssert.EndsWith($" parent={offer.Long("parent_id")}", Act(rented).Command);
             var unsaid = JsonNode.Parse(@"{""can_lend"":{""rows"":[{""unit_id"":""#5"",""unit_name"":""Lark"",""capabilities"":[""unit.operate_crew""]}]}}");
             form.Unit = "#5 unknown";
             Assert.AreEqual("The server did not say all of its terms.", Act(unsaid).Reason);
@@ -337,7 +347,8 @@ namespace TacSim.Tests
                 Set(row, values);
                 return Text(row);
             }
-            StringAssert.EndsWith("It has ended, and allows nothing any more.\nThe unit may be brought back after it has ended.", Changed(@"{""is_expired"":true,""is_return_only"":true}"));
+            // Nothing in the game acts on return-only yet, so no row promises it.
+            StringAssert.EndsWith("It has ended, and allows nothing any more.", Changed(@"{""is_expired"":true,""is_return_only"":true}"));
             StringAssert.EndsWith("It has no end of its own.", Changed(@"{""until_utc"":null}"));
             StringAssert.Contains(": transfer abandon title — ", Changed(@"{""capability"":""unit.transfer_abandon_title""}"));
             StringAssert.Contains("gave it to whoever leads mission #8.", Changed(@"{""given_to"":{""kind"":""mission_leader"",""id"":8,""name"":null}}"));
@@ -378,8 +389,8 @@ namespace TacSim.Tests
             Assert.AreEqual("@unitgrant/check #412=operate_crew", TacSimEconomyParsers.FormatUnitGrantCheckCommand("412", OperateCrew));
             // Nothing in the game reads this right.
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.FormatUnitGrantCheckCommand("412", "unit.transfer_abandon_title"));
-            Assert.AreEqual("@unitgrant/issue #412=#88 maintain_refit delegate until=1900000000 parent=5 return-only",
-                TacSimEconomyParsers.FormatUnitGrantIssueCommand("#412", "#88", "maintain_refit", true, 1900000000L, "5", true));
+            Assert.AreEqual("@unitgrant/issue #412=#88 maintain_refit delegate until=1900000000 parent=5",
+                TacSimEconomyParsers.FormatUnitGrantIssueCommand("#412", "#88", "maintain_refit", true, 1900000000L, "5"));
             Assert.AreEqual("@unitgrant/revoke 19", TacSimEconomyParsers.FormatUnitGrantRevokeCommand("#19"));
         }
     }
