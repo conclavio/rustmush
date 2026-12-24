@@ -3047,12 +3047,12 @@ fn settle(ctx: &mut Ctx<'_>, c: &mut WorksContract) -> bool {
 ///
 /// The ledger does not read, or is another contract's (B-552). Taken for 0, a move that landed
 /// would be reported as never made, and the next one would settle without moving anything.
-pub(crate) fn landed(ctx: &Ctx<'_>, contract: u64) -> Result<u32, String> {
+pub(crate) fn landed(ctx: &impl Reads, contract: u64) -> Result<u32, String> {
     let handles = ctx
-        .w
+        .world()
         .module_state::<WorksHandles>()
         .ok_or_else(|| unread(ORDER_DARK, &"no works ledgers"))?;
-    match ctx.action_state(&handles.ledgers, &contract) {
+    match ctx.record(&handles.ledgers, &contract) {
         Ok(None) => Ok(0),
         Ok(Some(ledger)) if ledger.contract == contract => Ok(ledger.acts),
         Ok(Some(_)) => Err(unread(

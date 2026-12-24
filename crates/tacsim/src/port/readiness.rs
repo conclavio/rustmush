@@ -30,6 +30,7 @@ use crate::pack::{PackEntry, RulesPack};
 use crate::port::apply::{room_by_key, room_references};
 use crate::port::def::{PortDef, capital_schedule, room_key};
 use crate::port::map::{PortMap, PortMapState, port_map_key};
+use crate::port_tick::Reads;
 use crate::sky::{Sky, epoch_date};
 use crate::store::TacsimStore;
 
@@ -213,6 +214,16 @@ impl Readiness {
             state,
             text,
         });
+    }
+
+    /// Put `lines` after the last one of the port `entry`.
+    fn after_port(&mut self, entry: &CanonicalId, lines: impl IntoIterator<Item = ReadinessLine>) {
+        let at = self
+            .lines
+            .iter()
+            .rposition(|line| line.port.as_ref() == Some(entry))
+            .map_or(self.lines.len(), |i| i.saturating_add(1));
+        drop(self.lines.splice(at..at, lines));
     }
 }
 
@@ -529,11 +540,65 @@ pub(crate) fn markers_line(held: Option<usize>, max: usize) -> ReadinessLine {
 /// authored order; then (doc 20 cut SM.12b) per site with a yard, its one `Dispatch` line right
 /// after that port's last line. Pools, receipts, mill and dispatch ledgers are typed state,
 /// readable only through a module context, which is why this takes `ctx`;
-/// `@tacsim/port status` and `+coop/enrol`'s gate both call it.
+/// `@tacsim/port status` prints it. `+coop/enrol`'s gate asks [`desk_readiness`].
 #[must_use]
 pub fn readiness_in(ctx: &mush_core::Ctx<'_>) -> Readiness {
-    let mut report = readiness(ctx.w);
+    let mut report = desk_readiness(ctx);
     let w: &World = ctx.w;
+    let Some(store) = w.module_state::<TacsimStore>() else {
+        return report;
+    };
+    let Ok(lane) = CanonicalId::new(LANE_PACK) else {
+        return report;
+    };
+    let (_, ports) = report_ports(store, w);
+    // ---- doc 20 cut SM.12a: the mills, per mill row (reported, never gated) ----
+    for (entry, def) in &ports {
+        let PortMapState::Present(map) = store.port_map(&lane, entry) else {
+            continue;
+        };
+        for vendor in &def.vendors {
+            for mill in &vendor.mill {
+                let (state, text) = crate::port::mill::mill_line(ctx, entry, map, vendor, mill);
+                let line = ReadinessLine {
+                    port: Some(entry.clone()),
+                    binding: Binding::Mill,
+                    state,
+                    text,
+                };
+                report.after_port(entry, [line]);
+            }
+        }
+    }
+    // ---- doc 20 cut SM.12b: per site with a yard, its Dispatch line after its last line ----
+    for (entry, def) in &ports {
+        let Some(site) = def.site.as_ref() else {
+            continue;
+        };
+        let Some(yard) = site.yard.as_deref() else {
+            continue;
+        };
+        let PortMapState::Present(map) = store.port_map(&lane, entry) else {
+            continue;
+        };
+        let (state, text) = crate::port::yard::dispatch_line(ctx, entry, site, yard, map);
+        let line = ReadinessLine {
+            port: Some(entry.clone()),
+            binding: Binding::Dispatch,
+            state,
+            text,
+        };
+        report.after_port(entry, [line]);
+    }
+    report
+}
+
+/// **The lines of [`readiness_in`] that can close `+coop/enrol`**, and those of [`readiness`]: all
+/// but the mills and the dispatchers, which never do
+/// ([`gated`](crate::port::coop::gated)).
+pub(crate) fn desk_readiness(ctx: &impl Reads) -> Readiness {
+    let w = ctx.world();
+    let mut report = readiness(w);
     // ---- market facts, after the treasury ----
     let facts = if mush_economy::has_fact_provider(w, mush_market::NS) {
         ReadinessLine {
@@ -589,42 +654,7 @@ pub fn readiness_in(ctx: &mush_core::Ctx<'_>) -> Readiness {
         let PortMapState::Present(map) = store.port_map(&lane, entry) else {
             continue;
         };
-        let lines = commerce_lines(ctx, entry, def, map);
-        let at = report
-            .lines
-            .iter()
-            .rposition(|line| line.port.as_ref() == Some(entry))
-            .map_or(report.lines.len(), |i| i.saturating_add(1));
-        for (offset, line) in lines.into_iter().enumerate() {
-            report.lines.insert(at.saturating_add(offset), line);
-        }
-    }
-    // ---- doc 20 cut SM.12b: per site with a yard, its Dispatch line after its last line ----
-    for (entry, def) in &ports {
-        let Some(site) = def.site.as_ref() else {
-            continue;
-        };
-        let Some(yard) = site.yard.as_deref() else {
-            continue;
-        };
-        let PortMapState::Present(map) = store.port_map(&lane, entry) else {
-            continue;
-        };
-        let (state, text) = crate::port::yard::dispatch_line(ctx, entry, site, yard, map);
-        let at = report
-            .lines
-            .iter()
-            .rposition(|line| line.port.as_ref() == Some(entry))
-            .map_or(report.lines.len(), |i| i.saturating_add(1));
-        report.lines.insert(
-            at,
-            ReadinessLine {
-                port: Some(entry.clone()),
-                binding: Binding::Dispatch,
-                state,
-                text,
-            },
-        );
+        report.after_port(entry, commerce_lines(ctx, entry, def, map));
     }
     report
 }
@@ -765,12 +795,12 @@ pub(crate) fn refresh_bid_line(
 /// One vendor's stock rows for `good` (or all of them, `None`): `Ok((seeded rows,
 /// rows, receipted quantity))`, or `Err` when a receipt or a lot cannot be read.
 fn seeded_rows(
-    ctx: &mush_core::Ctx<'_>,
+    ctx: &impl Reads,
     row: &crate::port::map::VendorRow,
     good: Option<&CanonicalId>,
 ) -> Result<(usize, usize, u64), ()> {
     let handles = ctx
-        .w
+        .world()
         .module_state::<crate::port::families::PortHandles>()
         .ok_or(())?;
     let inventory = handles.inventory.as_ref().ok_or(())?;
@@ -796,7 +826,7 @@ fn seeded_rows(
             continue;
         }
         let standing = ctx
-            .action_state(&inventory.lots, &mush_inventory::record::LotId(receipt.lot))
+            .record(&inventory.lots, &mush_inventory::record::LotId(receipt.lot))
             .map_err(|_| ())?;
         if standing.is_none() {
             seeded = seeded.saturating_add(1);
@@ -805,8 +835,7 @@ fn seeded_rows(
     Ok((seeded, rows, total))
 }
 
-/// **One port's IC8 lines** (cut IC8): the `Pools`, `Listings` and `Bids` lines, and (doc 20
-/// cut SM.12a) the `Mill` lines after them.
+/// **One port's IC8 lines** (cut IC8): the `Pools`, `Listings` and `Bids` lines.
 ///
 /// Doc 20 cut SM.12a (12a-M4, D11, D15, D21): a `Listings` line nets the units the vendor's
 /// mills made and the ask does not yet carry (`crate::port::mill::unlisted`) out of the pool
@@ -816,12 +845,12 @@ fn seeded_rows(
 /// line fails closed as an unreadable storefront's does.
 #[allow(clippy::too_many_lines)]
 fn commerce_lines(
-    ctx: &mush_core::Ctx<'_>,
+    ctx: &impl Reads,
     entry: &CanonicalId,
     def: &PortDef,
     map: &PortMap,
 ) -> Vec<ReadinessLine> {
-    let w: &World = ctx.w;
+    let w = ctx.world();
     let port = Some(entry.clone());
     let mut out: Vec<ReadinessLine> = Vec::new();
     let mut push = |binding: Binding, state: LineState, text: String| {
@@ -939,7 +968,7 @@ fn commerce_lines(
                 continue;
             };
             let endpoint = mush_inventory::record::EndpointRef(mush_economy::VaultId(row.vault));
-            let Ok(pool) = crate::port_tick::read_pool(ctx, endpoint, good) else {
+            let Ok(pool) = ctx.pool(endpoint, good) else {
                 push(
                     Binding::Listings,
                     LineState::Flagged,
@@ -1199,13 +1228,6 @@ fn commerce_lines(
                     format!("{head}: listing #{listing} lapsed; it waits for the next apply."),
                 ),
             }
-        }
-    }
-    // ---- doc 20 cut SM.12a: the mills, per mill row (reported, never gated) ----
-    for vendor in &def.vendors {
-        for mill in &vendor.mill {
-            let (state, text) = crate::port::mill::mill_line(ctx, entry, map, vendor, mill);
-            push(Binding::Mill, state, text);
         }
     }
     out

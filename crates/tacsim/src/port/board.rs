@@ -35,7 +35,7 @@ use crate::port::def::{BidDef, PortDef};
 use crate::port::families::{PortHandles, StockIssueId};
 use crate::port::map::{PortMap, VendorRow};
 use crate::port::readiness::report_ports;
-use crate::port::stock::{ask_reading, receipt_in};
+use crate::port::stock::{ask_reading, receipt_at};
 use crate::port_tick::read_pool_in;
 use crate::store::TacsimStore;
 
@@ -201,7 +201,7 @@ fn rows_seeded(
     let mut total: u64 = 0;
     for stock in row.stock.iter().filter(|s| &s.good == good) {
         let id = StockIssueId::parse(&stock.id)?;
-        match receipt_in(hook, &handles.families.port_stock, &id).ok()? {
+        match receipt_at(hook, &handles.families.port_stock, &id).ok()? {
             None => seeded = false,
             Some(receipt) => {
                 total = total.saturating_add(receipt.qty);

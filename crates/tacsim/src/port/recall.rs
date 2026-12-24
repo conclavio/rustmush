@@ -51,7 +51,7 @@ use crate::port::families::TicketId;
 use crate::port::orders::{OrderState, OrdersState, PlanState, What, orders_state};
 use crate::port::ship::{Berth, berth_of, gallery_line, hull_view, put_ashore};
 use crate::port::voyage::{VoyageState, ticket_at};
-use crate::port_tick::{PortTickState, Step};
+use crate::port_tick::{PortTickState, Reads, Step};
 use crate::store::{TacsimStore, put_enrolment, put_orders};
 
 /// The staff verb (doc 18 §4.1, 18a §4).
@@ -223,8 +223,8 @@ fn hold_of(e: &Enrolment) -> EndpointRef {
 /// **The read-only checks, in this order** (none writes): the berth at the
 /// programme port, nothing in flight, an empty cargo pool, the economy, and —
 /// since doc 20 cut SM.3a, last (check 7) — an empty vehicle bay.
-pub(crate) fn recall_block(ctx: &Ctx<'_>, e: &Enrolment) -> Option<(RecallBlock, String)> {
-    let w: &World = ctx.w;
+pub(crate) fn recall_block(ctx: &impl Reads, e: &Enrolment) -> Option<(RecallBlock, String)> {
+    let w = ctx.world();
     let economy_block = || {
         tracing::error!(
             hull = e.hull.0,
@@ -700,6 +700,26 @@ pub(crate) fn mining_hull_of(w: &World, actor: ObjId) -> Result<ObjId, String> {
     }
 }
 
+/// **The checks of `+coop/release`, in order**, which write nothing. `Err` carries the refusal.
+fn plan_release(ctx: &impl Reads, actor: ObjId) -> Result<Enrolment, String> {
+    let w = ctx.world();
+    let e = chartered_of(w, actor)?;
+    if let Some((_, line)) = recall_block(ctx, &e) {
+        return Err(line);
+    }
+    let Some(port) = programme_port(w) else {
+        return Err(crate::port::coop::NOT_OPEN_HERE.to_owned());
+    };
+    let (office, office_name, port_label) = office_of(w, &port);
+    let here = w.get(actor).and_then(|o| o.location);
+    if office.is_none() || here != office {
+        return Err(RELEASE_WHERE
+            .replace("{office}", &office_name)
+            .replace("{port}", &port_label));
+    }
+    Ok(e)
+}
+
 /// **`+coop/release`** (doc 18 §4.1): the pilot's voluntary recall, under the same
 /// rule as dormancy (L16); the stake is untouched (no post anywhere in the recall).
 ///
@@ -710,22 +730,7 @@ pub(crate) fn release_cmd(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if !ctx.args.raw().trim().is_empty() {
         return Err(CmdError::msg(RELEASE_USAGE));
     }
-    let e = chartered(ctx).map_err(CmdError::msg)?;
-    if let Some((_, line)) = recall_block(ctx, &e) {
-        return Err(CmdError::msg(line));
-    }
-    let Some(port) = programme_port(ctx.w) else {
-        return Err(CmdError::msg(crate::port::coop::NOT_OPEN_HERE));
-    };
-    let (office, office_name, port_label) = office_of(ctx.w, &port);
-    let here = ctx.w.get(ctx.actor).and_then(|o| o.location);
-    if office.is_none() || here != office {
-        return Err(CmdError::msg(
-            RELEASE_WHERE
-                .replace("{office}", &office_name)
-                .replace("{port}", &port_label),
-        ));
-    }
+    let e = plan_release(ctx, ctx.actor).map_err(CmdError::msg)?;
     let done = recall(ctx, &e, RecallCause::Released).map_err(|(_, line)| CmdError::msg(line))?;
     if done.lease_retrying {
         say(ctx, RELEASE_RETRYING.replace("{mark}", &e.mark));

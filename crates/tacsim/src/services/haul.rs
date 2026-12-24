@@ -1214,9 +1214,9 @@ fn submit(ctx: &mut Ctx<'_>, job: &mut HaulJob) -> bool {
 }
 
 /// The last leg job `contract` landed.
-fn landed(ctx: &Ctx<'_>, contract: u64) -> Option<HaulLedger> {
-    let handles = ctx.w.module_state::<HaulHandles>()?;
-    match ctx.action_state(&handles.ledgers, &contract) {
+fn landed(ctx: &impl Reads, contract: u64) -> Option<HaulLedger> {
+    let handles = ctx.world().module_state::<HaulHandles>()?;
+    match ctx.record(&handles.ledgers, &contract) {
         Ok(Some(ledger)) if ledger.contract == contract => Some(ledger.clone()),
         _ => None,
     }
@@ -1626,9 +1626,9 @@ fn return_vault(job: &HaulJob) -> Option<u64> {
 /// (open, or closed and not yet pruned) whose load left that vault, or whose delivery or return
 /// landed in it, by the job's ledger and never by its stage, so a leg counts from the fire after
 /// it commits. A haul out of and back into the same vault counts on both sides.
-pub(crate) fn unsquared(ctx: &Ctx<'_>, vault: u64, good: &CanonicalId) -> Unsquared {
+pub(crate) fn unsquared(ctx: &impl Reads, vault: u64, good: &CanonicalId) -> Unsquared {
     let mut found = Unsquared::default();
-    let Some(book) = super::book(ctx.w) else {
+    let Some(book) = super::book(ctx.world()) else {
         return found;
     };
     for job in book.hauls.values().filter_map(Held::present) {
