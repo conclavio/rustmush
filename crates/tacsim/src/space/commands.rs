@@ -7421,6 +7421,30 @@ pub(super) fn tow_masses(w: &World, hull: ObjId, derelict: ObjId) -> Result<(u32
     Ok((tug_dry_mass_t, derelict_dry_mass_t))
 }
 
+/// Whether `token` names `derelict`, which `hull` has in her collar: by the word `derelict`, by her
+/// number, or by her id among the contacts of the bubble, which the clients send.
+fn names_derelict(w: &World, hull: ObjId, derelict: ObjId, token: &str) -> bool {
+    let number = token
+        .strip_prefix('#')
+        .or_else(|| token.strip_prefix("ship."))
+        .and_then(|s| s.parse::<u32>().ok())
+        .map(ObjId);
+    token.eq_ignore_ascii_case("derelict")
+        || number == Some(derelict)
+        || w.module_state::<SpaceBubbleBook>()
+            .and_then(|book| book.active_for_hull(hull))
+            .is_some_and(|active| {
+                let mut ids = active.bubble.ships.keys();
+                ids.any(|id| {
+                    id.eq_ignore_ascii_case(token)
+                        && active
+                            .hull_for_ship_id(id)
+                            .unwrap_or(active.interdictor_hull)
+                            == derelict
+                })
+            })
+}
+
 fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let (hull, _) = require_aboard_and_seat(ctx, &["movement"])?;
     let raw = ctx.args.raw().trim().to_owned();
@@ -7461,17 +7485,10 @@ fn helm_tow(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
     let clamped_derelict = derelict_to_tow(ctx.w, hull)?;
 
-    if !raw.is_empty()
-        && let Some(parsed_id) = raw
-            .strip_prefix('#')
-            .or_else(|| raw.strip_prefix("ship."))
-            .and_then(|s| s.parse::<u32>().ok())
-            .map(ObjId)
-        && parsed_id != clamped_derelict
-    {
+    if !raw.is_empty() && !names_derelict(ctx.w, hull, clamped_derelict, &raw) {
         return Err(CmdError::msg(format!(
-            "Ship is hard-docked to derelict #{}, not #{}.",
-            clamped_derelict.0, parsed_id.0
+            "Ship is hard-docked to derelict #{}, and the tow line takes no other.",
+            clamped_derelict.0
         )));
     }
 

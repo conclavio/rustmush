@@ -383,7 +383,23 @@ fn cl8d_the_rows_of_a_salvage_are_the_answers_of_their_commands() {
     let line = hold(&mut rig, pilot_b, "+helm/dock derelict").expect("she is taken");
     assert!(line.contains("by another ship"), "{line}");
     assert!(!list(&mut rig, pilot_b).contains("+helm/tow release"));
-    assert_eq!(hold(&mut rig, pilot_a, "+helm/tow"), None);
+    // The line takes the one in the collar, by the id that the clients send, and no other.
+    let clamped = frame_of(&mut rig, pilot_a)["clamp"].clone();
+    let contact = clamped["contact_id"].as_str().expect("she is in sight");
+    let refused = ["#1", "corvette", "nobody"].map(|other| {
+        let line = format!("+helm/tow {other}");
+        run(&mut rig.tw, pilot_a, &line)
+    });
+    for line in &refused {
+        assert!(line.contains("the tow line takes no other"), "{line}");
+        assert_eq!(line, &refused[0], "nothing is told of another");
+    }
+    assert!(list(&mut rig, pilot_a).contains("+helm/tow"));
+    let events = rig.tw.run(pilot_a, &format!("+helm/tow {contact}"));
+    let towed = said(&rig.tw, &events, pilot_a);
+    assert!(!towed.contains("takes no other"), "{towed}");
+    let submits = drain_space_and_industry(&mut rig.tw);
+    land_quietly(&mut rig, &submits);
     let towing = list(&mut rig, pilot_a);
     assert_eq!(towing.matches("+helm/tow").count(), 1, "{towing}");
     assert_eq!(hold(&mut rig, pilot_a, "+helm/tow release"), None);
