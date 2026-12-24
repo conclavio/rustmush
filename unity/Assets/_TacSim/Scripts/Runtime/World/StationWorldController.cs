@@ -111,6 +111,7 @@ namespace TacSim.World
         private Transform _dockedShipVisual;
         private readonly List<(Transform tr, float baseY)> _berthDrones = new List<(Transform, float)>();
         private readonly List<ExteriorPortShuttle> _exteriorTraffic = new List<ExteriorPortShuttle>();
+        private readonly List<Transform> _viewPlanets = new List<Transform>();
         private readonly List<TextMeshPro> _cradleHullSigns = new List<TextMeshPro>();
         private readonly List<GameObject> _cradleHullObjects = new List<GameObject>();
         private WorldInteractable _airlockBoardInteractable;
@@ -571,6 +572,7 @@ namespace TacSim.World
             _spawnedActorsRoomEntry = null;
             _berthDrones.Clear();
             _exteriorTraffic.Clear();
+            _viewPlanets.Clear();
             _roomCounters.Clear();
             _builtHorizontalDoors.Clear();
             _builtVerticalDoors.Clear();
@@ -713,50 +715,26 @@ namespace TacSim.World
             CreateBox(root, "CeilingRim_N", AtlasToUnity(center2d.x, rimMid, room.MaxY - 0.3f), rimSize, trimMat, false);
             CreateBox(root, "CeilingRim_S", AtlasToUnity(center2d.x, rimMid, room.MinY + 0.3f), rimSize, trimMat, false);
 
-            // Berth Gallery in any port has panoramic framed armourglass overlooking floodlit cradles & the dark!
+            // The berth gallery of any port has one window along its whole south wall. Every other room has those of its pack.
             bool isBerthGallery = room.EntryId.IndexOf("berth_gallery", StringComparison.OrdinalIgnoreCase) >= 0;
+            var viewWindows = WindowsOf(room, wallTop);
+            var windows = new List<RoomWindow>(viewWindows);
             if (isBerthGallery)
+                windows.Add(new RoomWindow(alongX: true, room.MinY, inward: 1f, room.MinX, room.MaxX, bottom: 0.55f, top: wallTop));
+            for (int i = 0; i < windows.Count; i++)
+                BuildWindow(root, windows[i], elev, wallTop, trimMat,
+                    GetWallMaterialForSpan(room.EntryId, wallTint, windows[i].To - windows[i].From, 0.6f, isStickneyOrRock));
+            for (int i = 0; i < viewWindows.Count; i++)
             {
-                Material glassMat = UrpMaterialFactory.GetArmourglass("BerthGlass", new Color(0.32f, 0.68f, 0.90f, 0.11f));
-                Material sillMat = GetWallMaterialForSpan(room.EntryId, wallTint, size2d.x, 0.6f, isStickneyOrRock);
-
-                // Knee-high bulkhead sill + framed clear armourglass + vertical steel mullions every 8 m
-                float sillH = 0.55f;
-                CreateBox(root, "ViewportSill", AtlasToUnity(center2d.x, elev + sillH * 0.5f, room.MinY), new Vector3(size2d.x, sillH, 0.34f), sillMat, true);
-                CreateBox(root, "Armourglass_Viewport", AtlasToUnity(center2d.x, elev + sillH + (height - sillH) * 0.5f, room.MinY), new Vector3(size2d.x, height - sillH, 0.08f), glassMat, true);
-
-                float safeSpanX = (float.IsNaN(size2d.x) || float.IsInfinity(size2d.x)) ? 8.0f : Mathf.Clamp(size2d.x, 1.0f, TacSimContentLoader.MaxRoomSpanMeters);
-                int mullionCount = Mathf.Clamp(Mathf.RoundToInt(safeSpanX / 8.0f), 2, MaxViewportMullions);
-                for (int m = 0; m <= mullionCount; m++)
-                {
-                    float mx = Mathf.Lerp(room.MinX + 0.15f, room.MaxX - 0.15f, m / (float)mullionCount);
-                    CreateBox(root, $"ViewportMullion_{m}", AtlasToUnity(mx, elev + height * 0.5f, room.MinY), new Vector3(0.24f, height, 0.28f), trimMat, false);
-                }
-
-                // Grounded brushed-steel observation guardrail with stanchion posts + flush muted deck safety strip (no floating yellow bar!)
-                Material railSteel = UrpMaterialFactory.GetOpaque("ObservationHandrail", new Color(0.26f, 0.30f, 0.35f), 0.48f, 0.72f);
-                Material safetyLineMat = UrpMaterialFactory.GetOpaque("DeckSafetyLine", new Color(0.48f, 0.36f, 0.14f), 0.18f, 0.12f);
-                float railSpanX = Mathf.Clamp(safeSpanX - 4f, 2f, TacSimContentLoader.MaxRoomSpanMeters);
-                float railAtlasY = room.MinY + 0.92f;
-                CreateBox(root, "ViewingHandrail", AtlasToUnity(center2d.x, elev + 0.96f, railAtlasY), new Vector3(railSpanX, 0.055f, 0.065f), railSteel, false);
-                CreateBox(root, "ViewingKneeRail", AtlasToUnity(center2d.x, elev + 0.52f, railAtlasY), new Vector3(railSpanX, 0.030f, 0.030f), railSteel, false);
-                CreateBox(root, "DeckSafetyInlay", AtlasToUnity(center2d.x, elev + 0.004f, railAtlasY + 0.22f), new Vector3(railSpanX, 0.006f, 0.065f), safetyLineMat, false);
-
-                int stanchions = Mathf.Clamp(Mathf.RoundToInt(railSpanX / 6.0f), 2, MaxViewingStanchions);
-                for (int st = 0; st <= stanchions; st++)
-                {
-                    float sx = Mathf.Lerp(center2d.x - railSpanX * 0.5f, center2d.x + railSpanX * 0.5f, st / (float)stanchions);
-                    CreateBox(root, $"ViewingStanchion_{st}", AtlasToUnity(sx, elev + 0.48f, railAtlasY), new Vector3(0.055f, 0.96f, 0.055f), railSteel, false);
-                }
-            }
-            else
-            {
-                BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, hDoors);
+                // One view behind each wall that has a window.
+                if (!viewWindows.GetRange(0, i).Exists(w => w.SharesWallWith(viewWindows[i])))
+                    BuildWindowView(root, viewWindows.FindAll(w => w.SharesWallWith(viewWindows[i])), elev);
             }
 
-            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, hDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, vDoors);
-            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, vDoors);
+            BuildHorizontalWallIfCanonical(root, room, room.MinY, isSouthOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, hDoors, windows);
+            BuildHorizontalWallIfCanonical(root, room, room.MaxY, isSouthOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, hDoors, windows);
+            BuildVerticalWallIfCanonical(root, room, room.MinX, isWestOfRoom: true, elev, wallTop, wallTint, isStickneyOrRock, vDoors, windows);
+            BuildVerticalWallIfCanonical(root, room, room.MaxX, isWestOfRoom: false, elev, wallTop, wallTint, isStickneyOrRock, vDoors, windows);
 
             // Overhead matte coffered ceiling when no upper-deck floor slab sits directly above this room
             if (!floorAbove)
@@ -788,7 +766,12 @@ namespace TacSim.World
             Color signCol = room.EntryId == "room.sim_red" ? new Color(1f, 0.42f, 0.38f)
                           : room.EntryId == "room.sim_blue" ? new Color(0.42f, 0.78f, 1f)
                           : new Color(0.65f, 0.88f, 1.0f);
-            CreateWorldSign(root, room.Name.ToUpperInvariant(), AtlasToUnity(center2d.x, elev + 3.55f, room.MaxY - 0.28f), Quaternion.identity, 2.1f, signCol);
+            // The name and the board hang on the north wall, or on the south wall where the north wall is glass.
+            bool northIsGlass = viewWindows.Exists(w => w.AlongX && w.Inward < 0f);
+            float signWallY = northIsGlass ? room.MinY : room.MaxY;
+            float signInward = northIsGlass ? 1f : -1f;
+            Quaternion signRot = northIsGlass ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+            CreateWorldSign(root, room.Name.ToUpperInvariant(), AtlasToUnity(center2d.x, elev + 3.55f, signWallY + signInward * 0.28f), signRot, 2.1f, signCol);
 
             // World-space live status / market board across all ports & Simulator Lobby
             if (isBerthGallery ||
@@ -801,9 +784,9 @@ namespace TacSim.World
                 room.EntryId.IndexOf("harbourmaster", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 room.EntryId == "room.simulator_lobby")
             {
-                float boardX = SelectClearHorizontalWallX(room, room.MaxY, hDoors, room.MinX + 4.2f, halfClearanceM: 2.8f);
-                Vector3 boardPos = AtlasToUnity(boardX, elev + 2.10f, room.MaxY - 0.18f);
-                var boardTmp = CreateDiegeticBoard(root, room, boardPos, Quaternion.identity);
+                float boardX = SelectClearHorizontalWallX(room, signWallY, hDoors, room.MinX + 4.2f, halfClearanceM: 2.8f);
+                Vector3 boardPos = AtlasToUnity(boardX, elev + 2.10f, signWallY + signInward * 0.18f);
+                var boardTmp = CreateDiegeticBoard(root, room, boardPos, signRot);
                 _roomBoards[room.EntryId] = boardTmp;
             }
 
@@ -813,7 +796,13 @@ namespace TacSim.World
             var placedEastYs = new List<float>();
             var placedWestYs = new List<float>();
             int detailIdx = 0;
-            foreach (var det in room.Details)
+            if (viewWindows.Count > 0)
+            {
+                // The details of a room with a view are what can be seen through its windows: a label at the glass for each.
+                foreach (var det in room.Details)
+                    CreateDetailPlaque(root, det.Key, det.Value, GlassSpot(viewWindows, (detailIdx++ + 0.5f) / room.Details.Count, elev), atGlass: true);
+            }
+            else foreach (var det in room.Details)
             {
                 if (detailIdx >= 3) break;
                 float desiredX = Mathf.Lerp(room.MinX + 3.4f, room.MaxX - 3.4f, (detailIdx + 1f) / (Mathf.Min(3, room.Details.Count) + 1f));
@@ -843,7 +832,191 @@ namespace TacSim.World
             }
 
             // Heavy Station Kit & Gllow3D architectural dressing per room role
-            DressRoomInterior(root, room, elev, height, hDoors, vDoors);
+            DressRoomInterior(root, room, elev, height, hDoors, vDoors, northIsGlass);
+        }
+
+        /// <summary>A window in one wall of a room, in atlas metres. Heights are above the deck.</summary>
+        private readonly struct RoomWindow
+        {
+            public readonly bool AlongX; // the wall runs east and west
+            public readonly float Wall;
+            public readonly float Inward; // +1 or -1: the way from the wall into the room
+            public readonly float From;
+            public readonly float To;
+            public readonly float Bottom;
+            public readonly float Top;
+
+            public RoomWindow(bool alongX, float wall, float inward, float from, float to, float bottom, float top)
+            {
+                AlongX = alongX;
+                Wall = wall;
+                Inward = inward;
+                From = from;
+                To = to;
+                Bottom = bottom;
+                Top = top;
+            }
+
+            public bool SharesWallWith(RoomWindow other) => AlongX == other.AlongX && Inward == other.Inward;
+        }
+
+        /// <summary>The windows that the pack puts in the walls of <paramref name="room"/>.</summary>
+        private List<RoomWindow> WindowsOf(AtlasRoomDef room, float wallTop)
+        {
+            var found = new List<RoomWindow>();
+            foreach (var f in Pack.Features)
+            {
+                if (f.FeatureKind != "window" || f.RoomId != room.EntryId) continue;
+                bool alongX = Mathf.Abs(f.PointA.y - f.PointB.y) < 0.25f;
+                if (!alongX && Mathf.Abs(f.PointA.x - f.PointB.x) >= 0.25f) continue;
+                float wall = alongX ? f.PointA.y : f.PointA.x;
+                float low = alongX ? room.MinY : room.MinX;
+                float high = alongX ? room.MaxY : room.MaxX;
+                bool atLow = Mathf.Abs(wall - low) < 0.25f;
+                if (!atLow && !(Mathf.Abs(wall - high) < 0.25f)) continue;
+                float a = alongX ? f.PointA.x : f.PointA.y;
+                float b = alongX ? f.PointB.x : f.PointB.y;
+                float from = Mathf.Max(Mathf.Min(a, b), alongX ? room.MinX : room.MinY);
+                float to = Mathf.Min(Mathf.Max(a, b), alongX ? room.MaxX : room.MaxY);
+                float bottom = Mathf.Max(0f, f.BottomM);
+                float top = Mathf.Min(wallTop, f.BottomM + f.HeightM);
+                if (to - from > 0.5f && top - bottom > 0.5f)
+                    found.Add(new RoomWindow(alongX, atLow ? low : high, atLow ? 1f : -1f, from, to, bottom, top));
+            }
+            return found;
+        }
+
+        /// <summary>A point <paramref name="inM"/> metres into the room from the wall of the window, or outside it if negative.</summary>
+        private Vector3 AtWindow(RoomWindow w, float along, float y, float inM)
+        {
+            float across = w.Wall + w.Inward * inM;
+            return w.AlongX ? AtlasToUnity(along, y, across) : AtlasToUnity(across, y, along);
+        }
+
+        private static Vector3 AlongWindow(RoomWindow w, float length, float height, float depth) =>
+            w.AlongX ? new Vector3(length, height, depth) : new Vector3(depth, height, length);
+
+        /// <summary>The place at the glass that lies at <paramref name="u"/> (0 to 1) of the length of all the windows together.</summary>
+        private Vector3 GlassSpot(List<RoomWindow> windows, float u, float elev)
+        {
+            float left = 0f;
+            for (int i = 0; i < windows.Count; i++) left += (windows[i].To - windows[i].From) * u;
+            for (int i = 0; i < windows.Count - 1; i++)
+            {
+                float length = windows[i].To - windows[i].From;
+                if (left <= length) return AtWindow(windows[i], windows[i].From + left, elev, 0.45f);
+                left -= length;
+            }
+            var last = windows[windows.Count - 1];
+            return AtWindow(last, last.From + left, elev, 0.45f);
+        }
+
+        /// <summary>Framed armourglass with its sill, lintel, mullions every 8 m and the guardrail inside.</summary>
+        private void BuildWindow(Transform root, RoomWindow w, float elev, float height, Material trimMat, Material wallMat)
+        {
+            Material glassMat = UrpMaterialFactory.GetArmourglass("BerthGlass", new Color(0.32f, 0.68f, 0.90f, 0.11f));
+            float mid = (w.From + w.To) * 0.5f;
+            float span = w.To - w.From;
+            if (w.Bottom > 0.05f)
+                CreateBox(root, "ViewportSill", AtWindow(w, mid, elev + w.Bottom * 0.5f, 0f), AlongWindow(w, span, w.Bottom, 0.34f), wallMat, true);
+            CreateBox(root, "Armourglass_Viewport", AtWindow(w, mid, elev + (w.Bottom + w.Top) * 0.5f, 0f), AlongWindow(w, span, w.Top - w.Bottom, 0.08f), glassMat, true);
+            if (height - w.Top > 0.1f)
+                CreateBox(root, "ViewportLintel", AtWindow(w, mid, elev + (w.Top + height) * 0.5f, 0f), AlongWindow(w, span, height - w.Top, 0.32f), wallMat, true);
+
+            float safeSpan = (float.IsNaN(span) || float.IsInfinity(span)) ? 8.0f : Mathf.Clamp(span, 1.0f, TacSimContentLoader.MaxRoomSpanMeters);
+            int mullionCount = Mathf.Clamp(Mathf.RoundToInt(safeSpan / 8.0f), 2, MaxViewportMullions);
+            for (int m = 0; m <= mullionCount; m++)
+            {
+                float at = Mathf.Lerp(w.From + 0.15f, w.To - 0.15f, m / (float)mullionCount);
+                CreateBox(root, $"ViewportMullion_{m}", AtWindow(w, at, elev + height * 0.5f, 0f), AlongWindow(w, 0.24f, height, 0.28f), trimMat, false);
+            }
+
+            // Grounded brushed-steel observation guardrail with stanchion posts + flush muted deck safety strip (no floating yellow bar!)
+            Material railSteel = UrpMaterialFactory.GetOpaque("ObservationHandrail", new Color(0.26f, 0.30f, 0.35f), 0.48f, 0.72f);
+            Material safetyLineMat = UrpMaterialFactory.GetOpaque("DeckSafetyLine", new Color(0.48f, 0.36f, 0.14f), 0.18f, 0.12f);
+            float railSpan = Mathf.Clamp(safeSpan - 4f, 2f, TacSimContentLoader.MaxRoomSpanMeters);
+            const float railIn = 0.92f;
+            CreateBox(root, "ViewingHandrail", AtWindow(w, mid, elev + 0.96f, railIn), AlongWindow(w, railSpan, 0.055f, 0.065f), railSteel, false);
+            CreateBox(root, "ViewingKneeRail", AtWindow(w, mid, elev + 0.52f, railIn), AlongWindow(w, railSpan, 0.030f, 0.030f), railSteel, false);
+            CreateBox(root, "DeckSafetyInlay", AtWindow(w, mid, elev + 0.004f, railIn + 0.22f), AlongWindow(w, railSpan, 0.006f, 0.065f), safetyLineMat, false);
+
+            int stanchions = Mathf.Clamp(Mathf.RoundToInt(railSpan / 6.0f), 2, MaxViewingStanchions);
+            for (int st = 0; st <= stanchions; st++)
+            {
+                float at = Mathf.Lerp(mid - railSpan * 0.5f, mid + railSpan * 0.5f, st / (float)stanchions);
+                CreateBox(root, $"ViewingStanchion_{st}", AtWindow(w, at, elev + 0.48f, railIn), AlongWindow(w, 0.055f, 0.96f, 0.055f), railSteel, false);
+            }
+        }
+
+        /// <summary>
+        /// What lies outside the windows of one wall: the crater floor, four cradles in two rows, the stars and the planet
+        /// that the bridge shows for this port. The planet fills 42 degrees, as Mars does from Phobos.
+        /// </summary>
+        private void BuildWindowView(Transform root, List<RoomWindow> wall, float elev)
+        {
+            var w = wall[0];
+            float mid = 0f;
+            for (int i = 0; i < wall.Count; i++) mid += (wall[i].From + wall[i].To) * 0.5f / wall.Count;
+            var view = new GameObject("WindowView").transform;
+            view.SetParent(root, false);
+
+            float ground = elev - 7.5f;
+            Material regolith = UrpMaterialFactory.GetOpaque("CraterFloor", new Color(0.17f, 0.15f, 0.13f), 0.05f, 0f);
+            Material lamp = UrpMaterialFactory.GetEmissive("CradleWorkLamp", new Color(1f, 0.86f, 0.62f), new Color(1f, 0.82f, 0.52f) * 2.6f);
+            CreateBox(view, "CraterFloor", AtWindow(w, mid, ground - 0.5f, -61f), AlongWindow(w, 240f, 1f, 120f), regolith, false);
+            for (int i = 0; i < 4; i++)
+            {
+                float outM = i < 2 ? 32f : 66f;
+                float at = mid + (i % 2 == 0 ? -1f : 1f) * outM * 0.55f;
+                Quaternion facing = w.AlongX ? Quaternion.identity : Quaternion.Euler(0f, 90f, 0f);
+                SpawnCradle(view, i, AtWindow(w, at, ground + 4.5f, -outM), facing);
+                CreateBox(view, $"CradleLamp_{i}", AtWindow(w, at, ground + 8f, -outM + 8f), Vector3.one * 0.5f, lamp, false);
+            }
+            BuildStars(view, 3f, (rx, ry, rz) => AtWindow(w, mid + (rx - 0.5f) * 600f, elev - 40f + ry * 230f, -290f - rz * 40f));
+
+            var planet = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            planet.name = "WindowViewPlanet";
+            planet.transform.SetParent(view, false);
+            planet.transform.position = AtWindow(w, mid, elev + 32f, -200f);
+            planet.transform.localScale = Vector3.one * 150f;
+            var col = planet.GetComponent<Collider>();
+            if (col != null)
+            {
+                if (Application.isPlaying) Destroy(col);
+                else DestroyImmediate(col);
+            }
+            var mr = planet.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = ShipInteriorController.VistaBodyMaterial(Catalog, LoadedPackId.ToLowerInvariant(), out _);
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _viewPlanets.Add(planet.transform);
+        }
+
+        /// <summary>65 stars, each at the place that <paramref name="place"/> gives for three random numbers from 0 to 1.</summary>
+        private static void BuildStars(Transform parent, float sizeScale, Func<float, float, float, Vector3> place)
+        {
+            Material starMat = UrpMaterialFactory.GetEmissive("BerthBackdropStar", Color.white, new Color(0.85f, 0.92f, 1.0f) * 2.4f);
+            var starsRoot = new GameObject("ExteriorVacuumStarfield").transform;
+            starsRoot.SetParent(parent, false);
+            var rng = new System.Random(2350);
+            for (int s = 0; s < 65; s++)
+            {
+                Vector3 at = place((float)rng.NextDouble(), (float)rng.NextDouble(), (float)rng.NextDouble());
+                CreateBox(starsRoot, $"Star_{s}", at, Vector3.one * (sizeScale * (0.09f + (float)rng.NextDouble() * 0.14f)), starMat, false);
+            }
+        }
+
+        private void SpawnCradle(Transform parent, int index, Vector3 pos, Quaternion facing)
+        {
+            if (Catalog != null && Catalog.shipyardCradlePrefab != null)
+            {
+                PrefabFittingHelper.SpawnCentered(Catalog.shipyardCradlePrefab, parent, $"ShipyardCradle_{index}", pos, facing, 26f, keepColliders: false);
+                return;
+            }
+            // Open skeletal mooring cradle frame when commercial shipyard prefabs are absent
+            Material cradleMat = UrpMaterialFactory.GetOpaque("CradleTruss", new Color(0.20f, 0.23f, 0.28f), 0.38f, 0.72f);
+            CreateBox(parent, $"CradleKeel_{index}", pos + new Vector3(0f, -4.2f, 0f), new Vector3(1.2f, 0.6f, 22f), cradleMat, false).transform.rotation = facing;
+            CreateBox(parent, $"CradleRibFore_{index}", pos + facing * new Vector3(0f, -1.2f, 7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false).transform.rotation = facing;
+            CreateBox(parent, $"CradleRibAft_{index}", pos + facing * new Vector3(0f, -1.2f, -7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false).transform.rotation = facing;
         }
 
         private bool TryGetUpperStairOpening(AtlasRoomDef room, List<AtlasExitDef> interFloorExits, out float hx0, out float hy0, out float hx1, out float hy1)
@@ -989,7 +1162,8 @@ namespace TacSim.World
             float elev,
             float height,
             List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
-            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors)
+            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors,
+            bool northIsGlass)
         {
             if (Catalog == null) return;
 
@@ -1011,7 +1185,7 @@ namespace TacSim.World
                 float cornerInsetY = Mathf.Min(0.85f, room.Size2D.y * 0.14f);
                 float nwX = room.MinX + cornerInsetX;
                 float nwY = room.MaxY - cornerInsetY;
-                if (IsPointClearOfRoomDoors(room.FloorIndex, nwX, nwY, hDoors, vDoors, 3.4f))
+                if (!northIsGlass && IsPointClearOfRoomDoors(room.FloorIndex, nwX, nwY, hDoors, vDoors, 3.4f))
                 {
                     PrefabFittingHelper.SpawnCentered(Catalog.stationPipeProp, root, "OverheadPipe_NW", AtlasToUnity(nwX, pipeY, nwY), Quaternion.identity, 2.4f, false, scaleUpToTarget: false);
                 }
@@ -1026,8 +1200,8 @@ namespace TacSim.World
                 }
             }
 
-            // 3. Wall power console near NE corner (only if clear of doorways)
-            if (Catalog.stationPowerConsoleProp != null && !room.Restricted)
+            // 3. Wall power console near NE corner (only if clear of doorways and of glass)
+            if (Catalog.stationPowerConsoleProp != null && !room.Restricted && !northIsGlass)
             {
                 float pwx = room.MaxX - 1.4f;
                 float pwy = room.MaxY - 0.7f;
@@ -1172,7 +1346,8 @@ namespace TacSim.World
             float height,
             Color wallTint,
             bool isRockCut,
-            List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors)
+            List<(int floor, float yWall, float centerX, AtlasExitDef exit)> hDoors,
+            List<RoomWindow> windows)
         {
             // Subtract ONLY the exact spans owned by adjacent south neighbors (prevents both double walls AND partial-overlap voids!).
             var neighborCuts = new List<(float start, float end)>();
@@ -1189,6 +1364,11 @@ namespace TacSim.World
                             neighborCuts.Add((ovMin, ovMax));
                     }
                 }
+            }
+
+            foreach (var w in windows)
+            {
+                if (w.AlongX && w.Inward > 0f == isSouthOfRoom) neighborCuts.Add((w.From, w.To));
             }
 
             var ownedSpans = SubtractIntervals(room.MinX, room.MaxX, neighborCuts);
@@ -1259,7 +1439,8 @@ namespace TacSim.World
             float height,
             Color wallTint,
             bool isRockCut,
-            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors)
+            List<(int floor, float xWall, float centerY, AtlasExitDef exit)> vDoors,
+            List<RoomWindow> windows)
         {
             // Subtract ONLY the exact spans owned by adjacent west neighbors.
             var neighborCuts = new List<(float start, float end)>();
@@ -1276,6 +1457,11 @@ namespace TacSim.World
                             neighborCuts.Add((ovMin, ovMax));
                     }
                 }
+            }
+
+            foreach (var w in windows)
+            {
+                if (!w.AlongX && w.Inward > 0f == isWestOfRoom) neighborCuts.Add((w.From, w.To));
             }
 
             var ownedSpans = SubtractIntervals(room.MinY, room.MaxY, neighborCuts);
@@ -2040,20 +2226,10 @@ namespace TacSim.World
             Material darkCradleMat = UrpMaterialFactory.GetOpaque("UnlitSquadronTruss", new Color(0.06f, 0.08f, 0.11f), 0.25f, 0.6f);
             Material hullMat = UrpMaterialFactory.GetOpaque("DrayHullPlate", new Color(0.48f, 0.46f, 0.42f), 0.38f, 0.55f);
             Material beaconRed = UrpMaterialFactory.GetEmissive("BerthNavLight", new Color(0.9f, 0.2f, 0.15f), new Color(1f, 0.25f, 0.18f) * 2.2f);
-            Material starMat = UrpMaterialFactory.GetEmissive("BerthBackdropStar", Color.white, new Color(0.85f, 0.92f, 1.0f) * 2.4f);
 
             // Backdrop starfield pinpoints beyond the cradles so the window clearly opens onto deep space
-            var starsRoot = new GameObject("ExteriorVacuumStarfield").transform;
-            starsRoot.SetParent(berthsRoot, false);
-            var rng = new System.Random(2350);
-            for (int s = 0; s < 65; s++)
-            {
-                float sx = Mathf.Lerp(galleryMinX - 35f, galleryMaxX + 35f, (float)rng.NextDouble());
-                float sy = galleryElev - 6f + (float)rng.NextDouble() * 24f;
-                float sz = galleryMinY - 42f - (float)rng.NextDouble() * 55f;
-                float r = 0.09f + (float)rng.NextDouble() * 0.14f;
-                CreateBox(starsRoot, $"Star_{s}", AtlasToUnity(sx, sy, sz), Vector3.one * r, starMat, false);
-            }
+            BuildStars(berthsRoot, 1f, (rx, ry, rz) => AtlasToUnity(
+                Mathf.Lerp(galleryMinX - 35f, galleryMaxX + 35f, rx), galleryElev - 6f + ry * 24f, galleryMinY - 42f - rz * 55f));
 
             string[] defaultNames = { "CRADLE 01 — SLACK WATER", "CRADLE 02 — COLD COMFORT", "CRADLE 03 — NINTH LEDGER", "CRADLE 04 — PATIENCE WEN", "CRADLE 05 — TALLY HO" };
             Material boomSteel = UrpMaterialFactory.GetOpaque("MooringBoomSteel", new Color(0.16f, 0.19f, 0.23f), 0.35f, 0.72f);
@@ -2062,17 +2238,7 @@ namespace TacSim.World
             {
                 float cx = Mathf.Lerp(galleryMinX + 12f, galleryMaxX - 16f, i / (float)(cradleCount - 1));
                 Vector3 cPos = AtlasToUnity(cx, galleryElev + 1.8f, galleryMinY - 22.0f);
-                if (Catalog != null && Catalog.shipyardCradlePrefab != null)
-                {
-                    PrefabFittingHelper.SpawnCentered(Catalog.shipyardCradlePrefab, berthsRoot, $"ShipyardCradle_{i}", cPos, Quaternion.identity, 26f, keepColliders: false);
-                }
-                else
-                {
-                    // Open skeletal mooring cradle frame when commercial shipyard prefabs are absent
-                    CreateBox(berthsRoot, $"CradleKeel_{i}", cPos + new Vector3(0f, -4.2f, 0f), new Vector3(1.2f, 0.6f, 22f), cradleMat, false);
-                    CreateBox(berthsRoot, $"CradleRibFore_{i}", cPos + new Vector3(0f, -1.2f, 7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false);
-                    CreateBox(berthsRoot, $"CradleRibAft_{i}", cPos + new Vector3(0f, -1.2f, -7.5f), new Vector3(11.5f, 0.5f, 0.7f), cradleMat, false);
-                }
+                SpawnCradle(berthsRoot, i, cPos, Quaternion.identity);
 
                 // Sleek dark-steel docking collar boom connecting station exterior bulkhead to cradle bow (no giant orange blocks!)
                 Vector3 stationAnchor = AtlasToUnity(cx, galleryElev + 0.8f, galleryMinY - 5.2f);
@@ -2218,6 +2384,13 @@ namespace TacSim.World
                 float curX = Mathf.Lerp(sh.StartX, sh.EndX, u);
                 float curY = sh.BaseY + Mathf.Sin(Time.time * 0.65f + i * 1.9f) * 0.65f;
                 sh.Root.position = AtlasToUnity(curX, curY, sh.BaseZ);
+            }
+
+            // Seen from Phobos, Mars turns once in 11 hours of the game: 0.22 degrees a second at the live clock of 24 to 1.
+            for (int i = 0; i < _viewPlanets.Count; i++)
+            {
+                if (_viewPlanets[i] != null)
+                    _viewPlanets[i].Rotate(Vector3.up, Time.deltaTime * 0.22f, UnityEngine.Space.Self);
             }
 
             float dt = Mathf.Max(0.001f, Time.deltaTime);
@@ -3617,7 +3790,7 @@ namespace TacSim.World
             return tmp;
         }
 
-        private void CreateDetailPlaque(Transform parent, string keyword, string textBody, Vector3 floorPos, float inwardYawDeg = 0f)
+        private void CreateDetailPlaque(Transform parent, string keyword, string textBody, Vector3 floorPos, float inwardYawDeg = 0f, bool atGlass = false)
         {
             var plaqueRoot = new GameObject($"Plaque_{keyword}");
             plaqueRoot.transform.SetParent(parent, false);
@@ -3626,8 +3799,14 @@ namespace TacSim.World
             var bc = plaqueRoot.AddComponent<BoxCollider>();
             bc.size = new Vector3(0.95f, 1.35f, 0.75f);
             bc.center = new Vector3(0f, 0.68f, 0f);
+            bc.isTrigger = atGlass; // nothing stands there, so nobody bumps into it
 
-            if (Catalog != null && Catalog.stationConsoleProp != null)
+            if (atGlass)
+            {
+                bc.size = new Vector3(0.95f, 2.0f, 0.75f);
+                bc.center = new Vector3(0f, 1.0f, 0f);
+            }
+            else if (Catalog != null && Catalog.stationConsoleProp != null)
             {
                 SpawnWallAlignedConsoleProp(Catalog.stationConsoleProp, plaqueRoot.transform, "ObservationConsole", floorPos, inwardYawDeg, targetHeightM: 1.12f, maxDimensionM: 1.25f);
             }

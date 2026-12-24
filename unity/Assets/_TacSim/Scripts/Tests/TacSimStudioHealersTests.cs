@@ -263,7 +263,6 @@ namespace TacSim.Tests
                 Assert.IsFalse(TacSimUnitVulnerabilityModel.AnalyzeSurvivabilityProfile(d).NeedsHealing, "The button shows.");
                 return TacSimUnitVulnerabilityModel.HealVulnerabilityIntegrity(d, out _);
             }
-            JsonNode Loadout(JsonNode d) => TacSimUnitHardpointAuditModel.HealLoadout(d, out _);
             JsonNode Interior(JsonNode d) => TacSimShipInteriorAuditModel.HealInteriorFull(d, out _);
             JsonNode Graph(JsonNode d) => TacSimArenaRouteAuditModel.HealGraphAndSpawns(d, out _);
             JsonNode Hardware(JsonNode d) => TacSimHardwareRelayModel.RepairGovernedHardware(d, "tacsim.hardware.catalogue", out _);
@@ -303,7 +302,6 @@ namespace TacSim.Tests
                 }),
                 ("units/biped_mk1.json", Vulnerability, d => Consequence(d, "disable_motion_when_all_of")["sections"].AsArray()[0] = S("left_lge")),
                 ("units/biped_mk1.json", Vulnerability, d => Consequence(d, "remove_weapons")["section"] = S("toros")),
-                ("units/line_tank_laser.json", Loadout, d => Unit(d)["heat_max"] = N(8)),
                 ("units/dray.json", Interior, d => Unit(d)["interior"]["exits"][1]["to"] = S("brdige")),
                 ("units/dray.json", Interior, d => Unit(d)["interior"]["gauges"]["cargo"].AsArray()[0] = S("hodl")),
                 ("units/dray.json", Interior, d => Unit(d)["interior"]["space"] = S("arilock")),

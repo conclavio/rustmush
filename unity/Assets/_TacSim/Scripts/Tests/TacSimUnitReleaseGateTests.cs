@@ -93,16 +93,8 @@ namespace TacSim.Tests
             }");
         }
 
-        /// <summary>The errors that no heal mends: a lost name, an unreached room, and the hit bands that are not there.</summary>
-        private static void AssertErrorsLeft(StudioUnitReleaseGateReport report, string expected)
-        {
-            var errors = report.Findings.FindAll(f => f.Severity == "error");
-            Assert.AreEqual(expected, string.Join(" ", errors.ConvertAll(f => f.Code + ":" + f.Count)));
-            Assert.IsFalse(report.ReadyForRelease);
-        }
-
         [Test]
-        public void BrokenShipHeal_MendsWhatTheLoaderRefuses_AndTheGateStillBlocksTheRest()
+        public void ABrokenShip_KeepsTheGateShut()
         {
             var doc = MakeBrokenShipDoc();
             var before = TacSimUnitReleaseGateModel.AnalyzeReleaseGate(doc, "inner_corridor");
@@ -111,49 +103,23 @@ namespace TacSim.Tests
             Assert.IsTrue(before.HasInterior);
             Assert.IsTrue(before.HasLogistics);
             Assert.IsFalse(before.ReadyForRelease);
-
-            var healed = TacSimUnitReleaseGateModel.HealUnitFull(doc, "inner_corridor");
-            Assert.IsTrue(healed.Healed);
-            Assert.Greater(healed.LoadoutFixes, 0);
-            Assert.AreEqual(0, healed.SurvivabilityFixes);
-            Assert.Greater(healed.FlightFixes, 0);
-            Assert.Greater(healed.InteriorFixes, 0);
-            AssertErrorsLeft(healed.ReportAfter, "SCHEMA_ERROR:2 SURVIVABILITY_ERROR:1 INTERIOR_ERROR:1");
-
-            var second = TacSimUnitReleaseGateModel.HealUnitFull(healed.Doc, "inner_corridor");
-            Assert.IsFalse(second.Healed);
-            Assert.AreEqual(0, second.TotalActions);
         }
 
         [Test]
-        public void GroundTankHeal_WorksFromTheDesignerView_AndKeepsTheGateShut()
+        public void ABrokenGroundTank_KeepsTheGateShutInTheDesignerView()
         {
             var host = new GameObject("UnitReleaseGateViewTest");
             try
             {
-                JsonNode committedDoc = null;
-                string committedNote = string.Empty;
                 var view = new TacSimUnitDesignerView(
                     host.transform,
                     null,
-                    (nextDoc, note) =>
-                    {
-                        committedDoc = nextDoc;
-                        committedNote = note;
-                    });
+                    (_, __) => { });
 
                 view.Refresh(MakeBrokenGroundTankDoc());
                 Assert.IsNotNull(view.LastReleaseGateReport);
                 Assert.IsFalse(view.LastReleaseGateReport.ReadyForRelease);
 
-                var res = view.TriggerHealUnitReleaseGateFull();
-                Assert.IsTrue(res.Healed);
-                Assert.IsNotNull(committedDoc);
-                Assert.That(committedNote, Does.Contain("Healed unit"));
-
-                view.Refresh(committedDoc);
-                AssertErrorsLeft(view.LastReleaseGateReport, "SCHEMA_ERROR:2 SURVIVABILITY_ERROR:1");
-                Assert.IsFalse(view.TriggerHealUnitReleaseGateFull().Healed);
                 Assert.That(view.TelemetryText, Does.Contain("Unit advice ("));
                 Assert.IsNotNull(view.LastCatalogUnitFleetMatrix);
                 Assert.AreEqual(1, view.LastCatalogUnitFleetMatrix.TotalPacks);

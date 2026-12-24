@@ -111,16 +111,10 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
 
     let mut stale = Vec::new();
     let mut gone = Vec::new();
-    let mut notes = Vec::new();
     for ((file, path), base) in files.iter().zip(&paths).zip(&base_texts) {
         let Ok(Some(text)) = base else {
-            if file.baseline_hash().is_some() || file.baseline_text().is_some() {
+            if file.has_baseline() {
                 gone.push(path.as_str());
-            } else if file.has_baseline() {
-                // Texts that were only sent before may never have been merged.
-                notes.push(format!(
-                    "`{path}` is written as a new file, but its author has sent it before. If it was deleted or renamed, this brings it back."
-                ));
             }
             continue;
         };
@@ -152,8 +146,7 @@ fn plan(bundle: &str, checkout: &Path) -> Result<(Vec<PlannedFile>, Vec<String>)
         return Err(reason);
     }
 
-    let (texts, text_notes) = texts_to_write(&files, &paths, &base_texts);
-    notes.extend(text_notes);
+    let (texts, notes) = texts_to_write(&files, &paths, &base_texts);
     let planned = paths
         .into_iter()
         .zip(dests)

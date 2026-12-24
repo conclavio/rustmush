@@ -537,6 +537,68 @@
       },
       "kind": "feature"
     },
+    "feature.window_p12_east": {
+      "def": {
+        "blocks": {
+          "movement": true,
+          "sight": false
+        },
+        "feature_kind": "window",
+        "polyline": [
+          [
+            189,
+            180
+          ],
+          [
+            199,
+            180
+          ]
+        ],
+        "room": "room.p12_observation",
+        "surface": {
+          "floor": [
+            "structure.yard_rim",
+            1
+          ]
+        },
+        "z_range": [
+          0,
+          4.5
+        ]
+      },
+      "kind": "feature"
+    },
+    "feature.window_p12_west": {
+      "def": {
+        "blocks": {
+          "movement": true,
+          "sight": false
+        },
+        "feature_kind": "window",
+        "polyline": [
+          [
+            178,
+            180
+          ],
+          [
+            188,
+            180
+          ]
+        ],
+        "room": "room.p12_observation",
+        "surface": {
+          "floor": [
+            "structure.yard_rim",
+            1
+          ]
+        },
+        "z_range": [
+          0,
+          4.5
+        ]
+      },
+      "kind": "feature"
+    },
     "item.commissary_locker": {
       "def": {
         "desc": "KASEI — INTAKE & STORE. COMMISSARY — PROVISIONS. YARD — SPARES. Each cage has a manifest clipped to it, and the manifests are the station's real stock, not the boards upstairs.",
@@ -1161,7 +1223,7 @@
     }
   },
   "manifest": {
-    "digest": "43fc3279b531a93eb1479371549bfdc1270216dc6a6ebdaba56043c5009daafd",
+    "digest": "5720c2bda7b20183640d1061dc16dd885e7ecd12c4ddab4fb2390c66135f1a3b",
     "id": "neighborhood.stickney_yards",
     "kind": "neighborhood",
     "requires": [
@@ -1170,6 +1232,6 @@
         "version": 1
       }
     ],
-    "version": 4
+    "version": 5
   }
 }

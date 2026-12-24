@@ -187,6 +187,8 @@ pub(crate) struct Rig {
     pub(crate) typed: BTreeMap<(SmolStr, SmolStr), serde_json::Value>,
     /// Doc 23 cut S.4b-T: the mind commerce every reboot composes, if any (`claim_rig`).
     pub(crate) commerce: Option<CommerceFactory>,
+    /// Whether what [`land`] lands is announced to the world's observers, as the world task does.
+    pub(crate) announces: bool,
 }
 
 pub(crate) fn no_refused_writes(tw: &TestWorld) {
@@ -297,6 +299,7 @@ pub(crate) fn stocked_phased(keyed: bool, cfg: TacsimConfig, ic_phase: i64) -> R
         store: HashMap::new(),
         typed: BTreeMap::new(),
         commerce: None,
+        announces: false,
     };
     // Laid up before the first fire, so the house seeds no hull and every object id is the one
     // these stories were written against.
@@ -370,6 +373,7 @@ pub(crate) fn reboot_with(rig: Rig, reconnect: &[ObjId], keyed: bool) -> Rig {
         mut store,
         typed,
         commerce,
+        announces,
     } = rig;
     fold_module_ops_into(&mut store, tw.take_module_ops());
     let mut world = tw.into_engine().world;
@@ -401,6 +405,7 @@ pub(crate) fn reboot_with(rig: Rig, reconnect: &[ObjId], keyed: bool) -> Rig {
         store,
         typed,
         commerce,
+        announces,
     }
 }
 
@@ -703,9 +708,13 @@ pub(crate) fn land_with(
         )
         .map_err(|error| format!("{error:?}"))?;
     let (ops, install) = prepared.into_parts();
-    tw.engine_mut()
-        .install_prepared_action(install)
-        .map_err(|error| format!("{error:?}"))?;
+    if rig.announces {
+        let _ = tw.install_prepared_action_announcing(install);
+    } else {
+        tw.engine_mut()
+            .install_prepared_action(install)
+            .map_err(|error| format!("{error:?}"))?;
+    }
     keep(rig, ops);
     Ok(())
 }

@@ -39,7 +39,7 @@ namespace TacSim.Tests
         public bool Silent;
         /// <summary>Refuse every request with this line.</summary>
         public string Refusal;
-        /// <summary>Put the sections' numbers into the header of an answer.</summary>
+        /// <summary>Put the sections' numbers into the header of an answer. The sample's own never go out.</summary>
         public bool NumbersInHeader;
         public long StartedUtc = 1_797_967_200;
         /// <summary>How often each section has changed, as `panel.changed` counts it.</summary>
@@ -191,7 +191,13 @@ namespace TacSim.Tests
                 if (!known.Contains(entry.Key) || asked.Contains(entry.Key)) data[entry.Key] = entry.Value;
             }
             data["params"] = queryParams;
-            if (NumbersInHeader) data["revisions"] = Revisions.Clone();
+            data.RemoveKey("revisions");
+            data.RemoveKey("started_utc");
+            if (NumbersInHeader)
+            {
+                data["started_utc"] = JsonNode.FromLong(StartedUtc);
+                data["revisions"] = Revisions.Clone();
+            }
             return Object(("t", JsonNode.FromString("panel")), ("d", PanelOf(feed, "keyframe", data)));
         }
     }

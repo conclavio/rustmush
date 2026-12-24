@@ -313,12 +313,6 @@ fn build_orders_plan_json(
     }))
 }
 
-/// Whether the reader may see `hull`. A captive sees the ships that are theirs, as `+ship` has it,
-/// and not one they had a station on (B-504).
-pub(super) fn may_see(w: &World, sails: &Sails, hull: ObjId) -> bool {
-    sails.operates(hull) || sails.may_view_stowage(w, hull)
-}
-
 /// The hulls the reader sails, the active one first, then the one their commands go to, then their
 /// own (chartered, assigned or titled to them), then those they hold title to for an organization.
 /// Each group goes by number.
@@ -350,7 +344,7 @@ pub(super) fn hulls_in_view<'w>(
         Some(hull) => vec![hull],
         None => hulls_of(w, sails, active),
     };
-    hulls.retain(|hull| may_see(w, sails, *hull));
+    hulls.retain(|hull| sails.may_see(w, *hull));
     hulls
         .into_iter()
         .filter_map(|hull| Some((hull, hull_view(w, hull)?)))

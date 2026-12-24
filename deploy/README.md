@@ -754,9 +754,9 @@ roster document. After it the lobby seats six a side — a side lead's `SIM AI 6
 is accepted where it was refused (`AI fill is 1 to 4 a side.`) — and the next
 boot logs `simulator centre ready: ... roster_tanks=12 of 12 pods=12 of 12`.
 `@atlas/pack plan neighborhood.staff_lobby` reads
-` Nothing to do.` on a live world (its only change is the version a fresh boot's
-`requires` needs), so its latch stays at 4 and every boot logs one info line
-saying a newer version is available; that line is harmless. A world that skips
+` No entry changes.` on a live world (its only change is the version a fresh boot's
+`requires` needs), and its apply only moves the latch. Until then every boot logs
+one info line saying a newer version is available. A world that skips
 both keeps four pods a side and loses nothing else. `@atlas/pack retire` is
 still not the way to start again.
 

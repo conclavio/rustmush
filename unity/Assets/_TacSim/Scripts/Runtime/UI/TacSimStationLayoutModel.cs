@@ -118,14 +118,6 @@ namespace TacSim.UI
             return (roomRef ?? string.Empty).Trim() == "limbo" || IsCrossPackRoomRef(roomRef, currentPackId);
         }
 
-        public static float SnapToGrid(float value, float gridSize)
-        {
-            if (float.IsNaN(value) || float.IsInfinity(value)) return 0f;
-            if (float.IsNaN(gridSize) || float.IsInfinity(gridSize) || gridSize <= 0f)
-                return (float)Math.Round(value, 1, MidpointRounding.AwayFromZero);
-            return (float)(Math.Round(value / gridSize, MidpointRounding.AwayFromZero) * gridSize);
-        }
-
         private static string StripLeadingRoomPrefix(string raw)
         {
             string s = (raw ?? string.Empty).Trim();
@@ -1744,6 +1736,14 @@ namespace TacSim.UI
             return blueprint.PackId + "." + cleanRoom;
         }
 
+        /// <summary>The entry id that an author's text for a person means, or an empty string.</summary>
+        internal static string StationNpcId(string entryId)
+        {
+            string id = string.IsNullOrWhiteSpace(entryId) ? string.Empty : entryId.Trim();
+            return id.Length == 0 || id.StartsWith("npc.", StringComparison.Ordinal) ? id : "npc." + SlugifyToken(id, "clerk");
+        }
+
+        /// <summary>Add a person or change one. Without a room they stay where they are.</summary>
         public static JsonNode UpsertStationNpcInCastDoc(
             JsonNode castDoc,
             string stationPackId,
@@ -1763,7 +1763,7 @@ namespace TacSim.UI
             if (!next["entries"].IsObject) next["entries"] = JsonNode.NewObject();
             var entries = next["entries"];
 
-            string resolvedId = string.IsNullOrWhiteSpace(entryId) ? string.Empty : entryId.Trim();
+            string resolvedId = StationNpcId(entryId);
             if (string.IsNullOrEmpty(resolvedId))
             {
                 string baseId = "npc." + SlugifyToken(name, "clerk");
@@ -1775,10 +1775,6 @@ namespace TacSim.UI
                     suffix++;
                 }
             }
-            else if (!resolvedId.StartsWith("npc.", StringComparison.Ordinal))
-            {
-                resolvedId = "npc." + SlugifyToken(resolvedId, "clerk");
-            }
             createdEntryId = resolvedId;
 
             JsonNode existingEntry = entries.ContainsKey(resolvedId) ? entries[resolvedId] : null;
@@ -1789,33 +1785,24 @@ namespace TacSim.UI
                 ? existingDef["profile"].Clone()
                 : JsonNode.NewObject();
 
-            string cleanPersona = !string.IsNullOrWhiteSpace(persona)
-                ? persona.Trim()
-                : profile.Str("persona", "Practical station specialist who keeps the ledger moving.");
-            string cleanBackground = !string.IsNullOrWhiteSpace(background)
-                ? background.Trim()
-                : profile.Str("background", "Assigned to the station desk and familiar with port traffic.");
-            string cleanSpeech = !string.IsNullOrWhiteSpace(speechStyle)
-                ? speechStyle.Trim()
-                : profile.Str("speech_style", "Concise, direct dockside register.");
-
-            profile["persona"] = JsonNode.FromString(cleanPersona);
-            profile["background"] = JsonNode.FromString(cleanBackground);
-            profile["speech_style"] = JsonNode.FromString(cleanSpeech);
-            if (!profile["knows"].IsArray)
+            // The stock texts are a start for a new person. One who exists gets only what the author gives.
+            bool isNew = existingEntry == null || !existingEntry.IsObject;
+            void Write(string key, string text, string stock)
+            {
+                if (!string.IsNullOrWhiteSpace(text)) profile[key] = JsonNode.FromString(text.Trim());
+                else if (isNew) profile[key] = JsonNode.FromString(stock);
+            }
+            Write("persona", persona, "Practical station specialist who keeps the ledger moving.");
+            Write("background", background, "Assigned to the station desk and familiar with port traffic.");
+            Write("speech_style", speechStyle, "Concise, direct dockside register.");
+            if (isNew)
             {
                 var knows = JsonNode.NewArray();
                 knows.Add(JsonNode.FromString("Station berth procedures and local desk postings."));
                 profile["knows"] = knows;
-            }
-            if (!profile["does_not_know"].IsArray)
-            {
                 var dnk = JsonNode.NewArray();
                 dnk.Add(JsonNode.FromString("Unpublished council deliberations."));
                 profile["does_not_know"] = dnk;
-            }
-            if (!profile["fallback"].IsArray)
-            {
                 var fb = JsonNode.NewArray();
                 fb.Add(JsonNode.FromString("Check the public board for current figures."));
                 profile["fallback"] = fb;
@@ -1828,12 +1815,14 @@ namespace TacSim.UI
                     : "minor");
 
             existingDef["name"] = JsonNode.FromString(string.IsNullOrWhiteSpace(name) ? "Station Clerk" : name.Trim());
-            existingDef["room_pack"] = JsonNode.FromString(stationPackId.Trim());
             if (!string.IsNullOrWhiteSpace(roomId))
+            {
+                existingDef["room_pack"] = JsonNode.FromString(stationPackId.Trim());
                 existingDef["room"] = JsonNode.FromString(roomId.Trim());
+            }
             existingDef["tier"] = JsonNode.FromString(normalizedTier);
             existingDef["profile"] = profile;
-            if (!existingDef["tags"].IsArray)
+            if (isNew)
             {
                 var tags = JsonNode.NewArray();
                 tags.Add(JsonNode.FromString("corridor_trade"));
@@ -1907,7 +1896,8 @@ namespace TacSim.UI
             updated["agent"] = JsonNode.FromString(!string.IsNullOrWhiteSpace(agent) ? agent.Trim() : updated.Str("agent", portId + ".clerk"));
             updated["signatory"] = JsonNode.FromString(signatory != null ? signatory.Trim() : string.Empty);
 
-            if (!updated["stock"].IsArray)
+            // A shop that only buys has no stock and no asks, and a change of another part gives it none.
+            if (!replacing)
             {
                 var stock = JsonNode.NewArray();
                 var line = JsonNode.NewObject();
@@ -1917,9 +1907,6 @@ namespace TacSim.UI
                 line["issue"] = JsonNode.FromLong(1L);
                 stock.Add(line);
                 updated["stock"] = stock;
-            }
-            if (!updated["asks"].IsArray)
-            {
                 var asks = JsonNode.NewArray();
                 var ask = JsonNode.NewObject();
                 ask["good"] = JsonNode.FromString(string.IsNullOrWhiteSpace(initialGood) ? "provisions" : initialGood.Trim());
@@ -1929,9 +1916,8 @@ namespace TacSim.UI
                 ask["boards"] = boards;
                 asks.Add(ask);
                 updated["asks"] = asks;
-            }
-            if (!updated["bids"].IsArray)
                 updated["bids"] = JsonNode.NewArray();
+            }
 
             for (int i = 0; i < existingVendors.Count; i++)
             {

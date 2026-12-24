@@ -67,7 +67,7 @@ struct PortTradeParams {
 }
 
 /// The sections that a request without a list gets, for the clients that are older than the list.
-const TRADE_SECTIONS: [&str; 7] = [
+pub(crate) const TRADE_SECTIONS: [&str; 7] = [
     "listings",
     "open_quotes",
     "market_bulletins",
@@ -79,7 +79,7 @@ const TRADE_SECTIONS: [&str; 7] = [
 
 /// The sections that are sent only to a client that names them, so that they make no older request
 /// dearer.
-const NAMED_SECTIONS: [&str; 1] = ["simulator_history"];
+pub(crate) const NAMED_SECTIONS: [&str; 1] = ["simulator_history"];
 
 /// Register the `port.trade` pulled panel feed and query handler.
 ///
@@ -170,6 +170,7 @@ fn build_port_trade_frame(
     frame.put("enabled", json!(true));
     if named {
         frame.put("params", params.clone());
+        frame.put_revisions(w, actor, PORT_TRADE_FEED, Some("balance"));
     }
     frame.put("venue", json!(venue_word));
     frame.put("port_name", json!(port_label));
