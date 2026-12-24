@@ -1,0 +1,542 @@
+// What the Squad window shows of the parties, the fields, the rigs and the billets (doc 53 unit CL.38a), from `party`
+// and `port.operations`, as `docs/interface/08-panel-feeds.md` describes them. The server decides what a player may do.
+// The name of a party and the role of a member are words that somebody wrote: they are shown, and nothing is read from
+// them. The twins are `TacSimSquadFeeds.cs` and the terminal's `squad_desk/`.
+
+import { fmtDuration } from "../render";
+import { gateButton, type GateButton, type SectionView } from "../stores/portFeeds.svelte";
+import {
+  buildFieldMarkPartyCommand,
+  buildFieldVoidCommand,
+  buildTvBoardCommand,
+  buildTvLeaseCommand,
+  buildTvPlanClearCommand,
+  buildTvPostureCommand,
+  buildTvQuietCommand,
+  buildTvReturnCommand,
+} from "./fieldAndRigs";
+import { buildStationCommand } from "./quartersAndRelay";
+import {
+  buildPartyAcceptCommand,
+  buildPartyDeclineCommand,
+  buildPartyDisbandCommand,
+  buildPartyKickCommand,
+  buildPartyLeaveCommand,
+  buildPartyUninviteCommand,
+} from "./squadAndLog";
+import { formatMinorCredits } from "./trade";
+import { asRow, listOf, numberIn, OPERATIONS_FEED, said, UNKNOWN, type Row } from "./worldFeeds";
+
+export { OPERATIONS_FEED };
+export const PARTY_FEED = "party";
+
+/** A button with the command that it sends. */
+export interface Act extends GateButton {
+  readonly label: string;
+  /** Null while the button is off. */
+  readonly command: string | null;
+}
+
+function actOf(label: string, gate: GateButton, command: string | null): Act {
+  if (gate.disabled) return { ...gate, label, command: null };
+  if (command === null) return offAct(label, "The server did not say which one it is.");
+  return { ...gate, label, command };
+}
+
+const offAct = (label: string, reason: string): Act => ({
+  offered: true,
+  disabled: true,
+  reason,
+  label,
+  command: null,
+});
+
+/** One that has no gate: the server answers it. */
+const freeAct = (label: string, command: string | null): Act =>
+  actOf(label, { offered: true, disabled: false, reason: null }, command);
+
+/** Why buttons are off, each reason once, after the names of its buttons. */
+export function whyOff(acts: readonly Act[]): string[] {
+  const buttons = new Map<string, Set<string>>();
+  for (const { offered, disabled, reason, label } of acts) {
+    if (offered && disabled && reason) buttons.set(reason, (buttons.get(reason) ?? new Set()).add(label));
+  }
+  return [...buttons].map(([reason, labels]) => `${[...labels].join(", ")}: ${reason}`);
+}
+
+/** Under a list of which the server could not read every record. */
+export const unreadLine = (list: unknown): string =>
+  asRow(list)["record_unreadable"] === true ? "A record cannot be read, so there can be more." : "";
+
+/** What stands for a list without rows. A record that cannot be read may be one of them. */
+export function noRowsLine(list: unknown, empty: string): string {
+  if (listOf(list) === null) return "What is in this list is unknown.";
+  return unreadLine(list) ? "" : empty;
+}
+
+// ---- Parties ------------------------------------------------------------------------------------
+
+/** A person's name. The game no longer has everybody whom a party names. */
+const nameOf = (person: unknown): string => said(asRow(person)["name"], "somebody who has left the game");
+const idOf = (person: unknown): string => said(asRow(person)["id"]);
+
+/** How long an invitation stands. */
+function runsOut(row: Row, frame: Row): string {
+  const [at, now] = [numberIn(row["expires_utc"]), numberIn(frame["now_utc"])];
+  if (at === null || now === null) return `runs out: ${UNKNOWN}`;
+  return at > now ? `runs out in ${fmtDuration(at - now)}` : "has run out";
+}
+
+export interface InvitationCard {
+  title: string;
+  detail: string;
+  acts: Act[];
+}
+
+export function invitationCards(invitations: unknown, frame: Row): InvitationCard[] {
+  return (listOf(invitations) ?? []).map((row) => {
+    const party = asRow(row["party"]);
+    const id = said(party["id"]);
+    return {
+      title: `#${id} ${said(party["name"])}`,
+      detail: `Invited by ${nameOf(row["from"])}, ${runsOut(row, frame)}`,
+      acts: [
+        actOf("Accept", gateButton(row, "can_accept"), buildPartyAcceptCommand(id)),
+        actOf("Decline", gateButton(row, "can_decline"), buildPartyDeclineCommand(id)),
+      ],
+    };
+  });
+}
+
+export interface PartyPerson {
+  id: string;
+  name: string;
+  /** The role of a member, "" without one. For somebody invited, when that runs out. */
+  note: string;
+  /** Takes them out of the party, or takes the invitation back. */
+  out: Act;
+}
+
+export interface PartyCard {
+  id: string;
+  name: string;
+  state: string;
+  isLocked: boolean;
+  leader: string;
+  /** Null when the server did not say. */
+  members: PartyPerson[] | null;
+  invited: PartyPerson[] | null;
+  invite: Act;
+  setRole: Act;
+  leave: Act;
+  disband: Act;
+  /** Why buttons of this party are off. */
+  reasons: string[];
+}
+
+const STATES: Record<string, string> = { forming: "forming", locked: "locked to a job" };
+
+export function partyCards(parties: unknown, frame: Row): PartyCard[] {
+  return (listOf(parties) ?? []).map((row) => {
+    const id = said(row["id"]);
+    const state = said(row["state"]);
+    const uninvite = gateButton(row, "can_uninvite");
+    const people = (key: string, note: (who: Row) => string, out: (who: Row) => Act): PartyPerson[] | null =>
+      listOf(row[key])?.map((who) => ({ id: idOf(who), name: nameOf(who), note: note(who), out: out(who) })) ?? null;
+    const members = people(
+      "members",
+      (who) => said(who["role"]),
+      (who) => actOf("Remove", gateButton(who, "can_kick"), buildPartyKickCommand(idOf(who), id)),
+    );
+    const invited = people(
+      "invited",
+      (who) => runsOut(who, frame),
+      (who) => actOf("Uninvite", uninvite, buildPartyUninviteCommand(idOf(who), id)),
+    );
+    // The number makes the command, and the box beside the button names whom.
+    const known = buildPartyLeaveCommand(id);
+    const invite = actOf("Invite", gateButton(row, "can_invite"), known);
+    const setRole = actOf("Set Role", gateButton(row, "can_set_role"), known);
+    const leave = actOf("Leave", gateButton(row, "can_leave"), known);
+    const disband = actOf("Disband", gateButton(row, "can_disband"), buildPartyDisbandCommand(id));
+    const outs = [...(members ?? []), ...(invited ?? [])].map((who) => who.out);
+    return {
+      id,
+      name: said(row["name"]),
+      state: STATES[state] ?? state,
+      isLocked: state === "locked",
+      leader: nameOf(row["leader"]),
+      members,
+      invited,
+      invite,
+      setRole,
+      leave,
+      disband,
+      reasons: whyOff([leave, disband, invite, setRole, ...outs]),
+    };
+  });
+}
+
+export const LEAVE_PARTY = "leaves the party";
+export const DISBAND_PARTY = "disbands the party for good";
+export const removeNames = (who: PartyPerson): string => `removes ${who.name} from the party`;
+
+/** The button that makes a party. Its gate is in the header. */
+export const createParty = (frame: Row): GateButton => gateButton(frame, "can_create");
+
+/** When every invitation in an answer runs out. */
+export const invitationTimes = (parties: unknown, invitations: unknown): { expiresUtc: number | null }[] =>
+  [...(listOf(parties) ?? []).flatMap((party) => listOf(party["invited"]) ?? []), ...(listOf(invitations) ?? [])].map(
+    (row) => ({ expiresUtc: numberIn(row["expires_utc"]) }),
+  );
+
+/** The words of a box that the feed shows once the server has taken them. */
+export const createdParties = (name: string, parties: unknown): string[] =>
+  (listOf(parties) ?? []).filter((party) => said(party["name"]) === name).map((party) => said(party["id"]));
+
+const sameSomebody = (person: Row, typed: string): boolean =>
+  idOf(person) === typed || nameOf(person).toLowerCase() === typed.toLowerCase();
+
+/** `words` is what `+party/invite` got: the party's number and whom. */
+export function invitedPeople(words: string, parties: unknown): string[] {
+  const at = words.indexOf(" ");
+  const party = (listOf(parties) ?? []).find((row) => said(row["id"]) === words.slice(0, at));
+  return (listOf(party?.["invited"]) ?? []).filter((who) => sameSomebody(who, words.slice(at + 1))).map(idOf);
+}
+
+/** `words` is what `+party/role` got: the party's number, whom, `=` and the role. */
+export function givenRoles(words: string, parties: unknown): string[] {
+  const [at, is] = [words.indexOf(" "), words.indexOf("=")];
+  const party = (listOf(parties) ?? []).find((row) => said(row["id"]) === words.slice(0, at));
+  return (listOf(party?.["members"]) ?? [])
+    .filter((who) => sameSomebody(who, words.slice(at + 1, is)) && said(who["role"]) === words.slice(is + 1))
+    .map(idOf);
+}
+
+// ---- Fields -------------------------------------------------------------------------------------
+
+export interface VoidCard {
+  lines: string[];
+  act: Act;
+}
+
+const signed = (delta: unknown): string =>
+  typeof delta === "number" ? (delta > 0 ? `+${delta}` : String(delta)) : UNKNOWN;
+
+/** What a void would cancel. */
+export function voidCard(offer: Row): VoidCard {
+  const changes = listOf(offer["changes"]);
+  const count = said(offer["change_count"]);
+  const own = (changes ?? []).map((change) => {
+    const effects = listOf(change["effects"])?.map(
+      (effect) => `${said(effect["faction_name"], "a faction that hides itself")} ${signed(effect["delta"])}`,
+    );
+    const what = effects?.join(", ") ?? UNKNOWN;
+    return `Field #${said(change["ordinal"])} on ${said(change["port_name"])}, party ${said(change["party"])}: ${what}`;
+  });
+  return {
+    lines: [
+      `Your party fired on a friend. A void cancels ${count} ${count === "1" ? "change" : "changes"} of standing. Yours:`,
+      ...(changes === null ? [UNKNOWN] : own),
+      "Your next command ends this offer, whatever it is.",
+    ],
+    act: actOf("Void Friendly Fire", gateButton(offer, "can_void"), buildFieldVoidCommand()),
+  };
+}
+
+export interface FieldParty {
+  letter: string;
+  /** What the reader's own party holds it for. */
+  mark: string;
+  tone: "hostile" | "friendly" | "";
+  acts: Act[];
+}
+
+export interface FieldCard {
+  title: string;
+  detail: string;
+  units: string[];
+  /** The others, for the leader of a party. Null for its pilots and crew, who mark nobody. */
+  parties: FieldParty[] | null;
+  /** What stands for the parties where there are none. */
+  partiesLine: string;
+  reasons: string[];
+}
+
+const MARKS = [
+  ["Hostile", "hostile"],
+  ["Friendly", "friendly"],
+  ["Clear Mark", "clear"],
+] as const;
+
+function fieldParty(row: Row): FieldParty {
+  const letter = said(row["party"]);
+  const mark = said(row["mark"], "no mark");
+  const gate = gateButton(row, "can_mark");
+  // With this, a cleared mark is hostile again.
+  const stance = row["is_hostile_by_stance"] === true ? ", which an organization of yours declared" : "";
+  return {
+    letter,
+    mark: `${mark}${stance}`,
+    tone: mark === "hostile" || mark === "friendly" ? mark : "",
+    acts: MARKS.map(([label, word]) => actOf(label, gate, buildFieldMarkPartyCommand(letter, word))),
+  };
+}
+
+function fieldUnit(row: Row): string {
+  const notes = [
+    row["is_pilot"] === true ? "you fly it" : "",
+    row["is_aboard"] === true ? "you are aboard" : "",
+    row["arrived"] === false ? "still on the way" : row["arrived"] === true ? "" : `arrived: ${UNKNOWN}`,
+  ].filter((note) => note !== "");
+  return `${said(row["unit_name"])}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
+}
+
+export function fieldCards(fields: unknown): FieldCard[] {
+  return (listOf(fields) ?? []).map((row) => {
+    const others = listOf(row["parties"])?.filter((party) => party["is_own"] !== true).map(fieldParty) ?? null;
+    return {
+      title: `Field #${said(row["ordinal"])} is open on ${said(row["port_name"])}`,
+      detail: `Your party is ${said(row["party"])}; ${said(row["party_count"])} parties are on the ground.`,
+      units: listOf(row["party_units"])?.map(fieldUnit) ?? [`Units of your party: ${UNKNOWN}`],
+      parties: others,
+      partiesLine:
+        row["parties"] === null
+          ? "The leader of your party marks the others."
+          : others === null
+            ? `The other parties: ${UNKNOWN}`
+            : others.length === 0
+              ? "No other party is on the ground."
+              : "",
+      reasons: whyOff((others ?? []).flatMap((party) => party.acts)),
+    };
+  });
+}
+
+/** The fields that are open, whoever is in them. */
+export const openFieldNames = (fields: unknown): string[] =>
+  (listOf(fields) ?? []).map((row) => `${said(row["port_name"])} (field #${said(row["ordinal"])})`);
+
+/** Inside a field the server refuses the fire, and reads N, E, S and W as parties. */
+export const IN_FIELD = "This opens a field, and you are in one: mark a party of it, and fire from your cockpit.";
+export const FIELD_UNKNOWN = "It is not known whether you are in a field, and this opens one.";
+
+/** Why no contact can be marked or fired on from the window, or null. Both open a field. */
+export function noContactAct(fields: SectionView): string | null {
+  if (fields.state !== "data") return FIELD_UNKNOWN;
+  const rows = listOf(fields.data);
+  if (rows !== null && rows.length > 0) return IN_FIELD;
+  return rows === null || unreadLine(fields.data) ? FIELD_UNKNOWN : null;
+}
+
+// ---- Rigs ---------------------------------------------------------------------------------------
+
+/** Kilograms as tonnes. */
+const tonnes = (kg: number): string => String(Math.round(kg / 10) / 100);
+
+/** The design `tacsim.unit.tv_escort` as "Escort". */
+function design(row: Row): string {
+  const word = said(row["unit"]).replace(/^.*\./, "").replace(/^tv_/, "").replaceAll("_", " ");
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+export interface RigCard {
+  title: string;
+  charge: string;
+  lease: string;
+  tone: "good" | "late" | "over" | "";
+  detail: string;
+  acts: Act[];
+  handBack: Act;
+  /** What the return does, for its second press. */
+  handBackNames: string;
+  reasons: string[];
+}
+
+/** Where the lease stands, in the order in which `+tv` says it. */
+function leaseOf(row: Row): Pick<RigCard, "lease" | "tone"> {
+  if (row["standing"] === "title") return { lease: "yours by title, no lease", tone: "good" };
+  if (row["lease_ended"] === true) return { lease: "its lease has ended: hand it back", tone: "over" };
+  if (row["status"] === "forfeit") return { lease: "its deposit is forfeit: hand it back", tone: "over" };
+  if (row["past_term"] === true) {
+    return { lease: `past its term: you owe ${said(row["owed_text"])} at your next lease or return`, tone: "late" };
+  }
+  const left = numberIn(row["remaining_term_ic_secs"]);
+  const known = row["past_term"] === false && row["lease_ended"] === false && left !== null;
+  return known ? { lease: `leased for ${fmtDuration(left)} more (IC)`, tone: "good" } : { lease: `lease: ${UNKNOWN}`, tone: "" };
+}
+
+/** What a return comes to, or null when the server did not say all of it. */
+function returnNames(rig: string, value: unknown): string | null {
+  const terms = asRow(value);
+  const debt = numberIn(terms["debt_minor"]);
+  if (typeof terms["is_write_off"] !== "boolean" || terms["restoration_minor"] === undefined || debt === null) return null;
+  const owes = debt > 0 ? ` You still owe ${said(terms["debt_text"])}.` : "";
+  const act = `hands ${rig} back to Occator.`;
+  if (terms["is_write_off"]) return `${act} It is a wreck and will not come back: Occator keeps the deposit.${owes}`;
+  if (terms["restoration_minor"] === null) return `${act} It is past repair: Occator keeps the deposit.${owes}`;
+  if (typeof terms["deposit_released_text"] !== "string") return null;
+  const damage = terms["restoration_minor"] === 0 ? "" : ` Its damage costs ${said(terms["restoration_text"])}.`;
+  return `${act}${damage} ${terms["deposit_released_text"]} of the deposit comes back.${owes}`;
+}
+
+export function rigCards(rigs: unknown): RigCard[] {
+  return (listOf(rigs) ?? []).map((row) => {
+    const slot = numberIn(row["slot"]);
+    const mark = said(row["mark"]);
+    const rig = slot === null ? mark : `rig ${slot} (${mark})`;
+    const numbered = (command: (slot: number) => string | null): string | null => (slot === null ? null : command(slot));
+    const cab = row["cab"] === null ? null : asRow(row["cab"]);
+    const inside = cab?.["is_inside"];
+    const board = cab && actOf("Board Cab", gateButton(cab, "can_board"), numbered((n) => buildTvBoardCommand(n, true)));
+    const leave = cab && actOf("Leave Cab", gateButton(cab, "can_leave"), numbered((n) => buildTvBoardCommand(n, false)));
+    // The number of a rig can name one in another ship.
+    const reached = row["is_reached_by_tv"];
+    const works = (label: string, command: (slot: number) => string | null): Act[] => {
+      if (reached === null) return [];
+      if (reached === undefined) return [offAct(label, "The server did not say whether you can.")];
+      if (reached === false) return [offAct(label, `Another rig has its number (${said(row["slot"])}) now.`)];
+      return [freeAct(label, numbered(command))];
+    };
+    const acts = [
+      ...(board && inside !== true ? [board] : []),
+      ...(leave && inside !== false ? [leave] : []),
+      ...works("Posture: Return", (n) => buildTvPostureCommand(n, "return")),
+      ...works("Posture: Guard", (n) => buildTvPostureCommand(n, "guard")),
+      ...works("Posture: Hold", (n) => buildTvPostureCommand(n, "hold")),
+      ...works("Clear Plan", buildTvPlanClearCommand),
+    ];
+    const names = returnNames(rig, row["return_terms"]);
+    const gate = gateButton(row, "can_return");
+    // Nobody gives up what they were not told of (Q-53-7).
+    const handBack =
+      !gate.disabled && names === null
+        ? offAct("Hand Back", "The server did not say what the return costs.")
+        : actOf("Hand Back", gate, numbered(buildTvReturnCommand));
+    const [load, room] = [row["hopper_kg"], row["hopper_capacity_kg"]].map(numberIn);
+    const detail = [
+      row["where"] === null ? "" : said(asRow(row["where"])["text"]),
+      row["hopper_kg"] === null
+        ? ""
+        : `hopper ${load == null || room == null ? UNKNOWN : `${tonnes(load)} of ${tonnes(room)} t`}`,
+      row["queued_unload"] === true ? "it empties into the hold as soon as there is room" : "",
+      row["posture"] === null ? "" : `posture: ${said(row["posture"])}`,
+    ];
+    return {
+      title: `${slot === null ? "Rig" : `Rig ${slot}`}: ${mark}, of the ${said(row["hull_name"])}`,
+      charge: row["charge_pct"] === null ? "" : `${said(row["charge_pct"])}% charge`,
+      ...leaseOf(row),
+      detail: detail.filter((part) => part !== "").join(" · "),
+      acts: acts.filter((act) => act.offered),
+      handBack,
+      handBackNames: names ?? "",
+      reasons: whyOff([...acts, handBack]),
+    };
+  });
+}
+
+/** The slots of the bay that `+tv` reads, or why it reads none. */
+export function bayLine(rigs: unknown): string {
+  const { bay, bay_blocked_text: why } = asRow(rigs);
+  if (bay === undefined) return `The bay: ${UNKNOWN}`;
+  if (bay === null) return said(why, "There is no bay here.");
+  const slots = listOf(asRow(bay)["slots"])?.map((slot) => {
+    const holder = slot["holder"];
+    const mark = said(slot["mark"]);
+    const has =
+      holder === "empty"
+        ? "empty"
+        : holder === "own"
+          ? `${mark}, yours`
+          : holder === "unlisted"
+            ? `${mark}, in no lease that can be read`
+            : holder === "other"
+              ? `${mark}, somebody else's`
+              : UNKNOWN;
+    return `${said(slot["slot"])} ${has}`;
+  });
+  return `The bay of the ${said(asRow(bay)["hull_name"])}: ${slots?.join("; ") ?? UNKNOWN}.`;
+}
+
+export interface LeaseOffer {
+  title: string;
+  price: string;
+  lease: Act;
+  /** What the lease costs, for its second press. */
+  names: string;
+}
+
+export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
+  return (
+    listOf(asRow(rigs)["lease_offers"])?.map((row) => {
+      const [fee, deposit, days] = [row["fee_minor"], row["deposit_minor"], row["term_ic_days"]].map(numberIn);
+      const word = row["design"];
+      const told = fee != null && deposit != null && days != null && word !== undefined;
+      const price = `${said(row["fee_text"])} for ${said(row["term_ic_days"])} IC days, and ${said(row["deposit_text"])} held as a deposit`;
+      const gate = gateButton(row, "can_lease");
+      return {
+        title: design(row),
+        price,
+        // Nobody pays what they were not told (Q-53-7).
+        lease:
+          !gate.disabled && !told
+            ? offAct("Lease", "The server did not say how much it is.")
+            : actOf("Lease", gate, buildTvLeaseCommand(typeof word === "string" ? word : null)),
+        names: told ? `takes ${formatMinorCredits(fee + deposit)}: ${price}` : "",
+      };
+    }) ?? null
+  );
+}
+
+/** Turns the soundings of other rigs off or on. */
+export function quietAct(rigs: unknown): Act {
+  const quiet = asRow(rigs)["quiet_soundings"];
+  const label = quiet === true ? "Hear Soundings" : "Mute Soundings";
+  return typeof quiet === "boolean"
+    ? freeAct(label, buildTvQuietCommand(!quiet))
+    : offAct(label, "The server did not say whether they are off.");
+}
+
+// ---- Billets ------------------------------------------------------------------------------------
+
+export interface BilletCard {
+  title: string;
+  detail: string;
+  isFocused: boolean;
+  acts: Act[];
+  /** Ends the player's control, so it asks twice. */
+  giveUp: Act | null;
+  reasons: string[];
+}
+
+export const GIVE_UP_CONTROL = "gives up your control of the station";
+
+export function billetCards(stations: unknown): BilletCard[] {
+  return (listOf(stations) ?? []).map((row) => {
+    const [unit, station] = [said(row["unit_id"]), said(row["station"])];
+    const at = (verb: string): string | null => buildStationCommand(verb, unit, station);
+    const focused = row["is_focused"];
+    // The seat of a crew member whom the player directs. Its three gates are false.
+    const directs = row["directs_id"];
+    const seat = directs !== null && directs !== undefined;
+    const acts = seat
+      ? [freeAct("Leave Seat", "+seat/leave")]
+      : [
+          focused === true
+            ? freeAct("Release Focus", "+focus/release")
+            : actOf("Take Control", gateButton(row, "can_focus"), at("+focus")),
+          // The server knows both only for the station that the player drives.
+          ...(focused === false ? [] : [actOf("Request Handoff", gateButton(row, "can_handoff"), at("@station/handoff"))]),
+        ];
+    const giveUp =
+      seat || focused === false ? null : actOf("Give Up Control", gateButton(row, "can_release"), at("@station/release"));
+    return {
+      title: `${said(row["unit_name"])} · ${station}`,
+      detail: seat ? `You direct ${said(row["directs_name"])}` : `Role: ${said(row["role"], "the unit has no such station")}`,
+      isFocused: focused === true,
+      acts: acts.filter((act) => act.offered),
+      giveUp: giveUp?.offered ? giveUp : null,
+      reasons: whyOff(giveUp ? [...acts, giveUp] : acts),
+    };
+  });
+}

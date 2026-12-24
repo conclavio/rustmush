@@ -59,7 +59,7 @@ namespace TacSim.UI
 
         public static string BuildPayFineCommand(string fineId)
         {
-            string id = TacSimSquadAndLogState.StripNumericId(fineId);
+            string id = TacSimSquadAndLogCommands.StripNumericId(fineId);
             return string.IsNullOrEmpty(id) ? string.Empty : $"+debts/pay #{id}";
         }
 
@@ -79,7 +79,7 @@ namespace TacSim.UI
 
         public static string BuildTicketCommentCommand(string jobId, string rawComment)
         {
-            string id = TacSimSquadAndLogState.StripNumericId(jobId);
+            string id = TacSimSquadAndLogCommands.StripNumericId(jobId);
             if (string.IsNullOrEmpty(id)) return string.Empty;
             string body = (rawComment ?? string.Empty).Replace("\r", " ").Replace("\n", " ").Trim();
             if (string.IsNullOrEmpty(body) || body.Length > 500) return string.Empty;

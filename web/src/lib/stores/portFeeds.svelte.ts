@@ -100,6 +100,8 @@ export class PortFeedStore {
   /** The last `panel.changed`, and null before the first one of a connection. */
   #startedUtc: number | null = null;
   #revisions: Json = {};
+  /** What {@link watch} waits for. */
+  #watched: (readonly [feed: string, section: string])[] = [];
 
   /** `send` puts one request on the wire. Its answer comes back to `answer` with the same `ask`. */
   constructor(private send: (ask: number, feed: string, params: Json) => void) {}
@@ -122,6 +124,14 @@ export class PortFeedStore {
   showAll(shown: readonly Shown[]): () => void {
     const closes = shown.map((sections) => this.show(...sections));
     return () => closes.forEach((close) => close());
+  }
+
+  /**
+   * A section that the client itself goes by, whatever is on the screen. It is asked for from the first hint that
+   * names it, so nobody asks for one that never changed.
+   */
+  watch(feed: string, section: string): void {
+    this.#watched.push([feed, section]);
   }
 
   view(feed: string, section: string, params: FeedParams = {}): SectionView {
@@ -210,6 +220,11 @@ export class PortFeedStore {
       const held = slot.ask ? numberOf(slot.ask.revisions, slot) : slot.revision;
       if (numberOf(revisions, slot) !== held) this.#outdated(slot);
     }
+    this.#watched = this.#watched.filter(([feed, section]) => {
+      const waits = !(`${feed}/${section}` in revisions);
+      if (!waits) this.show(feed, [section]);
+      return waits;
+    });
   }
 
   /** A new login. The requests of the last one are never answered, and what is held may be old. */

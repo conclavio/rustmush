@@ -212,14 +212,24 @@ On the World Affairs desk:
 
 On the Squad desk:
 
+- **Party**: the invitations you hold and the parties you are in, with who is in
+  them and whom they invited. The rows below each do what you may do there:
+  accept or decline, take somebody out, leave, disband. **Invite somebody**,
+  **Set a role** and **Form a party** put the command in the box.
 - **Log & Law**: the receipts of your private sales of restricted goods, and
   your character notes. Enter on a receipt reports the other side (`help law`).
   The first Enter shows what that costs you. Enter on a note puts it in the
   box, where you change and send it. The row below it deletes the note.
 - **Quarters & Relay**: the relays you know of and what a message costs
-  (`help relay`).
+  (`help relay`), and the stations you have a seat at. From there you take
+  control of one, ask for a handoff, or give your control up.
 - **Travel & Cmd**: the orders and reports you sent or got. Enter on one that
   waits for you acknowledges it.
+- **Field & Rigs**: the fields that hold a party of yours. Its leader sees the
+  others and what each is marked, and Enter on one puts `+field/mark` in the box
+  (`help field`). Below are all open fields, your rigs with their leases, and
+  what Occator leases. When a void is on offer the desk opens here, with the
+  void on top. No tab uses that offer up.
 
 The Exchange desk has the lists that go with the board of the port drawer. It
 asks for each by itself, and again when something of yours has changed or has
@@ -243,8 +253,10 @@ run out:
 `+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
 and `+credit` print the same in the scrollback (`help exchange`).
 
-Paying, withdrawing, taking a price, acknowledging, reporting and deleting take a
-second Enter: the first one says what the second will do. Where you cannot do
+Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
+that a row of the Squad desk sends take a second Enter: the first one says what
+the second will do. It goes out once: the row waits until the game has told the
+list again. Where you cannot do
 it, the reason stands in its place. What other people wrote in an order, a
 ticket or a note is only shown, whatever it looks like. "unknown" means that
 the game did not say, not that there is none.
