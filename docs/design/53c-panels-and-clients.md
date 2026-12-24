@@ -2075,8 +2075,8 @@ against `port_finance_lost_ship.json`. They stand in `vaults.ts` and `TacSimVaul
 - **The clients ask again when the player comes to another room,** on each client by the id of the room.
 - **The pool ledger and the reservations** are a press on the row of the vault, and their answer shows in the log, a further
   page too: the server's line names the command for it. The five commands are hidden no more.
-- **The list to choose from** is what an ask on the exchange sells. A second one, the vault of Deposit, went with part b. It has the lots
-  that no listing holds, and from `assets` the ships and the facilities, because `+market/post` takes those by title. What
+- **The list to choose from** is what an ask on the exchange sells. The vault of Deposit was a second one,
+  until part b. The list has the lots that no listing holds, and from `assets` the ships and the facilities, because `+market/post` takes those by title. What
   is only lent to the player, given up or frozen is not offered.
 - **What an ask sells says who sells it.** A lot or a ship of an organization goes out with `as=` and its number, so the
   field for the organization is gone from the ask. An organization's thing is offered to those who act for it, which are
