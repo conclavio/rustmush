@@ -1572,10 +1572,15 @@ fn every_gate_of_a_sample_is_in_the_table() {
         let path = file.expect("a sample").path();
         let text = std::fs::read_to_string(&path).expect("the sample");
         let sample: Value = serde_json::from_str(&text).expect("json");
-        // `port_industry_bay.json` is of `port.industry`. One of them has no header to say so.
+        // The header names the feed. `port_operations_cab.json` and some others have none, and there the
+        // first two words of the file's name do.
         let name = path.file_stem().and_then(|name| name.to_str());
         let words = name.expect("a name").split('_').take(2);
-        names_in(&sample, &words.collect::<Vec<_>>().join("."), &mut shown);
+        let feed = match sample["schema"]["id"].as_str() {
+            Some(id) => id.to_owned(),
+            None => words.collect::<Vec<_>>().join("."),
+        };
+        names_in(&sample, &feed, &mut shown);
     }
     let shown: BTreeSet<String> = shown.into_iter().collect();
     for gate in &shown {
