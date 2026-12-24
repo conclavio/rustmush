@@ -4657,6 +4657,8 @@ pub(crate) fn launch_hold(
         );
         let line = held_line(ctx.w, hull, pending);
         notify(ctx, pending.pilot, &line);
+        // No record says it. What ends the hold is written in her voyage.
+        crate::panel_marks::voyage_changed(ctx.w, hull);
     }
     state.launch_backoff.insert(hull.0, state.fires);
     // Doc 18 cut IC14 row 20 (lead ruling L16): already paged, so a held step — never

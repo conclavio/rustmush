@@ -1399,12 +1399,23 @@ fn ic9_a_held_launch_pages_and_recovers() {
     let held = LAUNCH_HELD
         .replace("{name}", "Salt Moth")
         .replace("{port}", "Stickney Yards");
+    // Each is told once to ask again: the guest for the passage, and only the pilot for her row.
+    let numbers = |rig: &Rig| {
+        [
+            (pilot, "port.fleet/hulls"),
+            (guest, "port.trade/ship"),
+            (guest, "port.fleet/hulls"),
+        ]
+        .map(|(who, section)| mush_core::panel_changes::revision(rig.tw.world(), who, section))
+    };
+    let [row_before, ship_before, _] = numbers(&rig);
     let mut told = 0;
     for _ in 0..30 {
         let events = fire_quietly(&mut rig);
         told += said(&rig.tw, &events, pilot).matches(&held).count();
     }
     assert_eq!(told, 1, "the pilot is told once");
+    assert_eq!(numbers(&rig), [row_before + 1, ship_before + 1, 0]);
     assert_eq!(
         clearance(&mut rig),
         serde_json::json!(["departing", true, held])
@@ -1427,6 +1438,8 @@ fn ic9_a_held_launch_pages_and_recovers() {
             .matches("Clearance granted.")
             .count();
     }
+    let let_go = numbers(&rig);
+    assert!(let_go[0] > row_before + 1 && let_go[1] > ship_before + 1);
     let j = journey(&rig.tw, hull).expect("launched after the resume");
     assert_eq!(
         j.departed().at,

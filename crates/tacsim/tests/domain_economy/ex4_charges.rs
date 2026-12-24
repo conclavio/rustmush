@@ -77,12 +77,12 @@ fn arrears(rig: &Rig, who: ObjId, hull: ObjId) -> i64 {
 }
 
 /// One IC day at 24:1: every tick fires once.
-fn day(rig: &mut Rig) {
+pub(crate) fn day(rig: &mut Rig) {
     sweep(&mut rig.tw, IC_DAY_REAL);
 }
 
 /// An owner of a bought-out Dray at Ceres, broke, at 24:1, her berth open.
-fn broke_owner(rig: &mut Rig) -> (ObjId, ObjId, tacsim::port::HullRow) {
+pub(crate) fn broke_owner(rig: &mut Rig) -> (ObjId, ObjId, tacsim::port::HullRow) {
     let (who, row) = owner_of_her(rig, "Owner", 1, "Salt Moth");
     let hull = ObjId(row.hull);
     set_rate(&mut rig.tw, 24);

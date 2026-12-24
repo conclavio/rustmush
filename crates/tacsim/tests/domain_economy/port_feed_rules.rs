@@ -1091,6 +1091,91 @@ fn a_sailing_plan_is_told_to_its_author() {
     }
 }
 
+/// **A posture is told to the one who commands the ship.** Nobody else reads it, not even a mate or a
+/// member of staff who may see her. The word that she holds already is no news.
+#[test]
+fn a_posture_is_told_to_the_one_who_commands_her() {
+    let mut rig = stocked();
+    let (captain, row) = prospector(&mut rig, "Captain", 301, "Quiet Finch");
+    board(&mut rig, captain);
+    let hull = ObjId(row.hull);
+    let [mate, guest, clerk] =
+        ["Mate", "Guest", "Clerk"].map(|name| beside(&mut rig, name, captain));
+    seat(&mut rig, hull, mate);
+    let staff = rig.tw.world_mut().get_mut(clerk).expect("a player");
+    staff.powers.insert(mush_core::Powers::SIM_ADMIN);
+    let people = [
+        ("captain", captain),
+        ("mate", mate),
+        ("guest", guest),
+        ("clerk", clerk),
+    ];
+    let read = readers(&mut rig, &people, hull);
+    assert_eq!(read, ["captain", "mate", "clerk"]);
+    for (word, expected) in [
+        ("guard", vec!["captain"]),
+        ("guard", vec![]),
+        ("return", vec!["captain"]),
+    ] {
+        let heard = told(&mut rig, &people, &["port.fleet/hulls"], |rig| {
+            let _ = run(&mut rig.tw, captain, &format!("+ship/posture {word}"));
+        });
+        let heard: Vec<&str> = heard.into_iter().flat_map(|(_, names)| names).collect();
+        assert_eq!(heard, expected, "{word}");
+    }
+}
+
+/// **A debt for a ship's berth is told to her owner**, when it is made and when it is paid. A mate who
+/// may see her reads no debts, and is told nothing. That a debt grows by one more day is not told.
+#[test]
+fn a_debt_for_her_berth_is_told_to_her_owner() {
+    use crate::ex4_charges::{broke_owner, day};
+
+    let mut rig = stocked();
+    let (owner, hull, _) = broke_owner(&mut rig);
+    let mate = beside(&mut rig, "Mate", owner);
+    seat(&mut rig, hull, mate);
+    let people = [("owner", owner), ("mate", mate)];
+    assert_eq!(readers(&mut rig, &people, hull), ["owner", "mate"]);
+    let owed = |rig: &mut Rig, who: ObjId| {
+        let asked = json!({ "sections": ["hulls"], "hull_id": hull.to_string() });
+        let frame = pull(rig, who, tacsim::port_fleet_feed::PORT_FLEET_FEED, asked);
+        frame["hulls"]["rows"][0]["berth_arrears"].clone()
+    };
+    let hers = [("port.fleet/hulls", vec!["owner"])];
+    let hulls = ["port.fleet/hulls"];
+
+    let mut days = 0;
+    let made = told(&mut rig, &people, &hulls, |rig| {
+        while owed(rig, owner)["total_minor"] == 0 && days < 5 {
+            day(rig);
+            days += 1;
+        }
+    });
+    assert_eq!(made, hers, "{days} days");
+    let first = owed(&mut rig, owner);
+    assert_eq!(owed(&mut rig, mate), Value::Null);
+    let grown = told(&mut rig, &people, &hulls, day);
+    assert_eq!(grown, []);
+    let debt = owed(&mut rig, owner);
+    assert!(
+        debt["total_minor"].as_i64() > first["total_minor"].as_i64(),
+        "{debt}"
+    );
+
+    hull_resale_ex2::mint(&mut rig, owner, 100_000);
+    let paid = told(&mut rig, &people, &hulls, |rig| {
+        let said = run(
+            &mut rig.tw,
+            owner,
+            &format!("+debts/pay {}", debt["debts"][0]["debt_id"]),
+        );
+        assert!(said.contains("paid: "), "{said}");
+    });
+    assert_eq!(paid, hers);
+    assert_eq!(owed(&mut rig, owner)["total_minor"], 0);
+}
+
 /// **The header of an answer carries the numbers of the next `panel.changed` frame** for the sections
 /// in it, with the second at which their count began. So does `port.trade` for one that has the list,
 /// and the balance, which its header holds, is always among them.

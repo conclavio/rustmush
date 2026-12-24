@@ -268,6 +268,16 @@ pub(crate) fn berth_debtor(w: &World, hull: ObjId) -> Option<PrincipalId> {
     charterer_of(w, hull).or_else(|| crate::port::house_sweep::title_of(w, hull))
 }
 
+/// [`berth_debtor`], when the debts for `hull`'s berths are `reader`'s to read: they are the debtor,
+/// or act for the organization that is.
+pub(crate) fn berth_debtor_for(w: &World, reader: ObjId, hull: ObjId) -> Option<PrincipalId> {
+    berth_debtor(w, hull).filter(|who| match who {
+        PrincipalId::Object(id) => *id == reader,
+        PrincipalId::Organization(_) => mush_economy::acts_for(w, reader, who),
+        PrincipalId::System(_) => false,
+    })
+}
+
 /// An organization's credit account: a lane institution's from the first port map that names it,
 /// else its root-scope treasury (doc 48e, 48c#13 and 48d H-14: a launch House or a player's
 /// organization berths too, as upkeep already charges them).
@@ -357,6 +367,16 @@ fn parse_berth_namespace(ns: &str) -> Option<(&str, ObjId)> {
     (!entry.is_empty() && hull.0 > 0).then_some((entry, hull))
 }
 
+/// The port and the hull whose berth `o` is for, by its namespace. None for anything else.
+pub(crate) fn berth_billed(o: &Obligation) -> Option<(&str, ObjId)> {
+    match &o.cause {
+        mush_economy::ObligationCause::Ruleset { namespace } => {
+            parse_berth_namespace(namespace.as_str())
+        }
+        _ => None,
+    }
+}
+
 /// **The berth arrears `who` owes for `hull`, at every port**: the debts that `+debts` lists, by port
 /// entry. A port has one for each stay that was not paid.
 pub(crate) fn berth_debts(
@@ -366,8 +386,7 @@ pub(crate) fn berth_debts(
 ) -> BTreeMap<String, Vec<Obligation>> {
     let mut by_port: BTreeMap<String, Vec<Obligation>> = BTreeMap::new();
     for debt in crate::surface::retrieval::owed(w, who) {
-        if let mush_economy::ObligationCause::Ruleset { namespace } = &debt.cause
-            && let Some((port, of)) = parse_berth_namespace(namespace.as_str())
+        if let Some((port, of)) = berth_billed(&debt)
             && of == hull
         {
             let port = port.to_owned();
@@ -434,10 +453,7 @@ fn collect_sold_liens(ctx: &mut Ctx<'_>) {
                     | ObligationStatus::Delinquent
             )
     }) {
-        let mush_economy::ObligationCause::Ruleset { namespace } = &o.cause else {
-            continue;
-        };
-        let Some((_, hull)) = parse_berth_namespace(namespace.as_str()) else {
+        let Some((_, hull)) = berth_billed(o) else {
             continue;
         };
         let passed = crate::port::house_sweep::title_of(ctx.w, hull).as_ref() != Some(&o.debtor)

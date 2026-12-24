@@ -395,13 +395,15 @@ a landing on a pad and a ship that leaves her lane, each read by the pilot and b
   contract settles, and for a buy nobody can tell whether the goods are in the hold yet: the market learns it later.
 - A departure waits for `docking` while she is under way, and has its hour in `due_utc` as long as that is ahead.
 
-**The marks that these fields need,** none of which is made yet (CL.19b, or this unit after it):
+**The marks of these fields** (`T/panel_marks.rs`):
 - `launch_hold` in `voyage.rs`, where `launch_warned` takes her in: `port.fleet/hulls` and `port.trade/ship`. It writes
-  no record, so nothing else can tell. What ends a hold goes through `put_voyage`.
-- `put_orders`, which every edit and every step of a plan goes through: `port.fleet/hulls`, for its author alone.
-- `write` in `T/posture/record.rs`: `port.fleet/hulls`, for whoever commands her.
-- `ObligationChanged` for a debt of a berth, and `TransactionPosted` for what `can_pay` counts: `port.fleet/hulls`,
-  for the debtor.
+  no record, so nothing else can tell. What ends a hold goes through `put_voyage`, which has its mark from CL.19b.
+- `put_orders`, which every edit and every step of a plan goes through: `port.fleet/hulls`, for its author alone, and
+  for everybody who may see her when the hour at which she leaves changes (CL.19b).
+- `set` in `T/posture/record.rs`: `port.fleet/hulls`, for whoever commands her.
+- `ObligationChanged` for a debt of a berth: `port.fleet/hulls`, for whoever may see her and read her debts.
+- None for a debt that grows by a day. The economy tells of a change of status and not of an amount, as with
+  `obligations` (CL.28a). None for `can_pay`: the mark of `port.finance/credit` is the same news. The page says both.
 - None for a forecast: the board moves with every trade of others. It is as old as the frame.
 
 ### 3.4 CL.7 — `port.passage`, and a plan filed whole
@@ -448,8 +450,9 @@ destination, with a full, an empty and a short-fueled ship, `can_depart` is what
   she docks. After a clearance for a place in open space nobody can name that port.
 - The story of the query is in `domain_world/voyage_passage_feed.rs`, a part of `voyage.rs`, whose departures it repeats.
 
-**No mark for `panel.changed`:** a passage is as old as the frame, as the sky and the hold move under it. What a filed
-plan changes goes through `put_orders`, which CL.21 names.
+**No mark for `panel.changed`:** a passage is as old as the frame, as the sky and the hold move under it. So the
+`revisions` in its header are empty, and the page says when to ask again. What a filed plan changes goes through
+`put_orders`, which CL.21 names.
 
 ### 3.5 CL.22 — the bay (`port.industry`, `bay`)
 
@@ -1162,6 +1165,7 @@ changed for this reader.
 | `port.finance/approvals` | `put_approval:1895` in `crates/mush-economy/src/api.rs`. It needs an event of its own | who may decide |
 | `port.finance/coop`; `port.operations/license` | `put_enrolment:2700`, `put_licence:2730` in `T/store.rs` | the pilot; the holder |
 | `port.fleet/hulls`, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
+| `port.fleet/hulls`, for her posture and her berth debts | `set` in `T/posture/record.rs`; `ObligationChanged` | whoever commands her; whoever may read her debts |
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
 | `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the counter's own writes | as each row's reader |

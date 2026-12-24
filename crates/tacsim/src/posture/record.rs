@@ -49,6 +49,7 @@ pub fn set(ctx: &mut Ctx<'_>, unit: ObjId, posture: Posture) -> Result<bool, Str
     let changed = write(ctx.w, unit, posture)?;
     if changed {
         crate::port_operations_feed::rig_changed(ctx.w, unit);
+        crate::panel_marks::posture_changed(ctx.w, unit);
     }
     // Told whether or not the record moved: a field that missed the last word hears this one.
     crate::field::posture::sync(ctx);

@@ -10,7 +10,7 @@ use mush_org::PrincipalId;
 use serde_json::{Value, json};
 
 use crate::port::apply::{credit_scale, minor_of};
-use crate::port::berth::{berth_debtor, berth_debts};
+use crate::port::berth::{berth_debtor_for, berth_debts};
 use crate::port::board::{label_of, money};
 use crate::port::chart::ChartRateLimiter;
 use crate::port::coop::{name_of, titled_to};
@@ -465,15 +465,10 @@ pub(super) fn hulls_in_view<'w>(
         .collect()
 }
 
-/// What is owed for `hull`'s berths at every port, or null when the debts are not the reader's: they
-/// are the debtor, or act for the organization that is. `+debts/pay` takes one debt at a time, so
-/// each has a row.
+/// What is owed for `hull`'s berths at every port, or null when the debts are not the reader's.
+/// `+debts/pay` takes one debt at a time, so each has a row.
 fn build_berth_arrears_json(w: &World, actor: ObjId, hull: ObjId) -> Option<Value> {
-    let debtor = berth_debtor(w, hull).filter(|who| match who {
-        PrincipalId::Object(id) => *id == actor,
-        PrincipalId::Organization(_) => mush_economy::acts_for(w, actor, who),
-        PrincipalId::System(_) => false,
-    })?;
+    let debtor = berth_debtor_for(w, actor, hull)?;
     let by_port = berth_debts(w, &debtor, hull);
     let sum = |minor: i64, fields: &str| {
         json!({
@@ -1130,6 +1125,10 @@ pub(super) mod tests {
         owe_berth(&mut tw, &own, "ceres_port", hull, 300)?;
         owe_berth(&mut tw, &own, "ceres_port", other, 70_000)?;
         owe_berth(&mut tw, &org, "ceres_port", houses, 2_500)?;
+        // Each debt is told to those who read it, and to nobody else who may see the ship.
+        let told = [alice, mate, officer, pilot]
+            .map(|who| mush_core::panel_changes::revision(tw.world(), who, "port.fleet/hulls"));
+        check_eq!(told, [4, 0, 1, 0]);
 
         let owed = |tw: &mut mush_testkit::TestWorld, who, hull: ObjId| -> Result<Value, String> {
             let ask = json!({ "hull_id": hull.to_string() });

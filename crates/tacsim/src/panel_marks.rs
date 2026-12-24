@@ -16,12 +16,13 @@ use mush_core::{
     Ctx, ModError, ObjId, PanelSectionHandle, Registrar, World, WorldEvent, WorldEventKind,
 };
 use mush_economy::{
-    AccountId, EconomicEvent, EconomyObserver, EconomyStore, TransactionId, VaultId,
+    AccountId, EconomicEvent, EconomyObserver, EconomyStore, ObligationId, TransactionId, VaultId,
 };
 use mush_inventory::{EndpointRef, InventoryHandles};
 use mush_market::MarketStore;
 use mush_org::PrincipalId;
 
+use crate::port::berth::{berth_billed, berth_debtor_for};
 use crate::port::credit::own_account;
 use crate::port::locker::{Locker, locker_of};
 use crate::port::market::governed_hold;
@@ -121,7 +122,7 @@ fn tell_voyage(w: &mut World, readers: &VoyageReaders) {
     }
 }
 
-/// **`hull`'s voyage changed, or where she is**: for whoever reads it now.
+/// **`hull`'s voyage changed, or where she is, or her launch is held**: for whoever reads it now.
 pub(crate) fn voyage_changed(w: &mut World, hull: ObjId) {
     let readers = voyage_readers(w, hull);
     tell_voyage(w, &readers);
@@ -212,6 +213,33 @@ pub(crate) fn plan_written(w: &mut World, hull: ObjId, authors: BTreeSet<ObjId>,
     };
     tell(w, readers, |marks, w, sails| {
         if sails.may_see(w, hull) {
+            marks.hulls.mark(w, sails.actor);
+        }
+    });
+}
+
+/// **`hull`'s posture was set.** `port.fleet` tells it of the ship that the reader commands alone, so
+/// nobody else is told.
+pub(crate) fn posture_changed(w: &mut World, hull: ObjId) {
+    tell(w, everybody(w), |marks, w, sails| {
+        if sails.helm.is_some_and(|helm| helm.hull == hull) {
+            marks.hulls.mark(w, sails.actor);
+        }
+    });
+}
+
+/// **The debt `id` was made, paid or ended.** When it is for the berth of a ship, those who may see her
+/// and read what is owed for her are told. The charge itself, which repeats, is in no row of hers.
+fn berth_debt_changed(w: &mut World, id: ObligationId) {
+    let economy = w.module_state::<EconomyStore>();
+    let debt = economy.and_then(|economy| economy.snapshot().obligation(id));
+    let debt = debt.filter(|debt| debt.schedule.cadence.is_none());
+    let billed = debt.and_then(|debt| Some((debt.debtor.clone(), berth_billed(debt)?.1)));
+    let Some((debtor, hull)) = billed else { return };
+    tell(w, everybody(w), |marks, w, sails| {
+        if sails.may_see(w, hull)
+            && berth_debtor_for(w, sails.actor, hull).as_ref() == Some(&debtor)
+        {
             marks.hulls.mark(w, sails.actor);
         }
     });
@@ -312,7 +340,7 @@ fn money_moved(w: &mut World) {
     }
 }
 
-/// **The economy's word on a player's money and their purchases.** The composition wires it before
+/// **The economy's word on a player's money, their purchases and their berths.** The composition wires it before
 /// the market's own observer, which forgets a purchase that fell through.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PanelMoney;
@@ -332,8 +360,8 @@ impl EconomyObserver for PanelMoney {
                     quotes.mark(ctx.w, buyer);
                 }
             }
+            EconomicEvent::ObligationChanged { id, .. } => berth_debt_changed(ctx.w, *id),
             EconomicEvent::HoldChanged { .. }
-            | EconomicEvent::ObligationChanged { .. }
             | EconomicEvent::AssetTitleChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
         }
