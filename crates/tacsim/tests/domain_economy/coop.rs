@@ -3713,12 +3713,14 @@ fn the_coops_desk_answers_as_its_gates_say() {
     assert_eq!(offer["ship_class"], "Dray");
     assert_eq!(offer["cargo_limit_kg"], 100_000);
     assert_eq!(offer["port"], "ceres_port");
+    assert_eq!(offer["dormancy_utc_secs"], 7 * 24 * 60 * 60);
     let terms = run(&mut rig.tw, who, "+coop");
     let word = |key: &str| offer[key].as_str().expect("a word").to_owned();
     for quoted in [
         format!("Terms: a {} stake", word("stake_text")),
         format!("; {}‰ of trading margin", offer["share_permille"]),
         format!("and {} of your trading margin", word("share_words")),
+        "Go a real week without a departure".to_owned(),
         format!("buyout {}, fixed at signing", word("buyout_text")),
         format!(
             "Drays free: {} of {}.",

@@ -142,6 +142,7 @@ pub(super) fn build_coop_offer_section(
         Books::Unreadable => None,
     };
     let (_, office_name, _) = office_of(w, &port);
+    let dormancy = recall::dormancy_span(w, port.programme.dormancy_real_days);
     let terms = json!({
         "office_name": office_name,
         "stake_minor": offer.stake_minor,
@@ -151,6 +152,7 @@ pub(super) fn build_coop_offer_section(
         "share_words": share_words(offer.share_permille),
         "buyout_minor": offer.buyout_minor,
         "buyout_text": money(w, Amount::from_minor(offer.buyout_minor)),
+        "dormancy_utc_secs": dormancy,
         "free_ship_count": free.len(),
         "ship_count": port.programme.pool,
         "ship_class": next.as_ref().map(|view| view.class_word()),

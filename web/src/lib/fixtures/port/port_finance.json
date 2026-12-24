@@ -331,6 +331,7 @@
     "buyout_text": "90000.00cr",
     "can_enroll": false,
     "cargo_limit_kg": 100000,
+    "dormancy_utc_secs": 604800,
     "enroll_blocked_text": "Enrollment is signed at the Registry & Co-op Desk in Ceres Freeport.",
     "free_ship_count": 6,
     "office_name": "Registry & Co-op Desk",

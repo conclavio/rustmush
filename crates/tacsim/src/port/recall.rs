@@ -951,7 +951,7 @@ pub(crate) fn dormant(ctx: &Ctx<'_>, e: &Enrolment, days: u32) -> Result<bool, (
 
 /// **The dormancy window, real seconds**: `days` real days, or a test root's lowered window
 /// (`crate::store::lower_dormancy_floor_for_test`, doc 41 cut RS.9c). `None` on overflow.
-fn dormancy_span(w: &World, days: u32) -> Option<i64> {
+pub(crate) fn dormancy_span(w: &World, days: u32) -> Option<i64> {
     span_secs(
         w.module_state::<TacsimStore>()
             .and_then(|store| store.dormancy_span_override_s),

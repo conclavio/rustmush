@@ -851,6 +851,7 @@ The stake stays the pilot's.
 | `pays_stake` | Whether it would pay it to this player. It stakes an account once, so it is false after the first charter of any of its characters. Null when the books of the account cannot be read |
 | `share_permille`, `share_words` | The Co-op's share of the trading margin, for one who signs now |
 | `buyout_minor` | The price of the ship, for one who signs now |
+| `dormancy_utc_secs` | A charter ends after this long without a departure, and the Co-op takes the ship back. It counts from the signing or from the last departure. Tell the player before they sign |
 | `free_ship_count`, `ship_count` | How many ships are free, and how many the program has |
 | `ship_class`, `cargo_limit_kg` | The class and the cargo hold of the ship that is next. Null when none is free |
 | `office_name`, and the keys of the port | Where one signs |

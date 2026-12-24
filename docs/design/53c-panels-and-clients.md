@@ -652,7 +652,7 @@ would tell them. New sample file `party.json`.
 | **a. `my_orders`** (new) | the reader's orders, the newest first: `state` `open`, `paid` or `settled`, `contract_id`, good, quantity, price, total | `orders:1657` in `crates/mush-market/src/commands.rs` | `open_quotes` drops an order when it is paid, so it would vanish before the goods land. Paid ones do not go in there: a client in use reads each row of it as open |
 | **a. Debts** | `in_debts`; for a charge that repeats, "taken from your account when it falls due" | `owed:1386`, `payable:1418` in `T/surface/retrieval.rs` | §1.3 |
 | **b. Co-op** | `in_force`, `title_is_own`, `can_buy_out`, `can_release` with what is forfeited | `live:998`, `release_cmd:671` in `T/port/recall.rs`; `titled_to:649` in `coop.rs`; `plan_buyout:331` in `buyout.rs` | B-532 |
-| **b. `coop_offer`** (new) | stake, share, buyout, free ships, the ship's class and hold, `can_enroll` | `terms_lines:1223`, `free_hulls:888`, `plan_enrolment:1476` in `T/port/coop.rs` | |
+| **b. `coop_offer`** (new) | stake, share, buyout, how long a ship may lie idle, free ships, the ship's class and hold, `can_enroll` | `terms_lines:1223`, `free_hulls:888`, `plan_enrolment:1476` in `T/port/coop.rs` | |
 | **c. Contracts** | `parties[]`, `accepted_by_you`, what the reader pays and gets, the extended deadline, a party's own staff-only contract | `contract_show:5093`, `may_view_contract:129` in `contract_live.rs`; `effective_deadline:1396` in `contract.rs` | B-533, B-536, B-537 |
 | | `can_accept`, `can_dispute`, `can_agree`, `can_cancel`; `conditions[]` {`number`, `text`, `is_met`, `can_attest`} | `contract_accept:2280`, `contract_dispute:3570`, `contract_agree:3609`, `contract_cancel:4028`, `contract_attest:3128` | `number` counts from 0, as the command does |
 | **c. Obligations** | `can_advance`, `can_reinstate`, `can_cancel` | `obligation_advance:5631`, `obligation_reinstate:5767`, `obligation_cancel:5599` in `crates/mush-economy/src/commands.rs` | for the creditor; the clients offer them to the debtor |
@@ -704,6 +704,8 @@ differs from the table above in this:
   itself when it is typed.
 - **The class and the hold are those of the ship that is next,** which can be a refitted one. They are null when none is
   free.
+- **How long a ship may lie idle** before the Co-op takes her back is `dormancy_utc_secs`, a cost of joining that `+coop`
+  states too. It is the window that the recall itself goes by.
 - **What is forfeited** is the reaction mass and the crew-days aboard, `release_forfeits`. It is null once the charter
   is over, because her hold is somebody else's then.
 - **`coop` is marked in `put_enrolment`,** and also when the lease changes its state, because a dispute writes nothing in
