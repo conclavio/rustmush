@@ -228,6 +228,7 @@ export function classifyInventoryCategory(
     g.startsWith("tacsim.part.") ||
     g.startsWith("ammo_") ||
     g === "torpedo" ||
+    g === "decoy_canister" ||
     g === "industrial_parts" ||
     cat === "parts" ||
     cat === "ammo" ||
@@ -252,7 +253,7 @@ export function getCommodityBadge(
   if (g === "provisions" || stow === "stow.provisions") {
     return { glyph: "✚", tag: "FOOD", tone: "stores" };
   }
-  if (g.startsWith("ammo_") || g === "torpedo" || cat === "ammo" || cat === "ordnance") {
+  if (g.startsWith("ammo_") || g === "torpedo" || g === "decoy_canister" || cat === "ammo" || cat === "ordnance") {
     return { glyph: "✦", tag: "AMMO", tone: "ammo" };
   }
   if (g.startsWith("tacsim.part.") || g === "industrial_parts" || cat === "parts") {

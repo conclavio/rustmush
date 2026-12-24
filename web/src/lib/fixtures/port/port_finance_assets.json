@@ -70,7 +70,7 @@
             "kind": "object",
             "name": "Owner"
           },
-          "reported_utc": 382,
+          "reported_utc": 400,
           "visibility": "covert"
         },
         "unassign_blocked_text": null
@@ -82,8 +82,8 @@
   "enabled": true,
   "history_period_ic_secs": 604800,
   "history_window_periods": 24,
-  "now_ic": 384,
-  "now_utc": 384,
+  "now_ic": 402,
+  "now_utc": 402,
   "params": {
     "sections": [
       "assets"
@@ -98,6 +98,6 @@
     "id": "port.finance",
     "version": 1
   },
-  "started_utc": 372,
+  "started_utc": 390,
   "venue": "ceres"
 }

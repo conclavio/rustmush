@@ -24,14 +24,16 @@ the workshop floor, and `+bay/stow` puts it back.
 
 A port's workshop does everything. A carrier's vehicle bay patches armor, mends,
 unjams and rearms, and takes 2 times as long. A destroyed section, or a missing
-part from the stores, needs a workshop, and so do a ship's decoy canisters.
+part from the stores, needs a workshop.
 
 Docked at a port with a workshop, you pay its labor, and the catalog price of any
 part from its stores. The stores supply only that part, and a ship's space munitions
-that her hold lacks. The rounds, structural alloys and crated fittings the work uses
-come from your carrier's hold at a port too, so buy them first. Anywhere else the
-bay works for no fee, and waits while a field is open on her site. In a workshop, or
-away from port, `+bay/fit` fits a part you carry in the hold.
+(her rounds and decoy canisters) that her hold lacks. The stores at Stickney
+Yards have those munitions, and the ones at Ceres Freeport have none. The rounds,
+structural alloys and crated fittings the work uses come from your carrier's hold at a
+port too, so buy them first. Anywhere else the bay works for no fee, and waits while a
+field is open on her site. In a workshop, or away from port, `+bay/fit` fits a part
+you carry in the hold.
 
 The title holder may order anything. Somebody with a `maintain_refit` grant (`help
 unit-grants`) may order all but a scrap, and a lessee may only repair and rearm.

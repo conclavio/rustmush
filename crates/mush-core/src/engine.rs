@@ -819,6 +819,14 @@ pub struct Engine {
 /// downstream is still one.
 pub const AUTHORITATIVE_SUBMIT_QUEUE_MAX: usize = 64;
 
+/// The back-pressure refusal: the actor already has a submission in flight, and
+/// nothing was staged for this one. A module that asks
+/// [`Ctx::authoritative_pending`](crate::cmd::Ctx::authoritative_pending) before
+/// it submits answers a typed line with the same sentence, so a player's client
+/// and the bot know to type the line again.
+pub const EARLIER_ACTION_COMMITTING: &str =
+    "Your earlier action is still committing; try again in a moment.";
+
 impl Engine {
     /// Wrap a world and a fully registered command table. The caller
     /// registers commands first (typically
@@ -5355,10 +5363,7 @@ impl Engine {
         if self.authoritative_submits.contains_key(&actor) {
             // Back-pressure, not a buffer — and it names nobody
             // else's activity.
-            out.best_effort_error(
-                actor,
-                "Your earlier action is still committing; try again in a moment.",
-            );
+            out.best_effort_error(actor, EARLIER_ACTION_COMMITTING);
             return;
         }
         if self.authoritative_submits.len() >= AUTHORITATIVE_SUBMIT_QUEUE_MAX {

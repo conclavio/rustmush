@@ -19,6 +19,7 @@ import "../../components/TacsimPortModals.svelte";
 import { debtsOf, historyOf, list, listingsOf } from "../fixtures/heldFeeds";
 import { buy, depart, filedPlan, sell, step } from "../fixtures/hulls";
 import { GameApp } from "../game.svelte";
+import { GOODS as REFERENCE_GOODS } from "./reference";
 import { planEndsAt, planProfit } from "./sailingPlan";
 import { depthBook } from "./tradeFeeds";
 import type { Envelope, OutputEvent } from "../proto";
@@ -466,6 +467,10 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     };
     const goodIds = new Set(goods.goods.map((g) => g.id));
     for (const g of HISTORY_GOODS) expect(goodIds.has(g.code), g.code).toBe(true);
+    // CL.13b: every good that loads a magazine has a price history and a place in the rearm plans.
+    const rounds = Object.entries(REFERENCE_GOODS).flatMap(([id, good]) => (good.rounds_per_unit ? [id] : []));
+    expect(SHIPPED_MUNITIONS.map((m) => m.goodId as string).sort()).toEqual(rounds.sort());
+    expect(HISTORY_GOODS.map((g) => g.code)).toEqual(expect.arrayContaining(rounds));
   });
 
   it("offers only simulator chassis that exist as unit files (48e L8, clients:G8)", () => {
@@ -1368,7 +1373,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   });
 
   it("Wave NY: expands HISTORY_GOODS with raw ores & munitions, supports multi-venue history/jobs, remote quotes, and route+refining arbitrage economics", () => {
-    // 1. All 4 raw ores & 7 munitions are in HISTORY_GOODS (and pinned against market/goods.json by existing test)
+    // 1. All 4 raw ores & the munitions are in HISTORY_GOODS (and pinned against market/goods.json by existing test)
     const codes = new Set<string>(HISTORY_GOODS.map((g) => g.code));
     for (const expected of [
       "metal_ore",
@@ -2452,7 +2457,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
 
   it("Wave OU: computes mining full-hold ore yield rankings, claim urgency, and Bay munitions restock plans", () => {
     expect(SHIPPED_MINING_ORES.length).toBe(4);
-    expect(SHIPPED_MUNITIONS.length).toBe(7);
+    expect(SHIPPED_MUNITIONS.length).toBe(8);
     for (const mun of SHIPPED_MUNITIONS) {
       expect(WORKS_RECIPES.some((r) => r.id === mun.worksRecipeId), mun.goodId).toBe(true);
     }
@@ -3619,7 +3624,7 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     // Workshop throughput cr/WU: metals = 10*3.5k = 35k input -> 4*21k = 84k output => +49k / 2 WU = +24,500 minor/WU!
     const wt = buildWorkshopThroughputOptimizer(trade);
     expect(wt.status).toBe("inputs_ready");
-    expect(wt.rows.length).toBe(12);
+    expect(wt.rows.length).toBe(13);
     expect(wt.topCraftableNow?.recipeId).toBe("metals");
     expect(wt.topCraftableNow?.stowedCraftableBatches).toBe(3);
     expect(wt.topCraftableNow?.netMarginMinor).toBe(49_000);
@@ -3917,20 +3922,26 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
     const drayOrd = buildSpaceOrdnanceReadinessAdvisor(trade);
     expect(drayOrd.fitId).toBe("dray_p");
     expect(drayOrd.status).toBe("restock_needed");
-    expect(drayOrd.lines.length).toBe(1);
+    expect(drayOrd.lines.length).toBe(2);
     expect(drayOrd.lines[0]!.goodSlug).toBe("pd_box");
     expect(drayOrd.lines[0]!.missingUnits).toBe(5);
-    expect(drayOrd.missingReloadBuyCostMinor).toBe(125_000); // 5 * 25,000
+    expect(drayOrd.lines[1]).toMatchObject({ goodSlug: "decoy_canister", fullLoadUnits: 4, missingUnits: 4, missingBuyCostMinor: 1_200_000 });
+    expect(drayOrd.missingReloadBuyCostMinor).toBe(1_325_000); // 5 * 25,000 + 4 * 300,000
     expect(drayOrd.lines[0]!.worksBatchInputMinor).toBe(55_000); // 40k + 5k + 10k
-    expect(drayOrd.topBuyPreviewCommand).toBe("+market/buy pd_box 5");
-    expect(drayOrd.topCraftQuoteCommand).toBe("+works/quote pd_box");
+    expect(drayOrd.lines[0]!.buyPreviewCommand).toBe("+market/buy pd_box 5");
+    expect(drayOrd.topBuyPreviewCommand).toBe("+market/buy decoy_canister 4");
+    expect(drayOrd.topCraftQuoteCommand).toBe("+works/quote decoy_canister");
 
-    // Corvette fit checks all 3 munitions (12 pd_box, 24 spinal_round, 8 torpedo) + warship screen
+    // CL.13b: with every box aboard and no canister, her reload is not full.
+    const boxesOnly = buildSpaceOrdnanceReadinessAdvisor({ ...trade, stowage: { cargoLines: [{ good: "pd_box", qty: 8 }] } });
+    expect(boxesOnly).toMatchObject({ status: "restock_needed", reloadCoveragePct: 67, missingReloadBuyCostMinor: 1_200_000 });
+
+    // Corvette fit checks all 4 munitions (12 pd_box, 24 spinal_round, 8 torpedo, 6 decoy_canister) + warship screen
     const corvOrd = buildSpaceOrdnanceReadinessAdvisor({ ...trade, hullUnit: "tacsim.unit.corvette" });
     expect(corvOrd.fitId).toBe("corvette");
-    expect(corvOrd.lines.length).toBe(3);
-    // Full reload: 12*25k (300k) + 24*60k (1,440k) + 8*400k (3,200k) = 4,940,000
-    expect(corvOrd.fullReloadBuyCostMinor).toBe(4_940_000);
+    expect(corvOrd.lines.length).toBe(4);
+    // Full reload: 12*25k (300k) + 24*60k (1,440k) + 8*400k (3,200k) + 6*300k (1,800k) = 6,740,000
+    expect(corvOrd.fullReloadBuyCostMinor).toBe(6_740_000);
     // Highest missing buy cost is torpedo (8 * 400k = 3,200k)
     expect(corvOrd.topBuyPreviewCommand).toBe("+market/buy torpedo 8");
     expect(corvOrd.topCraftQuoteCommand).toBe("+works/quote torpedo");
@@ -4659,11 +4670,12 @@ describe("Track 6 Doc 48 Economy, Jobs, Shipyards & Parts Market UI", () => {
   it("Wave QG: estimates space ordnance Works reload savings and tracks corridor passenger fare margins & follow-ups", () => {
     // 1. Space Ordnance Works Production & Reload Cost Estimator
     const ord = buildSpaceOrdnanceWorksEstimator({ venueId: "ceres", clearedVenues: CLEARED.ceres });
-    expect(ord.rows).toHaveLength(3);
+    expect(ord.rows).toHaveLength(4);
     expect(ord.sharedBatchBomMinor).toBe(55_000); // 400 + 50 + 100 = 550cr
     expect(ord.drayFullPdVendorMinor).toBe(200_000); // 8 * 250cr = 2,000cr
     expect(ord.drayFullPdCraftedMinor).toBe(18_333); // ~183.33cr
-    expect(ord.corvetteFullReloadVendorMinor).toBe(4_940_000); // 3k + 14.4k + 32k = 49,400cr
+    expect(ord.corvetteFullReloadVendorMinor).toBe(6_740_000); // 3k + 14.4k + 32k + 18k = 67,400cr
+    expect(ord.rows[3]).toMatchObject({ recipeId: "decoy_canister", drayReloadUnits: 4, corvetteReloadUnits: 6, halcyonReloadUnits: 8 });
     const torp = ord.rows.find((r) => r.recipeId === "torpedo")!;
     expect(torp.batchRefValueMinor).toBe(800_000); // 2 * 4,000cr = 8,000cr
 

@@ -549,6 +549,73 @@ fn cl8a_a_charter_or_a_title_tells_the_crew_of_the_owners_other_ship() {
     assert_eq!(told(&title(&mut rig, chartered, buyer)), command, "one");
 }
 
+/// **A covert theft report reaches nobody aboard.** Her crew get no frame when staff file it on
+/// their ship and none when they lift it: a frame at that moment would say that something happened.
+#[test]
+fn sf1_a_covert_theft_report_sends_the_crew_no_frame() {
+    let mut rig = stocked_with(Roster::default());
+    let owner = rig.tw.spawn_player("Owner");
+    let mate = rig.tw.spawn_player("Mate");
+    let hull = ObjId(port_map(&rig.tw, "ceres_port").hulls[0].hull);
+    let title = format!("@asset/transfer #{}=#{}", hull.0, owner.0);
+    let _ = rig.tw.run(GOD, &title);
+    let airlock = tacsim::port::ship::hull_view(rig.tw.world(), hull)
+        .and_then(|view| view.airlock())
+        .expect("her airlock");
+    teleport(&mut rig.tw, mate, airlock);
+    let stolen = |rig: &Rig| {
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let economy = economy.expect("the economy");
+        let asset = economy.snapshot().asset(hull).expect("a title");
+        asset.stolen.is_some()
+    };
+    for (line, stands) in [("stolen #{}=covert gone", true), ("release #{}=1", false)] {
+        let line = format!("@asset/{}", line.replace("{}", &hull.0.to_string()));
+        let events = rig.tw.run(GOD, &line);
+        assert_eq!(stolen(&rig), stands, "{line}: {events:?}");
+        let heard = events.iter().filter(|(to, _)| *to == Audience::Actor(mate));
+        let heard = heard.map(|(_, event)| event).collect::<Vec<_>>();
+        assert!(heard.is_empty(), "{line}: {heard:?}");
+    }
+}
+
+/// **A theft report on the fleet ship takes her from her commander, so they alone are told.** Her
+/// command comes by assignment and stops while a report stands; the release gives it back. A mate
+/// aboard hears of neither, and nobody hears of a lien, which leaves the command where it was.
+#[test]
+fn sf1_a_theft_report_on_the_fleet_ship_tells_her_commander() {
+    let mut rig = stocked_with(Roster::default());
+    let officer = rig.tw.spawn_player("Officer");
+    let mate = rig.tw.spawn_player("Mate");
+    let hull = tacsim::relay_mobile::fleet_hull(rig.tw.world()).expect("the fleet ship");
+    let airlock = tacsim::port::ship::hull_view(rig.tw.world(), hull)
+        .and_then(|view| view.airlock())
+        .expect("her airlock");
+    teleport(&mut rig.tw, officer, airlock);
+    teleport(&mut rig.tw, mate, airlock);
+    let assign = format!("@asset/assign #{}=#{} Command", hull.0, officer.0);
+    let _ = rig.tw.run(GOD, &assign);
+    let (command, none) = (serde_json::json!("command"), serde_json::Value::Null);
+    for (line, claims, seat) in [
+        ("stolen #{}=covert gone", 1, Some(&none)),
+        ("release #{}=1", 0, Some(&command)),
+        ("lien #{}=#1 100 tacsim.credit", 1, None),
+        ("release #{}=1", 0, None),
+    ] {
+        let line = format!("@asset/{}", line.replace("{}", &hull.0.to_string()));
+        let events = rig.tw.run(GOD, &line);
+        let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+        let asset = economy.and_then(|economy| economy.snapshot().asset(hull));
+        let asset = asset.expect("a title");
+        assert_eq!(asset.encumbrances.len(), claims, "{line}: {events:?}");
+        let frame = last_cockpit_frame(&events, officer);
+        let told = frame.map(|frame| frame["bridge"]["seat"].clone());
+        assert_eq!(told.as_ref(), seat, "{line}: {events:?}");
+        let heard = events.iter().any(|(to, _)| *to == Audience::Actor(mate));
+        assert!(!heard, "{line}: {events:?}");
+    }
+}
+
 /// **Doc 53 unit CL.8a: a passage of one ship of a House tells the people aboard her sister.**
 ///
 /// An officer who may take both ships out stands aboard the later one, so they command the first

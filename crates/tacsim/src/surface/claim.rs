@@ -2291,11 +2291,11 @@ fn apply_space_claim_order(ctx: &mut Ctx<'_>, actor: ObjId, order: &ClaimOrder) 
     }
 }
 
-/// Outcome of submitting a [`ClaimOrder`]: refused/unwired, committed synchronously (space
+/// Outcome of submitting a [`ClaimOrder`]: refused with its sentence, committed synchronously (space
 /// custody), or queued for authoritative commit on a site record (M16).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SubmitOutcome {
-    Failed,
+    Failed(&'static str),
     Committed,
     Queued,
 }
@@ -2575,11 +2575,11 @@ fn submit_outcome(ctx: &mut Ctx<'_>, actor: ObjId, order: ClaimOrder, tag: u32) 
         return if ok {
             SubmitOutcome::Committed
         } else {
-            SubmitOutcome::Failed
+            SubmitOutcome::Failed(crate::port::tv::TV_UNWIRED)
         };
     }
     let hull = order.hull();
-    if crate::surface::tow::submit(
+    match crate::surface::tow::submit(
         ctx,
         actor,
         hull,
@@ -2588,15 +2588,22 @@ fn submit_outcome(ctx: &mut Ctx<'_>, actor: ObjId, order: ClaimOrder, tag: u32) 
         },
         tag,
     ) {
-        SubmitOutcome::Queued
-    } else {
-        SubmitOutcome::Failed
+        Ok(()) => SubmitOutcome::Queued,
+        Err(line) => SubmitOutcome::Failed(line),
     }
 }
 
 /// Submit `order` as `actor` through the tow action (or directly on `SpaceBubbleBook::space_custody` for space hulls).
-fn submit(ctx: &mut Ctx<'_>, actor: ObjId, order: ClaimOrder, tag: u32) -> bool {
-    submit_outcome(ctx, actor, order, tag) != SubmitOutcome::Failed
+fn submit(
+    ctx: &mut Ctx<'_>,
+    actor: ObjId,
+    order: ClaimOrder,
+    tag: u32,
+) -> Result<(), &'static str> {
+    match submit_outcome(ctx, actor, order, tag) {
+        SubmitOutcome::Failed(line) => Err(line),
+        SubmitOutcome::Committed | SubmitOutcome::Queued => Ok(()),
+    }
 }
 
 /// **`+salvage`** (this module's head).
@@ -2915,7 +2922,7 @@ fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
         .module_state::<crate::space::tick::SpaceBubbleBook>()
         .is_some_and(|b| b.space_custody.contains_key(&row.hull));
     if !is_space && ctx.authoritative_pending(ctx.actor) {
-        return Err(CmdError::msg(crate::port::claims::CLAIMS_FAILED));
+        return Err(CmdError::msg(mush_core::engine::EARLIER_ACTION_COMMITTING));
     }
     let remainder = crate::port::credit::own_account(ctx.w, ctx.actor)
         .map(|account| account.id)
@@ -2989,9 +2996,9 @@ fn claim_cmd(ctx: &mut Ctx<'_>, word: &str, go: bool) -> Result<(), CmdError> {
         .replace("{window}", &window_text)
         .replace("{hull}", &hull_arg);
     match submit_outcome(ctx, actor, order, 1) {
-        SubmitOutcome::Failed => {
+        SubmitOutcome::Failed(line) => {
             let _ = mush_economy::close_salvage_claim(ctx, contract, actor, row.hull);
-            return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
+            return Err(CmdError::msg(line));
         }
         SubmitOutcome::Committed => {
             tell(ctx, &site, &told, &subject, &body);
@@ -3203,9 +3210,7 @@ fn contest_cmd(
         window_end: end,
         now_real,
     };
-    if !submit(ctx, me, order, 2) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    submit(ctx, me, order, 2).map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         me,
         "tacsim.salvage",
@@ -3411,7 +3416,7 @@ pub(crate) fn ask_consent(
         .replace("{block}", &block)
         .replace("{days}", &CONSENT_IC_DAYS.to_string());
     match submit_outcome(ctx, actor, order, 7) {
-        SubmitOutcome::Failed => return Err(crate::port::tv::TV_UNWIRED.to_owned()),
+        SubmitOutcome::Failed(line) => return Err(line.to_owned()),
         SubmitOutcome::Committed => mush_economy::deliver_notice(ctx, landholder, notice),
         SubmitOutcome::Queued => queue_pending_notice(
             ctx,
@@ -3558,7 +3563,7 @@ fn refuse_cmd(ctx: &mut Ctx<'_>, word: &str, who: &str, go: bool) -> Result<(), 
         .replace("{block}", &block)
         .replace("{days}", &CONSENT_IC_DAYS.to_string());
     match submit_outcome(ctx, actor, order, 8) {
-        SubmitOutcome::Failed => return Err(CmdError::msg(crate::port::tv::TV_UNWIRED)),
+        SubmitOutcome::Failed(line) => return Err(CmdError::msg(line)),
         SubmitOutcome::Committed => mush_economy::deliver_notice(ctx, asker, notice),
         SubmitOutcome::Queued => queue_pending_notice(
             ctx,
@@ -3628,9 +3633,7 @@ fn authorize_block(
             issued_ic: now_ic,
         },
     };
-    if !submit(ctx, actor, order, 6) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    submit(ctx, actor, order, 6).map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         actor,
         "tacsim.salvage",
@@ -3695,7 +3698,7 @@ fn report_cmd(ctx: &mut Ctx<'_>, word: &str, who: &str, go: bool) -> Result<(), 
         name(ctx.w, me)
     );
     match submit_outcome(ctx, me, order, 3) {
-        SubmitOutcome::Failed => return Err(CmdError::msg(crate::port::tv::TV_UNWIRED)),
+        SubmitOutcome::Failed(line) => return Err(CmdError::msg(line)),
         SubmitOutcome::Committed => tell(ctx, &site, &[to], &subject, &body),
         SubmitOutcome::Queued => queue_pending_notice(
             ctx,
@@ -3754,9 +3757,7 @@ fn inspect_cmd(ctx: &mut Ctx<'_>, word: &str) -> Result<(), CmdError> {
         site,
         hull: row.hull,
     };
-    if !submit(ctx, me, order, 4) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    submit(ctx, me, order, 4).map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(
         me,
         "tacsim.salvage",
@@ -3993,7 +3994,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
                     hull: row.hull,
                     entry,
                 };
-                if submit(ctx, row.holder, order, 7) {
+                if submit(ctx, row.holder, order, 7).is_ok() {
                     continue;
                 }
             }
@@ -4078,7 +4079,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
             window_end: end,
             now_real,
         };
-        if !submit(ctx, row.holder, order, 5) {
+        if submit(ctx, row.holder, order, 5).is_err() {
             continue;
         }
         // Doc 41 cut RS.4 (Q-41-18): a vacated hull is held for her title holder, who takes her
@@ -4353,7 +4354,7 @@ pub(crate) fn scrap_cmd(
         plan,
     };
     let actor = ctx.actor;
-    if !crate::surface::tow::submit(
+    crate::surface::tow::submit(
         ctx,
         actor,
         rig.tv,
@@ -4361,9 +4362,8 @@ pub(crate) fn scrap_cmd(
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(actor, "tacsim.tow", fill(done));
     Ok(())
 }

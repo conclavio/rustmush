@@ -23,7 +23,6 @@
         "can_undock": false,
         "can_unseal": false,
         "class": "Dray",
-        "damage_summary": null,
         "hull_id": "#449",
         "hull_name": "Passenger Moth",
         "is_active": true,
@@ -63,8 +62,8 @@
           "recent_log": {
             "rows": [
               {
-                "at_ic": 293027,
-                "at_utc": 293027,
+                "at_ic": 293045,
+                "at_utc": 293045,
                 "step_id": 4,
                 "text": "Clearance granted. 41 t reaction mass and 8 crew-days committed; the Passenger Moth is under way for Ceres Freeport, arrival in 3.2 IC days."
               }
@@ -87,10 +86,23 @@
         "port": null,
         "port_name": null,
         "posture": "return",
+        "refit": [
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Passenger Moth is under way; the Co-op refits her docked at Ceres Freeport.",
+            "to": "prospector"
+          },
+          {
+            "can_refit": false,
+            "refit_blocked_text": "The Passenger Moth is under way; the Co-op refits her docked at Ceres Freeport.",
+            "to": "standard"
+          }
+        ],
         "seal_blocked_text": "A mind is sealed aboard the Passenger Moth at her berth in a port, before she undocks.",
         "set_posture_blocked_text": null,
         "standing": "charter",
-        "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 15:21 UTC on 1970-01-07.",
+        "status_line": "Passenger Moth (Dray): under way for Ceres Freeport, leg 1 of 1; arrives in 3.2 IC days, about 15:22 UTC on 1970-01-07.",
+        "structure_damage": null,
         "undock_blocked_text": "The Passenger Moth is already under way.",
         "unit": "tacsim.unit.dray",
         "unseal_blocked_text": "The Passenger Moth has no mind sealed aboard to unseal.",
@@ -99,7 +111,7 @@
           "departed": {
             "burn_t": 41,
             "crew_days": 8,
-            "depart_ic": 293015,
+            "depart_ic": 293033,
             "from": {
               "port": "stickney_port",
               "port_name": "Stickney Yards",
@@ -116,17 +128,17 @@
           "last_seq": 2,
           "legs": [
             {
-              "due_ic": 573717,
+              "due_ic": 573735,
               "ic_secs": 280702,
               "is_done": false,
               "to_name": "Ceres Freeport"
             }
           ],
           "passage": {
-            "arrival_ic": 573717,
+            "arrival_ic": 573735,
             "astern": null,
             "eta_ic_days_text": "3.2",
-            "eta_text": "15:21 UTC on 1970-01-07",
+            "eta_text": "15:22 UTC on 1970-01-07",
             "from_port_name": "Stickney Yards",
             "is_held": false,
             "leg": 1,
@@ -134,7 +146,7 @@
             "progress_permille": 0,
             "remaining_utc_secs": 280690,
             "status": "under_way",
-            "summary": "→ Ceres Freeport (leg 1/1) · ETA 3.2d (~15:21 UTC on 1970-01-07)",
+            "summary": "→ Ceres Freeport (leg 1/1) · ETA 3.2d (~15:22 UTC on 1970-01-07)",
             "to_port_name": "Ceres Freeport"
           },
           "pending": null,
@@ -147,8 +159,8 @@
     "truncated": false
   },
   "no_ship_text": null,
-  "now_ic": 293027,
-  "now_utc": 293027,
+  "now_ic": 293045,
+  "now_utc": 293045,
   "params": {
     "sections": [
       "hulls"
@@ -163,6 +175,6 @@
     "id": "port.fleet",
     "version": 1
   },
-  "started_utc": 5122,
+  "started_utc": 5140,
   "venue": null
 }

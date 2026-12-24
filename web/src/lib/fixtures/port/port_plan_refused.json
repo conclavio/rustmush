@@ -12,8 +12,8 @@
   "hull_name": "Passenger Moth",
   "most_minor": null,
   "most_text": null,
-  "now_ic": 293009,
-  "now_utc": 293009,
+  "now_ic": 293027,
+  "now_utc": 293027,
   "orders": [
     {
       "forecast": null,
@@ -21,7 +21,7 @@
       "most_minor": null,
       "most_text": null,
       "number": 1,
-      "refused_text": "No good goes by that name; the goods are metals, volatiles, structural_alloys, industrial_parts, propellant, provisions, instrument_boards, carbon_feedstock, metal_ore, ice_ore, carbon_ore, strategic_ore, ammo_ap_30, ammo_ball_762, ammo_he_105, ammo_missile, torpedo, spinal_round, pd_box, relay_blank.",
+      "refused_text": "No good goes by that name; the goods are metals, volatiles, structural_alloys, industrial_parts, propellant, provisions, instrument_boards, carbon_feedstock, metal_ore, ice_ore, carbon_ore, strategic_ore, ammo_ap_30, ammo_ball_762, ammo_he_105, ammo_missile, torpedo, spinal_round, pd_box, decoy_canister, relay_blank.",
       "summary": null,
       "typed_text": "buy moonbeams 2",
       "what": null

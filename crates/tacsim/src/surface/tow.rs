@@ -3789,31 +3789,37 @@ fn vent_wrecked_carriers(ctx: &mut Ctx<'_>) {
 // ---- submission ---------------------------------------------------------------------------
 
 /// Write `order` for `tug` as `actor`'s, and submit it as `actor`.
+///
+/// # Errors
+///
+/// The sentence that refuses, with nothing written: `TV_UNWIRED` on a server without the tow
+/// action, and the engine's own back-pressure sentence while `actor`'s last submission is still
+/// landing. The second passes in a moment, so it must never read as the first.
 pub(crate) fn submit(
     ctx: &mut Ctx<'_>,
     actor: ObjId,
     tug: ObjId,
     order: TowOrder,
     tag: u32,
-) -> bool {
+) -> Result<(), &'static str> {
     let Some((action, nonces)) = ctx
         .w
         .module_state::<TowHandles>()
         .and_then(|handles| Some((handles.action.clone()?, handles.nonces.clone())))
     else {
-        return false;
+        return Err(crate::port::tv::TV_UNWIRED);
     };
     let op = order.word();
     let now = ctx.w.world_ic_now().at;
     let Ok(key) =
         IdempotencyKeyText::parse_canonical(format!("tacsim.tow/{}/{op}/{tag}/{now}", tug.0))
     else {
-        return false;
+        return Err(crate::port::tv::TV_UNWIRED);
     };
     // P2-TSW-15: never overwrite a pending TowOrders row while `actor` already has an
     // authoritative submission in flight (clobbering an in-flight Tended/Claim/Tow order).
     if ctx.authoritative_pending(actor) {
-        return false;
+        return Err(mush_core::engine::EARLIER_ACTION_COMMITTING);
     }
     let committed_nonce = nonces
         .as_ref()
@@ -3838,7 +3844,7 @@ pub(crate) fn submit(
         key,
     );
     ctx.actor = saved;
-    true
+    Ok(())
 }
 
 // ---- the commands -------------------------------------------------------------------------
@@ -3965,7 +3971,7 @@ pub(crate) fn tow_cmd(
         return Ok(());
     }
     let actor = ctx.actor;
-    if !submit(
+    submit(
         ctx,
         actor,
         rig.tv,
@@ -3973,9 +3979,8 @@ pub(crate) fn tow_cmd(
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     let filed = if escort { ESCORT_FILED } else { TOW_FILED };
     ctx.out.sys_to_actor(
         actor,
@@ -4028,15 +4033,14 @@ pub(crate) fn release_cmd(ctx: &mut Ctx<'_>, rig: &act::RigAt, go: bool) -> Resu
         return Ok(());
     }
     let actor = ctx.actor;
-    if !submit(
+    submit(
         ctx,
         actor,
         rig.tv,
         TowOrder::Release { site, field: false },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     ctx.out.sys_to_actor(actor, "tacsim.tow", line);
     Ok(())
 }
@@ -4136,7 +4140,7 @@ pub(crate) fn load_cmd(ctx: &mut Ctx<'_>, rig: &act::RigAt, go: bool) -> Result<
         return Ok(());
     }
     let actor = ctx.actor;
-    if !submit(
+    submit(
         ctx,
         actor,
         rig.tv,
@@ -4144,9 +4148,8 @@ pub(crate) fn load_cmd(ctx: &mut Ctx<'_>, rig: &act::RigAt, go: bool) -> Result<
             facts: Box::new(facts),
         },
         0,
-    ) {
-        return Err(CmdError::msg(crate::port::tv::TV_UNWIRED));
-    }
+    )
+    .map_err(CmdError::msg)?;
     let filed = if escort {
         ESCORT_LOAD_FILED
     } else {
@@ -4778,7 +4781,7 @@ pub(crate) fn tick(ctx: &mut Ctx<'_>) {
                 )
             }
         };
-        if submit(ctx, act.operator, act.tug, order, tag)
+        if submit(ctx, act.operator, act.tug, order, tag).is_ok()
             && let Some(watch) = ctx.w.module_state_mut::<TowWatch>()
         {
             watch.0.insert(act.tug, (act.operator, act));

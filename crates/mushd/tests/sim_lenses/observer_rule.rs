@@ -70,14 +70,12 @@ use mushd::ssh_bridge::{SshBridge, SshListener, start_listener};
 use mushd::staff::{StaffQueue, register_server_commands};
 use mushd::world_task::{self, PersistHandles, ServerDeps};
 use serde_json::{Value, json};
+use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
-use support::{STEP_TIMEOUT, Term, names_side, play_client_sized, scratch_dir, strip_ansi};
-
-type Ws = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+use support::{STEP_TIMEOUT, Term, Ws, names_side, play_client_sized, scratch_dir, strip_ansi};
 
 const GM_PASSWORD: &str = "gm-secret-1";
 const PILOT_PASSWORD: &str = "pilot-secret-1";
@@ -918,11 +916,9 @@ async fn web_session(server: &Server, account: &str, password: &str, character: 
     let body: Value = login.json().await.expect("a login body");
     let token = body["token"].as_str().expect("a token").to_string();
     let key = body["characters"][0]["key"].as_u64().expect("a char key");
-    let mut ws = connect_ws(server, &token, key)
-        .await
-        .expect("the web socket connects");
     // Hello (seq 0), then the session line, then the room.
-    let hello = recv_env(&mut ws).await;
+    let (mut ws, hello) =
+        support::admitted_ws(async || connect_ws(server, &token, key).await).await;
     assert_eq!(hello.seq, 0, "hello is out of band");
     assert!(matches!(hello.event, OutputEvent::Hello { .. }));
     for _ in 0..10 {

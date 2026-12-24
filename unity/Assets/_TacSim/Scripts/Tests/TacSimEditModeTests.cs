@@ -38209,6 +38209,9 @@ namespace TacSim.Tests
         [Test]
         public void WaveIU_ArenaRingsWreckColdCleanupAndSpaceSessionResetVfx()
         {
+            // A flash that ended is one whose time is past, so the clock must stand later than zero.
+            float clock = UnityEngine.Time.time;
+            UnityEngine.Time.time = 300f;
             var rootGo = new UnityEngine.GameObject("WaveIU_Root");
             try
             {
@@ -38267,6 +38270,7 @@ namespace TacSim.Tests
             finally
             {
                 UnityEngine.Object.DestroyImmediate(rootGo);
+                UnityEngine.Time.time = clock;
             }
         }
 

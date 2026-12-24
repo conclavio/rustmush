@@ -100,6 +100,33 @@ async fn the_cargo_of_a_lost_ship_comes_in_where_her_owner_stands() {
     assert!(done, "{out}");
 }
 
+/// **An owner whose ship is one of many that are lost recovers her cargo** (doc 53 unit SF1): forty
+/// were lost before her and nobody brought them in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sf1_forty_other_lost_ships_do_not_hide_hers() {
+    let mut rig = stocked();
+    let (owner, row) = owner_of_her(&mut rig, "Owner", 83, "Grey Tern");
+    let hold = hold_vault_of(&rig.tw, &row);
+    exchange(&mut rig, owner);
+    let _ = run(&mut rig.tw, owner, "+locker/open");
+    let locker = locker_vault(&rig, owner).expect("a locker");
+    let lot = LotId(0xf4);
+    seed_lot(&mut rig, hold, "metals", 2, lot);
+    lose(&mut rig, owner, &row, 9_140);
+    let book = rig.tw.world_mut();
+    let book = book.module_state_mut::<mush_sim::JourneyBook>();
+    let book = book.expect("the journeys");
+    let lost = book.get(ObjId(row.hull)).expect("her last").clone();
+    for other in 1..=40 {
+        assert!(other < row.hull);
+        book.journeys.insert(ObjId(other), lost.clone());
+    }
+    let status = run(&mut rig.tw, owner, "@salvage/status");
+    assert!(status.contains(&format!("Wreck #{}", row.hull)), "{status}");
+    let (out, done) = recover(&mut rig, owner, (row.hull, hold), lot, locker);
+    assert!(done, "{out}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_cargo_of_a_chartered_ship_stays_with_her() {
     let mut rig = stocked();

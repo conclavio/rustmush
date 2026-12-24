@@ -85,6 +85,37 @@
       },
       "kind": "recipe"
     },
+    "decoy_canister": {
+      "def": {
+        "inputs": [
+          {
+            "commodity": "structural_alloys",
+            "units": 1
+          },
+          {
+            "commodity": "carbon_ore",
+            "units": 1
+          },
+          {
+            "commodity": "volatiles",
+            "units": 1
+          }
+        ],
+        "label": "Decoy canisters",
+        "output_lots": "pooled",
+        "outputs": [
+          {
+            "commodity": "decoy_canister",
+            "units": 2
+          }
+        ],
+        "requires": [
+          "tacsim.works"
+        ],
+        "work_units": 122
+      },
+      "kind": "recipe"
+    },
     "fittings": {
       "def": {
         "inputs": [
@@ -798,10 +829,10 @@
     }
   },
   "manifest": {
-    "digest": "94360fdd484bde462a669e26743f15a2bfb8be74d858a9cb99cf3bb7032b2d8c",
+    "digest": "bfae1caf7978e683b7f5e3182a080c0aeb840334660481a527d46885d45b144a",
     "id": "tacsim.industry.recipes",
     "kind": "rules_definition",
     "requires": [],
-    "version": 5
+    "version": 6
   }
 }

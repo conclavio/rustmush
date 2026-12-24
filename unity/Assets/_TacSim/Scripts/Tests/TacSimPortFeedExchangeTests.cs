@@ -665,37 +665,37 @@ namespace TacSim.Tests
         [Test]
         public void MyListingsAtAnotherPortShowHere_WithTheServersReasonOnAButtonThatIsOff()
         {
-            var held = BookFeed.Listing(88, "ask", "metals", "metal concentrate", 5, 20000);
+            var held = BookFeed.Listing(90, "ask", "metals", "metal concentrate", 5, 20000);
             held["can_withdraw"] = JsonNode.FromBool(false);
-            held["withdraw_blocked_text"] = JsonNode.FromString("The goods of #88 are on their way to a buyer.");
+            held["withdraw_blocked_text"] = JsonNode.FromString("The goods of #90 are on their way to a buyer.");
             Section("port.finance", "my_listings")["rows"].Add(held);
             var silent = BookFeed.Listing(89, "bid", "metals", "metal concentrate", 5, 20000);
             silent.RemoveKey("can_withdraw");
             silent.RemoveKey("quantity");
             Section("port.finance", "my_listings")["rows"].Add(silent);
             OpenTrade(TradeTerminalTab.History);
-            StringAssert.Contains("[MY ASK #87] structural alloy stock · 20 x 300.00cr [Stickney Yards]", Words("MyListingCard_87"));
-            StringAssert.Contains("The goods of #88 are on their way to a buyer.", Words("MyListingCard_88"));
-            Assert.IsFalse(Button("MyListingCard_88", "WITHDRAW").interactable);
+            StringAssert.Contains("[MY ASK #88] structural alloy stock · 20 x 300.00cr [Stickney Yards]", Words("MyListingCard_88"));
+            StringAssert.Contains("The goods of #90 are on their way to a buyer.", Words("MyListingCard_90"));
+            Assert.IsFalse(Button("MyListingCard_90", "WITHDRAW").interactable);
             StringAssert.Contains("unknown x 200.00cr", Words("MyListingCard_89"));
             StringAssert.Contains("The server did not say whether you can.", Words("MyListingCard_89"));
             Assert.IsFalse(Button("MyListingCard_89", "WITHDRAW").interactable);
 
-            Button("MyListingCard_87", "WITHDRAW").onClick.Invoke();
+            Button("MyListingCard_88", "WITHDRAW").onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
-            Button("MyListingCard_87", "CONFIRM WITHDRAW").onClick.Invoke();
-            CollectionAssert.AreEqual(new[] { "+market/withdraw 87" }, _sent);
-            Assert.IsFalse(Button("MyListingCard_87", "SENT").interactable);
+            Button("MyListingCard_88", "CONFIRM WITHDRAW").onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+market/withdraw 88" }, _sent);
+            Assert.IsFalse(Button("MyListingCard_88", "SENT").interactable);
             // The server refused, so the row is there still, and it can be pressed again.
             _server.Pass(AnsweredMs);
-            Assert.IsTrue(Button("MyListingCard_87", "WITHDRAW").interactable);
+            Assert.IsTrue(Button("MyListingCard_88", "WITHDRAW").interactable);
             Section("port.finance", "my_listings")["rows"].AsArray().RemoveAt(0);
             _server.Change("port.finance/my_listings");
             Follow();
             Assert.AreEqual(2, Desk.ParsedPersonalListingCount);
         }
 
-        [TestCase("WITHDRAW", "+market/withdraw 87")]
+        [TestCase("WITHDRAW", "+market/withdraw 88")]
         [TestCase("ACCEPT QUOTE", "+market/accept #6")]
         [TestCase("Post Ask", "+market/post lot#")]
         [TestCase("Post Bid", "+market/bid tacsim:")]
@@ -704,7 +704,7 @@ namespace TacSim.Tests
             Section("port.trade", "locker")["open"] = JsonNode.FromBool(true);
             Section("port.trade", "locker")["vault_id"] = JsonNode.FromLong(77);
             OpenTrade(TradeTerminalTab.History);
-            Button button = act == "WITHDRAW" ? Button("MyListingCard_87", act)
+            Button button = act == "WITHDRAW" ? Button("MyListingCard_88", act)
                 : act == "ACCEPT QUOTE" ? Button("OpenQuoteCard_6", act)
                 : Button(act == "Post Ask" ? "PostAskInputsRow" : "PostBidInputsRow", act);
             if (act == "Post Ask")

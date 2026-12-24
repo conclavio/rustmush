@@ -514,8 +514,11 @@ the table above in this:
   before anything moves when its slot is taken. So the flags can say so.
 - The change of a hull is told to one who works on her by a grant over that hull alone only for their own orders. Org's
   registry answers for nobody but its caller.
-- **Still to do:** `refit[]` in `port.fleet` `hulls`, beside the fields of CL.21, and there `damage_summary` becomes
-  `structure_damage`, as it is called here.
+- **`refit[]` stands in `port.fleet` `hulls`** (CL.22b), for the ship that the reader commands, and is null in every
+  other row. Its flag is `can_refit` with `refit_blocked_text`, as the table of gates wants it. It has no price, no
+  time and nothing that is forfeited: the yard takes none, and `+coop/refit` has no preview. A refit has a mark of its
+  own (§4), because it changes the class of the ship for everybody who reads it. `damage_summary` there is now
+  `structure_damage`, as it is called here. No client read it.
 
 ### 3.6 CL.23 — works, the core shop, the end-user register
 
@@ -710,8 +713,6 @@ in this:
   and staff can give a seat and take it away. The list in §4 says so now.
 - **The landing of a rig's loans is not told.** All unit grants of the world are one record of Org's, which answers for
   nobody but its caller, so nobody can say whose grant changed. The client asks again after the command.
-- **`recall::mining_hull_of` says again what `coop::mining_hull` says,** because another unit held `coop.rs`. The second
-  should become one line that calls the first.
 
 **Parts c and d as built.** The rules for a client are in
 [the feed page](../interface/08-panel-feeds.md#salvage-and-fields). They differ from the table above in this:
@@ -1417,8 +1418,8 @@ from the table above in this:
 - **A lost ship that staff put at a berth is not lost any more,** though her last journey still says that it failed. A
   pad on a site is the field, so a wreck there stays one. The hook that tells of her helm (`helm_changed`) marks
   `vaults` and `lots` for a ship whose journey failed or was diverted.
-- **The command knows the first 32 lost ships of the world,** and no journey of a lost ship ends before staff or a tow
-  bring her in. The owner of the 33rd is refused, and the feed says so as the command does.
+- **The command looks up the lost ship that is named, or those of the asker** (unit SF1). It knew the first 32 of the
+  world, and no journey of a lost ship ends before staff or a tow bring her in, so the owner of the 33rd was refused.
 
 **Part b as built.** The rules for a client are in [the feed page](../interface/08-panel-feeds.md#the-assets). It differs
 from the table above in this:
@@ -1601,6 +1602,7 @@ changed for this reader.
 | `port.finance/coop`; `port.operations/license` | `put_enrolment:2700`, `put_licence:2730` in `T/store.rs` | the pilot; the holder |
 | `port.fleet/hulls`, for the plan | `put_orders:3263` in `T/store.rs` | the plan's author alone |
 | `port.fleet/hulls`, for her posture and her berth debts | `set` in `T/posture/record.rs`; `ObligationChanged` | whoever commands her; whoever may read her debts |
+| `port.fleet/hulls` and `port.trade/ship`, for a refit | `refit_cmd` in `T/port/refit.rs` | whoever may see the hull, and everybody aboard. What `can_refit` asks of the hold is told by the marks of `port.trade/ship`, of the rigs in her bay by those of `port.operations/rigs`, and of bay orders and repairs by those of `port.industry/bay`. A refit marks neither of the last two, though her row and her `bay` there change with it: the page says when to ask |
 | `port.fleet/passengers` | `stage_transition:392` in `T/port/passenger/store.rs` | the captain |
 | `port.fleet/crew_status`, `/captives` | `put:591` in `T/field/crew.rs` | the person; the captor and the carrier's captain |
 | `port.industry/orders`, `/bay`, `/core_shop` | `put_works:2762`, `put_bay_hull:2882` in `T/store.rs`; the works' own look at an order's state and escrow (`step` in `T/port/works.rs`); the counter's own writes; `ActionStateChanged` for the offers of cores | as each row's reader |
