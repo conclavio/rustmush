@@ -35,12 +35,37 @@ const DESK_HEIGHT: u16 = 40;
 const ANSWER_ROWS: usize = 4;
 /// Stands in place of an act that went out, until its list has been read again.
 const SENT: &str = "Sent, waiting for the game.";
-/// A key that is held down comes again sooner than this. Not every terminal says when it is let go.
-pub(super) const LET_GO: Duration = Duration::from_millis(500);
+/// A key that is held down comes again sooner than this after the press. The usual keyboard settings wait
+/// for 250 to 660 ms, and the rest is for the way here.
+pub(super) const FIRST_REPEAT: Duration = Duration::from_secs(1);
+/// From then on it comes some 30 times a second, and sooner than this.
+const NEXT_REPEAT: Duration = Duration::from_millis(500);
 /// How far Page Up and Page Down go.
 const PAGE: usize = 5;
 /// In the title of the pane that they scroll.
 const SCROLL: &str = " | PgUp/PgDn scroll";
+
+/// **A key that may still be held down**, and until when its next press is taken for the same one. Not every
+/// terminal says that a key repeats, or when it is let go.
+#[derive(Clone, Debug, Default)]
+pub(super) struct HeldKey(Option<Instant>);
+
+impl HeldKey {
+    pub(super) fn press(&mut self, now: Instant) {
+        self.0 = now.checked_add(FIRST_REPEAT);
+    }
+
+    /// Whether the key that comes now is that press, still held down.
+    pub(super) fn repeats(&mut self, now: Instant) -> bool {
+        let held = self.0.is_some_and(|until| now < until);
+        self.0 = now.checked_add(NEXT_REPEAT).filter(|_| held);
+        held
+    }
+
+    pub(super) fn let_go(&mut self) {
+        self.0 = None;
+    }
+}
 
 /// Where the rows of a desk come from.
 #[derive(Clone, Copy)]
@@ -178,9 +203,8 @@ pub struct DeskState<T> {
     armed: Option<(String, String)>,
     /// An act of a row went out, and its list may not have been read again since.
     sent: bool,
-    /// The last Enter since one asked a row of a feed for a second or sent its act, while the key may be held
-    /// down.
-    pressed: Option<Instant>,
+    /// The Enter that asked a row of a feed for a second one, or sent its act.
+    enter: HeldKey,
     /// The row that Enter has opened.
     opened: Option<String>,
     detail_scroll: usize,
@@ -373,16 +397,16 @@ impl<T: DeskTab> DeskState<T> {
     /// **Whether this is the last Enter, still held down.** It is no second press. After an act the list is new, and
     /// the key would do what stands in its row now.
     fn is_held(&mut self, key: &Key, now: Instant) -> bool {
-        let last = self.pressed.take().filter(|_| *key == Key::Enter);
-        let held = last.is_some_and(|last| now.saturating_duration_since(last) < LET_GO);
-        self.pressed = held.then_some(now);
-        held
+        if *key != Key::Enter {
+            self.enter.let_go();
+        }
+        self.enter.repeats(now)
     }
 
     /// The key is let go, for a test whose clock is its own.
     #[cfg(test)]
     pub fn let_go(&mut self) {
-        self.pressed = None;
+        self.enter.let_go();
     }
 
     /// A key that needs the list.
@@ -485,7 +509,6 @@ impl<T: DeskTab> DeskState<T> {
             out.commands.push(press.0);
             out.refresh = self.shown();
             self.sent = matches!(line, DeskLine::Row(_));
-            self.pressed = self.sent.then(Instant::now);
             out.panels = self.tab.panels();
         } else {
             // Without its `go` such a command states the price and does nothing: the player reads that
@@ -493,7 +516,9 @@ impl<T: DeskTab> DeskState<T> {
             out.commands
                 .extend(press.0.strip_suffix(" go").map(str::to_owned));
             self.armed = Some(press);
-            self.pressed = matches!(line, DeskLine::Row(_)).then(Instant::now);
+        }
+        if matches!(line, DeskLine::Row(_)) {
+            self.enter.press(Instant::now());
         }
         // The answer goes on at the end of the log: show it, not the page that was read.
         if !out.commands.is_empty() {

@@ -3,11 +3,10 @@
 //! keys do nothing more until the server has sent again what the purchase changes, nor while the key is
 //! held down. The twins are `buy` in `TacsimPortModals.svelte` and Unity's `PressToPay`.
 
+use super::super::desk::HeldKey;
 use super::super::port_feeds::{Params, PortFeedStore, SectionView};
 use super::*;
 
-/// A key that is held down comes again sooner than this. Not every terminal says when it is let go.
-const LET_GO: Duration = Duration::from_millis(500);
 /// How long a price that was asked for is taken up when it comes.
 pub(super) const QUOTE_WAIT: Duration = Duration::from_secs(12);
 
@@ -20,8 +19,8 @@ pub(super) const PLAN: &[&str] = &["ship"];
 pub(super) struct Spending {
     /// The sections that have not been read again since the last purchase went out.
     unread: Vec<&'static str>,
-    /// The last press of a key that spends, since a purchase went out.
-    pressed: Option<Instant>,
+    /// The key that spends, since a purchase went out.
+    key: HeldKey,
 }
 
 impl Spending {
@@ -31,7 +30,7 @@ impl Spending {
 
     /// Another key was pressed, so the one that spends is no longer held down.
     pub(super) fn let_go(&mut self) {
-        self.pressed = None;
+        self.key.let_go();
     }
 
     /// Call it when an answer may have come. A lost answer is none, and `r` asks again.
@@ -59,10 +58,10 @@ impl PortWalkState {
     ) -> bool {
         let press = format!("{sends}\n{terms}");
         let second = self.armed_drawer_action.take().as_ref() == Some(&press);
-        let last = self.spending.pressed.replace(now);
-        if last.is_some_and(|last| now.saturating_duration_since(last) < LET_GO) {
+        if self.spending.key.repeats(now) {
             return false;
         }
+        self.spending.key.press(now);
         let quoted = self
             .pending_quote
             .as_ref()
@@ -75,7 +74,7 @@ impl PortWalkState {
             return false;
         }
         if !second {
-            self.spending.pressed = None;
+            self.spending.key.let_go();
             self.armed_drawer_action = Some(press);
             self.push_drawer_log(format!(
                 "[Confirm] {terms}. Press the key again to buy, or another to cancel."

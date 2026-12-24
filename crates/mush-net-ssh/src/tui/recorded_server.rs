@@ -12,7 +12,7 @@ use mush_proto::{
 };
 use serde_json::{Map, Value, json};
 
-use super::desk::LET_GO;
+use super::desk::FIRST_REPEAT;
 use super::pixel::FRAME_INTERVAL;
 use super::port_feeds::{GATHER, PANEL_CHANGED_FEED, PortRequest};
 use super::{TuiApp, frame_text};
@@ -161,7 +161,7 @@ impl RecordedServer {
 
     /// Time passes, at the rate of the pump's clock.
     pub fn pass(&mut self, time: Duration) {
-        if time >= LET_GO {
+        if time >= FIRST_REPEAT {
             self.app.let_go();
         }
         let end = self.now + time;

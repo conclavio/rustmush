@@ -5,6 +5,9 @@
 
 use serde_json::json;
 
+use std::time::{Duration, Instant};
+
+use super::super::super::desk::HeldKey;
 use super::super::super::recorded_server::{ANSWERED, RecordedServer, sample};
 use super::*;
 
@@ -149,6 +152,22 @@ fn a_key_that_is_held_down_orders_nothing() {
     shows(&mut server, &["Press Enter again to order"]);
     server.press(b"\r");
     assert_eq!(server.commands, ["+bay/order #77=unjam:turret.cannon"]);
+}
+
+/// A keyboard waits before a key that is held down comes again: 660 ms is the longest of the usual settings.
+#[test]
+fn the_first_repeat_of_a_held_key_is_the_same_press() {
+    let mut key = HeldKey::default();
+    let mut now = Instant::now();
+    assert!(!key.repeats(now));
+    key.press(now);
+    now += Duration::from_millis(660);
+    for _ in 0..50 {
+        assert!(key.repeats(now));
+        now += Duration::from_millis(30);
+    }
+    now += Duration::from_millis(500);
+    assert!(!key.repeats(now));
 }
 
 /// The key that sent an order is still down when the answer comes, and then another act has its row.

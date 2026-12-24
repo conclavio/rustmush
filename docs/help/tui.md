@@ -262,11 +262,11 @@ and `+credit` print the same in the scrollback (`help exchange`).
 Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
 that a row of the Squad desk or of the Ship Bay tab sends take a second Enter:
 the first one says what the second will do. Let go of the key between them: on a
-row of a list, two that come within half a second are one. It goes out once: the
-row waits until the game has told the list again. Where you cannot do it, the
-reason stands in its place. What other people wrote in an order, a ticket or a
-note is only shown, whatever it looks like. "unknown" means that the game did
-not say, not that there is none.
+row of a list, a second one within a second of the first is taken for the same
+key, still held down. It goes out once: the row waits until the game has told
+the list again. Where you cannot do it, the reason stands in its place. What
+other people wrote in an order, a ticket or a note is only shown, whatever it
+looks like. "unknown" means that the game did not say, not that there is none.
 
 ## The palette
 
