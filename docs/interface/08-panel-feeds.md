@@ -235,7 +235,7 @@ with the data. These sections have a number:
 | Section | Its number goes up when |
 | --- | --- |
 | `port.trade/balance` | A payment into or out of the player's own credit account is posted, or a sum in it is held or released. Also when the account is opened, closed or frozen. The header of every answer of `port.trade` holds the balance |
-| `port.trade/open_quotes` | The contract of a purchase of the player's begins, settles or falls through |
+| `port.trade/open_quotes` | As `port.finance/my_orders`, which has the open quotes too |
 | `port.trade/ship` | The voyage of the ship changes: she is cleared, her launch is held, she leaves, passes a waypoint, is stopped, goes on again or docks, in tow too, or staff place her somewhere else or take her away. For those who may read her hold, also when goods come aboard, leave or are set aside |
 | `port.trade/locker` | The player opens the locker of the port where they stand, or goods come into it, leave or are set aside |
 | `port.trade/berth` | A ship that the player may see comes to the gallery where they stand, or leaves it. While they stand in any port's gallery, also when an organization's ship is cleared by another officer, or staff take her from a berth, and so she is no longer theirs to take out, or when she is theirs again, wherever she is |
@@ -1675,7 +1675,7 @@ A captain's own terms were frozen when they signed. Take them from `coop`, and n
 
 `organization_name` in a row of `accounts`, `approvals` or `holds` is null when `is_personal` is false and
 the organization is hidden from the player: somebody can be asked to sign for an account without being
-told whose it is.
+told whose it is. So it is, and `organization_id` too, when the account is another person's.
 
 **`approvals`** has the payments that wait for the player's signature, as `@econ/approvals` lists them. The
 one who asked for the payment does not find it there, unless they may sign too.
@@ -1781,7 +1781,7 @@ offer this list, so that nobody types a number.
 
 | Object | Flag | Reason | The command |
 | --- | --- | --- | --- |
-| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player |
+| A row of `vaults` | `can_close` | `close_blocked_text` | `@vault/close <vault_id>`. A hold, a locker, an order's escrow and the stores of a facility never close for a player, and while staff have a vault frozen, only staff close it |
 | A row of its `objects` | `can_withdraw` | `withdraw_blocked_text` | `@vault/withdraw <object_id>=<vault_id>`, into the player's hands |
 
 **The cargo of a lost ship** is chosen from `lots`, where the rows that lie aboard her have `lost_ship_id`.

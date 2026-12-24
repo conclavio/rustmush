@@ -18,8 +18,6 @@ use mush_core::{
 };
 use mush_economy::{EconomicEvent, EconomyObserver, EconomyStore, ObligationId, VaultId, Written};
 use mush_inventory::{EndpointRef, InventoryHandles};
-use mush_market::MarketStore;
-use mush_org::PrincipalId;
 
 use crate::port::berth::{berth_billed, berth_debtor_for};
 use crate::port::credit::own_account_of;
@@ -374,26 +372,23 @@ fn goods_changed(w: &mut World, places: &BTreeSet<EndpointRef>) {
     });
 }
 
-/// **The economy's word on a player's money, their purchases and their berths.** The composition wires
-/// it before the market's own observer, which forgets a purchase that fell through.
+/// `buyer`'s orders on the market changed: the open quotes are some of them.
+pub(crate) fn open_quotes_changed(w: &mut World, buyer: ObjId) {
+    if let Some(marks) = w.module_state::<Marks>().cloned() {
+        marks.open_quotes.mark(w, buyer);
+    }
+}
+
+/// **The economy's word on a player's money and their berths.**
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PanelMoney;
 
 impl EconomyObserver for PanelMoney {
     fn on_economic_event(&self, ctx: &mut Ctx<'_>, ev: &EconomicEvent) {
         match ev {
-            EconomicEvent::ContractChanged { id, .. } => {
-                let buyer = ctx.w.module_state::<MarketStore>().and_then(|market| {
-                    let quote = market.quote(market.quote_of_contract(*id)?)?;
-                    Some(quote.buyer.clone())
-                });
-                let quotes = ctx.w.module_state::<Marks>().map(|m| m.open_quotes.clone());
-                if let (Some(PrincipalId::Object(buyer)), Some(quotes)) = (buyer, quotes) {
-                    quotes.mark(ctx.w, buyer);
-                }
-            }
             EconomicEvent::ObligationChanged { id, .. } => berth_debt_changed(ctx.w, *id),
-            EconomicEvent::TransactionPosted { .. }
+            EconomicEvent::ContractChanged { .. }
+            | EconomicEvent::TransactionPosted { .. }
             | EconomicEvent::HoldChanged { .. }
             | EconomicEvent::AssetTitleChanged { .. }
             | EconomicEvent::EscalationOpened { .. } => {}
@@ -419,6 +414,7 @@ impl EconomyObserver for PanelMoney {
 
 #[cfg(test)]
 mod tests {
+    use mush_org::PrincipalId;
     use mush_testkit::TestWorld;
 
     use super::*;

@@ -306,7 +306,8 @@ fn measure(v: &Value, at: &mut String, longest: &mut Option<(usize, String)>) ->
     let mut child = |key: &str, v: &Value, at: &mut String| {
         let end = at.len();
         at.push('/');
-        at.push_str(key);
+        // A JSON pointer writes these two of a key in another way.
+        at.push_str(&key.replace('~', "~0").replace('/', "~1"));
         let bytes = measure(v, at, longest);
         at.truncate(end);
         bytes.saturating_add(1)
@@ -546,6 +547,15 @@ mod tests {
         assert_eq!(cut["ships"]["rows"][0]["log"]["rows"], json!([]));
         assert_eq!(cut["jobs"]["truncated"], json!(true));
         assert!(!fit_frame(&mut cut, 50));
+    }
+
+    /// A key with the two characters that a JSON pointer writes in another way is found again.
+    #[test]
+    fn a_list_under_a_key_with_a_slash_is_cut_too() {
+        let text = |n: usize| json!({ "text": "x".repeat(n) });
+        let mut cut = json!({ "port/a~b": { "log": capped(vec![100; 5], NO_CAP, text) } });
+        assert!(fit_frame(&mut cut, 300));
+        assert_eq!(cut["port/a~b"]["log"]["truncated"], json!(true));
     }
 
     /// **B-552**: of a list whose record does not read nobody knows the total, and no rows is not

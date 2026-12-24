@@ -458,7 +458,7 @@ mod tests {
 
     /// The business of an organization is found for each of those who may follow it and for nobody
     /// else, and a row that is theirs twice over is there once. Whoever is named to sign for an
-    /// account finds it while a request waits for them.
+    /// account, an organization's or a person's, finds it while a request waits for them.
     #[test]
     fn an_officer_and_a_signer_find_the_business_of_an_organization_once() -> TestResult {
         let mut tw = wired_world();
@@ -574,7 +574,7 @@ mod tests {
             docs.push((key, serde_json::to_value(&request)?));
         }
         boot_economy(&mut tw, docs)?;
-        check_eq!(ids(&mut tw, signer, "accounts")?, [1_001]);
+        check_eq!(ids(&mut tw, signer, "accounts")?, [1_001, 1_002]);
         check_eq!(ids(&mut tw, officer, "accounts")?, [1_001, 1_002]);
         check_eq!(ids(&mut tw, stranger, "accounts")?, Vec::<u64>::new());
         // The guild is hidden: its officer reads its name, and one who only signs for it does not.

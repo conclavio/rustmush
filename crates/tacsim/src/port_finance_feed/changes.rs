@@ -82,12 +82,9 @@ fn readers_of(w: &World, party: &PrincipalId) -> Vec<ObjId> {
 
 /// Those whose `accounts` have `account`.
 fn followers_of(w: &World, account: &Account) -> Vec<ObjId> {
-    match &account.owner {
-        PrincipalId::Organization(_) => on_who(w, |reader| {
-            mush_economy::may_view_account_by_right(w, reader, account.id)
-        }),
-        owner => readers_of(w, owner),
-    }
+    on_who(w, |reader| {
+        mush_economy::may_view_account_by_right(w, reader, account.id)
+    })
 }
 
 /// Those whose `vaults` have `vault`, and whose `lots` what lies in it.
@@ -140,9 +137,11 @@ impl MarketWatch for FinanceWatch {
     }
 
     fn orders_changed(&self, w: &mut World, buyer: &PrincipalId) {
-        // `my_orders` has a person's own alone, as `+market/orders` does.
-        if matches!(buyer, PrincipalId::Object(_)) {
-            mark(w, &[|c| &c.my_orders], |w| readers_of(w, buyer));
+        // `my_orders` has a person's own alone, as `+market/orders` does, and so have the open quotes
+        // of `port.trade`.
+        if let PrincipalId::Object(person) = buyer {
+            mark(w, &[|c| &c.my_orders], |_| vec![*person]);
+            crate::panel_marks::open_quotes_changed(w, *person);
         }
     }
 }

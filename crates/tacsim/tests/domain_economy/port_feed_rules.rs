@@ -1109,8 +1109,15 @@ fn a_purchase_is_told_to_its_buyer() {
     };
     let accept = |rig: &mut Rig, who: ObjId, expected: Told| {
         let line = format!("+market/quote {}=2", listing(rig));
-        let quoted = run(&mut rig.tw, who, &line);
-        assert!(quoted.contains("Quote #"), "{quoted}");
+        let asked = told(rig, &people, &PURCHASE, |rig| {
+            let quoted = run(&mut rig.tw, who, &line);
+            assert!(quoted.contains("Quote #"), "{quoted}");
+        });
+        assert_eq!(
+            asked,
+            expected[..1],
+            "a price that was asked for is an order"
+        );
         let quote = {
             let market = rig.tw.world().module_state::<MarketStore>().expect("one");
             let who = PrincipalId::Object(who);
@@ -1187,6 +1194,36 @@ fn a_purchase_that_falls_through_is_told_to_its_buyer() {
         "port.finance/credit",
     ];
     assert_eq!(heard, sections.map(|section| (section, vec!["buyer"])));
+}
+
+/// **A purchase that its buyer cannot pay is told to nobody**, and the seller reads no contract of it:
+/// they must not learn that somebody tried.
+#[test]
+fn a_purchase_that_its_buyer_cannot_pay_is_told_to_nobody() {
+    let mut rig = stocked();
+    let (seller, row) = owner_of_her(&mut rig, "Seller", 301, "Quiet Finch");
+    let (buyer, _) = prospector(&mut rig, "Buyer", 302, "Grey Tern");
+    let listing = hull_resale_ex2::list(&mut rig, seller, ObjId(row.hull));
+    let (said, quote) = hull_resale_ex2::quote(&mut rig, buyer, listing);
+    let quote = quote.unwrap_or_else(|| panic!("a quote: {said}"));
+    let feed = tacsim::port_finance_feed::PORT_FINANCE_FEED;
+    let asked = json!({ "sections": ["contracts"], "include_terminal_contracts": true });
+    let before = pull(&mut rig, seller, feed, asked.clone());
+    let people = [("seller", seller), ("buyer", buyer)];
+    let sections = [
+        "port.trade/open_quotes",
+        "port.finance/contracts",
+        "port.finance/my_listings",
+        "port.finance/my_orders",
+    ];
+    let heard = told(&mut rig, &people, &sections, |rig| {
+        let (said, contract) = hull_resale_ex2::accept(rig, buyer, quote);
+        assert!(said.contains(mush_market::CANNOT_COVER), "{said}");
+        assert_eq!(contract, None);
+    });
+    assert_eq!(heard, []);
+    let after = pull(&mut rig, seller, feed, asked);
+    assert_eq!(after["contracts"], before["contracts"]);
 }
 
 /// **A sailing plan is told to its author**, who alone reads it. The hour at which she leaves is in

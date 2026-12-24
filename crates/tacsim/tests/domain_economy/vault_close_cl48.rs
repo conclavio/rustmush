@@ -288,16 +288,51 @@ async fn cl48_a_persons_own_vault_closes_once_nothing_is_due_in_it() {
 async fn cl48_an_organizations_storefront_and_a_persons_facility_keep_their_vaults() {
     let mut rig = crate::driving_rig::stocked();
     // The lane stocks each house's storefront. An organization's vault is staff's to close: while
-    // it buys, its bid stands in the way, and a house that only sells has its stock.
+    // it buys, its bid stands in the way, and a house that only sells has its listings.
     let buying = storefront(&rig, CERES, HOUSE);
     stays_open(&mut rig, GOD, buying, CLOSE_BID);
-    let selling = [CERES, "stickney_port"]
-        .iter()
-        .flat_map(|entry| port_map(&rig.tw, entry).vendors.into_values())
+    let selling = port_map(&rig.tw, CERES)
+        .vendors
+        .into_values()
         .find(|row| row.bids.is_empty())
         .map(|row| VaultId(row.vault))
         .expect("a house that only sells");
-    full(&mut rig, selling);
+    let sold: Vec<_> = market(&rig)
+        .live_listings()
+        .filter_map(|listing| match market(&rig).lot_matter(listing) {
+            Some(mush_market::LotMatter::Draw { source, commodity })
+                if source.vault() == selling =>
+            {
+                Some((listing.id, commodity))
+            }
+            _ => None,
+        })
+        .collect();
+    let (first, good) = sold.first().expect("a listing").clone();
+    let listed = CLOSE_LISTING.replace("{listing}", &first.to_string());
+    stays_open(&mut rig, GOD, selling, &listed);
+
+    // A sale is paid, and staff clear the shelf before its goods are drawn. The house still sells.
+    let shopper = at_ceres(&mut rig, "Shopper", 46);
+    let _ = locker(&mut rig, shopper);
+    let _ = run(&mut rig.tw, shopper, &format!("+market/quote {first}=1"));
+    let quote = newest(&rig, shopper).expect("a quote");
+    let accepted = run(&mut rig.tw, shopper, &format!("+market/accept {quote}"));
+    assert!(!drain(&mut rig.tw).is_empty(), "{accepted}");
+    let (_, skip) = vault_on_the_exchange(&mut rig, "skip", GOD);
+    for (_, good) in &sold {
+        let stock = hold_pool(&mut rig.tw, selling, good.as_str());
+        if stock > 0 {
+            move_goods(&mut rig, GOD, good.as_str(), stock, selling, skip);
+        }
+    }
+    let leaving = CLOSE_LEAVING.replace("{quote}", &quote.to_string());
+    stays_open(&mut rig, GOD, selling, &leaving);
+    let contract = market(&rig).quote(quote).and_then(|q| q.contract);
+    let cancel = format!("@contract/cancel #{}", contract.expect("the contract"));
+    let _ = run(&mut rig.tw, GOD, &cancel);
+    assert_eq!(hold_pool(&mut rig.tw, selling, good.as_str()), 0);
+    stays_open(&mut rig, GOD, selling, &listed);
 
     let miller = at_ceres(&mut rig, "Miller", 48);
     let (mill, stores) = vault_on_the_exchange(&mut rig, "mill", miller);
