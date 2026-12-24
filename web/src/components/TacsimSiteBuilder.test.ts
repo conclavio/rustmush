@@ -93,18 +93,18 @@ it("shows the proposals, the standing and the places, and asks for one whole whe
 
 it("answers a question that holds a dash", async () => {
   await open();
-  const question = rows(whole(), "questions")[0]!;
+  const question = rows(whole(), "questions")[1]!;
   Object.assign(question, { text: "Who works here — a cook, or nobody?", answer: null });
   await askAgain();
-  expect(body()).toContain("1. Who works here — a cook, or nobody? Not answered yet.");
-  await type("Answer for proposal question 1", "Two cooks");
-  await fireEvent.submit(box("Answer for proposal question 1").form!);
-  expect(server.commands).toEqual(["+build/answer 4/1=Two cooks"]);
+  expect(body()).toContain("2. Who works here — a cook, or nobody? Not answered yet.");
+  await type("Answer for proposal question 2", "Two cooks");
+  await fireEvent.submit(box("Answer for proposal question 2").form!);
+  expect(server.commands).toEqual(["+build/answer 4/2=Two cooks"]);
   question["answer"] = "Two cooks";
   await pass();
   expect(server.asked).toEqual([THE_LIST, THE_FOURTH]);
   expect(body()).toContain("Your answer: Two cooks");
-  expect(box("Answer for proposal question 1").value).toBe("");
+  expect(box("Answer for proposal question 2").value).toBe("");
 });
 
 it("shows a plan that is finished without a press, and why one failed", async () => {

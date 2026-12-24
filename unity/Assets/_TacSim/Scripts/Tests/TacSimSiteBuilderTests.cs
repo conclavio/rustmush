@@ -88,23 +88,23 @@ namespace TacSim.Tests
         public void AQuestionThatHoldsADashIsAnswered_AndTheWordsStayUntilTheServerHasThem()
         {
             OpenClient();
-            Set(Question(0), "text", @"""Who works here — a cook, or nobody?""");
-            Set(Question(0), "answer", "null");
+            Set(Question(1), "text", @"""Who works here — a cook, or nobody?""");
+            Set(Question(1), "answer", "null");
             OpenSites();
-            Shows(ProposalRows, "<b>1. Who works here — a cook, or nobody?</b>\nNot answered yet.");
+            Shows(ProposalRows, "<b>2. Who works here — a cook, or nobody?</b>\nNot answered yet.");
             // Nothing goes out of an empty box.
-            Press("ANSWER");
+            ProposalRows.Buttons("ANSWER")[1].onClick.Invoke();
             CollectionAssert.IsEmpty(_sent);
             World.BuildAnswerInputForTests.text = "Two cooks";
-            Press("ANSWER");
-            CollectionAssert.AreEqual(new[] { "+build/answer 4/1=Two cooks" }, _sent);
+            ProposalRows.Buttons("ANSWER")[1].onClick.Invoke();
+            CollectionAssert.AreEqual(new[] { "+build/answer 4/2=Two cooks" }, _sent);
             Assert.IsFalse(ProposalRows.Buttons("ANSWER").Any(button => button.interactable));
             // It was refused.
             _server.Pass(AnsweredMs);
             CollectionAssert.AreEquivalent(new[] { AsksForTheSites, AsksForTheFourth }, _server.Asked);
             Assert.AreEqual("Two cooks", World.BuildAnswerInputForTests.text);
-            Press("ANSWER");
-            Set(Question(0), "answer", @"""Two cooks""");
+            ProposalRows.Buttons("ANSWER")[1].onClick.Invoke();
+            Set(Question(1), "answer", @"""Two cooks""");
             Answered();
             Shows(ProposalRows, "Your answer: Two cooks");
             Assert.AreEqual(string.Empty, World.BuildAnswerInputForTests.text);

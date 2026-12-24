@@ -174,18 +174,18 @@ fn a_proposal_opens_with_why_it_needs_work_its_plan_and_what_is_asked() {
 #[test]
 fn a_question_that_holds_a_dash_can_be_answered() {
     let mut server = opened(|server| {
-        let question = &mut whole(server)["questions"]["rows"][0];
+        let question = &mut whole(server)["questions"]["rows"][1];
         question["text"] = json!("Who works here — a cook, or nobody?");
         question["answer"] = Value::Null;
     });
-    go_to(&mut server, "Answer 1. Who works here — a cook, or nobody?");
+    go_to(&mut server, "Answer 2. Who works here — a cook, or nobody?");
     shows(
         &mut server,
         &["Enter: Answer it in the input box", "Not answered yet."],
     );
     server.press(b"\r");
     server.press(b"Two cooks\r");
-    assert_eq!(server.commands, ["+build/answer 4/1=Two cooks"]);
+    assert_eq!(server.commands, ["+build/answer 4/2=Two cooks"]);
 
     let mut server = opened(|_| {});
     go_to(&mut server, "Send feedback");
