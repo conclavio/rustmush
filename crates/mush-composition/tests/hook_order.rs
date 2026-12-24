@@ -458,10 +458,10 @@ fn a_players_bid_and_debt_are_told_to_their_panel() {
         told(bidder),
         [&purse[..], &[listings, debts, balance]].concat()
     );
-    let lots = "port.finance/lots";
+    let (lots, vaults) = ("port.finance/lots", "port.finance/vaults");
     assert_eq!(
         told(creditor),
-        [&purse[..], &[lots, debts, balance]].concat()
+        [&purse[..], &[lots, debts, vaults, balance]].concat()
     );
     assert_eq!(told(stranger), [""; 0]);
 }

@@ -669,6 +669,42 @@ impl<'a> HookReadContext<'a> {
         })
     }
 
+    /// The same view for `module`, whose hook or whose answer is asked for next, as
+    /// [`Ctx::hook_read_context`] gives a command.
+    #[must_use]
+    pub fn for_owner(&self, module: &str) -> Self {
+        Self {
+            registry: self.registry,
+            read_caller: self.read_caller.clone(),
+            ..Self::for_module(self.world, self.typed_state.lens(), module)
+        }
+    }
+
+    /// What the custody veto chain says of `mover` carrying `obj` into `dest`, as
+    /// [`Ctx::check_carry_attempt`] has it.
+    ///
+    /// # Errors
+    ///
+    /// The first veto. A context with no registry refuses, for it cannot ask.
+    pub fn check_carry_attempt(
+        &self,
+        mover: ObjId,
+        obj: ObjId,
+        dest: ObjId,
+    ) -> Result<(), RichText> {
+        let Some(reg) = self.registry else {
+            return Err(RichText::plain("That cannot be checked right now."));
+        };
+        check_carry_attempt(reg, self.world, mover, obj, dest, self.typed_state.lens())
+    }
+
+    /// Whether a prepared action owns the typed store, as
+    /// [`Ctx::authoritative_commit_pending`] has it.
+    #[must_use]
+    pub fn authoritative_commit_pending(&self) -> bool {
+        self.typed_state.commit_pending()
+    }
+
     #[must_use]
     pub const fn typed_state_available(&self) -> bool {
         self.typed_state.is_available()

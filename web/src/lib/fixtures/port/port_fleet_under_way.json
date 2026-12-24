@@ -63,8 +63,8 @@
           "recent_log": {
             "rows": [
               {
-                "at_ic": 293015,
-                "at_utc": 293015,
+                "at_ic": 293027,
+                "at_utc": 293027,
                 "step_id": 4,
                 "text": "Clearance granted. 41 t reaction mass and 8 crew-days committed; the Passenger Moth is under way for Ceres Freeport, arrival in 3.2 IC days."
               }
@@ -99,7 +99,7 @@
           "departed": {
             "burn_t": 41,
             "crew_days": 8,
-            "depart_ic": 293003,
+            "depart_ic": 293015,
             "from": {
               "port": "stickney_port",
               "port_name": "Stickney Yards",
@@ -116,14 +116,14 @@
           "last_seq": 2,
           "legs": [
             {
-              "due_ic": 573705,
+              "due_ic": 573717,
               "ic_secs": 280702,
               "is_done": false,
               "to_name": "Ceres Freeport"
             }
           ],
           "passage": {
-            "arrival_ic": 573705,
+            "arrival_ic": 573717,
             "astern": null,
             "eta_ic_days_text": "3.2",
             "eta_text": "15:21 UTC on 1970-01-07",
@@ -147,8 +147,8 @@
     "truncated": false
   },
   "no_ship_text": null,
-  "now_ic": 293015,
-  "now_utc": 293015,
+  "now_ic": 293027,
+  "now_utc": 293027,
   "params": {
     "sections": [
       "hulls"

@@ -7,7 +7,7 @@
 //! custody, approving, and *reading* are now player verbs gated by live org
 //! capability. That makes disclosure a real concern for the first time, so this
 //! module carries three existence-hiding renderers ([`asset_refusal`],
-//! [`vault_refusal`], [`account_refusal`], plus [`NO_SUCH_REQUEST`]): **any** refusal
+//! [`check_close`], [`account_refusal`], plus [`NO_SUCH_REQUEST`]): **any** refusal
 //! touching a resource the actor may not *view* renders as that resource's "No such
 //! …" text, so a probe cannot distinguish "denied" from "not there". Every list
 //! filters by the same view standing and caps at [`LIST_CAP`]; an unauthorized or
@@ -20,7 +20,8 @@ use std::sync::Arc;
 use mush_core::module::{ModError, Registrar};
 use mush_core::output::display_name;
 use mush_core::{
-    ArgShape, CmdError, CommandSpec, Ctx, ObjId, Powers, Role, World, match_object, perm,
+    ArgShape, CmdError, CommandSpec, Ctx, HookReadContext, ObjId, Powers, Role, World,
+    match_object, perm,
 };
 use mush_org::{ApprovalPolicy, OrgScopeId, PrincipalId, SystemPrincipalId};
 use smol_str::SmolStr;
@@ -45,9 +46,9 @@ use crate::plan::{
 };
 use crate::record::{
     Account, AccountStatus, Approval, ApprovalRule, ApprovalStatus, ApprovalWindow, AssetLifecycle,
-    CreditPolicy, CustodyRef, Decision, EconomicCause, Encumbrance, HoldEffectKind, HoldPurpose,
-    HoldStatus, IdempotencyKey, InstrumentDef, InstrumentDisplay, InstrumentKind, InstrumentStatus,
-    NegativePolicy, SymbolPosition, Vault, VaultStatus, Verdict,
+    CreditPolicy, CustodyRef, Decision, EconomicAsset, EconomicCause, Encumbrance, HoldEffectKind,
+    HoldPurpose, HoldStatus, IdempotencyKey, InstrumentDef, InstrumentDisplay, InstrumentKind,
+    InstrumentStatus, NegativePolicy, SymbolPosition, Vault, VaultStatus, Verdict,
 };
 
 /// Register the economy commands.
@@ -556,12 +557,15 @@ pub fn may_view_asset(w: &World, actor: ObjId, object: ObjId) -> bool {
     if api::is_staff(w, actor) {
         return true;
     }
-    let Some(store) = w.module_state::<EconomyStore>() else {
-        return false;
-    };
-    let Some(a) = store.snapshot().asset(object) else {
-        return false;
-    };
+    let store = w.module_state::<EconomyStore>();
+    let asset = store.and_then(|store| store.snapshot().asset(object));
+    asset.is_some_and(|a| views_asset_by_right(w, actor, a))
+}
+
+/// [`may_view_asset`] without what staff may read for being staff, of `a` as it is in hand: it may
+/// have changed hands since.
+#[must_use]
+pub fn views_asset_by_right(w: &World, actor: ObjId, a: &EconomicAsset) -> bool {
     let me = PrincipalId::Object(actor);
     if a.title_owner == me || a.assignment.as_ref().is_some_and(|x| x.assigned_to == me) {
         return true;
@@ -570,6 +574,13 @@ pub fn may_view_asset(w: &World, actor: ObjId, object: ObjId) -> bool {
     api::scope_coherent(w, Some(scope), &a.title_owner)
         && (api::holds_capability(w, actor, "asset.title.transfer", scope)
             || api::holds_capability(w, actor, "asset.assign", scope))
+}
+
+/// **Whether `actor` may read what is owed on `a`, and to whom**: staff, and whoever acts for its owner.
+/// Anybody else who may see the asset is told only how many claims there are.
+#[must_use]
+pub fn may_view_claims(w: &World, actor: ObjId, a: &EconomicAsset) -> bool {
+    api::is_staff(w, actor) || api::WorldAuth { w }.acts_for_by_right(actor, &a.title_owner)
 }
 
 /// §4.5 view standing over an account: staff, its owner, a holder of
@@ -908,9 +919,13 @@ pub fn may_view_vault_by_right(w: &World, actor: ObjId, id: VaultId) -> bool {
     let Some(store) = w.module_state::<EconomyStore>() else {
         return false;
     };
-    let Some(v) = store.snapshot().vault(id) else {
-        return false;
-    };
+    let vault = store.snapshot().vault(id);
+    vault.is_some_and(|vault| views_vault_by_right(w, actor, vault))
+}
+
+/// [`may_view_vault_by_right`] of `v` as it is in hand, for one that has just changed hands.
+#[must_use]
+pub fn views_vault_by_right(w: &World, actor: ObjId, v: &Vault) -> bool {
     if v.owner == PrincipalId::Object(actor) {
         return true;
     }
@@ -930,33 +945,36 @@ fn asset_refusal(ctx: &Ctx<'_>, object: ObjId, detail: impl std::fmt::Display) -
         CmdError::msg("No such asset.")
     }
 }
-/// The vault half of the same rule.
-fn vault_refusal(ctx: &Ctx<'_>, id: VaultId, detail: impl std::fmt::Display) -> CmdError {
-    if may_view_vault(ctx.w, ctx.actor, id) {
-        CmdError::msg(detail.to_string())
-    } else {
-        CmdError::msg("No such vault.")
-    }
+
+/// A plan carrying only title ops (the effect-only shape invariant 10
+/// admits) attributed to the acting player.
+fn ops_plan(ctx: &mut Ctx<'_>, asset_ops: Vec<AssetOp>) -> EconomyPlan {
+    let serial = ctx.w.next_correlation_id();
+    asset_plan(ctx, serial, asset_ops)
 }
 
-/// A plan carrying only title/custody ops (the effect-only shape invariant 10
-/// admits) attributed to the acting player.
-fn ops_plan(
-    ctx: &mut Ctx<'_>,
-    asset_ops: Vec<AssetOp>,
-    custody_ops: Vec<CustodyOp>,
-) -> EconomyPlan {
-    let mut p = EconomyPlan::new(
+/// [`ops_plan`] by the one who asks.
+pub(crate) fn asset_plan(ctx: &impl Asks, serial: u64, asset_ops: Vec<AssetOp>) -> EconomyPlan {
+    let mut plan = EconomyPlan::new(
         cmd_key(ctx),
-        PrincipalId::Object(ctx.actor),
-        EconomicCause::Command {
-            serial: ctx.w.next_correlation_id(),
-        },
+        PrincipalId::Object(ctx.asker()),
+        EconomicCause::Command { serial },
         Vec::new(),
     );
-    p.asset_ops = asset_ops;
-    p.custody_ops = custody_ops;
-    p
+    plan.asset_ops = asset_ops;
+    plan
+}
+
+/// The plan of one move into a vault or out of it, by the one who asks.
+pub(crate) fn custody_plan(ctx: &impl Asks, serial: u64, op: CustodyOp) -> EconomyPlan {
+    let mut plan = EconomyPlan::new(
+        cmd_key(ctx),
+        PrincipalId::Object(ctx.asker()),
+        EconomicCause::Command { serial },
+        Vec::new(),
+    );
+    plan.custody_ops = vec![op];
+    plan
 }
 
 // ---- E6b: B9 — the programmatic deposit seam ------------------------------
@@ -981,7 +999,8 @@ pub fn deposit_into_vault(
     object: ObjId,
     vault: VaultId,
 ) -> Result<PostOutcome, crate::plan::EconomyError> {
-    let plan = ops_plan(ctx, Vec::new(), vec![CustodyOp::Deposit { object, vault }]);
+    let serial = ctx.w.next_correlation_id();
+    let plan = custody_plan(ctx, serial, CustodyOp::Deposit { object, vault });
     api::post(ctx, &plan)
 }
 
@@ -3599,11 +3618,7 @@ fn asset_catalog(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     } else {
         Some(parse_catalog(&rhs).ok_or_else(|| CmdError::msg(USAGE))?)
     };
-    let plan = ops_plan(
-        ctx,
-        vec![AssetOp::SetCatalog { object, catalog }],
-        Vec::new(),
-    );
+    let plan = ops_plan(ctx, vec![AssetOp::SetCatalog { object, catalog }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Catalog reference set")
 }
@@ -3646,7 +3661,6 @@ fn asset_title(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             scope,
             catalog,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Title recorded")
@@ -3666,7 +3680,6 @@ fn asset_transfer(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             to,
             to_scope,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Title transferred")
@@ -3699,7 +3712,6 @@ fn asset_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             purpose: SmolStr::new(purpose),
             valid_until,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Assigned")
@@ -3707,7 +3719,7 @@ fn asset_assign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 
 fn asset_unassign(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let object = asset_target(ctx, ctx.args.lhs())?;
-    let plan = ops_plan(ctx, vec![AssetOp::Unassign { object }], Vec::new());
+    let plan = ops_plan(ctx, vec![AssetOp::Unassign { object }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Assignment cleared")
 }
@@ -3724,11 +3736,7 @@ fn asset_maintenance(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     } else {
         Some(parse_account(rhs).ok_or_else(|| CmdError::msg("No such account."))?)
     };
-    let plan = ops_plan(
-        ctx,
-        vec![AssetOp::SetMaintenance { object, account }],
-        Vec::new(),
-    );
+    let plan = ops_plan(ctx, vec![AssetOp::SetMaintenance { object, account }]);
     let outcome = api::post(ctx, &plan);
     // The payer account is a subject too: invariant 14's refusal ("scope and owner
     // do not agree") is an answer ABOUT that account, and naming a wallet the actor
@@ -3770,25 +3778,25 @@ fn asset_lien(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
                 instrument,
             },
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Lien recorded")
 }
 
-/// Encumbrances of `asset` that `ctx.actor` is permitted to know exist (P2-MOD-75).
+/// Encumbrances of `asset` that `actor` is permitted to know exist (P2-MOD-75).
 ///
 /// Excludes a covert stolen report's `Disputed` claim for any viewer who fails
 /// [`may_view_stolen_report`], so both `@asset/show`'s count and `@asset/release`'s
 /// 1-based indexing operate over the exact same visible slice without index shifts
 /// leaking the hidden report.
-fn visible_encumbrances(
-    ctx: &Ctx<'_>,
-    object: ObjId,
-    asset: &crate::record::EconomicAsset,
-) -> Vec<Encumbrance> {
+#[must_use]
+pub fn visible_encumbrances<'a>(
+    w: &World,
+    actor: ObjId,
+    asset: &'a EconomicAsset,
+) -> Vec<&'a Encumbrance> {
     let hidden_claim = asset.stolen.as_ref().and_then(|r| {
-        (!may_view_stolen_report(ctx, object, r)).then(|| Encumbrance::Disputed {
+        (!may_view_stolen_report(w, actor, asset, r)).then(|| Encumbrance::Disputed {
             claimant: r.by.clone(),
             reason: r.reason.clone(),
         })
@@ -3800,7 +3808,7 @@ fn visible_encumbrances(
             skipped_hidden = true;
             continue;
         }
-        out.push(e.clone());
+        out.push(e);
     }
     out
 }
@@ -3821,10 +3829,10 @@ fn asset_release(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             .w
             .module_state::<EconomyStore>()
             .ok_or_else(|| CmdError::msg("No economy."))?;
-        store
-            .snapshot()
-            .asset(object)
-            .and_then(|a| visible_encumbrances(ctx, object, a).into_iter().nth(n - 1))
+        store.snapshot().asset(object).and_then(|a| {
+            let visible = visible_encumbrances(ctx.w, ctx.actor, a);
+            visible.into_iter().nth(n - 1).cloned()
+        })
     };
     let Some(encumbrance) = encumbrance else {
         return Err(asset_refusal(ctx, object, "No such encumbrance."));
@@ -3835,7 +3843,6 @@ fn asset_release(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             object,
             encumbrance,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Claim released")
@@ -3854,7 +3861,7 @@ fn asset_release(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// `asset.abandon/{obj}` and a second post resolves through the stored record.
 fn asset_abandon(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let object = asset_target(ctx, ctx.args.lhs())?;
-    let plan = ops_plan(ctx, vec![AssetOp::Abandon { object }], Vec::new());
+    let plan = ops_plan(ctx, vec![AssetOp::Abandon { object }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Abandoned")
 }
@@ -3867,7 +3874,7 @@ fn asset_writeoff(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| CmdError::msg("Usage: @asset/writeoff <obj>=<reason>"))?;
-    let plan = ops_plan(ctx, vec![AssetOp::WriteOff { object, reason }], Vec::new());
+    let plan = ops_plan(ctx, vec![AssetOp::WriteOff { object, reason }]);
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Written off")
 }
@@ -3925,7 +3932,6 @@ fn asset_stolen(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             visibility,
             reason,
         }],
-        Vec::new(),
     );
     let outcome = api::post(ctx, &plan);
     finish_asset(ctx, object, outcome, "Reported stolen")
@@ -3938,13 +3944,16 @@ fn asset_stolen(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
 /// the thief even while they hold the object, which is the whole point.
 #[must_use]
 pub fn may_view_stolen_report(
-    ctx: &Ctx<'_>,
-    object: ObjId,
+    w: &World,
+    actor: ObjId,
+    asset: &EconomicAsset,
     report: &crate::record::StolenReport,
 ) -> bool {
     match report.visibility {
         crate::record::StolenVisibility::Public => true,
-        crate::record::StolenVisibility::Restricted => may_view_asset(ctx.w, ctx.actor, object),
+        crate::record::StolenVisibility::Restricted => {
+            api::is_staff(w, actor) || views_asset_by_right(w, actor, asset)
+        }
         // E6b verify fold (D7): **and an authorized insurer.** A holder of
         // `asset.insure` on the asset's compartment is one of exactly three who may
         // *file* a report (D-E6-18), and the engine's duplicate refusal
@@ -3953,9 +3962,9 @@ pub fn may_view_stolen_report(
         // rather than as a rendered line. Covert means invisible to the **thief**,
         // not to the insurer whose claim it is.
         crate::record::StolenVisibility::Covert => {
-            api::is_staff(ctx.w, ctx.actor)
-                || api::WorldAuth { w: ctx.w }.acts_for(&PrincipalId::Object(ctx.actor), &report.by)
-                || insures(ctx, object)
+            api::is_staff(w, actor)
+                || api::WorldAuth { w }.acts_for(&PrincipalId::Object(actor), &report.by)
+                || insures(w, actor, asset)
         }
     }
 }
@@ -3963,18 +3972,12 @@ pub fn may_view_stolen_report(
 /// Whether the actor holds `asset.insure` on this asset's own live compartment
 /// (E6b, D-E6-18) — the third of the three who may file a theft report on it.
 #[must_use]
-fn insures(ctx: &Ctx<'_>, object: ObjId) -> bool {
-    let Some(store) = ctx.w.module_state::<EconomyStore>() else {
-        return false;
-    };
-    let Some(asset) = store.snapshot().asset(object) else {
-        return false;
-    };
+fn insures(w: &World, actor: ObjId, asset: &EconomicAsset) -> bool {
     let Some(scope) = asset.scope else {
         return false;
     };
-    api::scope_coherent(ctx.w, Some(scope), &asset.title_owner)
-        && api::holds_capability(ctx.w, ctx.actor, "asset.insure", scope)
+    api::scope_coherent(w, Some(scope), &asset.title_owner)
+        && api::holds_capability(w, actor, "asset.insure", scope)
 }
 
 /// Staff recovery. The `frozen` latch is doc authority (D-E3-1), so clearing it is a
@@ -4030,15 +4033,21 @@ fn asset_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         // E6b verify fold (D2) + P2-MOD-75: count ONLY visible encumbrances, using the
         // exact same helper `@asset/release` indexes against so counts and 1-based
         // indices never diverge or disclose a covert theft report.
-        let visible_enc = visible_encumbrances(ctx, object, &a);
+        let visible_enc = visible_encumbrances(ctx.w, ctx.actor, &a);
         v.push(format!("  encumbrances: {}", visible_enc.len()));
+        // The number is the one that `@asset/release` takes.
+        if may_view_claims(ctx.w, ctx.actor, &a) {
+            for (i, e) in visible_enc.iter().enumerate() {
+                v.push(format!("    {}. {}", i + 1, render_encumbrance(ctx, e)));
+            }
+        }
         // E6b (B2): the theft report renders **behind its own visibility gate**, so
         // a covert claim is invisible to everyone but its reporter and staff — a
         // thief holding the object reads exactly what an unclaimed asset reads.
         if let Some(report) = a
             .stolen
             .as_ref()
-            .filter(|r| may_view_stolen_report(ctx, object, r))
+            .filter(|r| may_view_stolen_report(ctx.w, ctx.actor, &a, r))
         {
             v.push(format!(
                 "  REPORTED STOLEN ({}) by {} at {}{}",
@@ -4058,9 +4067,6 @@ fn asset_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
             }
             if let Some(m) = a.maintenance_account {
                 v.push(format!("  maintenance account #{m}"));
-            }
-            for (i, e) in a.encumbrances.iter().enumerate() {
-                v.push(format!("    {}. {}", i + 1, render_encumbrance(ctx, e)));
             }
             if let Some(acq) = a.acquisition {
                 v.push(format!(
@@ -4350,7 +4356,8 @@ fn vault_deposit(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         .rhs()
         .and_then(parse_vault_id)
         .ok_or_else(|| CmdError::msg("Usage: @vault/deposit <obj>=<vault>"))?;
-    let plan = ops_plan(ctx, Vec::new(), vec![CustodyOp::Deposit { object, vault }]);
+    let serial = ctx.w.next_correlation_id();
+    let plan = custody_plan(ctx, serial, CustodyOp::Deposit { object, vault });
     let outcome = api::post(ctx, &plan);
     finish_vault(ctx, vault, outcome, "Deposited")
 }
@@ -4373,11 +4380,8 @@ fn vault_withdraw(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
         Some(other) => match_object(ctx.w, ctx.actor, other)
             .map_err(|_| CmdError::msg("No such destination."))?,
     };
-    let plan = ops_plan(
-        ctx,
-        Vec::new(),
-        vec![CustodyOp::Withdraw { object, vault, to }],
-    );
+    let serial = ctx.w.next_correlation_id();
+    let plan = custody_plan(ctx, serial, CustodyOp::Withdraw { object, vault, to });
     let outcome = api::post(ctx, &plan);
     finish_vault(ctx, vault, outcome, "Withdrawn")
 }
@@ -4387,38 +4391,21 @@ fn vault_show(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     if !may_view_vault(ctx.w, ctx.actor, id) {
         return Err(CmdError::msg("No such vault."));
     }
-    let (header, backing, providers) = {
-        let (v, providers) = {
-            let store = ctx
-                .w
-                .module_state::<EconomyStore>()
-                .ok_or_else(|| CmdError::msg("No such vault."))?;
-            let v = store
-                .snapshot()
-                .vault(id)
-                .ok_or_else(|| CmdError::msg("No such vault."))?
-                .clone();
-            (v, store.providers())
-        };
-        (
-            format!(
-                "vault #{} \"{}\" — owner {} [{:?}]",
-                v.id,
-                v.name,
-                render_principal(ctx, &v.owner),
-                v.status
-            ),
-            v.backing.clone(),
-            providers,
-        )
-    };
+    let store = ctx.w.module_state::<EconomyStore>();
+    let v = store.and_then(|store| store.snapshot().vault(id));
+    let v = v.cloned().ok_or_else(|| CmdError::msg("No such vault."))?;
+    let header = format!(
+        "vault #{} \"{}\" — owner {} [{:?}]",
+        v.id,
+        v.name,
+        render_principal(ctx, &v.owner),
+        v.status
+    );
     // Contents are a LIVE provider query, never a stored list — and contents are not
     // title (D5).
-    let contents = crate::custody::resolve(&providers, ctx.w, &backing, None)
-        .ok()
-        .and_then(|p| p.contents(ctx.w, &backing));
+    let contents = crate::gates::vault_contents(ctx.w, &v);
     let mut lines = vec![header];
-    if let Some(o) = backing.object() {
+    if let Some(o) = v.backing.object() {
         lines.push(format!("  backing #{} ({})", o.0, display_name(ctx.w, o)));
     }
     match contents {
@@ -4499,23 +4486,20 @@ const CLOSE_CONTRACT: &str =
 /// gives nothing out, and only staff can open it again, so everything that lies in it, is on its
 /// way to it or cannot do without it stands in the way: the economy's own part here, the rest
 /// from the modules that know it ([`crate::VaultUse`]).
-fn vault_in_use(ctx: &Ctx<'_>, vault: &Vault, staff: bool) -> Option<String> {
-    let store = ctx.w.module_state::<EconomyStore>()?;
-    if ctx.authoritative_commit_pending() {
+fn vault_in_use(read: &HookReadContext<'_>, vault: &Vault, staff: bool) -> Option<String> {
+    let w = read.world();
+    let store = w.module_state::<EconomyStore>()?;
+    if read.authoritative_commit_pending() {
         return Some(CLOSE_MOVING.to_owned());
     }
     if let Some(line) = store
         .vault_uses
         .iter()
-        .find_map(|other| other.in_use(&ctx.hook_read_context(other.module()), vault, staff))
+        .find_map(|other| other.in_use(&read.for_owner(other.module()), vault, staff))
     {
         return Some(line);
     }
-    let empty = crate::custody::resolve(&store.providers, ctx.w, &vault.backing, None)
-        .ok()
-        .and_then(|p| p.contents(ctx.w, &vault.backing))
-        .is_some_and(|c| c.is_empty());
-    if !empty {
+    if !crate::gates::vault_contents(w, vault).is_some_and(|c| c.is_empty()) {
         return Some(CLOSE_OBJECTS.to_owned());
     }
     let snapshot = store.snapshot();
@@ -4527,23 +4511,28 @@ fn vault_in_use(ctx: &Ctx<'_>, vault: &Vault, staff: bool) -> Option<String> {
     Some(CLOSE_CONTRACT.replace("{contract}", &contract.to_string()))
 }
 
+/// Whether `@vault/close` closes `id` for `who`, and the line that it says if not.
+pub(crate) fn check_close(
+    read: &HookReadContext<'_>,
+    who: ObjId,
+    id: VaultId,
+) -> Result<(), String> {
+    let w = read.world();
+    let vault = w
+        .module_state::<EconomyStore>()
+        .and_then(|store| store.snapshot().vault(id))
+        .filter(|_| may_view_vault(w, who, id))
+        .ok_or("No such vault.")?;
+    let staff = is_admin(w, who);
+    if !staff && vault.owner != PrincipalId::Object(who) {
+        return Err("You may not close that vault.".to_owned());
+    }
+    vault_in_use(read, vault, staff).map_or(Ok(()), Err)
+}
+
 fn vault_close(ctx: &mut Ctx<'_>) -> Result<(), CmdError> {
     let id = parse_vault_id(ctx.args.lhs()).ok_or_else(|| CmdError::msg("No such vault."))?;
-    if !may_view_vault(ctx.w, ctx.actor, id) {
-        return Err(CmdError::msg("No such vault."));
-    }
-    let vault = ctx
-        .w
-        .module_state::<EconomyStore>()
-        .and_then(|store| store.snapshot().vault(id).cloned())
-        .ok_or_else(|| CmdError::msg("No such vault."))?;
-    let staff = is_admin(ctx.w, ctx.actor);
-    if !staff && vault.owner != PrincipalId::Object(ctx.actor) {
-        return Err(vault_refusal(ctx, id, "You may not close that vault."));
-    }
-    if let Some(line) = vault_in_use(ctx, &vault, staff) {
-        return Err(vault_refusal(ctx, id, line));
-    }
+    check_close(&ctx.hook_read_context(crate::NS), ctx.actor, id).map_err(CmdError::msg)?;
     api::set_vault_status(ctx, id, VaultStatus::Closed);
     info(ctx, format!("Vault #{id} closed."));
     ctx.gate_on_durable_ack();

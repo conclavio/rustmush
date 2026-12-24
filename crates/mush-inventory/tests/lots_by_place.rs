@@ -1,6 +1,7 @@
 //! **Which lots lie where** (doc 53c CL.18): the index by place gives what a walk of every lot
 //! finds, after moves, deletes and a restart, and a reader is never told less because it is behind.
-//! Whoever listens is told of each place whose lots a commit changed (CL.28d).
+//! Whoever listens is told of each place whose lots a commit changed (CL.28d). The pools have an index
+//! too, which says whether any goods lie in a place (CL.48a).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -13,8 +14,8 @@ use mush_core::{
 use mush_economy::{ExternalRef, VaultId};
 use mush_inventory::{
     EndpointRef, Grade, InventoryError, InventoryFamilies, InventoryHandleCell, InventoryModule,
-    InventoryStore, Lineage, Lot, LotCensus, LotId, LotWatch, changed_places, indexed_lots_at,
-    lots_at,
+    InventoryStore, Lineage, Lot, LotCensus, LotId, LotWatch, changed_places, holds_goods,
+    indexed_lots_at, lots_at,
 };
 use mush_testkit::TestWorld;
 use serde_json::Value;
@@ -31,8 +32,12 @@ fn at(vault: u64) -> EndpointRef {
 struct Asker {
     cell: InventoryHandleCell,
     told: Arc<Mutex<BTreeMap<u64, Vec<u64>>>>,
+    holding: Arc<Mutex<Holding>>,
     changed: Arc<Mutex<BTreeSet<u64>>>,
 }
+
+/// Which places hold goods, and how many records it took to say so of the first.
+type Holding = (BTreeSet<u64>, u64);
 
 impl GameModule for Asker {
     fn name(&self) -> &'static str {
@@ -41,7 +46,7 @@ impl GameModule for Asker {
 
     fn register(&mut self, reg: &mut Registrar<'_>) -> Result<(), ModError> {
         let families = self.cell.get().expect("inventory registers first").clone();
-        let told = Arc::clone(&self.told);
+        let (told, holding) = (Arc::clone(&self.told), Arc::clone(&self.holding));
         let (changed, of) = (Arc::clone(&self.changed), families.clone());
         reg.subscribe(
             WorldEventKind::ActionStateChanged,
@@ -60,6 +65,13 @@ impl GameModule for Asker {
                     let lots = lots_at(ctx, &families, at(vault)).expect("the lots read");
                     told.insert(vault, lots.iter().map(|lot| lot.id().0).collect());
                 }
+                let read = ctx.hook_read_context("asker");
+                let full = |vault: &u64| holds_goods(&read, at(*vault)).expect("the goods read");
+                let _ = read_count::take();
+                let _ = full(&1);
+                let cost = read_count::take();
+                *holding.lock().expect("nobody panicked") =
+                    (PLACES.into_iter().filter(full).collect(), cost);
             }),
         )
     }
@@ -81,6 +93,7 @@ struct Rig {
     tw: TestWorld,
     families: InventoryFamilies,
     told: Arc<Mutex<BTreeMap<u64, Vec<u64>>>>,
+    holding: Arc<Mutex<Holding>>,
     changed: Arc<Mutex<BTreeSet<u64>>>,
     /// Every typed document written, for the restart.
     typed: BTreeMap<(SmolStr, SmolStr), Value>,
@@ -89,6 +102,7 @@ struct Rig {
 fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
     let cell = InventoryHandleCell::default();
     let told = Arc::default();
+    let holding = Arc::default();
     let changed = Arc::default();
     let ear = Ear::default();
     let inventory = InventoryModule::new()
@@ -98,6 +112,7 @@ fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
     let asker = Asker {
         cell: Arc::clone(&cell),
         told: Arc::clone(&told),
+        holding: Arc::clone(&holding),
         changed: Arc::clone(&changed),
     };
     let mut tw = TestWorld::with_modules(vec![Box::new(inventory), Box::new(asker)]);
@@ -113,6 +128,7 @@ fn boot(typed: BTreeMap<(SmolStr, SmolStr), Value>) -> Rig {
         tw,
         families: cell.get().expect("registered").clone(),
         told,
+        holding,
         changed,
         typed,
     }
@@ -380,6 +396,51 @@ fn a_sweep_does_not_read_the_lots() {
     assert_eq!(sweep(&mut rig), few);
     assert_eq!(rig.indexed(7).map(|lots| lots.len()), Some(400));
     rig.check("after a sweep");
+}
+
+/// **Whether goods lie in a place** is told by its lots and its pools, by the index: after moves, after
+/// a restart, and when a commit was not announced. An emptied pool holds nothing, and what lies
+/// elsewhere costs nothing.
+#[test]
+fn a_place_holds_goods_while_a_lot_or_a_pool_in_it_is_not_empty() {
+    let mut rig = boot(BTreeMap::new());
+    let good = |n: u64| CanonicalId::new(format!("good_{n}")).expect("a good");
+    let ask = |rig: &mut Rig| {
+        rig.ask();
+        rig.holding.lock().expect("nobody panicked").clone()
+    };
+    assert_eq!(ask(&mut rig).0, [].into());
+    rig.commit(true, |families, txn| {
+        families.credit(txn, at(1), &good(1), 30).map(drop)
+    });
+    rig.make(true, 3, [5]);
+    assert_eq!(ask(&mut rig).0, [1, 3].into());
+    rig.commit(true, |families, txn| {
+        families.transfer(txn, at(1), at(2), &good(1), 30).map(drop)
+    });
+    let (full, cost) = ask(&mut rig);
+    assert_eq!(full, [2, 3].into(), "the pool at 1 is empty");
+    for place in 100..160 {
+        rig.commit(true, |families, txn| {
+            families.credit(txn, at(place), &good(1), 1).map(drop)
+        });
+    }
+    let after = ask(&mut rig);
+    assert_eq!(
+        after,
+        (full.clone(), cost),
+        "it reads what lies there alone"
+    );
+
+    let mut rig = boot(rig.typed);
+    assert_eq!(ask(&mut rig), after, "restarted");
+    // The index hears of no commit from here on, and is not believed.
+    rig.commit(false, |families, txn| {
+        families.credit(txn, at(1), &good(2), 1).map(drop)
+    });
+    let (full, walked) = ask(&mut rig);
+    assert_eq!(full, [1, 2, 3].into());
+    assert!(walked > cost + 60, "{walked} records and not {cost}");
 }
 
 /// What lies elsewhere costs a reader nothing.

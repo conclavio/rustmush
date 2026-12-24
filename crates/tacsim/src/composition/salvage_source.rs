@@ -58,6 +58,13 @@ fn is_wreck(state: &JourneyState) -> bool {
     matches!(state, JourneyState::Failed | JourneyState::Captured { .. })
 }
 
+/// **Whether `root`, whose journey stands at `state`, is lost now.** Staff can put her at a berth by hand
+/// (`@spatial/place/domain`), which leaves her last journey as it was. She is back all the same. A pad on
+/// a site is the field, where a wreck can lie.
+fn is_lost(world: &World, root: ObjId, state: &JourneyState) -> bool {
+    is_wreck(state) && crate::port::ship::hangar_port_of(world, root).is_none()
+}
+
 /// Every inventory endpoint that belongs to `root` — its own vault, plus any vault
 /// backed by an object inside it.
 fn endpoints_of(world: &World, root: ObjId) -> Vec<EndpointRef> {
@@ -122,7 +129,7 @@ impl SalvageSource for SimSalvageSource {
             if visited >= MAX_SALVAGE_JOURNEY_VISIT || out.len() >= ceiling {
                 break;
             }
-            if is_wreck(journey.state()) {
+            if is_lost(world, *root, journey.state()) {
                 out.push(*root);
             }
         }
@@ -132,7 +139,7 @@ impl SalvageSource for SimSalvageSource {
     fn wreck(&self, world: &World, root: ObjId) -> Option<WreckReport> {
         let book = world.module_state::<JourneyBook>()?;
         let journey = book.get(root)?;
-        if !is_wreck(journey.state()) {
+        if !is_lost(world, root, journey.state()) {
             return None;
         }
         let captured_by = match journey.state() {

@@ -116,4 +116,4 @@ pub use salvage::{
     sites,
 };
 pub use store::{InventoryStore, Quarantine};
-pub use vault_use::{GoodsInVault, VAULT_GOODS_UNREAD, VAULT_HOLDS_GOODS};
+pub use vault_use::{GoodsInVault, VAULT_GOODS_UNREAD, VAULT_HOLDS_GOODS, holds_goods};
