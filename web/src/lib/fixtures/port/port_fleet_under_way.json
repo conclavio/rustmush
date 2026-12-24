@@ -115,8 +115,8 @@
           "last_seq": 2,
           "legs": [
             {
-              "due_ic": 569957,
-              "ic_secs": 277338,
+              "due_ic": 570369,
+              "ic_secs": 277714,
               "is_done": false,
               "to_name": "Ceres Freeport"
             }

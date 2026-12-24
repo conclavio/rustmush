@@ -34,7 +34,8 @@ use crate::port::voyage::{
     Queued, ThrottleFit,
 };
 use crate::port_feed_wire::{
-    FeedFrame, Sections, disabled_frame, enabled_store, merged, panel_reply, port_of_venue_word,
+    Sections, disabled_frame, enabled_store, merged, open_port_frame, panel_reply,
+    port_of_venue_word,
 };
 use crate::space::duty;
 use crate::store::TacsimStore;
@@ -114,7 +115,7 @@ impl PassageQuery {
             return disabled_frame(PORT_PASSAGE_FEED, PORT_PASSAGE_SCHEMA_VERSION);
         }
         let sections = Sections::default();
-        let mut frame = FeedFrame::open(
+        let (mut frame, _) = open_port_frame(
             w,
             actor,
             PORT_PASSAGE_FEED,
