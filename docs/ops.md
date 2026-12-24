@@ -3784,9 +3784,14 @@ version on the base branch. Preflight marks the file `invalid`.
 **The data file of the content.** `crates/tacsim/content/shipped.json` pins each pack file to a version and a
 digest, and lists the packs that the game loads. The program writes it, so a set never holds it:
 - A pack that changed gets its new version and digest, and the old ones go to its `retired` row. **Content that
-  moves without its version is refused.** Raise the version in the studio, and sign with Check.
-- A new unit, component, station, cast or quest pack also joins the list of its folder, so the next build loads it. A new
-  pack in another folder is pinned only. The `notes` of the answer say that a developer must name it in the code.
+  moves without its version is refused.** Both studios say so before the set leaves, and `Prepare PR` (in Unity
+  `Prepare Pull Request`) raises the versions. Then sign with Check.
+- A new unit, component, station, cast or quest pack also joins the list of its folder, so the next build loads it,
+  behind the packs that it requires. A new pack in another folder is pinned only, and a new file that is no pack, such
+  as an encounter table, is not in the data file. The `notes` of the answer say that a developer must name it in the
+  code.
+- An old version that the author keeps beside the pack takes no pin. It is one when the pack shipped with its version
+  and digest before. A new pack may have a name such as `x_v1`, and is a pack like any other.
 
 The tests hold the content folder to this file, so a studio pull request needs no change to the code for its pins.
 A test that holds a number of the game's design still fails when a set changes that number. After an edit by hand,

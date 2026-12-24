@@ -1827,6 +1827,12 @@ first. `CL` is for the clients, and `CS` continues doc 34's numbering.
 - **A trial** raised all 96 packs that can be raised, edited four of them, and added a quest pack and a unit
   through the program. The game built. The tests of `tacsim`, and those of the server's boot and relays, passed but for
   the first gap. The gap of the samples is what failed on the web and in the test of Check.
+- **A second trial** added the first cast of a mining site and of a relay depot, and a quest pack named `salvage_v1`. The
+  boot puts each pack behind those that it requires, and the tests of an old world leave out the people of a place that it
+  did not have. The tests of `tacsim`, and those of the server's boot, relays and studio, passed but for the next gap.
+- **Both studios hold a set back** when a changed text has the version that ships, and one action raises the versions.
+- **Gap:** a new person moves the object ids that come after them, and a fight in a test may then go another way. With the
+  casts of the second trial, `gc11_a_scheduled_raid_arrives_declares_and_leaves_with_its_losses` failed in each run.
 - **Gap:** some tests list the units of the game by class or by what `SIM UNIT` offers. So a new vehicle fails one test,
   and a new unit that an arena can field fails about eight. A developer adds it to those lists.
 - **Gap:** the governed hardware pack stays at version 1. The economy takes a core recipe at no other version.

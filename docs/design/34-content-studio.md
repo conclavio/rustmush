@@ -144,8 +144,10 @@
 > - **`CrewDuty` has a fourth duty, `technician` (D-34-4).** The forms offer all four, and an
 >   assist draft may name each of them. A draft for an NPC who has hire terms leaves their duties alone.
 > - **The digest pins and the lists of shipped packs moved (D-34-6, Q-53-25).** They are in
->   `crates/tacsim/content/shipped.json`, which that program writes. So a new pack of units, components,
->   stations, cast or quests needs no change to the code.
+>   `crates/tacsim/content/shipped.json`, which that program writes. So the game loads a new pack of units,
+>   components, stations, cast or quests without a change to the code. A new unit still fails the tests
+>   that list the units, and a developer extends those lists (the gaps in the
+>   [notes on CS.9](53-clients-and-studio-retrospective.md)).
 > - **The counts have grown.**
 >   - Cast: 6 files with 54 NPCs and 11 lore pools.
 >   - Quests: 6 packs. `guided_onboarding` is the new one.
