@@ -570,6 +570,20 @@ namespace TacSim.Tests
             }
         }
 
+        [TestCase("true")]
+        [TestCase("false")]
+        public void AsksAgainAtOnceAfterAResumedConnection_OnWhichTheLastRequestIsNeverAnswered(string replayed)
+        {
+            _server.Silent = true;
+            Show("port.fleet", "hulls");
+            _server.Pass(GatherMs);
+            _server.Silent = false;
+            _server.Deliver("resumed", $@"{{""replayed"":{replayed}}}");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual(2, _server.Asked.Count);
+            Assert.IsFalse(Data("port.fleet", "hulls").Old);
+        }
+
         [Test]
         public void DoesNotAskASecondTimeForAWindowThatClosed()
         {

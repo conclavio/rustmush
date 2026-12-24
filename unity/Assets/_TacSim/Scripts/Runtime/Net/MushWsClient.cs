@@ -851,6 +851,8 @@ namespace TacSim.Net
                             SubscribeStandardPanels();
                         // The server shows the room by itself at each attach. A command would end an open void offer.
                     }
+                    // What was asked for on the last socket is never answered on this one.
+                    PortFeeds.Connected();
                     break;
 
                 case "session_info":
