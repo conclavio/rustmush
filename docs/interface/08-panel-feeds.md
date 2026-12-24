@@ -694,7 +694,9 @@ Every line with `go` can be sent without it first. It then says what the act wou
   settled at the counter, before the next lease or return of any rig, for every row with `past_term`. The
   price in `lease_offers` and `return_terms` do not have it, so name it beside them before the player
   agrees. Do not add it to the price. It is taken only when the account can pay all that is owed for that rig.
-  Otherwise nothing is taken from the account for it, and Occator keeps its deposit.
+  Otherwise nothing is taken from the account for it, and Occator keeps its deposit. **No hint says that a term
+  has ended.** Ask again when `term_ends_ic` passes, and for a rig that is late at the end of each further term,
+  `(term_ends_ic - leased_at_ic) / terms_paid` long. Offer no lease and no return until that answer is there.
 - **`return_terms`** is what a return would come to now, and null while it is refused:
   `restoration_minor` is what Occator charges for the damage, `deposit_released_minor` what of the
   deposit comes back, and `debt_minor` what is owed beyond it. `restoration_minor` is null for a rig past

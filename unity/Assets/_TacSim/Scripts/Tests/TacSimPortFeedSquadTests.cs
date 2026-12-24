@@ -401,6 +401,145 @@ namespace TacSim.Tests
             }
         }
 
+        /// <summary>Rig 1 can go back, and a prospector can be leased.</summary>
+        private JsonNode CounterIsOpen()
+        {
+            Set(Rig, "can_return", "true");
+            Set(Rig, "return_terms", $@"{{""is_write_off"":false,""restoration_minor"":0,""restoration_text"":""0.00cr"",""deposit_released_text"":""{Rig.Str("deposit_text")}"",""debt_minor"":0,""debt_text"":""0.00cr""}}");
+            Set(_server.Frames["port.operations"]["rigs"]["lease_offers"][0], "can_lease", "true");
+            return _server.Frames["port.operations"];
+        }
+
+        /// <summary>One fee of the sample is owed.</summary>
+        private string TermIsOver()
+        {
+            Set(Rig, "past_term", "true");
+            Set(Rig, "terms_due", "1");
+            Rig["owed_minor"] = Rig["fee_minor"];
+            Rig["owed_text"] = Rig["fee_text"];
+            return $"First Occator takes what you owe for rigs past their term: {Rig.Str("fee_text")} for rig 1 (OWP-TV-01).";
+        }
+
+        private void Later(float seconds)
+        {
+            Time.unscaledTime += seconds;
+            TacSimSecondPress.Tick();
+            World.Update();
+            _server.Pass(AnsweredMs);
+        }
+
+        [Test]
+        public void HandBackAndLeaseAreOffWhenATermEnds_UntilTheNewTermsAreThere()
+        {
+            const string ended = "The term of a rig has ended since this list was read.";
+            OpenClient();
+            var frame = CounterIsOpen();
+            long ends = Rig.Long("term_ends_ic"), term = ends - Rig.Long("leased_at_ic");
+            // Ten seconds of the player's.
+            Set(frame, "now_ic", $"{ends - 240}");
+            Open(SceneIntelTab.FieldRigs);
+            bool[] AreOn() => new[] { World.RigRowsForTests.Buttons("HAND BACK")[0].interactable, World.RigRowsForTests.Buttons("LEASE")[0].interactable };
+            Later(9f);
+            CollectionAssert.AreEqual(new[] { true, true }, AreOn());
+            Press("HAND BACK");
+            StringAssert.Contains($"Press again to send: hands rig 1 (OWP-TV-01) back to Occator. {Rig.Str("deposit_text")} of the deposit comes back.", Rigs);
+            Later(1.1f);
+            CollectionAssert.AreEqual(new[] { false, false }, AreOn());
+            StringAssert.DoesNotContain("Press again", Rigs);
+            StringAssert.Contains("HAND BACK: " + ended, Rigs);
+            StringAssert.Contains("LEASE: " + ended, Rigs);
+            CollectionAssert.IsEmpty(_server.Asked);
+
+            // Once, also when the read fails. The old terms do not come back, nor with the tab.
+            _server.Refusal = "Busy.";
+            for (int i = 0; i < 4; i++) Later(1f);
+            CollectionAssert.AreEqual(new[] { @"port.operations {""sections"":[""rigs""]}" }, _server.Asked);
+            World.SelectTab(SceneIntelTab.NpcIntel);
+            World.SelectTab(SceneIntelTab.FieldRigs);
+            CollectionAssert.AreEqual(new[] { false, false }, AreOn());
+
+            _server.Refusal = null;
+            string settles = TermIsOver();
+            Set(frame, "now_ic", $"{ends + 24}");
+            _server.Change("port.operations/rigs");
+            Answered();
+            CollectionAssert.AreEqual(new[] { true, true }, AreOn());
+            World.RigRowsForTests.Buttons("LEASE")[0].onClick.Invoke();
+            StringAssert.Contains(settles, Rigs);
+            Press("HAND BACK");
+            StringAssert.Contains($"of the deposit comes back. {settles}", Rigs);
+            CollectionAssert.IsEmpty(_sent);
+
+            // It is late by one more whole term, and the sum grows.
+            Later(term / 24f - 10f);
+            CollectionAssert.AreEqual(new[] { true, true }, AreOn());
+            CollectionAssert.IsEmpty(_server.Asked);
+            Later(12f);
+            Assert.AreEqual(1, _server.Asked.Count);
+        }
+
+        [Test]
+        public void ALeaseThatIsOverEndsNoTerm()
+        {
+            OpenClient();
+            Open(SceneIntelTab.FieldRigs);
+            double? Next() => TacSimSquadFeeds.NextTermEnd(Feeds.View("port.operations", "rigs"));
+            Assert.AreEqual((Rig.Long("term_ends_ic") - _server.Frames["port.operations"].Long("now_ic")) / 24.0 + 1, Next().Value, 1e-6);
+            foreach (var (key, json) in new[] { ("lease_ended", "true"), ("status", @"""forfeit"""), ("past_term", "null"), ("term_ends_ic", "null") })
+            {
+                RigAfter(key, json);
+                Assert.IsNull(Next(), key);
+            }
+        }
+
+        [Test]
+        public void OtherTermsAskForASecondPressAgain()
+        {
+            OpenClient();
+            CounterIsOpen();
+            Open(SceneIntelTab.FieldRigs);
+            Press("HAND BACK");
+            TermIsOver();
+            _server.Change("port.operations/rigs");
+            Answered();
+            StringAssert.DoesNotContain("Press again", Rigs);
+            Press("HAND BACK");
+            CollectionAssert.IsEmpty(_sent);
+            Press("CONFIRM HAND BACK");
+            CollectionAssert.AreEqual(new[] { "+tv/1 lease return go" }, _sent);
+        }
+
+        [Test]
+        public void AnActWaitsForTheReadThatBelongsToIt_ThroughAChangeOfTheTab()
+        {
+            OpenClient();
+            CounterIsOpen();
+            Open(SceneIntelTab.FieldRigs);
+            void Lease()
+            {
+                foreach (string label in new[] { "LEASE", "CONFIRM LEASE" })
+                    foreach (var button in World.RigRowsForTests.Buttons(label).Take(1)) button.onClick.Invoke();
+            }
+            // The list shows the trouble of an earlier read, and another read is on its way that fails too.
+            _server.Refusal = "Busy.";
+            _server.Change("port.operations/rigs");
+            Answered();
+            Feeds.Refresh("port.operations", "rigs");
+            _server.Pass(GatherMs);
+            Lease();
+            _server.Refusal = null;
+            _server.Pass(_server.LatencyMs);
+            Lease();
+            World.SelectTab(SceneIntelTab.NpcIntel);
+            _server.Pass(AnsweredMs);
+            World.SelectTab(SceneIntelTab.FieldRigs);
+            Lease();
+            CollectionAssert.AreEqual(new[] { "+tv/lease go" }, _sent);
+            _server.Pass(AnsweredMs);
+            Lease();
+            CollectionAssert.AreEqual(new[] { "+tv/lease go", "+tv/lease go" }, _sent);
+        }
+
         [Test]
         public void ALeaseNamesItsWholePrice_AndGoesOutOnce()
         {

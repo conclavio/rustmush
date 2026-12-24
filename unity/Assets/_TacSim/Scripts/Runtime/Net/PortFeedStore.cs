@@ -497,7 +497,7 @@ namespace TacSim.Net
             ask.GivesUpAt = _nowMs() + AnswerMs;
         }
 
-        /// <summary>There is no answer. A section with a newer request waits for that one.</summary>
+        /// <summary>There is no answer. A section with a newer request waits for that one, also when it is only due.</summary>
         private void Fail(Ask ask, PortSectionState state, string trouble)
         {
             _asks.Remove(ask);
@@ -505,6 +505,7 @@ namespace TacSim.Net
             {
                 if (slot.Ask != ask) continue;
                 slot.Ask = null;
+                if (slot.Due) continue;
                 // A refusal is the answer until the section changes. A lost answer is none.
                 if (state == PortSectionState.Refused) slot.Revision = NumberOf(ask.Revisions, slot);
                 SetView(slot, slot.View.State == PortSectionState.Data

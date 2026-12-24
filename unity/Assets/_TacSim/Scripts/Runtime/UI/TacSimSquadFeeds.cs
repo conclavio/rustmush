@@ -425,6 +425,8 @@ namespace TacSim.UI
 
         /// <summary>Why a lease or a return is off while <see cref="Settles"/> is null.</summary>
         private const string Unsettled = "It is not known what Occator takes first for rigs past their term.";
+        /// <summary>The same from the end of a term until the list has been read again.</summary>
+        private const string TermEnded = "The term of a rig has ended since this list was read.";
 
         /// <summary>The name of a rig in a sentence. Nothing takes slot 0.</summary>
         private static string RigName(JsonNode row)
@@ -457,6 +459,21 @@ namespace TacSim.UI
                 : $" First Occator takes what you owe for rigs past their term: {string.Join(", ", each)}. It keeps the deposit of each that your account cannot pay for.";
         }
 
+        /// <summary>
+        /// In how many real seconds the client asks for the rigs again: one second after the next term of a rig ends. For one
+        /// that is past its term the sum grows then. A lease that is over and a rig that is held by title have none.
+        /// </summary>
+        public static double? NextTermEnd(PortSectionView rigs) => Soonest(TacSimFeedWords.Rows(rigs.Data)
+            .Where(row => row["past_term"].Kind == JsonKind.Bool && !row.Bool("lease_ended") && row.Str("status") == "active")
+            .Where(row => row["term_ends_ic"].IsNumber && row["terms_due"].IsNumber && rigs.Frame["now_ic"].IsNumber)
+            .Where(row => row.Long("terms_due") == 0 || (row["leased_at_ic"].IsNumber && row.Long("terms_paid") > 0))
+            .Select(row =>
+            {
+                double ends = row.Long("term_ends_ic");
+                if (row.Long("terms_due") > 0) ends += row.Long("terms_due") * (ends - row.Long("leased_at_ic")) / row.Long("terms_paid");
+                return (ends - rigs.Frame.Long("now_ic")) / TacSimVoidOffer.IcRate;
+            }));
+
         /// <summary>What a return comes to, or null when the server did not say all of it. Plain text.</summary>
         private static string ReturnNames(string rig, JsonNode terms)
         {
@@ -481,9 +498,10 @@ namespace TacSim.UI
                 || Array(rigs["bay"]["slots"]).Exists(it => it.Str("holder") != "empty" && IsOther(it));
         }
 
-        public static List<TacSimActCard> RigCards(JsonNode rigs) => TacSimFeedWords.Rows(rigs).ConvertAll(row => RigCard(rigs, row));
+        /// <param name="termEnded">The term of a rig has ended since, and nobody can agree to what the list says.</param>
+        public static List<TacSimActCard> RigCards(JsonNode rigs, bool termEnded = false) => TacSimFeedWords.Rows(rigs).ConvertAll(row => RigCard(rigs, row, termEnded));
 
-        private static TacSimActCard RigCard(JsonNode rigs, JsonNode row)
+        private static TacSimActCard RigCard(JsonNode rigs, JsonNode row, bool termEnded)
         {
             // Nothing takes slot 0, so a rig without a number has no command.
             int slot = row["slot"].IsNumber ? row.Int("slot") : 0;
@@ -520,6 +538,7 @@ namespace TacSim.UI
             var gate = PortGateButton.From(row, "can_return");
             // Nobody gives up what they were not told of (Q-53-7).
             if (gate.Interactable && names == null) gate = gate.Off("The server did not say what the return costs.");
+            if (gate.Interactable && termEnded) gate = gate.Off(TermEnded);
             if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
             acts.Add(TacSimAct.From("HAND BACK", gate, TacSimFieldAndRigsCommands.BuildTvReturnCommand(slot), names == null ? string.Empty : names + first));
 
@@ -574,7 +593,7 @@ namespace TacSim.UI
         public static string GivesUpSeat(string at) => $"gives up your seat at {at} for good.";
 
         /// <summary>What Occator leases, a card for each design.</summary>
-        public static List<TacSimActCard> LeaseCards(JsonNode rigs)
+        public static List<TacSimActCard> LeaseCards(JsonNode rigs, bool termEnded = false)
         {
             if (!rigs["lease_offers"].IsArray) return new List<TacSimActCard> { new TacSimActCard("What Occator leases is unknown.") };
             var first = Settles(rigs);
@@ -588,6 +607,7 @@ namespace TacSim.UI
                 var gate = PortGateButton.From(row, "can_lease");
                 // Nobody pays what they were not told (Q-53-7).
                 if (gate.Interactable && !told) gate = gate.Off("The server did not say how much it is.");
+                if (gate.Interactable && termEnded) gate = gate.Off(TermEnded);
                 if (gate.Interactable && first == null) gate = gate.Off(Unsettled);
                 string names = told && first != null
                     ? $"takes {TacSimEconomyParsers.FormatMinorCreditsCompact(row.Long("fee_minor") + row.Long("deposit_minor"))}: {price}.{first}"
