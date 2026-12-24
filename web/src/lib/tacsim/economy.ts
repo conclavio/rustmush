@@ -74,7 +74,7 @@ import {
   type PricedUnits,
 } from "./tradePlans";
 import type { PassageHere, PassagesInView } from "./trade";
-import type { SailingPlan } from "./sailingPlan";
+import { type SailingPlan, whyNotFiled } from "./sailingPlan";
 import type { GateButton } from "../stores/portFeeds.svelte";
 import type { DebtCard, DepthBook, MyListing, MyOrder, PriceHistory } from "./tradeFeeds";
 import { UNKNOWN } from "./worldFeeds";
@@ -1852,7 +1852,6 @@ export function buildPriceChartGeometry(
   };
 }
 
-const MAX_SAILING_PLAN_ORDERS = CONSTANTS.max_sailing_orders;
 export const MAX_BAY_RIG_SLOTS = CONSTANTS.max_rig_slots;
 export const MAX_AWAIT_RIG_IC_HOURS = CONSTANTS.max_await_rig_ic_hours;
 
@@ -13329,7 +13328,7 @@ export type LoopAutopilotSourceKind = "triangle" | "round_trip" | "none";
 export type LoopAutopilotStatus =
   | "ready_to_queue"
   | "plan_held"
-  | "queue_slots_short"
+  | "not_now"
   | "capital_shortfall"
   | "no_loop";
 
@@ -13343,8 +13342,6 @@ export interface LoopAutopilotSequencePlan {
   capitalGapMinor: number;
   commands: string[];
   orderCount: number;
-  remainingQueueSlots: number;
-  slotsShortfall: number;
   planHeld: boolean;
   canQueueAll: boolean;
   status: LoopAutopilotStatus;
@@ -13397,7 +13394,6 @@ export function buildLoopAutopilotSequencer(
   includeConsumableFill = true,
 ): LoopAutopilotSequencePlan {
   const cashMinor = Math.max(0, Math.trunc(trade?.creditsMinor ?? 0));
-  const remainingQueueSlots = sailingPlan ? (sailingPlan.free ?? 0) : MAX_SAILING_PLAN_ORDERS;
   const planHeld = sailingPlan?.state === "held";
 
   const heldBy = sailingPlan?.steps.find((step) => step.state === "held")?.why;
@@ -13439,9 +13435,9 @@ export function buildLoopAutopilotSequencer(
   }
 
   const orderCount = commands.length;
-  const slotsShortfall = Math.max(0, orderCount - remainingQueueSlots);
+  const notFiled = sailingPlan ? whyNotFiled(sailingPlan, orderCount) : null;
   const capitalGapMinor = Math.max(0, leg1CapitalNeededMinor - cashMinor);
-  const canQueueAll = orderCount > 0 && !planHeld && slotsShortfall === 0 && capitalGapMinor === 0;
+  const canQueueAll = orderCount > 0 && !planHeld && notFiled === null && capitalGapMinor === 0;
 
   let status: LoopAutopilotStatus = "no_loop";
   let statusLabel = "No Profitable Loop";
@@ -13452,10 +13448,10 @@ export function buildLoopAutopilotSequencer(
       status = "plan_held";
       statusLabel = "Plan Held";
       advisoryNote = `Sailing plan is held${heldBy ? ` (${heldBy})` : ""} — resolve or +ship/order resume before queueing ${orderCount} orders for ${routeLabel}.`;
-    } else if (slotsShortfall > 0) {
-      status = "queue_slots_short";
-      statusLabel = `Need ${slotsShortfall} More Slot(s)`;
-      advisoryNote = `${routeLabel} requires ${orderCount} sailing orders, but only ${remainingQueueSlots}/${MAX_SAILING_PLAN_ORDERS} slots are free.`;
+    } else if (notFiled !== null) {
+      status = "not_now";
+      statusLabel = "Not Now";
+      advisoryNote = `${routeLabel} takes ${orderCount} sailing orders. ${notFiled}`;
     } else if (capitalGapMinor > 0) {
       status = "capital_shortfall";
       statusLabel = `Short ${formatMinorCreditsCompact(capitalGapMinor)}`;
@@ -13476,8 +13472,6 @@ export function buildLoopAutopilotSequencer(
     capitalGapMinor,
     commands,
     orderCount,
-    remainingQueueSlots,
-    slotsShortfall,
     planHeld,
     canQueueAll,
     status,

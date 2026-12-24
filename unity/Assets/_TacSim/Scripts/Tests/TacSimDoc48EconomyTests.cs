@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
 using TacSim.Arena;
@@ -809,7 +810,7 @@ namespace TacSim.Tests
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+yard"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/jobs haul"));
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+market/history tacsim:metals"), "no window sends it by itself any more");
-            Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"));
+            Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+ship/orders"), "no window sends it by itself any more");
             Assert.IsFalse(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+debts"));
             Assert.IsTrue(TacSimUiCommandSanitizer.IsBackgroundUiQuery("+sortie/crew"));
 
@@ -1197,33 +1198,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadPlotForTests());
                 CollectionAssert.Contains(emitted, "+ship/plan luna");
 
-                // 2. Filed Sailing Plan Itinerary Cards parse exact +ship/orders output & dispatch Skip/Strike/Pause/Resume
-                emitted.Clear();
-                trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 4: running.");
-                trade.IngestServerLine("  1. buy 20t volatiles — next, at Ceres Freeport");
-                trade.IngestServerLine("  2. depart luna — pending");
-                trade.IngestServerLine("  3. sell 20t volatiles — done, at Aitken Highport");
-                trade.IngestServerLine("Next due: order 1 at Ceres Freeport");
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-
-                Assert.AreEqual(3, hud.ParsedSailingOrderCount);
-                Assert.AreEqual("running", hud.SailingPlanStateSnapshot);
-
-                Assert.IsTrue(hud.TriggerStrikeSailingOrderForTests(2));
-                CollectionAssert.DoesNotContain(emitted, "+ship/order del 2");
-                Assert.IsTrue(hud.TriggerStrikeSailingOrderForTests(2));
-                CollectionAssert.Contains(emitted, "+ship/order del 2");
-
-                Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
-                CollectionAssert.Contains(emitted, "+ship/order pause");
-
-                // Paused plan notice flips toggle CTA to +ship/order resume
-                emitted.Clear();
-                trade.IngestServerLine("The sailing plan is paused; nothing more runs until +ship/order resume.");
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-                Assert.AreEqual("paused", hud.SailingPlanStateSnapshot);
-                Assert.IsTrue(hud.TriggerToggleSailingPlanPauseForTests());
-                CollectionAssert.Contains(emitted, "+ship/order resume");
             }
             finally
             {
@@ -1525,7 +1499,7 @@ namespace TacSim.Tests
                         ""stowage"": { ""cargo_kg"": 0, ""cargo_limit_kg"": 100000, ""cargo_l"": 0, ""cargo_limit_l"": 120000, ""tank_kg"": 60000, ""tank_limit_kg"": 80000, ""stores_days"": 40, ""stores_limit_days"": 120, ""items"": [] }
                     }
                 }"));
-                TacSimSecondPressTests.ReadEmptyPlan(trade);
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: false);
                 Assert.IsTrue(hud.TriggerExchangeProfitLoadQueueLoopForTests(includeConsumableFill: true));
                 TacSimSecondPressTests.FileOrders(hud.BatchQueue);
@@ -1535,7 +1509,6 @@ namespace TacSim.Tests
                 CollectionAssert.Contains(emitted, "+ship/order buy provisions fill short=partial");
                 CollectionAssert.Contains(emitted, "+ship/order depart luna");
                 CollectionAssert.Contains(emitted, "+ship/order sell volatiles all min=162 short=partial");
-                CollectionAssert.Contains(emitted, "+ship/orders");
             }
             finally
             {
@@ -3349,17 +3322,15 @@ namespace TacSim.Tests
                     }
                 }"));
 
-                // 1. Feed filed 3-leg sailing plan (buy 20 metals @ Ceres -> depart stickney -> sell 20 metals @ Stickney)
-                trade.IngestServerLine("The Loop Freighter's sailing plan (FPC-D-0401), revision 2: running.");
-                trade.IngestServerLine("  1. buy metals 20 — next");
-                trade.IngestServerLine("  2. depart stickney — pending");
-                trade.IngestServerLine("  3. sell metals 20 — pending");
+                // 1. A filed plan of 3 steps: buy 20 t here for 4,000cr, sell them at Stickney for 6,000cr
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,
+                    HullsFeed.Step(1, "buy metals, 20 t", HullsFeed.Buy("metals", 20), "ceres"),
+                    HullsFeed.Step(2, "depart for stickney now", HullsFeed.Depart("stickney"), "ceres"),
+                    HullsFeed.Step(3, "sell metals, 20 t", HullsFeed.Sell("metals", "20"), "stickney"))));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
+                StringAssert.Contains("The plan buys for about 4000cr and sells for about 6000cr, +2000cr before fuel, stores and duty.", hud.SailingPlanRowsForTests.Shown);
 
-                // P/L forecast: Buy 20*200 = 4,000cr -> Sell 20*300 = 6,000cr (Est. +2,000cr net across 3 legs)
-                StringAssert.Contains("Plan Forecast: Buy ~4000cr -> Sell ~6000cr (Est. +2000cr net across 3 legs)", hud.SailingPlanPnlSnapshot);
-
-                // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs + +ship/orders
+                // 2. Queue Top Loop button exposes live 25t Metal Concentrate -> Stickney Yards (+2500cr) and emits 3 legs
                 Assert.IsTrue(hud.IsTopBulletinLoopInteractable);
                 StringAssert.Contains("Queue Top Loop: 25t Metal Concentrate -> Stickney Yards (+2500cr)", hud.TopBulletinLoopLabelSnapshot);
                 emitted.Clear();
@@ -3371,7 +3342,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy metals 25", System.StringComparison.Ordinal)));
                 CollectionAssert.Contains(emitted, "+ship/order depart stickney");
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell metals all", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/orders");
 
                 // 3. Wrecked hull disables Queue Top Loop button
                 var spaceGo = new GameObject("WaveMLSpaceStage");
@@ -3743,7 +3713,7 @@ namespace TacSim.Tests
                 StringAssert.Contains("Total +5500cr", hud.BulletinRoundTripSummarySnapshot);
                 Assert.AreEqual("QUEUE ROUND-TRIP (+5500cr)", hud.BulletinRoundTripButtonLabelSnapshot);
 
-                TacSimSecondPressTests.ReadEmptyPlan(trade);
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 // 2. Two-click confirm on Queue Round-Trip: first click arms without submitting, second click emits legs
                 Assert.IsTrue(hud.TriggerQueueBulletinRoundTripForTests());
                 Assert.AreEqual(0, emitted.Count);
@@ -3756,7 +3726,6 @@ namespace TacSim.Tests
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order buy industrial_parts 20", System.StringComparison.Ordinal)));
                 CollectionAssert.Contains(emitted, "+ship/order depart ceres");
                 Assert.IsTrue(emitted.Exists(c => c.StartsWith("+ship/order sell industrial_parts all", System.StringComparison.Ordinal)));
-                CollectionAssert.Contains(emitted, "+ship/orders");
 
                 // 3. Wrecked hull disables Queue Round-Trip button
                 var spaceGo = new GameObject("WaveMPSpaceStage");
@@ -4346,7 +4315,7 @@ namespace TacSim.Tests
                 }"));
 
                 trade.SelectedDestinationPort = "stickney";
-                TacSimSecondPressTests.ReadEmptyPlan(trade);
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
 
                 // 1. Shows Stickney Top Bids + Backhaul to Ceres Freeport (+120cr/t * 100t = +12000cr)
@@ -4364,12 +4333,11 @@ namespace TacSim.Tests
                 Assert.AreEqual("Confirm Depart + Backhaul (+12000cr)", hud.SailingBackhaulButtonLabelSnapshot);
                 Assert.IsTrue(hud.TriggerQueueDestinationBackhaulForTests());
                 TacSimSecondPressTests.FileOrders(hud.BatchQueue);
-                Assert.GreaterOrEqual(submitted.Count, 5);
+                Assert.GreaterOrEqual(submitted.Count, 4);
                 Assert.AreEqual("+ship/order depart stickney", submitted[0]);
                 Assert.IsTrue(submitted[1].StartsWith("+ship/order buy industrial_parts 100"));
                 Assert.AreEqual("+ship/order depart ceres", submitted[2]);
                 Assert.IsTrue(submitted[3].StartsWith("+ship/order sell industrial_parts all"));
-                Assert.AreEqual("+ship/orders", submitted[4]);
 
                 // 3. Hull wrecked disables Queue Backhaul
                 var spaceGo = new GameObject("WaveMVSpace");
@@ -5973,6 +5941,7 @@ namespace TacSim.Tests
                         }
                     }
                 }"));
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
 
                 // 1. Buy 25t metals exceeds 20t hold AND 15t credit budget (3000cr / 200cr = 15t) -> warns & offers CLAMP 15
@@ -5996,7 +5965,6 @@ namespace TacSim.Tests
                 emitted.Clear();
                 Assert.IsTrue(hud.TriggerQueueCustomSailingLegForTests());
                 Assert.AreEqual("+ship/order buy metals 15 max=210 short=partial", emitted[0]);
-                Assert.AreEqual("+ship/orders", emitted[1]);
 
                 // 3. Sell 20t volatiles exceeds 12t held -> offers CLAMP 12; clamping shows Stickney proceeds 1920.00cr (Net +720.00cr)
                 hud.SetSailingLegDraftForTests(isBuy: false, goodSlug: "volatiles", qty: 20, qtyMode: "count", priceLimitMajor: 150);
@@ -6277,7 +6245,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveNT_SailingPlanReorderAwaitRigsCapAndClearGuard()
+        public void AStepThatWaitsForTheRigs_IsBuilt_AndNoneIsFiledIntoAFullPlan()
         {
             var rootGo = new GameObject("WaveNT_SailingPlanTestRoot");
             try
@@ -6291,40 +6259,8 @@ namespace TacSim.Tests
                 var cmds = new List<string>();
                 hud.OnCommandSubmitted += c => cmds.Add(c);
 
-                // 1. Parser preserves server queue order & enforces inflight boundary for +ship/order move <id>=<pos>
-                var lines = new List<string>
-                {
-                    "The Slack Water's sailing plan (DR-02), revision 7: running.",
-                    "  5. buy 10t metals — at the counter, at Ceres Freeport",
-                    "  3. await every rig, at most 24 IC h — pending",
-                    "  4. depart stickney — pending",
-                    "Next due: order 5 at Ceres Freeport"
-                };
-                foreach (var l in lines)
-                    trade.IngestServerLine(l);
-                hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-
-                Assert.AreEqual(3, hud.ParsedSailingOrderCount);
-                Assert.AreEqual(13, hud.SailingPlanRemainingSlots);
-                Assert.IsFalse(hud.IsSailingPlanQueueFull);
-                StringAssert.Contains("(3/16 legs)", hud.SailingPlanHeaderSnapshot);
-
-                // Order #5 is inflight (pos 1): cannot move up or down
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(5, moveUp: true));
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(5, moveUp: false));
-                // Order #3 is at pos 2 right after inflight pos 1: cannot move up ahead of inflight, CAN move down to pos 3
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(3, moveUp: true));
-                Assert.IsTrue(hud.CanMoveSailingOrderForTests(3, moveUp: false));
-                // Order #4 is at pos 3: CAN move up to pos 2 (still after inflight pos 1), cannot move down past end
-                Assert.IsTrue(hud.CanMoveSailingOrderForTests(4, moveUp: true));
-                Assert.IsFalse(hud.CanMoveSailingOrderForTests(4, moveUp: false));
-
-                Assert.IsTrue(hud.TriggerMoveSailingOrderForTests(4, moveUp: true));
-                Assert.IsTrue(cmds.Contains("+ship/order move 4=2"));
-                Assert.IsTrue(cmds.Contains("+ship/orders"));
-                cmds.Clear();
-
-                // 2. Mining-to-Trade Bridge: Await Rigs leg builder formats canonical +ship/order await tv ...
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
+                // Mining-to-Trade Bridge: Await Rigs leg builder formats canonical +ship/order await tv ...
                 Assert.AreEqual("+ship/order await tv all", TacSimEconomyParsers.FormatSailingOrderLegCommand("await"));
                 Assert.AreEqual("+ship/order await tv 2 until=24h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 2, awaitUntilIcHours: 24));
                 Assert.AreEqual("+ship/order await tv 1 until=288h", TacSimEconomyParsers.FormatSailingOrderLegCommand("await", awaitRigSlot: 1, awaitUntilIcHours: 999));
@@ -6337,34 +6273,10 @@ namespace TacSim.Tests
                 Assert.IsTrue(cmds.Contains("+ship/order await tv 2 until=24h"));
                 cmds.Clear();
 
-                // 3. 2-click Clear Queue safety guard: first click arms without submitting; second click clears
-                Assert.IsFalse(hud.IsSailingClearArmed);
-                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
-                Assert.IsTrue(hud.IsSailingClearArmed);
-                Assert.AreEqual("Confirm Clear?", hud.SailingClearButtonLabelSnapshot);
-                Assert.AreEqual(0, cmds.Count);
-
-                Assert.IsTrue(hud.TriggerSailingClearQueueForTests());
-                Assert.IsFalse(hud.IsSailingClearArmed);
-                Assert.AreEqual("Clear Queue", hud.SailingClearButtonLabelSnapshot);
-                Assert.IsTrue(cmds.Contains("+ship/order clear"));
-                cmds.Clear();
-
-                // 4. Full 16/16 queue blocks queuing new legs and marks [QUEUE FULL]
-                var fullLines = new List<string> { "The Slack Water's sailing plan (DR-02), revision 9: running." };
-                for (int i = 1; i <= 16; i++)
-                    fullLines.Add($"  {i}. stop — {(i == 1 ? "next" : "pending")}");
-                foreach (var l in fullLines)
-                    trade.IngestServerLine(l);
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0, Enumerable.Range(1, 16).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-
-                Assert.AreEqual(16, hud.ParsedSailingOrderCount);
-                Assert.AreEqual(0, hud.SailingPlanRemainingSlots);
-                Assert.IsTrue(hud.IsSailingPlanQueueFull);
-                StringAssert.Contains("(16/16 legs)", hud.SailingPlanHeaderSnapshot);
-                StringAssert.Contains("[QUEUE FULL]", hud.SailingPlanHeaderSnapshot);
                 Assert.IsFalse(hud.IsSailingLegQueueInteractable);
-                StringAssert.Contains("QUEUE FULL (16/16)", hud.SailingLegQueueButtonLabelSnapshot);
+                StringAssert.Contains("[NOT NOW]</b></color> The sailing plan has room for 0 more, and this needs 1.", hud.SailingLegPreviewSummarySnapshot);
                 Assert.IsFalse(hud.TriggerQueueCustomSailingLegForTests());
                 Assert.AreEqual(0, cmds.Count);
             }
@@ -6464,22 +6376,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+escort/accept 42 with=#99", TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "#99"));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", string.Empty));
             Assert.AreEqual(string.Empty, TacSimEconomyParsers.ResolveJobCommandWithHull("+escort/accept 42 with=<hull>", "<bad>"));
-
-            // B-19: Real sailing plan resume & empty/clear wording
-            var plan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
-            {
-                "The Salt Moth's sailing plan (DR-01), revision 3: paused.",
-                "  1. buy 10t metals — next, at Ceres Freeport",
-                "The sailing plan runs again from order 1."
-            });
-            Assert.AreEqual("running", plan.PlanState);
-
-            var trade = new TacSimTradeAndShipState();
-            trade.IngestServerLine("The Salt Moth's sailing plan (DR-01), revision 3: running.");
-            trade.IngestServerLine("  1. buy 10t metals — next, at Ceres Freeport");
-            Assert.Greater(trade.SailingPlanMetaLines.Count, 0);
-            trade.IngestServerLine("No sailing plan is filed for the Salt Moth.");
-            Assert.AreEqual(0, trade.SailingPlanMetaLines.Count);
 
             // B-42: +sortie/crew lines must not clobber a +bay hull header
             var bay = TacSimEconomyParsers.ParseBayLines(new[]
@@ -6585,7 +6481,7 @@ namespace TacSim.Tests
                 UnityEngine.Object.DestroyImmediate(rootGo);
             }
 
-            // B-65: Real server +ship/orders rows (`buy {label}, {qty} t` and `depart for {venue_name} now`) compute sailing plan P/L
+            // B-65: the profit of a filed plan, at each step's own port
             var pnlTrade = new TacSimTradeAndShipState();
             pnlTrade.ApplyPortTradeFeed(JsonNode.Parse(@"{
                 ""enabled"": true, ""venue"": ""ceres"",
@@ -6602,23 +6498,16 @@ namespace TacSim.Tests
                     }
                 }
             }"));
-            var realOrderLegs = new List<TacSimTradeAndShipState.SailingOrderLegInput>
-            {
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "buy metal concentrate, 20 t, not over 200.00cr/t" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "depart for Stickney Yards now" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "sell metal concentrate, all, not under 250.00cr/t" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "buy yard fittings, crated, 10 t" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "depart for Ceres Freeport daily at 08:00 UTC" },
-                new TacSimTradeAndShipState.SailingOrderLegInput { Summary = "sell yard fittings, crated, all" }
-            };
-            Assert.IsTrue(pnlTrade.TryEvaluateSailingPlanPnl(realOrderLegs, out var planPnl));
-            Assert.AreEqual(2, planPnl.BuyLegs);
-            Assert.AreEqual(2, planPnl.SellLegs);
-            Assert.AreEqual(2, planPnl.DepartLegs);
-            Assert.AreEqual(660000L, planPnl.EstBuyOutlayMinor);
-            Assert.AreEqual(1000000L, planPnl.EstSellRevenueMinor);
-            Assert.AreEqual(340000L, planPnl.EstNetMarginMinor);
-            Assert.AreEqual("ceres", TacSimTradeAndShipState.ResolveSailingPlanTerminalPortId(realOrderLegs, "ceres"));
+            var filed = HullsFeed.Read("running",
+                HullsFeed.Step(1, "", HullsFeed.Buy("metals", 20, "20000"), "ceres"),
+                HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"),
+                HullsFeed.Step(3, "", HullsFeed.Sell("metals", limit: "25000"), "stickney"),
+                HullsFeed.Step(4, "", HullsFeed.Buy("industrial_parts", 10), "stickney"),
+                HullsFeed.Step(5, "", HullsFeed.Depart("ceres"), "stickney"),
+                HullsFeed.Step(6, "", HullsFeed.Sell("industrial_parts"), "ceres"));
+            Assert.IsTrue(pnlTrade.TryPlanProfit(filed.Steps, out long spent, out long earned, out _));
+            Assert.AreEqual((660000L, 1000000L), (spent, earned));
+            Assert.AreEqual("ceres", filed.EndsAt("luna"));
 
             // B-66: Real server haul subjects (`carry {qty} {label} to {venue_name}`) convert unit counts to mass tonnes and recognize all 6 real ports
             var jobCards = TacSimEconomyParsers.ParseJobBoardLines(new[]
@@ -7463,10 +7352,6 @@ namespace TacSim.Tests
                 hud.BindTradeState(st);
                 hud.OpenTradeAndSailingModal("Ceres Freeport", openSailingTab: true);
 
-                // B-181: Clear Queue disabled on empty plan
-                Assert.IsFalse(hud.SailingClearQueueButtonForTests.interactable, "B-181: Clear Queue must be disabled on empty plan");
-                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
-
                 // B-177: Cycling Buy -> Sell -> Await TV must NOT leak default "10" into until=10h, and back restores "10"
                 hud.SailingLegActionButtonForTests.onClick.Invoke(); // buy -> sell
                 hud.SailingLegActionButtonForTests.onClick.Invoke(); // sell -> await
@@ -7476,24 +7361,18 @@ namespace TacSim.Tests
                 StringAssert.Contains("buy metals 10", hud.SailingLegPreviewCommandSnapshot,
                     "B-177: Cycling back from AWAIT TV must restore buy qty '10'");
 
-                // B-159 + B-160: 16-order plan with 12 done + 4 pending renders ALL 16 rows and has 12 remaining slots
-                var lines = new List<string> { "The Slack Water's sailing plan (DR-02), revision 18: running." };
-                for (int i = 1; i <= 12; i++) lines.Add($"  {i}. stop — done");
-                for (int i = 13; i <= 16; i++) lines.Add($"  {i}. stop — {(i == 13 ? "next" : "pending")}");
-                foreach (var l in lines)
-                    st.IngestServerLine(l);
+                // B-159: the 12 finished steps of a full plan leave their places free
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 12, Enumerable.Range(13, 4).Select(i => HullsFeed.Step(i, "stop", HullsFeed.Stop)).ToArray())));
                 hud.SwitchTradeTerminalTab(TradeTerminalTab.Sailing, autoQuery: false);
-                Assert.AreEqual(16, hud.ParsedSailingOrderCount);
-                Assert.AreEqual(4, hud.ActiveSailingOrderCount, "B-159: Only unfinished orders occupy the 16-order cap");
-                Assert.IsFalse(hud.IsSailingPlanQueueFull, "B-159: 12 done + 4 pending must NOT lock out queuing");
-                Assert.AreEqual(16, hud.RenderedSailingOrderCardCount, "B-160: All 16 sailing order cards must be rendered");
-                Assert.IsTrue(hud.SailingClearQueueButtonForTests.interactable);
+                StringAssert.Contains("4 of 16 steps, 12 finished.", hud.SailingPlanRowsForTests.Shown);
+                Assert.AreEqual(4, hud.SailingPlanRowsForTests.Buttons("Skip").Count);
+                Assert.IsTrue(hud.IsSailingLegQueueInteractable);
 
-                // B-181: Arm Clear Queue, then trigger Pause -> Clear Queue disarms
-                Assert.IsFalse(hud.TriggerSailingClearQueueForTests());
-                Assert.IsTrue(hud.IsSailingClearArmed);
-                hud.TriggerToggleSailingPlanPauseForTests();
-                Assert.IsFalse(hud.IsSailingClearArmed, "B-181: Plan mutation must disarm Clear Queue confirmation");
+                // B-181: another act on the plan drops the first press of Clear
+                hud.SailingPlanRowsForTests.Buttons("Clear").Single().onClick.Invoke();
+                Assert.AreEqual(1, hud.SailingPlanRowsForTests.Buttons("CONFIRM Clear").Count);
+                hud.SailingPlanRowsForTests.Buttons("Pause").Single().onClick.Invoke();
+                Assert.AreEqual(1, hud.SailingPlanRowsForTests.Buttons("Clear").Count);
 
                 // B-205: Empty Job Board clears Wave NS takeable snapshots
                 hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Jobs, new[]

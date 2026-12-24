@@ -79,6 +79,7 @@ namespace TacSim.Tests
             hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
             hud.BuildHud();
             hud.BindTradeState(BuildTrade());
+            TacSimSecondPressTests.ReadEmptyPlan(hud);
             hud.EconomyPanels.SetProfitAdvisorOpen(true);
             emitted.Clear();
             return hud;
@@ -147,7 +148,7 @@ namespace TacSim.Tests
                     var trade = BuildTrade();
                     // Luna has no route to Ceres, and the brief prefers a sale back at Ceres.
                     trade.SelectedDestinationPort = "luna";
-                    TacSimSecondPressTests.ReadEmptyPlan(trade);
+                    TacSimSecondPressTests.ReadEmptyPlan(hud);
                     hud.BindTradeState(trade);
 
                     hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: true);

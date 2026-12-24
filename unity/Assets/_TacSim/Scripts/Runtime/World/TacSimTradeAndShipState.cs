@@ -246,7 +246,7 @@ namespace TacSim.World
     /// Authoritative client trade, credit, hold-gauge, and sailing-plan state for the
     /// Visual Commodity Exchange, Dual Mass/Volume Hold Bars, and Sailing Plan Builder.
     /// Consumes structured `port.trade` panel keyframes (with post-spread pricing, pagination,
-    /// hold, locker, berth and voyage). The sailing plan, the statement, the license, the pilot's condition and the
+    /// hold, locker, berth and voyage). The statement, the license, the pilot's condition and the
     /// claims still come from the text of a line, until their own units move them.
     /// </summary>
     public sealed class TacSimTradeAndShipState
@@ -364,10 +364,6 @@ namespace TacSim.World
         public long BulletinAgeIcHours { get; private set; }
         public string BulletinCadence { get; private set; } = "daily";
         public bool HasMarketBulletin => BulletinByGood.Count > 0;
-        public List<string> SailingOrderLines { get; } = new List<string>();
-        public List<string> SailingPlanMetaLines { get; } = new List<string>();
-        /// <summary>Whether the server has shown the plan, or its absence, since login.</summary>
-        public bool SailingPlanRead { get; private set; }
         public List<string> CoopStatementLines { get; } = new List<string>();
         public List<string> AccountStandingLines { get; } = new List<string>();
         public List<string> PilotConditionLines { get; } = new List<string>();
@@ -387,7 +383,6 @@ namespace TacSim.World
         public bool PreferViaKirkwood { get; set; }
 
         /// <summary>`CLEARED_INFLIGHT` in `crates/tacsim/src/port/orders.rs`.</summary>
-        private static readonly Regex RxClearedInflight = new Regex(@" Order (\d+), being carried out, stays\.$", RegexOptions.Compiled);
 
         public string ActiveVenue { get; private set; } = string.Empty;
         private string _portName = string.Empty;
@@ -5405,40 +5400,6 @@ namespace TacSim.World
             return true;
         }
 
-        public struct SailingOrderLegInput
-        {
-            public string Summary;
-            public string PortLabel;
-            public bool IsTerminal;
-        }
-
-        public struct SailingPlanPnlSummary
-        {
-            public int RemainingLegs;
-            public int BuyLegs;
-            public int SellLegs;
-            public int DepartLegs;
-            public long EstBuyOutlayMinor;
-            public long EstSellRevenueMinor;
-            public long EstNetMarginMinor;
-            public string SummaryText;
-        }
-
-        // Review B-65: Server renders `buy {label}, {qty} {unit}` / `sell {label}, all` (`crates/tacsim/src/port/orders.rs:910-931`),
-        // where `{label}` may contain commas (e.g. `yard fittings, crated, 10 t`), and `depart for {venue_name} now|at ...`.
-        private static readonly Regex RxOrderBuySellComma = new Regex(
-            @"^\s*(buy|sell)\s+(.+?),\s*(all|fill|\d+(?:\s+[a-z][a-z0-9_./-]*)?)(?:\s*,|$)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOrderBuySellQtyFirst = new Regex(
-            @"^\s*(buy|sell)\s+(\d+|all|fill)\s+([a-z0-9_:]+)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOrderBuySellGoodFirst = new Regex(
-            @"^\s*(buy|sell)\s+([a-z0-9_:]+)\s+(\d+|all|fill)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex RxOrderDepartPort = new Regex(
-            @"^\s*depart\s+(?:for\s+)?(.+?)(?:\s+(?:now|daily\s+at\b|at\b|until\b|via\b|throttle\b)|,|$)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         private PricedUnits ResolveOrderPortAsk(string portId, string slug)
         {
             string canon = ResolveCanonicalVenuePortId(portId);
@@ -5473,168 +5434,56 @@ namespace TacSim.World
         }
 
         /// <summary>
-        /// Review B-64: Resolves the canonical port where the ship will end up after all non-terminal
-        /// legs in the currently filed `+ship/orders` plan (falling back to current port).
+        /// What the buys and sales of a filed plan cost and bring, from what each step is and not from its words. The server's
+        /// forecast counts where there is one. Behind the next departure it is the daily bulletin. The twin is `planProfit`
+        /// in `sailingPlan.ts`.
         /// </summary>
-        public static string ResolveSailingPlanTerminalPortId(
-            IReadOnlyList<SailingOrderLegInput> orders,
-            string currentPort)
+        public bool TryPlanProfit(IReadOnlyList<UI.TacSimSailingStep> steps, out long spentMinor, out long earnedMinor, out string text)
         {
-            string port = ResolveCanonicalVenuePortId(currentPort);
-            if (orders == null) return port;
-            for (int i = 0; i < orders.Count; i++)
-            {
-                var leg = orders[i];
-                if (leg.IsTerminal || string.IsNullOrWhiteSpace(leg.Summary)) continue;
-                var dm = RxOrderDepartPort.Match(leg.Summary);
-                if (dm.Success)
-                {
-                    string next = ResolveCanonicalVenuePortId(dm.Groups[1].Value);
-                    if (!string.IsNullOrEmpty(next)) port = next;
-                }
-            }
-            return port;
-        }
-
-        /// <summary>
-        /// Wave ML / Review B-65: Simulates remaining non-terminal legs in a filed `+ship/orders` plan
-        /// across ports (tracking `depart for <Port> now` transitions and server `buy/sell <label>, <qty> <unit>`
-        /// rows) and estimates buy outlay, sell revenue, and net automated loop margin.
-        /// </summary>
-        public bool TryEvaluateSailingPlanPnl(
-            IReadOnlyList<SailingOrderLegInput> orders,
-            out SailingPlanPnlSummary summary)
-        {
-            summary = default;
-            if (orders == null || orders.Count == 0) return false;
-
-            string simPort = ResolveCanonicalVenuePortId(
-                !string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : ShipDockedPort);
-
+            string port = ResolveCanonicalVenuePortId(!string.IsNullOrWhiteSpace(ActiveVenue) ? ActiveVenue : ShipDockedPort);
             // One hold through the whole plan: a buy adds to it and a sale takes from it (53a B-333).
             var aboard = new Dictionary<string, int>(StringComparer.Ordinal);
-            int remainingLegs = 0;
-            int buyLegs = 0;
-            int sellLegs = 0;
-            int departLegs = 0;
-            long totalBuyMinor = 0L;
-            long totalSellMinor = 0L;
-
-            for (int i = 0; i < orders.Count; i++)
+            int buys = 0, sells = 0;
+            spentMinor = earnedMinor = 0L;
+            text = string.Empty;
+            foreach (var step in steps)
             {
-                var leg = orders[i];
-                if (leg.IsTerminal || string.IsNullOrWhiteSpace(leg.Summary)) continue;
-                remainingLegs++;
-
-                if (!string.IsNullOrWhiteSpace(leg.PortLabel))
-                    simPort = ResolveCanonicalVenuePortId(leg.PortLabel);
-
-                var dm = RxOrderDepartPort.Match(leg.Summary);
-                if (dm.Success)
+                string kind = step.What.Str("kind");
+                if (step.Venue != null) port = ResolveCanonicalVenuePortId(step.Venue);
+                if (kind == "depart") port = ResolveCanonicalVenuePortId(step.What["to"].Str("venue"));
+                if (kind != "buy" && kind != "sell") continue;
+                string good = CanonicalCargoGoodSlug(step.What.Str("good"));
+                if (string.IsNullOrEmpty(good) || good == "propellant" || good == "provisions") continue;
+                if (!aboard.TryGetValue(good, out int held)) held = GetHoldQuantityForSlug(good);
+                int wanted = step.What["qty"].IsNumber ? step.What.Int("qty", 0) : step.What.Str("qty") == "all" ? held : 0;
+                if (wanted <= 0) continue;
+                bool isBuy = kind == "buy";
+                var board = isBuy ? ResolveOrderPortAsk(port, good) : ResolveOrderPortBid(port, good, wanted);
+                var limit = step.What[isBuy ? "max_unit_price_minor" : "min_unit_price_minor"];
+                bool refused = limit.IsNumber && (isBuy ? board.UnitMinor > limit.AsLong() : board.UnitMinor < limit.AsLong());
+                long unitMinor = step.Told.HasValue ? step.Told.Value.UnitMinor : refused ? 0L : board.UnitMinor;
+                if (unitMinor <= 0L) continue;
+                int units = step.Told.HasValue ? step.Told.Value.Quantity : Math.Min(Math.Min(wanted, board.Quantity), isBuy ? wanted : held);
+                if (isBuy)
                 {
-                    departLegs++;
-                    simPort = ResolveCanonicalVenuePortId(dm.Groups[1].Value);
-                    continue;
-                }
-
-                string action = string.Empty;
-                string goodTok = string.Empty;
-                string qtyTok = string.Empty;
-                var mc = RxOrderBuySellComma.Match(leg.Summary);
-                if (mc.Success)
-                {
-                    action = mc.Groups[1].Value.ToLowerInvariant();
-                    goodTok = mc.Groups[2].Value.Trim();
-                    string rawAmt = mc.Groups[3].Value.Trim().ToLowerInvariant();
-                    var numM = Regex.Match(rawAmt, @"^(\d+)");
-                    qtyTok = numM.Success ? numM.Groups[1].Value : rawAmt;
+                    buys++;
+                    spentMinor += unitMinor * units;
                 }
                 else
                 {
-                    var m1 = RxOrderBuySellQtyFirst.Match(leg.Summary);
-                    if (m1.Success)
-                    {
-                        action = m1.Groups[1].Value.ToLowerInvariant();
-                        qtyTok = m1.Groups[2].Value.ToLowerInvariant();
-                        goodTok = m1.Groups[3].Value;
-                    }
-                    else
-                    {
-                        var m2 = RxOrderBuySellGoodFirst.Match(leg.Summary);
-                        if (m2.Success)
-                        {
-                            action = m2.Groups[1].Value.ToLowerInvariant();
-                            goodTok = m2.Groups[2].Value;
-                            qtyTok = m2.Groups[3].Value.ToLowerInvariant();
-                        }
-                    }
+                    sells++;
+                    earnedMinor += unitMinor * units;
                 }
-                if (string.IsNullOrEmpty(action)) continue;
-
-                string slug = CanonicalCargoGoodSlug(goodTok);
-                if (string.IsNullOrEmpty(slug) || slug == "propellant" || slug == "provisions") continue;
-
-                if (!aboard.TryGetValue(slug, out int aboardQty)) aboardQty = GetHoldQuantityForSlug(slug);
-                int qty = 0;
-                if (int.TryParse(qtyTok, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedQty) && parsedQty > 0)
-                    qty = parsedQty;
-                else if (qtyTok == "all")
-                    qty = aboardQty;
-                if (qty <= 0) continue;
-
-                if (action == "buy")
-                {
-                    var ask = ResolveOrderPortAsk(simPort, slug);
-                    if (ask.UnitMinor > 0L)
-                    {
-                        buyLegs++;
-                        int bought = Math.Min(qty, ask.Quantity);
-                        totalBuyMinor += ask.UnitMinor * bought;
-                        aboard[slug] = aboardQty + bought;
-                    }
-                }
-                else if (action == "sell")
-                {
-                    var bid = ResolveOrderPortBid(simPort, slug, qty);
-                    if (bid.UnitMinor > 0L)
-                    {
-                        sellLegs++;
-                        int sold = Math.Min(qty, Math.Min(aboardQty, bid.Quantity));
-                        totalSellMinor += bid.UnitMinor * sold;
-                        aboard[slug] = aboardQty - sold;
-                    }
-                }
+                aboard[good] = isBuy ? held + units : Math.Max(0, held - units);
             }
-
-            if (buyLegs == 0 && sellLegs == 0) return false;
-            long netMinor = totalSellMinor - totalBuyMinor;
-            string legWord = remainingLegs == 1 ? "leg" : "legs";
-            string txt;
-            if (buyLegs > 0 && sellLegs > 0)
-            {
-                string sign = netMinor >= 0L ? "+" : "-";
-                txt = $"Plan Forecast: Buy ~{RoundHalfUp(totalBuyMinor / 100.0):0}cr -> Sell ~{RoundHalfUp(totalSellMinor / 100.0):0}cr (Est. {sign}{RoundHalfUp(Math.Abs(netMinor) / 100.0):0}cr net across {remainingLegs} {legWord})";
-            }
-            else if (sellLegs > 0)
-            {
-                txt = $"Plan Forecast: Est. Sell Revenue ~{RoundHalfUp(totalSellMinor / 100.0):0}cr ({remainingLegs} {legWord})";
-            }
-            else
-            {
-                txt = $"Plan Forecast: Est. Buy Outlay ~{RoundHalfUp(totalBuyMinor / 100.0):0}cr ({remainingLegs} {legWord})";
-            }
-
-            summary = new SailingPlanPnlSummary
-            {
-                RemainingLegs = remainingLegs,
-                BuyLegs = buyLegs,
-                SellLegs = sellLegs,
-                DepartLegs = departLegs,
-                EstBuyOutlayMinor = totalBuyMinor,
-                EstSellRevenueMinor = totalSellMinor,
-                EstNetMarginMinor = netMinor,
-                SummaryText = txt
-            };
+            if (buys + sells == 0) return false;
+            string Credits(long minor) => $"{RoundHalfUp(minor / 100.0)}cr";
+            var parts = new List<string>();
+            if (buys > 0) parts.Add($"buys for about {Credits(spentMinor)}");
+            if (sells > 0) parts.Add($"sells for about {Credits(earnedMinor)}");
+            long net = earnedMinor - spentMinor;
+            string netPart = parts.Count == 2 ? $", {(net < 0L ? "-" : "+")}{Credits(Math.Abs(net))} before fuel, stores and duty" : string.Empty;
+            text = $"The plan {string.Join(" and ", parts)}{netPart}.";
             return true;
         }
 
@@ -5842,9 +5691,6 @@ namespace TacSim.World
             BulletinPublishedIcSecs = 0;
             BulletinAgeIcHours = 0;
             BulletinCadence = "daily";
-            SailingOrderLines.Clear();
-            SailingPlanMetaLines.Clear();
-            SailingPlanRead = false;
             CoopStatementLines.Clear();
             AccountStandingLines.Clear();
             PilotConditionLines.Clear();
@@ -6908,27 +6754,23 @@ namespace TacSim.World
         {
             return IngestServerLineScoped(
                 rawLine,
-                allowShipAndSailing: true,
                 allowCoopCredit: true,
                 allowMiningClaims: true,
-                out _, out _, out _);
+                out _, out _);
         }
 
         /// <summary>
-        /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven sailing-plan,
+        /// Review B-163 (B-01/B-25 Unity parity): Scopes query-driven
         /// co-op and license, and mining/claims text parsers to active outbound reply windows while
         /// always admitting unsolicited server contract and condition pushes.
         /// </summary>
         public bool IngestServerLineScoped(
             string rawLine,
-            bool allowShipAndSailing,
             bool allowCoopCredit,
             bool allowMiningClaims,
-            out bool consumedShipAndSailing,
             out bool consumedCoopCredit,
             out bool consumedMiningClaims)
         {
-            consumedShipAndSailing = false;
             consumedCoopCredit = false;
             consumedMiningClaims = false;
             if (string.IsNullOrWhiteSpace(rawLine))
@@ -6936,72 +6778,6 @@ namespace TacSim.World
 
             string line = rawLine.Trim();
             bool mutated = false;
-
-            if (allowShipAndSailing)
-            {
-                Match struckMatch = Regex.Match(line, @"^Order\s+(\d+)\s+is\s+struck\s+from\s+the\s+sailing\s+plan", RegexOptions.IgnoreCase);
-                if (struckMatch.Success)
-                {
-                    string idToken = struckMatch.Groups[1].Value;
-                    int removed = SailingOrderLines.RemoveAll(s =>
-                        Regex.IsMatch(s, @"^\s*" + Regex.Escape(idToken) + @"[.:]\s") ||
-                        s.StartsWith($"Order {idToken} ", StringComparison.OrdinalIgnoreCase));
-                    consumedShipAndSailing = true;
-                    if (removed > 0)
-                        mutated = true;
-                }
-                else if ((line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                          line.IndexOf("revision ", StringComparison.OrdinalIgnoreCase) >= 0) ||
-                         line.StartsWith("The sailing plan from order ", StringComparison.OrdinalIgnoreCase))
-                {
-                    // Fresh `+ship/orders` or `+ship/plan` header resets previous cached order rows
-                    SailingOrderLines.Clear();
-                    SailingPlanMetaLines.Clear();
-                    SailingPlanMetaLines.Add(line);
-                    // The other header lists only what is left of the plan from one order on.
-                    if (line.IndexOf("sailing plan (", StringComparison.OrdinalIgnoreCase) >= 0) SailingPlanRead = true;
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-                else if (line.StartsWith("Next due:", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("Waiting:", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("Held:", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("The sailing plan is paused", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("The sailing plan is resumed", StringComparison.OrdinalIgnoreCase) ||
-                         line.StartsWith("The sailing plan runs again", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (SailingPlanMetaLines.Count >= 12) SailingPlanMetaLines.RemoveAt(0);
-                    SailingPlanMetaLines.Add(line);
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-                else if (Regex.IsMatch(line, @"^\s*\d+[.:]\s*(?:buy|sell|depart|stop|await)\b", RegexOptions.IgnoreCase) ||
-                         Regex.IsMatch(line, @"^\s*\d+\.\s+.+\s+—\s+", RegexOptions.IgnoreCase) ||
-                         (line.StartsWith("Order ", StringComparison.OrdinalIgnoreCase) && line.IndexOf(" filed:", StringComparison.OrdinalIgnoreCase) > 0))
-                {
-                    if (SailingOrderLines.Count >= 16) SailingOrderLines.RemoveAt(0);
-                    SailingOrderLines.Add(line);
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-                else if (line.IndexOf("sailing plan is cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("Sailing plan cleared", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.StartsWith("No sailing plan is filed for", StringComparison.OrdinalIgnoreCase) ||
-                         line.IndexOf("no sailing plan", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("nothing left to do", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("holds no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("has no orders", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         line.IndexOf("No orders are filed", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    var inflight = RxClearedInflight.Match(line);
-                    SailingOrderLines.RemoveAll(row => !inflight.Success ||
-                        !Regex.IsMatch(row, $@"^\s*(?:Order\s+)?{inflight.Groups[1].Value}(?:[.:]\s|\s+filed:)", RegexOptions.IgnoreCase));
-                    SailingPlanMetaLines.Clear();
-                    SailingPlanRead = true;
-                    consumedShipAndSailing = true;
-                    mutated = true;
-                }
-            }
 
             if (allowCoopCredit)
             {

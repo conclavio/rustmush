@@ -726,7 +726,6 @@ namespace TacSim.UI
         private Button _claimReserveRefreshBtn;
         private Button _claimReserveTopActionBtn;
         private Button _claimReserveRenewCommitBtn;
-        private Button _loopAutopilotOrdersBtn;
         private Button _loopAutopilotResumeBtn;
         private Button _loopAutopilotQueueAllBtn;
         public ClaimWorkFloorReservePlan LatestClaimWorkFloorReserve { get; private set; }
@@ -2150,7 +2149,6 @@ namespace TacSim.UI
                 "claim_reserve_refresh" => _claimReserveRefreshBtn,
                 "claim_reserve_top" => _claimReserveTopActionBtn,
                 "claim_reserve_renew" => _claimReserveRenewCommitBtn,
-                "loop_autopilot_orders" => _loopAutopilotOrdersBtn,
                 "loop_autopilot_resume" => _loopAutopilotResumeBtn,
                 "loop_autopilot_queue" => _loopAutopilotQueueAllBtn,
                 "net_worth_debts" => _netWorthDebtsBtn,
@@ -3568,7 +3566,6 @@ namespace TacSim.UI
             _claimReserveRefreshBtn = null;
             _claimReserveTopActionBtn = null;
             _claimReserveRenewCommitBtn = null;
-            _loopAutopilotOrdersBtn = null;
             _loopAutopilotResumeBtn = null;
             _loopAutopilotQueueAllBtn = null;
             LatestNetWorthAllocation = null;
@@ -6589,6 +6586,8 @@ namespace TacSim.UI
         private readonly Dictionary<string, PortSectionView> _drawnViews = new Dictionary<string, PortSectionView>(StringComparer.Ordinal);
 
         /// <summary>Asks for the sections that the open tab shows. It may run in every frame.</summary>
+        internal TacSimSailingPlan SailingPlan = new TacSimSailingPlan();
+
         public void FollowFeeds(PortFeedStore feeds, TradeTerminalTab? tab)
         {
             _feedsHere = feeds;
@@ -8156,7 +8155,6 @@ namespace TacSim.UI
             _claimReserveRefreshBtn = null;
             _claimReserveTopActionBtn = null;
             _claimReserveRenewCommitBtn = null;
-            _loopAutopilotOrdersBtn = null;
             _loopAutopilotResumeBtn = null;
             _loopAutopilotQueueAllBtn = null;
             _netWorthDebtsBtn = null;
@@ -10640,16 +10638,12 @@ namespace TacSim.UI
                 LatestLoopAutopilotSequence = null;
                 if (TacSimFeatureSwitches.TradeLoops)
                 {
-                    var parsedSailing = TacSimEconomyParsers.ParseSailingPlanLines(tradeForIndustry.SailingOrderLines);
                     LatestLoopAutopilotSequence = TacSimEconomyParsers.BuildLoopAutopilotSequencer(
-                        tradeForIndustry, parsedSailing, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
+                        tradeForIndustry, SailingPlan, LatestRoundTripCircuits, LatestTriangleTradeLoops, true);
                     var las = LatestLoopAutopilotSequence;
                     var lasc = CreateCardRow(_industryOrderCardsRoot, "LoopAutopilotSequencerCard", las.Status == "ready_to_queue" ? new Color(0.08f, 0.26f, 0.24f, 0.96f) : (las.Status == "no_loop" ? new Color(0.16f, 0.22f, 0.28f, 0.96f) : new Color(0.28f, 0.18f, 0.14f, 0.96f)), 40f);
-                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)} · Slots {las.RemainingQueueSlots}/16", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
+                    var lasl = CreateText(lasc.transform, $"[AUTOPILOT: {las.StatusLabel}] {(string.IsNullOrEmpty(las.RouteLabel) ? "Loop" : las.RouteLabel)} · Cargo +{TacSimEconomyParsers.FormatMinorCreditsCompact(las.GrossProfitMinor)}", 10, FontStyle.Bold, TextAnchor.MiddleLeft, Color.white);
                     SetRect(lasl.rectTransform, Vector2.zero, Vector2.one, new Vector2(10f, 2f), new Vector2(-310f, -2f));
-                    string lasOrdCmd = las.RefreshOrdersCommand;
-                    _loopAutopilotOrdersBtn = CreateButton(lasc.transform, "ORDERS", new Color(0.18f, 0.36f, 0.50f), () => _emitCommand?.Invoke(lasOrdCmd));
-                    SetRect(_loopAutopilotOrdersBtn.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-304f, 4f), new Vector2(-232f, -4f));
                     if (!string.IsNullOrEmpty(las.ResumePlanCommand))
                     {
                         string lasResCmd = las.ResumePlanCommand;

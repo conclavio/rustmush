@@ -107,7 +107,7 @@ namespace TacSim.Tests
             var circuits = TacSimEconomyParsers.BuildRoundTripCircuitPlan(trade);
             Assert.Greater(circuits.Count, 0);
 
-            var emptyPlan = TacSimEconomyParsers.ParseSailingPlanLines(null);
+            var emptyPlan = TacSimSailingPlan.Read(HullsFeed.With());
             var ready = TacSimEconomyParsers.BuildLoopAutopilotSequencer(trade, emptyPlan, circuits, null, true);
 
             Assert.AreEqual("round_trip", ready.SourceKind);
@@ -120,13 +120,10 @@ namespace TacSim.Tests
             CollectionAssert.Contains(ready.Commands, "+ship/order depart stickney");
             CollectionAssert.Contains(ready.Commands, "+ship/order depart ceres");
 
-            var heldPlan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
-            {
-                "The Phoenix's sailing plan (DR-01), revision 4: held.",
-                "  1. buy 10t metals — held, at Ceres Freeport"
-            });
+            var heldPlan = HullsFeed.Read("held", HullsFeed.Step(1, "buy metals, 10 t", HullsFeed.Buy("metals", 10), "ceres", "held"));
             var held = TacSimEconomyParsers.BuildLoopAutopilotSequencer(trade, heldPlan, circuits, null, true);
             Assert.AreEqual("plan_held", held.Status);
+            StringAssert.Contains("(held: The hold is full.)", held.AdvisoryNote);
             Assert.IsFalse(held.CanQueueAll);
             Assert.AreEqual("+ship/order resume", held.ResumePlanCommand);
         }
@@ -147,6 +144,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
+                TacSimSecondPressTests.ReadEmptyPlan(hud);
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestClaimWorkFloorReserve);

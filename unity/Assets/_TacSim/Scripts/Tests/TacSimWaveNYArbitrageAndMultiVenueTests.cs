@@ -148,7 +148,7 @@ namespace TacSim.Tests
             _hud.SetExchangeSpreadSortByNetPerDayForTests(false);
             StringAssert.DoesNotContain("cr/d", _hud.FirstBulletinSpreadSummarySnapshot);
 
-            TacSimSecondPressTests.ReadEmptyPlan(_trade);
+            TacSimSecondPressTests.ReadEmptyPlan(_hud);
             _dispatched.Clear();
             Assert.IsTrue(_hud.TriggerBulletinSpreadLoadPlanForTests(0));
             Assert.AreEqual(0, _dispatched.Count, "First click arms 2-click confirmation");

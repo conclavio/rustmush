@@ -1346,6 +1346,13 @@ namespace TacSim.UI
         /// <summary>Asks for the credit line while the sheet is open.</summary>
         public void FollowFeeds(PortFeedStore feeds) => _creditFeed.Follow(IsOpen, feeds);
 
+        private TacSimSailingPlan _sailingPlan = new TacSimSailingPlan();
+        public void ShowSailingPlan(TacSimSailingPlan plan)
+        {
+            _sailingPlan = plan;
+            if (IsOpen) RefreshShipCargoTab();
+        }
+
         private void RefreshPilotTab()
         {
             if (_pilotSummaryText == null) return;
@@ -1844,16 +1851,7 @@ namespace TacSim.UI
                     }
                 }
                 sb.AppendLine("<color=#66DDFF><b>ACTIVE SAILING PLAN & BERTH REGISTRY</b></color>");
-                if (_trade != null && _trade.SailingOrderLines.Count > 0)
-                {
-                    int max = Mathf.Min(_trade.SailingOrderLines.Count, 7);
-                    for (int i = 0; i < max; i++)
-                        sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(_trade.SailingOrderLines[i]));
-                }
-                else
-                {
-                    sb.AppendLine("• No queued sailing orders. Open Sailing Planner or Solar Chart [M] to dry-run burn & depart.");
-                }
+                foreach (string line in _sailingPlan.Lines(7)) sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(line));
 
                 if (_trade != null && _trade.BerthDockedHulls.Count > 0)
                 {

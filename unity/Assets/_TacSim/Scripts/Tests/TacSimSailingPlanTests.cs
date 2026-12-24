@@ -1,0 +1,204 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using TacSim.Core;
+using TacSim.Net;
+using TacSim.UI;
+using TacSim.World;
+using UnityEngine;
+
+namespace TacSim.Tests
+{
+    /// <summary>
+    /// The filed sailing plan (doc 53c unit CL.33). The web and the terminal read the same file of cases and words.
+    /// </summary>
+    public sealed class TacSimSailingPlanTests
+    {
+        private static List<JsonNode> Cases()
+        {
+            var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+            while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "web", "src"))) dir = dir.Parent;
+            Assert.IsNotNull(dir);
+            string path = Path.Combine(dir.FullName, "web", "src", "lib", "fixtures", "sailing_plan.json");
+            return JsonNode.Parse(File.ReadAllText(path))["cases"].AsArray().ToList();
+        }
+
+        private static IEnumerable<string> On(IEnumerable<TacSimAct> acts) => acts.Where(act => act.IsOn).Select(act => $"{act.Label}: {act.Command}");
+        private static List<string> Words(JsonNode list) => list.AsArray().Select(word => word.IsNull ? null : word.AsString()).ToList();
+
+        [Test]
+        public void EveryCase_HasTheWordsOfAllThreeClients()
+        {
+            var cases = Cases();
+            Assert.Greater(cases.Count, 15);
+            foreach (var one in cases)
+            {
+                string name = one.Str("name");
+                var says = one["says"];
+                var plan = TacSimSailingPlan.Read(HullsFeed.Sampled(one.Str("sample"), one["set"], one["drop"]));
+                Assert.AreEqual((says.Str("title"), says.Str("next_due")), (plan.Title, plan.NextDue), name);
+                CollectionAssert.AreEqual(Words(says["acts"]), On(plan.Acts), name);
+                CollectionAssert.AreEqual(Words(says["off"]), plan.Cards(null)[0].WhyOff(), name);
+                CollectionAssert.AreEqual(Words(says["not_filed"]), new[] { plan.WhyNotFiled(1), plan.WhyNotFiled(14) }, name);
+                var steps = says["steps"].AsArray();
+                Assert.AreEqual(steps.Count, plan.Steps.Count, name);
+                for (int i = 0; i < steps.Count; i++)
+                {
+                    var step = plan.Steps[i];
+                    CollectionAssert.AreEqual(Words(steps[i]), new[] { step.Head, step.State, step.Where, step.Why, step.Forecast }.Concat(On(step.Acts)), $"{name}, step {i}");
+                }
+            }
+        }
+
+        private static TacSimTradeAndShipState Trade()
+        {
+            string Quote(string venue, string ask, string bid) =>
+                $@"{{ ""venue"": ""{venue}"", ""port_id"": ""{venue}"", ""port_name"": ""{venue}"", ""best_ask_minor"": {ask}, ""best_ask_qty"": 50, ""best_bid_minor"": {bid}, ""best_bid_qty"": 50 }}";
+            var trade = new TacSimTradeAndShipState();
+            trade.ApplyPortTradeFeed(JsonNode.Parse($@"{{ ""enabled"": true, ""venue"": ""ceres"",
+                ""market_bulletins"": {{ ""by_good"": {{ ""metals"": [{Quote("ceres", "20000", "null")}, {Quote("stickney", "null", "30000")}] }} }} }}"));
+            return trade;
+        }
+
+        private static (long spent, long earned, string text) Profit(string words, string max, string min = "null", string forecast = "null")
+        {
+            var buy = HullsFeed.Step(1, words, HullsFeed.Buy("metals", 20, max), "ceres");
+            buy["forecast"] = JsonNode.Parse(forecast);
+            var plan = HullsFeed.Read("running", buy, HullsFeed.Step(2, words, HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(3, words, HullsFeed.Sell("metals", limit: min), "stickney"));
+            Trade().TryPlanProfit(plan.Steps, out long spent, out long earned, out string text);
+            return (spent, earned, text);
+        }
+
+        [Test]
+        public void TheProfit_IsOfWhatEachStepIs_WhateverItsWordsAre()
+        {
+            const string Text = "The plan buys for about 4000cr and sells for about 6000cr, +2000cr before fuel, stores and duty.";
+            Assert.AreEqual((400_000L, 600_000L, Text), Profit(string.Empty, "21000"));
+            Assert.AreEqual((400_000L, 600_000L, Text), Profit("sell volatiles, 900 t", "21000"));
+        }
+
+        [Test]
+        public void TheProfit_TakesTheServersForecast_AndKeepsToTheLimitsOfAStep()
+        {
+            string told = Profit(string.Empty, "21000", forecast: @"{ ""units"": 5, ""unit_price_minor"": 19000 }").text;
+            Assert.AreEqual("The plan buys for about 950cr and sells for about 1500cr, +550cr before fuel, stores and duty.", told);
+            // Nothing is bought, so there is nothing to sell.
+            Assert.AreEqual((0L, 0L, string.Empty), Profit(string.Empty, "21000", forecast: @"{ ""units"": 0, ""unit_price_minor"": null }"));
+            Assert.AreEqual((0L, 0L, string.Empty), Profit(string.Empty, "19000"));
+            Assert.AreEqual((400_000L, 0L, "The plan buys for about 4000cr."), Profit(string.Empty, "21000", min: "31000"));
+        }
+    }
+
+    /// <summary>The Sailing tab, the character sheet and the directory, in a whole client with the recorded server.</summary>
+    public sealed partial class TacSimPortFeedTests
+    {
+        private const string Hulls = @"port.fleet {""sections"":[""hulls""]}";
+        private TacSimActRows PlanRows => _coord.Hud.SailingPlanRowsForTests;
+
+        private void PressPlan(string label, int row = 0) => PlanRows.Buttons(label)[row].onClick.Invoke();
+
+        /// <summary>The server has this sample of a plan from now on.</summary>
+        private void Files(string file, string set = "{}")
+        {
+            var frame = HullsFeed.Sampled(file, JsonNode.Parse(set)).Frame;
+            frame["params"] = RecordedPortServer.Sections("hulls");
+            _server.Frames["port.fleet"] = frame;
+        }
+
+        [Test]
+        public void ThePlan_ShowsWhereEachStepRunsAndWhyItWaits_AndActsByTheGates()
+        {
+            Files("port_fleet_plan");
+            OpenTrade(TradeTerminalTab.Sailing);
+            StringAssert.Contains("Sailing plan of the Passenger Moth, revision 3: running. 3 of 16 steps.", PlanRows.Shown);
+            StringAssert.Contains("at Stickney Yards · runs on the next tick", PlanRows.Shown);
+            StringAssert.Contains("at Stickney Yards · waits for order 2", PlanRows.Shown);
+            StringAssert.Contains("As things stand, it would buy 2 at 450.00cr each from Kasei Metals.", PlanRows.Shown);
+            Assert.IsFalse(PlanRows.Buttons("Up")[0].interactable);
+
+            PressPlan("Down");
+            _server.Pass(AnsweredMs);
+            PressPlan("Skip", 1);
+            PressPlan("Strike", 2);
+            CollectionAssert.AreEqual(new[] { "+ship/order move 1=2", "+ship/order skip 2" }, _sent);
+            StringAssert.Contains("strikes \"depart for Ceres Freeport", PlanRows.Shown);
+            PressPlan("CONFIRM Strike");
+            _server.Pass(AnsweredMs);
+            Assert.AreEqual("+ship/order del 3", _sent.Last());
+            CollectionAssert.AreEqual(new[] { Hulls, Hulls }, _server.Asked, "the plan is read after each act");
+        }
+
+        [Test]
+        public void APlanOutOfReach_TurnsEveryButtonOff_WithTheServersReasonOnce()
+        {
+            Files("port_fleet_held");
+            OpenTrade(TradeTerminalTab.Sailing);
+            const string Reason = "You file the Salt Moth's sailing plan aboard her, or in the port where she is docked.";
+            Assert.AreEqual(2, PlanRows.Shown.Split(new[] { Reason }, System.StringSplitOptions.None).Length, PlanRows.Shown);
+            StringAssert.Contains($"Resume, Clear, Up, Down, Skip, Strike: {Reason}", PlanRows.Shown);
+            StringAssert.Contains("held: The hold is full.", PlanRows.Shown);
+            Assert.IsTrue(PlanRows.Buttons("Skip").All(button => !button.interactable));
+            Assert.IsFalse(PlanRows.Buttons("Resume")[0].interactable);
+            Assert.IsFalse(_coord.Hud.IsSailingLegQueueInteractable);
+            StringAssert.Contains(Reason, _coord.Hud.SailingLegPreviewSummarySnapshot);
+            Press("+ Bunker Fuel (fill)");
+            CollectionAssert.IsEmpty(_sent);
+        }
+
+        [Test]
+        public void NothingIsFiled_BeforeThePlanWasRead()
+        {
+            _server.Silent = true;
+            OpenTrade(TradeTerminalTab.Sailing);
+            StringAssert.Contains("Loading...", PlanRows.Shown);
+            Press("+ Bunker Fuel (fill)");
+            CollectionAssert.IsEmpty(_sent);
+            Follow(GatherMs + 2 * AnswerMs);
+            StringAssert.Contains("No answer from the game.", PlanRows.Shown);
+            _server.Silent = false;
+            Files("port_fleet_plan");
+            PressPlan("Refresh");
+            _server.Pass(AnsweredMs);
+            Press("+ Bunker Fuel (fill)");
+            CollectionAssert.AreEqual(new[] { "+ship/order buy propellant fill" }, _sent);
+        }
+
+        [Test]
+        public void TheForecasts_AreReadOnceMore_WhenTheServerSaysFromWhen()
+        {
+            Files("port_fleet_plan", @"{ ""/hulls/rows/0/orders_plan/forecasts_from_utc"": 292735 }");
+            OpenTrade(TradeTerminalTab.Sailing);
+            Time.unscaledTime += 1.9f;
+            Follow();
+            CollectionAssert.IsEmpty(_server.Asked);
+            Files("port_fleet_plan");
+            Time.unscaledTime += 0.2f;
+            Follow();
+            CollectionAssert.AreEqual(new[] { Hulls }, _server.Asked);
+            Time.unscaledTime += 60f;
+            Follow();
+            CollectionAssert.AreEqual(new[] { Hulls }, _server.Asked);
+        }
+
+        [Test]
+        public void TheSheetAndTheDirectory_ShowThePlanOfTheFeed_AndSendNoCommandForIt()
+        {
+            Files("port_fleet_plan");
+            OpenClient();
+            Follow();
+            CollectionAssert.DoesNotContain(_server.Asked, Hulls);
+            _coord.Hud.CharacterSheet.SetOpen(true);
+            _sent.Clear();
+            Follow();
+            CollectionAssert.Contains(_server.Asked, Hulls);
+            const string Step = "• 3. depart for Ceres Freeport at 11:18 UTC today, via Kirkwood Depot [pending] at Stickney Yards";
+            int Shown() => _coord.Hud.GetComponentsInChildren<UnityEngine.UI.Text>(true).Count(text => text.text.Contains(Step));
+            Assert.AreEqual(1, Shown());
+            _coord.Hud.OpsDirectory.SetOpen(true);
+            _coord.Hud.OpsDirectory.SelectTab(OpsDirectoryTab.ActiveOps);
+            Assert.AreEqual(2, Shown());
+            CollectionAssert.IsEmpty(_sent.Where(line => line.StartsWith("+ship")));
+        }
+    }
+}

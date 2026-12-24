@@ -164,6 +164,13 @@ namespace TacSim.UI
                 _trade.OnStateChanged += HandleTradeStateChanged;
         }
 
+        private TacSimSailingPlan _sailingPlan = new TacSimSailingPlan();
+        public void ShowSailingPlan(TacSimSailingPlan plan)
+        {
+            _sailingPlan = plan;
+            if (IsOpen) RefreshModalContents();
+        }
+
         private void HandleTradeStateChanged()
         {
             SyncWayfinderBanner(_activeStage);
@@ -1492,16 +1499,7 @@ namespace TacSim.UI
                     }
                 }
             }
-            if (_trade != null && _trade.SailingOrderLines.Count > 0)
-            {
-                int n = Mathf.Min(_trade.SailingOrderLines.Count, 6);
-                for (int i = 0; i < n; i++)
-                    sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(_trade.SailingOrderLines[i]));
-            }
-            else
-            {
-                sb.AppendLine("• No active sailing orders. Open Solar Chart [M] or Sailing Planner to plot a corridor leg.");
-            }
+            foreach (string line in _sailingPlan.Lines(6)) sb.AppendLine("• " + MushProtocol.EscapeUnityRichText(line));
 
             sb.AppendLine("\n<color=#66FFAA><b>TACTICAL &amp; FIELD TELEMETRY</b></color>");
             if (_space != null && (_space.ActiveLock != null || !string.IsNullOrEmpty(_space.SelectedRockId)))

@@ -235,11 +235,6 @@ namespace TacSim.Tests
             Assert.AreEqual("+market/sell 9=25", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: false));
             Assert.AreEqual("+market/sell 9=all", TacSimTradeAndShipState.FormatOneClickSellCommand(9UL, 25, sellAll: true));
 
-            // Canonical sailing plan clear phrase ("The sailing plan is cleared.")
-            Assert.IsTrue(state.IngestServerLine("Order 1 filed: buy volatiles 10. The sailing plan is at revision 1."));
-            Assert.AreEqual(1, state.SailingOrderLines.Count);
-            Assert.IsTrue(state.IngestServerLine("The sailing plan is cleared."));
-            Assert.AreEqual(0, state.SailingOrderLines.Count);
         }
 
         [Test]
@@ -1023,24 +1018,8 @@ namespace TacSim.Tests
             Assert.IsFalse(outsideHasMining);
             Assert.AreEqual(string.Empty, outsideMatched);
 
-            // 10. A price that is not known buys nothing; sailing-plan header reset, `struck`, & `No sailing plan`
-            var ts = new TacSimTradeAndShipState();
-            Assert.IsNull(ts.FormatOneClickAtomicBuyCommand(99UL, 5, displayedUnitPriceMinor: 0), "a purchase needs a price that it may not go over");
-            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 3: running."));
-            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next"));
-            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending"));
-            Assert.AreEqual(2, ts.SailingOrderLines.Count);
-            // New listing header resets previous rows instead of duplicating
-            Assert.IsTrue(ts.IngestServerLine("The Salt Moth's sailing plan (FPC-D-0401), revision 4: running."));
-            Assert.AreEqual(0, ts.SailingOrderLines.Count);
-            Assert.IsTrue(ts.IngestServerLine("  1. buy 20 t water ice — next"));
-            Assert.IsTrue(ts.IngestServerLine("  2. depart Stickney Yards — pending"));
-            // Striking order 2 removes only order 2
-            Assert.IsTrue(ts.IngestServerLine("Order 2 is struck from the sailing plan."));
-            Assert.AreEqual(1, ts.SailingOrderLines.Count);
-            // "No sailing plan" clears remaining rows
-            Assert.IsTrue(ts.IngestServerLine("No sailing plan is filed for the Salt Moth."));
-            Assert.AreEqual(0, ts.SailingOrderLines.Count);
+            // 10. A price that is not known buys nothing
+            Assert.IsNull(new TacSimTradeAndShipState().FormatOneClickAtomicBuyCommand(99UL, 5, displayedUnitPriceMinor: 0), "a purchase needs a price that it may not go over");
         }
 
         [Test]

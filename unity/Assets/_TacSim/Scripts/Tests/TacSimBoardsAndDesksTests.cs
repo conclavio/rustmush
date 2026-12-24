@@ -549,6 +549,7 @@ namespace TacSim.Tests
 
             TacSimFeatureSwitches.SetTradeLoopsForTests(true);
             var hud = Hud(new List<string>(), Boards().Charted());
+            TacSimSecondPressTests.ReadEmptyPlan(hud);
             hud.EconomyPanels.SetProfitAdvisorOpen(true);
             string card = _root.GetComponentsInChildren<Transform>(true).First(t => t.name.StartsWith("RoundTripCircuitCard_")).GetComponentInChildren<Text>(true).text;
             StringAssert.StartsWith("[CARGO +6,240cr]", card);

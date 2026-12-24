@@ -32,14 +32,13 @@ namespace TacSim.Tests
         /// <summary>Answers each order of a run as the server does when it files it.</summary>
         internal static void FileOrders(TacSimBatchCommandQueue queue)
         {
-            for (int n = 1; queue.IsInFlight && n <= ParsedSailingPlan.MaxOrders; n++)
+            for (int n = 1; queue.IsInFlight && n <= 16; n++)
                 queue.ObserveServerLine($"Order {n} filed: done. It is due when the orders before it are.");
             Assert.IsFalse(queue.IsInFlight);
         }
 
         /// <summary>The server says that no plan is filed, so a run knows where the hull starts.</summary>
-        internal static void ReadEmptyPlan(TacSimTradeAndShipState trade) =>
-            trade.IngestServerLine("No sailing plan is filed for the Starling.");
+        internal static void ReadEmptyPlan(TacSimHudController hud) => hud.ReadHulls(HullsFeed.With());
 
         [Test]
         public void SendsOnlyTheCommandThatWaited_WithTheWordsItWasShownWith()
@@ -228,12 +227,9 @@ namespace TacSim.Tests
                 OpenSpreads();
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
-                CollectionAssert.AreEqual(new[] { "+ship/orders", "+ship/orders" }, sent, "B-133");
+                CollectionAssert.IsEmpty(sent, "B-133");
                 Assert.IsFalse(Shows(root, "CONFIRM PLAN"));
-                trade.IngestServerLine("The sailing plan from order 2, as it stands now:");
-                Assert.IsFalse(trade.SailingPlanRead, "this header leaves out the orders before it");
-                ReadEmptyPlan(trade);
-                Assert.IsTrue(trade.SailingPlanRead);
+                ReadEmptyPlan(hud);
 
                 OpenSpreads();
                 Assert.IsTrue(hud.TriggerBulletinSpreadLoadPlanForTests(0));
@@ -253,20 +249,15 @@ namespace TacSim.Tests
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 Assert.AreEqual(1, sent.Count);
-                string[] filed = { "buy metals, 25 t", "depart for Stickney Yards now", "sell metals, all" };
-                for (int i = 0; i < filed.Length; i++)
-                {
-                    string line = $"Order {i + 1} filed: {filed[i]}.";
-                    trade.IngestServerLine(line);
-                    hud.BatchQueue.ObserveServerLine(line);
-                }
+                FileOrders(hud.BatchQueue);
+                hud.ReadHulls(HullsFeed.With(HullsFeed.Plan("running", 0,
+                    HullsFeed.Step(1, "", HullsFeed.Buy("metals", 25), "ceres"), HullsFeed.Step(2, "", HullsFeed.Depart("stickney"), "ceres"), HullsFeed.Step(3, "", HullsFeed.Sell("metals"), "stickney"))));
                 sent.Clear();
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 hud.TriggerBulletinSpreadLoadPlanForTests(0);
                 FileOrders(hud.BatchQueue);
                 Assert.AreEqual("+ship/order depart ceres", sent[0], "B-133");
                 Assert.AreEqual("+ship/order buy metals 25 max=210 short=hold", sent[1]);
-                Assert.AreEqual("+ship/orders", sent[sent.Count - 1]);
             }
             finally
             {
@@ -277,14 +268,10 @@ namespace TacSim.Tests
         [Test]
         public void ARunSailsToItsFirstPortOnlyWhenTheFiledPlanEndsElsewhere()
         {
-            var plan = TacSimEconomyParsers.ParseSailingPlanLines(new[]
-            {
-                "Sailing plan for Starling (rev 2, active):",
-                "  1. depart stickney — next"
-            });
+            var plan = HullsFeed.Read("running", HullsFeed.Step(1, "", HullsFeed.Depart("stickney"), "ceres"));
             Assert.AreEqual("ceres", TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "ceres"));
             Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "stickney"));
-            Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(new ParsedSailingPlan(), "ceres", "ceres"));
+            Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(new TacSimSailingPlan(), "ceres", "ceres"));
         }
 
         [Test]

@@ -1319,8 +1319,6 @@ namespace TacSim.Core
             else if (head == "+market" || head.StartsWith("+market/") || head == "+works" || head.StartsWith("+works/") || head == "+yard" || head.StartsWith("+yard/") || head == "+debts" || head.StartsWith("+debts/") || head == "+bay" || head.StartsWith("+bay/") || head == "+core" || head.StartsWith("+core/") || head == "+haul" || head.StartsWith("+haul/") || head == "+escort" || head.StartsWith("+escort/") || head == "+survey" || head.StartsWith("+survey/") || head == "+passage" || head.StartsWith("+passage/") || head == "+sortie" || head.StartsWith("+sortie/") || head == "+locker" || head.StartsWith("+locker/") || head == "@account" || head.StartsWith("@account/") || head == "@econ" || head.StartsWith("@econ/") || head == "@hold" || head.StartsWith("@hold/") || head == "@obligation" || head.StartsWith("@obligation/") || head == "@contract" || head.StartsWith("@contract/") || head == "@asset" || head.StartsWith("@asset/") || head == "@vault" || head.StartsWith("@vault/") || head == "@unitgrant" || head.StartsWith("@unitgrant/") || head == "@salvage" || head.StartsWith("@salvage/") || head == "@inv" || head.StartsWith("@inv/") || head == "@station" || head.StartsWith("@station/") || head == "+minds" || head.StartsWith("+minds/") || head == "@journey" || head.StartsWith("@journey/") || head == "@mind" || head.StartsWith("@mind/") || head == "@formation" || head.StartsWith("@formation/") || head == "@force" || head.StartsWith("@force/") || head == "@op" || head.StartsWith("@op/"))
                 // @formation and @force fill no desk. They stand here so that the guess at the trade window's own answers never hides theirs.
                 Arm("tradeMarket");
-            else if (head == "+ship" || head.StartsWith("+ship/"))
-                Arm("sailingOrders");
             else if (head == "+coop" || head.StartsWith("+coop/") || head == "+license" || head.StartsWith("+license/"))
                 Arm("coopCredit");
             else if (head == "+mine" || head.StartsWith("+mine/") || head == "+claim" || head.StartsWith("+claim/") || head == "+registry" || head.StartsWith("+registry/"))
@@ -4725,13 +4723,6 @@ namespace TacSim.Core
             Hud?.Overlays?.ShowArenaLobbyModal(true);
         }
 
-        /// <summary>Sends a query that no person typed. It would drop a void offer that is open (Q-53-9).</summary>
-        private void SendOwnQuery(string query)
-        {
-            if (Hud != null && Hud.SceneIntelModal != null && Hud.SceneIntelModal.HoldsVoidOffer) return;
-            _ws.SendLine(query);
-        }
-
         private void OpenVisualTradeTerminal(string title, bool openSailingTab)
         {
             Hud.OpenTradeAndSailingModal(title, openSailingTab);
@@ -4740,8 +4731,6 @@ namespace TacSim.Core
 
             FlushPendingRoomMovesBeforeAction();
             FollowPortFeeds();
-            if (openSailingTab)
-                SendOwnQuery("+ship/orders");
         }
 
         /// <summary>
@@ -6552,7 +6541,6 @@ namespace TacSim.Core
             bool allowQuests = TryGetPendingParser("quests", out bool silentQuests);
             // The desks of the Trade window that still read text take their lines from the window's own log.
             bool allowTradeMarket = TryGetPendingParser("tradeMarket", out bool silentTradeMarket);
-            bool allowSailingOrders = TryGetPendingParser("sailingOrders", out bool silentSailingOrders);
             bool allowCoopCredit = TryGetPendingParser("coopCredit", out bool silentCoopCredit);
             bool allowMiningClaims = TryGetPendingParser("miningClaims", out bool silentMiningClaims);
 
@@ -6602,14 +6590,11 @@ namespace TacSim.Core
             {
                 TradeState.IngestServerLineScoped(
                     plainLine,
-                    allowShipAndSailing: allowSailingOrders,
                     allowCoopCredit: allowCoopCredit,
                     allowMiningClaims: allowMiningClaims,
-                    out bool cSailing,
                     out bool cCoop,
                     out bool cMining);
-                if ((cSailing && silentSailingOrders) ||
-                    (cCoop && silentCoopCredit) ||
+                if ((cCoop && silentCoopCredit) ||
                     (cMining && silentMiningClaims))
                 {
                     consumedBySilentQuery = true;
