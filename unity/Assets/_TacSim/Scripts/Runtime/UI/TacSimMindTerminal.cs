@@ -45,6 +45,8 @@ namespace TacSim.UI
         public readonly List<MindMarketRowView> Rows = new List<MindMarketRowView>();
         public readonly List<MindOwnQuoteView> OwnQuotes = new List<MindOwnQuoteView>();
         public readonly List<string> WaitingCodes = new List<string>();
+        /// <summary>The organization whose quotes and purchases they are, and null for the player's own.</summary>
+        public long? Organization;
     }
 
     public sealed class MindHoldingRowView
@@ -63,7 +65,25 @@ namespace TacSim.UI
         public bool Revoked;
         public bool Selling;
         public string Renewal;       // "offered" | "paid" | null
+        /// <summary>Null while none waits.</summary>
+        public MindRenewalOfferView RenewalOffer;
         public readonly List<string> Actions = new List<string>();
+    }
+
+    /// <summary>A renewal offer that waits, with its price.</summary>
+    public sealed class MindRenewalOfferView
+    {
+        public string PriceText = string.Empty;
+        public long TermDays;
+        public long LeftIcSeconds;
+    }
+
+    /// <summary>A license that somebody offers to the player.</summary>
+    public sealed class MindLicenseOfferView
+    {
+        public long Licence;
+        public string PriceText = string.Empty;
+        public long ExpiresInSeconds;
     }
 
     public sealed class MindHoldingsPageView
@@ -73,6 +93,11 @@ namespace TacSim.UI
         public string Notice;
         public long? NextAfterNumber;
         public readonly List<MindHoldingRowView> Rows = new List<MindHoldingRowView>();
+        /// <summary>The licenses that others offer to the player.</summary>
+        public readonly List<MindLicenseOfferView> Offers = new List<MindLicenseOfferView>();
+        public bool MoreOffers;
+        /// <summary>The organization whose holdings they are, and null for the player's own.</summary>
+        public long? Organization;
     }
 
     public sealed class MindDiagnosticView
@@ -106,7 +131,7 @@ namespace TacSim.UI
     /// Track 7: Unity 3D Mind Market, Holdings, Ship-Mind Berth Sealing (`+ship/mind`, `+ship/posture`),
     /// Rhai Doctrine Workshop (`InvokeRequest::Mind`), and Live `arena.mind` Trace Inspector (`[F10]`).
     /// </summary>
-    public sealed class TacSimMindTerminal : MonoBehaviour
+    public sealed partial class TacSimMindTerminal : MonoBehaviour
     {
         /// <summary>Rows pooled up front: one full server page (`LISTINGS_PER_PAGE` = 20). A longer page grows the pool.</summary>
         private const int InitialPooledRows = 20;
@@ -204,6 +229,7 @@ namespace TacSim.UI
 
         private InputField _sealLicenseInput;
         private InputField _newMindNameInput;
+        private InputField _newMindFromInput;
         private InputField _rhaiSourceInput;
         private InputField _saveNotesInput;
         private InputField _traceUnitInput;
@@ -238,6 +264,7 @@ namespace TacSim.UI
         public const int MaxOwnQuotesPerPage = 64;
         public const int MaxWaitingCodesPerPage = 64;
         public const int MaxPooledRows = 256;
+        private const float BerthAnswerSeconds = 6f;
 
         private sealed class PendingMindRequest
         {
@@ -293,6 +320,10 @@ namespace TacSim.UI
             public Button BtnC;
             public Text BtnCLabel;
             public Action ActC;
+            /// <summary>Only a row of the holdings has it.</summary>
+            public Button BtnD;
+            public Text BtnDLabel;
+            public Action ActD;
         }
 
         private readonly List<PooledActionRow> _marketRows = new List<PooledActionRow>(InitialPooledRows);
@@ -381,6 +412,8 @@ namespace TacSim.UI
             }
             if (_sealLicenseInput != null) _sealLicenseInput.text = "1";
             if (_newMindNameInput != null) _newMindNameInput.text = "escort_v1";
+            if (_newMindFromInput != null) _newMindFromInput.text = "Standard";
+            ForgetDeals();
             if (_saveNotesInput != null) _saveNotesInput.text = "Tuned doctrine";
             if (_traceUnitInput != null) _traceUnitInput.text = "1";
             if (_workshopOutputText != null) _workshopOutputText.text = "Diagnostics and isolated picture reports will appear here after Check or Save.";
@@ -445,6 +478,7 @@ namespace TacSim.UI
                 Open = root.Bool("open", true),
                 Notice = root.ContainsKey("notice") && !root["notice"].IsNull ? root.Str("notice", null) : null,
                 NextAfterCode = root.ContainsKey("after") && !root["after"].IsNull ? root.Str("after", null) : null,
+                Organization = root["organization"].IsNumber ? root.Long("organization") : (long?)null,
             };
 
             var rowsArr = root["rows"].AsArray();
@@ -522,7 +556,11 @@ namespace TacSim.UI
                 Section = root.Str("section", "paid"),
                 Notice = root.ContainsKey("notice") && !root["notice"].IsNull ? root.Str("notice", null) : null,
                 NextAfterNumber = root.ContainsKey("after") && !root["after"].IsNull ? (long?)root.Long("after", 0) : null,
+                Organization = root["organization"].IsNumber ? root.Long("organization") : (long?)null,
+                MoreOffers = root.Bool("more_offers"),
             };
+            foreach (var offer in root["offers"].AsArray() ?? new List<JsonNode>())
+                page.Offers.Add(new MindLicenseOfferView { Licence = offer.Long("licence"), PriceText = offer.Str("price_text"), ExpiresInSeconds = offer.Long("expires_in_seconds") });
 
             var rowsArr = root["rows"].AsArray();
             if (rowsArr != null)
@@ -580,6 +618,9 @@ namespace TacSim.UI
                         Selling = r.Bool("selling", false),
                         Renewal = r.ContainsKey("renewal") && !r["renewal"].IsNull ? r.Str("renewal", null) : null,
                     };
+                    var offer = r["renewal_offer"];
+                    if (offer.IsObject)
+                        row.RenewalOffer = new MindRenewalOfferView { PriceText = offer.Str("price_text"), TermDays = offer.Long("term_days"), LeftIcSeconds = offer.Long("expires_in_ic_seconds") };
 
                     var actArr = r["actions"].AsArray();
                     if (actArr != null)
@@ -814,12 +855,18 @@ namespace TacSim.UI
         {
             if (feed == "mind.market")
             {
-                MarketPage = DecodeMindMarketView(data);
+                var page = DecodeMindMarketView(data);
+                if (page != null && !IsForUs(page.Organization)) return;
+                MarketPage = page;
                 RefreshMarketPane();
             }
             else if (feed == "mind.holdings")
             {
-                HoldingsPage = DecodeMindHoldingsView(data);
+                var page = DecodeMindHoldingsView(data);
+                if (page != null && !IsForUs(page.Organization)) return;
+                HoldingsPage = page;
+                // What was picked is what the new page says of it.
+                _picked = _picked == null ? null : page?.Rows.Find(row => row.Kind == _picked.Kind && row.Number == _picked.Number);
                 RefreshHoldingsPane();
             }
             else if (feed == "arena.mind")
@@ -829,20 +876,27 @@ namespace TacSim.UI
             }
         }
 
+        /// <summary>
+        /// The answer to the last command of the ship's berth, which has no typed reply yet. It is only shown (doc 53 unit
+        /// CL.36b).
+        /// </summary>
         private void HandleSystemLine(string plainLine)
         {
-            if (!IsTerminalOpen || string.IsNullOrWhiteSpace(plainLine))
+            if (!IsTerminalOpen || string.IsNullOrWhiteSpace(plainLine) || Time.realtimeSinceStartup > _berthAnswerUntil)
                 return;
-            // Ignore room chat / channel lines that incidentally mention "mind" (`L-3`).
+            // Ignore room chat / channel lines (`L-3`).
             if (plainLine.IndexOf(" says, \"", StringComparison.Ordinal) >= 0)
                 return;
-            if (plainLine.IndexOf("mind", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                plainLine.IndexOf("posture", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                plainLine.IndexOf("licen", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                plainLine.IndexOf("end-user", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                SetStatus(plainLine.Trim());
-            }
+            SetStatus(plainLine.Trim());
+        }
+
+        private float _berthAnswerUntil = -1f;
+
+        private void SendBerthCommand(string command)
+        {
+            _berthAnswerUntil = Time.realtimeSinceStartup + BerthAnswerSeconds;
+            _ws?.SendLine(command);
+            SetStatus($"> {command}");
         }
 
         public void HandleInvokeResult(ulong requestId, string service, JsonNode res)
@@ -1101,7 +1155,6 @@ namespace TacSim.UI
                 {
                     long rev = res.Long("revision", 1);
                     string dig = res.Str("digest", string.Empty);
-                    ResolveActiveHud()?.ObserveMindSaved(rev, dig);
                     if (dig.Length > 12) dig = dig.Substring(0, 12);
 
                     bool matchesActiveDraft =
@@ -1196,6 +1249,8 @@ namespace TacSim.UI
                 case "staged":
                 {
                     SetStatus(res.Str("line", "Market action staged."));
+                    // The Registry answers so too, and changes no page of the market.
+                    if (pending != null && pending.Op != PendingMindOp.Market) break;
                     RequestMarketListings();
                     RequestHoldings(HoldingsSection);
                     break;
@@ -1205,7 +1260,10 @@ namespace TacSim.UI
                 {
                     var linesArr = res["lines"].AsArray();
                     if (linesArr != null && linesArr.Count > 0)
+                    {
                         SetStatus(linesArr[0].AsString(string.Empty));
+                        if (_dealText != null) _dealText.text = string.Join("\n", linesArr.ConvertAll(line => line.AsString(string.Empty)));
+                    }
                     break;
                 }
 
@@ -1264,16 +1322,20 @@ namespace TacSim.UI
 
         public void RequestMarketListings(string afterCode = null)
         {
-            _ws?.SendMindMarketListings(afterCode);
+            _ws?.SendMindMarketListings(afterCode, Organization);
         }
 
         public void RequestHoldings(string section = "paid", long? afterNum = null)
         {
             HoldingsSection = string.Equals(section, "owner", StringComparison.OrdinalIgnoreCase) ? "owner" : "paid";
-            _ws?.SendMindMarketHoldings(HoldingsSection, afterNum);
+            _ws?.SendMindMarketHoldings(HoldingsSection, afterNum, Organization);
         }
 
-        public void SendMarketAction(string act, string code = null, long? licence = null, long? filed = null, string form = null)
+        /// <summary>The acts that the server takes for an organization too.</summary>
+        private static readonly string[] OrganizationActs = { "quote", "pay", "complete", "refund", "renew", "renew_pay", "renew_decline", "attest" };
+
+        /// <param name="more">Writes the other fields of the act.</param>
+        public void SendMarketAction(string act, string code = null, long? licence = null, long? filed = null, Action<JsonNode> more = null)
         {
             if (_ws == null) return;
             var action = JsonNode.NewObject();
@@ -1284,12 +1346,9 @@ namespace TacSim.UI
                 action["licence"] = JsonNode.FromLong(licence.Value);
             if (filed.HasValue)
                 action["filed"] = JsonNode.FromLong(filed.Value);
-            if (!string.IsNullOrEmpty(form))
-            {
-                action["form"] = JsonNode.FromString(form);
-                action["royalty"] = JsonNode.FromLong(0);
-                action["transfer"] = JsonNode.FromBool(true);
-            }
+            more?.Invoke(action);
+            if (Organization.HasValue && Array.IndexOf(OrganizationActs, act) >= 0)
+                action["organization"] = JsonNode.FromLong(Organization.Value);
 
             var req = JsonNode.NewObject();
             req["op"] = JsonNode.FromString("market");
@@ -1307,9 +1366,7 @@ namespace TacSim.UI
         public void SealMindToShipBerth(long licenseNumber)
         {
             if (licenseNumber <= 0) return;
-            string cmd = $"+ship/mind filed:{licenseNumber} go";
-            _ws?.SendLine(cmd);
-            SetStatus($"> {cmd}");
+            SendBerthCommand($"+ship/mind filed:{licenseNumber} go");
         }
 
         /// <summary>
@@ -1341,18 +1398,14 @@ namespace TacSim.UI
 
         public void UnsealShipMind()
         {
-            const string cmd = "+ship/mind off go";
-            _ws?.SendLine(cmd);
-            SetStatus($"> {cmd}");
+            SendBerthCommand("+ship/mind off go");
         }
 
         public void SetShipLinkdeadPosture(string posture)
         {
             string p = (posture ?? "return").Trim().ToLowerInvariant();
             if (p != "guard" && p != "hold") p = "return";
-            string cmd = $"+ship/posture {p}";
-            _ws?.SendLine(cmd);
-            SetStatus($"> {cmd}");
+            SendBerthCommand($"+ship/posture {p}");
         }
 
         public void RequestLibraryList()
@@ -1374,14 +1427,16 @@ namespace TacSim.UI
             _latestReadRequestId = SendTrackedMindInvoke(req, PendingMindOp.Read, targetName: trimmed, allowDiscardDirty: allowDiscardDirty);
         }
 
-        public void RequestCreateMindFromStandard(string newName)
+        public void RequestCreateMindFromStandard(string newName) => RequestCreateMind(newName, "Standard");
+
+        public void RequestCreateMind(string newName, string from)
         {
             if (_ws == null || string.IsNullOrWhiteSpace(newName)) return;
             string trimmed = newName.Trim();
             var req = JsonNode.NewObject();
             req["op"] = JsonNode.FromString("create");
             req["name"] = JsonNode.FromString(trimmed);
-            req["from"] = JsonNode.FromString("Standard");
+            req["from"] = JsonNode.FromString(string.IsNullOrWhiteSpace(from) ? "Standard" : from.Trim());
             SendTrackedMindInvoke(req, PendingMindOp.Create, targetName: trimmed);
         }
 
@@ -1737,22 +1792,7 @@ namespace TacSim.UI
                 if (MarketPage != null && !string.IsNullOrEmpty(MarketPage.NextAfterCode))
                     RequestMarketListings(MarketPage.NextAfterCode);
             });
-            Text enduserLbl = null;
-            var enduserBtn = CreateBtn(topBar, "Class III Reg (+enduser)", new Color(0.26f, 0.34f, 0.48f), () =>
-            {
-                InvokeWithTwoClickConfirm(
-                    "enduser_apply",
-                    enduserLbl,
-                    "Class III Reg (+enduser)",
-                    "CONFIRM REG GO",
-                    "Previewing +enduser/apply — click CONFIRM REG GO to commit Class III registration.",
-                    () =>
-                    {
-                        _ws?.SendLine("+enduser/apply go");
-                        SetStatus("> +enduser/apply go");
-                    });
-            });
-            enduserLbl = enduserBtn.GetComponentInChildren<Text>();
+            _marketOrganizationInput = BuildOrganizationInput(topBar);
 
             _marketSummaryText = CreateTxt(_marketPane.transform, "Querying mind.market listings...", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.82f, 0.92f, 1f));
             SetRect(_marketSummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -64f), new Vector2(-4f, -40f));
@@ -1766,11 +1806,7 @@ namespace TacSim.UI
             _holdingsPane = CreatePanel(parent, "HoldingsAndSealingPane", new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(16f, 40f), new Vector2(-16f, -92f), Color.clear);
 
             var sealBar = CreateRow(_holdingsPane.transform, "ShipMindSealBar", -38f, 0f);
-            CreateBtn(sealBar, "Inspect (+ship/mind)", new Color(0.16f, 0.42f, 0.52f), () =>
-            {
-                _ws?.SendLine("+ship/mind");
-                SetStatus("> +ship/mind");
-            });
+            CreateBtn(sealBar, "Inspect (+ship/mind)", new Color(0.16f, 0.42f, 0.52f), () => SendBerthCommand("+ship/mind"));
             _sealLicenseInput = CreateMiniInput(sealBar, "Lic #", "1");
             Text sealBarLbl = null;
             var sealBarBtn = CreateBtn(sealBar, "Seal To Berth", new Color(0.16f, 0.50f, 0.36f), () =>
@@ -1816,10 +1852,13 @@ namespace TacSim.UI
                     RequestHoldings(HoldingsSection, HoldingsPage.NextAfterNumber.Value);
             });
 
-            _holdingsSummaryText = CreateTxt(_holdingsPane.transform, "Select Paid Licenses or Filed Originals above, or seal a license directly onto your berthed ship's core.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.82f, 0.92f, 1f));
-            SetRect(_holdingsSummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -104f), new Vector2(-4f, -82f));
+            _holdingsOrganizationInput = BuildOrganizationInput(secBar);
+            BuildDealBars();
 
-            _holdingRowsContainer = CreateScrollListArea(_holdingsPane.transform, "HoldingsRowsViewport", -108f);
+            _holdingsSummaryText = CreateTxt(_holdingsPane.transform, "Select Paid Licenses or Filed Originals above, or seal a license directly onto your berthed ship's core.", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.82f, 0.92f, 1f));
+            SetRect(_holdingsSummaryText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -172f), new Vector2(-4f, -150f));
+
+            _holdingRowsContainer = CreateScrollListArea(_holdingsPane.transform, "HoldingsRowsViewport", -214f);
             EnsureHoldingRowPool(InitialPooledRows);
         }
 
@@ -1830,23 +1869,25 @@ namespace TacSim.UI
             var libRow = CreateRow(_workshopPane.transform, "LibraryRow", -36f, 0f);
             CreateBtn(libRow, "Refresh Library", new Color(0.16f, 0.42f, 0.54f), RequestLibraryList);
             _newMindNameInput = CreateMiniInput(libRow, "New name...", "escort_v1");
+            _newMindFromInput = CreateMiniInput(libRow, "Copy from...", "Standard");
             Text newStdLbl = null;
-            var newStdBtn = CreateBtn(libRow, "New From Standard", new Color(0.16f, 0.48f, 0.36f), () =>
+            var newStdBtn = CreateBtn(libRow, "New Copy", new Color(0.16f, 0.48f, 0.36f), () =>
             {
                 string nm = _newMindNameInput != null ? _newMindNameInput.text : "escort_v1";
+                string from = _newMindFromInput != null ? _newMindFromInput.text : "Standard";
                 if (IsDraftDirty)
                 {
                     InvokeWithTwoClickConfirm(
                         "create_discard_dirty",
                         newStdLbl,
-                        "New From Standard",
+                        "New Copy",
                         "DISCARD & CREATE",
                         $"Unsaved edits in '{LoadedMindName}' — click DISCARD & CREATE to create '{nm}'.",
-                        () => RequestCreateMindFromStandard(nm));
+                        () => RequestCreateMind(nm, from));
                 }
                 else
                 {
-                    RequestCreateMindFromStandard(nm);
+                    RequestCreateMind(nm, from);
                 }
             });
             newStdLbl = newStdBtn.GetComponentInChildren<Text>();
@@ -1889,8 +1930,10 @@ namespace TacSim.UI
             _workshopMetaText = CreateTxt(_workshopPane.transform, "Working Copy: (none loaded)", 12, FontStyle.Normal, TextAnchor.MiddleLeft, new Color(0.84f, 0.94f, 1f));
             SetRect(_workshopMetaText.rectTransform, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(4f, -100f), new Vector2(-4f, -78f));
 
+            BuildRegistryBars();
+
             // Scrollable Rhai Source Editor (removes 20-line truncation; `U-H27`).
-            var editorVp = CreatePanel(_workshopPane.transform, "RhaiEditorViewport", new Vector2(0f, 0.38f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -104f), new Color(0.04f, 0.08f, 0.14f, 0.96f));
+            var editorVp = CreatePanel(_workshopPane.transform, "RhaiEditorViewport", new Vector2(0f, 0.38f), new Vector2(1f, 1f), new Vector2(0f, 4f), new Vector2(0f, -172f), new Color(0.04f, 0.08f, 0.14f, 0.96f));
             editorVp.AddComponent<RectMask2D>();
             var editorSr = editorVp.AddComponent<ScrollRect>();
 
@@ -2106,7 +2149,7 @@ namespace TacSim.UI
 
             _marketSummaryText.text = !string.IsNullOrEmpty(MarketPage.Notice)
                 ? MarketPage.Notice
-                : $"Showing {MarketPage.Rows.Count} listing(s) · Active Quotes: {MarketPage.OwnQuotes.Count} · Waiting Escrow: {MarketPage.WaitingCodes.Count}";
+                : $"{ActsFor(Organization)} Showing {MarketPage.Rows.Count} listing(s) · Active Quotes: {MarketPage.OwnQuotes.Count} · Waiting Escrow: {MarketPage.WaitingCodes.Count}".TrimStart();
 
             int totalRows = MarketPage.Rows.Count + MarketPage.OwnQuotes.Count + MarketPage.WaitingCodes.Count;
             EnsureMarketRowPool(totalRows);
@@ -2142,16 +2185,7 @@ namespace TacSim.UI
                 slot.Label.text = desc.ToString();
 
                 BindRowButton(slot.BtnA, slot.BtnALabel, "Quote", () => SendMarketAction("quote", code: code), out slot.ActA);
-                BindRowButton(slot.BtnB, slot.BtnBLabel, "Pay", () =>
-                {
-                    InvokeWithTwoClickConfirm(
-                        $"mkt_pay_{code}",
-                        slot.BtnBLabel,
-                        "Pay",
-                        "CONFIRM PAY",
-                        $"Confirm paying quote [{code}] ({r.PriceText}) into escrow: click CONFIRM PAY.",
-                        () => SendMarketAction("pay", code: code));
-                }, out slot.ActB);
+                BindRowButton(slot.BtnB, slot.BtnBLabel, "Pay", () => PayQuote(code, slot.BtnBLabel, "Pay"), out slot.ActB);
                 BindRowButton(slot.BtnC, slot.BtnCLabel, "Complete", () => SendMarketAction("complete", code: code), out slot.ActC);
                 slot.Root.SetActive(true);
             }
@@ -2171,16 +2205,7 @@ namespace TacSim.UI
                 BindRowButton(slot.BtnA, slot.BtnALabel, "Re-Quote", () => SendMarketAction("quote", code: code), out slot.ActA);
                 if (!q.Expired)
                 {
-                    BindRowButton(slot.BtnB, slot.BtnBLabel, "Pay Quote", () =>
-                    {
-                        InvokeWithTwoClickConfirm(
-                            $"quote_pay_{code}",
-                            slot.BtnBLabel,
-                            "Pay Quote",
-                            "CONFIRM PAY",
-                            $"Confirm paying active quote [{code}] ({q.PriceText}): click CONFIRM PAY.",
-                            () => SendMarketAction("pay", code: code));
-                    }, out slot.ActB);
+                    BindRowButton(slot.BtnB, slot.BtnBLabel, "Pay Quote", () => PayQuote(code, slot.BtnBLabel, "Pay Quote"), out slot.ActB);
                 }
                 else
                 {
@@ -2225,6 +2250,8 @@ namespace TacSim.UI
         {
             if (_holdingsSummaryText == null) return;
             _twice.Disarm();
+            ShowPicked();
+            ShowOffers();
             if (HoldingsPage == null)
             {
                 _holdingsSummaryText.text = "No such market page.";
@@ -2234,7 +2261,7 @@ namespace TacSim.UI
 
             _holdingsSummaryText.text = !string.IsNullOrEmpty(HoldingsPage.Notice)
                 ? HoldingsPage.Notice
-                : $"Section: {HoldingsPage.Section.ToUpperInvariant()} · {HoldingsPage.Rows.Count} holding(s)";
+                : $"{ActsFor(Organization)} Section: {HoldingsPage.Section.ToUpperInvariant()} · {HoldingsPage.Rows.Count} holding(s)".TrimStart();
 
             EnsureHoldingRowPool(HoldingsPage.Rows.Count);
             for (int i = 0; i < HoldingsPage.Rows.Count && i < _holdingRows.Count; i++)
@@ -2250,7 +2277,9 @@ namespace TacSim.UI
                     ? (r.LicenceId.HasValue ? $"Filed #{r.FiledId} / Lic #{r.LicenceId.Value}" : $"Filed #{r.FiledId} (no owner lic)")
                     : $"Lic #{r.LicenceId ?? r.Number}";
                 slot.Background.color = new Color(0.07f, 0.13f, 0.20f, 0.94f);
-                slot.Label.text = $"<b>{idBadge} {safeName}</b> [{safeForm} · {safePhase}{days}]";
+                string offered = r.RenewalOffer == null ? string.Empty : $"\n<color=#8FB5CC>{MushProtocol.EscapeUnityRichText(RenewalOfferText(r.RenewalOffer))}</color>";
+                slot.Label.text = $"<b>{idBadge} {safeName}</b> [{safeForm} · {safePhase}{days}]{offered}";
+                BindRowButton(slot.BtnD, slot.BtnDLabel, "Select", () => PickHolding(capturedRow), out slot.ActD);
 
                 // `U-C06`: ONLY bind Seal Ship when a real `LicenceId` is available and active; NEVER seal with `FiledId`!
                 bool canSeal = r.LicenceId.HasValue && r.LicenceId.Value > 0 && !r.Revoked &&
@@ -2289,16 +2318,7 @@ namespace TacSim.UI
                     }
                     else if (canRenewPay)
                     {
-                        BindRowButton(slot.BtnB, slot.BtnBLabel, "Pay Renew", () =>
-                        {
-                            InvokeWithTwoClickConfirm(
-                                $"renew_pay_{lic}",
-                                slot.BtnBLabel,
-                                "Pay Renew",
-                                "CONFIRM PAY",
-                                $"Confirm paying renewal for License #{lic}: click CONFIRM PAY.",
-                                () => SendMarketAction("renew_pay", licence: lic));
-                        }, out slot.ActB);
+                        BindRowButton(slot.BtnB, slot.BtnBLabel, "Pay Renew", () => PayRenewal(capturedRow, slot.BtnBLabel), out slot.ActB);
                     }
                     else
                     {
@@ -2320,16 +2340,7 @@ namespace TacSim.UI
                     }
                     else if (canRenewPay && canRenew)
                     {
-                        BindRowButton(slot.BtnC, slot.BtnCLabel, "Pay Renew", () =>
-                        {
-                            InvokeWithTwoClickConfirm(
-                                $"renew_pay_c_{lic}",
-                                slot.BtnCLabel,
-                                "Pay Renew",
-                                "CONFIRM PAY",
-                                $"Confirm paying renewal for License #{lic}: click CONFIRM PAY.",
-                                () => SendMarketAction("renew_pay", licence: lic));
-                        }, out slot.ActC);
+                        BindRowButton(slot.BtnC, slot.BtnCLabel, "Pay Renew", () => PayRenewal(capturedRow, slot.BtnCLabel), out slot.ActC);
                     }
                     else
                     {
@@ -2339,26 +2350,9 @@ namespace TacSim.UI
                 else
                 {
                     long filedId = r.FiledId;
-                    bool canPublish = HasAction(r.Actions, "publish");
                     bool canWithdraw = HasAction(r.Actions, "withdraw");
 
-                    if (canPublish)
-                    {
-                        BindRowButton(slot.BtnB, slot.BtnBLabel, "Publish", () =>
-                        {
-                            InvokeWithTwoClickConfirm(
-                                $"publish_{filedId}",
-                                slot.BtnBLabel,
-                                "Publish",
-                                "CONFIRM PUB",
-                                $"Confirm publishing Filed #{filedId} ({r.Name}) as sealed transferable listing: click CONFIRM PUB.",
-                                () => SendMarketAction("publish", filed: filedId, form: "sealed"));
-                        }, out slot.ActB);
-                    }
-                    else
-                    {
-                        BindRowButton(slot.BtnB, slot.BtnBLabel, string.Empty, null, out slot.ActB);
-                    }
+                    BindRowButton(slot.BtnB, slot.BtnBLabel, string.Empty, null, out slot.ActB);
 
                     if (canWithdraw)
                     {
@@ -2502,7 +2496,7 @@ namespace TacSim.UI
             };
             row.Label = CreateTxt(root.transform, string.Empty, 12, FontStyle.Normal, TextAnchor.MiddleLeft, Color.white);
             row.Label.supportRichText = true;
-            SetRect(row.Label.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 2f), new Vector2(-296f, -2f));
+            SetRect(row.Label.rectTransform, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 2f), new Vector2(-356f, -2f));
 
             row.BtnA = CreateBtn(root.transform, "A", new Color(0.16f, 0.44f, 0.36f), () => row.ActA?.Invoke());
             SetRect(row.BtnA.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-288f, 4f), new Vector2(-198f, -4f));
@@ -2515,6 +2509,11 @@ namespace TacSim.UI
             row.BtnC = CreateBtn(root.transform, "C", new Color(0.46f, 0.30f, 0.14f), () => row.ActC?.Invoke());
             SetRect(row.BtnC.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-100f, 4f), new Vector2(-8f, -4f));
             row.BtnCLabel = row.BtnC.GetComponentInChildren<Text>();
+
+            row.BtnD = CreateBtn(root.transform, "D", new Color(0.26f, 0.32f, 0.46f), () => row.ActD?.Invoke());
+            SetRect(row.BtnD.GetComponent<RectTransform>(), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-352f, 4f), new Vector2(-292f, -4f));
+            row.BtnDLabel = row.BtnD.GetComponentInChildren<Text>();
+            row.BtnD.gameObject.SetActive(false);
 
             root.SetActive(false);
             return row;

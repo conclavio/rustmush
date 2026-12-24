@@ -415,8 +415,8 @@ namespace TacSim.Tests
                 Assert.AreEqual(1, frames.Count);
                 Assert.AreEqual("+ship/mind filed:7000003 go", frames[0].Str("d"));
 
-                // Verify UI row buttons: row 0 has two-click Seal Ship + Publish (NO Withdraw since server omitted it),
-                // row 1 has disabled "No Lic" button + Withdraw (NO Publish).
+                // Verify UI row buttons: row 0 has two-click Seal Ship (NO Withdraw since server omitted it),
+                // row 1 has disabled "No Lic" button + Withdraw.
                 var row0 = FindPath(go.transform, "MindTerminalCanvas/MindTerminalWindow/HoldingsAndSealingPane/HoldingsRowsViewport/HoldingsRowsViewport_Content/HoldRow_0");
                 var row1 = FindPath(go.transform, "MindTerminalCanvas/MindTerminalWindow/HoldingsAndSealingPane/HoldingsRowsViewport/HoldingsRowsViewport_Content/HoldRow_1");
                 Assert.IsNotNull(row0);
@@ -429,7 +429,7 @@ namespace TacSim.Tests
 
                 var row0Btns = row0.GetComponentsInChildren<Button>(true);
                 Assert.IsTrue(row0Btns[0].interactable, "Row 0 with owner_licence must allow Seal Ship");
-                Assert.IsTrue(row0Btns[1].gameObject.activeSelf, "Row 0 advertised publish");
+                Assert.IsFalse(row0Btns[1].gameObject.activeSelf, "a filed mind is listed in the bar above the rows");
                 Assert.IsFalse(row0Btns[2].gameObject.activeSelf, "Row 0 did NOT advertise withdraw");
 
                 // Two-click confirmation on row 0 Seal Ship (`U-M15`): click 1 arms, click 2 commits.
@@ -443,7 +443,6 @@ namespace TacSim.Tests
                 var row1Btns = row1.GetComponentsInChildren<Button>(true);
                 Assert.IsFalse(row1Btns[0].interactable, "Row 1 with null owner_licence must disable Seal button");
                 Assert.AreEqual("No Lic", row1Btns[0].GetComponentInChildren<Text>().text);
-                Assert.IsFalse(row1Btns[1].gameObject.activeSelf, "Row 1 did NOT advertise publish");
                 Assert.IsTrue(row1Btns[2].gameObject.activeSelf, "Row 1 advertised withdraw");
 
                 // Verify paid row with `actions: ["renew_pay", "renew_decline"]` hides "Renew" and shows Pay Renew + Decline (`48d H-43`).

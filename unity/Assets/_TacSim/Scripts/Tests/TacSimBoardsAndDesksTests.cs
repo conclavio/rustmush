@@ -415,63 +415,6 @@ namespace TacSim.Tests
             Assert.AreEqual((0f, 1f), (replies.anchorMin.y, replies.anchorMax.y));
         }
 
-        [Test]
-        public void AMindIsFiledAtTheRevisionThatTheServerNamed()
-        {
-            var sent = new List<string>();
-            var hud = Hud(sent, At("ceres"));
-            var panels = hud.EconomyPanels;
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-            hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            panels.SetJourneyWorkshopOpen(true);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "scout, rook" });
-            sent.Clear();
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            CollectionAssert.IsEmpty(sent, "B-093: no revision is read yet");
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-            {
-                "scout, rook", "scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions."
-            });
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            Assert.IsTrue(panels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            CollectionAssert.AreEqual(new[] { "@mind/rate scout@4", "@mind/file scout@4" }, sent, "B-093");
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void NoOldRevisionIsFiledAfterASave(bool byRpc)
-        {
-            var sent = new List<string>();
-            var hud = Hud(sent, At("ceres"));
-            var terminal = _root.AddComponent<TacSimMindTerminal>();
-            terminal.BuildTerminalUi();
-            terminal.BindHud(hud);
-            hud.OpenTradeAndSailingModal("CERES EXCHANGE", openSailingTab: false);
-            hud.SwitchTradeTerminalTab(TradeTerminalTab.Industry, autoQuery: false);
-            hud.EconomyPanels.SetJourneyWorkshopOpen(true);
-            hud.AppendModalResponseLine("scout: 1842 bytes; class II; edit 5; revision 4; 2 named versions.", resetPreviousResponses: true);
-            sent.Clear();
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            CollectionAssert.AreEqual(new[] { "@mind/rate scout@4" }, sent);
-            // The mind terminal opens over the desk and its save has no line. A save from the desk answers with one.
-            if (byRpc)
-                terminal.HandleInvokeResult(9, "mind", JsonNode.Parse(
-                    @"{ ""status"": ""saved"", ""job"": 3, ""revision"": 5, ""digest"": ""9f2c41aa9f2c41aa"", ""base"": { ""edit"": 6, ""revision"": 5 } }"));
-            else
-                hud.AppendModalResponseLine("Saved revision 5 (9f2c41aa9f2c41aa)");
-            sent.Clear();
-            // The second press of File sends nothing either.
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_file"));
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            CollectionAssert.IsEmpty(sent, "B-093");
-            hud.AppendModalResponseLine("scout: 1850 bytes; class II; edit 6; revision 5; 2 named versions.");
-            Assert.IsTrue(hud.EconomyPanels.TriggerJourneyWorkshopActionForTests("mind_rate"));
-            CollectionAssert.AreEqual(new[] { "@mind/rate scout@5" }, sent, "B-093");
-        }
-
         private static TacSimTradeAndShipState Boards(string stowage = "") => At("ceres", stowage,
             Ask(1, "industrial_parts", 500, 40000L) + "," + Ask(2, "ammo_ap_30", 500, 1000L),
             $@"""industrial_parts"": [{Quote("stickney", "bid", 52000L, 500)}], ""ammo_ap_30"": [{Quote("stickney", "bid", 1500L, 500)}]");

@@ -567,18 +567,18 @@ namespace TacSim.Net
             return id;
         }
 
-        public ulong SendMindMarketListings(string afterCode = null)
+        public ulong SendMindMarketListings(string afterCode = null, long? organization = null)
         {
             ulong id = _nextQueryId++;
             string safeCode = MushProtocol.NormalizeListingCode(afterCode);
-            EnqueueRaw(MushProtocol.BuildMindMarketQueryCommand(id, "listings", afterListingCode: safeCode));
+            EnqueueRaw(MushProtocol.BuildMindMarketQueryCommand(id, "listings", afterListingCode: safeCode, organization: organization));
             return id;
         }
 
-        public ulong SendMindMarketHoldings(string section = "paid", long? afterNumber = null)
+        public ulong SendMindMarketHoldings(string section = "paid", long? afterNumber = null, long? organization = null)
         {
             ulong id = _nextQueryId++;
-            EnqueueRaw(MushProtocol.BuildMindMarketQueryCommand(id, "holdings", section: section, afterHoldingNumber: afterNumber));
+            EnqueueRaw(MushProtocol.BuildMindMarketQueryCommand(id, "holdings", section: section, afterHoldingNumber: afterNumber, organization: organization));
             return id;
         }
 

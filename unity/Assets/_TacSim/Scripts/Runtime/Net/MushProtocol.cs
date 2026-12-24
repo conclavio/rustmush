@@ -1559,7 +1559,8 @@ namespace TacSim.Net
             string kind,
             string section = null,
             string afterListingCode = null,
-            long? afterHoldingNumber = null)
+            long? afterHoldingNumber = null,
+            long? organization = null)
         {
             var obj = JsonNode.NewObject();
             obj["t"] = JsonNode.FromString("req");
@@ -1585,6 +1586,7 @@ namespace TacSim.Net
                     ? JsonNode.FromString(afterListingCode.Trim())
                     : JsonNode.Null;
             }
+            if (organization.HasValue) qd["organization"] = JsonNode.FromLong(organization.Value);
             q["d"] = qd;
             d["q"] = q;
             obj["d"] = d;
