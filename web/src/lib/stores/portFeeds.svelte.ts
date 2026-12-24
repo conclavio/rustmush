@@ -304,16 +304,18 @@ export class PortFeedStore {
     ask.timer = setTimeout(() => {
       const wanted = ask.slots.some((slot) => slot.ask === ask && slot.shown > 0);
       if (again && wanted) this.#transmit(ask, false);
-      else this.#fail(ask, NO_ANSWER);
+      // Each lost answer is a trouble of its own, so that a window can tell it from the one before.
+      else this.#fail(ask, { ...NO_ANSWER });
     }, ANSWER_MS);
   }
 
-  /** There is no answer. A section with a newer request waits for that one. */
+  /** There is no answer. A section with a newer request waits for that one, also when it is only due. */
   #fail(ask: Ask, trouble: Trouble): void {
     this.#close(ask);
     for (const slot of ask.slots) {
       if (slot.ask !== ask) continue;
       slot.ask = null;
+      if (slot.due) continue;
       // A refusal is the answer until the section changes. A lost answer is none.
       if (trouble.state === "refused") slot.revision = numberOf(ask.revisions, slot);
       const view = this.#views.get(slot.key);

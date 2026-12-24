@@ -233,6 +233,21 @@ describe("no answer", () => {
     expect(data("port.fleet", "hulls").old).toBe(false);
   });
 
+  it("takes no trouble from a read that went out before the one that is due", () => {
+    feeds().show("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(ANSWERED_MS);
+    server.latencyMs = GATHER_MS;
+    server.refusal = "Not now.";
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(2 * GATHER_MS - 10);
+    server.refusal = null;
+    feeds().refresh("port.fleet", ["hulls"]);
+    vi.advanceTimersByTime(10);
+    expect(data("port.fleet", "hulls")).toMatchObject({ old: true, trouble: null });
+    vi.advanceTimersByTime(2 * GATHER_MS);
+    expect(data("port.fleet", "hulls")).toMatchObject({ old: false, trouble: null });
+  });
+
   it("does not ask a second time for a window that closed", () => {
     server.silent = true;
     const close = feeds().show("port.fleet", ["hulls"]);

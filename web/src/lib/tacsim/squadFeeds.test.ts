@@ -19,6 +19,7 @@ import {
   IN_FIELD,
   invitationCards,
   invitationTimes,
+  rigTermTimes,
   invitedPeople,
   leaseOffers,
   noContactAct,
@@ -241,6 +242,21 @@ describe("rigs", () => {
         command: null, reason: "The server did not say what the return costs.",
       });
     }
+  });
+
+  it("knows when the next term of each rig ends, and for a late one the term after that", () => {
+    const [lease] = rowsOf(live["rigs"]) as [Row];
+    const [ends, term] = [Number(lease["term_ends_ic"]), Number(lease["term_ends_ic"]) - Number(lease["leased_at_ic"])];
+    const at = (ic: number) => [{ expiresUtc: Number(live["now_utc"]) + (ic - Number(live["now_ic"])) / 24 }];
+    const times = (patch: Row) => rigTermTimes({ rows: [{ ...lease, ...patch }] }, live);
+    expect(times({})).toEqual(at(ends));
+    expect(times({ past_term: true, terms_due: 2 })).toEqual(at(ends + 2 * term));
+    // After a renewal the lease has two paid terms behind it.
+    expect(times({ past_term: true, terms_due: 1, terms_paid: 2, leased_at_ic: ends - 2 * term })).toEqual(at(ends + term));
+    for (const over of [{ lease_ended: true }, { status: "forfeit" }, { past_term: null }, { past_term: undefined }]) {
+      expect(times(over)).toEqual([]);
+    }
+    expect(times({ term_ends_ic: undefined })).toEqual([{ expiresUtc: null }]);
   });
 
   it("names what is owed for rigs past their term before a lease and a return", () => {

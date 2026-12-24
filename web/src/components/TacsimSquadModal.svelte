@@ -41,6 +41,7 @@
     quietAct,
     removeNames,
     rigCards,
+    rigTermTimes,
     unreadLine,
     voidCard,
     whyOff,
@@ -269,7 +270,35 @@
   const openFieldsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "open_fields"));
   const contactOff = $derived(noContactAct(fieldsView));
   const rigsView = $derived(app.portFeeds.view(OPERATIONS_FEED, "rigs"));
-  const rigs = $derived(rigsView.state === "data" ? rigCards(rigsView.data) : []);
+  const rigsFrame = $derived(rigsView.state === "data" ? rigsView.frame : null);
+  /** The answer that was held when the term of a rig ended. */
+  let termEndedIn = $state.raw<unknown>(null);
+  const termEnded = $derived(rigsFrame !== null && termEndedIn === rigsFrame);
+  const rigs = $derived(rigsView.state === "data" ? rigCards(rigsView.data, termEnded) : []);
+  const offers = $derived(rigsView.state === "data" ? leaseOffers(rigsView.data, termEnded) : null);
+  // No hint says that the term of a rig has ended. Whoever hands back or leases one then pays for the next term too, so
+  // both are off until the list has been read again. It is asked for once, whether or not that read fails.
+  $effect(() => {
+    const frame = rigsFrame;
+    if (frame === null) return;
+    const left = nextExpiry(rigTermTimes(frame["rigs"], frame), frame);
+    if (left === null) return;
+    // A timer takes no more than 24 days.
+    const wait = Math.min(Math.max(0, left - secondsSince(frame, Date.now())) * 1_000, 2 ** 31 - 1_001);
+    const timers = [
+      setTimeout(() => (termEndedIn = frame), wait),
+      setTimeout(() => app.portFeeds.refresh(OPERATIONS_FEED, ["rigs"]), wait + 1_000),
+    ];
+    return () => timers.forEach(clearTimeout);
+  });
+  /** All that Hand Back and Lease say and send. When it changes, a first press asks again. */
+  const rigTerms = $derived(
+    JSON.stringify([rigs.map((rig) => [rig.handBack, rig.handBackNames]), offers?.map((offer) => [offer.lease, offer.names])]),
+  );
+  $effect(() => {
+    void rigTerms;
+    return () => twice.disarm();
+  });
 
   // What the player may do here goes by where they stand, and no hint says that they came to another place.
   const BY_PLACE: Partial<Record<SquadTab, Shown>> = {
@@ -1558,7 +1587,6 @@
         <PortSection view={rigsView} onRefresh={refreshFeeds}>
           {#snippet children(list)}
             {@const quiet = quietAct(list)}
-            {@const offers = leaseOffers(list)}
             <div class="sq-card-row">
               <div class="sq-sub">{bayLine(list)}</div>
               <div class="sq-actions">{@render actButton(quiet, OPERATIONS_FEED, "rigs")}</div>

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import TacsimPortModals from "./TacsimPortModals.svelte";
 import { LATENCY_MS, RecordedServer, sample } from "$lib/fixtures/recordedServer";
-import { GATHER_MS } from "$lib/stores/portFeeds.svelte";
+import { ANSWER_MS, GATHER_MS } from "$lib/stores/portFeeds.svelte";
 
 type Row = Record<string, unknown>;
 
@@ -227,6 +227,114 @@ it("leases and hands back on the second press, which names the money, and once",
   expect(squad()).toContain("hands rig 1 (OWP-TV-01) back to Occator. 5000.00cr of the deposit comes back. +tv/1 lease return go");
   await press("Confirm Hand Back");
   expect(server.commands.at(-1)).toBe("+tv/1 lease return go");
+});
+
+/** Rig 1 can go back, and a prospector can be leased. */
+const counterIsOpen = () => {
+  const rigs = operations()["rigs"] as Row;
+  Object.assign((rigs["lease_offers"] as Row[])[0]!, { can_lease: true, lease_blocked_text: null });
+  const lease = rowsOf(rigs)[0]!;
+  return Object.assign(lease, {
+    can_return: true, return_blocked_text: null,
+    return_terms: {
+      is_write_off: false, restoration_minor: 0, restoration_text: "0.00cr", deposit_released_text: lease["deposit_text"],
+      debt_minor: 0, debt_text: "0.00cr",
+    },
+  });
+};
+const lost = GATHER_MS + 2 * ANSWER_MS;
+
+it("turns Hand Back and Lease off when the term of a rig ends, until the new terms are there", async () => {
+  const lease = counterIsOpen();
+  const ends = Number(lease["term_ends_ic"]);
+  const term = ends - Number(lease["leased_at_ic"]);
+  // Ten seconds of the player's.
+  operations()["now_ic"] = ends - 240;
+  await open(/^Field/);
+  const signs = () => screen.getByTitle<HTMLButtonElement>("Lease Prospector");
+  const isOff = () => [button("Hand Back").disabled, signs().disabled];
+  expect(isOff()).toEqual([false, false]);
+  await pass(9_000);
+  await fireEvent.click(button("Hand Back"));
+  expect(squad()).toContain("Press again to send: hands rig 1 (OWP-TV-01) back to Occator. 5000.00cr of the deposit comes back.");
+  await pass(1_000);
+  expect(isOff()).toEqual([true, true]);
+  expect(squad()).not.toContain("Press again");
+  expect(squad()).toContain("Hand Back: The term of a rig has ended since this list was read.");
+  expect(squad()).toContain("Lease: The term of a rig has ended since this list was read.");
+  expect(server.asked).toEqual([]);
+
+  // Once, also when the read fails. The old terms do not come back, nor with the tab.
+  server.refusal = "Busy.";
+  await pass(60_000);
+  expect(server.asked).toEqual([asks("rigs")]);
+  expect(isOff()).toEqual([true, true]);
+  await press(/^Billets/);
+  await press(/^Field/);
+  expect(isOff()).toEqual([true, true]);
+
+  // One fee of the sample is owed.
+  Object.assign(lease, { past_term: true, remaining_term_ic_secs: 0, terms_due: 1, owed_minor: lease["fee_minor"], owed_text: lease["fee_text"] });
+  operations()["now_ic"] = ends + 24;
+  server.refusal = null;
+  server.change("port.operations/rigs");
+  await pass();
+  expect(isOff()).toEqual([false, false]);
+  const settles = "First Occator takes what you owe for rigs past their term: 1400.00cr for rig 1 (OWP-TV-01).";
+  await fireEvent.click(signs());
+  expect(squad()).toContain(settles);
+  await fireEvent.click(button("Hand Back"));
+  expect(squad()).toContain(`5000.00cr of the deposit comes back. ${settles}`);
+  expect(server.commands).toEqual([]);
+
+  // It is late by one more whole term, and the sum grows.
+  await pass((term / 24) * 1_000 - 10_000);
+  server.asked.length = 0;
+  expect(isOff()).toEqual([false, false]);
+  await pass(10_000);
+  expect(isOff()).toEqual([true, true]);
+  await pass();
+  expect(server.asked).toEqual([asks("rigs")]);
+});
+
+it("asks for a second press again when what Occator takes first has changed", async () => {
+  const lease = counterIsOpen();
+  await open(/^Field/);
+  await fireEvent.click(button("Hand Back"));
+  Object.assign(lease, { past_term: true, terms_due: 1, owed_text: lease["fee_text"] });
+  server.change("port.operations/rigs");
+  await pass();
+  expect(squad()).not.toContain("Press again");
+  await press("Hand Back");
+  expect(server.commands).toEqual([]);
+  await press("Confirm Hand Back");
+  expect(server.commands).toEqual(["+tv/1 lease return go"]);
+});
+
+it("waits after an act for the read that belongs to it, through a change of the tab", async () => {
+  counterIsOpen();
+  await open(/^Field/);
+  const signs = () => screen.getByTitle<HTMLButtonElement>("Lease Prospector");
+  const leases = async () => {
+    await fireEvent.click(signs());
+    await fireEvent.click(signs());
+  };
+  // The list shows the trouble of an earlier read.
+  server.silent = true;
+  server.change("port.operations/rigs");
+  await pass(lost);
+  expect(squad()).toContain("This may be out of date.");
+  await leases();
+  await leases();
+  expect(server.commands).toEqual(["+tv/lease go"]);
+  await press(/^Billets/);
+  await press(/^Field/);
+  expect(signs().disabled).toBe(true);
+  // The read that belongs to it is lost too.
+  await pass(lost);
+  expect(signs().disabled).toBe(false);
+  await leases();
+  expect(server.commands).toEqual(["+tv/lease go", "+tv/lease go"]);
 });
 
 it("asks again for the rigs and the billets where the player stands now", async () => {

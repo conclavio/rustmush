@@ -29,7 +29,7 @@ import {
   buildPartyLeaveCommand,
   buildPartyUninviteCommand,
 } from "./squadAndLog";
-import { formatMinorCredits } from "./trade";
+import { formatMinorCredits, IC_RATE } from "./trade";
 import { buildSeatLeaveCommand } from "./travelSeatsOrders";
 import { asRow, listOf, numberIn, OPERATIONS_FEED, said, UNKNOWN, type Row } from "./worldFeeds";
 
@@ -474,6 +474,8 @@ function leaseOf(row: Row): Pick<RigCard, "lease" | "tone"> {
 
 /** Why a lease or a return is off while `settles` is null. */
 const UNSETTLED = "It is not known what Occator takes first for rigs past their term.";
+/** The same from the end of a term until the list has been read again. */
+const TERM_ENDED = "The term of a rig has ended since this list was read.";
 
 /** The name of a rig in a sentence. */
 function rigName(row: Row): string {
@@ -498,6 +500,22 @@ function settles(rigs: unknown): string | null {
     : ` First Occator takes what you owe for rigs past their term: ${each}. It keeps the deposit of each that your account cannot pay for.`;
 }
 
+/**
+ * When the next term of each rig ends, by the player's own clock. For one that is past its term the sum grows then. A
+ * lease that is over and a rig that is held by title have none.
+ */
+export const rigTermTimes = (rigs: unknown, frame: Row): { expiresUtc: number | null }[] =>
+  (listOf(rigs) ?? [])
+    .filter((row) => typeof row["past_term"] === "boolean" && row["lease_ended"] !== true && row["status"] === "active")
+    .map((row) => {
+      const [ends, due, since, paid] = [row["term_ends_ic"], row["terms_due"], row["leased_at_ic"], row["terms_paid"]].map(numberIn);
+      const [nowIc, nowUtc] = [numberIn(frame["now_ic"]), numberIn(frame["now_utc"])];
+      if (ends == null || due == null || nowIc === null || nowUtc === null) return { expiresUtc: null };
+      if (due > 0 && (since == null || !paid)) return { expiresUtc: null };
+      const next = due > 0 ? ends + (due * (ends - since!)) / paid! : ends;
+      return { expiresUtc: nowUtc + (next - nowIc) / IC_RATE };
+    });
+
 /** What a return comes to, or null when the server did not say all of it. */
 function returnNames(rig: string, value: unknown): string | null {
   const terms = asRow(value);
@@ -521,8 +539,9 @@ function sharesNumber(rigs: unknown, row: Row): boolean {
   return rows.some(isOther) || slots.some((it) => it["holder"] !== "empty" && isOther(it));
 }
 
-export function rigCards(rigs: unknown): RigCard[] {
-  const first = settles(rigs);
+/** With `termEnded` the term of a rig has ended since, and nobody can agree to what the list says. */
+export function rigCards(rigs: unknown, termEnded = false): RigCard[] {
+  const first = termEnded ? null : settles(rigs);
   return (listOf(rigs) ?? []).map((row) => {
     const slot = numberIn(row["slot"]);
     const mark = said(row["mark"]);
@@ -555,7 +574,7 @@ export function rigCards(rigs: unknown): RigCard[] {
     // Nobody gives up what they were not told of (Q-53-7).
     const handBack =
       !gate.disabled && (names === null || first === null)
-        ? offAct("Hand Back", names === null ? "The server did not say what the return costs." : UNSETTLED)
+        ? offAct("Hand Back", names === null ? "The server did not say what the return costs." : termEnded ? TERM_ENDED : UNSETTLED)
         : actOf("Hand Back", gate, numbered(buildTvReturnCommand));
     const [load, room] = [row["hopper_kg"], row["hopper_capacity_kg"]].map(numberIn);
     const detail = [
@@ -610,8 +629,8 @@ export interface LeaseOffer {
   names: string;
 }
 
-export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
-  const first = settles(rigs);
+export function leaseOffers(rigs: unknown, termEnded = false): LeaseOffer[] | null {
+  const first = termEnded ? null : settles(rigs);
   return (
     listOf(asRow(rigs)["lease_offers"])?.map((row) => {
       const [fee, deposit, days] = [row["fee_minor"], row["deposit_minor"], row["term_ic_days"]].map(numberIn);
@@ -625,7 +644,7 @@ export function leaseOffers(rigs: unknown): LeaseOffer[] | null {
         // Nobody pays what they were not told (Q-53-7).
         lease:
           !gate.disabled && (!told || first === null)
-            ? offAct("Lease", told ? UNSETTLED : "The server did not say how much it is.")
+            ? offAct("Lease", !told ? "The server did not say how much it is." : termEnded ? TERM_ENDED : UNSETTLED)
             : actOf("Lease", gate, buildTvLeaseCommand(typeof word === "string" ? word : null)),
         names: told && first !== null ? `takes ${formatMinorCredits(fee + deposit)}: ${price}.${first}` : "",
       };
