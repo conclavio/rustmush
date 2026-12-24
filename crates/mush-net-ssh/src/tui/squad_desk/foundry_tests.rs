@@ -105,6 +105,7 @@ fn a_pair_is_collected_by_its_owner_and_each_half_has_the_one_act_of_where_it_is
     }
     // One that stands installed has none.
     go_to(&mut server, "Your half #899: installed");
+    hides(&mut server, &["Load your half", "No usable titled"]);
     server.press(b"\r\r");
     assert_eq!(server.commands, [""; 0]);
 
