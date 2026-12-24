@@ -329,6 +329,19 @@ describe("panel.changed", () => {
     expect(server.asked).toHaveLength(1);
   });
 
+  it("asks for a section that the client goes by from the first hint that names it", () => {
+    feeds().watch("port.operations", "rigs");
+    server.change("port.operations/license");
+    vi.advanceTimersByTime(ANSWERED_MS);
+    expect(server.asked).toEqual([]);
+    for (const _ of [1, 2]) {
+      server.change("port.operations/rigs");
+      vi.advanceTimersByTime(ANSWERED_MS);
+    }
+    const rigs = { feed: "port.operations", params: { sections: ["rigs"] } };
+    expect(server.asked).toEqual([rigs, rigs]);
+  });
+
   it("does not ask again on the hint for a change that the answer already had", () => {
     server.numbersInHeader = true;
     server.change();
@@ -572,6 +585,9 @@ describe("a desk that has moved", () => {
     ["coop", [], [exchange, finance(["credit"])], []],
     ["sim", [], [{ feed: "port.trade", params: { sections: ["simulator", "simulator_history"] } }], []],
     ["sim", ["Refresh"], [{ feed: "port.trade", params: { sections: ["simulator_history"] } }], []],
+    ["squad", [], [{ feed: "party", params: { sections: ["parties", "invitations"] } }], []],
+    ["squad", [/^Billets/], [{ feed: "port.operations", params: { sections: ["stations"] } }], []],
+    ["squad", [/^Field/], [{ feed: "port.operations", params: { sections: ["active_fields", "open_fields", "rigs"] } }], []],
     ["squad", [/^Customs/], [network("law_receipts")], []],
     ["squad", [/^Captain's/], [{ feed: "port.operations", params: { sections: ["notes"] } }], []],
     ["trade", ["Works & Yard", "Contacts"], [{ feed: "tactics.contacts", params: {} }, envelopes], []],

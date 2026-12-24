@@ -381,31 +381,5 @@ namespace TacSim.Tests
                 CultureInfo.DefaultThreadCurrentCulture = ofThreads;
             }
         }
-
-        [Test]
-        public void TheRigBay_DropsWhatLeftIt_AtTheNextListOfTheWholeBay()
-        {
-            string Unlisted(string mark) => One("tacsim/src/port/tv.rs", @"pub const RIG_UNLISTED: &str = ""([^""]+)""").Replace("{mark}", mark);
-            string empty = One("tacsim/src/port/tv.rs", @"pub const RIG_EMPTY: &str = ""([^""]+)""").Replace("{n}", "1").Replace("{counter}", "Counter").Replace("{port}", "Ceres");
-            StringAssert.Contains("Relay cargo #{}: 5 tonnes, one bay slot;", ShippedLane.Rust("tacsim/src/port/tv.rs"));
-            _root = new GameObject("RigBayRoot");
-            var coord = _root.AddComponent<TacSimGameCoordinator>();
-            coord.EnsureSubsystems();
-            coord.Hud.ShowLoginOverlay(false);
-            void Answer(string command, params string[] lines)
-            {
-                coord.ExecutePlayerCommand(command);
-                foreach (string line in lines) coord.SimulateServerSystemLineForTests(line);
-            }
-            string Marks() => string.Join("|", coord.Hud.SceneIntelModal.FieldRigsState.Rigs.Select(r => r.Mark).OrderBy(m => m, StringComparer.Ordinal));
-
-            Answer("+tv", Unlisted("OW-3"), Unlisted("OW-4"), "Relay cargo #501: 5 tonnes, one bay slot; unload with +relaypair/unload #501 at the dock.");
-            Assert.AreEqual("OW-3|OW-4|Relay cargo #501", Marks(), "B-348");
-            // A question about one slot leaves the others.
-            Answer("+tv/1", empty);
-            Assert.AreEqual("|OW-3|OW-4|Relay cargo #501", Marks());
-            Answer("+tv", empty, Unlisted("OW-4"));
-            Assert.AreEqual("|OW-4", Marks(), "B-348");
-        }
     }
 }

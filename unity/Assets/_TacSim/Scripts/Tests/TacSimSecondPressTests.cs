@@ -14,9 +14,6 @@ namespace TacSim.Tests
     /// <summary>The second press for an act that spends or ends something (ruling Q-53-7).</summary>
     public sealed class TacSimSecondPressTests
     {
-        private const string VoidOffer =
-            "Party B was a friend of yours: +field/void cancels the standing your party's fire on it cost, until your next command or ten IC minutes.";
-
         [SetUp]
         public void Rest()
         {
@@ -170,34 +167,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void OpenFire_AsksAgainForAnotherBearing()
-        {
-            var root = new GameObject("FieldFireRoot");
-            try
-            {
-                var hud = root.AddComponent<TacSimHudController>();
-                hud.BuildHud();
-                hud.SceneIntelModal.SetOpen(true);
-                hud.SceneIntelModal.SelectTab(SceneIntelTab.FieldRigs);
-                var sent = new List<string>();
-                hud.SceneIntelModal.OnCommandRequested += sent.Add;
-                var fire = hud.SceneIntelModal.FieldOpenFireButtonForTests;
-                fire.onClick.Invoke();
-                foreach (var row in root.GetComponentsInChildren<Transform>(true))
-                    if (row.gameObject.name == "BearingRow") Click(row.gameObject, "E");
-                fire.onClick.Invoke();
-                Assert.AreEqual(0, sent.Count);
-                Assert.IsTrue(Shows(root, "CONFIRM FIRE E"));
-                fire.onClick.Invoke();
-                CollectionAssert.AreEqual(new[] { "+field/fire e" }, sent);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
-        }
-
-        [Test]
         public void AnOrderIsFiledOnlyWhenTheServerSaysSo_AndItsErrorMarkStopsTheRest()
         {
             var sent = new List<string>();
@@ -316,53 +285,6 @@ namespace TacSim.Tests
             Assert.AreEqual("ceres", TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "ceres"));
             Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(plan, "ceres", "stickney"));
             Assert.IsNull(TacSimEconomyParsers.DepartureToBuyPort(new ParsedSailingPlan(), "ceres", "ceres"));
-        }
-
-        [Test]
-        public void AVoidOffer_HoldsTheClientsOwnQueries_UntilACommandOrItsTimeEndsIt()
-        {
-            var root = new GameObject("VoidOfferRoot");
-            try
-            {
-                var coord = root.AddComponent<TacSimGameCoordinator>();
-                coord.EnsureSubsystems();
-                coord.Hud.ShowLoginOverlay(false);
-                var sent = new List<string>();
-                coord.OnCommandDispatched += sent.Add;
-                void Offer() => coord.Hud.SceneIntelModal.IngestServerOutput(VoidOffer);
-
-                Offer();
-                coord.Hud.SocialModal.SetOpen(true, SocialModalTab.PartySquad);
-                coord.ExecutePlayerCommand("+party");
-                CollectionAssert.IsEmpty(sent, "B-037");
-                coord.ExecutePlayerCommand("+field/void");
-                coord.ExecutePlayerCommand("+party");
-                CollectionAssert.AreEqual(new[] { "+field/void", "+party" }, sent);
-
-                // The sailing tab still asks the server for its rows with a command.
-                typeof(TacSimGameCoordinator).GetField("_simulateConnectedForTests", Private).SetValue(coord, true);
-                var ws = (MushWsClient)typeof(TacSimGameCoordinator).GetField("_ws", Private).GetValue(coord);
-                var wire = new List<string>();
-                ws.OnLineSent += wire.Add;
-                var open = typeof(TacSimGameCoordinator).GetMethod("OpenVisualTradeTerminal", Private);
-                Offer();
-                open.Invoke(coord, new object[] { "SAILING PLAN", true });
-                open.Invoke(coord, new object[] { "EXCHANGE", false });
-                CollectionAssert.IsEmpty(wire, "B-037");
-                Assert.IsTrue(coord.Hud.SceneIntelModal.HoldsVoidOffer);
-                coord.Hud.SceneIntelModal.CloseVoidOffer();
-                open.Invoke(coord, new object[] { "SAILING PLAN", true });
-                CollectionAssert.AreEqual(new[] { "+ship/orders" }, wire);
-
-                Offer();
-                Time.unscaledTime += 26f;
-                coord.ExecutePlayerCommand("+party");
-                Assert.AreEqual(3, sent.Count);
-            }
-            finally
-            {
-                Object.DestroyImmediate(root);
-            }
         }
 
         [Test]

@@ -32,6 +32,8 @@ const DESK_WIDTH: u16 = 116;
 const DESK_HEIGHT: u16 = 40;
 /// The most rows of the game's last answers below the details of a row.
 const ANSWER_ROWS: usize = 4;
+/// Stands in place of an act that went out, until its list has been read again.
+const SENT: &str = "Sent, waiting for the game.";
 /// How far Page Up and Page Down go.
 const PAGE: usize = 5;
 /// In the title of the pane that they scroll.
@@ -43,6 +45,8 @@ pub struct DeskFeeds<'a> {
     pub port: &'a PortFeedStore,
     /// For `scenes` and `intel`, which are no port feeds.
     pub panels: &'a PanelStore,
+    /// The void that is on offer now, which the player's next command ends.
+    pub void_offer: Option<&'a Value>,
     /// The time, in Unix seconds.
     pub now: i64,
 }
@@ -169,6 +173,8 @@ pub struct DeskState<T> {
     ran_out: Option<i64>,
     /// The command that a second Enter sends, and what it does.
     armed: Option<(String, String)>,
+    /// An act of a row went out, and its list may not have been read again since.
+    sent: bool,
     /// The row that Enter has opened.
     opened: Option<String>,
     detail_scroll: usize,
@@ -203,6 +209,23 @@ impl<T: DeskTab> DeskState<T> {
         } else {
             Vec::new()
         }
+    }
+
+    /// **An act goes out once**: whether the lists of the tab have yet to be read after the last one. When that
+    /// read fails nobody waits for it any more.
+    fn waits(&self, feeds: DeskFeeds<'_>) -> bool {
+        let unread = |of: &PortSections| {
+            let views = of
+                .sections
+                .iter()
+                .map(|s| feeds.port.view(of.feed, s, &of.params));
+            views.into_iter().any(|view| match view {
+                SectionView::Data(section) => section.old && section.trouble.is_none(),
+                SectionView::Loading => true,
+                SectionView::Failed(_) | SectionView::NotHere => false,
+            })
+        };
+        self.sent && self.shown().iter().any(unread)
     }
 
     /// The sections to ask for again because the time of a row has passed. Each such time asks once,
@@ -306,6 +329,7 @@ impl<T: DeskTab> DeskState<T> {
     pub fn handle_key(&mut self, key: Key, feeds: DeskFeeds<'_>) -> DeskOutcome {
         // Every key but a second Enter disarms.
         let armed = self.armed.take();
+        self.sent = self.waits(feeds);
         match key {
             Key::Esc | Key::Char('q') => {
                 self.close();
@@ -387,7 +411,7 @@ impl<T: DeskTab> DeskState<T> {
                 self.detail_scroll = self.detail_scroll.saturating_sub(PAGE);
             }
             (Key::PgDn, Some(DeskLine::Row(row))) => {
-                let end = self.detail(row).len().saturating_sub(1);
+                let end = self.detail(row, false).len().saturating_sub(1);
                 self.detail_scroll = (self.detail_scroll + PAGE).min(end);
             }
             (Key::PgUp, _) => {
@@ -414,7 +438,7 @@ impl<T: DeskTab> DeskState<T> {
                     gate: Gate::Open,
                     act,
                     command,
-                } => (command.clone(), act.clone()),
+                } if !self.sent => (command.clone(), act.clone()),
                 RowAct::Fill {
                     gate: Gate::Open,
                     line,
@@ -434,8 +458,8 @@ impl<T: DeskTab> DeskState<T> {
         let press = (command, does);
         if armed.as_ref() == Some(&press) {
             out.commands.push(press.0);
-            // No section of these desks tells by itself yet that it has changed.
             out.refresh = self.shown();
+            self.sent = matches!(line, DeskLine::Row(_));
             out.panels = self.tab.panels();
         } else {
             // Without its `go` such a command states the price and does nothing: the player reads that
@@ -459,9 +483,14 @@ impl<T: DeskTab> DeskState<T> {
         }
     }
 
-    /// The details of a row, with what Enter does on it first.
-    fn detail(&self, row: &FeedRow<'_>) -> Vec<Line<'static>> {
+    /// The details of a row, with what Enter does on it first. While the desk `waits` it does nothing.
+    fn detail(&self, row: &FeedRow<'_>, waits: bool) -> Vec<Line<'static>> {
         let enter = match &row.act {
+            RowAct::Send {
+                gate: Gate::Open,
+                act,
+                ..
+            } if waits => Gate::Shut(SENT.to_owned()).line("Enter", act),
             RowAct::Open { id, what } if self.opened.as_ref() != Some(id) => {
                 Gate::Open.line("Enter", what)
             }
@@ -562,7 +591,7 @@ impl<T: DeskTab> DeskState<T> {
                 let answers = Constraint::Length(1 + answers.unwrap_or(1));
                 let [detail, answers] =
                     Layout::vertical([Constraint::Min(3), answers]).areas(below);
-                let lines = self.detail(row);
+                let lines = self.detail(row, self.waits(feeds));
                 let long = lines.len() >= usize::from(detail.height);
                 let scroll = if long { SCROLL } else { "" };
                 let block = pane(format!(" {}{scroll} ", row.title));
@@ -725,6 +754,8 @@ pub(super) fn wrapped(line: &Line<'static>, width: usize) -> Vec<Line<'static>> 
 pub const UNKNOWN: &str = "unknown";
 /// The same for a list.
 pub const UNKNOWN_LIST: &str = "What is in this list is unknown.";
+/// Stands under a list of which the server could not read every record.
+const UNREADABLE: &str = "A record cannot be read, so there can be more.";
 
 /// A field in one line of text: [`UNKNOWN`] when it is not there, and "none" when the server sent `null`.
 pub fn word(row: &Value, key: &str) -> String {
@@ -813,12 +844,25 @@ pub fn list_rows<'a>(
     empty: &str,
     row: impl Fn(&'a Value) -> Option<FeedRow<'a>>,
 ) -> Vec<DeskLine<'a>> {
+    grouped_rows(list, empty, |of| {
+        row(of).map(DeskLine::Row).into_iter().collect()
+    })
+}
+
+/// The same for a list whose rows each take several lines: what the row says, and a line for each act on it.
+pub fn grouped_rows<'a>(
+    list: &'a Value,
+    empty: &str,
+    group: impl Fn(&'a Value) -> Vec<DeskLine<'a>>,
+) -> Vec<DeskLine<'a>> {
     if !list["rows"].is_array() {
         return vec![DeskLine::Note(note(UNKNOWN_LIST))];
     }
-    let rows = rows_of(list).filter_map(row).map(DeskLine::Row);
-    let mut lines: Vec<DeskLine<'a>> = rows.collect();
-    if lines.is_empty() {
+    let mut lines: Vec<DeskLine<'a>> = rows_of(list).flat_map(group).collect();
+    if list["record_unreadable"] == true {
+        // Nobody can tell whose it is.
+        lines.push(DeskLine::Note(note(UNREADABLE)));
+    } else if lines.is_empty() {
         lines.push(DeskLine::Note(note(empty)));
     }
     lines.extend(cut_note(list).map(DeskLine::Note));
