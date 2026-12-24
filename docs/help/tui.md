@@ -181,7 +181,8 @@ as you left it (`help cockpit`, "The picture").
 ## The desks
 
 F12 opens the World Affairs desk, Ctrl-B the Squad desk, and `e` on the Trade
-tab of the port drawer the Exchange desk. Each has tabs. A tab lists first what
+tab of the port drawer the Exchange desk. The rows of the drawer's Jobs tab
+open the Jobs desk. Each has tabs. A tab lists first what
 the game has for you on its subject, then rows that send a command or put one
 in the box. Below the list are the details of the row under the cursor, and
 below those the game's last answers.
@@ -276,12 +277,31 @@ run out. `r` asks for what the works take now, and for the register:
 `+market/history`, `+market/depth`, `+market/mine`, `+market/orders`, `+debts`
 and `+credit` print the same in the scrollback (`help exchange`).
 
+The Jobs desk has the work of the port and the people who do it. It asks for each
+tab by itself. `r` asks for the board and for the people for hire again:
+
+- **Job Board**: the open jobs here, those you can take first. Enter takes one,
+  for the pay and the bond in the row. An escort has a row for each ship and rig
+  of yours that can guard her. Enter on a traveler asks what they pay, and on a
+  player who offers to work it puts a page to them in the box. The last rows
+  show one kind of job alone. `+market/jobs market=<port>` prints the board of
+  another port (`help exchange`).
+- **Your Work**: the jobs you posted or took, how far each is, and how long is
+  left. Enter delivers a haul at its port, takes back a job that nobody has
+  taken, or gives up a survey.
+- **Crew**: who is for hire in the room, for what wage, and whom you have hired,
+  with where they are and what you owe them (`help detachments`).
+- **Passengers**: the passages you agreed on and whether each fare is held
+  (`help passengers`).
+- **Salvage**: the claims on salvaged hulls that you have a part in, and the
+  restored hulls for sale (`help field`).
+
 Paying, withdrawing, taking a price, acknowledging, reporting, deleting and all
-that a row of the Squad desk or of the last three tabs here sends take a second Enter:
-the first one says what the second will do. Let go of the key between them: on a
-row of a list, a second one within a second of the first is taken for the same
-key, still held down. It goes out once: the row waits until the game has told
-the list again. Where you cannot do it, the reason stands in its place. What
+that a row of the Squad desk, of the Jobs desk or of the last three tabs of the
+Exchange desk sends take a second Enter: the first one says what the second will
+do. Let go of the key between them: on a row of a list, a second one within a
+second of the first is taken for the same key, still held down. It goes out once:
+the row waits until the game has told the list again. Where you cannot do it, the reason stands in its place. What
 other people wrote in an order, a ticket or a note is only shown, whatever it
 looks like. "unknown" means that the game did not say, not that there is none.
 

@@ -19,45 +19,36 @@
 
 # The units whose desks have moved. A unit adds its name in the pull request that deletes its
 # readers, and from then on no line may name it.
-landed = ["CL.30", "CL.31", "CL.35", "CL.36", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
+landed = ["CL.30", "CL.31", "CL.35", "CL.36", "CL.37", "CL.40a", "CL.40b", "CL.52", "CL.55b"]
 
 # ---- The web ------------------------------------------------------------------------------------
 
 [readers."web/src/lib/tacsim/economy.ts"]
 accountStanding = { functions = ["parseWavePpLicenseState"], units = ["CL.39"] }
-activeContracts = { functions = ["parseActiveContractsLines"], units = ["CL.37"] }
-activeRoster = { functions = ["parseActiveRosterLines", "parseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["parseAutonomyAndCaptivesLines"], units = ["CL.38b"] }
 campaignForcesOps = { functions = ["parseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["parseCoopStatementLines"], units = ["CL.39"] }
 fleetCustody = { functions = ["parseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
 inventoryLots = { functions = ["parseInventoryLotsLines"], units = ["CL.39"] }
-jobBoard = { functions = ["parseJobBoardLines"], units = ["CL.37"] }
 pilotCondition = { functions = ["parsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["parseSailingPlanLines"], units = ["CL.33"] }
-salvageDesk = { functions = ["parseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["parseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["parseTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["parseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
-"an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.37", "CL.39"] }
+"an amount in the words of a reply" = { functions = ["creditsTextMinor"], units = ["CL.39"] }
 "whether a Dray can be refitted, until `hulls` says so" = { functions = ["evaluateCoopDrydockReadiness"], units = ["CL.35b"] }
-"a job's rank, its load, and the hull in its command" = { functions = ["evaluateAndRankJobBoardCards", "buildJobAndTradeStackPlan", "resolveJobCommandWithHull"], units = ["CL.37"] }
 
 [readers."web/src/lib/tacsim/economyLines.ts"]
 accountStanding = { functions = ["foldAccountStandingLines", "parseAccountStandingLines"], units = ["CL.39"] }
-activeContracts = { functions = ["foldActiveContractsLines"], units = ["CL.37"] }
-activeRoster = { functions = ["foldActiveRosterLines"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["foldAutonomyAndCaptivesLines"], units = ["CL.38b"] }
 campaignForcesOps = { functions = ["foldCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["foldCoopStatementLines"], units = ["CL.39"] }
 fleetCustody = { functions = ["foldFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
 inventoryLots = { functions = ["foldInventoryLotsLines"], units = ["CL.39"] }
-jobBoard = { functions = ["foldJobBoardLines"], units = ["CL.37"] }
 journeyWorkshop = { functions = ["foldJourneyLines", "parseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["foldMiningClaimsLines", "parseMiningClaimsLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["foldPilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["foldSailingOrderLines"], units = ["CL.33"] }
-salvageDesk = { functions = ["foldSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["foldStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["foldTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["foldWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
@@ -110,10 +101,6 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 [hidden."web/src/lib/tacsim/chatOffers.ts"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.36b" = ["+ship/mind"]
-"CL.37" = [
-  "+escort", "+haul", "+market/jobs", "+passage", "+salvage", "+salvage/forsale", "+salvage/inspect",
-  "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
-]
 "CL.38a" = ["@station/show", "+stations"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1/permissions", "+tv/2/permissions", "+tv/3/permissions",
@@ -139,31 +126,25 @@ orbitalAssay = { functions = ["foldOrbitalMiningAssayLine"], units = ["CL.8"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyParsers.cs"]
 accountStanding = { functions = ["ParseAccountStandingLines", "ParseWavePpLicenseState"], units = ["CL.39"] }
-activeContracts = { functions = ["ParseActiveContractsLines"], units = ["CL.37"] }
-activeRoster = { functions = ["ParseActiveCrewAndPassages", "ParseDailyCrewWageMinor"], units = ["CL.37"] }
 autonomyAndCaptives = { functions = ["ParseAutonomyAndCaptivesLines", "TryReadRigPosture"], units = ["CL.38b"] }
 campaignForcesOps = { functions = ["ParseCampaignForcesAndOpsLines"], units = ["CL.55a"] }
 coopStatement = { functions = ["ParseCoopStatementLines"], units = ["CL.39"] }
 fleetCustody = { functions = ["ParseFleetCustodyLines"], units = ["CL.54a", "CL.54b"] }
 inventoryLots = { functions = ["ParseInventoryLotsLines"], units = ["CL.39"] }
-jobBoard = { functions = ["ParseJobBoardLines"], units = ["CL.37"] }
 journeyWorkshop = { functions = ["ParseJourneyLines"], units = ["CL.53"] }
 miningClaims = { functions = ["ParseClaimsAndRegistryLines"], units = ["CL.38b"] }
 pilotCondition = { functions = ["ParsePilotConditionLines"], units = ["CL.38b"] }
 sailingOrders = { functions = ["ParseSailingPlanLines"], units = ["CL.33"] }
-salvageDesk = { functions = ["ParseSalvageDeskLines"], units = ["CL.37"] }
 stations = { functions = ["ParseStationLines"], units = ["CL.38a"] }
 treasuryDesk = { functions = ["ParseTreasuryGovernanceLines"], units = ["CL.39"] }
 wreckAndLedger = { functions = ["ParseWreckAndLedgerLines"], units = ["CL.36b", "CL.54a"] }
 "a row of the job board is no offer" = { functions = ["IsJobListingLine", "IsUnofferedJobLine"], units = ["CL.10"] }
 "the pace of a batch" = { functions = ["ObserveServerLine", "NotifyReceipt", "IsServerRefusalLine"], units = ["CL.41"] }
-"an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.37", "CL.39"] }
+"an amount in the words of a reply" = { functions = ["CreditsTextMinor"], units = ["CL.39"] }
 "whether a Dray can be refitted, until `hulls` says so" = { functions = ["EvaluateCoopDrydockReadiness"], units = ["CL.35b"] }
-"a job's rank, its load, and the hull in its command" = { functions = ["EvaluateAndRankJobCards", "BuildJobAndTradeStackPlan", "ResolveJobCommandWithHull"], units = ["CL.37"] }
 "the words of the quarry's frames" = { functions = ["ClassifySoundingYieldGrade"], units = ["CL.38b"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimEconomyPanels.cs"]
-"a survey's id in any line of the Jobs tab" = { functions = ["IngestTabEchoLines"], units = ["CL.37"] }
 "the way in to the trade tabs" = { functions = ["IngestEchoLines", "IngestTabEchoLines"], units = ["CL.41"] }
 
 [readers."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimWorldAffairsParser.cs"]
@@ -233,10 +214,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 [hidden."unity/Assets/_TacSim/Scripts/Runtime/UI/TacSimUiCommandSanitizer.cs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
 "CL.36b" = ["+ship/mind"]
-"CL.37" = [
-  "+escort", "+haul", "+market/jobs", "+passage", "+salvage", "+salvage/forsale", "+salvage/inspect",
-  "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
-]
 "CL.38a" = ["@station/show", "+stations"]
 "CL.38b" = [
   "+ship/captives", "+ship/posture", "+tv/1", "+tv/1/permissions", "+tv/2", "+tv/2/permissions", "+tv/3",
@@ -277,9 +254,6 @@ miningClaims = { functions = ["IngestServerLineScoped"], tests = 19, units = ["C
 
 [hidden."crates/mush-net-ssh/src/tui/chat_offers.rs"]
 "CL.33" = ["+ship/hold", "+ship/orders"]
-"CL.37" = [
-  "+escort", "+haul", "+market/jobs", "+passage", "+salvage/jobs", "+sortie/contract", "+sortie/crew", "+survey",
-]
 "CL.38b" = ["+claim/list", "+registry", "+sortie/condition"]
 "CL.39" = ["+coop/statement", "+license"]
 "CL.41" = ["+avatar"]

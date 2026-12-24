@@ -185,13 +185,13 @@ client reads its text any more.
 | 21 | Ore deposits and the extraction license | `E:9120` | `U:8015` | — | nothing | deleted | CL.30 |
 | 22 | Vendor list. The sale of one object to a vendor is row 79 | `E:3855` | `U:660` | — | nothing | deleted | CL.30 |
 | | **Jobs and crew** | | | | | | |
-| 23 | Job board, with its ranking and load sums | `E:1264`, `:1706`, `:17164` | `U:689`, `:1024`, `:14818` | raw | `port.jobs` `board` | feed | CL.37 |
-| 24 | My hauls, escorts, surveys and retrievals | `E:3356` | `U:2864` | raw | `port.jobs` `work` | feed | CL.37 |
-| 25 | Crew for hire | `E:1188` | `U:531` | raw | `port.jobs` `crew_for_hire` | feed | CL.37 |
-| 26 | My crew and payroll | `E:3175`, `:18136` | `U:1996` | raw | `port.jobs` `crew` | feed | CL.37 |
-| 27 | Passengers | `E:3133` | `U:600` | — | `port.fleet` `passengers` | fields | CL.37 |
-| 28 | Salvage claims | `E:7224` | `U:6235` | — | `port.operations` `salvage` | fields | CL.37 |
-| 29 | Restored hulls for sale | `E:7161` | `U:6235` | — | `port.operations` `used_hulls` | section | CL.37 |
+| 23 | Job board, with its ranking and load sums | — | — | — | `port.jobs` `board` | feed | CL.37, built |
+| 24 | My hauls, escorts, surveys and retrievals | — | — | — | `port.jobs` `work` | feed | CL.37, built |
+| 25 | Crew for hire | — | — | — | `port.jobs` `crew_for_hire` | feed | CL.37, built |
+| 26 | My crew and payroll | — | — | — | `port.jobs` `crew` | feed | CL.37, built |
+| 27 | Passengers | — | — | — | `port.fleet` `passengers` | fields | CL.37, built |
+| 28 | Salvage claims | — | — | — | `port.operations` `salvage` | fields | CL.37, built |
+| 29 | Restored hulls for sale | — | — | — | `port.operations` `used_hulls` | section | CL.37, built |
 | 30 | Sorties, two desks that read the same lines | `E:5918`, `:11534` | `U:4659`, `:10048` | — | nothing yet | deleted | CL.30 |
 | | **Party and field** | | | | | | |
 | 31 | Party | — | — | — | `party` | feed | CL.38a, built |
@@ -1695,6 +1695,41 @@ and not `port.fleet`. A guest, a passenger and a captive get no row in `hulls` (
 | Tests | the job cases in `economy.test.ts` and `chatOffers.test.ts`; `TacSimWaveOYCargoMixAndContractStackingTests`, `TacSimWavePBCrewPayrollAndCoreUpgradeTests`, `TacSimWaveOZSalvageDealTests` |
 | Done when | **My Crew lists a hired person, for the first time**; a player who offers to crew shows on the board; a shipper sees no Deliver button |
 
+**Built, with these differences (CL.37).** Each of these holds on all three clients where none is named:
+- **The three make the same rows with the same words,** and `jobs_desk_words.json` beside the web's fixtures holds them to
+  it. The rules are in `jobsDesk.ts`, `TacSimJobsDesk.cs` and `exchange_desk/jobs.rs`. Those for a press are of the bay
+  (§5.8).
+- **Taking a job names what it pays and what bond the player leaves.** A job whose pay or bond was not sent cannot be
+  taken. Taking, hiring, discharging, withdrawing, buying and a claim take a second press. Asking a traveler for their fare,
+  inviting somebody aboard and handing goods over take one, except in the terminal.
+- **An escort has a row for each ship and rig that can guard her,** with its own gate. The clients put the player's own
+  ship into the command before, whether it would do or not.
+- **Whether a job fits is the server's word.** `can_take` counts the hold, the bond and the account. The sums that the web
+  and Unity made of a job's sentence are gone, with the tables of goods that they looked it up in. Takeable Only goes by
+  the gate.
+- **The jobs that end at the port on the Sailing tab come first,** because the server does not know that port. The terminal
+  has no planner (Q-53-26), so it keeps the server's order.
+- **Deliver shows for whoever took the haul, and Withdraw for whoever posted it.** An officer who did not fly it sees
+  why they cannot deliver. A person who offers to work has no gate, and the press writes the first words of a page.
+- **The terminal has a desk of its own, Jobs,** with five tabs, and not more tabs of the Exchange desk, whose title line
+  is full. The rows of the drawer's Jobs tab open it, the first five on the board with one kind of job. The rows for the
+  player's jobs, the passengers and the salvage are new. The board of another port is typed there.
+- **The table of the four surveys is gone,** with the picker, and so are the boxes for a job's number. In Unity one is left
+  for the haul that an escort is posted for. `ESCORT_FIELD_SITES` stays: since CL.6 it is made from the server's own figures,
+  and the form that posts an escort needs it.
+- **Two advisor cards are gone** on the web and in Unity, because they only said the desks again: the contract portfolio and
+  the salvage deals. The second also compared a restored hull with the materials of a new one, and found the recipe by words
+  in her name. The cards for the cargo mix and for the payroll read the feeds. The first plans with jobs that the player can
+  take now, and with no pay that is still to be agreed. The second says so when what the crew costs was not read.
+- A card that sent `+passage`, `+salvage`, `+sortie/crew` or `+survey` opens the tab in its place.
+- A contest on a ground of the player's choice, the black box and the hand-over of evidence have no gate in the feed. They
+  stay on the web and in Unity as a form, and the server says what they do. In the terminal they are typed.
+- `known_salvage`, what the player surveyed, is on no client yet, as before.
+- What the player can take hangs on their hold and on where they are, and the board has no hint. So the clients ask again
+  after the player's own trades and in another room, and there is a Refresh button.
+- The `+sortie/crew`, `+haul` and `+salvage` commands are hidden no more, and neither are the others of this unit. Who
+  types one reads the answer in the log. The offer chips of a hire, a survey and a passage stay for CL.10.
+
 ### 5.11 CL.38 — party and field
 
 | | a. The Squad window | b. In the trade window and at the quarry |
@@ -2261,7 +2296,7 @@ CL.52 to CL.62,** and its own test still closes it: opening a moved tab sends no
 | **CL.35b** | The refit of a Dray from `refit[]` (§5.8) | the trade files | `refit[]` in `port.fleet` `hulls` (§3.5), CL.35 |
 | **CL.36** | Works, core shop, minds, the end-user register (§5.9): **built**, before CL.32 to CL.34, but for part b | the trade files; the register in the World files; the Market screen and the Mind Workshop on the web, the mind terminal in Unity | CL.23, CL.35 |
 | **CL.36b** | The ship's berth for a mind (§5.9) | the trade files; the mind terminal in Unity | CL.25, CL.36 |
-| **CL.37** | Jobs and crew (§5.10) | the trade files | CL.24, CL.25, CL.26c, CL.36 |
+| **CL.37** | Jobs and crew (§5.10): **built**, before CL.32 to CL.34, CL.36b and CL.53 | the trade files | CL.24, CL.25, CL.26c, CL.36 |
 | **CL.38** | Party and field, in two parts (§5.11) | a: the World and Squad files. b: the trade files; the quarry | a: CL.20, CL.26a, CL.26d, CL.27. b: CL.25, CL.26a, CL.26b, CL.37 |
 | **CL.39** | Co-op and treasury (§5.12) | the trade files; the readers of the license in §5.1 | CL.26b, CL.28, CL.38b |
 | **CL.40a** | World and Squad windows: factions, territory, relay board, orders, tickets, fines, scene, intel, contacts (§5.13): **built** | the World and Squad files | CL.20, CL.29 |
