@@ -4798,12 +4798,24 @@ fn sfr4_free_flight_decouples_debits_live_propellant_warns_return_reserve_and_re
 /// `act` changes the voyage of the ship that `who` sails, and their client is told to ask for her row
 /// again (doc 53, unit CL.19b).
 fn told_of_her_voyage<T>(rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig) -> T) -> T {
-    let number =
-        |rig: &Rig| mush_core::panel_changes::revision(rig.tw.world(), who, "port.fleet/hulls");
+    told_in("port.fleet/hulls", rig, who, act)
+}
+
+/// `act` changes what `who` reads in `section`, and they are told.
+fn told_in<T>(section: &str, rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig) -> T) -> T {
+    let number = |rig: &Rig| mush_core::panel_changes::revision(rig.tw.world(), who, section);
     let before = number(rig);
     let done = act(rig);
-    assert!(number(rig) > before, "nobody told #{} of it", who.0);
+    assert!(number(rig) > before, "nobody told #{} of {section}", who.0);
     done
+}
+
+/// `act` loses the ship of `who`, and they are told of her voyage and that her hold is that of a lost
+/// ship (CL.48a).
+fn told_that_she_is_lost(rig: &mut Rig, who: ObjId, act: impl FnOnce(&mut Rig)) {
+    told_of_her_voyage(rig, who, |rig| {
+        told_in("port.finance/vaults", rig, who, act)
+    });
 }
 
 /// The stories of doc 53 units CL.8a and CL.8b.
@@ -6705,7 +6717,7 @@ fn sfr9_authority_closeout_gates_docking_removes_cluster_teleport_stops_1s_burn_
         &mut rig3,
         pending3.plan.depart_ic + i64::from(pending3.plan.legs[0].secs),
     );
-    told_of_her_voyage(&mut rig3, pilot3, |rig3| {
+    told_that_she_is_lost(&mut rig3, pilot3, |rig3| {
         for _ in 0..120 {
             let next_real = rig3.tw.world().now() + 1;
             rig3.tw.set_now(next_real);
@@ -9674,7 +9686,7 @@ fn sfr18_multi_carrier_bubble_per_carrier_party_inspection_escort_disabled_settl
     // Step the bubble until the Raider disables the escort (`*Escort Hawk*`) into `SpaceBubbleBook::derelicts`
     // (`JourneyState::Failed`) and the Corvette disables the Raider so `*Salt Moth*` resumes (`Cruising`):
     let mut escort_frame = None;
-    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
+    told_that_she_is_lost(&mut rig, pilot_escort, |rig| {
         for _ in 0..60 {
             let next_r = rig.tw.world().now() + 1;
             rig.tw.set_now(next_r);
@@ -15882,7 +15894,7 @@ fn mw9_an_escort_that_heaves_to_is_stood_down_alone_though_she_fired_and_the_run
 
     // The escort takes up her passage; the runner is still in the bubble.
     let mut resumed = false;
-    told_of_her_voyage(&mut rig, pilot_escort, |rig| {
+    told_that_she_is_lost(&mut rig, pilot_escort, |rig| {
         for _ in 0..5 {
             let (_, submitted) = one_second(rig, pilot_escort);
             land_quietly(rig, &submitted);

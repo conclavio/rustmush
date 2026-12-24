@@ -8119,6 +8119,7 @@ fn feed_reads(
                 "accounts",
                 "approvals",
                 "holds",
+                "vaults",
                 "lots",
                 "coop",
                 "coop_offer",

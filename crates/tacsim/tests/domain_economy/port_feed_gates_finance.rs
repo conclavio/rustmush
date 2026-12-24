@@ -22,8 +22,9 @@ use crate::in5_production::mint;
 
 /// Every gate of these sections: where it is, its act, and the command that asks the same. An `{id}`
 /// is the row's, and a `{number}` that of a condition in it. A capture is into the account `{own}` of
-/// the one who asks, and a dispute is agreed to end in a payment. A `{lot}` is the row's.
-pub(crate) const GATES: [(&str, &str, &str); 17] = [
+/// the one who asks, and a dispute is agreed to end in a payment. A `{lot}`, a `{vault}`, an `{object}`
+/// and a lost `{ship}` are the row's, and what is recovered goes `{into}` the first other vault of theirs.
+pub(crate) const GATES: [(&str, &str, &str); 20] = [
     ("my_listings", "withdraw", "+market/withdraw {id}"),
     ("obligations", "pay", "+debts/pay {id}"),
     ("obligations", "advance", "@obligation/advance {id}"),
@@ -42,16 +43,25 @@ pub(crate) const GATES: [(&str, &str, &str); 17] = [
     ("lots", "split", "@inv/split {lot}=1"),
     ("lots", "merge", "@inv/merge {lot},{lot}"),
     ("lots", "dissolve", "@inv/dissolve {lot}"),
+    (
+        "lots",
+        "recover",
+        "@salvage/recover {ship}/{vault}/{lot}={into}",
+    ),
+    ("vaults", "close", "@vault/close {vault}"),
+    (OBJECTS, "withdraw", "@vault/withdraw {object}={vault}"),
 ];
+const OBJECTS: &str = "vaults/objects";
 const CONDITIONS: &str = "contracts/conditions";
 
-const SECTIONS: [&str; 7] = [
+const SECTIONS: [&str; 8] = [
     "my_listings",
     "my_orders",
     "obligations",
     "contracts",
     "approvals",
     "holds",
+    "vaults",
     "lots",
 ];
 /// Those of the exchange and the debts, whose hints the stories of CL.28a read.
@@ -75,6 +85,31 @@ fn only<'a>(frame: &'a Value, section: &str) -> &'a Value {
     row
 }
 
+/// `command` with the words of `row`, which lies in `around`, for one who has the vaults of `shown`.
+fn filled(command: &str, shown: &Value, around: &Value, row: &Value) -> String {
+    let word = |row: &Value, key: &str| match &row[key] {
+        Value::String(word) => word.clone(),
+        other => other.to_string(),
+    };
+    let vault = &around["vault_id"];
+    let vaults = shown["vaults"]["rows"].as_array().into_iter().flatten();
+    let into = vaults.map(|row| &row["vault_id"]).find(|id| *id != vault);
+    [
+        ("{id}", around["id"].to_string()),
+        ("{number}", row["number"].to_string()),
+        ("{lot}", word(row, "lot")),
+        ("{object}", word(row, "object_id")),
+        ("{ship}", word(row, "lost_ship_id")),
+        ("{vault}", vault.to_string()),
+        // Somebody with no other vault names one that is not there.
+        ("{into}", into.map_or_else(|| "0".into(), Value::to_string)),
+    ]
+    .into_iter()
+    .fold(command.to_owned(), |line, (name, value)| {
+        line.replace(name, &value)
+    })
+}
+
 /// What `who` reads of these sections. **Every act that the feed says no to is refused with the text
 /// beside it**, and none of the refusals changes the feed.
 fn agree(rig: &mut Rig, who: ObjId) -> Value {
@@ -83,20 +118,25 @@ fn agree(rig: &mut Rig, who: ObjId) -> Value {
     for (section, act, command) in GATES {
         let mut gates = Vec::new();
         for row in rows(&shown, section.split('/').next().expect("a section")) {
-            let id = &row["id"];
-            if section == CONDITIONS {
-                let conditions = row["conditions"].as_array().expect("the conditions");
-                gates.extend(conditions.iter().map(|condition| (id, condition)));
-            } else {
-                gates.push((id, row));
-            }
+            let inner = match section {
+                CONDITIONS => &row["conditions"],
+                OBJECTS => &row["objects"]["rows"],
+                _ => {
+                    gates.push((row, row));
+                    continue;
+                }
+            };
+            let inner = inner.as_array().expect("the rows in it");
+            gates.extend(inner.iter().map(|inner| (row, inner)));
         }
-        for (id, row) in gates {
+        for (around, row) in gates {
             let blocked = row[format!("{act}_blocked_text")].as_str();
             let Some(can) = row[format!("can_{act}")].as_bool() else {
-                // Nobody attests a fact or a time, and one lot alone is not merged.
+                // Nobody attests a fact or a time, one lot alone is not merged, and only what is
+                // aboard a lost ship is recovered.
                 assert!(
-                    (section == CONDITIONS || act == "merge") && blocked.is_none(),
+                    (section == CONDITIONS || ["merge", "recover"].contains(&act))
+                        && blocked.is_none(),
                     "{section}: {row}"
                 );
                 continue;
@@ -105,11 +145,7 @@ fn agree(rig: &mut Rig, who: ObjId) -> Value {
             let Some(blocked) = blocked else {
                 continue;
             };
-            let command = command
-                .replace("{id}", &id.to_string())
-                .replace("{number}", &row["number"].to_string())
-                .replace("{lot}", row["lot"].as_str().unwrap_or_default())
-                .replace("{own}", &own.to_string());
+            let command = filled(command, &shown, around, row).replace("{own}", &own.to_string());
             let events = rig.tw.run(who, &command);
             let said = rig.tw.seen_by(&events, who).join("\n");
             let blocked = if blocked == "unauthorized" && row["account_id"] == own {
@@ -136,13 +172,10 @@ fn press(rig: &mut Rig, who: ObjId, row: &Value, act: &str) -> String {
     let gate = GATES.into_iter().find(|(_, of, _)| *of == act);
     let (_, _, command) = gate.expect("a gate");
     assert_eq!(row[format!("can_{act}")], true, "{row}");
-    let out = run(
-        &mut rig.tw,
-        who,
-        &command
-            .replace("{id}", &row["id"].to_string())
-            .replace("{lot}", row["lot"].as_str().unwrap_or_default()),
-    );
+    // One place that it can be brought to is as good as another.
+    let into = json!({ "vaults": { "rows": row["recover_into"] } });
+    let line = filled(command, &into, row, row);
+    let out = run(&mut rig.tw, who, &line);
     land(rig);
     out
 }
@@ -1030,7 +1063,8 @@ async fn the_lots_of_a_vault_answer_as_their_commands_do() {
     assert_eq!(behind["lots"]["record_unreadable"], true, "{behind}");
     assert_eq!(behind["lots"]["total"], Value::Null);
     lots = announce_lots(&mut rig, &lots);
-    let of_the_owner = told(&[(owner, "lots")]);
+    // Whether any goods are left there is news of the vault too.
+    let of_the_owner = told(&[(owner, "lots"), (owner, "vaults")]);
     assert_eq!(heard.all(&mut rig), of_the_owner);
     let seen = agree(&mut rig, owner);
     assert_eq!(seen["lots"]["total"], 5, "{seen}");
@@ -1251,4 +1285,259 @@ async fn who_reads_the_lots_of_a_vault_is_who_the_command_lists_them_to() {
         !read.contains(&&word(&LotId(0xe1))),
         "a person's stays theirs"
     );
+}
+
+/// The row of `vault`.
+fn vault_row(frame: &Value, vault: VaultId) -> &Value {
+    let mut rows = rows(frame, "vaults").iter();
+    let row = rows.find(|row| row["vault_id"] == vault.0);
+    row.unwrap_or_else(|| panic!("no vault {}: {frame}", vault.0))
+}
+
+/// A thing on Ceres' exchange that backs a vault of `owner`'s, made by staff.
+fn chest(rig: &mut Rig, owner: ObjId) -> (ObjId, VaultId) {
+    let room = station_room(&rig.tw, "ceres_port", "room.c07_exchange");
+    let thing = mush_core::ObjKind::Thing;
+    let made = rig.tw.world_mut().create(thing, "chest", GOD, Some(room));
+    let made = made.expect("a chest");
+    let line = format!(
+        "@vault/create chest=container:#{} owner=#{}",
+        made.0, owner.0
+    );
+    let out = run(&mut rig.tw, GOD, &line);
+    let backing = mush_economy::CustodyRef::Container(made);
+    let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+    let vault = economy
+        .expect("the economy")
+        .snapshot()
+        .vault_by_backing(&backing);
+    let vault = vault.unwrap_or_else(|| panic!("{out}")).id;
+    (made, vault)
+}
+
+/// **What can be done with a vault, and with the things in it, is what its commands do** (doc 53c §3.19,
+/// part a). A vault that is opened, frozen, handed over or closed is told to who has it and who had it,
+/// and so is a thing that is taken out of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[allow(clippy::too_many_lines)] // one story, in order
+async fn the_vaults_of_a_player_answer_as_their_commands_do() {
+    let mut rig = stocked();
+    let mut heard = Heard::default();
+    let owner = with_account(&mut rig, "Owner", 91);
+    let heir = with_account(&mut rig, "Heir", 92);
+    at_the_exchange(&mut rig, owner);
+    let _ = heard.all(&mut rig);
+    assert_eq!(agree(&mut rig, owner)["vaults"]["total"], 0);
+
+    // ---- (1) A locker, which stays ----
+    let _ = run(&mut rig.tw, owner, "+locker/open");
+    let locker = locker_vault(&rig, owner).expect("a locker");
+    let of = |who| told(&[(who, "vaults"), (who, "lots")]);
+    assert_eq!(heard.all(&mut rig), of(owner));
+    let seen = agree(&mut rig, owner);
+    let row = only(&seen, "vaults");
+    for (key, value) in [
+        ("vault_id", json!(locker.0)),
+        ("vault_name", json!("locker at ceres")),
+        ("kind", json!("locker")),
+        ("hull_id", Value::Null),
+        ("last_seen", Value::Null),
+        ("status", json!("active")),
+        ("has_goods", json!(false)),
+        ("can_close", json!(false)),
+        (
+            "close_blocked_text",
+            json!(tacsim::port::vault_use::CLOSE_LOCKER),
+        ),
+        ("is_personal", json!(true)),
+    ] {
+        assert_eq!(row[key], value, "{key}: {row}");
+    }
+    seed_pool(&mut rig, locker, "metals", 3, LotId(0xa1));
+    let seen = agree(&mut rig, owner);
+    assert_eq!(only(&seen, "vaults")["has_goods"], true, "{seen}");
+
+    // ---- (2) A chest with a thing in it, and somebody who hides there ----
+    let (made, vault) = chest(&mut rig, owner);
+    assert_eq!(heard.all(&mut rig), of(owner));
+    let thing = mush_core::ObjKind::Thing;
+    let world = rig.tw.world_mut();
+    let ring = world.create(thing, "ring", owner, Some(made));
+    let ring = ring.expect("a ring");
+    world.move_to(heir, made).expect("into the chest");
+    let seen = agree(&mut rig, owner);
+    assert_eq!(seen["vaults"]["total"], 2);
+    let row = vault_row(&seen, vault).clone();
+    assert_eq!(
+        (&row["kind"], &row["can_close"]),
+        (&json!("other"), &json!(false))
+    );
+    let [object] = &row["objects"]["rows"].as_array().expect("the things")[..] else {
+        panic!("a person is no thing in a vault: {row}");
+    };
+    assert_eq!(object["object_id"], ring.to_string());
+    assert_eq!(object["object_name"], "ring");
+    at_the_exchange(&mut rig, heir);
+
+    // ---- (3) Frozen by staff: nothing comes out ----
+    let _ = run(&mut rig.tw, GOD, &format!("@vault/freeze {}", vault.0));
+    assert_eq!(heard.all(&mut rig), of(owner));
+    let seen = agree(&mut rig, owner);
+    let frozen = vault_row(&seen, vault);
+    assert_eq!(frozen["status"], "frozen");
+    assert_eq!(frozen["objects"]["rows"][0]["can_withdraw"], false);
+    let _ = run(&mut rig.tw, GOD, &format!("@vault/unfreeze {}", vault.0));
+    assert_eq!(heard.all(&mut rig), of(owner));
+
+    // ---- (4) Handed to somebody else, and back ----
+    for (to, from) in [(heir, owner), (owner, heir)] {
+        let to = mush_org::PrincipalId::Object(to);
+        assert!(staff_hand(&mut rig, |ctx| {
+            mush_economy::rehome_vault(ctx, vault, to, None, "chest".into())
+        }));
+        let mut both = [of(owner), of(heir)].concat();
+        both.sort();
+        assert_eq!(heard.all(&mut rig), both, "who had it is told too");
+        assert_eq!(
+            agree(&mut rig, from)["vaults"]["total"],
+            usize::from(from == owner)
+        );
+    }
+
+    // ---- (5) Taken out, and the empty chest closed ----
+    let line = format!("@vault/withdraw {ring}={}", vault.0);
+    assert_eq!(object["can_withdraw"], true, "{row}");
+    let _ = run(&mut rig.tw, owner, &line);
+    assert_eq!(
+        rig.tw.world().get(ring).and_then(|o| o.location),
+        Some(owner)
+    );
+    assert_eq!(heard.all(&mut rig), of(owner));
+    let seen = agree(&mut rig, owner);
+    let row = vault_row(&seen, vault).clone();
+    assert_eq!(row["objects"]["total"], 0);
+    let _ = press(&mut rig, owner, &row, "close");
+    assert_eq!(heard.all(&mut rig), of(owner));
+    assert_eq!(agree(&mut rig, owner)["vaults"]["total"], 1);
+    assert_eq!(agree(&mut rig, heir)["vaults"]["total"], 0);
+}
+
+/// **The cargo of a lost ship is brought in from a list** (doc 53c §3.19, part a, and Q-53-37): the feed
+/// says where she was last seen, which lots can come in and where to. One who may look into her hold for
+/// an organization knows that she is lost, and not where.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_cargo_of_a_lost_ship_is_offered_as_its_command_takes_it() {
+    use crate::salvage_recover_cl48::lose;
+    let mut rig = stocked();
+    let (owner, row) = crate::hull_resale_ex2::owner_of_her(&mut rig, "Owner", 93, "Grey Tern");
+    let hold = crate::driving_rig::hold_vault_of(&rig.tw, &row);
+    let hull = format!("#{}", row.hull);
+    let [first, second] = [0xb1, 0xb2].map(LotId);
+    for lot in [first, second] {
+        seed_lot(&mut rig, hold, "metals", 2, lot);
+    }
+    read_lots_again(&mut rig.tw);
+    let seen = agree(&mut rig, owner);
+    let ship = vault_row(&seen, hold);
+    assert_eq!(
+        (&ship["kind"], &ship["hull_id"]),
+        (&json!("hold"), &json!(hull))
+    );
+    assert_eq!(lot_row(&seen, first)["can_recover"], Value::Null);
+    assert_eq!(lot_row(&seen, first)["recover_into"], Value::Null);
+
+    // ---- (1) Lost, with no other vault to bring anything to ----
+    lose(&mut rig, owner, &row, 9_200);
+    read_lots_again(&mut rig.tw);
+    let sections = ["vaults", "lots"];
+    let seen = finance(&mut rig, owner, &sections);
+    let ship = vault_row(&seen, hold);
+    assert_eq!(ship["kind"], "lost_ship");
+    assert_eq!(ship["hull_name"], "Grey Tern");
+    let from = json!({ "site": null, "place_name": "Ceres Freeport" });
+    assert_eq!(ship["last_seen"], from, "she had passed no waypoint");
+    let lot = lot_row(&seen, first);
+    assert_eq!(lot["lost_ship_id"], hull);
+    assert_eq!(
+        (&lot["can_recover"], &lot["recover_into"]),
+        (&json!(false), &json!([]))
+    );
+    let why = lot["recover_blocked_text"].as_str().expect("why");
+    assert!(why.contains("+locker/open"), "{why}");
+
+    // ---- (2) From the port of the locker, and from nowhere else ----
+    let _ = run(&mut rig.tw, owner, "+locker/open");
+    let locker = locker_vault(&rig, owner).expect("a locker");
+    teleport(&mut rig.tw, owner, mush_core::LIMBO);
+    assert_eq!(
+        lot_row(&agree(&mut rig, owner), first)["can_recover"],
+        false
+    );
+    at_the_exchange(&mut rig, owner);
+    let seen = agree(&mut rig, owner);
+    let lot = lot_row(&seen, first).clone();
+    let into = json!([{ "vault_id": locker.0, "vault_name": "locker at ceres" }]);
+    assert_eq!(lot["recover_into"], into);
+    // A thing in the locker shows a client what can be taken out of a vault.
+    let economy = rig.tw.world().module_state::<mush_economy::EconomyStore>();
+    let kept_in = economy.and_then(|e| e.snapshot().vault(locker)?.backing.object());
+    let thing = mush_core::ObjKind::Thing;
+    let ring = rig.tw.world_mut().create(thing, "ring", owner, kept_in);
+    let ring = ring.expect("a ring");
+    let sample = finance(&mut rig, owner, &sections);
+    let kept = &vault_row(&sample, locker)["objects"]["rows"][0];
+    assert_eq!(kept["object_id"], ring.to_string());
+    let shown = ["/lots/rows/0/recover_into", "/vaults/rows"];
+    crate::port_sample::hold_sample("port_finance_lost_ship.json", &sample, &shown)
+        .expect("the sample");
+    let _ = press(&mut rig, owner, &lot, "recover");
+    read_lots_again(&mut rig.tw);
+    let seen = agree(&mut rig, owner);
+    assert_eq!(lot_row(&seen, first)["vault_id"], locker.0);
+    assert_eq!(lot_row(&seen, first)["can_recover"], Value::Null);
+
+    // ---- (3) Who may look into her hold for an organization ----
+    let viewer = with_account(&mut rig, "Viewer", 94);
+    for line in [
+        "@org/create Lark".to_owned(),
+        format!("@org/grant #{}=Lark vault.view", viewer.0),
+    ] {
+        let _ = run(&mut rig.tw, GOD, &line);
+    }
+    let orgs = rig.tw.world().module_state::<mush_org::OrgStore>();
+    let mut orgs = orgs.expect("the organizations").state().orgs();
+    let lark = orgs.find(|org| org.name == "Lark").expect("Lark");
+    let (lark, scope) = (
+        mush_org::PrincipalId::Organization(lark.id),
+        lark.root_scope,
+    );
+    drop(orgs);
+    assert!(staff_hand(&mut rig, |ctx| {
+        mush_economy::rehome_vault(ctx, hold, lark, Some(scope), "her hold".into())
+    }));
+    let seen = agree(&mut rig, viewer);
+    let ship = only(&seen, "vaults");
+    assert_eq!(
+        (&ship["kind"], &ship["last_seen"]),
+        (&json!("lost_ship"), &Value::Null)
+    );
+    assert_eq!(lot_row(&seen, second)["can_recover"], false);
+    assert_eq!(finance(&mut rig, owner, &sections)["vaults"]["total"], 1);
+}
+
+/// The cargo of a ship under a charter of the Co-op is offered nowhere, in the words of the command.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_cargo_of_a_lost_chartered_ship_is_not_offered() {
+    let mut rig = stocked();
+    let (pilot, row) = crate::hull_resale_ex2::captain(&mut rig, "Pilot", 95, "Salt Moth");
+    let hold = crate::driving_rig::hold_vault_of(&rig.tw, &row);
+    at_the_exchange(&mut rig, pilot);
+    let _ = run(&mut rig.tw, pilot, "+locker/open");
+    seed_lot(&mut rig, hold, "metals", 2, LotId(0xb3));
+    crate::salvage_recover_cl48::lose(&mut rig, pilot, &row, 9_220);
+    read_lots_again(&mut rig.tw);
+    let seen = agree(&mut rig, pilot);
+    let lot = lot_row(&seen, LotId(0xb3));
+    let line = tacsim::port::market::RECOVER_CHARTER_CARGO.replace("{name}", "Salt Moth");
+    assert_eq!(lot["recover_blocked_text"], line);
 }

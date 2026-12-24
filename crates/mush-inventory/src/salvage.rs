@@ -311,10 +311,11 @@ pub fn site_token(root: ObjId, endpoint: EndpointRef) -> String {
     format!("{}/{}", root.0, endpoint.vault().0)
 }
 
-/// [`site_token`] read back.
+/// [`site_token`] read back. A player may write the ship with the number sign that every line prints.
 #[must_use]
 pub fn parse_site(text: &str) -> Option<(ObjId, EndpointRef)> {
     let (root, endpoint) = text.trim().split_once('/')?;
+    let root = root.strip_prefix('#').unwrap_or(root);
     Some((
         ObjId(root.parse::<u32>().ok()?),
         EndpointRef(VaultId(endpoint.parse::<u64>().ok()?)),

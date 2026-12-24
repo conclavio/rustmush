@@ -730,6 +730,8 @@ fn e7r2_p2_the_salvage_holder_is_deterministic_scoped_and_inside_the_kernel_cap(
         mush_inventory::salvage::parse_site(&token),
         Some((ObjId(7), EndpointRef(VaultId(500))))
     );
+    let signed = mush_inventory::salvage::parse_site("#7/9");
+    assert_eq!(signed, Some((ObjId(7), EndpointRef(VaultId(9)))));
     assert!(mush_inventory::salvage::parse_site("7").is_none());
 }
 

@@ -2,6 +2,8 @@
 //!
 //! `credit` is counted in [`crate::panel_marks`], with the balance of `port.trade`.
 
+use std::collections::BTreeSet;
+
 use mush_core::module::{ModError, Registrar};
 use mush_core::{Ctx, ObjId, PanelSectionHandle, World};
 use mush_economy::{Account, EconomicEvent, EconomyObserver, EconomyStore, Vault, Written};
@@ -9,12 +11,15 @@ use mush_inventory::{EndpointRef, LotWatch};
 use mush_market::MarketWatch;
 use mush_org::PrincipalId;
 
+use crate::port::ship::{hold_vault, hull_view};
+
 /// The sections that are counted here.
 #[derive(Clone)]
 struct Counted {
     accounts: PanelSectionHandle,
     approvals: PanelSectionHandle,
     holds: PanelSectionHandle,
+    vaults: PanelSectionHandle,
     lots: PanelSectionHandle,
     contracts: PanelSectionHandle,
     coop: PanelSectionHandle,
@@ -31,6 +36,7 @@ pub(super) fn register(reg: &mut Registrar<'_>) -> Result<(), ModError> {
         accounts: reg.panel_section("port.finance/accounts")?,
         approvals: reg.panel_section("port.finance/approvals")?,
         holds: reg.panel_section("port.finance/holds")?,
+        vaults: reg.panel_section("port.finance/vaults")?,
         lots: reg.panel_section("port.finance/lots")?,
         contracts: reg.panel_section("port.finance/contracts")?,
         coop: reg.panel_section("port.finance/coop")?,
@@ -81,13 +87,37 @@ fn followers_of(w: &World, account: &Account) -> Vec<ObjId> {
     }
 }
 
-/// Those whose `lots` have what lies in `vault`.
+/// Those whose `vaults` have `vault`, and whose `lots` what lies in it.
 fn viewers_of(w: &World, vault: &Vault) -> Vec<ObjId> {
     match &vault.owner {
         PrincipalId::Organization(_) => on_who(w, |reader| {
-            mush_economy::may_view_vault_by_right(w, reader, vault.id)
+            mush_economy::views_vault_by_right(w, reader, vault)
         }),
         owner => readers_of(w, owner),
+    }
+}
+
+/// Count a change of `sections` for those who may look into the vault at `endpoint`.
+fn mark_vault(w: &mut World, sections: &[Section], endpoint: EndpointRef) {
+    mark(w, sections, |w| {
+        let economy = w.module_state::<EconomyStore>();
+        let vault = economy.and_then(|e| e.snapshot().vault(endpoint.vault()));
+        vault.map_or_else(Vec::new, |vault| viewers_of(w, vault))
+    });
+}
+
+/// Goods came to `places` or went: whether any are left there, and so what can be done with a vault.
+pub(crate) fn goods_changed(w: &mut World, places: &BTreeSet<EndpointRef>) {
+    for place in places {
+        mark_vault(w, &[|c| &c.vaults], *place);
+    }
+}
+
+/// **`ship` is lost, or was brought in**: what her hold is changed with it, for whoever may look into it.
+pub(crate) fn ship_lost_or_found(w: &mut World, ship: ObjId) {
+    let hold = hull_view(w, ship).and_then(|view| hold_vault(w, &view));
+    if let Some(hold) = hold {
+        mark_vault(w, &[|c| &c.vaults, |c| &c.lots], EndpointRef(hold));
     }
 }
 
@@ -116,11 +146,7 @@ impl MarketWatch for FinanceWatch {
 
 impl LotWatch for FinanceWatch {
     fn lots_changed(&self, w: &mut World, endpoint: EndpointRef) {
-        mark(w, &[|c| &c.lots], |w| {
-            let economy = w.module_state::<EconomyStore>();
-            let vault = economy.and_then(|e| e.snapshot().vault(endpoint.vault()));
-            vault.map_or_else(Vec::new, |vault| viewers_of(w, vault))
-        });
+        mark_vault(w, &[|c| &c.lots], endpoint);
     }
 }
 
@@ -150,6 +176,13 @@ impl EconomyObserver for FinanceWatch {
                 readers.sort_unstable();
                 readers.dedup();
                 readers
+            }),
+            Written::Vault { vault, before } => mark(w, &[|c| &c.vaults, |c| &c.lots], |w| {
+                let mut viewers = viewers_of(w, vault);
+                viewers.extend(before.map(|old| viewers_of(w, old)).unwrap_or_default());
+                viewers.sort_unstable();
+                viewers.dedup();
+                viewers
             }),
             // One who is named to sign may follow the account while something waits for them.
             Written::Approval(request) => {
