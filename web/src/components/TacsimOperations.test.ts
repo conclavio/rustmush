@@ -310,7 +310,17 @@ describe("what the desk makes of a row", () => {
     expect(named("resolving", { can_drop: false })).toEqual([]);
     expect(named(undefined)).toEqual(["Activate", "Concede", "Drop"]);
     for (const state of ["resolved", "aborted"]) expect(acts({ state, can_drop: true })).toEqual([]);
-    expect(acts({ state: "running", units: [], can_drop: true, bond_state: "reserved" })[1]!.names).toContain("; its bond comes back");
+  });
+
+  it("promises the bond back only while the money is held", () => {
+    const drop = (state: string, hold_id: number | null) => {
+      const terms = { ...asRow(own["terms"]), bond: { ...bondOf(own), hold_id } };
+      return acts({ state, units: [], can_drop: true, bond_state: "reserved", terms }).find(({ label }) => label === "Drop")!.names;
+    };
+    for (const state of ["running", "resolving"]) {
+      expect(drop(state, 3)).toMatch(/ for good; its bond comes back$/);
+      expect(drop(state, null)).toMatch(/ for good; its bond is not held any more$/);
+    }
   });
 
   it("does not say that the money is still held when it is not", () => {

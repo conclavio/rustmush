@@ -213,11 +213,12 @@ function stateActs(row: Row): DeskAct[] {
     `concedes ${which} as failed; ${bond === null ? "it has no bond" : `its bond is ${bond.amount} on ${bond.account}, and ${bond.goes}`}`,
     bond === null || bond.isWhole,
   );
+  const money = bondState(row);
   const drop = deskAct(
     "Drop",
     gateButton(row, "can_drop"),
     formatOpDropCommand(id),
-    `drops ${which} for good${row["bond_state"] === "reserved" ? "; its bond comes back" : ""}`,
+    `drops ${which} for good${money === "reserved" ? "; its bond comes back" : money === "not held any more" ? "; its bond is not held any more" : ""}`,
     true,
   );
   if (state === "declared") return [activate, drop];

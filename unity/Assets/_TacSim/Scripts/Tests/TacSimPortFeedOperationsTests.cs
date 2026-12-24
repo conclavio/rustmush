@@ -353,6 +353,19 @@ namespace TacSim.Tests
             StringAssert.Contains("Bond: reserved.", Made(@"{""bond_state"":""reserved"",""state"":""activated"",""terms"":null}")[0].Text);
         }
 
+        [TestCase("running", "3", "; its bond comes back")]
+        [TestCase("running", "null", "; its bond is not held any more")]
+        [TestCase("resolving", "3", "; its bond comes back")]
+        [TestCase("resolving", "null", "; its bond is not held any more")]
+        public void DropPromisesTheBondBackOnlyWhileTheMoneyIsHeld(string state, string hold, string says)
+        {
+            var row = OwnOperation.Clone();
+            Set(row, $@"{{""bond_state"":""reserved"",""state"":""{state}"",""can_drop"":true}}");
+            Set(BondIn(row), "hold_id", hold);
+            var drop = TacSimOperationsDesk.Rows(BookFeed.List(row), Campaign, JsonNode.Null)[0].Acts.Single(act => act.Label == "DROP");
+            StringAssert.EndsWith($" for good{says}", drop.Names);
+        }
+
         [Test]
         public void TheTimesOfTheWindowDoNotSayThatTheOperationRuns()
         {

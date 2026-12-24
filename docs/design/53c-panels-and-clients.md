@@ -2142,7 +2142,7 @@ against `campaign.json`. They stand in `operationsDesk.ts` and `TacSimOperations
 - **A name that the feed does not send** leaves the number that the declarer typed, as `#5` or `org:5`.
 - **The window of an operation that is only declared has no time yet:** the row says how long after the activation it opens.
 - **A bond is not called reserved when the money has gone,** though `bond_state` stays "reserved": `hold_id`, or an operation
-  that is over, decides.
+  that is over, decides. The second press of Drop follows the same rule: it promises the bond back only while the money is held.
 - **The operation and the term are chosen from lists.** Below them stands how the term is set now and what it takes. Those that
   only clear something need no words. The words of the box go when another term is chosen, and the default "public" is gone.
 - **Commit Ship is on the row,** by the same function as in the Squad window. Any other unit goes in and out by its number,

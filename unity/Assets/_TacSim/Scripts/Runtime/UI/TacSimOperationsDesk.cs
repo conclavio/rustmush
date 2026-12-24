@@ -235,9 +235,10 @@ namespace TacSim.UI
                     $"concedes {which} as failed; {(bond.Has ? $"its bond is {bond.Money}, and {bond.Goes}" : "it has no bond")}",
                     bond.IsWhole));
             // After the activation only staff call one off.
+            string money = BondState(row);
             if (state == "declared" || !known || IsTrue(row, "can_drop"))
                 acts.Add(Ends("DROP", PortGateButton.From(row, "can_drop"), TacSimEconomyParsers.FormatOpDropCommand(id),
-                    $"drops {which} for good{(row.Str("bond_state") == "reserved" ? "; its bond comes back" : string.Empty)}"));
+                    $"drops {which} for good{(money == "reserved" ? "; its bond comes back" : money == "not held any more" ? "; its bond is not held any more" : string.Empty)}"));
             return acts;
         }
 
