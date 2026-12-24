@@ -122,7 +122,6 @@ namespace TacSim.Tests
                 Assert.Contains("+mine/ping", emitted);
                 Assert.Contains("+helm/autopilot kirkwood_gap_3_1", emitted);
                 Assert.Contains("+core", emitted);
-                Assert.Contains("+bay ship", emitted);
                 Assert.Contains("+works/quote plant_light", emitted);
 
                 panels.ResetSessionState();

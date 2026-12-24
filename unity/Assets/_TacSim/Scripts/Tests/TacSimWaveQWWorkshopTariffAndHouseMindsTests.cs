@@ -66,14 +66,11 @@ namespace TacSim.Tests
 
                 emitted.Clear();
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_bay", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_quote", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_tariff_market", string.Empty));
 
                 CollectionAssert.AreEqual(
                     new[]
                     {
-                        "+bay ship",
-                        "+bay/quote ship",
                         "+market"
                     },
                     emitted);

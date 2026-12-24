@@ -87,8 +87,7 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+works/quote plant_light",
-                        "+works/quote plant_vehicle",
-                        "+bay ship"
+                        "+works/quote plant_vehicle"
                     },
                     emitted);
 

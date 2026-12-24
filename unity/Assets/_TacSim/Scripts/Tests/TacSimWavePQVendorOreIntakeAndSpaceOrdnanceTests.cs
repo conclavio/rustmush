@@ -129,7 +129,6 @@ namespace TacSim.Tests
                 Assert.Contains("+market/vendors", emitted);
                 BookFeed.AssertShows(hud, emitted, "metal_ore");
                 Assert.Contains("+works/quote metals", emitted);
-                Assert.Contains("+bay ship", emitted);
                 Assert.Contains("+market/buy pd_box 5", emitted);
                 Assert.Contains("+works/quote pd_box", emitted);
 

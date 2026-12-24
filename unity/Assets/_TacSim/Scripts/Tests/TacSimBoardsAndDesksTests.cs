@@ -197,7 +197,6 @@ namespace TacSim.Tests
             return new[]
             {
                 TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(trade).PlanWorkshopPortCommand,
-                TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(trade, null).PlanWorkshopCommand,
                 TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade).PlanCeresCommand,
                 TacSimEconomyParsers.BuildSurfaceRaiderThreatAdvisor(trade).PlanSafeSiteCommand,
                 TacSimEconomyParsers.BuildSpaceInterdictionThreatAdvisor(trade).PlanDirectCommand,
@@ -344,23 +343,13 @@ namespace TacSim.Tests
             StringAssert.Contains("tacsim.hull_kit.dray", customs.AdvisoryNote);
         }
 
-        private static readonly string[] BayWithAPart =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "  Condition: damaged.",
-            "  replace radar                          480.00cr  4h00",
-            "    the part                             2500.00cr  from the workshop's stores",
-            "  all                                    2980.00cr  4h00"
-        };
-
         [Test]
         public void TheSavingAtAnotherPortCountsLaborAlone()
         {
-            var bay = TacSimEconomyParsers.ParseBayLines(BayWithAPart);
+            var bay = TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("replace:radar", 480, @"""part_minor"":250000,""part_text"":""2500.00cr"""));
             var card = TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(At("ceres"), bay);
             Assert.AreEqual((48000L, 40000L, 8000L), (card.LaborQuoteMinor, card.StickneyLaborMinor, card.StickneyLaborSavingsMinor), "B-077");
             Assert.AreEqual("Save 80cr @ Stickney", card.StatusLabel);
-            Assert.AreEqual(48000L, TacSimEconomyParsers.BuildWorkshopTariffAuditor(bay, At("ceres"), "#77").ActualQuotedLaborMinor);
             // A site has no workshop of its own, so there is no rate to compare.
             Assert.AreEqual(0L, TacSimEconomyParsers.BuildPortServicesAndReleaseFeeAdvisor(At("kerwan"), bay).StickneyLaborSavingsMinor);
         }
@@ -404,59 +393,6 @@ namespace TacSim.Tests
             panels.SelectHistoryGoodForTests("volatiles");
             StringAssert.Contains("Ask <b>50.00cr</b>", panels.HistoryLiveSummarySnapshot);
             StringAssert.DoesNotContain("vs 24w", panels.HistoryLiveSummarySnapshot, "B-097");
-        }
-
-        [Test]
-        public void NoHullIsReadyBeforeItsBayReportIsRead()
-        {
-            string Card() => _root.GetComponentsInChildren<Transform>(true).First(t => t.name == "FleetBayReadinessCard").GetComponentInChildren<Text>(true).text;
-            var hud = Hud(new List<string>(), At("ceres"));
-            var panels = hud.EconomyPanels;
-            panels.SetProfitAdvisorOpen(true);
-            StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");
-            Assert.IsNull(panels.LatestFleetBayReadiness.ReadinessScorePct, "B-098");
-
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-            {
-                "Phoenix (#77) stands in a workshop.", "  Condition: damaged.", "    hull                         damaged       40/100"
-            });
-            StringAssert.Contains("Bay Work Needed] Bay read just now", Card(), "B-098");
-            // The next command clears the tab's lines. It repairs nothing.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("[FLEET 65% · Bay Work Needed]", Card(), "B-098");
-            // Nor does the receipt of the order for the repair, which the server prints after `+bay/order`.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +bay/order #77=armor", "Order 5 taken in the workshop: repair armor. 480.00cr, in 4h00 IC time." });
-            StringAssert.Contains("[FLEET 65% · Bay Work Needed]", Card(), "B-098");
-            // Another hull's report says nothing about this one.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "Lark (#80) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing." });
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-            {
-                "Phoenix (#77) stands in a workshop.", "  Condition: operational.", "  Nothing needs doing."
-            });
-            StringAssert.Contains("[FLEET 100% · Fleet Ready]", Card(), "B-098");
-
-            // The asset list comes in either tab, and a frozen asset stays frozen at the next command.
-            StringAssert.Contains("Assets not read", Card(), "B-098");
-            string[] frozen = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active] FROZEN" };
-            string[] free = { "> @asset/list", "#412 M/V Kestrel — org:house_kestrel [Active]" };
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.History, new[] { "> +debts" });
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("Asset Frozen", Card(), "B-098");
-            StringAssert.Contains("Assets 1 (1 frz), read just now", Card(), "B-098");
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, free);
-            StringAssert.Contains("Fleet Ready", Card(), "B-098");
-            // The other tab draws its old lines again when it is opened, and they are not the newest.
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            panels.IngestTabEchoLines(TradeTerminalTab.History, frozen);
-            panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[] { "> +works" });
-            StringAssert.Contains("Assets 1 (0 frz)", Card(), "B-098");
-            panels.ResetSessionState();
-            panels.SetProfitAdvisorOpen(true);
-            StringAssert.Contains("[FLEET Bay Not Inspected]", Card(), "B-098");
         }
 
         [Test]

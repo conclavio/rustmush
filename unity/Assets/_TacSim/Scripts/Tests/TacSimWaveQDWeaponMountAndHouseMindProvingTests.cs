@@ -88,8 +88,7 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+works/quote mount_mg",
-                        "+works/quote mount_laser",
-                        "+bay ship"
+                        "+works/quote mount_laser"
                     },
                     emitted);
 

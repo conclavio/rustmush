@@ -50,7 +50,6 @@ namespace TacSim.UI
                 case "+works":
                 case "+yard":
                 case "+core":
-                case "+bay":
                 case "+ship/orders":
                 case "+ship/hold":
                 case "+salvage":

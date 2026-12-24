@@ -56,17 +56,9 @@ namespace TacSim.Tests
             return trade;
         }
 
-        private static readonly string[] IndustryEchoLines =
-        {
-            "deposit#0123456789abcdef - metal_ore at #42",
-            "deposit#0123456789abcdef: grade band rich | reserve band deep",
-            "Vanguard (#88) stands in a workshop.",
-            "Condition: operational.",
-            "hull  intact  400/400",
-            "      cannon_105  intact  15/40 rounds",
-            "      coax_mg  intact  1250/2000 rounds",
-            "rearm cannon_105 (25 rounds, 25 ammo_he_105)  6.25cr  0h30"
-        };
+        private static JsonNode ShortBay => TacSimBayRows.Row(string.Empty,
+            TacSimBayRows.Job("rearm:cannon_105", 6, @"""job"":{""kind"":""rearm"",""good"":""ammo_he_105"",""rounds"":25,""units"":25}"),
+            TacSimBayRows.Job("rearm:coax_mg", 100, @"""job"":{""kind"":""rearm"",""good"":""ammo_ball_762"",""rounds"":750,""units"":8}"));
 
         [Test]
         public void Parsers_ComputeMiningYieldRankingsClaimUrgencyAndMunitionsRestockPlans()
@@ -86,7 +78,7 @@ namespace TacSim.Tests
 
             var trade = BuildTradeFixture();
             var claims = TacSimClaimsParsers.ParseClaimsAndRegistryLines(trade.MiningClaimLines);
-            var bay = TacSimEconomyParsers.ParseBayLines(IndustryEchoLines);
+            var bay = TacSimBayDesk.FactsOf(ShortBay);
 
             var mining = TacSimEconomyParsers.BuildMiningYieldAdvisor(trade, claims);
             Assert.AreEqual(4, mining.Ores.Count);
@@ -102,9 +94,7 @@ namespace TacSim.Tests
             Assert.AreEqual(15, mining.ClaimsUrgency.WorkFloorRemainingTonnes);
             Assert.AreEqual("+claim/list", mining.RefreshClaimsCommand);
 
-            var mun = TacSimEconomyParsers.BuildMunitionsRestockPlan(trade, bay, "#88");
-            Assert.IsTrue(mun.HasAnyBayAmmoShortage);
-            Assert.AreEqual("+bay/order #88=rearm", mun.BayRearmCommand);
+            var mun = TacSimEconomyParsers.BuildMunitionsRestockPlan(trade, bay);
 
             var he105 = mun.Rows.Find(x => x.GoodId == "ammo_he_105");
             Assert.IsNotNull(he105);
@@ -138,7 +128,7 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, IndustryEchoLines);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(ShortBay)));
                 panels.SetProfitAdvisorOpen(true);
 
                 Assert.IsNotNull(panels.LatestMiningYieldAdvisor);
@@ -154,9 +144,9 @@ namespace TacSim.Tests
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("mining_ore_smelt", "metal_ore"));
                 Assert.AreEqual("+works/quote metals 2", emitted[emitted.Count - 1]);
 
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("munitions_rearm", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("munitions_rearm", string.Empty));
-                Assert.AreEqual("+bay/order #88=rearm", emitted[emitted.Count - 1]);
+                int sent = emitted.Count;
+                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("munitions_bay", string.Empty));
+                Assert.AreEqual(sent, emitted.Count, "it shows the bay desk");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("munitions_buy", "ammo_he_105"));
                 Assert.AreEqual("+market/quote 1001=15", emitted[emitted.Count - 1]);

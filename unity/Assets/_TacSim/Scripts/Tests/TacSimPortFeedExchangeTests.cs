@@ -875,16 +875,9 @@ namespace TacSim.Tests
         [Test]
         public void AnAnswerThatChangesNothingOnTheIndustryTab_LeavesItsCardsAndThePicksAlone()
         {
+            Bay(TacSimBayRows.Row(string.Empty, TacSimBayRows.Job("armor:hull", 120), TacSimBayRows.Job("mend:drive", 600)));
             OpenTrade(TradeTerminalTab.Industry);
-            foreach (string line in new[]
-            {
-                "Salt Moth (#411) stands in a workshop.", "Condition: operational.", "  hull           damaged   42/100",
-                "  armor hull                           120.00cr  2h30", "  replace laser_mount                  600.00cr  4h00",
-                "  all                                  720.00cr  6h30", "  Your right: title (everything)."
-            })
-                Say(line);
-            _server.Pass(AnsweredMs);
-            Assert.IsTrue(Desk.ToggleBayQuotedJobForTests(0));
+            Desk.BayPickForTests("armor:hull").onClick.Invoke();
             int drawn = Desk.IndustryDrawCount;
             _server.Change("port.trade/ship", "port.trade/locker", "port.trade/balance", "port.fleet/hulls");
             Follow();

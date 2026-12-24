@@ -288,7 +288,7 @@ namespace TacSim.Tests
                 }
             }
             CollectionAssert.IsEmpty(bad);
-            Assert.Greater(seen, 120);
+            Assert.Greater(seen, 100);
         }
 
         private static string ReadScript(string relative) => System.IO.File.ReadAllText(ScriptPath(relative));

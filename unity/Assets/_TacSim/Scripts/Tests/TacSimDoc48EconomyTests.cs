@@ -1544,7 +1544,7 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WaveJ_BayOrdnancePanel_CoreShopCards_AndCreditLicenseBadges()
+        public void WaveJ_CoreShopCards_AndCreditLicenseBadges()
         {
             var rootGo = new UnityEngine.GameObject("WaveJBayCoreStandingTest");
             try
@@ -1555,24 +1555,6 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
                 var emitted = new List<string>();
                 hud.OnCommandSubmitted += cmd => emitted.Add(cmd);
-
-                // 1. Bay & Ordnance report parses sections, magazine rounds, full-service quote & active order cancel
-                hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "Salt Moth (#99) stands in a workshop.",
-                    "  Condition: operational.",
-                    "    hull_front                   damaged       40/100",
-                    "      autocannon_30mm            nominal 120/200 rounds",
-                    "  all                                 120.00cr  4h00",
-                    "  Order 5: workshop for 120.00cr, open, done in 3h30."
-                });
-                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasReport);
-                Assert.AreEqual("#99", hud.EconomyPanels.LatestBayReport.HullRef);
-                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasDamage);
-                Assert.IsTrue(hud.EconomyPanels.LatestBayReport.HasShortAmmo);
-                Assert.AreEqual("open", hud.EconomyPanels.LatestBayReport.ActiveOrderStatus);
-                Assert.IsTrue(hud.EconomyPanels.TriggerBayCancelOrderForTests());
-                CollectionAssert.Contains(emitted, "+bay/cancel #99");
 
                 // 2. Governed Core Shop parses counter status, cores in hand, and private resale offers
                 emitted.Clear();
@@ -6480,20 +6462,6 @@ namespace TacSim.Tests
             Assert.Greater(trade.SailingPlanMetaLines.Count, 0);
             trade.IngestServerLine("No sailing plan is filed for the Salt Moth.");
             Assert.AreEqual(0, trade.SailingPlanMetaLines.Count);
-
-            // B-42: +sortie/crew lines must not clobber a +bay hull header
-            var bay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Salt Moth (#99) stands in a workshop.",
-                "  Condition: operational.",
-                "    hull_front damaged 40/100",
-                "Salt Moth (#99) — crew slot 1: Pilot"
-            });
-            Assert.IsTrue(bay.HasReport);
-            Assert.AreEqual("Salt Moth", bay.HullName);
-            Assert.AreEqual("#99", bay.HullRef);
-            StringAssert.Contains("workshop", bay.FacilitySummary);
-            Assert.AreEqual(1, bay.Sections.Count);
         }
 
         [Test]

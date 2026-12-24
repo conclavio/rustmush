@@ -72,7 +72,6 @@ namespace TacSim.Tests
                     new[]
                     {
                         "+ship",
-                        "+bay ship",
                         "+market"
                     },
                     emitted);

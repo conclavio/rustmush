@@ -213,8 +213,8 @@ namespace TacSim.Tests
         private static readonly string[] AskAgain =
         {
             @"""DISCHARGE""", @"""REINSTATE""", @"""ATTEST""", @"$""RELEASE #{e}""", @"""FILE CLAIM""", @"""BOOK QUOTED""", @"""TAKE ASK""",
-            @"""CANCEL BAY""", @"""REARM""", @"""BAY REARM""", @"""ARMOR""", @"""FULL SVC""", @"""RENEW""", @"$""MILL {qCnt}x""",
-            @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", @"""FIT""", @"""FIT PART""", "payLbl", "cpLbl", "c.PrimaryLabel"
+            @"""RENEW""", @"$""MILL {qCnt}x""",
+            @"$""BUY {sf.RequiredQty} {sf.GoodSlug.ToUpperInvariant()}""", "payLbl", "cpLbl", "c.PrimaryLabel"
         };
 
         [Test]
@@ -240,15 +240,14 @@ namespace TacSim.Tests
         {
             var trade = new TacSimTradeAndShipState();
             trade.ApplyPortTradeFeed(Feed("stickney", items: @"{ ""good"": ""tacsim.part.sensor.thermal_mk1"", ""label"": ""Thermal sight"", ""qty"": 1, ""unit"": ""each"", ""mass_kg"": 1200 }"));
-            var panels = Open(TradeTerminalTab.Industry, trade,
-                "Lark (#77) stands in a workshop.", "Condition: damaged.", "hull  damaged  120/400", "      thermal_sensor  destroyed",
-                "armor hull  500.00cr  1h00", "replace thermal_sensor  900.00cr  2h00", "rearm hull.cannon (4 rounds, 4 shells)  30.00cr  0h30", "all  1,430.00cr  3h30");
+            var panels = Open(TradeTerminalTab.Industry, trade);
+            BookFeed.Give(panels, TradeTerminalTab.Industry, ("bay", BookFeed.List(TacSimBayRows.Row(string.Empty,
+                TacSimBayRows.Job("armor:hull", 500), TacSimBayRows.Job("replace:thermal_sensor", 900, @"""fits"":{""rows"":[{""selector"":""thermal_sensor lot#0000000000000009"",""condition"":""intact"",""can_fit"":true}]}")))));
             panels.SetProfitAdvisorOpen(true);
-            panels.SetBayFitInputsForTests("thermal_sensor", "0123456789abcdef");
             _sent.Clear();
-            var cards = Find("FIT PART").transform.parent.parent.GetComponentsInChildren<Button>(true);
+            var cards = Find("ORDER").transform.parent.parent.GetComponentsInChildren<Button>(true);
             var labels = cards.Select(b => b.GetComponentInChildren<Text>(true)?.text).ToArray();
-            CollectionAssert.IsSubsetOf(new[] { "FIT", "FIT PART", "REARM", "ARMOR", "FULL SVC" }, labels);
+            CollectionAssert.IsSubsetOf(new[] { "ORDER", "FIT" }, labels);
             foreach (var card in cards)
             {
                 TacSimSecondPress.DropWaiting();

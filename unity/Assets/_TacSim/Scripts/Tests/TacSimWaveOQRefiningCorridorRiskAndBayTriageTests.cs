@@ -89,34 +89,10 @@ namespace TacSim.Tests
             Assert.AreEqual("@corridor/rules ceres_stickney", opps[0].InspectCorridorCommand);
             Assert.AreEqual("+ship/plan stickney", opps[0].PlotRouteCommand);
 
-            var bayReport = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Phoenix (#77) stands in a workshop.",
-                "Condition: operational.",
-                "armor hull  400.00cr  2h00",
-                "mend reactor  650.00cr  3h30",
-                "unjam autocannon  150.00cr  0h30",
-                "rearm pdc  200.00cr  1h00",
-                "replace sight  500.00cr  2h00",
-                "The workshop has no visual sight, mark 1 in its stores; +market/list the yard, or bring one in the hold.",
-                "all  10,900.00cr  9h00"
-            });
-            var triage = TacSimEconomyParsers.BuildBayTriagePlan(bayReport, 100000L, new[] { "hull", "reactor" });
-            Assert.AreEqual(2, triage.Selected.JobCount);
-            Assert.AreEqual(105000L, triage.Selected.EstimatedCostMinor);
-            Assert.IsFalse(triage.Selected.Affordable);
-            Assert.AreEqual(5000L, triage.Selected.ShortfallMinor);
-            Assert.AreEqual("5h30", triage.Selected.EstimatedTimeText);
-            Assert.AreEqual("1 without a part in the stores", triage.FullOverhaul.LeftOut);
-            Assert.AreEqual(1, triage.FullOverhaul.MissingStorePartsCount);
-            Assert.AreEqual(4, triage.FullOverhaul.JobCount);
-            // The server's own total, with the sight at its list price.
-            Assert.AreEqual(1090000L, TacSimEconomyParsers.BuildBayStripVsRepairPlan(bayReport, null).TotalRepairCostMinor);
-            Assert.AreEqual("+bay/order #77=hull,reactor", triage.Selected.OrderCommand);
         }
 
         [Test]
-        public void EconomyPanels_PicksAllTheBayJobsAndDispatchesRefiningAndCorridorActions()
+        public void EconomyPanels_DispatchesRefiningAndCorridorActions()
         {
             var root = new GameObject("WaveOQRoot");
             try
@@ -129,23 +105,6 @@ namespace TacSim.Tests
                 hud.BindTradeState(trade);
 
                 var panels = hud.EconomyPanels;
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "Phoenix (#77) stands in a workshop.",
-                    "Condition: operational.",
-                    "armor hull  400.00cr  2h00",
-                    "mend reactor  650.00cr  3h30",
-                    "unjam autocannon  150.00cr  0h30"
-                });
-
-                foreach (var label in root.GetComponentsInChildren<UnityEngine.UI.Text>(true))
-                    StringAssert.DoesNotMatch("^(?:FLIGHT|COMBAT) ", label.text, "Q-53-1: the client chooses no repair by the words of its name");
-                Assert.IsTrue(panels.TriggerBayTriageForTests("all"));
-                Assert.IsTrue(panels.BayTriageBudgetSnapshot.Contains("3 job(s)"));
-                Assert.IsTrue(panels.TriggerBayTriageForTests("order_selected"));
-                Assert.IsTrue(panels.TriggerBayTriageForTests("order_selected"));
-                Assert.AreEqual("+bay/order #77=hull,reactor,autocannon", emitted[emitted.Count - 1]);
-
                 panels.SetProfitAdvisorOpen(true);
                 Assert.IsTrue(panels.IsProfitAdvisorOpen);
                 Assert.GreaterOrEqual(panels.LatestRefiningMargins.Count, 5);

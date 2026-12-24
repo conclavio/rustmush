@@ -129,7 +129,6 @@ namespace TacSim.Tests
                         "+ship/plan stickney",
                         "+market",
                         "+works/quote pod_ecm",
-                        "+bay ship",
                         "+market/vendors"
                     },
                     emitted);

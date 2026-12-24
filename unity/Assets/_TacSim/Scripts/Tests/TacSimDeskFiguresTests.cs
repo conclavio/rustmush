@@ -70,13 +70,6 @@ namespace TacSim.Tests
             $@"{{ ""id"": {id}, ""side"": ""{side}"", ""good"": ""{good}"", ""good_label"": ""{good}"", ""available_qty"": {qty},
                 ""unit_price_minor"": {price}, ""is_personal"": false, ""funded"": true }}";
 
-        private static readonly string[] JammedBay =
-        {
-            "Line Tank (#44) stands in a workshop.",
-            "  hull      intact     100/100",
-            "      cannon    jammed"
-        };
-
         /// <summary>One haul on the job board, in the server's own words, against a hold with this much free.</summary>
         private static JobCardEconomics Haul(string label, int qty, long kg, long liters) =>
             TacSimEconomyParsers.EvaluateAndRankJobCards(
@@ -125,14 +118,9 @@ namespace TacSim.Tests
             {
                 int rate = port.Value["workshop"].Int("multiplier_permille");
                 var tariff = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(Trade(port.Key));
-                var schedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(Trade(port.Key));
-                Assert.AreEqual((rate, rate), (tariff.LocalMultiplierPermille, schedule.LocalMultiplierPermille), $"B-232, B-239: {port.Key}");
-                Assert.AreEqual((rate == 0, rate == 0), (tariff.Status == "no_workshop", schedule.Status == "no_workshop"), $"B-232, B-239: {port.Key}");
-                if (rate == 0) Assert.AreEqual(("No Workshop Here", "No Workshop Here"), (tariff.StatusLabel, schedule.StatusLabel), port.Key);
+                Assert.AreEqual((rate, rate == 0), (tariff.LocalMultiplierPermille, tariff.Status == "no_workshop"), $"B-232: {port.Key}");
+                if (rate == 0) Assert.AreEqual("No Workshop Here", tariff.StatusLabel, port.Key);
             }
-            var away = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(Trade("isidis"), TacSimEconomyParsers.ParseBayLines(JammedBay));
-            Assert.AreEqual(("no_workshop", 0L, 20000L), (away.Status, away.EstimatedLocalLaborMinor, away.EstimatedStickneyLaborMinor), "B-239");
-            StringAssert.Contains("about 200cr at Stickney", away.AdvisoryNote);
         }
 
         [Test]
@@ -148,18 +136,7 @@ namespace TacSim.Tests
                 Assert.AreEqual(("", false, "no_port", "No Port Here"), (relay.LocalPortId, relay.IsLocalPortCovered, relay.Status, relay.StatusLabel), "B-233");
                 var tariff = TacSimEconomyParsers.BuildWorkshopLaborTariffSchedule(trade);
                 Assert.AreEqual(("", 0, "no_workshop", "No Port Here"), (tariff.LocalPortId, tariff.LocalMultiplierPermille, tariff.Status, tariff.StatusLabel), "B-232");
-                var schedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(trade);
-                Assert.AreEqual(("", 0, "no_workshop", "No Port Here"), (schedule.LocalPortId, schedule.LocalMultiplierPermille, schedule.Status, schedule.StatusLabel), "B-239");
             }
-        }
-
-        [Test]
-        public void AJammedPartIsBilledAsARepairOnBothCards()
-        {
-            var bay = TacSimEconomyParsers.ParseBayLines(JammedBay);
-            var schedule = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(Trade(), bay);
-            Assert.AreEqual((1, 24000L), (schedule.DamagedComponentsCount, schedule.EstimatedLocalLaborMinor), "B-239");
-            Assert.AreEqual(1, TacSimEconomyParsers.BuildWorkshopTariffAuditor(bay).DamagedComponentsCount, "B-239");
         }
 
         [Test]
@@ -258,16 +235,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void AHullIsNotReadyToSellWhenThereIsNone()
-        {
-            var none = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(Trade(ship: false));
-            Assert.AreEqual(("blocked", "1 Resale Blocker(s)"), (none.Status, none.StatusLabel), "B-281");
-            Assert.AreEqual(("hull_known", false, "No ship of yours is here."), (none.Gates[0].GateId, none.Gates[0].Passed, none.Gates[0].Detail), "B-281");
-            StringAssert.DoesNotContain("#<hull>", none.AdvisoryNote);
-            Assert.AreEqual("Ready to List", TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(Trade()).StatusLabel);
-        }
-
-        [Test]
         public void AQuoteIsNotCountedBesideTheOrderThatWaitsForItsGoods()
         {
             int Need(string order)
@@ -334,36 +301,6 @@ namespace TacSim.Tests
             Assert.IsNotEmpty(TacSimEconomyParsers.BuildOptimalCargoMixPlan(aboard, "stickney").Allocations);
             // Before the first frame the ship is not known to be missing.
             Assert.IsFalse(new TacSimTradeAndShipState().HasNoShip, "B-276");
-        }
-
-        [Test]
-        public void TheTriageSaysNothingOfThePlayersMoneyBeforeABalanceIsRead()
-        {
-            string Summary(string balance)
-            {
-                var root = new GameObject("DeskFiguresRoot");
-                try
-                {
-                    var hud = root.AddComponent<TacSimHudController>();
-                    hud.BuildHud();
-                    hud.BindTradeState(Trade(balance: balance));
-                    hud.EconomyPanels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                    {
-                        "Phoenix (#77) stands in a workshop.", "Condition: operational.", "armor hull  400.00cr  2h00", "all  400.00cr  2h00"
-                    });
-                    Assert.IsTrue(hud.EconomyPanels.TriggerBayTriageForTests("all"));
-                    return hud.EconomyPanels.BayTriageBudgetSnapshot;
-                }
-                finally
-                {
-                    Object.DestroyImmediate(root);
-                }
-            }
-            string unread = Summary("");
-            StringAssert.StartsWith("Selected: 1 job(s)", unread);
-            StringAssert.DoesNotContain("Short", unread, "B-271");
-            StringAssert.DoesNotContain("Fits credits", unread, "B-271");
-            StringAssert.Contains("Short 390cr", Summary(@"""balance_minor"": 1000, ""balance_text"": ""10.00cr"","));
         }
 
         private static string BidAt(string port, long price, int qty) =>
@@ -674,10 +611,7 @@ namespace TacSim.Tests
         public void OneCheapListingDoesNotPriceARestockOfTheMagazinesOrAWorksBatchBesideIt()
         {
             // The rotary lacks 8 boxes. One is for sale at 1 cr.
-            var bay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Escort (#88) stands in a workshop.", "  hull      intact     400/400", "      pdc_rotary  intact  0/4000 rounds"
-            });
+            var bay = TacSimBayRows.Of(string.Empty, TacSimBayRows.Job("magazine:pdc_rotary", 20, @"""job"":{""kind"":""magazine"",""good"":""pd_box"",""rounds"":4000,""units"":8}"));
             string box = Listing(1, "ask", "pd_box", 1, 100L);
             MunitionsRestockPlan Restock(string listings) => TacSimEconomyParsers.BuildMunitionsRestockPlan(Trade(listings: listings), bay);
             MunitionsRestockRow Row(string listings) => Restock(listings).Rows.Single(row => row.GoodId == "pd_box");
@@ -699,11 +633,8 @@ namespace TacSim.Tests
                 stowage: @"""tank_kg"": 50000, ""tank_limit_kg"": 80000, ""stores_days"": 30, ""stores_limit_days"": 120,");
             long value = 100L + 49L * 4000L + 30L * 1000L;
             var charter = TacSimEconomyParsers.ParseCoopStatementLines(new[] { "Statement: the Salt Moth (FPC-D-01-01), First Captain program.", "Charter: in force." });
-            var release = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade, charter);
+            var release = TacSimEconomyParsers.BuildCoopDormancyAndReleaseGuard(trade, charter, TacSimBayRows.Of());
             Assert.AreEqual((value, "high_forfeit_exposure", "Forfeit Risk 2,261cr"), (release.ForfeitValueMinor, release.Status, release.StatusLabel), "B-041");
-            var resale = TacSimEconomyParsers.BuildHullResaleReadinessAdvisor(trade);
-            Assert.AreEqual(value, resale.FuelAndStoresForfeitMinor, "B-041");
-            StringAssert.Contains("Include 2,261cr of onboard fuel/stores", resale.AdvisoryNote, "B-041");
         }
 
         [Test]
@@ -760,11 +691,6 @@ namespace TacSim.Tests
             Assert.AreEqual((63, 3, -2, -3), (
                 TacSimTradeAndShipState.RoundHalfUpInt(62.5), TacSimTradeAndShipState.RoundHalfUpInt(2.5),
                 TacSimTradeAndShipState.RoundHalfUpInt(-2.5), TacSimTradeAndShipState.RoundHalfUpInt(-2.51)), "B-231");
-            var bay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Line Tank (#44) stands in a workshop.", "  hull      damaged    125/200", "      cannon    intact  125/200 rounds"
-            });
-            Assert.AreEqual((63, 63), (bay.Sections[0].Pct, bay.Components[0].AmmoPct), "B-231");
 
             // A bare Math.Round takes a half to the even number, which is one less than the web shows for 62.5.
             foreach (string path in new[] { "UI/TacSimEconomyParsers.cs", "Net/MushProtocol.cs" })

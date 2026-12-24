@@ -17,16 +17,19 @@ namespace TacSim.Tests
     /// </summary>
     public sealed class TacSimTradeHelpAndIndustryRedrawTests
     {
-        private static readonly string[] BayReport =
+        private static readonly string[] CoreReport =
         {
-            "Salt Moth (#99) stands in a workshop.",
-            "Condition: operational.",
-            "  hull           damaged   42/100",
-            "  armor hull                           120.00cr  2h30",
-            "  replace laser_mount                  600.00cr  4h00",
-            "  all                                  720.00cr  6h30",
-            "  Your right: title (everything).",
+            "The Stickney Fitting Shop stands at Berth Gallery.",
+            "In your hands: Governed Core #412, a governed Class II core."
         };
+
+        private static void GiveBay(TacSimEconomyPanels panels) => BookFeed.Give(panels, TradeTerminalTab.Industry,
+            ("bay", BookFeed.List(TacSimBayRows.Row(@"""hull_id"":""#99""", TacSimBayRows.Job("armor:hull", 120), TacSimBayRows.Job("mend:drive", 600)))));
+
+        private static void OrderPicked(TacSimEconomyPanels panels)
+        {
+            for (int press = 0; press < 2; press++) panels.BayActForTests("+bay/order #99=armor:hull").onClick.Invoke();
+        }
 
         private static TacSimHudController OpenIndustry(GameObject root, List<string> emitted, TacSimTradeAndShipState trade)
         {
@@ -101,8 +104,9 @@ namespace TacSim.Tests
                         coord.SimulateServerSystemLineForTests("  #12  Salt Moth, restored by Tycho Recovery at Stickney: 9,000.00cr.");
                     if (tab == TradeTerminalTab.Industry)
                     {
-                        foreach (string line in BayReport) coord.SimulateServerSystemLineForTests(line);
-                        Assert.IsTrue(panels.ToggleBayQuotedJobForTests(0));
+                        foreach (string line in CoreReport) coord.SimulateServerSystemLineForTests(line);
+                        GiveBay(panels);
+                        panels.BayPickForTests("armor:hull").onClick.Invoke();
                     }
                     int drawn = panels.IndustryDrawCount;
 
@@ -133,10 +137,8 @@ namespace TacSim.Tests
                     if (tab == TradeTerminalTab.Industry)
                     {
                         Assert.AreEqual(drawn, panels.IndustryDrawCount);
-                        Assert.IsTrue(panels.LatestBayReport.HasReport);
-                        Assert.IsTrue(panels.TriggerBayOrderSelectedForTests(), "the ticked bay work stays");
-                        Assert.IsTrue(panels.TriggerBayOrderSelectedForTests(), "the ticked bay work stays");
-                        Assert.AreEqual("+bay/order #99=hull", asked);
+                        Assert.IsTrue(panels.LatestCoreDesk.HasData);
+                        StringAssert.Contains("Picked: armor:hull", panels.BayDeskTextForTests, "the ticked bay work stays");
                     }
                 }
                 FindButton(hud, "Btn_CLOSE HELP").onClick.Invoke();
@@ -169,27 +171,27 @@ namespace TacSim.Tests
                 var hud = OpenIndustry(root, emitted, trade);
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
-                var lines = new List<string>(BayReport);
+                var lines = new List<string>(CoreReport);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
+                GiveBay(panels);
+                panels.SetProfitAdvisorOpen(true);
+                panels.BayPickForTests("armor:hull").onClick.Invoke();
                 int drawn = panels.IndustryDrawCount;
-                Assert.IsTrue(panels.ToggleBayQuotedJobForTests(0));
-                var slot = FindInput(root, "Slot");
-                slot.text = "turret";
+                var pick = panels.BayPickForTests("armor:hull");
 
-                // A pose and an equal feed: the picks, the typed text and the very boxes stay.
+                // A pose and an equal feed: the picks and the very buttons stay.
                 lines.Add("Mara leans on the rail and watches the cradle turn.");
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 trade.ApplyPortTradeFeed(Feed(500000));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn, panels.IndustryDrawCount);
-                Assert.AreSame(slot, FindInput(root, "Slot"));
-                Assert.AreEqual("turret", slot.text);
-                Assert.IsTrue(panels.TriggerBayOrderSelectedForTests());
-                Assert.IsTrue(panels.TriggerBayOrderSelectedForTests());
-                Assert.AreEqual("+bay/order #99=hull", emitted[emitted.Count - 1]);
+                Assert.AreSame(pick, panels.BayPickForTests("armor:hull"));
+                OrderPicked(panels);
+                Assert.AreEqual("+bay/order #99=armor:hull", emitted[emitted.Count - 1]);
+                drawn = panels.IndustryDrawCount;
 
                 // A line that the desk reads draws it again.
-                lines.Add("  Rounds from her hold: 2 torpedo.");
+                lines.Add("A governed Class I core: 1800.00cr, made in 12 IC hours from a certified die.");
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 Assert.AreEqual(drawn + 1, panels.IndustryDrawCount);
 
@@ -202,9 +204,9 @@ namespace TacSim.Tests
                 panels.SetProfitAdvisorOpen(false);
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
                 panels.ResetSessionState();
-                Assert.IsNull(FindInput(root, "Slot"));
+                Assert.IsNull(FindPart(root, "CoreShopHeaderCard"));
                 panels.IngestTabEchoLines(TradeTerminalTab.Industry, lines);
-                Assert.IsNotNull(FindInput(root, "Slot"));
+                Assert.IsNotNull(FindPart(root, "CoreShopHeaderCard"));
             }
             finally
             {
@@ -247,14 +249,6 @@ namespace TacSim.Tests
             later.CapturedAtSeconds = 9f;
             Assert.AreEqual(same, TacSimDrawnData.Digest(later, 1, null));
             Assert.AreNotEqual(TacSimDrawnData.Digest("ab", "c"), TacSimDrawnData.Digest("a", "bc"));
-        }
-
-        private static InputField FindInput(GameObject root, string placeholder)
-        {
-            foreach (var input in root.GetComponentsInChildren<InputField>(true))
-                foreach (var text in input.GetComponentsInChildren<Text>(true))
-                    if (text.text == placeholder) return input;
-            return null;
         }
 
         private static string HelpFolder()

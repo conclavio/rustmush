@@ -36,31 +36,6 @@ namespace TacSim.Tests
         }
 
         [Test]
-        public void WorkshopLaborScheduleAdvisor_BillsParsedBayDamageAndComputesStickneySavings()
-        {
-            var damagedBay = TacSimEconomyParsers.ParseBayLines(new[]
-            {
-                "Line Tank (#44) stands in a workshop.",
-                "  hull      damaged    100/200",
-                "  turret    destroyed  0/100",
-                "      cannon    damaged  20/40 rounds",
-                "      sensor    destroyed"
-            });
-
-            var labor = TacSimEconomyParsers.BuildWorkshopLaborScheduleAdvisor(BuildWaveQATradeFixture("ceres"), damagedBay);
-            Assert.AreEqual(200, labor.MissingStructuralPoints);
-            Assert.AreEqual(1, labor.DestroyedSectionsCount);
-            Assert.AreEqual(1, labor.DamagedComponentsCount);
-            Assert.AreEqual(1, labor.DestroyedComponentsCount);
-            Assert.AreEqual(20, labor.MissingAmmoRounds);
-            Assert.AreEqual(160500L, labor.EstimatedBaseLaborMinor);
-            Assert.AreEqual(192600L, labor.EstimatedLocalLaborMinor);
-            Assert.AreEqual(32100L, labor.EstimatedStickneySavingsMinor);
-            Assert.AreEqual("active_damage_billed", labor.Status);
-            Assert.AreEqual("+ship/plan stickney", labor.PlanWorkshopCommand);
-        }
-
-        [Test]
         public void GovernedCoreDieChainAdvisor_ComputesTurnkeyIntegrationAndMonthlyDieQuotas()
         {
             var cores = TacSimEconomyParsers.BuildGovernedCoreDieChainAdvisor(BuildWaveQATradeFixture("ceres", 3000000L));
@@ -88,35 +63,20 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 panels.SetProfitAdvisorOpen(true);
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, new[]
-                {
-                    "Line Tank (#44) stands in a workshop.",
-                    "  hull      damaged    100/200",
-                    "  turret    destroyed  0/100",
-                    "      cannon    damaged  20/40 rounds",
-                    "      sensor    destroyed"
-                });
 
-                Assert.IsNotNull(panels.LatestWorkshopLaborSchedule);
-                Assert.AreEqual("active_damage_billed", panels.LatestWorkshopLaborSchedule.Status);
-                Assert.AreEqual(192600L, panels.LatestWorkshopLaborSchedule.EstimatedLocalLaborMinor);
                 Assert.IsNotNull(panels.LatestGovernedCoreDieChain);
                 Assert.AreEqual("class_iii_funded", panels.LatestGovernedCoreDieChain.Status);
 
                 emitted.Clear();
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_sched_bay", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_sched_quote", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("labor_sched_plan", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("gov_core_shop", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("gov_core_module", string.Empty));
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("gov_core_minds", string.Empty));
 
                 CollectionAssert.AreEqual(
-                    new[] { "+bay ship", "+bay/quote ship", "+ship/plan stickney", "+core", "+works/quote module_command", "+minds" },
+                    new[] { "+core", "+works/quote module_command", "+minds" },
                     emitted);
 
                 panels.ResetSessionState();
-                Assert.IsNull(panels.LatestWorkshopLaborSchedule);
                 Assert.IsNull(panels.LatestGovernedCoreDieChain);
             }
             finally

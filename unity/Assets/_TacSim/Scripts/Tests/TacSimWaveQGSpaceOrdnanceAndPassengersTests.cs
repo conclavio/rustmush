@@ -104,7 +104,6 @@ namespace TacSim.Tests
                     {
                         "+works/quote pd_box",
                         "+works/quote torpedo",
-                        "+bay ship",
                         "+passage",
                         "+quest",
                         "+ship/plan stickney"

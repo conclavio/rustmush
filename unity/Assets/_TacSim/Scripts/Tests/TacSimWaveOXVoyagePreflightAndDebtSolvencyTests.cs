@@ -51,15 +51,7 @@ namespace TacSim.Tests
             return trade.Charted();
         }
 
-        private static readonly string[] DamagedBayLines =
-        {
-            "Phoenix (#77) stands in a workshop.",
-            "Condition: operational.",
-            "hull  damaged  300/400",
-            "      cannon_105  intact  10/40 rounds",
-            "armor hull  400.00cr  2h00",
-            "rearm cannon_105 (30 rounds, 30 ammo_he_105)  7.50cr  0h30"
-        };
+        private static JsonNode DamagedBay => TacSimBayRows.Row(@"""needs_repair"":true,""components"":[{""component"":""cannon"",""rounds"":10,""rounds_max"":40}]");
 
         private static JsonNode Debts => BookFeed.List(
             BookFeed.Debt(19, 100000, "Ceres Port"), BookFeed.Debt(42, 300000, "Co-op Trust", "delinquent"), BookFeed.Debt(50, 777, "Ceres Port", canPay: false));
@@ -68,21 +60,20 @@ namespace TacSim.Tests
         public void Parsers_PreflightClearsNothingAndDelinquentFirstDebtSolvency()
         {
             var trade = BuildTradeFixture(10000L, 20);
-            var bay = TacSimEconomyParsers.ParseBayLines(DamagedBayLines);
+            var bay = TacSimBayDesk.FactsOf(DamagedBay);
 
-            var preflight = TacSimEconomyParsers.BuildVoyagePreflightChecklist(trade, "stickney", bay, "#77");
+            var preflight = TacSimEconomyParsers.BuildVoyagePreflightChecklist(trade, "stickney", bay);
             Assert.AreEqual("needs_repair", preflight.Status);
             Assert.AreEqual(10, preflight.HavePropellantTonnes);
             Assert.AreEqual(20, preflight.HaveProvisionsDays);
             Assert.IsTrue(preflight.HullDamaged);
             Assert.IsTrue(preflight.OrdnanceShort);
-            Assert.AreEqual("+bay/order #77=rearm", preflight.RearmBayCommand);
             Assert.AreEqual("+ship/plan stickney", preflight.PlotRouteCommand);
             StringAssert.Contains("Run +ship/plan stickney", preflight.AdvisoryNote);
 
             // B-027: a full tank, full stores and a sound hull still clear nothing. The client has no true burn.
             var fueledTrade = BuildTradeFixture(80000L, 120);
-            var fueled = TacSimEconomyParsers.BuildVoyagePreflightChecklist(fueledTrade, "stickney", null, "#77");
+            var fueled = TacSimEconomyParsers.BuildVoyagePreflightChecklist(fueledTrade, "stickney");
             Assert.AreEqual("plan_required", fueled.Status);
             Assert.AreEqual("Run +ship/plan", fueled.StatusLabel);
 
@@ -112,7 +103,8 @@ namespace TacSim.Tests
 
                 var panels = hud.EconomyPanels;
                 BookFeed.Give(panels, TradeTerminalTab.History, ("obligations", Debts));
-                panels.IngestTabEchoLines(TradeTerminalTab.Industry, DamagedBayLines);
+                panels.SetProfitAdvisorOpen(true);
+                BookFeed.Give(panels, TradeTerminalTab.Industry, ("obligations", Debts), ("bay", BookFeed.List(DamagedBay)));
                 panels.SetProfitAdvisorOpen(true);
                 panels.SetPreflightTargetForTests("stickney");
 
@@ -121,11 +113,7 @@ namespace TacSim.Tests
                 Assert.AreEqual("42", panels.LatestDebtSolvency.PriorityDebt.Id);
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_bay", string.Empty));
-                Assert.AreEqual("+bay #77", emitted[emitted.Count - 1]);
-
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_rearm", string.Empty));
-                Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_rearm", string.Empty));
-                Assert.AreEqual("+bay/order #77=rearm", emitted[emitted.Count - 1]);
+                CollectionAssert.IsEmpty(emitted, "it shows the bay desk");
 
                 Assert.IsTrue(panels.TriggerProfitAdvisorActionForTests("preflight_plot", string.Empty));
                 Assert.AreEqual("+ship/plan stickney", emitted[emitted.Count - 1]);
